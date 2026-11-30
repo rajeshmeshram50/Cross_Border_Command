@@ -8499,7 +8499,7 @@
 
 .cvx .rbx {
   display: grid;
-  grid-template-columns: minmax(330px, 1.5fr) repeat(5, minmax(0, 1fr));
+  grid-template-columns: minmax(330px, 1.5fr) repeat(4, minmax(0, 1fr));
   gap: 8px;
 }
 

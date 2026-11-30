@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useToast } from '../../../contexts/ToastContext';
 import WorklistPager from '../../../components/ui/WorklistPager';
 import { cvApi, type BinCounts, type BinRetention, type RetentionImpact, type BinRow, type BinVault, type CredentialRow, type Loose, type PageMeta } from '../cvApi';
@@ -25,6 +25,7 @@ const VAULT_TABS: { key: BinVault; label: string; icon: string }[] = [
   { key: 'critical', label: 'Critical Vault', icon: I_SHIELD },
 ];
 const VAULT_LABEL: Record<BinVault, string> = { normal: 'My Vault', critical: 'Critical Vault' };
+const VISIBLE_ROWS = 10;
 const COLS = ['Sr. No', 'Credential ID', 'Credential Name', 'Category', 'Owner', 'Risk', 'Deleted By', 'Deleted On', 'Auto-delete In', 'Action'];
 
 type Ask = { kind: 'purge'; row: BinRow } | { kind: 'empty' } | null;
@@ -106,7 +107,6 @@ export default function RecycleBin() {
     } finally { setBusy(false); }
   };
 
-  const next = summary?.next_deletion as { name: string; at: string; days: number } | null | undefined;
   const card = (cls: string, ico: string, n: ReactNode, l: string, sub: string) => (
     <div className={`phx-card phx-card--${cls}`}>
       <span className="phx-card__glow" />
@@ -119,6 +119,25 @@ export default function RecycleBin() {
   const start = meta ? (meta.current_page - 1) * meta.per_page : 0;
 
   const shimmer = q !== dq || (loading && (!rows.length || rowsKey !== `${tab}|${vault}|${dq}`));
+
+  /* Up to 10 rows the table grows with the page. With 25 / 50 rows per page the wrapper stops at
+     the 10th row and the rest scroll inside it (the header is sticky). Measured, not a fixed px
+     height, because rows differ in height (wrapped names, the 2-line ID / date cells). */
+  const wrapRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const wrap = wrapRef.current;
+    if (!wrap) return;
+    const fit = () => {
+      const tenth = wrap.querySelectorAll<HTMLTableRowElement>('tbody > tr')[VISIBLE_ROWS - 1];
+      const more = wrap.querySelectorAll('tbody > tr').length > VISIBLE_ROWS;
+      wrap.style.maxHeight = tenth && more ? `${tenth.offsetTop + tenth.offsetHeight}px` : '';
+      wrap.style.overflowY = tenth && more ? 'auto' : '';
+    };
+    fit();
+    window.addEventListener('resize', fit);
+    return () => window.removeEventListener('resize', fit);
+  }, [rows, shimmer, error]);
+  useEffect(() => { if (wrapRef.current) wrapRef.current.scrollTop = 0; }, [page, perPage, tab, vault, dq]);
 
   const askRow = ask?.kind === 'purge' ? ask.row : null;
   const empty = (summary?.items ?? 0) === 0;
@@ -160,10 +179,9 @@ export default function RecycleBin() {
         {card('sky', IC.user, summary?.deleted_by_me ?? '—', 'Deleted by me', 'Moved to bin by you')}
         {card('amber', I_SOON, summary?.expiring_soon ?? '—', 'Expiring soon', 'Auto-deletes within 7 days')}
         {card('rose', I_SHIELD, summary?.critical ?? '—', 'Critical items', 'High-risk credentials in bin')}
-        {card('green', I_CLOCK, next ? `${next.days} ${next.days === 1 ? 'day' : 'days'}` : '—', 'Next deletion', next ? `Deletes ${next.name}` : 'Bin is empty')}
       </div>
 
-      <CvCard pane fit>
+      <CvCard pane>
         <CvTabsRow tabs={TABS.map(t => ({ ...t, count: counts?.total[t.key as keyof BinCounts] ?? tabs[t.key] ?? null }))} active={tab} onTab={setTab}
           search={q} onSearch={setQ} placeholder="Search by credential ID, name, category or owner..." />
         <div className="rb-sub">
@@ -178,7 +196,7 @@ export default function RecycleBin() {
           </div>
         </div>
         <div className="tvc-list">
-          <div className="whm-tblwrap">
+          <div className="whm-tblwrap" ref={wrapRef}>
             <table className="whm-tbl mv-tbl">
               <thead>
                 <tr>
