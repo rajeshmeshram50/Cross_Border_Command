@@ -5059,14 +5059,15 @@ class CredVaultController extends Controller
     }
 
     /**
-     * Highest code number already used for this prefix. Credential codes
-     * (credvault_credentials) run as a per-branch series, so each branch gets
-     * its own CRD-0001 onward; other tables (transfers) stay client-wide.
+     * Highest code number already used for this prefix. Credential (CRD) and
+     * access-request (REQ) codes run as a per-branch series, so each branch
+     * gets its own 0001 onward; other tables (transfers) stay client-wide.
      * Purged credentials are still counted (by branch) so numbers never recycle.
      */
     protected function lastNumber(string $table, string $prefix, int $clientId, ?int $branchId = null): int
     {
-        $byBranch = $table === 'credvault_credentials';
+        // Credentials and access requests each run a per-branch series.
+        $byBranch = in_array($table, ['credvault_credentials', 'credvault_access_requests'], true);
         $num = fn (?string $code) => $code ? (int) substr($code, strlen($prefix) + 1) : 0;
 
         $q = DB::table($table)->where('client_id', $clientId)->where('code', 'like', "{$prefix}-%");
@@ -5075,7 +5076,7 @@ class CredVaultController extends Controller
         }
         $n = $num($q->orderByDesc('id')->value('code'));
 
-        if ($byBranch) {
+        if ($table === 'credvault_credentials') {
             $aq = AuditLog::where('client_id', $clientId)->where('action', 'purge')->where('credential_code', 'like', "{$prefix}-%");
             $branchId === null ? $aq->whereNull('branch_id') : $aq->where('branch_id', $branchId);
             $n = max($n, $num($aq->orderByDesc('credential_code')->value('credential_code')));

@@ -17,7 +17,7 @@ class AccessRequest extends Model
     public const DEFAULT_MINUTES = 5;
 
     protected $fillable = [
-        'client_id', 'code', 'credential_id', 'requester_id', 'reason', 'duration_minutes',
+        'client_id', 'branch_id', 'code', 'credential_id', 'requester_id', 'reason', 'duration_minutes',
         'admin_required', 'admin_user_id', 'admin_status', 'admin_decided_by', 'admin_decided_at', 'admin_note',
         'manager_required', 'manager_user_id', 'manager_status', 'manager_decided_by', 'manager_decided_at', 'manager_note',
         'otp_required', 'otp_verified_at', 'otp_attempts',
