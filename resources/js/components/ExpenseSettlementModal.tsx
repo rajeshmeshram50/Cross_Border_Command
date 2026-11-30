@@ -3649,8 +3649,8 @@ textarea.esm-in{resize:vertical;}
 .esm-foot-r{display:flex;gap:10px;flex-shrink:0;}
 /* 40px tall, like every other button in the module, so it lines up with
    the primary beside it instead of sitting a few pixels short. */
-.esm-btn-ghost{border:1.5px solid #ded7ef;background:#fff;color:#475569;border-radius:10px;height:40px;min-height:40px;padding:0 18px;font-size:12.5px;font-weight:700;cursor:pointer;font-family:var(--font-sans);}
-.esm-btn-ghost:hover:not(:disabled){background:#f1f5f9;}
+.esm-btn-ghost{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid #e3e6ec;background:#f3f6f9;color:#495562;border-radius:10px;height:40px;min-height:40px;padding:0 18px;font-size:12.5px;font-weight:700;cursor:pointer;font-family:var(--font-sans);}
+.esm-btn-ghost:hover:not(:disabled){background:#e9edf2;border-color:#d4d9e2;}
 [data-bs-theme="dark"] .esm-btn-ghost{background:#15122b;border-color:#2c2550;color:#cbd5e1;}
 /* The light hover out-specifies the dark BASE, so without this the button
    turned near-white under the cursor on a dark footer. */
