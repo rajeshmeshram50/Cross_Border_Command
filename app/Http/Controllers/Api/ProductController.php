@@ -3,7 +3,6 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
-use App\Models\Branch;
 use App\Models\LeadProduct;
 use App\Models\ProformaInvoiceItem;
 use App\Models\Masters\Conditions;
@@ -100,6 +99,7 @@ class ProductController extends Controller
         $inRelation('uom',       ['short_code', 'title'],  $list('uom'));
         $inRelation('condition', ['title'],                $list('condition'));
         $inRelation('hazClass',  ['name'],                 $list('haz_class'));
+        $inRelation('packagingMaterial', ['title'],        $list('packaging'));
 
         if ($gst = $list('gst_rate')) {
             $rates = array_values(array_filter(array_map(
@@ -116,15 +116,15 @@ class ProductController extends Controller
             $query->whereHas('vendorMaps', fn($w) => $w->whereIn('vendor_name', $vendors));
         }
 
-        $hazTypes = array_map('strtoupper', $list('haz_type'));
-        $wantsHaz = in_array('HAZ', $hazTypes, true);
-        $wantsNon = in_array('NON HAZ', $hazTypes, true);
+        $isHaz = fn($w) => $w
+            ->where('haz_type', 'ilike', 'haz%')
+            ->where('haz_type', 'not ilike', '%non%');
+
+        $hazTypes = array_map(fn($v) => str_replace('-', ' ', strtoupper((string) $v)), $list('haz_type'));
+        $wantsHaz = in_array('HAZ', $hazTypes, true) || $request->boolean('hazardous_only');
+        $wantsNon = in_array('NON HAZ', $hazTypes, true) && !$request->boolean('hazardous_only');
 
         if ($wantsHaz !== $wantsNon) {
-            $isHaz = fn($w) => $w
-                ->where('haz_type', 'ilike', 'haz%')
-                ->where('haz_type', 'not ilike', '%non%');
-
             if ($wantsHaz) {
                 $query->where($isHaz);
             } else {
@@ -134,6 +134,16 @@ class ProductController extends Controller
 
         if ($owners = $list('owner')) {
             $query->whereIn('created_by', array_map('intval', $owners));
+        }
+
+        // "Added this month" quick filter — the current calendar month.
+        if ($request->boolean('added_this_month')) {
+            $query->where('created_at', '>=', now()->startOfMonth());
+        }
+
+        if ($request->filled('cold_chain')) {
+            // 1/0, true/false, yes/no
+            $query->where('cold_chain', filter_var($request->query('cold_chain'), FILTER_VALIDATE_BOOLEAN));
         }
 
         if ($from = $request->query('created_from')) {
@@ -155,6 +165,7 @@ class ProductController extends Controller
                         }
 
                         match ($bucket) {
+                            'this_month' => $w->where('created_at', '>=', now()->startOfMonth()),
                             'last_7'  => $w->whereDate('created_at', '>=', $cut(7)),
                             'last_30' => $w->whereDate('created_at', '>=', $cut(30)),
                             'last_90' => $w->whereDate('created_at', '>=', $cut(90)),
@@ -1105,33 +1116,99 @@ class ProductController extends Controller
         ]);
     }
 
+    /**
+     * Product Owner filter options — the users who created the products this user
+     * can see (same scope as the list), with how many products each one owns.
+     * Pass the ids back to GET /products as owner[]=<id>.
+     */
     public function owners(Request $request)
     {
-        $user = $request->user();
-        if (!$user || !in_array($user->user_type, ['branch_user', 'employee'], true)) {
+        $counts = $this->applyScope(Product::query(), $request, true)
+            ->whereNotNull('created_by')
+            ->selectRaw('created_by, COUNT(*) AS product_count')
+            ->groupBy('created_by')
+            ->pluck('product_count', 'created_by');
+
+        if ($counts->isEmpty()) {
             return response()->json(['data' => []]);
         }
 
-        $myBranch = $user->branch_id ? Branch::find($user->branch_id) : null;
-        if (!$myBranch) {
-            return response()->json(['data' => []]);
-        }
-
-        $q = User::query()
-            ->where('client_id', $user->client_id)
-            ->whereIn('user_type', ['branch_user', 'employee'])
-            ->where('branch_id', $user->branch_id)
+        $rows = User::query()
+            ->whereIn('id', $counts->keys())
             ->with('branch:id,name')
-            ->orderBy('name');
-
-        $rows = $q->get(['id', 'name', 'branch_id'])->map(fn($u) => [
-            'id'              => $u->id,
-            'name'            => $u->name,
-            'branch_id'       => $u->branch_id,
-            'branch_name'     => $u->branch->name ?? null,
-        ])->values();
+            ->orderBy('name')
+            ->get(['id', 'name', 'branch_id'])
+            ->map(fn($u) => [
+                'id'            => $u->id,
+                'name'          => $u->name,
+                'branch_id'     => $u->branch_id,
+                'branch_name'   => $u->branch->name ?? null,
+                'product_count' => (int) ($counts[$u->id] ?? 0),
+            ])->values();
 
         return response()->json(['data' => $rows]);
+    }
+
+    /**
+     * Everything the product filter drawer needs in one call: each facet's values
+     * (in the exact form GET /products expects them) with product counts, plus the
+     * quick-filter counts. Counts are over the products this user can see.
+     */
+    public function filterOptions(Request $request)
+    {
+        $base = fn() => $this->applyScope(Product::query(), $request, true);
+
+        // Grouped on products only (no joins — the scope filters use unqualified client_id/branch_id).
+        $facet = function (string $fk, string $model, string $col) use ($base) {
+            $counts = $base()->whereNotNull($fk)
+                ->selectRaw("{$fk} AS k, COUNT(*) AS c")->groupBy($fk)->pluck('c', 'k');
+            if ($counts->isEmpty()) return [];
+
+            $out = [];
+            foreach ($model::whereIn('id', $counts->keys())->get(['id', $col]) as $m) {
+                $value = $col === 'percentage'
+                    ? rtrim(rtrim(number_format((float) $m->{$col}, 2, '.', ''), '0'), '.') ?: '0'
+                    : trim((string) $m->{$col});
+                if ($value === '') continue;
+                $out[$value] = ($out[$value] ?? 0) + (int) $counts[$m->id];
+            }
+            ksort($out, SORT_NATURAL | SORT_FLAG_CASE);
+            return collect($out)->map(fn($c, $v) => ['value' => (string) $v, 'count' => $c])->values();
+        };
+
+        $isHaz = fn($w) => $w->where('haz_type', 'ilike', 'haz%')->where('haz_type', 'not ilike', '%non%');
+        $total = $base()->count();
+        $haz   = $base()->where($isHaz)->count();
+        $cut   = fn(int $days) => now()->subDays($days - 1)->toDateString();
+
+        return response()->json(['data' => [
+            // query param => options
+            'segment'   => $facet('segment_id', Segments::class, 'name'),
+            'hsn'       => $facet('hsn_id', HsnCodes::class, 'hsn_code'),
+            'haz_class' => $facet('haz_class_id', HazClass::class, 'name'),
+            'condition' => $facet('condition_id', Conditions::class, 'title'),
+            'uom'       => $facet('uom_id', Uom::class, 'title'),
+            'packaging' => $facet('packaging_material_id', PackagingMaterial::class, 'title'),
+            'gst_rate'  => $facet('gst_id', GstPercentage::class, 'percentage'),
+            'haz_type'  => [
+                ['value' => 'HAZ',     'label' => 'Hazardous',     'count' => $haz],
+                ['value' => 'NON HAZ', 'label' => 'Non Hazardous', 'count' => $total - $haz],
+            ],
+            'created_bucket' => [
+                ['value' => 'this_month', 'label' => 'This month',   'count' => $base()->where('created_at', '>=', now()->startOfMonth())->count()],
+                ['value' => 'last_7',     'label' => 'Last 7 days',  'count' => $base()->whereDate('created_at', '>=', $cut(7))->count()],
+                ['value' => 'last_30',    'label' => 'Last 30 days', 'count' => $base()->whereDate('created_at', '>=', $cut(30))->count()],
+                ['value' => 'last_90',    'label' => 'Last 90 days', 'count' => $base()->whereDate('created_at', '>=', $cut(90))->count()],
+                ['value' => 'older',      'label' => 'Older',        'count' => $base()->whereDate('created_at', '<', $cut(90))->count()],
+            ],
+            // quick filters (boolean query params)
+            'quick' => [
+                ['param' => 'hazardous_only',   'label' => 'Hazardous only',   'count' => $haz],
+                ['param' => 'added_this_month', 'label' => 'Added this month', 'count' => $base()->where('created_at', '>=', now()->startOfMonth())->count()],
+                ['param' => 'cold_chain',       'label' => 'Cold chain',       'count' => $base()->where('cold_chain', true)->count()],
+            ],
+            'total' => $total,
+        ]]);
     }
 
     public function masterBundle(Request $request)

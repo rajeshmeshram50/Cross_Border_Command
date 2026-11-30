@@ -157,6 +157,7 @@ Route::middleware(['auth:sanctum', 'user.active', 'tenant'])->group(function () 
 
     Route::get('/products/stats',                [ProductController::class, 'stats']);
     Route::get('/products/owners',               [ProductController::class, 'owners']);
+    Route::get('/products/filter-options',       [ProductController::class, 'filterOptions']);
 
     Route::get('/products/master-bundle',        [ProductController::class, 'masterBundle']);
     Route::get('/products',                      [ProductController::class, 'index']);
