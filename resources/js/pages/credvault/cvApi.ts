@@ -375,7 +375,7 @@ export const cvApi = {
   exportRun: (body: Loose) => download('post', '/exports', body),
   exports: (page = 1) => get<{ data: TransferRow[]; meta: PageMeta }>('/exports', { page }),
 
-  bin: (q: Q) => get<ListResponse<BinRow> & { summary: Loose; purged: number; counts: Record<BinVault | 'total', BinCounts> }>('/recycle-bin', q),
+  bin: (q: Q) => get<ListResponse<BinRow> & { summary: Loose; purged: number; counts: Record<BinVault | 'total', BinCounts> }>('/recycle-bin', { ...q, tz: viewerTz() }),
   restore: (id: number) => send<{ message: string }>('post', `/recycle-bin/${id}/restore`, {}),
   purge: (id: number) => send<{ message: string }>('delete', `/recycle-bin/${id}`, { confirm: true }),
   binRetention: (days?: number) => get<{ data: BinRetention }>('/recycle-bin/retention', { days }).then(r => r.data),

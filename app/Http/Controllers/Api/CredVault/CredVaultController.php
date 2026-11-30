@@ -2338,14 +2338,17 @@ class CredVaultController extends Controller
         ];
     }
 
-    protected function binSearch(Builder $q, User $u, ?string $term): void
+    protected function binSearch(Builder $q, User $u, ?string $term, ?string $tz = null): void
     {
         if ($term === null || trim($term) === '') return;
         $like   = $this->likeTerm($term);
         $types  = collect(Credential::TYPES)->filter(fn ($x) => str_contains(mb_strtolower($x[0]), mb_strtolower(trim($term))))->keys()->all();
         $people = User::where('client_id', $u->client_id)->whereRaw('lower(name) like ?', [$like])->select('id');
-        $q->where(function ($w) use ($like, $types, $people) {
+        // The Deleted On column as the viewer sees it: "24 Nov 2026", "24/11/2026" or a "13:05" time.
+        $deleted = $this->shownDateSql('credvault_credentials.deleted_at', $tz ?? self::AUDIT_TZ);
+        $q->where(function ($w) use ($like, $types, $people, $deleted) {
             foreach (['name', 'code', 'category_group'] as $col) $w->orWhereRaw("lower(coalesce(credvault_credentials.{$col}, '')) like ?", [$like]);
+            $w->orWhereRaw("{$deleted} like ?", [$like]);
             if ($types) $w->orWhereIn('type', $types);
             $w->orWhereIn('owner_id', $people)->orWhereIn('deleted_by', $people);
         });
@@ -2361,11 +2364,12 @@ class CredVaultController extends Controller
         $vault  = $f['vault'] ?? 'normal';
         $days   = Policy::binDays($pol, $this->binBranchFor($u));
         $term   = $f['q'] ?? null;
+        $tz     = $f['tz'] ?? null;
 
         $counts = [];
         foreach (Credential::VAULTS as $v) {
             $q = $this->binQuery($u, $v);
-            $this->binSearch($q, $u, $term);
+            $this->binSearch($q, $u, $term, $tz);
             $counts[$v] = $this->binTabCounts($q, $u, $pol);
         }
         $counts['total'] = array_map(fn ($k) => $counts['normal'][$k] + $counts['critical'][$k], ['all' => 'all', 'mine' => 'mine', 'team' => 'team', 'soon' => 'soon']);
@@ -2403,7 +2407,7 @@ class CredVaultController extends Controller
             'soon'  => $this->wherePastRetention($base, $pol, 7),
             default => null,
         };
-        $this->binSearch($base, $u, $term);
+        $this->binSearch($base, $u, $term, $tz);
 
         $page = $base->select(array_merge(self::LIGHT_COLUMNS, ['deleted_at', 'deleted_by', 'branch_id']))->selectRaw(self::BIN_BRANCH_SQL . ' as bin_branch')
             ->with(['owner:id,name'])->orderBy('deleted_at')
