@@ -16,6 +16,7 @@ use App\Models\Product;
 use App\Models\ProductVendorMap;
 use App\Models\User;
 use App\Models\Vendor;
+use App\Services\Products\ProductBulkSheet;
 use App\Support\MasterBundleCache;
 use App\Support\MasterVisibility;
 use Illuminate\Http\Request;
@@ -344,20 +345,24 @@ class ProductController extends Controller
         return $payload;
     }
 
-    private function nextProductCode(?int $clientId, ?int $branchId): string
+    private function maxProductCodeNumber(?int $clientId, ?int $branchId): int
     {
         $q = Product::withTrashed();
         $clientId === null ? $q->whereNull('client_id') : $q->where('client_id', $clientId);
         $branchId === null ? $q->whereNull('branch_id') : $q->where('branch_id', $branchId);
-        $codes = $q->pluck('product_code');
 
         $max = 0;
-        foreach ($codes as $code) {
+        foreach ($q->pluck('product_code') as $code) {
             if ($code && preg_match('/(\d+)$/', (string) $code, $m)) {
                 $max = max($max, (int) $m[1]);
             }
         }
-        return 'P-' . str_pad((string) ($max + 1), 3, '0', STR_PAD_LEFT);
+        return $max;
+    }
+
+    private function nextProductCode(?int $clientId, ?int $branchId): string
+    {
+        return 'P-' . str_pad((string) ($this->maxProductCodeNumber($clientId, $branchId) + 1), 3, '0', STR_PAD_LEFT);
     }
 
     public function index(Request $request)
@@ -1209,6 +1214,175 @@ class ProductController extends Controller
             ],
             'total' => $total,
         ]]);
+    }
+
+    /* ───────────── Bulk import / export ───────────── */
+
+    public function importTemplate(Request $request)
+    {
+        $body = (new ProductBulkSheet($request->user()))->template();
+
+        return $this->xlsxDownload($body, 'Product_Import_Template.xlsx');
+    }
+
+    /**
+     * POST /products/import  (multipart: file, dry_run?, skip_invalid?)
+     *  - dry_run=1      → validate only; returns the per-row errors and a preview, saves nothing.
+     *  - default        → all-or-nothing: any invalid row → 422 with the errors, nothing saved.
+     *  - skip_invalid=1 → saves the valid rows and reports the invalid ones.
+     */
+    public function import(Request $request)
+    {
+        $request->validate([
+            'file'         => 'required|file|max:' . ProductBulkSheet::MAX_KB . '|extensions:xlsx,csv',
+            'dry_run'      => 'nullable|boolean',
+            'skip_invalid' => 'nullable|boolean',
+        ], [
+            'file.extensions' => 'Upload the Excel (.xlsx) template or a .csv file.',
+            'file.max'        => 'The file must be ' . (ProductBulkSheet::MAX_KB / 1024) . ' MB or smaller.',
+        ]);
+
+        $sheet = new ProductBulkSheet($request->user());
+        $file  = $request->file('file');
+
+        try {
+            $rows = $sheet->readFile($file->getRealPath(), strtolower($file->getClientOriginalExtension()));
+        } catch (\RuntimeException $e) {
+            return response()->json(['message' => $e->getMessage(), 'errors' => ['file' => [$e->getMessage()]]], 422);
+        }
+
+        if (!$rows) {
+            $msg = 'The file has no product rows. Fill the "Products" sheet from row 2.';
+            return response()->json(['message' => $msg, 'errors' => ['file' => [$msg]]], 422);
+        }
+        if (count($rows) > ProductBulkSheet::MAX_ROWS) {
+            $msg = 'The file has ' . count($rows) . ' rows. Import up to ' . ProductBulkSheet::MAX_ROWS . ' products at a time.';
+            return response()->json(['message' => $msg, 'errors' => ['file' => [$msg]]], 422);
+        }
+        if ($missing = $sheet->missingColumns($rows)) {
+            $msg = 'Required column(s) missing: ' . implode(', ', $missing) . '. Use the downloaded template.';
+            return response()->json(['message' => $msg, 'errors' => ['file' => [$msg]]], 422);
+        }
+
+        $own = $this->ownershipFor($request);
+        $existing = Product::query()
+            ->when($own['client_id'] === null, fn($q) => $q->whereNull('client_id'), fn($q) => $q->where('client_id', $own['client_id']))
+            ->when($own['branch_id'] === null, fn($q) => $q->whereNull('branch_id'), fn($q) => $q->where('branch_id', $own['branch_id']))
+            ->pluck('name')
+            ->mapWithKeys(fn($n) => [mb_strtolower(preg_replace('/\s+/', ' ', trim((string) $n))) => true])
+            ->all();
+
+        $result = $sheet->validate($rows, $existing);
+        $summary = [
+            'total'   => count($rows),
+            'valid'   => count($result['valid']),
+            'invalid' => count($result['errors']),
+        ];
+
+        if ($request->boolean('dry_run')) {
+            return response()->json([
+                'message' => $summary['invalid'] ? "{$summary['invalid']} of {$summary['total']} rows have errors." : "All {$summary['total']} rows are valid.",
+                'summary' => $summary,
+                'errors'  => $result['errors'],
+                'preview' => array_slice(array_map(
+                    fn($row, $a) => ['row' => $row, 'name' => $a['name']],
+                    array_keys($result['valid']), $result['valid']
+                ), 0, 50),
+            ]);
+        }
+
+        if ($result['errors'] && !$request->boolean('skip_invalid')) {
+            return response()->json([
+                'message' => "{$summary['invalid']} of {$summary['total']} rows have errors — nothing was imported. Fix them or import with skip_invalid=1.",
+                'summary' => $summary,
+                'errors'  => $result['errors'],
+            ], 422);
+        }
+
+        $gstPct  = [];
+        $created = [];
+        DB::transaction(function () use ($result, $own, $sheet, &$gstPct, &$created) {
+            $next = $this->maxProductCodeNumber($own['client_id'], $own['branch_id']);
+
+            foreach ($result['valid'] as $rowNo => $a) {
+                $pct = $gstPct[$a['gst_id']] ??= $sheet->gstPercentFor((int) $a['gst_id']);
+                $priced = $a['base_price'] !== null;
+
+                $product = new Product();
+                $product->fill($own);
+                $product->fill($a + [
+                    'gst_amount'  => $priced ? round($a['base_price'] * $pct / 100, 2) : null,
+                    'total_price' => $priced ? round($a['base_price'] * (1 + $pct / 100), 2) : null,
+                ]);
+                $product->product_code   = 'P-' . str_pad((string) ++$next, 3, '0', STR_PAD_LEFT);
+                $product->step_completed = $priced ? 2 : 1;
+                $product->status         = $priced ? 'inactive' : 'draft';
+                $product->save();
+
+                $created[] = ['row' => $rowNo, 'id' => $product->id, 'product_code' => $product->product_code, 'name' => $product->name];
+            }
+        });
+
+        return response()->json([
+            'message'  => count($created) . ' product(s) imported' . ($result['errors'] ? ', ' . count($result['errors']) . ' row(s) skipped.' : '.'),
+            'summary'  => $summary + ['imported' => count($created)],
+            'imported' => $created,
+            'errors'   => $result['errors'],
+        ], 201);
+    }
+
+    /**
+     * GET /products/export?format=xlsx|csv — exports the list exactly as filtered
+     * (same query params as GET /products, incl. supplier tab and sort). ids[] limits
+     * it to selected rows. Selling prices are blank for departments that can't see them.
+     */
+    public function export(Request $request)
+    {
+        $format = $request->query('format', 'xlsx') === 'csv' ? 'csv' : 'xlsx';
+
+        $query = Product::query()
+            ->with(['segment', 'hazClass', 'uom', 'hsn', 'condition', 'packagingMaterial', 'gstPercentage', 'creator:id,name'])
+            ->withCount('vendorMaps');
+        $query = $this->applyScope($query, $request, true);
+        $query = $this->applyListFilters($query, $request);
+        $query = $this->applySupplierTab($query, $request);
+
+        $ids = array_filter(array_map('intval', (array) $request->query('ids', [])));
+        if ($ids) {
+            $query->whereIn('id', $ids);
+        }
+
+        match ($request->query('sort')) {
+            'price-asc'  => $query->orderBy('total_price'),
+            'price-desc' => $query->orderByDesc('total_price'),
+            default      => $query->orderByDesc('id'),
+        };
+
+        $hideSelling = $this->departmentHiddenGroups($request)['selling'];
+        $body = (new ProductBulkSheet($request->user()))->exportBody($query->lazy(500), $format, $hideSelling);
+        $name = 'Products_' . now()->format('Y-m-d_His') . '.' . $format;
+
+        return $format === 'csv'
+            ? response($body, 200, $this->downloadHeaders($name, 'text/csv; charset=UTF-8', $body))
+            : $this->xlsxDownload($body, $name);
+    }
+
+    private function xlsxDownload(string $body, string $name)
+    {
+        return response($body, 200, $this->downloadHeaders(
+            $name, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', $body
+        ));
+    }
+
+    private function downloadHeaders(string $name, string $mime, string $body): array
+    {
+        return [
+            'Content-Type'                  => $mime,
+            'Content-Disposition'           => 'attachment; filename="' . $name . '"',
+            'Content-Length'                => strlen($body),
+            'Cache-Control'                 => 'no-store',
+            'Access-Control-Expose-Headers' => 'Content-Disposition',
+        ];
     }
 
     public function masterBundle(Request $request)
