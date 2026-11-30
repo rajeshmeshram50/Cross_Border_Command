@@ -168,7 +168,8 @@ class AccessRequestController extends CredVaultController
             try {
                 $req = AccessRequest::create([
                     'client_id'        => $u->client_id,
-                    'code'             => $this->nextCode('credvault_access_requests', 'REQ', $u->client_id),
+                    'branch_id'        => $u->branch_id,
+                    'code'             => $this->nextCode('credvault_access_requests', 'REQ', $u->client_id, $u->branch_id),
                     'credential_id'    => $c->id,
                     'requester_id'     => $u->id,
                     'reason'           => $reason ?: null,
