@@ -287,7 +287,7 @@ const ACTION_W = (mode: 'mine' | 'team' | 'hr') => (mode === 'hr' || mode === 't
 
 /** Sum of every column width below, including DataTable's 56px serial column. */
 export const expenseClaimsMinWidth = (mode: 'mine' | 'team' | 'hr' = 'mine') =>
-  56 + 124 + 170 + 130 + 150 + 110 + 120 + 110 + 150 + 110 + 130 + 120 + ACTION_W(mode);
+  56 + 124 + 170 + 130 + 150 + 110 + 120 + 120 + 120 + 120 + 150 + 110 + 130 + 120 + ACTION_W(mode);
 
 export function expenseClaimColumns({
   accent = '#7c5cfc', fallbackName, fallbackInitials,
@@ -399,9 +399,9 @@ export function expenseClaimColumns({
       cell: info => <span className="text-muted">{fmtDate(info.row.original.expense_date)}</span>,
     },
     {
-      header: 'Amount',
+      header: 'Requested Amount',
       accessorKey: 'amount',
-      meta: { width: 110, align: 'center' },
+      meta: { width: 120, align: 'center', wrap: true },
       /* A 110px column clips a lakh-plus figure, and a clipped amount is the
          one cell nobody should have to guess at. (#227) */
       cell: info => {
@@ -411,6 +411,33 @@ export function expenseClaimColumns({
             <span className="fw-bold">{amt}</span>
           </Tooltip>
         );
+      },
+    },
+    {
+      /* Net payable after HR additions/deductions. Null until the claim is
+         reviewed, so a pending claim shows a dash, not a figure. */
+      header: 'Approved Amount',
+      id: 'approved_amount',
+      accessorFn: (c: ExpenseClaimRow) => c.sanctioned_amount ?? -1,
+      meta: { width: 120, align: 'center', wrap: true },
+      cell: info => {
+        const v = info.row.original.sanctioned_amount;
+        if (v === null || v === undefined) return <span className="text-muted">—</span>;
+        const amt = `₹${Number(v).toLocaleString('en-IN')}`;
+        return <Tooltip label={amt}><span className="fw-semibold" style={{ color: '#108548' }}>{amt}</span></Tooltip>;
+      },
+    },
+    {
+      /* Total settled so far. Meaningful only once approved; a dash before that. */
+      header: 'Paid Amount',
+      id: 'paid_amount',
+      accessorFn: (c: ExpenseClaimRow) => c.total_paid ?? 0,
+      meta: { width: 120, align: 'center', wrap: true },
+      cell: info => {
+        const c = info.row.original;
+        if (c.status !== 'approved') return <span className="text-muted">—</span>;
+        const amt = `₹${Number(c.total_paid || 0).toLocaleString('en-IN')}`;
+        return <Tooltip label={amt}><span className="fw-semibold">{amt}</span></Tooltip>;
       },
     },
     {
