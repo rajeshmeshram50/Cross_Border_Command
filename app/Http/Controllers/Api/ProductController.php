@@ -472,14 +472,29 @@ class ProductController extends Controller
             'cold_chain_temp_max'   => 'nullable|required_if_accepted:cold_chain|numeric|between:-100,100|gte:cold_chain_temp_min',
             'gst_id'                => 'nullable|integer',
 
-            'primary_image'         => 'nullable|string|max:500',
-            'primary_image_file'    => 'nullable|file|mimes:jpg,jpeg,png|max:2048',
-            'secondary_images'      => 'nullable|array',
-            'secondary_images.*'    => 'nullable|string|max:500',
-            'secondary_image_files'   => 'nullable|array|max:10',
-            'secondary_image_files.*' => 'file|mimes:jpg,jpeg,png|max:2048',
+            // Product Inventory Details (shelf life) — all optional, in days.
+            'expires_after_days'    => 'nullable|integer|min:1|max:36500',
+            'best_before_days'      => 'nullable|integer|min:0|max:36500',
+            'scrap_alert_days'      => 'nullable|integer|min:0|max:36500',
+            'send_alert_days'       => 'nullable|integer|min:0|max:36500',
+
+            // Product Images — ONE list. Each item is either an image the product
+            // already has (path) or a new upload (file); exactly one may be flagged
+            // is_primary (none flagged → the first one is primary). Order is kept.
+            'images'                => [$request->filled('id') ? 'sometimes' : 'required', 'array', 'min:1', 'max:' . Product::MAX_IMAGES],
+            'images.*'              => 'array',
+            'images.*.path'         => 'nullable|string|max:500|required_without:images.*.file',
+            'images.*.file'         => 'nullable|file|mimes:jpg,jpeg,png,webp|max:2048|required_without:images.*.path',
+            'images.*.is_primary'   => 'nullable|in:0,1,true,false',
+
             'product_attachment'      => 'nullable|string|max:500',
-            'product_attachment_file' => 'nullable|file|mimes:pdf,doc,docx,jpg,jpeg,png,gif,webp|max:10240',
+            'product_attachment_file' => 'nullable|file|mimes:pdf,doc,docx,xls,xlsx,jpg,jpeg,png,gif,webp|max:10240',
+        ], [
+            'images.required' => 'Add at least one product image.',
+            'images.min'      => 'Add at least one product image.',
+            'images.max'      => 'You can add up to ' . Product::MAX_IMAGES . ' product images.',
+            'images.*.file.mimes' => 'Product images must be PNG, JPG or WEBP.',
+            'images.*.file.max'   => 'Each product image must be 2 MB or smaller.',
         ]);
 
         if (!isset($data['id']) && empty($data['gst_id'])) {
@@ -490,6 +505,26 @@ class ProductController extends Controller
         $product = isset($data['id'])
             ? $this->applyScope(Product::query(), $request)->findOrFail($data['id'])
             : new Product();
+
+        // Shelf-life rule runs on the final values: a field not sent keeps its saved value.
+        $shelf = [];
+        foreach (['expires_after_days', 'best_before_days', 'scrap_alert_days', 'send_alert_days'] as $f) {
+            $shelf[$f] = array_key_exists($f, $data) ? $data[$f] : $product->{$f};
+        }
+        if ($shelfErrors = Product::shelfLifeErrors($shelf)) {
+            return response()->json([
+                'message' => reset($shelfErrors),
+                'errors'  => array_map(fn ($m) => [$m], $shelfErrors),
+            ], 422);
+        }
+
+        $imagePlan = null;
+        if (array_key_exists('images', $data)) {
+            $imagePlan = $this->planImages($product, $data['images']);
+            if (is_string($imagePlan)) {
+                return response()->json(['message' => $imagePlan, 'errors' => ['images' => [$imagePlan]]], 422);
+            }
+        }
         if ($product->exists) {
             $denial = $this->editDenial($request->user(), $product, 'edit');
             if ($denial) return response()->json(['message' => $denial], 403);
@@ -517,57 +552,21 @@ class ProductController extends Controller
 
         $product->fill(
             collect($data)
-                ->except(['id', 'primary_image', 'primary_image_file', 'secondary_images', 'secondary_image_files', 'product_attachment', 'product_attachment_file'])
+                ->except(['id', 'images', 'product_attachment', 'product_attachment_file'])
                 ->toArray()
         );
 
-        if ($request->hasFile('primary_image_file')) {
-            if ($product->primary_image && !str_starts_with((string) $product->primary_image, 'blob:')) {
-                Storage::disk('public')->delete($this->relativePath($product->primary_image));
+        $removedImages = [];
+        if ($imagePlan !== null) {
+            $stored = [];
+            foreach ($imagePlan['items'] as $item) {
+                $stored[] = $item['file']
+                    ? $this->storeFileWithName($item['file'], 'products/images')
+                    : $item['path'];
             }
-            $product->primary_image = $this->storeFileWithName($request->file('primary_image_file'), 'products/images');
-        } elseif ($request->has('primary_image')) {
-            $newPath = $data['primary_image'] ?: null;
-            if ($newPath !== null && str_starts_with($newPath, 'blob:')) {
-                $newPath = null;
-            }
-            if (
-                $product->primary_image && $product->primary_image !== $newPath
-                && !str_starts_with((string) $product->primary_image, 'blob:')
-            ) {
-                Storage::disk('public')->delete($this->relativePath($product->primary_image));
-            }
-            $product->primary_image = $newPath;
-        }
-
-        $hasKeptList   = $request->has('secondary_images');
-        $hasNewFiles   = $request->hasFile('secondary_image_files');
-        $forceReplace  = $request->boolean('secondary_images_replace');
-        if ($hasKeptList || $hasNewFiles || $forceReplace) {
-            $kept = ($hasKeptList || $forceReplace)
-                ? (array) ($data['secondary_images'] ?? [])
-                : (array) ($product->secondary_images ?? []);
-            $kept = array_values(array_filter(
-                $kept,
-                fn($v) => is_string($v) && $v !== '' && !str_starts_with($v, 'blob:')
-            ));
-
-            $previous = is_array($product->secondary_images) ? $product->secondary_images : [];
-            foreach ($previous as $old) {
-                if (!is_string($old) || $old === '' || str_starts_with($old, 'blob:')) continue;
-                if (!in_array($old, $kept, true)) {
-                    Storage::disk('public')->delete($this->relativePath($old));
-                }
-            }
-
-            $appended = [];
-            foreach ((array) $request->file('secondary_image_files', []) as $file) {
-                if ($file) {
-                    $appended[] = $this->storeFileWithName($file, 'products/images');
-                }
-            }
-
-            $product->secondary_images = array_values(array_merge($kept, $appended));
+            $product->primary_image    = $stored[$imagePlan['primary']];
+            $product->secondary_images = array_values(array_diff_key($stored, [$imagePlan['primary'] => true]));
+            $removedImages             = array_values(array_diff($imagePlan['previous'], $stored));
         }
 
         if ($request->hasFile('product_attachment_file')) {
@@ -593,9 +592,51 @@ class ProductController extends Controller
 
         $product->save();
 
+        // Files dropped from Product Images are removed only once the save went through.
+        foreach ($removedImages as $old) {
+            Storage::disk('public')->delete($this->relativePath($old));
+        }
+
         return response()->json(
             $this->maskProductArray($product->fresh()->toArray(), $this->departmentHiddenGroups($request))
         );
+    }
+
+    /**
+     * Resolve the submitted Product Images list against what the product has now.
+     * Returns ['items' => [['path'|'file']], 'primary' => index, 'previous' => [paths]]
+     * or an error message. A kept "path" must be one of the product's own images —
+     * a client can't point the product at (or later delete) any other stored file.
+     */
+    private function planImages(Product $product, array $images): array|string
+    {
+        $previous = array_column($product->exists ? $product->images : [], 'path');
+
+        $items   = [];
+        $primary = [];
+        foreach (array_values($images) as $i => $img) {
+            $file = $img['file'] ?? null;
+            $path = $file ? null : trim((string) ($img['path'] ?? ''));
+
+            if (!$file) {
+                if (!in_array($path, $previous, true)) {
+                    return 'Image ' . ($i + 1) . ' is not one of this product\'s images — upload it as a new file.';
+                }
+                if (in_array($path, array_column($items, 'path'), true)) {
+                    return 'Image ' . ($i + 1) . ' is listed twice.';
+                }
+            }
+            if (filter_var($img['is_primary'] ?? false, FILTER_VALIDATE_BOOLEAN)) {
+                $primary[] = $i;
+            }
+            $items[] = ['file' => $file, 'path' => $path];
+        }
+
+        if (count($primary) > 1) {
+            return 'Only one product image can be the primary image.';
+        }
+
+        return ['items' => $items, 'primary' => $primary[0] ?? 0, 'previous' => $previous];
     }
 
     private function relativePath(string $stored): string
