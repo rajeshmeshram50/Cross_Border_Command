@@ -163,7 +163,7 @@ export default function RecycleBin() {
         {card('green', I_CLOCK, next ? `${next.days} ${next.days === 1 ? 'day' : 'days'}` : '—', 'Next deletion', next ? `Deletes ${next.name}` : 'Bin is empty')}
       </div>
 
-      <CvCard pane fit>
+      <CvCard pane>
         <CvTabsRow tabs={TABS.map(t => ({ ...t, count: counts?.total[t.key as keyof BinCounts] ?? tabs[t.key] ?? null }))} active={tab} onTab={setTab}
           search={q} onSearch={setQ} placeholder="Search by credential ID, name, category or owner..." />
         <div className="rb-sub">
