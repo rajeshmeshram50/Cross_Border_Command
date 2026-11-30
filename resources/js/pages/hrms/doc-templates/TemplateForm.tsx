@@ -1452,7 +1452,7 @@ function Step2(props: {
                 style={inputStyle(false)} />
               <button type="button" onClick={() => props.removeSigner(i)} title="Remove"
                 className="tpl-sign-remove d-inline-flex align-items-center justify-content-center"
-                style={{ width: 30, height: 30, flexShrink: 0, border: 0, borderRadius: 10, background: 'linear-gradient(135deg,#f06548,#ff7a5c)', color: '#fff', cursor: 'pointer', fontSize: 15, boxShadow: '0 4px 12px rgba(240,101,72,.3), 0 1px 0 rgba(255,255,255,.4) inset' }}>
+                style={{ width: 30, height: 30, flexShrink: 0, border: 0, borderRadius: 10, background: 'linear-gradient(135deg, #a78bfa 0%, #8b5cf6 38%, #7c3aed 70%, #6d28d9 100%)', color: '#fff', cursor: 'pointer', fontSize: 15, boxShadow: '0 4px 12px rgba(124,58,237,.4), 0 1px 0 rgba(255,255,255,.4) inset, 0 -2px 6px rgba(91,33,182,.3) inset' }}>
                 <i className="ri-delete-bin-line" />
               </button>
             </div>
