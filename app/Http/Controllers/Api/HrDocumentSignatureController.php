@@ -1003,16 +1003,11 @@ class HrDocumentSignatureController extends Controller
         $safeName = htmlspecialchars($name, ENT_QUOTES);
 
         if ($imageUrl !== null && $imageUrl !== '') {
-            // Image + printed name beneath it. SignaturePad always emits an image
-            // (even typed names are rasterised), so without this the name only
-            // lived in alt text and never showed on the doc or PDF.
+            // Image only. The visible name comes from the template's {{SignerNName}}
+            // placeholder, so printing it here too would double-print the name.
             return sprintf(
-                '<span style="display:inline-block;text-align:center;vertical-align:middle;line-height:1.15;">'
-                . '<img src="%s" alt="Signature of %s" style="display:block;max-height:48px;max-width:220px;margin:0 auto;" />'
-                . '<span style="font-size:12px;color:#1f2937;white-space:nowrap;">%s</span>'
-                . '</span>',
+                '<img src="%s" alt="Signature of %s" style="display:inline-block;max-height:48px;max-width:220px;vertical-align:middle;" />',
                 htmlspecialchars($imageUrl, ENT_QUOTES),
-                $safeName,
                 $safeName,
             );
         }
