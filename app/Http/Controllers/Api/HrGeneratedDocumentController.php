@@ -422,6 +422,11 @@ class HrGeneratedDocumentController extends Controller
             'Today'          => $ownedByOperator('Today') ? '' : $today,
         ];
 
+        // Aliases seeded templates use, so they resolve instead of printing raw {{…}}.
+        $tokens['EmployeeName'] = $tokens['FullName'];
+        $tokens['EmployeeCode'] = $tokens['EmployeeNumber'];
+        $tokens['RoleType']     = $tokens['Designation'];
+
         if ($tpl && is_array($tpl->signers)) {
             foreach ($tpl->signers as $i => $s) {
                 $n = $i + 1;

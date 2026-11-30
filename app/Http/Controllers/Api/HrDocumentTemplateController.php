@@ -781,6 +781,11 @@ class HrDocumentTemplateController extends Controller
             'CompanyLogo'    => $branchLogo,
         ];
 
+        // Aliases seeded templates use, so they resolve instead of printing raw {{…}}.
+        $ctx['EmployeeName'] = $ctx['FullName'];
+        $ctx['EmployeeCode'] = $ctx['EmployeeNumber'];
+        $ctx['RoleType']     = $ctx['Designation'];
+
         foreach ($signers as $i => $s) {
             $n = $i + 1;
             $roleName = (string) ($s['role_name'] ?? '');
