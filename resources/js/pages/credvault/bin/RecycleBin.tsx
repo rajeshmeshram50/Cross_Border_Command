@@ -107,7 +107,6 @@ export default function RecycleBin() {
     } finally { setBusy(false); }
   };
 
-  const next = summary?.next_deletion as { name: string; at: string; days: number } | null | undefined;
   const card = (cls: string, ico: string, n: ReactNode, l: string, sub: string) => (
     <div className={`phx-card phx-card--${cls}`}>
       <span className="phx-card__glow" />
@@ -180,7 +179,6 @@ export default function RecycleBin() {
         {card('sky', IC.user, summary?.deleted_by_me ?? '—', 'Deleted by me', 'Moved to bin by you')}
         {card('amber', I_SOON, summary?.expiring_soon ?? '—', 'Expiring soon', 'Auto-deletes within 7 days')}
         {card('rose', I_SHIELD, summary?.critical ?? '—', 'Critical items', 'High-risk credentials in bin')}
-        {card('green', I_CLOCK, next ? `${next.days} ${next.days === 1 ? 'day' : 'days'}` : '—', 'Next deletion', next ? `Deletes ${next.name}` : 'Bin is empty')}
       </div>
 
       <CvCard pane>
