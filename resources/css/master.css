@@ -461,6 +461,18 @@
   border-bottom: 1px solid #c9ebf2;
 }
 .mp-inv .dt-table thead th.dt-sortable:hover { background: #d9f3f8; }
+/* A centred sortable header (e.g. Employees on Designations / Roles /
+   Departments) keeps its sort arrow right beside the label, the same as
+   every left-aligned header on these pages. The DataTable default (#171)
+   parks it at the cell's far edge, which left a wide gap in wide columns. */
+.mp-inv .dt-table thead th[data-align="center"] .dt-sort {
+  position: static;
+  transform: none;
+}
+.mp-inv .dt-table thead th[data-align="center"].dt-sortable .dt-th-inner {
+  padding-left: 0;
+  padding-right: 0;
+}
 
 .mp-inv .dt-table tbody td {
   padding: 12px;
