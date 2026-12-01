@@ -433,7 +433,7 @@ class ProductController extends Controller
                 'gstPercentage',
                 'qcRecords',
                 'vendorMaps',
-                'vendorMaps.vendor:id,vendor_code',
+                'vendorMaps.vendor:id,vendor_code,supplier_category',
             ])
             ->findOrFail($id);
 
@@ -735,7 +735,7 @@ class ProductController extends Controller
 
         return response()->json(
             $this->maskProductArray(
-                $product->fresh(['vendorMaps', 'vendorMaps.vendor:id,vendor_code'])->toArray(),
+                $product->fresh(['vendorMaps', 'vendorMaps.vendor:id,vendor_code,supplier_category'])->toArray(),
                 $this->departmentHiddenGroups($request)
             )
         );
@@ -923,7 +923,7 @@ class ProductController extends Controller
 
         return response()->json(
             $this->maskProductArray(
-                $product->fresh(['vendorMaps', 'vendorMaps.vendor:id,vendor_code', 'qcRecords'])->toArray(),
+                $product->fresh(['vendorMaps', 'vendorMaps.vendor:id,vendor_code,supplier_category', 'qcRecords'])->toArray(),
                 $this->departmentHiddenGroups($request)
             )
         );
@@ -949,7 +949,7 @@ class ProductController extends Controller
 
         return response()->json(
             $this->maskProductArray(
-                $product->fresh(['vendorMaps', 'vendorMaps.vendor:id,vendor_code', 'qcRecords'])->toArray(),
+                $product->fresh(['vendorMaps', 'vendorMaps.vendor:id,vendor_code,supplier_category', 'qcRecords'])->toArray(),
                 $this->departmentHiddenGroups($request)
             )
         );
@@ -1410,7 +1410,7 @@ class ProductController extends Controller
                     'segments:id',
                 ])
                 ->orderByDesc('id')
-                ->get(['id', 'vendor_code', 'company_name', 'website', 'primary_email', 'status', 'vendor_type_id', 'segment_id'])
+                ->get(['id', 'vendor_code', 'company_name', 'website', 'primary_email', 'status', 'supplier_category', 'vendor_type_id', 'segment_id'])
                 ->map(fn($v) => [
                     'id'             => $v->id,
                     'vendor_code'    => $v->vendor_code,
@@ -1418,6 +1418,7 @@ class ProductController extends Controller
                     'website'        => $v->website,
                     'primary_email'  => $v->primary_email,
                     'status'         => $v->status,
+                    'supplier_category' => $v->supplier_category,
                     'vendor_type_name' => optional($v->vendorType)->name,
                     'vendor_type_kind' => optional($v->vendorType)->kind,
                     'segment_ids'    => array_values(array_unique(array_filter(array_merge(
