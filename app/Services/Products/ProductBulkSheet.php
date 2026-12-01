@@ -9,7 +9,6 @@ use App\Models\Masters\HsnCodes;
 use App\Models\Masters\PackagingMaterial;
 use App\Models\Masters\Segments;
 use App\Models\Masters\Uom;
-use App\Models\Product;
 use App\Services\CredVault\VaultFile;
 use App\Support\MasterVisibility;
 
@@ -50,10 +49,6 @@ class ProductBulkSheet
         'cold_chain_temp_min'   => ['Min Temperature (°C)', false, null, 16, 'Required when Cold Chain = Yes. Between -100 and 100.'],
         'cold_chain_temp_max'   => ['Max Temperature (°C)', false, null, 16, 'Required when Cold Chain = Yes. Must not be below Min.'],
         'confidential_info'     => ['Confidential Info', false, null, 28, 'Internal notes — never printed. Max 2000 characters.'],
-        'expires_after_days'    => ['Expires After (Days)', false, null, 16, 'Optional. Days after stock is received.'],
-        'best_before_days'      => ['Best Before (Days)', false, null, 16, 'Optional. Days before expiry — must be less than Expires After.'],
-        'scrap_alert_days'      => ['Scrap Alert (Days)', false, null, 16, 'Optional. Days before expiry — must be less than Expires After.'],
-        'send_alert_days'       => ['Send Alert (Days)', false, null, 16, 'Optional. Days before expiry — must be less than Expires After.'],
         'base_price'            => ['Selling Price (Without GST)', false, null, 20, 'Optional. Base selling price, without GST.'],
         'gst'                   => ['GST %', true, 'gst', 10, 'Pick from the list (GST master). GST Amount and Total are calculated.'],
     ];
@@ -361,17 +356,6 @@ class ProductBulkSheet
             $m[] = 'Cold Chain must be "Yes" or "No".';
         }
 
-        // ── shelf life ──
-        $shelf = [];
-        foreach (['expires_after_days', 'best_before_days', 'scrap_alert_days', 'send_alert_days'] as $k) {
-            $val = $get($k);
-            if ($val === '') { $shelf[$k] = null; continue; }
-            if (!preg_match('/^\d+(\.0+)?$/', $val)) { $m[] = self::COLUMNS[$k][0] . ' must be a whole number of days.'; $shelf[$k] = null; continue; }
-            $shelf[$k] = (int) $val;
-        }
-        foreach (Product::shelfLifeErrors($shelf) as $msg) $m[] = $msg;
-        $a += $shelf;
-
         // ── price ──
         $price = str_replace([',', '₹', ' '], '', $get('base_price'));
         $a['base_price'] = null;
@@ -398,7 +382,6 @@ class ProductBulkSheet
                 $p->cold_chain ? 'Yes' : 'No',
                 $p->cold_chain ? $p->cold_chain_temp_min : '', $p->cold_chain ? $p->cold_chain_temp_max : '',
                 $p->confidential_info,
-                $p->expires_after_days, $p->best_before_days, $p->scrap_alert_days, $p->send_alert_days,
                 $money($p->base_price),
                 $p->gstPercentage ? self::pct($p->gstPercentage->percentage) : '',
                 $money($p->gst_amount), $money($p->total_price),
