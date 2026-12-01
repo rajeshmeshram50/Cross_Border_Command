@@ -136,12 +136,14 @@ type FilterState = {
   hazClass: string[];
   hazType: string[];
   condition: string[];
+  /** Product Owner: user ids from GET /products/owners (sent as owner[]). */
+  owner: string[];
   createdBucket: string[];
   createdCustomDays: string;
 };
 
 const EMPTY_FILTERS: FilterState = {
-  segment: [], hsn: [], hazClass: [], hazType: [], condition: [], createdBucket: [], createdCustomDays: '',
+  segment: [], hsn: [], hazClass: [], hazType: [], condition: [], owner: [], createdBucket: [], createdCustomDays: '',
 };
 
 export default function Products() {
@@ -218,6 +220,11 @@ export default function Products() {
   const [hsnOpts,     setHsnOpts]       = useState<string[]>([]);
   const [conditionOpts, setConditionOpts] = useState<string[]>([]);
   const [hazClassOpts, setHazClassOpts] = useState<string[]>([]);
+  // Product Owner options (GET /products/owners) and per-option product counts
+  // (GET /products/filter-options) — fetched whenever the drawer opens, so they stay current.
+  const [ownerOpts, setOwnerOpts] = useState<Array<{ id: string; name: string; count: number }>>([]);
+  const [ownersLoading, setOwnersLoading] = useState(true);
+  const [facetCounts, setFacetCounts] = useState<Record<string, Record<string, number>>>({});
   const [hsnDescs, setHsnDescs] = useState<Record<string, string>>({});
 
   const hsnLabel = useCallback((code: string) => {
@@ -277,6 +284,30 @@ export default function Products() {
       }
     })();
   }, []);
+
+  useEffect(() => {
+    if (!filterOpen) return;
+    let alive = true;
+    api.get<{ data?: Array<{ id: number; name: string; product_count?: number }> }>('/products/owners')
+      .then(res => { if (alive) setOwnerOpts((res.data.data ?? []).map(o => ({ id: String(o.id), name: o.name, count: Number(o.product_count ?? 0) }))); })
+      .catch(() => { /* the owner list just stays empty */ })
+      .finally(() => { if (alive) setOwnersLoading(false); });
+    api.get<{ data?: Record<string, unknown> }>('/products/filter-options')
+      .then(res => {
+        if (!alive) return;
+        const counts: Record<string, Record<string, number>> = {};
+        Object.entries(res.data.data ?? {}).forEach(([facet, list]) => {
+          if (!Array.isArray(list)) return;
+          counts[facet] = {};
+          (list as Array<{ value?: unknown; count?: unknown }>).forEach(o => {
+            if (o?.value != null) counts[facet][String(o.value)] = Number(o.count) || 0;
+          });
+        });
+        setFacetCounts(counts);
+      })
+      .catch(() => { /* options still work, just without counts */ });
+    return () => { alive = false; };
+  }, [filterOpen]);
 
   useEffect(() => {
     // However the drawer closes (outside click, Esc, ✕, Show Results), its dropdown closes too —
@@ -343,6 +374,15 @@ export default function Products() {
       });
     });
 
+    filters.owner.forEach(id => {
+      out.push({
+        id: `owner:${id}`,
+        group: 'Owner',
+        label: ownerOpts.find(o => o.id === id)?.name ?? `User ${id}`,
+        onRemove: () => toggleMulti('owner', id),
+      });
+    });
+
     filters.createdBucket.forEach(key => {
       const bucket = CREATED_BUCKETS.find(b => b.key === key);
       const days = filters.createdCustomDays.trim();
@@ -356,7 +396,7 @@ export default function Products() {
       });
     });
     return out;
-  }, [filters, hsnLabel]);
+  }, [filters, hsnLabel, ownerOpts]);
 
   const toolbarChips = useMemo<FilterChip[]>(() => {
     const out: FilterChip[] = [];
@@ -433,6 +473,7 @@ export default function Products() {
     if (filters.condition.length)    p.condition    = filters.condition;
     if (filters.hazClass.length)     p.haz_class    = filters.hazClass;
     if (filters.hazType.length)      p.haz_type     = filters.hazType;
+    if (filters.owner.length)        p.owner        = filters.owner;
     const buckets = filters.createdBucket.flatMap(key => {
       if (key !== 'custom') return [key];
       const days = parseInt(debouncedDays, 10);
@@ -837,7 +878,7 @@ export default function Products() {
 
       {importOpen && (
         <Suspense fallback={null}>
-          <ImportBulkProducts onClose={closeImport} />
+          <ImportBulkProducts onClose={closeImport} onImported={refresh} />
         </Suspense>
       )}
 
@@ -941,44 +982,50 @@ export default function Products() {
               <FxMulti
                 loading={mastersLoading}
                 label="Product Segment" placeholder="Select segment" open={openPanel === 'segment'} onToggle={() => togglePanel('segment')} onClose={() => setOpenPanel(null)}
-                options={segmentOpts.filter(o => o !== 'All Segments').map(o => ({ value: o, label: o }))}
+                options={segmentOpts.filter(o => o !== 'All Segments').map(o => ({ value: o, label: o, count: facetCounts.segment?.[o] ?? 0 }))}
                 selected={filters.segment} onToggleOpt={v => toggleMulti('segment', v)} onSet={v => setMulti('segment', v)}
                 path={<><path d="M20.59 13.41 13.42 20.58a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z" /><line x1="7" y1="7" x2="7.01" y2="7" /></>}
               />
               <FxMulti
                 loading={mastersLoading}
                 label="HSN / SAC Code" placeholder="Select hsn / sac code" open={openPanel === 'hsn'} onToggle={() => togglePanel('hsn')} onClose={() => setOpenPanel(null)}
-                options={hsnOpts.map(o => ({ value: o, label: hsnLabel(o), tip: hsnDescs[o] ? `${o} - ${hsnDescs[o]}` : undefined }))}
+                options={hsnOpts.map(o => ({ value: o, label: hsnLabel(o), tip: hsnDescs[o] ? `${o} - ${hsnDescs[o]}` : undefined, count: facetCounts.hsn?.[o] ?? 0 }))}
                 selected={filters.hsn} onToggleOpt={v => toggleMulti('hsn', v)} onSet={v => setMulti('hsn', v)}
                 path={<><line x1="4" y1="9" x2="20" y2="9" /><line x1="4" y1="15" x2="20" y2="15" /><line x1="10" y1="3" x2="8" y2="21" /><line x1="16" y1="3" x2="14" y2="21" /></>}
               />
               <FxMulti
                 loading={mastersLoading}
                 label="Haz Classification" placeholder="Select haz classification" open={openPanel === 'hazClass'} onToggle={() => togglePanel('hazClass')} onClose={() => setOpenPanel(null)}
-                options={hazClassOpts.map(o => ({ value: o, label: o }))} empty="No haz classifications available"
+                options={hazClassOpts.map(o => ({ value: o, label: o, count: facetCounts.haz_class?.[o] ?? 0 }))} empty="No haz classifications available"
                 selected={filters.hazClass} onToggleOpt={v => toggleMulti('hazClass', v)} onSet={v => setMulti('hazClass', v)}
                 path={<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />}
               />
               <FxMulti
                 loading={mastersLoading}
                 label="Product Condition" placeholder="Select condition" open={openPanel === 'condition'} onToggle={() => togglePanel('condition')} onClose={() => setOpenPanel(null)}
-                options={conditionOpts.map(o => ({ value: o, label: o }))}
+                options={conditionOpts.map(o => ({ value: o, label: o, count: facetCounts.condition?.[o] ?? 0 }))}
                 selected={filters.condition} onToggleOpt={v => toggleMulti('condition', v)} onSet={v => setMulti('condition', v)}
                 path={<><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" /><polyline points="22 4 12 14.01 9 11.01" /></>}
               />
             </div>
           </section>
 
-          <section className={`prd-fx-grp${filters.createdBucket.length ? ' is-act' : ''}`}>
+          <section className={`prd-fx-grp${filters.createdBucket.length + filters.owner.length ? ' is-act' : ''}`}>
             <FxGroupHead
-              title="Ownership & Timeline" sub="Who owns it and when it was added" count={filters.createdBucket.length}
+              title="Ownership & Timeline" sub="Who owns it and when it was added" count={filters.createdBucket.length + filters.owner.length}
               path={<><circle cx="12" cy="12" r="10" /><polyline points="12 6 12 12 16 14" /></>}
             />
             <div className="prd-fx-grid">
-              <FxFrozen label="Product Owner" path={<><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" /></>} />
+              <FxMulti
+                loading={ownersLoading}
+                label="Product Owner" placeholder="Select product owner" open={openPanel === 'owner'} onToggle={() => togglePanel('owner')} onClose={() => setOpenPanel(null)}
+                options={ownerOpts.map(o => ({ value: o.id, label: o.name, count: o.count }))} empty="No product owners yet"
+                selected={filters.owner} onToggleOpt={v => toggleMulti('owner', v)} onSet={v => setMulti('owner', v)}
+                path={<><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" /></>}
+              />
               <FxMulti
                 label="Product Creation Date" placeholder="Select creation date" open={openPanel === 'created'} onToggle={() => togglePanel('created')} onClose={() => setOpenPanel(null)}
-                options={CREATED_BUCKETS.map(b => ({ value: b.key, label: b.key === 'custom' && filters.createdCustomDays.trim() ? `Last ${filters.createdCustomDays.trim()} days` : b.label }))}
+                options={CREATED_BUCKETS.map(b => ({ value: b.key, label: b.key === 'custom' && filters.createdCustomDays.trim() ? `Last ${filters.createdCustomDays.trim()} days` : b.label, count: b.key === 'custom' ? undefined : (facetCounts.created_bucket?.[b.key] ?? 0) }))}
                 noSearch
                 selected={filters.createdBucket}
                 onToggleOpt={v => {
@@ -1085,7 +1132,7 @@ function FxFrozen(props: { label: string; path: ReactNode; wide?: boolean }) {
   );
 }
 
-type FxOpt = { value: string; label: string; tip?: string };
+type FxOpt = { value: string; label: string; tip?: string; count?: number };
 
 /* One option in an FxMulti menu. Long names are cut with "…"; the full name
    (or the option's own tip, e.g. HSN description) shows on hover. */
@@ -1102,6 +1149,7 @@ function FxOptRow(props: { opt: FxOpt; on: boolean; onToggle: () => void }) {
       <button type="button" className={`prd-fx-opt${props.on ? ' is-on' : ''}`} onClick={props.onToggle}>
         <span className="prd-fx-box">{props.on && fxSvg(<polyline points="20 6 9 17 4 12" />, 10)}</span>
         <span ref={ref} className="prd-fx-opt__t">{props.opt.label}</span>
+        {props.opt.count != null && <span className={`prd-fx-opt__n${props.opt.count ? '' : ' is-zero'}`}>{props.opt.count}</span>}
       </button>
     </Tooltip>
   );

@@ -46,10 +46,9 @@ export type VendorEntry = {
 };
 
 const HAZ_TYPES = ['Non-Haz', 'Haz'];
-const COLD_CHAIN_OPTIONS = ['No', 'Yes'];
 
-// Product Inventory Details (reference) — DESIGN ONLY for now: kept in the popup, not saved
-// (no backend field yet). Expires After counts from stock receipt; the rest count back from expiry.
+// Product Inventory Details — saved with step/core (expires_after_days, best_before_days,
+// scrap_alert_days, send_alert_days). Expires After counts from stock receipt; the rest count back from expiry.
 type ShelfKey = 'exp' | 'best' | 'scrap' | 'alert';
 const SHELF_FIELDS: Array<{ key: ShelfKey; label: string; help: string; tip: string }> = [
   { key: 'exp',   label: 'Expires After', help: 'Days after stock is received', tip: 'Number of days after the goods are received (GRN) on which the stock expires.' },
@@ -595,40 +594,28 @@ export default function AddProductModal(props: {
     else removeSecondary(primaryPreview ? i - 1 : i);
   };
 
-  // Click a thumbnail → it becomes the main image and the old main joins the rest.
-  // Saved images that change role are re-sent as FILES: on save the backend deletes
-  // the replaced primary file and any saved secondary left out of the list, so moving
-  // a stored path between the two slots would delete the image it points to.
-  const [makingMain, setMakingMain] = useState(false);
-  const makeMainImage = async (i: number) => {
-    if (!primaryPreview || i === 0 || makingMain) return;
+  // Click a thumbnail → it becomes the main image and the old main joins the rest. The images
+  // API takes one ordered list with is_primary, so saved images just swap places by path —
+  // nothing is downloaded or re-uploaded.
+  const makeMainImage = (i: number) => {
+    if (!primaryPreview || i === 0) return;
     const k = i - 1;
     const nPaths = secondaryImagePaths.length;
-    const toFile = async (url: string, path: string) => {
-      const blob = await (await fetch(url)).blob();
-      return new File([blob], path.split('/').pop() || 'image.jpg', { type: blob.type || 'image/jpeg' });
-    };
-    setMakingMain(true);
-    try {
-      const target = k < nPaths
-        ? await toFile(secondaryImageUrls[k] || resolveFileUrl(secondaryImagePaths[k]), secondaryImagePaths[k])
-        : secondaryImageFiles[k - nPaths];
-      const oldMain = primaryImageFile ?? await toFile(primaryPreview, primaryImagePath ?? 'image.jpg');
-      if (k < nPaths) {
-        setSecondaryImagePaths(prev => prev.filter((_, j) => j !== k));
-        setSecondaryImageUrls(prev => prev.filter((_, j) => j !== k));
-        setSecondaryImageFiles(prev => [oldMain, ...prev]);
-      } else {
-        setSecondaryImageFiles(prev => [oldMain, ...prev.filter((_, j) => j !== k - nPaths)]);
-      }
-      setPrimaryImageFile(target);
-      setPrimaryImagePath(null);
-      setPrimaryImageUrl(null);
-    } catch {
-      toast.error('Could not change the main image', 'Please try again.');
-    } finally {
-      setMakingMain(false);
+    let paths = secondaryImagePaths, urls = secondaryImageUrls, files = secondaryImageFiles;
+    // the old main joins the front of the rest
+    if (primaryImageFile) files = [primaryImageFile, ...files];
+    else if (primaryImagePath) { paths = [primaryImagePath, ...paths]; urls = [primaryImageUrl || resolveFileUrl(primaryImagePath), ...urls]; }
+    const shift = primaryImageFile ? 0 : 1;   // the target moved one place if the old main was put in front of it
+    if (k < nPaths) {
+      const at = k + shift;
+      setPrimaryImagePath(paths[at]); setPrimaryImageUrl(urls[at] ?? null); setPrimaryImageFile(null);
+      paths = paths.filter((_, j) => j !== at); urls = urls.filter((_, j) => j !== at);
+    } else {
+      const at = k - nPaths + (primaryImageFile ? 1 : 0);
+      setPrimaryImageFile(files[at]); setPrimaryImagePath(null); setPrimaryImageUrl(null);
+      files = files.filter((_, j) => j !== at);
     }
+    setSecondaryImagePaths(paths); setSecondaryImageUrls(urls); setSecondaryImageFiles(files);
   };
 
   const onAttachmentUpload = ([f]: File[]) => {
@@ -1041,6 +1028,7 @@ export default function AddProductModal(props: {
           uom_id?: number; hsn_id?: number; condition_id?: number;
           packaging_material_id?: number; confidential_info?: string;
           cold_chain?: boolean | null; cold_chain_temp_min?: string | number | null; cold_chain_temp_max?: string | number | null;
+          expires_after_days?: number | null; best_before_days?: number | null; scrap_alert_days?: number | null; send_alert_days?: number | null;
           primary_image?: string | null; secondary_images?: string[] | null;
           primary_image_url?: string | null; secondary_images_url?: string[] | null;
           product_attachment?: string | null; product_attachment_url?: string | null;
@@ -1072,6 +1060,8 @@ export default function AddProductModal(props: {
         setColdChain(p.cold_chain ? 'Yes' : 'No');
         setColdChainMin(p.cold_chain_temp_min != null ? String(Number(p.cold_chain_temp_min)) : '');
         setColdChainMax(p.cold_chain_temp_max != null ? String(Number(p.cold_chain_temp_max)) : '');
+        const day = (v?: number | null) => (v == null ? '' : String(v));
+        setShelf({ exp: day(p.expires_after_days), best: day(p.best_before_days), scrap: day(p.scrap_alert_days), alert: day(p.send_alert_days) });
         setPrimaryImagePath(p.primary_image ?? null);
         setPrimaryImageUrl(p.primary_image_url ?? (p.primary_image ? resolveFileUrl(p.primary_image) : null));
         setPrimaryImageFile(null);
@@ -1144,6 +1134,7 @@ export default function AddProductModal(props: {
     secondary_image_files: secondaryImageFiles.map(fileTag),
     product_attachment: prodAttachmentPath ?? '',
     product_attachment_file: fileTag(prodAttachmentFile),
+    shelf,
   });
 
   const savedCoreRef = useRef<Record<string, unknown> | null>(null);
@@ -1193,6 +1184,10 @@ export default function AddProductModal(props: {
       else if (Math.abs(lo) > TEMP_LIMIT || Math.abs(hi) > TEMP_LIMIT) errs.coldChainTemp = `Temperature must be between -${TEMP_LIMIT} and ${TEMP_LIMIT} °C`;
       else if (lo > hi) errs.coldChainTemp = 'Min temperature cannot be greater than max';
     }
+    // Product Inventory Details — same rules as the API: the three "before expiry" counts need
+    // Expires After and must be smaller than it.
+    if (!shelf.exp && (shelf.best || shelf.scrap || shelf.alert)) errs.shelf = 'Enter Expires After first — Best Before, Scrap Alert and Send Alert are counted back from it';
+    else if ((['best', 'scrap', 'alert'] as const).some(k => shelfBad(k))) errs.shelf = 'Best Before, Scrap Alert and Send Alert must be less than Expires After';
     const hasPrimary = !!primaryImageFile || !!primaryImagePath;
     const hasSecondary = secondaryImageFiles.length > 0 || secondaryImagePaths.length > 0;
     if (!hasPrimary)   errs.primaryImage   = 'Primary image is required';
@@ -1200,7 +1195,8 @@ export default function AddProductModal(props: {
     if (Object.keys(errs).length) {
       setFieldErrors(errs);
       focusFirstError();
-      toast.error('Missing required fields', 'Please fix the highlighted fields');
+      if (errs.shelf && Object.keys(errs).length === 1) toast.error('Product Inventory Details', errs.shelf);
+      else toast.error('Missing required fields', 'Please fix the highlighted fields');
       return;
     }
     setFieldErrors({});
@@ -1254,12 +1250,26 @@ export default function AddProductModal(props: {
       put('cold_chain_temp_max', coldChain === 'Yes' ? coldChainMax : '');
       if (gstToCommit) put('gst_id', Number(gstToCommit));
 
-      fd.append('primary_image', primaryImagePath ?? '');
-      if (primaryImageFile) fd.append('primary_image_file', primaryImageFile);
+      // Product Images = ONE ordered list (API: images[i][file | path], images[i][is_primary]).
+      // Main image first; saved images go back by path, new ones as files. Any saved image left
+      // out of the list is deleted by the backend, so the list is always sent in full.
+      let n = 0;
+      const addImage = (path: string | null, file: File | null, primary: boolean) => {
+        if (file) fd.append(`images[${n}][file]`, file);
+        else if (path) fd.append(`images[${n}][path]`, path);
+        else return;
+        fd.append(`images[${n}][is_primary]`, primary ? '1' : '0');
+        n++;
+      };
+      addImage(primaryImagePath, primaryImageFile, true);
+      secondaryImagePaths.forEach(p => addImage(p, null, false));
+      secondaryImageFiles.forEach(f => addImage(null, f, false));
 
-      fd.append('secondary_images_replace', '1');
-      secondaryImagePaths.forEach(p => fd.append('secondary_images[]', p));
-      secondaryImageFiles.forEach(f => fd.append('secondary_image_files[]', f));
+      // Product Inventory Details (optional days; '' clears a saved value).
+      put('expires_after_days', shelf.exp);
+      put('best_before_days', shelf.best);
+      put('scrap_alert_days', shelf.scrap);
+      put('send_alert_days', shelf.alert);
 
       fd.append('product_attachment', prodAttachmentPath ?? '');
       if (prodAttachmentFile) fd.append('product_attachment_file', prodAttachmentFile);
@@ -1615,15 +1625,17 @@ export default function AddProductModal(props: {
 
                   <div className="apm-grid-2">
                     <Field label="Product Printable Description" required icon={<i className="ri-file-text-line" />} error={fieldErrors.description}>
-                      <textarea
-                        className="apm-input apm-input-mf apm-textarea"
-                        placeholder="Enter printable description"
-                        value={description}
-                        onChange={e => handleDescriptionChange(e.target.value)}
-                        rows={3}
-                      />
-                      <div className="apm-char-count">
-                        {description.length.toLocaleString()} / {DESCRIPTION_MAX.toLocaleString()} characters
+                      <div className="apm-ta-box">
+                        <textarea
+                          className="apm-input apm-input-mf apm-textarea"
+                          placeholder="Enter printable description"
+                          value={description}
+                          onChange={e => handleDescriptionChange(e.target.value)}
+                          rows={3}
+                        />
+                        <div className="apm-char-count">
+                          {description.length.toLocaleString()} / {DESCRIPTION_MAX.toLocaleString()} characters
+                        </div>
                       </div>
                     </Field>
                     <Field label="Make / Brand / Specifications" required icon={<i className="ri-store-2-line" />} error={fieldErrors.brand}>
@@ -1658,7 +1670,6 @@ export default function AddProductModal(props: {
                       onPick={onImagesUpload}
                       onRemove={removeImage}
                       onMakeMain={makeMainImage}
-                      busy={makingMain}
                     />
                     <UploadDropzone
                       label="Product Attachment"
@@ -1693,39 +1704,43 @@ export default function AddProductModal(props: {
                               clearFieldError('hazClassId');
                             }
                           }}
-                          placeholder="Select"
+                          placeholder="Select Haz / Non Haz"
                           options={HAZ_TYPES}
                         />
                       </Field>
+                      {/* Always open, as in the Figma: picking a class marks the product Haz
+                          (switching back to Non-Haz still clears the class). */}
                       <Field
                         label="Haz Class"
                         required={hazType === 'Haz'}
-                        addNew={hazType === 'Haz'}
-                        onAdd={hazType === 'Haz' ? () => setQuickAdd('haz_class') : undefined}
-                        disabled={hazType !== 'Haz'}
+                        addNew
+                        onAdd={() => setQuickAdd('haz_class')}
                         error={fieldErrors.hazClassId}
                       >
                         <SelectInput
                           value={hazClassId}
-                          onChange={(v) => { setHazClassId(v); clearFieldError('hazClassId'); }}
-                          placeholder={hazType === 'Haz' ? 'Select' : 'Choose Haz first'}
+                          onChange={(v) => {
+                            setHazClassId(v);
+                            clearFieldError('hazClassId');
+                            if (v && hazType !== 'Haz') { setHazType('Haz'); clearFieldError('hazType'); }
+                          }}
+                          placeholder="Select Haz Class"
                           options={optHazClasses}
-                          disabled={hazType !== 'Haz'}
                         />
                       </Field>
                       <Field label="UOM" required addNew onAdd={() => setQuickAdd('uom')} error={fieldErrors.uomId}>
-                        <SelectInput value={uomId} onChange={(v) => { setUomId(v); clearFieldError('uomId'); }} placeholder="Select" options={optUoms} />
+                        <SelectInput value={uomId} onChange={(v) => { setUomId(v); clearFieldError('uomId'); }} placeholder="Select UOM" options={optUoms} />
                       </Field>
                     </div>
                     <div className="apm-grid-3">
                       <Field label="HSN / SAC Code" required addNew onAdd={() => setQuickAdd('hsn_codes')} error={fieldErrors.hsnId}>
-                        <SelectInput value={hsnId} onChange={(v) => { setHsnId(v); clearFieldError('hsnId'); }} placeholder="Select" options={optHsn} />
+                        <SelectInput value={hsnId} onChange={(v) => { setHsnId(v); clearFieldError('hsnId'); }} placeholder="Select HSN / SAC Code" options={optHsn} />
                       </Field>
                       <Field label="Condition" required addNew onAdd={() => setQuickAdd('conditions')} error={fieldErrors.conditionId}>
-                        <SelectInput value={conditionId} onChange={(v) => { setConditionId(v); clearFieldError('conditionId'); }} placeholder="Select" options={optConditions} />
+                        <SelectInput value={conditionId} onChange={(v) => { setConditionId(v); clearFieldError('conditionId'); }} placeholder="Select Condition" options={optConditions} />
                       </Field>
                       <Field label="Packaging Material" required addNew onAdd={() => setQuickAdd('packaging_material')} error={fieldErrors.packagingMaterialId}>
-                        <SelectInput value={packagingMaterialId} onChange={(v) => { setPackagingMaterialId(v); clearFieldError('packagingMaterialId'); }} placeholder="Select" options={optPackaging} />
+                        <SelectInput value={packagingMaterialId} onChange={(v) => { setPackagingMaterialId(v); clearFieldError('packagingMaterialId'); }} placeholder="Select Packaging Material" options={optPackaging} />
                       </Field>
                     </div>
                     <div className={`apm-coldchain-box${coldChain === 'Yes' ? ' is-on' : ''}`}>
@@ -1747,28 +1762,31 @@ export default function AddProductModal(props: {
                             }}
                           >
                             <span className="apm-switch-track"><span className="apm-switch-knob" /></span>
-                            <span className="apm-switch-txt">{coldChain === 'Yes' ? 'Yes — required' : 'No — not required'}</span>
+                            <span className="apm-switch-txt">{coldChain === 'Yes' ? 'Yes — cold chain required' : 'No — not required'}</span>
                           </button>
                         </Field>
                         <div className="apm-span-2">
+                          {/* Figma: the label stays normal (with *); the presets are buttons that switch
+                              Cold Chain on and fill Min / Max; only the two inputs lock while it is off. */}
                           <Field
                             label="Temperature Range"
-                            required={coldChain === 'Yes'}
-                            disabled={coldChain !== 'Yes'}
+                            required
                             error={fieldErrors.coldChainTemp}
                             labelExtra={
                               <span className="apm-temp-presets">
                                 {COLD_CHAIN_PRESETS.map(pr => (
-                                  <span key={pr.label} className="apm-temp-chip">
+                                  <button key={pr.label} type="button" disabled={coldChain !== 'Yes'}
+                                    className={`apm-temp-chip${coldChain === 'Yes' && coldChainMin === String(pr.min) && coldChainMax === String(pr.max) ? ' is-on' : ''}`}
+                                    onClick={() => { setColdChainMin(String(pr.min)); setColdChainMax(String(pr.max)); clearFieldError('coldChainTemp'); }}>
                                     <b>{pr.label}</b> {pr.min}…{pr.max}°C
-                                  </span>
+                                  </button>
                                 ))}
                               </span>
                             }
                           >
                             <div className="apm-temp-range">
                               <div className="apm-temp-input">
-                                <i className="ri-temp-cold-line apm-temp-ico" />
+                                <svg className="apm-temp-ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M14 14.76V3.5a2.5 2.5 0 0 0-5 0v11.26a4.5 4.5 0 1 0 5 0z" /></svg>
                                 <input
                                   className="apm-input apm-input-mf"
                                   type="number"
@@ -1784,7 +1802,7 @@ export default function AddProductModal(props: {
                               </div>
                               <span className="apm-temp-to">to</span>
                               <div className="apm-temp-input">
-                                <i className="ri-temp-cold-line apm-temp-ico" />
+                                <svg className="apm-temp-ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M14 14.76V3.5a2.5 2.5 0 0 0-5 0v11.26a4.5 4.5 0 1 0 5 0z" /></svg>
                                 <input
                                   className="apm-input apm-input-mf"
                                   type="number"
@@ -1803,20 +1821,24 @@ export default function AddProductModal(props: {
                         </div>
                       </div>
                       <div className="apm-coldchain-hint">
-                        Set whether this product needs cold chain and the minimum and maximum temperature it must be held at.
+                        {coldChain === 'Yes'
+                          ? 'Product must be stored and transported within this temperature range.'
+                          : 'Set whether this product needs cold chain and the minimum and maximum temperature it must be held at.'}
                       </div>
                     </div>
                     <Field label="Confidential Info" icon={<i className="ri-lock-2-line" />}>
-                      <textarea
-                        className="apm-input apm-input-mf apm-textarea"
-                        placeholder="Confidential information"
-                        value={confidential}
-                        onChange={e => handleConfidentialChange(e.target.value)}
-                        maxLength={CONFIDENTIAL_MAX}
-                        rows={4}
-                      />
-                      <div className="apm-char-count">
-                        {confidential.length.toLocaleString()} / {CONFIDENTIAL_MAX.toLocaleString()} characters
+                      <div className="apm-ta-box">
+                        <textarea
+                          className="apm-input apm-input-mf apm-textarea"
+                          placeholder="Confidential information"
+                          value={confidential}
+                          onChange={e => handleConfidentialChange(e.target.value)}
+                          maxLength={CONFIDENTIAL_MAX}
+                          rows={4}
+                        />
+                        <div className="apm-char-count">
+                          {confidential.length.toLocaleString()} / {CONFIDENTIAL_MAX.toLocaleString()} characters
+                        </div>
                       </div>
                     </Field>
                 </SectionCard>
@@ -2355,35 +2377,45 @@ export default function AddProductModal(props: {
       ), document.body)}
 
       {gstMapOpen && createPortal((
-        <div className="apm-gst-overlay" onClick={closeGstMap}>
-          <div className="apm-gst-modal" onClick={(e) => e.stopPropagation()}>
-            <div className="apm-gst-head">
-              <div className="apm-gst-head-ico">
-                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><line x1="19" y1="5" x2="5" y2="19" /><circle cx="6.5" cy="6.5" r="2.5" /><circle cx="17.5" cy="17.5" r="2.5" /></svg>
+        <div className="apm-gst-overlay apm-mgst-ov" onClick={closeGstMap}>
+          <div className="apm-mgst" role="dialog" aria-modal="true" aria-label="Map GST (%)" onClick={(e) => e.stopPropagation()}>
+            <div className="apm-mgst-hd">
+              <div className="apm-mgst-hd-ico">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><line x1="19" y1="5" x2="5" y2="19" /><circle cx="6.5" cy="6.5" r="2.5" /><circle cx="17.5" cy="17.5" r="2.5" /></svg>
               </div>
-              <div className="apm-gst-head-txt">
-                <div className="apm-gst-title">Map GST (%)</div>
-                <div className="apm-gst-sub">Select the GST percentage you want to map for this product</div>
+              <div className="apm-mgst-hd-mid">
+                <div className="apm-mgst-title">Map GST (%){headerProductCode ? ` · ${headerProductCode}` : ''}</div>
+                <div className="apm-mgst-sub">{name.trim() ? `${name.trim()} — select` : 'Select'} the GST percentage to map for this product.</div>
               </div>
-              <button className="apm-gst-close" onClick={closeGstMap} aria-label="Close">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
+              <button type="button" className="apm-mgst-x" onClick={closeGstMap} aria-label="Close">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
               </button>
             </div>
-            <div className="apm-gst-body">
-              <div className="apm-gst-label-row">
-                <span className="apm-gst-label">How much GST % do you want to map for this product?</span>
-                <Tooltip label="Add / manage GST % master">
-                  <button className="apm-gst-plus" onClick={() => setGstMasterOpen(true)}>
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
-                  </button>
-                </Tooltip>
+            <div className="apm-mgst-bd">
+              <div className="apm-mgst-card">
+                <div className="apm-mgst-sec">
+                  <span className="apm-mgst-sec-ico">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><line x1="19" y1="5" x2="5" y2="19" /><circle cx="6.5" cy="6.5" r="2.5" /><circle cx="17.5" cy="17.5" r="2.5" /></svg>
+                  </span>
+                  <b>GST Details</b>
+                  {gstRow && <span className="apm-mgst-cur">Mapped · {+gstPctNum}%</span>}
+                </div>
+                <div className="apm-mgst-f">
+                  <label className="apm-mgst-lbl">
+                    GST % <i>*</i>
+                    <Tooltip label="Add / manage GST % master">
+                      <button type="button" className="apm-mgst-plus" onClick={() => setGstMasterOpen(true)} aria-label="Add / manage GST % master">
+                        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
+                      </button>
+                    </Tooltip>
+                  </label>
+                  <GstRatePicker value={gstMapValue} onChange={setGstMapValue} options={optGstSorted} />
+                </div>
               </div>
-              <SelectInput value={gstMapValue} onChange={setGstMapValue} placeholder="Select GST %" options={optGstSorted} />
-              <div className="apm-gst-hint">Need a different rate? Use the <b>+</b> button above to add it to the GST % master.</div>
             </div>
-            <div className="apm-gst-foot">
-              <button className="apm-btn-ghost" onClick={closeGstMap}>Cancel</button>
-              <button className="apm-btn-primary" disabled={!gstMapValue || saving} onClick={async () => {
+            <div className="apm-mgst-ft">
+              <button type="button" className="apm-mgst-btn apm-mgst-btn--g" onClick={closeGstMap}>Cancel</button>
+              <button type="button" className="apm-mgst-btn apm-mgst-btn--p" disabled={!gstMapValue || saving} onClick={async () => {
                 const chosen = gstMapValue;
                 setGstId(chosen); clearFieldError('gstId');
                 const rate = optGst.find(o => o.value === chosen)?.label;
@@ -2401,7 +2433,10 @@ export default function AddProductModal(props: {
                   successToast: rate ? `GST ${rate} is mapped to this product.` : 'GST is mapped to this product.',
                 });
                 if (ok) setGstMapOpen(false);
-              }}>Map GST</button>
+              }}>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12" /></svg>
+                Map GST
+              </button>
             </div>
           </div>
         </div>
@@ -2710,6 +2745,110 @@ type OptBadge = { text: string; tone?: 'green' | 'red' | 'gray' | 'violet'; titl
 
 type Opt = string | { value: string; label: string; badges?: OptBadge[] };
 
+/** GST % picker for the Map GST popup (Figma #pfGstOv): rows show a % tile, "GST 5%" with the CGST/SGST
+ *  split, and the rate / IGST chips; the selected row is ticked. The menu is portalled and fixed under
+ *  the field so the popup's rounded clip doesn't cut it off. */
+function GstRatePicker(props: { value: string; onChange: (v: string) => void; options: MasterOpt[] }) {
+  const [open, setOpen] = useState(false);
+  const [hl, setHl] = useState(-1);
+  const [pos, setPos] = useState<{ left: number; width: number; top?: number; bottom?: number } | null>(null);
+  const trigRef = useRef<HTMLButtonElement | null>(null);
+  const panelRef = useRef<HTMLDivElement | null>(null);
+
+  const rows = useMemo(() => props.options.map(o => {
+    const n = parseFloat(String(o.extra?.percentage ?? o.label));
+    const ok = Number.isFinite(n);
+    const pct = ok ? `${n}%` : o.label;
+    const half = ok ? `${Math.round((n / 2) * 1000) / 1000}%` : '';
+    return {
+      value: o.value,
+      name: `GST ${pct}`,
+      chip: pct,
+      sub: !ok ? '' : n ? `CGST ${half} + SGST ${half}` : 'Nil rated',
+      tag: !ok ? '' : n ? `IGST ${pct}` : 'No GST charged',
+    };
+  }), [props.options]);
+  const selIdx = rows.findIndex(r => r.value === props.value);
+  const sel = selIdx >= 0 ? rows[selIdx] : null;
+
+  const place = useCallback(() => {
+    const r = trigRef.current?.getBoundingClientRect();
+    if (!r) return;
+    const want = Math.min(278, rows.length * 58 + 28);
+    const below = window.innerHeight - r.bottom - 12;
+    setPos(below >= want || below >= r.top - 12
+      ? { left: r.left, width: r.width, top: r.bottom + 6 }
+      : { left: r.left, width: r.width, bottom: window.innerHeight - r.top + 6 });
+  }, [rows.length]);
+
+  useEffect(() => {
+    if (!open) return;
+    place();
+    setHl(selIdx);
+    const onDown = (e: MouseEvent) => {
+      const t = e.target as Node;
+      if (!trigRef.current?.contains(t) && !panelRef.current?.contains(t)) setOpen(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    window.addEventListener('resize', place);
+    window.addEventListener('scroll', place, true);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      window.removeEventListener('resize', place);
+      window.removeEventListener('scroll', place, true);
+    };
+  }, [open, place, selIdx]);
+
+  useEffect(() => {
+    if (open && hl >= 0) panelRef.current?.querySelectorAll('.apm-gstp-opt')[hl]?.scrollIntoView({ block: 'nearest' });
+  }, [open, hl]);
+
+  const pick = (v: string) => { props.onChange(v); setOpen(false); trigRef.current?.focus(); };
+  const onKey = (e: KeyboardEvent) => {
+    if (!open) {
+      if (e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOpen(true); }
+      return;
+    }
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setOpen(false); }
+    else if (e.key === 'ArrowDown') { e.preventDefault(); setHl(h => Math.min(rows.length - 1, h + 1)); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); setHl(h => Math.max(0, h - 1)); }
+    else if ((e.key === 'Enter' || e.key === ' ') && hl >= 0) { e.preventDefault(); pick(rows[hl].value); }
+  };
+
+  return (
+    <>
+      <button ref={trigRef} type="button" className={`apm-gstp-trig${open ? ' is-open' : ''}`} aria-haspopup="listbox" aria-expanded={open}
+        onClick={() => setOpen(v => !v)} onKeyDown={onKey}>
+        {sel
+          ? <><span className="apm-gstp-chip">{sel.chip}</span><span className="apm-gstp-val">{sel.name}</span></>
+          : <span className="apm-gstp-ph">Select GST %</span>}
+        <i className="apm-gstp-chev" aria-hidden="true" />
+      </button>
+      {open && pos && createPortal(
+        <div ref={panelRef} className="apm-gstp-panel" role="listbox" onKeyDown={onKey}
+          style={{ left: pos.left, width: pos.width, top: pos.top, bottom: pos.bottom }}>
+          <div className="apm-gstp-list">
+            {rows.length === 0 && <div className="apm-gstp-empty">No GST rates yet — add one with the + button.</div>}
+            {rows.map((r, i) => (
+              <button key={r.value} type="button" role="option" aria-selected={r.value === props.value}
+                className={`apm-gstp-opt${r.value === props.value ? ' is-on' : ''}${i === hl ? ' is-hl' : ''}`}
+                onMouseEnter={() => setHl(i)} onClick={() => pick(r.value)}>
+                <span className="apm-gstp-av" aria-hidden="true">%</span>
+                <span className="apm-gstp-txt"><b>{r.name}</b>{r.sub && <span>{r.sub}</span>}</span>
+                <span className="apm-gstp-r"><span className="apm-gstp-chip">{r.chip}</span>{r.tag && <span className="apm-gstp-tag">{r.tag}</span>}</span>
+                <span className="apm-gstp-ck" aria-hidden="true">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12" /></svg>
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>,
+        document.body,
+      )}
+    </>
+  );
+}
+
 function SelectInput(props: {
   value: string;
   onChange: (v: string) => void;
@@ -2743,7 +2882,6 @@ function UploadDropzone(props: {
   onRemove: (index: number) => void;
   /** Images only: click a thumbnail to make it the main image. */
   onMakeMain?: (index: number) => void;
-  busy?: boolean;
   fileMode?: boolean;
   fileName?: string;
   accept?: string;
@@ -2786,7 +2924,7 @@ function UploadDropzone(props: {
               {visible.map((src, i) => (
                 <span
                   key={i}
-                  className={`apm-th${props.mainFirst && i === 0 ? ' is-main' : ''}${props.onMakeMain && !(props.mainFirst && i === 0) ? ' can-main' : ''}${props.busy ? ' is-busy' : ''}`}
+                  className={`apm-th${props.mainFirst && i === 0 ? ' is-main' : ''}${props.onMakeMain && !(props.mainFirst && i === 0) ? ' can-main' : ''}`}
                   title={props.onMakeMain && !(props.mainFirst && i === 0) ? 'Set as main image' : undefined}
                   onClick={props.onMakeMain && !(props.mainFirst && i === 0) ? (e) => { e.preventDefault(); e.stopPropagation(); props.onMakeMain!(i); } : undefined}
                 >
@@ -2887,7 +3025,7 @@ function UploadDropzone(props: {
               {props.preview.map((src, i) => (
                 <div
                   key={i}
-                  className={`apm-imgmodal-chip${props.mainFirst && i === 0 ? ' is-main' : ''}${props.onMakeMain && !(props.mainFirst && i === 0) ? ' can-main' : ''}${props.busy ? ' is-busy' : ''}`}
+                  className={`apm-imgmodal-chip${props.mainFirst && i === 0 ? ' is-main' : ''}${props.onMakeMain && !(props.mainFirst && i === 0) ? ' can-main' : ''}`}
                   title={props.onMakeMain && !(props.mainFirst && i === 0) ? 'Set as main image' : undefined}
                   onClick={props.onMakeMain && !(props.mainFirst && i === 0) ? () => props.onMakeMain!(i) : undefined}
                 >

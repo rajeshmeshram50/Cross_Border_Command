@@ -672,20 +672,25 @@
   min-width: 0;
 }
 
+/* Figma (pfc__in): white with a #e6eef3 border while Cold Chain is on, #f1f5f9 while it is off. */
 .apm-modal .apm-temp-input .apm-input {
-  padding-left: 32px !important;
-  padding-right: 34px;
+  padding: 0 34px 0 36px !important;
+  border-color: #e6eef3;
+  border-radius: 11px;
+  background: #fff;
+  box-shadow: none;
 }
+.apm-modal .apm-temp-input .apm-input:disabled { background: #f1f5f9; }
 
 .apm-temp-ico {
   position: absolute;
-  left: 11px;
+  left: 12px;
   top: 50%;
   transform: translateY(-50%);
-  font-size: 15px;
   color: #0891b2;
   pointer-events: none;
 }
+.apm-coldchain-box:not(.is-on) .apm-temp-ico { color: #94a3b8; }
 
 .apm-temp-input .apm-input:disabled+.apm-temp-unit,
 .apm-temp-input .apm-input:disabled~.apm-temp-unit {
@@ -704,10 +709,6 @@
   transition: border-color .15s, background .15s;
 }
 
-.apm-coldchain-box.is-on {
-  border-color: #a5e8f2;
-  background: #f6fdfe;
-}
 
 .apm-coldchain-hint {
   font-size: 11.5px;
@@ -851,9 +852,9 @@
   right: 12px;
   top: 50%;
   transform: translateY(-50%);
-  font-size: 12px;
-  font-weight: 600;
-  color: #94a3b8;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #64748b;
   pointer-events: none;
 }
 
@@ -884,17 +885,24 @@
   color: #45707f;
   border-radius: 999px;
   padding: 0 9px;
+  font-family: inherit;
   font-size: 10.5px;
   font-weight: 600;
   line-height: 1;
-  cursor: default;
+  cursor: pointer;
   text-transform: none;
   letter-spacing: normal;
+  transition: background .15s, border-color .15s;
 }
+/* Figma: presets are disabled (faded) until cold chain is on; the preset matching min/max is filled. */
+.apm-temp-chip:hover:not(:disabled) { background: #ecfeff; }
+.apm-temp-chip:disabled { opacity: .45; cursor: not-allowed; }
+.apm-temp-chip.is-on { background: linear-gradient(135deg, #22d3ee, #0891b2); border-color: transparent; color: #e0fbff; }
+.apm-temp-chip.is-on b { color: #fff; }
 
 .apm-temp-chip b {
-  color: inherit;
-  font-weight: 600;
+  color: #0e7490;
+  font-weight: 800;
   margin-right: 3px;
 }
 
@@ -907,6 +915,13 @@
 [data-bs-theme="dark"] .apm-temp-chip b {
   color: #67e8f9;
 }
+[data-bs-theme="dark"] .apm-temp-chip:hover:not(:disabled) { background: rgba(8, 145, 178, .16); }
+[data-bs-theme="dark"] .apm-temp-chip.is-on { background: linear-gradient(135deg, #22d3ee, #0891b2); border-color: transparent; color: #e0fbff; }
+[data-bs-theme="dark"] .apm-temp-chip.is-on b { color: #fff; }
+[data-bs-theme="dark"] .apm-modal .apm-temp-input .apm-input { background: rgba(255, 255, 255, .04); border-color: rgba(34, 211, 238, .22); }
+[data-bs-theme="dark"] .apm-modal .apm-temp-input .apm-input:disabled { background: rgba(255, 255, 255, .02); border-color: rgba(34, 211, 238, .12); }
+[data-bs-theme="dark"] .apm-temp-unit { color: #8fb1bf; }
+[data-bs-theme="dark"] .apm-coldchain-box:not(.is-on) .apm-temp-ico { color: #3d6b7a; }
 
 @media (max-width: 768px) {
 .apm-span-2 {
@@ -921,12 +936,25 @@
   min-width: 0;
 }
 
-/* Counter sits inside the text box (bottom-right), so it never pushes the next row down. */
-.apm-field:has(> .apm-char-count) { position: relative; }
+/* Counter is a footer strip inside the text box (bottom-right), painted in the box's own colour, so
+   long text scrolls under it instead of through it. It stops short of the right edge to leave the
+   scrollbar and resize handle visible, and it never pushes the next row down. */
+.apm-ta-box { position: relative; }
+.apm-ta-box .apm-textarea { display: block; scroll-padding-bottom: 26px; }
+.apm-modal .apm-ta-box .apm-textarea { padding-bottom: 26px; }
 .apm-char-count {
   position: absolute;
-  right: 12px;
-  bottom: 7px;
+  left: 1px;
+  right: 18px;
+  bottom: 1px;
+  height: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding: 0 2px 0 12px;
+  border-radius: 0 0 0 11px;
+  --apm-ta-bg: #fbfdfe;
+  background: var(--apm-ta-bg);
   font-size: 10px;
   font-weight: 600;
   line-height: 1;
@@ -934,6 +962,11 @@
   pointer-events: none;
   font-variant-numeric: tabular-nums;
 }
+/* short fade above the strip, so a half-hidden line melts away instead of showing its tips */
+.apm-char-count::before { content: ""; position: absolute; left: 0; right: 0; bottom: 100%; height: 10px; background: linear-gradient(to bottom, transparent, var(--apm-ta-bg)); }
+.apm-ta-box:has(.apm-textarea:focus) .apm-char-count { --apm-ta-bg: #fff; }
+[data-bs-theme="dark"] .apm-char-count { --apm-ta-bg: #0a161c; color: #6b8f9c; }
+[data-bs-theme="dark"] .apm-ta-box:has(.apm-textarea:focus) .apm-char-count { --apm-ta-bg: #0c1a22; }
 
 .apm-field-label {
   display: inline-flex;
@@ -1486,7 +1519,6 @@
 .apm-imgmodal-chip.can-main::after { font-size: 12px; }
 :is(.apm-th, .apm-imgmodal-chip).can-main:hover::after { opacity: 1; }
 :is(.apm-th, .apm-imgmodal-chip).can-main:hover { box-shadow: 0 0 0 2px #67e8f9; }
-:is(.apm-th, .apm-imgmodal-chip).is-busy { pointer-events: none; opacity: .7; }
 :is(.apm-th, .apm-imgmodal-chip) .apm-th-x { z-index: 2; }
 .apm-imgmodal-chip img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .apm-imgmodal-chip em {
@@ -3792,6 +3824,14 @@ body.apm-map-gate-open .supch-ov {
   font-weight: 600 !important;
 }
 
+/* Add/Edit Product fields as in the Figma (cpo-in): placeholder #94a3b8 / 500 and normal letter
+   spacing. Scoped to .apm-modal — the rules above are shared with Service's fields. */
+.apm-modal :is(.apm-input, textarea)::placeholder,
+.apm-modal .apm-master-select .master-select-placeholder { color: #94a3b8 !important; font-weight: 500 !important; }
+[data-bs-theme="dark"] .apm-modal :is(.apm-input, textarea)::placeholder,
+[data-bs-theme="dark"] .apm-modal .apm-master-select .master-select-placeholder { color: #6b8f9c !important; }
+.apm-modal :is(.apm-input, textarea, .master-select-toggle) { letter-spacing: normal; }
+
 .apm-mv-sec {
   display: flex;
   align-items: center;
@@ -4328,15 +4368,30 @@ body.apm-map-gate-open .supch-ov {
 
 /* Product popup dropdowns (shared MasterSelect, app-wide violet): teal while the popup is open.
    The menu is portalled to <body>, hence body:has(.apm-modal); Service's popup is not .apm-modal. */
+/* Figma field arrow: a 12px teal chevron (stroke 2.6), no box. Drawn as a mask in currentColor in
+   place of the shared icon-font glyph, so one colour rule themes it; it still flips when open. */
+/* Figma select: arrow 12px from the right edge, text stops 34px from it (12 + 12 arrow + 10 gap). */
+.apm-modal .apm-master-select .master-select-wrap .master-select-toggle { padding-right: 12px !important; }
+.apm-modal .apm-master-select .master-select-chev {
+  width: 12px;
+  height: 12px;
+  margin: 0 0 0 10px;
+  font-size: 0;
+  color: #0891b2;
+  background-color: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E") center / 12px 12px no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E") center / 12px 12px no-repeat;
+}
 .apm-modal .apm-master-select .master-select-wrap.show .master-select-chev { color: #0891b2; }
+.apm-modal .apm-master-select .master-select-wrap.disabled .master-select-chev { color: #94a3b8; }
 body:has(.apm-modal) .master-select-search-input:focus { border-color: #0891b2; box-shadow: 0 0 0 2px rgba(34, 211, 238, .18); }
 body:has(.apm-modal) .master-select-item:hover,
 body:has(.apm-modal) .master-select-item:focus { background: rgba(8, 145, 178, .08) !important; }
 body:has(.apm-modal) .master-select-item.active { background: rgba(8, 145, 178, .10) !important; color: #0e7490 !important; }
 body:has(.apm-modal) .master-select-check.is-on { background: #0891b2 !important; border-color: #0891b2 !important; }
 
-[data-bs-theme="dark"] .apm-modal .apm-master-select .master-select-chev { color: #6b8f9c; }
-[data-bs-theme="dark"] .apm-modal .apm-master-select .master-select-wrap.show .master-select-chev { color: #22d3ee; }
+[data-bs-theme="dark"] .apm-modal .apm-master-select :is(.master-select-wrap, .master-select-wrap.show) .master-select-chev { color: #22d3ee; }
+[data-bs-theme="dark"] .apm-modal .apm-master-select .master-select-wrap.disabled .master-select-chev { color: #3d6b7a; }
 [data-bs-theme="dark"] body:has(.apm-modal) div.master-select-menu.dropdown-menu {
   background-color: #0c1a22 !important;
   border-color: rgba(34, 211, 238, .25) !important;
@@ -4374,3 +4429,149 @@ body:has(.apm-modal) .master-select-check.is-on { background: #0891b2 !important
   font-size: 12.5px;
 }
 :is(.apm-modal, .apm-sup-modal, .apm-mv-popup, .apm-gst-overlay:not(.svs-teal)) .apm-gst-addbtn { padding-top: 0; padding-bottom: 0; }
+
+/* "+" quick-add (master Add form opened from the Product popup): same 620px width as on the Master
+   page, whose own width rule only exists while that page is mounted. Product popup only. */
+body:has(.apm-modal) .master-modal.mp-tealf .modal-dialog:not(.modal-lg):not(.modal-xl) { max-width: 620px; }
+
+/* Map GST (%) popup (Product only, .apm-mgst) - Figma #pfGstOv: 540px glass card, gradient header,
+   one "GST Details" card with a left accent bar, 40px footer buttons. */
+.apm-gst-overlay.apm-mgst-ov { padding: 20px; background: radial-gradient(1200px 600px at 50% 0%, rgba(8, 145, 178, .35), rgba(8, 47, 73, .55)); }
+.apm-mgst {
+  width: 100%; max-width: 540px; margin: auto; overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, .7); border-radius: 26px;
+  background: linear-gradient(180deg, #f4fbfd 0%, #eef7fa 100%);
+  box-shadow: 0 50px 120px -30px rgba(8, 47, 73, .7), 0 0 0 6px rgba(255, 255, 255, .12);
+  font-family: inherit; color: #0f172a;
+  animation: apmSupPop .24s cubic-bezier(.22, 1, .36, 1);
+}
+.apm-mgst-hd {
+  position: relative; overflow: hidden; display: flex; align-items: center; gap: 12px; padding: 16px 22px;
+  background: linear-gradient(120deg, #0b4f63 0%, #0e7490 38%, #0891b2 70%, #22d3ee 100%); color: #fff;
+}
+.apm-mgst-hd::before {
+  content: ""; position: absolute; inset: 0; pointer-events: none; opacity: .55;
+  background: radial-gradient(420px 160px at 88% -20%, rgba(255, 255, 255, .45), transparent 60%),
+              radial-gradient(260px 120px at 12% 140%, rgba(103, 232, 249, .45), transparent 60%);
+}
+.apm-mgst-hd::after { content: ""; position: absolute; right: -40px; top: -60px; width: 220px; height: 220px; border-radius: 50%; border: 26px solid rgba(255, 255, 255, .08); pointer-events: none; }
+.apm-mgst-hd > * { position: relative; z-index: 1; }
+.apm-mgst-hd-ico {
+  flex: 0 0 50px; width: 50px; height: 50px; border-radius: 16px; display: grid; place-items: center; color: #0891b2;
+  background: linear-gradient(145deg, #fff, #e0f7fb); box-shadow: 0 10px 24px -8px rgba(0, 0, 0, .35), inset 0 -2px 0 rgba(8, 145, 178, .15);
+}
+.apm-mgst-hd-mid { flex: 1 1 auto; min-width: 0; }
+.apm-mgst-title { font-size: 19px; font-weight: 800; line-height: 1.5; letter-spacing: -.3px; color: #fff; text-shadow: 0 1px 2px rgba(0, 0, 0, .15); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.apm-mgst-sub { margin-top: 3px; font-size: 12px; font-weight: 500; line-height: 1.35; color: rgba(255, 255, 255, .85); overflow-wrap: anywhere; }
+.apm-mgst-x {
+  flex: 0 0 40px; width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center; cursor: pointer;
+  border: 1px solid rgba(255, 255, 255, .25); background: rgba(255, 255, 255, .16); color: #fff; backdrop-filter: blur(4px);
+  transition: background .15s;
+}
+.apm-mgst-x:hover { background: rgba(255, 255, 255, .3); }
+.apm-mgst-bd { padding: 10px 18px; background: linear-gradient(180deg, #f6fdfe 0%, #fff 18%); }
+.apm-mgst-card {
+  position: relative; overflow: hidden; padding: 12px 16px 12px 20px; border-radius: 16px; background: #fff; border: 1px solid #d7eef4;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, .04), 0 10px 24px -20px rgba(8, 145, 178, .5);
+}
+.apm-mgst-card::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: linear-gradient(180deg, #22d3ee, #0891b2 55%, #0e7490); }
+.apm-mgst-sec { display: flex; align-items: center; gap: 10px; margin: 0 0 8px; padding: 0 0 8px; border-bottom: 1px solid #edf5f8; }
+.apm-mgst-sec-ico { flex: 0 0 30px; width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; color: #0891b2; background: #e0f7fb; border: 1px solid #c4ecf4; }
+.apm-mgst-sec b { font-size: 11.5px; font-weight: 800; letter-spacing: .09em; text-transform: uppercase; color: #0e7490; }
+.apm-mgst-cur { margin-left: auto; display: inline-flex; align-items: center; height: 28px; padding: 0 12px; border-radius: 999px; border: 1px solid #a5f3fc; background: #ecfeff; color: #0e7490; font-size: 11px; font-weight: 800; white-space: nowrap; }
+.apm-mgst-f { display: flex; flex-direction: column; gap: 5px; }
+.apm-mgst-lbl { display: flex; align-items: center; gap: 4px; margin: 0; font-size: 9.5px; font-weight: 800; line-height: 18px; letter-spacing: .07em; text-transform: uppercase; color: #45707f; }
+.apm-mgst-lbl i { font-style: normal; color: #e11d48; }
+.apm-mgst-plus {
+  display: inline-grid; place-items: center; width: 22px; height: 16px; margin-left: 4px; padding: 0; border: 0; border-radius: 6px; cursor: pointer; color: #fff;
+  background: linear-gradient(135deg, #22d3ee, #0891b2); box-shadow: 0 3px 8px -2px rgba(8, 145, 178, .5);
+}
+/* GST % picker (GstRatePicker) - Figma td-trig / td-panel with the rich "emp" rows. */
+.apm-gstp-trig {
+  display: flex; align-items: center; gap: 8px; width: 100%; height: 42px; padding: 0 12px 0 13px; cursor: pointer; text-align: left;
+  border: 1px solid #dfeaf0; border-radius: 12px; background: #fbfdfe; box-shadow: inset 0 1px 2px rgba(15, 23, 42, .04);
+  font-family: inherit; font-size: 12.5px; font-weight: 600; color: #0f172a; transition: border-color .15s, box-shadow .15s, background .15s;
+}
+.apm-gstp-trig:hover { border-color: #c4e3ec; background: #fff; }
+.apm-gstp-trig.is-open, .apm-gstp-trig:focus-visible { outline: none; background: #fff; border-color: #22d3ee; box-shadow: 0 0 0 4px rgba(34, 211, 238, .14), 0 6px 16px -10px rgba(8, 145, 178, .6); }
+.apm-gstp-val { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; font-weight: 700; color: #0f172a; }
+.apm-gstp-ph { flex: 1 1 auto; color: #94a3b8; font-weight: 500; }
+.apm-gstp-chip { flex: 0 0 auto; min-width: 38px; padding: 1px 7px; border-radius: 6px; border: 1px solid #cffafe; background: #ecfeff; color: #0e7490; font-size: 10.5px; font-weight: 700; line-height: 13px; text-align: center; white-space: nowrap; }
+.apm-gstp-chev {
+  flex: 0 0 12px; width: 12px; height: 12px; margin-left: auto; background-color: #0891b2; transition: transform .2s;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E") center / 12px 12px no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E") center / 12px 12px no-repeat;
+}
+.apm-gstp-trig.is-open .apm-gstp-chev { transform: rotate(180deg); }
+.apm-gstp-panel {
+  position: fixed; z-index: 1300; padding: 8px; border-radius: 16px; border: 1px solid #cfeef5; background: #fff;
+  box-shadow: 0 24px 48px -24px rgba(8, 60, 80, .45), 0 4px 12px -6px rgba(8, 145, 178, .2);
+  font-family: var(--font-sans, inherit); animation: apmGstpIn .14s ease-out;
+}
+@keyframes apmGstpIn { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+.apm-gstp-list { max-height: 260px; overflow-y: auto; padding: 4px 6px 6px; scrollbar-width: thin; scrollbar-color: #bfe3ec transparent; }
+.apm-gstp-opt {
+  display: flex; align-items: center; gap: 12px; width: 100%; min-height: 54px; margin: 0 0 2px; padding: 9px 10px; cursor: pointer; text-align: left;
+  border: 1px solid transparent; border-radius: 12px; background: transparent; font-family: inherit; color: #1e293b; transition: background .12s, border-color .12s;
+}
+.apm-gstp-opt.is-hl { background: linear-gradient(100deg, #f0fdff, #f8feff); border-color: #d7f3f8; }
+.apm-gstp-opt.is-on { background: linear-gradient(100deg, #e0f7fb, #f0fdff); border-color: #a5e6f1; }
+.apm-gstp-av {
+  flex: 0 0 36px; width: 36px; height: 36px; border-radius: 11px; display: grid; place-items: center; color: #fff; font-size: 15px; font-weight: 800; line-height: 1;
+  background: linear-gradient(140deg, #67e8f9, #0891b2 55%, #0e7490); box-shadow: 0 6px 12px -6px rgba(8, 145, 178, .7), inset 0 1px 0 rgba(255, 255, 255, .35);
+}
+.apm-gstp-txt { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.apm-gstp-txt b { font-size: 13.5px; font-weight: 700; line-height: 17px; color: #0c2c3a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.apm-gstp-txt span { font-size: 11.5px; font-weight: 500; line-height: 15px; color: #6a869c; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.apm-gstp-r { flex: 0 0 auto; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.apm-gstp-tag { padding: 1px 8px; border-radius: 99px; background: #f1f5f9; color: #45707f; font-size: 10.5px; font-weight: 600; line-height: 13px; white-space: nowrap; }
+.apm-gstp-opt.is-on .apm-gstp-tag { background: #fff; }
+.apm-gstp-ck { flex: 0 0 18px; width: 18px; height: 18px; margin-left: 4px; border-radius: 50%; display: grid; place-items: center; color: #fff; background: linear-gradient(135deg, #22d3ee, #0891b2); opacity: 0; }
+.apm-gstp-opt.is-on .apm-gstp-ck { opacity: 1; }
+.apm-gstp-empty { padding: 16px; text-align: center; font-size: 11.5px; font-weight: 600; color: #94a3b8; }
+.apm-mgst-ft { display: flex; justify-content: flex-end; gap: 10px; padding: 8px 20px; border-top: 1px solid #e3f1f5; background: linear-gradient(180deg, #fbfeff, #f1f9fb); }
+.apm-mgst-btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 40px; padding: 0 22px; border-radius: 13px; font-family: inherit; font-size: 12.5px; font-weight: 800; cursor: pointer; transition: transform .15s, box-shadow .15s, background .15s; }
+.apm-mgst-btn--g { border: 1px solid #e2e8f0; background: #fff; color: #475569; }
+.apm-mgst-btn--g:hover { background: #f8fafc; border-color: #cbd5e1; }
+.apm-mgst-btn--p { border: 0; color: #fff; background: linear-gradient(135deg, #0b4f63, #0e7490 35%, #0891b2 70%, #22d3ee); box-shadow: 0 10px 24px -6px rgba(8, 145, 178, .65), inset 0 1px 0 rgba(255, 255, 255, .25); }
+.apm-mgst-btn--p:hover:not(:disabled) { transform: translateY(-1px); }
+.apm-mgst-btn--p:disabled { opacity: .55; cursor: not-allowed; box-shadow: none; }
+@media (max-width: 575.98px) {
+  .apm-gst-overlay.apm-mgst-ov { padding: 12px; }
+  .apm-mgst { border-radius: 20px; }
+  .apm-mgst-hd { padding: 14px 16px; }
+  .apm-mgst-hd-ico { flex-basis: 42px; width: 42px; height: 42px; border-radius: 13px; }
+  .apm-mgst-title { font-size: 16.5px; }
+  .apm-mgst-bd { padding: 10px 12px; }
+  .apm-mgst-ft { padding: 8px 12px; }
+  .apm-mgst-ft .apm-mgst-btn { flex: 1 1 0; }
+}
+
+[data-bs-theme="dark"] .apm-gst-overlay.apm-mgst-ov { background: radial-gradient(1200px 600px at 50% 0%, rgba(8, 145, 178, .22), rgba(2, 10, 16, .78)); }
+[data-bs-theme="dark"] .apm-mgst { border-color: rgba(34, 211, 238, .22); background: #0e1b24; box-shadow: 0 50px 120px -30px rgba(0, 0, 0, .85), 0 0 0 6px rgba(34, 211, 238, .06); color: #e0f7fb; }
+[data-bs-theme="dark"] .apm-mgst-hd-ico { background: linear-gradient(145deg, #0e2a35, #0b3a48); color: #67e8f9; box-shadow: 0 10px 24px -8px rgba(0, 0, 0, .6), inset 0 0 0 1px rgba(34, 211, 238, .25); }
+[data-bs-theme="dark"] .apm-mgst-bd { background: #0c1a22; }
+[data-bs-theme="dark"] .apm-mgst-card { background: rgba(255, 255, 255, .03); border-color: rgba(34, 211, 238, .18); box-shadow: none; }
+[data-bs-theme="dark"] .apm-mgst-sec { border-bottom-color: rgba(34, 211, 238, .12); }
+[data-bs-theme="dark"] .apm-mgst-sec-ico { background: rgba(8, 145, 178, .16); border-color: rgba(34, 211, 238, .3); color: #67e8f9; }
+[data-bs-theme="dark"] .apm-mgst-sec b { color: #67e8f9; }
+[data-bs-theme="dark"] .apm-mgst-cur { background: rgba(8, 145, 178, .16); border-color: rgba(34, 211, 238, .35); color: #67e8f9; }
+[data-bs-theme="dark"] .apm-mgst-lbl { color: #8fb1bf; }
+[data-bs-theme="dark"] .apm-gstp-trig { background: #0a161c; border-color: #1f4655; box-shadow: none; color: #e0f7fb; }
+[data-bs-theme="dark"] .apm-gstp-trig:hover { background: #0a161c; border-color: #0b4f63; }
+[data-bs-theme="dark"] .apm-gstp-trig.is-open, [data-bs-theme="dark"] .apm-gstp-trig:focus-visible { background: #0c1a22; border-color: #22d3ee; box-shadow: 0 0 0 3px rgba(34, 211, 238, .18); }
+[data-bs-theme="dark"] .apm-gstp-val { color: #e0f7fb; }
+[data-bs-theme="dark"] .apm-gstp-ph { color: #6b8f9c; }
+[data-bs-theme="dark"] .apm-gstp-chip { background: rgba(34, 211, 238, .12); border-color: rgba(34, 211, 238, .3); color: #67e8f9; }
+[data-bs-theme="dark"] .apm-gstp-chev { background-color: #22d3ee; }
+[data-bs-theme="dark"] .apm-gstp-panel { background: #0c1a22; border-color: rgba(34, 211, 238, .25); box-shadow: 0 18px 40px -12px rgba(0, 0, 0, .7); }
+[data-bs-theme="dark"] .apm-gstp-list { scrollbar-color: rgba(34, 211, 238, .3) transparent; }
+[data-bs-theme="dark"] .apm-gstp-opt { color: #cbd5e1; }
+[data-bs-theme="dark"] .apm-gstp-opt.is-hl { background: rgba(8, 145, 178, .1); border-color: rgba(34, 211, 238, .16); }
+[data-bs-theme="dark"] .apm-gstp-opt.is-on { background: rgba(8, 145, 178, .18); border-color: rgba(34, 211, 238, .4); }
+[data-bs-theme="dark"] .apm-gstp-txt b { color: #e0f7fb; }
+[data-bs-theme="dark"] .apm-gstp-txt span { color: #8fb1bf; }
+[data-bs-theme="dark"] .apm-gstp-tag, [data-bs-theme="dark"] .apm-gstp-opt.is-on .apm-gstp-tag { background: rgba(255, 255, 255, .06); color: #8fb1bf; }
+[data-bs-theme="dark"] .apm-mgst-ft { background: rgba(255, 255, 255, .02); border-top-color: rgba(34, 211, 238, .14); }
+[data-bs-theme="dark"] .apm-mgst-btn--g { background: transparent; border-color: rgba(34, 211, 238, .25); color: #cbd5e1; }
+[data-bs-theme="dark"] .apm-mgst-btn--g:hover { background: rgba(8, 145, 178, .12); border-color: rgba(34, 211, 238, .4); }

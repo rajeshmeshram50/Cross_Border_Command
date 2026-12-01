@@ -1768,6 +1768,14 @@ button.prd-lcnt:hover:not(:disabled) { transform: translateY(-1px); }
 .prd-fx-fb { height: 40px; display: inline-flex; align-items: center; justify-content: center; gap: 5px; padding: 0 11px; border: 1px solid transparent; border-radius: 10px; font-family: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer; }
 .prd-fx-fb.is-soft { border-color: #a5f3fc; background: #ecfeff; color: #0e7490; }
 .prd-fx-fb.is-ghost { border-color: #d6eaf0; background: #fff; color: #5b7a83; }
+/* Product count of an option (GET /products/filter-options). */
+.prd-fx-opt__n { flex-shrink: 0; margin-left: auto; min-width: 22px; height: 20px; padding: 0 7px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid #bfeaf2; border-radius: 999px; background: #ecfeff; color: #0e7490; font-size: 10.5px; font-weight: 700; }
+.prd-fx-opt__n.is-zero { border-color: #e2e8f0; background: #f1f5f9; color: #94a3b8; }
+.prd-fx-opt.is-on .prd-fx-opt__n { border-color: transparent; background: #0891b2; color: #fff; }
+[data-bs-theme="dark"] .prd-fx-opt__n { border-color: rgba(34, 211, 238, .3); background: rgba(8, 145, 178, .16); color: #67e8f9; }
+[data-bs-theme="dark"] .prd-fx-opt__n.is-zero { border-color: rgba(255, 255, 255, .12); background: rgba(255, 255, 255, .04); color: #6b8f9c; }
+[data-bs-theme="dark"] .prd-fx-opt.is-on .prd-fx-opt__n { border-color: transparent; background: #0891b2; color: #fff; }
+
 /* Options still loading from the server: shimmer rows in the option list (the .prd-shim look). */
 .prd-fx-opt--shim { cursor: default; pointer-events: none; }
 .prd-fx-shim-box { flex-shrink: 0; width: 16px; height: 16px; border-radius: 5px; }

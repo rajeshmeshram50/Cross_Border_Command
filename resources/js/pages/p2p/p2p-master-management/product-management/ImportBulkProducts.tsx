@@ -1,12 +1,15 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import { createPortal } from 'react-dom';
+import api from '../../../../api';
 import { useToast } from '../../../../contexts/ToastContext';
-import { COLS, SECTION_NAME, buildTemplate, colFormat, colL, colType, saveBlob, type Col, type Lists, type Section } from './importTemplate';
+import { COLS, SECTION_NAME, colFormat, colL, colType, saveBlob, type Col, type Lists, type Section } from './importTemplate';
 import './import-bulk.css';
 
-/* Import Bulk Products (Figma "pbi" popup): Step 1 previews and downloads the Excel template,
-   Step 2 uploads the filled file for review. Still to come: reading + checking the uploaded
-   rows, the review table and the import itself. */
+/* Import Bulk Products (Figma "pbi" popup).
+   Step 1: the template preview (Figma sample data) + Download Template (GET /products/import/template,
+   built by the server from the user's own masters).
+   Step 2: upload → dry run (POST /products/import, dry_run=1) → review table of valid rows and row
+   errors + error report → Import (skip_invalid=1 when some rows have errors). */
 
 const Svg = ({ d, size = 14, w = 2.2 }: { d: string; size?: number; w?: number }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={w}
@@ -26,7 +29,6 @@ const LISTS: Lists = {
   haz: ['Non Hazardous', 'Hazardous'],
   hazClass: ['Class 1 — Explosives', 'Class 2 — Gases', 'Class 3 — Flammable Liquids', 'Class 4 — Flammable Solids', 'Class 5 — Oxidizing Substances', 'Class 6 — Toxic & Infectious', 'Class 7 — Radioactive', 'Class 8 — Corrosives', 'Class 9 — Miscellaneous'],
   uom: ['Nos', 'Box', 'Kg', 'Litre', 'Pack', 'Strip', 'Vial', 'Bag', 'Can', 'Ltr', 'Ton', 'Carton', 'Bottle', 'Tin'],
-  hsn: ['10063020', '10019990', '10059000', '09103010', '15079010', '07136000', '12010010', '09042110', '10063090', '09092110', '09093121', '15121110', '07132000', '12075010', '09083110', '10082900', '09041110', '07133100', '17011310', '12074010'],
   condition: ['New', 'Refurbished', 'Used'],
   packaging: ['Carton', 'Wooden Crate', 'Plastic', 'Thermocol', 'Bubble Wrap', 'Jute Bag', 'PP Pouch', 'HDPE Can'],
   yesno: ['No', 'Yes'],
@@ -217,20 +219,54 @@ function TemplatePreview() {
   );
 }
 
-type Props = { onClose: () => void };
+/* ── Import API (POST /products/import) ── */
+type RowError = { row: number; name: string | null; messages: string[] };
+type CheckResult = {
+  message?: string;
+  summary: { total: number; valid: number; invalid: number; imported?: number };
+  errors: RowError[];
+  preview?: Array<{ row: number; name: string | null }>;
+};
+type ImportFail = { message?: string; errors?: { file?: string[] } | RowError[]; summary?: CheckResult['summary'] };
+const SHOWN_ISSUES = 3;
+const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
+/** File-level problem from a 422 (errors.file) or a readable fallback. */
+const fileProblem = (e: unknown) => {
+  const d = (e as { response?: { data?: ImportFail } })?.response?.data;
+  const fe = d && !Array.isArray(d.errors) ? d.errors?.file?.[0] : undefined;
+  return fe || d?.message || 'The file could not be checked. Please try again.';
+};
 
-export default function ImportBulkProducts({ onClose }: Props) {
+type Props = { onClose: () => void; onImported: () => void };
+
+export default function ImportBulkProducts({ onClose, onImported }: Props) {
   const toast = useToast();
   const [downloaded, setDownloaded] = useState(false);
+  const [downloading, setDownloading] = useState(false);
   const [file, setFile] = useState<File | null>(null);
   const [fileErr, setFileErr] = useState('');
+  const [phase, setPhase] = useState<'idle' | 'checking' | 'checked' | 'importing'>('idle');
+  const [result, setResult] = useState<CheckResult | null>(null);
   const [over, setOver] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  const reqRef = useRef(0);
 
-  const download = () => {
-    saveBlob(buildTemplate(LISTS), 'Product_Bulk_Import_Template.xlsx');
-    setDownloaded(true);
-    toast.success('Template downloaded', `${COLS.length} columns with dropdowns`);
+  // The server builds the template from this user's own active masters, so a filled file passes
+  // the import (the preview above stays the Figma sample).
+  const download = async () => {
+    setDownloading(true);
+    try {
+      const res = await api.get<Blob>('/products/import/template', { responseType: 'blob' });
+      const cd = String(res.headers?.['content-disposition'] ?? '');
+      const name = /filename="?([^";]+)"?/i.exec(cd)?.[1] ?? 'Product_Import_Template.xlsx';
+      saveBlob(res.data, name);
+      setDownloaded(true);
+      toast.success('Template downloaded', `${COLS.length} columns with dropdowns from your masters`);
+    } catch {
+      toast.error('Template not downloaded', 'Please try again.');
+    } finally {
+      setDownloading(false);
+    }
   };
 
   // Page behind stays still while the popup is open (html too, or it still scrolls).
@@ -238,26 +274,93 @@ export default function ImportBulkProducts({ onClose }: Props) {
     const { documentElement: html, body } = document;
     const prev = [html.style.overflow, body.style.overflow];
     html.style.overflow = 'hidden'; body.style.overflow = 'hidden';
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && phase !== 'importing') onClose(); };
     window.addEventListener('keydown', onKey);
     return () => { html.style.overflow = prev[0]; body.style.overflow = prev[1]; window.removeEventListener('keydown', onKey); };
-  }, [onClose]);
+  }, [onClose, phase]);
+
+  /** Dry run: the server checks every row with the Add Product rules; nothing is saved. */
+  const check = async (f: File) => {
+    const req = ++reqRef.current;
+    setPhase('checking'); setResult(null); setFileErr('');
+    const fd = new FormData();
+    fd.append('file', f);
+    fd.append('dry_run', '1');
+    try {
+      const res = await api.post<CheckResult>('/products/import', fd, { headers: { 'Content-Type': 'multipart/form-data' } });
+      if (req !== reqRef.current) return;
+      setResult(res.data);
+      setPhase('checked');
+    } catch (e) {
+      if (req !== reqRef.current) return;
+      setFileErr(fileProblem(e));
+      setPhase('idle');
+    }
+  };
 
   const pick = (list: FileList | null) => {
     const f = list?.[0];
     if (!f) return;
-    setFile(f);
-    if (!/\.(xlsx|csv)$/i.test(f.name)) setFileErr(/\.xls$/i.test(f.name) ? 'Old .xls files are not supported — open it in Excel and Save As .xlsx.' : 'Only Excel (.xlsx) or CSV files are supported.');
-    else if (f.size > MAX_BYTES) setFileErr('File is larger than 5 MB.');
-    else setFileErr('');
+    setFile(f); setResult(null);
+    if (!/\.(xlsx|csv)$/i.test(f.name)) { setFileErr(/\.xls$/i.test(f.name) ? 'Old .xls files are not supported — open it in Excel and Save As .xlsx.' : 'Only Excel (.xlsx) or CSV files are supported.'); setPhase('idle'); return; }
+    if (f.size > MAX_BYTES) { setFileErr('File is larger than 5 MB.'); setPhase('idle'); return; }
+    void check(f);
   };
-  const clear = () => { setFile(null); setFileErr(''); };
+  const clear = () => { reqRef.current++; setFile(null); setFileErr(''); setResult(null); setPhase('idle'); };
   const onDrop = (e: DragEvent<HTMLDivElement>) => { e.preventDefault(); setOver(false); pick(e.dataTransfer.files); };
 
-  const status = !file ? { cls: '', txt: 'Awaiting file' } : fileErr ? { cls: ' ibp-st--bad', txt: 'File not accepted' } : { cls: ' ibp-st--cur', txt: 'File ready' };
+  const errorReport = () => {
+    if (!result) return;
+    const q = (v: unknown) => { const s = String(v ?? ''); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+    const lines = ['Row,Product Name,Errors', ...result.errors.map(r => [r.row, r.name ?? '', r.messages.join('; ')].map(q).join(','))];
+    saveBlob(new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv' }), 'Product_Import_Errors.csv');
+  };
+
+  /** Import: the valid rows are saved (rows with errors skipped and reported). */
+  const importNow = async () => {
+    if (!file || !result?.summary.valid) return;
+    setPhase('importing');
+    const fd = new FormData();
+    fd.append('file', file);
+    if (result.summary.invalid) fd.append('skip_invalid', '1');
+    try {
+      const res = await api.post<CheckResult>('/products/import', fd, { headers: { 'Content-Type': 'multipart/form-data' } });
+      const n = res.data.summary?.imported ?? result.summary.valid;
+      toast.success(`${plural(n, 'product')} imported`, 'Listed under Zero Supplier Products until suppliers are mapped.');
+      onImported();
+      onClose();
+    } catch (e) {
+      // Rows changed between the check and the import (e.g. a name taken meanwhile): show the
+      // server's current view of the file.
+      const d = (e as { response?: { data?: ImportFail } })?.response?.data;
+      if (d && Array.isArray(d.errors) && d.summary) { setResult({ summary: d.summary, errors: d.errors, message: d.message }); setPhase('checked'); }
+      else { setFileErr(fileProblem(e)); setPhase('idle'); }
+      toast.error('Nothing imported', d?.message ?? 'Please try again.');
+    }
+  };
+
+  const valid = result?.summary.valid ?? 0;
+  const invalid = result?.summary.invalid ?? 0;
+  const rows = useMemo(() => {
+    if (!result) return [];
+    const bad = result.errors.map(r => ({ row: r.row, name: r.name, issues: r.messages }));
+    const good = (result.preview ?? []).map(r => ({ row: r.row, name: r.name, issues: [] as string[] }));
+    return [...bad, ...good].sort((a, b) => a.row - b.row);
+  }, [result]);
+
+  const status = phase === 'checking' ? { cls: ' ibp-st--cur', txt: 'Checking file…' }
+    : phase === 'importing' ? { cls: ' ibp-st--cur', txt: 'Importing…' }
+    : fileErr ? { cls: ' ibp-st--bad', txt: 'File not accepted' }
+    : result ? { cls: !valid ? ' ibp-st--bad' : invalid ? ' ibp-st--warn' : ' ibp-st--ok', txt: `${valid} ready${invalid ? ` · ${invalid} skipped` : ''}` }
+    : { cls: '', txt: 'Awaiting file' };
+  const fileLine = phase === 'checking' ? 'checking every row…'
+    : fileErr ? fileErr
+    : result ? (invalid ? `${plural(invalid, 'row')} with errors will be skipped — fix them in the file and upload again, or import the ${plural(valid, 'valid row')} now.` : `All ${plural(valid, 'row')} are valid and ready to import.`)
+    : '';
+  const busy = phase === 'checking' || phase === 'importing';
 
   return createPortal(
-    <div className="ibp-ov" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="ibp-ov" onMouseDown={e => { if (e.target === e.currentTarget && phase !== 'importing') onClose(); }}>
       <div className="ibp-modal" role="dialog" aria-modal="true" aria-labelledby="ibp-title">
         <div className="ibp-hd">
           <div className="ibp-hd__ico"><Svg d={UP} size={22} /></div>
@@ -265,7 +368,7 @@ export default function ImportBulkProducts({ onClose }: Props) {
             <div className="ibp-hd__t" id="ibp-title">Import Bulk Products</div>
             <div className="ibp-hd__s">Create many products at once from the Excel template — imported products start as Zero Supplier (Inactive) until suppliers are mapped.</div>
           </div>
-          <button type="button" className="ibp-hd__x" onClick={onClose} aria-label="Close"><Svg d={X} size={15} /></button>
+          <button type="button" className="ibp-hd__x" onClick={onClose} disabled={phase === 'importing'} aria-label="Close"><Svg d={X} size={15} /></button>
         </div>
 
         <div className="ibp-bd">
@@ -278,7 +381,9 @@ export default function ImportBulkProducts({ onClose }: Props) {
                 <small>Download the template, fill one product per row following the columns below, then upload it in Step 2</small>
               </div>
               <span className={`ibp-st ${downloaded ? 'ibp-st--ok' : 'ibp-st--cur'}`}><i />{downloaded ? 'Downloaded' : 'Start here'}</span>
-              <button type="button" className="ibp-tpl" onClick={download}><Svg d={DL} />Download Template</button>
+              <button type="button" className="ibp-tpl" onClick={download} disabled={downloading} aria-busy={downloading}>
+                <Svg d={DL} />{downloading ? 'Downloading…' : 'Download Template'}
+              </button>
             </div>
             <TemplatePreview />
           </div>
@@ -295,13 +400,16 @@ export default function ImportBulkProducts({ onClose }: Props) {
             </div>
             <input ref={fileRef} type="file" accept=".xlsx,.csv" hidden onChange={e => { pick(e.target.files); e.target.value = ''; }} />
             {file ? (
-              <div className={`ibp-drop has-file${fileErr ? ' is-bad' : ''}`}>
-                <span className="ibp-fic"><Svg d={XLS} size={20} /></span>
+              <div className={`ibp-drop has-file${fileErr || (result && !valid) ? ' is-bad' : result ? ' is-ok' : ''}`} aria-busy={busy || undefined}>
+                <span className="ibp-fic">{busy ? <span className="ibp-spin" /> : <Svg d={XLS} size={20} />}</span>
                 <div className="ibp-fx">
                   <b>{file.name}</b>
-                  <small>{(file.size / 1024).toFixed(1)} KB{fileErr ? ` · ${fileErr}` : ''}</small>
+                  <small>{(file.size / 1024).toFixed(1)} KB{fileLine ? ` · ${fileLine}` : ''}</small>
                 </div>
-                <button type="button" className="ibp-rm" title="Remove file" aria-label="Remove file" onClick={clear}><Svg d={X} /></button>
+                {result && invalid > 0 && (
+                  <button type="button" className="ibp-errdl" onClick={errorReport}><Svg d={DL} size={13} />Download Error Report</button>
+                )}
+                <button type="button" className="ibp-rm" title="Remove file" aria-label="Remove file" onClick={clear} disabled={phase === 'importing'}><Svg d={X} /></button>
               </div>
             ) : (
               <div className={`ibp-drop${over ? ' is-over' : ''}`} role="button" tabIndex={0}
@@ -313,14 +421,46 @@ export default function ImportBulkProducts({ onClose }: Props) {
                 <div className="ibp-ds">Excel (.xlsx) or CSV · up to 5 MB · up to 500 products</div>
               </div>
             )}
+
+            {result && rows.length > 0 && (
+              <div className="ibp-tw">
+                <table className="ibp-rtbl">
+                  <colgroup><col style={{ width: 84 }} /><col /><col style={{ width: '46%' }} /></colgroup>
+                  <thead><tr><th className="c">Row</th><th>Product</th><th>Status</th></tr></thead>
+                  <tbody>
+                    {rows.map(r => (
+                      <tr key={r.row} className={r.issues.length ? 'is-bad' : undefined}>
+                        <td className="c"><span className="ibp-sr">{r.row}</span></td>
+                        <td><b title={r.name ?? undefined}>{r.name || '—'}</b></td>
+                        <td>
+                          {r.issues.length ? (
+                            <div className="ibp-iss">
+                              <span className="ibp-pill ibp-pill--bad"><i />{plural(r.issues.length, 'issue')}</span>
+                              <ul>
+                                {r.issues.slice(0, SHOWN_ISSUES).map((m, i) => <li key={i}>{m}</li>)}
+                                {r.issues.length > SHOWN_ISSUES && (
+                                  <li className="more" title={r.issues.slice(SHOWN_ISSUES).join(' · ')}>+{r.issues.length - SHOWN_ISSUES} more — see error report</li>
+                                )}
+                              </ul>
+                            </div>
+                          ) : <span className="ibp-pill ibp-pill--ok"><i />Valid</span>}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         </div>
 
         <div className="ibp-ft">
           <span className="ibp-ft__note"><Svg d={INFO} size={13} />Columns marked <b className="ibp-chip">*</b> are required</span>
           <div className="ibp-ft__b">
-            <button type="button" className="ibp-btn ibp-btn--g" onClick={onClose}>Cancel</button>
-            <button type="button" className="ibp-btn ibp-btn--p" disabled><Svg d={UP} /><span>Import Products</span></button>
+            <button type="button" className="ibp-btn ibp-btn--g" onClick={onClose} disabled={phase === 'importing'}>Cancel</button>
+            <button type="button" className="ibp-btn ibp-btn--p" disabled={!valid || busy || !!fileErr} onClick={importNow} aria-busy={phase === 'importing'}>
+              <Svg d={UP} /><span>{phase === 'importing' ? 'Importing…' : valid ? `Import ${plural(valid, 'Product')}` : 'Import Products'}</span>
+            </button>
           </div>
         </div>
       </div>
