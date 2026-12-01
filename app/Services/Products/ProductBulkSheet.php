@@ -166,10 +166,16 @@ class ProductBulkSheet
         $instructions[] = ['General', '', 'Images and attachments are not imported — add them from Edit Product after the import.'];
         $instructions[] = ['General', '', 'Dropdown values come from your masters at the time this template was downloaded. Download a fresh template after adding master values.'];
 
+        // HSN / SAC codes carry leading zeros (e.g. 08062000); force those columns
+        // to text so Google Sheets doesn't coerce them to numbers — otherwise the
+        // dropdown value stops matching the HSN master and entry is rejected.
+        $hsnCol = array_search('hsn', $keys, true);
+        $hsnListCol = array_search('hsn', $listKeys, true);
+
         return VaultFile::xlsx([
-            ['name' => 'Products', 'rows' => [$headers], 'head' => true, 'freeze' => true, 'widths' => $widths, 'validations' => $validations],
+            ['name' => 'Products', 'rows' => [$headers], 'head' => true, 'freeze' => true, 'widths' => $widths, 'validations' => $validations, 'text_cols' => $hsnCol !== false ? [$hsnCol] : []],
             ['name' => 'Instructions', 'rows' => $instructions, 'head' => true, 'widths' => [30, 10, 90]],
-            ['name' => 'Lists', 'rows' => $listRows, 'head' => true, 'hidden' => true],
+            ['name' => 'Lists', 'rows' => $listRows, 'head' => true, 'hidden' => true, 'text_cols' => $hsnListCol !== false ? [$hsnListCol] : []],
         ]);
     }
 

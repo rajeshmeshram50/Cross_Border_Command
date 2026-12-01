@@ -237,7 +237,10 @@ class VaultFile
     public static function xlsx(array $sheets): string
     {
         $esc  = fn ($v) => htmlspecialchars((string) $v, ENT_XML1 | ENT_QUOTES, 'UTF-8');
-        $cell = fn ($v, bool $head) => '<c t="inlineStr"' . ($head ? ' s="1"' : '') . '><is><t xml:space="preserve">' . $esc($v) . '</t></is></c>';
+        // s="2" = text number format (@), so leading-zero codes (e.g. HSN
+        // 08062000) aren't coerced to numbers on import into Google Sheets.
+        $cell = fn ($v, bool $head, bool $text = false) => '<c t="inlineStr"'
+            . ($head ? ' s="1"' : ($text ? ' s="2"' : '')) . '><is><t xml:space="preserve">' . $esc($v) . '</t></is></c>';
         $ns   = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
         $rel  = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 
@@ -245,12 +248,23 @@ class VaultFile
         $over = $sheetTags = $rels = '';
         foreach (array_values($sheets) as $i => $s) {
             $n = $i + 1;
+            $textCols = array_flip($s['text_cols'] ?? []);   // 0-based column indexes forced to text
             $xmlRows = '';
             foreach ($s['rows'] as $ri => $row) {
-                $xmlRows .= '<row>' . implode('', array_map(fn ($v) => $cell($v, $ri === 0 && !empty($s['head'])), $row)) . '</row>';
+                $head = $ri === 0 && !empty($s['head']);
+                $cells = '';
+                foreach (array_values($row) as $ci => $v) {
+                    $cells .= $cell($v, $head, isset($textCols[$ci]));
+                }
+                $xmlRows .= '<row>' . $cells . '</row>';
             }
+            // A text column also styles its (empty) cells so user-typed / dropdown
+            // values stay text — the <col style> carries the format down the column.
             $cols = !empty($s['widths'])
-                ? '<cols>' . implode('', array_map(fn ($w, $ci) => '<col min="' . ($ci + 1) . '" max="' . ($ci + 1) . '" width="' . $w . '" customWidth="1"/>', $s['widths'], array_keys($s['widths']))) . '</cols>'
+                ? '<cols>' . implode('', array_map(
+                    fn ($w, $ci) => '<col min="' . ($ci + 1) . '" max="' . ($ci + 1) . '" width="' . $w . '" customWidth="1"'
+                        . (isset($textCols[$ci]) ? ' style="2"' : '') . '/>',
+                    $s['widths'], array_keys($s['widths']))) . '</cols>'
                 : '';
             $view = !empty($s['freeze']) ? '<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>' : '';
             // Optional in-cell dropdowns: [['sqref' => 'C2:C501', 'formula' => 'Lists!$A$2:$A$20', 'prompt' => '...'], ...]
@@ -277,7 +291,7 @@ class VaultFile
             '_rels/.rels' => '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="' . $rel . '/officeDocument" Target="xl/workbook.xml"/></Relationships>',
             'xl/workbook.xml' => '<?xml version="1.0" encoding="UTF-8"?><workbook xmlns="' . $ns . '" xmlns:r="' . $rel . '"><sheets>' . $sheetTags . '</sheets></workbook>',
             'xl/_rels/workbook.xml.rels' => '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' . $rels . '<Relationship Id="rId' . $styleId . '" Type="' . $rel . '/styles" Target="styles.xml"/></Relationships>',
-            'xl/styles.xml' => '<?xml version="1.0" encoding="UTF-8"?><styleSheet xmlns="' . $ns . '"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF0E7490"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="2"><xf/><xf fontId="1" fillId="2" applyFont="1" applyFill="1"/></cellXfs></styleSheet>',
+            'xl/styles.xml' => '<?xml version="1.0" encoding="UTF-8"?><styleSheet xmlns="' . $ns . '"><numFmts count="1"><numFmt numFmtId="164" formatCode="@"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF0E7490"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="3"><xf/><xf fontId="1" fillId="2" applyFont="1" applyFill="1"/><xf numFmtId="164" applyNumberFormat="1"/></cellXfs></styleSheet>',
         ];
 
         return self::zip($parts);
