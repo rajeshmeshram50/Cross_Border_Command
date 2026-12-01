@@ -1,0 +1,112 @@
+{
+  "info": {
+    "name": "P2P · Service Filters (NEW flow)",
+    "description": "Focused collection for the NEW service list filter flow.\n\n⭐ NEW API: GET /api/p2p/services/filter-options — facets + counts for the filter drawer.\nAlso: GET /api/p2p/services with the new multi-select filter params.\n\nRun '0. Login' first (sets {{token}}), then the starred request.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{token}}", "type": "string" }] },
+  "variable": [
+    { "key": "base_url", "value": "http://127.0.0.1:8000/api" },
+    { "key": "email", "value": "" },
+    { "key": "password", "value": "CHANGE_ME" },
+    { "key": "token", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "0. Login (sets {{token}})",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('login 200', () => pm.response.code === 200);",
+              "let j = {}; try { j = pm.response.json(); } catch (e) {}",
+              "const t = j.token || (j.data && (j.data.token || j.data.access_token)) || j.access_token;",
+              "if (t) { pm.collectionVariables.set('token', t); console.log('token set'); }",
+              "else { console.log('No token field found in login response — set {{token}} manually.'); }"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "auth": { "type": "noauth" },
+        "method": "POST",
+        "header": [
+          { "key": "Accept", "value": "application/json" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{email}}\",\n  \"password\": \"{{password}}\"\n}" },
+        "url": { "raw": "{{base_url}}/login", "host": ["{{base_url}}"], "path": ["login"] }
+      }
+    },
+    {
+      "name": "⭐ NEW — GET /p2p/services/filter-options",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200', () => pm.response.code === 200);",
+              "const d = pm.response.json().data || {};",
+              "pm.test('has facet groups', () => ['category','segment','regulatory_type','hsn','condition','uom','department','gst','provider_brand','delivery_type','billing_frequency','suppliers','created','quick','total'].every(k => k in d));",
+              "console.log('total services:', d.total);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Accept", "value": "application/json" }],
+        "url": {
+          "raw": "{{base_url}}/p2p/services/filter-options?service_type=other_operational",
+          "host": ["{{base_url}}"],
+          "path": ["p2p", "services", "filter-options"],
+          "query": [
+            { "key": "service_type", "value": "other_operational", "description": "Optional. EXACT values: self_consumable | soft_digital | other_operational. Scopes facet counts to this tab. Omit for all types.", "disabled": false },
+            { "key": "classification", "value": "professional", "description": "Optional sub-type within the tab (self: trackable/consumable; other: professional/utility/facility/maintenance/outsourcing).", "disabled": true }
+          ]
+        },
+        "description": "NEW endpoint. Returns, per facet, options with counts for the filter drawer:\n\n- category, segment, regulatory_type (High/Low), hsn, condition, uom, department, gst (as id+label+count)\n- provider_brand, delivery_type, billing_frequency (string facets)\n- suppliers: buckets none / 1–2 / 3+\n- created: Last 7 / 8–30 / 31–90 / Older than 90\n- quick: no_supplier_mapped / added_this_week / well_covered / high_regulatory\n- total\n\nNote: no TDS facet yet (no tds column on services)."
+      }
+    },
+    {
+      "name": "GET /p2p/services (apply NEW filters)",
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Accept", "value": "application/json" }],
+        "url": {
+          "raw": "{{base_url}}/p2p/services?service_type=other_operational&per_page=10",
+          "host": ["{{base_url}}"],
+          "path": ["p2p", "services"],
+          "query": [
+            { "key": "service_type", "value": "other_operational", "description": "self_consumable | soft_digital | other_operational" },
+            { "key": "classification", "value": "professional", "disabled": true },
+            { "key": "per_page", "value": "10" },
+            { "key": "q", "value": "", "description": "free-text search", "disabled": true },
+            { "key": "status", "value": "active", "description": "draft | active | inactive", "disabled": true },
+            { "key": "category_id[]", "value": "1", "description": "multi-select, repeat for more", "disabled": true },
+            { "key": "segment_id[]", "value": "2", "disabled": true },
+            { "key": "regulatory[]", "value": "High", "description": "High | Low", "disabled": true },
+            { "key": "hsn_id[]", "value": "1", "disabled": true },
+            { "key": "condition_id[]", "value": "1", "disabled": true },
+            { "key": "uom_id[]", "value": "1", "disabled": true },
+            { "key": "department_id[]", "value": "1", "disabled": true },
+            { "key": "gst_id[]", "value": "8", "disabled": true },
+            { "key": "delivery_type[]", "value": "API", "disabled": true },
+            { "key": "billing_frequency[]", "value": "Monthly", "disabled": true },
+            { "key": "provider_brand[]", "value": "", "disabled": true },
+            { "key": "suppliers[]", "value": "3+", "description": "none | 1-2 | 3+ (repeat for more)", "disabled": true },
+            { "key": "created[]", "value": "last7", "description": "last7 | 8-30 | 31-90 | older", "disabled": true },
+            { "key": "no_supplier_mapped", "value": "1", "description": "quick filter", "disabled": true },
+            { "key": "added_this_week", "value": "1", "disabled": true },
+            { "key": "well_covered", "value": "1", "disabled": true },
+            { "key": "high_regulatory", "value": "1", "disabled": true }
+          ]
+        },
+        "description": "Service list with the NEW multi-select filter params (enable any query row to test). Response includes data[], meta/pagination, and counts (tab/sub-tab)."
+      }
+    }
+  ]
+}
