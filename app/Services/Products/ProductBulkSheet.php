@@ -166,10 +166,19 @@ class ProductBulkSheet
         $instructions[] = ['General', '', 'Images and attachments are not imported — add them from Edit Product after the import.'];
         $instructions[] = ['General', '', 'Dropdown values come from your masters at the time this template was downloaded. Download a fresh template after adding master values.'];
 
+        // HSN / SAC codes carry leading zeros (e.g. 08062000); force those columns
+        // to text so Google Sheets doesn't coerce them to numbers — otherwise the
+        // dropdown value stops matching the HSN master and entry is rejected.
+        // GST % values ("18", "0.25") get the same treatment: as numbers they no
+        // longer match the text list, so Sheets rejects every pick from the dropdown.
+        $textKeys = ['hsn', 'gst'];
+        $textCols = array_values(array_filter(array_map(fn ($k) => array_search($k, $keys, true), $textKeys), fn ($i) => $i !== false));
+        $textListCols = array_values(array_filter(array_map(fn ($k) => array_search($k, $listKeys, true), $textKeys), fn ($i) => $i !== false));
+
         return VaultFile::xlsx([
-            ['name' => 'Products', 'rows' => [$headers], 'head' => true, 'freeze' => true, 'widths' => $widths, 'validations' => $validations],
+            ['name' => 'Products', 'rows' => [$headers], 'head' => true, 'freeze' => true, 'widths' => $widths, 'validations' => $validations, 'text_cols' => $textCols],
             ['name' => 'Instructions', 'rows' => $instructions, 'head' => true, 'widths' => [30, 10, 90]],
-            ['name' => 'Lists', 'rows' => $listRows, 'head' => true, 'hidden' => true],
+            ['name' => 'Lists', 'rows' => $listRows, 'head' => true, 'hidden' => true, 'text_cols' => $textListCols],
         ]);
     }
 

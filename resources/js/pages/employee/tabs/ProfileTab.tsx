@@ -25,6 +25,17 @@ export default function ProfileTab() {
    * still authorises, so this is a UI removal, not a loosening. */
   const canChangePassword = isOwnProfile;
 
+  /* KYC tiles mirror actual uploads (empDetail.kyc_documents), not a fixed
+     3/3. Falls back to photo_url for the passport photo when the flag map
+     is absent (older payloads). */
+  const kyc = empDetail?.kyc_documents ?? {};
+  const kycDocs = [
+    { label: 'Aadhaar Card',   uploaded: !!kyc.aadhaar },
+    { label: 'PAN Card',       uploaded: !!kyc.pan },
+    { label: 'Passport Photo', uploaded: !!(kyc.photo ?? empDetail?.photo_url) },
+  ];
+  const kycUploaded = kycDocs.filter(d => d.uploaded).length;
+
   /* QA #189 — skeleton while the profile is being fetched.
      Only the Personal Information block shimmered before; every other section
      rendered its real card with an em dash in each field, so a loading page
@@ -467,16 +478,12 @@ export default function ProfileTab() {
                     </span>
                     <h6 className="mb-0 fw-bold ep-sec-head">KYC Documents</h6>
                   </div>
-                  <span className="badge rounded-pill fw-semibold px-2 py-1 pft-kyc-badge">3 / 3</span>
+                  <span className="badge rounded-pill fw-semibold px-2 py-1 pft-kyc-badge">{kycUploaded} / {kycDocs.length}</span>
                 </div>
                 <div className="px-3 py-3 flex-grow-1">
                   <Row className="g-2">
-                    {[
-                      { label: 'Aadhaar Card',   status: 'Uploaded' },
-                      { label: 'PAN Card',       status: 'Uploaded' },
-                      { label: 'Passport Photo', status: 'Uploaded' },
-                    ].map(d => {
-                      const uploaded = d.status === 'Uploaded';
+                    {kycDocs.map(d => {
+                      const uploaded = d.uploaded;
                       return (
                         <Col xs={4} key={d.label}>
                           <div
@@ -495,7 +502,7 @@ export default function ProfileTab() {
                             </span>
                             <div className="pft-kyc-doc-label">{d.label}</div>
                             <span className="d-inline-flex align-items-center fw-semibold pft-kyc-status-pill">
-                              {d.status}
+                              {uploaded ? 'Uploaded' : 'Not uploaded'}
                             </span>
                           </div>
                         </Col>
