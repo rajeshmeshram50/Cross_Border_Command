@@ -414,7 +414,12 @@ export default function ProductView(props: { productId?: number; onClose?: () =>
   const money = (v: string | number | null | undefined) =>
     v == null || v === '' ? '—' : `₹${Number(v).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
 
-  const subLine = [product.generic_name, segmentName !== '—' ? segmentName : '', hsnCode !== '—' ? `HSN ${hsnCode}` : ''].filter(Boolean).join(' · ');
+  // Header sub line: generic name and segment are cut at 40 characters; the full line shows in a tooltip.
+  const SUB_MAX = 40;
+  const cut40 = (s: string) => (s.length > SUB_MAX ? `${s.slice(0, SUB_MAX).trimEnd()}…` : s);
+  const subParts = [String(product.generic_name ?? '').trim(), segmentName !== '—' ? segmentName.trim() : '', hsnCode !== '—' ? `HSN ${hsnCode}` : ''].filter(Boolean);
+  const subFull = subParts.join(' · ');
+  const subLine = subParts.map((p, i) => (i < 2 ? cut40(p) : p)).join(' · ');
   const canAct = !props.preview && !props.readOnly;
 
   const spec: { k: string; v: string; ico: ReactNode; tone?: 'mono' | 'ok' | 'na' | 'warn' }[] = [
@@ -440,7 +445,9 @@ export default function ProductView(props: { productId?: number; onClose?: () =>
             <Tooltip label={`${code} | ${product.name}`} position="bottom">
               <div className="pvx-strip__title">{code} <span className="pvx-strip__sep">|</span> {product.name}</div>
             </Tooltip>
-            {subLine && <div className="pvx-strip__sub">{subLine}</div>}
+            {subLine && (subLine !== subFull
+              ? <Tooltip label={subFull} position="bottom" maxWidth={420}><div className="pvx-strip__sub">{subLine}</div></Tooltip>
+              : <div className="pvx-strip__sub">{subLine}</div>)}
           </div>
         </div>
         <div className="pvx-strip__acts">

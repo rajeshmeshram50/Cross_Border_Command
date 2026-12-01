@@ -130,19 +130,27 @@
 
 .prd-scope-tab.is-on .prd-scope-sub { opacity: .85; }
 
+/* Count: rounded pill - light cyan fill, cyan ring, bold teal number (same look on both tabs). */
 .prd-scope-cnt {
-  min-width: 18px;
-  padding: 1px 7px;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-width: 24px;
+  height: 17px;
+  padding: 0 6px;
   border-radius: 999px;
-  border: 1px solid #bdf0f7;
-  background: #e0fbff;
+  border: 1.5px solid #67e8f9;
+  background: #dcfafe;
   color: #0e7490;
-  font-size: 9.5px;
+  font-size: 10px;
   font-weight: 800;
-  text-align: center;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
 }
 
-.prd-scope-tab.is-on .prd-scope-cnt { color: #fff; background: rgba(255, 255, 255, .25); border-color: rgba(255, 255, 255, .4); }
+.prd-scope-tab.is-on .prd-scope-cnt { color: #0e7490; background: #dcfafe; border-color: #a5f3fc; }
 
 .prd-toolbar-find { display: flex; align-items: center; gap: 10px; flex: 1 1 auto; min-width: 0; }
 
@@ -282,11 +290,11 @@
 
 [data-bs-theme="dark"] .prd-scope-tab { color: #9cc3cf; }
 
-[data-bs-theme="dark"] .prd-scope-tab:hover { color: #e2f6fa; background: rgba(255, 255, 255, .05); }
+[data-bs-theme="dark"] .prd-scope-tab:not(.is-on):hover { color: #e2f6fa; background: rgba(255, 255, 255, .05); }
 
 [data-bs-theme="dark"] .prd-scope-tab.is-on { color: #fff; }
 
-[data-bs-theme="dark"] .prd-scope-cnt { background: rgba(34, 211, 238, .12); border-color: rgba(34, 211, 238, .3); color: #67e8f9; }
+[data-bs-theme="dark"] .prd-scope-cnt { background: rgba(34, 211, 238, .14); border-color: rgba(103, 232, 249, .55); color: #67e8f9; }
 
 [data-bs-theme="dark"] :is(.prd-filter-btn, .prd-search) { background: #0f1b24; border-color: rgba(34, 211, 238, .22); color: #67e8f9; box-shadow: none; }
 
@@ -302,9 +310,10 @@
 
 [data-bs-theme="dark"] .prd-viewsw { background: rgba(255, 255, 255, .03); border-color: rgba(34, 211, 238, .22); }
 
-[data-bs-theme="dark"] .prd-viewsw__b { color: #7fb3c3; }
+/* Only the unselected button is dimmed / hovered; the selected one keeps its white icon on teal. */
+[data-bs-theme="dark"] .prd-viewsw__b:not(.is-on) { color: #7fb3c3; }
 
-[data-bs-theme="dark"] .prd-viewsw__b:hover { color: #67e8f9; background: rgba(34, 211, 238, .1); }
+[data-bs-theme="dark"] .prd-viewsw__b:not(.is-on):hover { color: #67e8f9; background: rgba(34, 211, 238, .1); }
 
 @media (max-width: 1100px) {
 .prd-toolbar { flex-wrap: wrap; }
@@ -472,7 +481,7 @@
   width: 40px;
   height: 40px;
   padding: 0;
-  border-radius: 50%;
+  border-radius: 12px;
   cursor: pointer;
   color: #1a8095;
   background: rgba(255, 255, 255, .86);
@@ -502,10 +511,12 @@
   }
 }
 
+/* always a rounded square: white with a teal icon, teal gradient with a white icon on hover */
 .prd-pcard-edit:hover {
   color: #fff;
-  background: #119cb8;
-  box-shadow: 0 5px 16px rgba(17, 156, 184, .5);
+  border-color: transparent;
+  background: linear-gradient(140deg, #22d3ee, #0891b2 60%, #0e7490);
+  box-shadow: 0 6px 14px -6px rgba(8, 145, 178, .8), inset 0 1px 0 rgba(255, 255, 255, .25);
 }
 
 .prd-pcard-edit:active { transform: scale(.94); }
@@ -1889,6 +1900,7 @@ button.prd-lcnt:hover:not(:disabled) { transform: translateY(-1px); }
   border-color: rgba(34, 211, 238, .34);
 }
 
+
 [data-bs-theme="dark"] .prd-pcard-edit {
   color: #67e8f9;
   background: rgba(30, 27, 45, .92);
@@ -1897,12 +1909,15 @@ button.prd-lcnt:hover:not(:disabled) { transform: translateY(-1px); }
 
 [data-bs-theme="dark"] .prd-pcard-edit:hover {
   color: #fff;
-  background: #0891b2;
-  border-color: #0891b2;
+  background: linear-gradient(140deg, #22d3ee, #0891b2 60%, #0e7490);
+  border-color: transparent;
 }
 
+/* The light thumb background must not paint under the see-through dark border (it showed as a
+   white line between the image and the card body). */
 [data-bs-theme="dark"] .prd-pcard-thumb {
   border-bottom-color: rgba(34, 211, 238, .14);
+  background-clip: padding-box;
 }
 
 [data-bs-theme="dark"] .prd-pcard-title {

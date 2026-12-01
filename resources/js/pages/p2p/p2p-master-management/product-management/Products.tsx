@@ -5,6 +5,7 @@ import './product-list.css';
 import '../supplier-management/supplier-management.css';   // .sup-fig .cstrip / .bref-box — the shared list header
 import '../../../sales/core-masters/customer/SalesCustomers.css';   // .smc-root header overrides
 import { readProductMasterBundle, writeProductMasterBundle } from './productBundleCache';
+import { coldChainPreset } from './coldChain';
 import { createPortal } from 'react-dom';
 import { useSearchParams } from 'react-router-dom';
 import { useToast } from '../../../../contexts/ToastContext';
@@ -1284,11 +1285,12 @@ function ProductCard(props: {
         <span className="prd-pcard-thumb-grad" />
         {(() => {
           const seg = product.segment ?? '';
-          const short = seg.length > 30 ? `${seg.slice(0, 30)}…` : seg;
+          const SEG_MAX = 15;
+          const short = seg.length > SEG_MAX ? `${seg.slice(0, SEG_MAX).trimEnd()}…` : seg;
           const badge = (
             <span className="prd-pcard-thumb-seg">{short}</span>
           );
-          return seg.length > 30 ? <Tooltip label={seg}>{badge}</Tooltip> : badge;
+          return seg.length > SEG_MAX ? <Tooltip label={seg}>{badge}</Tooltip> : badge;
         })()}
         <span className={`prd-pcard-status prd-pcard-status--${isActive ? 'active' : 'inactive'}`}>
           <span className="prd-pcard-status-dot" />{isActive ? 'Active' : 'Inactive'}
@@ -1304,7 +1306,7 @@ function ProductCard(props: {
           >
             {editBusy
               ? <span className="prd-btn-spinner" />
-              : <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" /><path d="M18.5 2.5a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4z" /></svg>}
+              : <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20h9" /><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z" /></svg>}
           </button>
         </Tooltip>
       </div>
@@ -1460,7 +1462,8 @@ function ProductRow(props: {
       <td>
         {p.coldChain ? (
           <div className="prd-lcold">
-            <span className="prd-lflag is-cold"><i />Required</span>
+            {/* the chosen preset (Chilled / Cool / Frozen / Deep Frozen); "Custom" for a hand-typed range */}
+            <span className="prd-lflag is-cold"><i />{coldChainPreset(p.coldMin, p.coldMax)?.label ?? (p.coldMin != null && p.coldMax != null ? 'Custom' : 'Required')}</span>
             {(p.coldMin != null || p.coldMax != null) && <span className="prd-lcold-t">{[fmtTemp(p.coldMin), fmtTemp(p.coldMax)].filter(Boolean).join(' – ')}</span>}
           </div>
         ) : <span className="prd-lflag"><i />Not Required</span>}

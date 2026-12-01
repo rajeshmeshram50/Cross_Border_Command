@@ -51,8 +51,6 @@
 
 [data-bs-theme="dark"] .apm-imgmodal { background: linear-gradient(180deg, #10222b, #0c1a22); border-color: rgba(34, 211, 238, .18); }
 [data-bs-theme="dark"] .apm-imgmodal-chip { border-color: #0c1a22; }
-[data-bs-theme="dark"] .apm-imgmodal-foot { background: #0c1a22; border-top-color: rgba(34, 211, 238, .14); }
-[data-bs-theme="dark"] .apm-imgmodal-note { color: #94b4bf; }
 
 [data-bs-theme="dark"] .apm-busy-veil {
   background: rgba(20, 16, 42, .35);
@@ -895,7 +893,7 @@
   transition: background .15s, border-color .15s;
 }
 /* Figma: presets are disabled (faded) until cold chain is on; the preset matching min/max is filled. */
-.apm-temp-chip:hover:not(:disabled) { background: #ecfeff; }
+.apm-temp-chip:hover:not(:disabled):not(.is-on) { background: #ecfeff; }
 .apm-temp-chip:disabled { opacity: .45; cursor: not-allowed; }
 .apm-temp-chip.is-on { background: linear-gradient(135deg, #22d3ee, #0891b2); border-color: transparent; color: #e0fbff; }
 .apm-temp-chip.is-on b { color: #fff; }
@@ -915,7 +913,7 @@
 [data-bs-theme="dark"] .apm-temp-chip b {
   color: #67e8f9;
 }
-[data-bs-theme="dark"] .apm-temp-chip:hover:not(:disabled) { background: rgba(8, 145, 178, .16); }
+[data-bs-theme="dark"] .apm-temp-chip:hover:not(:disabled):not(.is-on) { background: rgba(8, 145, 178, .16); }
 [data-bs-theme="dark"] .apm-temp-chip.is-on { background: linear-gradient(135deg, #22d3ee, #0891b2); border-color: transparent; color: #e0fbff; }
 [data-bs-theme="dark"] .apm-temp-chip.is-on b { color: #fff; }
 [data-bs-theme="dark"] .apm-modal .apm-temp-input .apm-input { background: rgba(255, 255, 255, .04); border-color: rgba(34, 211, 238, .22); }
@@ -1005,6 +1003,25 @@
   box-shadow: 0 3px 8px -2px rgba(8, 145, 178, .5);
   transition: transform .14s, box-shadow .14s;
 }
+
+/* Product popup: small 20 x 15 rectangle "+" (SVG, so it sits dead-centre) on the label's middle line. */
+:is(.apm-modal, .apm-mv-popup) .apm-field-plus {
+  flex: 0 0 20px;
+  width: 20px;
+  height: 15px;
+  min-width: 0;
+  padding: 0;
+  margin-left: 5px;
+  border-radius: 5px;
+  align-self: center;
+  /* centred on the capital letters (the label is all caps, so its visual middle sits 0.5px above the
+     line box's), with a tight shadow - the old 3px drop shadow made it look lower than the text */
+  position: relative;
+  top: -.5px;
+  box-shadow: 0 1px 3px rgba(8, 145, 178, .45);
+}
+:is(.apm-modal, .apm-mv-popup) .apm-field-plus:hover { box-shadow: 0 2px 6px rgba(8, 145, 178, .55); }
+:is(.apm-modal, .apm-mv-popup) .apm-field-plus svg { display: block; }
 
 .apm-field-plus:hover {
   transform: translateY(-1px);
@@ -1250,7 +1267,7 @@
   transition: background .15s, border-color .15s;
 }
 
-.apm-dropzone:hover {
+.apm-dropzone:not(.has-imgs):hover {
   background: linear-gradient(135deg, #ecfbfe, #dcf6fa);
   border-color: #0891b2;
 }
@@ -1373,10 +1390,14 @@
   color: #0891b2;
   border: 1.5px dashed #7dd3e6;
   background: #fff;
-  transition: background .15s;
+  cursor: pointer;
+  transition: background .15s, border-color .15s;
 }
 .apm-th-add small { font: 800 8.5px/1 var(--font-sans); letter-spacing: .04em; text-transform: uppercase; }
-.apm-dropzone.has-imgs:hover .apm-th-add { background: #ecfeff; }
+/* With images in it the box is not a click target - only the Add tile opens the upload menu. */
+.apm-dropzone.has-imgs { cursor: default; }
+.apm-th-add:hover, .apm-th-add[aria-expanded="true"] { background: #ecfeff; border-color: #0891b2; }
+.apm-th-add:focus-visible { outline: 2px solid #22d3ee; outline-offset: 2px; }
 .apm-th-count {
   margin-left: auto;
   padding: 4px 9px;
@@ -1543,29 +1564,6 @@
 .apm-imgmodal-chip em::before { content: ''; width: 4px; height: 4px; border-radius: 50%; background: #fff; }
 .apm-imgmodal-chip .apm-th-x { top: 6px; right: 6px; width: 22px; height: 22px; }
 .apm-imgmodal-chip:hover .apm-th-x { opacity: 1; }
-.apm-imgmodal-foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 10px 18px;
-  border-top: 1px solid #e3f1f5;
-  background: linear-gradient(#fbfeff, #f1f9fb);
-}
-.apm-imgmodal-note { font-size: 11px; font-weight: 600; color: #6a869c; }
-.apm-imgmodal-done {
-  height: 40px;
-  padding: 0 24px;
-  border: none;
-  border-radius: 13px;
-  font: 800 13px/1 var(--font-sans);
-  color: #fff;
-  cursor: pointer;
-  background: linear-gradient(135deg, #0b4f63, #0e7490 35%, #0891b2 70%, #22d3ee);
-  box-shadow: 0 10px 24px -6px rgba(8, 145, 178, .65), inset 0 1px 0 rgba(255, 255, 255, .25);
-  transition: transform .12s;
-}
-.apm-imgmodal-done:hover { transform: translateY(-1px); }
 
 body.apm-supplier-wizard-open .supch-ov,
 body.apm-supplier-wizard-open .avm-backdrop {
@@ -2401,7 +2399,7 @@ body.apm-map-gate-open .supch-ov {
   background: rgba(34, 211, 238, .06);
   border-color: rgba(34, 211, 238, .4);
 }
-[data-bs-theme="dark"] .apm-dropzone.has-imgs:hover .apm-th-add { background: rgba(34, 211, 238, .14); }
+[data-bs-theme="dark"] :is(.apm-th-add:hover, .apm-th-add[aria-expanded="true"]) { background: rgba(34, 211, 238, .14); border-color: #22d3ee; }
 [data-bs-theme="dark"] .apm-th-count {
   color: #67e8f9;
   background: rgba(34, 211, 238, .12);
@@ -2580,7 +2578,7 @@ body.apm-map-gate-open .supch-ov {
   color: #67e8f9;
 }
 
-[data-bs-theme="dark"] .apm-dropzone:hover {
+[data-bs-theme="dark"] .apm-dropzone:not(.has-imgs):hover {
   background: #123845;
   border-color: #22d3ee;
 }
@@ -4371,8 +4369,8 @@ body.apm-map-gate-open .supch-ov {
 /* Figma field arrow: a 12px teal chevron (stroke 2.6), no box. Drawn as a mask in currentColor in
    place of the shared icon-font glyph, so one colour rule themes it; it still flips when open. */
 /* Figma select: arrow 12px from the right edge, text stops 34px from it (12 + 12 arrow + 10 gap). */
-.apm-modal .apm-master-select .master-select-wrap .master-select-toggle { padding-right: 12px !important; }
-.apm-modal .apm-master-select .master-select-chev {
+:is(.apm-modal, .apm-mv-popup) .apm-master-select .master-select-wrap .master-select-toggle { padding-right: 12px !important; }
+:is(.apm-modal, .apm-mv-popup) .apm-master-select .master-select-chev {
   width: 12px;
   height: 12px;
   margin: 0 0 0 10px;
@@ -4382,16 +4380,16 @@ body.apm-map-gate-open .supch-ov {
   -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E") center / 12px 12px no-repeat;
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E") center / 12px 12px no-repeat;
 }
-.apm-modal .apm-master-select .master-select-wrap.show .master-select-chev { color: #0891b2; }
-.apm-modal .apm-master-select .master-select-wrap.disabled .master-select-chev { color: #94a3b8; }
+:is(.apm-modal, .apm-mv-popup) .apm-master-select .master-select-wrap.show .master-select-chev { color: #0891b2; }
+:is(.apm-modal, .apm-mv-popup) .apm-master-select .master-select-wrap.disabled .master-select-chev { color: #94a3b8; }
 body:has(.apm-modal) .master-select-search-input:focus { border-color: #0891b2; box-shadow: 0 0 0 2px rgba(34, 211, 238, .18); }
 body:has(.apm-modal) .master-select-item:hover,
 body:has(.apm-modal) .master-select-item:focus { background: rgba(8, 145, 178, .08) !important; }
 body:has(.apm-modal) .master-select-item.active { background: rgba(8, 145, 178, .10) !important; color: #0e7490 !important; }
 body:has(.apm-modal) .master-select-check.is-on { background: #0891b2 !important; border-color: #0891b2 !important; }
 
-[data-bs-theme="dark"] .apm-modal .apm-master-select :is(.master-select-wrap, .master-select-wrap.show) .master-select-chev { color: #22d3ee; }
-[data-bs-theme="dark"] .apm-modal .apm-master-select .master-select-wrap.disabled .master-select-chev { color: #3d6b7a; }
+[data-bs-theme="dark"] :is(.apm-modal, .apm-mv-popup) .apm-master-select :is(.master-select-wrap, .master-select-wrap.show) .master-select-chev { color: #22d3ee; }
+[data-bs-theme="dark"] :is(.apm-modal, .apm-mv-popup) .apm-master-select .master-select-wrap.disabled .master-select-chev { color: #3d6b7a; }
 [data-bs-theme="dark"] body:has(.apm-modal) div.master-select-menu.dropdown-menu {
   background-color: #0c1a22 !important;
   border-color: rgba(34, 211, 238, .25) !important;
@@ -4424,11 +4422,32 @@ body:has(.apm-modal) .master-select-check.is-on { background: #0891b2 !important
 
 /* Product popups: every text button is 40px tall with 12.5px text (module standard).
    Scoped to Product's own popups; Service's GST / Supplier popups (.svs-teal) keep theirs. */
-:is(.apm-modal, .apm-sup-modal, .apm-mv-popup, .apm-gst-overlay:not(.svs-teal)) :is(.apm-btn-primary, .apm-btn-ghost, .apm-btn-outline, .apm-btn-back, .apm-head-btn, .apm-imgmodal-done, .apm-gst-addbtn, .apm-sup-map) {
+:is(.apm-modal, .apm-sup-modal, .apm-mv-popup, .apm-gst-overlay:not(.svs-teal)) :is(.apm-btn-primary, .apm-btn-ghost, .apm-btn-outline, .apm-btn-back, .apm-head-btn, .apm-gst-addbtn, .apm-sup-map) {
   height: 40px;
   font-size: 12.5px;
 }
 :is(.apm-modal, .apm-sup-modal, .apm-mv-popup, .apm-gst-overlay:not(.svs-teal)) .apm-gst-addbtn { padding-top: 0; padding-bottom: 0; }
+
+/* Map Supplier - Supplier Name dropdown: code chip + bold name + supplier-type pill on the right.
+   The pill is the shared MasterSelect badge (inline-styled), recoloured cyan here only; the menu is
+   portalled to <body>, hence body:has(.apm-mv-popup). */
+:is(.apm-mv-popup .master-select-value, body:has(.apm-mv-popup) .master-select-menu .master-select-item) span[style*="999px"] {
+  background: #ecfeff !important;
+  color: #0e7490 !important;
+  border: 1px solid #a5f3fc;
+  font-size: 10.5px !important;
+  font-weight: 700 !important;
+  padding: 1px 9px !important;
+}
+body:has(.apm-mv-popup) .master-select-menu .master-select-item .master-select-code + span { font-weight: 600; color: #0f172a; }
+/* selected value: name takes the free space so the type pill sits at the right, next to the arrow */
+.apm-mv-popup .master-select-value .master-select-code + .master-select-value-text { flex: 1 1 auto; }
+[data-bs-theme="dark"] :is(.apm-mv-popup .master-select-value, body:has(.apm-mv-popup) .master-select-menu .master-select-item) span[style*="999px"] {
+  background: rgba(34, 211, 238, .12) !important;
+  color: #67e8f9 !important;
+  border-color: rgba(34, 211, 238, .35);
+}
+[data-bs-theme="dark"] body:has(.apm-mv-popup) .master-select-menu .master-select-item .master-select-code + span { color: #e0f7fb; }
 
 /* "+" quick-add (master Add form opened from the Product popup): same 620px width as on the Master
    page, whose own width rule only exists while that page is mounted. Product popup only. */

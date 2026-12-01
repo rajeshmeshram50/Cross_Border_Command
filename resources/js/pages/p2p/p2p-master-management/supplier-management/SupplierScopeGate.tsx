@@ -31,6 +31,8 @@ type Props = {
      it is not about to open. */
   title?: string;
   subtitle?: string;
+  /* true: a click outside the card does nothing - only Cancel / x close it (Add Product uses this). */
+  noOutsideClose?: boolean;
 };
 
 const SCOPED_CSS = `
@@ -240,7 +242,7 @@ const OPTIONS: Array<{
   },
 ];
 
-export default function SupplierScopeGate({ onChoose, onClose, title, subtitle }: Props) {
+export default function SupplierScopeGate({ onChoose, onClose, title, subtitle, noOutsideClose }: Props) {
   const [selected, setSelected] = useState<SupplierScope | null>(null);
 
   // Esc closes, and the page behind must not scroll while this is up. The
@@ -270,7 +272,7 @@ export default function SupplierScopeGate({ onChoose, onClose, title, subtitle }
       {/* Backdrop dismisses, as the prototype does. Safe here in a way it would
           not be over the form this leads to: nothing has been typed yet, and
           re-opening costs one click. */}
-      <div className="supch-ov" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="supch-ov" onClick={(e) => { if (!noOutsideClose && e.target === e.currentTarget) onClose(); }}>
         <div className="supch-box" role="dialog" aria-modal="true" aria-label="Choose supplier origin">
           <div className="supch-header">
             <div className="supch-header-pattern" />

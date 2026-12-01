@@ -291,7 +291,7 @@
   cursor: pointer;
 }
 .ibp-errdl:hover { background: #cffafe; }
-.ibp-tw { margin-top: 12px; max-height: 300px; overflow: auto; border: 1px solid #dceff4; border-radius: 14px; scrollbar-width: thin; scrollbar-color: #9fd8e5 transparent; }
+.ibp-tw { margin-top: 12px; max-height: 300px; overflow: auto; border: 1px solid #dceff4; border-radius: 14px; }
 .ibp-rtbl { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; }
 .ibp-rtbl th {
   position: sticky;
@@ -439,8 +439,25 @@
 .ibp-pv { margin-top: 10px; overflow: hidden; border: 1px solid #d7eef4; border-radius: 14px; background: #fff; box-shadow: 0 10px 22px -20px rgba(8, 79, 99, .8); }
 /* The sheet scrolls on its own GPU layer: without it every sideways scroll frame repainted the
    sticky section labels and gradient header cells (measured ~40% less main-thread work). */
-.ibp-scroll { overflow: auto hidden; scrollbar-width: thin; scrollbar-color: #9fd8e5 #f0fbfd; will-change: scroll-position; contain: paint; overscroll-behavior-x: contain; }
+.ibp-scroll { overflow: auto hidden; will-change: scroll-position; contain: paint; overscroll-behavior-x: contain; }
 .ibp-scroll--v { overflow: auto; max-height: 300px; }
+/* Slim 6px scrollbars on the template preview and the review table. Chrome / Edge only honour the
+   ::-webkit-scrollbar rules while scrollbar-width / -color are unset, but app.css sets both on every
+   element (*), so they are reset to auto here; Firefox gets "thin" back in the @supports block below. */
+:is(.ibp-scroll, .ibp-tw),
+[data-bs-theme="dark"] :is(.ibp-scroll, .ibp-tw) { scrollbar-width: auto; scrollbar-color: auto; }
+:is(.ibp-scroll, .ibp-tw)::-webkit-scrollbar { width: 6px; height: 6px; }
+:is(.ibp-scroll, .ibp-tw)::-webkit-scrollbar-track { background: transparent; }
+:is(.ibp-scroll, .ibp-tw)::-webkit-scrollbar-thumb { background: #b6e3ec; border-radius: 99px; }
+:is(.ibp-scroll, .ibp-tw)::-webkit-scrollbar-thumb:hover { background: #7cc9da; }
+:is(.ibp-scroll, .ibp-tw)::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+:is(.ibp-scroll, .ibp-tw)::-webkit-scrollbar-corner { background: transparent; }
+[data-bs-theme="dark"] :is(.ibp-scroll, .ibp-tw)::-webkit-scrollbar-thumb { background: rgba(34, 211, 238, .3); }
+[data-bs-theme="dark"] :is(.ibp-scroll, .ibp-tw)::-webkit-scrollbar-thumb:hover { background: rgba(34, 211, 238, .5); }
+@supports not selector(::-webkit-scrollbar) {
+  :is(.ibp-scroll, .ibp-tw) { scrollbar-width: thin; scrollbar-color: #b6e3ec transparent; }
+  [data-bs-theme="dark"] :is(.ibp-scroll, .ibp-tw) { scrollbar-color: rgba(34, 211, 238, .3) transparent; }
+}
 
 /* Products sheet */
 .ibp-tbl { width: max-content; min-width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; will-change: transform; }
@@ -598,7 +615,7 @@
 [data-bs-theme="dark"] .ibp-drop.is-ok .ibp-fx small { color: #6ee7b7; }
 [data-bs-theme="dark"] .ibp-errdl { border-color: rgba(34, 211, 238, .35); background: rgba(8, 145, 178, .16); color: #67e8f9; }
 [data-bs-theme="dark"] .ibp-errdl:hover { background: rgba(8, 145, 178, .26); }
-[data-bs-theme="dark"] .ibp-tw { border-color: rgba(34, 211, 238, .2); scrollbar-color: rgba(34, 211, 238, .35) transparent; }
+[data-bs-theme="dark"] .ibp-tw { border-color: rgba(34, 211, 238, .2); }
 [data-bs-theme="dark"] .ibp-rtbl th { border-bottom-color: rgba(34, 211, 238, .16); background: #0f2630; color: #67e8f9; }
 [data-bs-theme="dark"] .ibp-rtbl td { border-bottom-color: rgba(34, 211, 238, .08); background: #0a161c; color: #cbd5e1; }
 [data-bs-theme="dark"] .ibp-rtbl tbody tr:not(.is-bad):hover td { background: rgba(8, 145, 178, .1); }
@@ -646,7 +663,6 @@
 
 /* sheets */
 [data-bs-theme="dark"] .ibp-pv { border-color: rgba(34, 211, 238, .2); background: #0a161c; box-shadow: none; }
-[data-bs-theme="dark"] .ibp-scroll { scrollbar-color: rgba(34, 211, 238, .35) #0a161c; }
 [data-bs-theme="dark"] .ibp-band th { border-color: rgba(34, 211, 238, .16); background: linear-gradient(#10303c, #0d2a35); color: #67e8f9; }
 [data-bs-theme="dark"] :is(.ibp-band th em, .ibp-l, .ibp-ty, .ibp-code, .ibp-secchip, .ibp-req, .ibp-chip2) { border-color: rgba(34, 211, 238, .32); background: rgba(8, 145, 178, .14); color: #67e8f9; }
 [data-bs-theme="dark"] .ibp-hdr th { border-color: rgba(34, 211, 238, .12); border-bottom-color: rgba(34, 211, 238, .16); background: linear-gradient(#0f2630, #0c212a); }

@@ -14,6 +14,7 @@ import Tooltip from '../../../../components/ui/Tooltip';
 import { SegmentModal, type SegmentForm } from '../../../clm/compliance/ClmSegmentPage';
 import { CLM_CSS } from '../../../clm/shared/clmShared';
 import { readProductMasterBundle,  writeProductMasterBundle,} from './productBundleCache';
+import { COLD_CHAIN_PRESETS } from './coldChain';
 import { bustAllMasterBundles } from '../../../../utils/bustMasterBundles';
 import { formatProductCode } from '../../../../utils/formatProductCode';
 import type { SupplierScope } from '../supplier-management/SupplierScopeGate';
@@ -55,12 +56,6 @@ const SHELF_FIELDS: Array<{ key: ShelfKey; label: string; help: string; tip: str
   { key: 'best',  label: 'Best Before',   help: 'Days before expiry',           tip: 'Number of days before the expiry date.' },
   { key: 'scrap', label: 'Scrap Alert',   help: 'Days before expiry',           tip: 'Number of days before the expiry date.' },
   { key: 'alert', label: 'Send Alert',    help: 'Days before expiry',           tip: 'Number of days before the expiry date.' },
-];
-const COLD_CHAIN_PRESETS = [
-  { label: 'Chilled',     min: 2,   max: 8 },
-  { label: 'Cool',        min: 8,   max: 15 },
-  { label: 'Frozen',      min: -25, max: -18 },
-  { label: 'Deep Frozen', min: -40, max: -25 },
 ];
 const TEMP_LIMIT = 100;
 
@@ -469,13 +464,15 @@ export default function AddProductModal(props: {
     return { ids, codes };
   }, [vendors, vendorEditingId]);
 
+  // Map Supplier list: only suppliers that deal in this product's segment (plus the one being edited).
   const vendorPickOpts = useMemo(
     () => vendorOpts.filter(v =>
       !mappedVendorKeys.ids.has(String(v.id))
       && !(v.code && mappedVendorKeys.codes.has(String(v.code)))
       && (v.origin === vendorScope || v.code === vendorSelectedCode)
-      && (v.typeKind === 'material' || v.code === vendorSelectedCode)),
-    [vendorOpts, mappedVendorKeys, vendorScope, vendorSelectedCode],
+      && (v.typeKind === 'material' || v.code === vendorSelectedCode)
+      && (!segmentId || (v.segmentIds ?? []).includes(Number(segmentId)) || v.code === vendorSelectedCode)),
+    [vendorOpts, mappedVendorKeys, vendorScope, vendorSelectedCode, segmentId],
   );
   const [supplierGateOpen, setSupplierGateOpen] = useState(false);
   const [supplierAddScope, setSupplierAddScope] = useState<SupplierScope | null>(null);
@@ -767,7 +764,7 @@ export default function AddProductModal(props: {
     if (segmentId) {
       const prodSeg = Number(segmentId);
       const vendorSegs = vendorSelected.segmentIds ?? [];
-      if (vendorSegs.length > 0 && !vendorSegs.includes(prodSeg)) {
+      if (!vendorSegs.includes(prodSeg)) {
         const segName = labelOf(optSegments, segmentId) || "this product's segment";
         toast.error('Segment mismatch', `${vendorSelected.name} does not deal in "${segName}". Only a supplier in the same segment as the product can be mapped.`);
         return;
@@ -1926,7 +1923,7 @@ export default function AddProductModal(props: {
           )}
 
           {supplierPopupOpen && createPortal((
-            <div className="apm-sup-overlay" onClick={closeSupplierPopup}>
+            <div className="apm-sup-overlay">
               <div className="apm-sup-modal apm-sup--map" onClick={(e) => e.stopPropagation()}>
                 <div className="apm-sup-head">
                   <div className="apm-sup-head-ico">
@@ -2014,28 +2011,17 @@ export default function AddProductModal(props: {
                         >
                           <SelectInput value={vendorSelectedCode} onChange={(v) => { setVendorSelectedCode(v); clearVendorError('vendor'); }} placeholder="Select Supplier Name"
                             disabled={saving}
-                            options={vendorPickOpts.map(v => {
-                              const segOpts = (v.segmentIds ?? [])
-                                .map(id => optSegments.find(o => o.value === String(id)))
-                                .filter((o): o is MasterOpt => !!o);
-                              const segNames = segOpts.map(o => o.label);
-                              const MAX_INLINE = 1;
-                              const badges: OptBadge[] = segNames
-                                .slice(0, MAX_INLINE)
-                                .map((s, i) => ({ text: String(segOpts[i].extra?.name ?? s), tone: 'violet' as const, title: s, reg: segOpts[i].extra?.regulatory_status as string }));
-                              if (segNames.length > MAX_INLINE) {
-                                const rest = segOpts.slice(MAX_INLINE);
-                                badges.push({
-                                  text: `+${rest.length}`, tone: 'gray' as const, title: rest.map(o => o.label).join(', '),
-                                  items: rest.map(o => ({ text: String(o.extra?.name ?? o.label), reg: o.extra?.regulatory_status as string })),
-                                });
-                              }
-                              return {
-                                value: v.code,
-                                label: `${v.code ? `${formatSupplierCode(v.code)}: ` : ''}${v.name}`,
-                                badges,
-                              };
-                            })}
+                            emptyText={segmentId
+                              ? `No ${vendorIsIntl ? 'international' : 'domestic'} supplier in "${String(optSegments.find(o => o.value === segmentId)?.extra?.name ?? '') || "this product's segment"}" yet - add one with +`
+                              : 'No suppliers available'}
+                            // Each row: "S-006" code chip, the supplier name, and its supplier type badge
+                            // ("Material/ Goods") on the right - the same in the list and the selected value.
+                            options={vendorPickOpts.map(v => ({
+                              value: v.code,
+                              code: v.code ? formatSupplierCode(v.code) : undefined,
+                              label: v.name,
+                              badges: v.type ? [{ text: v.type, tone: 'gray' as const }] : [],
+                            }))}
                           />
                         </Field>
                         <Field label="Supplier Code" auto>
@@ -2143,6 +2129,7 @@ export default function AddProductModal(props: {
                   {supplierGateOpen && (
                     <Suspense fallback={null}>
                       <SupplierScopeGate
+                        noOutsideClose
                         onClose={() => setSupplierGateOpen(false)}
                         onChoose={(scope) => { setSupplierGateOpen(false); setSupplierAddScope(scope); }}
                       />
@@ -2152,6 +2139,7 @@ export default function AddProductModal(props: {
                   {vendorMapGateOpen && (
                     <Suspense fallback={null}>
                       <SupplierScopeGate
+                        noOutsideClose
                         title="Map Existing Supplier"
                         subtitle="Choose the supplier&rsquo;s origin to continue"
                         onClose={() => setVendorMapGateOpen(false)}
@@ -2302,7 +2290,7 @@ export default function AddProductModal(props: {
       </div>
 
       {segGatePending && createPortal((
-        <div className="apm-sup-overlay" onClick={() => { if (!saving) setSegGatePending(''); }}>
+        <div className="apm-sup-overlay">
           <div className="apm-sup-modal" onClick={(e) => e.stopPropagation()}>
             <div className="apm-sup-head">
               <div className="apm-sup-head-ico">
@@ -2377,7 +2365,7 @@ export default function AddProductModal(props: {
       ), document.body)}
 
       {gstMapOpen && createPortal((
-        <div className="apm-gst-overlay apm-mgst-ov" onClick={closeGstMap}>
+        <div className="apm-gst-overlay apm-mgst-ov">
           <div className="apm-mgst" role="dialog" aria-modal="true" aria-label="Map GST (%)" onClick={(e) => e.stopPropagation()}>
             <div className="apm-mgst-hd">
               <div className="apm-mgst-hd-ico">
@@ -2443,7 +2431,7 @@ export default function AddProductModal(props: {
       ), document.body)}
 
       {gstMasterOpen && createPortal((
-        <div className="apm-gst-overlay apm-gst-overlay--master" onClick={() => setGstMasterOpen(false)}>
+        <div className="apm-gst-overlay apm-gst-overlay--master">
           <div className="apm-gst-modal" onClick={(e) => e.stopPropagation()}>
             <div className="apm-gst-head">
               <div className="apm-gst-head-ico">
@@ -2594,7 +2582,7 @@ function SectionCard(props: {
 
 function SupplierSkeleton({ onClose }: { onClose: () => void }) {
   return createPortal((
-    <div className="apm-sup-overlay" onClick={onClose}>
+    <div className="apm-sup-overlay">
       <div className="apm-sup-modal apm-sup--map" onClick={(e) => e.stopPropagation()} aria-busy="true" aria-live="polite">
         <div className="apm-sup-head">
           <div className="apm-sup-head-ico">
@@ -2708,7 +2696,9 @@ function Field(props: {
               aria-label={props.addTitle ?? 'Add new option'}
               tabIndex={-1}
               onClick={(e) => { e.preventDefault(); e.stopPropagation(); props.onAdd?.(); }}
-            >+</button>
+            >
+              <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.4" strokeLinecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
+            </button>
           </Tooltip>
         )}
         {props.onEdit && (
@@ -2743,7 +2733,7 @@ function Field(props: {
 
 type OptBadge = { text: string; tone?: 'green' | 'red' | 'gray' | 'violet'; title?: string; items?: (string | { text: string; reg?: string | null })[]; reg?: string | null };
 
-type Opt = string | { value: string; label: string; badges?: OptBadge[] };
+type Opt = string | { value: string; label: string; code?: string; badges?: OptBadge[] };
 
 /** GST % picker for the Map GST popup (Figma #pfGstOv): rows show a % tile, "GST 5%" with the CGST/SGST
  *  split, and the rate / IGST chips; the selected row is ticked. The menu is portalled and fixed under
@@ -2855,6 +2845,7 @@ function SelectInput(props: {
   placeholder?: string;
   options: Opt[];
   disabled?: boolean;
+  emptyText?: string;
 }) {
   const normalized = props.options.map(o =>
     typeof o === 'string' ? { value: o, label: o } : o
@@ -2867,6 +2858,7 @@ function SelectInput(props: {
         placeholder={props.placeholder ?? 'Select'}
         onChange={props.onChange}
         disabled={props.disabled}
+        emptyText={props.emptyText}
       />
     </div>
   );
@@ -2899,6 +2891,8 @@ function UploadDropzone(props: {
   const overflow = total > MAX_VISIBLE;
   const visible = overflow ? props.preview.slice(0, MAX_VISIBLE - 1) : props.preview;
   const hasFile = !!props.fileMode && total > 0;
+  // Images already in the box (with an Add tile): only that tile opens the upload menu.
+  const imgRow = total > 0 && !props.fileMode && props.multiple;
   const openKeys = (e: KeyboardEvent<HTMLElement>) => {
     if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); setPickOpen(o => !o); }
   };
@@ -2915,9 +2909,11 @@ function UploadDropzone(props: {
           ? { title: 'Product attachment', subject: 'the product document', namePrefix: 'product-attachment' }
           : { title: 'Product images', subject: 'the product', namePrefix: 'product-image' }} />
       {!hasFile && (
-        <div ref={boxRef} role="button" tabIndex={0} aria-haspopup="menu" aria-expanded={pickOpen}
-          className={`apm-dropzone${total > 0 && !props.fileMode ? ' has-imgs' : ''}`}
-          onClick={() => setPickOpen(o => !o)} onKeyDown={openKeys}>
+        /* Empty box: the whole box opens the menu. With images in it, only the Add tile does —
+           the row itself is not a click target (thumbs have their own click: main / remove / all). */
+        <div ref={boxRef}
+          {...(!imgRow ? { role: 'button', tabIndex: 0, 'aria-haspopup': 'menu' as const, 'aria-expanded': pickOpen, onClick: () => setPickOpen(o => !o), onKeyDown: openKeys } : {})}
+          className={`apm-dropzone${total > 0 && !props.fileMode ? ' has-imgs' : ''}`}>
           {total > 0 && !props.fileMode ? (
             /* Reference: uploaded images sit INSIDE the box — thumbnails, an Add tile and a count. */
             <div className="apm-thumbs">
@@ -2944,7 +2940,8 @@ function UploadDropzone(props: {
                 </button>
               )}
               {props.multiple && (
-                <span className="apm-th-add" title="Add more images">
+                <span className="apm-th-add" title="Add more images" role="button" tabIndex={0} aria-haspopup="menu" aria-expanded={pickOpen}
+                  onClick={(e) => { e.stopPropagation(); setPickOpen(o => !o); }} onKeyDown={openKeys}>
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
                   <small>Add</small>
                 </span>
@@ -3004,7 +3001,7 @@ function UploadDropzone(props: {
         </div>
       )}
       {showAll && (
-        <div className="apm-imgmodal-backdrop" onClick={() => setShowAll(false)}>
+        <div className="apm-imgmodal-backdrop">
           <div className="apm-imgmodal" role="dialog" aria-label={props.label} onClick={(e) => e.stopPropagation()}>
             <div className="apm-imgmodal-head">
               <span className="apm-imgmodal-ico">
@@ -3037,10 +3034,6 @@ function UploadDropzone(props: {
                   </button>
                 </div>
               ))}
-            </div>
-            <div className="apm-imgmodal-foot">
-              <span className="apm-imgmodal-note">Hover an image and click ✕ to remove it</span>
-              <button type="button" className="apm-imgmodal-done" onClick={() => setShowAll(false)}>Done</button>
             </div>
           </div>
         </div>

@@ -360,7 +360,7 @@ export default function ImportBulkProducts({ onClose, onImported }: Props) {
   const busy = phase === 'checking' || phase === 'importing';
 
   return createPortal(
-    <div className="ibp-ov" onMouseDown={e => { if (e.target === e.currentTarget && phase !== 'importing') onClose(); }}>
+    <div className="ibp-ov">
       <div className="ibp-modal" role="dialog" aria-modal="true" aria-labelledby="ibp-title">
         <div className="ibp-hd">
           <div className="ibp-hd__ico"><Svg d={UP} size={22} /></div>
