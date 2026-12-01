@@ -25,6 +25,7 @@ class Product extends Model
         'segment_id', 'haz_type', 'haz_class_id', 'uom_id', 'hsn_id',
         'condition_id', 'packaging_material_id', 'confidential_info',
         'cold_chain', 'cold_chain_temp_min', 'cold_chain_temp_max',
+        'expires_after_days', 'best_before_days', 'scrap_alert_days', 'send_alert_days',
         'primary_image', 'secondary_images', 'product_attachment',
         'base_price', 'gst_id', 'gst_amount', 'total_price', 'mark_bottom',
         'net_weight', 'gross_weight', 'length_cm', 'width_cm', 'height_cm',
@@ -46,9 +47,70 @@ class Product extends Model
         'cold_chain'       => 'boolean',
         'cold_chain_temp_min' => 'decimal:2',
         'cold_chain_temp_max' => 'decimal:2',
+        'expires_after_days'  => 'integer',
+        'best_before_days'    => 'integer',
+        'scrap_alert_days'    => 'integer',
+        'send_alert_days'     => 'integer',
     ];
 
-    protected $appends = ['primary_image_url', 'secondary_images_url', 'product_attachment_url'];
+    /** Shelf-life fields counted back from the expiry date — each must be < expires_after_days. */
+    public const SHELF_BEFORE_EXPIRY = [
+        'best_before_days' => 'Best Before',
+        'scrap_alert_days' => 'Scrap Alert',
+        'send_alert_days'  => 'Send Alert',
+    ];
+
+    public const MAX_IMAGES = 10;
+
+    protected $appends = ['primary_image_url', 'secondary_images_url', 'product_attachment_url', 'images'];
+
+    /**
+     * Shelf-life rule shared by the form and the bulk import. $v holds the final
+     * values (null = not set). Returns [field => message] for every broken rule.
+     */
+    public static function shelfLifeErrors(array $v): array
+    {
+        $exp    = $v['expires_after_days'] ?? null;
+        $errors = [];
+
+        if ($exp !== null && (int) $exp < 1) {
+            $errors['expires_after_days'] = 'Expires After must be at least 1 day.';
+        }
+        foreach (self::SHELF_BEFORE_EXPIRY as $field => $label) {
+            $val = $v[$field] ?? null;
+            if ($val === null) continue;
+            if ($exp === null) {
+                $errors[$field] = "{$label} is counted back from the expiry date — set Expires After first.";
+            } elseif ((int) $val >= (int) $exp) {
+                $errors[$field] = "{$label} must be less than Expires After ({$exp} days).";
+            }
+        }
+        return $errors;
+    }
+
+    private static function usablePath($p): bool
+    {
+        return is_string($p) && $p !== '' && !str_starts_with($p, 'blob:');
+    }
+
+    /**
+     * Single "Product Images" list: the primary image first, then the rest.
+     * Storage stays in primary_image / secondary_images so every existing reader
+     * (putaway scan, Zoho sync, PDFs) keeps working unchanged.
+     */
+    public function getImagesAttribute(): array
+    {
+        $out = [];
+        if (self::usablePath($this->primary_image)) {
+            $out[] = ['path' => $this->primary_image, 'url' => file_url($this->primary_image), 'is_primary' => true];
+        }
+        foreach ((array) ($this->secondary_images ?? []) as $p) {
+            if (self::usablePath($p)) {
+                $out[] = ['path' => $p, 'url' => file_url($p), 'is_primary' => false];
+            }
+        }
+        return $out;
+    }
 
     public function getPrimaryImageUrlAttribute(): ?string
     {

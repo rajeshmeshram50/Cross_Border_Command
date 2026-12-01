@@ -253,9 +253,21 @@ class VaultFile
                 ? '<cols>' . implode('', array_map(fn ($w, $ci) => '<col min="' . ($ci + 1) . '" max="' . ($ci + 1) . '" width="' . $w . '" customWidth="1"/>', $s['widths'], array_keys($s['widths']))) . '</cols>'
                 : '';
             $view = !empty($s['freeze']) ? '<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>' : '';
-            $parts["xl/worksheets/sheet{$n}.xml"] = '<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="' . $ns . '">' . $view . $cols . '<sheetData>' . $xmlRows . '</sheetData></worksheet>';
+            // Optional in-cell dropdowns: [['sqref' => 'C2:C501', 'formula' => 'Lists!$A$2:$A$20', 'prompt' => '...'], ...]
+            $dv = '';
+            if (!empty($s['validations'])) {
+                $dv = '<dataValidations count="' . count($s['validations']) . '">';
+                foreach ($s['validations'] as $v) {
+                    $dv .= '<dataValidation type="list" allowBlank="1" showInputMessage="1" showErrorMessage="1"'
+                        . ' errorTitle="Invalid value" error="' . $esc($v['error'] ?? 'Pick a value from the list.') . '"'
+                        . (!empty($v['prompt']) ? ' prompt="' . $esc(mb_substr($v['prompt'], 0, 255)) . '"' : '')
+                        . ' sqref="' . $esc($v['sqref']) . '"><formula1>' . $esc($v['formula']) . '</formula1></dataValidation>';
+                }
+                $dv .= '</dataValidations>';
+            }
+            $parts["xl/worksheets/sheet{$n}.xml"] = '<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="' . $ns . '">' . $view . $cols . '<sheetData>' . $xmlRows . '</sheetData>' . $dv . '</worksheet>';
             $over .= '<Override PartName="/xl/worksheets/sheet' . $n . '.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>';
-            $sheetTags .= '<sheet name="' . $esc(mb_substr($s['name'], 0, 31)) . '" sheetId="' . $n . '" r:id="rId' . $n . '"/>';
+            $sheetTags .= '<sheet name="' . $esc(mb_substr($s['name'], 0, 31)) . '" sheetId="' . $n . '"' . (!empty($s['hidden']) ? ' state="hidden"' : '') . ' r:id="rId' . $n . '"/>';
             $rels .= '<Relationship Id="rId' . $n . '" Type="' . $rel . '/worksheet" Target="worksheets/sheet' . $n . '.xml"/>';
         }
         $styleId = count($sheets) + 1;

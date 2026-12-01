@@ -3,7 +3,6 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
-use App\Models\Branch;
 use App\Models\LeadProduct;
 use App\Models\ProformaInvoiceItem;
 use App\Models\Masters\Conditions;
@@ -17,6 +16,7 @@ use App\Models\Product;
 use App\Models\ProductVendorMap;
 use App\Models\User;
 use App\Models\Vendor;
+use App\Services\Products\ProductBulkSheet;
 use App\Support\MasterBundleCache;
 use App\Support\MasterVisibility;
 use Illuminate\Http\Request;
@@ -100,6 +100,7 @@ class ProductController extends Controller
         $inRelation('uom',       ['short_code', 'title'],  $list('uom'));
         $inRelation('condition', ['title'],                $list('condition'));
         $inRelation('hazClass',  ['name'],                 $list('haz_class'));
+        $inRelation('packagingMaterial', ['title'],        $list('packaging'));
 
         if ($gst = $list('gst_rate')) {
             $rates = array_values(array_filter(array_map(
@@ -116,15 +117,15 @@ class ProductController extends Controller
             $query->whereHas('vendorMaps', fn($w) => $w->whereIn('vendor_name', $vendors));
         }
 
-        $hazTypes = array_map('strtoupper', $list('haz_type'));
-        $wantsHaz = in_array('HAZ', $hazTypes, true);
-        $wantsNon = in_array('NON HAZ', $hazTypes, true);
+        $isHaz = fn($w) => $w
+            ->where('haz_type', 'ilike', 'haz%')
+            ->where('haz_type', 'not ilike', '%non%');
+
+        $hazTypes = array_map(fn($v) => str_replace('-', ' ', strtoupper((string) $v)), $list('haz_type'));
+        $wantsHaz = in_array('HAZ', $hazTypes, true) || $request->boolean('hazardous_only');
+        $wantsNon = in_array('NON HAZ', $hazTypes, true) && !$request->boolean('hazardous_only');
 
         if ($wantsHaz !== $wantsNon) {
-            $isHaz = fn($w) => $w
-                ->where('haz_type', 'ilike', 'haz%')
-                ->where('haz_type', 'not ilike', '%non%');
-
             if ($wantsHaz) {
                 $query->where($isHaz);
             } else {
@@ -134,6 +135,16 @@ class ProductController extends Controller
 
         if ($owners = $list('owner')) {
             $query->whereIn('created_by', array_map('intval', $owners));
+        }
+
+        // "Added this month" quick filter — the current calendar month.
+        if ($request->boolean('added_this_month')) {
+            $query->where('created_at', '>=', now()->startOfMonth());
+        }
+
+        if ($request->filled('cold_chain')) {
+            // 1/0, true/false, yes/no
+            $query->where('cold_chain', filter_var($request->query('cold_chain'), FILTER_VALIDATE_BOOLEAN));
         }
 
         if ($from = $request->query('created_from')) {
@@ -155,6 +166,7 @@ class ProductController extends Controller
                         }
 
                         match ($bucket) {
+                            'this_month' => $w->where('created_at', '>=', now()->startOfMonth()),
                             'last_7'  => $w->whereDate('created_at', '>=', $cut(7)),
                             'last_30' => $w->whereDate('created_at', '>=', $cut(30)),
                             'last_90' => $w->whereDate('created_at', '>=', $cut(90)),
@@ -333,20 +345,24 @@ class ProductController extends Controller
         return $payload;
     }
 
-    private function nextProductCode(?int $clientId, ?int $branchId): string
+    private function maxProductCodeNumber(?int $clientId, ?int $branchId): int
     {
         $q = Product::withTrashed();
         $clientId === null ? $q->whereNull('client_id') : $q->where('client_id', $clientId);
         $branchId === null ? $q->whereNull('branch_id') : $q->where('branch_id', $branchId);
-        $codes = $q->pluck('product_code');
 
         $max = 0;
-        foreach ($codes as $code) {
+        foreach ($q->pluck('product_code') as $code) {
             if ($code && preg_match('/(\d+)$/', (string) $code, $m)) {
                 $max = max($max, (int) $m[1]);
             }
         }
-        return 'P-' . str_pad((string) ($max + 1), 3, '0', STR_PAD_LEFT);
+        return $max;
+    }
+
+    private function nextProductCode(?int $clientId, ?int $branchId): string
+    {
+        return 'P-' . str_pad((string) ($this->maxProductCodeNumber($clientId, $branchId) + 1), 3, '0', STR_PAD_LEFT);
     }
 
     public function index(Request $request)
@@ -417,7 +433,7 @@ class ProductController extends Controller
                 'gstPercentage',
                 'qcRecords',
                 'vendorMaps',
-                'vendorMaps.vendor:id,vendor_code',
+                'vendorMaps.vendor:id,vendor_code,supplier_category',
             ])
             ->findOrFail($id);
 
@@ -472,14 +488,29 @@ class ProductController extends Controller
             'cold_chain_temp_max'   => 'nullable|required_if_accepted:cold_chain|numeric|between:-100,100|gte:cold_chain_temp_min',
             'gst_id'                => 'nullable|integer',
 
-            'primary_image'         => 'nullable|string|max:500',
-            'primary_image_file'    => 'nullable|file|mimes:jpg,jpeg,png|max:2048',
-            'secondary_images'      => 'nullable|array',
-            'secondary_images.*'    => 'nullable|string|max:500',
-            'secondary_image_files'   => 'nullable|array|max:10',
-            'secondary_image_files.*' => 'file|mimes:jpg,jpeg,png|max:2048',
+            // Product Inventory Details (shelf life) — all optional, in days.
+            'expires_after_days'    => 'nullable|integer|min:1|max:36500',
+            'best_before_days'      => 'nullable|integer|min:0|max:36500',
+            'scrap_alert_days'      => 'nullable|integer|min:0|max:36500',
+            'send_alert_days'       => 'nullable|integer|min:0|max:36500',
+
+            // Product Images — ONE list. Each item is either an image the product
+            // already has (path) or a new upload (file); exactly one may be flagged
+            // is_primary (none flagged → the first one is primary). Order is kept.
+            'images'                => [$request->filled('id') ? 'sometimes' : 'required', 'array', 'min:1', 'max:' . Product::MAX_IMAGES],
+            'images.*'              => 'array',
+            'images.*.path'         => 'nullable|string|max:500|required_without:images.*.file',
+            'images.*.file'         => 'nullable|file|mimes:jpg,jpeg,png,webp|max:2048|required_without:images.*.path',
+            'images.*.is_primary'   => 'nullable|in:0,1,true,false',
+
             'product_attachment'      => 'nullable|string|max:500',
-            'product_attachment_file' => 'nullable|file|mimes:pdf,doc,docx,jpg,jpeg,png,gif,webp|max:10240',
+            'product_attachment_file' => 'nullable|file|mimes:pdf,doc,docx,xls,xlsx,jpg,jpeg,png,gif,webp|max:10240',
+        ], [
+            'images.required' => 'Add at least one product image.',
+            'images.min'      => 'Add at least one product image.',
+            'images.max'      => 'You can add up to ' . Product::MAX_IMAGES . ' product images.',
+            'images.*.file.mimes' => 'Product images must be PNG, JPG or WEBP.',
+            'images.*.file.max'   => 'Each product image must be 2 MB or smaller.',
         ]);
 
         if (!isset($data['id']) && empty($data['gst_id'])) {
@@ -490,6 +521,26 @@ class ProductController extends Controller
         $product = isset($data['id'])
             ? $this->applyScope(Product::query(), $request)->findOrFail($data['id'])
             : new Product();
+
+        // Shelf-life rule runs on the final values: a field not sent keeps its saved value.
+        $shelf = [];
+        foreach (['expires_after_days', 'best_before_days', 'scrap_alert_days', 'send_alert_days'] as $f) {
+            $shelf[$f] = array_key_exists($f, $data) ? $data[$f] : $product->{$f};
+        }
+        if ($shelfErrors = Product::shelfLifeErrors($shelf)) {
+            return response()->json([
+                'message' => reset($shelfErrors),
+                'errors'  => array_map(fn ($m) => [$m], $shelfErrors),
+            ], 422);
+        }
+
+        $imagePlan = null;
+        if (array_key_exists('images', $data)) {
+            $imagePlan = $this->planImages($product, $data['images']);
+            if (is_string($imagePlan)) {
+                return response()->json(['message' => $imagePlan, 'errors' => ['images' => [$imagePlan]]], 422);
+            }
+        }
         if ($product->exists) {
             $denial = $this->editDenial($request->user(), $product, 'edit');
             if ($denial) return response()->json(['message' => $denial], 403);
@@ -517,57 +568,21 @@ class ProductController extends Controller
 
         $product->fill(
             collect($data)
-                ->except(['id', 'primary_image', 'primary_image_file', 'secondary_images', 'secondary_image_files', 'product_attachment', 'product_attachment_file'])
+                ->except(['id', 'images', 'product_attachment', 'product_attachment_file'])
                 ->toArray()
         );
 
-        if ($request->hasFile('primary_image_file')) {
-            if ($product->primary_image && !str_starts_with((string) $product->primary_image, 'blob:')) {
-                Storage::disk('public')->delete($this->relativePath($product->primary_image));
+        $removedImages = [];
+        if ($imagePlan !== null) {
+            $stored = [];
+            foreach ($imagePlan['items'] as $item) {
+                $stored[] = $item['file']
+                    ? $this->storeFileWithName($item['file'], 'products/images')
+                    : $item['path'];
             }
-            $product->primary_image = $this->storeFileWithName($request->file('primary_image_file'), 'products/images');
-        } elseif ($request->has('primary_image')) {
-            $newPath = $data['primary_image'] ?: null;
-            if ($newPath !== null && str_starts_with($newPath, 'blob:')) {
-                $newPath = null;
-            }
-            if (
-                $product->primary_image && $product->primary_image !== $newPath
-                && !str_starts_with((string) $product->primary_image, 'blob:')
-            ) {
-                Storage::disk('public')->delete($this->relativePath($product->primary_image));
-            }
-            $product->primary_image = $newPath;
-        }
-
-        $hasKeptList   = $request->has('secondary_images');
-        $hasNewFiles   = $request->hasFile('secondary_image_files');
-        $forceReplace  = $request->boolean('secondary_images_replace');
-        if ($hasKeptList || $hasNewFiles || $forceReplace) {
-            $kept = ($hasKeptList || $forceReplace)
-                ? (array) ($data['secondary_images'] ?? [])
-                : (array) ($product->secondary_images ?? []);
-            $kept = array_values(array_filter(
-                $kept,
-                fn($v) => is_string($v) && $v !== '' && !str_starts_with($v, 'blob:')
-            ));
-
-            $previous = is_array($product->secondary_images) ? $product->secondary_images : [];
-            foreach ($previous as $old) {
-                if (!is_string($old) || $old === '' || str_starts_with($old, 'blob:')) continue;
-                if (!in_array($old, $kept, true)) {
-                    Storage::disk('public')->delete($this->relativePath($old));
-                }
-            }
-
-            $appended = [];
-            foreach ((array) $request->file('secondary_image_files', []) as $file) {
-                if ($file) {
-                    $appended[] = $this->storeFileWithName($file, 'products/images');
-                }
-            }
-
-            $product->secondary_images = array_values(array_merge($kept, $appended));
+            $product->primary_image    = $stored[$imagePlan['primary']];
+            $product->secondary_images = array_values(array_diff_key($stored, [$imagePlan['primary'] => true]));
+            $removedImages             = array_values(array_diff($imagePlan['previous'], $stored));
         }
 
         if ($request->hasFile('product_attachment_file')) {
@@ -593,9 +608,51 @@ class ProductController extends Controller
 
         $product->save();
 
+        // Files dropped from Product Images are removed only once the save went through.
+        foreach ($removedImages as $old) {
+            Storage::disk('public')->delete($this->relativePath($old));
+        }
+
         return response()->json(
             $this->maskProductArray($product->fresh()->toArray(), $this->departmentHiddenGroups($request))
         );
+    }
+
+    /**
+     * Resolve the submitted Product Images list against what the product has now.
+     * Returns ['items' => [['path'|'file']], 'primary' => index, 'previous' => [paths]]
+     * or an error message. A kept "path" must be one of the product's own images —
+     * a client can't point the product at (or later delete) any other stored file.
+     */
+    private function planImages(Product $product, array $images): array|string
+    {
+        $previous = array_column($product->exists ? $product->images : [], 'path');
+
+        $items   = [];
+        $primary = [];
+        foreach (array_values($images) as $i => $img) {
+            $file = $img['file'] ?? null;
+            $path = $file ? null : trim((string) ($img['path'] ?? ''));
+
+            if (!$file) {
+                if (!in_array($path, $previous, true)) {
+                    return 'Image ' . ($i + 1) . ' is not one of this product\'s images — upload it as a new file.';
+                }
+                if (in_array($path, array_column($items, 'path'), true)) {
+                    return 'Image ' . ($i + 1) . ' is listed twice.';
+                }
+            }
+            if (filter_var($img['is_primary'] ?? false, FILTER_VALIDATE_BOOLEAN)) {
+                $primary[] = $i;
+            }
+            $items[] = ['file' => $file, 'path' => $path];
+        }
+
+        if (count($primary) > 1) {
+            return 'Only one product image can be the primary image.';
+        }
+
+        return ['items' => $items, 'primary' => $primary[0] ?? 0, 'previous' => $previous];
     }
 
     private function relativePath(string $stored): string
@@ -678,7 +735,7 @@ class ProductController extends Controller
 
         return response()->json(
             $this->maskProductArray(
-                $product->fresh(['vendorMaps', 'vendorMaps.vendor:id,vendor_code'])->toArray(),
+                $product->fresh(['vendorMaps', 'vendorMaps.vendor:id,vendor_code,supplier_category'])->toArray(),
                 $this->departmentHiddenGroups($request)
             )
         );
@@ -866,7 +923,7 @@ class ProductController extends Controller
 
         return response()->json(
             $this->maskProductArray(
-                $product->fresh(['vendorMaps', 'vendorMaps.vendor:id,vendor_code', 'qcRecords'])->toArray(),
+                $product->fresh(['vendorMaps', 'vendorMaps.vendor:id,vendor_code,supplier_category', 'qcRecords'])->toArray(),
                 $this->departmentHiddenGroups($request)
             )
         );
@@ -892,7 +949,7 @@ class ProductController extends Controller
 
         return response()->json(
             $this->maskProductArray(
-                $product->fresh(['vendorMaps', 'vendorMaps.vendor:id,vendor_code', 'qcRecords'])->toArray(),
+                $product->fresh(['vendorMaps', 'vendorMaps.vendor:id,vendor_code,supplier_category', 'qcRecords'])->toArray(),
                 $this->departmentHiddenGroups($request)
             )
         );
@@ -1064,33 +1121,268 @@ class ProductController extends Controller
         ]);
     }
 
+    /**
+     * Product Owner filter options — the users who created the products this user
+     * can see (same scope as the list), with how many products each one owns.
+     * Pass the ids back to GET /products as owner[]=<id>.
+     */
     public function owners(Request $request)
     {
-        $user = $request->user();
-        if (!$user || !in_array($user->user_type, ['branch_user', 'employee'], true)) {
+        $counts = $this->applyScope(Product::query(), $request, true)
+            ->whereNotNull('created_by')
+            ->selectRaw('created_by, COUNT(*) AS product_count')
+            ->groupBy('created_by')
+            ->pluck('product_count', 'created_by');
+
+        if ($counts->isEmpty()) {
             return response()->json(['data' => []]);
         }
 
-        $myBranch = $user->branch_id ? Branch::find($user->branch_id) : null;
-        if (!$myBranch) {
-            return response()->json(['data' => []]);
-        }
-
-        $q = User::query()
-            ->where('client_id', $user->client_id)
-            ->whereIn('user_type', ['branch_user', 'employee'])
-            ->where('branch_id', $user->branch_id)
+        $rows = User::query()
+            ->whereIn('id', $counts->keys())
             ->with('branch:id,name')
-            ->orderBy('name');
-
-        $rows = $q->get(['id', 'name', 'branch_id'])->map(fn($u) => [
-            'id'              => $u->id,
-            'name'            => $u->name,
-            'branch_id'       => $u->branch_id,
-            'branch_name'     => $u->branch->name ?? null,
-        ])->values();
+            ->orderBy('name')
+            ->get(['id', 'name', 'branch_id'])
+            ->map(fn($u) => [
+                'id'            => $u->id,
+                'name'          => $u->name,
+                'branch_id'     => $u->branch_id,
+                'branch_name'   => $u->branch->name ?? null,
+                'product_count' => (int) ($counts[$u->id] ?? 0),
+            ])->values();
 
         return response()->json(['data' => $rows]);
+    }
+
+    /**
+     * Everything the product filter drawer needs in one call: each facet's values
+     * (in the exact form GET /products expects them) with product counts, plus the
+     * quick-filter counts. Counts are over the products this user can see.
+     */
+    public function filterOptions(Request $request)
+    {
+        $base = fn() => $this->applyScope(Product::query(), $request, true);
+
+        // Grouped on products only (no joins — the scope filters use unqualified client_id/branch_id).
+        $facet = function (string $fk, string $model, string $col) use ($base) {
+            $counts = $base()->whereNotNull($fk)
+                ->selectRaw("{$fk} AS k, COUNT(*) AS c")->groupBy($fk)->pluck('c', 'k');
+            if ($counts->isEmpty()) return [];
+
+            $out = [];
+            foreach ($model::whereIn('id', $counts->keys())->get(['id', $col]) as $m) {
+                $value = $col === 'percentage'
+                    ? rtrim(rtrim(number_format((float) $m->{$col}, 2, '.', ''), '0'), '.') ?: '0'
+                    : trim((string) $m->{$col});
+                if ($value === '') continue;
+                $out[$value] = ($out[$value] ?? 0) + (int) $counts[$m->id];
+            }
+            ksort($out, SORT_NATURAL | SORT_FLAG_CASE);
+            return collect($out)->map(fn($c, $v) => ['value' => (string) $v, 'count' => $c])->values();
+        };
+
+        $isHaz = fn($w) => $w->where('haz_type', 'ilike', 'haz%')->where('haz_type', 'not ilike', '%non%');
+        $total = $base()->count();
+        $haz   = $base()->where($isHaz)->count();
+        $cut   = fn(int $days) => now()->subDays($days - 1)->toDateString();
+
+        return response()->json(['data' => [
+            // query param => options
+            'segment'   => $facet('segment_id', Segments::class, 'name'),
+            'hsn'       => $facet('hsn_id', HsnCodes::class, 'hsn_code'),
+            'haz_class' => $facet('haz_class_id', HazClass::class, 'name'),
+            'condition' => $facet('condition_id', Conditions::class, 'title'),
+            'uom'       => $facet('uom_id', Uom::class, 'title'),
+            'packaging' => $facet('packaging_material_id', PackagingMaterial::class, 'title'),
+            'gst_rate'  => $facet('gst_id', GstPercentage::class, 'percentage'),
+            'haz_type'  => [
+                ['value' => 'HAZ',     'label' => 'Hazardous',     'count' => $haz],
+                ['value' => 'NON HAZ', 'label' => 'Non Hazardous', 'count' => $total - $haz],
+            ],
+            'created_bucket' => [
+                ['value' => 'this_month', 'label' => 'This month',   'count' => $base()->where('created_at', '>=', now()->startOfMonth())->count()],
+                ['value' => 'last_7',     'label' => 'Last 7 days',  'count' => $base()->whereDate('created_at', '>=', $cut(7))->count()],
+                ['value' => 'last_30',    'label' => 'Last 30 days', 'count' => $base()->whereDate('created_at', '>=', $cut(30))->count()],
+                ['value' => 'last_90',    'label' => 'Last 90 days', 'count' => $base()->whereDate('created_at', '>=', $cut(90))->count()],
+                ['value' => 'older',      'label' => 'Older',        'count' => $base()->whereDate('created_at', '<', $cut(90))->count()],
+            ],
+            // quick filters (boolean query params)
+            'quick' => [
+                ['param' => 'hazardous_only',   'label' => 'Hazardous only',   'count' => $haz],
+                ['param' => 'added_this_month', 'label' => 'Added this month', 'count' => $base()->where('created_at', '>=', now()->startOfMonth())->count()],
+                ['param' => 'cold_chain',       'label' => 'Cold chain',       'count' => $base()->where('cold_chain', true)->count()],
+            ],
+            'total' => $total,
+        ]]);
+    }
+
+    /* ───────────── Bulk import / export ───────────── */
+
+    public function importTemplate(Request $request)
+    {
+        $body = (new ProductBulkSheet($request->user()))->template();
+
+        return $this->xlsxDownload($body, 'Product_Import_Template.xlsx');
+    }
+
+    /**
+     * POST /products/import  (multipart: file, dry_run?, skip_invalid?)
+     *  - dry_run=1      → validate only; returns the per-row errors and a preview, saves nothing.
+     *  - default        → all-or-nothing: any invalid row → 422 with the errors, nothing saved.
+     *  - skip_invalid=1 → saves the valid rows and reports the invalid ones.
+     */
+    public function import(Request $request)
+    {
+        $request->validate([
+            'file'         => 'required|file|max:' . ProductBulkSheet::MAX_KB . '|extensions:xlsx,csv',
+            'dry_run'      => 'nullable|boolean',
+            'skip_invalid' => 'nullable|boolean',
+        ], [
+            'file.extensions' => 'Upload the Excel (.xlsx) template or a .csv file.',
+            'file.max'        => 'The file must be ' . (ProductBulkSheet::MAX_KB / 1024) . ' MB or smaller.',
+        ]);
+
+        $sheet = new ProductBulkSheet($request->user());
+        $file  = $request->file('file');
+
+        try {
+            $rows = $sheet->readFile($file->getRealPath(), strtolower($file->getClientOriginalExtension()));
+        } catch (\RuntimeException $e) {
+            return response()->json(['message' => $e->getMessage(), 'errors' => ['file' => [$e->getMessage()]]], 422);
+        }
+
+        if (!$rows) {
+            $msg = 'The file has no product rows. Fill the "Products" sheet from row 2.';
+            return response()->json(['message' => $msg, 'errors' => ['file' => [$msg]]], 422);
+        }
+        if (count($rows) > ProductBulkSheet::MAX_ROWS) {
+            $msg = 'The file has ' . count($rows) . ' rows. Import up to ' . ProductBulkSheet::MAX_ROWS . ' products at a time.';
+            return response()->json(['message' => $msg, 'errors' => ['file' => [$msg]]], 422);
+        }
+        if ($missing = $sheet->missingColumns($rows)) {
+            $msg = 'Required column(s) missing: ' . implode(', ', $missing) . '. Use the downloaded template.';
+            return response()->json(['message' => $msg, 'errors' => ['file' => [$msg]]], 422);
+        }
+
+        $own = $this->ownershipFor($request);
+        $existing = Product::query()
+            ->when($own['client_id'] === null, fn($q) => $q->whereNull('client_id'), fn($q) => $q->where('client_id', $own['client_id']))
+            ->when($own['branch_id'] === null, fn($q) => $q->whereNull('branch_id'), fn($q) => $q->where('branch_id', $own['branch_id']))
+            ->pluck('name')
+            ->mapWithKeys(fn($n) => [mb_strtolower(preg_replace('/\s+/', ' ', trim((string) $n))) => true])
+            ->all();
+
+        $result = $sheet->validate($rows, $existing);
+        $summary = [
+            'total'   => count($rows),
+            'valid'   => count($result['valid']),
+            'invalid' => count($result['errors']),
+        ];
+
+        if ($request->boolean('dry_run')) {
+            return response()->json([
+                'message' => $summary['invalid'] ? "{$summary['invalid']} of {$summary['total']} rows have errors." : "All {$summary['total']} rows are valid.",
+                'summary' => $summary,
+                'errors'  => $result['errors'],
+                'preview' => array_slice(array_map(
+                    fn($row, $a) => ['row' => $row, 'name' => $a['name']],
+                    array_keys($result['valid']), $result['valid']
+                ), 0, 50),
+            ]);
+        }
+
+        if ($result['errors'] && !$request->boolean('skip_invalid')) {
+            return response()->json([
+                'message' => "{$summary['invalid']} of {$summary['total']} rows have errors — nothing was imported. Fix them or import with skip_invalid=1.",
+                'summary' => $summary,
+                'errors'  => $result['errors'],
+            ], 422);
+        }
+
+        $gstPct  = [];
+        $created = [];
+        DB::transaction(function () use ($result, $own, $sheet, &$gstPct, &$created) {
+            $next = $this->maxProductCodeNumber($own['client_id'], $own['branch_id']);
+
+            foreach ($result['valid'] as $rowNo => $a) {
+                $pct = $gstPct[$a['gst_id']] ??= $sheet->gstPercentFor((int) $a['gst_id']);
+                $priced = $a['base_price'] !== null;
+
+                $product = new Product();
+                $product->fill($own);
+                $product->fill($a + [
+                    'gst_amount'  => $priced ? round($a['base_price'] * $pct / 100, 2) : null,
+                    'total_price' => $priced ? round($a['base_price'] * (1 + $pct / 100), 2) : null,
+                ]);
+                $product->product_code   = 'P-' . str_pad((string) ++$next, 3, '0', STR_PAD_LEFT);
+                $product->step_completed = $priced ? 2 : 1;
+                $product->status         = $priced ? 'inactive' : 'draft';
+                $product->save();
+
+                $created[] = ['row' => $rowNo, 'id' => $product->id, 'product_code' => $product->product_code, 'name' => $product->name];
+            }
+        });
+
+        return response()->json([
+            'message'  => count($created) . ' product(s) imported' . ($result['errors'] ? ', ' . count($result['errors']) . ' row(s) skipped.' : '.'),
+            'summary'  => $summary + ['imported' => count($created)],
+            'imported' => $created,
+            'errors'   => $result['errors'],
+        ], 201);
+    }
+
+    /**
+     * GET /products/export?format=xlsx|csv — exports the list exactly as filtered
+     * (same query params as GET /products, incl. supplier tab and sort). ids[] limits
+     * it to selected rows. Selling prices are blank for departments that can't see them.
+     */
+    public function export(Request $request)
+    {
+        $format = $request->query('format', 'xlsx') === 'csv' ? 'csv' : 'xlsx';
+
+        $query = Product::query()
+            ->with(['segment', 'hazClass', 'uom', 'hsn', 'condition', 'packagingMaterial', 'gstPercentage', 'creator:id,name'])
+            ->withCount('vendorMaps');
+        $query = $this->applyScope($query, $request, true);
+        $query = $this->applyListFilters($query, $request);
+        $query = $this->applySupplierTab($query, $request);
+
+        $ids = array_filter(array_map('intval', (array) $request->query('ids', [])));
+        if ($ids) {
+            $query->whereIn('id', $ids);
+        }
+
+        match ($request->query('sort')) {
+            'price-asc'  => $query->orderBy('total_price'),
+            'price-desc' => $query->orderByDesc('total_price'),
+            default      => $query->orderByDesc('id'),
+        };
+
+        $hideSelling = $this->departmentHiddenGroups($request)['selling'];
+        $body = (new ProductBulkSheet($request->user()))->exportBody($query->lazy(500), $format, $hideSelling);
+        $name = 'Products_' . now()->format('Y-m-d_His') . '.' . $format;
+
+        return $format === 'csv'
+            ? response($body, 200, $this->downloadHeaders($name, 'text/csv; charset=UTF-8', $body))
+            : $this->xlsxDownload($body, $name);
+    }
+
+    private function xlsxDownload(string $body, string $name)
+    {
+        return response($body, 200, $this->downloadHeaders(
+            $name, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', $body
+        ));
+    }
+
+    private function downloadHeaders(string $name, string $mime, string $body): array
+    {
+        return [
+            'Content-Type'                  => $mime,
+            'Content-Disposition'           => 'attachment; filename="' . $name . '"',
+            'Content-Length'                => strlen($body),
+            'Cache-Control'                 => 'no-store',
+            'Access-Control-Expose-Headers' => 'Content-Disposition',
+        ];
     }
 
     public function masterBundle(Request $request)
@@ -1118,7 +1410,7 @@ class ProductController extends Controller
                     'segments:id',
                 ])
                 ->orderByDesc('id')
-                ->get(['id', 'vendor_code', 'company_name', 'website', 'primary_email', 'status', 'vendor_type_id', 'segment_id'])
+                ->get(['id', 'vendor_code', 'company_name', 'website', 'primary_email', 'status', 'supplier_category', 'vendor_type_id', 'segment_id'])
                 ->map(fn($v) => [
                     'id'             => $v->id,
                     'vendor_code'    => $v->vendor_code,
@@ -1126,6 +1418,7 @@ class ProductController extends Controller
                     'website'        => $v->website,
                     'primary_email'  => $v->primary_email,
                     'status'         => $v->status,
+                    'supplier_category' => $v->supplier_category,
                     'vendor_type_name' => optional($v->vendorType)->name,
                     'vendor_type_kind' => optional($v->vendorType)->kind,
                     'segment_ids'    => array_values(array_unique(array_filter(array_merge(
