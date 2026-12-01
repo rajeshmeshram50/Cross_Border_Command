@@ -275,12 +275,36 @@ export type Loose = Record<string, any>;
 
 let metaCache: Promise<Meta> | null = null;
 
+/* Who these caches belong to: the signed-in token plus the active branch. The SPA
+   does not reload on logout → login or on a branch switch, so module-level caches
+   would otherwise keep serving the previous user's /meta (e.g. `me.name`, shown as
+   the form's Owner) until a hard refresh. When the key changes, every cache resets. */
+let cacheOwner: string | null = null;
+function sessionKey(): string {
+  const token = localStorage.getItem('cbc_token') ?? '';
+  let branch = '';
+  try {
+    const user = JSON.parse(localStorage.getItem('cbc_user') ?? 'null');
+    if (user?.id) branch = `${user.id}:${localStorage.getItem(`cbc_selected_branch_id_${user.id}`) ?? ''}`;
+  } catch { /* unreadable user → token alone */ }
+  return `${token}|${branch}`;
+}
+function ensureSessionCaches(): void {
+  const key = sessionKey();
+  if (cacheOwner === key) return;
+  cacheOwner = key;
+  metaCache = null;
+  rowHints.clear();
+  recentDetails.clear();
+}
+
 /* The last list row seen for each credential id. The edit form uses it while
    the full detail loads, so its header already shows the right type icon,
    "Edit Login Credentials", the name and the code, instead of a generic
    "Edit Credential" that then jumps to the real header. */
 export const rowHints = new Map<number, CredentialRow>();
 function rememberRows<R extends { data?: CredentialRow[] }>(r: R): R {
+  ensureSessionCaches();
   if (Array.isArray(r?.data)) r.data.forEach(x => { if (x && typeof x.id === 'number') rowHints.set(x.id, x); });
   return r;
 }
@@ -293,6 +317,7 @@ const DETAIL_REUSE_MS = 30_000;
 const forgetDetail = <R,>(id: number, p: Promise<R>): Promise<R> => { recentDetails.delete(id); return p.finally(() => recentDetails.delete(id)); };
 /** The detail fetched for `id` in the last 30 s, if any — read-only, never fetches. */
 export const recentDetail = (id: number): CredentialDetail | undefined => {
+  ensureSessionCaches();
   const hit = recentDetails.get(id);
   if (!hit) return undefined;
   if (Date.now() - hit.at > DETAIL_REUSE_MS) { recentDetails.delete(id); return undefined; }
@@ -305,6 +330,7 @@ const vaultPath = (critical: boolean) => (critical ? '/critical-vault' : '/norma
 
 export const cvApi = {
   meta: (fresh = false): Promise<Meta> => {
+    ensureSessionCaches();
     if (!metaCache || fresh) metaCache = get<{ data: Meta }>('/meta').then(r => r.data).catch(e => { metaCache = null; throw e; });
     return metaCache;
   },
