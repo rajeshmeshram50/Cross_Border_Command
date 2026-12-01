@@ -794,15 +794,6 @@ class EmployeeController extends Controller
                 ->whereIn('status', ['Approved', 'Pending'])
                 ->exists(),
         );
-        // KYC tiles on the profile reflect actual uploads, not a fixed 3/3.
-        $kycKeys = \App\Models\EmployeeDocument::where('employee_id', $row->id)
-            ->whereIn('document_key', ['aadhaar', 'pan', 'photo'])
-            ->pluck('document_key')->all();
-        $row->setAttribute('kyc_documents', [
-            'aadhaar' => in_array('aadhaar', $kycKeys, true),
-            'pan'     => in_array('pan', $kycKeys, true),
-            'photo'   => in_array('photo', $kycKeys, true),
-        ]);
         return response()->json($row);
     }
 
