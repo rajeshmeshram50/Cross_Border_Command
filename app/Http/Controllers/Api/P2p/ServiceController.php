@@ -97,7 +97,7 @@ class ServiceController extends Controller
     }
 
     private const BUNDLE_SECTIONS = [
-        'service_types', 'delivery_types', 'billing_frequencies', 'haz_types', 'contract_options',
+        'service_types', 'delivery_types', 'billing_frequencies', 'haz_types',
         'service_categories', 'segments', 'hsn_codes', 'uom', 'haz_class', 'conditions',
         'packaging_material', 'departments', 'gst_percentage', 'supplier_origins', 'currencies',
     ];
@@ -129,7 +129,6 @@ class ServiceController extends Controller
                 'delivery_types' => fn () => Service::DELIVERY_TYPES,
                 'billing_frequencies' => fn () => Service::BILLING_FREQUENCIES,
                 'haz_types' => fn () => Service::HAZ_TYPES,
-                'contract_options' => fn () => [['value' => true, 'label' => 'Required'], ['value' => false, 'label' => 'Not Required']],
                 'service_categories' => fn () => $this->masterQuery(ServiceCategory::class, $user)
                     ->when($type, fn ($q) => $q->where('service_type', $type))
                     ->orderBy('id')->get(['id', 'name', 'service_type', 'classification']),
@@ -306,6 +305,78 @@ class ServiceController extends Controller
                     ->orWhereHas('activeSuppliers.vendor', fn ($r) => $r->where('company_name', 'ilike', $like)->orWhere('vendor_code', 'ilike', $like));
             });
         }
+
+        // ── faceted filter drawer (multi-select; each param is an array) ──
+        $idIn = function (string $param, string $col) use ($query, $request) {
+            $vals = array_values(array_filter(array_map('intval', (array) $request->query($param, []))));
+            if ($vals) $query->whereIn($col, $vals);
+        };
+        $idIn('category_id', 'category_id');
+        $idIn('segment_id', 'segment_id');
+        $idIn('hsn_id', 'hsn_id');
+        $idIn('condition_id', 'condition_id');
+        $idIn('uom_id', 'uom_id');
+        $idIn('department_id', 'department_id');
+        $idIn('gst_id', 'gst_id');
+
+        $strIn = function (string $param, string $col) use ($query, $request) {
+            $vals = array_values(array_filter(array_map(fn ($v) => trim((string) $v), (array) $request->query($param, [])), fn ($v) => $v !== ''));
+            if ($vals) $query->whereIn($col, $vals);
+        };
+        $strIn('delivery_type', 'delivery_type');
+        $strIn('billing_frequency', 'billing_frequency');
+        $strIn('provider_brand', 'provider_brand');
+
+        // Regulatory Type (High / Low) resolves through the service's segment.
+        $reg = array_filter(array_map(fn ($v) => strtolower(trim((string) $v)), (array) $request->query('regulatory', [])));
+        if ($reg) {
+            $wantHigh = array_intersect($reg, ['high', 'highly']) !== [];
+            $wantLow = array_intersect($reg, ['low', 'less']) !== [];
+            if ($wantHigh xor $wantLow) {
+                $op = $wantHigh ? '=' : '<>';
+                $query->whereHas('segment', fn ($q) => $q->whereRaw('LOWER(regulatory_status) '.$op.' ?', ['highly']));
+            }
+        }
+
+        // Mapped-supplier buckets: none / 1–2 / 3+ (OR across the chosen buckets).
+        $buckets = array_filter(array_map(fn ($v) => strtolower(trim((string) $v)), (array) $request->query('suppliers', [])));
+        if ($buckets) {
+            $query->where(function ($w) use ($buckets) {
+                foreach ($buckets as $b) {
+                    if (in_array($b, ['none', '0', 'zero'], true)) {
+                        $w->orWhereDoesntHave('activeSuppliers');
+                    } elseif (in_array($b, ['1-2', '1_2', 'few'], true)) {
+                        $w->orWhere(fn ($x) => $x->has('activeSuppliers', '>=', 1)->has('activeSuppliers', '<=', 2));
+                    } elseif (in_array($b, ['3+', '3plus', '3_plus', 'many'], true)) {
+                        $w->orHas('activeSuppliers', '>=', 3);
+                    }
+                }
+            });
+        }
+
+        // Creation-date buckets.
+        $created = array_filter(array_map(fn ($v) => strtolower(trim((string) $v)), (array) $request->query('created', [])));
+        if ($created) {
+            $query->where(function ($w) use ($created) {
+                foreach ($created as $c) {
+                    match (str_replace([' ', '–'], ['', '-'], $c)) {
+                        'last7', 'last-7' => $w->orWhere('created_at', '>=', now()->subDays(7)),
+                        '8-30' => $w->orWhereBetween('created_at', [now()->subDays(30), now()->subDays(8)]),
+                        '31-90' => $w->orWhereBetween('created_at', [now()->subDays(90), now()->subDays(31)]),
+                        'older', 'older90', 'older-90' => $w->orWhere('created_at', '<', now()->subDays(90)),
+                        default => null,
+                    };
+                }
+            });
+        }
+
+        // Quick-filter preset chips.
+        if ($request->boolean('no_supplier_mapped')) $query->whereDoesntHave('activeSuppliers');
+        if ($request->boolean('added_this_week')) $query->where('created_at', '>=', now()->subDays(7));
+        if ($request->boolean('well_covered')) $query->has('activeSuppliers', '>=', 3);
+        if ($request->boolean('high_regulatory')) {
+            $query->whereHas('segment', fn ($q) => $q->whereRaw('LOWER(regulatory_status) = ?', ['highly']));
+        }
     }
 
     private function tabCounts(Request $request): array
@@ -380,6 +451,89 @@ class ServiceController extends Controller
         return response()->json($page->toArray() + ['counts' => $this->tabCounts($request)]);
     }
 
+    /**
+     * Facets + counts for the service list filter drawer (same idea as
+     * /products/filter-options). Counts are within the current tab
+     * (service_type / classification) but not re-narrowed by the other facets,
+     * so each option shows how many services it would match.
+     * NOTE: a "TDS %" facet is intentionally absent — there is no tds column
+     * on services yet; add tds_section/tds_percentage first to surface it.
+     */
+    public function filterOptions(Request $request)
+    {
+        $request->validate([
+            'service_type' => ['nullable', Rule::in(array_keys(Service::TYPES))],
+            'classification' => 'nullable|string|max:30',
+        ]);
+
+        $base = function () use ($request) {
+            $q = $this->scoped($request, true);
+            if ($t = $request->query('service_type')) $q->where('service_type', $t);
+            if ($c = $request->query('classification')) $q->where('classification', $c);
+            return $q;
+        };
+
+        $facetId = function (string $col, string $modelClass, string $labelCol, ?callable $fmt = null) use ($base) {
+            $counts = (clone $base())->whereNotNull($col)
+                ->selectRaw("$col AS id, COUNT(*) AS c")->groupBy($col)->pluck('c', 'id');
+            if ($counts->isEmpty()) return [];
+            $labels = $modelClass::whereIn('id', $counts->keys())->pluck($labelCol, 'id');
+            return $counts->map(fn ($c, $id) => [
+                'value' => (int) $id,
+                'label' => $fmt ? $fmt($labels[$id] ?? $id) : (string) ($labels[$id] ?? $id),
+                'count' => (int) $c,
+            ])->sortBy('label', SORT_NATURAL | SORT_FLAG_CASE)->values();
+        };
+
+        $facetStr = fn (string $col) => (clone $base())->whereNotNull($col)->where($col, '<>', '')
+            ->selectRaw("$col AS v, COUNT(*) AS c")->groupBy($col)->get()
+            ->map(fn ($r) => ['value' => (string) $r->v, 'label' => (string) $r->v, 'count' => (int) $r->c])
+            ->sortBy('label', SORT_NATURAL | SORT_FLAG_CASE)->values();
+
+        $pct = fn ($v) => rtrim(rtrim(number_format((float) $v, 2, '.', ''), '0'), '.') ?: '0';
+
+        $supplierBuckets = [
+            ['value' => 'none', 'label' => 'No supplier',     'count' => (clone $base())->doesntHave('activeSuppliers')->count()],
+            ['value' => '1-2',  'label' => '1 – 2 suppliers',  'count' => (clone $base())->has('activeSuppliers', '>=', 1)->has('activeSuppliers', '<=', 2)->count()],
+            ['value' => '3+',   'label' => '3+ suppliers',     'count' => (clone $base())->has('activeSuppliers', '>=', 3)->count()],
+        ];
+        $cut = fn (int $d) => now()->subDays($d);
+        $created = [
+            ['value' => 'last7', 'label' => 'Last 7 days',        'count' => (clone $base())->where('created_at', '>=', $cut(7))->count()],
+            ['value' => '8-30',  'label' => '8 – 30 days ago',    'count' => (clone $base())->whereBetween('created_at', [$cut(30), $cut(8)])->count()],
+            ['value' => '31-90', 'label' => '31 – 90 days ago',   'count' => (clone $base())->whereBetween('created_at', [$cut(90), $cut(31)])->count()],
+            ['value' => 'older', 'label' => 'Older than 90 days', 'count' => (clone $base())->where('created_at', '<', $cut(90))->count()],
+        ];
+        $highCount = (clone $base())->whereHas('segment', fn ($q) => $q->whereRaw('LOWER(regulatory_status) = ?', ['highly']))->count();
+        $regulatory = [
+            ['value' => 'High', 'label' => 'High Regulatory', 'count' => $highCount],
+            ['value' => 'Low',  'label' => 'Low Regulatory',  'count' => (clone $base())->whereHas('segment', fn ($q) => $q->whereRaw('LOWER(regulatory_status) <> ?', ['highly']))->count()],
+        ];
+
+        return response()->json(['data' => [
+            'category'          => $facetId('category_id', ServiceCategory::class, 'name'),
+            'segment'           => $facetId('segment_id', Segments::class, 'name'),
+            'regulatory_type'   => $regulatory,
+            'hsn'               => $facetId('hsn_id', HsnCodes::class, 'hsn_code'),
+            'condition'         => $facetId('condition_id', Conditions::class, 'title'),
+            'uom'               => $facetId('uom_id', Uom::class, 'title'),
+            'department'        => $facetId('department_id', Departments::class, 'name'),
+            'gst'               => $facetId('gst_id', GstPercentage::class, 'percentage', fn ($v) => $pct($v).'%'),
+            'provider_brand'    => $facetStr('provider_brand'),
+            'delivery_type'     => $facetStr('delivery_type'),
+            'billing_frequency' => $facetStr('billing_frequency'),
+            'suppliers'         => $supplierBuckets,
+            'created'           => $created,
+            'quick' => [
+                ['param' => 'no_supplier_mapped', 'label' => 'No supplier mapped', 'count' => $supplierBuckets[0]['count']],
+                ['param' => 'added_this_week',    'label' => 'Added this week',     'count' => (clone $base())->where('created_at', '>=', $cut(7))->count()],
+                ['param' => 'well_covered',       'label' => 'Well covered',        'count' => $supplierBuckets[2]['count']],
+                ['param' => 'high_regulatory',    'label' => 'High regulatory',     'count' => $highCount],
+            ],
+            'total' => (clone $base())->count(),
+        ]]);
+    }
+
     private function listRow(Service $s): array
     {
         return [
@@ -403,7 +557,6 @@ class ServiceController extends Controller
             'gst_percentage' => $s->gst_percentage !== null ? (float) $s->gst_percentage : null,
             'uom' => $s->uom?->short_code ?: $s->uom?->title,
             'condition' => $s->condition?->title,
-            'contract_required' => (bool) $s->contract_required,
             'status' => $s->status,
             'step_completed' => $s->step_completed,
             'primary_image' => $s->primaryImage?->file_path,
@@ -514,12 +667,14 @@ class ServiceController extends Controller
 
         $data = $this->validateCore($request, $service);
 
-        if ($data['service_type'] === Service::TYPE_SELF && ! $request->hasFile('primary_image_file')) {
-            $removing = array_map('intval', (array) $request->input('remove_image_ids', []));
-            $keepsOne = $service && $service->service_type === Service::TYPE_SELF
-                && $service->images()->where('is_primary', true)->whereNotIn('id', $removing ?: [0])->exists();
-            if (! $keepsOne) {
-                throw ValidationException::withMessages(['primary_image_file' => ['A primary image is required for Self-Consumable services.']]);
+        if ($data['service_type'] === Service::TYPE_SELF && is_array($request->input('images'))) {
+            // Every kept "id" must be one of this service's own images.
+            $ownIds = $service ? $service->images()->pluck('id')->all() : [];
+            foreach ((array) $request->input('images') as $it) {
+                $id = (int) ($it['id'] ?? 0);
+                if ($id && ! in_array($id, $ownIds, true)) {
+                    throw ValidationException::withMessages(['images' => ['An image is not part of this service — upload it as a new file.']]);
+                }
             }
         }
 
@@ -539,7 +694,7 @@ class ServiceController extends Controller
             $owned = Service::TYPE_FIELDS[$data['service_type']];
             foreach (Service::SWITCHABLE_FIELDS as $col) {
                 if (! in_array($col, $owned, true)) {
-                    $data[$col] = $col === 'contract_required' ? false : null;
+                    $data[$col] = null;
                 }
             }
             if (($data['haz_type'] ?? null) !== 'Hazardous') {
@@ -568,12 +723,6 @@ class ServiceController extends Controller
     private function normaliseCoreInput(Request $request): void
     {
         $merge = [];
-        if ($request->has('contract_required')) {
-            $v = $request->input('contract_required');
-            $merge['contract_required'] = is_string($v)
-                ? in_array(strtolower(trim($v)), ['1', 'true', 'yes', 'on', 'required'], true)
-                : (bool) $v;
-        }
         foreach (['description', 'remark', 'confidential_info'] as $f) {
             if (is_string($request->input($f))) {
                 $merge[$f] = str_replace(["\r\n", "\r"], "\n", $request->input($f));
@@ -626,32 +775,41 @@ class ServiceController extends Controller
                 'condition_id' => ['required', 'integer', $exists(Conditions::class)],
                 'packaging_id' => ['required', 'integer', $exists(PackagingMaterial::class)],
                 'confidential_info' => 'nullable|string|max:2000',
-                'primary_image_file' => 'nullable|file|mimes:'.self::IMAGE_MIMES.'|max:2048',
-                'secondary_image_files' => 'nullable|array|max:10',
-                'secondary_image_files.*' => 'file|mimes:'.self::IMAGE_MIMES.'|max:2048',
-                'remove_image_ids' => 'nullable|array',
-                'remove_image_ids.*' => 'integer',
+                // Single ordered image list (first = Main / primary unless one is
+                // flagged is_primary). Each item keeps an existing image by id or
+                // adds a new one by file. Same shape as the product image list.
+                'images' => [$request->filled('id') ? 'sometimes' : 'required', 'array', 'min:1', 'max:10'],
+                'images.*' => 'array',
+                'images.*.id' => 'nullable|integer',
+                'images.*.file' => 'nullable|file|mimes:'.self::IMAGE_MIMES.'|max:2048|required_without:images.*.id',
+                'images.*.is_primary' => 'nullable|in:0,1,true,false',
             ];
         } elseif ($type === Service::TYPE_SOFT) {
             $rules += [
                 'category_id' => ['required', 'integer'],
                 'segment_id' => ['required', 'integer'],
                 'delivery_type' => ['required', Rule::in(Service::DELIVERY_TYPES)],
-                'contract_required' => 'nullable|boolean',
                 'remark' => 'nullable|string|max:2000',
             ];
         } elseif ($type === Service::TYPE_OTHER) {
             $rules += [
                 'classification' => ['required', Rule::in(Service::classificationsOf(Service::TYPE_OTHER))],
                 'category_id' => ['required', 'integer'],
+                'segment_id' => ['required', 'integer'],
                 'department_id' => ['required', 'integer', $exists(Departments::class)],
                 'billing_frequency' => ['required', Rule::in(Service::BILLING_FREQUENCIES)],
-                'contract_required' => 'nullable|boolean',
                 'remark' => 'nullable|string|max:2000',
             ];
         }
 
-        $data = $request->validate($rules, ['gst_id.required' => 'Map a GST % to this service (GST is mandatory).']);
+        $data = $request->validate($rules, [
+            'gst_id.required' => 'Map a GST % to this service (GST is mandatory).',
+            'images.required' => 'Add at least one service image.',
+            'images.min' => 'Add at least one service image.',
+            'images.max' => 'You can add up to 10 service images.',
+            'images.*.file.mimes' => 'Service images must be PNG or JPG.',
+            'images.*.file.max' => 'Each service image must be 2 MB or smaller.',
+        ]);
         $errors = [];
 
         if (array_key_exists('category_id', $data)) {
@@ -677,43 +835,64 @@ class ServiceController extends Controller
 
         $data['gst_percentage'] = (float) GstPercentage::whereKey($data['gst_id'])->value('percentage');
 
-        if (! array_key_exists('contract_required', $data) && $type !== Service::TYPE_SELF) {
-            $data['contract_required'] = (bool) ($existing?->contract_required ?? false);
-        }
-
         return $data;
     }
 
+    /**
+     * One ordered image list (like the product form): each item either keeps an
+     * existing image by id or adds a new one by file; the list order is the
+     * sort order and the first item (or the one flagged is_primary) is primary.
+     * Images are a Self-Consumable concept only; other types never carry any.
+     */
     private function syncImages(Request $request, Service $service): void
     {
-        $disk = $this->disk();
+        $existing = $service->images()->get()->keyBy('id');
 
-        $remove = $service->service_type === Service::TYPE_SELF
-            ? $service->images()->whereIn('id', (array) $request->input('remove_image_ids', []))->get()
-            : $service->images()->get();
-
-        if ($service->service_type === Service::TYPE_SELF && $request->hasFile('primary_image_file')) {
-            $remove = $remove->merge($service->images()->where('is_primary', true)->get())->unique('id');
-        }
-        foreach ($remove as $img) {
-            $this->deleteFile($img->file_path);
-            $img->delete();
-        }
+        // Non-SELF services hold no images — clear any that linger and stop.
         if ($service->service_type !== Service::TYPE_SELF) {
+            foreach ($existing as $img) {
+                $this->deleteFile($img->file_path);
+                $img->delete();
+            }
             return;
         }
 
-        if ($file = $request->file('primary_image_file')) {
-            $service->images()->create($this->fileRow($file, "p2p/services/images/{$service->id}", $disk, $service) + ['is_primary' => true]);
+        $items = $request->input('images');
+        if (! is_array($items)) {
+            return;   // edit that didn't touch images → leave them as they are
+        }
+        $items = array_values($items);
+
+        $disk = $this->disk();
+        $flagged = collect($items)->contains(fn ($it) => filter_var($it['is_primary'] ?? false, FILTER_VALIDATE_BOOLEAN));
+        $keepIds = [];
+        $primaryDone = false;
+        $order = 0;
+
+        foreach ($items as $i => $it) {
+            $wantPrimary = $flagged ? filter_var($it['is_primary'] ?? false, FILTER_VALIDATE_BOOLEAN) : ($i === 0);
+            $isPrimary = $wantPrimary && ! $primaryDone;
+            if ($isPrimary) $primaryDone = true;
+
+            $id = (int) ($it['id'] ?? 0);
+            $file = $request->file("images.$i.file");
+
+            if ($id && $existing->has($id)) {
+                $existing[$id]->update(['is_primary' => $isPrimary, 'sort_order' => $order++]);
+                $keepIds[] = $id;
+            } elseif ($file) {
+                $service->images()->create(
+                    $this->fileRow($file, "p2p/services/images/{$service->id}", $disk, $service)
+                    + ['is_primary' => $isPrimary, 'sort_order' => $order++]
+                );
+            }
         }
 
-        $order = (int) ServiceImage::where('service_id', $service->id)->max('sort_order');
-        foreach ((array) $request->file('secondary_image_files', []) as $file) {
-            if (! $file) {
-                continue;
+        foreach ($existing as $id => $img) {
+            if (! in_array($id, $keepIds, true)) {
+                $this->deleteFile($img->file_path);
+                $img->delete();
             }
-            $service->images()->create($this->fileRow($file, "p2p/services/images/{$service->id}", $disk, $service)
-                + ['is_primary' => false, 'sort_order' => ++$order]);
         }
     }
 
