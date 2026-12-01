@@ -474,40 +474,36 @@ class ServiceController extends Controller
         };
 
         $facetId = function (string $col, string $modelClass, string $labelCol, ?callable $fmt = null) use ($base) {
-            $counts = (clone $base())->whereNotNull($col)
-                ->selectRaw("$col AS id, COUNT(*) AS c")->groupBy($col)->pluck('c', 'id');
-            if ($counts->isEmpty()) return [];
-            $labels = $modelClass::whereIn('id', $counts->keys())->pluck($labelCol, 'id');
-            return $counts->map(fn ($c, $id) => [
+            $ids = (clone $base())->whereNotNull($col)->distinct()->pluck($col);
+            if ($ids->isEmpty()) return [];
+            $labels = $modelClass::whereIn('id', $ids)->pluck($labelCol, 'id');
+            return $ids->map(fn ($id) => [
                 'value' => (int) $id,
                 'label' => $fmt ? $fmt($labels[$id] ?? $id) : (string) ($labels[$id] ?? $id),
-                'count' => (int) $c,
             ])->sortBy('label', SORT_NATURAL | SORT_FLAG_CASE)->values();
         };
 
         $facetStr = fn (string $col) => (clone $base())->whereNotNull($col)->where($col, '<>', '')
-            ->selectRaw("$col AS v, COUNT(*) AS c")->groupBy($col)->get()
-            ->map(fn ($r) => ['value' => (string) $r->v, 'label' => (string) $r->v, 'count' => (int) $r->c])
+            ->distinct()->pluck($col)
+            ->map(fn ($v) => ['value' => (string) $v, 'label' => (string) $v])
             ->sortBy('label', SORT_NATURAL | SORT_FLAG_CASE)->values();
 
         $pct = fn ($v) => rtrim(rtrim(number_format((float) $v, 2, '.', ''), '0'), '.') ?: '0';
 
         $supplierBuckets = [
-            ['value' => 'none', 'label' => 'No supplier',     'count' => (clone $base())->doesntHave('activeSuppliers')->count()],
-            ['value' => '1-2',  'label' => '1 – 2 suppliers',  'count' => (clone $base())->has('activeSuppliers', '>=', 1)->has('activeSuppliers', '<=', 2)->count()],
-            ['value' => '3+',   'label' => '3+ suppliers',     'count' => (clone $base())->has('activeSuppliers', '>=', 3)->count()],
+            ['value' => 'none', 'label' => 'No supplier'],
+            ['value' => '1-2',  'label' => '1 – 2 suppliers'],
+            ['value' => '3+',   'label' => '3+ suppliers'],
         ];
-        $cut = fn (int $d) => now()->subDays($d);
         $created = [
-            ['value' => 'last7', 'label' => 'Last 7 days',        'count' => (clone $base())->where('created_at', '>=', $cut(7))->count()],
-            ['value' => '8-30',  'label' => '8 – 30 days ago',    'count' => (clone $base())->whereBetween('created_at', [$cut(30), $cut(8)])->count()],
-            ['value' => '31-90', 'label' => '31 – 90 days ago',   'count' => (clone $base())->whereBetween('created_at', [$cut(90), $cut(31)])->count()],
-            ['value' => 'older', 'label' => 'Older than 90 days', 'count' => (clone $base())->where('created_at', '<', $cut(90))->count()],
+            ['value' => 'last7', 'label' => 'Last 7 days'],
+            ['value' => '8-30',  'label' => '8 – 30 days ago'],
+            ['value' => '31-90', 'label' => '31 – 90 days ago'],
+            ['value' => 'older', 'label' => 'Older than 90 days'],
         ];
-        $highCount = (clone $base())->whereHas('segment', fn ($q) => $q->whereRaw('LOWER(regulatory_status) = ?', ['highly']))->count();
         $regulatory = [
-            ['value' => 'High', 'label' => 'High Regulatory', 'count' => $highCount],
-            ['value' => 'Low',  'label' => 'Low Regulatory',  'count' => (clone $base())->whereHas('segment', fn ($q) => $q->whereRaw('LOWER(regulatory_status) <> ?', ['highly']))->count()],
+            ['value' => 'High', 'label' => 'High Regulatory'],
+            ['value' => 'Low',  'label' => 'Low Regulatory'],
         ];
 
         return response()->json(['data' => [
@@ -525,12 +521,11 @@ class ServiceController extends Controller
             'suppliers'         => $supplierBuckets,
             'created'           => $created,
             'quick' => [
-                ['param' => 'no_supplier_mapped', 'label' => 'No supplier mapped', 'count' => $supplierBuckets[0]['count']],
-                ['param' => 'added_this_week',    'label' => 'Added this week',     'count' => (clone $base())->where('created_at', '>=', $cut(7))->count()],
-                ['param' => 'well_covered',       'label' => 'Well covered',        'count' => $supplierBuckets[2]['count']],
-                ['param' => 'high_regulatory',    'label' => 'High regulatory',     'count' => $highCount],
+                ['param' => 'no_supplier_mapped', 'label' => 'No supplier mapped'],
+                ['param' => 'added_this_week',    'label' => 'Added this week'],
+                ['param' => 'well_covered',       'label' => 'Well covered'],
+                ['param' => 'high_regulatory',    'label' => 'High regulatory'],
             ],
-            'total' => (clone $base())->count(),
         ]]);
     }
 
