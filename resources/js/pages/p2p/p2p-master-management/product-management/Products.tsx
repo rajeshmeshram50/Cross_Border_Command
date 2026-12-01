@@ -210,7 +210,13 @@ export default function Products() {
   const [brefOpen, setBrefOpen] = useState(false);
 
   const [filterOpen, setFilterOpen] = useState(false);
+  // "Applied Filters" popup (opened from the "+N more" pill in the filter drawer); shuts with the drawer
+  const [appliedPopOpen, setAppliedPopOpen] = useState(false);
+  useEffect(() => { if (!filterOpen) setAppliedPopOpen(false); }, [filterOpen]);
+  // `filters` is the drawer's working copy; the list only follows `appliedFilters`, which changes
+  // when Show Results is clicked (the drawer re-opens on the applied set, unsaved picks are dropped).
   const [filters, setFilters] = useState<FilterState>(EMPTY_FILTERS);
+  const [appliedFilters, setAppliedFilters] = useState<FilterState>(EMPTY_FILTERS);
   // One dropdown open at a time in the filter drawer.
   const [openPanel, setOpenPanel] = useState<string | null>(null);
 
@@ -343,15 +349,18 @@ export default function Products() {
 
   const resetFilters = () => setFilters(EMPTY_FILTERS);
 
-  const activeFilterCount = useMemo(() => {
+  const countFilters = (f: FilterState) => {
     let n = 0;
-    Object.entries(filters).forEach(([key, v]) => {
+    Object.entries(f).forEach(([key, v]) => {
       if (key === 'createdCustomDays') return;
       if (Array.isArray(v)) n += v.length;
       else if (typeof v === 'string' && v.trim()) n += 1;
     });
     return n;
-  }, [filters]);
+  };
+  // picks in the drawer (draft) vs filters actually on the list (Filters button badge)
+  const activeFilterCount = useMemo(() => countFilters(filters), [filters]);
+  const appliedFilterCount = useMemo(() => countFilters(appliedFilters), [appliedFilters]);
 
   type FilterChip = { id: string; group: string; label: string; onRemove: () => void };
 
@@ -399,6 +408,8 @@ export default function Products() {
     });
     return out;
   }, [filters, hsnLabel, ownerOpts]);
+  // nothing left to show: the Applied Filters popup closes for good (no surprise reopen later)
+  useEffect(() => { if (appliedChips.length === 0) setAppliedPopOpen(false); }, [appliedChips.length]);
 
   const allowed = user?.user_type === 'branch_user' || user?.user_type === 'employee';
 
@@ -417,12 +428,6 @@ export default function Products() {
     return () => clearTimeout(t);
   }, [q]);
 
-  const [debouncedDays, setDebouncedDays] = useState('');
-  useEffect(() => {
-    const t = setTimeout(() => setDebouncedDays(filters.createdCustomDays.trim()), 400);
-    return () => clearTimeout(t);
-  }, [filters.createdCustomDays]);
-
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(PAGE_SIZE);
 
@@ -430,27 +435,61 @@ export default function Products() {
 
   const [stats, setStats] = useState({ active: 0, inactive: 0 });
 
-  const listParams = useMemo(() => {
+  // search / status / supplier / segment from the toolbar (always live)
+  const baseParams = useMemo(() => {
     const p: Record<string, string | string[]> = {};
     if (debouncedQ) p.q = debouncedQ;
     if (statusFilter !== 'All Status') p.status = statusFilter.toLowerCase();
     if (vendorFilterId) p.vendor_id = vendorFilterId;
-
     if (segment !== 'All Segments') p.segment_eq = segment;
-    if (filters.segment.length)      p.segment      = filters.segment;
-    if (filters.hsn.length)          p.hsn          = filters.hsn;
-    if (filters.condition.length)    p.condition    = filters.condition;
-    if (filters.hazClass.length)     p.haz_class    = filters.hazClass;
-    if (filters.hazType.length)      p.haz_type     = filters.hazType;
-    if (filters.owner.length)        p.owner        = filters.owner;
-    const buckets = filters.createdBucket.flatMap(key => {
+    return p;
+  }, [debouncedQ, segment, statusFilter, vendorFilterId]);
+
+  // drawer filters -> API params (used for the applied set and for the Show Results preview)
+  const filterParams = (f: FilterState) => {
+    const p: Record<string, string | string[]> = {};
+    if (f.segment.length)   p.segment   = f.segment;
+    if (f.hsn.length)       p.hsn       = f.hsn;
+    if (f.condition.length) p.condition = f.condition;
+    if (f.hazClass.length)  p.haz_class = f.hazClass;
+    if (f.hazType.length)   p.haz_type  = f.hazType;
+    if (f.owner.length)     p.owner     = f.owner;
+    const buckets = f.createdBucket.flatMap(key => {
       if (key !== 'custom') return [key];
-      const days = parseInt(debouncedDays, 10);
+      const days = parseInt(f.createdCustomDays.trim(), 10);
       return days > 0 ? [`last:${days}`] : [];
     });
     if (buckets.length) p.created_bucket = buckets;
     return p;
-  }, [debouncedQ, debouncedDays, segment, statusFilter, filters, vendorFilterId]);
+  };
+
+  const listParams = useMemo(() => ({ ...baseParams, ...filterParams(appliedFilters) }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [baseParams, appliedFilters]);
+
+  // Opening the drawer starts from what is applied (picks that were never applied are dropped).
+  useEffect(() => {
+    if (filterOpen) setFilters(appliedFilters);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filterOpen]);
+
+  // Show Results (N): live count for the drawer's picks before they are applied.
+  const [previewTotal, setPreviewTotal] = useState<number | null>(null);
+  useEffect(() => {
+    if (!filterOpen) { setPreviewTotal(null); return; }
+    let alive = true;
+    const t = setTimeout(() => {
+      api.get<{ total?: number }>('/products', {
+        params: { ...baseParams, ...filterParams(filters), supplier: statusTab === 'active' ? 'mapped' : 'zero', page: 1, per_page: 1 },
+      })
+        .then(res => { if (alive) setPreviewTotal(Number(res.data?.total ?? 0) || 0); })
+        .catch(() => { if (alive) setPreviewTotal(null); });
+    }, 300);
+    return () => { alive = false; clearTimeout(t); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filterOpen, filters, baseParams, statusTab]);
+
+  const applyFilters = () => { setAppliedFilters(filters); setFilterOpen(false); };
 
   const [appliedParams, setAppliedParams] = useState(listParams);
   useEffect(() => {
@@ -535,7 +574,7 @@ export default function Products() {
 
   useEffect(() => {
     setPage(1);
-  }, [debouncedQ, segment, statusFilter, statusTab, sort, filters, vendorFilterId]);
+  }, [debouncedQ, segment, statusFilter, statusTab, sort, appliedFilters, vendorFilterId]);
 
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   // Footer — the app's standard pager (same as the Suppliers list), in both views and on the
@@ -691,7 +730,7 @@ export default function Products() {
             >
               <span className="prd-filter-btn__ico"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><line x1="4" y1="21" x2="4" y2="14" /><line x1="4" y1="10" x2="4" y2="3" /><line x1="12" y1="21" x2="12" y2="12" /><line x1="12" y1="8" x2="12" y2="3" /><line x1="20" y1="21" x2="20" y2="16" /><line x1="20" y1="12" x2="20" y2="3" /><line x1="1" y1="14" x2="7" y2="14" /><line x1="9" y1="8" x2="15" y2="8" /><line x1="17" y1="16" x2="23" y2="16" /></svg></span>
               <span>Filters</span>
-              {activeFilterCount > 0 && <span className="prd-filter-badge">{activeFilterCount}</span>}
+              {appliedFilterCount > 0 && <span className="prd-filter-badge">{appliedFilterCount}</span>}
             </button>
           </Tooltip>
         </div>
@@ -887,8 +926,8 @@ export default function Products() {
           <div className="prd-filter-head-titles">
             <div className="prd-filter-head-title">Filter Products</div>
             <div className="prd-filter-head-sub">
-              {activeFilterCount === 0 ? 'No filters applied' : `${activeFilterCount} filter${activeFilterCount === 1 ? '' : 's'} applied`}
-              {` · ${total} product${total === 1 ? '' : 's'}`}
+              {activeFilterCount === 0 ? 'No filters selected' : `${activeFilterCount} filter${activeFilterCount === 1 ? '' : 's'} selected`}
+              {previewTotal != null && ` · ${previewTotal} product${previewTotal === 1 ? '' : 's'}`}
             </div>
           </div>
           <button type="button" className="prd-filter-clear-all" onClick={resetFilters} disabled={activeFilterCount === 0}>Clear All</button>
@@ -903,14 +942,14 @@ export default function Products() {
           {appliedChips.length === 0 ? (
             <div className="prd-fx-applied__empty">
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10" /><line x1="12" y1="16" x2="12" y2="12" /><line x1="12" y1="8" x2="12.01" y2="8" /></svg>
-              Pick options below — results update instantly.
+              Pick options below, then click Show Results to apply them.
             </div>
           ) : (
             <>
               <div className="prd-fx-applied__hd"><b>Applied Filters</b></div>
               <div className="prd-fx-applied__list">
-                {/* Reference: one chip per picked value; the strip scrolls after ~3 rows. */}
-                {appliedChips.map(t => (
+                {/* First 2 chips; the rest sit behind "+N more", which opens the Applied Filters popup. */}
+                {appliedChips.slice(0, 2).map(t => (
                   <Tooltip key={t.id} label={`${t.group}: ${t.label}`} zIndex={2000010}>
                     <span className="prd-fx-tag">
                       <i>{t.group}:</i>
@@ -921,6 +960,11 @@ export default function Products() {
                     </span>
                   </Tooltip>
                 ))}
+                {appliedChips.length > 2 && (
+                  <button type="button" className="prd-fx-more" onClick={() => setAppliedPopOpen(true)}>
+                    +{appliedChips.length - 2} more
+                  </button>
+                )}
               </div>
             </>
           )}
@@ -1041,13 +1085,70 @@ export default function Products() {
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5" /></svg>
             Reset
           </button>
-          <button className="prd-fbtn primary" onClick={() => setFilterOpen(false)}>
+          <button className="prd-fbtn primary" onClick={applyFilters}>
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12" /></svg>
-            Show Results <span className="prd-fbtn-cnt">({total})</span>
+            Show Results <span className="prd-fbtn-cnt">({previewTotal ?? '…'})</span>
           </button>
         </div>
       </aside>
         </>
+      ), document.body)}
+
+      {/* Applied Filters popup: every applied filter in a table, each with its own delete.
+          Closes only from x / Close (no outside click); closes itself when nothing is left. */}
+      {appliedPopOpen && appliedChips.length > 0 && createPortal((
+        <div className="prd-afp-ov">
+          <div className="prd-afp" role="dialog" aria-modal="true" aria-label="Applied Filters">
+            <div className="prd-afp-hd">
+              <span className="prd-afp-hd-ico">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" /></svg>
+              </span>
+              <div className="prd-afp-hd-mid">
+                <div className="prd-afp-title">Applied Filters</div>
+                <div className="prd-afp-sub">{statusTab === 'active' ? 'Supplier Mapped Products' : 'Zero Supplier Products'} — {appliedChips.length} filter{appliedChips.length === 1 ? '' : 's'} applied</div>
+              </div>
+              <button type="button" className="prd-afp-x" onClick={() => setAppliedPopOpen(false)} aria-label="Close">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
+              </button>
+            </div>
+            <div className="prd-afp-bd">
+              <div className="prd-afp-card">
+                <div className="prd-afp-sec">
+                  <span className="prd-afp-sec-ico">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" /></svg>
+                  </span>
+                  <b>Applied Filters</b>
+                  <span className="prd-afp-cnt">{appliedChips.length}</span>
+                </div>
+                <div className="prd-afp-tw">
+                  <table className="prd-afp-tbl">
+                    <thead><tr><th>Sr. No</th><th>Filter Fields</th><th>Value</th><th>Action</th></tr></thead>
+                    <tbody>
+                      {appliedChips.map((t, i) => (
+                        <tr key={t.id}>
+                          <td><span className="prd-afp-sr">{i + 1}</span></td>
+                          <td className="prd-afp-f">{t.group}</td>
+                          <td><Tooltip label={t.label} zIndex={2000030}><span className="prd-afp-v">{t.label}</span></Tooltip></td>
+                          <td>
+                            <Tooltip label={`Remove ${t.group}: ${t.label}`} zIndex={2000030}>
+                              <button type="button" className="prd-afp-del" onClick={t.onRemove} aria-label={`Remove ${t.group} ${t.label}`}>
+                                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><polyline points="3 6 5 6 21 6" /><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" /><path d="M10 11v6" /><path d="M14 11v6" /><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" /></svg>
+                              </button>
+                            </Tooltip>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+            <div className="prd-afp-ft">
+              <button type="button" className="prd-afp-btn prd-afp-btn--clear" onClick={() => { resetFilters(); setAppliedPopOpen(false); }}>Clear all</button>
+              <button type="button" className="prd-afp-btn prd-afp-btn--close" onClick={() => setAppliedPopOpen(false)}>Close</button>
+            </div>
+          </div>
+        </div>
       ), document.body)}
     </div>
   );
