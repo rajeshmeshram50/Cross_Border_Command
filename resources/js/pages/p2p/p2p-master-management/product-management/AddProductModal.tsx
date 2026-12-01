@@ -2859,6 +2859,8 @@ function SelectInput(props: {
         onChange={props.onChange}
         disabled={props.disabled}
         emptyText={props.emptyText}
+        // list exactly as wide as its field (long names end in "…"), so it never spills out of the popup
+        fitWidth
       />
     </div>
   );

@@ -6,6 +6,7 @@ import '../supplier-management/supplier-management.css';   // .sup-fig .cstrip /
 import '../../../sales/core-masters/customer/SalesCustomers.css';   // .smc-root header overrides
 import { readProductMasterBundle, writeProductMasterBundle } from './productBundleCache';
 import { coldChainPreset } from './coldChain';
+import { saveBlob } from './importTemplate';
 import { createPortal } from 'react-dom';
 import { useSearchParams } from 'react-router-dom';
 import { useToast } from '../../../../contexts/ToastContext';
@@ -399,39 +400,6 @@ export default function Products() {
     return out;
   }, [filters, hsnLabel, ownerOpts]);
 
-  const toolbarChips = useMemo<FilterChip[]>(() => {
-    const out: FilterChip[] = [];
-    if (segment !== 'All Segments')  out.push({ id: 'segment', group: 'Segment', label: segment,      onRemove: () => setSegment('All Segments') });
-    if (statusFilter !== 'All Status') out.push({ id: 'status', group: 'Status',  label: statusFilter, onRemove: () => setStatusFilter('All Status') });
-    return out;
-  }, [segment, statusFilter]);
-
-  const allChips = useMemo(() => [...toolbarChips, ...appliedChips], [toolbarChips, appliedChips]);
-
-  // More than 3 picks in one field collapse into a single "first +N" chip
-  // (full list on hover; its ✕ clears that field).
-  type ChipTag = { id: string; group: string; label: string; more: number; tip: string; onRemove: () => void };
-  const groupChips = (chips: FilterChip[]): ChipTag[] => {
-    const groups = new Map<string, FilterChip[]>();
-    chips.forEach(c => groups.set(c.group, [...(groups.get(c.group) ?? []), c]));
-    const tags: ChipTag[] = [];
-    groups.forEach((list, group) => {
-      if (list.length > 3) {
-        tags.push({ id: `grp:${group}`, group, label: list[0].label, more: list.length - 1, tip: list.map(c => c.label).join(', '), onRemove: () => list.forEach(c => c.onRemove()) });
-      } else {
-        list.forEach(c => tags.push({ id: c.id, group, label: c.label, more: 0, tip: c.label, onRemove: c.onRemove }));
-      }
-    });
-    return tags;
-  };
-
-  const clearAllFilters = () => {
-    setFilters(EMPTY_FILTERS);
-    setQ('');
-    setSegment('All Segments');
-    setStatusFilter('All Status');
-  };
-
   const allowed = user?.user_type === 'branch_user' || user?.user_type === 'employee';
 
   useEffect(() => {
@@ -489,6 +457,28 @@ export default function Products() {
     const t = setTimeout(() => setAppliedParams(listParams), 220);
     return () => clearTimeout(t);
   }, [listParams]);
+
+  // Export: GET /products/export with the same filters, tab and sort as the list on screen (xlsx).
+  const [exporting, setExporting] = useState(false);
+  const exportList = async () => {
+    if (exporting) return;
+    setExporting(true);
+    try {
+      const res = await api.get<Blob>('/products/export', {
+        responseType: 'blob',
+        params: { ...appliedParams, supplier: statusTab === 'active' ? 'mapped' : 'zero', sort, format: 'xlsx' },
+      });
+      const cd = String(res.headers?.['content-disposition'] ?? '');
+      const m = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(cd);
+      const name = m ? decodeURIComponent(m[1]) : `Products_${new Date().toISOString().slice(0, 10)}.xlsx`;
+      saveBlob(res.data, name);
+      toast.success('Export ready', `${name} has been downloaded.`);
+    } catch {
+      toast.error('Export failed', 'Could not export the products. Please try again.');
+    } finally {
+      setExporting(false);
+    }
+  };
 
   const listReqRef = useRef(0);
   const listAbortRef = useRef<AbortController | null>(null);
@@ -616,6 +606,16 @@ export default function Products() {
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="17 8 12 3 7 8" /><line x1="12" y1="3" x2="12" y2="15" /></svg>
               Import Bulk Products
             </button>
+            <Tooltip label={total ? `Download the ${total} product${total === 1 ? '' : 's'} in this list as Excel` : 'No products to export'}>
+              <button type="button" className="cstrip__action-btn" onClick={exportList}
+                disabled={exporting || !total} aria-busy={exporting || undefined}>
+                <span className="cstrip__action-btn-sheen" />
+                {exporting
+                  ? <span className="prd-btn-spinner" />
+                  : <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></svg>}
+                {exporting ? 'Exporting…' : 'Export All'}
+              </button>
+            </Tooltip>
             <button type="button" className="cstrip__action-btn" onClick={() => { setEditingId(null); setAddOpen(true); }}>
               <span className="cstrip__action-btn-sheen" />
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
@@ -746,34 +746,6 @@ export default function Products() {
             <i className="ri-close-line" />
             Clear filter
           </button>
-        </div>
-      )}
-
-      {allChips.length > 0 && (
-        <div className="prd-meta">
-          <span className="prd-meta-label">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" /></svg>
-            Applied
-            <span className="prd-meta-label-n">{allChips.length}</span>
-          </span>
-          {groupChips(allChips).map(chip => (
-            <span key={chip.id} className="prd-meta-chip">
-              <span className="prd-meta-chip-g">{chip.group}</span>
-              <Tooltip label={chip.tip}><strong className="prd-meta-chip-v">{chip.label}</strong></Tooltip>
-              {chip.more > 0 && <span className="prd-meta-chip-more">+{chip.more}</span>}
-              <Tooltip label={chip.more ? `Clear all ${chip.group}` : `Remove ${chip.group}: ${chip.label}`}>
-                <button
-                  type="button"
-                  className="prd-meta-chip-x"
-                  onClick={chip.onRemove}
-                  aria-label={chip.more ? `Clear all ${chip.group}` : `Remove ${chip.group} filter ${chip.label}`}
-                >
-                  <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
-                </button>
-              </Tooltip>
-            </span>
-          ))}
-          <button type="button" className="prd-meta-clear" onClick={clearAllFilters}>Clear all</button>
         </div>
       )}
 

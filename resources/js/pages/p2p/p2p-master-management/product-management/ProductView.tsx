@@ -370,6 +370,18 @@ export default function ProductView(props: { productId?: number; onClose?: () =>
 
   const go = (i: number) => setActiveImg(images.length ? (i + images.length) % images.length : 0);
 
+  // Auto-slide: next image every 5 s, looping. The timer restarts on every change (so a manual
+  // arrow / thumbnail click gets a fresh 5 s), pauses while the pointer is on the main image and
+  // skips while the browser tab is hidden.
+  const [galHover, setGalHover] = useState(false);
+  useEffect(() => {
+    if (images.length < 2 || galHover) return;
+    const t = window.setInterval(() => {
+      if (document.visibilityState === 'visible') setActiveImg(i => (i + 1) % images.length);
+    }, 5000);
+    return () => window.clearInterval(t);
+  }, [activeImg, images.length, galHover]);
+
   if (loading) {
     return (
       <div className="pvx-root" aria-busy="true" aria-live="polite">
@@ -477,7 +489,7 @@ export default function ProductView(props: { productId?: number; onClose?: () =>
           </button>
           <div className="pvx-col__body pvx-col__body--l">
             <div className="pvx-gal">
-              <div className="pvx-gal__main">
+              <div className="pvx-gal__main" onMouseEnter={() => setGalHover(true)} onMouseLeave={() => setGalHover(false)}>
                 {images.length > 0
                   ? <img src={images[activeImg]} alt={product.name} />
                   : <span className="pvx-gal__empty">{I.box(42)}</span>}
