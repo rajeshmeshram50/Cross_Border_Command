@@ -1,20 +1,23 @@
-import { useEffect, useLayoutEffect, useMemo, useState, useCallback, useRef, type ReactNode, type CSSProperties } from 'react';
+import { Suspense, lazy, useEffect, useLayoutEffect, useMemo, useState, useCallback, useRef, type ReactNode, type CSSProperties } from 'react';
 import { fillHeight } from '../../../../utils/fillHeight';
-import SegmentBadge, { SegmentNameBadge, segmentLabel, useSegmentStatusByName } from '../../../../components/ui/SegmentBadge';
-import { RowsPerPageSelect } from '../../../../components/ui/TablePager';
-import './product-management.css';
+import WorklistPager from '../../../../components/ui/WorklistPager';
+import './product-list.css';
 import '../supplier-management/supplier-management.css';   // .sup-fig .cstrip / .bref-box — the shared list header
 import '../../../sales/core-masters/customer/SalesCustomers.css';   // .smc-root header overrides
-import '../../../../components/ui/DataTable.css';   // .dt-tabrail — the Customer list's tabs
 import { readProductMasterBundle, writeProductMasterBundle } from './productBundleCache';
 import { createPortal } from 'react-dom';
 import { useSearchParams } from 'react-router-dom';
 import { useToast } from '../../../../contexts/ToastContext';
 import { useAuth } from '../../../../contexts/AuthContext';
 import api, { isCanceled } from '../../../../api';
-import AddProductModal from './AddProductModal';
-import ProductView from './ProductView';
-import DeleteConfirmModal from '../../../../components/ui/DeleteConfirmModal';
+// The popups load on demand, not with the list: Add Product alone is ~150 KB of code plus its
+// ~105 KB stylesheet. They are fetched in the background once the list is up (see the idle
+// prefetch below), so opening one is still instant.
+const loadAddProduct = () => import('./AddProductModal');
+const loadProductView = () => import('./ProductView');
+const AddProductModal = lazy(loadAddProduct);
+const ProductView = lazy(loadProductView);
+const ImportBulkProducts = lazy(() => import('./ImportBulkProducts'));
 import Tooltip from '../../../../components/ui/Tooltip';
 import { formatProductCode } from '../../../../utils/formatProductCode';
 
@@ -35,6 +38,17 @@ type Product = {
   vendorCount: number;
   thumb: string;
   images: string[];
+  // List view (reference table) columns
+  segCode: string;
+  uom: string;
+  condition: string;
+  packaging: string;
+  coldChain: boolean;
+  coldMin: number | null;
+  coldMax: number | null;
+  createdBy: number | null;
+  creatorName: string;
+  createdAt: string;
 };
 
 const THUMB_GRADIENTS = [
@@ -50,35 +64,21 @@ const THUMB_GRADIENTS = [
   'linear-gradient(135deg,#1f2937,#374151)',
 ];
 
+// Reference: each segment has its own colour (pill + thumbnail tint). Picked from the
+// segment name, so every product of one segment matches and no image work is needed.
 const PRODUCT_ACCENTS = ['#16a34a', '#ca8a04', '#eab308', '#f59e0b', '#65a30d', '#d97706', '#84cc16', '#dc2626', '#22c55e', '#a16207', '#0891b2', '#7c3aed'];
 
-function averageImageColor(img: HTMLImageElement): string | null {
-  try {
-    const w = 12, h = 12;
-    const canvas = document.createElement('canvas');
-    canvas.width = w; canvas.height = h;
-    const ctx = canvas.getContext('2d', { willReadFrequently: true });
-    if (!ctx) return null;
-    ctx.drawImage(img, 0, 0, w, h);
-    const { data } = ctx.getImageData(0, 0, w, h);
-    let r = 0, g = 0, b = 0, n = 0;
-    for (let i = 0; i < data.length; i += 4) {
-      if (data[i + 3] < 125) continue;
-      r += data[i]; g += data[i + 1]; b += data[i + 2]; n++;
-    }
-    if (!n) return null;
-    r = Math.round(r / n); g = Math.round(g / n); b = Math.round(b / n);
-    const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-    if (lum > 160) { const f = 160 / lum; r = Math.round(r * f); g = Math.round(g * f); b = Math.round(b * f); }
-    return `rgb(${r}, ${g}, ${b})`;
-  } catch {
-    return null;
-  }
+function segmentAccent(segment: string): string {
+  let h = 0;
+  for (const ch of segment.trim().toLowerCase()) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return PRODUCT_ACCENTS[h % PRODUCT_ACCENTS.length];
 }
 
 function apiToCard(row: Record<string, unknown>): Product {
   const get = <T,>(k: string, fallback: T): T => (row[k] as T) ?? fallback;
-  const segObj = row.segment as { title?: string; regulatory_status?: string } | null;
+  const segObj = row.segment as { title?: string; code?: string; regulatory_status?: string } | null;
+  const titleOf = (k: string) => ((row[k] as { title?: string } | null)?.title ?? '');
+  const num = (v: unknown) => (v == null || v === '' ? null : Number(v));
   const hsnObj = row.hsn as { hsn_code?: string } | null;
   const gstObj = row.gst_percentage as { percentage?: number | string } | null;
   const hazClassObj = row.haz_class as { name?: string } | null;
@@ -106,15 +106,22 @@ function apiToCard(row: Record<string, unknown>): Product {
     vendorCount: row.vendor_count != null ? Number(row.vendor_count) : vendorMaps.length,
     thumb: THUMB_GRADIENTS[idNum % THUMB_GRADIENTS.length],
     images,
+    segCode: segObj?.code ?? '',
+    uom: titleOf('uom'),
+    condition: titleOf('condition'),
+    packaging: titleOf('packaging_material'),
+    coldChain: !!row.cold_chain,
+    coldMin: num(row.cold_chain_temp_min),
+    coldMax: num(row.cold_chain_temp_max),
+    createdBy: num(row.created_by),
+    creatorName: ((row.creator as { name?: string } | null)?.name ?? '') as string,
+    createdAt: String(row.created_at ?? ''),
   };
 }
 
-const SEGMENTS = ['All Segments', 'Dry Fruits', 'Rice & Grains', 'Spices', 'Coconut Oil', 'Seeds', 'Coffee Beans', 'Pulses', 'Mango Pulp', 'Millets', 'Chemicals'];
 
 const HSN_DESC_MAX = 25;
 
-const HSN_CODES = ['08013100', '10063020', '09103030', '15131100', '12074090', '09011190', '07136000', '08045010', '09042120', '09041110', '10082930', '22072000'];
-const CONDITIONS = ['New', 'Refurbished', 'Open Box', 'Second Hand'];
 
 const CREATED_BUCKETS: Array<{ key: string; label: string }> = [
   { key: 'last_7',  label: 'Last 7 days' },
@@ -123,20 +130,18 @@ const CREATED_BUCKETS: Array<{ key: string; label: string }> = [
   { key: 'custom',  label: 'Custom' },
 ];
 
-const INWARD_BUCKETS  = ['0', '1–5', '6–20', '21+'];
-const INVOICE_BUCKETS = ['0', '1–10', '11–50', '51+'];
-
 type FilterState = {
   segment: string[];
   hsn: string[];
   hazClass: string[];
+  hazType: string[];
   condition: string[];
   createdBucket: string[];
   createdCustomDays: string;
 };
 
 const EMPTY_FILTERS: FilterState = {
-  segment: [], hsn: [], hazClass: [], condition: [], createdBucket: [], createdCustomDays: '',
+  segment: [], hsn: [], hazClass: [], hazType: [], condition: [], createdBucket: [], createdCustomDays: '',
 };
 
 export default function Products() {
@@ -154,31 +159,64 @@ export default function Products() {
   useLayoutEffect(() => {
     const el = panelRef.current;
     if (!el) return;
-    const fit = () => { el.style.minHeight = `${fillHeight(el, 320)}px`; };
+    // Card and list view alike: at least the space left on screen (min height only), never a fixed
+    // height — the rows of the page (10, 25…) show in full and the pager follows the last row,
+    // instead of being pinned under a table that scrolls on its own.
+    const fit = () => {
+      const h = fillHeight(el, 320);
+      el.style.height = '';
+      el.style.minHeight = `${h}px`;
+      // A short page must not scroll by the few px the page's negative margins add. Trimming the
+      // MIN height is a no-op once the rows are taller than the screen (they then scroll the page).
+      const sc = el.closest('.main-content') as HTMLElement | null;
+      const extra = sc ? sc.scrollHeight - sc.clientHeight : 0;
+      if (extra > 0) el.style.minHeight = `${Math.max(320, h - extra)}px`;
+    };
     fit();
     window.addEventListener('resize', fit);
-    return () => window.removeEventListener('resize', fit);
+    // Re-fit when anything above the panel changes height (the "What We Are Doing Here"
+    // strip opening/closing, fonts loading…) so no empty band is left under the panel.
+    const ro = new ResizeObserver(() => fit());
+    Array.from(el.parentElement?.children ?? []).forEach(c => { if (c !== el) ro.observe(c); });
+    return () => { window.removeEventListener('resize', fit); ro.disconnect(); };
   });
   const [statusTab, setStatusTab] = useState<'active' | 'inactive'>('active');
   const [q, setQ] = useState('');
   const [segment, setSegment] = useState('All Segments');
   const [statusFilter, setStatusFilter] = useState('All Status');
   const [view, setView] = useState<'grid' | 'list'>('grid');
-  const [sort, setSort] = useState<'recent' | 'price-asc' | 'price-desc' | 'rating'>('recent');
+  const [sort] = useState<'recent' | 'price-asc' | 'price-desc' | 'rating'>('recent');
   const [addOpen, setAddOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
+  const closeImport = useCallback(() => setImportOpen(false), []);
+
+  // Warm the popup chunks once the browser is idle, so the first open does not wait on a download.
+  useEffect(() => {
+    const warm = () => { void loadAddProduct(); void loadProductView(); };
+    const w = window as Window & { requestIdleCallback?: (cb: () => void) => number; cancelIdleCallback?: (id: number) => void };
+    if (w.requestIdleCallback) { const id = w.requestIdleCallback(warm); return () => w.cancelIdleCallback?.(id); }
+    const t = window.setTimeout(warm, 1500);
+    return () => window.clearTimeout(t);
+  }, []);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [supplierOnly, setSupplierOnly] = useState(false);
   const [booting, setBooting] = useState<{ id: number; act: 'Edit' | 'Suppliers' } | null>(null);
   const [detailId, setDetailId] = useState<number | null>(null);
+  // The 5-step "What We Are Doing Here" strip starts collapsed; the header toggles it.
   const [brefOpen, setBrefOpen] = useState(false);
 
   const [filterOpen, setFilterOpen] = useState(false);
   const [filters, setFilters] = useState<FilterState>(EMPTY_FILTERS);
-  const [openPanel, setOpenPanel] = useState<string | null>('segment');
+  // One dropdown open at a time in the filter drawer.
+  const [openPanel, setOpenPanel] = useState<string | null>(null);
 
-  const [segmentOpts, setSegmentOpts]   = useState<string[]>(SEGMENTS);
-  const [hsnOpts,     setHsnOpts]       = useState<string[]>(HSN_CODES);
-  const [conditionOpts, setConditionOpts] = useState<string[]>(CONDITIONS);
+  // Filter options are the real masters only (master bundle) — no sample lists that flash first.
+  const [segmentOpts, setSegmentOpts]   = useState<string[]>([]);
+  // True until the master bundle (segments, HSN, haz class, condition) has arrived the first time —
+  // the filter dropdowns show a shimmer instead of an empty list while the server is slow.
+  const [mastersLoading, setMastersLoading] = useState(() => !readProductMasterBundle());
+  const [hsnOpts,     setHsnOpts]       = useState<string[]>([]);
+  const [conditionOpts, setConditionOpts] = useState<string[]>([]);
   const [hazClassOpts, setHazClassOpts] = useState<string[]>([]);
   const [hsnDescs, setHsnDescs] = useState<Record<string, string>>({});
 
@@ -229,17 +267,21 @@ export default function Products() {
 
     (async () => {
       const cached = readProductMasterBundle<Bundle>();
-      if (cached) applyBundle(cached);
+      if (cached) { applyBundle(cached); setMastersLoading(false); }
       try {
         const res = await api.get<Bundle>('/products/master-bundle');
         applyBundle(res.data);
         writeProductMasterBundle(res.data);
-      } catch {  }
+      } catch {  } finally {
+        setMastersLoading(false);
+      }
     })();
   }, []);
 
   useEffect(() => {
-    if (!filterOpen) return;
+    // However the drawer closes (outside click, Esc, ✕, Show Results), its dropdown closes too —
+    // the menu is portalled to <body>, so it would otherwise stay open on its own.
+    if (!filterOpen) { setOpenPanel(null); return; }
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setFilterOpen(false);
     };
@@ -263,6 +305,9 @@ export default function Products() {
   const togglePanel = (key: string) =>
     setOpenPanel(prev => (prev === key ? null : key));
 
+  const setMulti = (key: keyof FilterState, values: string[]) =>
+    setFilters(prev => ({ ...prev, [key]: values }));
+
   const resetFilters = () => setFilters(EMPTY_FILTERS);
 
   const activeFilterCount = useMemo(() => {
@@ -284,6 +329,9 @@ export default function Products() {
       ['segment', 'Segment'], ['hsn', 'HSN/SAC'],
       ['hazClass', 'Haz Class'], ['condition', 'Condition'],
     ];
+    if (filters.hazType.includes('HAZ')) {
+      out.push({ id: 'hazType:HAZ', group: 'Haz / Non Haz', label: 'Hazardous only', onRemove: () => toggleMulti('hazType', 'HAZ') });
+    }
     multi.forEach(([key, group]) => {
       (filters[key] as string[]).forEach(v => {
         out.push({
@@ -319,6 +367,23 @@ export default function Products() {
 
   const allChips = useMemo(() => [...toolbarChips, ...appliedChips], [toolbarChips, appliedChips]);
 
+  // More than 3 picks in one field collapse into a single "first +N" chip
+  // (full list on hover; its ✕ clears that field).
+  type ChipTag = { id: string; group: string; label: string; more: number; tip: string; onRemove: () => void };
+  const groupChips = (chips: FilterChip[]): ChipTag[] => {
+    const groups = new Map<string, FilterChip[]>();
+    chips.forEach(c => groups.set(c.group, [...(groups.get(c.group) ?? []), c]));
+    const tags: ChipTag[] = [];
+    groups.forEach((list, group) => {
+      if (list.length > 3) {
+        tags.push({ id: `grp:${group}`, group, label: list[0].label, more: list.length - 1, tip: list.map(c => c.label).join(', '), onRemove: () => list.forEach(c => c.onRemove()) });
+      } else {
+        list.forEach(c => tags.push({ id: c.id, group, label: c.label, more: 0, tip: c.label, onRemove: c.onRemove }));
+      }
+    });
+    return tags;
+  };
+
   const clearAllFilters = () => {
     setFilters(EMPTY_FILTERS);
     setQ('');
@@ -350,7 +415,7 @@ export default function Products() {
   }, [filters.createdCustomDays]);
 
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
+  const [pageSize, setPageSize] = useState(PAGE_SIZE);
 
   const [total, setTotal] = useState(0);
 
@@ -367,6 +432,7 @@ export default function Products() {
     if (filters.hsn.length)          p.hsn          = filters.hsn;
     if (filters.condition.length)    p.condition    = filters.condition;
     if (filters.hazClass.length)     p.haz_class    = filters.hazClass;
+    if (filters.hazType.length)      p.haz_type     = filters.hazType;
     const buckets = filters.createdBucket.flatMap(key => {
       if (key !== 'custom') return [key];
       const days = parseInt(debouncedDays, 10);
@@ -439,9 +505,20 @@ export default function Products() {
     setPage(1);
   }, [debouncedQ, segment, statusFilter, statusTab, sort, filters, vendorFilterId]);
 
-  const setRowsPerPage = (n: number) => { setPageSize(n); setPage(1); };
-
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  // Footer — the app's standard pager (same as the Suppliers list), in both views and on the
+  // empty state, so it never disappears.
+  const pager = (
+    <WorklistPager
+      className="tc-wl-pag prd-wl-pag"
+      total={total}
+      page={page}
+      pageSize={pageSize}
+      onPage={setPage}
+      onPageSize={(n) => { setPageSize(n); setPage(1); }}
+      pageSizeOptions={[10, 25, 50]}
+    />
+  );
   useEffect(() => { if (page > totalPages) setPage(totalPages); }, [page, totalPages]);
 
   if (!allowed) {
@@ -472,29 +549,6 @@ export default function Products() {
     setAddOpen(true);
   };
 
-  const [deleteTarget, setDeleteTarget] = useState<Product | null>(null);
-  const [deleting, setDeleting] = useState(false);
-
-  const handleDelete = (p: Product) => {
-    setDeleteTarget(p);
-  };
-
-  const confirmDelete = async () => {
-    if (!deleteTarget) return;
-    setDeleting(true);
-    try {
-      await api.delete(`/products/${deleteTarget.apiId}`);
-      toast.success('Deleted', `${deleteTarget.name} moved to deleted state`);
-      setDeleteTarget(null);
-      refresh();
-    } catch (err: unknown) {
-      const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message || 'Please try again';
-      toast.error('Delete failed', msg);
-    } finally {
-      setDeleting(false);
-    }
-  };
-
   return (
     <div className="prd-root">
       <div className="smc-root">
@@ -516,6 +570,10 @@ export default function Products() {
             </div>
           </div>
           <div className="cstrip__right">
+            <button type="button" className="cstrip__action-btn cstrip__action-btn--ghost" onClick={() => setImportOpen(true)}>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="17 8 12 3 7 8" /><line x1="12" y1="3" x2="12" y2="15" /></svg>
+              Import Bulk Products
+            </button>
             <button type="button" className="cstrip__action-btn" onClick={() => { setEditingId(null); setAddOpen(true); }}>
               <span className="cstrip__action-btn-sheen" />
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
@@ -567,25 +625,36 @@ export default function Products() {
 
       <div className="prd-panel" ref={panelRef}>
       <div className="prd-toolbar">
-        {/* The Customer list's tab rail (dt-tabrail / dt-tab); icons and the
-            Active / Inactive badges are the Product list's own. */}
-        <div className="dt-tabrail hr-dt flex-shrink-0" data-accent="violet">
-          <div className="dt-tabs" role="tablist">
-            <button type="button" role="tab" aria-selected={statusTab === 'active'} className={`dt-tab ${statusTab === 'active' ? 'on' : 'off'}`} onClick={() => setStatusTab('active')}>
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" /><polyline points="3.27 6.96 12 12.01 20.73 6.96" /><line x1="12" y1="22.08" x2="12" y2="12" /></svg>
-              Supplier Mapped Products
-              <span className="prd-tab-badge prd-tab-badge--active"><span className="prd-tab-badge-dot" />Active<span className="prd-tab-badge-count">{stats.active}</span></span>
-            </button>
-            <button type="button" role="tab" aria-selected={statusTab === 'inactive'} className={`dt-tab ${statusTab === 'inactive' ? 'on' : 'off'}`} onClick={() => setStatusTab('inactive')}>
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" /><polyline points="3.27 6.96 12 12.01 20.73 6.96" /><line x1="12" y1="22.08" x2="12" y2="12" /><line x1="3.5" y1="20.5" x2="20.5" y2="3.5" /></svg>
-              Zero Supplier Products
-              <span className="prd-tab-badge prd-tab-badge--inactive"><span className="prd-tab-badge-dot" />Inactive<span className="prd-tab-badge-count">{stats.inactive}</span></span>
-            </button>
-          </div>
+        {/* Reference (Kryptone_V1 "pl-toolbar"): scope tabs | Filters | search | card/list switch. */}
+        <div className="prd-scope-tabs" role="tablist">
+          <button type="button" role="tab" aria-selected={statusTab === 'active'} className={`prd-scope-tab${statusTab === 'active' ? ' is-on' : ''}`} onClick={() => setStatusTab('active')}>
+            <span className="prd-scope-tab__ico"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" /><polyline points="3.27 6.96 12 12.01 20.73 6.96" /><line x1="12" y1="22.08" x2="12" y2="12" /></svg></span>
+            <span className="prd-scope-tab__lbl">Supplier Mapped Products <span className="prd-scope-sub">(Active Products)</span></span>
+            <span className="prd-scope-cnt">{stats.active}</span>
+          </button>
+          <button type="button" role="tab" aria-selected={statusTab === 'inactive'} className={`prd-scope-tab${statusTab === 'inactive' ? ' is-on' : ''}`} onClick={() => setStatusTab('inactive')}>
+            <span className="prd-scope-tab__ico"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" /><polyline points="3.27 6.96 12 12.01 20.73 6.96" /><line x1="12" y1="22.08" x2="12" y2="12" /><line x1="2" y1="2" x2="22" y2="22" strokeWidth="2.4" /></svg></span>
+            <span className="prd-scope-tab__lbl">Zero Supplier Products <span className="prd-scope-sub">(Inactive Products)</span></span>
+            <span className="prd-scope-cnt">{stats.inactive}</span>
+          </button>
         </div>
         <div className="prd-toolbar-find">
+        <div className="prd-filter-wrap">
+          <Tooltip label="Open filters">
+            <button
+              type="button"
+              className={`prd-filter-btn ${filterOpen ? 'is-active' : ''}`}
+              onClick={() => setFilterOpen(o => !o)}
+              aria-label="Open filters"
+            >
+              <span className="prd-filter-btn__ico"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><line x1="4" y1="21" x2="4" y2="14" /><line x1="4" y1="10" x2="4" y2="3" /><line x1="12" y1="21" x2="12" y2="12" /><line x1="12" y1="8" x2="12" y2="3" /><line x1="20" y1="21" x2="20" y2="16" /><line x1="20" y1="12" x2="20" y2="3" /><line x1="1" y1="14" x2="7" y2="14" /><line x1="9" y1="8" x2="15" y2="8" /><line x1="17" y1="16" x2="23" y2="16" /></svg></span>
+              <span>Filters</span>
+              {activeFilterCount > 0 && <span className="prd-filter-badge">{activeFilterCount}</span>}
+            </button>
+          </Tooltip>
+        </div>
         <div className="prd-search">
-          <svg className="prd-search-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#a78bfa" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" /></svg>
+          <svg className="prd-search-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" /></svg>
           <input
             type="text"
             name="product-list-search"
@@ -604,17 +673,15 @@ export default function Products() {
             </Tooltip>
           )}
         </div>
-        <div className="prd-filter-wrap">
-          <Tooltip label="Open filters">
-            <button
-              type="button"
-              className={`prd-filter-btn ${filterOpen ? 'is-active' : ''}`}
-              onClick={() => setFilterOpen(o => !o)}
-              aria-label="Open filters"
-            >
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" /></svg>
-              <span>Filter</span>
-              {activeFilterCount > 0 && <span className="prd-filter-badge">{activeFilterCount}</span>}
+        <div className="prd-viewsw" role="tablist" aria-label="Product view">
+          <Tooltip label="Card view">
+            <button type="button" role="tab" aria-selected={view === 'grid'} aria-label="Card view" className={`prd-viewsw__b${view === 'grid' ? ' is-on' : ''}`} onClick={() => setView('grid')}>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /></svg>
+            </button>
+          </Tooltip>
+          <Tooltip label="List view">
+            <button type="button" role="tab" aria-selected={view === 'list'} aria-label="List view" className={`prd-viewsw__b${view === 'list' ? ' is-on' : ''}`} onClick={() => setView('list')}>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><line x1="9" y1="6" x2="21" y2="6" /><line x1="9" y1="12" x2="21" y2="12" /><line x1="9" y1="18" x2="21" y2="18" /><circle cx="4.5" cy="6" r="1.2" /><circle cx="4.5" cy="12" r="1.2" /><circle cx="4.5" cy="18" r="1.2" /></svg>
             </button>
           </Tooltip>
         </div>
@@ -647,16 +714,17 @@ export default function Products() {
             Applied
             <span className="prd-meta-label-n">{allChips.length}</span>
           </span>
-          {allChips.map(chip => (
+          {groupChips(allChips).map(chip => (
             <span key={chip.id} className="prd-meta-chip">
               <span className="prd-meta-chip-g">{chip.group}</span>
-              <strong>{chip.label}</strong>
-              <Tooltip label={`Remove ${chip.group}: ${chip.label}`}>
+              <Tooltip label={chip.tip}><strong className="prd-meta-chip-v">{chip.label}</strong></Tooltip>
+              {chip.more > 0 && <span className="prd-meta-chip-more">+{chip.more}</span>}
+              <Tooltip label={chip.more ? `Clear all ${chip.group}` : `Remove ${chip.group}: ${chip.label}`}>
                 <button
                   type="button"
                   className="prd-meta-chip-x"
                   onClick={chip.onRemove}
-                  aria-label={`Remove ${chip.group} filter ${chip.label}`}
+                  aria-label={chip.more ? `Clear all ${chip.group}` : `Remove ${chip.group} filter ${chip.label}`}
                 >
                   <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
                 </button>
@@ -668,19 +736,23 @@ export default function Products() {
       )}
 
       {loading ? (
-        view === 'grid' ? (
-          <div className="prd-grid">
-            {Array.from({ length: 8 }).map((_, i) => <ProductCardShimmer key={i} />)}
-          </div>
-        ) : (
-          <div className="prd-list">
-            {Array.from({ length: 6 }).map((_, i) => <ProductRowShimmer key={i} />)}
-          </div>
-        )
+        <>
+          {view === 'grid' ? (
+            <div className="prd-grid">
+              {Array.from({ length: 10 }).map((_, i) => <ProductCardShimmer key={i} />)}
+            </div>
+          ) : (
+            <ProductTable>
+              {Array.from({ length: 10 }).map((_, i) => <ProductRowShimmer key={i} />)}
+            </ProductTable>
+          )}
+          {pager}
+        </>
       ) : products.length === 0 ? (
+        <>
         <div className="prd-empty">
           <div className="prd-empty-icon">
-            <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#a78bfa" strokeWidth="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" /></svg>
+            <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" /></svg>
           </div>
           <div className="prd-empty-title">
             {vendorFilterId ? 'No products mapped to this supplier yet' : 'No products found'}
@@ -700,6 +772,8 @@ export default function Products() {
             </button>
           )}
         </div>
+        {pager}
+        </>
       ) : view === 'grid' ? (
         <>
           <div className="prd-grid">
@@ -713,20 +787,21 @@ export default function Products() {
                   if (act === 'View')            setDetailId(p.apiId);
                   else if (act === 'Edit')       handleEdit(p);
                   else if (act === 'Suppliers')  handleSuppliers(p);
-                  else if (act === 'Delete')     handleDelete(p);
                   else                           toast.info(act, `${act}: ${p.name}`);
                 }}
               />
             ))}
           </div>
-          <ProductPagination page={page} totalPages={totalPages} pageSize={pageSize} total={total} onPage={setPage} onRowsPerPage={setRowsPerPage} />
+          {pager}
         </>
       ) : (
         <>
-          <div className="prd-list">
-            {products.map(p => (
+          <ProductTable>
+            {products.map((p, i) => (
               <ProductRow
                 key={p.apiId}
+                sr={(page - 1) * pageSize + i + 1}
+                me={user ? { id: user.id, name: user.name } : null}
                 product={p}
                 canViewSuppliers={!isSalesDept}
                 busyAction={booting?.id === p.apiId ? booting.act : null}
@@ -734,232 +809,221 @@ export default function Products() {
                   if (act === 'View')            setDetailId(p.apiId);
                   else if (act === 'Edit')       handleEdit(p);
                   else if (act === 'Suppliers')  handleSuppliers(p);
-                  else if (act === 'Delete')     handleDelete(p);
                   else                           toast.info(act, `${act}: ${p.name}`);
                 }}
               />
             ))}
-          </div>
-          <ProductPagination page={page} totalPages={totalPages} pageSize={pageSize} total={total} onPage={setPage} onRowsPerPage={setRowsPerPage} />
+          </ProductTable>
+          {pager}
         </>
       )}
       </div>
 
       {addOpen && (
-        <AddProductModal
-          productId={editingId}
-          supplierOnly={supplierOnly}
-          onReady={() => setBooting(null)}
-          onClose={() => { setAddOpen(false); setEditingId(null); setSupplierOnly(false); setBooting(null); }}
-          onSaved={(id, finalised) => {
-            refresh();
-            if (finalised) { setAddOpen(false); setEditingId(null); setSupplierOnly(false); setBooting(null); }
-            else           { setEditingId(id); }
-          }}
-        />
+        <Suspense fallback={null}>
+          <AddProductModal
+            productId={editingId}
+            supplierOnly={supplierOnly}
+            onReady={() => setBooting(null)}
+            onClose={() => { setAddOpen(false); setEditingId(null); setSupplierOnly(false); setBooting(null); }}
+            onSaved={(id, finalised) => {
+              refresh();
+              if (finalised) { setAddOpen(false); setEditingId(null); setSupplierOnly(false); setBooting(null); }
+              else           { setEditingId(id); }
+            }}
+          />
+        </Suspense>
       )}
 
-      {detailId != null && createPortal((
-        <div className="prd-detail-overlay">
-          <div className="prd-detail-modal">
-            <ProductView
-              productId={detailId}
-              onClose={() => { setDetailId(null); refresh(); }}
-            />
-          </div>
-        </div>
-      ), document.body)}
+      {importOpen && (
+        <Suspense fallback={null}>
+          <ImportBulkProducts onClose={closeImport} />
+        </Suspense>
+      )}
 
-      <DeleteConfirmModal
-        open={deleteTarget !== null}
-        itemName={deleteTarget?.name}
-        title="Delete Product"
-        subMessage="This action moves the product to the deleted state. Its supplier mappings and QC records remain linked and can be restored if you bring the product back."
-        onClose={() => { if (!deleting) setDeleteTarget(null); }}
-        onConfirm={confirmDelete}
-        loading={deleting}
-      />
+      {/* The overlay's own styles ship with ProductView (product-view.css), so it renders only
+          once that chunk is in — no unstyled frame. */}
+      {detailId != null && createPortal((
+        <Suspense fallback={null}>
+          <div className="prd-detail-overlay">
+            <div className="prd-detail-modal">
+              <ProductView
+                productId={detailId}
+                onClose={() => { setDetailId(null); refresh(); }}
+              />
+            </div>
+          </div>
+        </Suspense>
+      ), document.body)}
 
       {createPortal((
         <>
       <div
         className={`prd-filter-overlay ${filterOpen ? 'open' : ''}`}
-        onClick={() => setFilterOpen(false)}
+        // An outside click no longer closes the drawer (only ✕ / Show Results do); it only
+        // closes an open dropdown.
+        onClick={() => setOpenPanel(null)}
         aria-hidden={!filterOpen}
       />
-      <aside className={`prd-filter-drawer ${filterOpen ? 'open' : ''}`} aria-hidden={!filterOpen}>
+      <aside className={`prd-filter-drawer ${filterOpen ? 'open' : ''}`} aria-hidden={!filterOpen} onClick={() => setOpenPanel(null)}>
         <div className="prd-filter-head">
           <span className="prd-filter-head-icon" aria-hidden>
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />
-            </svg>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" /></svg>
           </span>
           <div className="prd-filter-head-titles">
-            <div className="prd-filter-head-title">Filters</div>
+            <div className="prd-filter-head-title">Filter Products</div>
             <div className="prd-filter-head-sub">
-              {activeFilterCount === 0
-                ? 'No filters applied'
-                : `${activeFilterCount} filter${activeFilterCount === 1 ? '' : 's'} applied`}
+              {activeFilterCount === 0 ? 'No filters applied' : `${activeFilterCount} filter${activeFilterCount === 1 ? '' : 's'} applied`}
+              {` · ${total} product${total === 1 ? '' : 's'}`}
             </div>
           </div>
-          <div className="prd-filter-head-actions">
-            <button
-              type="button"
-              className="prd-filter-clear-all"
-              onClick={resetFilters}
-              disabled={activeFilterCount === 0}
-            >
-              Clear All
+          <button type="button" className="prd-filter-clear-all" onClick={resetFilters} disabled={activeFilterCount === 0}>Clear All</button>
+          <Tooltip label="Close" zIndex={2000010}>
+            <button type="button" className="prd-filter-icon-btn close" onClick={() => setFilterOpen(false)} aria-label="Close filters">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
             </button>
-            <Tooltip label="Close" zIndex={2000010}>
-              <button
-                type="button"
-                className="prd-filter-icon-btn close"
-                onClick={() => setFilterOpen(false)}
-                aria-label="Close filters"
-              >
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round">
-                  <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
-                </svg>
-              </button>
-            </Tooltip>
-          </div>
+          </Tooltip>
         </div>
 
-        {(() => {
-          const counts: Record<string, number> = {
-            segment: filters.segment.length,
-            hsn: filters.hsn.length,
-            hazClass: filters.hazClass.length,
-            condition: filters.condition.length,
-            createdDate: filters.createdBucket.length,
-          };
+        <div className="prd-fx-applied">
+          {appliedChips.length === 0 ? (
+            <div className="prd-fx-applied__empty">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10" /><line x1="12" y1="16" x2="12" y2="12" /><line x1="12" y1="8" x2="12.01" y2="8" /></svg>
+              Pick options below — results update instantly.
+            </div>
+          ) : (
+            <>
+              <div className="prd-fx-applied__hd"><b>Applied Filters</b></div>
+              <div className="prd-fx-applied__list">
+                {/* Reference: one chip per picked value; the strip scrolls after ~3 rows. */}
+                {appliedChips.map(t => (
+                  <Tooltip key={t.id} label={`${t.group}: ${t.label}`} zIndex={2000010}>
+                    <span className="prd-fx-tag">
+                      <i>{t.group}:</i>
+                      <span className="prd-fx-tag__v">{t.label}</span>
+                      <button type="button" onClick={t.onRemove} aria-label={`Remove ${t.group} ${t.label}`}>
+                        <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.4" strokeLinecap="round"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
+                      </button>
+                    </span>
+                  </Tooltip>
+                ))}
+              </div>
+            </>
+          )}
+        </div>
 
-          const renderOptions = (key: string): ReactNode => {
-            switch (key) {
-              case 'segment':
-                return segmentOpts.filter(s => s !== 'All Segments').map(v => (
-                  <CheckRow key={v} label={v} segment checked={filters.segment.includes(v)} onChange={() => toggleMulti('segment', v)} />
-                ));
+        <div className="prd-filter-body">
+          <section className={`prd-fx-grp${filters.hazType.length || filters.createdBucket.includes('last_30') ? ' is-act' : ''}`}>
+            <FxGroupHead title="Quick Filters" sub="One-tap presets for the most common views" path={<polyline points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />} />
+            <div className="prd-fx-qgrid">
+              <FxQuick
+                title="Hazardous only" sub="Products with a haz class" on={filters.hazType.includes('HAZ')}
+                onClick={() => toggleMulti('hazType', 'HAZ')}
+                path={<><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" /><line x1="12" y1="9" x2="12" y2="13" /><line x1="12" y1="17" x2="12.01" y2="17" /></>}
+              />
+              <FxQuick title="Top scored" sub="Score 80 – 100" frozen path={<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />} />
+              <FxQuick
+                title="Added this month" sub="Created in last 30 days" on={filters.createdBucket.includes('last_30')}
+                onClick={() => toggleMulti('createdBucket', 'last_30')}
+                path={<><rect x="3" y="4" width="18" height="18" rx="2" /><line x1="16" y1="2" x2="16" y2="6" /><line x1="8" y1="2" x2="8" y2="6" /><line x1="3" y1="10" x2="21" y2="10" /></>}
+              />
+              <FxQuick title="No inward yet" sub="Zero inward receipts" frozen path={<><circle cx="12" cy="12" r="10" /><line x1="4.93" y1="4.93" x2="19.07" y2="19.07" /></>} />
+            </div>
+          </section>
 
-              case 'hsn':
-                return hsnOpts.map(v => (
-                  <CheckRow
-                    key={v}
-                    label={hsnLabel(v)}
-                    tip={hsnDescs[v] ? `${v} - ${hsnDescs[v]}` : undefined}
-                    checked={filters.hsn.includes(v)}
-                    onChange={() => toggleMulti('hsn', v)}
-                  />
-                ));
+          <section className={`prd-fx-grp${filters.segment.length + filters.hsn.length + filters.hazClass.length + filters.condition.length ? ' is-act' : ''}`}>
+            <FxGroupHead
+              title="Classification" sub="Segment, tariff code and hazard"
+              count={filters.segment.length + filters.hsn.length + filters.hazClass.length + filters.condition.length}
+              path={<><rect x="3" y="3" width="7" height="7" /><rect x="14" y="3" width="7" height="7" /><rect x="14" y="14" width="7" height="7" /><rect x="3" y="14" width="7" height="7" /></>}
+            />
+            <div className="prd-fx-grid">
+              <FxMulti
+                loading={mastersLoading}
+                label="Product Segment" placeholder="Select segment" open={openPanel === 'segment'} onToggle={() => togglePanel('segment')} onClose={() => setOpenPanel(null)}
+                options={segmentOpts.filter(o => o !== 'All Segments').map(o => ({ value: o, label: o }))}
+                selected={filters.segment} onToggleOpt={v => toggleMulti('segment', v)} onSet={v => setMulti('segment', v)}
+                path={<><path d="M20.59 13.41 13.42 20.58a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z" /><line x1="7" y1="7" x2="7.01" y2="7" /></>}
+              />
+              <FxMulti
+                loading={mastersLoading}
+                label="HSN / SAC Code" placeholder="Select hsn / sac code" open={openPanel === 'hsn'} onToggle={() => togglePanel('hsn')} onClose={() => setOpenPanel(null)}
+                options={hsnOpts.map(o => ({ value: o, label: hsnLabel(o), tip: hsnDescs[o] ? `${o} - ${hsnDescs[o]}` : undefined }))}
+                selected={filters.hsn} onToggleOpt={v => toggleMulti('hsn', v)} onSet={v => setMulti('hsn', v)}
+                path={<><line x1="4" y1="9" x2="20" y2="9" /><line x1="4" y1="15" x2="20" y2="15" /><line x1="10" y1="3" x2="8" y2="21" /><line x1="16" y1="3" x2="14" y2="21" /></>}
+              />
+              <FxMulti
+                loading={mastersLoading}
+                label="Haz Classification" placeholder="Select haz classification" open={openPanel === 'hazClass'} onToggle={() => togglePanel('hazClass')} onClose={() => setOpenPanel(null)}
+                options={hazClassOpts.map(o => ({ value: o, label: o }))} empty="No haz classifications available"
+                selected={filters.hazClass} onToggleOpt={v => toggleMulti('hazClass', v)} onSet={v => setMulti('hazClass', v)}
+                path={<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />}
+              />
+              <FxMulti
+                loading={mastersLoading}
+                label="Product Condition" placeholder="Select condition" open={openPanel === 'condition'} onToggle={() => togglePanel('condition')} onClose={() => setOpenPanel(null)}
+                options={conditionOpts.map(o => ({ value: o, label: o }))}
+                selected={filters.condition} onToggleOpt={v => toggleMulti('condition', v)} onSet={v => setMulti('condition', v)}
+                path={<><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" /><polyline points="22 4 12 14.01 9 11.01" /></>}
+              />
+            </div>
+          </section>
 
-              case 'hazClass':
-                return hazClassOpts.length === 0
-                  ? <div className="prd-filter-empty">No haz classifications available</div>
-                  : hazClassOpts.map(v => (
-                    <CheckRow key={v} label={v} checked={filters.hazClass.includes(v)} onChange={() => toggleMulti('hazClass', v)} />
-                  ));
-
-              case 'condition':
-                return conditionOpts.map(v => (
-                  <CheckRow key={v} label={v} checked={filters.condition.includes(v)} onChange={() => toggleMulti('condition', v)} />
-                ));
-
-              case 'createdDate':
-                return (<>
-                  {CREATED_BUCKETS.map(b => (
-                    <CheckRow
-                      key={b.key}
-                      label={b.label}
-                      checked={filters.createdBucket.includes(b.key)}
-                      onChange={() => {
-                        toggleMulti('createdBucket', b.key);
-                        // Leaving Custom drops the day count with it.
-                        if (b.key === 'custom' && filters.createdBucket.includes('custom')) {
-                          setFilters(prev => ({ ...prev, createdCustomDays: '' }));
-                        }
+          <section className={`prd-fx-grp${filters.createdBucket.length ? ' is-act' : ''}`}>
+            <FxGroupHead
+              title="Ownership & Timeline" sub="Who owns it and when it was added" count={filters.createdBucket.length}
+              path={<><circle cx="12" cy="12" r="10" /><polyline points="12 6 12 12 16 14" /></>}
+            />
+            <div className="prd-fx-grid">
+              <FxFrozen label="Product Owner" path={<><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" /></>} />
+              <FxMulti
+                label="Product Creation Date" placeholder="Select creation date" open={openPanel === 'created'} onToggle={() => togglePanel('created')} onClose={() => setOpenPanel(null)}
+                options={CREATED_BUCKETS.map(b => ({ value: b.key, label: b.key === 'custom' && filters.createdCustomDays.trim() ? `Last ${filters.createdCustomDays.trim()} days` : b.label }))}
+                noSearch
+                selected={filters.createdBucket}
+                onToggleOpt={v => {
+                  toggleMulti('createdBucket', v);
+                  // Leaving Custom drops the day count with it.
+                  if (v === 'custom' && filters.createdBucket.includes('custom')) setFilters(prev => ({ ...prev, createdCustomDays: '' }));
+                }}
+                onSet={v => setFilters(prev => ({ ...prev, createdBucket: v, createdCustomDays: v.includes('custom') ? prev.createdCustomDays : '' }))}
+                extra={filters.createdBucket.includes('custom') ? (
+                  <div className="prd-filter-days">
+                    <span>Last</span>
+                    <input
+                      type="text" inputMode="numeric" value={filters.createdCustomDays} placeholder="e.g. 10" aria-label="Number of days" autoFocus
+                      onChange={e => {
+                        const digits = e.target.value.replace(/\D/g, '').slice(0, 4);
+                        setFilters(prev => ({ ...prev, createdCustomDays: digits }));
                       }}
                     />
-                  ))}
-                  {filters.createdBucket.includes('custom') && (
-                    <div className="prd-filter-days">
-                      <span>Last</span>
-                      <input
-                        type="text"
-                        inputMode="numeric"
-                        value={filters.createdCustomDays}
-                        placeholder="e.g. 10"
-                        aria-label="Number of days"
-                        autoFocus
-                        onChange={e => {
-                          const digits = e.target.value.replace(/\D/g, '').slice(0, 4);
-                          setFilters(prev => ({ ...prev, createdCustomDays: digits }));
-                        }}
-                      />
-                      <span>days</span>
-                    </div>
-                  )}
-                </>);
-
-              case 'inwardCount':
-                return <FrozenRows options={INWARD_BUCKETS} />;
-
-              case 'invoiceCount':
-                return <FrozenRows options={INVOICE_BUCKETS} />;
-
-              default:
-                return null;
-            }
-          };
-
-          return (
-            <div className="prd-filter-body">
-              {CATEGORY_ORDER.map(k => {
-                const m = PANEL_META[k];
-                const c = counts[k] ?? 0;
-                const open = openPanel === k;
-                return (
-                  <section key={k} className={`prd-filter-panel ${open ? 'open' : ''}`}>
-                    <button
-                      type="button"
-                      className="prd-filter-panel-head"
-                      onClick={() => togglePanel(k)}
-                      aria-expanded={open}
-                    >
-                      <span className="prd-fp-icon" aria-hidden>
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">{m.path}</svg>
-                      </span>
-                      <span className="prd-fp-titles">
-                        <span className="prd-filter-panel-label">{CATEGORY_LABELS[k]}</span>
-                        <span className="prd-fp-sub">{m.sub}</span>
-                      </span>
-                      <span className="prd-filter-panel-right">
-                        {c > 0 && <span className="prd-filter-panel-count">{c}</span>}
-                        <svg className="prd-filter-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                          <polyline points="6 9 12 15 18 9" />
-                        </svg>
-                      </span>
-                    </button>
-                    <div className="prd-fp-collapse" data-open={open ? 1 : 0}>
-                      <div className="prd-fp-collapse-inner">
-                        <div className="prd-filter-panel-body">{open && renderOptions(k)}</div>
-                      </div>
-                    </div>
-                  </section>
-                );
-              })}
+                    <span>days</span>
+                  </div>
+                ) : null}
+                path={<><rect x="3" y="4" width="18" height="18" rx="2" /><line x1="16" y1="2" x2="16" y2="6" /><line x1="8" y1="2" x2="8" y2="6" /><line x1="3" y1="10" x2="21" y2="10" /></>}
+              />
             </div>
-          );
-        })()}
+          </section>
+
+          <section className="prd-fx-grp">
+            <FxGroupHead title="Performance & Activity" sub="Quality score, inward and invoice volume" path={<><line x1="18" y1="20" x2="18" y2="10" /><line x1="12" y1="20" x2="12" y2="4" /><line x1="6" y1="20" x2="6" y2="14" /></>} />
+            <div className="prd-fx-grid">
+              <FxFrozen label="Product Score Range" path={<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />} />
+              <FxFrozen label="Inward Count Per Product" path={<><polyline points="22 12 16 12 14 15 10 15 8 12 2 12" /><path d="M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z" /></>} />
+              <FxFrozen label="Invoice Count Per Product" wide path={<><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /><line x1="8" y1="13" x2="16" y2="13" /><line x1="8" y1="17" x2="13" y2="17" /></>} />
+            </div>
+          </section>
+        </div>
 
         <div className="prd-filter-footer">
           {/* Frozen with nothing to reset (QA #86), as the header's clear is. */}
           <button className="prd-fbtn ghost" onClick={resetFilters} disabled={activeFilterCount === 0}>
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><polyline points="23 4 23 10 17 10" /><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" /></svg>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5" /></svg>
             Reset
           </button>
           <button className="prd-fbtn primary" onClick={() => setFilterOpen(false)}>
-            Show Results ({total})
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12" /></svg>
+            Show Results <span className="prd-fbtn-cnt">({total})</span>
           </button>
         </div>
       </aside>
@@ -969,103 +1033,179 @@ export default function Products() {
   );
 }
 
-const PANEL_META: Record<string, { sub: string; path: ReactNode }> = {
-  segment:      { sub: 'Choose segment',           path: <><path d="M20.59 13.41 13.42 20.58a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z" /><line x1="7" y1="7" x2="7.01" y2="7" /></> },
-  hsn:          { sub: 'Enter HSN / SAC code',     path: <><line x1="4" y1="9" x2="20" y2="9" /><line x1="4" y1="15" x2="20" y2="15" /><line x1="10" y1="3" x2="8" y2="21" /><line x1="16" y1="3" x2="14" y2="21" /></> },
-  hazClass:     { sub: 'Select classification',    path: <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" /> },
-  condition:    { sub: 'Select condition',         path: <><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" /><polyline points="22 4 12 14.01 9 11.01" /></> },
-  createdDate:  { sub: 'Choose a time window',     path: <><rect x="3" y="4" width="18" height="18" rx="2" /><line x1="16" y1="2" x2="16" y2="6" /><line x1="8" y1="2" x2="8" y2="6" /><line x1="3" y1="10" x2="21" y2="10" /></> },
-  inwardCount:  { sub: 'Default buckets (frozen)', path: <><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" /><polyline points="3.27 6.96 12 12.01 20.73 6.96" /><line x1="12" y1="22.08" x2="12" y2="12" /></> },
-  invoiceCount: { sub: 'Default buckets (frozen)', path: <><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /><line x1="8" y1="13" x2="16" y2="13" /><line x1="8" y1="17" x2="13" y2="17" /></> },
-};
+// ── Filter drawer pieces (reference pfm-*) ──
+const fxSvg = (path: ReactNode, size = 14) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden>{path}</svg>
+);
+const FX_LOCK = <><rect x="3" y="11" width="18" height="11" rx="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></>;
 
-const CATEGORY_ORDER = ['segment', 'hsn', 'hazClass', 'condition', 'createdDate', 'inwardCount', 'invoiceCount'] as const;
-const CATEGORY_LABELS: Record<string, string> = {
-  segment: 'Product Segment', hsn: 'HSN / SAC Code', hazClass: 'Haz Classification',
-  condition: 'Product Condition', createdDate: 'Product Creation Date',
-  inwardCount: 'Inward Count Per Product', invoiceCount: 'Invoice Count Per Product',
-};
-
-/* Read-only bucket list for a section that has no API behind it yet. */
-function FrozenRows(props: { options: string[] }) {
+function FxGroupHead(props: { title: string; sub: string; path: ReactNode; count?: number }) {
   return (
-    <>
-      {props.options.map(v => (
-        <label key={v} className="prd-filter-row is-frozen">
-          <input type="checkbox" checked={false} disabled readOnly />
-          <span className="prd-filter-row-txt">{v}</span>
-        </label>
-      ))}
-      <div className="prd-filter-empty">Default buckets — not connected to product data yet.</div>
-    </>
-  );
-}
-
-function CheckRow(props: { label: string; checked: boolean; onChange: () => void; tip?: string; segment?: boolean }) {
-  const segStatus = useSegmentStatusByName();
-  const tip = props.tip ?? (props.segment ? segmentLabel(props.label, segStatus(props.label)) : props.label);
-  const ref = useRef<HTMLSpanElement | null>(null);
-  const [cut, setCut] = useState(false);
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const check = () => setCut(el.scrollWidth > el.clientWidth + 1);
-    check();
-    const ro = new ResizeObserver(check);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [props.label]);
-
-  const span = <span ref={ref} className="prd-filter-row-txt">{props.label}</span>;
-  return (
-    <label className="prd-filter-row">
-      <input type="checkbox" checked={props.checked} onChange={props.onChange} />
-      <Tooltip label={tip} disabled={props.tip === undefined && !cut} zIndex={2000010}>{span}</Tooltip>
-      {props.segment && <SegmentNameBadge name={props.label} style={{ flex: '0 0 auto', alignSelf: 'center', marginLeft: 'auto' }} />}
-    </label>
-  );
-}
-
-const ROWS_PER_PAGE_OPTIONS = [8, 12, 16, 24, 48];
-const DEFAULT_PAGE_SIZE = 12;
-
-function ProductPagination(props: {
-  page: number; totalPages: number; pageSize: number; total: number;
-  onPage: (p: number) => void; onRowsPerPage: (n: number) => void;
-}) {
-  const { page, totalPages, pageSize, total, onPage, onRowsPerPage } = props;
-  const startIdx = (page - 1) * pageSize;
-  const rowOptions = [...new Set([pageSize, ...ROWS_PER_PAGE_OPTIONS])].sort((a, b) => a - b);
-
-  return (
-    <div className="prd-pagination">
-      <span className="prd-pag-info">
-        {total === 0
-          ? 'No products found'
-          : <>Showing <span className="prd-hl">{startIdx + 1}–{Math.min(startIdx + pageSize, total)}</span> of <span className="prd-hl">{total}</span></>}
-      </span>
-      <div className="prd-pag-right">
-        <div className="prd-rows-sel">
-          Rows per page:
-          <RowsPerPageSelect pageSize={pageSize} options={rowOptions} onChange={onRowsPerPage} />
-        </div>
-        <span className="prd-pag-range">{page} / {totalPages}</span>
-        <div className="prd-page-nav">
-          <button className="prd-pg-btn" disabled={page <= 1} onClick={() => onPage(Math.max(1, page - 1))} aria-label="Previous page">
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-              <polyline points="15 18 9 12 15 6" />
-            </svg>
-          </button>
-          <button className="prd-pg-btn" disabled={page >= totalPages || total === 0} onClick={() => onPage(Math.min(totalPages, page + 1))} aria-label="Next page">
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-              <polyline points="9 18 15 12 9 6" />
-            </svg>
-          </button>
-        </div>
+    <div className="prd-fx-grp__hd">
+      <span className="prd-fx-grp__ico">{fxSvg(props.path)}</span>
+      <div>
+        <b>{props.title}{props.count ? <span className="prd-fx-grp__n">{props.count}</span> : null}</b>
+        <small>{props.sub}</small>
       </div>
     </div>
   );
 }
+
+function FxQuick(props: { title: string; sub: string; path: ReactNode; on?: boolean; frozen?: boolean; onClick?: () => void }) {
+  return (
+    <button
+      type="button"
+      className={`prd-fx-qt${props.on ? ' is-on' : ''}${props.frozen ? ' is-frozen' : ''}`}
+      disabled={props.frozen}
+      title={props.frozen ? 'This quick filter is not available yet' : undefined}
+      aria-pressed={props.frozen ? undefined : !!props.on}
+      onClick={e => { e.stopPropagation(); props.onClick?.(); }}
+    >
+      <span className="prd-fx-qt__ico">{fxSvg(props.path, 15)}</span>
+      <span className="prd-fx-qt__t"><b>{props.title}</b><small>{props.sub}</small></span>
+      {props.frozen
+        ? <span className="prd-fx-qt__lock">{fxSvg(FX_LOCK, 11)}</span>
+        : <span className="prd-fx-qt__ck">{fxSvg(<polyline points="20 6 9 17 4 12" />, 10)}</span>}
+    </button>
+  );
+}
+
+function FxFrozen(props: { label: string; path: ReactNode; wide?: boolean }) {
+  return (
+    <div className={`prd-fx-dd is-frozen${props.wide ? ' is-wide' : ''}`}>
+      <span className="prd-fx-l">
+        <span className="prd-fx-l__ico">{fxSvg(props.path, 10)}</span>{props.label}
+        <span className="prd-fx-soon">{fxSvg(FX_LOCK, 8)}Disabled</span>
+      </span>
+      <span className="prd-fx-trig" aria-disabled="true">
+        <span className="prd-fx-ph">Not available</span>
+        <span className="prd-fx-chev">{fxSvg(FX_LOCK, 12)}</span>
+      </span>
+    </div>
+  );
+}
+
+type FxOpt = { value: string; label: string; tip?: string };
+
+/* One option in an FxMulti menu. Long names are cut with "…"; the full name
+   (or the option's own tip, e.g. HSN description) shows on hover. */
+function FxOptRow(props: { opt: FxOpt; on: boolean; onToggle: () => void }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const [cut, setCut] = useState(false);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (el) setCut(el.scrollWidth > el.clientWidth + 1);
+  }, [props.opt.label]);
+  const tip = props.opt.tip ?? props.opt.label;
+  return (
+    <Tooltip label={tip} disabled={!props.opt.tip && !cut} zIndex={2000010}>
+      <button type="button" className={`prd-fx-opt${props.on ? ' is-on' : ''}`} onClick={props.onToggle}>
+        <span className="prd-fx-box">{props.on && fxSvg(<polyline points="20 6 9 17 4 12" />, 10)}</span>
+        <span ref={ref} className="prd-fx-opt__t">{props.opt.label}</span>
+      </button>
+    </Tooltip>
+  );
+}
+
+/* Searchable multi-select (reference pfm-dd): tags in the trigger, a menu with
+   search, Select All / Clear / Done. Changes apply as they are ticked. */
+function FxMulti(props: {
+  label: string; placeholder: string; path: ReactNode; options: FxOpt[]; selected: string[];
+  open: boolean; onToggle: () => void; onClose: () => void;
+  onToggleOpt: (v: string) => void; onSet: (v: string[]) => void;
+  noSearch?: boolean; empty?: string; extra?: ReactNode;
+  /** Options still coming from the server: shimmer rows instead of an empty list. */
+  loading?: boolean;
+}) {
+  const [q, setQ] = useState('');
+  useEffect(() => { if (!props.open) setQ(''); }, [props.open]);
+
+  // The menu lives on document.body (fixed), so the drawer's scroll area can't
+  // clip it; it sits under the field, or above it when there is no room below.
+  const trigRef = useRef<HTMLButtonElement>(null);
+  const [pos, setPos] = useState<CSSProperties | null>(null);
+  useLayoutEffect(() => {
+    if (!props.open) { setPos(null); return; }
+    const place = () => {
+      const el = trigRef.current;
+      if (!el) return;
+      const r = el.getBoundingClientRect();
+      const below = window.innerHeight - r.bottom - 12;
+      const above = r.top - 12;
+      const want = 340;
+      const up = below < want && above > below;
+      setPos(up
+        ? { left: r.left, width: r.width, bottom: window.innerHeight - r.top + 6, maxHeight: Math.min(want, above) }
+        : { left: r.left, width: r.width, top: r.bottom + 6, maxHeight: Math.min(want, below) });
+    };
+    place();
+    window.addEventListener('resize', place);
+    window.addEventListener('scroll', place, true);
+    return () => { window.removeEventListener('resize', place); window.removeEventListener('scroll', place, true); };
+  }, [props.open]);
+  const needle = q.trim().toLowerCase();
+  const shown = needle ? props.options.filter(o => o.label.toLowerCase().includes(needle) || o.value.toLowerCase().includes(needle)) : props.options;
+  const labelOf = (v: string) => props.options.find(o => o.value === v)?.label ?? v;
+  const n = props.selected.length;
+  return (
+    <div className={`prd-fx-dd${props.open ? ' is-open' : ''}${n ? ' has-sel' : ''}`} onClick={e => e.stopPropagation()}>
+      <span className="prd-fx-l">
+        <span className="prd-fx-l__ico">{fxSvg(props.path, 10)}</span>{props.label}
+        {n > 0 && <span className="prd-fx-l__n">{n}</span>}
+      </span>
+      <button type="button" ref={trigRef} className="prd-fx-trig" onClick={props.onToggle} aria-expanded={props.open}>
+        {n === 0
+          ? <span className="prd-fx-ph">{props.placeholder}</span>
+          : (
+            <span className="prd-fx-tags">
+              <Tooltip label={props.selected.map(labelOf).join(', ')} zIndex={2000010}><span className="prd-fx-tagv">{labelOf(props.selected[0])}</span></Tooltip>
+              {n > 1 && <span className="prd-fx-more">+{n - 1}</span>}
+            </span>
+          )}
+        <span className="prd-fx-chev">{fxSvg(<polyline points="6 9 12 15 18 9" />, 12)}</span>
+      </button>
+      {props.open && pos && createPortal((
+        <div className="prd-fx-menu" style={pos} onClick={e => e.stopPropagation()}>
+          {!props.noSearch && (
+            <div className="prd-fx-menu__search">
+              {fxSvg(<><circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" /></>, 13)}
+              <input type="text" placeholder="Search…" value={q} onChange={e => setQ(e.target.value)} autoFocus />
+            </div>
+          )}
+          <div className="prd-fx-menu__list" aria-busy={props.loading || undefined}>
+            {props.loading && props.options.length === 0
+              ? Array.from({ length: 6 }).map((_, i) => (
+                <div key={i} className="prd-fx-opt prd-fx-opt--shim" aria-hidden>
+                  <span className="prd-shim prd-fx-shim-box" />
+                  <span className="prd-shim prd-fx-shim-line" style={{ width: `${[72, 54, 64, 46, 68, 58][i]}%` }} />
+                </div>
+              ))
+              : shown.length === 0
+              ? <div className="prd-fx-menu__empty">{props.options.length === 0 ? (props.empty ?? 'No options available') : 'No matches'}</div>
+              : shown.map(o => (
+                <FxOptRow key={o.value} opt={o} on={props.selected.includes(o.value)} onToggle={() => props.onToggleOpt(o.value)} />
+              ))}
+            {props.extra}
+          </div>
+          <div className="prd-fx-menu__ft">
+            <button type="button" className="prd-fx-fb is-soft" disabled={props.loading && props.options.length === 0} onClick={() => props.onSet(Array.from(new Set([...props.selected, ...shown.map(o => o.value)])))}>
+              {fxSvg(<><polyline points="9 11 12 14 22 4" /><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" /></>, 12)}Select All
+            </button>
+            <button type="button" className="prd-fx-fb is-ghost" onClick={() => props.onSet([])}>
+              {fxSvg(<><path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5" /></>, 12)}Clear
+            </button>
+            <button type="button" className="prd-fx-fb is-pri" onClick={props.onClose}>
+              {fxSvg(<polyline points="20 6 9 17 4 12" />, 12)}Done
+            </button>
+          </div>
+        </div>
+      ), document.body)}
+    </div>
+  );
+}
+
+// Reference: 10 cards a page (two rows of five).
+const PAGE_SIZE = 10;
 
 function ProductCard(props: {
   product: Product;
@@ -1077,8 +1217,7 @@ function ProductCard(props: {
   const editBusy = busyAction === 'Edit';
   const supBusy  = busyAction === 'Suppliers';
   const [imgOk, setImgOk] = useState(true);
-  const [segColor, setSegColor] = useState<string | null>(null);
-  const accent = PRODUCT_ACCENTS[product.apiId % PRODUCT_ACCENTS.length];
+  const accent = segmentAccent(product.segment ?? '');
   const img = product.images[0] || '';
   const isActive = product.vendorCount > 0;
   const suppliers = product.vendorCount;
@@ -1088,7 +1227,7 @@ function ProductCard(props: {
     <div className="prd-pcard" style={{ '--acc': accent } as CSSProperties}>
       <div className="prd-pcard-thumb" onClick={() => onAction('View')} style={{ cursor: 'pointer' }}>
         {showImg ? (
-          <img className="prd-pcard-img" src={img} alt={product.name} loading="lazy" onError={() => setImgOk(false)} onLoad={(e) => setSegColor(averageImageColor(e.currentTarget))} />
+          <img className="prd-pcard-img" src={img} alt={product.name} loading="lazy" onError={() => setImgOk(false)} />
         ) : (
           <span className="prd-pcard-thumb-ico">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" /><polyline points="3.27 6.96 12 12.01 20.73 6.96" /><line x1="12" y1="22.08" x2="12" y2="12" /></svg>
@@ -1099,14 +1238,9 @@ function ProductCard(props: {
           const seg = product.segment ?? '';
           const short = seg.length > 30 ? `${seg.slice(0, 30)}…` : seg;
           const badge = (
-            <span className="prd-pcard-thumb-seg" style={segColor ? { background: segColor } : undefined}>{short}</span>
+            <span className="prd-pcard-thumb-seg">{short}</span>
           );
-          return (
-            <>
-              {seg.length > 30 ? <Tooltip label={seg}>{badge}</Tooltip> : badge}
-              <span className="prd-pcard-thumb-reg"><SegmentBadge status={product.segmentReg} style={{ background: '#fff' }} /></span>
-            </>
-          );
+          return seg.length > 30 ? <Tooltip label={seg}>{badge}</Tooltip> : badge;
         })()}
         <span className={`prd-pcard-status prd-pcard-status--${isActive ? 'active' : 'inactive'}`}>
           <span className="prd-pcard-status-dot" />{isActive ? 'Active' : 'Inactive'}
@@ -1132,7 +1266,7 @@ function ProductCard(props: {
           <div className="prd-pcard-title" onClick={() => onAction('View')} style={{ cursor: 'pointer' }}>
             <span className="prd-pcard-code">{product.id}</span>
             <span className="prd-pcard-sep">|</span>
-            {product.name}
+            <span className="prd-pcard-nm">{product.name}</span>
           </div>
         </Tooltip>
 
@@ -1197,137 +1331,188 @@ function ProductCard(props: {
   );
 }
 
-function ProductRow(props: {
-  product: Product;
-  canViewSuppliers?: boolean;
-  busyAction?: 'Edit' | 'Suppliers' | null;
-  onAction: (label: string) => void;
-}) {
-  const { product, onAction, canViewSuppliers = true, busyAction = null } = props;
-  const editBusy = busyAction === 'Edit';
-  const supBusy  = busyAction === 'Suppliers';
+// ── List view: the reference product table ──────────────────────────────────
+const LIST_COLS = ['Sr. No', 'Product', 'Segment', 'Hazardous Status', 'UOM', 'Condition', 'Packaging Material', 'Cold Chain', 'Mapped Suppliers', 'Created By', 'Action'];
+
+function ProductTable({ children }: { children: ReactNode }) {
   return (
-    <div
-      className="prd-row prd-card-clickable"
-      role="link"
-      tabIndex={0}
-      onClick={() => onAction('View')}
-      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onAction('View'); } }}
-    >
-      <div className="prd-row-thumb" style={{ background: product.images.length ? '#f5f3ff' : product.thumb }}>
-        {product.images.length ? (
-          <img src={product.images[0]} alt={product.name} className="prd-row-thumb-img" draggable={false} />
-        ) : (
-          product.name.charAt(0).toUpperCase()
-        )}
-      </div>
-      <div className="prd-row-info">
-        <button className="prd-card-title-link" onClick={(e) => { e.stopPropagation(); onAction('View'); }}>
-          <span className="prd-card-id-inline">{product.id}</span>
-          <span className="prd-card-id-sep">|</span>
-          <span className="prd-card-name-inline">{product.name}</span>
-        </button>
-        <div className="prd-card-info-row">
-          <span className="prd-card-info-cell"><span className="prd-card-info-key">HSN/SAC:</span><span className="prd-card-info-val">{product.hsn}</span></span>
-          <span className="prd-card-info-cell"><span className="prd-card-info-key">GST:</span><span className="prd-card-info-val">{product.gstRate}%</span></span>
-          {canViewSuppliers ? (
-            <Tooltip label={supBusy ? 'Opening mapped suppliers...' : product.vendorCount > 0 ? 'View mapped suppliers' : 'Map a supplier to this product'}>
-              <button
-                type="button"
-                className={`prd-card-info-cell prd-card-vendor-cell prd-card-vendor-cell--link${supBusy ? ' is-busy' : ''}`}
-                aria-busy={supBusy}
-                disabled={busyAction != null}
-                onClick={(e) => { e.stopPropagation(); onAction('Suppliers'); }}
-              >
-                {supBusy ? <span className="prd-btn-spinner" /> : (
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
-                    <circle cx="9" cy="7" r="4" />
-                    <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
-                    <path d="M16 3.13a4 4 0 0 1 0 7.75" />
-                  </svg>
-                )}
-                <span>{product.vendorCount}</span>
-              </button>
-            </Tooltip>
-          ) : (
-            <span className="prd-card-info-cell prd-card-vendor-cell">
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
-                <circle cx="9" cy="7" r="4" />
-                <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
-                <path d="M16 3.13a4 4 0 0 1 0 7.75" />
-              </svg>
-              <span>{product.vendorCount}</span>
-            </span>
-          )}
-          <span className={`prd-card-haz-pill ${product.hazClass === 'HAZ' ? 'is-haz' : 'is-nonhaz'}`}>
-            {product.hazClass === 'HAZ' ? 'HAZ' : 'Non-Haz'}
-          </span>
-          {product.hazClass === 'HAZ' && product.hazClassName && (
-            <span className="prd-card-haz-class">
-              <span className="prd-card-haz-class-val">{product.hazClassName}</span>
-            </span>
-          )}
-        </div>
-      </div>
-      <div className="prd-row-price">
-        <div className="prd-card-price-label">Selling Price</div>
-        <div className="prd-card-price">{product.currency}{product.price.toLocaleString()}</div>
-      </div>
-      <div className="prd-row-actions">
-        <button className="prd-card-hover-btn" onClick={(e) => { e.stopPropagation(); onAction('View'); }}>View</button>
-        <button
-          className={`prd-card-hover-btn primary${editBusy ? ' is-busy' : ''}`}
-          aria-busy={editBusy}
-          disabled={busyAction != null}
-          onClick={(e) => { e.stopPropagation(); onAction('Edit'); }}
-        >
-          {editBusy && <span className="prd-btn-spinner" />}Edit
-        </button>
-        <Tooltip label="Delete product">
-          <button className="prd-card-hover-btn danger" aria-label="Delete product" onClick={(e) => { e.stopPropagation(); onAction('Delete'); }}>
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3"><polyline points="3 6 5 6 21 6" /><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" /></svg>
-          </button>
-        </Tooltip>
-      </div>
+    <div className="prd-tbl-wrap">
+      <table className="prd-tbl">
+        <thead><tr>{LIST_COLS.map(c => <th key={c}>{c}</th>)}</tr></thead>
+        <tbody>{children}</tbody>
+      </table>
     </div>
   );
 }
 
+const fmtDate = (iso: string) => {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? '' : `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
+};
+const initialsOf = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase();
+const fmtTemp = (v: number | null) => (v == null ? '' : `${Number.isInteger(v) ? v : v.toFixed(1)}°C`);
+
+const IcoTag = <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z" /><line x1="7" y1="7" x2="7.01" y2="7" /></svg>;
+const IcoBox = <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" /><polyline points="3.27 6.96 12 12.01 20.73 6.96" /><line x1="12" y1="22.08" x2="12" y2="12" /></svg>;
+const IcoUser = <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" /></svg>;
+
+function ProductRow(props: {
+  product: Product;
+  sr: number;
+  me: { id: number; name: string } | null;
+  canViewSuppliers?: boolean;
+  busyAction?: 'Edit' | 'Suppliers' | null;
+  onAction: (label: string) => void;
+}) {
+  const { product: p, sr, me, onAction, canViewSuppliers = true, busyAction = null } = props;
+  const editBusy = busyAction === 'Edit';
+  const supBusy  = busyAction === 'Suppliers';
+  const [imgOk, setImgOk] = useState(true);
+  const isHigh = String(p.segmentReg ?? '').toLowerCase() === 'high';
+  const haz = p.hazClass === 'HAZ';
+  const hazLabel = haz ? (p.hazClassName ? `Hazardous: ${p.hazClassName}` : 'Hazardous') : 'Non Hazardous';
+  // The list API sends only created_by; the name is known when it is the signed-in user.
+  const creator = p.creatorName || (me && p.createdBy === me.id ? me.name : '');
+
+  return (
+    <tr className="prd-tr">
+      <td><span className="prd-sr">{sr}</span></td>
+      <td className="prd-td-prod">
+        <div className="prd-lp">
+          <span className="prd-lthumb">
+            {p.images[0] && imgOk
+              ? <img src={p.images[0]} alt="" loading="lazy" onError={() => setImgOk(false)} />
+              : IcoBox}
+          </span>
+          <div className="prd-lpi">
+            <b title={p.name}>{p.name}</b>
+            {p.genericName && <span className="prd-lpi-gen" title={p.genericName}>{IcoTag}<span>{p.genericName}</span></span>}
+            <span className="prd-lpi-meta"><span className="prd-lpi-code">{p.id}</span><span>HSN <em>{p.hsn}</em></span><i /><span>GST <em>{p.gstRate}%</em></span></span>
+          </div>
+        </div>
+      </td>
+      <td>
+        <div className="prd-lseg">
+          <span className="prd-lseg-b" title={p.segment}>{p.segment}</span>
+          {p.segCode && <b className="prd-lseg-id">{p.segCode}</b>}
+          {p.segmentReg && <span className={`prd-lreg ${isHigh ? 'is-hi' : 'is-lo'}`}><i />{isHigh ? 'High' : 'Less'} Regulatory</span>}
+        </div>
+      </td>
+      <td>
+        <span className={`prd-lhaz ${haz ? 'prd-lhaz--yes' : 'prd-lhaz--no'}`} title={hazLabel}>
+          {haz
+            ? <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" /><line x1="12" y1="9" x2="12" y2="13" /><line x1="12" y1="17" x2="12.01" y2="17" /></svg>
+            : <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12" /></svg>}
+          <span>{hazLabel}</span>
+        </span>
+      </td>
+      <td><span className="prd-ltxt">{p.uom || '—'}</span></td>
+      <td>{p.condition ? <span className="prd-lflag is-on"><i />{p.condition}</span> : <span className="prd-ltxt">—</span>}</td>
+      <td><span className="prd-ltxt">{p.packaging || '—'}</span></td>
+      <td>
+        {p.coldChain ? (
+          <div className="prd-lcold">
+            <span className="prd-lflag is-cold"><i />Required</span>
+            {(p.coldMin != null || p.coldMax != null) && <span className="prd-lcold-t">{[fmtTemp(p.coldMin), fmtTemp(p.coldMax)].filter(Boolean).join(' – ')}</span>}
+          </div>
+        ) : <span className="prd-lflag"><i />Not Required</span>}
+      </td>
+      <td>
+        {canViewSuppliers ? (
+          <Tooltip label={supBusy ? 'Opening mapped suppliers...' : p.vendorCount > 0 ? `${p.vendorCount} supplier${p.vendorCount !== 1 ? 's' : ''} mapped — click to view` : 'Map a supplier to this product'}>
+            <button type="button" className={`prd-lcnt${p.vendorCount ? '' : ' is-zero'}`} aria-busy={supBusy} disabled={busyAction != null} onClick={() => onAction('Suppliers')}>
+              {supBusy ? <span className="prd-btn-spinner" /> : p.vendorCount}
+            </button>
+          </Tooltip>
+        ) : <span className={`prd-lcnt${p.vendorCount ? '' : ' is-zero'}`}>{p.vendorCount}</span>}
+      </td>
+      <td>
+        <div className="prd-lcby">
+          <span className="prd-lav">{creator ? initialsOf(creator) : IcoUser}</span>
+          <div className="prd-lcby-t">
+            <b>{creator || '—'}</b>
+            <span>{fmtDate(p.createdAt)}</span>
+          </div>
+        </div>
+      </td>
+      <td>
+        <div className="prd-lacts">
+          <Tooltip label={editBusy ? 'Opening edit form...' : 'Edit Product'}>
+            <button type="button" className="prd-lact prd-lact--edit" aria-label="Edit product" aria-busy={editBusy} disabled={busyAction != null} onClick={() => onAction('Edit')}>
+              {editBusy ? <span className="prd-btn-spinner" /> : <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20h9" /><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z" /></svg>}
+            </button>
+          </Tooltip>
+          <Tooltip label="View Product Details">
+            <button type="button" className="prd-lact" aria-label="View product" onClick={() => onAction('View')}>
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" /><circle cx="12" cy="12" r="3" /></svg>
+            </button>
+          </Tooltip>
+          <Tooltip label="Add to Cart">
+            <button type="button" className="prd-lact" aria-label="Add to cart" onClick={() => onAction('Cart')}>
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><circle cx="9" cy="21" r="1.4" /><circle cx="19" cy="21" r="1.4" /><path d="M2.5 3h2.2l2.6 12.6a1.6 1.6 0 0 0 1.6 1.3h8.7a1.6 1.6 0 0 0 1.6-1.25l1.6-7.55H6" /></svg>
+            </button>
+          </Tooltip>
+          <Tooltip label="Add to Wishlist">
+            <button type="button" className="prd-lact" aria-label="Add to wishlist" onClick={() => onAction('Wishlist')}>
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" /></svg>
+            </button>
+          </Tooltip>
+        </div>
+      </td>
+    </tr>
+  );
+}
+
+// Loading placeholders drawn on the real card / row structure, so the page
+// keeps its exact shape while the list loads (first load, tab switch, filters).
 function ProductCardShimmer() {
   return (
-    <div className="prd-card prd-card-shimmer">
-      <div className="prd-card-thumb prd-shim-thumb" />
-      <div className="prd-card-body">
-        <div className="prd-shim-bar" style={{ width: '70%' }} />
-        <div className="prd-shim-bar" style={{ width: '55%', height: 10 }} />
-        <div className="prd-shim-row">
-          <div className="prd-shim-pill" />
-          <div className="prd-shim-pill" />
-        </div>
-        <div className="prd-card-buyrow">
-          <div className="prd-shim-bar" style={{ width: 90, height: 18 }} />
-        </div>
+    <div className="prd-pcard prd-pcard--shim" aria-hidden>
+      <div className="prd-pcard-thumb prd-shim" />
+      <div className="prd-pcard-body">
+        <div className="prd-shim prd-shim-line" style={{ width: '78%', height: 14 }} />
+        <div className="prd-shim prd-shim-info" />
+        <div className="prd-shim prd-shim-pill" />
+      </div>
+      <div className="prd-pcard-foot">
+        <div className="prd-shim prd-shim-cta" />
+        <div className="prd-shim prd-shim-cta" />
       </div>
     </div>
   );
 }
 
 function ProductRowShimmer() {
+  const line = (w: number | string, h = 10) => <div className="prd-shim prd-shim-line" style={{ width: w, height: h }} />;
   return (
-    <div className="prd-row prd-card-shimmer">
-      <div className="prd-row-thumb prd-shim-thumb" />
-      <div className="prd-row-info">
-        <div className="prd-shim-bar" style={{ width: '60%', marginBottom: 6 }} />
-        <div className="prd-shim-bar" style={{ width: '40%', height: 10 }} />
-      </div>
-      <div className="prd-shim-bar" style={{ width: 80, height: 18 }} />
-      <div className="prd-shim-bar" style={{ width: 120, height: 18 }} />
-      <div className="prd-shim-row">
-        <div className="prd-shim-pill" />
-        <div className="prd-shim-pill" />
-      </div>
-    </div>
+    <tr className="prd-tr prd-tr--shim" aria-hidden>
+      <td><div className="prd-shim prd-shim-box" style={{ width: 26, height: 26, borderRadius: 8 }} /></td>
+      <td className="prd-td-prod">
+        <div className="prd-lp">
+          <div className="prd-shim prd-shim-box" style={{ width: 38, height: 38, borderRadius: 11 }} />
+          <div className="prd-shim-stack" style={{ alignItems: 'flex-start', flex: 1 }}>
+            {line('72%', 12)}{line('48%')}{line('60%')}
+          </div>
+        </div>
+      </td>
+      <td><div className="prd-shim-stack">{line(90, 19)}{line(40, 9)}</div></td>
+      <td><div className="prd-shim prd-shim-pill" style={{ width: 120 }} /></td>
+      <td>{line(56, 11)}</td>
+      <td><div className="prd-shim prd-shim-pill" style={{ width: 70 }} /></td>
+      <td>{line(70, 11)}</td>
+      <td><div className="prd-shim prd-shim-pill" style={{ width: 84 }} /></td>
+      <td><div className="prd-shim prd-shim-box" style={{ width: 34, height: 32, borderRadius: 10 }} /></td>
+      <td>
+        <div className="prd-lcby">
+          <div className="prd-shim prd-shim-box" style={{ width: 28, height: 28, borderRadius: 9 }} />
+          <div className="prd-shim-stack" style={{ alignItems: 'flex-start' }}>{line(80, 11)}{line(60, 9)}</div>
+        </div>
+      </td>
+      <td>
+        <div className="prd-lacts">
+          {Array.from({ length: 5 }).map((_, i) => <div key={i} className="prd-shim prd-shim-box" style={{ width: 40, height: 40, borderRadius: 10 }} />)}
+        </div>
+      </td>
+    </tr>
   );
 }

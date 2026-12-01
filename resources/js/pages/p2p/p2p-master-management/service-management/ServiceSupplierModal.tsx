@@ -15,7 +15,7 @@ import { loadServiceBundle, loadSupplierPool, type ApiServiceType, type BundleVe
 import { SVC_ICONS } from './serviceIcons';
 import { SavingLock, ShimSupplierRows } from './serviceLoading';
 import { supplierTypeForBucket } from '../supplier-management/serviceMapping';
-import '../product-management/product-management.css';
+import '../product-management/product-form.css';
 import './service-management.css';
 import './service-suppliers.css';
 

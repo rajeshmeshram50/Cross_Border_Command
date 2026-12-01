@@ -1,6 +1,7 @@
-import { Suspense, useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import AttachPicker from '../../procurement-management/sourcing-tracker/AttachPicker';
 import { segmentLabel, SegmentBadgeLine } from '../../../../components/ui/SegmentBadge';
-import './product-management.css';
+import './product-form.css';
 import '../supplier-management/supplier-scope-gate-teal.css';
 import { createPortal } from 'react-dom';
 import api from '../../../../api';
@@ -10,17 +11,16 @@ import { useConfirm } from '../../../../contexts/ConfirmContext';
 import { useAuth } from '../../../../contexts/AuthContext';
 import { MasterSelect } from '../../../../components/ui/MasterSelect';
 import Tooltip from '../../../../components/ui/Tooltip';
-import WorklistPager from '../../../../components/ui/WorklistPager';
 import { SegmentModal, type SegmentForm } from '../../../clm/compliance/ClmSegmentPage';
 import { CLM_CSS } from '../../../clm/shared/clmShared';
 import { readProductMasterBundle,  writeProductMasterBundle,} from './productBundleCache';
 import { bustAllMasterBundles } from '../../../../utils/bustMasterBundles';
-import { MasterRecordModal } from '../../../master/MasterRecordModal';
 import { formatProductCode } from '../../../../utils/formatProductCode';
 import type { SupplierScope } from '../supplier-management/SupplierScopeGate';
 import { lazyPage } from '../../../../utils/lazyPage';
 const SupplierScopeGate = lazyPage(() => import('../supplier-management/SupplierScopeGate'));
 const AddVendorModal    = lazyPage(() => import('../supplier-management/AddVendorModal'));
+const ProductQuickAdd   = lazyPage(() => import('./ProductQuickAdd'));
 
 export type VendorEntry = {
   id: string;
@@ -47,6 +47,16 @@ export type VendorEntry = {
 
 const HAZ_TYPES = ['Non-Haz', 'Haz'];
 const COLD_CHAIN_OPTIONS = ['No', 'Yes'];
+
+// Product Inventory Details (reference) — DESIGN ONLY for now: kept in the popup, not saved
+// (no backend field yet). Expires After counts from stock receipt; the rest count back from expiry.
+type ShelfKey = 'exp' | 'best' | 'scrap' | 'alert';
+const SHELF_FIELDS: Array<{ key: ShelfKey; label: string; help: string; tip: string }> = [
+  { key: 'exp',   label: 'Expires After', help: 'Days after stock is received', tip: 'Number of days after the goods are received (GRN) on which the stock expires.' },
+  { key: 'best',  label: 'Best Before',   help: 'Days before expiry',           tip: 'Number of days before the expiry date.' },
+  { key: 'scrap', label: 'Scrap Alert',   help: 'Days before expiry',           tip: 'Number of days before the expiry date.' },
+  { key: 'alert', label: 'Send Alert',    help: 'Days before expiry',           tip: 'Number of days before the expiry date.' },
+];
 const COLD_CHAIN_PRESETS = [
   { label: 'Chilled',     min: 2,   max: 8 },
   { label: 'Cool',        min: 8,   max: 15 },
@@ -158,7 +168,7 @@ const PriceCell = ({ v }: { v: VendorEntry }) => (
         {v.exchangeRate ? <div className="apm-sup-sub">@ ₹{v.exchangeRate} / {v.currency}</div> : null}
       </>
     )
-    : <>₹{money(v.purchasePrice)}</>
+    : <>₹ {money(v.purchasePrice)}</>
 );
 
 const GstPctCell = ({ v }: { v: VendorEntry }) => (
@@ -168,7 +178,7 @@ const GstPctCell = ({ v }: { v: VendorEntry }) => (
 );
 
 const GstValueCell = ({ v }: { v: VendorEntry }) => (
-  isIntlEntry(v) ? <span className="apm-sup-dash">—</span> : <>₹{money(v.gstAmt)}</>
+  isIntlEntry(v) ? <span className="apm-sup-dash">—</span> : <>₹ {money(v.gstAmt)}</>
 );
 
 const TotalCell = ({ v }: { v: VendorEntry }) => (
@@ -179,12 +189,10 @@ const TotalCell = ({ v }: { v: VendorEntry }) => (
         {v.inrAmount ? <div className="apm-sup-sub">≈ ₹{money(v.inrAmount)}</div> : null}
       </>
     )
-    : <>₹{money(v.totalAmt)}</>
+    : <>₹ {money(v.totalAmt)}</>
 );
 
 type Tab = 'core' | 'sales';
-
-const SUP_PAGE_SIZE = 3;
 
 const INTL_CURRENCIES = ['USD', 'EUR', 'GBP', 'AED', 'SGD', 'JPY', 'CNY', 'AUD', 'CAD', 'CHF'];
 
@@ -360,6 +368,9 @@ export default function AddProductModal(props: {
   const [packagingMaterialId, setPackagingMaterialId] = useState('');
   const [confidential, setConfidential] = useState('');
   const [coldChain, setColdChain] = useState('No');
+  const [shelf, setShelf] = useState<Record<ShelfKey, string>>({ exp: '', best: '', scrap: '', alert: '' });
+  // Best Before / Scrap Alert / Send Alert are counted back from expiry, so each must be less than Expires After.
+  const shelfBad = (k: ShelfKey) => k !== 'exp' && shelf[k] !== '' && shelf.exp !== '' && Number(shelf[k]) >= Number(shelf.exp);
   const [coldChainMin, setColdChainMin] = useState('');
   const [coldChainMax, setColdChainMax] = useState('');
   const [primaryImagePath, setPrimaryImagePath] = useState<string | null>(null);
@@ -442,16 +453,11 @@ export default function AddProductModal(props: {
   const [vendorCurrency, setVendorCurrency] = useState('USD');
   const [vendorFxRate, setVendorFxRate] = useState('');
   const [vendorEditingId, setVendorEditingId] = useState<string | null>(null);
-  const [supPage, setSupPage] = useState(1);
-  useEffect(() => {
-    if (!supplierPopupOpen) { setSupPage(1); }
-  }, [supplierPopupOpen]);
   const supRows = useMemo(() => vendors
     .map(v => ({
       v,
       opt: vendorOpts.find(o => (v.vendorId && o.id === String(v.vendorId)) || (v.vendorCode && o.code === v.vendorCode)),
     })), [vendors, vendorOpts]);
-  const supPages = Math.max(1, Math.ceil(supRows.length / SUP_PAGE_SIZE));
 
   const mappedVendorKeys = useMemo(() => {
     const ids = new Set<string>();
@@ -472,16 +478,16 @@ export default function AddProductModal(props: {
       && (v.typeKind === 'material' || v.code === vendorSelectedCode)),
     [vendorOpts, mappedVendorKeys, vendorScope, vendorSelectedCode],
   );
-  const supPageSafe = Math.min(supPage, supPages);
-  const supStart = (supPageSafe - 1) * SUP_PAGE_SIZE;
   const [supplierGateOpen, setSupplierGateOpen] = useState(false);
   const [supplierAddScope, setSupplierAddScope] = useState<SupplierScope | null>(null);
 
   useEffect(() => {
-    const open = supplierGateOpen || supplierAddScope !== null;
+    // Also on for the Map Supplier chooser: this class switches the supplier
+    // module's teal gate / wizard styles on (supplier-scope-gate-teal.css).
+    const open = supplierGateOpen || supplierAddScope !== null || vendorMapGateOpen;
     document.body.classList.toggle('apm-supplier-wizard-open', open);
     return () => document.body.classList.remove('apm-supplier-wizard-open');
-  }, [supplierGateOpen, supplierAddScope]);
+  }, [supplierGateOpen, supplierAddScope, vendorMapGateOpen]);
 
   useEffect(() => {
     document.body.classList.toggle('apm-map-gate-open', vendorMapGateOpen);
@@ -552,20 +558,6 @@ export default function AddProductModal(props: {
     return validateFileSize(file);
   };
 
-  const onPrimaryUpload = (e: ChangeEvent<HTMLInputElement>) => {
-    const f = e.target.files?.[0];
-    if (!f) return;
-    if (!validateImageFile(f)) { e.target.value = ''; return; }
-    setPrimaryImageFile(f);
-    setPrimaryImagePath(null);
-    setPrimaryImageUrl(null);
-  };
-
-  const onSecondaryUpload = (e: ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(e.target.files ?? []).filter(validateImageFile);
-    e.target.value = '';
-    if (files.length) setSecondaryImageFiles(prev => [...prev, ...files]);
-  };
   const removeSecondary = (i: number) => {
     if (i < secondaryImagePaths.length) {
       setSecondaryImagePaths(prev => prev.filter((_, idx) => idx !== i));
@@ -582,14 +574,68 @@ export default function AddProductModal(props: {
     setPrimaryImageUrl(null);
   };
 
-  const onAttachmentUpload = (e: ChangeEvent<HTMLInputElement>) => {
-    const f = e.target.files?.[0];
-    if (!f) return;
-    if (!validateAttachmentFile(f)) { e.target.value = ''; return; }
+  // Reference shows ONE "Product Images" box. The first image is the main (primary) image and
+  // the rest are secondary — stored in the same primary / secondary fields as before.
+  const onImagesUpload = (picked: File[]) => {
+    const files = picked.filter(validateImageFile);
+    if (!files.length) return;
+    let rest = files;
+    if (!primaryPreview) {
+      setPrimaryImageFile(files[0]);
+      setPrimaryImagePath(null);
+      setPrimaryImageUrl(null);
+      rest = files.slice(1);
+    }
+    if (rest.length) setSecondaryImageFiles(prev => [...prev, ...rest]);
+    clearFieldError('primaryImage');
+    clearFieldError('secondaryImage');
+  };
+  const removeImage = (i: number) => {
+    if (primaryPreview && i === 0) clearPrimary();
+    else removeSecondary(primaryPreview ? i - 1 : i);
+  };
+
+  // Click a thumbnail → it becomes the main image and the old main joins the rest.
+  // Saved images that change role are re-sent as FILES: on save the backend deletes
+  // the replaced primary file and any saved secondary left out of the list, so moving
+  // a stored path between the two slots would delete the image it points to.
+  const [makingMain, setMakingMain] = useState(false);
+  const makeMainImage = async (i: number) => {
+    if (!primaryPreview || i === 0 || makingMain) return;
+    const k = i - 1;
+    const nPaths = secondaryImagePaths.length;
+    const toFile = async (url: string, path: string) => {
+      const blob = await (await fetch(url)).blob();
+      return new File([blob], path.split('/').pop() || 'image.jpg', { type: blob.type || 'image/jpeg' });
+    };
+    setMakingMain(true);
+    try {
+      const target = k < nPaths
+        ? await toFile(secondaryImageUrls[k] || resolveFileUrl(secondaryImagePaths[k]), secondaryImagePaths[k])
+        : secondaryImageFiles[k - nPaths];
+      const oldMain = primaryImageFile ?? await toFile(primaryPreview, primaryImagePath ?? 'image.jpg');
+      if (k < nPaths) {
+        setSecondaryImagePaths(prev => prev.filter((_, j) => j !== k));
+        setSecondaryImageUrls(prev => prev.filter((_, j) => j !== k));
+        setSecondaryImageFiles(prev => [oldMain, ...prev]);
+      } else {
+        setSecondaryImageFiles(prev => [oldMain, ...prev.filter((_, j) => j !== k - nPaths)]);
+      }
+      setPrimaryImageFile(target);
+      setPrimaryImagePath(null);
+      setPrimaryImageUrl(null);
+    } catch {
+      toast.error('Could not change the main image', 'Please try again.');
+    } finally {
+      setMakingMain(false);
+    }
+  };
+
+  const onAttachmentUpload = ([f]: File[]) => {
+    if (!f || !validateAttachmentFile(f)) return;
     setProdAttachmentFile(f);
     setProdAttachmentPath(null);
     setProdAttachmentUrl(null);
-    e.target.value = '';
   };
   const clearAttachment = () => {
     setProdAttachmentFile(null);
@@ -676,6 +722,23 @@ export default function AddProductModal(props: {
     const next = vendors.filter(row => row.id !== v.id);
     if (!(await commitVendorList(next, 'Supplier unmapped', `${v.vendorName} unmapped from this product`))) return;
     if (next.length === 0) applyPendingSegment(pending);
+  };
+
+  // Row delete in the Map Product Suppliers popup (reference svms-del).
+  const unmapVendor = async (v: VendorEntry) => {
+    const ok = await confirm({
+      title: 'Unmap supplier?',
+      message: persistsImmediately
+        ? `“${v.vendorName}” will be unmapped from this product now.`
+        : `“${v.vendorName}” will be removed from the list.`,
+      confirmLabel: 'Unmap',
+      cancelLabel: 'Cancel',
+      tone: 'danger',
+      icon: 'delete-bin-line',
+    });
+    if (!ok) return;
+    if (vendorEditingId === v.id) setVendorEditingId(null);
+    await commitVendorList(vendors.filter(row => row.id !== v.id), 'Supplier unmapped', `${v.vendorName} unmapped from this product`);
   };
 
   const saveVendorDraft = async () => {
@@ -777,7 +840,6 @@ export default function AddProductModal(props: {
     const newList = [...vendors, entry];
     if (await commitVendorList(newList, 'Supplier mapped', `${entry.vendorName} added to this product`)) {
       closeVendorDraft();
-      setSupPage(Math.ceil(newList.length / SUP_PAGE_SIZE));
     }
   };
 
@@ -1422,7 +1484,7 @@ export default function AddProductModal(props: {
               </div>
               <div className="apm-sub">
                 {initialId
-                  ? 'Update product details — identity, pricing, compliance and dimensions.'
+                  ? 'Update this product’s details, pricing, GST and supplier mapping, then save your changes.'
                   : 'Create products with pricing, compliance, quality controls, and supplier mapping for procurement and sales readiness.'}
               </div>
             </div>
@@ -1501,17 +1563,27 @@ export default function AddProductModal(props: {
                   completed={1}
                   stages={[
                     {
-                      name: 'PRODUCT CORE',
+                      name: 'Product Core Information',
                       tone: 'violet',
                       fields: [
-                        { label: 'Product Name', value: name || '—' },
-                        { label: 'Generic Name', value: genericName || '—' },
-                        { label: 'HSN/SAC',      value: labelOf(optHsn, hsnId) },
-                        { label: 'Segment',      value: labelOf(optSegments, segmentId), node: (() => { const o = optSegments.find(x => x.value === segmentId); return o ? <SegmentBadgeLine label={String(o.extra?.name ?? o.label)} status={o.extra?.regulatory_status as string} /> : undefined; })() },
-                        { label: 'Haz/Non-Haz',  value: hazType || '—' },
-                        { label: 'UOM',          value: labelOf(optUoms, uomId) },
-                        { label: 'Cold Chain',   value: coldChain || '—' },
-                        { label: 'Temperature Range', value: coldChain === 'Yes' && coldChainMin !== '' && coldChainMax !== '' ? `${coldChainMin} to ${coldChainMax} °C` : '—' },
+                        { group: 'Product Identity', label: 'Product Name', value: name || '—' },
+                        { group: 'Product Identity', label: 'Generic Name', value: genericName || '—' },
+                        { group: 'Product Identity', label: 'Segment', value: labelOf(optSegments, segmentId), node: (() => { const o = optSegments.find(x => x.value === segmentId); return o ? <SegmentBadgeLine label={String(o.extra?.name ?? o.label)} status={o.extra?.regulatory_status as string} /> : undefined; })() },
+                        { group: 'Product Identity', label: 'Edit Reference', value: initialId != null && headerProductCode ? headerProductCode : 'New Product' },
+                        { group: 'Product General Information', label: 'Haz / Non Haz', value: hazType || '—' },
+                        { group: 'Product General Information', label: 'Haz Class', value: hazType === 'Haz' ? labelOf(optHazClasses, hazClassId) : '—' },
+                        { group: 'Product General Information', label: 'UOM', value: labelOf(optUoms, uomId) },
+                        { group: 'Product General Information', label: 'HSN / SAC Code', value: labelOf(optHsn, hsnId) },
+                        { group: 'Product General Information', label: 'Condition', value: labelOf(optConditions, conditionId) },
+                        { group: 'Product General Information', label: 'Packaging Material', value: labelOf(optPackaging, packagingMaterialId) },
+                        { group: 'Product General Information', label: 'Cold Chain', value: coldChain === 'Yes' ? 'Required' : 'Not required' },
+                        { group: 'Product General Information', label: 'Temperature Range', value: coldChain === 'Yes' && coldChainMin !== '' && coldChainMax !== '' ? `${coldChainMin} to ${coldChainMax} °C` : '—' },
+                        ...SHELF_FIELDS.map(f => ({ group: 'Product Inventory Details', label: f.label, value: shelf[f.key] ? `${shelf[f.key]} days` : '—' })),
+                        { group: 'Attachments & Mapping', label: 'Product Images', value: (() => { const n = (primaryPreview ? 1 : 0) + secondaryPreviews.length; return n ? `${n} image${n !== 1 ? 's' : ''} uploaded` : '—'; })() },
+                        { group: 'Attachments & Mapping', label: 'Product Attachment', value: attachmentName || '—' },
+                        { group: 'Attachments & Mapping', label: 'Mapped GST %', value: optGst.find(o => o.value === gstId)?.label ?? '—' },
+                        { group: 'Attachments & Mapping', label: 'Mapped Suppliers', value: vendors.length ? `${vendors.length} supplier${vendors.length !== 1 ? 's' : ''}` : '—' },
+                        { group: 'Attachments & Mapping', label: 'Supplier Names', value: vendors.map(v => v.vendorName).filter(Boolean).join(', ') || '—', full: true },
                       ],
                     },
                   ]}
@@ -1526,33 +1598,36 @@ export default function AddProductModal(props: {
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" /><polyline points="3.27 6.96 12 12.01 20.73 6.96" /><line x1="12" y1="22.08" x2="12" y2="12" /></svg>
                   }
                   title="PRODUCT CORE INFORMATION"
-                  subtitle="Product identity, description, and classification"
                 >
-                  <div className="apm-grid-2">
-                    <Field label="Product Name" required icon={<i className="ri-product-hunt-line" />} error={fieldErrors.name}>
-                      <input className="apm-input apm-input-mf" placeholder="Enter product name" maxLength={PRODUCT_NAME_MAX} value={name} onChange={e => handleProductNameChange(e.target.value, 'name', setName)} />
-                    </Field>
-                    <Field label="Generic Name" required icon={<i className="ri-price-tag-3-line" />} error={fieldErrors.genericName}>
-                      <input className="apm-input apm-input-mf" placeholder="Enter generic name" maxLength={GENERIC_NAME_MAX} value={genericName} onChange={e => handleProductNameChange(e.target.value, 'genericName', setGenericName)} />
-                    </Field>
-                  </div>
-
-                  <Field label="Product Printable Description" required icon={<i className="ri-file-text-line" />} error={fieldErrors.description}>
-                    <textarea
-                      className="apm-input apm-input-mf apm-textarea"
-                      placeholder="Enter printable description"
-                      value={description}
-                      onChange={e => handleDescriptionChange(e.target.value)}
-                      rows={3}
-                    />
-                    <div className="apm-char-count">
-                      {description.length.toLocaleString()} / {DESCRIPTION_MAX.toLocaleString()} characters
-                    </div>
+                  <Field label="Product Name" required icon={<i className="ri-product-hunt-line" />} error={fieldErrors.name}>
+                    <input className="apm-input apm-input-mf" placeholder="Enter product name" maxLength={PRODUCT_NAME_MAX} value={name} onChange={e => handleProductNameChange(e.target.value, 'name', setName)} />
                   </Field>
 
                   <div className="apm-grid-2">
+                    <Field label="Generic Name" required icon={<i className="ri-price-tag-3-line" />} error={fieldErrors.genericName}>
+                      <input className="apm-input apm-input-mf" placeholder="Enter generic name" maxLength={GENERIC_NAME_MAX} value={genericName} onChange={e => handleProductNameChange(e.target.value, 'genericName', setGenericName)} />
+                    </Field>
+                    <Field label="Segment" required addNew onAdd={() => setQuickAdd('segments')} error={fieldErrors.segmentId}>
+                      <SelectInput value={segmentId} onChange={(v) => { void requestSegmentChange(v); }} placeholder="Select Segment" disabled={segChecking}
+                        options={optSegments.map(o => ({ value: o.value, label: String(o.extra?.name ?? o.label), badges: [{ text: '', reg: o.extra?.regulatory_status as string }] }))} />
+                    </Field>
+                  </div>
+
+                  <div className="apm-grid-2">
+                    <Field label="Product Printable Description" required icon={<i className="ri-file-text-line" />} error={fieldErrors.description}>
+                      <textarea
+                        className="apm-input apm-input-mf apm-textarea"
+                        placeholder="Enter printable description"
+                        value={description}
+                        onChange={e => handleDescriptionChange(e.target.value)}
+                        rows={3}
+                      />
+                      <div className="apm-char-count">
+                        {description.length.toLocaleString()} / {DESCRIPTION_MAX.toLocaleString()} characters
+                      </div>
+                    </Field>
                     <Field label="Make / Brand / Specifications" required icon={<i className="ri-store-2-line" />} error={fieldErrors.brand}>
-                      <input className="apm-input apm-input-mf" placeholder="Make / Brand / Specifications"
+                      <textarea className="apm-input apm-input-mf apm-textarea" placeholder="Make / Brand / Specifications" rows={3}
                         maxLength={BRAND_MAX} value={brand}
                         onChange={e => {
                           const v = e.target.value.slice(0, BRAND_MAX);
@@ -1566,32 +1641,36 @@ export default function AddProductModal(props: {
                           }
                         }} />
                     </Field>
-                    <Field label="Segment" required addNew onAdd={() => setQuickAdd('segments')} error={fieldErrors.segmentId}>
-                      <SelectInput value={segmentId} onChange={(v) => { void requestSegmentChange(v); }} placeholder="Select" disabled={segChecking}
-                        options={optSegments.map(o => ({ value: o.value, label: String(o.extra?.name ?? o.label), badges: [{ text: '', reg: o.extra?.regulatory_status as string }] }))} />
-                    </Field>
                   </div>
 
                   <div className="apm-grid-2">
                     <UploadDropzone
-                      label="Product Primary Image"
+                      label="Product Images"
                       required
-                      error={fieldErrors.primaryImage}
-                      hint="Click to upload primary image"
-                      multiple={false}
-                      preview={primaryPreview ? [primaryPreview] : []}
-                      onPick={onPrimaryUpload}
-                      onRemove={clearPrimary}
+                      error={fieldErrors.primaryImage
+                        ? 'Add at least 2 product images — the first one is the main image'
+                        : fieldErrors.secondaryImage ? 'Add at least one more image — the first one is the main image' : undefined}
+                      hint="Click to upload"
+                      sub="PNG or JPG · you can add multiple images · the first one is the main image"
+                      multiple
+                      mainFirst={!!primaryPreview}
+                      preview={[...(primaryPreview ? [primaryPreview] : []), ...secondaryPreviews]}
+                      onPick={onImagesUpload}
+                      onRemove={removeImage}
+                      onMakeMain={makeMainImage}
+                      busy={makingMain}
                     />
                     <UploadDropzone
-                      label="Product Secondary Images"
-                      required
-                      error={fieldErrors.secondaryImage}
-                      hint="You Can Add Multiple Attachments"
-                      multiple
-                      preview={secondaryPreviews}
-                      onPick={onSecondaryUpload}
-                      onRemove={removeSecondary}
+                      label="Product Attachment"
+                      hint="Click to upload"
+                      sub="PDF, Word or image file"
+                      multiple={false}
+                      fileMode
+                      fileName={attachmentName}
+                      accept=".pdf,.doc,.docx,.png,.jpg,.jpeg,.gif,.webp,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,image/png,image/jpeg,image/gif,image/webp"
+                      preview={attachmentPreview ? [attachmentPreview] : []}
+                      onPick={onAttachmentUpload}
+                      onRemove={clearAttachment}
                     />
                   </div>
 
@@ -1601,7 +1680,6 @@ export default function AddProductModal(props: {
                   tone="violet"
                   icon={<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /></svg>}
                   title="PRODUCT GENERAL INFORMATION"
-                  subtitle="Handling, classification, and packaging attributes"
                 >
                     <div className="apm-grid-3">
                       <Field label="Haz / Non Haz" required error={fieldErrors.hazType}>
@@ -1653,9 +1731,13 @@ export default function AddProductModal(props: {
                     <div className={`apm-coldchain-box${coldChain === 'Yes' ? ' is-on' : ''}`}>
                       <div className="apm-grid-3">
                         <Field label="Cold Chain" required>
-                          <SelectInput
-                            value={coldChain}
-                            onChange={(v) => {
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-checked={coldChain === 'Yes'}
+                            className={`apm-switch${coldChain === 'Yes' ? ' is-on' : ''}`}
+                            onClick={() => {
+                              const v = coldChain === 'Yes' ? 'No' : 'Yes';
                               setColdChain(v);
                               if (v !== 'Yes') {
                                 setColdChainMin('');
@@ -1663,9 +1745,10 @@ export default function AddProductModal(props: {
                                 clearFieldError('coldChainTemp');
                               }
                             }}
-                            placeholder="Select"
-                            options={COLD_CHAIN_OPTIONS}
-                          />
+                          >
+                            <span className="apm-switch-track"><span className="apm-switch-knob" /></span>
+                            <span className="apm-switch-txt">{coldChain === 'Yes' ? 'Yes — required' : 'No — not required'}</span>
+                          </button>
                         </Field>
                         <div className="apm-span-2">
                           <Field
@@ -1740,22 +1823,41 @@ export default function AddProductModal(props: {
 
                 <SectionCard
                   tone="violet"
-                  icon={<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" /></svg>}
-                  title="PRODUCT ATTACHMENT"
-                  subtitle="Supporting document, certificate or specification"
+                  icon={<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" /><line x1="16" y1="2" x2="16" y2="6" /><line x1="8" y1="2" x2="8" y2="6" /><line x1="3" y1="10" x2="21" y2="10" /></svg>}
+                  title="PRODUCT INVENTORY DETAILS"
+                  badge={<span className="apm-opt">Optional</span>}
                 >
-                  <UploadDropzone
-                    label="Product Attachment"
-                    hint="Click to upload attachment (PDF, Word or image)"
-                    multiple={false}
-                    fileMode
-                    fileName={attachmentName}
-                    accept=".pdf,.doc,.docx,.png,.jpg,.jpeg,.gif,.webp,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,image/png,image/jpeg,image/gif,image/webp"
-                    preview={attachmentPreview ? [attachmentPreview] : []}
-                    onPick={onAttachmentUpload}
-                    onRemove={clearAttachment}
-                  />
+                  <div className="apm-shelf">
+                    {SHELF_FIELDS.map(f => (
+                      <div key={f.key} className={`apm-shelf-f${shelfBad(f.key) ? ' is-err' : ''}`}>
+                        <span className="apm-field-label">
+                          {f.label}
+                          <Tooltip label={f.tip}><span className="apm-shelf-q">?</span></Tooltip>
+                        </span>
+                        <div className="apm-shelf-in">
+                          <input
+                            className="apm-input"
+                            type="number"
+                            min={0}
+                            step={1}
+                            placeholder="0"
+                            value={shelf[f.key]}
+                            onChange={e => {
+                              const v = e.target.value.replace(/[^0-9]/g, '');
+                              setShelf(prev => ({ ...prev, [f.key]: v }));
+                            }}
+                          />
+                          <span className="apm-shelf-u">days</span>
+                        </div>
+                        <span className="apm-shelf-h">{f.help}</span>
+                      </div>
+                    ))}
+                  </div>
+                  <div className={`apm-shelf-hint${SHELF_FIELDS.some(f => shelfBad(f.key)) ? ' is-err' : ''}`}>
+                    All fields are optional. Expires After is counted from the date stock is received; Best Before, Scrap Alert and Send Alert are counted back from that expiry date, so each must be less than Expires After.
+                  </div>
                 </SectionCard>
+
                 </>
               )}
 
@@ -1767,46 +1869,33 @@ export default function AddProductModal(props: {
                       <line x1="12" y1="1" x2="12" y2="23" /><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" />
                     </svg>
                   }
-                  title="For Sales Department"
-                  subtitle="Pricing, GST and sales configuration"
+                  title="FOR SALES DEPARTMENT"
                 >
                   <div className="apm-grid-2">
-                    <Field label="Product Selling Price (Without GST)" required error={fieldErrors.basePrice}>
-                      <div className="apm-input-icon">
-                        <span className="apm-input-icon-prefix">₹</span>
-                        <input className="apm-input has-prefix" placeholder="Enter base price" type="number" value={basePrice} onChange={e => { setBasePrice(e.target.value); clearFieldError('basePrice'); }} />
-                      </div>
+                    <Field label="Product Selling Price (Without GST)" error={fieldErrors.basePrice}>
+                      <input className="apm-input" placeholder="Enter base price" type="number" value={basePrice} onChange={e => { setBasePrice(e.target.value); clearFieldError('basePrice'); }} />
                     </Field>
-                    <Field
-                      label="GST %"
-                      required
-                      error={fieldErrors.gstId}
-                      onEdit={() => { void openGstMap(); }}
-                      editDisabled={saving || gstChecking || !productId}
-                      editTitle={productId ? 'Map / manage GST %' : 'Save Product Core Information (Stage 1) before mapping a GST %'}
-                    >
-                      <Tooltip label='GST % is mapped through the "GST (%)" button above'>
-                        <input
-                          className="apm-input apm-readonly"
-                          value={optGst.find(o => o.value === gstId)?.label ?? ''}
-                          readOnly
-                          placeholder='Map from the "GST (%)" button above'
-                        />
+                    <Field label="GST %" auto autoLabel="Mapped" error={fieldErrors.gstId}>
+                      <Tooltip label='Use the "GST (%)" button at the top to map GST'>
+                        <div className="apm-gstlock">
+                          <input
+                            className="apm-input"
+                            value={optGst.find(o => o.value === gstId)?.label ?? ''}
+                            readOnly
+                            tabIndex={-1}
+                            placeholder="Map GST % from the header GST button"
+                          />
+                          <svg className="apm-gstlock-ico" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></svg>
+                        </div>
                       </Tooltip>
                     </Field>
                   </div>
                   <div className="apm-grid-2">
-                    <Field label="GST Amount" required>
-                      <div className="apm-input-icon">
-                        <span className="apm-input-icon-prefix">₹</span>
-                        <input className="apm-input has-prefix apm-readonly" value={gstAmt} readOnly />
-                      </div>
+                    <Field label="GST Amount">
+                      <input className="apm-input apm-calc" value={gstAmt} readOnly tabIndex={-1} />
                     </Field>
-                    <Field label="Total Selling Price" required>
-                      <div className="apm-input-icon">
-                        <span className="apm-input-icon-prefix">₹</span>
-                        <input className="apm-input has-prefix apm-readonly apm-total" value={totalPrice} readOnly />
-                      </div>
+                    <Field label="Total Selling Price">
+                      <input className="apm-input apm-calc" value={totalPrice} readOnly tabIndex={-1} />
                     </Field>
                   </div>
                 </SectionCard>
@@ -1816,14 +1905,14 @@ export default function AddProductModal(props: {
 
           {supplierPopupOpen && createPortal((
             <div className="apm-sup-overlay" onClick={closeSupplierPopup}>
-              <div className="apm-sup-modal" onClick={(e) => e.stopPropagation()}>
+              <div className="apm-sup-modal apm-sup--map" onClick={(e) => e.stopPropagation()}>
                 <div className="apm-sup-head">
                   <div className="apm-sup-head-ico">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="8.5" cy="7" r="4" /><line x1="20" y1="8" x2="20" y2="14" /><line x1="23" y1="11" x2="17" y2="11" /></svg>
                   </div>
                   <div className="apm-sup-head-txt">
-                    <div className="apm-sup-title">Mapped Suppliers</div>
-                    <div className="apm-sup-sub">Suppliers linked to this product with purchase price &amp; GST</div>
+                    <div className="apm-sup-title">Map Product Suppliers{headerProductCode ? ` · ${headerProductCode}` : ''}</div>
+                    <div className="apm-sup-sub">{name ? `${name.length > 60 ? `${name.slice(0, 60)}…` : name} — link suppliers with price & GST.` : 'Link suppliers with price & GST.'}</div>
                   </div>
                   <button className="apm-sup-close" onClick={closeSupplierPopup} disabled={saving} aria-label="Close">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
@@ -1835,8 +1924,9 @@ export default function AddProductModal(props: {
                 <span className="apm-sup-card-ico">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="8.5" cy="7" r="4" /><line x1="20" y1="8" x2="20" y2="14" /><line x1="23" y1="11" x2="17" y2="11" /></svg>
                 </span>
-                <span className="apm-sup-card-title">Mapped Suppliers</span>
-                <span className="apm-sup-card-count">{supRows.length}</span>
+                <span className="apm-sup-card-tw">
+                  <span className="apm-sup-card-title">Mapped Product Suppliers {supRows.length > 0 && <span className="apm-sup-card-count">{supRows.length}</span>}</span>
+                </span>
                 <Tooltip
                   label="Select a GST rate for this product (Sales Config) before mapping a supplier."
                   disabled={canMapSupplier}
@@ -1853,7 +1943,8 @@ export default function AddProductModal(props: {
                     setVendorMapGateOpen(true);
                   }}
                 >
-                  <span>+</span> Map Supplier
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
+                  Map Supplier
                 </button>
                 </Tooltip>
               </div>
@@ -1863,8 +1954,10 @@ export default function AddProductModal(props: {
                   <div className="apm-mv-popup">
                     <div className="apm-mv-popup-head">
                       <div className="apm-mv-popup-title">
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M23 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" /></svg>
-                        <div>
+                        <span className="apm-mv-popup-ico">
+                          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><line x1="19" y1="8" x2="19" y2="14" /><line x1="22" y1="11" x2="16" y2="11" /></svg>
+                        </span>
+                        <div className="apm-mv-popup-htxt">
                           <div className="apm-mv-popup-title-main">
                             {vendorEditingId ? 'Edit Mapped Supplier' : 'Map Supplier'}
                             <span className={`apm-mv-origin ${vendorIsIntl ? 'is-intl' : 'is-dom'}`}>
@@ -1872,9 +1965,10 @@ export default function AddProductModal(props: {
                               {vendorIsIntl ? 'International' : 'Domestic'}
                             </span>
                           </div>
-                          <div className="apm-mv-popup-title-sub">{vendorIsIntl
-                            ? 'Link an overseas supplier with its price in foreign currency for this product'
-                            : 'Link a supplier with purchase price & GST for this product'}</div>
+                          <div className="apm-mv-popup-title-sub">
+                            {vendorIsIntl ? 'Link an overseas supplier with its price in foreign currency for ' : 'Link an Indian supplier with price & GST for '}
+                            {name ? <b>{name.length > 70 ? `${name.slice(0, 70)}…` : name}</b> : 'this product'}
+                          </div>
                         </div>
                       </div>
                       <button className="apm-close apm-mv-close" onClick={closeVendorDraft} disabled={saving} aria-label="Close">
@@ -1949,7 +2043,7 @@ export default function AddProductModal(props: {
                       </div>
 
                       <div className="apm-mv-sec">
-                        {vendorIsIntl ? <IcoGlobe /> : <IcoFlag />}
+                        {vendorIsIntl ? <IcoGlobe /> : <b className="apm-mv-sec-rs" aria-hidden>₹</b>}
                         {vendorIsIntl ? 'Price & Currency' : 'Price & GST'}
                         {vendorIsIntl && <span className="apm-mv-sec-note">No GST — overseas supplier</span>}
                       </div>
@@ -1974,8 +2068,7 @@ export default function AddProductModal(props: {
                             </Field>
                             <Field label="INR Equivalent (₹)" auto>
                               <div className="apm-input-icon">
-                                <span className="apm-input-icon-prefix">₹</span>
-                                <input className="apm-input has-prefix apm-readonly apm-total"
+                                <input className="apm-input apm-readonly"
                                   value={vendorPurchasePrice.trim() === '' || !vendorFx ? '' : (vendorPp * vendorFx).toFixed(2)}
                                   readOnly placeholder="Auto-computed" />
                               </div>
@@ -1983,29 +2076,20 @@ export default function AddProductModal(props: {
                           </>
                         ) : (
                           <>
-                            <Field label="Purchase Price (₹)" required error={vendorErrors.price}>
-                              <div className="apm-input-icon">
-                                <span className="apm-input-icon-prefix">₹</span>
-                                <input className="apm-input has-prefix" type="number" placeholder="Enter purchase price" value={vendorPurchasePrice} onChange={e => { setVendorPurchasePrice(e.target.value); clearVendorError('price'); }} disabled={saving} />
-                              </div>
+                            <Field label="Price (₹)" required error={vendorErrors.price}>
+                              <input className="apm-input" type="number" placeholder="Enter purchase price" value={vendorPurchasePrice} onChange={e => { setVendorPurchasePrice(e.target.value); clearVendorError('price'); }} disabled={saving} />
                             </Field>
 
-                            <Field label="GST %" auto>
+                            <Field label="GST %" auto autoLabel="Mapped">
                               <Tooltip label="GST % comes from the product's Sales Config (Step 2)">
                                 <input className="apm-input apm-readonly" value={gstPctStr || '—'} readOnly />
                               </Tooltip>
                             </Field>
                             <Field label="GST Amount (₹)" auto>
-                              <div className="apm-input-icon">
-                                <span className="apm-input-icon-prefix">₹</span>
-                                <input className="apm-input has-prefix apm-readonly" value={vendorPurchasePrice.trim() === '' ? '' : vendorGsta.toFixed(2)} readOnly placeholder="Auto-computed" />
-                              </div>
+                              <input className="apm-input apm-readonly" value={vendorPurchasePrice.trim() === '' ? '' : vendorGsta.toFixed(2)} readOnly placeholder="Auto-computed" />
                             </Field>
                             <Field label="Total Amount (₹)" auto>
-                              <div className="apm-input-icon">
-                                <span className="apm-input-icon-prefix">₹</span>
-                                <input className="apm-input has-prefix apm-readonly apm-total" value={vendorPurchasePrice.trim() === '' ? '' : vendorTota.toFixed(2)} readOnly placeholder="Auto-computed" />
-                              </div>
+                              <input className="apm-input apm-readonly" value={vendorPurchasePrice.trim() === '' ? '' : vendorTota.toFixed(2)} readOnly placeholder="Auto-computed" />
                             </Field>
                           </>
                         )}
@@ -2078,41 +2162,52 @@ export default function AddProductModal(props: {
               ), document.body)}
 
               {vendors.length === 0 ? (
-                <div className="apm-sup-empty">No suppliers mapped yet. Click &quot;Map Supplier&quot; to begin.</div>
+                <div className="apm-sup-empty">
+                  <span className="apm-sup-empty__ico">
+                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><line x1="19" y1="8" x2="19" y2="14" /><line x1="22" y1="11" x2="16" y2="11" /></svg>
+                  </span>
+                  <b>No suppliers mapped yet</b>
+                  <small>Use <em>Map Supplier</em> to link a <em>Domestic</em> supplier (price with GST) or an <em>International</em> supplier (price in its currency) to this product.</small>
+                </div>
               ) : (
-                <>
-                <div className="apm-sup-tablewrap has-pager">
+                <div className="apm-sup-tablewrap">
                   <table className="apm-sup-table">
                     <thead>
                       <tr>
-                        <th>Sr No</th><th>Supplier</th><th>Code</th><th>Type</th><th>Origin</th><th>State / Country</th><th>Contact</th>
-                        <th>Price</th><th>GST %</th><th>GST Value</th><th>Total</th><th>Action</th>
+                        <th className="c">Sr. No</th><th>Supplier</th><th className="c">Supplier Origin</th><th>State / Country</th><th>Contact Person</th>
+                        <th>Price</th><th className="c">GST (%)</th><th>GST Value</th><th>Total Cost</th><th className="c">Action</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {supRows.slice(supStart, supStart + SUP_PAGE_SIZE).map(({ v, opt }, i) => {
+                      {supRows.map(({ v, opt }, i) => {
                         return (
                         <tr key={v.id}>
-                          <td><span className="apm-sup-sr">{String(supStart + i + 1).padStart(2, '0')}</span></td>
-                          <td className="apm-sup-cname">
-                            {v.vendorName.length > 15
-                              ? <Tooltip label={v.vendorName}><span>{v.vendorName.slice(0, 15) + '…'}</span></Tooltip>
-                              : (v.vendorName || '—')}
+                          <td className="c"><span className="apm-sup-sr">{i + 1}</span></td>
+                          <td>
+                            <div className="apm-sup-who">
+                              {v.vendorName.length > 26
+                                ? <Tooltip label={v.vendorName}><span className="apm-sup-who-n">{v.vendorName.slice(0, 26) + '…'}</span></Tooltip>
+                                : <span className="apm-sup-who-n">{v.vendorName || '—'}</span>}
+                              <span className="apm-sup-who-c">{formatSupplierCode(v.vendorCode)}</span>
+                            </div>
                           </td>
-                          <td><span className="apm-sup-code">{formatSupplierCode(v.vendorCode)}</span></td>
-                          <td>{opt?.type || '—'}</td>
-                          <td><OriginCell v={v} /></td>
+                          <td className="c"><OriginCell v={v} /></td>
                           <td><PlaceCell v={v} opt={opt} /></td>
-                          <td className="apm-sup-cperson">{v.contactPerson || '—'}</td>
+                          <td>{v.contactPerson || '—'}</td>
                           <td><PriceCell v={v} /></td>
-                          <td><GstPctCell v={v} /></td>
+                          <td className="c">{isIntlEntry(v) ? <GstPctCell v={v} /> : <span className="apm-sup-gstp"><GstPctCell v={v} /></span>}</td>
                           <td><GstValueCell v={v} /></td>
                           <td className="apm-sup-ctotal"><TotalCell v={v} /></td>
-                          <td>
+                          <td className="c">
                             <div className="apm-sup-actions">
                               <Tooltip label="Edit supplier">
                                 <button type="button" className="apm-sup-edit" aria-label="Edit supplier" disabled={saving} onClick={() => openVendorEdit(v)}>
-                                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" /><path d="M18.5 2.5a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" /></svg>
+                                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20h9" /><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z" /></svg>
+                                </button>
+                              </Tooltip>
+                              <Tooltip label="Unmap supplier">
+                                <button type="button" className="apm-sup-unmap" aria-label="Unmap supplier" disabled={saving} onClick={() => { void unmapVendor(v); }}>
+                                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><polyline points="3 6 5 6 21 6" /><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" /><path d="M10 11v6" /><path d="M14 11v6" /><path d="M9 6V4h6v2" /></svg>
                                 </button>
                               </Tooltip>
                             </div>
@@ -2123,24 +2218,23 @@ export default function AddProductModal(props: {
                     </tbody>
                   </table>
                 </div>
-                <WorklistPager
-                  className="apm-sup-pager"
-                  total={supRows.length}
-                  page={supPageSafe}
-                  pageSize={SUP_PAGE_SIZE}
-                  onPage={setSupPage}
-                />
-                </>
               )}
               </div>
                 </div>
                 <div className="apm-sup-foot">
-                  <button className="apm-btn-ghost" onClick={closeSupplierPopup} disabled={saving}>Close</button>
-                  {!persistsImmediately && (
-                    <button className="apm-btn-primary" onClick={saveVendorsAndFinish} disabled={saving}>
-                      {saving ? 'Saving…' : 'Save Product'}
+                  <span className="apm-sup-foot-note">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10" /><line x1="12" y1="16" x2="12" y2="12" /><line x1="12" y1="8" x2="12.01" y2="8" /></svg>
+                    {headerProductCode ? <>Changes apply to <b>{headerProductCode}</b></> : 'Changes apply to this product'}
+                  </span>
+                  <div className="apm-sup-foot-btns">
+                    <button className="apm-btn-ghost" onClick={closeSupplierPopup} disabled={saving}>Cancel</button>
+                    {/* Each map / edit / unmap is already saved when it happens, so in
+                        edit mode Save Suppliers just closes; a new product saves here. */}
+                    <button className="apm-btn-primary" onClick={persistsImmediately ? closeSupplierPopup : saveVendorsAndFinish} disabled={saving}>
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12" /></svg>
+                      {saving ? 'Saving…' : 'Save Suppliers'}
                     </button>
-                  )}
+                  </div>
                 </div>
               </div>
             </div>
@@ -2150,18 +2244,22 @@ export default function AddProductModal(props: {
         <div className="apm-foot">
           <div className="apm-foot-left">
             <span className="apm-req-hint">
-              <span className="apm-req-hint-dot" />
-              Fields marked with <span className="apm-req">*</span> are required
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10" /><line x1="12" y1="16" x2="12" y2="12" /><line x1="12" y1="8" x2="12.01" y2="8" /></svg>
+              Fields marked <span className="apm-req">*</span> are required
             </span>
           </div>
           <div className="apm-foot-right">
+            {tab === 'core' && (
+              <button className="apm-btn-outline apm-btn-cancel" disabled={saving} onClick={onClose}>Cancel</button>
+            )}
             {tab === 'sales' && (
               <button
-                className="apm-btn-outline"
+                className="apm-btn-outline apm-btn-cancel"
                 disabled={saving}
                 onClick={() => setTab('core')}
               >
-                ← Previous
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><polyline points="15 18 9 12 15 6" /></svg>
+                Previous
               </button>
             )}
             <button
@@ -2173,7 +2271,9 @@ export default function AddProductModal(props: {
               }}
             >
               {saving ? <span className="apm-spinner" /> : null}
-              {saving ? 'Saving…' : (tab === 'core' ? (isPurchaseDept ? <>Save &amp; Close</> : <>Save &amp; Next →</>) : <>Submit Product</>)}
+              {!saving && <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z" /><polyline points="17 21 17 13 7 13 7 21" /><polyline points="7 3 7 8 15 8" /></svg>}
+              {saving ? 'Saving…' : (tab === 'core' ? (isPurchaseDept ? <>Save &amp; Close</> : <>Save &amp; Next</>) : (initialId != null ? <>Update Product</> : <>Submit Product</>))}
+              {!saving && tab === 'core' && !isPurchaseDept && <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><polyline points="9 18 15 12 9 6" /></svg>}
             </button>
           </div>
         </div>
@@ -2387,7 +2487,7 @@ export default function AddProductModal(props: {
           />
         </>
       ) : quickAdd && (
-        <MasterRecordModal
+        <Suspense fallback={null}><ProductQuickAdd
           slug={quickAdd}
           onClose={() => setQuickAdd(null)}
           onSaved={(row) => {
@@ -2400,7 +2500,7 @@ export default function AddProductModal(props: {
             onMasterAdded(quickAdd, row);
             setQuickAdd(null);
           }}
-        />
+        /></Suspense>
       )}
     </div>
   ), document.body);
@@ -2420,7 +2520,7 @@ function StepperItem(props: { n: number; title: string; sub: string; current: nu
             ? <i className="ri-check-line" />
             : (icon ?? defaultIcon)}
         </span>
-        <span className="apm-step-num-badge">{n}</span>
+        <span className="apm-step-num-badge">{state === 'done' ? '✓' : n}</span>
       </div>
       <div className="apm-step-text">
         <div className="apm-step-title">{title}</div>
@@ -2436,7 +2536,8 @@ function SectionCard(props: {
   tone: 'violet';
   icon: ReactNode;
   title: string;
-  subtitle: string;
+  subtitle?: string;
+  badge?: ReactNode;
   children: ReactNode;
 }) {
   return (
@@ -2446,6 +2547,7 @@ function SectionCard(props: {
           <div className="apm-section-icon">{props.icon}</div>
           <div className="apm-section-titles">
             <span className="apm-section-title">{props.title}</span>
+            {props.badge}
             {props.subtitle && <span className="apm-section-sub">| {props.subtitle}</span>}
           </div>
         </div>
@@ -2458,7 +2560,7 @@ function SectionCard(props: {
 function SupplierSkeleton({ onClose }: { onClose: () => void }) {
   return createPortal((
     <div className="apm-sup-overlay" onClick={onClose}>
-      <div className="apm-sup-modal" onClick={(e) => e.stopPropagation()} aria-busy="true" aria-live="polite">
+      <div className="apm-sup-modal apm-sup--map" onClick={(e) => e.stopPropagation()} aria-busy="true" aria-live="polite">
         <div className="apm-sup-head">
           <div className="apm-sup-head-ico">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="8.5" cy="7" r="4" /><line x1="20" y1="8" x2="20" y2="14" /><line x1="23" y1="11" x2="17" y2="11" /></svg>
@@ -2476,28 +2578,24 @@ function SupplierSkeleton({ onClose }: { onClose: () => void }) {
             <span className="apm-shim apm-sup-shim-search" />
             <span className="apm-shim apm-sup-shim-btn" />
           </div>
-          <div className="apm-sup-tablewrap has-pager">
+          <div className="apm-sup-tablewrap">
             <table className="apm-sup-table">
               <thead>
                 <tr>
-                  <th>Sr No</th><th>Supplier</th><th>Code</th><th>Type</th><th>Origin</th><th>State / Country</th><th>Contact</th>
-                  <th>Price</th><th>GST %</th><th>GST Value</th><th>Total</th><th>Action</th>
+                  <th className="c">Sr. No</th><th>Supplier</th><th className="c">Supplier Origin</th><th>State / Country</th><th>Contact Person</th>
+                  <th>Price</th><th className="c">GST (%)</th><th>GST Value</th><th>Total Cost</th><th className="c">Action</th>
                 </tr>
               </thead>
               <tbody>
                 {[0, 1, 2].map(r => (
                   <tr key={r}>
-                    {Array.from({ length: 12 }).map((_, c) => (
+                    {Array.from({ length: 10 }).map((_, c) => (
                       <td key={c}><span className="apm-shim apm-sup-shim-cell" /></td>
                     ))}
                   </tr>
                 ))}
               </tbody>
             </table>
-          </div>
-          <div className="wl-pager apm-sup-pager">
-            <span className="apm-shim apm-sup-shim-info" />
-            <span className="apm-shim apm-sup-shim-nav" />
           </div>
         </div>
         <div className="apm-sup-foot">
@@ -2509,34 +2607,38 @@ function SupplierSkeleton({ onClose }: { onClose: () => void }) {
 }
 
 function FormSkeleton() {
-  const Field = ({ wide = false }: { wide?: boolean }) => (
-    <div className={`apm-shim-field${wide ? ' wide' : ''}`}>
+  // Same layout as the Product Core tab: Name; Generic | Segment;
+  // Description | Make; Images | Attachment; then the 3-column general info.
+  const Field = ({ tall = false }: { tall?: boolean }) => (
+    <div className={`apm-shim-field${tall ? ' tall' : ''}`}>
       <div className="apm-shim apm-shim-label" />
       <div className="apm-shim apm-shim-input" />
     </div>
   );
+  const Head = () => (
+    <div className="apm-shim-section-head">
+      <div className="apm-shim apm-shim-icon" />
+      <div className="apm-shim apm-shim-title" />
+    </div>
+  );
   return (
     <div className="apm-shim-wrap" aria-busy="true" aria-live="polite">
-      {[0, 1].map(s => (
-        <div key={s} className="apm-shim-section">
-          <div className="apm-shim-section-head">
-            <div className="apm-shim apm-shim-icon" />
-            <div className="apm-shim-section-titles">
-              <div className="apm-shim apm-shim-title" />
-              <div className="apm-shim apm-shim-sub" />
-            </div>
-          </div>
-          <div className="apm-shim-section-body">
-            <div className="apm-shim-grid-2">
-              <Field /><Field /><Field /><Field />
-            </div>
-            <Field wide />
-            <div className="apm-shim-grid-2">
-              <Field /><Field />
-            </div>
-          </div>
+      <div className="apm-shim-section">
+        <Head />
+        <div className="apm-shim-section-body">
+          <Field />
+          <div className="apm-shim-grid-2"><Field /><Field /></div>
+          <div className="apm-shim-grid-2"><Field tall /><Field tall /></div>
+          <div className="apm-shim-grid-2"><Field tall /><Field tall /></div>
         </div>
-      ))}
+      </div>
+      <div className="apm-shim-section">
+        <Head />
+        <div className="apm-shim-section-body">
+          <div className="apm-shim-grid-3"><Field /><Field /><Field /></div>
+          <div className="apm-shim-grid-3"><Field /><Field /><Field /></div>
+        </div>
+      </div>
     </div>
   );
 }
@@ -2555,13 +2657,14 @@ function Field(props: {
   disabled?: boolean;
   labelExtra?: ReactNode;
   auto?: boolean;
+  autoLabel?: string;
   children: ReactNode;
 }) {
   return (
     <div className={`apm-field${props.error ? ' has-error' : ''}${props.disabled ? ' is-disabled' : ''}${props.auto ? ' is-auto' : ''}`}>
       <span className="apm-field-label">
         {props.label} {props.required && <span className="apm-req">*</span>}
-        {props.auto && <span className="apm-auto-chip">Auto</span>}
+        {props.auto && <span className="apm-auto-chip">{props.autoLabel ?? 'Auto'}</span>}
         {props.addNew && !props.disabled && (
           <Tooltip label={props.addTitle ?? `Add new ${props.label}`}>
             <button
@@ -2636,139 +2739,170 @@ function UploadDropzone(props: {
   hint: string;
   multiple: boolean;
   preview: string[];
-  onPick: (e: ChangeEvent<HTMLInputElement>) => void;
+  onPick: (files: File[]) => void;
   onRemove: (index: number) => void;
+  /** Images only: click a thumbnail to make it the main image. */
+  onMakeMain?: (index: number) => void;
+  busy?: boolean;
   fileMode?: boolean;
   fileName?: string;
   accept?: string;
   error?: string;
+  sub?: string;
+  mainFirst?: boolean;
 }) {
   const MAX_VISIBLE = 6;
   const [showAll, setShowAll] = useState(false);
+  // The box opens the app's "Add attachment" menu (Upload file / Take photo) under itself.
+  const boxRef = useRef<HTMLDivElement>(null);
+  const [pickOpen, setPickOpen] = useState(false);
+  const closePick = useCallback(() => setPickOpen(false), []);
   const total = props.preview.length;
   const overflow = total > MAX_VISIBLE;
   const visible = overflow ? props.preview.slice(0, MAX_VISIBLE - 1) : props.preview;
   const hasFile = !!props.fileMode && total > 0;
+  const openKeys = (e: KeyboardEvent<HTMLElement>) => {
+    if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); setPickOpen(o => !o); }
+  };
 
   return (
     <div className={`apm-field apm-upload-field${props.error ? ' has-error' : ''}`}>
       <span className="apm-field-label">
         {props.label} {props.required && <span className="apm-req">*</span>}
       </span>
+      <AttachPicker anchorRef={boxRef} open={pickOpen} onClose={closePick}
+        accept={props.accept ?? '.png,.jpg,.jpeg,.jfif,.jpe,.pjpeg,image/png,image/jpeg,image/pjpeg'}
+        multiple={props.multiple} onFiles={props.onPick}
+        camera={props.fileMode
+          ? { title: 'Product attachment', subject: 'the product document', namePrefix: 'product-attachment' }
+          : { title: 'Product images', subject: 'the product', namePrefix: 'product-image' }} />
       {!hasFile && (
-        <label className="apm-dropzone">
-          <input
-            type="file"
-            accept={props.accept ?? '.png,.jpg,.jpeg,.jfif,.jpe,.pjpeg,image/png,image/jpeg,image/pjpeg'}
-            multiple={props.multiple}
-            onChange={props.onPick}
-            className="apm-dropzone-input"
-          />
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-            <polyline points="17 8 12 3 7 8" />
-            <line x1="12" y1="3" x2="12" y2="15" />
-          </svg>
-          <span>{props.hint}</span>
-        </label>
+        <div ref={boxRef} role="button" tabIndex={0} aria-haspopup="menu" aria-expanded={pickOpen}
+          className={`apm-dropzone${total > 0 && !props.fileMode ? ' has-imgs' : ''}`}
+          onClick={() => setPickOpen(o => !o)} onKeyDown={openKeys}>
+          {total > 0 && !props.fileMode ? (
+            /* Reference: uploaded images sit INSIDE the box — thumbnails, an Add tile and a count. */
+            <div className="apm-thumbs">
+              {visible.map((src, i) => (
+                <span
+                  key={i}
+                  className={`apm-th${props.mainFirst && i === 0 ? ' is-main' : ''}${props.onMakeMain && !(props.mainFirst && i === 0) ? ' can-main' : ''}${props.busy ? ' is-busy' : ''}`}
+                  title={props.onMakeMain && !(props.mainFirst && i === 0) ? 'Set as main image' : undefined}
+                  onClick={props.onMakeMain && !(props.mainFirst && i === 0) ? (e) => { e.preventDefault(); e.stopPropagation(); props.onMakeMain!(i); } : undefined}
+                >
+                  <img src={src} alt="" />
+                  {props.mainFirst && i === 0 && <em>Main</em>}
+                  <button type="button" className="apm-th-x" title="Remove image" aria-label="Remove image"
+                    onClick={(e) => { e.preventDefault(); e.stopPropagation(); props.onRemove(i); }}>
+                    <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
+                  </button>
+                </span>
+              ))}
+              {overflow && (
+                <button type="button" className="apm-th apm-th-more" aria-label={`Show all ${total} images`}
+                  onClick={(e) => { e.preventDefault(); e.stopPropagation(); setShowAll(true); }}>
+                  <img src={props.preview[MAX_VISIBLE - 1]} alt="" />
+                  <span className="apm-upload-more-badge">+{total - (MAX_VISIBLE - 1)}</span>
+                </button>
+              )}
+              {props.multiple && (
+                <span className="apm-th-add" title="Add more images">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
+                  <small>Add</small>
+                </span>
+              )}
+              <span className="apm-th-count">{total} image{total !== 1 ? 's' : ''}</span>
+            </div>
+          ) : (
+            <>
+              <span className="apm-dropzone-ico">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                  <polyline points="17 8 12 3 7 8" />
+                  <line x1="12" y1="3" x2="12" y2="15" />
+                </svg>
+              </span>
+              <span className="apm-dropzone-txt">
+                <b>{props.hint}</b>
+                {props.sub && <small>{props.sub}</small>}
+              </span>
+            </>
+          )}
+        </div>
       )}
       {hasFile && (
-        <div className="apm-upload-filebox">
-          <Tooltip label={props.fileName || 'Attachment'}>
-            <div className="apm-upload-filechip">
-              <svg className="apm-upload-fileico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" />
-              </svg>
-              <span className="apm-upload-filename">{props.fileName || 'Attachment'}</span>
-            </div>
-          </Tooltip>
-          <div className="apm-upload-fileacts">
+        /* Reference: the uploaded file sits in the same teal box (click it to replace),
+           with small View / Remove actions on the right. */
+        <div ref={boxRef} className="apm-dropzone is-file">
+          <div className="apm-dropzone-hit" role="button" tabIndex={0} aria-haspopup="menu" aria-expanded={pickOpen}
+            onClick={() => setPickOpen(o => !o)} onKeyDown={openKeys}>
+            <span className="apm-dropzone-ico">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /></svg>
+            </span>
+            <Tooltip label={props.fileName || 'Attachment'}>
+              <span className="apm-dropzone-txt">
+                <b>{props.fileName || 'Attachment'}</b>
+                <small>{props.sub ? `${props.sub} · click to replace` : 'Click to replace'}</small>
+              </span>
+            </Tooltip>
+          </div>
+          <div className="apm-file-acts">
             <Tooltip label="View this attachment">
-              <a
-                className="apm-upload-act"
-                href={props.preview[0]}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z" /><circle cx="12" cy="12" r="3" />
-                </svg>
-                <span>View</span>
+              <a className="apm-file-act" href={props.preview[0]} target="_blank" rel="noopener noreferrer" aria-label="View attachment">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z" /><circle cx="12" cy="12" r="3" /></svg>
               </a>
             </Tooltip>
-            <Tooltip label="Replace this attachment">
-              <label className="apm-upload-act">
-                <input
-                  type="file"
-                  accept={props.accept ?? '.png,.jpg,.jpeg,.jfif,.jpe,.pjpeg,image/png,image/jpeg,image/pjpeg'}
-                  onChange={props.onPick}
-                  className="apm-upload-act-input"
-                />
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                  <polyline points="23 4 23 10 17 10" /><polyline points="1 20 1 14 7 14" />
-                  <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
-                </svg>
-                <span>Reupload</span>
-              </label>
+            <Tooltip label="Replace with another file">
+              <button type="button" className="apm-file-act" aria-label="Replace attachment" aria-haspopup="menu" onClick={() => setPickOpen(o => !o)}>
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><polyline points="23 4 23 10 17 10" /><polyline points="1 20 1 14 7 14" /><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" /></svg>
+              </button>
             </Tooltip>
             <Tooltip label="Remove this attachment">
-              <button
-                type="button"
-                className="apm-upload-act apm-upload-act-danger"
-                onClick={() => props.onRemove(0)}
-              >
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                  <polyline points="3 6 5 6 21 6" />
-                  <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
-                </svg>
-                <span>Remove</span>
+              <button type="button" className="apm-file-act apm-file-act--del" aria-label="Remove attachment" onClick={() => props.onRemove(0)}>
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><polyline points="3 6 5 6 21 6" /><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" /></svg>
               </button>
             </Tooltip>
           </div>
         </div>
       )}
-      {total > 0 && !props.fileMode && (
-        <div className="apm-upload-preview">
-          {visible.map((src, i) => (
-            <div key={i} className="apm-upload-chip">
-              <img src={src} alt="" />
-              <button type="button" onClick={(e) => { e.preventDefault(); props.onRemove(i); }} aria-label="Remove">
-                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
-              </button>
-            </div>
-          ))}
-          {overflow && (
-            <button
-              type="button"
-              className="apm-upload-chip apm-upload-more"
-              onClick={(e) => { e.preventDefault(); setShowAll(true); }}
-              aria-label={`Show all ${total} images`}
-            >
-              <img src={props.preview[MAX_VISIBLE - 1]} alt="" />
-              <span className="apm-upload-more-badge">+{total - (MAX_VISIBLE - 1)}</span>
-            </button>
-          )}
-        </div>
-      )}
-
       {showAll && (
         <div className="apm-imgmodal-backdrop" onClick={() => setShowAll(false)}>
-          <div className="apm-imgmodal" onClick={(e) => e.stopPropagation()}>
+          <div className="apm-imgmodal" role="dialog" aria-label={props.label} onClick={(e) => e.stopPropagation()}>
             <div className="apm-imgmodal-head">
-              <span>{props.label} <em className="apm-imgmodal-count">({total})</em></span>
+              <span className="apm-imgmodal-ico">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="8.5" cy="8.5" r="1.5" /><polyline points="21 15 16 10 5 21" /></svg>
+              </span>
+              <div className="apm-imgmodal-titles">
+                <div className="apm-imgmodal-title">
+                  {props.label}
+                  <span className="apm-imgmodal-count">{total} image{total !== 1 ? 's' : ''}</span>
+                </div>
+                {props.mainFirst && <div className="apm-imgmodal-sub">The first image is the main product image</div>}
+              </div>
               <button type="button" className="apm-imgmodal-close" onClick={() => setShowAll(false)} aria-label="Close">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
               </button>
             </div>
             <div className="apm-imgmodal-grid">
               {props.preview.map((src, i) => (
-                <div key={i} className="apm-imgmodal-chip">
+                <div
+                  key={i}
+                  className={`apm-imgmodal-chip${props.mainFirst && i === 0 ? ' is-main' : ''}${props.onMakeMain && !(props.mainFirst && i === 0) ? ' can-main' : ''}${props.busy ? ' is-busy' : ''}`}
+                  title={props.onMakeMain && !(props.mainFirst && i === 0) ? 'Set as main image' : undefined}
+                  onClick={props.onMakeMain && !(props.mainFirst && i === 0) ? () => props.onMakeMain!(i) : undefined}
+                >
                   <img src={src} alt="" />
-                  <button type="button" onClick={(e) => { e.preventDefault(); props.onRemove(i); }} aria-label="Remove">
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
+                  {props.mainFirst && i === 0 && <em>Main</em>}
+                  <button type="button" className="apm-th-x" title="Remove image" aria-label="Remove image"
+                    onClick={(e) => { e.preventDefault(); e.stopPropagation(); props.onRemove(i); }}>
+                    <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
                   </button>
                 </div>
               ))}
+            </div>
+            <div className="apm-imgmodal-foot">
+              <span className="apm-imgmodal-note">Hover an image and click ✕ to remove it</span>
+              <button type="button" className="apm-imgmodal-done" onClick={() => setShowAll(false)}>Done</button>
             </div>
           </div>
         </div>
@@ -2786,7 +2920,7 @@ function UploadDropzone(props: {
 type PrevStage = {
   name: string;
   tone: 'violet';
-  fields: { label: string; value: string; node?: ReactNode }[];
+  fields: { group?: string; label: string; value: string; node?: ReactNode; full?: boolean }[];
 };
 
 function PreviousStages(props: {
@@ -2795,43 +2929,68 @@ function PreviousStages(props: {
   completed: number;
   stages: PrevStage[];
 }) {
+  const empty = (v: string) => !v || v === '—';
   return (
     <div className={`apm-prev ${props.open ? 'is-open' : ''}`}>
       <div className="apm-prev-head" onClick={props.onToggle}>
         <span className="apm-prev-ico">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10" /><polyline points="12 6 12 12 16 14" /></svg>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><polyline points="3 3 3 8 8 8" /><polyline points="12 7 12 12 15 14" /></svg>
         </span>
         <div className="apm-prev-headtext">
-          <div className="apm-prev-title">What you did in previous stages</div>
-          <div className="apm-prev-sub">Stage {props.completed} completed — review your entry below</div>
+          <div className="apm-prev-row">
+            <span className="apm-prev-label">Summary</span>
+            <span className="apm-prev-sep" />
+            <span className="apm-prev-title">What We Did in the Previous Stages</span>
+          </div>
+          <div className="apm-prev-sub">Read-only summary of all completed stages so far — {props.completed} stage{props.completed !== 1 ? 's' : ''} done.</div>
         </div>
-        <span className="apm-prev-badge">{props.completed} stage{props.completed !== 1 ? 's' : ''} completed</span>
         <span className="apm-prev-chev">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><polyline points="6 9 12 15 18 9" /></svg>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><polyline points="9 18 15 12 9 6" /></svg>
         </span>
       </div>
       {props.open && (
         <div className="apm-prev-body">
-          {props.stages.map((s, si) => (
-            <div key={s.name} className={`apm-prev-stage tone-${s.tone}`}>
-              <div className="apm-prev-sumtitle">
-                <span className="apm-prev-sumcheck">
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12" /></svg>
-                </span>
-                STAGE {si + 1} — {s.name}
+          {props.stages.map((s, si) => {
+            const groups: Array<{ name: string; fields: PrevStage['fields'] }> = [];
+            for (const f of s.fields) {
+              const g = f.group ?? '';
+              if (!groups.length || groups[groups.length - 1].name !== g) groups.push({ name: g, fields: [] });
+              groups[groups.length - 1].fields.push(f);
+            }
+            return (
+              <div key={s.name} className="apm-prev-stage">
+                <div className="apm-prev-stage-hd">
+                  <span className="apm-prev-stage-num">{String(si + 1).padStart(2, '0')}</span>
+                  <span className="apm-prev-stage-t">{s.name}</span>
+                  <span className="apm-prev-stage-done">
+                    <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12" /></svg>
+                    Completed
+                  </span>
+                </div>
+                <div className="apm-prev-stage-bd">
+                  {groups.map(g => (
+                    <div key={g.name} className="apm-prev-grp">
+                      {g.name && <div className="apm-prev-grp-t">{g.name}</div>}
+                      <div className="apm-prev-sumgrid">
+                        {g.fields.map(f => (
+                          <div key={f.label} className={`apm-prev-sumcell${f.full ? ' is-full' : ''}`}>
+                            <span className="apm-prev-sumk">{f.label}</span>
+                            {empty(f.value) && !f.node
+                              ? <span className="apm-prev-sumv is-empty">— Not provided</span>
+                              : (
+                                <Tooltip label={f.value} disabled={empty(f.value)}>
+                                  <span className="apm-prev-sumv">{f.node ?? (f.value.length > 40 ? `${f.value.slice(0, 40)}…` : f.value)}</span>
+                                </Tooltip>
+                              )}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
               </div>
-              <div className="apm-prev-sumgrid">
-                {s.fields.map(f => (
-                  <div key={f.label} className="apm-prev-sumcell">
-                    <span className="apm-prev-sumk">{f.label}</span>
-                    <Tooltip label={f.value} disabled={!f.value || f.value === '—'}>
-                      <span className="apm-prev-sumv">{f.node ?? f.value}</span>
-                    </Tooltip>
-                  </div>
-                ))}
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>

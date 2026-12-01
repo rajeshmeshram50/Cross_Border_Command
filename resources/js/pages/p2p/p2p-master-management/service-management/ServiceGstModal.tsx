@@ -4,7 +4,7 @@ import api from '../../../../api';
 import { useToast } from '../../../../contexts/ToastContext';
 import { MasterSelect } from '../../../../components/ui/MasterSelect';
 import Tooltip from '../../../../components/ui/Tooltip';
-import '../product-management/product-management.css';
+import '../product-management/product-form.css';
 import './service-management.css';
 import './service-form.css';
 import { SavingLock } from './serviceLoading';
