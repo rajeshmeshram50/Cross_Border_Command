@@ -40,7 +40,7 @@ export default function LoginLegacy({ onForgotPassword }: LoginProps) {
   // Organization picker — shown when an email exists in more than one client
   // and the backend asks which one to sign in to. `retry` re-runs the same
   // login (password or Google) with the chosen client_id.
-  const [orgPrompt, setOrgPrompt] = useState<{ organizations: LoginOrg[]; message?: string; retry: (clientId: number | null) => Promise<void> } | null>(null);
+  const [orgPrompt, setOrgPrompt] = useState<{ organizations: LoginOrg[]; message?: string; retry: (account: LoginOrg) => Promise<void> } | null>(null);
   const [orgBusy, setOrgBusy] = useState(false);
 
   /* Say WHY the user is looking at a login form they didn't ask for.
@@ -164,7 +164,7 @@ export default function LoginLegacy({ onForgotPassword }: LoginProps) {
       setOrgPrompt({
         organizations: result.organizations || [],
         message: result.message,
-        retry: async (clientId) => { applyResult(await login(email, password, clientId), 'Login Failed'); },
+        retry: async (account) => { applyResult(await login(email, password, account), 'Login Failed'); },
       });
       return;
     }
@@ -183,7 +183,7 @@ export default function LoginLegacy({ onForgotPassword }: LoginProps) {
       setOrgPrompt({
         organizations: result.organizations || [],
         message: result.message,
-        retry: async (clientId) => { applyResult(await googleLogin(credential, clientId), 'Google Sign-In Failed'); },
+        retry: async (account) => { applyResult(await googleLogin(credential, account), 'Google Sign-In Failed'); },
       });
       return;
     }
@@ -481,10 +481,10 @@ export default function LoginLegacy({ onForgotPassword }: LoginProps) {
             <div className="space-y-2">
               {orgPrompt.organizations.map((org, i) => (
                 <button
-                  key={`${org.client_id ?? 'null'}-${i}`}
+                  key={`${org.client_id ?? 'null'}-${org.branch_id ?? 'null'}-${i}`}
                   type="button"
                   disabled={orgBusy}
-                  onClick={async () => { setOrgBusy(true); try { await orgPrompt.retry(org.client_id); } finally { setOrgBusy(false); } }}
+                  onClick={async () => { setOrgBusy(true); try { await orgPrompt.retry(org); } finally { setOrgBusy(false); } }}
                   className="w-full text-left px-4 py-3 rounded-xl border border-slate-200 hover:border-primary hover:bg-primary/5 transition-all text-[13px] font-semibold text-slate-700 disabled:opacity-60 flex items-center justify-between gap-2"
                 >
                   <span>{org.name}</span>
