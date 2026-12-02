@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent }
 import { createPortal } from 'react-dom';
 import api from '../../../../api';
 import { useToast } from '../../../../contexts/ToastContext';
+import Tooltip from '../../../../components/ui/Tooltip';
 import { COLS, SECTION_NAME, colFormat, colL, colType, saveBlob, type Col, type Lists, type Section } from './importTemplate';
 import './import-bulk.css';
 
@@ -22,6 +23,8 @@ const XLS = '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z
 const INFO = '<circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/>';
 const ALERT = '<circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>';
 const CHECK = '<polyline points="20 6 9 17 4 12"/>';
+// drawn asterisk: a typed "*" sits high in the line, this one is dead-centre
+const STAR = '<line x1="12" y1="3" x2="12" y2="21"/><line x1="4.2" y1="7.5" x2="19.8" y2="16.5"/><line x1="19.8" y1="7.5" x2="4.2" y2="16.5"/>';
 
 /* Review table: the same columns as the template preview (minus Inventory Details), with values read
    from the uploaded file in the browser - the dry run only returns row number + name. Validation stays
@@ -29,7 +32,6 @@ const CHECK = '<polyline points="20 6 9 17 4 12"/>';
 type SheetRow = Record<string, string>; // keyed by COLS[].k
 const normHead = (s: unknown) => String(s ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
 const HEAD_KEY: Record<string, string> = Object.fromEntries(COLS.map(c => [normHead(c.h), c.k]));
-const REVIEW_COLS = COLS.filter(c => c.s !== 'Inventory');
 async function readSheetRows(f: File): Promise<Record<number, SheetRow>> {
   const XLSX = await import('xlsx'); // loaded only when a file is checked
   const wb = XLSX.read(await f.arrayBuffer(), { type: 'array' });
@@ -80,16 +82,25 @@ const SEC_ICO: Record<Section, string> = {
   Inventory: '<rect x="3" y="4" width="18" height="18" rx="2"/><line x1="3" y1="10" x2="21" y2="10"/>',
   Sales: '<line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>',
 };
-/* Review table layout: px width per column (from the template's character width), the section bands
-   (consecutive columns of one section), and how each value is shown. */
-// wide enough for the data (template char width) and for the whole uppercase header (+ star)
+/* Review table: every template column except Inventory Details (as Suraj set it), px width per column
+   wide enough for its data and its header; how each value is shown. */
+const REVIEW_COLS = COLS.filter(c => c.s !== 'Inventory');
 const colPx = (c: Col) => Math.max(110, Math.round(c.w * 7), Math.round(c.h.length * 7.6 + (c.req ? 12 : 0) + 30));
-const REVIEW_WIDTH = 64 + REVIEW_COLS.reduce((t, c) => t + colPx(c), 0) + 330;
+const REVIEW_WIDTH = 64 + REVIEW_COLS.reduce((t, c) => t + colPx(c), 0) + 320;
+const TEXT_COLS = new Set(['name', 'generic', 'desc', 'make', 'confidential']);
+/* Text values show the full text in the app's own tooltip on hover; once the text is taller than the
+   tooltip's cap it scrolls, and it stays open while the pointer is on it so it can be read to the end. */
+const textTip = (s: string, bold?: boolean) => (
+  <Tooltip label={s} maxWidth={420}>
+    {bold ? <b className="ibp-cell">{s}</b> : <span className="ibp-cell">{s}</span>}
+  </Tooltip>
+);
+
 function reviewCell(k: string, val: string | null | undefined, v: SheetRow) {
   const s = String(val ?? '').trim();
   if (!s) return '—';
   switch (k) {
-    case 'name': return <b title={s}>{s}</b>;
+    case 'name': return textTip(s, true);
     case 'haz': return /^haz/i.test(s) && !/non/i.test(s)
       ? <span className="ibp-tag ibp-tag--w">Hazardous</span>
       : <span className="ibp-tag">Non Haz</span>;
@@ -100,7 +111,7 @@ function reviewCell(k: string, val: string | null | undefined, v: SheetRow) {
     case 'price': return `₹ ${s}`;
     case 'gst': return `${s.replace('%', '').trim()}%`;
     case 'hsn': return s;
-    default: return <span className="ibp-cell" title={s}>{s}</span>;
+    default: return textTip(s);
   }
 }
 const GRID = '<rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="9" x2="9" y2="21"/>';
@@ -489,29 +500,31 @@ export default function ImportBulkProducts({ onClose, onImported }: Props) {
             )}
 
             {result && rows.length > 0 && (
-              /* Same columns + section bands as the template preview (Inventory Details left out);
-                 Row stays pinned left and Status pinned right while the middle scrolls sideways. */
+              /* Review table with the template's columns (minus Inventory Details) on one header row, as
+                 Suraj set it; every column (Sr. No and Status too) scrolls sideways together; long values
+                 open in full on click. */
               <div className="ibp-tw ibp-tw--wide">
                 <table className="ibp-rtbl ibp-rtbl--wide" style={{ width: REVIEW_WIDTH }}>
                   <colgroup>
                     <col style={{ width: 64 }} />
                     {REVIEW_COLS.map(c => <col key={c.k} style={{ width: colPx(c) }} />)}
-                    <col style={{ width: 330 }} />
+                    <col style={{ width: 320 }} />
                   </colgroup>
                   <thead>
                     <tr>
-                      <th className="c">Row</th>
-                      {REVIEW_COLS.map(c => <th key={c.k} className={c.k === 'name' || c.k === 'generic' || c.k === 'desc' || c.k === 'make' || c.k === 'confidential' ? undefined : 'c'}>{c.h}{c.req && <i className="ibp-star">*</i>}</th>)}
+                      <th className="c">Sr. No</th>
+                      {REVIEW_COLS.map(c => <th key={c.k} className={TEXT_COLS.has(c.k) ? undefined : 'c'}>{c.h}{c.req && <i className="ibp-star">*</i>}</th>)}
                       <th>Status</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {rows.map(r => {
+                    {rows.map((r, idx) => {
                       const v = sheetRows[r.row] ?? {};
                       return (
                       <tr key={r.row} className={r.issues.length ? 'is-bad' : undefined}>
-                        <td className="c"><span className="ibp-sr">{r.row}</span></td>
-                        {REVIEW_COLS.map(c => <td key={c.k} className={c.k === 'name' || c.k === 'generic' || c.k === 'desc' || c.k === 'make' || c.k === 'confidential' ? undefined : 'c'}>{reviewCell(c.k, c.k === 'name' ? (r.name || v.name) : v[c.k], v)}</td>)}
+                        {/* 1, 2, 3… on screen; the Excel row (header is row 1) stays in the hint and the error report */}
+                        <td className="c"><span className="ibp-sr" title={`Excel row ${r.row}`}>{idx + 1}</span></td>
+                        {REVIEW_COLS.map(c => <td key={c.k} className={TEXT_COLS.has(c.k) ? undefined : 'c'}>{reviewCell(c.k, c.k === 'name' ? (r.name || v.name) : v[c.k], v)}</td>)}
                         <td>
                           {r.issues.length ? (
                             <div className="ibp-iss">
@@ -536,7 +549,7 @@ export default function ImportBulkProducts({ onClose, onImported }: Props) {
         </div>
 
         <div className="ibp-ft">
-          <span className="ibp-ft__note"><Svg d={INFO} size={13} />Columns marked <b className="ibp-chip">*</b> are required</span>
+          <span className="ibp-ft__note"><Svg d={INFO} size={13} />Columns marked <b className="ibp-chip" aria-label="star"><Svg d={STAR} size={10} w={2.6} /></b> are required</span>
           <div className="ibp-ft__b">
             <button type="button" className="ibp-btn ibp-btn--g" onClick={onClose} disabled={phase === 'importing'}>Cancel</button>
             <button type="button" className="ibp-btn ibp-btn--p" disabled={!valid || busy || !!fileErr} onClick={importNow} aria-busy={phase === 'importing'}>

@@ -129,6 +129,7 @@ const CREATED_BUCKETS: Array<{ key: string; label: string }> = [
   { key: 'last_7',  label: 'Last 7 days' },
   { key: 'last_30', label: 'Last 30 days' },
   { key: 'last_90', label: 'Last 90 days' },
+  { key: 'older',   label: 'Older' },
   { key: 'custom',  label: 'Custom' },
 ];
 
@@ -222,6 +223,9 @@ export default function Products() {
 
   // Filter options are the real masters only (master bundle) — no sample lists that flash first.
   const [segmentOpts, setSegmentOpts]   = useState<string[]>([]);
+  /* Segment name -> regulatory status (master bundle) and -> code (GET /clm/segments, the bundle has no code). */
+  const [segmentReg, setSegmentReg]     = useState<Record<string, string>>({});
+  const [segmentCodes, setSegmentCodes] = useState<Record<string, string>>({});
   // True until the master bundle (segments, HSN, haz class, condition) has arrived the first time —
   // the filter dropdowns show a shimmer instead of an empty list while the server is slow.
   const [mastersLoading, setMastersLoading] = useState(() => !readProductMasterBundle());
@@ -247,7 +251,7 @@ export default function Products() {
   useEffect(() => {
     type IdRow = { id: number | string; status?: string | null };
     type Bundle = {
-      segments: Array<IdRow & { title?: string | null; name?: string | null }>;
+      segments: Array<IdRow & { title?: string | null; name?: string | null; regulatory_status?: string | null }>;
       hsn_codes: Array<IdRow & { hsn_code?: string | null; description?: string | null }>;
       conditions: Array<IdRow & { title?: string | null }>;
       haz_class: Array<IdRow & { name?: string | null }>;
@@ -274,6 +278,9 @@ export default function Products() {
       const cond = (b.conditions ?? []).map(r => r.title ?? '').filter(Boolean);
       const haz  = (b.haz_class ?? []).map(r => r.name ?? '').filter(Boolean);
       if (seg.length)  setSegmentOpts(dedupe(seg));
+      const reg: Record<string, string> = {};
+      (b.segments ?? []).forEach(r => { const n = r.title ?? r.name; if (n && r.regulatory_status) reg[n] = r.regulatory_status; });
+      setSegmentReg(reg);
       if (hsn.length)  setHsnOpts(dedupe(hsn));
       if (Object.keys(hsnDesc).length) setHsnDescs(hsnDesc);
       if (cond.length) setConditionOpts(dedupe(cond));
@@ -317,9 +324,23 @@ export default function Products() {
     return () => { alive = false; };
   }, [filterOpen]);
 
+  // Segment codes for the filter's Segment menu: fetched once, the first time the drawer opens.
+  const segCodesAsked = useRef(false);
   useEffect(() => {
-    // However the drawer closes (outside click, Esc, ✕, Show Results), its dropdown closes too —
-    // the menu is portalled to <body>, so it would otherwise stay open on its own.
+    if (!filterOpen || segCodesAsked.current) return;
+    segCodesAsked.current = true;
+    api.get<{ data?: Array<{ name?: string; code?: string }> }>('/clm/segments', { params: { lite: 1 } })
+      .then(res => {
+        const m: Record<string, string> = {};
+        (res.data.data ?? []).forEach(s => { if (s.name && s.code) m[s.name] = s.code; });
+        setSegmentCodes(m);
+      })
+      .catch(() => { segCodesAsked.current = false; /* menu still works without codes */ });
+  }, [filterOpen]);
+
+  useEffect(() => {
+    // However the drawer closes (outside click, Esc, ✕, Show Results), its dropdown closes too,
+    // so it is not found still open the next time the drawer opens.
     if (!filterOpen) { setOpenPanel(null); return; }
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setFilterOpen(false);
@@ -999,28 +1020,32 @@ export default function Products() {
               <FxMulti
                 loading={mastersLoading}
                 label="Product Segment" placeholder="Select segment" open={openPanel === 'segment'} onToggle={() => togglePanel('segment')} onClose={() => setOpenPanel(null)}
-                options={segmentOpts.filter(o => o !== 'All Segments').map(o => ({ value: o, label: o, count: facetCounts.segment?.[o] ?? 0 }))}
+                options={segmentOpts.filter(o => o !== 'All Segments').map(o => ({
+                  value: o, label: o, count: facetCounts.segment?.[o] ?? 0,
+                  seg: { code: segmentCodes[o], reg: segmentReg[o] ? (isHighReg(segmentReg[o]) ? 'hi' : 'lo') : undefined },
+                }))}
+                menuMinWidth={380}
                 selected={filters.segment} onToggleOpt={v => toggleMulti('segment', v)} onSet={v => setMulti('segment', v)}
                 path={<><path d="M20.59 13.41 13.42 20.58a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z" /><line x1="7" y1="7" x2="7.01" y2="7" /></>}
               />
               <FxMulti
                 loading={mastersLoading}
                 label="HSN / SAC Code" placeholder="Select hsn / sac code" open={openPanel === 'hsn'} onToggle={() => togglePanel('hsn')} onClose={() => setOpenPanel(null)}
-                options={hsnOpts.map(o => ({ value: o, label: hsnLabel(o), tip: hsnDescs[o] ? `${o} - ${hsnDescs[o]}` : undefined, count: facetCounts.hsn?.[o] ?? 0 }))}
+                options={hsnOpts.map(o => ({ value: o, label: hsnLabel(o), tip: hsnDescs[o] ? `${o} - ${hsnDescs[o]}` : undefined, count: facetCounts.hsn?.[o] ?? 0, mono: true }))}
                 selected={filters.hsn} onToggleOpt={v => toggleMulti('hsn', v)} onSet={v => setMulti('hsn', v)}
                 path={<><line x1="4" y1="9" x2="20" y2="9" /><line x1="4" y1="15" x2="20" y2="15" /><line x1="10" y1="3" x2="8" y2="21" /><line x1="16" y1="3" x2="14" y2="21" /></>}
               />
               <FxMulti
                 loading={mastersLoading}
                 label="Haz Classification" placeholder="Select haz classification" open={openPanel === 'hazClass'} onToggle={() => togglePanel('hazClass')} onClose={() => setOpenPanel(null)}
-                options={hazClassOpts.map(o => ({ value: o, label: o, count: facetCounts.haz_class?.[o] ?? 0 }))} empty="No haz classifications available"
+                options={hazClassOpts.map(o => ({ value: o, label: o, count: facetCounts.haz_class?.[o] ?? 0, dot: HAZ_DOT }))} empty="No haz classifications available"
                 selected={filters.hazClass} onToggleOpt={v => toggleMulti('hazClass', v)} onSet={v => setMulti('hazClass', v)}
                 path={<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />}
               />
               <FxMulti
                 loading={mastersLoading}
                 label="Product Condition" placeholder="Select condition" open={openPanel === 'condition'} onToggle={() => togglePanel('condition')} onClose={() => setOpenPanel(null)}
-                options={conditionOpts.map(o => ({ value: o, label: o, count: facetCounts.condition?.[o] ?? 0 }))}
+                options={conditionOpts.map(o => ({ value: o, label: o, count: facetCounts.condition?.[o] ?? 0, dot: conditionDot(o) }))}
                 selected={filters.condition} onToggleOpt={v => toggleMulti('condition', v)} onSet={v => setMulti('condition', v)}
                 path={<><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" /><polyline points="22 4 12 14.01 9 11.01" /></>}
               />
@@ -1206,11 +1231,24 @@ function FxFrozen(props: { label: string; path: ReactNode; wide?: boolean }) {
   );
 }
 
-type FxOpt = { value: string; label: string; tip?: string; count?: number };
+/* Segment regulatory status is stored as "highly" / "less". */
+const isHighReg = (s?: string | null) => String(s ?? '').toLowerCase().startsWith('high');
+
+/* seg: segment row (Figma segOptCss) - code chip, name, High / Low Regulatory badge, count; with no
+   products its chip and badge fade. */
+type FxOpt = { value: string; label: string; tip?: string; count?: number; seg?: { code?: string; reg?: 'hi' | 'lo' }; dot?: string; mono?: boolean };
+
+/* Status dot before an option (Figma PFX_DOT). Every haz class is a hazard (red); conditions use the Figma
+   colours for New / Refurbished / Used and slate for any other condition in the master. */
+const HAZ_DOT = '#dc2626';
+const CONDITION_DOT: Record<string, string> = { new: '#0891b2', refurbished: '#d97706', used: '#64748b' };
+const conditionDot = (o: string) => CONDITION_DOT[o.trim().toLowerCase()] ?? '#94a3b8';
 
 /* One option in an FxMulti menu. Long names are cut with "…"; the full name
    (or the option's own tip, e.g. HSN description) shows on hover. */
 function FxOptRow(props: { opt: FxOpt; on: boolean; onToggle: () => void }) {
+  const { opt } = props;
+  const seg = opt.seg;
   const ref = useRef<HTMLSpanElement>(null);
   const [cut, setCut] = useState(false);
   useLayoutEffect(() => {
@@ -1220,10 +1258,15 @@ function FxOptRow(props: { opt: FxOpt; on: boolean; onToggle: () => void }) {
   const tip = props.opt.tip ?? props.opt.label;
   return (
     <Tooltip label={tip} disabled={!props.opt.tip && !cut} zIndex={2000010}>
-      <button type="button" className={`prd-fx-opt${props.on ? ' is-on' : ''}`} onClick={props.onToggle}>
+      <button type="button" className={`prd-fx-opt${props.on ? ' is-on' : ''}${seg ? ' prd-fx-sg' : ''}${opt.count === 0 ? ' is-zero' : ''}`} onClick={props.onToggle}>
         <span className="prd-fx-box">{props.on && fxSvg(<polyline points="20 6 9 17 4 12" />, 10)}</span>
-        <span ref={ref} className="prd-fx-opt__t">{props.opt.label}</span>
-        {props.opt.count != null && <span className={`prd-fx-opt__n${props.opt.count ? '' : ' is-zero'}`}>{props.opt.count}</span>}
+        {seg && <span className="prd-fx-sg__id">{seg.code ?? ''}</span>}
+        {opt.dot && <i className="prd-fx-dot" style={{ background: opt.dot }} />}
+        <span ref={ref} className={`prd-fx-opt__t${opt.mono ? ' is-mono' : ''}`}>{opt.label}</span>
+        {seg && (seg.reg
+          ? <span className={`prd-fx-sg__reg is-${seg.reg}`}><i />{seg.reg === 'hi' ? 'High' : 'Low'} Regulatory</span>
+          : <span />)}
+        {opt.count != null && <span className="prd-fx-opt__n">{opt.count}</span>}
       </button>
     </Tooltip>
   );
@@ -1238,35 +1281,40 @@ function FxMulti(props: {
   noSearch?: boolean; empty?: string; extra?: ReactNode;
   /** Options still coming from the server: shimmer rows instead of an empty list. */
   loading?: boolean;
+  /** The menu may grow wider than the field (rich rows: code chip + badge); it stays inside the window. */
+  menuMinWidth?: number;
 }) {
   const [q, setQ] = useState('');
   useEffect(() => { if (!props.open) setQ(''); }, [props.open]);
 
-  // The menu lives on document.body (fixed), so the drawer's scroll area can't
-  // clip it; it sits under the field, or above it when there is no room below.
-  const trigRef = useRef<HTMLButtonElement>(null);
-  const [pos, setPos] = useState<CSSProperties | null>(null);
+  // The menu is part of the drawer's content (Figma .pfm-menu): absolutely placed under its field
+  // inside the scroll area, so it scrolls with the cards and the scroll area cuts it at its edges -
+  // no JavaScript following it around. It opens downward; the drawer scrolls just enough to show
+  // all of it. A menu wider than its field (Segment) lines up with the field's right edge when it
+  // would run past the drawer (Figma .sgo-right).
+  // Scrolling the drawer while a menu is open closes the menu. Scrolling inside the menu's own
+  // list does not (that scroll stays in the list), and neither does the drawer's own nudge that
+  // brings the whole menu into view when it opens.
+  const menuRef = useRef<HTMLDivElement>(null);
+  const [alignRight, setAlignRight] = useState(false);
+  const onCloseRef = useRef(props.onClose);
+  onCloseRef.current = props.onClose;
   useLayoutEffect(() => {
-    if (!props.open) { setPos(null); return; }
-    const place = () => {
-      const el = trigRef.current;
-      if (!el) return;
-      const r = el.getBoundingClientRect();
-      const below = window.innerHeight - r.bottom - 12;
-      const above = r.top - 12;
-      const want = 340;
-      const up = below < want && above > below;
-      setPos(up
-        ? { left: r.left, width: r.width, bottom: window.innerHeight - r.top + 6, maxHeight: Math.min(want, above) }
-        : { left: r.left, width: r.width, top: r.bottom + 6, maxHeight: Math.min(want, below) });
-    };
-    place();
-    window.addEventListener('resize', place);
-    window.addEventListener('scroll', place, true);
-    return () => { window.removeEventListener('resize', place); window.removeEventListener('scroll', place, true); };
+    if (!props.open) { setAlignRight(false); return; }
+    const m = menuRef.current;
+    if (!m) return;
+    const body = m.closest('.prd-filter-body');
+    const box = body?.getBoundingClientRect();
+    if (box && m.getBoundingClientRect().right > box.right - 8) setAlignRight(true);
+    m.scrollIntoView({ block: 'nearest' });
+    if (!body) return;
+    const settled = body.scrollTop;
+    const onScroll = () => { if (Math.abs(body.scrollTop - settled) > 2) onCloseRef.current(); };
+    body.addEventListener('scroll', onScroll, { passive: true });
+    return () => body.removeEventListener('scroll', onScroll);
   }, [props.open]);
   const needle = q.trim().toLowerCase();
-  const shown = needle ? props.options.filter(o => o.label.toLowerCase().includes(needle) || o.value.toLowerCase().includes(needle)) : props.options;
+  const shown = needle ? props.options.filter(o => o.label.toLowerCase().includes(needle) || o.value.toLowerCase().includes(needle) || !!o.seg?.code?.toLowerCase().includes(needle)) : props.options;
   const labelOf = (v: string) => props.options.find(o => o.value === v)?.label ?? v;
   const n = props.selected.length;
   return (
@@ -1275,7 +1323,7 @@ function FxMulti(props: {
         <span className="prd-fx-l__ico">{fxSvg(props.path, 10)}</span>{props.label}
         {n > 0 && <span className="prd-fx-l__n">{n}</span>}
       </span>
-      <button type="button" ref={trigRef} className="prd-fx-trig" onClick={props.onToggle} aria-expanded={props.open}>
+      <button type="button" className="prd-fx-trig" onClick={props.onToggle} aria-expanded={props.open}>
         {n === 0
           ? <span className="prd-fx-ph">{props.placeholder}</span>
           : (
@@ -1286,9 +1334,13 @@ function FxMulti(props: {
           )}
         <span className="prd-fx-chev">{fxSvg(<polyline points="6 9 12 15 18 9" />, 12)}</span>
       </button>
-      {props.open && pos && createPortal((
-        <div className="prd-fx-menu" style={pos} onClick={e => e.stopPropagation()}>
-          {!props.noSearch && (
+      {props.open && (
+        <div
+          ref={menuRef} className={`prd-fx-menu${alignRight ? ' is-right' : ''}`} onClick={e => e.stopPropagation()}
+          style={props.menuMinWidth ? { width: `max(100%, ${props.menuMinWidth}px)` } : undefined}
+        >
+          {/* Figma: a search box only when there are more than 5 options to look through. */}
+          {!props.noSearch && props.options.length > 5 && (
             <div className="prd-fx-menu__search">
               {fxSvg(<><circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" /></>, 13)}
               <input type="text" placeholder="Search…" value={q} onChange={e => setQ(e.target.value)} autoFocus />
@@ -1321,7 +1373,7 @@ function FxMulti(props: {
             </button>
           </div>
         </div>
-      ), document.body)}
+      )}
     </div>
   );
 }
@@ -1491,7 +1543,7 @@ function ProductRow(props: {
   const editBusy = busyAction === 'Edit';
   const supBusy  = busyAction === 'Suppliers';
   const [imgOk, setImgOk] = useState(true);
-  const isHigh = String(p.segmentReg ?? '').toLowerCase() === 'high';
+  const isHigh = isHighReg(p.segmentReg);
   const haz = p.hazClass === 'HAZ';
   const hazLabel = haz ? (p.hazClassName ? `Hazardous: ${p.hazClassName}` : 'Hazardous') : 'Non Hazardous';
   // The list API sends only created_by; the name is known when it is the signed-in user.

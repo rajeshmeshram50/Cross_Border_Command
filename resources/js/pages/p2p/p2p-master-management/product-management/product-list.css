@@ -133,7 +133,7 @@
 
 .prd-scope-tab.is-on .prd-scope-sub { opacity: .85; }
 
-/* Count: rounded pill - light cyan fill, cyan ring, bold teal number (same look on both tabs). */
+/* Count: rounded pill - light cyan fill, cyan ring, bold teal number (inactive tab). */
 .prd-scope-cnt {
   flex: 0 0 auto;
   display: inline-flex;
@@ -153,7 +153,8 @@
   font-variant-numeric: tabular-nums;
 }
 
-.prd-scope-tab.is-on .prd-scope-cnt { color: #0e7490; background: #dcfafe; border-color: #a5f3fc; }
+/* Active tab (Figma .smt-proctype-tab.is-active .parch-main-c): see-through white pill, white number. */
+.prd-scope-tab.is-on .prd-scope-cnt { color: #fff; background: rgba(255, 255, 255, .25); border-color: rgba(255, 255, 255, .4); }
 
 .prd-toolbar-find { display: flex; align-items: center; gap: 10px; flex: 1 1 auto; min-width: 0; }
 
@@ -1640,6 +1641,9 @@ button.prd-lcnt:hover:not(:disabled) { transform: translateY(-1px); }
   padding: 8px;
   overflow-x: hidden;
   overflow-y: auto;
+  /* none, not contain: contain still lets Chrome's elastic overscroll stretch and spring the cards
+     back at the top / bottom (touchpad, smooth-scroll mice). The app turns it off for the page too. */
+  overscroll-behavior: none;
   background: linear-gradient(#f3fafc 0%, #f8fcfd 100%);
   scrollbar-width: thin;
 }
@@ -1747,11 +1751,15 @@ button.prd-lcnt:hover:not(:disabled) { transform: translateY(-1px); }
 .prd-fx-dd.is-frozen .prd-fx-trig::before { background: #94a3b8; }
 .prd-fx-dd.is-frozen .prd-fx-chev { background: transparent; color: #94a3b8; }
 
-/* Rendered on document.body with fixed coordinates from the field, so the
-   drawer's scroll area never clips it. */
+/* Under its field, inside the drawer's scroll area (Figma .pfm-menu): it scrolls with the
+   content and is cut at the scroll area's edges like everything else. */
 .prd-fx-menu {
-  position: fixed;
-  z-index: 2000006;
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  width: 100%;
+  max-height: 340px;
+  z-index: 20;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -1761,11 +1769,12 @@ button.prd-lcnt:hover:not(:disabled) { transform: translateY(-1px); }
   background: #fff;
   box-shadow: 0 22px 44px -18px rgba(8, 47, 73, .45), 0 0 0 4px rgba(34, 211, 238, .06);
 }
+.prd-fx-menu.is-right { left: auto; right: 0; }
 .prd-fx-menu__search { display: flex; align-items: center; gap: 7px; height: 34px; margin: 8px 8px 4px; padding: 0 10px; border: 1px solid #e2eef2; border-radius: 9px; background: #fbfdfe; color: #0891b2; }
 .prd-fx-menu__search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; font-family: inherit; font-size: 12px; font-weight: 500; color: #0c2c3a; }
 .prd-fx-menu *, .prd-fx-menu *::before, .prd-fx-menu *::after { box-sizing: border-box; }
 .prd-fx-menu__search, .prd-fx-menu__ft { flex-shrink: 0; }
-.prd-fx-menu__list { flex: 1 1 auto; min-height: 0; max-height: 232px; overflow-y: auto; padding: 4px 6px; scrollbar-width: thin; }
+.prd-fx-menu__list { flex: 1 1 auto; min-height: 0; max-height: 232px; overflow-y: auto; overscroll-behavior: none; padding: 4px 6px; scrollbar-width: thin; }
 .prd-fx-menu__empty { padding: 14px 8px; text-align: center; font-size: 11.5px; font-weight: 600; color: #94a3b8; }
 .prd-fx-opt { width: 100%; height: 34px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border: 0; border-radius: 8px; background: transparent; font-family: inherit; text-align: left; cursor: pointer; }
 .prd-fx-opt:hover { background: #f4fcfe; }
@@ -1778,13 +1787,32 @@ button.prd-lcnt:hover:not(:disabled) { transform: translateY(-1px); }
 .prd-fx-fb { height: 40px; display: inline-flex; align-items: center; justify-content: center; gap: 5px; padding: 0 11px; border: 1px solid transparent; border-radius: 10px; font-family: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer; }
 .prd-fx-fb.is-soft { border-color: #a5f3fc; background: #ecfeff; color: #0e7490; }
 .prd-fx-fb.is-ghost { border-color: #d6eaf0; background: #fff; color: #5b7a83; }
-/* Product count of an option (GET /products/filter-options). */
-.prd-fx-opt__n { flex-shrink: 0; margin-left: auto; min-width: 22px; height: 20px; padding: 0 7px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid #bfeaf2; border-radius: 999px; background: #ecfeff; color: #0e7490; font-size: 10.5px; font-weight: 700; }
-.prd-fx-opt__n.is-zero { border-color: #e2e8f0; background: #f1f5f9; color: #94a3b8; }
-.prd-fx-opt.is-on .prd-fx-opt__n { border-color: transparent; background: #0891b2; color: #fff; }
-[data-bs-theme="dark"] .prd-fx-opt__n { border-color: rgba(34, 211, 238, .3); background: rgba(8, 145, 178, .16); color: #67e8f9; }
-[data-bs-theme="dark"] .prd-fx-opt__n.is-zero { border-color: rgba(255, 255, 255, .12); background: rgba(255, 255, 255, .04); color: #6b8f9c; }
-[data-bs-theme="dark"] .prd-fx-opt.is-on .prd-fx-opt__n { border-color: transparent; background: #0891b2; color: #fff; }
+/* Product count of an option (GET /products/filter-options) - Figma .pfm-opt__n. */
+.prd-fx-opt__n { flex-shrink: 0; margin-left: auto; min-width: 20px; height: 18px; padding: 0 6px; display: inline-flex; align-items: center; justify-content: center; border-radius: 999px; background: #ecfeff; color: #0e7490; font: 800 9.5px/1 var(--font-sans); }
+.prd-fx-opt.is-on .prd-fx-opt__n { background: #0891b2; color: #fff; }
+[data-bs-theme="dark"] .prd-fx-opt__n { background: rgba(8, 145, 178, .16); color: #67e8f9; }
+[data-bs-theme="dark"] .prd-fx-opt.is-on .prd-fx-opt__n { background: #0891b2; color: #fff; }
+/* Figma: an option no product uses fades (segments fade only their chip + badge); a dot shows status; HSN in mono. */
+.prd-fx-opt.is-zero:not(.is-on):not(.prd-fx-sg) { opacity: .5; }
+.prd-fx-dot { flex-shrink: 0; width: 7px; height: 7px; border-radius: 50%; }
+.prd-fx-opt__t.is-mono { font-family: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; }
+/* Segment menu rows (Figma segOptCss): box | code | name | regulatory badge | count. */
+.prd-fx-opt.prd-fx-sg { height: auto; min-height: 38px; display: grid; grid-template-columns: 18px 64px minmax(0, 1fr) auto 28px; column-gap: 10px; padding: 8px 12px; }
+.prd-fx-sg .prd-fx-opt__t { font-weight: 700; color: #0c2c3a; }
+.prd-fx-sg .prd-fx-opt__n { justify-self: end; }
+.prd-fx-sg.is-on { background: linear-gradient(100deg, #ecfeff, #fff); }
+.prd-fx-sg__id { width: 64px; height: 22px; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; padding: 0 7px; border: 1px solid #bfe9f1; border-radius: 6px; background: #ecfeff; color: #0e7490; font: 800 10px/1 var(--font-sans); letter-spacing: .2px; white-space: nowrap; }
+.prd-fx-sg__id:empty { visibility: hidden; }
+.prd-fx-sg__reg { justify-self: end; display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 8px; border-radius: 999px; font: 800 9.5px/1 var(--font-sans); white-space: nowrap; }
+.prd-fx-sg__reg i { width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
+.prd-fx-sg__reg.is-hi { border: 1px solid #fecaca; background: #fef2f2; color: #b91c1c; }
+.prd-fx-sg__reg.is-lo { border: 1px solid #a7f3d0; background: #ecfdf5; color: #047857; }
+.prd-fx-sg.is-zero .prd-fx-sg__id, .prd-fx-sg.is-zero .prd-fx-sg__reg { opacity: .55; }
+[data-bs-theme="dark"] .prd-fx-sg .prd-fx-opt__t { color: #e2e8f0; }
+[data-bs-theme="dark"] .prd-fx-sg.is-on { background: linear-gradient(100deg, rgba(8, 145, 178, .2), transparent); }
+[data-bs-theme="dark"] .prd-fx-sg__id { border-color: rgba(34, 211, 238, .3); background: rgba(8, 145, 178, .16); color: #67e8f9; }
+[data-bs-theme="dark"] .prd-fx-sg__reg.is-hi { border-color: rgba(248, 113, 113, .35); background: rgba(239, 68, 68, .12); color: #fca5a5; }
+[data-bs-theme="dark"] .prd-fx-sg__reg.is-lo { border-color: rgba(52, 211, 153, .35); background: rgba(16, 185, 129, .12); color: #6ee7b7; }
 
 /* Options still loading from the server: shimmer rows in the option list (the .prd-shim look). */
 .prd-fx-opt--shim { cursor: default; pointer-events: none; }
