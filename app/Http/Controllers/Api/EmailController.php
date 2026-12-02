@@ -281,7 +281,7 @@ class EmailController extends Controller
         try {
             $ccAttached = false;
             foreach ($data['to'] as $email) {
-                $name = $this->resolveRecipientName($email);
+                $name = $this->resolveRecipientName($email, $user);
                 try {
                     $mail = Mail::to($email);
                     if (!empty($data['cc']) && !$ccAttached) {
@@ -306,14 +306,23 @@ class EmailController extends Controller
         ], $sent > 0 ? 201 : 422);
     }
 
-    private function resolveRecipientName(string $email): string
+    private function resolveRecipientName(string $email, ?User $sender = null): string
     {
-        $emp = Employee::whereRaw('LOWER(email) = ?', [mb_strtolower($email)])
+        // The same address may exist in several branches / organisations — prefer
+        // the sender's organisation, then the sender's branch.
+        $clientId = $sender?->user_type === 'super_admin' ? null : $sender?->client_id;
+        $branchId = $sender?->branch_id;
+        $scope = fn ($q) => $q
+            ->when($clientId !== null, fn ($w) => $w->where('client_id', $clientId))
+            ->when($branchId !== null, fn ($w) => $w->orderByRaw('CASE WHEN branch_id = ? THEN 0 ELSE 1 END', [$branchId]))
+            ->orderBy('id');
+
+        $emp = $scope(Employee::whereRaw('LOWER(email) = ?', [mb_strtolower($email)]))
             ->first(['first_name', 'last_name', 'display_name']);
         if ($emp) {
             return $emp->display_name ?: trim("{$emp->first_name} {$emp->last_name}") ?: 'there';
         }
-        $u = User::whereRaw('LOWER(email) = ?', [mb_strtolower($email)])->value('name');
+        $u = $scope(User::whereRaw('LOWER(email) = ?', [mb_strtolower($email)]))->value('name');
         return $u ?: 'there';
     }
 
