@@ -961,7 +961,7 @@ export default function Products() {
                   </Tooltip>
                 ))}
                 {appliedChips.length > 2 && (
-                  <button type="button" className="prd-fx-more" onClick={() => setAppliedPopOpen(true)}>
+                  <button type="button" className="prd-fx-applied__more" onClick={() => setAppliedPopOpen(true)}>
                     +{appliedChips.length - 2} more
                   </button>
                 )}

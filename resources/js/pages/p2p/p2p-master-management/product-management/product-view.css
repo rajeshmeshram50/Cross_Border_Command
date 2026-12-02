@@ -454,6 +454,9 @@
 .pvx-tab.is-active .pvx-tab__ico { background: rgba(255, 255, 255, .24); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .4); }
 .pvx-tab__c { margin-left: 4px; padding: 1px 7px; border: 1px solid #bdf0f7; border-radius: 999px; background: #e0fbff; color: #0e7490; font-size: 9.5px; font-weight: 800; line-height: 1.5; }
 .pvx-tab.is-active .pvx-tab__c { background: rgba(255, 255, 255, .22); border-color: rgba(255, 255, 255, .4); color: #fff; }
+/* frozen tab (Product Suppliers for the Sales department): greyed, no hover, lock instead of the count */
+.pvx-tab.is-locked, .pvx-tab.is-locked:hover { cursor: not-allowed; opacity: .55; background: transparent; color: #64748b; filter: grayscale(.6); }
+.pvx-tab__lock { margin-left: 4px; width: 20px; height: 20px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid #e2e8f0; border-radius: 999px; background: #f1f5f9; color: #64748b; }
 
 .pvx-subtabs { display: flex; gap: 14px; margin-bottom: -1px; }
 .pvx-subtab {
@@ -746,6 +749,8 @@
 [data-bs-theme="dark"] .pvx-tab { color: #94a3b8; }
 [data-bs-theme="dark"] .pvx-tab:hover:not(.is-active) { background: rgba(8, 145, 178, .14); color: #67e8f9; }
 [data-bs-theme="dark"] .pvx-tab__c { background: rgba(8, 145, 178, .2); border-color: rgba(34, 211, 238, .3); color: #67e8f9; }
+[data-bs-theme="dark"] :is(.pvx-tab.is-locked, .pvx-tab.is-locked:hover) { background: transparent; color: #94a3b8; }
+[data-bs-theme="dark"] .pvx-tab__lock { border-color: rgba(148, 163, 184, .3); background: rgba(148, 163, 184, .12); color: #94a3b8; }
 [data-bs-theme="dark"] .pvx-subtab.is-active { color: #e2e8f0; }
 [data-bs-theme="dark"] .pvx-subtab__ico { background: rgba(255, 255, 255, .06); }
 [data-bs-theme="dark"] .pvx-txtblk__t { color: #cbd5e1; }

@@ -573,13 +573,21 @@ export default function ProductView(props: { productId?: number; onClose?: () =>
           <div className="pvx-col__body">
             <div className="pvx-rtop">
               <div className="pvx-tabs" role="tablist">
-                {MAIN_TABS.map(t => (
-                  <button key={t.k} type="button" role="tab" aria-selected={tab === t.k} className={`pvx-tab${tab === t.k ? ' is-active' : ''}`} onClick={() => setTab(t.k)}>
-                    <span className="pvx-tab__ico">{t.ico}</span>
-                    <span>{t.label}</span>
-                    {t.k === 'suppliers' && <span className="pvx-tab__c">{supCount}</span>}
-                  </button>
-                ))}
+                {MAIN_TABS.map(t => {
+                  // Sales department: supplier mapping is not theirs - the tab stays visible but frozen.
+                  const locked = t.k === 'suppliers' && isSalesDept;
+                  const btn = (
+                    <button key={t.k} type="button" role="tab" aria-selected={tab === t.k} aria-disabled={locked || undefined} disabled={locked}
+                      className={`pvx-tab${tab === t.k ? ' is-active' : ''}${locked ? ' is-locked' : ''}`} onClick={() => { if (!locked) setTab(t.k); }}>
+                      <span className="pvx-tab__ico">{t.ico}</span>
+                      <span>{t.label}</span>
+                      {t.k === 'suppliers' && (locked
+                        ? <span className="pvx-tab__lock" aria-hidden="true"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></svg></span>
+                        : <span className="pvx-tab__c">{supCount}</span>)}
+                    </button>
+                  );
+                  return locked ? <Tooltip key={t.k} label="Product Suppliers is not available for the Sales department">{btn}</Tooltip> : btn;
+                })}
               </div>
               {tab === 'details' && (
                 <div className="pvx-subtabs" role="tablist">

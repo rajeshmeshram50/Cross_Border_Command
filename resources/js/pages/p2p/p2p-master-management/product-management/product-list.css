@@ -1491,7 +1491,8 @@ button.prd-lcnt:hover:not(:disabled) { transform: translateY(-1px); }
 /* One row: the first 2 chips (they shrink with "…" when long) and a "+N more" pill for the rest. */
 .prd-fx-applied__list { display: flex; flex-wrap: nowrap; align-items: center; gap: 6px; min-width: 0; }
 .prd-fx-applied__list > * { min-width: 0; flex: 0 1 auto; }
-.prd-fx-more {
+/* "+N more" pill in the Applied Filters strip (own class - .prd-fx-more is the dropdown's "+N" badge) */
+.prd-fx-applied__more {
   flex: 0 0 auto !important;
   height: 26px;
   padding: 0 12px;
@@ -1506,7 +1507,7 @@ button.prd-lcnt:hover:not(:disabled) { transform: translateY(-1px); }
   background: linear-gradient(135deg, #22d3ee, #0891b2);
   box-shadow: 0 4px 10px -4px rgba(8, 145, 178, .6);
 }
-.prd-fx-more:hover { background: linear-gradient(135deg, #0891b2, #0e7490); }
+.prd-fx-applied__more:hover { background: linear-gradient(135deg, #0891b2, #0e7490); }
 
 /* Applied Filters popup (from "+N more") - same look as the Service module's */
 .prd-afp-ov {
@@ -1515,46 +1516,77 @@ button.prd-lcnt:hover:not(:disabled) { transform: translateY(-1px); }
   font-family: var(--font-sans);
 }
 .prd-afp {
-  width: 100%; max-width: 920px; max-height: calc(100vh - 40px); display: flex; flex-direction: column; overflow: hidden;
+  width: 100%; max-width: 1100px; max-height: calc(100vh - 40px); display: flex; flex-direction: column; overflow: hidden;
   border-radius: 26px; border: 1px solid rgba(255, 255, 255, .7); background: linear-gradient(180deg, #f4fbfd, #eef7fa);
   box-shadow: 0 50px 120px -30px rgba(8, 47, 73, .7), 0 0 0 6px rgba(255, 255, 255, .12);
 }
+/* Same look as the Map Product Suppliers popup (apm-sup-*): header, card, bordered table, light action button */
 .prd-afp-hd {
   position: relative; overflow: hidden; display: flex; align-items: center; gap: 12px; padding: 16px 22px; color: #fff;
   background: linear-gradient(120deg, #0b4f63 0%, #0e7490 38%, #0891b2 70%, #22d3ee 100%);
 }
 .prd-afp-hd::after { content: ""; position: absolute; right: -40px; top: -60px; width: 220px; height: 220px; border-radius: 50%; border: 26px solid rgba(255, 255, 255, .08); pointer-events: none; }
 .prd-afp-hd > * { position: relative; z-index: 1; }
-.prd-afp-hd-ico { flex: 0 0 46px; width: 46px; height: 46px; border-radius: 14px; display: grid; place-items: center; color: #0891b2; background: linear-gradient(145deg, #fff, #e0f7fb); box-shadow: 0 10px 24px -8px rgba(0, 0, 0, .35); }
+.prd-afp-hd-ico { flex: 0 0 50px; width: 50px; height: 50px; border-radius: 16px; display: grid; place-items: center; color: #0891b2; background: linear-gradient(145deg, #fff, #e0f7fb); box-shadow: 0 10px 24px -8px rgba(0, 0, 0, .35), inset 0 -2px 0 rgba(8, 145, 178, .15); }
 .prd-afp-hd-mid { flex: 1 1 auto; min-width: 0; }
-.prd-afp-title { font-size: 18px; font-weight: 800; letter-spacing: -.2px; }
-.prd-afp-sub { margin-top: 2px; font-size: 12px; font-weight: 500; color: rgba(255, 255, 255, .85); }
+.prd-afp-title { font-size: 19px; font-weight: 800; line-height: 1.5; letter-spacing: -.3px; }
+.prd-afp-sub { margin-top: 3px; font-size: 12px; font-weight: 500; color: rgba(255, 255, 255, .85); }
 .prd-afp-x { flex: 0 0 40px; width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center; cursor: pointer; color: #fff; border: 1px solid rgba(255, 255, 255, .25); background: rgba(255, 255, 255, .16); }
 .prd-afp-x:hover { background: rgba(255, 255, 255, .3); }
-.prd-afp-bd { flex: 1 1 auto; min-height: 0; padding: 14px 18px; overflow: hidden; display: flex; flex-direction: column; background: linear-gradient(180deg, #f6fdfe 0%, #fff 18%); }
-.prd-afp-card { position: relative; flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; padding: 12px 16px 12px 20px; border-radius: 16px; background: #fff; border: 1px solid #d7eef4; overflow: hidden; }
+.prd-afp-bd { flex: 1 1 auto; min-height: 0; padding: 10px 18px; overflow: hidden; display: flex; flex-direction: column; background: linear-gradient(180deg, #f6fdfe 0%, #fff 18%); }
+.prd-afp-card {
+  position: relative; flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow: hidden;
+  padding: 12px 16px 12px 20px; border-radius: 16px; background: #fff; border: 1px solid #d7eef4;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, .04), 0 10px 24px -20px rgba(8, 145, 178, .5);
+}
 .prd-afp-card::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: linear-gradient(180deg, #22d3ee, #0891b2 55%, #0e7490); }
-.prd-afp-sec { flex: 0 0 auto; display: flex; align-items: center; gap: 10px; margin-bottom: 10px; padding-bottom: 10px; border-bottom: 1px solid #edf5f8; }
-.prd-afp-sec-ico { width: 32px; height: 32px; border-radius: 10px; display: grid; place-items: center; color: #0891b2; background: #e0f7fb; border: 1px solid #c4ecf4; }
+.prd-afp-sec { flex: 0 0 auto; display: flex; align-items: center; gap: 10px; margin: 0 0 8px; padding: 0 0 8px; border-bottom: 1px solid #edf5f8; }
+.prd-afp-sec-ico { flex: 0 0 30px; width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; color: #0891b2; background: #e0f7fb; border: 1px solid #c4ecf4; }
 .prd-afp-sec b { font-size: 11.5px; font-weight: 800; letter-spacing: .09em; text-transform: uppercase; color: #0e7490; }
-.prd-afp-cnt { min-width: 24px; height: 24px; padding: 0 7px; border-radius: 999px; display: inline-grid; place-items: center; font-size: 11px; font-weight: 800; color: #fff; background: linear-gradient(135deg, #22d3ee, #0891b2); }
-.prd-afp-tw { flex: 1 1 auto; min-height: 0; max-height: 52vh; overflow: auto; scrollbar-width: thin; scrollbar-color: #b6e3ec transparent; }
-.prd-afp-tbl { width: 100%; border-collapse: collapse; }
-.prd-afp-tbl th { position: sticky; top: 0; z-index: 1; padding: 11px 14px; text-align: left; font-size: 9.5px; font-weight: 800; letter-spacing: .07em; text-transform: uppercase; color: #0e7490; background: #e6f8fc; }
-.prd-afp-tbl th:first-child, .prd-afp-tbl td:first-child { width: 90px; text-align: center; }
+.prd-afp-cnt { min-width: 20px; height: 20px; padding: 0 6px; margin-left: 6px; border-radius: 999px; display: inline-grid; place-items: center; font-size: 10.5px; font-weight: 900; color: #fff; background: linear-gradient(135deg, #22d3ee, #0891b2); }
+/* the header colour + its bottom line are also painted on the frame, so the scrollbar lane beside
+   the header matches it instead of showing a white gap */
+.prd-afp-tw {
+  flex: 1 1 auto; min-height: 0; max-height: 52vh; overflow: auto; border: 1px solid #dcedf2; border-radius: 14px;
+  background: linear-gradient(#d3ecf2, #d3ecf2) 0 39px / 100% 1px no-repeat, linear-gradient(#f0fbfd, #e3f6fa) 0 0 / 100% 39px no-repeat, #fff;
+}
+[data-bs-theme="dark"] .prd-afp-tw {
+  background: linear-gradient(rgba(34, 211, 238, .16), rgba(34, 211, 238, .16)) 0 39px / 100% 1px no-repeat, linear-gradient(#10303c, #10303c) 0 0 / 100% 39px no-repeat, transparent;
+}
+/* Slim scrollbar that starts BELOW the sticky header (track margin = header height), so it never
+   runs through the header. app.css sets scrollbar-width on every element, which makes Chrome ignore
+   ::-webkit-scrollbar - reset it here; Firefox keeps a thin one. */
+.prd-afp-tw, [data-bs-theme="dark"] .prd-afp-tw { scrollbar-width: auto; scrollbar-color: auto; }
+.prd-afp-tw::-webkit-scrollbar { width: 6px; height: 6px; }
+.prd-afp-tw::-webkit-scrollbar-track { margin-top: 40px; margin-bottom: 6px; background: transparent; }
+.prd-afp-tw::-webkit-scrollbar-thumb { background: #b6e3ec; border-radius: 99px; }
+.prd-afp-tw::-webkit-scrollbar-thumb:hover { background: #7cc9da; }
+.prd-afp-tw::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+[data-bs-theme="dark"] .prd-afp-tw::-webkit-scrollbar-thumb { background: rgba(34, 211, 238, .3); }
+@supports not selector(::-webkit-scrollbar) {
+  .prd-afp-tw { scrollbar-width: thin; scrollbar-color: #b6e3ec transparent; }
+}
+.prd-afp-tbl { width: 100%; border-collapse: separate; border-spacing: 0; }
+.prd-afp-tbl th { position: sticky; top: 0; z-index: 1; padding: 12px 10px; text-align: left; font-size: 9.5px; font-weight: 800; letter-spacing: .07em; text-transform: uppercase; color: #0e7490; background: linear-gradient(#f0fbfd, #e3f6fa); border-bottom: 1px solid #d3ecf2; white-space: nowrap; }
+.prd-afp-tbl th:first-child, .prd-afp-tbl td:first-child { width: 80px; text-align: center; }
 .prd-afp-tbl th:last-child, .prd-afp-tbl td:last-child { width: 90px; text-align: center; }
-.prd-afp-tbl td { padding: 10px 14px; border-bottom: 1px solid #eef6f8; font-size: 12.5px; vertical-align: middle; }
-.prd-afp-tbl tbody tr:nth-child(even) td { background: #fafdfe; }
-.prd-afp-sr { display: inline-grid; place-items: center; min-width: 30px; height: 28px; padding: 0 6px; border-radius: 8px; border: 1px solid #bfeaf2; background: #f0fbfd; font-size: 11.5px; font-weight: 800; color: #0e7490; }
-.prd-afp-f { font-weight: 700; color: #1e3a46; }
-.prd-afp-v { display: inline-block; max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; padding: 4px 12px; border-radius: 8px; border: 1px solid #a5e8f2; background: #ecfeff; font-size: 12px; font-weight: 700; color: #0e7490; }
-.prd-afp-del { width: 40px; height: 40px; border: 0; border-radius: 10px; display: inline-grid; place-items: center; cursor: pointer; color: #fff; background: linear-gradient(140deg, #22d3ee 0%, #0891b2 55%, #0e7490 100%); box-shadow: 0 6px 12px -6px rgba(8, 145, 178, .75); }
-.prd-afp-del:hover { background: linear-gradient(140deg, #0891b2, #0e7490 60%, #0b4f63); }
-.prd-afp-ft { flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 20px; border-top: 1px solid #e3f1f5; background: linear-gradient(180deg, #fbfeff, #f1f9fb); }
-.prd-afp-btn { height: 40px; padding: 0 22px; border-radius: 13px; font: inherit; font-size: 12.5px; font-weight: 800; cursor: pointer; }
-.prd-afp-btn--clear { border: 1px solid #fecaca; background: #fff; color: #dc2626; }
+.prd-afp-tbl td { padding: 12px 10px; border-top: 1px solid #eef6f8; font-size: 11.5px; font-weight: 700; color: #0c2c3a; vertical-align: middle; }
+.prd-afp-tbl tbody tr:first-child td { border-top: 0; }
+.prd-afp-tbl tbody tr:hover td { background: #f5fdfe; }
+.prd-afp-sr { display: inline-grid; place-items: center; min-width: 26px; height: 26px; padding: 0 5px; border-radius: 8px; border: 1px solid #bfeaf2; background: #ecfeff; font-size: 11px; font-weight: 800; color: #0e7490; }
+.prd-afp-f { font-size: 12.5px; font-weight: 800; color: #0c2c3a; }
+.prd-afp-v { display: inline-block; max-width: 360px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; padding: 3px 10px; border-radius: 999px; border: 1px solid #a5e8f2; background: #ecfeff; font-size: 11px; font-weight: 700; color: #0e7490; }
+.prd-afp-del {
+  width: 40px; height: 40px; border-radius: 10px; display: inline-grid; place-items: center; cursor: pointer; color: #0e7490;
+  border: 1px solid #d8eef4; background: linear-gradient(150deg, #fff, #e6fafd); box-shadow: 0 2px 6px -2px rgba(8, 145, 178, .35), inset 0 1px 0 #fff;
+  transition: background .15s, color .15s, border-color .15s;
+}
+.prd-afp-del:hover { color: #fff; border-color: #dc2626; background: #dc2626; }
+.prd-afp-ft { flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 20px; background: linear-gradient(180deg, #fbfeff, #f1f9fb); }
+.prd-afp-btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 40px; padding: 0 22px; border-radius: 13px; font: inherit; font-size: 12.5px; font-weight: 800; cursor: pointer; }
+.prd-afp-btn--clear { border: 1px solid #fecaca; background: #fff; color: #dc2626; box-shadow: 0 1px 2px rgba(15, 23, 42, .06); }
 .prd-afp-btn--clear:hover { background: #fef2f2; }
-.prd-afp-btn--close { border: 0; color: #fff; background: linear-gradient(135deg, #0b4f63, #0e7490 35%, #0891b2 70%, #22d3ee); box-shadow: 0 10px 24px -6px rgba(8, 145, 178, .65); }
+.prd-afp-btn--close { border: 0; color: #fff; background: linear-gradient(135deg, #0b4f63, #0e7490 35%, #0891b2 70%, #22d3ee); box-shadow: 0 10px 24px -6px rgba(8, 145, 178, .65), inset 0 1px 0 rgba(255, 255, 255, .25); }
 @media (max-width: 575.98px) {
   .prd-afp-ov { padding: 12px; }
   .prd-afp { border-radius: 20px; }
@@ -1569,8 +1601,11 @@ button.prd-lcnt:hover:not(:disabled) { transform: translateY(-1px); }
 [data-bs-theme="dark"] .prd-afp-sec-ico { background: rgba(8, 145, 178, .16); border-color: rgba(34, 211, 238, .3); color: #67e8f9; }
 [data-bs-theme="dark"] .prd-afp-sec b { color: #67e8f9; }
 [data-bs-theme="dark"] .prd-afp-tbl th { background: #10303c; color: #67e8f9; }
-[data-bs-theme="dark"] .prd-afp-tbl td { border-bottom-color: rgba(255, 255, 255, .06); color: #cbd5e1; }
-[data-bs-theme="dark"] .prd-afp-tbl tbody tr:nth-child(even) td { background: rgba(255, 255, 255, .02); }
+[data-bs-theme="dark"] .prd-afp-tbl td { border-top-color: rgba(255, 255, 255, .06); color: #cbd5e1; }
+[data-bs-theme="dark"] .prd-afp-tbl tbody tr:hover td { background: rgba(8, 145, 178, .1); }
+[data-bs-theme="dark"] .prd-afp-tw { border-color: rgba(34, 211, 238, .18); }
+[data-bs-theme="dark"] .prd-afp-del { color: #67e8f9; border-color: rgba(34, 211, 238, .25); background: rgba(255, 255, 255, .04); box-shadow: none; }
+[data-bs-theme="dark"] .prd-afp-del:hover { color: #fff; border-color: #dc2626; background: #dc2626; }
 [data-bs-theme="dark"] .prd-afp-sr { background: rgba(8, 145, 178, .16); border-color: rgba(34, 211, 238, .3); color: #67e8f9; }
 [data-bs-theme="dark"] .prd-afp-f { color: #e0f7fb; }
 [data-bs-theme="dark"] .prd-afp-v { background: rgba(34, 211, 238, .12); border-color: rgba(34, 211, 238, .3); color: #67e8f9; }
@@ -1703,8 +1738,9 @@ button.prd-lcnt:hover:not(:disabled) { transform: translateY(-1px); }
 .prd-fx-dd.has-sel .prd-fx-trig::before { background: #22d3ee; }
 .prd-fx-ph { flex: 1; min-width: 0; overflow: hidden; font-size: 12px; font-weight: 500; color: #94a3b8; white-space: nowrap; text-overflow: ellipsis; }
 .prd-fx-tags { flex: 1; min-width: 0; display: flex; align-items: center; gap: 4px; }
-.prd-fx-tagv { min-width: 0; max-width: 100%; overflow: hidden; padding: 3px 8px; border: 1px solid #bfeaf2; border-radius: 6px; background: #ecfeff; color: #0e7490; font-size: 11px; font-weight: 800; white-space: nowrap; text-overflow: ellipsis; }
-.prd-fx-more { flex-shrink: 0; padding: 3px 7px; border-radius: 6px; background: #0e7490; color: #fff; font-size: 10.5px; font-weight: 800; }
+/* selected chip + "+N" badge: same 22px height, text centred, so they sit level */
+.prd-fx-tagv { display: inline-flex; align-items: center; box-sizing: border-box; height: 22px; min-width: 0; max-width: 100%; overflow: hidden; padding: 0 8px; border: 1px solid #bfeaf2; border-radius: 6px; background: #ecfeff; color: #0e7490; font-size: 11px; font-weight: 800; line-height: 1; white-space: nowrap; text-overflow: ellipsis; }
+.prd-fx-more { flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; height: 22px; min-width: 26px; padding: 0 7px; border: 1px solid #0e7490; border-radius: 6px; background: #0e7490; color: #fff; font-size: 10.5px; font-weight: 800; line-height: 1; }
 .prd-fx-chev { flex-shrink: 0; width: 24px; height: 24px; display: flex; align-items: center; justify-content: center; border-radius: 7px; background: #ecfeff; color: #0891b2; transition: transform .2s, background .15s; }
 .prd-fx-dd.is-open .prd-fx-chev { transform: rotate(180deg); background: #0891b2; color: #fff; }
 .prd-fx-dd.is-frozen .prd-fx-trig { border-color: #cbd5e1; background: repeating-linear-gradient(135deg, #eef2f6 0 6px, #e5eaf0 6px 12px); box-shadow: none; cursor: not-allowed; }
