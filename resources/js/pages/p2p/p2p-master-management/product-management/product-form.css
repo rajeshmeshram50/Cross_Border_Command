@@ -40,6 +40,10 @@
 
 [data-bs-theme="dark"] .apm-prev { background: #0c1a22; border-color: rgba(34, 211, 238, .25); }
 [data-bs-theme="dark"] .apm-prev-head { background: linear-gradient(110deg, #10222b, #0b3142); }
+[data-bs-theme="dark"] .apm-prev-head::before { background-image: radial-gradient(ellipse at 10% 50%, rgba(34, 211, 238, .14) 0%, transparent 50%), radial-gradient(ellipse at 90% 50%, rgba(34, 211, 238, .1) 0%, transparent 55%); }
+[data-bs-theme="dark"] .apm-prev-head::after { background: linear-gradient(180deg, rgba(255, 255, 255, .04), transparent); }
+[data-bs-theme="dark"] .apm-prev.is-open .apm-prev-head { border-bottom-color: rgba(34, 211, 238, .18); }
+[data-bs-theme="dark"] .apm-prev-sub { color: #7fb8c6; }
 [data-bs-theme="dark"] .apm-prev-title, [data-bs-theme="dark"] .apm-prev-stage-t { color: #e2e8f0; }
 [data-bs-theme="dark"] .apm-prev-body, [data-bs-theme="dark"] .apm-prev-stage, [data-bs-theme="dark"] .apm-prev-sumcell { background: #0c1a22; }
 [data-bs-theme="dark"] .apm-prev-stage-hd { background: #10222b; border-bottom-color: rgba(34, 211, 238, .14); }
@@ -1810,16 +1814,39 @@ body.apm-map-gate-open .supch-ov {
   border-radius: 16px 0 0 16px;
   background: linear-gradient(180deg, #22d3ee, #0891b2, #0e7490);
 }
+/* Figma .bref-box--teal .bref-box__header: cyan sweep to the right, two soft glows, top gloss. */
 .apm-prev-head {
+  position: relative;
+  overflow: hidden;
   display: flex;
   align-items: center;
   gap: 12px;
+  min-height: 48px;
   padding: 7px 12px;
   cursor: pointer;
   user-select: none;
-  background: linear-gradient(110deg, #f0fdff 0%, #e8fbfd 25%, #cffafe 55%, #bff0f7 85%, #f0fdff 100%);
+  border-bottom: 1px solid transparent;
+  background: linear-gradient(110deg, #f0fdff 0%, #e8fbfd 25%, #cffafe 55%, #bff0f7 85%, #a5e9f3 100%);
 }
-.apm-prev.is-open .apm-prev-head { border-bottom: 1px solid #9ce1ee; }
+.apm-prev-head::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image: radial-gradient(ellipse at 10% 50%, rgba(103, 232, 249, .45) 0%, transparent 50%), radial-gradient(ellipse at 90% 50%, rgba(34, 211, 238, .28) 0%, transparent 55%);
+}
+.apm-prev-head::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 50%;
+  pointer-events: none;
+  background: linear-gradient(180deg, rgba(255, 255, 255, .5), transparent);
+}
+.apm-prev-head > * { position: relative; z-index: 1; }
+.apm-prev.is-open .apm-prev-head { border-bottom-color: #9ce1ee; }
 .apm-prev-ico {
   width: 36px;
   height: 36px;
@@ -1832,12 +1859,13 @@ body.apm-map-gate-open .supch-ov {
   background: linear-gradient(135deg, #06b6d4 0%, #0891b2 55%, #0e7490 100%);
   box-shadow: 0 0 0 3px rgba(6, 182, 212, .25), 0 4px 14px rgba(8, 145, 178, .45);
 }
-.apm-prev-headtext { flex: 1; min-width: 0; }
-.apm-prev-row { display: flex; align-items: center; gap: 8px; }
-.apm-prev-label { font-size: 9.5px; font-weight: 800; line-height: 1; letter-spacing: -.2px; color: #0891b2; }
-.apm-prev-sep { width: 1px; height: 13px; background: #9ce1ee; }
-.apm-prev-title { font-size: 11px; font-weight: 800; line-height: 1; letter-spacing: -.2px; color: #0c4a6e; }
-.apm-prev-sub { margin-top: 5px; font-size: 9.5px; font-weight: 500; line-height: 1.5; color: #0e7490; }
+.apm-prev-headtext { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.apm-prev-row { display: flex; align-items: center; gap: 9px; }
+.apm-prev-label { flex-shrink: 0; font-size: 9.5px; font-weight: 800; line-height: 1; letter-spacing: -.2px; color: #0891b2; white-space: nowrap; }
+.apm-prev-sep { flex-shrink: 0; width: 1px; height: 13px; background: #9ce1ee; }
+.apm-prev-title { font-size: 11px; font-weight: 800; line-height: 1; letter-spacing: -.2px; color: #0c4a6e; white-space: nowrap; }
+.apm-prev-sub { overflow: hidden; font-size: 9.5px; font-weight: 500; color: #0e7490; white-space: nowrap; text-overflow: ellipsis; }
+/* Figma .bref-box__toggle: down chevron, turned to point right while the box is closed. */
 .apm-prev-chev {
   width: 26px;
   height: 26px;
@@ -1848,11 +1876,12 @@ body.apm-map-gate-open .supch-ov {
   justify-content: center;
   color: #0891b2;
   background: rgba(255, 255, 255, .8);
-  border: 1px solid rgba(8, 145, 178, .22);
+  border: 1.5px solid rgba(8, 145, 178, .22);
   box-shadow: 0 1px 4px rgba(8, 145, 178, .1), inset 0 1px 0 rgba(255, 255, 255, .9);
-  transition: transform .22s;
+  transform: rotate(-90deg);
+  transition: transform .24s cubic-bezier(.22, 1, .36, 1);
 }
-.apm-prev.is-open .apm-prev-chev { transform: rotate(90deg); }
+.apm-prev.is-open .apm-prev-chev { transform: none; }
 .apm-prev-body { padding: 14px; background: #fff; }
 .apm-prev-stage {
   overflow: hidden;

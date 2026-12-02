@@ -3067,7 +3067,7 @@ function PreviousStages(props: {
     <div className={`apm-prev ${props.open ? 'is-open' : ''}`}>
       <div className="apm-prev-head" onClick={props.onToggle}>
         <span className="apm-prev-ico">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><polyline points="3 3 3 8 8 8" /><polyline points="12 7 12 12 15 14" /></svg>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round"><path d="M3 3v5h5" /><path d="M3.05 13A9 9 0 1 0 6 5.3L3 8" /><path d="M12 7v5l4 2" /></svg>
         </span>
         <div className="apm-prev-headtext">
           <div className="apm-prev-row">
@@ -3078,7 +3078,7 @@ function PreviousStages(props: {
           <div className="apm-prev-sub">Read-only summary of all completed stages so far — {props.completed} stage{props.completed !== 1 ? 's' : ''} done.</div>
         </div>
         <span className="apm-prev-chev">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><polyline points="9 18 15 12 9 6" /></svg>
+          <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round"><polyline points="6 9 12 15 18 9" /></svg>
         </span>
       </div>
       {props.open && (

@@ -1375,13 +1375,16 @@ button.prd-lcnt:hover:not(:disabled) { transform: translateY(-1px); }
   inset: 0;
   z-index: 2000000;
   background: rgba(11, 38, 44, .42);
-  backdrop-filter: blur(2px);
   opacity: 0;
+  visibility: hidden;
   pointer-events: none;
-  transition: opacity .28s ease;
+  transition: opacity .28s ease, visibility 0s linear .28s;
 }
 
-.prd-filter-overlay.open { opacity: 1; pointer-events: auto; }
+/* The blur only exists while the drawer is open: a closed overlay is always in the page, and an
+   invisible full-screen backdrop-filter still made the browser re-blur the whole page on every
+   scroll frame - the list lagged even with the drawer shut. */
+.prd-filter-overlay.open { opacity: 1; visibility: visible; pointer-events: auto; backdrop-filter: blur(2px); transition: opacity .28s ease; }
 
 .prd-filter-drawer {
   position: fixed;
