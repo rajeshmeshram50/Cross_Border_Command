@@ -286,7 +286,7 @@ export default function ServiceFilterDrawer({
                       ) : (
                       <MasterMultiSelect
                         values={filters[d.k] ?? []}
-                        options={(optionsOf[d.k] ?? []).map(o => ({ value: o.value, label: o.label, code: o.code }))}
+                        options={(optionsOf[d.k] ?? []).map(o => ({ value: o.value, label: o.code ? `${o.code} · ${o.label}` : o.label }))}
                         placeholder={`Select ${d.t}`}
                         overflowAfter={1}
                         overflowTitle={d.t}
