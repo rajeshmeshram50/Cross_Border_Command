@@ -11,10 +11,11 @@
  * BEFORE format-check so the "X is required" message wins for blanks).
  */
 
-/* Email — strict-enough regex, rejects spaces and double dots. */
+/* Email — strict-enough regex. The part before @ must contain at least one
+   letter or number, so all-symbol locals like "-----@gmail.com" are rejected. */
 export function validateEmail(value: string, label = 'Email'): string {
   if (!value.trim()) return '';
-  const re = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
+  const re = /^[A-Za-z0-9._%+-]*[A-Za-z0-9][A-Za-z0-9._%+-]*@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
   if (value.length > 255) return `${label} is too long (max 255 characters)`;
   if (!re.test(value.trim())) return `Enter a valid ${label.toLowerCase()} (e.g. name@example.com)`;
   return '';
