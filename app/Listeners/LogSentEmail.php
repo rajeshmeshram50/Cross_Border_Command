@@ -96,8 +96,13 @@ class LogSentEmail
             $branchId = $actor->branch_id;
         }
 
+        // One address can belong to an employee in several branches (emails are
+        // unique per branch), so prefer the sender's organisation and branch.
         $emp = Employee::query()
             ->whereRaw('LOWER(email) = ?', [mb_strtolower($toEmail)])
+            ->when($clientId !== null, fn ($q) => $q->where('client_id', $clientId))
+            ->when($branchId !== null, fn ($q) => $q->orderByRaw('CASE WHEN branch_id = ? THEN 0 ELSE 1 END', [$branchId]))
+            ->orderBy('id')
             ->first(['id', 'client_id', 'branch_id']);
         if ($emp) {
             $employeeId = $emp->id;

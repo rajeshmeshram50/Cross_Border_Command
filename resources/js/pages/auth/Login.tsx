@@ -29,10 +29,10 @@ export default function Login({ onForgotPassword }: LoginProps) {
   const [showPassword, setShowPassword] = useState(false);
   const googleBtnRef = useRef<HTMLDivElement>(null);
   const handleCredentialRef = useRef<(resp: { credential?: string }) => void>(() => {});
-  // Organization picker — shown when an email exists in more than one client
-  // and the backend asks which one to sign in to. `retry` re-runs the same
-  // login (password or Google) with the chosen client_id.
-  const [orgPrompt, setOrgPrompt] = useState<{ organizations: LoginOrg[]; message?: string; retry: (clientId: number | null) => Promise<void> } | null>(null);
+  // Account picker — shown when an email has accounts in more than one
+  // organization or branch and the backend asks which one to sign in to.
+  // `retry` re-runs the same login (password, Google or face) for that account.
+  const [orgPrompt, setOrgPrompt] = useState<{ organizations: LoginOrg[]; message?: string; retry: (account: LoginOrg) => Promise<void> } | null>(null);
   /* WHICH organization is signing in, not merely THAT one is. (#19)
    *
    * A single boolean put the spinner on every row at once, so the dialog said
@@ -165,7 +165,7 @@ export default function Login({ onForgotPassword }: LoginProps) {
       setOrgPrompt({
         organizations: result.organizations || [],
         message: result.message,
-        retry: async (clientId) => { applyResult(await login(email, password, clientId), 'Login Failed'); },
+        retry: async (account) => { applyResult(await login(email, password, account), 'Login Failed'); },
       });
       return;
     }
@@ -184,11 +184,25 @@ export default function Login({ onForgotPassword }: LoginProps) {
       setOrgPrompt({
         organizations: result.organizations || [],
         message: result.message,
-        retry: async (clientId) => { applyResult(await googleLogin(credential, clientId), 'Google Sign-In Failed'); },
+        retry: async (account) => { applyResult(await googleLogin(credential, account), 'Google Sign-In Failed'); },
       });
       return;
     }
     applyResult(result, 'Google Sign-In Failed');
+  };
+
+  // Face sign-in: when the face matches accounts in several branches, close the
+  // modal and let the same picker decide; the retry re-sends the captured face.
+  const handleFaceSubmit = async (faceEmail: string, descriptor: number[]): Promise<LoginResult> => {
+    const result = await faceLogin(faceEmail, descriptor);
+    if (result.needsOrgSelection) {
+      setOrgPrompt({
+        organizations: result.organizations || [],
+        message: result.message,
+        retry: async (account) => { applyResult(await faceLogin(faceEmail, descriptor, account), 'Face Login Failed'); },
+      });
+    }
+    return result;
   };
 
   return (
@@ -301,7 +315,7 @@ export default function Login({ onForgotPassword }: LoginProps) {
         open={faceOpen}
         onClose={() => setFaceOpen(false)}
         initialEmail={email}
-        onSubmit={faceLogin}
+        onSubmit={handleFaceSubmit}
       />
 
       {orgPrompt && (
@@ -313,13 +327,13 @@ export default function Login({ onForgotPassword }: LoginProps) {
             className="w-full max-w-sm rounded-2xl bg-white shadow-2xl p-5"
             onClick={e => e.stopPropagation()}
           >
-            <h3 className="text-[15px] font-bold text-slate-800 mb-1">Choose your organization</h3>
+            <h3 className="text-[15px] font-bold text-slate-800 mb-1">Choose your organization / branch</h3>
             <p className="text-[12.5px] text-slate-500 mb-4">
-              {orgPrompt.message || 'This email is registered with more than one organization. Pick which one to sign in to.'}
+              {orgPrompt.message || 'This email is registered with more than one organization or branch. Pick which one to sign in to.'}
             </p>
             <div className="space-y-2">
               {orgPrompt.organizations.map((org, i) => {
-                const key = `${org.client_id ?? 'null'}-${i}`;
+                const key = `${org.client_id ?? 'null'}-${org.branch_id ?? 'null'}-${i}`;
                 const isBusy = orgBusyKey === key;
                 return (
                   <button
@@ -329,11 +343,18 @@ export default function Login({ onForgotPassword }: LoginProps) {
                     aria-busy={isBusy}
                     onClick={async () => {
                       setOrgBusyKey(key);
-                      try { await orgPrompt.retry(org.client_id); } finally { setOrgBusyKey(null); }
+                      try { await orgPrompt.retry(org); } finally { setOrgBusyKey(null); }
                     }}
                     className="w-full text-left px-4 py-3 rounded-xl border border-slate-200 hover:border-primary hover:bg-primary/5 transition-all text-[13px] font-semibold text-slate-700 disabled:opacity-60 flex items-center justify-between gap-2"
                   >
-                    <span>{org.name}</span>
+                    <span className="flex flex-col">
+                      <span>{org.org_name || org.name}</span>
+                      {org.branch_name
+                        ? <span className="text-[11.5px] font-medium text-slate-500">Branch: {org.branch_name}</span>
+                        : (org.org_name && org.client_id != null
+                          ? <span className="text-[11.5px] font-medium text-slate-500">Organization account</span>
+                          : null)}
+                    </span>
                     {/* Only the row being signed into spins. The others stay
                         disabled — a second choice mid-request would race the
                         first — but they are not pretending to be busy. */}

@@ -2,12 +2,25 @@ import { createContext, useContext, useState, useEffect, useRef, type ReactNode 
 import type { AuthUser } from '../types';
 import api from '../api';
 
-/** One organization choice returned when an email exists in multiple clients. */
-export interface LoginOrg { client_id: number | null; name: string; }
 /**
- * Login result. When the same email exists in more than one client, the API
+ * One account choice returned when an email has accounts in several
+ * organizations or branches (emails are unique per branch). `name` is the
+ * display label ("Org — Branch"); client_id + branch_id identify the account.
+ */
+export interface LoginOrg {
+  client_id: number | null;
+  branch_id?: number | null;
+  org_name?: string;
+  branch_name?: string | null;
+  name: string;
+}
+/** Request fields that pick one account — both keys are sent once a choice is made. */
+export const accountParams = (account?: LoginOrg | null) =>
+  account ? { client_id: account.client_id ?? null, branch_id: account.branch_id ?? null } : {};
+/**
+ * Login result. When the same email has more than one account, the API
  * returns needsOrgSelection + organizations instead of a token; the caller
- * shows a picker and retries the same login with the chosen clientId.
+ * shows a picker and retries the same login with the chosen account.
  */
 export interface LoginResult {
   success: boolean;
@@ -20,10 +33,10 @@ export interface LoginResult {
 interface AuthCtx {
   user: AuthUser | null;
   loading: boolean;
-  login: (email: string, password: string, clientId?: number | null) => Promise<LoginResult>;
-  googleLogin: (idToken: string, clientId?: number | null) => Promise<LoginResult>;
+  login: (email: string, password: string, account?: LoginOrg | null) => Promise<LoginResult>;
+  googleLogin: (idToken: string, account?: LoginOrg | null) => Promise<LoginResult>;
   /** Face-based login: email + 128-d face descriptor → Sanctum token. */
-  faceLogin: (email: string, descriptor: number[], clientId?: number | null) => Promise<LoginResult>;
+  faceLogin: (email: string, descriptor: number[], account?: LoginOrg | null) => Promise<LoginResult>;
   logout: () => Promise<void>;
   refresh: () => Promise<void>;
   // Toggle for tenant theme override. When false, the sidebar/topbar render
@@ -265,10 +278,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return null;
   };
 
-  const login = async (email: string, password: string, clientId?: number | null) => {
+  const login = async (email: string, password: string, account?: LoginOrg | null) => {
     setLoading(true);
     try {
-      const res = await api.post('/login', { email, password, ...(clientId != null ? { client_id: clientId } : {}) });
+      const res = await api.post('/login', { email, password, ...accountParams(account) });
       const { token, user: userData } = res.data;
       localStorage.setItem('cbc_token', token);
       writeCachedUser(userData);
@@ -286,10 +299,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  const googleLogin = async (idToken: string, clientId?: number | null) => {
+  const googleLogin = async (idToken: string, account?: LoginOrg | null) => {
     setLoading(true);
     try {
-      const res = await api.post('/google-login', { id_token: idToken, ...(clientId != null ? { client_id: clientId } : {}) });
+      const res = await api.post('/google-login', { id_token: idToken, ...accountParams(account) });
       const { token, user: userData } = res.data;
       localStorage.setItem('cbc_token', token);
       writeCachedUser(userData);
@@ -307,10 +320,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  const faceLogin = async (email: string, descriptor: number[], clientId?: number | null) => {
+  const faceLogin = async (email: string, descriptor: number[], account?: LoginOrg | null) => {
     setLoading(true);
     try {
-      const res = await api.post('/login/face', { email, descriptor, ...(clientId != null ? { client_id: clientId } : {}) });
+      const res = await api.post('/login/face', { email, descriptor, ...accountParams(account) });
       const { token, user: userData } = res.data;
       localStorage.setItem('cbc_token', token);
       writeCachedUser(userData);

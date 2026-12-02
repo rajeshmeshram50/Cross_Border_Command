@@ -44,7 +44,8 @@ class CandidateController extends Controller
         'nullable',
         'email:rfc',
         'max:191',
-        'regex:/^[A-Za-z0-9_%+-]+(?:\.[A-Za-z0-9_%+-]+)*@[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)*\.[A-Za-z]{2,}$/',
+        // Leading (?=…) requires a letter/number before @ — rejects "-----@gmail.com" (QA #79).
+        'regex:/^(?=[^@]*[A-Za-z0-9])[A-Za-z0-9_%+-]+(?:\.[A-Za-z0-9_%+-]+)*@[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)*\.[A-Za-z]{2,}$/',
         'not_regex:/\.\./',
     ];
 
@@ -958,21 +959,20 @@ class CandidateController extends Controller
                 ]);
             }
 
-            // The email must not already belong to an employee in this tenant —
-            // that person is on the roster, not a candidate.
-            $clientId = Recruitment::where('id', $recruitmentId)->value('client_id');
-            if ($clientId) {
-                $lc    = mb_strtolower($email);
-                $taken = Employee::query()
-                    ->where('client_id', $clientId)
-                    ->where(function ($w) use ($lc) {
-                        $w->whereRaw('LOWER(email) = ?', [$lc])
-                          ->orWhereRaw('LOWER(official_email) = ?', [$lc]);
-                    })
-                    ->exists();
-                if ($taken) {
+            // The email must not already belong to an employee of this recruitment's
+            // branch — that person is on the roster, not a candidate.
+            $rec = Recruitment::find($recruitmentId, ['id', 'client_id', 'branch_id']);
+            if ($rec && $rec->client_id) {
+                $conflict = \App\Support\EmailGuard::conflict(
+                    'employee',
+                    $email,
+                    (int) $rec->client_id,
+                    [],
+                    $rec->branch_id === null ? null : (int) $rec->branch_id,
+                );
+                if ($conflict) {
                     throw ValidationException::withMessages([
-                        'email' => ['This email is already taken.'],
+                        'email' => ['This email is already taken by an employee ' . $conflict['where'] . '.'],
                     ]);
                 }
             }

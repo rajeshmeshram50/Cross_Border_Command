@@ -84,7 +84,7 @@ function validateClientForm(form: FormState, isEdit: boolean): Record<string, st
   else if (form.org_name.length < 3) e.org_name = 'Minimum 3 characters';
   if (!form.org_type) e.org_type = 'Organization type is required';
   if (!form.email?.trim()) e.email = 'Email is required';
-  else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email)) e.email = 'Invalid email format';
+  else if (!/^(?=[^@\s]*[A-Za-z0-9])[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email)) e.email = 'Invalid email format';
   if (!form.phone?.trim()) e.phone = 'Phone is required';
   else if (!/^[+\d\s\-()]{7,15}$/.test(form.phone)) e.phone = 'Invalid phone number';
   if (!form.status) e.status = 'Status is required';
@@ -114,7 +114,7 @@ function validateClientForm(form: FormState, isEdit: boolean): Record<string, st
   if (!isEdit) {
     if (!form.admin_name?.trim()) e.admin_name = 'Admin name is required';
     if (!form.admin_email?.trim()) e.admin_email = 'Email is required';
-    else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.admin_email)) e.admin_email = 'Invalid email format';
+    else if (!/^(?=[^@\s]*[A-Za-z0-9])[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.admin_email)) e.admin_email = 'Invalid email format';
     if (!form.admin_phone?.trim()) e.admin_phone = 'Phone is required';
     if (!form.admin_password) e.admin_password = 'Password is required';
     else {

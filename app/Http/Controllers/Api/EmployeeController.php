@@ -1121,11 +1121,14 @@ class EmployeeController extends Controller
         $excludeId = $request->integer('exclude_employee_id') ?: null;
 
         if ($excludeId !== null) {
-            $clientId = Employee::withTrashed()->where('id', $excludeId)->value('client_id');
+            $own = Employee::withTrashed()->find($excludeId, ['id', 'client_id', 'branch_id']);
+            [$clientId, $branchId] = [$own?->client_id, $own?->branch_id];
         } else {
-            [$clientId] = $this->resolveOwnership($request);
+            [$clientId, $branchId] = $this->resolveOwnership($request);
         }
         $clientId = $clientId === null ? null : (int) $clientId;
+        // Unique per branch — same bucket the save-time validation uses.
+        $branchId = ($branchId === null || $branchId === '') ? null : (int) $branchId;
 
         $selfRows = [];
         if ($excludeId !== null) {
@@ -1142,6 +1145,7 @@ class EmployeeController extends Controller
             $email,
             $clientId,
             $selfRows,
+            $branchId,
         );
 
         if ($conflict) {
@@ -1418,7 +1422,7 @@ class EmployeeController extends Controller
                 $constraint = $e->getMessage();
                 if (str_contains($constraint, 'users_email')) {
                     throw ValidationException::withMessages([
-                        'email' => ['This email already has an account in this organization. Each email can be used only once per organization — use a different email.'],
+                        'email' => ['This email already has an account in this branch. Each email can be used only once per branch — use a different email.'],
                     ]);
                 }
                 if (str_contains($constraint, 'emp_code')) {
@@ -2439,10 +2443,14 @@ class EmployeeController extends Controller
         if ($request->filled('pan_number')) {
             $request->merge(['pan_number' => mb_strtoupper(trim($request->input('pan_number')))]);
         }
-        $scopeClientId = $isUpdate
-            ? Employee::withTrashed()->where('id', $employeeId)->value('client_id')
-            : $this->resolveOwnership($request)[0];
+        $scopeRow = $isUpdate ? Employee::withTrashed()->find($employeeId, ['id', 'client_id', 'branch_id']) : null;
+        [$scopeClientId, $scopeBranchId] = $isUpdate
+            ? [$scopeRow?->client_id, $scopeRow?->branch_id]
+            : $this->resolveOwnership($request);
         $scopeClientId = $scopeClientId === null ? null : (int) $scopeClientId;
+        // Emails are unique per branch (see App\Support\EmailGuard): the employee's
+        // branch, or the whole organisation when the employee has no branch.
+        $scopeBranchId = ($scopeBranchId === null || $scopeBranchId === '') ? null : (int) $scopeBranchId;
 
         $tenantWhere = fn($q) => $scopeClientId === null
             ? $q->whereNull('client_id')
@@ -2462,23 +2470,21 @@ class EmployeeController extends Controller
             ? ['nullable', 'email', 'max:191', $emailFormat]
             : ['required', 'email', 'max:191', $emailFormat];
 
-        $orgEmailRule = new \App\Rules\UniqueSystemEmail('organisation', $scopeClientId);
+        $orgEmailRule = new \App\Rules\UniqueSystemEmail('organisation', $scopeClientId, null, null, $scopeBranchId);
         $withOrg = fn(array $rules) => array_merge($rules, [$orgEmailRule]);
 
-        $emailRule[] = Rule::unique('users', 'email')
-            ->whereNull('deleted_at')
-            ->where('email_active', true)
-            ->where(fn($q) => $q
-                ->whereRaw('LOWER(email) = ?', [mb_strtolower((string) $request->input('email'))]))
-            ->ignore($ignoreUserId);
+        // Login account: one per address inside the employee's branch.
+        $emailRule[] = new \App\Rules\UniqueSystemEmail('login', $scopeClientId, 'users', $ignoreUserId ? (int) $ignoreUserId : null, $scopeBranchId);
 
         if (!$isUpdate && $request->filled('email')) {
-            $emailRule[] = function (string $attribute, $value, $fail) {
-                $user = \App\Models\User::query()
+            $emailRule[] = function (string $attribute, $value, $fail) use ($scopeClientId, $scopeBranchId) {
+                $q = \App\Models\User::query()
                     ->where('email_active', false)
                     ->whereNull('deleted_at')
-                    ->whereRaw('LOWER(email) = ?', [mb_strtolower((string) $value)])
-                    ->first();
+                    ->whereRaw('LOWER(email) = ?', [mb_strtolower((string) $value)]);
+                // Only a former employee of the same branch blocks the address.
+                \App\Support\EmailGuard::applyBucket($q->getQuery(), 'users', $scopeClientId, $scopeBranchId);
+                $user = $q->first();
                 if (!$user) {
                     return;
                 }
@@ -2689,7 +2695,7 @@ class EmployeeController extends Controller
             'location.not_regex'           => 'Location cannot contain < or > characters.',
             'bank_branch.regex'            => 'Branch can contain letters, numbers, spaces and . , - / ( ) & only.',
             'bank_account_number.regex'    => 'Account Number must be 8 to 18 digits, with no spaces or symbols.',
-            'email.unique'                 => 'This email address is already in use in the system. Each address can be used only once, by one person, in one organization — use a different email.',
+            'email.unique'                 => 'This email address is already in use in this branch. Each address can be used only once per branch — use a different email.',
             'email.regex'                  => 'Enter a valid email like name@company.com — the part before @ must contain at least one letter or number.',
             'official_email.regex'         => 'Enter a valid email like name@company.com — the part before @ must contain at least one letter or number.',
         ]);

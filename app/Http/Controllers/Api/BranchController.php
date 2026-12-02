@@ -118,7 +118,9 @@ class BranchController extends Controller
                     ->whereNull('deleted_at'),
             ],
             'code' => 'nullable|string|max:50',
-            'email' => ['required', 'email', 'max:255', 'regex:' . self::EMAIL_REGEX, new \App\Rules\UniqueSystemEmail('person', $clientId)],
+            // The branch is new, so its address only has to be free of this organisation's
+            // organisation-level records (EmailGuard::NEW_BRANCH) — other branches don't matter.
+            'email' => ['required', 'email', 'max:255', 'regex:' . self::EMAIL_REGEX, new \App\Rules\UniqueSystemEmail('person', $clientId, null, null, \App\Support\EmailGuard::NEW_BRANCH)],
 
             'phone' => ['required', 'string', 'max:20', 'regex:/^(?=(?:\D*\d){7,13}\D*$)[+\d\s\-()]+$/'],
             'website' => ['nullable', 'string', 'max:500', 'regex:/^(https?:\/\/)?(www\.)?([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}(\/[^\s]*)?$/i'],
@@ -183,7 +185,7 @@ class BranchController extends Controller
             'secondary_color' => 'nullable|string|max:7',
 
             'user_name' => ['required', 'string', 'max:100', 'regex:/^[A-Za-z ]+$/'],
-            'user_email' => ['required', 'email', 'regex:' . self::EMAIL_REGEX, Rule::unique('users', 'email')->whereNull('deleted_at')],
+            'user_email' => ['required', 'email', 'regex:' . self::EMAIL_REGEX, new \App\Rules\UniqueSystemEmail('login', $clientId, null, null, \App\Support\EmailGuard::NEW_BRANCH)],
             'user_phone' => ['nullable', 'string', 'max:20', 'regex:/^[+\d\s\-()]{7,20}$/'],
             'user_designation' => 'nullable|string|max:100',
             'user_password' => 'required|string|min:6',
@@ -327,7 +329,7 @@ class BranchController extends Controller
         } catch (QueryException $e) {
             if ($this->isUniqueEmailViolation($e)) {
                 throw ValidationException::withMessages([
-                    'user_email' => ['This email is already registered. Please use a different email.'],
+                    'user_email' => ['This email is already registered in this branch. Please use a different email.'],
                 ]);
             }
             throw $e;
@@ -410,7 +412,18 @@ class BranchController extends Controller
         $request->validate([
             'name' => $nameRules,
             'code' => 'nullable|string|max:50',
-            'email' => ['required', 'email', 'max:255', 'regex:' . self::EMAIL_REGEX, new \App\Rules\UniqueSystemEmail('person', $branch->client_id)],
+            // Unique inside this branch. The branch's own login accounts (its branch
+            // user; on the Head Office, the client admin) may share the address.
+            'email' => ['required', 'email', 'max:255', 'regex:' . self::EMAIL_REGEX, function (string $attribute, $value, $fail) use ($branch, $branchUser) {
+                $own = User::where('branch_id', $branch->id)
+                    ->whereIn('user_type', ['client_admin', 'client_user'])
+                    ->pluck('id')
+                    ->when($branchUser, fn ($ids) => $ids->push($branchUser->id))
+                    ->map(fn ($id) => ['table' => 'users', 'id' => (int) $id])
+                    ->all();
+                $conflict = \App\Support\EmailGuard::conflict('person', is_string($value) ? $value : null, $branch->client_id, $own, $branch->id);
+                if ($conflict) $fail(\App\Support\EmailGuard::message($conflict));
+            }],
 
             'phone' => ['required', 'string', 'max:20', 'regex:/^(?=(?:\D*\d){7,13}\D*$)[+\d\s\-()]+$/'],
             'website' => ['nullable', 'string', 'max:500', 'regex:/^(https?:\/\/)?(www\.)?([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}(\/[^\s]*)?$/i'],
@@ -476,7 +489,7 @@ class BranchController extends Controller
             'primary_color' => 'nullable|string|max:7',
             'secondary_color' => 'nullable|string|max:7',
             'user_name' => ['nullable', 'string', 'max:100', 'regex:/^[A-Za-z ]+$/'],
-            'user_email' => ['nullable', 'email', 'regex:' . self::EMAIL_REGEX, Rule::unique('users', 'email')->ignore($branchUser?->id)->whereNull('deleted_at')],
+            'user_email' => ['nullable', 'email', 'regex:' . self::EMAIL_REGEX, new \App\Rules\UniqueSystemEmail('login', $branch->client_id, 'users', $branchUser?->id, $branch->id)],
             'user_phone' => ['nullable', 'string', 'max:20', 'regex:/^[+\d\s\-()]{7,20}$/'],
             'user_designation' => 'nullable|string|max:100',
             'user_password' => 'nullable|string|min:6',
@@ -677,7 +690,7 @@ class BranchController extends Controller
         } catch (QueryException $e) {
             if ($this->isUniqueEmailViolation($e)) {
                 throw ValidationException::withMessages([
-                    'user_email' => ['This email is already registered. Please use a different email.'],
+                    'user_email' => ['This email is already registered in this branch. Please use a different email.'],
                 ]);
             }
             throw $e;
@@ -687,7 +700,7 @@ class BranchController extends Controller
     private function isUniqueEmailViolation(QueryException $e): bool
     {
         return $e->getCode() === '23505'
-            && str_contains($e->getMessage(), 'users_email_unique');
+            && str_contains($e->getMessage(), 'users_email');
     }
 
     private function normalizeIdentifierCasing(Request $request): void
