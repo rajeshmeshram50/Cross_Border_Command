@@ -643,14 +643,14 @@ class ExitController extends Controller
 
             if ($employee->user) {
                 $u = $employee->user;
-                $clash = \App\Models\User::where('id', '!=', $u->id)
-                    ->whereNull('deleted_at')
-                    ->where('email_active', true)
-                    ->whereRaw('LOWER(email) = ?', [mb_strtolower((string) $u->email)])
-                    ->where(fn($q) => $u->client_id === null
-                        ? $q->whereNull('client_id')
-                        : $q->where('client_id', $u->client_id))
-                    ->exists();
+                // Another active login with this address in the same branch (emails are unique per branch).
+                $clash = \App\Support\EmailGuard::taken(
+                    'login',
+                    $u->email,
+                    $u->client_id,
+                    ['table' => 'users', 'id' => $u->id],
+                    $u->branch_id,
+                );
                 abort_if($clash, 409, 'This email is now used by another active employee — update this person’s email before rehiring.');
                 $u->update(['status' => 'active', 'email_active' => true]);
             }
