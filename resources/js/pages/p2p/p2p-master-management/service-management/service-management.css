@@ -1432,3 +1432,7 @@
 
 /* Filter drawer: 8px everywhere in the grids: between the boxes across and down, and from the boxes to the outer border. */
 .svfd-qgrid, .svfd-grid { gap: 8px; padding: 8px; }
+
+/* Drawer body: 8px padding and 8px between the cards, as in the Product filter (.prd-filter-body). */
+.svfd-bd { padding: 8px; gap: 8px; }
+.svfd-ft { padding: 8px; }
