@@ -1745,6 +1745,8 @@ function InitiateOnboardingModal({
   const [managerOpts, setManagerOpts]       = useState<{ value: string; label: string; deptId?: string; isHod?: boolean; rank?: number | null }[]>([]);
   const [leavePlanOpts, setLeavePlanOpts] = useState<{ value: string; label: string }[]>([]);
   const [leavePlanAll, setLeavePlanAll] = useState<{ value: string; label: string }[]>([]);
+  // The plan marked default (and set up) — pre-selected for a new employee.
+  const [defaultLeavePlan, setDefaultLeavePlan] = useState('');
   const [overtimeRateOpts, setOvertimeRateOpts] = useState<{ value: string; label: string }[]>([]);
   const reloadOvertimeRates = useCallback((isStale: () => boolean = () => false) =>
     api.get('/master/overtime_rates').then(r => {
@@ -1815,6 +1817,9 @@ function InitiateOnboardingModal({
       const planOpt = (p: any) => ({ value: String(p.id), label: p.plan_name || p.name || `Plan ${p.id}` });
       setLeavePlanOpts(plans.filter((p: any) => p.setup_complete).map(planOpt));
       setLeavePlanAll(plans.map(planOpt));
+      // Default plan must be set up to be selectable; remember it for pre-select.
+      const defPlan = plans.find((p: any) => p.is_default && p.setup_complete);
+      setDefaultLeavePlan(defPlan ? String(defPlan.id) : '');
 
       setMHolidayGroups(Array.isArray(d.holiday_groups) ? d.holiday_groups : []);
 
@@ -2385,6 +2390,15 @@ useEffect(() => {
     }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoLegalEntity, s1.legal_entity_id]);
+
+  /* For a NEW employee, pre-select the default leave plan (changeable). Only
+     fills when empty, so it never overrides an existing employee's plan or a
+     choice the user already made. */
+  useEffect(() => {
+    if (emp?.dbId || !defaultLeavePlan) return;
+    setS1(p => (p.leave_plan ? p : { ...p, leave_plan: defaultLeavePlan }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [defaultLeavePlan, emp?.dbId]);
   const legalEntityLabel =
     mLegalEntities.find(le => String(le.id) === String(s1.legal_entity_id))?.name
     || (emp?.raw as any)?.legal_entity?.name
