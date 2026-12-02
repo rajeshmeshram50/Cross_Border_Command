@@ -8,12 +8,13 @@ import {
   type MappedSupplier, type OtherType, type ServiceKind, type ServiceRecord, type ServiceVals,
 } from './serviceData';
 import {
-  apiError, fetchServiceSuppliers, loadServiceBundle, loadServiceCategories, loadServiceFile, saveServiceCore, saveServiceSuppliersStep, segmentReg,
+  apiError, fetchServiceSuppliers, loadSegmentCodes, loadServiceBundle, loadServiceCategories, loadServiceFile, saveServiceCore, saveServiceSuppliersStep, segmentReg,
   syncServiceSuppliers,
-  type ExistingImage, type Opt, type SavedAttachment, type ServiceBundle, type ServiceCategoryRow,
+  type CoreImage, type ExistingImage, type Opt, type SavedAttachment, type ServiceBundle, type ServiceCategoryRow,
 } from './serviceApi';
 import { SupplierMapPanel } from './ServiceSupplierModal';
 import ServiceGstModal from './ServiceGstModal';
+import ServiceTdsModal from './ServiceTdsModal';
 import { SVC_ICONS } from './serviceIcons';
 import { MasterRecordModal } from '../../../master/MasterRecordModal';
 import { SegmentModal, type SegmentForm } from '../../../clm/compliance/ClmSegmentPage';
@@ -26,6 +27,8 @@ import AttachPicker from '../../procurement-management/sourcing-tracker/AttachPi
 import '../../../../../css/master.css';
 import '../../../inventory-management/warehouse/warehouse-master.css';
 import './service-form.css';
+import '../../p2p-detail.css';
+import { IcoCheck, IcoChevron, IcoHistory } from '../../icons';
 
 export interface ServiceFormInput {
   kind: ServiceKind;
@@ -37,39 +40,35 @@ export interface ServiceFormInput {
   images?: ExistingImage[];
   attachments?: SavedAttachment[];
   loading?: boolean;
-  /** Re-opened in place once its data arrived: no pop-in animation again. */
   instant?: boolean;
 }
 
-/* The server's own caps (ServiceController: description max:10000, remark
-   max:2000). Enforced here too, so a long description is stopped as it is
-   typed instead of failing the save after the whole form is filled in. */
 const DESC_MAX = 10000;
 const NOTE_MAX = 2000;
 const NAME_MAX = 150;
 const BRAND_MAX = 255;
-/* A real name has at least one letter (any script): "@", "%", "2" or "@#!" are rejected. */
 const HAS_LETTER = /\p{L}/u;
-/* Same caps as the API: images 2 MB each and at most 10 secondary per save,
-   attachment 10 MB of the listed types. */
 const IMG_MAX_MB = 2;
 const ATT_MAX_MB = 10;
-const SECONDARY_MAX = 10;
-const IMG_EXT = ['jpg', 'jpeg', 'png'];
+const IMAGES_MAX = 10;
+const IMG_EXT = ['jpg', 'jpeg', 'png', 'webp'];
 const ATT_EXT = ['pdf', 'jpg', 'jpeg', 'png'];
+const ATT_ACCEPT = '.pdf,.png,.jpg,.jpeg';
+const ATT_MAX_COUNT = 1;
+const VIEWABLE_EXT = ['pdf', 'jpg', 'jpeg', 'png'];
 const extOf = (f: File) => (f.name.split('.').pop() ?? '').toLowerCase();
 const overMb = (f: File, mb: number) => f.size > mb * 1024 * 1024;
 
-/* The API's field names, mapped to the form field that shows the error. */
 const API_FIELD: Record<string, keyof ServiceVals> = {
   name: 'name', description: 'desc', provider_brand: 'provider', category_id: 'category', segment_id: 'segment',
   hsn_id: 'hsn', uom_id: 'uom', gst_id: 'gstId', haz_type: 'haz', haz_class_id: 'hazClass', condition_id: 'condition',
   packaging_id: 'packaging', department_id: 'dept', delivery_type: 'delivery', billing_frequency: 'billing',
   remark: 'remark', confidential_info: 'confidential', classification: 'otype',
-  primary_image_file: 'img1', secondary_image_files: 'img2', attachment_files: 'att',
+  images: 'img1', attachment_files: 'att',
 };
 
-type ShownImage = { id: number; name: string; src?: string };
+type ShownImage = { id: number; name: string; src?: string; isPrimary?: boolean };
+type MainRef = { saved: number } | { file: File };
 
 type QuickSlug = 'service_categories' | 'segments' | 'hsn_codes' | 'uom' | 'haz_class' | 'conditions' | 'packaging_material';
 type AddMaster = (slug: QuickSlug, field: keyof ServiceVals) => void;
@@ -80,7 +79,7 @@ type FormOpts = {
   conditions: Opt[]; packaging: Opt[]; delivery: string[]; billing: string[]; haz: string[];
 };
 
-const buildOpts = (b: ServiceBundle | null, kind: ServiceKind, otype?: OtherType, cats?: ServiceCategoryRow[] | null): FormOpts => {
+const buildOpts = (b: ServiceBundle | null, kind: ServiceKind, otype?: OtherType, cats?: ServiceCategoryRow[] | null, segCodes: Record<string, string> = {}): FormOpts => {
   const type = kind === 'soft' ? 'soft_digital' : kind === 'other' ? 'other_operational' : 'self_consumable';
   const o = <T,>(rows: T[] | undefined, id: (r: T) => number, label: (r: T) => string): Opt[] =>
     (rows ?? []).map(r => ({ value: String(id(r)), label: label(r) }));
@@ -91,7 +90,11 @@ const buildOpts = (b: ServiceBundle | null, kind: ServiceKind, otype?: OtherType
     ),
     segments: (b?.segments ?? []).map(r => {
       const reg = segmentReg(r.regulatory_status);
-      return { value: String(r.id), label: r.name, ...(reg ? { badges: [{ text: '', reg }] } : {}) };
+      const code = segCodes[String(r.id)] || undefined;
+      return {
+        value: String(r.id), label: r.name, code,
+        ...(reg ? { badges: [{ text: reg === 'highly' ? 'High Regulatory' : 'Low Regulatory', pillText: reg === 'highly' ? 'High' : 'Low', tone: reg === 'highly' ? 'red' as const : 'green' as const }] } : {}),
+      };
     }),
     hsn: o(b?.hsn_codes, r => r.id, r => (r.description ? `${r.hsn_code} · ${r.description}` : r.hsn_code)),
     uom: o(b?.uom, r => r.id, r => (r.short_code ? `${r.title} (${r.short_code})` : r.title)),
@@ -110,14 +113,13 @@ type Errors = Partial<Record<keyof ServiceVals, string>>;
 
 const REQUIRED: Record<ServiceKind, Array<keyof ServiceVals>> = {
   soft: ['name', 'category', 'provider', 'segment', 'delivery', 'hsn', 'uom', 'desc'],
-  other: ['name', 'otype', 'category', 'provider', 'dept', 'billing', 'hsn', 'uom', 'desc'],
+  other: ['name', 'otype', 'category', 'provider', 'segment', 'dept', 'billing', 'hsn', 'uom', 'desc'],
   trackable: ['name', 'make', 'segment', 'desc', 'img1', 'haz', 'uom', 'hsn', 'condition', 'packaging'],
   consumable: ['name', 'make', 'segment', 'desc', 'img1', 'haz', 'uom', 'hsn', 'condition', 'packaging'],
 };
 
 const emptyVals = (kind: ServiceKind, otype?: OtherType): ServiceVals => ({
   name: '', desc: '',
-  ...(kind === 'soft' || kind === 'other' ? { contract: 'Not Required' as const } : {}),
   ...(kind === 'other' ? { otype: otype ?? 'professional' } : {}),
 });
 
@@ -140,6 +142,7 @@ export default function ServiceFormModal({
   const [errors, setErrors] = useState<Errors>({});
   const [files, setFiles] = useState<FileMap>({});
   const [gstOpen, setGstOpen] = useState(false);
+  const [tdsOpen, setTdsOpen] = useState(false);
   const [serviceId, setServiceId] = useState<number | undefined>(record?.id);
   const [saving, setSaving] = useState(false);
   const [supBusy, setSupBusy] = useState(false);
@@ -166,9 +169,8 @@ export default function ServiceFormModal({
   }, [catType, catClass, toast]);
   const [savedImages, setSavedImages] = useState<ExistingImage[]>(input.images ?? []);
   const [removedImageIds, setRemovedImageIds] = useState<number[]>([]);
-  const [attachmentIds, setAttachmentIds] = useState<number[]>(input.attachmentIds ?? []);
-  const [savedAtt, setSavedAtt] = useState<SavedAttachment | undefined>(input.attachments?.[0]);
-  const [attRemoved, setAttRemoved] = useState(false);
+  const [savedAtts, setSavedAtts] = useState<SavedAttachment[]>(input.attachments ?? []);
+  const [removedAttIds, setRemovedAttIds] = useState<number[]>([]);
   const [imageUrls, setImageUrls] = useState<Record<number, string>>({});
 
   useEffect(() => {
@@ -189,11 +191,14 @@ export default function ServiceFormModal({
   useEffect(() => () => { Object.values(imageUrls).forEach(u => URL.revokeObjectURL(u)); }, []);
 
   const keptImages = savedImages.filter(i => !removedImageIds.includes(i.id));
-  const primarySaved: ShownImage[] = (files.img1?.length ? [] : keptImages.filter(i => i.isPrimary))
-    .map(i => ({ id: i.id, name: i.name, src: imageUrls[i.id] }));
-  const secondarySaved: ShownImage[] = keptImages.filter(i => !i.isPrimary)
-    .map(i => ({ id: i.id, name: i.name, src: imageUrls[i.id] }));
+  const mainKept = keptImages.some(i => i.isPrimary);
+  const savedShown: ShownImage[] = [...keptImages.filter(i => i.isPrimary), ...keptImages.filter(i => !i.isPrimary)]
+    .map(i => ({ id: i.id, name: i.name, src: imageUrls[i.id], isPrimary: i.isPrimary }));
+  const keptAtts = savedAtts.filter(x => !removedAttIds.includes(x.id));
   const removeSavedImage = (id: number) => setRemovedImageIds(ids => (ids.includes(id) ? ids : [...ids, id]));
+  const [mainPick, setMainPick] = useState<MainRef | null>(null);
+  const mainRef: MainRef | null = mainPick && (('saved' in mainPick && keptImages.some(i => i.id === mainPick.saved))
+    || ('file' in mainPick && (files.img1 ?? []).includes(mainPick.file))) ? mainPick : null;
   const bodyRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -204,7 +209,9 @@ export default function ServiceFormModal({
     return () => { live = false; };
   }, [toast]);
 
-  const opts = useMemo(() => buildOpts(bundle, kind, vals.otype, categories), [bundle, kind, vals.otype, categories]);
+  const [segCodes, setSegCodes] = useState<Record<string, string>>({});
+  useEffect(() => { loadSegmentCodes().then(setSegCodes).catch(() => {}); }, []);
+  const opts = useMemo(() => buildOpts(bundle, kind, vals.otype, categories, segCodes), [bundle, kind, vals.otype, categories, segCodes]);
   const formLoading = !!input.loading || !bundle || categories === null;
   const fieldOpts = useMemo(() => ({ ...opts, categoriesLoading: catLoading }), [opts, catLoading]);
   const gstRateId = useMemo(() => {
@@ -214,46 +221,49 @@ export default function ServiceFormModal({
     return hit ? String(hit.id) : undefined;
   }, [vals.gstId, vals.gstPct, bundle]);
 
-  const pick = (k: FileKey, f: File | null) => {
-    if (k === 'att' && f) {
-      const bad = !ATT_EXT.includes(extOf(f)) ? 'Only PDF, PNG or JPG files are allowed'
-        : overMb(f, ATT_MAX_MB) ? `Attachment must be at most ${ATT_MAX_MB} MB` : '';
-      if (bad) {
-        setErrors(e => ({ ...e, att: bad }));
-        toast.warning('Attachment not added', `${f.name}: ${bad.toLowerCase()}.`);
-        return;
-      }
-    }
-    if (k === 'att' && !f) setAttRemoved(true);
-    if (k === 'att' && f) setAttRemoved(false);
-    setFiles(p => ({ ...p, [k]: f ?? undefined }));
-    setVals(p => ({ ...p, [k]: f ? f.name : '' }));
-    if (errors[k]) setErrors(e => ({ ...e, [k]: undefined }));
-  };
-
-  const setImages = (k: ImageKey, picked: File[]) => {
+  const addAtts = (picked: File[]) => {
     const rejected: string[] = [];
-    let list = picked.filter(f => {
-      if (!IMG_EXT.includes(extOf(f))) { rejected.push(`${f.name} is not a PNG or JPG image`); return false; }
-      if (overMb(f, IMG_MAX_MB)) { rejected.push(`${f.name} is over ${IMG_MAX_MB} MB`); return false; }
+    const ok = picked.filter(x => {
+      if (!ATT_EXT.includes(extOf(x))) { rejected.push(`${x.name} is not a PDF, PNG or JPG file`); return false; }
+      if (overMb(x, ATT_MAX_MB)) { rejected.push(`${x.name} is over ${ATT_MAX_MB} MB`); return false; }
       return true;
     });
-    if (k === 'img2' && list.length > SECONDARY_MAX) {
-      rejected.push(`only ${SECONDARY_MAX} secondary images can be added at a time`);
-      list = list.slice(0, SECONDARY_MAX);
+    if (ok.length > 1) rejected.push('only one attachment can be added');
+    if (rejected.length) {
+      setErrors(e => ({ ...e, att: `One PDF, PNG or JPG file, up to ${ATT_MAX_MB} MB` }));
+      toast.warning(ok.length ? 'Only the first file was added' : 'File not added', rejected.join(' · '));
+    } else if (errors.att) setErrors(e => ({ ...e, att: undefined }));
+    if (ok.length) {
+      setFiles(p => ({ ...p, atts: [ok[0]] }));
+      if (keptAtts.length) setRemovedAttIds(ids => [...new Set([...ids, ...keptAtts.map(a => a.id)])]);
+    }
+  };
+  const removeNewAtt = (i: number) => setFiles(p => ({ ...p, atts: (p.atts ?? []).filter((_, k) => k !== i) }));
+  const removeSavedAtt = (id: number) => setRemovedAttIds(ids => (ids.includes(id) ? ids : [...ids, id]));
+  const att: AttProps = { files: files.atts ?? [], saved: keptAtts, add: addAtts, removeNew: removeNewAtt, removeSaved: removeSavedAtt };
+
+  const setImages = (picked: File[]) => {
+    const prev = files.img1 ?? [];
+    const added = picked.slice(prev.length);
+    const rejected: string[] = [];
+    let ok = added.filter(x => {
+      if (!IMG_EXT.includes(extOf(x))) { rejected.push(`${x.name} is not a PNG, JPG or WEBP image`); return false; }
+      if (overMb(x, IMG_MAX_MB)) { rejected.push(`${x.name} is over ${IMG_MAX_MB} MB`); return false; }
+      return true;
+    });
+    const cap = Math.max(0, IMAGES_MAX - keptImages.length);
+    const keepPrev = picked.slice(0, prev.length);
+    if (keepPrev.length + ok.length > cap) {
+      rejected.push(`a service can have up to ${IMAGES_MAX} images`);
+      ok = ok.slice(0, Math.max(0, cap - keepPrev.length));
     }
     if (rejected.length) {
-      const msg = rejected.length === 1 ? rejected[0] : `${rejected.length} images skipped`;
-      setErrors(e => ({ ...e, [k]: `Images must be PNG or JPG, ${IMG_MAX_MB} MB max` }));
-      toast.warning('Some images were not added', rejected.length === 1 ? `${msg}.` : rejected.join(' · '));
-      if (list.length === (files[k]?.length ?? 0)) return;
-    }
-    setFiles(p => ({ ...p, [k]: list }));
-    setVals(p => ({
-      ...p,
-      [k]: list.length === 0 ? '' : list.length === 1 ? list[0].name : `${list.length} images`,
-    }));
-    if (errors[k] && !rejected.length) setErrors(e => ({ ...e, [k]: undefined }));
+      setErrors(e => ({ ...e, img1: `Images must be PNG, JPG or WEBP, ${IMG_MAX_MB} MB max` }));
+      toast.warning('Some images were not added', rejected.join(' · '));
+    } else if (errors.img1) setErrors(e => ({ ...e, img1: undefined }));
+    const list = [...keepPrev, ...ok];
+    setFiles(p => ({ ...p, img1: list }));
+    setVals(p => ({ ...p, img1: list.length === 0 ? '' : `${list.length} images` }));
   };
 
   useEffect(() => {
@@ -283,7 +293,11 @@ export default function ServiceFormModal({
   const validate = (): boolean => {
     const next: Errors = {};
     REQUIRED[kind].forEach(k => {
-      if (k === 'img1' && (files.img1?.length || keptImages.some(i => i.isPrimary))) return;
+      if (k === 'img1') {
+        if (files.img1?.length || mainKept || mainRef) return;
+        next.img1 = keptImages.length ? 'The main image was removed — add an image to use as the main one' : 'Add at least one service image';
+        return;
+      }
       const v = vals[k];
       if (v == null || String(v).trim() === '') next[k] = 'This field is required';
     });
@@ -315,19 +329,23 @@ export default function ServiceFormModal({
     }
     setSaving(true);
     try {
+      const ordered: CoreImage[] = [
+        ...savedShown.map(i => ({ id: i.id })),
+        ...(files.img1 ?? []).map(file => ({ file })),
+      ];
+      const pickAt = mainRef ? ordered.findIndex(it => ('saved' in mainRef ? 'id' in it && it.id === mainRef.saved : 'file' in it && it.file === mainRef.file)) : -1;
+      const images = pickAt > 0 ? [ordered[pickAt], ...ordered.filter((_, i) => i !== pickAt)] : ordered;
       const saved = await saveServiceCore({
-        id: serviceId, kind, vals: { ...vals, gstId: gstRateId }, files,
-        replaceAttachmentIds: files.att ? attachmentIds : undefined,
-        removeAttachmentIds: attRemoved && !files.att ? attachmentIds : undefined,
-        removeImageIds: removedImageIds,
+        id: serviceId, kind, vals: { ...vals, gstId: gstRateId },
+        files: { atts: files.atts, ...(REQUIRED[kind].includes('img1') ? { images } : {}) },
+        removeAttachmentIds: removedAttIds,
       });
+      setMainPick(null);
       setServiceId(saved.id);
       setSavedImages(saved.images);
       setRemovedImageIds([]);
-      setAttachmentIds(saved.attachmentIds);
-      setSavedAtt(saved.attachments[0]);
-      setAttRemoved(false);
-      setVals(p => ({ ...p, att: saved.attachments[0]?.name ?? '' }));
+      setSavedAtts(saved.attachments);
+      setRemovedAttIds([]);
       setFiles({});
       setStage(2);
       bodyRef.current?.scrollTo({ top: 0 });
@@ -379,6 +397,7 @@ export default function ServiceFormModal({
     try {
       setBundle(await loadServiceBundle(true));
       if (field === 'category' && catType) setCategories(await loadServiceCategories(catType, catClass, true));
+      if (field === 'segment') setSegCodes(await loadSegmentCodes(true));
       if (id && (row?.status == null || String(row.status).toLowerCase() === 'active')) set(field, id as never);
     } catch (e) {
       toast.error('Could not refresh the list', apiError(e, 'Close and reopen the form to see the new record.'));
@@ -434,8 +453,16 @@ export default function ServiceFormModal({
               : 'Map / manage GST %'}>
               <button type="button" className={`apm-head-btn${gstLocked ? ' is-locked' : ''}`} disabled={gstLocked}
                 onClick={() => { if (!gstLocked) setGstOpen(true); }}>
-                {gstLocked && SVC_ICONS.lock}
+                {gstLocked ? SVC_ICONS.lock : SVC_ICONS.pct}
                 {vals.gstPct != null ? `GST ${vals.gstPct}%` : 'GST (%)'}
+              </button>
+            </Tooltip>
+            <Tooltip label={vals.tdsPct != null
+              ? `TDS ${vals.tdsPct}%${vals.tdsSec ? ` · Sec ${vals.tdsSec}` : ''} — click to change`
+              : 'Map TDS (optional)'}>
+              <button type="button" className={`apm-head-btn svf-tds-btn${vals.tdsPct != null ? ' is-set' : ''}`} onClick={() => setTdsOpen(true)}>
+                {SVC_ICONS.tdsDoc}
+                {vals.tdsPct != null ? `TDS ${vals.tdsPct}%` : 'TDS (%)'}
               </button>
             </Tooltip>
             <button type="button" className="svf-close" onClick={onClose} aria-label="Close">{SVC_ICONS.x}</button>
@@ -452,18 +479,21 @@ export default function ServiceFormModal({
           {stage === 1 && formLoading && (
             <ShimServiceForm sections={kind === 'soft' || kind === 'other' ? [9, 2] : [6, 6, 2]} />
           )}
-          {stage === 1 && !formLoading && kind === 'soft' && <SoftFields o={fieldOpts} addMaster={addMaster} savedAtt={savedAtt} vals={vals} set={set} errors={errors} files={files} pick={pick} setImages={setImages} />}
-          {stage === 1 && !formLoading && kind === 'other' && <OtherFields o={fieldOpts} addMaster={addMaster} savedAtt={savedAtt} vals={vals} set={set} setOtype={setOtype} errors={errors} files={files} pick={pick} setImages={setImages} />}
+          {stage === 1 && !formLoading && kind === 'soft' && <SoftFields o={fieldOpts} addMaster={addMaster} att={att} vals={vals} set={set} errors={errors} files={files} setImages={setImages} />}
+          {stage === 1 && !formLoading && kind === 'other' && <OtherFields o={fieldOpts} addMaster={addMaster} att={att} vals={vals} set={set} setOtype={setOtype} errors={errors} files={files} setImages={setImages} />}
           {stage === 1 && !formLoading && (kind === 'trackable' || kind === 'consumable') && (
-            <MaterialFields o={opts} addMaster={addMaster} savedAtt={savedAtt} kind={kind} vals={vals} set={set} errors={errors} files={files} pick={pick} setImages={setImages}
-              primarySaved={primarySaved} secondarySaved={secondarySaved} onRemoveSaved={removeSavedImage} />
+            <MaterialFields o={opts} addMaster={addMaster} att={att} kind={kind} vals={vals} set={set} errors={errors} files={files} setImages={setImages}
+              savedImages={savedShown} mainKept={mainKept} onRemoveSaved={removeSavedImage} main={mainRef} onSetMain={setMainPick} />
           )}
 
           {stage === 2 && (
+            <PrevStageSummary kind={kind} vals={vals} opts={opts} editRef={isEdit ? code : 'New Service'}
+              images={savedImages.length} attachment={savedAtts[0]?.name}
+              suppliers={suppliers.map(s => s.name).filter(Boolean)} />
+          )}
+          {stage === 2 && (
             <div className="svs-teal svf-sup-panel">
               <SupplierMapPanel serviceName={vals.name} suppliers={suppliers} onChange={(next) => { void mapSuppliers(next); }} defaultGst={vals.gstPct}
-                /* This service's own type — the dropdown offers only suppliers
-                   that serve it. Soft / Digital has no sub-type. */
                 bucket={{
                   service_type: kind === 'soft' ? 'soft_digital' : kind === 'other' ? 'other_operational' : 'self_consumable',
                   classification: kind === 'soft' ? null : kind === 'other' ? (vals.otype ?? 'professional') : kind,
@@ -539,9 +569,22 @@ export default function ServiceFormModal({
       {gstOpen && (
         <ServiceGstModal
           value={gstRateId}
+          serviceName={vals.name?.trim() || undefined}
+          code={isEdit ? code : undefined}
           onClose={() => setGstOpen(false)}
           onMap={(r) => setVals(p => ({ ...p, gstId: r.id, gstPct: r.pct }))}
           onRemoved={(id) => setVals(p => (p.gstId === id ? { ...p, gstId: undefined, gstPct: undefined } : p))}
+        />
+      )}
+      {tdsOpen && (
+        <ServiceTdsModal
+          serviceName={vals.name?.trim() || undefined}
+          code={isEdit ? code : undefined}
+          section={vals.tdsSec}
+          pct={vals.tdsPct}
+          onClose={() => setTdsOpen(false)}
+          onMap={(sec, pct) => setVals(p => ({ ...p, tdsSec: sec, tdsPct: pct }))}
+          onClear={() => setVals(p => ({ ...p, tdsSec: undefined, tdsPct: undefined }))}
         />
       )}
     </div>
@@ -549,29 +592,36 @@ export default function ServiceFormModal({
 }
 
 type SetFn = <K extends keyof ServiceVals>(k: K, v: ServiceVals[K]) => void;
-type FileKey = 'att';
-type ImageKey = 'img1' | 'img2';
-type FileMap = { att?: File; img1?: File[]; img2?: File[] };
+type FileMap = { atts?: File[]; img1?: File[] };
+type AttProps = {
+  files: File[]; saved: SavedAttachment[];
+  add: (list: File[]) => void; removeNew: (i: number) => void; removeSaved: (id: number) => void;
+};
 type GroupProps = {
   o?: FormOpts;
   addMaster?: AddMaster;
-  savedAtt?: SavedAttachment;
+  att: AttProps;
   vals: ServiceVals; set: SetFn; errors: Errors; files: FileMap;
-  pick: (k: FileKey, f: File | null) => void;
-  setImages: (k: ImageKey, list: File[]) => void;
+  setImages: (list: File[]) => void;
 };
 
-function AttachmentRemarks({ vals, set, errors, files, pick, savedAtt, noteKey, noteLabel, notePh, title, sub }: GroupProps & {
+function AttachmentField({ errors, att, span }: Pick<GroupProps, 'errors' | 'att'> & { span?: '2' }) {
+  return (
+    <Field label="Service Attachment" error={errors.att} span={span}>
+      <MultiFilePick att={att} invalid={!!errors.att} />
+    </Field>
+  );
+}
+
+function AttachmentRemarks({ vals, set, errors, att, noteKey, noteLabel, notePh, title, sub, half = false }: GroupProps & {
   noteKey: 'remark' | 'confidential'; noteLabel: string; notePh: string; title: string; sub: string;
+  half?: boolean;
 }) {
   return (
     <Section icon={SVC_ICONS.clip} title={title} sub={sub}>
       <div className="svf-grid svf-grid-4">
-        <Field label="Attachment" optional error={errors.att}>
-          <FilePick value={vals.att} file={files.att} remote={!files.att && vals.att ? savedAtt : undefined} hint="PDF, PNG or JPG · 10 MB max" invalid={!!errors.att}
-            accept=".pdf,.png,.jpg,.jpeg" onPick={f => pick('att', f)} />
-        </Field>
-        <Field label={noteLabel} span="3" count={{ len: (vals[noteKey] ?? '').length, max: NOTE_MAX }}>
+        <AttachmentField errors={errors} att={att} span={half ? '2' : undefined} />
+        <Field label={noteLabel} span={half ? '2' : '3'} count={{ len: (vals[noteKey] ?? '').length, max: NOTE_MAX }}>
           <textarea className="svf-input svf-textarea" rows={3} maxLength={NOTE_MAX} placeholder={notePh}
             value={vals[noteKey] ?? ''} onChange={e => set(noteKey, e.target.value)} />
         </Field>
@@ -580,21 +630,7 @@ function AttachmentRemarks({ vals, set, errors, files, pick, savedAtt, noteKey, 
   );
 }
 
-function ContractToggle({ vals, set }: { vals: ServiceVals; set: SetFn }) {
-  const on = vals.contract === 'Required';
-  return (
-    <Field label="Contract Required">
-      <button type="button" role="switch" aria-checked={on}
-        className={`svf-toggle${on ? ' is-on' : ''}`}
-        onClick={() => set('contract', on ? 'Not Required' : 'Required')}>
-        <span className="svf-toggle-track"><span className="svf-toggle-knob" /></span>
-        <span className="svf-toggle-lbl">{on ? 'Required' : 'Not Required'}</span>
-      </button>
-    </Field>
-  );
-}
-
-function SoftFields({ o: opts, addMaster, savedAtt, vals, set, errors, files, pick, setImages }: GroupProps) {
+function SoftFields({ o: opts, addMaster, att, vals, set, errors, files, setImages }: GroupProps) {
   const o = opts!;
   return (
     <>
@@ -609,11 +645,11 @@ function SoftFields({ o: opts, addMaster, savedAtt, vals, set, errors, files, pi
           <Field label="Service Provider / Brand" required error={errors.provider} count={{ len: (vals.provider ?? '').length, max: BRAND_MAX }}>
             <TextInput value={vals.provider} maxLength={BRAND_MAX} invalid={!!errors.provider} onChange={v => set('provider', v)} placeholder="e.g. Microsoft, AWS, Anthropic" />
           </Field>
-          <Field label="Service Segment" required add onAdd={() => addMaster?.('segments', 'segment')} error={errors.segment}>
-            <Select value={vals.segment} options={o.segments} label="Service Segment" onChange={v => set('segment', v)} invalid={!!errors.segment} />
-          </Field>
           <Field label="Service Delivery Type" required error={errors.delivery}>
             <Select value={vals.delivery} options={o.delivery} label="Service Delivery Type" onChange={v => set('delivery', v)} invalid={!!errors.delivery} />
+          </Field>
+          <Field label="Service Segment" required add onAdd={() => addMaster?.('segments', 'segment')} error={errors.segment} span="2">
+            <Select value={vals.segment} options={o.segments} label="Service Segment" onChange={v => set('segment', v)} invalid={!!errors.segment} />
           </Field>
           <Field label="HSN / SAC Code" required add onAdd={() => addMaster?.('hsn_codes', 'hsn')} error={errors.hsn}>
             <Select value={vals.hsn} options={o.hsn} label="HSN / SAC Code" onChange={v => set('hsn', v)} invalid={!!errors.hsn} />
@@ -621,26 +657,25 @@ function SoftFields({ o: opts, addMaster, savedAtt, vals, set, errors, files, pi
           <Field label="Unit of Measurement" required add onAdd={() => addMaster?.('uom', 'uom')} error={errors.uom}>
             <Select value={vals.uom} options={o.uom} label="Unit of Measurement" onChange={v => set('uom', v)} invalid={!!errors.uom} />
           </Field>
-          <ContractToggle vals={vals} set={set} />
           <Field label="Service Description" required error={errors.desc} span="full" count={{ len: vals.desc.length, max: DESC_MAX }}>
             <textarea className="svf-input svf-textarea" rows={3} maxLength={DESC_MAX} placeholder="Describe the scope of this service"
               value={vals.desc} onChange={e => set('desc', e.target.value)} />
           </Field>
         </div>
       </Section>
-      <AttachmentRemarks savedAtt={savedAtt} vals={vals} set={set} errors={errors} files={files} pick={pick} setImages={setImages} noteKey="remark" noteLabel="Remark"
-        notePh="Enter any remark about this service" title="Attachment & Remarks" sub="Supporting document and internal notes" />
+      <AttachmentRemarks att={att} vals={vals} set={set} errors={errors} files={files} setImages={setImages} noteKey="remark" noteLabel="Remark"
+        notePh="Enter any remark about this service" title="Attachment & Remarks" sub="Supporting document and internal notes" half />
     </>
   );
 }
 
-function OtherFields({ o: opts, addMaster, savedAtt, vals, set, setOtype, errors, files, pick, setImages }: GroupProps & { setOtype: (v: string) => void }) {
+function OtherFields({ o: opts, addMaster, att, vals, set, setOtype, errors, files, setImages }: GroupProps & { setOtype: (v: string) => void }) {
   const ot = (vals.otype ?? 'professional') as OtherType;
   const o = { ...opts!, ph: OTHER_NAME_PH[ot] };
   return (
     <>
       <Section icon={SVC_ICONS.other} title="Service Core Information" sub="Service identity, vendor and billing details">
-        <div className="svf-grid svf-grid-4">
+        <div className="svf-grid svf-grid-3">
           <Field label="Service Name" required error={errors.name} count={{ len: vals.name.length, max: NAME_MAX }}>
             <TextInput value={vals.name} maxLength={NAME_MAX} invalid={!!errors.name} onChange={v => set('name', v)} placeholder={o.ph} />
           </Field>
@@ -655,6 +690,9 @@ function OtherFields({ o: opts, addMaster, savedAtt, vals, set, setOtype, errors
           <Field label="Service Provider / Vendor" required error={errors.provider} count={{ len: (vals.provider ?? '').length, max: BRAND_MAX }}>
             <TextInput value={vals.provider} maxLength={BRAND_MAX} invalid={!!errors.provider} onChange={v => set('provider', v)} placeholder="e.g. Sharma & Associates" />
           </Field>
+          <Field label="Service Segment" required add onAdd={() => addMaster?.('segments', 'segment')} error={errors.segment}>
+            <Select value={vals.segment} options={o.segments} label="Service Segment" onChange={v => set('segment', v)} invalid={!!errors.segment} />
+          </Field>
           <Field label="Department / Cost Centre" required error={errors.dept}>
             <Select value={vals.dept} options={o.depts} label="Department / Cost Centre" onChange={v => set('dept', v)} invalid={!!errors.dept} />
           </Field>
@@ -667,21 +705,21 @@ function OtherFields({ o: opts, addMaster, savedAtt, vals, set, setOtype, errors
           <Field label="Unit of Measurement" required add onAdd={() => addMaster?.('uom', 'uom')} error={errors.uom}>
             <Select value={vals.uom} options={o.uom} label="Unit of Measurement" onChange={v => set('uom', v)} invalid={!!errors.uom} />
           </Field>
-          <ContractToggle vals={vals} set={set} />
-          <Field label="Service Description" required error={errors.desc} span="3" count={{ len: vals.desc.length, max: DESC_MAX }}>
+          <Field label="Service Description" required error={errors.desc} span="full" count={{ len: vals.desc.length, max: DESC_MAX }}>
             <textarea className="svf-input svf-textarea" rows={3} maxLength={DESC_MAX} placeholder="Describe the scope of this service"
               value={vals.desc} onChange={e => set('desc', e.target.value)} />
           </Field>
         </div>
       </Section>
-      <AttachmentRemarks savedAtt={savedAtt} vals={vals} set={set} errors={errors} files={files} pick={pick} setImages={setImages} noteKey="remark" noteLabel="Remark"
-        notePh="Enter any remark about this service" title="Attachment & Remarks" sub="Supporting document and internal notes" />
+      <AttachmentRemarks att={att} vals={vals} set={set} errors={errors} files={files} setImages={setImages} noteKey="remark" noteLabel="Remark"
+        notePh="Enter any remark about this service" title="Attachment & Remarks" sub="Supporting document and internal notes" half />
     </>
   );
 }
 
-function MaterialFields({ o: opts, addMaster, savedAtt, kind, vals, set, errors, files, pick, setImages, primarySaved, secondarySaved, onRemoveSaved }: GroupProps & {
-  kind: 'trackable' | 'consumable'; primarySaved: ShownImage[]; secondarySaved: ShownImage[]; onRemoveSaved: (id: number) => void;
+function MaterialFields({ o: opts, addMaster, att, kind, vals, set, errors, files, setImages, savedImages, mainKept, onRemoveSaved, main, onSetMain }: GroupProps & {
+  kind: 'trackable' | 'consumable'; savedImages: ShownImage[]; mainKept: boolean; onRemoveSaved: (id: number) => void;
+  main: MainRef | null; onSetMain: (r: MainRef) => void;
 }) {
   const o = { ...opts!, ph: MATERIAL_NAME_PH[kind] };
   return (
@@ -703,16 +741,12 @@ function MaterialFields({ o: opts, addMaster, savedAtt, kind, vals, set, errors,
               value={vals.desc} onChange={e => set('desc', e.target.value)} />
           </Field>
           <div className="svf-grid svf-grid-2 svf-span-full">
-            <Field label="Primary Image" required error={errors.img1}>
-              <ImageUpload label="Primary Image" files={files.img1 ?? []} invalid={!!errors.img1}
-                saved={primarySaved} onRemoveSaved={onRemoveSaved}
-                hint="Click to upload primary image" onChange={list => setImages('img1', list)} />
+            <Field label="Service Images" required error={errors.img1}>
+              <ImageUpload label="Service Images" files={files.img1 ?? []} invalid={!!errors.img1}
+                saved={savedImages} mainFromNew={!mainKept} onRemoveSaved={onRemoveSaved} main={main} onSetMain={onSetMain}
+                hint="Click to upload — you can add multiple images" onChange={setImages} />
             </Field>
-            <Field label="Secondary Images" error={errors.img2}>
-              <ImageUpload label="Secondary Images" multiple files={files.img2 ?? []} invalid={!!errors.img2}
-                saved={secondarySaved} onRemoveSaved={onRemoveSaved}
-                hint="Click to upload — you can add multiple images" onChange={list => setImages('img2', list)} />
-            </Field>
+            <AttachmentField errors={errors} att={att} />
           </div>
         </div>
       </Section>
@@ -743,9 +777,104 @@ function MaterialFields({ o: opts, addMaster, savedAtt, kind, vals, set, errors,
         </div>
       </Section>
 
-      <AttachmentRemarks savedAtt={savedAtt} vals={vals} set={set} errors={errors} files={files} pick={pick} setImages={setImages} noteKey="confidential" noteLabel="Confidential Info"
-        notePh="Enter confidential information" title="Attachment & Confidential Info" sub="Supporting document, certificate or specification" />
+      <Section icon={SVC_ICONS.clip} title="Confidential Info" sub="Internal notes visible only to the procurement team">
+        <div className="svf-grid svf-grid-4">
+          <Field label="Confidential Info" span="full" count={{ len: (vals.confidential ?? '').length, max: NOTE_MAX }}>
+            <textarea className="svf-input svf-textarea" rows={3} maxLength={NOTE_MAX} placeholder="Enter confidential information"
+              value={vals.confidential ?? ''} onChange={e => set('confidential', e.target.value)} />
+          </Field>
+        </div>
+      </Section>
     </>
+  );
+}
+
+function PrevStageSummary({ kind, vals, opts, editRef, images, attachment, suppliers }: {
+  kind: ServiceKind; vals: ServiceVals; opts: FormOpts;
+  editRef: string; images: number; attachment?: string; suppliers: string[];
+}) {
+  const [open, setOpen] = useState(false);
+  const lbl = (list: Opt[] | undefined, v?: string) => (v ? list?.find(x => x.value === v)?.label ?? v : '');
+  type Row = [string, string | undefined, boolean?];
+  const material = kind === 'trackable' || kind === 'consumable';
+  const identity: Row[] = material
+    ? [['Service Name', vals.name], ['Make / Brand / Specifications', vals.make], ['Segment', lbl(opts.segments, vals.segment)],
+      ['Edit Reference', editRef], ['Printable Description', vals.desc, true]]
+    : kind === 'soft'
+      ? [['Service Name', vals.name], ['Service Category', lbl(opts.categories, vals.category)], ['Provider / Brand', vals.provider],
+        ['Service Segment', lbl(opts.segments, vals.segment)], ['Delivery Type', vals.delivery], ['Edit Reference', editRef],
+        ['Printable Description', vals.desc, true]]
+      : [['Service Type', OTHER_TYPES.find(t => t.value === vals.otype)?.label], ['Service Name', vals.name],
+        ['Service Category', lbl(opts.categories, vals.category)], ['Provider / Vendor', vals.provider],
+        ['Service Segment', lbl(opts.segments, vals.segment)], ['Department', lbl(opts.depts, vals.dept)], ['Billing Frequency', vals.billing], ['Edit Reference', editRef],
+        ['Printable Description', vals.desc, true]];
+  const general: Row[] = material
+    ? [['Haz / Non Haz', vals.haz], ['Haz Class', vals.haz === 'Hazardous' ? lbl(opts.hazClasses, vals.hazClass) : 'N/A'],
+      ['UOM', lbl(opts.uom, vals.uom)], ['HSN / SAC Code', lbl(opts.hsn, vals.hsn)],
+      ['Condition', lbl(opts.conditions, vals.condition)], ['Packaging Material', lbl(opts.packaging, vals.packaging)]]
+    : [['UOM', lbl(opts.uom, vals.uom)], ['HSN / SAC Code', lbl(opts.hsn, vals.hsn)]];
+  const notes: Row[] = material
+    ? [['Confidential Info', vals.confidential, true]]
+    : [['Remark', vals.remark, true]];
+  const mapping: Row[] = [
+    ...(material ? [['Service Images', images ? `${images} image${images === 1 ? '' : 's'} uploaded` : ''] as Row] : []),
+    ['Service Attachment', attachment],
+    ['Mapped GST %', vals.gstPct != null ? `${vals.gstPct}%` : ''],
+    ['Mapped TDS %', vals.tdsPct != null ? `${vals.tdsPct}%${vals.tdsSec ? ` · Sec ${vals.tdsSec}` : ''}` : ''],
+    ['Mapped Suppliers', suppliers.length ? `${suppliers.length} supplier${suppliers.length === 1 ? '' : 's'}` : ''],
+    ...(suppliers.length ? [['Supplier Names', suppliers.join(', '), true] as Row] : []),
+  ];
+  const groups: Array<[string, Row[]]> = [
+    ['Service Identity', identity], ['General Information', general],
+    [material ? 'Confidential Info' : 'Remarks', notes], ['Attachments & Mapping', mapping],
+  ];
+
+  return (
+    <div className={`spi-dt-sec svf-prevsum${open ? '' : ' is-collapsed'}`}>
+      <div className="spi-dt-sec-head" role="button" tabIndex={0} aria-expanded={open}
+        onClick={() => setOpen(o => !o)}
+        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOpen(o => !o); } }}>
+        <div className="spi-dt-sec-ico"><IcoHistory /></div>
+        <div className="spi-dt-sec-mid">
+          <div className="spi-dt-sec-row">
+            <span className="spi-dt-sec-lbl">Summary</span>
+            <span className="spi-dt-sec-sep" />
+            <span className="spi-dt-sec-title">What We Did in the Previous Stages</span>
+          </div>
+          <div className="spi-dt-sec-sub">Read-only summary of all completed stages so far — 1 stage done.</div>
+        </div>
+        <span className={`svf-prevsum-chev${open ? '' : ' is-closed'}`}><IcoChevron /></span>
+      </div>
+      <div className="spi-dt-sec-body">
+        <div className="spi-dt-sumstep">
+          <div className="spi-dt-sumstep-hd">
+            <div className="spi-dt-sumstep-hd-l">
+              <span className="spi-dt-sumstep-num">01</span>
+              <span className="spi-dt-sumstep-title">Service Core Information</span>
+            </div>
+            <span className="spi-dt-sumstep-done"><IcoCheck size={11} /> Completed</span>
+          </div>
+          <div className="spi-dt-sumstep-body">
+            {groups.map(([title, rows]) => (
+              <div key={title}>
+                <div className="spi-dt-rogroup-hd">{title}</div>
+                <div className="spi-dt-robox"><div className="spi-dt-rogrid">
+                  {rows.map(([k, v, full]) => {
+                    const val = v?.trim() ? v : '— Not provided';
+                    return (
+                      <div key={k} className={`spi-dt-ro${full ? ' spi-dt-ro-full' : ''}`}>
+                        <div className="spi-dt-ro-lbl">{k}</div>
+                        <div className={`spi-dt-ro-val${v?.trim() ? '' : ' is-muted'}`}>{val}</div>
+                      </div>
+                    );
+                  })}
+                </div></div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -782,14 +911,12 @@ function Section({ icon, title, sub, extra, children }: { icon: ReactNode; title
 }
 
 function Field({ label, required, optional, add, onAdd, error, span, count, children }: {
-  label: string; required?: boolean; optional?: boolean; add?: boolean; onAdd?: () => void; error?: string; span?: 'full' | '3';
-  /** Live "123/10000" for a capped textarea — the cap used to surface only as
-      a save failure after the whole form had been filled in. */
+  label: string; required?: boolean; optional?: boolean; add?: boolean; onAdd?: () => void; error?: string; span?: 'full' | '3' | '2';
   count?: { len: number; max: number };
   children: ReactNode;
 }) {
   const toast = useToast();
-  const cls = ['svf-field', error ? 'has-error' : '', span === 'full' ? 'svf-span-full' : span === '3' ? 'svf-span-3' : ''].filter(Boolean).join(' ');
+  const cls = ['svf-field', error ? 'has-error' : '', span === 'full' ? 'svf-span-full' : span === '3' ? 'svf-span-3' : span === '2' ? 'svf-span-2' : ''].filter(Boolean).join(' ');
   return (
     <div className={cls}>
       <span className="svf-label">
@@ -839,19 +966,27 @@ function Select({ value, options, label, onChange, invalid, disabled, placeholde
   return (
     <div className="svf-select">
       <MasterSelect value={value ?? ''} options={opts} placeholder={placeholder ?? `Select ${label}`}
-        searchable={opts.length > 7} invalid={invalid} disabled={disabled} onChange={onChange}
+        searchable={opts.length > 7 || opts.some(o => o.code)}
+        searchPlaceholder={opts.some(o => o.code) ? `Search ${label.toLowerCase()} ID or name` : undefined}
+        invalid={invalid} disabled={disabled} onChange={onChange}
         menuClassName="svf-select-menu" />
     </div>
   );
 }
 
-const MAX_THUMBS = 6;
+const STAR_ICON = (
+  <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" aria-hidden="true">
+    <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
+  </svg>
+);
 
-function ImageUpload({ label, files, multiple, hint, invalid, onChange, saved = [], onRemoveSaved }: {
-  label: string; files: File[]; multiple?: boolean; hint: string; invalid?: boolean; onChange: (list: File[]) => void;
+function ImageUpload({ label, files, hint, invalid, onChange, saved = [], onRemoveSaved, mainFromNew = false, main = null, onSetMain }: {
+  label: string; files: File[]; hint: string; invalid?: boolean; onChange: (list: File[]) => void;
   saved?: ShownImage[]; onRemoveSaved?: (id: number) => void;
+  main?: MainRef | null; onSetMain?: (r: MainRef) => void;
+  mainFromNew?: boolean;
 }) {
-  const [showAll, setShowAll] = useState(false);
+  const multiple = true;
   const [pickOpen, setPickOpen] = useState(false);
   const dropRef = useRef<HTMLButtonElement>(null);
   const fileUrls = useMemo(() => files.map(f => URL.createObjectURL(f)), [files]);
@@ -862,64 +997,129 @@ function ImageUpload({ label, files, multiple, hint, invalid, onChange, saved = 
     if (!picked.length) return;
     onChange(multiple ? [...files, ...picked] : [picked[0]]);
   };
-  const removeFile = (i: number) => {
-    const next = files.filter((_, k) => k !== i);
-    onChange(next);
-    if (next.length + saved.length <= MAX_THUMBS) setShowAll(false);
-  };
+  const removeFile = (i: number) => onChange(files.filter((_, k) => k !== i));
 
-  const items = [
-    ...saved.map(s => ({ key: `s-${s.id}`, src: s.src, name: s.name, remove: () => onRemoveSaved?.(s.id) })),
-    ...files.map((f, i) => ({ key: fileUrls[i] ?? `f-${i}`, src: fileUrls[i], name: f.name, remove: () => removeFile(i) })),
-  ];
+  const savedItems = saved.map(s => ({ key: `s-${s.id}`, src: s.src, name: s.name, ref: { saved: s.id } as MainRef, remove: () => onRemoveSaved?.(s.id) }));
+  const newItems = files.map((f, i) => ({ key: fileUrls[i] ?? `f-${i}`, src: fileUrls[i], name: f.name, ref: { file: f } as MainRef, remove: () => removeFile(i) }));
+  const base = mainFromNew ? [...newItems, ...savedItems] : [...savedItems, ...newItems];
+  const isPicked = (r: MainRef) => !!main && (('saved' in main && 'saved' in r && main.saved === r.saved) || ('file' in main && 'file' in r && main.file === r.file));
+  const pickedIdx = main ? base.findIndex(it => isPicked(it.ref)) : -1;
+  const items = pickedIdx > 0 ? [base[pickedIdx], ...base.filter((_, k) => k !== pickedIdx)] : base;
+  const mainIdx = pickedIdx >= 0 || (mainFromNew ? newItems.length > 0 : !!saved[0]?.isPrimary) ? 0 : -1;
   const total = items.length;
-  const overflow = total > MAX_THUMBS;
-  const visible = overflow ? items.slice(0, MAX_THUMBS - 1) : items;
-  const thumb = (it: typeof items[number], lg = false) => (
-    <div key={it.key} className={`svf-thumb${lg ? ' svf-thumb--lg' : ''}`} title={it.name}>
-      {it.src ? <img src={it.src} alt={it.name} /> : <span className="svf-thumb-load" />}
-      <button type="button" aria-label={`Remove ${it.name}`} onClick={(e) => { e.preventDefault(); it.remove(); }}>
-        {SVC_ICONS.x}
-      </button>
-    </div>
+  const trackRef = useRef<HTMLDivElement>(null);
+  const [fit, setFit] = useState(6);
+  useEffect(() => {
+    const el = trackRef.current;
+    if (!el) return;
+    const measure = () => setFit(Math.max(1, Math.floor((el.clientWidth + 8) / 66)));
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [total > 0]);
+  const overflow = total > fit;
+  const visible = overflow ? items.slice(0, Math.max(0, fit - 1)) : items;
+  const more = total - visible.length;
+  const [showAll, setShowAll] = useState(false);
+  useEffect(() => { if (!total) setShowAll(false); }, [total]);
+  useEffect(() => {
+    if (!showAll) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopImmediatePropagation(); setShowAll(false); } };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [showAll]);
+  const tile = (it: typeof items[number], i: number, lg = false) => {
+    const isMain = i === mainIdx;
+    return (
+      <span key={it.key} className={`svf-imgth${isMain ? ' is-main' : ''}${lg ? ' svf-imgth--lg' : ''}`}>
+        {it.src ? <img src={it.src} alt={it.name} /> : <span className="svf-thumb-load" />}
+        {isMain && <em>Main</em>}
+        {!isMain && onSetMain && (
+          <Tooltip label="Set as main image">
+            <button type="button" className="svf-imgth-star" aria-label={`Set ${it.name} as the main image`}
+              onClick={(e) => { e.preventDefault(); e.stopPropagation(); onSetMain(it.ref); }}>
+              {STAR_ICON}
+            </button>
+          </Tooltip>
+        )}
+        <button type="button" className="svf-imgth-x" aria-label={`Remove ${it.name}`}
+          onClick={(e) => { e.preventDefault(); e.stopPropagation(); it.remove(); }}>
+          {SVC_ICONS.x}
+        </button>
+      </span>
+    );
+  };
+  const picker = (
+    <AttachPicker anchorRef={dropRef} open={pickOpen} onClose={() => setPickOpen(false)} accept="image/png,image/jpeg,image/webp"
+      multiple={multiple} onFiles={add}
+      camera={{ title: 'Take service image', subject: label, namePrefix: 'service-image' }} />
   );
+
+  if (!total) {
+    return (
+      <>
+        <button type="button" ref={dropRef} className={`svf-drop${invalid ? ' is-invalid' : ''}`} aria-haspopup="menu" aria-expanded={pickOpen}
+          onClick={() => setPickOpen(o => !o)}>
+          <span className="svf-file-ico">{SVC_ICONS.upload}</span>
+          <span className="svf-drop-txt">
+            <b>{hint}</b>
+            <span>PNG, JPG or WEBP · {IMG_MAX_MB} MB each</span>
+          </span>
+        </button>
+        {picker}
+      </>
+    );
+  }
 
   return (
     <>
-      <button type="button" ref={dropRef} className={`svf-drop${invalid ? ' is-invalid' : ''}`} aria-haspopup="menu" aria-expanded={pickOpen}
-        onClick={() => setPickOpen(o => !o)}>
-        <span className="svf-file-ico">{SVC_ICONS.upload}</span>
-        <span className="svf-drop-txt">
-          <b>{!multiple && total ? 'Replace primary image' : hint}</b>
-          <span>PNG or JPG · {IMG_MAX_MB} MB max{multiple && total ? ` · ${total} added` : ''}</span>
-        </span>
-      </button>
-      <AttachPicker anchorRef={dropRef} open={pickOpen} onClose={() => setPickOpen(false)} accept="image/png,image/jpeg"
-        multiple={multiple} onFiles={add}
-        camera={{ title: `Take ${label.toLowerCase()}`, subject: label, namePrefix: multiple ? 'secondary-image' : 'primary-image' }} />
-
-      {total > 0 && (
-        <div className="svf-thumbs">
-          {visible.map(it => thumb(it))}
-          {overflow && (
-            <button type="button" className="svf-thumb svf-thumb--more" aria-label={`Show all ${total} images`}
-              onClick={() => setShowAll(true)}>
-              {items[MAX_THUMBS - 1]?.src ? <img src={items[MAX_THUMBS - 1].src} alt="" /> : <span className="svf-thumb-load" />}
-              <span>+{total - (MAX_THUMBS - 1)}</span>
-            </button>
-          )}
+      <div className={`svf-drop svf-drop--imgs${invalid ? ' is-invalid' : ''}`}
+        onClick={(e) => { if (e.target === e.currentTarget) setPickOpen(o => !o); }}>
+        <div className="svf-imgstrip">
+          <div className="svf-imgtrack" ref={trackRef}>
+            {visible.map((it, i) => tile(it, i))}
+            {overflow && (
+              <Tooltip label={`View all ${total} images`}>
+                <button type="button" className="svf-imgth svf-imgmore" aria-label={`View all ${total} images`}
+                  onClick={(e) => { e.stopPropagation(); setShowAll(true); }}>
+                  {items[visible.length]?.src ? <img src={items[visible.length].src} alt="" /> : <span className="svf-thumb-load" />}
+                  <span>+{more}</span>
+                </button>
+              </Tooltip>
+            )}
+          </div>
+          <div className="svf-imgside">
+            <Tooltip label="Add more images">
+              <button type="button" ref={dropRef} className="svf-imgadd" aria-haspopup="menu" aria-expanded={pickOpen}
+                aria-label="Add more images" onClick={() => setPickOpen(o => !o)}>
+                {SVC_ICONS.plus}
+                <small>Add</small>
+              </button>
+            </Tooltip>
+          </div>
         </div>
-      )}
+      </div>
+      {picker}
 
       {showAll && createPortal((
-        <div className="svf-imgmodal-backdrop">
+        <div className="svf-imgmodal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) setShowAll(false); }}>
           <div className="svf-imgmodal" role="dialog" aria-modal="true" aria-label={label}>
             <div className="svf-imgmodal-head">
-              <span>{label} <em>({total})</em></span>
+              <span className="svf-imgmodal-ico" aria-hidden>
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="8.5" cy="8.5" r="1.5" /><polyline points="21 15 16 10 5 21" /></svg>
+              </span>
+              <div className="svf-imgmodal-titles">
+                <div className="svf-imgmodal-title">
+                  {label}
+                  <span className="svf-imgmodal-count">{total} image{total !== 1 ? 's' : ''}</span>
+                </div>
+                {mainIdx >= 0 && <div className="svf-imgmodal-sub">The first image is the main service image</div>}
+              </div>
               <button type="button" className="svf-imgmodal-close" aria-label="Close" onClick={() => setShowAll(false)}>{SVC_ICONS.x}</button>
             </div>
             <div className="svf-imgmodal-grid">
-              {items.map(it => thumb(it, true))}
+              {items.map((it, i) => tile(it, i, true))}
             </div>
           </div>
         </div>
@@ -931,67 +1131,100 @@ function ImageUpload({ label, files, multiple, hint, invalid, onChange, saved = 
 const fileSize = (n: number) =>
   n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`;
 
-function FilePick({ value, file, remote, onPick, hint, accept, invalid }: {
-  value?: string; file?: File; remote?: SavedAttachment; onPick: (f: File | null) => void; hint: string; accept?: string; invalid?: boolean;
-}) {
+function MultiFilePick({ att, invalid }: { att: AttProps; invalid?: boolean }) {
   const toast = useToast();
-  const [fetching, setFetching] = useState<'view' | 'download' | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
   const [pickOpen, setPickOpen] = useState(false);
   const btnRef = useRef<HTMLButtonElement>(null);
-  const withUrl = (action: 'view' | 'download', fn: (url: string) => void) => {
-    if (file) {
-      const url = URL.createObjectURL(file);
-      fn(url);
+  const rows = [
+    ...att.saved.map(s => ({ key: `s-${s.id}`, name: s.name, size: s.size, file: undefined as File | undefined, remote: s as SavedAttachment | undefined, remove: () => att.removeSaved(s.id) })),
+    ...att.files.map((x, k) => ({ key: `f-${k}-${x.name}`, name: x.name, size: x.size as number | undefined, file: x as File | undefined, remote: undefined as SavedAttachment | undefined, remove: () => att.removeNew(k) })),
+  ];
+  const total = rows.length;
+  const cur = rows[0];
+  const ext = cur ? extOf({ name: cur.name } as File) : '';
+
+  const withUrl = (row: typeof rows[number], mode: 'view' | 'download') => {
+    const run = (url: string) => {
+      if (mode === 'view') window.open(url, '_blank', 'noopener');
+      else {
+        const el = document.createElement('a');
+        el.href = url; el.download = row.name;
+        document.body.appendChild(el); el.click(); el.remove();
+      }
       setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    };
+    if (busy) return;
+    if (row.file) {
+      setBusy(`${row.key}:${mode}`);
+      run(URL.createObjectURL(row.file));
+      setTimeout(() => setBusy(null), 700);
       return;
     }
-    if (!remote || fetching) return;
-    setFetching(action);
-    loadServiceFile(remote.path)
-      .then(url => { fn(url); setTimeout(() => URL.revokeObjectURL(url), 60_000); })
+    if (!row.remote) return;
+    setBusy(`${row.key}:${mode}`);
+    loadServiceFile(row.remote.path)
+      .then(run)
       .catch(() => toast.error('Could not open the attachment', 'Please try again.'))
-      .finally(() => setFetching(null));
+      .finally(() => setBusy(null));
   };
-  const view = () => withUrl('view', url => window.open(url, '_blank', 'noopener'));
-  const download = () => withUrl('download', url => {
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = file?.name ?? remote?.name ?? 'attachment';
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-  });
-  const noFile = 'The original file is not available in this session';
 
+  const picker = (
+    <AttachPicker anchorRef={btnRef} open={pickOpen} onClose={() => setPickOpen(false)} accept={ATT_ACCEPT}
+      multiple={false} onFiles={att.add}
+      camera={{ title: 'Take attachment photo', subject: 'Attachment', namePrefix: 'attachment' }} />
+  );
+
+  if (!cur) {
+    return (
+      <div className={`svf-mfile${invalid ? ' is-invalid' : ''}`}>
+        <button type="button" ref={btnRef} className="svf-file-btn svf-mfile-add" aria-haspopup="menu" aria-expanded={pickOpen}
+          onClick={() => setPickOpen(o => !o)}>
+          <span className="svf-file-ico">{SVC_ICONS.upload}</span>
+          <span className="svf-file-txt">
+            <b>Click to upload</b>
+            <span>One PDF, PNG or JPG file · up to {ATT_MAX_MB} MB</span>
+          </span>
+        </button>
+        {picker}
+      </div>
+    );
+  }
+
+  const viewable = VIEWABLE_EXT.includes(ext);
   return (
-    <div className={`svf-file${invalid ? ' is-invalid' : ''}${value ? ' has-file' : ''}`}>
-      <button type="button" ref={btnRef} className="svf-file-btn" aria-haspopup="menu" aria-expanded={pickOpen} onClick={() => setPickOpen(o => !o)}
-        title={value ? 'Click to replace the file' : undefined}>
-        <span className="svf-file-ico">{SVC_ICONS.upload}</span>
-        <span className="svf-file-txt">
-          <b title={value}>{value || 'Click to upload'}</b>
-          <span>{file ? fileSize(file.size) : remote?.size ? fileSize(remote.size) : hint}</span>
-        </span>
-      </button>
-      {value && (
-        <span className="svf-file-acts">
-          <Tooltip label={file || remote ? 'View file' : noFile}>
-            <button type="button" className="svf-file-act" aria-label="View file" disabled={(!file && !remote) || !!fetching} aria-busy={fetching === 'view'} onClick={view}>
-              {fetching === 'view' ? <i className="ri-loader-4-line ri-spin svf-file-spin" aria-hidden="true" /> : SVC_ICONS.eye}
+    <div className={`svf-drop svf-drop--file${invalid ? ' is-invalid' : ''}`}>
+      <span className="svf-attth" aria-hidden="true">
+        {SVC_ICONS.clip}
+      </span>
+      <span className="svf-attinfo">
+        <b title={cur.name}>{cur.name}</b>
+        <span>{cur.size != null ? fileSize(cur.size) : ''}{cur.size != null ? ' · ' : ''}{cur.remote ? 'Saved' : 'Ready to upload'}{total > 1 ? ` · +${total - 1} more` : ''}</span>
+      </span>
+      <span className="svf-attacts">
+        {viewable && (
+          <Tooltip label="View file">
+            <button type="button" className="svf-attact" aria-label={`View ${cur.name}`} disabled={!!busy} onClick={() => withUrl(cur, 'view')}>
+              {busy === `${cur.key}:view` ? <i className="ri-loader-4-line ri-spin svf-file-spin" aria-hidden="true" /> : SVC_ICONS.eye}
             </button>
           </Tooltip>
-          <Tooltip label={file || remote ? 'Download file' : noFile}>
-            <button type="button" className="svf-file-act" aria-label="Download file" disabled={(!file && !remote) || !!fetching} aria-busy={fetching === 'download'} onClick={download}>
-              {fetching === 'download' ? <i className="ri-loader-4-line ri-spin svf-file-spin" aria-hidden="true" /> : SVC_ICONS.download}
-            </button>
-          </Tooltip>
-          <Tooltip label="Remove file">
-            <button type="button" className="svf-file-act svf-file-act--del" aria-label="Remove file" onClick={() => onPick(null)}>{SVC_ICONS.x}</button>
-          </Tooltip>
-        </span>
-      )}
-      <AttachPicker anchorRef={btnRef} open={pickOpen} onClose={() => setPickOpen(false)} accept={accept ?? ''} onFile={f => onPick(f)}
-        camera={{ title: 'Take attachment photo', subject: 'Attachment', namePrefix: 'attachment' }} />
+        )}
+        <Tooltip label="Download file">
+          <button type="button" className="svf-attact" aria-label={`Download ${cur.name}`} disabled={!!busy} onClick={() => withUrl(cur, 'download')}>
+            {busy === `${cur.key}:download` ? <i className="ri-loader-4-line ri-spin svf-file-spin" aria-hidden="true" /> : SVC_ICONS.download}
+          </button>
+        </Tooltip>
+        <Tooltip label="Replace file">
+          <button type="button" ref={btnRef} className="svf-attact" aria-label="Replace file" aria-haspopup="menu" aria-expanded={pickOpen}
+            onClick={() => setPickOpen(o => !o)}>
+            {SVC_ICONS.replace}
+          </button>
+        </Tooltip>
+        <Tooltip label="Remove file">
+          <button type="button" className="svf-attact svf-attact--del" aria-label={`Remove ${cur.name}`} onClick={cur.remove}>{SVC_ICONS.trash}</button>
+        </Tooltip>
+      </span>
+      {picker}
     </div>
   );
 }

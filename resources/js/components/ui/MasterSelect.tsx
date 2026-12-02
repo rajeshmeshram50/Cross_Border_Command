@@ -7,7 +7,8 @@ import './MasterSelect.css';
 
 type OptBadgeItem = string | { text: string; reg?: string | null };
 type OptBadgeSpec = { text: string; tone?: 'green' | 'red' | 'gray' | 'violet'; title?: string; items?: OptBadgeItem[]; reg?: string | null; lock?: boolean;
-  listOnly?: boolean };
+  listOnly?: boolean;
+  pillText?: string };
 
 const LOCK_ICON = (
   <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden style={{ flexShrink: 0 }}>
@@ -80,7 +81,7 @@ export function OptBadge({ b, staticPill, shrink, noTitle }: { b: OptBadgeSpec; 
 
   if (!interactive) {
     if (b.lock) return <span title={hint} style={{ ...style, display: 'inline-flex', alignItems: 'center', gap: 4 }}>{LOCK_ICON}{b.text}</span>;
-    return <span title={hint} style={style}>{b.text}</span>;
+    return <span title={hint} className={`master-select-badge master-select-badge--${b.tone ?? 'green'}`} style={style}>{b.text}</span>;
   }
 
   const place = () => {
@@ -178,7 +179,6 @@ export function MasterSelect({
   onDisabledClick?: (opt: { value: string; label: string; disabledReason?: string }) => void;
   menuClassName?: string;
   fitWidth?: boolean;
-  /* Where a long option's full-name tooltip opens; 'top' (centred) unless a screen asks otherwise. */
   optionTipPosition?: 'top' | 'right' | 'bottom' | 'left';
 }) {
   const [internal, setInternal] = useState<string>(defaultValue ?? '');
@@ -247,6 +247,19 @@ export function MasterSelect({
     setPaging(true);
     window.setTimeout(() => { setShown((n) => n + OPTION_PAGE); setPaging(false); }, 180);
   };
+  const menuUid = useRef(`ms${Math.random().toString(36).slice(2, 9)}`).current;
+  const [truncated, setTruncated] = useState<ReadonlySet<string>>(() => new Set());
+  useEffect(() => {
+    if (!open) return;
+    const raf = requestAnimationFrame(() => {
+      const next = new Set<string>();
+      document.querySelectorAll<HTMLElement>(`[data-ms-menu="${menuUid}"] [data-ms-label]`).forEach(el => {
+        if (el.scrollWidth > el.clientWidth + 1) next.add(el.dataset.msLabel ?? '');
+      });
+      setTruncated(prev => (prev.size === next.size && [...next].every(v => prev.has(v)) ? prev : next));
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [open, search, visible.length, menuUid]);
   const badgesOf = (o: { badge?: OptBadgeSpec; badges?: OptBadgeSpec[] }): OptBadgeSpec[] =>
     [...(o.badges ?? []), ...(o.badge ? [o.badge] : [])];
   const handlePick = (val: string) => {
@@ -273,7 +286,7 @@ export function MasterSelect({
               <span className="master-select-value">
                 {selected.code && <span className="master-select-code">{selected.code}</span>}
                 <span className="master-select-value-text">{selected.code ? selected.label : (selected.selectedLabel ?? selected.label)}</span>
-                {!listBadgesOnly && badgesOf(selected).filter((b) => !b.listOnly).map((b, i) => <OptBadge key={i} b={b} staticPill />)}
+                {!listBadgesOnly && badgesOf(selected).filter((b) => !b.listOnly).map((b, i) => <OptBadge key={i} b={b.pillText ? { ...b, text: b.pillText, title: b.title ?? b.text } : b} staticPill />)}
               </span>
             </Tooltip>
           ) : currentValue && currentValueLabel ? (
@@ -297,6 +310,7 @@ export function MasterSelect({
         </DropdownToggle>
         <DropdownMenu
           className={`master-select-menu${menuClassName ? ` ${menuClassName}` : ''}`}
+          data-ms-menu={menuUid}
           container="body"
           strategy="fixed"
           modifiers={[
@@ -368,14 +382,14 @@ export function MasterSelect({
                   >
                     <Tooltip
                       label={opt.disabled ? (opt.disabledReason ?? opt.fullLabel ?? opt.label) : (opt.fullLabel ?? opt.label)}
-                      disabled={!opt.disabled && drawsWhole(opt)}
+                      disabled={!opt.disabled && drawsWhole(opt) && !truncated.has(opt.value)}
                       position={optionTipPosition}
                     >
                       {(opt.badge || opt.badges?.length) ? (
                         <span style={{ display: 'inline-flex', alignItems: 'center', width: '100%' }}>
                           {opt.code && <span className="master-select-code">{opt.code}</span>}
-                          <span style={{ flex: '1 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{opt.label}</span>
-                          <span style={fitWidth
+                          <span data-ms-label={opt.value} style={{ flex: '1 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{opt.label}</span>
+                          <span style={fitWidth || badgesOf(opt).length === 1
                             ? { marginLeft: 8, display: 'inline-flex', alignItems: 'center', flex: '0 0 auto' }
                             : { marginLeft: 8, display: 'inline-flex', alignItems: 'center', flex: '0 1 auto', minWidth: 0, maxWidth: '55%', overflow: 'hidden' }}>
                             {badgesOf(opt).map((b, i, all) => <OptBadge key={i} b={b} shrink={!fitWidth && all.length > 1} noTitle={opt.disabled || !drawsWhole(opt)} />)}
@@ -384,7 +398,7 @@ export function MasterSelect({
                       ) : (
                         <span style={{ display: 'flex', alignItems: 'center', minWidth: 0 }}>
                           {opt.code && <span className="master-select-code">{opt.code}</span>}
-                          <span style={{ flex: '1 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{opt.label}</span>
+                          <span data-ms-label={opt.value} style={{ flex: '1 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{opt.label}</span>
                         </span>
                       )}
                     </Tooltip>

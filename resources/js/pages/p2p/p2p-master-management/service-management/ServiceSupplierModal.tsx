@@ -180,6 +180,8 @@ export function SupplierMapPanel({
   const rateOf = (c: string) => currencies.find(x => x.code === c)?.rate ?? 0;
   const [fx, setFx] = useState('');
   const [errors, setErrors] = useState<{ supplier?: string; price?: string; fx?: string }>({});
+  const [editIdx, setEditIdx] = useState<number | null>(null);
+  const editRow = editIdx != null ? suppliers[editIdx] ?? null : null;
 
   const [addScope, setAddScope] = useState<SupplierScope | null>(null);
   const [editVendorId, setEditVendorId] = useState<number | null>(null);
@@ -189,12 +191,12 @@ export function SupplierMapPanel({
   }, [addScope, editVendorId]);
 
   const mappedDom = useMemo(
-    () => new Set(suppliers.filter(s => !isIntl(s)).map(s => formatSupplierCode(s.code))),
-    [suppliers],
+    () => new Set(suppliers.filter((s, k) => !isIntl(s) && k !== editIdx).map(s => formatSupplierCode(s.code))),
+    [suppliers, editIdx],
   );
   const mappedIntl = useMemo(
-    () => new Set(suppliers.filter(isIntl).map(s => formatSupplierCode(s.code))),
-    [suppliers],
+    () => new Set(suppliers.filter((s, k) => isIntl(s) && k !== editIdx).map(s => formatSupplierCode(s.code))),
+    [suppliers, editIdx],
   );
   const domPool = useMemo(
     () => vendors.filter(v => v.origin === 'domestic' && v.code && !mappedDom.has(formatSupplierCode(v.code))),
@@ -209,10 +211,18 @@ export function SupplierMapPanel({
     value: v.code,
     label: `${formatSupplierCode(v.code)}: ${v.name}${withCountry ? ` · ${v.country}` : ''}`,
   });
-  const pickOpts = intl ? intlPool.map(v => toOpt(v, true)) : domPool.map(v => toOpt(v, false));
-
-  const domSel = !intl ? domPool.find(v => v.code === selCode) ?? null : null;
-  const intlSel = intl ? intlPool.find(v => v.code === selCode) ?? null : null;
+  const fromRow: VendorOpt | null = editRow ? {
+    id: editRow.vendorId ?? '', code: editRow.code, name: editRow.name, type: editRow.type,
+    state: intl ? '' : editRow.state, contact: editRow.contact, origin,
+    country: editRow.country ?? (intl ? '' : 'India'), city: intl ? editRow.state : '',
+    gstStateCode: editRow.gstStateCode ?? '', currency: editRow.currency ?? 'INR',
+    serviceType: null, classification: null,
+  } : null;
+  const domSel = !intl ? domPool.find(v => v.code === selCode) ?? (editRow ? fromRow : null) : null;
+  const intlSel = intl ? intlPool.find(v => v.code === selCode) ?? (editRow ? fromRow : null) : null;
+  const pickOpts = editRow
+    ? (fromRow ? [toOpt((intl ? intlSel : domSel) ?? fromRow, intl)] : [])
+    : intl ? intlPool.map(v => toOpt(v, true)) : domPool.map(v => toOpt(v, false));
   const selVendor = domSel ?? intlSel;
   const editableId = selVendor && /^\d+$/.test(selVendor.id) ? Number(selVendor.id) : null;
 
@@ -240,9 +250,22 @@ export function SupplierMapPanel({
   const resetForm = () => {
     setSelCode(''); setPrice(''); setGst(gstDefault); setCurrency(currencies[0]?.code ?? 'USD'); setFx(currencies[0] ? String(currencies[0].rate) : ''); setErrors({});
   };
-  const openChooser = () => { resetForm(); setStep('choose'); };
-  const pickOrigin = (o: SupplierOrigin) => { resetForm(); setOrigin(o); setStep('form'); };
-  const close = () => setStep('closed');
+  const openChooser = () => { resetForm(); setEditIdx(null); setStep('choose'); };
+  const pickOrigin = (o: SupplierOrigin) => { resetForm(); setEditIdx(null); setOrigin(o); setStep('form'); };
+  const close = () => { setStep('closed'); setEditIdx(null); };
+  const openEdit = (i: number) => {
+    const s = suppliers[i];
+    if (!s) return;
+    const foreign = isIntl(s);
+    setErrors({});
+    setEditIdx(i);
+    setOrigin(foreign ? 'international' : 'domestic');
+    setSelCode(s.code);
+    setPrice(String(s.price));
+    setGst(String(s.gst ?? gstDefault));
+    if (foreign) { setCurrency(s.currency ?? 'USD'); setFx(s.fx != null ? String(s.fx) : ''); }
+    setStep('form');
+  };
 
   const changeCurrency = (c: string) => {
     setCurrency(c);
@@ -275,11 +298,15 @@ export function SupplierMapPanel({
       return;
     }
 
-    onChange([...suppliers, row]);
-    toast.success(
-      'Supplier mapped',
-      `${row.name} mapped as ${intl ? 'International' : 'Domestic'} supplier · ${intl ? fmtCurrency(row.currency!, row.price) : money(row.total)}`,
-    );
+    const amount = intl ? fmtCurrency(row.currency!, row.price) : money(row.total);
+    if (editIdx != null) {
+      const prev = suppliers[editIdx];
+      onChange(suppliers.map((s, k) => (k === editIdx ? { ...row, mapId: prev?.mapId } : s)));
+      toast.success('Supplier updated', `${row.name} · ${amount}`);
+    } else {
+      onChange([...suppliers, row]);
+      toast.success('Supplier mapped', `${row.name} mapped as ${intl ? 'International' : 'Domestic'} supplier · ${amount}`);
+    }
     close();
   };
 
@@ -323,9 +350,9 @@ export function SupplierMapPanel({
             <table className="svs-table">
               <thead>
                 <tr>
-                  <th>Sr. No</th><th className="is-l">Supplier</th><th className="is-l">Supplier Type</th><th>Supplier Origin</th>
+                  <th>Sr. No</th><th className="is-l">Supplier</th><th>Supplier Origin</th>
                   <th className="is-l">State / Country</th><th className="is-l">Contact Person</th><th className="is-r">Price</th>
-                  <th>GST (%)</th><th className="is-r">GST Value</th><th className="is-r">Total Service Cost</th><th>Action</th>
+                  <th>GST (%)</th><th className="is-r">GST Value</th><th className="is-r">Total Cost</th><th>Action</th>
                 </tr>
               </thead>
               <tbody>
@@ -341,7 +368,6 @@ export function SupplierMapPanel({
                           <em>{formatSupplierCode(s.code)}</em>
                         </span>
                       </td>
-                      <td className="is-l">{s.type && s.type !== '—' ? <span className="svs-pill">{s.type}</span> : <span className="svms-dash">—</span>}</td>
                       <td>
                         <span className={`svms-org svms-org--${foreign ? 'intl' : 'dom'}`}>
                           {foreign ? GLOBE : FLAG}{foreign ? 'International' : 'Domestic'}
@@ -375,11 +401,18 @@ export function SupplierMapPanel({
                         ) : <b className="svs-total">{money(s.total)}</b>}
                       </td>
                       <td>
+                        <span className="svs-acts">
+                        <Tooltip label="Edit price">
+                          <button type="button" className="svs-edit" aria-label={`Edit ${s.name}`} onClick={() => openEdit(i)}>
+                            {SVC_ICONS.edit}
+                          </button>
+                        </Tooltip>
                         <Tooltip label="Unmap supplier">
                           <button type="button" className="svs-del" aria-label={`Unmap ${s.name}`} onClick={() => { void remove(i); }}>
                             {SVC_ICONS.trash}
                           </button>
                         </Tooltip>
+                        </span>
                       </td>
                     </tr>
                   );
@@ -431,7 +464,7 @@ export function SupplierMapPanel({
               <div className="svms-hd__ico">{SVC_ICONS.mapUser}</div>
               <div className="svms-hd__txt">
                 <div className="svms-hd__t">
-                  Map Supplier
+                  {editRow ? 'Edit Supplier' : 'Map Supplier'}
                   <span className={`svms-hd__tag svms-hd__tag--${intl ? 'intl' : 'dom'}`}>{intl ? GLOBE : FLAG}{intl ? 'International' : 'Domestic'}</span>
                 </div>
                 <div className="svms-hd__s">
@@ -447,7 +480,7 @@ export function SupplierMapPanel({
               <div className="svms-subhd">{intl ? GLOBE : FLAG}Supplier Details</div>
               <div className="svms-grid">
                 <SvmsField label="Supplier Name" required error={errors.supplier}
-                  extra={(
+                  extra={editRow ? undefined : (
                     <Tooltip label={`Add a new ${intl ? 'international' : 'domestic'} supplier`}>
                       <button type="button" className="svms-mini" aria-label="Add a new supplier" onClick={() => setAddScope(origin)}>{SVC_ICONS.plus}</button>
                     </Tooltip>
@@ -456,6 +489,7 @@ export function SupplierMapPanel({
                   <div className="svms-select is-key">
                     <MasterSelect
                       menuClassName="svf-select-menu"
+                      disabled={!!editRow}
                       value={selCode}
                       options={pickOpts}
                       placeholder="Select Supplier Name"
@@ -582,13 +616,15 @@ export function SupplierMapPanel({
             </div>
 
             <div className="svms-ft">
-              <button type="button" className="svx-btn svx-btn--ghost svms-back" onClick={() => setStep('choose')}>
-                <span className="svms-back__chev">{SVC_ICONS.chevron}</span> Back
-              </button>
+              {!editRow && (
+                <button type="button" className="svx-btn svx-btn--ghost svms-back" onClick={() => setStep('choose')}>
+                  <span className="svms-back__chev">{SVC_ICONS.chevron}</span> Back
+                </button>
+              )}
               <span className="svms-ft__sp" />
               <button type="button" className="svx-btn svx-btn--ghost" onClick={close}>Cancel</button>
               <button type="button" className="svx-btn svx-btn--primary" onClick={saveDraft}>
-                {SVC_ICONS.check} Save
+                {SVC_ICONS.check} {editRow ? 'Update' : 'Save'}
               </button>
             </div>
           </div>
