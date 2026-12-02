@@ -15,6 +15,7 @@ import { SegmentModal, type SegmentForm } from '../../../clm/compliance/ClmSegme
 import { CLM_CSS } from '../../../clm/shared/clmShared';
 import { readProductMasterBundle,  writeProductMasterBundle,} from './productBundleCache';
 import { COLD_CHAIN_PRESETS } from './coldChain';
+import { SVC_ICONS } from '../service-management/serviceIcons';
 import { bustAllMasterBundles } from '../../../../utils/bustMasterBundles';
 import { formatProductCode } from '../../../../utils/formatProductCode';
 import type { SupplierScope } from '../supplier-management/SupplierScopeGate';
@@ -584,7 +585,6 @@ export default function AddProductModal(props: {
     }
     if (rest.length) setSecondaryImageFiles(prev => [...prev, ...rest]);
     clearFieldError('primaryImage');
-    clearFieldError('secondaryImage');
   };
   const removeImage = (i: number) => {
     if (primaryPreview && i === 0) clearPrimary();
@@ -1186,9 +1186,8 @@ export default function AddProductModal(props: {
     if (!shelf.exp && (shelf.best || shelf.scrap || shelf.alert)) errs.shelf = 'Enter Expires After first — Best Before, Scrap Alert and Send Alert are counted back from it';
     else if ((['best', 'scrap', 'alert'] as const).some(k => shelfBad(k))) errs.shelf = 'Best Before, Scrap Alert and Send Alert must be less than Expires After';
     const hasPrimary = !!primaryImageFile || !!primaryImagePath;
-    const hasSecondary = secondaryImageFiles.length > 0 || secondaryImagePaths.length > 0;
-    if (!hasPrimary)   errs.primaryImage   = 'Primary image is required';
-    if (!hasSecondary) errs.secondaryImage = 'At least one secondary image is required';
+    // One image is enough (same as the API) — it becomes the main image; more are optional.
+    if (!hasPrimary) errs.primaryImage = 'Primary image is required';
     if (Object.keys(errs).length) {
       setFieldErrors(errs);
       focusFirstError();
@@ -1656,9 +1655,7 @@ export default function AddProductModal(props: {
                     <UploadDropzone
                       label="Product Images"
                       required
-                      error={fieldErrors.primaryImage
-                        ? 'Add at least 2 product images — the first one is the main image'
-                        : fieldErrors.secondaryImage ? 'Add at least one more image — the first one is the main image' : undefined}
+                      error={fieldErrors.primaryImage ? 'Add at least one product image — the first one is the main image' : undefined}
                       hint="Click to upload"
                       sub="PNG or JPG · you can add multiple images · the first one is the main image"
                       multiple
@@ -1675,6 +1672,7 @@ export default function AddProductModal(props: {
                       multiple={false}
                       fileMode
                       fileName={attachmentName}
+                      fileMeta={prodAttachmentFile ? `${fileSize(prodAttachmentFile.size)} · Ready to upload` : 'Saved'}
                       accept=".pdf,.doc,.docx,.png,.jpg,.jpeg,.gif,.webp,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,image/png,image/jpeg,image/gif,image/webp"
                       preview={attachmentPreview ? [attachmentPreview] : []}
                       onPick={onAttachmentUpload}
@@ -1771,12 +1769,13 @@ export default function AddProductModal(props: {
                             error={fieldErrors.coldChainTemp}
                             labelExtra={
                               <span className="apm-temp-presets">
+                                {/* Reference badges only (not buttons): the standard ranges; the one matching
+                                    the typed Min / Max is highlighted. Faded while Cold Chain is off. */}
                                 {COLD_CHAIN_PRESETS.map(pr => (
-                                  <button key={pr.label} type="button" disabled={coldChain !== 'Yes'}
-                                    className={`apm-temp-chip${coldChain === 'Yes' && coldChainMin === String(pr.min) && coldChainMax === String(pr.max) ? ' is-on' : ''}`}
-                                    onClick={() => { setColdChainMin(String(pr.min)); setColdChainMax(String(pr.max)); clearFieldError('coldChainTemp'); }}>
+                                  <span key={pr.label}
+                                    className={`apm-temp-chip${coldChain !== 'Yes' ? ' is-off' : ''}${coldChain === 'Yes' && coldChainMin === String(pr.min) && coldChainMax === String(pr.max) ? ' is-on' : ''}`}>
                                     <b>{pr.label}</b> {pr.min}…{pr.max}°C
-                                  </button>
+                                  </span>
                                 ))}
                               </span>
                             }
@@ -2866,6 +2865,9 @@ function SelectInput(props: {
   );
 }
 
+const fileSize = (n: number) =>
+  n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`;
+
 function UploadDropzone(props: {
   label: string;
   required?: boolean;
@@ -2878,6 +2880,8 @@ function UploadDropzone(props: {
   onMakeMain?: (index: number) => void;
   fileMode?: boolean;
   fileName?: string;
+  /** File mode: the line under the name — "53.1 KB · Ready to upload" or "Saved". */
+  fileMeta?: string;
   accept?: string;
   error?: string;
   sub?: string;
@@ -2895,6 +2899,17 @@ function UploadDropzone(props: {
   const hasFile = !!props.fileMode && total > 0;
   // Images already in the box (with an Add tile): only that tile opens the upload menu.
   const imgRow = total > 0 && !props.fileMode && props.multiple;
+  // Same as the Service form: a star in the image's top-left corner (shown on hover) makes it the main image.
+  const starBtn = (i: number) => props.onMakeMain && !(props.mainFirst && i === 0) && (
+    <Tooltip label="Set as main image">
+      <button type="button" className="apm-th-star" aria-label="Set as main image"
+        onClick={(e) => { e.preventDefault(); e.stopPropagation(); props.onMakeMain!(i); }}>
+        <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" aria-hidden="true">
+          <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
+        </svg>
+      </button>
+    </Tooltip>
+  );
   const openKeys = (e: KeyboardEvent<HTMLElement>) => {
     if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); setPickOpen(o => !o); }
   };
@@ -2917,17 +2932,14 @@ function UploadDropzone(props: {
           {...(!imgRow ? { role: 'button', tabIndex: 0, 'aria-haspopup': 'menu' as const, 'aria-expanded': pickOpen, onClick: () => setPickOpen(o => !o), onKeyDown: openKeys } : {})}
           className={`apm-dropzone${total > 0 && !props.fileMode ? ' has-imgs' : ''}`}>
           {total > 0 && !props.fileMode ? (
-            /* Reference: uploaded images sit INSIDE the box — thumbnails, an Add tile and a count. */
+            /* Same as the Service form: thumbnails on the left, the Add tile on the right behind a dashed divider. */
             <div className="apm-thumbs">
+              <div className="apm-thumbs-track">
               {visible.map((src, i) => (
-                <span
-                  key={i}
-                  className={`apm-th${props.mainFirst && i === 0 ? ' is-main' : ''}${props.onMakeMain && !(props.mainFirst && i === 0) ? ' can-main' : ''}`}
-                  title={props.onMakeMain && !(props.mainFirst && i === 0) ? 'Set as main image' : undefined}
-                  onClick={props.onMakeMain && !(props.mainFirst && i === 0) ? (e) => { e.preventDefault(); e.stopPropagation(); props.onMakeMain!(i); } : undefined}
-                >
+                <span key={i} className={`apm-th${props.mainFirst && i === 0 ? ' is-main' : ''}`}>
                   <img src={src} alt="" />
                   {props.mainFirst && i === 0 && <em>Main</em>}
+                  {starBtn(i)}
                   <button type="button" className="apm-th-x" title="Remove image" aria-label="Remove image"
                     onClick={(e) => { e.preventDefault(); e.stopPropagation(); props.onRemove(i); }}>
                     <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
@@ -2941,14 +2953,16 @@ function UploadDropzone(props: {
                   <span className="apm-upload-more-badge">+{total - (MAX_VISIBLE - 1)}</span>
                 </button>
               )}
+              </div>
               {props.multiple && (
-                <span className="apm-th-add" title="Add more images" role="button" tabIndex={0} aria-haspopup="menu" aria-expanded={pickOpen}
-                  onClick={(e) => { e.stopPropagation(); setPickOpen(o => !o); }} onKeyDown={openKeys}>
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
-                  <small>Add</small>
-                </span>
+                <div className="apm-thumbs-side">
+                  <span className="apm-th-add" title="Add more images" role="button" tabIndex={0} aria-haspopup="menu" aria-expanded={pickOpen}
+                    onClick={(e) => { e.stopPropagation(); setPickOpen(o => !o); }} onKeyDown={openKeys}>
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
+                    <small>Add</small>
+                  </span>
+                </div>
               )}
-              <span className="apm-th-count">{total} image{total !== 1 ? 's' : ''}</span>
             </div>
           ) : (
             <>
@@ -2968,36 +2982,26 @@ function UploadDropzone(props: {
         </div>
       )}
       {hasFile && (
-        /* Reference: the uploaded file sits in the same teal box (click it to replace),
-           with small View / Remove actions on the right. */
+        /* Same as the Service form: paperclip tile, name + size/status, then View / Download /
+           Replace / Remove behind a dashed divider. */
         <div ref={boxRef} className="apm-dropzone is-file">
-          <div className="apm-dropzone-hit" role="button" tabIndex={0} aria-haspopup="menu" aria-expanded={pickOpen}
-            onClick={() => setPickOpen(o => !o)} onKeyDown={openKeys}>
-            <span className="apm-dropzone-ico">
-              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /></svg>
-            </span>
-            <Tooltip label={props.fileName || 'Attachment'}>
-              <span className="apm-dropzone-txt">
-                <b>{props.fileName || 'Attachment'}</b>
-                <small>{props.sub ? `${props.sub} · click to replace` : 'Click to replace'}</small>
-              </span>
-            </Tooltip>
-          </div>
+          <span className="apm-file-th" aria-hidden="true">{SVC_ICONS.clip}</span>
+          <span className="apm-file-info">
+            <Tooltip label={props.fileName || 'Attachment'}><b>{props.fileName || 'Attachment'}</b></Tooltip>
+            {props.fileMeta && <span>{props.fileMeta}</span>}
+          </span>
           <div className="apm-file-acts">
-            <Tooltip label="View this attachment">
-              <a className="apm-file-act" href={props.preview[0]} target="_blank" rel="noopener noreferrer" aria-label="View attachment">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z" /><circle cx="12" cy="12" r="3" /></svg>
-              </a>
+            <Tooltip label="View file">
+              <a className="apm-file-act" href={props.preview[0]} target="_blank" rel="noopener noreferrer" aria-label="View file">{SVC_ICONS.eye}</a>
             </Tooltip>
-            <Tooltip label="Replace with another file">
-              <button type="button" className="apm-file-act" aria-label="Replace attachment" aria-haspopup="menu" onClick={() => setPickOpen(o => !o)}>
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><polyline points="23 4 23 10 17 10" /><polyline points="1 20 1 14 7 14" /><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" /></svg>
-              </button>
+            <Tooltip label="Download file">
+              <a className="apm-file-act" href={props.preview[0]} download={props.fileName || true} aria-label="Download file">{SVC_ICONS.download}</a>
             </Tooltip>
-            <Tooltip label="Remove this attachment">
-              <button type="button" className="apm-file-act apm-file-act--del" aria-label="Remove attachment" onClick={() => props.onRemove(0)}>
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><polyline points="3 6 5 6 21 6" /><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" /></svg>
-              </button>
+            <Tooltip label="Replace file">
+              <button type="button" className="apm-file-act" aria-label="Replace file" aria-haspopup="menu" aria-expanded={pickOpen} onClick={() => setPickOpen(o => !o)}>{SVC_ICONS.replace}</button>
+            </Tooltip>
+            <Tooltip label="Remove file">
+              <button type="button" className="apm-file-act apm-file-act--del" aria-label="Remove file" onClick={() => props.onRemove(0)}>{SVC_ICONS.trash}</button>
             </Tooltip>
           </div>
         </div>
@@ -3022,14 +3026,10 @@ function UploadDropzone(props: {
             </div>
             <div className="apm-imgmodal-grid">
               {props.preview.map((src, i) => (
-                <div
-                  key={i}
-                  className={`apm-imgmodal-chip${props.mainFirst && i === 0 ? ' is-main' : ''}${props.onMakeMain && !(props.mainFirst && i === 0) ? ' can-main' : ''}`}
-                  title={props.onMakeMain && !(props.mainFirst && i === 0) ? 'Set as main image' : undefined}
-                  onClick={props.onMakeMain && !(props.mainFirst && i === 0) ? () => props.onMakeMain!(i) : undefined}
-                >
+                <div key={i} className={`apm-imgmodal-chip${props.mainFirst && i === 0 ? ' is-main' : ''}`}>
                   <img src={src} alt="" />
                   {props.mainFirst && i === 0 && <em>Main</em>}
+                  {starBtn(i)}
                   <button type="button" className="apm-th-x" title="Remove image" aria-label="Remove image"
                     onClick={(e) => { e.preventDefault(); e.stopPropagation(); props.onRemove(i); }}>
                     <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
