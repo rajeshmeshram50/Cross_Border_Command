@@ -47,12 +47,20 @@ class OnboardingController extends Controller
 
         $data['invitee_email'] = mb_strtolower(trim($data['invitee_email']));
 
-        $existingUser = User::whereRaw('LOWER(email) = ?', [$data['invitee_email']])
-            ->where('client_id', $clientId)
-            ->whereNull('deleted_at')->first();
+        // Emails are unique per branch: only an account in the invite's branch (or an
+        // organisation-level one) blocks the invite.
+        $existingUserQ = User::whereRaw('LOWER(email) = ?', [$data['invitee_email']])
+            ->whereNull('deleted_at');
+        \App\Support\EmailGuard::applyBucket(
+            $existingUserQ->getQuery(),
+            'users',
+            $clientId === null ? null : (int) $clientId,
+            $branchId === null ? null : (int) $branchId,
+        );
+        $existingUser = $existingUserQ->first();
         if ($existingUser) {
             throw ValidationException::withMessages([
-                'invitee_email' => ['This email already has an account in this organization. Use the regular Add Employee flow instead.'],
+                'invitee_email' => ['This email already has an account in this branch. Use the regular Add Employee flow instead.'],
             ]);
         }
 
@@ -272,7 +280,7 @@ class OnboardingController extends Controller
         } catch (QueryException $e) {
             if ($e->getCode() === '23505') {
                 throw ValidationException::withMessages([
-                    'email' => ['This email already has an account in this organization. Each email can be used only once per organization.'],
+                    'email' => ['This email already has an account in this branch. Each email can be used only once per branch.'],
                 ]);
             }
             throw $e;

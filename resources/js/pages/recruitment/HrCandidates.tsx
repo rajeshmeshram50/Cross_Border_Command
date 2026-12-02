@@ -107,7 +107,9 @@ const PER_PAGE_KEY = 'cbc.candidates.perPage';
  * as a server error on save, which is the same thing as no validation from the
  * user's side. Dots are now separators between segments, so they cannot lead,
  * trail, or double up. (QA #60) */
-const EMAIL_RE = /^[A-Za-z0-9_%+-]+(?:\.[A-Za-z0-9_%+-]+)*@[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)*\.[A-Za-z]{2,}$/;
+// Leading (?=…) requires at least one letter/number before @, so all-symbol
+// locals like "-----@gmail.com" are rejected (QA #79).
+const EMAIL_RE = /^(?=[^@]*[A-Za-z0-9])[A-Za-z0-9_%+-]+(?:\.[A-Za-z0-9_%+-]+)*@[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)*\.[A-Za-z]{2,}$/;
 
 function isValidEmail(raw: string): boolean {
   const v = raw.trim();

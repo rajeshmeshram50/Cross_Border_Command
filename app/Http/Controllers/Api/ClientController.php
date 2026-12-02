@@ -331,7 +331,8 @@ class ClientController extends Controller
             'email' => [
                 'required', 'email', 'max:255',
                 Rule::unique('clients', 'email')->ignore($client->id)->whereNull('deleted_at'),
-                new \App\Rules\UniqueSystemEmail('person', $client->id),
+                // Organisation contact address: free across this organisation; its own admin may share it.
+                new \App\Rules\UniqueSystemEmail('person', $client->id, 'users', $adminUser?->id),
             ],
             'phone' => [
                 'nullable', 'string', 'max:20',
@@ -368,7 +369,9 @@ class ClientController extends Controller
             'profile_photo' => 'nullable|image|mimes:jpg,jpeg,png|max:2048',
             'notes' => 'nullable|string',
             'admin_name' => 'nullable|string|max:255',
-            'admin_email' => ['nullable', 'email', Rule::unique('users', 'email')->ignore($adminUser?->id)->whereNull('deleted_at')],
+            // The client admin is an organisation-level account (no branch), so its
+            // address must be free across this whole organisation — other organisations don't matter.
+            'admin_email' => ['nullable', 'email', new \App\Rules\UniqueSystemEmail('login', $client->id, 'users', $adminUser?->id)],
             'admin_phone' => [
                 'nullable', 'string', 'max:20',
                 Rule::unique('users', 'phone')->ignore($adminUser?->id)->whereNull('deleted_at'),

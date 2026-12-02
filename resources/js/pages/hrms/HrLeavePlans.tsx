@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useState, useCallback, useRef, type CSSProperties } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Col, Row, Modal, ModalBody, Dropdown, DropdownToggle, DropdownMenu, DropdownItem } from 'reactstrap';
+import { Col, Row, Modal, ModalBody } from 'reactstrap';
 import { MasterFormStyles, MasterSelect } from '../master/masterFormKit';
 import '../../../css/recruitment.css';
 import '../../../css/leave.css';
@@ -270,8 +270,8 @@ const PLAN_NAME_MAX = 30;
  * interns" should not become "Sick Leave For Interns" either. */
 const capFirst = (s: string) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
 
-const PlanName = ({ name, className }: { name: string; className?: string }) => (
-  <TruncText text={capFirst(name)} max={PLAN_NAME_MAX} className={className} />
+const PlanName = ({ name, className, max = PLAN_NAME_MAX }: { name: string; className?: string; max?: number }) => (
+  <TruncText text={capFirst(name)} max={max} className={className} />
 );
 
 const ACCENTS = ['#7c5cfc', '#0ab39c', '#f7b84b', '#f06548', '#0ea5e9', '#e83e8c', '#0c63b0', '#22c55e'];
@@ -435,7 +435,6 @@ export default function HrLeavePlans() {
   // entry it would wipe the config the user is mid-way through editing, causing
   // an intermittent "glitch" where the setup form reset itself (bug #71).
   const activeSetupKeyRef = useRef<string | null>(null);
-  const [planMenuOpen, setPlanMenuOpen] = useState(false);
   const [showAddType, setShowAddType] = useState(false);
   const [editingTypeId, setEditingTypeId] = useState<string | null>(null);
   const [viewingTypeId, setViewingTypeId] = useState<string | null>(null);
@@ -661,17 +660,18 @@ export default function HrLeavePlans() {
       console.error('[HrLeavePlans] make-default failed', err);
     } finally {
       setActionBusy(null);
-      setPlanMenuOpen(false);
     }
   };
 
   const onDeletePlan = async () => {
     if (!activePlanId) return;
-    setPlanMenuOpen(false);
     const plan = plans.find(p => p.id === activePlanId);
+    const planName = plan?.name || 'this plan';
+    // Cap + wrap: a long unspaced name used to overflow the dialog.
+    const shownName = planName.length > 80 ? `${planName.slice(0, 80)}…` : planName;
     const ok = await confirmDialog({
       title: 'Delete leave plan?',
-      message: <>Delete <strong>{plan?.name || 'this plan'}</strong>? This cannot be undone.</>,
+      message: <>Delete <strong style={{ overflowWrap: 'anywhere', wordBreak: 'break-word' }}>{shownName}</strong>? This cannot be undone.</>,
       tone: 'danger',
       confirmLabel: 'Delete',
       cancelLabel: 'Cancel',
@@ -706,7 +706,6 @@ export default function HrLeavePlans() {
       console.error('[HrLeavePlans] clone failed', err);
     } finally {
       setActionBusy(null);
-      setPlanMenuOpen(false);
     }
   };
 
@@ -714,7 +713,6 @@ export default function HrLeavePlans() {
     if (!activePlanId) return;
     setEditingPlanId(activePlanId);
     setShowAddPlan(true);
-    setPlanMenuOpen(false);
   };
 
   const onClosePlanModal = () => {
@@ -957,7 +955,7 @@ export default function HrLeavePlans() {
                       <div className="lp-main-head">
                         <div className="min-w-0">
                           <h5 className="fw-bold mb-1 d-flex align-items-center gap-2 lp-main-title">
-                            <PlanName name={activePlan.name} />
+                            <PlanName name={activePlan.name} max={120} />
                             {activePlan.inactive && (
                               <span className="lp-inactive-pill lp-inactive-pill--lg" title="This plan is marked Inactive in the Leave Plan master">
                                 <i className="ri-forbid-2-line" /> Inactive
@@ -979,33 +977,36 @@ export default function HrLeavePlans() {
                           </div>
                         </div>
                         {(canEdit || canDelete || canAdd) && (
-                        <Dropdown isOpen={planMenuOpen} toggle={() => setPlanMenuOpen(o => !o)}>
-                          <DropdownToggle tag="button" type="button" className="lp-icon-btn" aria-label="More options">
-                            <i className="ri-more-2-fill" />
-                          </DropdownToggle>
-                          <DropdownMenu end className="lp-plan-menu">
-                            {canEdit && !activePlanLocked && (
-                            <DropdownItem onClick={onEditPlan}>
-                              <i className="ri-pencil-line me-2" />Edit
-                            </DropdownItem>
-                            )}
-                            {canDelete && (
-                            <DropdownItem onClick={onDeletePlan} disabled={activePlan.isDefault}>
-                              <i className="ri-delete-bin-line me-2" />Delete Plan
-                            </DropdownItem>
-                            )}
-                            {canEdit && (
-                            <DropdownItem onClick={onMakeDefault} disabled={activePlan.isDefault}>
-                              <i className="ri-star-line me-2" />Make as Default
-                            </DropdownItem>
-                            )}
-                            {canAdd && (
-                            <DropdownItem onClick={onClonePlan}>
-                              <i className="ri-file-copy-line me-2" />Clone Leave Plan
-                            </DropdownItem>
-                            )}
-                          </DropdownMenu>
-                        </Dropdown>
+                        <div className="hr-acts justify-content-end">
+                          {canEdit && !activePlanLocked && (
+                            <Tooltip label="Edit plan">
+                              <button type="button" className="hr-act hr-act--edit" aria-label="Edit plan" onClick={onEditPlan}>
+                                <ActionIcon icon="edit-pencil" />
+                              </button>
+                            </Tooltip>
+                          )}
+                          {canEdit && (
+                            <Tooltip label={activePlan.isDefault ? 'Already the default plan' : 'Make as default'}>
+                              <button type="button" className="hr-act" aria-label="Make as default" onClick={onMakeDefault} disabled={activePlan.isDefault}>
+                                <i className={activePlan.isDefault ? 'ri-pushpin-fill' : 'ri-pushpin-line'} />
+                              </button>
+                            </Tooltip>
+                          )}
+                          {canAdd && (
+                            <Tooltip label="Clone plan">
+                              <button type="button" className="hr-act" aria-label="Clone plan" onClick={onClonePlan}>
+                                <i className="ri-file-copy-line" />
+                              </button>
+                            </Tooltip>
+                          )}
+                          {canDelete && (
+                            <Tooltip label={activePlan.isDefault ? "Default plan can't be deleted" : (activePlan.employees?.length ?? 0) > 0 ? "Employees are assigned — can't delete this plan" : 'Delete plan'}>
+                              <button type="button" className="hr-act" aria-label="Delete plan" onClick={onDeletePlan} disabled={activePlan.isDefault || (activePlan.employees?.length ?? 0) > 0}>
+                                <ActionIcon icon="trash-svg" />
+                              </button>
+                            </Tooltip>
+                          )}
+                        </div>
                         )}
                       </div>
 
@@ -1304,6 +1305,7 @@ function ConfigurationTab({
         fitToViewport
         autoFitRows
         fillToFooter
+        pageSize={10}
         emptyMessage="No leave types yet — use “+ Assign Leave Type” to configure categories for this plan."
       />    </div>
   );
@@ -1469,6 +1471,12 @@ function LeaveTypesTab({
         subtitle="The types your organisation uses"
         accent="violet"
         minWidth={980}
+        /* Default 10 rows; raising rows-per-page scrolls inside the body
+           (floor 10), and a short list fills to the footer. */
+        fitToViewport
+        autoFitRows
+        fillToFooter
+        pageSize={10}
         searchValue={search}
         onSearchChange={setSearch}
         searchPlaceholder="Search leave types..."
@@ -1687,10 +1695,14 @@ function LeaveBalancesTab() {
         subtitle="Every employee, with their per-type quota and consumption"
         serial={{ header: 'Sr. No.' }}
         accent="violet"
-        /* No viewport stretch. It used to stretch the card to the viewport
-           so a short list did not collapse into a strip above an empty page,
-           but that left a band of empty table between the last row and the
-           pager. The card hugs its rows instead. (#125) */
+        /* Default 10 rows; raise rows-per-page to scroll inside the body, and a
+           short list fills to the footer — consistent with the other leave tabs.
+           (Supersedes #125's hug-rows: the newer fillToFooter leaves plain
+           whitespace below the rows, not the empty-table band #125 removed.) */
+        fitToViewport
+        autoFitRows
+        fillToFooter
+        pageSize={10}
         /* 3 identity columns + a variable number of leave-type columns; below
            this the wrapper scrolls sideways rather than crushing the bars. */
         /* Base drops with the fixed columns the CSS hides below (see

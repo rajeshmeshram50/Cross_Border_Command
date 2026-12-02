@@ -298,8 +298,12 @@ function validateBranchForm(form: FormState, isEdit: boolean, stateGstCode?: str
   }
 
   // Phone is optional but validated whenever provided (add or edit).
+  // Fall back to India when the branch country isn't set: on create it's
+  // usually blank (so create accepted 11+ digits while edit — country
+  // hydrated to India — rejected them). This form is India-bound anyway
+  // (GST/PAN/CIN/IEC required), so both paths now apply the 10-digit rule.
   if (form.user_phone) {
-    const err = validatePhone(form.user_phone, form.country, 'Admin phone');
+    const err = validatePhone(form.user_phone, form.country || 'India', 'Admin phone');
     if (err) e.user_phone = err;
   }
 

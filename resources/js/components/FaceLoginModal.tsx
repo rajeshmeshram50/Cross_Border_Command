@@ -9,7 +9,9 @@ interface Props {
   /** Bound to the Login page's email field so the user doesn't retype. */
   initialEmail?: string;
   /** Returns success — page logs the user in via AuthContext.faceLogin. */
-  onSubmit: (email: string, descriptor: number[]) => Promise<{ success: boolean; error?: string }>;
+  /** needsOrgSelection: the face matched accounts in several branches — the
+   *  caller shows its account picker, so the modal just closes. */
+  onSubmit: (email: string, descriptor: number[]) => Promise<{ success: boolean; error?: string; needsOrgSelection?: boolean }>;
 }
 
 /**
@@ -45,6 +47,8 @@ export default function FaceLoginModal({ open, onClose, initialEmail = '', onSub
       const out = await onSubmit(trimmed, result.descriptor);
       if (out.success) {
         toast.success('Welcome back!', 'Face authenticated successfully.');
+        onClose();
+      } else if (out.needsOrgSelection) {
         onClose();
       } else {
         toast.error('Face login failed', out.error || 'Try again or use password.');

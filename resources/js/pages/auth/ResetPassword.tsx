@@ -5,6 +5,7 @@ import SuccessModal from '../../components/ui/SuccessModal';
 import { AlertCircle, Loader2, ArrowLeft, Eye, EyeOff, Lock } from 'lucide-react';
 import { useToast } from '../../contexts/ToastContext';
 import api from '../../api';
+import { accountParams, type LoginOrg } from '../../contexts/AuthContext';
 import AuthCardLayout from '@/layouts/AuthCardLayout';
 
 interface ResetPasswordProps {
@@ -21,7 +22,7 @@ export default function ResetPassword({ email, onPasswordReset, onBackToLogin }:
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [showSuccessModal, setShowSuccessModal] = useState(false);
-  const [orgChoices, setOrgChoices] = useState<{ client_id: number | null; name: string }[] | null>(null);
+  const [orgChoices, setOrgChoices] = useState<LoginOrg[] | null>(null);
   const [orgMessage, setOrgMessage] = useState<string>('');
 
   const validatePassword = (password: string): string[] => {
@@ -55,14 +56,15 @@ export default function ResetPassword({ email, onPasswordReset, onBackToLogin }:
     await submitReset();
   };
 
-  const submitReset = async (clientId?: number | null) => {
+  // `account` is the organization / branch picked when the email has several accounts.
+  const submitReset = async (account?: LoginOrg | null) => {
     setLoading(true);
     try {
       await api.post('/forgot-password/reset', {
         email,
         password: newPassword,
         password_confirmation: confirmPassword,
-        ...(clientId != null ? { client_id: clientId } : {}),
+        ...accountParams(account),
       });
       setOrgChoices(null);
       setShowSuccessModal(true);
@@ -114,18 +116,23 @@ export default function ResetPassword({ email, onPasswordReset, onBackToLogin }:
       {orgChoices && (
         <div className="fixed inset-0 z-[1000] flex items-center justify-center bg-black/40 backdrop-blur-sm p-4" onClick={() => { if (!loading) setOrgChoices(null); }}>
           <div className="w-full max-w-sm rounded-2xl bg-white shadow-2xl p-5" onClick={e => e.stopPropagation()}>
-            <h3 className="text-[15px] font-bold text-slate-800 mb-1">Choose your organization</h3>
-            <p className="text-[12.5px] text-slate-500 mb-4">{orgMessage || 'This email is registered with more than one organization. Pick which account to reset.'}</p>
+            <h3 className="text-[15px] font-bold text-slate-800 mb-1">Choose your organization / branch</h3>
+            <p className="text-[12.5px] text-slate-500 mb-4">{orgMessage || 'This email is registered with more than one organization or branch. Pick which account to reset.'}</p>
             <div className="space-y-2">
               {orgChoices.map((org, i) => (
                 <button
-                  key={`${org.client_id ?? 'null'}-${i}`}
+                  key={`${org.client_id ?? 'null'}-${org.branch_id ?? 'null'}-${i}`}
                   type="button"
                   disabled={loading}
-                  onClick={() => submitReset(org.client_id)}
+                  onClick={() => submitReset(org)}
                   className="w-full text-left px-4 py-3 rounded-xl border border-slate-200 hover:border-primary hover:bg-primary/5 transition-all text-[13px] font-semibold text-slate-700 disabled:opacity-60 flex items-center justify-between gap-2"
                 >
-                  <span>{org.name}</span>
+                  <span className="flex flex-col">
+                    <span>{org.org_name || org.name}</span>
+                    {org.branch_name
+                      ? <span className="text-[11.5px] font-medium text-slate-500">Branch: {org.branch_name}</span>
+                      : null}
+                  </span>
                   {loading ? <Loader2 size={15} className="animate-spin text-slate-400" /> : null}
                 </button>
               ))}

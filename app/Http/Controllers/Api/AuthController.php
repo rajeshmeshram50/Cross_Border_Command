@@ -8,6 +8,7 @@ use App\Models\Permission;
 use App\Models\User;
 use App\Services\LogoWebVariantGenerator;
 use App\Support\BrandingResolver;
+use App\Support\LoginAccounts;
 use App\Support\Settings;
 use App\Traits\PasswordHistory;
 use Illuminate\Http\Request;
@@ -64,6 +65,7 @@ class AuthController extends Controller
             'email' => 'required|email',
             'password' => 'required',
             'client_id' => 'nullable|integer',
+            'branch_id' => 'nullable|integer',
         ]);
 
         $lockKey = $this->bruteForceKey($request->email);
@@ -77,9 +79,8 @@ class AuthController extends Controller
         $candidates = User::with(['client', 'branch.client'])->where('email', $request->email)->get();
         $matches = $candidates->filter(fn ($u) => Hash::check($request->password, $u->password))->values();
 
-        if ($request->filled('client_id')) {
-            $matches = $matches->where('client_id', (int) $request->client_id)->values();
-        }
+        // Same email may hold accounts in several organisations / branches.
+        $matches = LoginAccounts::narrow($matches, $request);
 
         if ($matches->isEmpty()) {
             $this->bruteForceRecordFailure($lockKey);
@@ -90,15 +91,7 @@ class AuthController extends Controller
 
         if ($matches->count() > 1) {
             Cache::forget($lockKey);
-            return response()->json([
-                'needs_org_selection' => true,
-                'message' => 'This email is registered with more than one organization. Choose which one to sign in to.',
-                'organizations' => $matches->map(fn ($u) => [
-                    'client_id' => $u->client_id,
-                    'name'      => $u->effectiveClient()?->org_name
-                        ?? ($u->user_type === 'super_admin' ? 'Platform Admin' : 'Organization'),
-                ])->values(),
-            ], 409);
+            return response()->json(LoginAccounts::selectionResponse($matches), 409);
         }
 
         $user = $matches->first();
@@ -153,6 +146,7 @@ class AuthController extends Controller
             'descriptor'   => 'required|array|size:128',
             'descriptor.*' => 'required|numeric|between:-5,5',
             'client_id'    => 'nullable|integer',
+            'branch_id'    => 'nullable|integer',
         ]);
 
         if ($this->isDegenerateDescriptor($request->input('descriptor'))) {
@@ -169,10 +163,10 @@ class AuthController extends Controller
             ]);
         }
 
-        $accounts = User::with(['client', 'branch.client'])->where('email', $request->email)->get();
-        if ($request->filled('client_id')) {
-            $accounts = $accounts->where('client_id', (int) $request->client_id)->values();
-        }
+        $accounts = LoginAccounts::narrow(
+            User::with(['client', 'branch.client'])->where('email', $request->email)->get(),
+            $request,
+        );
 
         $captured = $request->input('descriptor');
         $threshold = 0.50;
@@ -201,21 +195,13 @@ class AuthController extends Controller
         $activeMatches = array_values(array_filter($matches, fn ($m) => $m['user']->status === 'active'));
         $usable = $activeMatches !== [] ? $activeMatches : $matches;
 
-        if (count($usable) > 1 && !$request->filled('client_id')) {
-            $orgs = collect($usable)
-                ->map(fn ($m) => $m['user'])
-                ->unique('client_id');
-            if ($orgs->count() > 1) {
+        // The same face can be on file in several organisations / branches (one
+        // account per branch) — ask which one rather than guessing.
+        if (count($usable) > 1) {
+            $faceAccounts = collect($usable)->map(fn ($m) => $m['user']);
+            if (LoginAccounts::distinctCount($faceAccounts) > 1) {
                 Cache::forget($lockKey);
-                return response()->json([
-                    'needs_org_selection' => true,
-                    'message' => 'This email is registered with more than one organization. Choose which one to sign in to.',
-                    'organizations' => $orgs->map(fn ($u) => [
-                        'client_id' => $u->client_id,
-                        'name'      => $u->effectiveClient()?->org_name
-                            ?? ($u->user_type === 'super_admin' ? 'Platform Admin' : 'Organization'),
-                    ])->values(),
-                ], 409);
+                return response()->json(LoginAccounts::selectionResponse($faceAccounts), 409);
             }
         }
 
@@ -289,6 +275,7 @@ class AuthController extends Controller
         $request->validate([
             'id_token' => 'required|string',
             'client_id' => 'nullable|integer',
+            'branch_id' => 'nullable|integer',
         ]);
 
         $clientId = config('services.google.client_id');
@@ -322,11 +309,10 @@ class AuthController extends Controller
             ], 429);
         }
 
-        $googleAccounts = User::with(['client', 'branch.client'])->where('email', $email)->get();
-        $selectedClientId = $request->input('client_id');
-        if ($selectedClientId !== null && $selectedClientId !== '') {
-            $googleAccounts = $googleAccounts->where('client_id', (int) $selectedClientId)->values();
-        }
+        $googleAccounts = LoginAccounts::narrow(
+            User::with(['client', 'branch.client'])->where('email', $email)->get(),
+            $request,
+        );
 
         if ($googleAccounts->isEmpty()) {
             $this->bruteForceRecordFailure($lockKey);
@@ -336,15 +322,7 @@ class AuthController extends Controller
         }
 
         if ($googleAccounts->count() > 1) {
-            return response()->json([
-                'needs_org_selection' => true,
-                'message' => 'This email is registered with more than one organization. Choose which one to sign in to.',
-                'organizations' => $googleAccounts->map(fn ($u) => [
-                    'client_id' => $u->client_id,
-                    'name'      => $u->effectiveClient()?->org_name
-                        ?? ($u->user_type === 'super_admin' ? 'Platform Admin' : 'Organization'),
-                ])->values(),
-            ], 409);
+            return response()->json(LoginAccounts::selectionResponse($googleAccounts), 409);
         }
 
         $user = $googleAccounts->first();

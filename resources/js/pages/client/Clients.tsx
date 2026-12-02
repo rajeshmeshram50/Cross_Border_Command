@@ -242,14 +242,18 @@ export default function Clients({ onNavigate }: Props) {
     },
     {
       header: 'Plan',
-      accessorKey: 'plan_name',
+      // accessorFn (not a bare key) — the sortable value lives on the nested
+      // `plan` relation, so plan_name/plan_price don't exist on the row.
+      id: 'plan_name',
+      accessorFn: (row: any) => row.plan?.name || 'Free',
       cell: (info: any) => (
         <span className="fw-semibold fs-13">{info.row.original.plan?.name || 'Free'}</span>
       ),
     },
     {
       header: 'Price',
-      accessorKey: 'plan_price',
+      id: 'plan_price',
+      accessorFn: (row: any) => Number(row.plan?.price ?? 0),
       cell: (info: any) => {
         const plan = info.row.original.plan;
         if (!plan || plan.price <= 0) return <span className="text-muted fs-13">—</span>;
