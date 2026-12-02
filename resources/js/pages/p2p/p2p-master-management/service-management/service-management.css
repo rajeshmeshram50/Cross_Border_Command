@@ -1411,3 +1411,28 @@
 .svfd-hdbtn:hover:not(:disabled), .svfd-x:hover { background: rgba(255, 255, 255, .28); }
 .svfd-hdbtn:disabled { opacity: .55; cursor: not-allowed; }
 [data-bs-theme="dark"] .svfd-hd__ico { color: #fff; background: rgba(255, 255, 255, .18); border-color: rgba(255, 255, 255, .35); box-shadow: 0 8px 20px -10px rgba(0, 0, 0, .45); }
+
+/* No gap between the sub tabs and the table. */
+.svm-page .spi-sub + .tvc-list > .whm-tblwrap { margin-top: 0; }
+
+/* 0 mapped suppliers: prototype .svl-cnt.is-zero (pale teal gradient, still clickable). */
+.svm-page .svm-cnt.is-zero { color: #0e7490; background: linear-gradient(160deg, #e2f4f8, #cfe9f0); border: 0; box-shadow: none; }
+.svm-page .svm-cnt.is-zero:not(:disabled):hover { filter: brightness(.98); }
+[data-bs-theme="dark"] .svm-page .svm-cnt.is-zero { color: #67e8f9; background: linear-gradient(160deg, rgba(34, 211, 238, .16), rgba(8, 145, 178, .22)); border: 0; }
+
+/* Filter dropdown rows: plain "SEG-017 · Electrical Equipment" text (no code badge, no count). */
+.mms-menu.svfd-menu .mms-item { padding: 8px 10px; font-size: 13px; font-weight: 600; color: #1e293b; }
+.mms-menu.svfd-menu .mms-item.is-on { color: #0c4a6e; font-weight: 700; }
+[data-bs-theme="dark"] .mms-menu.svfd-menu .mms-item { color: #e2e8f0; }
+[data-bs-theme="dark"] .mms-menu.svfd-menu .mms-item.is-on { color: #a5f3fc; }
+
+/* Filter field count badge: prototype .pfm-l__n (flat #0891b2, 17px, white). */
+.svfd-f__n { min-width: 17px; height: 17px; margin-left: 6px; padding: 0 5px; font-size: 9.5px; font-weight: 800; line-height: 1; color: #fff; background: #0891b2; box-shadow: none; }
+[data-bs-theme="dark"] .svfd-f__n { color: #fff; background: #0891b2; }
+
+/* Filter drawer: 8px everywhere in the grids: between the boxes across and down, and from the boxes to the outer border. */
+.svfd-qgrid, .svfd-grid { gap: 8px; padding: 8px; }
+
+/* Drawer body: 8px padding and 8px between the cards, as in the Product filter (.prd-filter-body). */
+.svfd-bd { padding: 8px; gap: 8px; }
+.svfd-ft { padding: 8px; }

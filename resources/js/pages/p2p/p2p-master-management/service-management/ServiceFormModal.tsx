@@ -16,7 +16,7 @@ import { SupplierMapPanel } from './ServiceSupplierModal';
 import ServiceGstModal from './ServiceGstModal';
 import ServiceTdsModal from './ServiceTdsModal';
 import { SVC_ICONS } from './serviceIcons';
-import { MasterRecordModal } from '../../../master/MasterRecordModal';
+import { MasterQuickAddForm } from '../../../master/MasterPage';
 import { SegmentModal, type SegmentForm } from '../../../clm/compliance/ClmSegmentPage';
 import { CLM_CSS } from '../../../clm/shared/clmShared';
 import { bustAllMasterBundles } from '../../../../utils/bustMasterBundles';
@@ -553,8 +553,7 @@ export default function ServiceFormModal({
         </>
       )}
       {quickAdd && quickAdd.slug !== 'segments' && (
-        <MasterRecordModal
-          variant="teal"
+        <MasterQuickAddForm
           slug={quickAdd.slug}
           defaults={quickAdd.slug === 'service_categories'
             ? (kind === 'other'

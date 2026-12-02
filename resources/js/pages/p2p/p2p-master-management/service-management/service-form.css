@@ -922,7 +922,7 @@
 .svf-modal .svf-close { border-radius: 10px; border-color: rgba(255, 255, 255, .35); background: rgba(255, 255, 255, .16); }
 .svf-modal .svf-close svg { width: 14px; height: 14px; }
 
-.svf-modal .svf-stepper { padding: 8px 18px 0; background: #f6fdfe; }
+.svf-modal .svf-stepper { padding: 8px 8px 0; background: #f6fdfe; }
 .svf-modal .svf-step {
   padding: 10px 14px;
   gap: 12px;
@@ -1140,7 +1140,7 @@
 .svf-modal .svf-step-connector { flex: 0 0 36px; height: 2px; background: #a5e8f5; }
 .svf-modal .svf-step-connector.done { background: linear-gradient(90deg, #22c55e, #86efac); }
 
-.svf-modal .svf-body { padding: 0 18px 12px; background: transparent; }
+.svf-modal .svf-body { padding: 8px; background: transparent; }
 .svf-modal .svf-section {
   margin-top: 10px;
   border: 1px solid #d6eef4;
@@ -1704,3 +1704,19 @@ html:not([data-bs-theme="dark"]) body:has(.svm-page) .cam-card .cam-attach:disab
 .svf-prevsum-chev.is-closed { transform: rotate(-90deg); }
 .svf-prevsum .spi-dt-ro-val { overflow-wrap: anywhere; }
 [data-bs-theme="dark"] .svf-prevsum-chev { background: #13242e; border-color: rgba(34, 211, 238, .25); color: #67e8f9; }
+
+/* "+" quick-add master form (the Master page's own Add form): same 620px width as on the Master page,
+   whose width rule only exists while that page is mounted. Service form only. */
+body:has(.svf-modal) .master-modal.mp-tealf .modal-dialog:not(.modal-lg):not(.modal-xl) { max-width: 620px; }
+
+/* "+" quick-add master form, Service form only: 8px body, card and footer padding, 8px between cards
+   (fields already sit 8px apart through the Row g-2 gutter). */
+body:has(.svf-modal) .master-modal.mp-tealf .modal-body.mp-tealf-body { padding: 8px; }
+body:has(.svf-modal) .master-modal.mp-tealf .mp-tealf-body > fieldset { gap: 8px; }
+body:has(.svf-modal) .master-modal.mp-tealf .whm-card { padding: 12px 12px 12px 16px; }
+body:has(.svf-modal) .master-modal.mp-tealf .spi-mdl-foot { padding: 8px; }
+/* Body and footer backgrounds as in the prototype form (#crd-host .crd-box .mapsup-body / .mapsup-footer). */
+body:has(.svf-modal) .master-modal.mp-tealf .modal-body.mp-tealf-body { background: linear-gradient(180deg, #f4fbfd 0%, #eef7fa 100%); }
+body:has(.svf-modal) .master-modal.mp-tealf .spi-mdl-foot { background: linear-gradient(180deg, rgba(244, 251, 253, .9), #eef7fa); border-top: 1px solid #dceff4; }
+[data-bs-theme="dark"] body:has(.svf-modal) .master-modal.mp-tealf .modal-body.mp-tealf-body { background: #0c1a22; }
+[data-bs-theme="dark"] body:has(.svf-modal) .master-modal.mp-tealf .spi-mdl-foot { background: rgba(255, 255, 255, .02); border-top-color: rgba(34, 211, 238, .14); }
