@@ -323,8 +323,9 @@
 .ibp-rtbl--wide th { white-space: nowrap; }
 .ibp-rtbl--wide .ibp-band th { position: sticky; top: 0; z-index: 3; height: 31px; box-sizing: border-box; padding: 7px 12px; }
 .ibp-rtbl--wide thead tr:nth-child(2) th { top: 31px; }
-.ibp-rtbl--wide td { background: #fff; }
-.ibp-rtbl--wide td .ibp-cell { -webkit-line-clamp: 2; }
+.ibp-rtbl--wide td { padding: 7px 12px; background: #fff; }
+/* Single-line cells so a valid row stays compact — long values ellipsis with the full text on hover. */
+.ibp-rtbl--wide td .ibp-cell { -webkit-line-clamp: 1; }
 .ibp-rtbl--wide .ibp-pin-l { position: sticky; left: 0; z-index: 1; border-right: 1px solid #e3f1f5; }
 .ibp-rtbl--wide .ibp-pin-r { position: sticky; right: 0; z-index: 1; border-left: 1px solid #e3f1f5; box-shadow: -10px 0 14px -12px rgba(8, 79, 99, .35); }
 .ibp-rtbl--wide th:is(.ibp-pin-l, .ibp-pin-r) { z-index: 4; vertical-align: middle; background: linear-gradient(#e6f8fb, #d9f3f8); }
