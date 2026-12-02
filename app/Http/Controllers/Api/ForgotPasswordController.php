@@ -162,6 +162,7 @@ class ForgotPasswordController extends Controller
             'email' => 'required|email',
             'password' => 'required|string|min:8|confirmed',
             'client_id' => 'nullable|integer',
+            'branch_id' => 'nullable|integer',
         ]);
 
         $email = strtolower(trim($request->email));
@@ -186,28 +187,22 @@ class ForgotPasswordController extends Controller
             ], 422);
         }
 
-        $users = User::where('email', $email)->get();
+        $users = User::with(['client', 'branch.client'])->where('email', $email)->get();
         if ($users->isEmpty()) {
             return response()->json(['message' => 'User not found.'], 404);
         }
 
+        // One email can own an account per organisation / branch — reset only the one picked.
         if ($users->count() > 1) {
-            $selectedClientId = $request->input('client_id');
-            if ($selectedClientId === null || $selectedClientId === '') {
-                return response()->json([
-                    'needs_org_selection' => true,
-                    'message' => 'This email is registered with more than one organization. Choose which one to reset.',
-                    'organizations' => $users->map(fn ($u) => [
-                        'client_id' => $u->client_id,
-                        'name'      => $u->effectiveClient()?->org_name
-                            ?? ($u->user_type === 'super_admin' ? 'Platform Admin' : 'Organization'),
-                    ])->values(),
-                ], 409);
+            $chosen = \App\Support\LoginAccounts::narrow($users, $request);
+            $picked = $request->exists('client_id') || $request->exists('branch_id');
+            if ($picked && $chosen->isEmpty()) {
+                return response()->json(['message' => 'Please choose a valid organization or branch.'], 422);
             }
-            $user = $users->firstWhere('client_id', (int) $selectedClientId);
-            if (!$user) {
-                return response()->json(['message' => 'Please choose a valid organization.'], 422);
+            if ($chosen->count() > 1) {
+                return response()->json(\App\Support\LoginAccounts::selectionResponse($chosen, 'reset'), 409);
             }
+            $user = $chosen->first();
         } else {
             $user = $users->first();
         }
