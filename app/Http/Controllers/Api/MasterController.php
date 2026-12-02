@@ -380,7 +380,20 @@ class MasterController extends Controller
             $q->with(self::OWNERSHIP_WITH);
         }
         if (in_array($slug, ['departments', 'designations'], true)) {
-            $q->withCount('employees');
+            /* Departments / designations are shared across a client's branches,
+               but the Employees count is branch-wise: the branch switcher's
+               branch for super / client admins (as MasterVisibility reads the
+               list), the user's own branch for branch users and employees.
+               No branch in context → all of the client's employees. */
+            $countUser   = $request->user();
+            $followsSwitcher = in_array($countUser?->user_type, ['super_admin', 'client_admin', 'client_user'], true);
+            $countBranch = $followsSwitcher
+                ? ($request->integer('branch_id') ?: null)
+                : ($countUser?->branch_id ? (int) $countUser->branch_id : null);
+            $q->withCount(['employees' => fn($e) => $e->when(
+                $countBranch !== null,
+                fn($w) => $w->where('employees.branch_id', $countBranch)
+            )]);
         }
         if ($slug === 'state_codes') {
             $q->with('state:id,name,country_id');
