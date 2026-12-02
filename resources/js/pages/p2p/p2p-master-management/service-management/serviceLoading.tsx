@@ -6,7 +6,7 @@ const col = (gap = 6, center = false): CSSProperties =>
 const row = (gap = 8, center = false): CSSProperties =>
   ({ display: 'flex', alignItems: 'center', justifyContent: center ? 'center' : 'flex-start', gap });
 
-export type ShimCol = 'sr' | 'code' | 'name' | 'pill' | 'text' | 'mapped' | 'action';
+export type ShimCol = 'sr' | 'code' | 'name' | 'desc' | 'pill' | 'idpill' | 'segment' | 'ctype' | 'text' | 'mapped' | 'action';
 
 export function ShimServiceRows({ cols, rows = 8 }: { cols: ShimCol[]; rows?: number }) {
   return (
@@ -22,13 +22,26 @@ export function ShimServiceRows({ cols, rows = 8 }: { cols: ShimCol[]; rows?: nu
                 {c === 'name' && (
                   <div style={row(10)}>
                     <Shimmer width={32} height={32} radius={10} />
-                    <div style={col(6)}><Shimmer width={v(110, 60)} height={12} /><Shimmer width={v(60, 30)} height={9} /></div>
+                    <div style={col(7)}>
+                      <Shimmer width={v(110, 60)} height={12} />
+                      <div style={row(6)}><Shimmer width={44} height={9} /><Shimmer width={1} height={9} /><Shimmer width={40} height={9} /></div>
+                    </div>
                   </div>
                 )}
+                {c === 'desc' && <div style={col(6)}><Shimmer width={v(150, 50)} height={10} /><Shimmer width={v(90, 50)} height={10} /></div>}
+                {c === 'idpill' && <Shimmer width={v(70, 24)} height={22} radius={7} />}
+                {c === 'segment' && (
+                  <div style={col(5)}><Shimmer width={v(90, 40)} height={20} radius={999} /><Shimmer width={48} height={9} /><Shimmer width={92} height={16} radius={999} /></div>
+                )}
+                {c === 'ctype' && <div style={col(6)}><Shimmer width={v(96, 50)} height={20} radius={999} /><Shimmer width={v(70, 30)} height={9} /></div>}
                 {c === 'pill' && <div style={row(0, true)}><Shimmer width={v(78, 40)} height={22} radius={999} /></div>}
                 {c === 'text' && <Shimmer width={v(80, 70)} height={11} />}
-                {c === 'mapped' && <div style={row(0, true)}><Shimmer width={34} height={30} radius={9} /></div>}
-                {c === 'action' && <div style={row(6, true)}>{[0, 1, 2].map(k => <Shimmer key={k} width={30} height={30} radius={9} />)}</div>}
+                {c === 'mapped' && <div style={row(0, true)}><Shimmer width={40} height={40} radius={11} /></div>}
+                {c === 'action' && (
+                  <div style={row(8, true)}>
+                    <Shimmer width={40} height={40} radius={11} /><Shimmer width={40} height={40} radius={11} /><Shimmer width={42} height={24} radius={999} />
+                  </div>
+                )}
               </td>
             ))}
           </tr>
@@ -63,8 +76,6 @@ export function ShimServiceForm({ sections = [8, 3] }: { sections?: number[] }) 
   );
 }
 
-/* Same table, header and columns as the mapped-suppliers list, so each
-   placeholder sits in the column its value will fill. */
 const SUP_SHIM: Array<{ h: string; a?: 'l' | 'r'; w: number; ht?: number; r?: number; sub?: number }> = [
   { h: 'Sr. No', w: 26, ht: 26, r: 8 },
   { h: 'Supplier', a: 'l', w: 150, ht: 12, sub: 54 },

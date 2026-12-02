@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import '../../p2p-common.css';
 import '../../purchase-management/order/po-list/order.css';
 import './service-management.css';
@@ -13,22 +13,19 @@ import {
   type MappedSupplier, type OtherType, type ServiceKind, type ServiceRecord, type ServiceTab,
 } from './serviceData';
 import {
-  TAB_TO_TYPE, addServiceSupplier, apiError, fetchServiceDetail, fetchServiceList, fetchServiceSuppliers,
-  rowToRecord, setServiceStatus, unmapServiceSupplier,
+  TAB_TO_TYPE, addServiceSupplier, apiError, fetchServiceDetail, fetchServiceList, fetchServiceSuppliers, segmentReg,
+  repriced, rowToRecord, setServiceStatus, unmapServiceSupplier, updateServiceSupplier,
   type ServiceCounts,
 } from './serviceApi';
 import { SVC_ICONS } from './serviceIcons';
 import ServiceTypeGate from './ServiceTypeGate';
 import ServiceFormModal, { type ServiceFormInput } from './ServiceFormModal';
 import ServiceSupplierModal from './ServiceSupplierModal';
+import ServiceFilterDrawer, { defsFor, filterCount, type FilterKey, type ServiceFilters } from './ServiceFilterDrawer';
 import { ShimServiceRows, type ShimCol } from './serviceLoading';
 
 const PAGE_SIZE_OPTIONS = [10, 25, 50];
 
-/* The row's own service type, handed to Map Suppliers so its dropdown offers
-   only suppliers that serve this kind of service. Soft / Digital has no
-   sub-type; the other two carry theirs (trackable / consumable, or the
-   Other-Operational type). */
 const bucketOf = (r: ServiceRecord | null) => {
   if (!r) return null;
   const tab = tabOfKind(r.kind);
@@ -51,7 +48,7 @@ const TABS: Array<{ key: ServiceTab; label: string; icon: ReactNode }> = [
 
 type ColKey =
   | 'sr' | 'code' | 'name' | 'desc' | 'otype' | 'kind' | 'category' | 'hsn' | 'provider'
-  | 'segment' | 'delivery' | 'billing' | 'uom' | 'condition' | 'contract' | 'mapped' | 'action';
+  | 'segment' | 'delivery' | 'billing' | 'uom' | 'condition' | 'mapped' | 'action' | 'ctype';
 type Col = { key: ColKey; header: string; width: number };
 
 const C = {
@@ -59,49 +56,41 @@ const C = {
   code: { key: 'code', header: 'Service Code', width: 104 },
   name: { key: 'name', header: 'Service Name', width: 220 },
   desc: { key: 'desc', header: 'Service Description', width: 230 },
-  hsn: { key: 'hsn', header: 'HSN / SAC Code', width: 100 },
+  hsn: { key: 'hsn', header: 'HSN / SAC Code', width: 120 },
   uom: { key: 'uom', header: 'UOM', width: 96 },
-  contract: { key: 'contract', header: 'Contract Required', width: 120 },
   mapped: { key: 'mapped', header: 'Mapped Supplier', width: 104 },
-  /* Edit 30 + map 30 + toggle 42, two 5px gaps and the cell's 8px padding
-     each side = 128. It was 112, which only fitted while the column could
-     stretch past its declared width; with the widths now binding, the status
-     toggle was clipped at the right edge. */
-  action: { key: 'action', header: 'Action', width: 132 },
+  action: { key: 'action', header: 'Action', width: 160 },
 } satisfies Record<string, Col>;
 
+const PROVIDER_BRAND: Col = { key: 'provider', header: 'Service Provider / Brand', width: 170 };
+const SEGMENT: Col = { key: 'segment', header: 'Service Segment', width: 150 };
+const MAPPED: Col = { ...C.mapped, header: 'Mapped Suppliers', width: 130 };
 const COLUMNS: Record<ServiceTab, Col[]> = {
   material: [
-    C.sr, { ...C.name, header: 'Service Name' }, C.desc,
-    { key: 'kind', header: 'Service Category', width: 116 }, C.hsn,
-    { key: 'provider', header: 'Service Provider / Brand', width: 170 },
-    { key: 'segment', header: 'Segment', width: 150 }, C.uom,
-    { key: 'condition', header: 'Condition', width: 130 }, { ...C.mapped, header: 'Mapped Suppliers', width: 130 }, C.action,
+    C.sr, C.code, C.name, C.desc, { key: 'kind', header: 'Service Category', width: 116 }, C.hsn,
+    PROVIDER_BRAND, SEGMENT, C.uom, { key: 'condition', header: 'Condition', width: 130 }, MAPPED, C.action,
   ],
   soft: [
     C.sr, C.code, C.name, C.desc, { key: 'category', header: 'Service Category', width: 170 }, C.hsn,
-    { key: 'provider', header: 'Service Provider / Brand', width: 150 },
-    { key: 'segment', header: 'Service Segment', width: 140 },
-    { key: 'delivery', header: 'Service Delivery Type', width: 130 }, C.uom, C.contract, C.mapped, C.action,
+    PROVIDER_BRAND, SEGMENT, { key: 'delivery', header: 'Service Delivery Type', width: 140 }, C.uom, MAPPED, C.action,
   ],
   other: [
-    C.sr, C.code, C.name, C.desc, { key: 'otype', header: 'Service Type', width: 124 },
-    { key: 'category', header: 'Service Category', width: 170 }, C.hsn,
-    { key: 'provider', header: 'Service Provider / Vendor', width: 170 },
-    { key: 'billing', header: 'Billing Frequency', width: 108 }, C.uom, C.contract, C.mapped, C.action,
+    C.sr, C.code, C.name, C.desc, { key: 'ctype', header: 'Service Category / Type', width: 180 }, C.hsn,
+    { key: 'provider', header: 'Service Provider / Vendor', width: 170 }, SEGMENT,
+    { key: 'billing', header: 'Billing Frequency', width: 120 }, C.uom, MAPPED, C.action,
   ],
 };
 
 const SHIM_OF: Record<ColKey, ShimCol> = {
-  sr: 'sr', code: 'code', name: 'name', desc: 'text', otype: 'pill', kind: 'pill', category: 'pill', hsn: 'pill',
-  provider: 'text', segment: 'pill', delivery: 'text', billing: 'text', uom: 'text', condition: 'pill',
-  contract: 'pill', mapped: 'mapped', action: 'action',
+  sr: 'sr', code: 'code', name: 'name', desc: 'desc', otype: 'pill', kind: 'pill', category: 'pill', ctype: 'ctype', hsn: 'idpill',
+  provider: 'text', segment: 'segment', delivery: 'text', billing: 'text', uom: 'text', condition: 'pill',
+  mapped: 'mapped', action: 'action',
 };
+
+const TAB_SCOPED: FilterKey[] = ['category', 'stype'];
 
 const isBlank = (v?: string) => !v || /^select\b/i.test(v.trim());
 
-/* A cell value never runs past two lines: the rest is cut with an ellipsis and
-   the whole value shows on hover. */
 const clip = (v: string | undefined, cls: string) => (isBlank(v)
   ? <span className="ord-dash">—</span>
   : <Tooltip label={v!}><span className={`${cls} svm-clamp`}>{v}</span></Tooltip>);
@@ -136,6 +125,48 @@ export default function ServiceManagement() {
 
   const sub = subs[tab];
 
+  const [shared, setShared] = useState<ServiceFilters>({});
+  const [perTab, setPerTab] = useState<Record<ServiceTab, ServiceFilters>>({ material: {}, soft: {}, other: {} });
+  const filters = useMemo(() => {
+    const merged: ServiceFilters = { ...shared, ...perTab[tab] };
+    const keys = new Set<FilterKey>(defsFor(tab).map(d => d.k));
+    return Object.fromEntries(Object.entries(merged).filter(([k, v]) => keys.has(k as FilterKey) && v?.length)) as ServiceFilters;
+  }, [shared, perTab, tab]);
+  const setFilters = (next: ServiceFilters) => {
+    const clean = Object.fromEntries(Object.entries(next).filter(([, v]) => v?.length)) as ServiceFilters;
+    if (!Object.keys(clean).length) {
+      setShared({});
+      setPerTab({ material: {}, soft: {}, other: {} });
+      return;
+    }
+    const own: ServiceFilters = {};
+    const rest: ServiceFilters = { ...shared };
+    defsFor(tab).forEach(d => {
+      if (TAB_SCOPED.includes(d.k)) { if (clean[d.k]) own[d.k] = clean[d.k]; }
+      else if (clean[d.k]) rest[d.k] = clean[d.k];
+      else delete rest[d.k];
+    });
+    setShared(rest);
+    setPerTab(p => ({ ...p, [tab]: own }));
+  };
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [segInfo, setSegInfo] = useState<Record<string, SegInfo>>({});
+  const nFilters = filterCount(filters);
+  const filtering = nFilters > 0;
+
+  useEffect(() => {
+    api.get<{ data?: Array<{ name?: string; code?: string; regulatory_status?: string }> }>('/clm/segments')
+      .then(res => {
+        const map: Record<string, SegInfo> = {};
+        (res.data?.data ?? []).forEach(sg => {
+          if (!sg.name) return;
+          map[sg.name.trim().toLowerCase()] = { code: sg.code ?? '', reg: segmentReg(sg.regulatory_status) === 'highly' ? 'High' : 'Low' };
+        });
+        setSegInfo(map);
+      })
+      .catch(() => {});
+  }, []);
+
   useEffect(() => {
     const t = window.setTimeout(() => setDebouncedQuery(query.trim()), 350);
     return () => window.clearTimeout(t);
@@ -144,13 +175,36 @@ export default function ServiceManagement() {
   useEffect(() => {
     const ctrl = new AbortController();
     setLoading(true);
-    fetchServiceList({ tab, sub, q: debouncedQuery, page, perPage: pageSize }, ctrl.signal)
-      .then(res => {
-        setRows((res.data ?? []).map(rowToRecord));
-        setTotal(Number(res.total) || 0);
-        setCounts(res.counts ?? null);
-        const last = Math.max(1, Number(res.last_page) || 1);
-        if (page > last) setPage(last);
+    const allSubs = SVC_TYPES[tab].subs.map(s => s.k).filter(k => k !== 'all');
+    const picked = (filters.stype ?? []).filter(k => allSubs.includes(k));
+    const subsWanted = sub !== 'all'
+      ? (picked.length && !picked.includes(sub) ? [] : [sub])
+      : (picked.length && picked.length < allSubs.length ? picked : ['all']);
+    const one = (s: string, pg: number, per: number) => fetchServiceList({ tab, sub: s, q: debouncedQuery, page: pg, perPage: per, filters }, ctrl.signal);
+    const load = async (): Promise<{ list: ServiceRecord[]; total: number; counts: ServiceCounts | null; last: number }> => {
+      if (subsWanted.length === 1) {
+        const res = await one(subsWanted[0], page, pageSize);
+        return { list: (res.data ?? []).map(rowToRecord), total: Number(res.total) || 0, counts: res.counts ?? null, last: Math.max(1, Number(res.last_page) || 1) };
+      }
+      const seed = await one(sub, 1, 1);
+      const merged: ServiceRecord[] = [];
+      for (const s of subsWanted) {
+        for (let pg = 1; pg <= 50; pg++) {
+          const res = await one(s, pg, 200);
+          merged.push(...(res.data ?? []).map(rowToRecord));
+          if (pg >= (Number(res.last_page) || 1)) break;
+        }
+      }
+      merged.sort((a, b) => new Date(b.created).getTime() - new Date(a.created).getTime());
+      const from = (page - 1) * pageSize;
+      return { list: merged.slice(from, from + pageSize), total: merged.length, counts: seed.counts ?? null, last: Math.max(1, Math.ceil(merged.length / pageSize)) };
+    };
+    load()
+      .then(r => {
+        setRows(r.list);
+        setTotal(r.total);
+        setCounts(r.counts);
+        if (page > r.last) setPage(r.last);
       })
       .catch(e => {
         if (ctrl.signal.aborted) return;
@@ -160,7 +214,7 @@ export default function ServiceManagement() {
       })
       .finally(() => { if (!ctrl.signal.aborted) setLoading(false); });
     return () => ctrl.abort();
-  }, [tab, sub, debouncedQuery, page, pageSize, reloadKey, toast]);
+  }, [tab, sub, debouncedQuery, page, pageSize, filters, reloadKey, toast]);
 
   const tabCounts: Record<ServiceTab, number> = {
     material: counts?.self_consumable?.total ?? 0,
@@ -173,6 +227,8 @@ export default function ServiceManagement() {
   const pageSafe = page;
   const start = (pageSafe - 1) * pageSize;
   const pageRows = rows;
+  const shownTotal = total;
+  const listLoading = loading;
   const columns = COLUMNS[tab];
   const tableWidth = columns.reduce((w, c) => w + c.width, 0);
 
@@ -230,10 +286,12 @@ export default function ServiceManagement() {
     const nextKeys = new Set(next.map(s => s.mapId ?? `new-${s.vendorId}`));
     const removed = svc.suppliers.filter(s => s.mapId != null && !nextKeys.has(s.mapId));
     const added = next.filter(s => s.mapId == null);
+    const changed = repriced(svc.suppliers, next);
     setMapFor({ ...svc, suppliers: next });
     setMapBusy(true);
     try {
       for (const s of removed) await unmapServiceSupplier(svc.id, s.mapId!);
+      for (const s of changed) await updateServiceSupplier(svc.id, s);
       for (const s of added) await addServiceSupplier(svc.id, s);
     } catch (e) {
       toast.error('Could not save the supplier change', apiError(e, 'Please try again.'));
@@ -354,6 +412,14 @@ export default function ServiceManagement() {
             ))}
           </div>
 
+          <div className="svm-tools">
+          <Tooltip label={nFilters ? `${nFilters} filter${nFilters > 1 ? 's' : ''} applied` : 'Filter services'}>
+            <button type="button" className={`svm-fbtn${nFilters ? ' is-on' : ''}`} aria-label="Filter services" onClick={() => setDrawerOpen(true)}>
+              <span className="svm-fbtn__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><line x1="4" y1="21" x2="4" y2="14" /><line x1="4" y1="10" x2="4" y2="3" /><line x1="12" y1="21" x2="12" y2="12" /><line x1="12" y1="8" x2="12" y2="3" /><line x1="20" y1="21" x2="20" y2="16" /><line x1="20" y1="12" x2="20" y2="3" /><line x1="1" y1="14" x2="7" y2="14" /><line x1="9" y1="8" x2="15" y2="8" /><line x1="17" y1="16" x2="23" y2="16" /></svg></span>
+              <span className="svm-fbtn__t">Filters</span>
+              {nFilters > 0 && <span className="svm-fbtn__n">{nFilters}</span>}
+            </button>
+          </Tooltip>
           <form role="search" autoComplete="off" noValidate className="cv-search-form" onSubmit={e => e.preventDefault()}>
             <div className="bst-search parch-search whm-main-search">
               {SVC_ICONS.search}
@@ -367,6 +433,7 @@ export default function ServiceManagement() {
               ) : null}
             </div>
           </form>
+          </div>
         </div>
 
         {subTabs.length > 0 && (
@@ -393,10 +460,10 @@ export default function ServiceManagement() {
             <table className={`whm-tbl mv-tbl svm-table${pageRows.length === 0 ? ' is-empty' : ''}`} style={{ minWidth: Math.max(1180, tableWidth) }}>
               <colgroup>{columns.map(c => <col key={c.key} style={{ width: c.width }} />)}</colgroup>
               <thead>
-                <tr>{columns.map((c, i) => <th key={c.key} className={`mv-th-${i}`} scope="col">{c.header}</th>)}</tr>
+                <tr>{columns.map((c, i) => <th key={c.key} className={`mv-th-${i}`} data-col={c.key} scope="col">{c.header}</th>)}</tr>
               </thead>
               <tbody>
-                {loading ? (
+                {listLoading ? (
                   <ShimServiceRows cols={columns.map(c => SHIM_OF[c.key])} rows={Math.min(pageSize, 8)} />
                 ) : pageRows.length === 0 ? (
                   <tr>
@@ -404,9 +471,11 @@ export default function ServiceManagement() {
                       <div className="mv-empty__box">
                         <div className="mv-empty__ico">{SVC_ICONS.wrench}</div>
                         <div className="mv-empty__t">
-                          {query.trim() ? 'No services match your search' : `No ${curSubLabel.replace(/^All /, '').toLowerCase()} yet`}
+                          {filtering ? 'No services match these filters' : query.trim() ? 'No services match your search' : `No ${curSubLabel.replace(/^All /, '').toLowerCase()} yet`}
                         </div>
-                        <div className="mv-empty__s">{query.trim()
+                        <div className="mv-empty__s">{filtering
+                          ? 'Change or clear the filters to see more services.'
+                          : query.trim()
                           ? 'Try a different code, name, category or supplier.'
                           : 'Services added with Add Service will be listed here.'}</div>
                       </div>
@@ -415,7 +484,7 @@ export default function ServiceManagement() {
                 ) : pageRows.map((r, i) => (
                   <tr key={r.id ?? r.code} className={r.active ? undefined : 'is-off'}>
                     {columns.map(c => (
-                      <td key={c.key} data-col={c.key}>{renderCell(c.key, r, start + i, { edit, map: openMap, toggle: toggleActive })}</td>
+                      <td key={c.key} data-col={c.key}>{renderCell(c.key, r, start + i, { edit, map: openMap, toggle: toggleActive }, segInfo)}</td>
                     ))}
                   </tr>
                 ))}
@@ -426,7 +495,7 @@ export default function ServiceManagement() {
 
         <WorklistPager
           className="wl-teal"
-          total={total}
+          total={shownTotal}
           page={pageSafe}
           pageSize={pageSize}
           onPage={setPage}
@@ -435,6 +504,18 @@ export default function ServiceManagement() {
         />
       </div>
 
+      {drawerOpen && (
+        <ServiceFilterDrawer
+          tab={tab}
+          sub={sub}
+          subCounts={subCounts}
+          results={total}
+          loading={loading}
+          filters={filters}
+          onChange={next => { setFilters(next); setPage(1); }}
+          onClose={() => setDrawerOpen(false)}
+        />
+      )}
       {gateOpen && <ServiceTypeGate onClose={() => setGateOpen(false)} onChoose={chooseType} />}
 
       {formFor && (
@@ -464,7 +545,9 @@ type Actions = {
   toggle: (r: ServiceRecord) => void;
 };
 
-function renderCell(key: ColKey, r: ServiceRecord, index: number, act: Actions): ReactNode {
+type SegInfo = { code: string; reg: 'High' | 'Low' };
+
+function renderCell(key: ColKey, r: ServiceRecord, index: number, act: Actions, segs: Record<string, SegInfo>): ReactNode {
   const v = r.vals;
   const tab = tabOfKind(r.kind);
   const sub = subOf(r);
@@ -483,9 +566,12 @@ function renderCell(key: ColKey, r: ServiceRecord, index: number, act: Actions):
         <div className="svm-name">
           <span className="svm-name-ico">{SVC_ICONS[(r.kind === 'other' ? sub : r.kind === 'soft' ? 'soft' : r.kind) as keyof typeof SVC_ICONS]}</span>
           <span className="svm-name-txt">
-            {/* Clamped to two lines, so the full name lives in the tooltip. */}
             <Tooltip label={v.name}><span className="svm-name-main">{v.name}</span></Tooltip>
-            {tab === 'material' && <span className="svm-name-code">{r.code}</span>}
+            <span className="svm-tax">
+              <span>GST {v.gstPct != null ? <em>{Number(v.gstPct)}%</em> : <em className="is-na">—</em>}</span>
+              <i aria-hidden="true" />
+              <span>TDS <em>0%</em></span>
+            </span>
           </span>
         </div>
       );
@@ -504,12 +590,30 @@ function renderCell(key: ColKey, r: ServiceRecord, index: number, act: Actions):
     }
     case 'category':
       return clipBadge(v.category);
+    case 'ctype':
+      return (
+        <div className="svm-ctype">
+          {clipBadge(v.category)}
+          <span className="svm-ctype__t">{subLabel(tab, sub) || '—'}</span>
+        </div>
+      );
     case 'hsn':
       return clipBadge(v.hsn, 'ord-idpill svm-hsn');
     case 'provider':
       return clip(tab === 'material' ? v.make : v.provider, 'svm-strong');
-    case 'segment':
-      return tab === 'material' ? clipBadge(v.segment) : clip(v.segment, 'svm-plain');
+    case 'segment': {
+      if (isBlank(v.segment)) return <span className="ord-dash">—</span>;
+      const info = segs[v.segment!.trim().toLowerCase()];
+      return (
+        <div className="svm-segc">
+          {clipBadge(v.segment)}
+          {info?.code && <b className="svm-segc__id">{info.code}</b>}
+          {info && (
+            <span className={`svm-reg ${info.reg === 'High' ? 'is-hi' : 'is-lo'}`}><i />{info.reg} Regulatory</span>
+          )}
+        </div>
+      );
+    }
     case 'delivery':
       return clip(v.delivery, 'svm-plain');
     case 'billing':
@@ -520,10 +624,6 @@ function renderCell(key: ColKey, r: ServiceRecord, index: number, act: Actions):
       return v.condition
         ? <span className={`svm-flag svm-flag--fit${v.condition === 'New' ? ' svm-flag--yes' : ''}`} title={v.condition}><i /><span className="svm-flag-t">{v.condition}</span></span>
         : <span className="ord-dash">—</span>;
-    case 'contract': {
-      const yes = v.contract === 'Required';
-      return <span className={`svm-flag${yes ? ' svm-flag--yes' : ''}`}><i />{yes ? 'Required' : 'Not Required'}</span>;
-    }
     case 'mapped': {
       const n = r.suppliersCount ?? r.suppliers.length;
       return (
