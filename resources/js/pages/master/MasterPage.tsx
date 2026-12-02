@@ -159,12 +159,22 @@ function MasterPageInner({
   };
   useEffect(() => () => window.clearTimeout(tabShimTimer.current), []);
   const hasStatus = cfg.slug !== 'roles' && cfg.fields.some(ff => ff.n === 'status');
+  /* Masters whose status offers Active plus more than Inactive (Assets:
+     Under Repair, Disposed) split the tabs as the server does
+     (MasterController::hasExtraStatuses): Active = status Active, Inactive =
+     every other status. Every other master keeps "only Inactive is inactive". */
+  const statusOpts = ((cfg.fields.find(ff => ff.n === 'status') as any)?.opts ?? [])
+    .map((o: any) => String(typeof o === 'object' ? o?.value : o).trim().toLowerCase());
+  const extraStatuses = statusOpts.includes('active') && statusOpts.some((o: string) => o !== 'active' && o !== 'inactive');
+  const tabStatusOf = (row: any): 'active' | 'inactive' => extraStatuses
+    ? (String(row?.status ?? '').trim().toLowerCase() === 'active' ? 'active' : 'inactive')
+    : mpStatusOf(row);
   const bumpCounts = (row: any, by: 1 | -1) => setServerCounts(c => c && ({
     ...c,
     all: Math.max(0, c.all + by),
-    [mpStatusOf(row)]: Math.max(0, c[mpStatusOf(row)] + by),
+    [tabStatusOf(row)]: Math.max(0, c[tabStatusOf(row)] + by),
   }));
-  const matchesStatusTab = (row: any) => !hasStatus || statusTab === 'all' || mpStatusOf(row) === statusTab;
+  const matchesStatusTab = (row: any) => !hasStatus || statusTab === 'all' || tabStatusOf(row) === statusTab;
   const [kpiRoleFilter, setKpiRoleFilter] = useState<string>('all');
   const [kpiTargetFilter, setKpiTargetFilter] = useState<string>('all');
   const [kpiPriorityFilter, setKpiPriorityFilter] = useState<string>('all');
@@ -833,7 +843,7 @@ function MasterPageInner({
         const { data } = filesToUpload.length > 0
           ? await api.post(url, body, { headers })
           : await api.put(url, body);
-        if (editing && mpStatusOf(editing) !== mpStatusOf(data)) { bumpCounts(editing, -1); bumpCounts(data, 1); }
+        if (editing && tabStatusOf(editing) !== tabStatusOf(data)) { bumpCounts(editing, -1); bumpCounts(data, 1); }
         setRecords(prev => (matchesStatusTab(data) ? prev.map(r => r.id === editingId ? data : r) : prev.filter(r => r.id !== editingId)));
         if (serverPaged && !matchesStatusTab(data)) setTotalRows(t => Math.max(0, t - 1));
         toast.success('Updated', `${cfg.titleSingular || cfg.title} updated successfully`);
@@ -1447,10 +1457,10 @@ function MasterPageInner({
   const statusCounts = useMemo(() => {
     if (serverPaged) {
       if (serverCounts) return serverCounts;
-      const active = records.filter(r => mpStatusOf(r) === 'active').length;
+      const active = records.filter(r => tabStatusOf(r) === 'active').length;
       return { all: totalRows, active, inactive: records.length - active };
     }
-    const active = searchMatched.filter(r => mpStatusOf(r) === 'active').length;
+    const active = searchMatched.filter(r => tabStatusOf(r) === 'active').length;
     return { all: searchMatched.length, active, inactive: searchMatched.length - active };
   }, [records, searchMatched, serverPaged, serverCounts, totalRows]);
 

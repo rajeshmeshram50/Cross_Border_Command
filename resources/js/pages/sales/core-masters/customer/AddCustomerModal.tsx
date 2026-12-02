@@ -407,7 +407,11 @@ export default function AddCustomerModal({ open, onClose, customer, onSaved, ini
     const locals = gstRowsRef.current.filter(r => r._local);
     if (!locals.length) return;
     for (const r of locals) {
-      try { await api.post(`/customers/${newId}/gst-scrutiny`, gstBody(r)); } catch {  }
+      try {
+        await api.post(`/customers/${newId}/gst-scrutiny`, gstBody(r));
+      } catch (err: any) {
+        toast.error('Could not save GST scrutiny', err?.response?.data?.message ?? 'Please try again.');
+      }
     }
     try {
       const { data } = await api.get(`/customers/${newId}/gst-scrutiny`);

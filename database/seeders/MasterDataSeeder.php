@@ -4,6 +4,7 @@ namespace Database\Seeders;
 
 use App\Http\Controllers\Api\MasterController;
 use App\Models\User;
+use App\Support\FixedVendorTypes;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
 use ReflectionClass;
@@ -36,6 +37,15 @@ class MasterDataSeeder extends Seeder
             if (in_array($slug, $ownedElsewhere, true)) {
                 continue;
             }
+            if ($slug === 'vendor_types') {
+                // The 10 fixed Supplier Types, the same list (and upsert) the
+                // keep_only_fixed_vendor_types migration uses. Matched on name as
+                // global system rows — not on created_by like the generic loop,
+                // which would duplicate the migration's rows.
+                $this->command->info(sprintf('sync   %-28s %d fixed types', $slug, count(FixedVendorTypes::sync())));
+                continue;
+            }
+
             $modelClass = $MODELS[$slug];
             $table = (new $modelClass)->getTable();
 
