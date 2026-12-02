@@ -381,19 +381,23 @@ class MasterController extends Controller
         }
         if (in_array($slug, ['departments', 'designations'], true)) {
             /* Departments / designations are shared across a client's branches,
-               but the Employees count is branch-wise: the branch switcher's
-               branch for super / client admins (as MasterVisibility reads the
-               list), the user's own branch for branch users and employees.
-               No branch in context → all of the client's employees. */
-            $countUser   = $request->user();
-            $followsSwitcher = in_array($countUser?->user_type, ['super_admin', 'client_admin', 'client_user'], true);
-            $countBranch = $followsSwitcher
-                ? ($request->integer('branch_id') ?: null)
-                : ($countUser?->branch_id ? (int) $countUser->branch_id : null);
-            $q->withCount(['employees' => fn($e) => $e->when(
-                $countBranch !== null,
-                fn($w) => $w->where('employees.branch_id', $countBranch)
-            )]);
+               so the Employees count depends on who is looking:
+               - client admin / client user → every branch of their client
+                 (2 branches × 5 employees = 10), whatever the switcher says;
+               - branch user / employee → only their own branch;
+               - super admin → everyone. */
+            $countUser     = $request->user();
+            $countType     = $countUser?->user_type;
+            $countClientId = $countUser?->client_id ?? optional($countUser?->branch)->client_id;
+            $clientWide    = in_array($countType, ['client_admin', 'client_user'], true);
+            $countBranch   = (!$clientWide && $countType !== 'super_admin' && $countUser?->branch_id)
+                ? (int) $countUser->branch_id
+                : null;
+            $q->withCount(['employees' => fn($e) => $e
+                ->when($countType !== 'super_admin' && $countClientId,
+                    fn($w) => $w->where('employees.client_id', $countClientId))
+                ->when($countBranch !== null,
+                    fn($w) => $w->where('employees.branch_id', $countBranch))]);
         }
         if ($slug === 'state_codes') {
             $q->with('state:id,name,country_id');
