@@ -130,7 +130,7 @@ class WarehouseController extends BaseInventoryController
             $branch = $this->writeBranch($request, $user);
 
             $this->guardName($data['wh_name'], $user, $branch, null);
-            $this->guardEmail($data['contact_email'], $user, null);
+            $this->guardEmail($data['contact_email'], $user, $branch, null);
 
             $warehouse = new Warehouse($data);
             $warehouse->client_id  = $user->client_id;
@@ -159,7 +159,7 @@ class WarehouseController extends BaseInventoryController
             $data      = collect($request->validate($this->rules(), self::MESSAGES))->except('branch_id')->all();
 
             $this->guardName($data['wh_name'], $user, $warehouse->branch_id, $warehouse->id);
-            $this->guardEmail($data['contact_email'], $user, $warehouse->id);
+            $this->guardEmail($data['contact_email'], $user, $warehouse->branch_id, $warehouse->id);
             $this->guardSettled($warehouse, $data);
             $this->guardArea($warehouse, $data);
 
@@ -417,7 +417,7 @@ class WarehouseController extends BaseInventoryController
         }
     }
 
-    private function guardEmail(string $email, $user, ?int $exceptId): void
+    private function guardEmail(string $email, $user, ?int $branchId, ?int $exceptId): void
     {
         $email = mb_strtolower(trim($email));
 
@@ -452,15 +452,24 @@ class WarehouseController extends BaseInventoryController
             [$kind, $table, $cols, $name] = $src;
             $parent = $src[4] ?? null;
 
+            // Emails are unique per branch (App\Support\EmailGuard): compare only with
+            // records of the warehouse's branch and the organisation-level ones.
             $q = DB::table($table);
+            $owner = $table;
             if ($parent) {
                 [$pt, $fk] = $parent;
                 $q->join($pt, "$pt.id", '=', "$table.$fk")
-                  ->where("$pt.client_id", $user->client_id)
                   ->whereNull("$pt.deleted_at");
-            } else {
-                $q->where($table === 'clients' ? 'clients.id' : "$table.client_id", $user->client_id);
+                $owner = $pt;
             }
+            \App\Support\EmailGuard::applyBucket(
+                $q,
+                $owner,
+                $user->client_id === null ? null : (int) $user->client_id,
+                $branchId,
+                $owner === 'clients' ? 'id' : 'client_id',
+                match ($owner) { 'clients' => null, 'branches' => 'id', default => 'branch_id' },
+            );
             if (in_array($table, $soft, true)) $q->whereNull("$table.deleted_at");
             if ($table === 'inventory_warehouses' && $exceptId) $q->where('inventory_warehouses.id', '!=', $exceptId);
             $q->where(function ($w) use ($table, $cols, $email) {
