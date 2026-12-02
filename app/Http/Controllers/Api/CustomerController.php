@@ -510,7 +510,7 @@ class CustomerController extends Controller
             return response()->json(['message' => $denial], 403);
         }
 
-        $data = $this->validateGst($request, $customer->id);
+        $data = $this->validateGst($request, $customer);
         $row = CustomerGstScrutiny::create([
             'customer_id'             => $customer->id,
             'gst_number'              => strtoupper($data['gst_number']),
@@ -533,7 +533,7 @@ class CustomerController extends Controller
         }
 
         $row = CustomerGstScrutiny::where('customer_id', $customer->id)->findOrFail($gstId);
-        $data = $this->validateGst($request, $customer->id, $row->id);
+        $data = $this->validateGst($request, $customer);
         $row->update([
             'gst_number'              => strtoupper($data['gst_number']),
             'status'                  => $data['status'] ?? 'Active',
@@ -557,17 +557,29 @@ class CustomerController extends Controller
         return response()->json(['message' => 'GST scrutiny deleted']);
     }
 
-    private function validateGst(Request $request, int $customerId, ?int $ignoreId = null): array
+    private function validateGst(Request $request, Customer $customer): array
     {
         $request->merge(['gst_number' => strtoupper((string) $request->input('gst_number'))]);
+
+        $clientId = $customer->client_id;
+        $branchId = $customer->branch_id;
 
         return $request->validate([
             'gst_number'              => [
                 'required',
                 'string',
                 'regex:/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/',
+                // Branch-wise, matching the customer's own GST check: only other
+                // live customers of this customer's client + branch count as a clash.
                 Rule::unique('customer_gst_scrutiny', 'gst_number')
-                    ->where(fn($q) => $q->where('customer_id', '!=', $customerId)->whereNull('deleted_at')),
+                    ->where(fn($q) => $q
+                        ->where('customer_id', '!=', $customer->id)
+                        ->whereNull('deleted_at')
+                        ->whereIn('customer_id', Customer::query()
+                            ->select('id')
+                            ->whereNull('deleted_at')
+                            ->where(fn($c) => $clientId === null ? $c->whereNull('client_id') : $c->where('client_id', $clientId))
+                            ->where(fn($c) => $branchId === null ? $c->whereNull('branch_id') : $c->where('branch_id', $branchId)))),
             ],
             'status'                  => ['nullable', Rule::in(['Active', 'Inactive'])],
             'last_filing_date'        => 'nullable|date',
@@ -575,7 +587,7 @@ class CustomerController extends Controller
             'red_flags'               => 'nullable|string|max:2000',
         ], [
             'gst_number.regex'  => 'Invalid GST format. Expected 15 characters: 2 digits, 5 letters, 4 digits, 1 letter, 1 digit/letter, Z, 1 digit/letter (e.g. 27AADCI6120M1ZH).',
-            'gst_number.unique' => 'This GST number is already registered to another customer.',
+            'gst_number.unique' => 'This GST number is already registered to another customer in this branch.',
         ]);
     }
 
