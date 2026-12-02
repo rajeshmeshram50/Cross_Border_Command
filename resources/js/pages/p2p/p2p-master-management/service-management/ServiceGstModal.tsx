@@ -1,8 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
 import api from '../../../../api';
 import { useToast } from '../../../../contexts/ToastContext';
-import { MasterSelect } from '../../../../components/ui/MasterSelect';
 import Tooltip from '../../../../components/ui/Tooltip';
 import '../product-management/product-form.css';
 import './service-management.css';
@@ -26,9 +25,13 @@ const errMsg = (e: unknown, fallback: string) =>
   (e as { response?: { data?: { message?: string } } })?.response?.data?.message || fallback;
 
 export default function ServiceGstModal({
-  value, onMap, onRemoved, onClose,
+  value, serviceName, code, onMap, onRemoved, onClose,
 }: {
   value?: string;
+  /** Shown in the subtitle ("<name> — select the GST percentage …"). */
+  serviceName?: string;
+  /** Service code, shown after the title when editing (e.g. "Map GST (%) · SVC-067"). */
+  code?: string;
   onMap: (rate: GstRate) => void;
   onRemoved: (id: string) => void;
   onClose: () => void;
@@ -68,7 +71,8 @@ export default function ServiceGstModal({
   }, [masterOpen, onClose]);
 
   const sorted = useMemo(() => [...rates].sort((a, b) => a.pct - b.pct), [rates]);
-  const options = useMemo(() => sorted.map(r => ({ value: r.id, label: r.label })), [sorted]);
+
+  const mapped = value ? rates.find(r => r.id === value) ?? null : null;
 
   const sync = (next: GstRate[]) => { rateCache = next; setRates(next); };
 
@@ -136,30 +140,47 @@ export default function ServiceGstModal({
   return (
     <>
       {createPortal((
-        <div className="apm-gst-overlay svs-teal svf-gst">
-          <div className="apm-gst-modal" role="dialog" aria-modal="true" aria-label="Map GST (%)">
-            <div className="apm-gst-head">
-              <div className="apm-gst-head-ico">{ico}</div>
-              <div className="apm-gst-head-txt">
-                <div className="apm-gst-title">Map GST (%)</div>
-                <div className="apm-gst-sub">Select the GST percentage you want to map for this service</div>
+        <div className="apm-gst-overlay apm-mgst-ov">
+          <div className="apm-mgst" role="dialog" aria-modal="true" aria-label="Map GST (%)">
+            <div className="apm-mgst-hd">
+              <div className="apm-mgst-hd-ico">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><line x1="19" y1="5" x2="5" y2="19" /><circle cx="6.5" cy="6.5" r="2.5" /><circle cx="17.5" cy="17.5" r="2.5" /></svg>
               </div>
-              <button type="button" className="apm-gst-close" onClick={onClose} aria-label="Close">{x}</button>
-            </div>
-            <div className="apm-gst-body">
-              <div className="apm-gst-label-row">
-                <span className="apm-gst-label">How much GST % do you want to map for this service?</span>
-                <Tooltip label="Add / manage GST % master">
-                  <button type="button" className="apm-gst-plus" onClick={() => setMasterOpen(true)} aria-label="Add / manage GST % master">{plus}</button>
-                </Tooltip>
+              <div className="apm-mgst-hd-mid">
+                <div className="apm-mgst-title">Map GST (%){code ? ` · ${code}` : ''}</div>
+                <div className="apm-mgst-sub">{serviceName ? `${serviceName} — select` : 'Select'} the GST percentage to map for this service.</div>
               </div>
-              <MasterSelect value={pick} onChange={setPick} options={options} disabled={loading}
-                placeholder={loading ? 'Loading GST rates…' : 'Select GST %'} />
-              <div className="apm-gst-hint">Need a different rate? Use the <b>+</b> button above to add it to the GST % master.</div>
+              <button type="button" className="apm-mgst-x" onClick={onClose} aria-label="Close">{x}</button>
             </div>
-            <div className="apm-gst-foot">
-              <button type="button" className="apm-btn-ghost" onClick={onClose}>Cancel</button>
-              <button type="button" className="apm-btn-primary" disabled={!pick} onClick={mapRate}>Map GST</button>
+            <div className="apm-mgst-bd">
+              <div className="apm-mgst-card">
+                <div className="apm-mgst-sec">
+                  <span className="apm-mgst-sec-ico">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><line x1="19" y1="5" x2="5" y2="19" /><circle cx="6.5" cy="6.5" r="2.5" /><circle cx="17.5" cy="17.5" r="2.5" /></svg>
+                  </span>
+                  <b>GST Details</b>
+                  {mapped && <span className="apm-mgst-cur">Mapped · {mapped.label}</span>}
+                </div>
+                <div className="apm-mgst-f">
+                  {/* A div, not a <label>: a label passes clicks anywhere on its row to the + button inside it. */}
+                  <div className="apm-mgst-lbl">
+                    GST % <i>*</i>
+                    <Tooltip label="Add / manage GST % master">
+                      <button type="button" className="apm-mgst-plus" onClick={() => setMasterOpen(true)} aria-label="Add / manage GST % master">
+                        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
+                      </button>
+                    </Tooltip>
+                  </div>
+                  <GstRatePicker value={pick} onChange={setPick} rates={sorted} loading={loading} />
+                </div>
+              </div>
+            </div>
+            <div className="apm-mgst-ft">
+              <button type="button" className="apm-mgst-btn apm-mgst-btn--g" onClick={onClose}>Cancel</button>
+              <button type="button" className="apm-mgst-btn apm-mgst-btn--p" disabled={!pick} onClick={mapRate}>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12" /></svg>
+                Map GST
+              </button>
             </div>
           </div>
         </div>
@@ -223,6 +244,109 @@ export default function ServiceGstModal({
           </div>
         </div>
       ), document.body)}
+    </>
+  );
+}
+
+/** GST % picker (prototype #pfGstOv, same as the Product form): each row has a % tile, "GST 5%" with the
+ *  CGST / SGST split, and the rate / IGST chips; the picked row is ticked. The menu is portalled and fixed
+ *  under the field so the popup's rounded clip doesn't cut it off. */
+function GstRatePicker(props: { value: string; onChange: (v: string) => void; rates: GstRate[]; loading?: boolean }) {
+  const [open, setOpen] = useState(false);
+  const [hl, setHl] = useState(-1);
+  const [pos, setPos] = useState<{ left: number; width: number; top?: number; bottom?: number } | null>(null);
+  const trigRef = useRef<HTMLButtonElement | null>(null);
+  const panelRef = useRef<HTMLDivElement | null>(null);
+
+  const rows = useMemo(() => props.rates.map(r => {
+    const n = r.pct;
+    const pct = `${n}%`;
+    const half = `${Math.round((n / 2) * 1000) / 1000}%`;
+    return {
+      value: r.id,
+      name: `GST ${pct}`,
+      chip: pct,
+      sub: n ? `CGST ${half} + SGST ${half}` : 'Nil rated',
+      tag: n ? `IGST ${pct}` : 'No GST charged',
+    };
+  }), [props.rates]);
+  const selIdx = rows.findIndex(r => r.value === props.value);
+  const sel = selIdx >= 0 ? rows[selIdx] : null;
+
+  const place = useCallback(() => {
+    const r = trigRef.current?.getBoundingClientRect();
+    if (!r) return;
+    const want = Math.min(278, rows.length * 58 + 28);
+    const below = window.innerHeight - r.bottom - 12;
+    setPos(below >= want || below >= r.top - 12
+      ? { left: r.left, width: r.width, top: r.bottom + 6 }
+      : { left: r.left, width: r.width, bottom: window.innerHeight - r.top + 6 });
+  }, [rows.length]);
+
+  useEffect(() => {
+    if (!open) return;
+    place();
+    setHl(selIdx);
+    const onDown = (e: MouseEvent) => {
+      const tg = e.target as Node;
+      if (!trigRef.current?.contains(tg) && !panelRef.current?.contains(tg)) setOpen(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    window.addEventListener('resize', place);
+    window.addEventListener('scroll', place, true);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      window.removeEventListener('resize', place);
+      window.removeEventListener('scroll', place, true);
+    };
+  }, [open, place, selIdx]);
+
+  useEffect(() => {
+    if (open && hl >= 0) panelRef.current?.querySelectorAll('.apm-gstp-opt')[hl]?.scrollIntoView({ block: 'nearest' });
+  }, [open, hl]);
+
+  const pick = (v: string) => { props.onChange(v); setOpen(false); trigRef.current?.focus(); };
+  const onKey = (e: ReactKeyboardEvent) => {
+    if (!open) {
+      if (e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOpen(true); }
+      return;
+    }
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setOpen(false); }
+    else if (e.key === 'ArrowDown') { e.preventDefault(); setHl(h => Math.min(rows.length - 1, h + 1)); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); setHl(h => Math.max(0, h - 1)); }
+    else if ((e.key === 'Enter' || e.key === ' ') && hl >= 0) { e.preventDefault(); pick(rows[hl].value); }
+  };
+
+  return (
+    <>
+      <button ref={trigRef} type="button" className={`apm-gstp-trig${open ? ' is-open' : ''}`} aria-haspopup="listbox" aria-expanded={open}
+        disabled={props.loading} onClick={() => setOpen(v => !v)} onKeyDown={onKey}>
+        {sel
+          ? <><span className="apm-gstp-chip">{sel.chip}</span><span className="apm-gstp-val">{sel.name}</span></>
+          : <span className="apm-gstp-ph">{props.loading ? 'Loading GST rates…' : 'Select GST %'}</span>}
+        <i className="apm-gstp-chev" aria-hidden="true" />
+      </button>
+      {open && pos && createPortal(
+        <div ref={panelRef} className="apm-gstp-panel" role="listbox" onKeyDown={onKey}
+          style={{ left: pos.left, width: pos.width, top: pos.top, bottom: pos.bottom }}>
+          <div className="apm-gstp-list">
+            {rows.length === 0 && <div className="apm-gstp-empty">No GST rates yet — add one with the + button.</div>}
+            {rows.map((r, i) => (
+              <button key={r.value} type="button" role="option" aria-selected={r.value === props.value}
+                className={`apm-gstp-opt${r.value === props.value ? ' is-on' : ''}${i === hl ? ' is-hl' : ''}`}
+                onMouseEnter={() => setHl(i)} onClick={() => pick(r.value)}>
+                <span className="apm-gstp-av" aria-hidden="true">%</span>
+                <span className="apm-gstp-txt"><b>{r.name}</b><span>{r.sub}</span></span>
+                <span className="apm-gstp-r"><span className="apm-gstp-chip">{r.chip}</span><span className="apm-gstp-tag">{r.tag}</span></span>
+                <span className="apm-gstp-ck" aria-hidden="true">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12" /></svg>
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>,
+        document.body,
+      )}
     </>
   );
 }
