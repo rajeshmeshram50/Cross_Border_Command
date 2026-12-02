@@ -309,7 +309,10 @@ export default function MasterDashboard() {
     for (const k in counts) {
       active   += counts[k].active;
       inactive += counts[k].inactive;
-      records  += counts[k].total;
+      // Total Records = Active + Inactive as displayed, so the three KPI tiles
+      // always reconcile (bug #117). A card's own `total` can exceed what it
+      // shows — Holiday Group pins Inactive to 0 (bug #112).
+      records  += counts[k].active + counts[k].inactive;
     }
     return { total, active, inactive, records };
   }, [groups, counts]);

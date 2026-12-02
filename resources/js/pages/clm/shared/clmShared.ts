@@ -753,6 +753,12 @@ body:not(:has(.clm-mc)) .clm-table-fill { max-height: none !important; }
   overflow: auto; overscroll-behavior: contain;
   scrollbar-width: thin; scrollbar-color: #a5e8f5 transparent;
 }
+/* Empty list: the rows box holds only the <thead>, and the empty state
+   (flex: 1) beside it claims the free height. With the rows box also at
+   flex 1 1 0 / min-height 0 the two split the space and the head was squeezed
+   to a sliver — the column titles showed half-clipped behind a scrollbar.
+   Let the head keep its natural height; the empty state takes the rest. */
+.clm-mc .clm-fill-empty > .clm-tscroll { flex: 0 0 auto; overflow-x: auto; overflow-y: hidden; }
 .clm-mc .clm-tscroll::-webkit-scrollbar { width: 8px; height: 8px; }
 .clm-mc .clm-tscroll::-webkit-scrollbar-track { background: transparent; }
 .clm-mc .clm-tscroll::-webkit-scrollbar-thumb { background: #a5e8f5; border-radius: 8px; }
