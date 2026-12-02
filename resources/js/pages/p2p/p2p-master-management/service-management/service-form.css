@@ -1704,3 +1704,7 @@ html:not([data-bs-theme="dark"]) body:has(.svm-page) .cam-card .cam-attach:disab
 .svf-prevsum-chev.is-closed { transform: rotate(-90deg); }
 .svf-prevsum .spi-dt-ro-val { overflow-wrap: anywhere; }
 [data-bs-theme="dark"] .svf-prevsum-chev { background: #13242e; border-color: rgba(34, 211, 238, .25); color: #67e8f9; }
+
+/* "+" quick-add master form (the Master page's own Add form): same 620px width as on the Master page,
+   whose width rule only exists while that page is mounted. Service form only. */
+body:has(.svf-modal) .master-modal.mp-tealf .modal-dialog:not(.modal-lg):not(.modal-xl) { max-width: 620px; }
