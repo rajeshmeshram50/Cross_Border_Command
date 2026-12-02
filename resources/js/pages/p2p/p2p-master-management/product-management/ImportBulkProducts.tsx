@@ -84,11 +84,6 @@ const SEC_ICO: Record<Section, string> = {
    (consecutive columns of one section), and how each value is shown. */
 // wide enough for the data (template char width) and for the whole uppercase header (+ star)
 const colPx = (c: Col) => Math.max(110, Math.round(c.w * 7), Math.round(c.h.length * 7.6 + (c.req ? 12 : 0) + 30));
-const REVIEW_BANDS = REVIEW_COLS.reduce<Array<{ s: Section; n: number }>>((acc, c) => {
-  const last = acc[acc.length - 1];
-  if (last && last.s === c.s) last.n++; else acc.push({ s: c.s, n: 1 });
-  return acc;
-}, []);
 const REVIEW_WIDTH = 64 + REVIEW_COLS.reduce((t, c) => t + colPx(c), 0) + 330;
 function reviewCell(k: string, val: string | null | undefined, v: SheetRow) {
   const s = String(val ?? '').trim();
@@ -504,15 +499,10 @@ export default function ImportBulkProducts({ onClose, onImported }: Props) {
                     <col style={{ width: 330 }} />
                   </colgroup>
                   <thead>
-                    <tr className="ibp-band">
-                      <th className="c ibp-pin-l" rowSpan={2}>Row</th>
-                      {REVIEW_BANDS.map((b, i) => (
-                        <th key={i} colSpan={b.n}><span><Svg d={SEC_ICO[b.s]} size={12} />{SECTION_NAME[b.s]}<em>{b.n}</em></span></th>
-                      ))}
-                      <th className="ibp-pin-r" rowSpan={2}>Status</th>
-                    </tr>
                     <tr>
+                      <th className="c">Row</th>
                       {REVIEW_COLS.map(c => <th key={c.k} className={c.k === 'name' || c.k === 'generic' || c.k === 'desc' || c.k === 'make' || c.k === 'confidential' ? undefined : 'c'}>{c.h}{c.req && <i className="ibp-star">*</i>}</th>)}
+                      <th>Status</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -520,9 +510,9 @@ export default function ImportBulkProducts({ onClose, onImported }: Props) {
                       const v = sheetRows[r.row] ?? {};
                       return (
                       <tr key={r.row} className={r.issues.length ? 'is-bad' : undefined}>
-                        <td className="c ibp-pin-l"><span className="ibp-sr">{r.row}</span></td>
+                        <td className="c"><span className="ibp-sr">{r.row}</span></td>
                         {REVIEW_COLS.map(c => <td key={c.k} className={c.k === 'name' || c.k === 'generic' || c.k === 'desc' || c.k === 'make' || c.k === 'confidential' ? undefined : 'c'}>{reviewCell(c.k, c.k === 'name' ? (r.name || v.name) : v[c.k], v)}</td>)}
-                        <td className="ibp-pin-r">
+                        <td>
                           {r.issues.length ? (
                             <div className="ibp-iss">
                               <span className="ibp-pill ibp-pill--bad"><i />{plural(r.issues.length, 'issue')}</span>
