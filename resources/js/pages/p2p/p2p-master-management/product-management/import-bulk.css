@@ -291,6 +291,31 @@
   cursor: pointer;
 }
 .ibp-errdl:hover { background: #cffafe; }
+
+/* Figma: file | divider | check result (icon, bold line, hint) + Download Error Report, in one bar */
+.ibp-drop.has-file:has(.ibp-res) { gap: 14px; padding: 10px 10px 10px 12px; border-radius: 14px; }
+.ibp-drop.has-file:has(.ibp-res) .ibp-fx { flex: 0 1 auto; min-width: 180px; max-width: 320px; }
+.ibp-res { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 12px; margin-left: 2px; padding: 6px 6px 6px 14px; border-left: 1px solid #dceff4; }
+.ibp-drop.is-bad .ibp-res { border-left-color: #fbd5d5; }
+.ibp-res__ico { flex: 0 0 30px; width: 30px; height: 30px; border-radius: 9px; display: inline-flex; align-items: center; justify-content: center; color: #fff; background: linear-gradient(140deg, #34d399, #059669); box-shadow: 0 6px 12px -6px rgba(5, 150, 105, .7); }
+.ibp-drop.is-bad .ibp-res__ico { background: linear-gradient(140deg, #f87171, #dc2626); box-shadow: 0 6px 12px -6px rgba(220, 38, 38, .7); }
+.ibp-res__t { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.ibp-res__t b { overflow: hidden; font-size: 12.5px; font-weight: 700; color: #047857; white-space: nowrap; text-overflow: ellipsis; }
+.ibp-drop.is-bad .ibp-res__t b { color: #b91c1c; }
+.ibp-res__t small { overflow: hidden; font-size: 11px; font-weight: 500; color: #b45b5b; white-space: nowrap; text-overflow: ellipsis; }
+.ibp-drop.is-bad .ibp-errdl {
+  gap: 8px; padding: 0 16px 0 12px; border-color: #fca5a5; color: #b91c1c;
+  background: linear-gradient(#fff 0%, #fff1f1 100%);
+  box-shadow: 0 6px 14px -10px rgba(220, 38, 38, .6), inset 0 1px 0 #fff;
+}
+.ibp-drop.is-bad .ibp-errdl:hover { background: #fee2e2; }
+
+/* review table: product generic name + value tags */
+.ibp-rtbl td small { display: block; overflow: hidden; margin-top: 2px; color: #6a869c; font-size: 11px; font-weight: 500; white-space: nowrap; text-overflow: ellipsis; }
+.ibp-cell { display: -webkit-box; overflow: hidden; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.35; overflow-wrap: anywhere; }
+.ibp-tag { display: inline-flex; align-items: center; height: 22px; max-width: 100%; padding: 0 9px; overflow: hidden; border: 1px solid #e2e8f0; border-radius: 999px; background: #f1f5f9; color: #475569; font-size: 10.5px; font-weight: 700; white-space: nowrap; text-overflow: ellipsis; }
+.ibp-tag--w { border-color: #fde68a; background: #fffbeb; color: #b45309; }
+.ibp-tag--c { border-color: #a5f3fc; background: #ecfeff; color: #0e7490; }
 .ibp-tw { margin-top: 12px; max-height: 300px; overflow: auto; border: 1px solid #dceff4; border-radius: 14px; }
 .ibp-rtbl { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; }
 .ibp-rtbl th {
@@ -643,6 +668,17 @@
 [data-bs-theme="dark"] .ibp-drop.is-bad .ibp-fx b { color: #fecaca; }
 [data-bs-theme="dark"] .ibp-drop.is-bad .ibp-fx small { color: #fca5a5; }
 [data-bs-theme="dark"] .ibp-drop.is-bad .ibp-rm { border-color: rgba(248, 113, 113, .4); background: rgba(239, 68, 68, .08); color: #fca5a5; }
+[data-bs-theme="dark"] .ibp-res { border-left-color: rgba(34, 211, 238, .18); }
+[data-bs-theme="dark"] .ibp-drop.is-bad .ibp-res { border-left-color: rgba(248, 113, 113, .25); }
+[data-bs-theme="dark"] .ibp-res__t b { color: #6ee7b7; }
+[data-bs-theme="dark"] .ibp-drop.is-bad .ibp-res__t b { color: #fecaca; }
+[data-bs-theme="dark"] .ibp-res__t small { color: #fca5a5; }
+[data-bs-theme="dark"] .ibp-drop.is-bad .ibp-errdl { border-color: rgba(248, 113, 113, .45); background: rgba(239, 68, 68, .1); color: #fca5a5; box-shadow: none; }
+[data-bs-theme="dark"] .ibp-drop.is-bad .ibp-errdl:hover { background: rgba(239, 68, 68, .2); }
+[data-bs-theme="dark"] .ibp-rtbl td small { color: #8fb1bf; }
+[data-bs-theme="dark"] .ibp-tag { border-color: rgba(148, 163, 184, .3); background: rgba(148, 163, 184, .12); color: #cbd5e1; }
+[data-bs-theme="dark"] .ibp-tag--w { border-color: rgba(245, 158, 11, .35); background: rgba(245, 158, 11, .12); color: #fcd34d; }
+[data-bs-theme="dark"] .ibp-tag--c { border-color: rgba(34, 211, 238, .35); background: rgba(34, 211, 238, .12); color: #67e8f9; }
 
 /* footer */
 [data-bs-theme="dark"] .ibp-ft { border-top-color: rgba(34, 211, 238, .14); background: #0c1a22; }

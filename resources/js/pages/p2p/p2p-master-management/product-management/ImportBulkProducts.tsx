@@ -20,6 +20,38 @@ const DL = '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline point
 const X = '<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>';
 const XLS = '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="19"/><line x1="16" y1="13" x2="8" y2="19"/>';
 const INFO = '<circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/>';
+const ALERT = '<circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>';
+const CHECK = '<polyline points="20 6 9 17 4 12"/>';
+
+/* Review table values (Segment, HSN, UOM, Haz, Cold Chain, Price, GST) are read from the uploaded
+   file in the browser - the dry run only returns row number + name. Validation stays on the server. */
+type SheetRow = { name: string; generic: string; segment: string; hsn: string; uom: string; haz: string; hazClass: string; cold: string; tmin: string; tmax: string; price: string; gst: string };
+const SHEET_KEY: Record<string, keyof SheetRow> = {
+  productname: 'name', genericname: 'generic', segment: 'segment', hsnsaccode: 'hsn', uom: 'uom', haznonhaz: 'haz', hazclass: 'hazClass',
+  coldchain: 'cold', mintemperaturec: 'tmin', maxtemperaturec: 'tmax', sellingpricewithoutgst: 'price', gst: 'gst',
+};
+const normHead = (s: unknown) => String(s ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
+async function readSheetRows(f: File): Promise<Record<number, SheetRow>> {
+  const XLSX = await import('xlsx'); // loaded only when a file is checked
+  const wb = XLSX.read(await f.arrayBuffer(), { type: 'array' });
+  const sheetName = wb.SheetNames.find(n => /product/i.test(n)) ?? wb.SheetNames[0];
+  const ws = wb.Sheets[sheetName];
+  if (!ws) return {};
+  const firstRow = ws['!ref'] ? XLSX.utils.decode_range(ws['!ref']).s.r : 0;
+  const aoa = XLSX.utils.sheet_to_json<unknown[]>(ws, { header: 1, raw: false, defval: '' });
+  const hi = aoa.findIndex(r => r.some(c => normHead(c) === 'productname'));
+  if (hi < 0) return {};
+  const keys = aoa[hi].map(c => SHEET_KEY[normHead(c)]);
+  const out: Record<number, SheetRow> = {};
+  for (let i = hi + 1; i < aoa.length; i++) {
+    const r = aoa[i];
+    if (!r.some(c => String(c).trim())) continue;
+    const v = { name: '', generic: '', segment: '', hsn: '', uom: '', haz: '', hazClass: '', cold: '', tmin: '', tmax: '', price: '', gst: '' } as SheetRow;
+    keys.forEach((k, j) => { if (k) v[k] = String(r[j] ?? '').trim(); });
+    out[firstRow + i + 1] = v; // 1-based sheet row, as the server reports it
+  }
+  return out;
+}
 
 const MAX_BYTES = 5 * 1024 * 1024;
 
@@ -248,6 +280,7 @@ export default function ImportBulkProducts({ onClose, onImported }: Props) {
   const [phase, setPhase] = useState<'idle' | 'checking' | 'checked' | 'importing'>('idle');
   const [result, setResult] = useState<CheckResult | null>(null);
   const [over, setOver] = useState(false);
+  const [sheetRows, setSheetRows] = useState<Record<number, SheetRow>>({});
   const fileRef = useRef<HTMLInputElement>(null);
   const reqRef = useRef(0);
 
@@ -282,7 +315,8 @@ export default function ImportBulkProducts({ onClose, onImported }: Props) {
   /** Dry run: the server checks every row with the Add Product rules; nothing is saved. */
   const check = async (f: File) => {
     const req = ++reqRef.current;
-    setPhase('checking'); setResult(null); setFileErr('');
+    setPhase('checking'); setResult(null); setFileErr(''); setSheetRows({});
+    readSheetRows(f).then(r => { if (req === reqRef.current) setSheetRows(r); }).catch(() => { /* table just shows the name */ });
     const fd = new FormData();
     fd.append('file', f);
     fd.append('dry_run', '1');
@@ -306,7 +340,7 @@ export default function ImportBulkProducts({ onClose, onImported }: Props) {
     if (f.size > MAX_BYTES) { setFileErr('File is larger than 5 MB.'); setPhase('idle'); return; }
     void check(f);
   };
-  const clear = () => { reqRef.current++; setFile(null); setFileErr(''); setResult(null); setPhase('idle'); };
+  const clear = () => { reqRef.current++; setFile(null); setFileErr(''); setResult(null); setSheetRows({}); setPhase('idle'); };
   const onDrop = (e: DragEvent<HTMLDivElement>) => { e.preventDefault(); setOver(false); pick(e.dataTransfer.files); };
 
   const errorReport = () => {
@@ -355,7 +389,7 @@ export default function ImportBulkProducts({ onClose, onImported }: Props) {
     : { cls: '', txt: 'Awaiting file' };
   const fileLine = phase === 'checking' ? 'checking every row…'
     : fileErr ? fileErr
-    : result ? (invalid ? `${plural(invalid, 'row')} with errors will be skipped — fix them in the file and upload again, or import the ${plural(valid, 'valid row')} now.` : `All ${plural(valid, 'row')} are valid and ready to import.`)
+    : result ? `${plural(result.summary.total, 'product row')} read`
     : '';
   const busy = phase === 'checking' || phase === 'importing';
 
@@ -406,8 +440,18 @@ export default function ImportBulkProducts({ onClose, onImported }: Props) {
                   <b>{file.name}</b>
                   <small>{(file.size / 1024).toFixed(1)} KB{fileLine ? ` · ${fileLine}` : ''}</small>
                 </div>
-                {result && invalid > 0 && (
-                  <button type="button" className="ibp-errdl" onClick={errorReport}><Svg d={DL} size={13} />Download Error Report</button>
+                {/* Figma: the check result sits in the same bar, after a divider */}
+                {result && !fileErr && (
+                  <div className="ibp-res">
+                    <span className="ibp-res__ico"><Svg d={invalid ? ALERT : CHECK} size={16} w={2.4} /></span>
+                    <span className="ibp-res__t">
+                      <b>{invalid ? `${plural(invalid, 'row')} ${invalid === 1 ? 'has' : 'have'} errors and will be skipped` : `All ${plural(valid, 'row')} are valid and ready to import`}</b>
+                      {invalid > 0 && <small>fix them in the file and upload again, or import the valid rows now.</small>}
+                    </span>
+                    {invalid > 0 && (
+                      <button type="button" className="ibp-errdl" onClick={errorReport}><Svg d={DL} size={13} />Download Error Report</button>
+                    )}
+                  </div>
                 )}
                 <button type="button" className="ibp-rm" title="Remove file" aria-label="Remove file" onClick={clear} disabled={phase === 'importing'}><Svg d={X} /></button>
               </div>
@@ -425,13 +469,32 @@ export default function ImportBulkProducts({ onClose, onImported }: Props) {
             {result && rows.length > 0 && (
               <div className="ibp-tw">
                 <table className="ibp-rtbl">
-                  <colgroup><col style={{ width: 84 }} /><col /><col style={{ width: '46%' }} /></colgroup>
-                  <thead><tr><th className="c">Row</th><th>Product</th><th>Status</th></tr></thead>
+                  <colgroup>
+                    <col style={{ width: 64 }} /><col style={{ width: '17%' }} /><col /><col style={{ width: 100 }} /><col style={{ width: 96 }} />
+                    <col style={{ width: 96 }} /><col style={{ width: 104 }} /><col style={{ width: 84 }} /><col style={{ width: 56 }} /><col style={{ width: '27%' }} />
+                  </colgroup>
+                  <thead><tr><th className="c">Row</th><th>Product</th><th className="c">Segment</th><th className="c">HSN / SAC</th><th className="c">UOM</th><th className="c">Haz</th><th className="c">Cold Chain</th><th className="c">Price</th><th className="c">GST</th><th>Status</th></tr></thead>
                   <tbody>
-                    {rows.map(r => (
+                    {rows.map(r => {
+                      const v = sheetRows[r.row];
+                      const isHaz = !!v?.haz && /^haz/i.test(v.haz) && !/non/i.test(v.haz);
+                      const cold = v?.cold ? /^y/i.test(v.cold) : null;
+                      const gst = v?.gst ? `${v.gst.replace('%', '').trim()}%` : '';
+                      return (
                       <tr key={r.row} className={r.issues.length ? 'is-bad' : undefined}>
                         <td className="c"><span className="ibp-sr">{r.row}</span></td>
-                        <td><b title={r.name ?? undefined}>{r.name || '—'}</b></td>
+                        <td><b title={r.name ?? undefined}>{r.name || v?.name || '—'}</b>{v?.generic && <small title={v.generic}>{v.generic}</small>}</td>
+                        <td className="c"><span className="ibp-cell" title={v?.segment}>{v?.segment || '—'}</span></td>
+                        <td className="c">{v?.hsn || '—'}</td>
+                        <td className="c"><span className="ibp-cell" title={v?.uom}>{v?.uom || '—'}</span></td>
+                        <td className="c">{!v?.haz ? '—' : isHaz
+                          ? <span className="ibp-tag ibp-tag--w" title={v.hazClass}>{(v.hazClass || 'Haz').split(' — ')[0]}</span>
+                          : <span className="ibp-tag">Non Haz</span>}</td>
+                        <td className="c">{cold === null ? '—' : cold
+                          ? <span className="ibp-tag ibp-tag--c">{v!.tmin}…{v!.tmax}°C</span>
+                          : <span className="ibp-tag">No</span>}</td>
+                        <td className="c">{v?.price ? `₹ ${v.price}` : '—'}</td>
+                        <td className="c">{gst || '—'}</td>
                         <td>
                           {r.issues.length ? (
                             <div className="ibp-iss">
@@ -446,7 +509,8 @@ export default function ImportBulkProducts({ onClose, onImported }: Props) {
                           ) : <span className="ibp-pill ibp-pill--ok"><i />Valid</span>}
                         </td>
                       </tr>
-                    ))}
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
