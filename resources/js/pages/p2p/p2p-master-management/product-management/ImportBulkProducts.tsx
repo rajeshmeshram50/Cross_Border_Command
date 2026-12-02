@@ -23,14 +23,13 @@ const INFO = '<circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="
 const ALERT = '<circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>';
 const CHECK = '<polyline points="20 6 9 17 4 12"/>';
 
-/* Review table values (Segment, HSN, UOM, Haz, Cold Chain, Price, GST) are read from the uploaded
-   file in the browser - the dry run only returns row number + name. Validation stays on the server. */
-type SheetRow = { name: string; generic: string; segment: string; hsn: string; uom: string; haz: string; hazClass: string; cold: string; tmin: string; tmax: string; price: string; gst: string };
-const SHEET_KEY: Record<string, keyof SheetRow> = {
-  productname: 'name', genericname: 'generic', segment: 'segment', hsnsaccode: 'hsn', uom: 'uom', haznonhaz: 'haz', hazclass: 'hazClass',
-  coldchain: 'cold', mintemperaturec: 'tmin', maxtemperaturec: 'tmax', sellingpricewithoutgst: 'price', gst: 'gst',
-};
+/* Review table: the same columns as the template preview (minus Inventory Details), with values read
+   from the uploaded file in the browser - the dry run only returns row number + name. Validation stays
+   on the server. Columns are matched by their header text, so the column order in the file does not matter. */
+type SheetRow = Record<string, string>; // keyed by COLS[].k
 const normHead = (s: unknown) => String(s ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
+const HEAD_KEY: Record<string, string> = Object.fromEntries(COLS.map(c => [normHead(c.h), c.k]));
+const REVIEW_COLS = COLS.filter(c => c.s !== 'Inventory');
 async function readSheetRows(f: File): Promise<Record<number, SheetRow>> {
   const XLSX = await import('xlsx'); // loaded only when a file is checked
   const wb = XLSX.read(await f.arrayBuffer(), { type: 'array' });
@@ -41,12 +40,12 @@ async function readSheetRows(f: File): Promise<Record<number, SheetRow>> {
   const aoa = XLSX.utils.sheet_to_json<unknown[]>(ws, { header: 1, raw: false, defval: '' });
   const hi = aoa.findIndex(r => r.some(c => normHead(c) === 'productname'));
   if (hi < 0) return {};
-  const keys = aoa[hi].map(c => SHEET_KEY[normHead(c)]);
+  const keys = aoa[hi].map(c => HEAD_KEY[normHead(c)]);
   const out: Record<number, SheetRow> = {};
   for (let i = hi + 1; i < aoa.length; i++) {
     const r = aoa[i];
     if (!r.some(c => String(c).trim())) continue;
-    const v = { name: '', generic: '', segment: '', hsn: '', uom: '', haz: '', hazClass: '', cold: '', tmin: '', tmax: '', price: '', gst: '' } as SheetRow;
+    const v: SheetRow = {};
     keys.forEach((k, j) => { if (k) v[k] = String(r[j] ?? '').trim(); });
     out[firstRow + i + 1] = v; // 1-based sheet row, as the server reports it
   }
@@ -81,6 +80,34 @@ const SEC_ICO: Record<Section, string> = {
   Inventory: '<rect x="3" y="4" width="18" height="18" rx="2"/><line x1="3" y1="10" x2="21" y2="10"/>',
   Sales: '<line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>',
 };
+/* Review table layout: px width per column (from the template's character width), the section bands
+   (consecutive columns of one section), and how each value is shown. */
+// wide enough for the data (template char width) and for the whole uppercase header (+ star)
+const colPx = (c: Col) => Math.max(110, Math.round(c.w * 7), Math.round(c.h.length * 7.6 + (c.req ? 12 : 0) + 30));
+const REVIEW_BANDS = REVIEW_COLS.reduce<Array<{ s: Section; n: number }>>((acc, c) => {
+  const last = acc[acc.length - 1];
+  if (last && last.s === c.s) last.n++; else acc.push({ s: c.s, n: 1 });
+  return acc;
+}, []);
+const REVIEW_WIDTH = 64 + REVIEW_COLS.reduce((t, c) => t + colPx(c), 0) + 330;
+function reviewCell(k: string, val: string | null | undefined, v: SheetRow) {
+  const s = String(val ?? '').trim();
+  if (!s) return '—';
+  switch (k) {
+    case 'name': return <b title={s}>{s}</b>;
+    case 'haz': return /^haz/i.test(s) && !/non/i.test(s)
+      ? <span className="ibp-tag ibp-tag--w">Hazardous</span>
+      : <span className="ibp-tag">Non Haz</span>;
+    case 'cold': return /^y/i.test(s)
+      ? <span className="ibp-tag ibp-tag--c" title={v.tmin || v.tmax ? `${v.tmin ?? ''}…${v.tmax ?? ''} °C` : undefined}>Yes</span>
+      : <span className="ibp-tag">No</span>;
+    case 'tmin': case 'tmax': return `${s} °C`;
+    case 'price': return `₹ ${s}`;
+    case 'gst': return `${s.replace('%', '').trim()}%`;
+    case 'hsn': return s;
+    default: return <span className="ibp-cell" title={s}>{s}</span>;
+  }
+}
 const GRID = '<rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="9" x2="9" y2="21"/>';
 const DOC = '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/>';
 const CHEV = '<polyline points="6 9 12 15 18 9"/>';
@@ -467,35 +494,35 @@ export default function ImportBulkProducts({ onClose, onImported }: Props) {
             )}
 
             {result && rows.length > 0 && (
-              <div className="ibp-tw">
-                <table className="ibp-rtbl">
+              /* Same columns + section bands as the template preview (Inventory Details left out);
+                 Row stays pinned left and Status pinned right while the middle scrolls sideways. */
+              <div className="ibp-tw ibp-tw--wide">
+                <table className="ibp-rtbl ibp-rtbl--wide" style={{ width: REVIEW_WIDTH }}>
                   <colgroup>
-                    <col style={{ width: 64 }} /><col style={{ width: '17%' }} /><col /><col style={{ width: 100 }} /><col style={{ width: 96 }} />
-                    <col style={{ width: 96 }} /><col style={{ width: 104 }} /><col style={{ width: 84 }} /><col style={{ width: 56 }} /><col style={{ width: '27%' }} />
+                    <col style={{ width: 64 }} />
+                    {REVIEW_COLS.map(c => <col key={c.k} style={{ width: colPx(c) }} />)}
+                    <col style={{ width: 330 }} />
                   </colgroup>
-                  <thead><tr><th className="c">Row</th><th>Product</th><th className="c">Segment</th><th className="c">HSN / SAC</th><th className="c">UOM</th><th className="c">Haz</th><th className="c">Cold Chain</th><th className="c">Price</th><th className="c">GST</th><th>Status</th></tr></thead>
+                  <thead>
+                    <tr className="ibp-band">
+                      <th className="c ibp-pin-l" rowSpan={2}>Row</th>
+                      {REVIEW_BANDS.map((b, i) => (
+                        <th key={i} colSpan={b.n}><span><Svg d={SEC_ICO[b.s]} size={12} />{SECTION_NAME[b.s]}<em>{b.n}</em></span></th>
+                      ))}
+                      <th className="ibp-pin-r" rowSpan={2}>Status</th>
+                    </tr>
+                    <tr>
+                      {REVIEW_COLS.map(c => <th key={c.k} className={c.k === 'name' || c.k === 'generic' || c.k === 'desc' || c.k === 'make' || c.k === 'confidential' ? undefined : 'c'}>{c.h}{c.req && <i className="ibp-star">*</i>}</th>)}
+                    </tr>
+                  </thead>
                   <tbody>
                     {rows.map(r => {
-                      const v = sheetRows[r.row];
-                      const isHaz = !!v?.haz && /^haz/i.test(v.haz) && !/non/i.test(v.haz);
-                      const cold = v?.cold ? /^y/i.test(v.cold) : null;
-                      const gst = v?.gst ? `${v.gst.replace('%', '').trim()}%` : '';
+                      const v = sheetRows[r.row] ?? {};
                       return (
                       <tr key={r.row} className={r.issues.length ? 'is-bad' : undefined}>
-                        <td className="c"><span className="ibp-sr">{r.row}</span></td>
-                        <td><b title={r.name ?? undefined}>{r.name || v?.name || '—'}</b>{v?.generic && <small title={v.generic}>{v.generic}</small>}</td>
-                        <td className="c"><span className="ibp-cell" title={v?.segment}>{v?.segment || '—'}</span></td>
-                        <td className="c">{v?.hsn || '—'}</td>
-                        <td className="c"><span className="ibp-cell" title={v?.uom}>{v?.uom || '—'}</span></td>
-                        <td className="c">{!v?.haz ? '—' : isHaz
-                          ? <span className="ibp-tag ibp-tag--w" title={v.hazClass}>{(v.hazClass || 'Haz').split(' — ')[0]}</span>
-                          : <span className="ibp-tag">Non Haz</span>}</td>
-                        <td className="c">{cold === null ? '—' : cold
-                          ? <span className="ibp-tag ibp-tag--c">{v!.tmin}…{v!.tmax}°C</span>
-                          : <span className="ibp-tag">No</span>}</td>
-                        <td className="c">{v?.price ? `₹ ${v.price}` : '—'}</td>
-                        <td className="c">{gst || '—'}</td>
-                        <td>
+                        <td className="c ibp-pin-l"><span className="ibp-sr">{r.row}</span></td>
+                        {REVIEW_COLS.map(c => <td key={c.k} className={c.k === 'name' || c.k === 'generic' || c.k === 'desc' || c.k === 'make' || c.k === 'confidential' ? undefined : 'c'}>{reviewCell(c.k, c.k === 'name' ? (r.name || v.name) : v[c.k], v)}</td>)}
+                        <td className="ibp-pin-r">
                           {r.issues.length ? (
                             <div className="ibp-iss">
                               <span className="ibp-pill ibp-pill--bad"><i />{plural(r.issues.length, 'issue')}</span>

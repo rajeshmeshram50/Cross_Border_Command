@@ -316,6 +316,19 @@
 .ibp-tag { display: inline-flex; align-items: center; height: 22px; max-width: 100%; padding: 0 9px; overflow: hidden; border: 1px solid #e2e8f0; border-radius: 999px; background: #f1f5f9; color: #475569; font-size: 10.5px; font-weight: 700; white-space: nowrap; text-overflow: ellipsis; }
 .ibp-tag--w { border-color: #fde68a; background: #fffbeb; color: #b45309; }
 .ibp-tag--c { border-color: #a5f3fc; background: #ecfeff; color: #0e7490; }
+
+/* Wide review table: template columns (minus Inventory) under the same section bands; it scrolls
+   sideways with Row pinned left and Status pinned right; both header rows stay on top. */
+.ibp-tw--wide { max-height: 340px; }
+.ibp-rtbl--wide th { white-space: nowrap; }
+.ibp-rtbl--wide .ibp-band th { position: sticky; top: 0; z-index: 3; height: 31px; box-sizing: border-box; padding: 7px 12px; }
+.ibp-rtbl--wide thead tr:nth-child(2) th { top: 31px; }
+.ibp-rtbl--wide td { background: #fff; }
+.ibp-rtbl--wide td .ibp-cell { -webkit-line-clamp: 2; }
+.ibp-rtbl--wide .ibp-pin-l { position: sticky; left: 0; z-index: 1; border-right: 1px solid #e3f1f5; }
+.ibp-rtbl--wide .ibp-pin-r { position: sticky; right: 0; z-index: 1; border-left: 1px solid #e3f1f5; box-shadow: -10px 0 14px -12px rgba(8, 79, 99, .35); }
+.ibp-rtbl--wide th:is(.ibp-pin-l, .ibp-pin-r) { z-index: 4; vertical-align: middle; background: linear-gradient(#e6f8fb, #d9f3f8); }
+.ibp-star { margin-left: 3px; color: #e11d48; font-style: normal; }
 .ibp-tw { margin-top: 12px; max-height: 300px; overflow: auto; border: 1px solid #dceff4; border-radius: 14px; }
 .ibp-rtbl { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; }
 .ibp-rtbl th {
@@ -679,6 +692,8 @@
 [data-bs-theme="dark"] .ibp-tag { border-color: rgba(148, 163, 184, .3); background: rgba(148, 163, 184, .12); color: #cbd5e1; }
 [data-bs-theme="dark"] .ibp-tag--w { border-color: rgba(245, 158, 11, .35); background: rgba(245, 158, 11, .12); color: #fcd34d; }
 [data-bs-theme="dark"] .ibp-tag--c { border-color: rgba(34, 211, 238, .35); background: rgba(34, 211, 238, .12); color: #67e8f9; }
+[data-bs-theme="dark"] :is(.ibp-rtbl--wide .ibp-pin-l, .ibp-rtbl--wide .ibp-pin-r) { border-color: rgba(34, 211, 238, .16); }
+[data-bs-theme="dark"] .ibp-rtbl--wide th:is(.ibp-pin-l, .ibp-pin-r) { background: linear-gradient(#10303c, #0d2a35); }
 
 /* footer */
 [data-bs-theme="dark"] .ibp-ft { border-top-color: rgba(34, 211, 238, .14); background: #0c1a22; }
