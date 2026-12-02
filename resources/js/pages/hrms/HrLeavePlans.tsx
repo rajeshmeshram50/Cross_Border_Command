@@ -1469,7 +1469,6 @@ function LeaveTypesTab({
         subtitle="The types your organisation uses"
         accent="violet"
         minWidth={980}
-        autoFitRows
         searchValue={search}
         onSearchChange={setSearch}
         searchPlaceholder="Search leave types..."
