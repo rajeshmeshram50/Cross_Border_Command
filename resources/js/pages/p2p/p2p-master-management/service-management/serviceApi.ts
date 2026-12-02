@@ -26,10 +26,10 @@ export interface ApiServiceRow {
   hsn_code: string | null;
   uom: string | null;
   condition: string | null;
-  contract_required: boolean;
   status: 'draft' | 'active' | 'inactive';
   step_completed: number;
   primary_image: string | null;
+  gst_percentage?: number | null;
   suppliers_count: number;
   supplier_names: string[];
 }
@@ -57,7 +57,45 @@ export interface ServiceListParams {
   q: string;
   page: number;
   perPage: number;
+  filters?: Record<string, string[]>;
 }
+
+export type FacetKey =
+  | 'category' | 'segment' | 'regulatory_type' | 'hsn' | 'condition' | 'uom' | 'department' | 'gst'
+  | 'provider_brand' | 'delivery_type' | 'billing_frequency' | 'suppliers' | 'created';
+
+export const FACET_PARAM: Record<FacetKey, string> = {
+  category: 'category_id', segment: 'segment_id', regulatory_type: 'regulatory', hsn: 'hsn_id',
+  condition: 'condition_id', uom: 'uom_id', department: 'department_id', gst: 'gst_id',
+  provider_brand: 'provider_brand', delivery_type: 'delivery_type', billing_frequency: 'billing_frequency',
+  suppliers: 'suppliers', created: 'created',
+};
+
+export interface FacetOption { value: string; label: string; count: number; code?: string }
+export type ServiceFilterOptions = Record<FacetKey, FacetOption[]> & { total: number };
+
+type ApiFacet = { value: string | number; label: string; count: number };
+
+/* Options across every service, not narrowed to the open tab or sub-tab. */
+export async function fetchServiceFilterOptions(signal?: AbortSignal): Promise<ServiceFilterOptions> {
+  const res = await api.get<{ data: Record<string, ApiFacet[] | number> }>('/p2p/services/filter-options', { signal });
+  const d = res.data?.data ?? {};
+  const out = { total: Number(d.total) || 0 } as ServiceFilterOptions;
+  (Object.keys(FACET_PARAM) as FacetKey[]).forEach(k => {
+    const list = Array.isArray(d[k]) ? (d[k] as ApiFacet[]) : [];
+    out[k] = list.map(o => ({ value: String(o.value), label: String(o.label), count: Number(o.count) || 0 }));
+  });
+  return out;
+}
+
+const filterParams = (f?: Record<string, string[]>) => {
+  const out: Record<string, string[]> = {};
+  Object.entries(f ?? {}).forEach(([k, vals]) => {
+    const p = FACET_PARAM[k as FacetKey];
+    if (p && vals.length) out[p] = vals;
+  });
+  return out;
+};
 
 export async function fetchServiceList(p: ServiceListParams, signal?: AbortSignal): Promise<ServiceListResponse> {
   const res = await api.get<ServiceListResponse>('/p2p/services', {
@@ -67,6 +105,7 @@ export async function fetchServiceList(p: ServiceListParams, signal?: AbortSigna
       q: p.q.trim() || undefined,
       page: p.page,
       per_page: p.perPage,
+      ...filterParams(p.filters),
     },
     signal,
   });
@@ -105,8 +144,8 @@ export function rowToRecord(r: ApiServiceRow): ServiceRecord {
       hsn: r.hsn_code ?? undefined,
       uom: r.uom ?? undefined,
       condition: r.condition ?? undefined,
-      contract: r.contract_required ? 'Required' : 'Not Required',
       otype: kind === 'other' ? ((r.classification ?? 'professional') as OtherType) : undefined,
+      gstPct: r.gst_percentage == null ? undefined : Number(r.gst_percentage),
     },
   };
 }
@@ -169,7 +208,6 @@ export interface BundleVendor {
   company_name: string | null;
   status: string | null;
   supplier_type: string | null;
-  /** Which service bucket this supplier's type serves (null = unclassified). */
   supplier_service_type: ApiServiceType | null;
   supplier_classification: string | null;
   origin: 'domestic' | 'international';
@@ -181,7 +219,6 @@ export interface BundleVendor {
   contact_person: string | null;
 }
 
-/** The service bucket a supplier pool is being fetched for. */
 export interface SupplierBucket {
   service_type: ApiServiceType;
   classification?: string | null;
@@ -214,8 +251,6 @@ export function loadServiceBundle(force = false): Promise<ServiceBundle> {
   return bundlePromise;
 }
 
-/* A bucket narrows the pool server-side, so mapping a Trackable service does
-   not offer every vendor in the tenant. No bucket = the whole pool. */
 export async function loadSupplierPool(bucket?: SupplierBucket | null): Promise<BundleVendor[]> {
   const out: BundleVendor[] = [];
   const scope = bucket
@@ -238,7 +273,22 @@ export const segmentReg = (v?: string | null): 'highly' | 'less' | null => {
   return null;
 };
 
-export type Opt = { value: string; label: string; badges?: Array<{ text: string; reg?: string | null }> };
+export type Opt = {
+  value: string; label: string;
+  code?: string;
+  badges?: Array<{ text: string; reg?: string | null; tone?: 'green' | 'red' | 'gray' | 'violet' }>;
+};
+
+let segCodePromise: Promise<Record<string, string>> | null = null;
+export function loadSegmentCodes(force = false): Promise<Record<string, string>> {
+  if (!segCodePromise || force) {
+    const p = api.get<{ data?: Array<{ id: number; code?: string }> }>('/clm/segments')
+      .then(r => Object.fromEntries((r.data?.data ?? []).map(s => [String(s.id), s.code ?? ''])));
+    p.catch(() => { if (segCodePromise === p) segCodePromise = null; });
+    segCodePromise = p;
+  }
+  return segCodePromise;
+}
 
 interface ApiDetail {
   id: number;
@@ -262,7 +312,6 @@ interface ApiDetail {
   billing_frequency: string | null;
   gst_id?: number | null;
   gst_percentage: string | number | null;
-  contract_required: boolean;
   remark: string | null;
   confidential_info: string | null;
   status: 'draft' | 'active' | 'inactive';
@@ -332,7 +381,6 @@ export async function fetchServiceDetail(id: number): Promise<ServiceDetail> {
         delivery: d.delivery_type ?? undefined,
         billing: d.billing_frequency ?? undefined,
         haz: d.haz_type ?? undefined,
-        contract: d.contract_required ? 'Required' : 'Not Required',
         remark: d.remark ?? undefined,
         confidential: d.confidential_info ?? undefined,
         otype: kind === 'other' ? ((d.classification ?? 'professional') as OtherType) : undefined,
@@ -344,11 +392,11 @@ export async function fetchServiceDetail(id: number): Promise<ServiceDetail> {
   };
 }
 
-export interface CoreFiles { att?: File; img1?: File[]; img2?: File[] }
+export type CoreImage = { id: number } | { file: File };
+export interface CoreFiles { atts?: File[]; images?: CoreImage[] }
 
 export async function saveServiceCore(args: {
-  id?: number; kind: ServiceKind; vals: ServiceRecord['vals']; files: CoreFiles; replaceAttachmentIds?: number[];
-  removeImageIds?: number[];
+  id?: number; kind: ServiceKind; vals: ServiceRecord['vals']; files: CoreFiles;
   removeAttachmentIds?: number[];
 }): Promise<{ id: number; code: string; images: ExistingImage[]; attachmentIds: number[]; attachments: SavedAttachment[] }> {
   const { id, kind, vals, files } = args;
@@ -375,17 +423,17 @@ export async function saveServiceCore(args: {
     put('condition_id', vals.condition);
     put('packaging_id', vals.packaging);
     put('confidential_info', vals.confidential ?? '');
-    const primary = files.img1?.[0];
-    if (primary) fd.append('primary_image_file', primary);
-    (files.img2 ?? []).forEach(f => fd.append('secondary_image_files[]', f));
-    (args.removeImageIds ?? []).forEach(i => fd.append('remove_image_ids[]', String(i)));
+    (files.images ?? []).forEach((it, i) => {
+      if ('id' in it) fd.append(`images[${i}][id]`, String(it.id));
+      else fd.append(`images[${i}][file]`, it.file);
+      if (i === 0) fd.append(`images[${i}][is_primary]`, '1');
+    });
   } else {
     put('provider_brand', (vals.provider ?? '').trim());
     put('category_id', vals.category);
-    put('contract_required', vals.contract === 'Required');
+    put('segment_id', vals.segment);
     put('remark', vals.remark ?? '');
     if (type === 'soft_digital') {
-      put('segment_id', vals.segment);
       put('delivery_type', vals.delivery);
     } else {
       put('classification', vals.otype ?? 'professional');
@@ -393,9 +441,8 @@ export async function saveServiceCore(args: {
       put('billing_frequency', vals.billing);
     }
   }
-  if (files.att) fd.append('attachment_files[]', files.att);
-  const dropAtt = new Set([...(files.att ? args.replaceAttachmentIds ?? [] : []), ...(args.removeAttachmentIds ?? [])]);
-  dropAtt.forEach(a => fd.append('remove_attachment_ids[]', String(a)));
+  (files.atts ?? []).forEach(f => fd.append('attachment_files[]', f));
+  (args.removeAttachmentIds ?? []).forEach(a => fd.append('remove_attachment_ids[]', String(a)));
   const res = await api.post<ApiDetail>('/p2p/services/step/core', fd, {
     headers: { 'Content-Type': 'multipart/form-data' },
   });
@@ -426,6 +473,21 @@ export async function addServiceSupplier(id: number, s: MappedSupplier): Promise
   await api.post(`/p2p/services/${id}/suppliers`, supplierPayload(s));
 }
 
+export async function updateServiceSupplier(id: number, s: MappedSupplier): Promise<void> {
+  const intl = s.origin === 'international';
+  await api.patch(`/p2p/services/${id}/suppliers/${s.mapId}`, {
+    price: s.price,
+    ...(intl ? { currency: s.currency, exchange_rate: s.fx } : {}),
+  });
+}
+
+export const repriced = (prev: MappedSupplier[], next: MappedSupplier[]): MappedSupplier[] =>
+  next.filter(s => {
+    if (s.mapId == null) return false;
+    const p = prev.find(x => x.mapId === s.mapId);
+    return !!p && (p.price !== s.price || (p.currency ?? '') !== (s.currency ?? '') || (p.fx ?? 0) !== (s.fx ?? 0));
+  });
+
 export async function unmapServiceSupplier(id: number, mapId: number): Promise<void> {
   await api.patch(`/p2p/services/${id}/suppliers/${mapId}/status`, { status: 'inactive' });
 }
@@ -439,6 +501,7 @@ export const apiError = (e: unknown, fallback: string): string => {
 export async function syncServiceSuppliers(id: number, prev: MappedSupplier[], next: MappedSupplier[]): Promise<MappedSupplier[]> {
   const keep = new Set(next.filter(s => s.mapId != null).map(s => s.mapId));
   for (const s of prev) if (s.mapId != null && !keep.has(s.mapId)) await unmapServiceSupplier(id, s.mapId);
+  for (const s of repriced(prev, next)) await updateServiceSupplier(id, s);
   for (const s of next) if (s.mapId == null) await addServiceSupplier(id, s);
   return fetchServiceSuppliers(id);
 }
