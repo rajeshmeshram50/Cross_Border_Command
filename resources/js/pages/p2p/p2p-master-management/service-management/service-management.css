@@ -1438,3 +1438,7 @@
 .svfd-ft { padding: 8px; }
 /* Filter cards (Quick Filters, Classification, …): 8px padding on every side. */
 .svfd-grp { padding: 8px 8px 8px 12px; } /* left: 4px strip + 8px */
+/* Drawer footer buttons (Reset / Show Results): 40px high. */
+.svfd-btn { height: 40px; }
+/* Dropdown footer (Select All / Clear / Done): 8px padding and 8px between the buttons. */
+.mms-menu.svfd-menu .mms-foot--bulk { padding: 8px; gap: 8px; }

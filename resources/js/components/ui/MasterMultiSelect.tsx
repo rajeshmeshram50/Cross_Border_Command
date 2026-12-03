@@ -22,7 +22,7 @@ export function MasterMultiSelect({
   onChange,
 }: {
   values: string[];
-  options: { value: string; label: string; fullLabel?: string; count?: number; code?: string }[];
+  options: { value: string; label: string; fullLabel?: string; count?: number; code?: string; tag?: { text: string; tone: 'red' | 'green' } }[];
   placeholder?: string;
   addMorePlaceholder?: string;
   disabled?: boolean;
@@ -322,6 +322,7 @@ export function MasterMultiSelect({
                   </span>
                   {opt.code && <span className="mms-item-code">{opt.code}</span>}
                   <span className="mms-item-label" title={opt.fullLabel ?? opt.label}>{opt.label}</span>
+                  {opt.tag && <span className={`mms-item-tag mms-item-tag--${opt.tag.tone}`}>{opt.tag.text}</span>}
                   {opt.count != null && <span className="mms-item-count">{opt.count}</span>}
                 </div>
               );
@@ -558,6 +559,11 @@ const MMS_CSS = `
   border-color: #6366f1;
 }
 .mms-item-label { flex: 1; }
+.mms-item-tag { flex: 0 0 auto; margin-left: auto; padding: 2px 9px; border-radius: 999px; font-size: 10.5px; font-weight: 700; line-height: 1.4; }
+.mms-item-tag--green { color: #15803d; background: #dcfce7; border: 1px solid #bbf7d0; }
+.mms-item-tag--red { color: #dc2626; background: #fee2e2; border: 1px solid #fecaca; }
+[data-bs-theme="dark"] .mms-item-tag--green, [data-layout-mode="dark"] .mms-item-tag--green { color: #86efac; background: rgba(34, 197, 94, .14); border-color: rgba(34, 197, 94, .3); }
+[data-bs-theme="dark"] .mms-item-tag--red, [data-layout-mode="dark"] .mms-item-tag--red { color: #fca5a5; background: rgba(239, 68, 68, .16); border-color: rgba(239, 68, 68, .3); }
 .mms-item-code { flex: 0 0 auto; padding: 2px 8px; border-radius: 7px; font-family: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 10.5px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.4; color: #0e7490; background: #ecfeff; border: 1px solid #bfeef4; }
 [data-bs-theme="dark"] .mms-item-code, [data-layout-mode="dark"] .mms-item-code { color: #67e8f9; background: rgba(34, 211, 238, .12); border-color: rgba(34, 211, 238, .3); }
 

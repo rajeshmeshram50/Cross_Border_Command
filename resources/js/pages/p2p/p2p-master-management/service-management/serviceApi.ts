@@ -71,7 +71,9 @@ export const FACET_PARAM: Record<FacetKey, string> = {
   suppliers: 'suppliers', created: 'created',
 };
 
-export interface FacetOption { value: string; label: string; count: number; code?: string }
+export interface FacetOption {
+  /** Right-hand pill in the dropdown (segment regulatory level). */
+  tag?: { text: string; tone: 'red' | 'green' }; value: string; label: string; count: number; code?: string }
 export type ServiceFilterOptions = Record<FacetKey, FacetOption[]> & { total: number };
 
 type ApiFacet = { value: string | number; label: string; count: number };
@@ -278,6 +280,19 @@ export type Opt = {
   code?: string;
   badges?: Array<{ text: string; reg?: string | null; tone?: 'green' | 'red' | 'gray' | 'violet' }>;
 };
+
+/** Segment id → code and regulatory level ('highly' | 'less' | null), from /clm/segments (cached). */
+export type SegmentInfo = { code: string; reg: 'highly' | 'less' | null };
+let segInfoPromise: Promise<Record<string, SegmentInfo>> | null = null;
+export function loadSegmentInfo(force = false): Promise<Record<string, SegmentInfo>> {
+  if (!segInfoPromise || force) {
+    const p = api.get<{ data?: Array<{ id: number; code?: string; regulatory_status?: string | null }> }>('/clm/segments')
+      .then(r => Object.fromEntries((r.data?.data ?? []).map(s => [String(s.id), { code: s.code ?? '', reg: segmentReg(s.regulatory_status) }])));
+    p.catch(() => { if (segInfoPromise === p) segInfoPromise = null; });
+    segInfoPromise = p;
+  }
+  return segInfoPromise;
+}
 
 let segCodePromise: Promise<Record<string, string>> | null = null;
 export function loadSegmentCodes(force = false): Promise<Record<string, string>> {
