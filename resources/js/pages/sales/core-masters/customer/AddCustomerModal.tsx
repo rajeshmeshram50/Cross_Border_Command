@@ -40,6 +40,27 @@ interface LocationRow {
   cardName?: string; cardUrl?: string;
 }
 const DEFAULT_ADDRESS_TYPE = 'Registered Office';
+const PRIMARY_ID = '__primary__';
+
+/* Stage 2 tab order (prototype): DD → Owner KYC → Trade Licence → Bank Details → GST Scrutiny (domestic only). */
+const stage2Tabs = (domestic: boolean): KycSubTab[] =>
+  ['company-dd', 'owner-kyc', 'trade-licence', 'bank', ...(domestic ? ['gst' as const] : [])];
+const STAGE2_TAB_LABEL: Record<KycSubTab, string> = {
+  'company-dd': 'Company Due Diligence', 'owner-kyc': 'Owner KYC', 'trade-licence': 'Trade Licence',
+  'bank': 'Bank Details', 'gst': 'GST Scrutiny',
+};
+const STAGE2_TAB_ICON: Record<KycSubTab, string> = {
+  'company-dd': 'ri-building-line', 'owner-kyc': 'ri-user-star-line', 'trade-licence': 'ri-file-shield-2-line',
+  'bank': 'ri-bank-line', 'gst': 'ri-file-search-line',
+};
+
+/* Bank Details — UI only for now (no API yet), held in the form state. */
+interface BankRow {
+  id: string; bankName: string; branch: string; account: string; code: string; address: string;
+  proofName: string; proofUrl: string;
+}
+
+const TIN_RE = /^[A-Za-z0-9][A-Za-z0-9 \/-]{2,31}$/;
 
 interface MasterOpt { id: number; name: string; code?: string; regulatory_status?: string | null; }
 interface StateOpt extends MasterOpt { country_id: number; }
@@ -405,6 +426,19 @@ export default function AddCustomerModal({ open, onClose, customer, onSaved, ini
       setGstRows(prev => [{ id: `local-${prev.length}-${draft.gstNumber}`, _local: true, ...row } as GstRow, ...prev]);
     }
     return true;
+  };
+
+  const deleteGstRow = async (row: GstRow): Promise<boolean> => {
+    const id = C ? null : (rec?.db_id ?? savedDbId);
+    if (row._local || !id) { setGstRows(prev => prev.filter(r => r.id !== row.id)); return true; }
+    try {
+      await api.delete(`/customers/${id}/gst-scrutiny/${row.id}`);
+      setGstRows(prev => prev.filter(r => r.id !== row.id));
+      return true;
+    } catch (err: any) {
+      toast.error('Could not delete GST scrutiny', err?.response?.data?.message ?? 'Please try again.');
+      return false;
+    }
   };
 
   const flushLocalGst = async (newId: number) => {
@@ -918,7 +952,6 @@ export default function AddCustomerModal({ open, onClose, customer, onSaved, ini
 
   const gotoStage = (s: Stage) => {
     if (s > maxStage) return;
-    if (s === 2 && !gstScrutinyComplete) { promptForGstScrutiny(); return; }
     setStage(s);
     if (s === 1) setTab('identification');
   };
@@ -1150,11 +1183,13 @@ export default function AddCustomerModal({ open, onClose, customer, onSaved, ini
     })),
   });
 
-  const gstScrutinyComplete = !isDomesticCountry(form.country) || gstRows.length > 0;
+  /* GST Scrutiny is a Stage 2 tab now (domestic only); at least one entry is still needed before submit. */
+  const gstScrutinyComplete = C || !domesticOrigin || gstRows.length > 0;
+  const kycTabs = stage2Tabs(domesticOrigin);
 
   const promptForGstScrutiny = () => {
-    toast.warning('GST Scrutiny required', 'Add at least one GST Scrutiny entry before moving to KYC / Due Diligence.');
-    setStage(1); setTab('identification'); setGstPopupOpen(true);
+    toast.warning('GST Scrutiny required', 'Add at least one GST Scrutiny entry before submitting this customer.');
+    setStage(2); setMaxStage(m => Math.max(m, 2) as Stage); setKycSub('gst');
   };
 
   const currencyCountryBlock = (): string | null => {
@@ -1327,17 +1362,7 @@ export default function AddCustomerModal({ open, onClose, customer, onSaved, ini
 
   const goNext = async () => {
     if (stage === 1) {
-      if (!validateStage1()) {
-        setTab('identification');
-        return;
-      }
-      if (tab === 'identification') {
-        const id = await persistStage1();
-        if (!id) return;
-        setTab('address-contact');
-        return;
-      }
-      if (!gstScrutinyComplete) { promptForGstScrutiny(); return; }
+      if (!validateStage1()) return;
       const id = await persistStage1();
       if (!id) return;
       setStage(2); setMaxStage(m => Math.max(m, 2) as Stage);
@@ -1742,54 +1767,166 @@ export default function AddCustomerModal({ open, onClose, customer, onSaved, ini
 
 const EMPTY_GST_DRAFT: GstDraft = { gstNumber: '', status: 'Active', lastFilingDate: '', prevNonGst2aInvoice: '', redFlags: '' };
 const GST_STATUS_OPTS = [{ value: 'Active', label: 'Active' }, { value: 'Inactive', label: 'Inactive' }];
-function GstScrutinyManagePopup(props: {
-  open: boolean;
-  rows: GstRow[];
-  onClose: () => void;
-  onAdd: (draft: GstDraft) => Promise<boolean>;
-  defaultGstNumber?: string;
+
+/* Shared pop-up shell for the Stage 2 add forms (GST Scrutiny, Bank Details) — prototype header / footer. */
+function PopShell({ icon, title, sub, busy, onClose, onSave, saveLabel, children, foot, note, wide, z }: {
+  icon: React.ReactNode; title: string; sub: React.ReactNode; busy?: boolean;
+  onClose: () => void; onSave?: () => void; saveLabel?: string; children: React.ReactNode;
+  /* custom footer buttons (replace Cancel / Save) and note */
+  foot?: React.ReactNode; note?: React.ReactNode; wide?: boolean; z?: number;
 }) {
-  const { open, rows, onClose, onAdd, defaultGstNumber } = props;
+  return (
+    <div className="acm-sub-modal acm-cua-ov" style={z ? { zIndex: z } : undefined} onMouseDown={e => { if (e.target === e.currentTarget && !busy) onClose(); }}>
+      <div className={`acm-sub-card acm-doc-sub-card acm-cua-card${wide ? ' is-xwide' : ''}`} role="dialog" aria-modal="true" aria-busy={busy || undefined}>
+        <div className="acm-pop-hd">
+          <div className="acm-pop-hd__ico">{icon}</div>
+          <div className="acm-pop-hd__mid">
+            <div className="acm-pop-hd__t">{title}</div>
+            <div className="acm-pop-hd__s">{sub}</div>
+          </div>
+          <Tooltip label="Close">
+            <button type="button" className="acm-sub-close" onClick={() => { if (!busy) onClose(); }} disabled={busy} aria-label="Close">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+            </button>
+          </Tooltip>
+        </div>
+        <div className={`acm-sub-body acm-pop-bd${busy ? ' is-busy' : ''}`}>{children}</div>
+        <div className="acm-pop-ft">
+          <span className="acm-pop-ft__note">{IC_INFO}{note ?? 'Fields marked * are required'}</span>
+          <div className="acm-pop-ft__b">{foot ?? (<>
+            <button type="button" className="acm-btn-mini-cancel" onClick={onClose} disabled={busy}>Cancel</button>
+            <button type="button" className="acm-btn-save acm-doc-save" onClick={onSave} disabled={busy}>
+              {busy
+                ? <svg className="acm-loading-spinner" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round"><path d="M21 12a9 9 0 1 1-6.219-8.56" /></svg>
+                : <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6"><polyline points="20 6 9 17 4 12"/></svg>}
+              {busy ? 'Saving…' : saveLabel}
+            </button>
+          </>)}</div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* Stage 2 panel heading (Bank Details / GST Scrutiny) — same card as the document tabs. */
+function PanelHead({ icon, title, sub, count, countLabel, onAdd, addLabel }: {
+  icon: React.ReactNode; title: string; sub: string; count: number; countLabel: string; onAdd: () => void; addLabel: string;
+}) {
+  return (
+    <div className="acm-section-head">
+      <div className="acm-section-head-row" style={{ width: '100%' }}>
+        <div className="acm-section-icon">{icon}</div>
+        <div>
+          <span className="acm-section-title">{title}</span>
+          <span className="acm-section-sub">{sub}</span>
+        </div>
+        <div className="acm-doc-count">{count} {countLabel}{count === 1 ? '' : 's'}</div>
+        <button type="button" className="acm-add-pill" onClick={onAdd}>
+          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
+          {addLabel}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+const ellip = (v?: string | null, w = 200) => {
+  const t = (v ?? '').trim();
+  if (!t) return '—';
+  const span = <span style={{ display: 'inline-block', maxWidth: w, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>{t}</span>;
+  return t.length > 26 ? <Tooltip label={t}>{span}</Tooltip> : span;
+};
+
+const IC_GST  = <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>;
+const IC_DOC  = <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><circle cx="11.5" cy="14.5" r="2.5"/><line x1="13.3" y1="16.3" x2="15" y2="18"/></svg>;
+const IC_FLAG = <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg>;
+const IC_BANK = (w = 14) => <svg width={w} height={w} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"><path d="M3 21h18M5 21V10M19 21V10M9 21v-6h6v6M12 3l9 5H3z"/></svg>;
+const IC_DEL  = <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="3 6 5 6 21 6" /><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" /><path d="M10 11v6M14 11v6" /></svg>;
+
+/* Stage 2 › GST Scrutiny (domestic only) — GST number, status, and filing history. */
+function GstScrutinyPanel({ rows, onAdd, onDelete, defaultGstNumber, customerName }: {
+  rows: GstRow[];
+  onAdd: (draft: GstDraft) => Promise<boolean>;
+  onDelete: (row: GstRow) => Promise<boolean>;
+  defaultGstNumber?: string;
+  customerName: string;
+}) {
   const [adding, setAdding] = useState(false);
   const [draft, setDraft] = useState<GstDraft>(EMPTY_GST_DRAFT);
   const [errs, setErrs] = useState<{ gstNumber?: string; lastFilingDate?: string }>({});
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   const [page, setPage] = useState(1);
-
-  const GST_PER_PAGE = 5;
-
-  useEffect(() => {
-    if (!open) { setAdding(false); setDraft(EMPTY_GST_DRAFT); setErrs({}); setPage(1); }
-  }, [open]);
-
-  const pageCount = Math.max(1, Math.ceil(rows.length / GST_PER_PAGE));
+  const [del, setDel] = useState<GstRow | null>(null);
+  const [delBusy, setDelBusy] = useState(false);
+  const PER = 6;
+  const pageCount = Math.max(1, Math.ceil(rows.length / PER));
   const safePage = Math.min(page, pageCount);
-  const pageRows = rows.slice((safePage - 1) * GST_PER_PAGE, safePage * GST_PER_PAGE);
-  useEffect(() => { if (page > pageCount) setPage(pageCount); }, [page, pageCount]);
-
-  if (!open) return null;
-
+  const pageRows = rows.slice((safePage - 1) * PER, safePage * PER);
   const setD = <K extends keyof GstDraft>(k: K, v: GstDraft[K]) => setDraft(prev => ({ ...prev, [k]: v }));
-
+  const open = () => { setDraft({ ...EMPTY_GST_DRAFT, gstNumber: ((defaultGstNumber || rows[0]?.gst_number || '') as string).toUpperCase() }); setErrs({}); setAdding(true); };
   const save = async () => {
-    // A ref, not just state: two fast clicks land before the re-render that disables the button.
     if (busyRef.current) return;
     const e: typeof errs = {};
     const gstErr = gstNumberError(draft.gstNumber);
     if (gstErr) e.gstNumber = gstErr;
     if (!draft.lastFilingDate) e.lastFilingDate = 'GST Last Filing Date is required';
     if (Object.keys(e).length) { setErrs(e); return; }
-    busyRef.current = true;
-    setBusy(true);
+    busyRef.current = true; setBusy(true);
     let ok = false;
     try { ok = await onAdd(draft); } finally { busyRef.current = false; setBusy(false); }
-    if (ok) { setDraft(EMPTY_GST_DRAFT); setErrs({}); setAdding(false); setPage(1); }
+    if (ok) { setAdding(false); setPage(1); }
   };
-
   const today = new Date().toISOString().slice(0, 10);
 
-  const closeForm = () => { setAdding(false); setDraft(EMPTY_GST_DRAFT); setErrs({}); };
+      {adding && (
+        <PopShell icon={IC_DOC} title="Add GST Scrutiny" sub={`Record the GST check for ${customerName}`} busy={busy}
+          onClose={() => setAdding(false)} onSave={save} saveLabel="Save GST Scrutiny">
+          <SubSection icon={IC_GST} title="GST SCRUTINY DETAILS" sub="GSTIN, current status and the last return filing date">
+            <div className="acm-g3">
+              <Field label="GST Number" required error={errs.gstNumber}>
+                <input className={`avm-input avm-input-ro${errs.gstNumber ? ' acm-input-error' : ''}`} value={draft.gstNumber} readOnly
+                  title="Comes from the customer's GST Number — change it on the customer form" placeholder="—" />
+              </Field>
+              <Field label="GST Status" required>
+                <MasterSelect value={draft.status} options={GST_STATUS_OPTS} placeholder="Select GST status" onChange={v => setD('status', v as GstDraft['status'])} />
+              </Field>
+              <Field label="GST Last Filing Date" required error={errs.lastFilingDate}>
+                <MasterDatePicker value={draft.lastFilingDate} onChange={v => { setD('lastFilingDate', v); setErrs(p => ({ ...p, lastFilingDate: undefined })); }} placeholder="dd/mm/yyyy" maxDate={today} popupClassName="acm-gst-cal" />
+              </Field>
+            </div>
+          </SubSection>
+          <SubSection icon={IC_FLAG} title="REMARKS & RED FLAGS" sub="Invoice mismatches and anything that needs attention">
+            <div className="acm-g2">
+              <Field label="Previous Non-GST 2A Reflected Invoice">
+                <input className="avm-input" value={draft.prevNonGst2aInvoice} maxLength={50} onChange={e => setD('prevNonGst2aInvoice', e.target.value)} placeholder="Enter invoice reference" />
+              </Field>
+              <Field label="Red Flags">
+                <input className="avm-input" value={draft.redFlags} maxLength={300} onChange={e => setD('redFlags', e.target.value)} placeholder="Enter red flags" />
+              </Field>
+            </div>
+          </SubSection>
+        </PopShell>
+      )}
+
+      <DeleteConfirmModal
+        open={!!del}
+        title="Delete GST Scrutiny"
+        itemName={del?.gst_number}
+        subMessage="This removes the GST scrutiny record from this customer."
+        loading={delBusy}
+        onClose={() => { if (!delBusy) setDel(null); }}
+        onConfirm={async () => {
+          if (!del || delBusy) return;
+          setDelBusy(true);
+          try { await onDelete(del); } finally { setDelBusy(false); setDel(null); }
+        }}
+      />
+    </div>
+  );
+}
+
+const EMPTY_BANK: Omit<BankRow, 'id'> = { bankName: '', branch: '', account: '', code: '', address: '', proofName: '', proofUrl: '' };
 
 /* Stage 2 › Bank Details — account used for receipts from this customer.
    Held in the form only for now: there is no bank-details API yet, so rows are not saved with the customer. */
@@ -2011,8 +2148,8 @@ function CustomerMultiPick({ options, value, onChange, origin, loading, primaryT
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="9" y1="13" x2="15" y2="13"/><line x1="9" y1="17" x2="15" y2="17"/></svg>
             </div>
             <div>
-              <div className="acm-gst-title">GST Scrutiny</div>
-              <div className="acm-gst-sub">GST profile, filing status &amp; compliance red-flags</div>
+              <span className="acm-section-title">LINKED CUSTOMERS <span className="acm-count-pill">{linked.length}</span></span>
+              <span className="acm-section-sub">Customers this consignee receives goods for</span>
             </div>
           </div>
           <div className="acm-gst-head-actions">
@@ -2043,9 +2180,13 @@ function CustomerMultiPick({ options, value, onChange, origin, loading, primaryT
               </thead>
               <tbody>
                 {rows.length === 0 ? (
-                  <tr><td colSpan={6} className="acm-gst-empty">No GST scrutiny entries added yet. Click “Add GST Scrutiny” to create one.</td></tr>
-                ) : pageRows.map((r, i) => {
-                  const sr = (safePage - 1) * GST_PER_PAGE + i + 1;
+                  <tr className="acm-empty-row"><td colSpan={9} className="acm-gst-empty">{q ? `No linked customer matches “${q}”` : 'No customers linked yet — use Link Customer.'}</td></tr>
+                ) : rows.map((c, i) => {
+                  const seg = c.segments[0];
+                  const fk = c.classification ? flagKind(c.classification) : null;
+                  const isSrc = sameAsId === c.db_id;
+                  const only = linked.length === 1;
+                  const lock = isSrc ? 'This customer is the Same as Customer source — turn Same as Customer off first' : only ? 'A consignee must stay linked to at least one customer' : '';
                   return (
                     <tr key={r.id}>
                       <td className="acm-gst-srno-col"><span className="dt-serial">{sr}</span></td>
@@ -2069,14 +2210,12 @@ function CustomerMultiPick({ options, value, onChange, origin, loading, primaryT
                 })}
               </tbody>
             </table>
-
-            {rows.length > GST_PER_PAGE && (
-              <WorklistPager total={rows.length} page={safePage} pageSize={GST_PER_PAGE} onPage={setPage} />
-            )}
           </div>
         </div>
       </div>
-    </div>
+    </PopShell>
+  );
+}
 
     {adding && (
       <div className="acm-gst-overlay" style={{ zIndex: 1300, background: 'rgba(6,4,18,0.82)', backdropFilter: 'blur(3px)' }} role="dialog" aria-modal="true">
@@ -2095,53 +2234,9 @@ function CustomerMultiPick({ options, value, onChange, origin, loading, primaryT
               <button type="button" className="acm-close" onClick={() => { if (!busy) closeForm(); }} disabled={busy} aria-label="Close">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
               </button>
-            </div>
-          </div>
-
-          <div className="acm-gst-body">
-            {/* While Save waits on the server nothing else can be used: the fields, the status
-                and date pickers and the close button are all locked until the answer lands. */}
-            <div className={`acm-gst-form${busy ? ' is-busy' : ''}`} aria-busy={busy || undefined}>
-              <div className="acm-row acm-row-3">
-                <Field label="GST Number" required error={errs.gstNumber}>
-                  <input
-                    className={`avm-input avm-input-ro${errs.gstNumber ? ' acm-input-error' : ''}`}
-                    value={draft.gstNumber}
-                    readOnly
-                    title="Comes from the customer's GST Number — change it on the customer form"
-                    placeholder="—"
-                  />
-                </Field>
-                <Field label="GST Status" required>
-                  <MasterSelect value={draft.status} options={GST_STATUS_OPTS} placeholder="Select GST status" onChange={v => setD('status', v as GstDraft['status'])} />
-                </Field>
-                <Field label="GST Last Filing Date" required error={errs.lastFilingDate}>
-                  <MasterDatePicker value={draft.lastFilingDate} onChange={v => { setD('lastFilingDate', v); setErrs(p => ({ ...p, lastFilingDate: undefined })); }} placeholder="dd/mm/yyyy" maxDate={today} popupClassName="acm-gst-cal" />
-                </Field>
-              </div>
-              <div className="acm-row acm-row-2">
-                <Field label="Previous Non-GST 2A Reflected Invoice">
-                  <input className="avm-input" value={draft.prevNonGst2aInvoice} maxLength={50} onChange={e => setD('prevNonGst2aInvoice', e.target.value)} placeholder="Enter invoice reference (optional)" />
-                </Field>
-                <Field label="Red Flags">
-                  <input className="avm-input" value={draft.redFlags} maxLength={300} onChange={e => setD('redFlags', e.target.value)} placeholder="Enter red flags (optional)" />
-                </Field>
-              </div>
-              <div className="acm-gst-form-actions">
-                <button type="button" className="acm-btn-ghost" onClick={closeForm} disabled={busy}>Cancel</button>
-                <button type="button" className="acm-btn-primary" onClick={save} disabled={busy}>
-                  {busy ? (
-                    <>
-                      <svg className="acm-loading-spinner" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true">
-                        <path d="M21 12a9 9 0 1 1-6.219-8.56" />
-                      </svg>
-                      Saving…
-                    </>
-                  ) : 'Save'}
-                </button>
-              </div>
-            </div>
-          </div>
+            );
+            return used ? <Tooltip key={c.db_id} label="Already used as the Same as Customer source of another consignee — link only">{card}</Tooltip> : card;
+          })}
         </div>
       </div>
     )}
