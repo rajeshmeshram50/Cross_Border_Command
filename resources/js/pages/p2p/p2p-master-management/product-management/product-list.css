@@ -21,7 +21,9 @@
   --sfh-f7f4ff: #f0fdff;
   --sfh-ece7f8: #dff1f6;
   font-family: var(--font-sans);
-  background: #ffffff;
+  /* Transparent (as in dark mode): the panel is as tall as its rows now, so a white page wrapper
+     would show as an extra white card behind / under the table. */
+  background: transparent;
   padding: 0 10px 8px;   /* 8px between the panel and the page footer */
   margin: 0 -0.75rem -1rem;
   color: #0f172a;
@@ -2150,3 +2152,23 @@ body:has(.prd-root) .main-content { scrollbar-gutter: stable; }
    it repeats into the border area and shows as a dark line round the edge (Done, Show Results,
    active quick filter, ticked option box, active Filters icon). */
 :is(.prd-fbtn, .prd-fx-fb, .prd-fx-qt, .prd-filter-btn__ico, .prd-fx-box) { background-origin: border-box; }
+
+/* Search box: never show the browser's autofill tint (light blue / grey block behind the text) - the
+   field keeps its own background and text colour even if Chrome fills it from a saved entry. */
+.prd-search input:-webkit-autofill,
+.prd-search input:-webkit-autofill:hover,
+.prd-search input:-webkit-autofill:focus {
+  -webkit-text-fill-color: #0f172a;
+  caret-color: #0f172a;
+  -webkit-box-shadow: 0 0 0 1000px #fff inset;
+  box-shadow: 0 0 0 1000px #fff inset;
+  transition: background-color 9999s ease-out 0s;
+}
+[data-bs-theme="dark"] .prd-search input:-webkit-autofill,
+[data-bs-theme="dark"] .prd-search input:-webkit-autofill:hover,
+[data-bs-theme="dark"] .prd-search input:-webkit-autofill:focus {
+  -webkit-text-fill-color: #e2e8f0;
+  caret-color: #e2e8f0;
+  -webkit-box-shadow: 0 0 0 1000px #0f1b24 inset;
+  box-shadow: 0 0 0 1000px #0f1b24 inset;
+}

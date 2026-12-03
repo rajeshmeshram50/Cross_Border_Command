@@ -738,7 +738,7 @@ export default function Products() {
           <input
             type="text"
             name="product-list-search"
-            autoComplete="new-password"
+            autoComplete="off"
             data-lpignore="true"
             data-form-type="other"
             placeholder="Search products by code, name, HSN or segment…"
