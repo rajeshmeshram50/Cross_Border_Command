@@ -347,11 +347,19 @@ class EmployeeController extends Controller
         $q->orderByDesc('id');
 
         $trimAppends = function ($rows) use ($listView, $exitView, $onbView) {
-            if (!$listView && !$exitView && !$onbView) return $rows;
-
             $items = $rows instanceof \Illuminate\Pagination\AbstractPaginator
                 ? $rows->items()
                 : $rows;
+
+            if (!$listView && !$exitView && !$onbView) {
+                // Full appends: resolve photos / assets / roles of the rows and of their
+                // reporting managers in a few queries instead of a few per employee.
+                $items = collect($items);
+                Employee::primeAppends($items->merge(
+                    $items->map(fn ($r) => $r->relationLoaded('reportingManager') ? $r->getRelation('reportingManager') : null)->filter()
+                ));
+                return $rows;
+            }
 
             $drop = match (true) {
                 $listView => self::LIST_DROP_APPENDS,
@@ -1964,7 +1972,7 @@ class EmployeeController extends Controller
         if (!$user) abort(401, 'Authentication required');
         if ($user->isSuperAdmin()) return;
 
-        $moduleId = Module::where('slug', 'hr.employee')->value('id');
+        $moduleId = Module::idForSlug('hr.employee');
         if (!$moduleId) {
             if (in_array($user->user_type, ['client_admin', 'branch_user'], true)) return;
             abort(403, 'Employees module not enabled.');
