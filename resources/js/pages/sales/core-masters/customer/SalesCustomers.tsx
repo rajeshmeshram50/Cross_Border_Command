@@ -186,8 +186,13 @@ export default function SalesCustomers() {
   const list = useMemo(() => {
     const src = base.filter(r => passAll(SECS, r, filt));
     if (!needle) return src;
-    return src.filter(r => [r.code, r.name, r.category, r.flag, r.risk, r.compliant, r.state, r.country, r.contact, r.phone, r.email, ...r.segs.map(s => s.name)]
-      .join(' ').toLowerCase().includes(needle));
+    /* Every word must match somewhere in the row, in any order — "pune agro" finds Agro Foods in Pune. */
+    const words = needle.split(/s+/).filter(Boolean);
+    return src.filter(r => {
+      const hay = [r.code, r.name, r.category, r.flag, r.risk, r.compliant, r.state, r.country, r.iso, r.gst, r.zip,
+        r.contact, r.phone, r.email, ...r.segs.flatMap(sg => [sg.name, sg.code])].join(' ').toLowerCase();
+      return words.every(w => hay.includes(w));
+    });
   }, [base, filt, needle]);
   const pages = Math.max(1, Math.ceil(list.length / SIZE));
   const cur = Math.min(page, pages);
@@ -405,7 +410,7 @@ export default function SalesCustomers() {
           counts={{ international: inScope.international.length, domestic: inScope.domestic.length }}
           nFilt={nFilt} onFilters={() => setDrawerOpen(true)} filterTip="Filter customers"
           q={q} setQ={setQ} matches={list.length}
-          placeholder="Search by customer code, name, category, segment, state, country, contact, phone or email..."
+          placeholder="Search by customer code, name, category, segment, state, country, ZIP, contact, phone or email..."
         />
 
         <div className="cul-tblwrap">
