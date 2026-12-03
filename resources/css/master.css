@@ -659,7 +659,7 @@
 .mp-tealf .whm-sec__ico i { font-size: 14px; line-height: 1; }
 .mp-tealf .spi-mdl-foot { padding: 12px 22px; border-top-color: #e3f1f5; background: transparent; }
 .mp-tealf .spi-mdl-cancel,
-.mp-tealf .spi-mdl-confirm { height: 42px; border-radius: 12px; }
+.mp-tealf .spi-mdl-confirm { height: 40px; border-radius: 12px; }
 
 .master-modal.mp-tealf label { font-size: 9.5px; letter-spacing: .06em; color: #5b7585; }
 .master-modal.mp-tealf label > i { color: #0891b2 !important; }
