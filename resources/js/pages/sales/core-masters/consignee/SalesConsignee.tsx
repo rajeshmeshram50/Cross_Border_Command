@@ -14,64 +14,20 @@ import { type ConsigneeRow } from './AddConsigneeModal';
 import { type ConsigneeVaultTarget } from './ConsigneeEvidenceVaultModal';
 import { ShimmerTable } from '../../../../components/ui/Shimmer';
 import api from '../../../../api';
-import TableContainer from '../../../../velzon/Components/Common/TableContainerReactTable';
-import { MasterSelect } from '../../../../components/ui/MasterSelect';
-import { truncSegment } from '../../../../utils/segmentLabel';
-import PartyFilterModal, {
-  applyPartyFilters,
-  countPartyFilterValues,
-  isDomesticParty,
-  CONSIGNEE_FACETS,
-  type PartyFilters,
-} from '../PartyFilterModal';
+import { isDomesticParty } from '../PartyFilterModal';
+import {
+  P, sv, WA_GLYPH, FLAG_ICON, flagKind, compliantOf, riskOf, isHighReg, dmy, dummyCreated, parseDate,
+  sinceBucket, SINCE_OPTS, CATEGORY_OPTS, FLAG_OPTS, passAll, filtCount, Clip, PartyFilterDrawer, PartyPager, PartyToolbar, PartyListModal, contactsOf, type PartyContact, type Sec,
+} from '../PartyListKit';
 
 // The two heavy consignee modals are code-split — their chunks download only
-// when first opened, not on the list's first paint. (DeleteConfirmModal stays
-// eager: it's a small shared dialog and should appear instantly.)
+// when first opened, not on the list's first paint.
 const AddConsigneeModal = lazyPage(() => import('./AddConsigneeModal'));
 const ConsigneeEvidenceVaultModal = lazyPage(() => import('./ConsigneeEvidenceVaultModal'));
 const ConsigneeCustomersModal = lazyPage(() => import('./ConsigneeCustomersModal'));
 import { readCustomerMasterBundle, writeCustomerMasterBundle } from '../customer/customerBundleCache';
 import SearchClear from '../../../../components/ui/SearchClear';
 import { lazyPage } from '../../../../utils/lazyPage';
-import FilterChipsBar from '../FilterChipsBar';
-import { useIsClipped } from '../../../../components/ui/DataTable';
-import useDismissPopover from '../../../../hooks/useDismissPopover';
-const RISK_COLORS: Record<string, { bg: string; color: string; dot: string }> = {
-  'Low':    { bg:'rgba(34,197,94,0.12)',  color:'#16a34a', dot:'#10b981' },
-  'Medium': { bg:'rgba(245,158,11,0.14)', color:'#d97706', dot:'#f59e0b' },
-  'High':   { bg:'rgba(239,68,68,0.12)',  color:'#dc2626', dot:'#ef4444' },
-};
-
-/** 12 entries per page; the table card is sized to fit exactly 12 rows. */
-const TABLE_ROWS = 12;
-const ROWS_PER_PAGE = TABLE_ROWS;
-const titleCase = (s: string): string => {
-  if (!s) return s;
-  if (s === s.toUpperCase() && /[A-Z]/.test(s)) return s;
-  const idx = s.search(/[a-zA-Z]/);
-  if (idx === -1) return s;
-  return s.slice(0, idx) + s[idx].toUpperCase() + s.slice(idx + 1);
-};
-
-const TruncatedCell = ({ value, className, max = 60, caseSensitive = false, maxWidth = '100%' }: { value?: string | null; className?: string; max?: number; caseSensitive?: boolean; maxWidth?: number | string }) => {
-  const ref = useRef<HTMLSpanElement>(null);
-  /* A cell is cut two different ways: by the character cap below, and by the
-   * column being narrower than the text. Only the first is knowable from the
-   * string, so the second is measured - and measured with a ResizeObserver,
-   * because a table column settles AFTER first paint and keeps moving as rows
-   * load or the window changes. Measuring once on mount answered "not
-   * clipped" before the column had a width, and nothing ever asked again,
-   * which is why a visibly cut email offered no tooltip. */
-  const raw = (value ?? '').trim();
-  const v = raw ? (caseSensitive ? raw : titleCase(raw)) : '';
-  const clipped = useIsClipped(ref, v);
-  if (!raw) return <span className="text-muted">—</span>;
-  const jsTrunc = v.length > max;
-  const display = jsTrunc ? v.slice(0, max) + '…' : v;
-  const inner = <span ref={ref} className={className} style={{ maxWidth, display: 'inline-block', overflow: 'hidden', textOverflow: 'ellipsis', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>{display}</span>;
-  return (jsTrunc || clipped) ? <Tooltip label={v}>{inner}</Tooltip> : inner;
-};
 
 /* ══ Consignee list — port of the Kryptone_V2 prototype (consigneeListView):
    International / Domestic scope tabs, Filters drawer + search with a match
@@ -166,23 +122,13 @@ export default function SalesConsignee() {
 
   const [scope, setScope] = useState<Scope>('international');
   const [q, setQ] = useState('');
-  /* Customer Type (Domestic/India vs International), Segment, Country, Whatsapp
-   * and Same as Customer. Applied client-side: /consignees returns the whole
-   * list in one response and the table paginates it locally, so there's nothing
-   * to ask the server for.
-   * (Replaces the old standalone "Same as Customer: All" dropdown, which is now
-   * this modal's Same as Customer facet — same rule, same client-side pass.) */
-  const [filters, setFilters] = useState<PartyFilters>({});
-  const [filterOpen, setFilterOpen] = useState(false);
-  const [wdhOpen, setWdhOpen] = useState(false);
-  // Shared "chips overflow" popover — used by BOTH the Segment "+N" and the
-  // Customer ID "+N" (the latter shows only the mapped customer IDs, not the
-  // full Map-Customer popup — QA #22). `title` labels the popover header.
-  const [segOpen, setSegOpen] = useState<{ id: string | number; names: string[]; x: number; y: number; title?: string } | null>(null);
-  /* Pinned to fixed x/y captured on click, so anything that moves the badge
-     underneath leaves it stranded: a scroll, a resize, Escape, or the list
-     changing under it (CS-31/35). Scrolling inside the popover is not a move. */
-  useDismissPopover(!!segOpen, () => setSegOpen(null), { inside: '.smcg-seg-pop', watch: q });
+  const [page, setPage] = useState(1);
+  const [filt, setFilt] = useState<Filt>(EMPTY_FILT);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [wdhOpen, setWdhOpen] = useState(true);
+  const [listPop, setListPop] = useState<{ row: Row; kind: 'seg' | 'contact' } | null>(null);
+  const closeListPop = () => setListPop(null);
+
   const [addOpen, setAddOpen] = useState(false);
   const [editing, setEditing] = useState<ConsigneeRow | null>(null);
   const [rows, setRows] = useState<Row[]>([]);
@@ -246,42 +192,53 @@ export default function SalesConsignee() {
       const h = window.requestIdleCallback(warm);
       return () => window.cancelIdleCallback(h);
     }
-  };
+    const t = setTimeout(warm, 800);
+    return () => clearTimeout(t);
+  }, []);
 
-  const filtered = useMemo(() => {
-    /* Facet filters first, then the free-text search — the predicate lives in
-     * PartyFilterModal (applyPartyFilters) so the modal that collects the
-     * selections and this page can't drift on what a filter means. */
-    let base = applyPartyFilters(rows, filters);
-    const lo = q.trim().toLowerCase();
-    if (!lo) return base;
-    const m = (v: unknown) => String(v ?? '').toLowerCase();
-    return base.filter(c =>
-      m(c.company).includes(lo)        ||
-      m(c.id).includes(lo)             ||
-      m(c.customerId).includes(lo)     ||
-      m(c.contact).includes(lo)        ||
-      m(c.email).includes(lo)          ||
-      m(c.phone).includes(lo)          ||
-      m(c.segment).includes(lo)        ||
-      m(c.country).includes(lo)        ||
-      m(c.countryDetail).includes(lo)  ||
-      m(c.risk).includes(lo),
-    );
-  }, [q, rows, filters]);
-  const activeFilterCount = countPartyFilterValues(filters);
+  const inScope = useMemo(() => ({
+    international: rows.filter(r => r.intl),
+    domestic: rows.filter(r => !r.intl),
+  }), [rows]);
+  const base = inScope[scope];
+  const nFilt = filtCount(SECS, filt);
+  const needle = q.trim().toLowerCase();
+  const list = useMemo(() => {
+    const src = base.filter(r => passAll(SECS, r, filt));
+    if (!needle) return src;
+    return src.filter(r => [r.code, r.name, r.category, r.flag, r.state, r.country, r.contact, r.phone, r.email,
+      ...r.segs.map(s => s.name), ...r.linked.map(m => `${m.name ?? ''} ${m.code ?? ''}`)]
+      .join(' ').toLowerCase().includes(needle));
+  }, [base, filt, needle]);
+  const pages = Math.max(1, Math.ceil(list.length / SIZE));
+  const cur = Math.min(page, pages);
+  const st = (cur - 1) * SIZE;
+  const pageRows = list.slice(st, st + SIZE);
+  useEffect(() => { setPage(1); }, [scope, needle, filt]);
+  // "Consignee Since" needs a created date; the list API does not send one yet.
+  const groups = GRPS;
+  const switchScope = (s: Scope) => { if (s === scope) return; setScope(s); setQ(''); };
 
-  // Flatten the active filters into removable chips (shown above the table with
-  // a "Clear all", like the My Workplace / Lead Worksheet filter bar).
-  const filterChips: { label: string; onRemove: () => void }[] = [];
-  if (filters.region) filterChips.push({ label: `Consignee Type: ${filters.region === 'domestic' ? 'Domestic' : 'International'}`, onRemove: () => setFilters(f => ({ ...f, region: undefined })) });
-  (filters.segments ?? []).forEach(s => filterChips.push({ label: `Segment: ${s}`, onRemove: () => setFilters(f => ({ ...f, segments: (f.segments ?? []).filter(x => x !== s) })) }));
-  (filters.countries ?? []).forEach(c => filterChips.push({ label: `Country: ${c}`, onRemove: () => setFilters(f => ({ ...f, countries: (f.countries ?? []).filter(x => x !== c) })) }));
-  if (filters.whatsapp) filterChips.push({ label: `Whatsapp: ${filters.whatsapp}`, onRemove: () => setFilters(f => ({ ...f, whatsapp: undefined })) });
-  if (filters.sameAsCustomer) filterChips.push({ label: `Same as Customer: ${filters.sameAsCustomer}`, onRemove: () => setFilters(f => ({ ...f, sameAsCustomer: undefined })) });
-
-  const onSearch = (v: string) => { setQ(v); };
-  const soon = (label: string) => toast.info(label, 'Coming in next phase');
+  const openVault = (c: ConsigneeRow) => setVaultTarget({
+    id: c.id,
+    db_id: c.db_id,
+    company: c.company,
+    risk: c.risk,
+    segment: c.segment,
+    country: c.country,
+    contact: c.contact,
+    contactCity: c.countryDetail,
+    customerId: c.customerId,
+    // Every mapped customer, for the header's "C-208 +2" badge.
+    customers: c.customers,
+    /* A mirrored consignee gets a hand-off card, not the vault. This row
+       already knows both facts the card needs, so passing them saves the vault
+       fetch whose whole result the card would throw away. */
+    sameAsCustomer: c.same_as_customer,
+    mirrorCustomer: c.same_as_customer
+      ? ((c.customers ?? []).find((m: any) => Number(m?.id) === Number(c.customer_db_id)) ?? null)
+      : null,
+  });
 
   if (!canView) {
     return (
@@ -492,109 +449,58 @@ export default function SalesConsignee() {
         </div>
       </div>
 
-      <div className="smcg-table-card dt-root hr-dt" data-accent="emerald" ref={tableCardRef}>
+      <div className="cul-card">
+        <PartyToolbar
+          scope={scope} onScope={switchScope}
+          labels={['International Consignee', 'Domestic Consignee']}
+          counts={{ international: inScope.international.length, domestic: inScope.domestic.length }}
+          nFilt={nFilt} onFilters={() => setDrawerOpen(true)} filterTip="Filter consignees"
+          q={q} setQ={setQ} matches={list.length}
+          placeholder="Search by consignee code, name, linked customer, category, segment, state, country, contact, phone or email..."
+        />
 
-        <div className="smcg-toolbar">
-          <div className="dt-search">
-            <i className="ri-search-line dt-search-icon" />
-            <input
-              type="search"
-              name="consignee-list-search"
-              autoComplete="new-password"
-              data-lpignore="true"
-              data-form-type="other"
-              placeholder="Search by consignee ID, customer, company, country, risk..."
-              value={q}
-              onChange={(e) => onSearch(e.target.value)}
-            />
-            {q && (
-              <button type="button" className="dt-search-clear" aria-label="Clear search" onClick={() => setQ('')}>
-                <i className="ri-close-line" />
-              </button>
-            )}
-          </div>
-          {/* Filter — opens the same two-pane modal the Lead Worksheet and the
-              Customer list use. The badge shows how many values are active, so
-              a filtered table is never mistaken for an empty one. */}
-          <button
-            type="button"
-            className={`dt-filter-btn ${activeFilterCount > 0 ? 'on' : ''}`}
-            onClick={() => setFilterOpen(true)}
-          >
-            <i className="ri-equalizer-line" />
-            Filter
-            {activeFilterCount > 0 && <span className="dt-filter-badge">{activeFilterCount}</span>}
-          </button>
-          {false && canAdd && (
-            <button
-              type="button"
-              className="smcg-add-btn"
-              onClick={() => { setEditing(null); setAddOpen(true); }}
-            >
-              <i className="ri-add-line" />
-              Add Consignee
-            </button>
-          )}
-        </div>
-
-        {/* Active filter chips + Clear all — mirrors the My Workplace filter bar
-            so applied filters are visible and removable outside the modal. */}
-        <FilterChipsBar chips={filterChips} onClearAll={() => setFilters({})} prefix="smcg" />
-
-        <div className="smcg-table-wrap">
+        <div className="cul-tblwrap">
           {loading && rows.length === 0 ? (
             <ShimmerTable rows={SIZE} cols={11} />
           ) : (
-            <TableContainer
-              key={q.trim() ? 'search-mode' : 'all-mode'}
-              columns={columns}
-              data={filtered}
-              isGlobalFilter={false}
-              customPageSize={pageSize}
-              tableClass="table align-middle table-nowrap mb-0 dt-table"
-              theadClass="table-light"
-              divClass="table-responsive"
-              SearchPlaceholder="Search consignees..."
-              worklistPagination
-              pageSizeOptions={[5, 10, 12, 15, 25, 50]}
-              onPageSizeChange={(n) => { setManualSize(true); setPageSize(n); }}
-            />
-          )}
-          {/* Says WHY the table is empty — a bare "No consignees found" while a
-              filter is on reads as "there is no data" rather than "nothing
-              matches this filter", and the selections live inside the modal
-              where the user can't see them from here. */}
-          {!loading && filtered.length === 0 && (
-            <div className="smcg-empty py-4">
-              {rows.length > 0 && activeFilterCount > 0 ? (
-                <>
-                  No consignees match the {activeFilterCount} selected filter{activeFilterCount > 1 ? 's' : ''}
-                  {' — '}
-                  <button type="button" className="smcg-empty-link" onClick={() => setFilters({})}>clear filters</button>
-                </>
-              ) : 'No consignees found'}
-            </div>
+            <table className="cul-tbl cnm-tbl">
+              <colgroup>{WIDTHS.map((w, i) => <col key={i} style={{ width: w }} />)}</colgroup>
+              <thead><tr>{COLS.map(c => <th key={c}>{c}</th>)}</tr></thead>
+              <tbody>
+                {pageRows.length
+                  ? pageRows.map(renderRow)
+                  : (
+                    <tr><td colSpan={11} className="cul-empty">
+                      {nFilt ? 'No consignees match the selected filters.'
+                        : needle ? 'No consignees match your search.'
+                          : `No ${scope} consignees yet — use Add Consignee to create one.`}
+                    </td></tr>
+                  )}
+              </tbody>
+            </table>
           )}
         </div>
 
         <PartyPager total={list.length} page={cur} size={SIZE} noun="consignee" onPage={setPage} />
       </div>
 
-      {/* Options derive from `rows` (everything loaded), NOT `filtered` —
-          deriving from already-filtered rows would make each pick narrow the
-          choices left, so a user could never widen a filter without resetting. */}
-      <PartyFilterModal
-        open={filterOpen}
-        onClose={() => setFilterOpen(false)}
-        onApply={setFilters}
-        initial={filters}
-        rows={rows}
-        facets={CONSIGNEE_FACETS}
-        title="Filter Consignees"
-        typeLabel="Consignee Type"
-        theme="emerald"
-        className="smcg-filter-modal"
-      />
+      {createPortal(
+        <PartyFilterDrawer
+          open={drawerOpen} onClose={() => setDrawerOpen(false)} noun="consignees" title="Filter Consignees"
+          secs={SECS} groups={groups} presets={PRESETS}
+          base={base} allRows={rows} filt={filt} setFilt={setFilt} empty={EMPTY_FILT} shown={list.length}
+        />,
+        document.body,
+      )}
+
+      {/* "+N more" segments / "+N" contacts — read-only list (prototype cuListModal). */}
+      {listPop && createPortal(
+        <PartyListModal
+          kind={listPop.kind} who="Consignee" code={listPop.row.code} name={listPop.row.name} domestic={!listPop.row.intl}
+          segs={listPop.row.segs} contacts={listPop.row.contacts} onClose={closeListPop}
+        />,
+        document.body,
+      )}
 
       {addOpen && (
         <Suspense fallback={null}>
