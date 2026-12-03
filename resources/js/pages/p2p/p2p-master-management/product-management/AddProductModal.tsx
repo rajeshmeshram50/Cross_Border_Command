@@ -11,8 +11,7 @@ import { useConfirm } from '../../../../contexts/ConfirmContext';
 import { useAuth } from '../../../../contexts/AuthContext';
 import { MasterSelect } from '../../../../components/ui/MasterSelect';
 import Tooltip from '../../../../components/ui/Tooltip';
-import { SegmentModal, type SegmentForm } from '../../../clm/compliance/ClmSegmentPage';
-import { CLM_CSS } from '../../../clm/shared/clmShared';
+import type { SegmentForm } from './ProductSegmentQuickAdd';
 import { readProductMasterBundle,  writeProductMasterBundle,} from './productBundleCache';
 import { COLD_CHAIN_PRESETS } from './coldChain';
 import { SVC_ICONS } from '../service-management/serviceIcons';
@@ -23,6 +22,8 @@ import { lazyPage } from '../../../../utils/lazyPage';
 const SupplierScopeGate = lazyPage(() => import('../supplier-management/SupplierScopeGate'));
 const AddVendorModal    = lazyPage(() => import('../supplier-management/AddVendorModal'));
 const ProductQuickAdd   = lazyPage(() => import('./ProductQuickAdd'));
+// Segment quick-add pulls in the CLM Segment page + CLM's big shared styles: load them only when opened.
+const ProductSegmentQuickAdd = lazyPage(() => import('./ProductSegmentQuickAdd'));
 
 export type VendorEntry = {
   id: string;
@@ -2489,9 +2490,8 @@ export default function AddProductModal(props: {
       ), document.body)}
 
       {quickAdd === 'segments' ? (
-        <>
-          <style>{CLM_CSS}</style>
-          <SegmentModal
+        <Suspense fallback={null}>
+          <ProductSegmentQuickAdd
             existing={null}
             nextCode={`S-${String(optSegments.length + 1).padStart(3, '0')}`}
             onClose={() => setQuickAdd(null)}
@@ -2507,7 +2507,7 @@ export default function AddProductModal(props: {
               }
             }}
           />
-        </>
+        </Suspense>
       ) : quickAdd && (
         <Suspense fallback={null}><ProductQuickAdd
           slug={quickAdd}
@@ -3001,7 +3001,10 @@ function UploadDropzone(props: {
               <button type="button" className="apm-file-act" aria-label="Replace file" aria-haspopup="menu" aria-expanded={pickOpen} onClick={() => setPickOpen(o => !o)}>{SVC_ICONS.replace}</button>
             </Tooltip>
             <Tooltip label="Remove file">
-              <button type="button" className="apm-file-act apm-file-act--del" aria-label="Remove file" onClick={() => props.onRemove(0)}>{SVC_ICONS.trash}</button>
+              <button type="button" className="apm-file-act apm-file-act--del" aria-label="Remove file" onClick={() => props.onRemove(0)}>
+                {/* the same bin as the Applied Filters table's delete button */}
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6" /><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" /><path d="M10 11v6" /><path d="M14 11v6" /><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" /></svg>
+              </button>
             </Tooltip>
           </div>
         </div>

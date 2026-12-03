@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import './product-view.css';
 import { useNavigate, useParams } from 'react-router-dom';
 import api from '../../../../api';
@@ -6,8 +6,10 @@ import { resolveFileUrl } from '../../../../utils/resolveFileUrl';
 import { useToast } from '../../../../contexts/ToastContext';
 import { useAuth } from '../../../../contexts/AuthContext';
 import Tooltip from '../../../../components/ui/Tooltip';
-import AddProductModal from './AddProductModal';
 import { readProductMasterBundle, writeProductMasterBundle } from './productBundleCache';
+
+// Edit opens the Add / Edit Product popup: loaded only when Edit is clicked, not with the view.
+const AddProductModal = lazy(() => import('./AddProductModal'));
 
 
 type AnyRec = Record<string, unknown>;
@@ -573,21 +575,15 @@ export default function ProductView(props: { productId?: number; onClose?: () =>
           <div className="pvx-col__body">
             <div className="pvx-rtop">
               <div className="pvx-tabs" role="tablist">
-                {MAIN_TABS.map(t => {
-                  // Sales department: supplier mapping is not theirs - the tab stays visible but frozen.
-                  const locked = t.k === 'suppliers' && isSalesDept;
-                  const btn = (
-                    <button key={t.k} type="button" role="tab" aria-selected={tab === t.k} aria-disabled={locked || undefined} disabled={locked}
-                      className={`pvx-tab${tab === t.k ? ' is-active' : ''}${locked ? ' is-locked' : ''}`} onClick={() => { if (!locked) setTab(t.k); }}>
-                      <span className="pvx-tab__ico">{t.ico}</span>
-                      <span>{t.label}</span>
-                      {t.k === 'suppliers' && (locked
-                        ? <span className="pvx-tab__lock" aria-hidden="true"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></svg></span>
-                        : <span className="pvx-tab__c">{supCount}</span>)}
-                    </button>
-                  );
-                  return locked ? <Tooltip key={t.k} label="Product Suppliers is not available for the Sales department">{btn}</Tooltip> : btn;
-                })}
+                {/* Sales department: supplier mapping is not theirs, so the Product Suppliers tab is not shown at all. */}
+                {MAIN_TABS.filter(t => !(t.k === 'suppliers' && isSalesDept)).map(t => (
+                  <button key={t.k} type="button" role="tab" aria-selected={tab === t.k}
+                    className={`pvx-tab${tab === t.k ? ' is-active' : ''}`} onClick={() => setTab(t.k)}>
+                    <span className="pvx-tab__ico">{t.ico}</span>
+                    <span>{t.label}</span>
+                    {t.k === 'suppliers' && <span className="pvx-tab__c">{supCount}</span>}
+                  </button>
+                ))}
               </div>
               {tab === 'details' && (
                 <div className="pvx-subtabs" role="tablist">
@@ -608,7 +604,7 @@ export default function ProductView(props: { productId?: number; onClose?: () =>
                   </div>
                 )
                 : <Empty ico={subDef.ico} title={subDef.label} />)}
-              {tab === 'suppliers' && (
+              {tab === 'suppliers' && !isSalesDept && (
                 <SuppliersTab
                   maps={product.vendor_maps}
                   canMap={canAct && !isSalesDept}
@@ -624,16 +620,18 @@ export default function ProductView(props: { productId?: number; onClose?: () =>
       </div>
 
       {editOpen && (
-        <AddProductModal
-          productId={product.id}
-          initialProduct={product}
-          supplierOnly={supplierOnly}
-          onClose={() => { setEditOpen(false); setSupplierOnly(false); }}
-          onSaved={(_pid, finalised) => {
-            void load(true);
-            if (finalised) setEditOpen(false);
-          }}
-        />
+        <Suspense fallback={null}>
+          <AddProductModal
+            productId={product.id}
+            initialProduct={product}
+            supplierOnly={supplierOnly}
+            onClose={() => { setEditOpen(false); setSupplierOnly(false); }}
+            onSaved={(_pid, finalised) => {
+              void load(true);
+              if (finalised) setEditOpen(false);
+            }}
+          />
+        </Suspense>
       )}
     </div>
   );

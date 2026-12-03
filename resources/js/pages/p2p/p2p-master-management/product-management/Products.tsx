@@ -1,5 +1,4 @@
 import { Suspense, lazy, useEffect, useLayoutEffect, useMemo, useState, useCallback, useRef, type ReactNode, type CSSProperties } from 'react';
-import { fillHeight } from '../../../../utils/fillHeight';
 import WorklistPager from '../../../../components/ui/WorklistPager';
 import './product-list.css';
 import '../supplier-management/supplier-management.css';   // .sup-fig .cstrip / .bref-box — the shared list header
@@ -160,31 +159,6 @@ export default function Products() {
 
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
-  const panelRef = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const el = panelRef.current;
-    if (!el) return;
-    // Card and list view alike: at least the space left on screen (min height only), never a fixed
-    // height — the rows of the page (10, 25…) show in full and the pager follows the last row,
-    // instead of being pinned under a table that scrolls on its own.
-    const fit = () => {
-      const h = fillHeight(el, 320);
-      el.style.height = '';
-      el.style.minHeight = `${h}px`;
-      // A short page must not scroll by the few px the page's negative margins add. Trimming the
-      // MIN height is a no-op once the rows are taller than the screen (they then scroll the page).
-      const sc = el.closest('.main-content') as HTMLElement | null;
-      const extra = sc ? sc.scrollHeight - sc.clientHeight : 0;
-      if (extra > 0) el.style.minHeight = `${Math.max(320, h - extra)}px`;
-    };
-    fit();
-    window.addEventListener('resize', fit);
-    // Re-fit when anything above the panel changes height (the "What We Are Doing Here"
-    // strip opening/closing, fonts loading…) so no empty band is left under the panel.
-    const ro = new ResizeObserver(() => fit());
-    Array.from(el.parentElement?.children ?? []).forEach(c => { if (c !== el) ro.observe(c); });
-    return () => { window.removeEventListener('resize', fit); ro.disconnect(); };
-  });
   const [statusTab, setStatusTab] = useState<'active' | 'inactive'>('active');
   const [q, setQ] = useState('');
   const [segment, setSegment] = useState('All Segments');
@@ -451,6 +425,10 @@ export default function Products() {
 
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(PAGE_SIZE);
+  // Loading placeholders: as many as the rows already on screen (10 only on the first load), so a
+  // search / filter refresh does not make the page grow tall and shrink back - that jump moved the
+  // whole page (and the tabs) while typing.
+  const shimmerRows = products.length ? products.length : Math.min(pageSize, 10);
 
   const [total, setTotal] = useState(0);
 
@@ -673,7 +651,7 @@ export default function Products() {
                 {exporting
                   ? <span className="prd-btn-spinner" />
                   : <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></svg>}
-                {exporting ? 'Exporting…' : 'Export All'}
+                {exporting ? 'Exporting…' : 'Export All Products'}
               </button>
             </Tooltip>
             <button type="button" className="cstrip__action-btn" onClick={() => { setEditingId(null); setAddOpen(true); }}>
@@ -725,7 +703,7 @@ export default function Products() {
       </div>
       </div>
 
-      <div className="prd-panel" ref={panelRef}>
+      <div className="prd-panel">
       <div className="prd-toolbar">
         {/* Reference (Kryptone_V1 "pl-toolbar"): scope tabs | Filters | search | card/list switch. */}
         <div className="prd-scope-tabs" role="tablist">
@@ -813,11 +791,11 @@ export default function Products() {
         <>
           {view === 'grid' ? (
             <div className="prd-grid">
-              {Array.from({ length: 10 }).map((_, i) => <ProductCardShimmer key={i} />)}
+              {Array.from({ length: shimmerRows }).map((_, i) => <ProductCardShimmer key={i} />)}
             </div>
           ) : (
             <ProductTable>
-              {Array.from({ length: 10 }).map((_, i) => <ProductRowShimmer key={i} />)}
+              {Array.from({ length: shimmerRows }).map((_, i) => <ProductRowShimmer key={i} />)}
             </ProductTable>
           )}
           {pager}

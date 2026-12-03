@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import { createPortal } from 'react-dom';
 import api from '../../../../api';
 import { useToast } from '../../../../contexts/ToastContext';
@@ -116,70 +116,19 @@ function reviewCell(k: string, val: string | null | undefined, v: SheetRow) {
 }
 const GRID = '<rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="9" x2="9" y2="21"/>';
 const DOC = '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/>';
-const CHEV = '<polyline points="6 9 12 15 18 9"/>';
-const TICK = '<polyline points="20 6 9 17 4 12"/>';
 const HINT = {
-  products: `Scroll sideways to see all ${COLS.length} columns · 1 example record — try the dropdowns`,
+  products: `Scroll sideways to see all ${COLS.length} columns · 1 example record`,
   ins: 'What each column means, whether it is required and the values it accepts',
 };
 const colWidth = (c: Col) => Math.max(120, Math.min(260, c.w * 7.2));
 const showVal = (c: Col, v: string) => (c.k === 'gst' && v ? `${v}%` : v);
 
-/** Dropdown of an example-row cell: portalled, flips above when there is no room below,
-    closes on an outside click, Esc, or when the sheet / popup scrolls. */
-function CellMenu({ col, list, value, anchor, onPick, onClose }: { col: Col; list: string[]; value: string; anchor: HTMLElement; onPick: (v: string) => void; onClose: () => void }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [pos, setPos] = useState<{ left: number; top?: number; bottom?: number; minWidth: number } | null>(null);
-  useLayoutEffect(() => {
-    const r = anchor.getBoundingClientRect();
-    const below = window.innerHeight - r.bottom > 240;
-    setPos({ left: r.left, minWidth: Math.min(Math.max(r.width, 200), 320), ...(below ? { top: r.bottom + 6 } : { bottom: window.innerHeight - r.top + 6 }) });
-  }, [anchor]);
-  // Once its real width is known, keep the menu inside the popup: near the right edge it lines up
-  // with the cell's right side instead of running past the popup.
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!pos || !el) return;
-    const r = anchor.getBoundingClientRect();
-    const box = (anchor.closest('.ibp-modal') ?? document.body).getBoundingClientRect();
-    const w = el.offsetWidth;
-    let left = r.left;
-    if (left + w > box.right - 8) left = Math.max(box.left + 8, r.right - w);
-    if (left !== pos.left) setPos(p => (p ? { ...p, left } : p));
-  }, [pos, anchor]);
-  useEffect(() => {
-    const down = (e: MouseEvent) => { const t = e.target as Node; if (!ref.current?.contains(t) && !anchor.contains(t)) onClose(); };
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopImmediatePropagation(); onClose(); } };
-    const scroll = (e: Event) => { if (!ref.current?.contains(e.target as Node)) onClose(); };
-    document.addEventListener('mousedown', down, true);
-    window.addEventListener('keydown', key, true);
-    window.addEventListener('scroll', scroll, true);
-    return () => { document.removeEventListener('mousedown', down, true); window.removeEventListener('keydown', key, true); window.removeEventListener('scroll', scroll, true); };
-  }, [anchor, onClose]);
-  if (!pos) return null;
-  return createPortal(
-    <div ref={ref} className="ibp-menu" role="listbox" aria-label={col.h} style={pos}>
-      <div className="ibp-menu__hd">{col.h}</div>
-      {!col.req && <button type="button" onClick={() => onPick('')}>— Leave blank —</button>}
-      {list.length === 0 && <div className="ibp-menu__empty">No values in the master yet</div>}
-      {list.map(v => (
-        <button type="button" key={v} className={v === value ? 'is-on' : undefined} role="option" aria-selected={v === value} title={showVal(col, v)} onClick={() => onPick(v)}>
-          <span>{showVal(col, v)}</span>{v === value && <Svg d={TICK} size={12} w={3} />}
-        </button>
-      ))}
-    </div>,
-    document.body,
-  );
-}
-
-/** Step 1 preview: the Products sheet (section bands, header, one example row with dropdowns)
+/** Step 1 preview: the Products sheet (section bands, header, one example row shown as plain values)
     and the Instructions sheet, as in the Figma. */
 function TemplatePreview() {
   const lists = LISTS;
   const [tab, setTab] = useState<'products' | 'ins'>('products');
-  const [row, setRow] = useState<Record<string, string>>(SAMPLE);
-  const [menu, setMenu] = useState<{ col: Col; el: HTMLElement } | null>(null);
-  const closeMenu = useMemo(() => () => setMenu(null), []);
+  const row = SAMPLE;
 
   // Consecutive columns of one section share a band.
   const bands = useMemo(() => {
@@ -193,7 +142,7 @@ function TemplatePreview() {
       <div className="ibp-tabsrow">
         <div className="ibp-tabs" role="tablist">
           {([['products', GRID, 'Products'], ['ins', DOC, 'Instructions']] as const).map(([k, ico, lbl]) => (
-            <button key={k} type="button" role="tab" aria-selected={tab === k} className={`ibp-tab${tab === k ? ' is-on' : ''}`} onClick={() => { setTab(k); setMenu(null); }}>
+            <button key={k} type="button" role="tab" aria-selected={tab === k} className={`ibp-tab${tab === k ? ' is-on' : ''}`} onClick={() => setTab(k)}>
               <span className="ibp-tab__ico"><Svg d={ico} size={12} /></span>{lbl}<span className="ibp-tab__n">{COLS.length}</span>
             </button>
           ))}
@@ -228,14 +177,9 @@ function TemplatePreview() {
                   {COLS.map(c => {
                     const v = row[c.k] ?? '';
                     let body;
-                    if (c.l) {
-                      body = (
-                        <button type="button" className={`ibp-dd${v ? '' : ' is-empty'}`} aria-haspopup="listbox" title={v ? showVal(c, v) : undefined}
-                          onClick={e => { const el = e.currentTarget; setMenu(m => (m?.el === el ? null : { col: c, el })); }}>
-                          <span>{v ? showVal(c, v) : c.k === 'hazClass' ? 'Only if Hazardous' : 'Select'}</span><Svg d={CHEV} size={12} w={2.6} />
-                        </button>
-                      );
-                    } else if (c.t === 'code') body = <span className="ibp-code">{v}</span>;
+                    // List columns show their example value as plain text, like the other cells.
+                    if (c.l) body = <span className="ibp-v">{v ? showVal(c, v) : <i>—</i>}</span>;
+                    else if (c.t === 'code') body = <span className="ibp-code">{v}</span>;
                     else if (c.t === 'int') body = <span className="ibp-days">{v}<small>days</small></span>;
                     else body = <span className={`ibp-v${c.t === 'text' ? '' : ' ibp-v--n'}`}>{v ? (c.k === 'price' ? `₹ ${v}` : /Temp/.test(c.h) ? `${v} °C` : v) : <i>—</i>}</span>;
                     return <td key={c.k} className={c.t === 'text' ? undefined : 'c'}>{body}</td>;
@@ -275,11 +219,6 @@ function TemplatePreview() {
         )}
       </div>
 
-      {menu && (
-        <CellMenu col={menu.col} list={lists[menu.col.l!]} value={row[menu.col.k] ?? ''} anchor={menu.el}
-          onPick={v => { setRow(r => ({ ...r, [menu.col.k]: v })); setMenu(null); }}
-          onClose={closeMenu} />
-      )}
     </>
   );
 }

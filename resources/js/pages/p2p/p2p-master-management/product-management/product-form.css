@@ -683,10 +683,18 @@
   box-shadow: none;
 }
 .apm-modal .apm-temp-input .apm-input:disabled { background: #f1f5f9; }
-/* No browser up/down spinner on the form's number fields - values are typed (or filled by Quick fill). */
-.apm-modal input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
-.apm-modal input[type="number"]::-webkit-outer-spin-button,
-.apm-modal input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+/* The browser's own up/down spinner on the form's number fields, drawn as two teal arrows (9px apart)
+   on a soft rounded light-cyan pill, like the form's other small chips (e.g. "days"), and always shown; it still steps the value the normal way. Hidden while disabled. */
+.apm-modal input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.apm-modal input[type="number"]::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  width: 16px; height: 26px; margin: 0 0 0 6px; opacity: 1; cursor: pointer;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='26' viewBox='0 0 16 26'%3E%3Crect x='.5' y='.5' width='15' height='25' rx='7.5' fill='%23ecfeff' stroke='%23c5ecf4'/%3E%3Cpath d='M8 4.5l3.5 4h-7z' fill='%230891b2'/%3E%3Cpath d='M8 21.5l3.5-4h-7z' fill='%230891b2'/%3E%3C/svg%3E") no-repeat center / 16px 26px;
+}
+.apm-modal input[type="number"]:disabled::-webkit-inner-spin-button { visibility: hidden; }
+[data-bs-theme="dark"] .apm-modal input[type="number"]::-webkit-inner-spin-button {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='26' viewBox='0 0 16 26'%3E%3Crect x='.5' y='.5' width='15' height='25' rx='7.5' fill='%2310303c' stroke='%231f5566'/%3E%3Cpath d='M8 4.5l3.5 4h-7z' fill='%2367e8f9'/%3E%3Cpath d='M8 21.5l3.5-4h-7z' fill='%2367e8f9'/%3E%3C/svg%3E");
+}
 
 .apm-temp-ico {
   position: absolute;
@@ -1221,9 +1229,9 @@
 }
 
 .apm-modal .apm-input:focus {
-  border-color: #0891b2;
+  border-color: #22d3ee;
   background: #fff;
-  box-shadow: 0 0 0 3px rgba(8, 145, 178, .12);
+  box-shadow: 0 0 0 4px rgba(34, 211, 238, .16); /* Figma: bright cyan line + soft cyan halo */
 }
 
 .apm-input:disabled {
@@ -1315,20 +1323,29 @@
 .apm-file-act {
   width: 30px; height: 30px; padding: 0; border-radius: 8px; cursor: pointer;
   display: inline-flex; align-items: center; justify-content: center; text-decoration: none;
-  color: #0891b2; background: #fff; border: 1px solid #cfe6ee; transition: background .15s, border-color .15s, color .15s;
+  /* same tile as the list view's action buttons (.prd-lact), at 30px */
+  color: #0e7490; border: 0;
+  background: linear-gradient(150deg, #fff 0%, #e6fafd 100%);
+  box-shadow: 0 2px 6px -2px rgba(8, 145, 178, .35), inset 0 1px 0 #fff;
+  transition: transform .15s, box-shadow .15s, background .15s, color .15s;
 }
 .apm-file-act svg { width: 14px; height: 14px; }
-.apm-file-act:hover { color: #0891b2; background: #ecfeff; border-color: #22d3ee; }
-.apm-file-act--del { color: #dc2626; border-color: #fecaca; }
-.apm-file-act--del:hover { color: #dc2626; background: #fef2f2; border-color: #f87171; }
+.apm-file-act:hover {
+  color: #fff;
+  background: linear-gradient(140deg, #22d3ee 0%, #0891b2 55%, #0e7490 100%);
+  box-shadow: 0 8px 16px -6px rgba(8, 145, 178, .7), inset 0 1px 0 rgba(255, 255, 255, .3);
+  transform: translateY(-1px);
+}
+/* Remove: the same teal tile as the others (like the Applied Filters delete), red only on hover */
+.apm-file-act--del:hover {
+  color: #fff;
+  background: #dc2626;
+  box-shadow: 0 8px 16px -6px rgba(220, 38, 38, .6);
+}
 [data-bs-theme="dark"] .apm-file-th { background: rgba(34, 211, 238, .1); border-color: rgba(34, 211, 238, .3); color: #67e8f9; }
 [data-bs-theme="dark"] .apm-file-info b { color: #e2f6fa; }
 [data-bs-theme="dark"] .apm-file-acts { border-left-color: rgba(34, 211, 238, .3); }
-[data-bs-theme="dark"] .apm-file-act { background: rgba(34, 211, 238, .06); border-color: rgba(34, 211, 238, .3); color: #67e8f9; }
-[data-bs-theme="dark"] .apm-file-act:hover { background: rgba(34, 211, 238, .16); border-color: #22d3ee; color: #a5f3fc; }
-[data-bs-theme="dark"] .apm-file-act--del { color: #fca5a5; border-color: rgba(248, 113, 113, .4); }
-[data-bs-theme="dark"] .apm-file-act--del:hover { background: rgba(239, 68, 68, .16); border-color: #f87171; color: #fecaca; }
-
+[data-bs-theme="dark"] .apm-file-act:not(:hover) { color: #67e8f9; background: rgba(255, 255, 255, .05); box-shadow: inset 0 0 0 1px rgba(34, 211, 238, .22); }
 .apm-dropzone:focus-visible { outline: 2px solid #22d3ee; outline-offset: 2px; }
 /* Uploaded images INSIDE the box (reference): thumbnails, Add tile, count. */
 .apm-dropzone.has-imgs { padding: 10px 12px; }
@@ -1578,6 +1595,24 @@ body.apm-supplier-wizard-open :is(.apm-backdrop, .apm-sup-overlay, .apm-mv-backd
 
 body.apm-map-gate-open .supch-ov {
   z-index: 1120;
+}
+
+/* Popups opened on top of the Add / Edit Product popup (Map Product Suppliers, the Domestic /
+   International chooser, the supplier form) must not each add another dark, blurred layer:
+   the product popup's backdrop already dims the page, so the ones above it add one medium tint and a
+   soft blur - enough to push the product popup back, without turning the screen black.
+   (:root + div outrank supplier-scope-gate-teal.css, which loads after this file.) */
+:root body:has(.apm-backdrop) div:is(.apm-sup-overlay, .supch-ov, .apm-mv-backdrop) {
+  background: rgba(8, 47, 73, .42);
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+}
+/* Only the top one tints: with the chooser or the supplier form open over Map Product Suppliers,
+   the Map Product Suppliers layer goes clear so the two tints do not add up. */
+:root body:has(.apm-backdrop):has(:is(.supch-ov, .apm-mv-backdrop)) div.apm-sup-overlay {
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 
 .apm-mv-backdrop {
@@ -4039,8 +4074,8 @@ body.apm-map-gate-open .supch-ov {
 
 .apm-mv-popup .apm-input:focus,
 .apm-mv-popup .apm-input:focus-visible {
-  border-color: #0891b2;
-  box-shadow: 0 0 0 3px rgba(34, 211, 238, .22);
+  border-color: #22d3ee;
+  box-shadow: 0 0 0 4px rgba(34, 211, 238, .16);
 }
 
 .apm-mv-popup .apm-field.is-auto .apm-input.apm-readonly {
@@ -4127,9 +4162,9 @@ body.apm-map-gate-open .supch-ov {
 }
 
 :where(.apm-modal, .apm-sup-modal, .apm-mv-popup, .apm-gst-overlay:not(.svs-teal)) .apm-input:focus {
-  border-color: #0891b2;
+  border-color: #22d3ee;
   background: #fff;
-  box-shadow: 0 0 0 3px rgba(8, 145, 178, .12);
+  box-shadow: 0 0 0 4px rgba(34, 211, 238, .16); /* Figma: bright cyan line + soft cyan halo */
 }
 
 :where(.apm-modal, .apm-sup-modal, .apm-mv-popup, .apm-gst-overlay:not(.svs-teal)) .apm-btn-primary {

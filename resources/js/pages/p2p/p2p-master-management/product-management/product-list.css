@@ -49,17 +49,13 @@
   box-shadow: 0 4px 16px rgba(20, 88, 101, .06), 0 1px 3px rgba(15, 23, 42, .04);
 }
 
-/* List view: the panel has a fixed height (fills the screen) and only the table scrolls;
-   the toolbar stays on top and the footer stays pinned. Cards scroll with the page. */
-.prd-panel > * { flex-shrink: 0; }
-.prd-panel > .prd-tbl-wrap,
-.prd-panel > .prd-grid,
-.prd-panel > .prd-empty { flex: 1 1 auto; min-height: 0; }
+/* The panel is as tall as its rows: the pager sits right under the last row / card (not pinned
+   to the bottom of the screen) and the page scrolls when the rows are taller than the screen. */
 .prd-panel > .prd-tbl-wrap { overflow-y: auto; scrollbar-width: thin; scrollbar-color: #a9d9e6 transparent; }
 .prd-tbl thead th { position: sticky; top: 0; z-index: 2; }
 
 .prd-panel .prd-grid {
-  padding: 0 16px 8px;   /* 8px between the last card row and the footer */
+  padding: 0 8px 8px;   /* 8px from the panel sides, 8px between the last card row and the footer */
   align-content: start;
 }
 
@@ -70,7 +66,7 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 14px 20px 12px;
+  padding: 8px;
   margin-bottom: 8px;
   background: #fff;
   border-bottom: 1px solid #e6f3f7;
@@ -596,7 +592,7 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 8px; /* card content 8px all round */
+  padding: 8px 8px 4px; /* 8px all round, 4px above the dashed line (Haz badge -> buttons) */
 }
 
 .prd-pcard-title {
@@ -761,7 +757,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 8px;
+  padding: 4px 8px 8px; /* 4px below the dashed line */
   border-top: 1px dashed #e7f5f8;
   margin-top: auto;
   background: linear-gradient(180deg, transparent, rgba(241, 252, 254, .45));
@@ -1554,7 +1550,7 @@ button.prd-lcnt:hover:not(:disabled) { transform: translateY(-1px); }
 /* the header colour + its bottom line are also painted on the frame, so the scrollbar lane beside
    the header matches it instead of showing a white gap */
 .prd-afp-tw {
-  flex: 1 1 auto; min-height: 0; max-height: min(40vh, 330px); overflow: auto; /* header + ~5 rows, the rest scrolls */ border: 1px solid #dcedf2; border-radius: 14px;
+  flex: 1 1 auto; min-height: 0; max-height: min(60vh, 285px); overflow: auto; /* 40px header + 5 rows (48px + 1px line), then it scrolls */ border: 1px solid #dcedf2; border-radius: 14px;
   background: linear-gradient(#d3ecf2, #d3ecf2) 0 39px / 100% 1px no-repeat, linear-gradient(#f0fbfd, #e3f6fa) 0 0 / 100% 39px no-repeat, #fff;
 }
 [data-bs-theme="dark"] .prd-afp-tw {
@@ -2125,3 +2121,7 @@ button.prd-lcnt:hover:not(:disabled) { transform: translateY(-1px); }
     transform: scale(1);
   }
 }
+
+/* While the Products page is open, the page's scroll area always keeps room for its scrollbar, so the
+   scrollbar coming and going (fewer / more rows while searching) never shifts the page sideways. */
+body:has(.prd-root) .main-content { scrollbar-gutter: stable; }
