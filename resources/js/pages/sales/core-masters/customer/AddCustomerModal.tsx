@@ -6474,6 +6474,32 @@ html :is(.acm-root, .acm-sub-modal) .acm-table-wrap { scrollbar-width: auto !imp
 .acm-pop-hd { position: relative; overflow: hidden; }
 .acm-pop-hd::after { content: ''; position: absolute; top: -60px; right: -40px; width: 220px; height: 220px; border-radius: 50%; border: 26px solid rgba(255,255,255,.08); pointer-events: none; }
 .acm-pop-hd > * { position: relative; z-index: 1; }
+/* Linked Customers › Link Customer — "How do you want to link?" cards (prototype cmcc). */
+.acm-mapc-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+@media (max-width: 760px) { .acm-mapc-grid { grid-template-columns: 1fr; } }
+.acm-mapc { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 16px; border: 1.5px solid #e2eef2; border-radius: 16px; background: #fff; text-align: left; cursor: pointer; transition: all .18s ease; font-family: 'DM Sans', sans-serif; }
+.acm-mapc:hover:not(:disabled) { border-color: #a5e6f1; background: #fbfeff; }
+.acm-mapc.is-on { border-color: #22d3ee; background: linear-gradient(130deg, #ecfeff, #fff 70%); box-shadow: 0 0 0 3px rgba(34,211,238,.15), 0 12px 24px -18px rgba(8,145,178,.9); }
+.acm-mapc.is-dis { opacity: .5; cursor: not-allowed; }
+.acm-mapc__top { display: flex; align-items: center; gap: 10px; width: 100%; margin-bottom: 4px; }
+.acm-mapc__ico { width: 42px; height: 42px; flex: 0 0 42px; border-radius: 12px; display: inline-flex; align-items: center; justify-content: center; background: #ecfeff; border: 1px solid #bfeaf2; color: #0891b2; }
+.acm-mapc.is-on .acm-mapc__ico { background: linear-gradient(140deg, #22d3ee, #0891b2 55%, #0e7490); border-color: transparent; color: #fff; box-shadow: 0 6px 12px -6px rgba(8,145,178,.8); }
+.acm-mapc__tag { margin-left: auto; display: inline-flex; align-items: center; height: 22px; padding: 0 10px; border-radius: 999px; background: #ecfeff; border: 1px solid #bfeaf2; color: #0e7490; font: 800 10px/1 'DM Sans', sans-serif; letter-spacing: .4px; text-transform: uppercase; }
+.acm-mapc__radio { width: 20px; height: 20px; flex: 0 0 20px; border-radius: 50%; border: 1.5px solid #a7c4cf; display: inline-flex; align-items: center; justify-content: center; background: #fff; }
+.acm-mapc.is-on .acm-mapc__radio { border-color: #0891b2; }
+.acm-mapc.is-on .acm-mapc__radio i { width: 10px; height: 10px; border-radius: 50%; background: linear-gradient(135deg, #22d3ee, #0891b2); }
+.acm-mapc > b { font: 800 14.5px/1.25 'DM Sans', sans-serif; color: #0f2b3d; }
+.acm-mapc > small { font: 500 12px/1.45 'DM Sans', sans-serif; color: #5b7688; }
+.acm-mapc__pts { display: flex; flex-direction: column; gap: 5px; width: 100%; margin-top: 6px; padding-top: 10px; border-top: 1px dashed #d7eef4; }
+.acm-mapc__pts span { display: flex; align-items: center; gap: 7px; font: 600 11.5px/1.3 'DM Sans', sans-serif; color: #33505f; }
+.acm-mapc__pts svg { flex: 0 0 16px; width: 16px; height: 16px; padding: 3px; border-radius: 50%; background: #ecfdf5; color: #059669; }
+[data-bs-theme="dark"] .acm-mapc { background: #10202a; border-color: rgba(34,211,238,.18); }
+[data-bs-theme="dark"] .acm-mapc.is-on { background: rgba(34,211,238,.1); border-color: rgba(34,211,238,.45); }
+[data-bs-theme="dark"] .acm-mapc > b { color: #e5fbff; }
+[data-bs-theme="dark"] :is(.acm-mapc > small, .acm-mapc__pts span) { color: #94a3b8; }
+[data-bs-theme="dark"] :is(.acm-mapc__ico, .acm-mapc__tag) { background: rgba(34,211,238,.1); border-color: rgba(34,211,238,.25); color: #67e8f9; }
+/* Buttons — one height (40px) for every action button in the form and its pop-ups. */
+:is(.acm-root, .acm-sub-modal, .acm-s2up-ov, .acm-och-ov, .acm-cua-ov) :is(.acm-btn-mini-cancel, .acm-btn-save, .acm-btn-next, .acm-btn-prev, .acm-btn-primary, .acm-btn-ghost, .acm-add-pill, .acm-s2up-btn) { height: 40px !important; min-height: 40px !important; max-height: 40px !important; padding-top: 0 !important; padding-bottom: 0 !important; box-sizing: border-box !important; display: inline-flex !important; align-items: center !important; justify-content: center !important; }
 /* ═════ end 8px rhythm ═════ */
 
 /* ═════ Consignee mode — header buttons, linked customers, Same as Customer ═════ */

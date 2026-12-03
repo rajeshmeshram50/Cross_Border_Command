@@ -168,4 +168,6 @@ const OCH_CSS = `
 /* Frame — same as the service master forms (mp-tealf): rounded, translucent white border + soft white ring. */
 .acm-och-box { border-radius: 26px; border: 1px solid rgba(255,255,255,.7); background: linear-gradient(180deg, #f4fbfd 0%, #eef7fa 100%); box-shadow: 0 50px 120px -30px rgba(8,47,73,.7), 0 0 0 6px rgba(255,255,255,.12); }
 [data-bs-theme="dark"] .acm-och-box { background: #0b1626; border-color: rgba(148,163,184,.22); box-shadow: 0 50px 120px -30px rgba(0,0,0,.8), 0 0 0 6px rgba(255,255,255,.05); }
+/* Buttons — 40px like every form / pop-up button. */
+.acm-och-btn { height: 40px !important; min-height: 40px !important; max-height: 40px !important; padding-top: 0 !important; padding-bottom: 0 !important; box-sizing: border-box !important; display: inline-flex !important; align-items: center !important; justify-content: center !important; }
 `;
