@@ -203,8 +203,25 @@ Route::middleware(['auth:sanctum', 'user.active', 'tenant'])->group(function () 
 
     Route::get   ('/customers/master-bundle',          [CustomerController::class, 'masterBundle']);
     Route::get   ('/customers/gst-available',          [CustomerController::class, 'gstAvailable']);
+    Route::get   ('/customers/filter-options',         [CustomerController::class, 'filterOptions']);
+    Route::get   ('/customers/import/template',        [\App\Http\Controllers\Api\SalesPartyBulkController::class, 'template'])->defaults('party', 'customer');
+    Route::post  ('/customers/import',                 [\App\Http\Controllers\Api\SalesPartyBulkController::class, 'import'])->defaults('party', 'customer');
+    Route::get   ('/customers/export',                 [\App\Http\Controllers\Api\SalesPartyBulkController::class, 'export'])->defaults('party', 'customer');
     Route::apiResource('customers', CustomerController::class)
         ->only(['index', 'show', 'store', 'update', 'destroy']);
+
+    // Customer ⇄ Consignee mapping from the customer side
+    Route::post  ('/customers/{id}/map-consignees',              [CustomerController::class, 'mapConsignees'])->whereNumber('id');
+    Route::delete('/customers/{id}/consignees/{consignee}',      [CustomerController::class, 'unmapConsignee'])->whereNumber('id')->whereNumber('consignee');
+
+    // Bank Details + contact business cards (customer)
+    Route::get   ('/customers/{id}/bank-accounts',               [\App\Http\Controllers\Api\PartyBankAccountController::class, 'index'])->whereNumber('id')->defaults('party', 'customer');
+    Route::post  ('/customers/{id}/bank-accounts',               [\App\Http\Controllers\Api\PartyBankAccountController::class, 'store'])->whereNumber('id')->defaults('party', 'customer');
+    Route::get   ('/customers/{id}/bank-accounts/{bank}',        [\App\Http\Controllers\Api\PartyBankAccountController::class, 'show'])->whereNumber('id')->whereNumber('bank')->defaults('party', 'customer');
+    Route::match (['post', 'put'], '/customers/{id}/bank-accounts/{bank}', [\App\Http\Controllers\Api\PartyBankAccountController::class, 'update'])->whereNumber('id')->whereNumber('bank')->defaults('party', 'customer');
+    Route::delete('/customers/{id}/bank-accounts/{bank}',        [\App\Http\Controllers\Api\PartyBankAccountController::class, 'destroy'])->whereNumber('id')->whereNumber('bank')->defaults('party', 'customer');
+    Route::post  ('/customers/{id}/contacts/{contact}/business-card',   [\App\Http\Controllers\Api\PartyContactCardController::class, 'store'])->whereNumber('id')->whereNumber('contact')->defaults('party', 'customer');
+    Route::delete('/customers/{id}/contacts/{contact}/business-card',   [\App\Http\Controllers\Api\PartyContactCardController::class, 'destroy'])->whereNumber('id')->whereNumber('contact')->defaults('party', 'customer');
 
     Route::get   ('/customers/{customer}/gst-scrutiny',          [CustomerController::class, 'indexGstScrutiny']);
     Route::post  ('/customers/{customer}/gst-scrutiny',          [CustomerController::class, 'storeGstScrutiny']);
@@ -218,8 +235,28 @@ Route::middleware(['auth:sanctum', 'user.active', 'tenant'])->group(function () 
     Route::put   ('/customers/{customer}/documents/{document}',[\App\Http\Controllers\Api\CustomerDocumentController::class, 'update']);
     Route::delete('/customers/{customer}/documents/{document}',[\App\Http\Controllers\Api\CustomerDocumentController::class, 'destroy']);
 
+    Route::get   ('/consignees/filter-options',        [\App\Http\Controllers\Api\ConsigneeController::class, 'filterOptions']);
+    Route::get   ('/consignees/gst-available',         [\App\Http\Controllers\Api\ConsigneeController::class, 'gstAvailable']);
+    Route::get   ('/consignees/import/template',       [\App\Http\Controllers\Api\SalesPartyBulkController::class, 'template'])->defaults('party', 'consignee');
+    Route::post  ('/consignees/import',                [\App\Http\Controllers\Api\SalesPartyBulkController::class, 'import'])->defaults('party', 'consignee');
+    Route::get   ('/consignees/export',                [\App\Http\Controllers\Api\SalesPartyBulkController::class, 'export'])->defaults('party', 'consignee');
     Route::apiResource('consignees', \App\Http\Controllers\Api\ConsigneeController::class)
         ->only(['index', 'show', 'store', 'update', 'destroy']);
+
+    Route::delete('/consignees/{id}/customers/{customer}',       [\App\Http\Controllers\Api\ConsigneeController::class, 'unmapCustomer'])->whereNumber('id')->whereNumber('customer');
+
+    // Bank Details, GST Scrutiny + contact business cards (consignee)
+    Route::get   ('/consignees/{id}/bank-accounts',              [\App\Http\Controllers\Api\PartyBankAccountController::class, 'index'])->whereNumber('id')->defaults('party', 'consignee');
+    Route::post  ('/consignees/{id}/bank-accounts',              [\App\Http\Controllers\Api\PartyBankAccountController::class, 'store'])->whereNumber('id')->defaults('party', 'consignee');
+    Route::get   ('/consignees/{id}/bank-accounts/{bank}',       [\App\Http\Controllers\Api\PartyBankAccountController::class, 'show'])->whereNumber('id')->whereNumber('bank')->defaults('party', 'consignee');
+    Route::match (['post', 'put'], '/consignees/{id}/bank-accounts/{bank}', [\App\Http\Controllers\Api\PartyBankAccountController::class, 'update'])->whereNumber('id')->whereNumber('bank')->defaults('party', 'consignee');
+    Route::delete('/consignees/{id}/bank-accounts/{bank}',       [\App\Http\Controllers\Api\PartyBankAccountController::class, 'destroy'])->whereNumber('id')->whereNumber('bank')->defaults('party', 'consignee');
+    Route::get   ('/consignees/{id}/gst-scrutiny',               [\App\Http\Controllers\Api\ConsigneeGstScrutinyController::class, 'index'])->whereNumber('id');
+    Route::post  ('/consignees/{id}/gst-scrutiny',               [\App\Http\Controllers\Api\ConsigneeGstScrutinyController::class, 'store'])->whereNumber('id');
+    Route::put   ('/consignees/{id}/gst-scrutiny/{gst}',         [\App\Http\Controllers\Api\ConsigneeGstScrutinyController::class, 'update'])->whereNumber('id')->whereNumber('gst');
+    Route::delete('/consignees/{id}/gst-scrutiny/{gst}',         [\App\Http\Controllers\Api\ConsigneeGstScrutinyController::class, 'destroy'])->whereNumber('id')->whereNumber('gst');
+    Route::post  ('/consignees/{id}/contacts/{contact}/business-card',  [\App\Http\Controllers\Api\PartyContactCardController::class, 'store'])->whereNumber('id')->whereNumber('contact')->defaults('party', 'consignee');
+    Route::delete('/consignees/{id}/contacts/{contact}/business-card',  [\App\Http\Controllers\Api\PartyContactCardController::class, 'destroy'])->whereNumber('id')->whereNumber('contact')->defaults('party', 'consignee');
 
     Route::post('/consignees/{consignee}/clone-from-customer',
         [\App\Http\Controllers\Api\ConsigneeController::class, 'cloneFromCustomer']);
