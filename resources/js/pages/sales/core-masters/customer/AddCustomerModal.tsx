@@ -165,6 +165,18 @@ type GstRow = {
   red_flags: string | null;
   _local?: boolean;
 };
+/* Consignee GST scrutiny — the API has no consignee GST scrutiny endpoint yet, so the rows are kept in this
+   browser per consignee (saved with the consignee, read back when it is edited). */
+const consGstKey = (id: number) => `acm-consignee-gst:${id}`;
+const readConsGst = (id: number): GstRow[] => {
+  try { const v = JSON.parse(localStorage.getItem(consGstKey(id)) || '[]'); return Array.isArray(v) ? v : []; } catch { return []; }
+};
+const writeConsGst = (id: number, rows: GstRow[]) => {
+  try {
+    if (rows.length) localStorage.setItem(consGstKey(id), JSON.stringify(rows.map(r => ({ ...r, _local: true }))));
+    else localStorage.removeItem(consGstKey(id));
+  } catch { /* storage full / blocked — rows stay for this session only */ }
+};
 type GstDraft = {
   gstNumber: string;
   status: 'Active' | 'Inactive';
@@ -553,7 +565,7 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
   };
 
   const flushLocalGst = async (newId: number) => {
-    if (C) return;
+    if (C) { writeConsGst(newId, gstRowsRef.current); return; }
     const locals = gstRowsRef.current.filter(r => r._local);
     if (!locals.length) return;
     for (const r of locals) {
@@ -915,7 +927,7 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
         const root = r.data ?? {};
         setKycDocs(Array.isArray(root.documents) ? root.documents : []);
         setKycOwners(Array.isArray(root.owners) ? root.owners : []);
-        setGstRows(Array.isArray(root.gst_scrutiny) ? root.gst_scrutiny : []);
+        setGstRows(Array.isArray(root.gst_scrutiny) ? root.gst_scrutiny : (C && rec?.db_id ? readConsGst(rec.db_id) : []));
 
         const refs = Array.isArray(root.segment_uploads?.data) ? root.segment_uploads.data : [];
         const CAT_TO_SUB: Record<string, string> = { dd: 'company-dd', kyc: 'owner-kyc', tl: 'trade-licence' };
@@ -1398,6 +1410,7 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
         }
       };
       await attempt(false);
+      if (C && finalDbId) writeConsGst(finalDbId, gstRowsRef.current);
       if (persistedDbId) stageMemory.delete(memKeyOf(persistedDbId)!);
       dirtySavedRef.current = false;
       onSaved?.(finalDbId);
@@ -1748,7 +1761,7 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
               <KycTabRail tabs={kycTabs} sub={effSub} setSub={(s) => { setKycSub(s); setKycSearch(''); }} />
               {effSub === 'bank'
                 ? <BankDetailsPanel domestic={domesticOrigin} customerName={form.coName || 'this customer'} rows={banks} setRows={setBanks} />
-                : <GstScrutinyPanel rows={gstRows} onAdd={addGstRow} onDelete={deleteGstRow} defaultGstNumber={form.coGstNumber} customerName={form.coName || 'this customer'} />}
+                : <GstScrutinyPanel rows={gstRows} onAdd={addGstRow} onDelete={deleteGstRow} defaultGstNumber={form.coGstNumber} customerName={form.coName || `this ${W.noun}`} />}
             </div>
           )}
           {stage === 2 && !showShimmer && effSub !== 'bank' && effSub !== 'gst' && (
