@@ -165,4 +165,7 @@ const OCH_CSS = `
 .acm-och-x svg { stroke: #fff !important; }
 [data-bs-theme="dark"] .acm-och-hd__ico { background: linear-gradient(145deg, #e0f7fb, #a5f3fc) !important; color: #0e7490 !important; }
 @media (max-width: 900px) { .acm-och-grid { grid-template-columns: 1fr; } }
+/* Frame — same as the service master forms (mp-tealf): rounded, translucent white border + soft white ring. */
+.acm-och-box { border-radius: 26px; border: 1px solid rgba(255,255,255,.7); background: linear-gradient(180deg, #f4fbfd 0%, #eef7fa 100%); box-shadow: 0 50px 120px -30px rgba(8,47,73,.7), 0 0 0 6px rgba(255,255,255,.12); }
+[data-bs-theme="dark"] .acm-och-box { background: #0b1626; border-color: rgba(148,163,184,.22); box-shadow: 0 50px 120px -30px rgba(0,0,0,.8), 0 0 0 6px rgba(255,255,255,.05); }
 `;

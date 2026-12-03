@@ -6828,4 +6828,10 @@ a.acm-s2link:hover { background: #0891b2; color: #fff; }
 [data-bs-theme="dark"] .acm-s2up-ft { background: #0c1820; border-top-color: rgba(34,211,238,.12); }
 [data-bs-theme="dark"] .acm-s2up-ft-note { background: rgba(255,255,255,.04); border-color: rgba(34,211,238,.16); color: #94a3b8; }
 [data-bs-theme="dark"] .acm-s2up-btn--g { background: transparent; border-color: rgba(255,255,255,.16); color: #cbd5e1; }
+/* Frame — same as the service master forms (mp-tealf): rounded, translucent white border + soft white ring.
+   Main Add / Edit Customer & Consignee card and its inner pop-ups (address & contact, upload). Phones stay full-screen. */
+@media (min-width: 641px) {
+  .acm-card, .acm-sub-card, .acm-s2up-modal { border-radius: 26px !important; border: 1px solid rgba(255,255,255,.7) !important; box-shadow: 0 50px 120px -30px rgba(8,47,73,.7), 0 0 0 6px rgba(255,255,255,.12) !important; }
+  [data-bs-theme="dark"] :is(.acm-card, .acm-sub-card, .acm-s2up-modal) { border-color: rgba(148,163,184,.22) !important; box-shadow: 0 50px 120px -30px rgba(0,0,0,.8), 0 0 0 6px rgba(255,255,255,.05) !important; }
+}
 `;
