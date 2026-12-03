@@ -548,7 +548,8 @@ export const CSS = `
 .cmc-hd__x { width: 32px; height: 32px; border-radius: 10px; border: 1px solid rgba(255,255,255,.3); background: rgba(255,255,255,.14); color: #fff; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
 .cmc-bd { flex: 1; min-height: 0; overflow: auto; padding: 8px; background: #f4fbfd; scrollbar-width: thin; scrollbar-color: #22d3ee #e0f7fb; }
 .cmc-ft { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 16px; border-top: 1px solid #e3f4f7; background: var(--vz-card-bg, #fff); }
-.cmc-ft__note { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 500; color: #5b7688; }
+.cmc-ft__note { display: inline-flex; align-items: center; gap: 6px; font-size: 10.5px; font-weight: 600; color: #5f7d8b; background: #fff; border: 1px solid #dcebf0; border-radius: 999px; padding: 6px 12px; }
+[data-bs-theme="dark"] .cmc-ft__note { background: transparent; border-color: rgba(34,211,238,.2); color: #94a3b8; }
 .cmc-ft__b { display: flex; gap: 8px; }
 .cmc-chip { display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 6px; background: #ecfeff; border: 1px solid #bfe9f1; color: #0e7490; font-size: 10.5px; font-weight: 800; margin: 0 2px; }
 .cmc-btn { display: inline-flex; align-items: center; gap: 6px; height: 38px; padding: 0 16px; border-radius: 10px; font: 700 12.5px/1 'DM Sans', sans-serif; cursor: pointer; transition: transform .14s, box-shadow .14s; }
@@ -691,7 +692,12 @@ export const CSS = `
 .cmc-meta i { width: 3px; height: 3px; border-radius: 50%; background: #a7c4cf; }
 .cmc-prev { border: 1px dashed #c4ecf4; border-radius: 12px; padding: 8px; background: #fbfeff; }
 .cmc-empty { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 18px 8px; font: 600 12px 'DM Sans', sans-serif; color: #64748b; }
-.cmc-empty svg { color: #0891b2; }
+.cmc-empty svg { color: #0891b2; flex: 0 0 auto; }
+/* Empty preview — prototype cnp-empty: one compact left-aligned row, dashed teal box (no outer box). */
+.cmc-prev:has(> .cmc-empty) { border: 0; padding: 0; background: none; }
+.cmc-prev > .cmc-empty { justify-content: flex-start; gap: 10px; padding: 14px 16px; border: 1px dashed #bfeaf2; border-radius: 12px; background: #f5fdfe; color: #6a869c; font: 500 12px/1.4 'DM Sans', sans-serif; }
+[data-bs-theme="dark"] .cmc-prev > .cmc-empty { background: rgba(34,211,238,.05); border-color: rgba(34,211,238,.2); color: #94a3b8; }
+[data-bs-theme="dark"] .cmc-prev:has(> .cmc-empty) { background: none; }
 .cmc-sel__hd { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
 .cmc-sel__hd b { font: 800 11.5px 'DM Sans', sans-serif; color: #0e7490; }
 .cmc-clr { border: 0; background: transparent; color: #e11d48; font: 700 11.5px 'DM Sans', sans-serif; cursor: pointer; }
