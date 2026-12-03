@@ -1,11 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { SegmentNameBadge } from '../../../../components/ui/SegmentBadge';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useToast } from '../../../../contexts/ToastContext';
 import api from '../../../../api';
 import Tooltip from '../../../../components/ui/Tooltip';
-import WorklistPager from '../../../../components/ui/WorklistPager';
-import { truncSegment } from '../../../../utils/segmentLabel';
 import AddConsigneeModal, { type ConsigneeRow } from '../consignee/AddConsigneeModal';
 import { MasterSelect } from '../../../../components/ui/MasterSelect';
 import { useTheme } from '../../../../contexts/ThemeContext';
@@ -28,22 +25,9 @@ interface Props {
 
 const ROWS_PER_PAGE = 5;
 
-export default function CustomerConsigneesModal({ open, customer, onClose, title = 'Consignees' }: Props) {
+export default function CustomerConsigneesModal({ open, customer, onClose, title = 'Map Consignee' }: Props) {
   const toast = useToast();
-  const { theme } = useTheme();
-  const isDark = theme === 'dark';
-  const pk = {
-    card:          isDark ? '#0f1420' : '#ffffff',
-    text:          isDark ? '#e2e8f0' : '#334155',
-    textMuted:     isDark ? '#94a3b8' : '#6b7280',
-    border:        isDark ? 'rgba(148,163,184,.20)' : '#e5e7eb',
-    choiceBg:      isDark ? 'rgba(5,150,105,.14)' : '#ecfdf5',
-    choiceBorder:  isDark ? 'rgba(52,211,153,.30)' : '#a7f3d0',
-    btnBg:         isDark ? '#1b2233' : '#ffffff',
-    label:         isDark ? '#cbd5e1' : '#334155',
-  };
-  const [q, setQ] = useState('');
-  const [rows, setRows] = useState<ConsigneeRow[]>([]);
+  const [rows, setRows] = useState<CRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const [editing, setEditing] = useState<ConsigneeRow | null>(null);
@@ -63,48 +47,16 @@ export default function CustomerConsigneesModal({ open, customer, onClose, title
     setLoading(true);
     try {
       const r = await api.get('/consignees', { params: { customer_id: customer.db_id } });
-      const data: any[] = Array.isArray(r.data?.data) ? r.data.data : [];
-      setRows(data.map((d: any): ConsigneeRow => ({
-        id:             String(d.id ?? ''),
-        db_id:          typeof d.db_id === 'number' ? d.db_id : undefined,
-        customerId:     String(d.customer_code ?? d.customer_id ?? ''),
-        customer_db_id: typeof d.customer_id === 'number' ? d.customer_id : undefined,
-        company:        d.company ?? '',
-        segment:        d.segment ?? '',
-        risk:           d.riskLevel ?? 'Low',
-        contact:        d.contact ?? '',
-        email:          d.email ?? '',
-        phone:          d.phone ?? '',
-        country:        d.country ?? '',
-        countryDetail:  d.city ?? '',
-        same_as_customer: !!d.same_as_customer,
-      })));
+      setRows((Array.isArray(r.data?.data) ? r.data.data : []).map(toRow));
     } catch (e: any) {
       toast.error('Failed to load consignees', e?.response?.data?.message ?? 'Please try again.');
       setRows([]);
-    } finally {
-      setLoading(false);
-    }
+    } finally { setLoading(false); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [customer?.db_id]);
 
-  useEffect(() => {
-    if (open) fetchRows();
-    else { setQ(''); setRows([]); setChooseOpen(false); setMapOpen(false); }
-  }, [open, fetchRows]);
-  const custDomestic = (customer?.country ?? '').trim() === 'India';
-  const mappableConsignees = useMemo(
-    () => allConsignees.filter(c =>
-      !rows.some(r => r.db_id === c.db_id)
-      && (((c.country ?? '').trim() === 'India') === custDomestic)
-    ),
-    [allConsignees, rows, custDomestic],
-  );
-
-  const openMapFlow = async () => {
-    setChooseOpen(false);
-    setMapSelectId('');
-    setMapOpen(true);
-    setConsListLoading(true);
+  const fetchAll = useCallback(async () => {
+    setAllLoading(true);
     try {
       const r = await api.get('/consignees');
       setAllConsignees(Array.isArray(r.data?.data) ? r.data.data : []);
@@ -125,50 +77,53 @@ export default function CustomerConsigneesModal({ open, customer, onClose, title
     } finally { setMapping(false); }
   };
 
-  const filtered = useMemo(() => {
-    if (!q) return rows;
-    const lo = q.toLowerCase();
-    return rows.filter(c =>
-      c.company.toLowerCase().includes(lo) ||
-      c.id.toLowerCase().includes(lo) ||
-      c.contact.toLowerCase().includes(lo) ||
-      c.email.toLowerCase().includes(lo) ||
-      c.segment.toLowerCase().includes(lo) ||
-      c.country.toLowerCase().includes(lo) ||
-      String(c.risk).toLowerCase().includes(lo),
-    );
-  }, [q, rows]);
-
-  const totalPages = Math.max(1, Math.ceil(filtered.length / ROWS_PER_PAGE));
-  useEffect(() => { setPage(1); }, [q, rows]);
-  useEffect(() => { if (page > totalPages) setPage(totalPages); }, [page, totalPages]);
-  const pageRows = filtered.slice((page - 1) * ROWS_PER_PAGE, page * ROWS_PER_PAGE);
+  useEffect(() => {
+    if (open) { fetchRows(); fetchAll(); setStep('list'); }
+    else { setQ(''); setRows([]); setStep('list'); setPage(1); }
+  }, [open, fetchRows, fetchAll]);
 
   useEffect(() => {
     if (!open) return;
-    const b = document.body.style.overflow;
-    const h = document.documentElement.style.overflow;
-    document.body.style.overflow = 'hidden';
-    document.documentElement.style.overflow = 'hidden';
+    const b = document.body.style.overflow, h = document.documentElement.style.overflow;
+    document.body.style.overflow = 'hidden'; document.documentElement.style.overflow = 'hidden';
     return () => { document.body.style.overflow = b; document.documentElement.style.overflow = h; };
   }, [open]);
 
+  /* Same-origin consignees not mapped to this customer yet. */
+  const available = useMemo(() => all
+    .filter(c => isIndia(c.country) === !intl && !rows.some(r => r.db_id === c.db_id))
+    .sort((a, b) => a.company.localeCompare(b.company)), [all, rows, intl]);
+
+  const ql = q.trim().toLowerCase();
+  const filtered = useMemo(() => !ql ? rows : rows.filter(r =>
+    [r.id, r.company, r.type, r.classification, r.segment, segsOf(r).map(s => `${s.code ?? ''} ${s.name}`).join(' '),
+      r.country, r.state, r.city, r.contact, r.email, r.phone, statusOf(r), r.sameAs ? 'same as customer' : 'independent']
+      .join(' ').toLowerCase().includes(ql)), [rows, ql]);
+  const pages = Math.max(1, Math.ceil(filtered.length / PAGE));
+  const pg = Math.min(page, pages);
+  const slice = filtered.slice((pg - 1) * PAGE, pg * PAGE);
+  useEffect(() => { setPage(1); }, [ql]);
+
   if (!open || !customer) return null;
 
-  return createPortal(
+  const custSub = <>{customer.company} · {customer.id} · {origin} customer</>;
+  const custById = (id: number | null) => rows.flatMap(r => r.customers).find(c => c.id === id) ?? null;
+
+  return (
     <>
-      <div className="ccm-overlay" onMouseDown={onClose}>
-        <style>{SCOPED_CSS}</style>
-        <div className="ccm-card" onMouseDown={e => e.stopPropagation()}>
-          <div className="ccm-header">
-            <div className="ccm-header-left">
-              <div className="ccm-header-icon">
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
-                  <circle cx="9" cy="7" r="4" />
-                  <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
-                  <path d="M16 3.13a4 4 0 0 1 0 7.75" />
-                </svg>
+      {step === 'list' && (
+        <Shell wide icon={I.truck} title={title} sub={custSub} onClose={onClose}
+          footNote={<>Changes apply to <b className="cmc-chip">{customer.id}</b> · only {origin} consignees can be mapped</>}
+          footBtns={<>
+            <button type="button" className="cmc-btn cmc-btn--g" onClick={onClose}>Cancel</button>
+            <button type="button" className="cmc-btn cmc-btn--p" onClick={onClose}>{ic(I.check)}Save Mapping</button>
+          </>}>
+          <div className="cmc-card">
+            <div className="cmc-sec">
+              <span className="cmc-sec__ico">{ic(I.truck)}</span>
+              <div className="cmc-sec__t">
+                <b>MAPPED CONSIGNEES <span className="cmc-badge">{rows.length}</span></b>
+                <small>Consignees that receive goods for {customer.company}</small>
               </div>
               <div className="ccm-header-text">
                 <div className="ccm-title">{title}</div>
@@ -236,61 +191,63 @@ export default function CustomerConsigneesModal({ open, customer, onClose, title
                   </tr>
                 </thead>
                 <tbody>
-                  {loading ? (
-                    Array.from({ length: 5 }).map((_, r) => (
-                      <tr key={`skel-${r}`} className="ccm-skel-row">
-                        {Array.from({ length: 11 }).map((__, c) => (
-                          <td key={c}>
-                            <span className={`ccm-skel ${c === 2 ? 'ccm-skel-lg' : c === 0 ? 'ccm-skel-xs' : 'ccm-skel-md'}`} />
-                          </td>
-                        ))}
-                      </tr>
-                    ))
+                  {loading ? Array.from({ length: 3 }).map((_, i) => (
+                    <tr key={`sk${i}`} className="cmc-skel">{Array.from({ length: 10 }).map((__, c) => <td key={c}><span /></td>)}</tr>
+                  )) : rows.length === 0 ? (
+                    <tr><td colSpan={10}><div className="cmc-none">No consignees mapped to this customer yet — use <b>Map Consignee</b> to map one.</div></td></tr>
                   ) : filtered.length === 0 ? (
-                    <tr className="ccm-empty">
-                      <td colSpan={11}>
-                        {q ? 'No consignees match your search.' : <>No consignees mapped to <strong>{customer.id}</strong> yet. Click <strong>+ Add Consignee</strong> to create the first one.</>}
-                      </td>
-                    </tr>
-                  ) : pageRows.map((c, i) => {
-                    const riskColor = String(c.risk).toLowerCase() === 'high'
-                      ? 'ccm-pill-high'
-                      : String(c.risk).toLowerCase() === 'medium'
-                        ? 'ccm-pill-med'
-                        : 'ccm-pill-low';
-                    const location = [c.countryDetail, c.country].filter(Boolean).join(', ') || '—';
+                    <tr><td colSpan={10}><div className="cmc-none">No mapped consignee matches “{q}”</div></td></tr>
+                  ) : slice.map((r, i) => {
+                    const segs = segsOf(r);
+                    const seg = segs[0];
+                    const fk = r.classification ? flagKind(r.classification) : null;
+                    const src = r.sameAs ? custById(r.primaryCustomerId) : null;
                     return (
                       <tr key={c.id}>
                         <td><span className="ccm-srno">{(page - 1) * ROWS_PER_PAGE + i + 1}</span></td>
                         <td><span className="ccm-id-chip">{c.id}</span></td>
                         <td className="ccm-company">{c.company || '—'}</td>
                         <td>
-                          {(() => {
-                            const segList = String(c.segment ?? '').split(',').map(s => s.trim()).filter(Boolean);
-                            if (segList.length === 0) return '—';
-                            const extra = segList.length - 1;
-                            return (
-                              <span className="d-inline-flex align-items-center" style={{ gap: 4 }}>
-                                <Tooltip label={segList[0]} disabled={segList[0].length <= 14}><span className="ccm-seg" style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>{truncSegment(segList[0])}<SegmentNameBadge name={segList[0]} style={{ marginLeft: 0, flexShrink: 0 }} /></span></Tooltip>
-                                {extra > 0 && (
-                                  <Tooltip label={`View ${extra} more`}>
-                                    <button
-                                      type="button"
-                                      className="ccm-seg-more"
-                                      onClick={e => { const b = e.currentTarget.getBoundingClientRect(); setSegOpen(prev => prev?.id === c.id ? null : { id: c.id, names: segList, x: b.left, y: b.bottom + 4 }); }}
-                                    >+{extra}</button>
-                                  </Tooltip>
+                          {!seg ? <span className="cmc-nomap">—</span> : (
+                            <div className="cmc-seg">
+                              <div className="cmc-segc">
+                                <span className="cmc-segc__b" title={seg.name}>{seg.name}</span>
+                                {seg.code && <b className="cmc-segc__id">{seg.code}</b>}
+                                {seg.regulatory_status != null && seg.regulatory_status !== '' && (
+                                  <span className={`cmc-reg ${isHighReg(seg.regulatory_status) ? 'is-hi' : 'is-lo'}`}><i />{isHighReg(seg.regulatory_status) ? 'High' : 'Low'} Regulatory</span>
                                 )}
-                              </span>
-                            );
-                          })()}
+                              </div>
+                              {segs.length > 1 && (
+                                <Tooltip label={segs.map(s => (s.code ? `${s.code}: ${s.name}` : s.name)).join(', ')}>
+                                  <button type="button" className="cmc-more" onClick={() => setSegPop({ code: r.id, name: r.company, segs: segs.map(s => ({ name: s.name, code: s.code ?? '', reg: s.regulatory_status ? (isHighReg(s.regulatory_status) ? 'hi' as const : 'lo' as const) : null })) })}>+{segs.length - 1} more</button>
+                                </Tooltip>
+                              )}
+                            </div>
+                          )}
                         </td>
-                        <td><span className={`ccm-pill ${riskColor}`}>{c.risk || '—'}</span></td>
-                        <td><span className={`ccm-sac ${c.same_as_customer ? 'is-yes' : 'is-no'}`}>{c.same_as_customer ? 'Yes' : 'No'}</span></td>
-                        <td>{c.contact || '—'}</td>
-                        <td className="ccm-email">{c.email || '—'}</td>
-                        <td className="ccm-mono">{c.phone || '—'}</td>
-                        <td>{location}</td>
+                        <td>{fk
+                          ? <span className={`cmc-flag cmc-flag--${fk}`}>{ic(FLAG_ICON[fk], 11)}{r.classification}</span>
+                          : <span className="cmc-nomap">—</span>}</td>
+                        <td className="is-l">
+                          <div className="cmc-loc">
+                            <span className="cmc-loc__ico">{ic(isIndia(r.country) ? I.pin : I.globe, 15)}</span>
+                            <div className="cmc-loc__b">
+                              <div className="cmc-loc__top"><b>{isIndia(r.country) ? (r.city || r.state || '—') : (r.country || '—')}</b>{r.iso && !isIndia(r.country) && <span className="cmc-loc__cc">{r.iso}</span>}</div>
+                              <div className="cmc-loc__row">
+                                <span>{isIndia(r.country) ? `${r.state || '—'}, India` : (r.state || r.city || '—')}</span>
+                                {r.pin && <><i /><span><em>{isIndia(r.country) ? 'PIN' : 'ZIP'}</em>{r.pin}</span></>}
+                              </div>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="is-l">
+                          <div className="cmc-contact">
+                            <b>{r.contact || '—'}</b>
+                            {r.phone && <span className={r.wa ? 'is-wa' : ''}>{ic(I.phone, 11)}{r.phone}</span>}
+                            {r.email && <span>{ic(I.mail, 11)}<a href={`mailto:${r.email}`} title={r.email}>{r.email}</a></span>}
+                          </div>
+                        </td>
+                        <td><Status r={r} /></td>
                         <td>
                           <div className="ccm-row-actions">
                             <Tooltip label="Edit Consignee">
@@ -332,8 +289,12 @@ export default function CustomerConsigneesModal({ open, customer, onClose, title
         preselectedCustomerId={customer.id}
         existingMirrorCount={rows.filter(r => r.same_as_customer).length}
         onClose={() => { setAddOpen(false); setEditing(null); }}
-        onSaved={() => fetchRows()}
+        onSaved={() => { fetchRows(); fetchAll(); }}
       />
+      {segPop && createPortal(        <PartyListModal kind="seg" who="Consignee" code={segPop.code} name={segPop.name} domestic={!intl}          segs={segPop.segs} contacts={[]} onClose={() => setSegPop(null)} />,        document.body,      )}
+    </>
+  );
+}
 
       {chooseOpen && createPortal(
         <div onMouseDown={() => setChooseOpen(false)} style={{ position: 'fixed', inset: 0, zIndex: 1096, background: 'rgba(46,16,101,.45)', backdropFilter: 'blur(4px)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
@@ -429,14 +390,44 @@ export default function CustomerConsigneesModal({ open, customer, onClose, title
                   </div>
                 ))}
               </div>
-            </div>
-          </>,
-          document.body,
-        );
-      })()}
+            </>
+          )}
+        </div>
+      </div>
 
-    </>,
-    document.body,
+      {open && createPortal(
+        <div ref={menuRef} className="cmc-menu" style={pos} onKeyDown={e => { if (e.key === 'Escape') { e.stopPropagation(); setOpen(false); } }}>
+          <style>{CSS}</style>
+          <div className="cmc-msearch">{ic(I.search, 13)}<input autoFocus type="text" value={q} onChange={e => setQ(e.target.value)} placeholder="Search by name, code, category, country or contact…" /></div>
+          <div className="cmc-mlist">
+            {list.length ? (
+              <>
+                <div className="cmc-gh">{origin === 'international' ? 'International' : 'Domestic'} Consignees<span>{list.length}</span>
+                  <button type="button" className="cmc-all" onClick={toggleAll}>{allOn ? 'Deselect all' : 'Select all'}</button>
+                </div>
+                {list.map(c => {
+                  const on = sel.includes(c.db_id);
+                  return (
+                    <button key={c.db_id} type="button" className={`cmc-opt${on ? ' is-on' : ''}`} onClick={() => toggle(c.db_id)}>
+                      <span className="cmc-box">{ic(I.check, 11, 3)}</span>
+                      <span className="cmc-av">{initials(c.company)}</span>
+                      <span className="cmc-opt__b">
+                        <span className="cmc-opt__t"><b>{c.company}</b><span className="cmc-code">{c.id}</span></span>
+                        <span className="cmc-meta"><span>{IC_CAT}{c.type || '—'}</span><i /><span>{IC_PIN}{[c.state, c.country].filter(Boolean).join(', ') || '—'}</span><i /><span>{IC_USR}{c.contact || '—'}</span></span>
+                      </span>
+                      <Status r={c} />
+                    </button>
+                  );
+                })}
+              </>
+            ) : (
+              <div className="cmc-mempty">{q ? `No consignees match “${q}”` : `All ${origin} consignees are already mapped`}</div>
+            )}
+          </div>
+        </div>,
+        document.body,
+      )}
+    </Shell>
   );
 }
 
@@ -879,10 +870,4 @@ const SCOPED_CSS = `
   box-shadow: 0 6px 18px rgba(13,148,136,.45), 0 1px 0 rgba(255,255,255,.2) inset;
   text-shadow: 0 1px 2px rgba(0,0,0,.18);
 }
-.ccm-map-btn-primary:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 8px 22px rgba(13,148,136,.55), 0 1px 0 rgba(255,255,255,.2) inset; }
-.ccm-map-btn-primary:disabled { opacity: .45; cursor: not-allowed; box-shadow: none; }
-.ccm-map-btn-cancel:disabled { opacity: .6; cursor: not-allowed; }
-[data-bs-theme="dark"] .ccm-map-label { color: #6ee7b7; }
-[data-bs-theme="dark"] .ccm-map-btn-cancel { background: transparent; border-color: rgba(16,185,129,.35); color: #6ee7b7; }
-[data-bs-theme="dark"] .ccm-map-btn-cancel:hover:not(:disabled) { background: rgba(16,185,129,.12); }
 `;

@@ -104,17 +104,8 @@ const PRESETS: { key: SecKey; vals: string[]; title: string; sub: string; ico: R
 type Filt = Record<SecKey, string[]>;
 const EMPTY_FILT = (): Filt => ({ category: [], segment: [], flag: [], risk: [], country: [], state: [], compliant: [], wa: [], since: [] });
 
-/* Room to leave under the card. The app footer usually sits OUTSIDE the
-   scroller (its own slot below .main-content), so the scroller's height already
-   leaves it out and only .page-content's 8px bottom padding is left to keep.
-   Counting the footer again here left an empty ~40px band above it. Only a
-   footer inside the scroller takes room here (same rule as CredVault's fill). */
-const bottomReserve = (scroller: HTMLElement | null): number => {
-  if (typeof document === 'undefined') return 15;
-  const f = document.querySelector('footer.footer') as HTMLElement | null;
-  const fh = f && (!scroller || scroller.contains(f)) ? f.offsetHeight : 0;
-  return fh > 0 ? fh + 8 : scroller ? 8 : 15;
-};
+const COLS = ['Sr. No', 'Customer Code', 'Customer', 'Customer Segment', 'Classification & Flags', 'Risk Level', 'Location', 'Contact Person', 'Compliant Status', 'Mapped Consignees', 'Action'];
+const WIDTHS = [46, 88, 205, 115, 160, 105, 230, 205, 140, 105, 264];
 
 export default function SalesCustomers() {
   const toast = useToast();
@@ -474,11 +465,7 @@ export default function SalesCustomers() {
 
       {!!mapTarget && (
         <Suspense fallback={null}>
-          <CustomerConsigneesModal
-            open={!!mapTarget}
-            customer={mapTarget}
-            onClose={() => { setMapTarget(null); fetchCustomers(); }}
-          />
+          <CustomerConsigneesModal open={!!mapTarget} customer={mapTarget} onClose={() => { setMapTarget(null); fetchCustomers(); }} />
         </Suspense>
       )}
 
