@@ -30,6 +30,7 @@ type KycSubTab = 'company-dd' | 'owner-kyc' | 'trade-licence' | 'bank' | 'gst';
 type DocSubTab = 'company-dd' | 'owner-kyc' | 'trade-licence';
 type EvTab = 'kyc-documents' | 'trade-documents';
 type EvSubTab = 'dd' | 'kyc' | 'tl';
+type Origin = 'domestic' | 'international';
 
 interface LocationRow {
   id: string;
@@ -317,7 +318,7 @@ export default function AddCustomerModal({ open, onClose, customer, onSaved, ini
   const [form, setForm] = useState({
     coName:'', coLegal:'', coType:'', coWeb:'', coSeg:[] as string[], coClass:'', coRisk:'',
     coGstApplicable:'Yes' as 'Yes'|'No'|'',
-    coGstNumber:'',
+    coGstNumber:'', coTin:'',
     addrType: DEFAULT_ADDRESS_TYPE, addr:'', country:'', state:'', stateCode:'', city:'', pin:'',
     cpName:'', cpDesig:'', cpTel:'', cpEmail:'', cpWa:'yes' as 'yes'|'no'|'',
     cpCardName:'', cpCardUrl:'',
@@ -662,7 +663,7 @@ export default function AddCustomerModal({ open, onClose, customer, onSaved, ini
       coClass:  '',
       coRisk:   '',
       coGstApplicable: (customer?.gstApplicable as 'Yes'|'No'|undefined) ?? 'No',
-      coGstNumber: (customer?.gstNumber as string|undefined) ?? '',
+      coGstNumber: (customer?.gstNumber as string|undefined) ?? '', coTin: '',
       addrType: DEFAULT_ADDRESS_TYPE,
       addr:     '',
       country:  customer?.country ?? (initialOrigin === 'domestic' ? DOMESTIC_COUNTRY : ''),
@@ -727,8 +728,8 @@ export default function AddCustomerModal({ open, onClose, customer, onSaved, ini
           coClass:  d.classification ?? '',
           coRisk:   d.riskLevel     ?? '',
           coGstApplicable: (d.gstApplicable as 'Yes'|'No'|undefined) ?? 'No',
-          coGstNumber: (d.gstNumber as string|undefined) ?? '',
-          addrType: DEFAULT_ADDRESS_TYPE,
+          coGstNumber: (d.gstNumber as string|undefined) ?? '', coTin: '',
+          addrType: pa.type || DEFAULT_ADDRESS_TYPE,
           addr:     pa.address_line ?? d.addr    ?? '',
           country:  pa.country      ?? d.country ?? '',
           state:    pa.state        ?? d.state   ?? '',
@@ -944,8 +945,8 @@ export default function AddCustomerModal({ open, onClose, customer, onSaved, ini
         return null; // optional (prototype)
       case 'coSeg': {
         if (!f.coSeg || f.coSeg.length === 0) return 'Select at least one segment';
-        if (segRulesLoaded && f.country) {
-          const custType: SegDocType = isDomesticCountry(f.country) ? 'domestic' : 'international';
+        if (segRulesLoaded && origin) {
+          const custType: SegDocType = domesticOrigin ? 'domestic' : 'international';
           const custLabel = custType === 'domestic' ? 'Domestic' : 'International';
           const mismatched = (f.coSeg as string[]).filter(id => {
             const types = segTypesById.get(id);
@@ -967,6 +968,13 @@ export default function AddCustomerModal({ open, onClose, customer, onSaved, ini
       case 'coGstNumber':
         if (!isDomesticCountry(f.country)) return null;
         return gstNumberError((f.coGstNumber ?? '').trim(), f.stateCode) ?? null;
+      case 'coTin': {
+        if (domesticOrigin) return null;
+        const t = (f.coTin ?? '').trim();
+        // TIN has no API field yet, so an existing customer is never blocked on it.
+        if (!t) return isEdit ? null : 'Tax Identification Number (TIN) is required';
+        return TIN_RE.test(t) ? null : 'TIN may contain only letters, digits, spaces, "/" and "-" (3–32 characters)';
+      }
       case 'coWeb':
         if (!f.coWeb || !f.coWeb.trim()) return null;
         if (f.coWeb.trim().length > 200) return 'Website must be 200 characters or fewer';
@@ -1029,11 +1037,19 @@ export default function AddCustomerModal({ open, onClose, customer, onSaved, ini
     return null;
   };
 
-  const STAGE1_FIELD_KEYS = [
-    'coName','coLegal','coType','coSeg','coClass','coRisk','coGstNumber','coWeb',
-    'addrType','addr','country','state','city','pin',
-    'cpName','cpDesig','cpTel','cpEmail','cpWa',
-  ];
+  /* Basic details are validated inline; the primary address + contact live in the Address & Contact
+     Person list (added through its popup), so their rules surface as one message on that list. */
+  const BASIC_FIELD_KEYS = ['coName','coLegal','coType','coSeg','coClass','coRisk','coGstNumber','coTin','coWeb'];
+  const PRIMARY_ADDR_KEYS = ['addrType','addr','country','state','city','pin','cpName','cpDesig','cpTel','cpEmail','cpWa'];
+  const addressesError = (f: typeof form): string | null => {
+    if (!(f.addr || '').trim() && !(f.cpName || '').trim()) return 'Add at least one address & contact person';
+    for (const k of PRIMARY_ADDR_KEYS) {
+      const msg = stage1FieldRule(k, f);
+      if (msg) return `Primary address (row 1) — ${msg}. Edit it to fix.`;
+    }
+    return null;
+  };
+  const STAGE1_FIELD_KEYS = [...BASIC_FIELD_KEYS, ...PRIMARY_ADDR_KEYS];
 
   const validateStage1 = (): boolean => {
     const next: Record<string, string> = {};
@@ -1467,30 +1483,12 @@ export default function AddCustomerModal({ open, onClose, customer, onSaved, ini
                 vs = [...vs, ...blocked.filter(s => !vs.includes(s))];
               }
               return vs;
-            }} gstLocked={gstRows.length > 0} onCountryBlockedByGst={() => toast.warning('Country is locked to India', 'This customer has GST Scrutiny entries. Delete them first — an international customer has no GST.')}
-            docsLocked={Object.keys(segmentRefUploads).length > 0}
-            onCountryBlockedByDocs={() => toast.warning('Country is locked', 'KYC / Due-Diligence documents have already been uploaded for this customer’s trade type. Changing the country would switch the segment’s document rule (Domestic ↔ International) and orphan those files — delete the uploaded documents first.')}
-            mapLeadLocked={mapLeadLocked}
-            onCountryBlockedByLead={() => toast.warning('Country is locked', 'This customer is already mapped to a lead. Opportunities, quotations and proforma invoices were raised against its current country, so it can no longer be changed.')} />
-          )}
-          {stage === 1 && !showShimmer && tab === 'address-contact' && (
-            <Stage1AdditionalLocations
-              primary={{
-                type:          form.addrType,
-                line:          form.addr,
-                country:       form.country,
-                state:         form.state,
-                city:          form.city,
-                pin:           form.pin,
-                cpName:        form.cpName,
-                cpDesignation: form.cpDesig,
-                cpContact:     form.cpTel,
-                cpEmail:       form.cpEmail,
-                cpWhatsapp:    form.cpWa,
-              }}
-              locations={locations}
-              onAdd={() => setLocModal({ open:true, editing:null })}
-              onEdit={(id) => setLocModal({ open:true, editing:id })}
+            }} />
+            <Stage1AddressContacts
+              rows={addressRows}
+              error={errors.addresses}
+              onAdd={() => { clearAddrError(); setLocModal({ open:true, editing:null }); }}
+              onEdit={(id) => { clearAddrError(); setLocModal({ open:true, editing:id }); }}
               onDel={(id) => setDelModal({ open:true, id })}
             />
           </>)}
@@ -1599,7 +1597,10 @@ export default function AddCustomerModal({ open, onClose, customer, onSaved, ini
             disallowedTypes={usedAddressTypes}
             existingEmails={existingEmails}
             existingPhones={existingPhones}
-            primaryCountry={form.country}
+            origin={domesticOrigin ? 'domestic' : 'international'}
+            countryLocked={isPrimary && mapLeadLocked}
+            onCountryLocked={() => toast.warning('Country is locked', 'This customer is already mapped to a lead. Opportunities, quotations and proforma invoices were raised against its current country, so it can no longer be changed.')}
+            customerName={form.coName || (isEdit ? customer?.company : '') || 'this customer'}
             onClose={() => setLocModal({ open:false, editing:null })}
             onSave={(rec) => {
               if (isPrimary) writePrimary(rec);
@@ -1797,6 +1798,216 @@ function GstScrutinyManagePopup(props: {
 
   const closeForm = () => { setAdding(false); setDraft(EMPTY_GST_DRAFT); setErrs({}); };
 
+/* Stage 2 › Bank Details — account used for receipts from this customer.
+   Held in the form only for now: there is no bank-details API yet, so rows are not saved with the customer. */
+function BankDetailsPanel({ domestic, customerName, rows, setRows }: {
+  domestic: boolean; customerName: string; rows: BankRow[]; setRows: React.Dispatch<React.SetStateAction<BankRow[]>>;
+}) {
+  const W = usePartyWords();
+  const toast = useToast();
+  const [edit, setEdit] = useState<{ id: string | null; d: Omit<BankRow, 'id'> } | null>(null);
+  const [errs, setErrs] = useState<Record<string, string>>({});
+  const [del, setDel] = useState<BankRow | null>(null);
+  const intl = !domestic;
+  const proofLabel = intl ? 'Bank Letter / Account Confirmation' : 'Cancelled Cheque';
+  const rule = (k: string, d: Omit<BankRow, 'id'>): string | null => {
+    switch (k) {
+      case 'bankName': return d.bankName.trim() ? null : 'Enter bank name';
+      case 'branch':   return d.branch.trim() ? null : 'Enter branch';
+      case 'account':
+        if (!d.account.trim()) return intl ? 'Enter account no / IBAN' : 'Enter account number';
+        return intl
+          ? (/^[A-Z0-9 ]{5,34}$/.test(d.account) ? null : 'Account No / IBAN may contain only letters, digits and spaces (5–34)')
+          : (/^[0-9]{6,18}$/.test(d.account) ? null : 'Account Number must be 6–18 digits');
+      case 'code':
+        if (!d.code.trim()) return intl ? 'Enter SWIFT / BIC code' : 'Enter IFSC code';
+        return intl
+          ? (/^[A-Z]{6}[A-Z0-9]{2}([A-Z0-9]{3})?$/.test(d.code) ? null : 'SWIFT / BIC must be 8 or 11 characters (e.g. EBILAEAD)')
+          : (/^[A-Z]{4}0[A-Z0-9]{6}$/.test(d.code) ? null : 'IFSC must be 11 characters — e.g. HDFC0001234');
+      case 'proof': return d.proofName ? null : (intl ? 'Upload the bank letter' : 'Upload the cancelled cheque');
+    }
+    return null;
+  };
+  const set = <K extends keyof Omit<BankRow, 'id'>>(k: K, v: string) => setEdit(prev => {
+    if (!prev) return prev;
+    const d = { ...prev.d, [k]: v };
+    setErrs(e => { const n = { ...e }; const m = rule(k, d); if (m && e[k]) n[k] = m; else delete n[k]; return n; });
+    return { ...prev, d };
+  });
+  const pickProof = (f: File) => {
+    const ext = (f.name.split('.').pop() || '').toLowerCase();
+    if (!['pdf', 'jpg', 'jpeg', 'png'].includes(ext)) { toast.error('Unsupported file', 'Proof must be a PDF, JPG or PNG file.'); return; }
+    if (f.size > 10 * 1024 * 1024) { toast.error('File too large', 'Proof must not exceed 10 MB.'); return; }
+    setEdit(prev => prev ? { ...prev, d: { ...prev.d, proofName: f.name, proofUrl: URL.createObjectURL(f) } } : prev);
+    setErrs(e => { const n = { ...e }; delete n.proof; return n; });
+  };
+  const save = () => {
+    if (!edit) return;
+    const next: Record<string, string> = {};
+    for (const k of ['bankName', 'branch', 'account', 'code', 'proof']) { const m = rule(k, edit.d); if (m) next[k] = m; }
+    setErrs(next);
+    if (Object.keys(next).length) return;
+    if (edit.id) setRows(prev => prev.map(r => r.id === edit.id ? { ...edit.d, id: r.id } : r));
+    else setRows(prev => [...prev, { ...edit.d, id: newId('bank') }]);
+    setEdit(null);
+  };
+  return (
+    <div className="acm-section acm-section-purple acm-s2card">
+      <S2Head icon={IC_BANK()} title={`${W.NOUN} BANK DETAILS`}
+        sub={intl ? 'Account / IBAN, SWIFT / BIC and bank letter proof' : 'Account, IFSC, and cancelled cheque proof'}
+        count={rows.length} countLabel="account" onAdd={() => { setErrs({}); setEdit({ id: null, d: { ...EMPTY_BANK } }); }} addLabel="Add More Bank" />
+      <div className="acm-section-body acm-section-body-table">
+        <div className="acm-table-wrap acm-s2wrap">
+          <table className="acm-s2tbl">
+            <thead>
+              <tr><th>Sr No</th><th className="is-l">Bank Name</th><th className="is-l">Branch</th><th>{intl ? 'Account No / IBAN' : 'Account No'}</th><th>{intl ? 'SWIFT / BIC' : 'IFSC Code'}</th><th className="is-l">Branch Address</th><th>Proof</th><th></th></tr>
+            </thead>
+            <tbody>
+              {rows.length === 0 ? (
+                <tr className="acm-empty-row"><td colSpan={8} className="acm-gst-empty">No bank records added yet.</td></tr>
+              ) : rows.map((b, i) => (
+                <tr key={b.id}>
+                  <td><span className="acm-s2sr">{s2Pad(i + 1)}</span></td>
+                  <td className="is-l"><span className="acm-s2name">{ellip(b.bankName, 160)}</span></td>
+                  <td className="is-l">{ellip(b.branch, 140)}</td>
+                  <td><span className="acm-s2mono">{b.account}</span></td>
+                  <td><span className="acm-s2mono">{b.code}</span></td>
+                  <td className="is-l">{ellip(b.address, 180)}</td>
+                  <td>{b.proofUrl
+                    ? <Tooltip label={b.proofName}><a className="acm-s2exp is-na acm-s2proof" href={b.proofUrl} target="_blank" rel="noopener noreferrer">{intl ? 'Bank Letter' : 'Cheque'}</a></Tooltip>
+                    : <span className="acm-s2idate is-na">—</span>}</td>
+                  <td>
+                    <div className="acm-s2acts">
+                      <S2ActBtn kind="edit" label="Edit" icon={S2_I.edit} onClick={() => { setErrs({}); setEdit({ id: b.id, d: { ...b } }); }} />
+                      <S2ActBtn label="Remove" icon={S2_I.del} onClick={() => setDel(b)} />
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {edit && (
+        <PopShell icon={IC_BANK(20)} title={edit.id ? 'Edit Bank Details' : 'Add Bank Details'}
+          sub={`Bank account used for receipts from ${customerName} · ${intl ? 'international (SWIFT)' : 'domestic (IFSC)'}`}
+          onClose={() => setEdit(null)} onSave={save} saveLabel={edit.id ? 'Update Bank Details' : 'Save Bank Details'}>
+          <SubSection icon={IC_BANK()} title="BANK ACCOUNT DETAILS" sub={intl ? 'Bank, branch, account number / IBAN and SWIFT / BIC' : 'Bank, branch, account number and IFSC'}>
+            <div className="acm-g4">
+              <Field label="Bank Name" required error={errs.bankName}><input className={`avm-input${errs.bankName ? ' acm-input-error' : ''}`} value={edit.d.bankName} maxLength={128} onChange={e => set('bankName', e.target.value)} placeholder="Enter bank name" /></Field>
+              <Field label="Branch" required error={errs.branch}><input className={`avm-input${errs.branch ? ' acm-input-error' : ''}`} value={edit.d.branch} maxLength={128} onChange={e => set('branch', e.target.value)} placeholder="Enter branch" /></Field>
+              {intl
+                ? <Field label="Account No / IBAN" required error={errs.account}><input className={`avm-input acm-mono${errs.account ? ' acm-input-error' : ''}`} value={edit.d.account} maxLength={34} onChange={e => set('account', e.target.value.toUpperCase().replace(/[^A-Z0-9 ]/g, ''))} placeholder="e.g. AE07 0331 2345 6789 0123 456" /></Field>
+                : <Field label="Account Number" required error={errs.account}><input className={`avm-input acm-mono${errs.account ? ' acm-input-error' : ''}`} value={edit.d.account} inputMode="numeric" maxLength={18} onChange={e => set('account', e.target.value.replace(/[^0-9]/g, ''))} placeholder="Enter account number" /></Field>}
+              {intl
+                ? <Field label="SWIFT / BIC Code" required error={errs.code}><input className={`avm-input acm-mono${errs.code ? ' acm-input-error' : ''}`} value={edit.d.code} maxLength={11} onChange={e => set('code', e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))} placeholder="e.g. EBILAEAD" /></Field>
+                : <Field label="IFSC Code" required error={errs.code}><input className={`avm-input acm-mono${errs.code ? ' acm-input-error' : ''}`} value={edit.d.code} maxLength={11} onChange={e => set('code', e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))} placeholder="e.g. HDFC0001234" /></Field>}
+            </div>
+          </SubSection>
+          <SubSection icon={IC_PIN} title="BRANCH ADDRESS & PROOF" sub={intl ? 'Branch address and a bank letter / account confirmation as proof' : 'Branch address and a cancelled cheque as proof of account'}>
+            <div className="acm-g2">
+              <div className="acm-field avm-field">
+                <span className="avm-field-label">Branch Address <span className="acm-opt">Optional</span></span>
+                <input className="avm-input" value={edit.d.address} maxLength={255} onChange={e => set('address', e.target.value)} placeholder="Enter branch address" />
+              </div>
+              <Field label={proofLabel} required error={errs.proof}>
+                <DropBox
+                  name={edit.d.proofName}
+                  url={edit.d.proofUrl}
+                  camera={{ title: intl ? 'Take bank letter photo' : 'Take cancelled cheque photo', subject: intl ? 'Bank letter' : 'Cancelled cheque', namePrefix: intl ? 'bank-letter' : 'cancelled-cheque' }}
+                  onClear={() => setEdit(prev => prev ? { ...prev, d: { ...prev.d, proofName: '', proofUrl: '' } } : prev)}
+                  hint="PDF, JPG or PNG"
+                  placeholder={intl ? 'Upload bank letter' : 'Upload cancelled cheque'}
+                  accept=".pdf,.jpg,.jpeg,.png"
+                  invalid={!!errs.proof}
+                  onPick={pickProof}
+                />
+              </Field>
+            </div>
+          </SubSection>
+        </PopShell>
+      )}
+
+      <DeleteConfirmModal
+        open={!!del}
+        title="Delete Bank Details"
+        itemName={del ? `${del.bankName} · ${del.account}` : undefined}
+        subMessage={`This removes the bank account from this ${W.noun}.`}
+        onClose={() => setDel(null)}
+        onConfirm={() => { if (del) setRows(prev => prev.filter(r => r.id !== del.id)); setDel(null); }}
+      />
+    </div>
+  );
+}
+
+/* ═════ Consignee mode — linked customers (prototype cnPick / cnLink / Same as Customer) ═════ */
+const lcInitials = (n: string) => String(n || '?').split(/\s+/).filter(w => /\w/.test(w)).map(w => w[0]).join('').slice(0, 2).toUpperCase() || '?';
+const lcStatus = (c: LinkCust) => compliantOf(c.classification || '', riskOf(c.risk));
+const LC_I = {
+  users: <><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></>,
+  truck: <><rect x="1" y="3" width="15" height="13" rx="1"/><polygon points="16 8 20 8 23 11 23 16 16 16 16 8"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/></>,
+  copy:  <><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></>,
+  link:  <><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></>,
+  unlink:<><path d="M18.84 12.25l1.72-1.71a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M5.17 11.75l-1.71 1.71a5 5 0 0 0 7.07 7.07l1.71-1.71"/><line x1="8" y1="2" x2="8" y2="5"/><line x1="2" y1="8" x2="5" y2="8"/><line x1="16" y1="19" x2="16" y2="22"/><line x1="19" y1="16" x2="22" y2="16"/></>,
+  cat:   <><path d="M3 9l1-5h16l1 5"/><path d="M3 9h18v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/></>,
+  pin:   <><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></>,
+  user:  <><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></>,
+  x:     <><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></>,
+  check: <polyline points="20 6 9 17 4 12"/>,
+  chev:  <polyline points="6 9 12 15 18 9"/>,
+  search:<><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></>,
+  back:  <><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></>,
+  next:  <><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></>,
+  lock:  <><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></>,
+  plus:  <><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></>,
+};
+const lcIc = (d: React.ReactNode, w = 14, sw = 2.2) => <svg width={w} height={w} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round">{d}</svg>;
+function LcStatus({ c }: { c: LinkCust }) {
+  const ok = lcStatus(c) === 'Compliant';
+  return <span className={`acm-lc-st${ok ? '' : ' is-no'}`}><i />{ok ? 'Compliant' : 'Non Compliant'}</span>;
+}
+function LcMeta({ c }: { c: LinkCust }) {
+  return (
+    <span className="acm-lc-meta">
+      <span>{lcIc(LC_I.cat, 11)}{c.type || '—'}</span><i />
+      <span>{lcIc(LC_I.pin, 11)}{[c.state, c.country].filter(Boolean).join(', ') || '—'}</span><i />
+      <span>{lcIc(LC_I.user, 11)}{c.contact || '—'}</span>
+    </span>
+  );
+}
+
+/* Multi-select of customers (same origin) — prototype cnx dropdown + selected preview. */
+function CustomerMultiPick({ options, value, onChange, origin, loading, primaryTag = true }: {
+  options: LinkCust[]; value: number[]; onChange: (v: number[]) => void; origin: Origin; loading?: boolean; primaryTag?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const [q, setQ] = useState('');
+  const [pos, setPos] = useState<React.CSSProperties>({});
+  const trigRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const byId = useMemo(() => new Map(options.map(c => [c.db_id, c])), [options]);
+  const picked = value.map(id => byId.get(id)).filter((x): x is LinkCust => !!x);
+  const ql = q.trim().toLowerCase();
+  const list = options.filter(c => !ql || [c.name, c.id, c.type, c.state, c.country, c.contact].join(' ').toLowerCase().includes(ql));
+  const allOn = list.length > 0 && list.every(c => value.includes(c.db_id));
+  const toggle = (id: number) => onChange(value.includes(id) ? value.filter(x => x !== id) : [...value, id]);
+  const place = () => {
+    const r = trigRef.current?.getBoundingClientRect(); if (!r) return;
+    const below = window.innerHeight - r.bottom - 16;
+    const up = below < 300 && r.top > below;
+    const room = (up ? r.top - 22 : below - 6) - 64;
+    setPos({ left: r.left, width: r.width, ...(up ? { bottom: window.innerHeight - r.top + 6 } : { top: r.bottom + 6 }), ['--lc-lh' as any]: `${Math.max(160, Math.min(340, room))}px` });
+  };
+  useEffect(() => {
+    if (!open) return;
+    place();
+    const onDown = (e: MouseEvent) => { const t = e.target as Node; if (menuRef.current?.contains(t) || trigRef.current?.contains(t)) return; setOpen(false); };
+    document.addEventListener('mousedown', onDown, true);
+    window.addEventListener('resize', place);
+    return () => { document.removeEventListener('mousedown', onDown, true); window.removeEventListener('resize', place); };
+  }, [open]);
+  const word = origin === 'international' ? 'international' : 'domestic';
   return (
     <>
     <div className="acm-gst-overlay" role="dialog" aria-modal="true">
@@ -2081,89 +2292,59 @@ function Stage1Identification({ form, setF, masters, errors, clearErr, validateF
   useEffect(() => { onGstGate?.({ status: gstStatus, takenBy: gstTakenBy }); }, [gstStatus, gstTakenBy, onGstGate]);
 
   return (
-    <div>
-      <div className="acm-section acm-section-purple">
-        <div className="acm-section-head">
-          <div className="acm-section-icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg></div>
-          <div>
-            <span className="acm-section-title">BASIC COMPANY DETAILS</span>
-            <span className="acm-section-sub">Company identity, segment, and risk classification</span>
-          </div>
-        </div>
-        <div className="acm-section-body">
-          <div className="acm-row acm-row-4">
-            <Field label="Company Name" required error={errors.coName} fieldKey="coName"><input className={`avm-input${errors.coName ? ' acm-input-error' : ''}`} value={form.coName} maxLength={30} onChange={e => set('coName', e.target.value.slice(0, 30))} placeholder="e.g. Shree Agro Pvt Ltd (max 30)" /></Field>
-            <Field label="Company Legal Name" required error={errors.coLegal} fieldKey="coLegal"><input className={`avm-input${errors.coLegal ? ' acm-input-error' : ''}`} value={form.coLegal} onChange={e => set('coLegal', e.target.value)} placeholder="Registered legal entity name" /></Field>
-            <Field label="Customer Category" required error={errors.coType} fieldKey="coType">
-              <MasterSelect value={form.coType} options={optsWith(masters.customerTypes, form.coType)} placeholder="Select customer category" invalid={!!errors.coType} onChange={v => set('coType', v)} />
-            </Field>
-            <Field label="Company Website" error={errors.coWeb} fieldKey="coWeb"><input className={`avm-input${errors.coWeb ? ' acm-input-error' : ''}`} value={form.coWeb} onChange={e => set('coWeb', e.target.value)} placeholder="https://example.com" /></Field>
-          </div>
-          <div className="acm-row acm-row-4">
-            <Field label="Customer Segment" required error={errors.coSeg} fieldKey="coSeg">
-              <MasterMultiSelect
-                value={form.coSeg}
-
-                options={[...masters.segments]
-                  .sort((a, b) => (b.code ?? '').localeCompare(a.code ?? '', undefined, { numeric: true }))
-                  .map(o => ({ value: String(o.id), label: o.code ? `${o.code}: ${o.name}` : o.name }))}
-                emptyText="No segment has a Document Control Panel rule yet"
-                placeholder="Select segment"
-                menuClassName="acm-seg-menu"
-                invalid={!!errors.coSeg}
-                onChange={vs => {
-                  set('coSeg', guardSegmentRemove(form.coSeg ?? [], vs));
-                }}
-                disabledValues={unruledSegments}
-                disabledHint="no document rule defined in the Document Control Panel yet"
-                renderBadges={(id) => {
-                  const reg = <SegmentBadge status={masters.segments.find(s => String(s.id) === id)?.regulatory_status} />;
-                  const t = segTypesById.get(id);
-                  if (!t || t.size === 0) return reg;
-                  const both = t.has('international') && t.has('domestic');
-                  const badge = (text: string, title: string, color: string, bg: string, bd: string, onClick?: (e: React.MouseEvent) => void) => (
-                    <span className="seg-type-badge" title={title} onClick={onClick} style={{ fontSize: 9.5, fontWeight: 700, letterSpacing: '.02em', padding: '1px 6px', borderRadius: 10, whiteSpace: 'nowrap', color, background: bg, border: `1px solid ${bd}`, cursor: onClick ? 'pointer' : undefined, '--sb-dk': SEG_TAG_DARK[text] } as React.CSSProperties}>{text}</span>
-                  );
-                  const intl = () => badge('INT', 'International rule', '#3730a3', '#eef2ff', '#c7d2fe');
-                  const dom  = () => badge('DOM', 'Domestic rule', '#0f766e', '#ecfdf5', '#99f6e4');
-                  if (both) {
-                    return expandedSegBadges.has(id)
-                      ? <>{reg}{intl()}{dom()}</>
-                      : <>{reg}{badge('+2', 'Has both International & Domestic — click to show', '#6d28d9', '#f5f3ff', '#ddd6fe',
-                          (e) => { e.stopPropagation(); toggleSegBadge(id); })}</>;
-                  }
-                  return <>{reg}{t.has('international') ? intl() : dom()}</>;
-                }}
-                maxChips={2}
-              />
-            </Field>
-            <Field label="Classification & Flags" required error={errors.coClass} fieldKey="coClass">
-              <MasterSelect value={form.coClass} options={optsWith(masters.classifications, form.coClass)} placeholder="Select classification" invalid={!!errors.coClass} allowDeselect onChange={v => set('coClass', v)} />
-            </Field>
-            <Field label="Risk Level" required error={errors.coRisk} fieldKey="coRisk">
-              <MasterSelect value={form.coRisk} options={optsWith(masters.riskLevels, form.coRisk)} placeholder="Select risk level" invalid={!!errors.coRisk} onChange={v => set('coRisk', v)} />
-            </Field>
-          </div>
+    <div className="acm-section acm-section-purple">
+      <div className="acm-section-head">
+        <div className="acm-section-icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg></div>
+        <div>
+          <span className="acm-section-title">BASIC {W.NOUN} DETAILS</span>
+          <span className="acm-section-sub">{W.Noun} identity, segment, and risk classification</span>
         </div>
       </div>
+      <div className="acm-section-body">
+        <div className="acm-g4">
+          <Field label="Company Name" required error={errors.coName} fieldKey="coName"><input className={`avm-input${errors.coName ? ' acm-input-error' : ''}`} value={form.coName} maxLength={30} onChange={e => set('coName', e.target.value.slice(0, 30))} placeholder="e.g. ABC Logistics" /></Field>
+          <Field label="Company Legal Name" required error={errors.coLegal} fieldKey="coLegal"><input className={`avm-input${errors.coLegal ? ' acm-input-error' : ''}`} value={form.coLegal} onChange={e => set('coLegal', e.target.value)} placeholder="ABC Logistics Pvt Ltd" /></Field>
+          <Field label="Company Website" error={errors.coWeb} fieldKey="coWeb"><input className={`avm-input${errors.coWeb ? ' acm-input-error' : ''}`} value={form.coWeb} onChange={e => set('coWeb', e.target.value)} placeholder="https://abclogistics.com" /></Field>
+          <Field label={`${W.Noun} Category`} error={errors.coType} fieldKey="coType">
+            <MasterSelect value={form.coType} options={optsWith(masters.customerTypes, form.coType)} placeholder="Select category" invalid={!!errors.coType} allowDeselect onChange={v => set('coType', v)} />
+          </Field>
 
-      <div className="acm-section acm-section-purple">
-        <div className="acm-section-head">
-          <div className="acm-section-icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg></div>
-          <div>
-            <span className="acm-section-title">PRIMARY ADDRESS &amp; CONTACT PERSON</span>
-            <span className="acm-section-sub">Registered office and primary contact at this location</span>
-          </div>
-        </div>
-        <div className="acm-section-body">
-          <div className="acm-row acm-row-2">
-            <Field label="Address Type" required error={errors.addrType} fieldKey="addrType">
-              <MasterSelect
-                value={DEFAULT_ADDRESS_TYPE}
-                options={[{ value: DEFAULT_ADDRESS_TYPE, label: DEFAULT_ADDRESS_TYPE }]}
-                placeholder="Select address type"
-                disabled
-                onChange={() => {  }}
+          <Field label={`${W.Noun} Segment`} tag={<span className="acm-multi-pill">{W.isCons ? 'From customers' : 'Multi-select'}</span>} required error={errors.coSeg} fieldKey="coSeg">
+            <SegmentMultiSelect
+              disabled={W.isCons}
+              disabledHint="A consignee's segments come from its linked customers"
+              value={form.coSeg ?? []}
+              invalid={!!errors.coSeg}
+              options={[...masters.segments]
+                .sort((a, b) => (a.code ?? '').localeCompare(b.code ?? '', undefined, { numeric: true }))
+                .map(o => {
+                  const id = String(o.id);
+                  const t = segTypesById.get(id);
+                  const want: SegDocType = domestic ? 'domestic' : 'international';
+                  const disabled = unruledSegments.includes(id)
+                    ? 'No document rule defined in the Document Control Panel yet'
+                    : (t && t.size > 0 && !t.has(want))
+                      ? `No ${domestic ? 'Domestic' : 'International'} rule — not available for a ${domestic ? 'domestic' : 'international'} customer`
+                      : undefined;
+                  return { value: id, code: o.code ?? '', name: o.name, high: String(o.regulatory_status ?? '').toLowerCase().startsWith('high'), disabled };
+                })}
+              onChange={vs => set('coSeg', guardSegmentRemove(form.coSeg ?? [], vs))}
+            />
+          </Field>
+          <Field label="Classification & Flags" error={errors.coClass} fieldKey="coClass">
+            <MasterSelect value={form.coClass} options={optsWith(masters.classifications, form.coClass)} placeholder="Select classification" invalid={!!errors.coClass} allowDeselect onChange={v => set('coClass', v)} />
+          </Field>
+          <Field label="Risk Level" required error={errors.coRisk} fieldKey="coRisk">
+            <MasterSelect value={form.coRisk} options={optsWith(masters.riskLevels, form.coRisk)} placeholder="Select risk level" invalid={!!errors.coRisk} onChange={v => set('coRisk', v)} />
+          </Field>
+          {domestic ? (
+            <Field label="GST Number" required error={errors.coGstNumber} fieldKey="coGstNumber">
+              <input
+                className={`avm-input ${errors.coGstNumber || gstStateMismatch || gstStatus === 'taken' ? 'acm-input-error' : ''} ${gstStatus === 'valid' && !gstStateMismatch ? 'acm-input-ok' : ''}`}
+                placeholder="e.g. 27AAAAA0000A1Z5"
+                maxLength={15}
+                value={form.coGstNumber ?? ''}
+                onChange={e => { setF('coGstNumber', e.target.value.toUpperCase().replace(/\s+/g, '')); clearErr('coGstNumber'); }}
               />
               {gstStatus === 'checking' && !gstStateMismatch && (
                 <div className="acm-gst-hint acm-gst-checking">Checking GST Number…</div>
@@ -2187,82 +2368,14 @@ function Stage1Identification({ form, setF, masters, errors, clearErr, validateF
                 </div>
               )}
             </Field>
-            <Field label="State" required error={errors.state} fieldKey="state">
-              <MasterSelect
-                value={form.state}
-                options={(() => {
-                  const base = states.map(s => ({ value: s.name, label: s.name }));
-                  if (form.state && !base.some(o => o.value === form.state)) return [{ value: form.state, label: form.state }, ...base];
-                  return base;
-                })()}
-                placeholder={!form.country ? 'Select country first' : hasStates ? 'Select state' : 'Add states in Master → States'}
-                disabled={!form.country || !hasStates}
-                invalid={!!errors.state}
-                onChange={v => {
-                  set('state', v);
-                  const newCode = masters.stateCodes.find(sc => sc.stateName === v)?.code ?? '';
-                  set('stateCode', newCode);
-                  validateField('coGstNumber', { ...form, state: v, stateCode: newCode });
-                }}
-              />
-            </Field>
-            {domestic && (
-              <Field label="State Code" required fieldKey="stateCode">
-                <input
-                  className="avm-input avm-input-ro"
-                  placeholder="Auto-filled from State"
-                  value={form.stateCode ?? ''}
-                  readOnly
-                  tabIndex={-1}
-                  title="GST state code — automatically set from the selected State"
-                />
-              </Field>
-            )}
-            <Field label="City" required error={errors.city} fieldKey="city"><input className={`avm-input${errors.city ? ' acm-input-error' : ''}`} value={form.city} onChange={e => set('city', e.target.value)} placeholder="City name" /></Field>
-            <Field label={pinLabel(form.country)} required error={errors.pin} fieldKey="pin"><input className={`avm-input${errors.pin ? ' acm-input-error' : ''}`} value={form.pin} onChange={e => set('pin', pinSanitize(e.target.value, form.country))} inputMode={isDomesticCountry(form.country) ? 'numeric' : 'text'} maxLength={pinMaxLen(form.country)} placeholder={pinPlaceholder(form.country)} /></Field>
-            {!domestic && contactPersonField}
-            {domestic && (
-              <Field label="GST Number" required error={errors.coGstNumber} fieldKey="coGstNumber">
-                <input
-                  className={`avm-input ${errors.coGstNumber || gstStateMismatch || gstStatus === 'taken' ? 'acm-input-error' : ''} ${gstStatus === 'valid' && !gstStateMismatch ? 'acm-input-ok' : ''}`}
-                  placeholder="e.g. 27AADCI6120M1ZH"
-                  maxLength={15}
-                  value={form.coGstNumber ?? ''}
-                  onChange={e => { setF('coGstNumber', e.target.value.toUpperCase().replace(/\s+/g, '')); clearErr('coGstNumber'); }}
-                />
-                {gstStatus === 'checking' && !gstStateMismatch && (
-                  <div className="acm-gst-hint acm-gst-checking">Checking GST Number…</div>
-                )}
-                {gstStatus === 'valid' && !gstStateMismatch && (
-                  <div className="acm-gst-hint acm-gst-ok">
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3"><polyline points="20 6 9 17 4 12"/></svg>
-                    GST Number is valid
-                  </div>
-                )}
-                {gstStateMismatch && !errors.coGstNumber && (
-                  <div className="acm-gst-hint acm-gst-taken">
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
-                    {gstStateMismatch}
-                  </div>
-                )}
-                {gstStatus === 'taken' && (
-                  <div className="acm-gst-hint acm-gst-taken">
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
-                    {gstTakenBy ? `Already used by ${gstTakenBy}` : 'This GST Number is already taken'}
-                  </div>
-                )}
-              </Field>
-            )}
-          </div>
-          <div className="acm-row acm-row-4">
-            {domestic && contactPersonField}
-            <Field label="Designation" required error={errors.cpDesig} fieldKey="cpDesig">
+          ) : (
+            <Field label="Tax Identification Number (TIN)" required={!isEdit} error={errors.coTin} fieldKey="coTin">
               <input
-                className={`avm-input ${errors.cpDesig ? 'acm-input-error' : ''}`}
-                placeholder="Type designation (e.g. Compliance Officer)"
-                value={form.cpDesig}
-                onChange={e => set('cpDesig', e.target.value)}
-                maxLength={60}
+                className={`avm-input${errors.coTin ? ' acm-input-error' : ''}`}
+                placeholder="e.g. GB123456789"
+                maxLength={32}
+                value={form.coTin ?? ''}
+                onChange={e => set('coTin', e.target.value.toUpperCase())}
               />
             </Field>
           )}
