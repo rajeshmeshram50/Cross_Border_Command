@@ -240,7 +240,7 @@ class HiringRequestController extends Controller
             ->exists();
         if ($isReportingManager) return;
 
-        $moduleId = Module::where('slug', self::MODULE_SLUG)->value('id');
+        $moduleId = Module::idForSlug(self::MODULE_SLUG);
         if (!$moduleId) {
             if (in_array($user->user_type, ['client_admin', 'branch_user'], true)) return;
             abort(403, 'Recruitment module not enabled.');
