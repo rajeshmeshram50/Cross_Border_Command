@@ -492,7 +492,7 @@
 .svms-x svg { width: 13px; height: 13px; stroke-width: 2.8; }
 .svms-x:hover { background: rgba(255, 255, 255, .3); transform: rotate(90deg); }
 
-.svms-bd { padding: 22px 24px 20px; overflow-y: auto; }
+.svms-bd { padding: 16px; overflow-y: auto; }
 .svms-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px 18px; }
 .svms-f { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .svms-l { display: flex; align-items: center; flex-wrap: wrap; gap: 3px; min-height: 22px; font-size: 11.5px; font-weight: 800; color: #083344; }
@@ -747,3 +747,11 @@
 
 /* Map Supplier step: 8px between fields, across and down. */
 .svms-grid { gap: 8px; }
+/* Map Supplier type picker (Domestic / International): 8px body padding and 8px between the cards. */
+.svms-bd:has(> .svms-ocgrid) { padding: 8px; }
+.svms-ocgrid { gap: 8px; }
+/* Map Service Suppliers popup: 8px body padding; the card 8px around its content (12px on the left =
+   4px strip + 8px), 8px header padding and 8px from the header line to the table / empty box. */
+.svs-modal .svs-body { padding: 8px; }
+.svs-modal .svs-card { padding: 0 8px 8px 12px; }
+.svs-modal .svs-card-head { padding: 8px 0; margin-bottom: 8px; }

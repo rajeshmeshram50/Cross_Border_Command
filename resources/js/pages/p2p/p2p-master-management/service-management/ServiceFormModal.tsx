@@ -535,6 +535,7 @@ export default function ServiceFormModal({
         <>
           <style>{CLM_CSS}</style>
           <SegmentModal
+            masterLook
             existing={null}
             nextCode={`S-${String((bundle?.segments.length ?? 0) + 1).padStart(3, '0')}`}
             existingSegments={(bundle?.segments ?? []).map(sg => ({ name: sg.name, regulatory_status: sg.regulatory_status ?? undefined }))}
