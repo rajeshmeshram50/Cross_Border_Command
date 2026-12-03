@@ -459,14 +459,6 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
     setForm(prev => ({ ...prev, country: o === 'domestic' ? DOMESTIC_COUNTRY : (isDomesticCountry(prev.country) ? '' : prev.country) }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, C, isEdit, linkCusts, preselectedCustomerId, preselectedCustomerDbId]);
-  /* A consignee's segments are the union of its linked customers' segments (the server derives them the same way). */
-  useEffect(() => {
-    if (!C || !linkedRows.length) return;
-    const ids: string[] = [];
-    for (const c of linkedRows) for (const id of c.segment_ids) if (!ids.includes(String(id))) ids.push(String(id));
-    setForm(prev => (prev.coSeg.join(',') === ids.join(',') ? prev : { ...prev, coSeg: ids }));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [C, linkedIds.join(','), linkCusts]);
   const setF = <K extends keyof typeof form>(k: K, v: (typeof form)[K]) => setForm(prev => ({ ...prev, [k]: v }));
 
   const [locations, setLocations] = useState<LocationRow[]>([]);
@@ -2930,10 +2922,8 @@ function Stage1Identification({ domestic, isEdit, form, setF, masters, errors, c
             <MasterSelect value={form.coType} options={optsWith(masters.customerTypes, form.coType)} placeholder="Select category" invalid={!!errors.coType} allowDeselect onChange={v => set('coType', v)} />
           </Field>
 
-          <Field label={`${W.Noun} Segment`} tag={<span className="acm-multi-pill">{W.isCons ? 'From customers' : 'Multi-select'}</span>} required error={errors.coSeg} fieldKey="coSeg">
+          <Field label={`${W.Noun} Segment`} tag={<span className="acm-multi-pill">Multi-select</span>} required error={errors.coSeg} fieldKey="coSeg">
             <SegmentMultiSelect
-              disabled={W.isCons}
-              disabledHint="A consignee's segments come from its linked customers"
               value={form.coSeg ?? []}
               invalid={!!errors.coSeg}
               options={[...masters.segments]
