@@ -1076,7 +1076,7 @@ class ExpenseClaimController extends Controller
         $uid = (int) $user->id;
         if (array_key_exists($uid, $this->hrExpenseView)) return $this->hrExpenseView[$uid];
 
-        $moduleId = Module::where('slug', 'hr.expense')->value('id');
+        $moduleId = Module::idForSlug('hr.expense');
         if (!$moduleId) {
             return $this->hrExpenseView[$uid] = false;
         }
@@ -1160,7 +1160,7 @@ class ExpenseClaimController extends Controller
         if (!$user) abort(401, 'Authentication required');
         if ($user->user_type === 'super_admin') return;
 
-        $moduleId = Module::where('slug', 'hr.expense')->value('id');
+        $moduleId = Module::idForSlug('hr.expense');
         if (!$moduleId) {
             if (in_array($user->user_type, ['client_admin', 'client_user', 'branch_user'], true)) {
                 return;
