@@ -1,10 +1,10 @@
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import SegmentBadge, { SEG_TAG_DARK, SegmentNameList } from '../../../../components/ui/SegmentBadge';
+import { Fragment, createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { SegmentNameList } from '../../../../components/ui/SegmentBadge';
 import { createPortal } from 'react-dom';
 import AuthorityBadges from '../../../clm/compliance/AuthorityBadges';
 import { CLM_CSS } from '../../../clm/shared/clmShared';
 import api from '../../../../api';
-import { MasterSelect, MasterDatePicker, MasterMultiSelect } from '../../../master/masterFormKit';
+import { MasterSelect, MasterDatePicker } from '../../../master/masterFormKit';
 import Tooltip from '../../../../components/ui/Tooltip';
 import '../../../../components/ui/DataTable.css';
 import WorklistPager from '../../../../components/ui/WorklistPager';
@@ -22,10 +22,12 @@ import SalesCustomerSendForSignatureModal from './SalesCustomerSendForSignatureM
 import SearchClear from '../../../../components/ui/SearchClear';
 import { readCustomerMasterBundle,writeCustomerMasterBundle, bustCustomerMasterBundle,} from './customerBundleCache';
 import '../../../p2p/p2p-master-management/supplier-management/add-vendor-modal.css';
+import '../../../p2p/purchase-management/order/create-po/po-supplier-theme.css';
 
 type Stage = 1 | 2;
 type StageTab = 'identification' | 'address-contact';
-type KycSubTab = 'company-dd' | 'owner-kyc' | 'trade-licence';
+type KycSubTab = 'company-dd' | 'owner-kyc' | 'trade-licence' | 'bank' | 'gst';
+type DocSubTab = 'company-dd' | 'owner-kyc' | 'trade-licence';
 type EvTab = 'kyc-documents' | 'trade-documents';
 type EvSubTab = 'dd' | 'kyc' | 'tl';
 
@@ -33,6 +35,8 @@ interface LocationRow {
   id: string;
   type: string; line: string; country: string; state: string; city: string; pin: string;
   cpName: string; cpDesignation: string; cpContact: string; cpEmail: string; cpWhatsapp: 'yes' | 'no' | '';
+  /* Business card — kept in the form only (no API field yet). */
+  cardName?: string; cardUrl?: string;
 }
 const DEFAULT_ADDRESS_TYPE = 'Registered Office';
 
@@ -82,7 +86,7 @@ function validateUpload(file: File, kind: FileKind = 'doc'): string | null {
 }
 
 const KYC_PER_PAGE = 6;
-const KYC_TAB_META: Record<KycSubTab, { title: string; sub: string; nameCol: string; placeholder: string }> = {
+const KYC_TAB_META: Record<DocSubTab, { title: string; sub: string; nameCol: string; placeholder: string }> = {
   'company-dd':   { title:'COMPANY DUE DILIGENCE', sub:'Licenses, statutory documents, and compliance proofs', nameCol:'DD Document Name',     placeholder:'Search DD document name...' },
   'owner-kyc':    { title:'OWNER KYC DETAILS',     sub:'Owner identity proofs, address proofs, and photographs', nameCol:'KYC Document Name', placeholder:'Search KYC document name...' },
   'trade-licence':{ title:'TRADE LICENCE',         sub:'Trade licence documents and regulatory approvals',     nameCol:'Document Name',         placeholder:'Search trade licence document...' },
@@ -174,10 +178,8 @@ function gstNumberError(v: string, stateCode?: string): string | undefined {
   if (!/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]/.test(v)) return 'Character 13 (entity code) must be a digit or letter';
   if (v[13] !== 'Z') return 'Character 14 must be the letter Z';
   if (!GSTIN_RE.test(v)) return 'Character 15 (checksum) must be a digit or letter';
-  const sc = (stateCode ?? '').trim();
-  if (sc && v.slice(0, 2) !== sc) {
-    return `GST state code (${v.slice(0, 2)}) does not match the selected state's code (${sc}). Pick the matching state or correct the GST Number.`;
-  }
+  // The GST state code is no longer matched against the address state (removed on request).
+  void stateCode;
   return undefined;
 }
 
@@ -220,7 +222,7 @@ export default function AddCustomerModal({ open, onClose, customer, onSaved, ini
   const [maxStage, setMaxStage] = useState<Stage>(1);
   const [tab, setTab] = useState<StageTab>('identification');
   const [kycSub, setKycSub] = useState<KycSubTab>('company-dd');
-  const [kycPage, setKycPage] = useState<Record<KycSubTab, number>>({ 'company-dd':1, 'owner-kyc':1, 'trade-licence':1 });
+  const [kycPage, setKycPage] = useState<Record<KycSubTab, number>>({ 'company-dd':1, 'owner-kyc':1, 'trade-licence':1, 'bank':1, 'gst':1 });
   const [kycSearch, setKycSearch] = useState('');
   const [evTab, setEvTab] = useState<EvTab>('kyc-documents');
   const [, setEvSub] = useState<EvSubTab>('dd');
@@ -318,6 +320,7 @@ export default function AddCustomerModal({ open, onClose, customer, onSaved, ini
     coGstNumber:'',
     addrType: DEFAULT_ADDRESS_TYPE, addr:'', country:'', state:'', stateCode:'', city:'', pin:'',
     cpName:'', cpDesig:'', cpTel:'', cpEmail:'', cpWa:'yes' as 'yes'|'no'|'',
+    cpCardName:'', cpCardUrl:'',
   });
   const setF = <K extends keyof typeof form>(k: K, v: (typeof form)[K]) => setForm(prev => ({ ...prev, [k]: v }));
 
@@ -350,10 +353,10 @@ export default function AddCustomerModal({ open, onClose, customer, onSaved, ini
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [form.country]);
 
-  const [savedDbId, setSavedDbId] = useState<number | null>(customer?.db_id ?? null);
+  const [savedDbId, setSavedDbId] = useState<number | null>(rec?.db_id ?? null);
 
   const [gstRows, setGstRows] = useState<GstRow[]>([]);
-  const [gstPopupOpen, setGstPopupOpen] = useState(false);
+  const [, setGstPopupOpen] = useState(false);
   const [mapLeadLocked, setMapLeadLocked] = useState(false);
   const [lockedSegments, setLockedSegments] = useState<string[]>([]);
   const [lockedSegmentReasons, setLockedSegmentReasons] = useState<Record<string, string>>({});
@@ -380,7 +383,7 @@ export default function AddCustomerModal({ open, onClose, customer, onSaved, ini
   });
 
   const addGstRow = async (draft: GstDraft): Promise<boolean> => {
-    const id = customer?.db_id ?? savedDbId;
+    const id = C ? null : (rec?.db_id ?? savedDbId);
     const row = {
       gst_number: draft.gstNumber,
       status: draft.status,
@@ -404,6 +407,7 @@ export default function AddCustomerModal({ open, onClose, customer, onSaved, ini
   };
 
   const flushLocalGst = async (newId: number) => {
+    if (C) return;
     const locals = gstRowsRef.current.filter(r => r._local);
     if (!locals.length) return;
     for (const r of locals) {
@@ -449,7 +453,7 @@ export default function AddCustomerModal({ open, onClose, customer, onSaved, ini
   const [sigStatusByDoc, setSigStatusByDoc] = useState<Record<number, SigInfo>>({});
 
   useEffect(() => {
-    const partyId = customer?.db_id ?? savedDbId;
+    const partyId = rec?.db_id ?? savedDbId;
     if (!open || evTab !== 'trade-documents' || !partyId) return;
 
     let cancelled = false;
@@ -508,7 +512,7 @@ export default function AddCustomerModal({ open, onClose, customer, onSaved, ini
     fetchAndUpdate(false);
     const iv = window.setInterval(() => fetchAndUpdate(true), 15000);
     return () => { cancelled = true; window.clearInterval(iv); };
-  }, [open, stage, evTab, customer?.db_id, savedDbId]);
+  }, [open, stage, evTab, rec?.db_id, savedDbId]);
 
   useEffect(() => {
     setTdDocs(prev => prev.map(d => {
@@ -550,7 +554,7 @@ export default function AddCustomerModal({ open, onClose, customer, onSaved, ini
       toast.error('Unsupported file', fileErr);
       return;
     }
-    const ownerId = savedDbId || customer?.db_id || null;
+    const ownerId = savedDbId || rec?.db_id || null;
     if (!ownerId) {
       toast.error('Save first', 'Save the customer before attaching reference documents.');
       return;
@@ -566,7 +570,7 @@ export default function AddCustomerModal({ open, onClose, customer, onSaved, ini
     if (opts?.expiryDate) fd.append('expiry_date', opts.expiryDate);
     fd.append('attachment', file);
     try {
-      const { data } = await api.post(`/segment-uploads/customer/${ownerId}`, fd, {
+      const { data } = await api.post(`/segment-uploads/${party}/${ownerId}`, fd, {
         headers: { 'Content-Type': 'multipart/form-data' },
       });
       const row = data?.data;
@@ -637,7 +641,7 @@ export default function AddCustomerModal({ open, onClose, customer, onSaved, ini
 
   useEffect(() => {
     if (!open) return;
-    const memKey = customer?.db_id ?? null;
+    const memKey = memKeyOf(rec?.db_id);
     const remembered = memKey ? stageMemory.get(memKey) : null;
     const landing = Math.min(2, (isEdit && initialStage) ? initialStage : 1) as Stage;
     setStage   (landing);
@@ -645,7 +649,7 @@ export default function AddCustomerModal({ open, onClose, customer, onSaved, ini
     setTab     ('identification');
     setKycSub  (remembered?.kycSub   ?? 'company-dd');
     setEvTab   (remembered?.evTab    ?? 'kyc-documents');
-    setKycPage({ 'company-dd':1, 'owner-kyc':1, 'trade-licence':1 });
+    setKycPage({ 'company-dd':1, 'owner-kyc':1, 'trade-licence':1, 'bank':1, 'gst':1 });
     setKycSearch('');
     setEvSub('dd');
     setHistoryOpen(false);
@@ -661,7 +665,7 @@ export default function AddCustomerModal({ open, onClose, customer, onSaved, ini
       coGstNumber: (customer?.gstNumber as string|undefined) ?? '',
       addrType: DEFAULT_ADDRESS_TYPE,
       addr:     '',
-      country:  customer?.country ?? '',
+      country:  customer?.country ?? (initialOrigin === 'domestic' ? DOMESTIC_COUNTRY : ''),
       state:    '',
       stateCode: '',
       city:     '',
@@ -670,7 +674,7 @@ export default function AddCustomerModal({ open, onClose, customer, onSaved, ini
       cpDesig:  '',
       cpTel:    customer?.phone ?? '',
       cpEmail:  customer?.email ?? '',
-      cpWa:     customer?.whatsapp === 'No' ? 'no' : 'yes',
+      cpWa:     customer?.whatsapp === 'No' ? 'no' : 'yes', cpCardName: '', cpCardUrl: '',
     });
     setLocations([]);
     setKycDocs([]);
@@ -682,29 +686,29 @@ export default function AddCustomerModal({ open, onClose, customer, onSaved, ini
     setSegReqKeys({});
     setUploadedKeys([]);
     setErrors({});
-    setSavedDbId(customer?.db_id ?? null);
+    setSavedDbId(rec?.db_id ?? null);
     setTdDocs([]);
     setSegmentDocs(EMPTY_SEG_DOCS);
     Object.values(segmentRefUploads).forEach(u => { try { URL.revokeObjectURL(u.url); } catch {} });
     setSegmentRefUploads({});
     setLocModal({ open:false, editing:null });
-    setHydrating(!!customer?.db_id);
+    setHydrating(!!rec?.db_id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, customer?.db_id ?? null, customer?.id ?? null]);
+  }, [open, rec?.db_id ?? null, rec?.id ?? null]);
 
   useEffect(() => {
     if (!open) return;
-    const memKey = customer?.db_id ?? null;
+    const memKey = memKeyOf(rec?.db_id);
     if (memKey == null) return;
     stageMemory.set(memKey, { stage, maxStage, tab, kycSub, evTab });
-  }, [open, customer?.db_id, stage, maxStage, tab, kycSub, evTab]);
+  }, [open, rec?.db_id, stage, maxStage, tab, kycSub, evTab]);
 
   useEffect(() => {
-    if (!open || !customer?.db_id) return;
+    if (!open || !rec?.db_id) return;
     let cancelled = false;
     setHydrating(true);
 
-    api.get(`/customers/${customer.db_id}`)
+    api.get(`${BASE}/${rec!.db_id}`)
       .then(r => {
         if (cancelled) return;
         const d = r.data?.data ?? r.data ?? {};
@@ -735,7 +739,7 @@ export default function AddCustomerModal({ open, onClose, customer, onSaved, ini
           cpDesig:  pa.cp_designation ?? d.cpDesig ?? '',
           cpTel:    pa.cp_contact     ?? d.phone   ?? '',
           cpEmail:  pa.cp_email       ?? d.email   ?? '',
-          cpWa:     (pa.cp_whatsapp === 'no' || d.whatsapp === 'No') ? 'no' : 'yes',
+          cpWa:     (pa.cp_whatsapp === 'no' || d.whatsapp === 'No') ? 'no' : 'yes', cpCardName: '', cpCardUrl: '',
         });
         const extra = Array.isArray(d.locations) ? d.locations : [];
         setLocations(extra.map((a: any) => ({
@@ -778,7 +782,7 @@ export default function AddCustomerModal({ open, onClose, customer, onSaved, ini
       .finally(() => { if (!cancelled) setHydrating(false); });
 
     return () => { cancelled = true; };
-  }, [open, customer?.db_id]);
+  }, [open, rec?.db_id]);
 
   useEffect(() => {
     if (!open) return;
@@ -874,6 +878,16 @@ export default function AddCustomerModal({ open, onClose, customer, onSaved, ini
 
   useScrollLock(open, '.acm-root');
 
+  /* Customer form theme = prototype teal. The shared vendor-form inputs (avm-*) read --sv-* variables;
+     po-supplier-theme.css maps them to teal on <body>, which also reaches the menus that portal there. */
+  useEffect(() => {
+    if (!open) return;
+    const b = document.body;
+    if (b.classList.contains('po-supplier-teal')) return;
+    b.classList.add('po-supplier-teal');
+    return () => b.classList.remove('po-supplier-teal');
+  }, [open]);
+
   // Replacing the loading shell: it already played the open animation.
   const [settled] = useState(() => acmShell.shown);
   useEffect(() => { acmShell.shown = false; }, []);
@@ -882,7 +896,7 @@ export default function AddCustomerModal({ open, onClose, customer, onSaved, ini
     if (inFlightRef.current || saving) return;
     if (dirtySavedRef.current) {
       dirtySavedRef.current = false;
-      onSaved?.(savedDbId ?? customer?.db_id ?? null);
+      onSaved?.(savedDbId ?? rec?.db_id ?? null);
     }
     onClose();
   };
@@ -927,8 +941,7 @@ export default function AddCustomerModal({ open, onClose, customer, onSaved, ini
         if (!/\p{L}/u.test(f.coLegal)) return 'Legal name must contain at least one letter';
         return null;
       case 'coType':
-        if (!f.coType) return 'Select a customer category';
-        return null;
+        return null; // optional (prototype)
       case 'coSeg': {
         if (!f.coSeg || f.coSeg.length === 0) return 'Select at least one segment';
         if (segRulesLoaded && f.country) {
@@ -945,8 +958,7 @@ export default function AddCustomerModal({ open, onClose, customer, onSaved, ini
         return null;
       }
       case 'coClass':
-        if (!f.coClass) return 'Select a classification';
-        return null;
+        return null; // optional (prototype)
       case 'coRisk':
         if (!f.coRisk) return 'Select a risk level';
         return null;
@@ -977,7 +989,7 @@ export default function AddCustomerModal({ open, onClose, customer, onSaved, ini
         if (!f.state) {
           return countryHasStates(masters, f.country)
             ? 'Select a state'
-            : 'No states exist for this country yet — add them under Master → States first';
+            : 'No states found for this country';
         }
         return null;
       case 'city':
@@ -1025,11 +1037,13 @@ export default function AddCustomerModal({ open, onClose, customer, onSaved, ini
 
   const validateStage1 = (): boolean => {
     const next: Record<string, string> = {};
-    for (const k of STAGE1_FIELD_KEYS) {
+    for (const k of BASIC_FIELD_KEYS) {
       const msg = stage1FieldRule(k, form);
       if (msg) next[k] = msg;
     }
-    if (isDomesticCountry(form.country) && !next.coGstNumber) {
+    const addrMsg = addressesError(form);
+    if (addrMsg) next.addresses = addrMsg;
+    if (domesticOrigin && !next.coGstNumber) {
       const gate = gstGateRef.current;
       if (gate.status === 'taken') {
         next.coGstNumber = gate.takenBy
@@ -1087,8 +1101,8 @@ export default function AddCustomerModal({ open, onClose, customer, onSaved, ini
     segment_ids:    (form.coSeg ?? []).map(Number).filter(Boolean),
     classification: form.coClass,
     risk_level:     form.coRisk,
-    gst_applicable: isDomesticCountry(form.country) ? 'Yes' : 'No',
-    gst_number:     isDomesticCountry(form.country) ? ((form.coGstNumber ?? '').trim().toUpperCase() || null) : null,
+    gst_applicable: domesticOrigin ? 'Yes' : 'No',
+    gst_number:     domesticOrigin ? ((form.coGstNumber ?? '').trim().toUpperCase() || null) : null,
     website:        form.coWeb,
     status:         'Active' as const,
     primary_address: {
@@ -1143,11 +1157,19 @@ export default function AddCustomerModal({ open, onClose, customer, onSaved, ini
      contact fields live on Address & Contact, the rest on Identification), mark the fields red
      and scroll to the first one, so a warning toast is never left without a highlighted field. */
   const ADDRESS_TAB_KEYS = new Set(['addrType', 'addr', 'country', 'state', 'city', 'pin', 'cpName', 'cpDesig', 'cpTel', 'cpEmail', 'cpWa']);
-  const showStage1Errors = (next: Record<string, string>) => {
+  const showStage1Errors = (raw: Record<string, string>) => {
+    // Address / contact errors (primary or extra locations) belong to the Address & Contact Person list.
+    const next: Record<string, string> = {};
+    let addrMsg = '';
+    for (const [k, v] of Object.entries(raw)) {
+      if (ADDRESS_TAB_KEYS.has(k)) { if (!addrMsg) addrMsg = `Primary address (row 1) — ${v}`; }
+      else if (k.startsWith('locations.')) { if (!addrMsg) addrMsg = `Address row ${Number(k.split('.')[1]) + 2} — ${v}`; }
+      else next[k] = v;
+    }
+    if (addrMsg) next.addresses = addrMsg;
     setErrors(next);
     setStage(1);
     const firstKey = Object.keys(next)[0];
-    setTab(firstKey && ADDRESS_TAB_KEYS.has(firstKey) ? 'address-contact' : 'identification');
     window.setTimeout(() => {
       document.querySelector<HTMLElement>(`[data-field="${firstKey}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }, 80);
@@ -1171,9 +1193,9 @@ export default function AddCustomerModal({ open, onClose, customer, onSaved, ini
         const payload = { ...buildPayload(), ...(confirmDocRemoval ? { confirm_segment_doc_removal: true } : {}) };
         try {
           if (persistedDbId) {
-            await api.put(`/customers/${persistedDbId}`, payload);
+            await api.put(`${BASE}/${persistedDbId}`, payload);
           } else {
-            const r = await api.post('/customers', payload);
+            const r = await api.post(BASE, payload);
             const newId = r.data?.data?.db_id ?? null;
         finalDbId = newId;
             if (newId) { setSavedDbId(newId); await flushLocalGst(newId); }
@@ -1184,7 +1206,7 @@ export default function AddCustomerModal({ open, onClose, customer, onSaved, ini
         }
       };
       await attempt(false);
-      if (persistedDbId) stageMemory.delete(persistedDbId);
+      if (persistedDbId) stageMemory.delete(memKeyOf(persistedDbId)!);
       dirtySavedRef.current = false;
       onSaved?.(finalDbId);
       onClose();
@@ -1235,11 +1257,11 @@ export default function AddCustomerModal({ open, onClose, customer, onSaved, ini
         const persistedDbId = (isEdit && customer?.db_id) || savedDbId;
         try {
           if (persistedDbId) {
-            await api.put(`/customers/${persistedDbId}`, payload);
+            await api.put(`${BASE}/${persistedDbId}`, payload);
             dirtySavedRef.current = true;
             return persistedDbId;
           }
-          const r = await api.post('/customers', payload);
+          const r = await api.post(BASE, payload);
           const newId = r.data?.data?.db_id ?? null;
           if (newId) { setSavedDbId(newId); await flushLocalGst(newId); }
           dirtySavedRef.current = true;
@@ -1303,20 +1325,18 @@ export default function AddCustomerModal({ open, onClose, customer, onSaved, ini
       const id = await persistStage1();
       if (!id) return;
       setStage(2); setMaxStage(m => Math.max(m, 2) as Stage);
+      setKycSub('company-dd');
     } else {
-      if (kycSub === 'company-dd') { setKycSub('owner-kyc');    return; }
-      if (kycSub === 'owner-kyc')  { setKycSub('trade-licence'); return; }
+      const i = kycTabs.indexOf(kycSub);
+      if (i >= 0 && i < kycTabs.length - 1) { setKycSub(kycTabs[i + 1]); setKycSearch(''); return; }
       submitCustomer();
     }
   };
   const goPrev = () => {
-    if (stage === 1) {
-      if (tab === 'address-contact') setTab('identification');
-    } else {
-      if (kycSub === 'trade-licence') { setKycSub('owner-kyc'); return; }
-      if (kycSub === 'owner-kyc')     { setKycSub('company-dd'); return; }
-      setStage(1); setTab('address-contact');
-    }
+    if (stage === 1) return;
+    const i = kycTabs.indexOf(kycSub);
+    if (i > 0) { setKycSub(kycTabs[i - 1]); setKycSearch(''); return; }
+    setStage(1);
   };
 
   const atStart = stage === 1 && tab === 'identification';
@@ -1329,11 +1349,12 @@ export default function AddCustomerModal({ open, onClose, customer, onSaved, ini
   const nextLocked = false;
 
   return createPortal((
+    <PartyNameCtx.Provider value={form.coName || rec?.company || ''}>
     <div className={`acm-root${settled ? ' acm-root--settled' : ''}`}>
       <style>{ACM_SHELL_CSS}</style>
       <style>{SCOPED_CSS}</style>
       <style>{CLM_CSS}</style>
-      <div className="acm-card" ref={cardRef} style={stage === 1 && tab !== 'identification' && stage1CardH ? { height: stage1CardH } : undefined}>
+      <div className="acm-card" ref={cardRef}>
 
         <div className="acm-header">
           <div className="acm-header-left">
@@ -1386,19 +1407,6 @@ export default function AddCustomerModal({ open, onClose, customer, onSaved, ini
         {showShimmer
           ? <StepperShimmer />
           : <Stepper stage={stage} maxStage={maxStage} onGoto={gotoStage} complete={stageComplete} />}
-
-        {stage === 1 && showShimmer && (
-          <div className="acm-tabs acm-tabs-shimmer">
-            <Shimmer height={14} width={170} radius={4} style={{ margin: '0 14px 10px' }} />
-            <Shimmer height={14} width={190} radius={4} style={{ margin: '0 14px 10px' }} />
-          </div>
-        )}
-        {stage === 1 && !showShimmer && (
-          <div className="acm-tabs">
-            <button type="button" className={`acm-tab ${tab === 'identification' ? 'acm-tab-on' : 'acm-tab-off'}`} onClick={() => setTab('identification')}>Customer Identification</button>
-            <button type="button" className={`acm-tab ${tab === 'address-contact' ? 'acm-tab-on' : 'acm-tab-off'}`} onClick={() => { if (tab === 'address-contact' || validateStage1()) setTab('address-contact'); }}>Address &amp; Contact Details</button>
-          </div>
-        )}
 
 
         <div className="acm-body">
@@ -1484,13 +1492,13 @@ export default function AddCustomerModal({ open, onClose, customer, onSaved, ini
               onAdd={() => setLocModal({ open:true, editing:null })}
               onEdit={(id) => setLocModal({ open:true, editing:id })}
               onDel={(id) => setDelModal({ open:true, id })}
-              onEditPrimary={() => setTab('identification')}
             />
-          )}
+          </>)}
           {stage === 2 && showShimmer && <Stage2Shimmer />}
           {stage === 2 && !showShimmer && (
             <Stage2KYC
-              sub={kycSub} setSub={(s) => { setKycSub(s); setKycSearch(''); }}
+              tabs={kycTabs}
+              sub={effSub} setSub={(s) => { setKycSub(s); setKycSearch(''); }}
               page={kycPage} setPage={(s, p) => setKycPage(prev => ({ ...prev, [s]: p }))}
               search={kycSearch} setSearch={setKycSearch}
               onAdd={(s) => { setEditDocId(null); setEditOwnerId(null); setDocModal({ open: true, sub: s }); }}
@@ -1526,7 +1534,7 @@ export default function AddCustomerModal({ open, onClose, customer, onSaved, ini
           
         </div>
 
-        <div className="acm-footer">
+        <div className={`acm-footer${stage === 2 ? ' acm-footer--s2' : ''}`}>
           <div className="acm-req-note">
             <span className="acm-req-dot" />
             <span>Fields marked with <span className="acm-req-star">*</span> are required</span>
@@ -1542,7 +1550,7 @@ export default function AddCustomerModal({ open, onClose, customer, onSaved, ini
               <button
                 type="button"
                 className="acm-btn-next"
-                onClick={goNext}
+                onClick={updateNow ? submitCustomer : goNext}
                 disabled={saving || nextLocked}
                 style={
                   saving      ? { opacity:.7, cursor:'wait' } :
@@ -1578,26 +1586,15 @@ export default function AddCustomerModal({ open, onClose, customer, onSaved, ini
 
       {locModal.open && (() => {
         const editingId = locModal.editing;
-        const otherLocs = editingId
-          ? locations.filter(l => l.id !== editingId)
-          : locations;
-        const primaryEmail = (form.cpEmail || '').trim().toLowerCase();
-        const primaryPhone = (form.cpTel   || '').trim();
-        const existingEmails = [
-          primaryEmail,
-          ...otherLocs.map(l => (l.cpEmail || '').trim().toLowerCase()),
-        ].filter(Boolean);
-        const existingPhones = [
-          primaryPhone,
-          ...otherLocs.map(l => (l.cpContact || '').trim()),
-        ].filter(Boolean);
-        const usedAddressTypes = [
-          (form.addrType || '').trim(),
-          ...otherLocs.map(l => (l.type || '').trim()),
-        ].filter(Boolean);
+        const others = addressRows.filter(r => r.id !== editingId);
+        const existingEmails = others.map(l => (l.cpEmail || '').trim().toLowerCase()).filter(Boolean);
+        const existingPhones = others.map(l => (l.cpContact || '').trim()).filter(Boolean);
+        const usedAddressTypes = others.map(l => (l.type || '').trim()).filter(Boolean);
+        const editingRow = editingId ? addressRows.find(r => r.id === editingId) ?? null : null;
+        const isPrimary = editingId === PRIMARY_ID || (!editingId && !hasPrimary);
         return (
           <LocationSubModal
-            editing={editingId ? locations.find(l => l.id === editingId) ?? null : null}
+            editing={editingRow}
             masters={masters}
             disallowedTypes={usedAddressTypes}
             existingEmails={existingEmails}
@@ -1605,8 +1602,10 @@ export default function AddCustomerModal({ open, onClose, customer, onSaved, ini
             primaryCountry={form.country}
             onClose={() => setLocModal({ open:false, editing:null })}
             onSave={(rec) => {
-              if (editingId) setLocations(prev => prev.map(l => l.id === editingId ? { ...rec, id: l.id } : l));
+              if (isPrimary) writePrimary(rec);
+              else if (editingId) setLocations(prev => prev.map(l => l.id === editingId ? { ...rec, id: l.id } : l));
               else setLocations(prev => [...prev, { ...rec, id: newId('loc') }]);
+              clearAddrError();
               setLocModal({ open:false, editing:null });
             }}
           />
@@ -1616,16 +1615,27 @@ export default function AddCustomerModal({ open, onClose, customer, onSaved, ini
       <DeleteConfirmModal
         open={delModal.open}
         title="Delete Address & Contact"
-        itemName={delModal.id ? (locations.find(l => l.id === delModal.id)?.type || 'this location') : undefined}
-        subMessage="This will remove the address and its contact person from this customer. The action cannot be undone."
+        itemName={delModal.id ? (addressRows.find(l => l.id === delModal.id)?.type || 'this address') : undefined}
+        subMessage={delModal.id === PRIMARY_ID && locations.length
+          ? 'This removes the primary address and its contact person; the next address in the list becomes the primary one.'
+          : 'This will remove the address and its contact person from this customer. The action cannot be undone.'}
         loading={delLocBusy}
         onClose={() => { if (!delLocBusy) setDelModal({ open:false, id:null }); }}
         onConfirm={() => {
           if (delLocBusy) return;
-          setDelLocBusy(true);
           const id = delModal.id;
+          if (id === PRIMARY_ID && mapLeadLocked) {
+            setDelModal({ open:false, id:null });
+            toast.warning('Primary address is locked', 'This customer is already mapped to a lead, so its primary address cannot be removed — edit it instead.');
+            return;
+          }
+          setDelLocBusy(true);
           setTimeout(() => {
-            if (id) setLocations(prev => prev.filter(l => l.id !== id));
+            if (id === PRIMARY_ID) {
+              const [next, ...rest] = locations;
+              if (next) { writePrimary(next); setLocations(rest); }
+              else writePrimary({ type: DEFAULT_ADDRESS_TYPE, line: '', country: domesticOrigin ? DOMESTIC_COUNTRY : '', state: '', city: '', pin: '', cpName: '', cpDesignation: '', cpContact: '', cpEmail: '', cpWhatsapp: 'yes' });
+            } else if (id) setLocations(prev => prev.filter(l => l.id !== id));
             setDelLocBusy(false);
             setDelModal({ open:false, id:null });
           }, 450);
@@ -1644,14 +1654,14 @@ export default function AddCustomerModal({ open, onClose, customer, onSaved, ini
         onConfirm={async () => {
           const id = kycDelModal.id;
           const kind = kycDelModal.kind;
-          if (!id || !customer?.db_id) { setKycDelModal({ open: false, kind, id: null }); return; }
+          if (!id || !rec?.db_id) { setKycDelModal({ open: false, kind, id: null }); return; }
           setKycDeleting(true);
           try {
             if (kind === 'doc') {
-              await api.delete(`/customers/${customer.db_id}/documents/${id}`);
+              await api.delete(`${BASE}/${rec!.db_id}/documents/${id}`);
               setKycDocs(prev => prev.filter(d => d.id !== id));
             } else {
-              await api.delete(`/customers/${customer.db_id}/owners/${id}`);
+              await api.delete(`${BASE}/${rec!.db_id}/owners/${id}`);
               setKycOwners(prev => prev.filter(o => o.id !== id));
             }
           } catch (err: any) {
@@ -1665,6 +1675,7 @@ export default function AddCustomerModal({ open, onClose, customer, onSaved, ini
 
       {docModal.open && docModal.sub === 'owner-kyc' && (
         <OwnerDDSubModal
+          base={BASE}
           masters={masters}
           customerId={savedDbId}
           editing={editOwnerId ? kycOwners.find(o => o.id === editOwnerId) ?? null : null}
@@ -1680,6 +1691,7 @@ export default function AddCustomerModal({ open, onClose, customer, onSaved, ini
       )}
       {docModal.open && docModal.sub !== 'owner-kyc' && (
         <DocumentSubModal
+          base={BASE}
           sub={docModal.sub}
           masters={masters}
           customerId={savedDbId}
@@ -1701,10 +1713,10 @@ export default function AddCustomerModal({ open, onClose, customer, onSaved, ini
         open={Array.isArray(sendForSignature)}
         multiBox
         customer={(() => {
-          const partyId = (customer?.db_id ?? savedDbId) ?? null;
+          const partyId = (rec?.db_id ?? savedDbId) ?? null;
           if (!partyId) return null;
           return {
-            id:      customer?.id ?? `c-${partyId}`,
+            id:      rec?.id ?? `c-${partyId}`,
             db_id:   partyId,
             company: form.coName || customer?.company || '',
             contact: form.cpName || customer?.contact || '',
@@ -1730,6 +1742,7 @@ export default function AddCustomerModal({ open, onClose, customer, onSaved, ini
         defaultGstNumber={form.coGstNumber}
       />
     </div>
+    </PartyNameCtx.Provider>
   ), document.body);
 }
 
@@ -1933,10 +1946,11 @@ function GstScrutinyManagePopup(props: {
 }
 
 function Stepper({ stage, maxStage, onGoto, complete }: { stage: Stage; maxStage: Stage; onGoto: (s: Stage) => void; complete: [boolean, boolean, boolean] }) {
+  const W = usePartyWords();
   const steps = [
-    { n:1 as Stage, title:'Customer Legal Identity', sub:'Company, GST, PAN & contact',
+    { n:1 as Stage, title:`${W.Noun} Legal Identity`, sub:'Company, GST, PAN & contact',
       icon: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg> },
-    { n:2 as Stage, title:'KYC / Due Diligence', sub:'Docs, identity & compliance',
+    { n:2 as Stage, title:'Standard Documentation', sub:'Due diligence, KYC, licence & bank',
       icon: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg> },
   ];
   const CHECK_BADGE = <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><polyline points="20 6 9 17 4 12"/></svg>;
@@ -1992,7 +2006,7 @@ function Stage2Shimmer() {
         <Shimmer height={36} width={170} radius={8} />
       </div>
       <div style={{ border: '1px solid var(--vz-border-color)', borderRadius: 10, overflow: 'hidden' }}>
-        <div style={{ padding: '12px 14px', background: 'rgba(124,58,237,0.04)' }}>
+        <div style={{ padding: '12px 14px', background: 'rgba(8,145,178,0.04)' }}>
           <Shimmer height={11} width="40%" radius={4} />
         </div>
         {[0, 1, 2].map((i) => (
@@ -2023,18 +2037,7 @@ function Stage1Identification({ form, setF, masters, errors, clearErr, validateF
     unruledSegments?: string[];
     segTypesById: Map<string, Set<SegDocType>>;
     onGstGate?: (g: { status: string; takenBy: string | null }) => void }) {
-  const domestic = isDomesticCountry(form.country);
-  const [expandedSegBadges, setExpandedSegBadges] = useState<Set<string>>(new Set());
-  const toggleSegBadge = (name: string) => setExpandedSegBadges(prev => {
-    const next = new Set(prev);
-    next.has(name) ? next.delete(name) : next.add(name);
-    return next;
-  });
-  const selectedCountry = masters.countries.find(c => c.name === form.country);
-  const states = selectedCountry
-    ? masters.states.filter(s => s.country_id === selectedCountry.id)
-    : [];
-  const hasStates = countryHasStates(masters, form.country);
+  const W = usePartyWords();
   const set = (k: string, v: any) => {
     setF(k as any, v);
     validateField(k, { ...form, [k]: v });
@@ -2052,6 +2055,7 @@ function Stage1Identification({ form, setF, masters, errors, clearErr, validateF
     const t = window.setTimeout(() => {
       validateField('coGstNumber', { ...form, coGstNumber: gstRaw });
       if (gstNumberError(gstRaw, form.stateCode)) { setGstStatus('invalid'); return; }
+      if (W.isCons) { setGstStatus('valid'); return; } // GST uniqueness is a customer rule
       api.get('/customers/gst-available', {
         params: { gst_number: gstRaw, ignore_id: currentCustomerId ?? undefined },
       })
@@ -2075,20 +2079,6 @@ function Stage1Identification({ form, setF, masters, errors, clearErr, validateF
   );
 
   useEffect(() => { onGstGate?.({ status: gstStatus, takenBy: gstTakenBy }); }, [gstStatus, gstTakenBy, onGstGate]);
-
-  const contactPersonField = (
-    <Field label="Contact Person Name" required error={errors.cpName} fieldKey="cpName">
-      <input className={`avm-input${errors.cpName ? ' acm-input-error' : ''}`} value={form.cpName} onChange={e => set('cpName', e.target.value)} placeholder="Full name" />
-    </Field>
-  );
-  const whatsappField = (
-    <Field label="Whatsapp Enabled" required error={errors.cpWa} fieldKey="cpWa">
-      <div className="avm-radio-row">
-        <label className="avm-radio"><input type="radio" name="cpWa" value="yes" checked={form.cpWa === 'yes'} onChange={() => set('cpWa', 'yes')} /> YES</label>
-        <label className="avm-radio"><input type="radio" name="cpWa" value="no" checked={form.cpWa === 'no'} onChange={() => set('cpWa', 'no')} /> NO</label>
-      </div>
-    </Field>
-  );
 
   return (
     <div>
@@ -2175,31 +2165,26 @@ function Stage1Identification({ form, setF, masters, errors, clearErr, validateF
                 disabled
                 onChange={() => {  }}
               />
-            </Field>
-            <Field label="Address" required error={errors.addr} fieldKey="addr"><input className={`avm-input${errors.addr ? ' acm-input-error' : ''}`} value={form.addr} onChange={e => set('addr', e.target.value)} placeholder="Street, building, area" maxLength={75} /></Field>
-          </div>
-          <div className="acm-row acm-row-3">
-            <Field label="Country" required error={errors.country} fieldKey="country">
-              <MasterSelect value={form.country} options={optsWith(masters.countries, form.country)} placeholder="Select country" invalid={!!errors.country}
-                disabled={mapLeadLocked}
-                onChange={v => {
-                if (gstLocked && !isDomesticCountry(v)) { onCountryBlockedByGst(); return; }
-                if (docsLocked && isDomesticCountry(v) !== domestic) { onCountryBlockedByDocs?.(); return; }
-                const nextForm = { ...form, country: v, state: '', stateCode: '' };
-                setF('country', v); setF('state', ''); setF('stateCode', '');
-                if (!isDomesticCountry(v)) clearErr('coGstNumber');
-                validateField('country', nextForm); validateField('state', nextForm);
-                validateField('pin', nextForm);
-                validateField('coSeg', nextForm);
-              }} />
-              {mapLeadLocked && (
-                <span
-                  className="acm-field-note"
-                  role="note"
-                  onClick={() => onCountryBlockedByLead?.()}
-                >
-                  Locked — this customer is already mapped to a lead.
-                </span>
+              {gstStatus === 'checking' && !gstStateMismatch && (
+                <div className="acm-gst-hint acm-gst-checking">Checking GST Number…</div>
+              )}
+              {gstStatus === 'valid' && !gstStateMismatch && (
+                <div className="acm-gst-hint acm-gst-ok">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3"><polyline points="20 6 9 17 4 12"/></svg>
+                  GST Number is valid
+                </div>
+              )}
+              {gstStateMismatch && !errors.coGstNumber && (
+                <div className="acm-gst-hint acm-gst-taken">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+                  {gstStateMismatch}
+                </div>
+              )}
+              {gstStatus === 'taken' && (
+                <div className="acm-gst-hint acm-gst-taken">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+                  {gstTakenBy ? `Already used by ${gstTakenBy}` : 'This GST Number is already taken'}
+                </div>
               )}
             </Field>
             <Field label="State" required error={errors.state} fieldKey="state">
@@ -2280,21 +2265,6 @@ function Stage1Identification({ form, setF, masters, errors, clearErr, validateF
                 maxLength={60}
               />
             </Field>
-            <Field label="Contact No" required error={errors.cpTel} fieldKey="cpTel">{domestic ? (
-              <div className="avm-phone-in">
-                <span className="avm-phone-cc">+91</span>
-                <input className="avm-input avm-phone-field" type="tel" inputMode="numeric" maxLength={10} value={form.cpTel} onChange={e => set('cpTel', e.target.value.replace(/\D/g, '').slice(0, 10))} placeholder="10-digit mobile" />
-              </div>
-            ) : (
-              <input className={`avm-input${errors.cpTel ? ' acm-input-error' : ''}`} type="tel" value={form.cpTel} onChange={e => set('cpTel', e.target.value)} placeholder="7–15 digit number" />
-            )}</Field>
-            <Field label="Email" required error={errors.cpEmail} fieldKey="cpEmail"><input className={`avm-input${errors.cpEmail ? ' acm-input-error' : ''}`} type="email" value={form.cpEmail} onChange={e => set('cpEmail', e.target.value)} placeholder="name@company.com" /></Field>
-            {!domestic && whatsappField}
-          </div>
-          {domestic && (
-            <div className="acm-row acm-row-1">
-              {whatsappField}
-            </div>
           )}
         </div>
       </div>
@@ -2302,96 +2272,118 @@ function Stage1Identification({ form, setF, masters, errors, clearErr, validateF
   );
 }
 
-type PrimaryRowData = {
-  type: string; line: string; country: string; state: string; city: string; pin: string;
-  cpName: string; cpDesignation: string; cpContact: string; cpEmail: string; cpWhatsapp: string;
-};
-function Stage1AdditionalLocations({ primary, locations, onAdd, onEdit, onDel, onEditPrimary }:
-  { primary: PrimaryRowData;
-    locations: LocationRow[];
+const initialsOf = (n: string) => String(n || '?').split(/\s+/).filter(Boolean).map(w => w[0]).join('').slice(0, 2).toUpperCase() || '?';
+
+/* Address & Contact Person Details — every address (row 1 = primary) is added and edited through the popup. */
+function Stage1AddressContacts({ rows, error, onAdd, onEdit, onDel }:
+  { rows: LocationRow[]; error?: string;
     onAdd: () => void;
     onEdit: (id: string) => void;
     onDel: (id: string) => void;
-    onEditPrimary: () => void;
   }) {
-  type DisplayRow = PrimaryRowData & { id: string; isPrimary: boolean };
-  const allRows: DisplayRow[] = [
-    { id: '__primary__', isPrimary: true, ...primary },
-    ...locations.map(l => ({ ...l, isPrimary: false })),
-  ];
+  const W = usePartyWords();
+  const IC_PH = <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.79 19.79 0 0 1 2.12 4.18 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/></svg>;
+  const IC_ML = <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>;
   return (
-    <div className="acm-section acm-section-purple">
+    <div className={`acm-section acm-section-purple acm-sec-stack${error ? ' acm-section-err' : ''}`} data-field="addresses">
       <div className="acm-section-head">
         <div className="acm-section-head-row" style={{ width: '100%' }}>
-          <div className="acm-section-icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" /><circle cx="12" cy="10" r="3" /></svg></div>
+          <div className="acm-section-icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="22" y1="11" x2="16" y2="11"/></svg></div>
           <div>
-            <span className="acm-section-title">ADDRESS &amp; CONTACT DETAILS</span>
-            <span className="acm-section-sub">All addresses with their authorized contact person</span>
+            <span className="acm-section-title">ADDRESS &amp; CONTACT PERSON DETAILS {rows.length > 0 && <span className="acm-count-pill">{rows.length}</span>}</span>
+            <span className="acm-section-sub">Points of contact for this {W.noun}</span>
           </div>
           <button type="button" className="acm-add-pill" onClick={onAdd}>
             <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
-            Add More Address &amp; Contact
+            Add Contact Person
           </button>
         </div>
       </div>
+      {error && <div className="acm-addr-err" role="alert"><i className="ri-error-warning-line" /> {error}</div>}
       <div className="acm-section-body acm-section-body-table">
-        <div className="acm-table-wrap">
-          <table className="acm-table">
-            <thead>
-              <tr>
-                <th>Sr No</th><th>Address Type</th><th>Address</th><th>City / State / Country</th>
-                <th>Contact Person</th><th>Phone</th><th>Email</th><th>WhatsApp</th><th>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {allRows.map((l, i) => {
-                const place = [l.city, l.state, l.country].filter(Boolean).join(' • ');
-                const contact = l.cpName + (l.cpDesignation ? ` (${l.cpDesignation})` : '');
-                return (
-                  <tr key={l.id} className={l.isPrimary ? 'acm-primary-row' : undefined}>
-                    <td>{i + 1}</td>
-                    <td>
-                      <div className="acm-type-cell">
-                        {l.type
-                          ? <TruncatedCell text={l.type} max={14} />
-                          : <span>—</span>}
-                        {l.isPrimary && <span className="acm-primary-tag">Primary</span>}
-                      </div>
-                    </td>
-                    <td><TruncatedCell text={l.line} max={16} /></td>
-                    <td><TruncatedCell text={place} max={18} /></td>
-                    <td><TruncatedCell text={contact} max={18} /></td>
-                    <td><TruncatedCell text={l.cpContact} max={15} mono /></td>
-                    <td><TruncatedCell text={l.cpEmail} max={18} /></td>
-                    <td>{l.cpWhatsapp === 'yes' ? <span className="acm-pill-yes">✓ Yes</span> : l.cpWhatsapp === 'no' ? <span className="acm-pill-no">✕ No</span> : <span style={{ color: '#9ca3af' }}>—</span>}</td>
-                    <td>
-                      <div className="acm-row-actions">
-                        <Tooltip label={l.isPrimary ? 'Edit in Customer Identification tab' : 'Edit'}>
-                          <button type="button" className="acm-row-btn" aria-label="Edit" onClick={() => l.isPrimary ? onEditPrimary() : onEdit(l.id)}>
-                            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" /><path d="M18.5 2.5a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" /></svg>
-                          </button>
-                        </Tooltip>
-                        {l.isPrimary ? (
-                          <Tooltip label="The primary address cannot be deleted">
-                            <button type="button" className="acm-row-btn acm-row-btn-del" aria-label="Delete (disabled)" disabled style={{ opacity: 0.4, cursor: 'not-allowed' }}>
-                              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="3 6 5 6 21 6" /><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" /><path d="M10 11v6M14 11v6" /><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" /></svg>
+        {rows.length === 0 ? (
+          <div className="acm-empty-card">
+            <div className="acm-empty-card__ico"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg></div>
+            <div className="acm-empty-card__t">No addresses or contact persons added yet</div>
+            <div className="acm-empty-card__s">Use <b>Add Contact Person</b> to add an address and point of contact for this {W.noun}.</div>
+          </div>
+        ) : (
+          <div className="acm-table-wrap dt-root hr-dt" data-accent="teal">
+            <table className="acm-table dt-table acm-cua-tbl">
+              <thead>
+                <tr>
+                  <th>Sr. No</th><th className="is-l">Address</th><th className="is-l">Contact Person</th>
+                  <th>Contact Details</th><th>WhatsApp</th><th>Attachment</th><th>Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((l, i) => {
+                  const cityState = [l.city, l.state].filter((x, j, a) => x && a.indexOf(x) === j).join(', ');
+                  return (
+                    <tr key={l.id}>
+                      <td><span className="dt-serial">{i + 1}</span></td>
+                      <td className="is-l">
+                        <div className="acm-cua-ad">
+                          <span className="acm-cua-ad__ico">{IC_PIN}</span>
+                          <div className="acm-cua-ad__b">
+                            <span className="acm-cua-ad__type">{l.type || 'Address'}</span>
+                            <b className="acm-cua-ad__l" title={l.line}>{l.line || '—'}</b>
+                            <div className="acm-cua-ad__meta">
+                              <span>{cityState || '—'}</span><i /><span>{l.country || '—'}</span>
+                              {l.pin && <><i /><span className="acm-cua-zip">{isDomesticCountry(l.country) ? 'PIN' : 'ZIP'} {l.pin}</span></>}
+                            </div>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="is-l">
+                        <div className="acm-cua-cp">
+                          <span className="acm-cua-av">{initialsOf(l.cpName)}</span>
+                          <div><b>{l.cpName || '—'}</b><small>{l.cpDesignation || '—'}</small></div>
+                        </div>
+                      </td>
+                      <td>
+                        <div className="acm-cua-cd">
+                          <span>{IC_PH}{l.cpContact || '—'}</span>
+                          <span>{IC_ML}{l.cpEmail || '—'}</span>
+                        </div>
+                      </td>
+                      <td>{l.cpWhatsapp === 'yes'
+                        ? <span className="acm-wa-pill is-on"><i />Yes</span>
+                        : <span className="acm-wa-pill"><i />No</span>}</td>
+                      <td>{l.cardName
+                        ? (
+                          <span className="acm-cua-file" title={l.cardName}>
+                            {IC_FILE}<span className="acm-cua-file__n">{l.cardName}</span>
+                            {l.cardUrl && (
+                              <>
+                                <Tooltip label={`View ${l.cardName}`}><button type="button" className="acm-cua-file__b" aria-label="View" onClick={() => window.open(l.cardUrl, '_blank', 'noopener')}><i className="ri-eye-line" /></button></Tooltip>
+                                <Tooltip label={`Download ${l.cardName}`}><a className="acm-cua-file__b" aria-label="Download" href={l.cardUrl} download={l.cardName}><i className="ri-download-2-line" /></a></Tooltip>
+                              </>
+                            )}
+                          </span>
+                        )
+                        : <span className="acm-cua-nofile">Not attached</span>}</td>
+                      <td>
+                        <div className="acm-row-actions">
+                          <Tooltip label="Edit">
+                            <button type="button" className="acm-row-btn" aria-label="Edit" onClick={() => onEdit(l.id)}>
+                              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>
                             </button>
                           </Tooltip>
-                        ) : (
-                          <Tooltip label="Delete">
+                          <Tooltip label="Remove">
                             <button type="button" className="acm-row-btn acm-row-btn-del" aria-label="Delete" onClick={() => onDel(l.id)}>
-                              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="3 6 5 6 21 6" /><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" /><path d="M10 11v6M14 11v6" /><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" /></svg>
+                              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="3 6 5 6 21 6" /><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" /><path d="M10 11v6M14 11v6" /></svg>
                             </button>
                           </Tooltip>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
     </div>
   );
@@ -2403,7 +2395,42 @@ type SegRefUploadEntry = {
   issueDate?: string | null; expiryDate?: string | null;
 };
 
-function SegRefIssueDate({ value }: { value?: string | null }) {
+/* ═════ Stage 2 document tables — prototype sf-doc-table cells ═════ */
+const s2Pad = (n: number) => String(n).padStart(2, '0');
+/* dd/mm/yyyy for an ISO date; anything else is shown as stored. */
+const s2Dmy = (v?: string | null) => {
+  const m = String(v ?? '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : String(v ?? '');
+};
+/* MM/YYYY from an ISO, dd/mm/yyyy or mm/yyyy date — null when the value is not a date. */
+const s2MonthYear = (v?: string | null): string | null => {
+  const t = String(v ?? '').trim();
+  let m = t.match(/^(\d{4})-(\d{2})(?:-\d{2})?/);
+  if (m) return `${m[2]}/${m[1]}`;
+  m = t.match(/^\d{1,2}[/-](\d{1,2})[/-](\d{4})$/);
+  if (m) return `${m[1].padStart(2, '0')}/${m[2]}`;
+  m = t.match(/^(\d{1,2})[/-](\d{4})$/);
+  if (m) return `${m[1].padStart(2, '0')}/${m[2]}`;
+  return null;
+};
+const S2_I = {
+  up:    <><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></>,
+  dl:    <><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></>,
+  eye:   <><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></>,
+  re:    <><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></>,
+  edit:  <><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z"/></>,
+  del:   <><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></>,
+  doc:   <><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></>,
+  cal:   <><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></>,
+  check: <polyline points="20 6 9 17 4 12"/>,
+  x:     <><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></>,
+  info:  <><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></>,
+  search:<><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></>,
+};
+const s2Ic = (d: React.ReactNode, w = 14, sw = 2.2) => <svg width={w} height={w} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round">{d}</svg>;
+
+/* Issuing date — dd/mm/yyyy, or the prototype's "—". */
+function S2IssueDate({ value }: { value?: string | null }) {
   return value
     ? <span className="acm-issue-date">{value}</span>
     : <span className="acm-expiry-na">N/A</span>;
@@ -2461,18 +2488,14 @@ function SegmentRefRowActions({ refKey, docName, docCode, authority, expiry, cat
   const popup = uploadOpen ? (
     <VaultUploadPopup
       doc={{
-        id: 0,
         name: docName,
-        reference: docCode,
-        doc_code: docCode,
+        code: docCode,
         authority: authority ?? null,
         expiry: expiry ?? null,
         attachment: uploaded?.name ?? null,
         attachment_url: uploaded?.url ?? null,
-        status: (uploaded ? 'Verified' : 'Pending') as VaultStatus,
       }}
       category={category}
-      busy={false}
       onClose={() => setUploadOpen(false)}
       onSubmit={(f, opts) => { if (onPick(f, opts)) setUploadOpen(false); }}
     />
@@ -2507,13 +2530,13 @@ function SegmentRefRowActions({ refKey, docName, docCode, authority, expiry, cat
         <button type="button" className="acm-doc-action acm-doc-action-upload" aria-label="Re-upload" onClick={() => setUploadOpen(true)}>
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
         </button>
-      </Tooltip>
+      )}
     </div>
   );
 }
 
-function Stage2KYC({ sub, setSub, page, setPage, search, setSearch,  docs, owners, loading,  segmentDocs, segmentRefUploads, setSegmentRefUploads, persistSegmentRefUpload,  onEditDoc, onDeleteDoc, onEditOwner, onDeleteOwner }:
-  { sub: KycSubTab; setSub: (s: KycSubTab) => void;
+function Stage2KYC({ tabs, sub, setSub, page, setPage, search, setSearch,  docs, owners, loading,  segmentDocs, segmentRefUploads, setSegmentRefUploads, persistSegmentRefUpload,  onEditDoc, onDeleteDoc, onEditOwner, onDeleteOwner }:
+  { tabs: KycSubTab[]; sub: DocSubTab; setSub: (s: KycSubTab) => void;
     page: Record<KycSubTab, number>; setPage: (s: KycSubTab, p: number) => void;
     search: string; setSearch: (s: string) => void;
     onAdd: (s: KycSubTab) => void;
@@ -2751,19 +2774,9 @@ function Stage2KYC({ sub, setSub, page, setPage, search, setSearch,  docs, owner
                 </tr></thead>
                 <tbody>
                   {totalRows === 0 ? (
-                    <tr className="acm-empty-row"><td colSpan={9}>{q ? 'No documents match your search.' : 'No documents in this bucket yet.'}</td></tr>
+                    <tr className="acm-empty-row"><td colSpan={8}>{q ? 'No documents match your search.' : 'No documents in this bucket yet.'}</td></tr>
                   ) : docSlice.map((d, i) => {
                     const sr = start + i + 1;
-                    const code = codeFor(kind.toUpperCase(), sr);
-                    const fmtMonthYear = (s?: string | null) =>
-                      s ? (() => { const [y, m] = s.split('-'); return `${m}/${y}`; })() : 'N/A';
-                    const expLabel = fmtMonthYear(d.expiry_date);
-                    const issLabel = fmtMonthYear(d.issue_date);
-                    const todayStr = new Date().toISOString().slice(0, 10);
-                    const expClass = !d.expiry_date ? 'acm-expiry-na'
-                      : d.expiry_date < todayStr ? 'acm-expiry-past'
-                      : 'acm-expiry-future';
-                    const issClass = d.issue_date ? 'acm-issue-date' : 'acm-expiry-na';
                     return (
                       <tr key={d.id}>
                         <td><span className="dt-serial">{sr}</span></td>
@@ -2795,15 +2808,18 @@ function Stage2KYC({ sub, setSub, page, setPage, search, setSearch,  docs, owner
               </table>
             )}
           </div>
-          <div className="acm-doc-pag-wrap">
-            <WorklistPager
-              total={totalRows}
-              page={curPage}
-              pageSize={rpp}
-              onPage={(p) => setPage(sub, p)}
-              onPageSize={(n) => { setRpp(n); setPage(sub, 1); }}
-            />
-          </div>
+          {totalRows > KYC_PER_PAGE && (
+            <div className="acm-doc-pag-wrap">
+              <WorklistPager
+                className="wl-teal"
+                total={totalRows}
+                page={curPage}
+                pageSize={rpp}
+                onPage={(p) => setPage(sub, p)}
+                onPageSize={(n) => { setRpp(n); setPage(sub, 1); }}
+              />
+            </div>
+          )}
         </div>
       </div>
     </div>
@@ -2994,8 +3010,8 @@ type NewDoc = {
   expiryDate: string;
   attachment: File | null;
 };
-function DocumentSubModal({ sub, masters, customerId, editing, onClose, onSaved, onDocTypeAdded }:
-  { sub: KycSubTab; masters: MasterLists; customerId: number | null;
+function DocumentSubModal({ sub, masters, customerId, editing, onClose, onSaved, onDocTypeAdded, base = '/customers' }:
+  { sub: KycSubTab; masters: MasterLists; customerId: number | null; base?: string;
     editing?: { id: number; name: string; license_number?: string | null; issuing_authority?: string | null; issue_date?: string | null; expiry_date?: string | null; attachment_name?: string | null; attachment_url?: string | null; attachment_path?: string | null } | null;
     onClose: () => void;
     onSaved: (row: any) => void;
@@ -3077,8 +3093,8 @@ function DocumentSubModal({ sub, masters, customerId, editing, onClose, onSaved,
     setSaving(true);
     try {
       const url = editing
-        ? `/customers/${customerId}/documents/${editing.id}`
-        : `/customers/${customerId}/documents`;
+        ? `${base}/${customerId}/documents/${editing.id}`
+        : `${base}/${customerId}/documents`;
       const { data } = await api.post(url, fd, {
         headers: { 'Content-Type': 'multipart/form-data' },
       });
@@ -3359,8 +3375,8 @@ type NewOwnerDD = {
   addressProof:  File | null;
   photograph:    File | null;
 };
-function OwnerDDSubModal({ masters, customerId, editing, onClose, onSaved }:
-  { masters: MasterLists; customerId: number | null;
+function OwnerDDSubModal({ masters, customerId, editing, onClose, onSaved, base = '/customers' }:
+  { masters: MasterLists; customerId: number | null; base?: string;
     editing?: { id: number; owner_name: string; designation?: string | null; official_email?: string | null; phone_number?: string | null; id_proof_path?: string | null; id_proof_url?: string | null; id_proof_name?: string | null; address_proof_path?: string | null; address_proof_url?: string | null; address_proof_name?: string | null; photograph_path?: string | null; photograph_url?: string | null; photograph_name?: string | null } | null;
     onClose: () => void;
     onSaved: (row: any) => void }) {
@@ -3424,8 +3440,8 @@ function OwnerDDSubModal({ masters, customerId, editing, onClose, onSaved }:
     setSaving(true);
     try {
       const url = editing
-        ? `/customers/${customerId}/owners/${editing.id}`
-        : `/customers/${customerId}/owners`;
+        ? `${base}/${customerId}/owners/${editing.id}`
+        : `${base}/${customerId}/owners`;
       const { data } = await api.post(url, fd, {
         headers: { 'Content-Type': 'multipart/form-data' },
       });
@@ -3554,16 +3570,20 @@ function LocationSubModal({ editing, masters, disallowedTypes, existingEmails = 
   { editing: LocationRow | null; masters: MasterLists; disallowedTypes?: string[];
     existingEmails?: string[];
     existingPhones?: string[];
-    primaryCountry?: string;
+    origin: Origin;
+    countryLocked?: boolean;
+    onCountryLocked?: () => void;
+    customerName: string;
     onClose: () => void; onSave: (rec: Omit<LocationRow, 'id'>) => void }) {
-  const primaryDomestic = isDomesticCountry(primaryCountry);
-  const primarySet = !!(primaryCountry ?? '').trim();
+  const toast = useToast();
+  const domestic = origin === 'domestic';
   const initialType = editing
     ? editing.type
     : (disallowedTypes?.includes(DEFAULT_ADDRESS_TYPE) ? '' : DEFAULT_ADDRESS_TYPE);
   const [d, setD] = useState<Omit<LocationRow, 'id'>>(() => editing ? { ...editing } : {
-    type: initialType, line: '', country: primaryDomestic ? 'India' : '', state: '', city: '', pin: '',
+    type: initialType, line: '', country: domestic ? DOMESTIC_COUNTRY : '', state: '', city: '', pin: '',
     cpName: '', cpDesignation: '', cpContact: '', cpEmail: '', cpWhatsapp: 'yes' as 'yes' | 'no' | '',
+    cardName: '', cardUrl: '',
   });
   const availableAddressTypes = useMemo(() => {
     if (!disallowedTypes || disallowedTypes.length === 0) return masters.addressTypes;
@@ -3576,7 +3596,7 @@ function LocationSubModal({ editing, masters, disallowedTypes, existingEmails = 
         if (!dd.type) return 'Select address type';
         return null;
       case 'line':
-        if (!dd.line.trim()) return 'Address is required';
+        if (!dd.line.trim()) return 'Enter address';
         if (dd.line.trim().length < 4) return 'Address must be at least 4 characters';
         if (dd.line.trim().length > 75) return 'Address must be 75 characters or fewer';
         if (!/[A-Za-z]/.test(dd.line)) return 'Address must contain at least one letter';
@@ -3588,11 +3608,11 @@ function LocationSubModal({ editing, masters, disallowedTypes, existingEmails = 
         if (!dd.state) {
           return countryHasStates(masters, dd.country)
             ? 'Select state'
-            : 'No states exist for this country yet — add them under Master → States first';
+            : 'No states found for this country';
         }
         return null;
       case 'city':
-        if (!dd.city.trim()) return 'City is required';
+        if (!dd.city.trim()) return 'Enter city';
         if (dd.city.trim().length > 30) return 'City must be 30 characters or fewer';
         if (!/^[A-Za-z][A-Za-z .'\-]*$/.test(dd.city.trim()))
           return 'City can contain only letters, spaces, dots, hyphens and apostrophes';
@@ -3600,26 +3620,26 @@ function LocationSubModal({ editing, masters, disallowedTypes, existingEmails = 
       case 'pin':
         return pinError(dd.pin, dd.country) ?? null;
       case 'cpName':
-        if (!dd.cpName.trim()) return 'Contact name required';
+        if (!dd.cpName.trim()) return 'Enter contact person name';
+        if (dd.cpName.trim().length > 60) return 'Name must be 60 characters or fewer';
+        if (!/^[A-Za-z][A-Za-z .'\-]*$/.test(dd.cpName.trim()))
+          return 'Name can contain only letters, spaces, dots, hyphens and apostrophes';
         return null;
       case 'cpDesignation':
-        if (!dd.cpDesignation.trim()) return 'Designation required';
+        if (!dd.cpDesignation.trim()) return 'Enter designation';
         return null;
       case 'cpContact':
-        if (!dd.cpContact.trim()) return 'Phone required';
+        if (!dd.cpContact.trim()) return 'Enter contact no';
         if (isDomesticCountry(dd.country)) { if (!/^\d{10}$/.test(dd.cpContact)) return 'Enter a valid 10-digit mobile number'; }
-        else if (!/^\+?[0-9\s-]{7,15}$/.test(dd.cpContact)) return 'Phone must be 7–15 digits';
+        else if (!/^\+?[0-9\s-]{7,15}$/.test(dd.cpContact)) return 'Enter a valid contact no (7–15 digits)';
         if (existingPhones.includes(dd.cpContact.trim()))
           return 'This phone number is already used by another address on this customer';
         return null;
       case 'cpEmail':
-        if (!dd.cpEmail.trim()) return 'Email required';
-        if (!/^[A-Za-z0-9._%+-]+@[A-Za-z0-9][A-Za-z0-9.-]*\.[A-Za-z]{2,}$/.test(dd.cpEmail)) return 'Enter a valid email';
+        if (!dd.cpEmail.trim()) return 'Enter email id';
+        if (!/^[A-Za-z0-9._%+-]+@[A-Za-z0-9][A-Za-z0-9.-]*\.[A-Za-z]{2,}$/.test(dd.cpEmail)) return 'Enter a valid email id';
         if (existingEmails.includes(dd.cpEmail.trim().toLowerCase()))
           return 'This email is already used by another address on this customer';
-        return null;
-      case 'cpWhatsapp':
-        if (!dd.cpWhatsapp) return 'Select WhatsApp preference';
         return null;
     }
     return null;
@@ -3635,115 +3655,56 @@ function LocationSubModal({ editing, masters, disallowedTypes, existingEmails = 
       return next;
     });
   };
-  useEffect(() => {
-    const phone = (d.cpContact || '').trim();
-    const email = (d.cpEmail   || '').trim().toLowerCase();
-    setErrs(prev => {
-      const next = { ...prev };
-      if (phone && existingPhones.includes(phone)) {
-        next.cpContact = 'This phone number is already used by another address on this customer';
-      } else if (next.cpContact === 'This phone number is already used by another address on this customer') {
-        delete next.cpContact;
-      }
-      if (email && existingEmails.includes(email)) {
-        next.cpEmail = 'This email is already used by another address on this customer';
-      } else if (next.cpEmail === 'This email is already used by another address on this customer') {
-        delete next.cpEmail;
-      }
-      return next;
-    });
-  }, [d.cpContact, d.cpEmail, existingPhones, existingEmails]);
   const selectedCountry = masters.countries.find(c => c.name === d.country);
   const states = selectedCountry
     ? masters.states.filter(s => s.country_id === selectedCountry.id)
     : [];
   const locHasStates = countryHasStates(masters, d.country);
+  const countryOpts = domestic
+    ? [{ value: DOMESTIC_COUNTRY, label: DOMESTIC_COUNTRY }]
+    : optsWith(masters.countries.filter(c => c.name !== DOMESTIC_COUNTRY), d.country);
+  const pickCard = (f: File) => {
+    const ext = (f.name.split('.').pop() || '').toLowerCase();
+    if (!CARD_EXTS.includes(ext)) { toast.error('Unsupported file', 'Business card must be a PDF, JPG, PNG or WEBP file.'); return; }
+    if (f.size > CARD_MAX_MB * 1024 * 1024) { toast.error('File too large', `Business card must not exceed ${CARD_MAX_MB} MB.`); return; }
+    if (d.cardUrl && d.cardUrl.startsWith('blob:')) { try { URL.revokeObjectURL(d.cardUrl); } catch {} }
+    setD(prev => ({ ...prev, cardName: f.name, cardUrl: URL.createObjectURL(f) }));
+  };
   const submit = () => {
     const next: Record<string, string> = {};
-    const keys = ['type','line','country','state','city','pin','cpName','cpDesignation','cpContact','cpEmail','cpWhatsapp'];
+    const keys = ['type','line','country','state','city','pin','cpName','cpDesignation','cpContact','cpEmail'];
     for (const k of keys) {
       const msg = locFieldRule(k, d);
       if (msg) next[k] = msg;
     }
     setErrs(next);
-    if (Object.keys(next).length === 0) { onSave(d); return; }
+    if (Object.keys(next).length === 0) { onSave({ ...d, cpWhatsapp: d.cpWhatsapp || 'no' }); return; }
   };
   return (
-    <div className="acm-sub-modal">
-      <div className="acm-sub-card acm-doc-sub-card">
-        <div className="acm-sub-header acm-doc-sub-header">
-          <div className="acm-sub-title acm-doc-sub-title">{editing ? 'Edit' : 'Add New'} Location &amp; Contact</div>
+    <div className="acm-sub-modal acm-cua-ov" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="acm-sub-card acm-doc-sub-card acm-cua-card" role="dialog" aria-modal="true">
+        <div className="acm-pop-hd">
+          <div className="acm-pop-hd__ico">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="22" y1="11" x2="16" y2="11"/></svg>
+          </div>
+          <div className="acm-pop-hd__mid">
+            <div className="acm-pop-hd__t">{editing ? 'Edit' : 'Add'} Address &amp; Contact Person</div>
+            <div className="acm-pop-hd__s">{editing ? 'Update this address and point of contact' : 'Add an address and point of contact'} for {customerName}</div>
+          </div>
           <Tooltip label="Close">
             <button type="button" className="acm-sub-close" onClick={onClose} aria-label="Close">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
             </button>
           </Tooltip>
         </div>
-        <div className="acm-sub-body">
-          <div className="acm-row acm-row-2">
-            <Field label="Address Type" required error={errs.type}>
-              <MasterSelect value={d.type} options={optsWith(availableAddressTypes, d.type)} placeholder="Select address type" invalid={!!errs.type} onChange={v => set('type', v)} />
-            </Field>
-            <Field label="Address" required error={errs.line}><input className={`avm-input${errs.line ? ' acm-input-error' : ''}`} value={d.line} onChange={e => set('line', e.target.value)} placeholder="Enter complete address" maxLength={75} /></Field>
-          </div>
-          <div className="acm-row acm-row-4">
-            <Field label="Country" required error={errs.country}>
-              <MasterSelect
-                value={d.country}
-                options={
-                  primaryDomestic
-                    ? masters.countries.filter(c => c.name === 'India').map(c => ({ value: c.name, label: c.name }))
-                    : primarySet
-                      ? optsWith(masters.countries.filter(c => c.name !== 'India'), d.country)
-                      : optsWith(masters.countries, d.country)
-                }
-                disabled={primaryDomestic}
-                placeholder={primaryDomestic ? 'India' : 'Select country'}
-                invalid={!!errs.country}
-                onChange={v => {
-                  const nextTel = isDomesticCountry(v) ? (d.cpContact || '').replace(/\D/g, '').slice(0, 10) : d.cpContact;
-                  const nd = { ...d, country: v, state: '', cpContact: nextTel } as typeof d;
-                  setD(nd);
-                  setErrs(prev => {
-                    const next = { ...prev };
-                    const c = locFieldRule('country', nd); if (c) next.country = c; else delete next.country;
-                    const s = locFieldRule('state', nd);   if (s) next.state = s; else delete next.state;
-                    return next;
-                  });
-                }} />
-            </Field>
-            <Field label="State" required error={errs.state}>
-              <MasterSelect
-                value={d.state}
-                options={(() => {
-                  const base = states.map(s => ({ value: s.name, label: s.name }));
-                  if (d.state && !base.some(o => o.value === d.state)) return [{ value: d.state, label: d.state }, ...base];
-                  return base;
-                })()}
-                placeholder={!d.country ? 'Select country first' : locHasStates ? 'Select state' : 'Add states in Master → States'}
-                disabled={!d.country || !locHasStates}
-                invalid={!!errs.state}
-                onChange={v => set('state', v)}
-              />
-            </Field>
-            <Field label="City" required error={errs.city}><input className={`avm-input${errs.city ? ' acm-input-error' : ''}`} value={d.city} onChange={e => set('city', e.target.value)} placeholder="Enter City" /></Field>
-            <Field label={pinLabel(d.country)} required error={errs.pin}><input className={`avm-input${errs.pin ? ' acm-input-error' : ''}`} value={d.pin} onChange={e => set('pin', pinSanitize(e.target.value, d.country))} inputMode={isDomesticCountry(d.country) ? 'numeric' : 'text'} maxLength={pinMaxLen(d.country)} placeholder={pinPlaceholder(d.country)} /></Field>
-          </div>
-          <div className="acm-row acm-row-4">
-            <Field label="Contact Person Name" required error={errs.cpName}><input className={`avm-input${errs.cpName ? ' acm-input-error' : ''}`} value={d.cpName} onChange={e => set('cpName', e.target.value)} placeholder="Full name" /></Field>
-            <Field label="Designation" required error={errs.cpDesignation}>
-              <input
-                className={`avm-input ${errs.cpDesignation ? 'acm-input-error' : ''}`}
-                placeholder="e.g. Sales Manager"
-                value={d.cpDesignation}
-                onChange={e => set('cpDesignation', e.target.value)}
-                maxLength={60}
-              />
-            </Field>
-            <Field label="Contact No" required error={errs.cpContact}>{isDomesticCountry(d.country) ? (
-              <div className="avm-phone-in">
-                <span className="avm-phone-cc">+91</span>
-                <input className="avm-input avm-phone-field" type="tel" inputMode="numeric" maxLength={10} value={d.cpContact} onChange={e => set('cpContact', e.target.value.replace(/\D/g, '').slice(0, 10))} placeholder="10-digit mobile" />
+        <div className="acm-sub-body acm-pop-bd">
+          <SubSection icon={IC_PIN} title="ADDRESS DETAILS" sub="Address type, complete address and location">
+            <div className="acm-g4">
+              <Field label="Address Type" required error={errs.type}>
+                <MasterSelect value={d.type} options={optsWith(availableAddressTypes, d.type)} placeholder="Select address type" invalid={!!errs.type} onChange={v => set('type', v)} />
+              </Field>
+              <div className="acm-s3">
+                <Field label="Address" required error={errs.line}><input className={`avm-input${errs.line ? ' acm-input-error' : ''}`} value={d.line} onChange={e => set('line', e.target.value)} placeholder="Enter complete address" maxLength={75} /></Field>
               </div>
             ) : (
               <input className={`avm-input${errs.cpContact ? ' acm-input-error' : ''}`} type="tel" value={d.cpContact} onChange={e => set('cpContact', e.target.value)} placeholder="7–15 digit mobile" />
@@ -3756,12 +3717,18 @@ function LocationSubModal({ editing, masters, disallowedTypes, existingEmails = 
                 <label className={`acm-radio-pill ${d.cpWhatsapp === 'yes' ? 'is-active' : ''}`}><input type="radio" name="locWa" value="yes" checked={d.cpWhatsapp === 'yes'} onChange={() => set('cpWhatsapp', 'yes')} /> Yes</label>
                 <label className={`acm-radio-pill ${d.cpWhatsapp === 'no' ? 'is-active' : ''}`}><input type="radio" name="locWa" value="no" checked={d.cpWhatsapp === 'no'} onChange={() => set('cpWhatsapp', 'no')} /> No</label>
               </div>
-            </Field>
-          </div>
+            </div>
+          </SubSection>
         </div>
-        <div className="acm-sub-footer acm-doc-sub-footer">
-          <button type="button" className="acm-btn-mini-cancel" onClick={onClose}>Cancel</button>
-          <button type="button" className="acm-btn-save acm-doc-save" onClick={submit}>{editing ? 'Update' : 'Save'}</button>
+        <div className="acm-pop-ft">
+          <span className="acm-pop-ft__note">{IC_INFO}Fields marked * are required</span>
+          <div className="acm-pop-ft__b">
+            <button type="button" className="acm-btn-mini-cancel" onClick={onClose}>Cancel</button>
+            <button type="button" className="acm-btn-save acm-doc-save" onClick={submit}>
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6"><polyline points="20 6 9 17 4 12"/></svg>
+              {editing ? 'Update' : 'Save'}
+            </button>
+          </div>
         </div>
       </div>
     </div>
@@ -3819,7 +3786,7 @@ function HistoryStage1({ form, locations, customerId, segments = [] }: { form: a
 function Field({ label, required, children, error, fieldKey }: { label: string; required?: boolean; children: React.ReactNode; error?: string; fieldKey?: string }) {
   return (
     <div className={`acm-field avm-field avm-master-select${error ? ' has-error' : ''}`} data-field={fieldKey}>
-      <span className="avm-field-label">{label}{required && <span className="avm-req">*</span>}</span>
+      <span className="avm-field-label">{label}{tag}{required && <span className="avm-req">*</span>}</span>
       {children}
       {error && <span className="avm-field-error" title={error}><i className="ri-error-warning-line" /> {error}</span>}
     </div>
@@ -3881,15 +3848,15 @@ const SCOPED_CSS = `
 }
 .acm-save-lock-spinner {
   width: 40px; height: 40px; border-radius: 50%;
-  border: 3.5px solid rgba(124, 58, 237, 0.22);
-  border-top-color: #7c3aed;
+  border: 3.5px solid rgba(8,145,178, 0.22);
+  border-top-color: #0891b2;
   animation: acmSpin .7s linear infinite;
 }
-.acm-save-lock-text { font-size: 13px; font-weight: 700; color: #6d28d9; letter-spacing: .2px; }
+.acm-save-lock-text { font-size: 13px; font-weight: 700; color: #0e7490; letter-spacing: .2px; }
 @keyframes acmSpin { to { transform: rotate(360deg); } }
 [data-bs-theme="dark"] .acm-save-lock { background: rgba(11, 18, 32, 0.66); }
-[data-bs-theme="dark"] .acm-save-lock-spinner { border-color: rgba(167, 139, 250, 0.22); border-top-color: #a78bfa; }
-[data-bs-theme="dark"] .acm-save-lock-text { color: #c4b5fd; }
+[data-bs-theme="dark"] .acm-save-lock-spinner { border-color: rgba(34,211,238, 0.22); border-top-color: #22d3ee; }
+[data-bs-theme="dark"] .acm-save-lock-text { color: #67e8f9; }
 
 .acm-close {
   width: 40px; height: 40px; border-radius: 10px;
@@ -3911,16 +3878,16 @@ const SCOPED_CSS = `
 @media (prefers-reduced-motion: reduce) { .acm-loading-spinner { animation-duration: 2.4s; } }
 @keyframes acmSpin { to { transform: rotate(360deg); } }
 
-.acm-connector-line { width: 100%; height: 2px; background: #ddd6fe; border-radius: 2px; }
-.acm-step-badge { width: 38px; height: 38px; border-radius: 12px; display: flex; align-items: center; justify-content: center; color: #fff; background: linear-gradient(135deg, #c4b5fd, #a78bfa); box-shadow: 0 4px 12px rgba(167,139,250,.4), 0 1px 0 rgba(255,255,255,.4) inset; transition: all .25s; }
-.acm-step-num { position: absolute; right: -4px; bottom: -4px; width: 17px; height: 17px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: #fff; color: #6d28d9; border: 1.5px solid #fff; box-shadow: 0 0 0 1px rgba(167,139,250,.55), 0 1px 3px rgba(76,29,149,.28); font-size: 9.5px; font-weight: 800; line-height: 1; }
-.acm-step-title { font-size: 13.5px; font-weight: 600; color: #1e1b4b; letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.acm-step-sub { font-size: 11px; font-weight: 500; color: #7c3aed; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.acm-connector-line { width: 100%; height: 2px; background: #bfeaf2; border-radius: 2px; }
+.acm-step-badge { width: 38px; height: 38px; border-radius: 12px; display: flex; align-items: center; justify-content: center; color: #fff; background: linear-gradient(135deg, #67e8f9, #22d3ee); box-shadow: 0 4px 12px rgba(34,211,238,.4), 0 1px 0 rgba(255,255,255,.4) inset; transition: all .25s; }
+.acm-step-num { position: absolute; right: -4px; bottom: -4px; width: 17px; height: 17px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: #fff; color: #0e7490; border: 1.5px solid #fff; box-shadow: 0 0 0 1px rgba(34,211,238,.55), 0 1px 3px rgba(29,129,149,.28); font-size: 9.5px; font-weight: 800; line-height: 1; }
+.acm-step-title { font-size: 13.5px; font-weight: 600; color: #0f2b3d; letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.acm-step-sub { font-size: 11px; font-weight: 500; color: #0891b2; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .acm-step-pill { flex-shrink: 0; padding: 4px 11px; border-radius: 99px; font-size: 9.5px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: #fff; }
-.acm-step-pill-active { background: linear-gradient(135deg, #8b5cf6, #7c3aed); box-shadow: 0 3px 8px rgba(124,58,237,.4); }
+.acm-step-pill-active { background: linear-gradient(135deg, #06b6d4, #0891b2); box-shadow: 0 3px 8px rgba(8,145,178,.4); }
 .acm-step-pill-done { background: linear-gradient(135deg, #22c55e, #16a34a); box-shadow: 0 3px 8px rgba(22,163,74,.35); }
-.acm-step-active { border-color: #a78bfa; background: linear-gradient(135deg, #f6f2ff, #ece4fb); box-shadow: 0 10px 26px rgba(124,58,237,.2), 0 0 0 1px rgba(167,139,250,.3), 0 1px 0 rgba(255,255,255,.8) inset; }
-.acm-step-active .acm-step-badge { background: linear-gradient(135deg, #8b5cf6, #7c3aed, #5b21b6); box-shadow: 0 6px 16px rgba(124,58,237,.55), 0 1px 0 rgba(255,255,255,.4) inset; }
+.acm-step-active { border-color: #22d3ee; background: linear-gradient(135deg, #f2fdff, #e4f7fb); box-shadow: 0 10px 26px rgba(8,145,178,.2), 0 0 0 1px rgba(34,211,238,.3), 0 1px 0 rgba(255,255,255,.8) inset; }
+.acm-step-active .acm-step-badge { background: linear-gradient(135deg, #06b6d4, #0891b2, #155e75); box-shadow: 0 6px 16px rgba(8,145,178,.55), 0 1px 0 rgba(255,255,255,.4) inset; }
 .acm-step-done { border-color: #86efac; background: linear-gradient(135deg, #f0fdf4, #d6fadf); box-shadow: 0 8px 22px rgba(34,197,94,.18), 0 1px 0 rgba(255,255,255,.7) inset; }
 .acm-step-done .acm-step-badge { background: linear-gradient(135deg, #22c55e, #16a34a); box-shadow: 0 4px 12px rgba(22,163,74,.4); }
 .acm-step-done .acm-step-num { background: linear-gradient(135deg, #16a34a, #15803d); color: #fff; box-shadow: 0 1px 3px rgba(22,163,74,.3); }
@@ -3932,9 +3899,9 @@ const SCOPED_CSS = `
 .acm-step-incomplete .acm-step-title { color: #475569; }
 .acm-step-incomplete .acm-step-sub { color: #94a3b8; }
 
-.acm-tab { background: none; border: none; border-bottom: 2.5px solid transparent; margin-bottom: -1.5px; padding: 8px 14px; font-family: inherit; font-size: 12px; font-weight: 700; color: #8b7bb8; cursor: pointer; white-space: nowrap; transition: color .15s, border-color .15s; }
-.acm-tab:hover, .acm-tab-on { color: #5b21b6; }
-.acm-tab-on { border-bottom-color: #7c3aed; }
+.acm-tab { background: none; border: none; border-bottom: 2.5px solid transparent; margin-bottom: -1.5px; padding: 8px 14px; font-family: inherit; font-size: 12px; font-weight: 700; color: #7baeb8; cursor: pointer; white-space: nowrap; transition: color .15s, border-color .15s; }
+.acm-tab:hover, .acm-tab-on { color: #155e75; }
+.acm-tab-on { border-bottom-color: #0891b2; }
 
 .acm-kyc-stage { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
 .acm-kyc-stage .acm-section-purple { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
@@ -3959,12 +3926,12 @@ const SCOPED_CSS = `
    bottom on the table meeting a second rounded band), and an empty table is one even white
    area with its message in the middle (no short tinted strip over blank white). */
 .acm-kyc-stage .acm-section-body-table .acm-table-wrap { max-height: none; border-bottom: 0; border-radius: 12px 12px 0 0; box-shadow: none; }
-.acm-kyc-stage .acm-doc-pag-wrap .wl-pager { border: 1px solid #ece4fb; border-top: 2px solid #ddd6fe; border-radius: 0 0 12px 12px; }
+.acm-kyc-stage .acm-doc-pag-wrap .wl-pager { border: 1px solid #e4f7fb; border-top: 2px solid #bfeaf2; border-radius: 0 0 12px 12px; }
 .acm-kyc-stage .acm-table-wrap:has(.acm-empty-row) > .acm-table { height: 100%; }
 .acm-kyc-stage .acm-table-wrap:has(.acm-empty-row) thead tr { height: 42px; }
 .acm-kyc-stage .acm-empty-row td { background: #fff; vertical-align: middle; }
-[data-bs-theme="dark"] .acm-kyc-stage .acm-section-body-table .acm-table-wrap { border-color: rgba(167,139,250,0.18); }
-[data-bs-theme="dark"] .acm-kyc-stage .acm-doc-pag-wrap .wl-pager { border-color: rgba(167,139,250,0.18); border-top-color: rgba(167,139,250,0.30); }
+[data-bs-theme="dark"] .acm-kyc-stage .acm-section-body-table .acm-table-wrap { border-color: rgba(34,211,238,0.18); }
+[data-bs-theme="dark"] .acm-kyc-stage .acm-doc-pag-wrap .wl-pager { border-color: rgba(34,211,238,0.18); border-top-color: rgba(34,211,238,0.30); }
 /* KYC step: only an 8px gap between the card and the footer. */
 .acm-body:has(.acm-kyc-stage) { padding-bottom: 8px !important; }
 /* KYC table = the Customers list table: the header band runs edge to edge inside the card
@@ -3974,9 +3941,9 @@ const SCOPED_CSS = `
   border: 0 !important; border-radius: 0 !important; box-shadow: none !important; background: transparent;
 }
 .acm-kyc-stage .acm-doc-pag-wrap .wl-pager.wl-pager {
-  border: 0 !important; border-top: 1px solid #ece4fb !important; border-radius: 0 !important;
+  border: 0 !important; border-top: 1px solid #e4f7fb !important; border-radius: 0 !important;
 }
-[data-bs-theme="dark"] .acm-kyc-stage .acm-doc-pag-wrap .wl-pager.wl-pager { border-top-color: rgba(167,139,250,0.18) !important; }
+[data-bs-theme="dark"] .acm-kyc-stage .acm-doc-pag-wrap .wl-pager.wl-pager { border-top-color: rgba(34,211,238,0.18) !important; }
 /* The card's purple left line sits above the sticky table header (z 5), so the header
    band no longer cuts it; 8px between the search bar and the table header. */
 .acm-kyc-stage .acm-section-purple::before { z-index: 6; }
@@ -3986,22 +3953,22 @@ const SCOPED_CSS = `
 .acm-gst-card .acm-close:disabled { opacity: .45; cursor: not-allowed; }
 /* GST Last Filing Date picker in the popup's violet (the shared picker is teal). */
 .acm-gst-form .master-datepicker-toggle.open,
-.acm-gst-form .master-datepicker-toggle:focus { border-color: #7c3aed !important; box-shadow: 0 0 0 3px rgba(124,58,237,.15) !important; }
-.acm-gst-form .master-datepicker-icon { color: #7c3aed !important; }
-.master-datepicker-popup.acm-gst-cal .master-datepicker-nav:hover { background: rgba(124,58,237,.10); color: #7c3aed; border-color: rgba(124,58,237,.3); }
-.master-datepicker-popup.acm-gst-cal .master-datepicker-title-btn.is-clickable { background: rgba(124,58,237,.08); border-color: rgba(124,58,237,.18); color: #7c3aed; }
-.master-datepicker-popup.acm-gst-cal .master-datepicker-title-btn.is-clickable:hover { background: rgba(124,58,237,.18); border-color: rgba(124,58,237,.40); color: #6d28d9; }
+.acm-gst-form .master-datepicker-toggle:focus { border-color: #0891b2 !important; box-shadow: 0 0 0 3px rgba(8,145,178,.15) !important; }
+.acm-gst-form .master-datepicker-icon { color: #0891b2 !important; }
+.master-datepicker-popup.acm-gst-cal .master-datepicker-nav:hover { background: rgba(8,145,178,.10); color: #0891b2; border-color: rgba(8,145,178,.3); }
+.master-datepicker-popup.acm-gst-cal .master-datepicker-title-btn.is-clickable { background: rgba(8,145,178,.08); border-color: rgba(8,145,178,.18); color: #0891b2; }
+.master-datepicker-popup.acm-gst-cal .master-datepicker-title-btn.is-clickable:hover { background: rgba(8,145,178,.18); border-color: rgba(8,145,178,.40); color: #0e7490; }
 .master-datepicker-popup.acm-gst-cal .master-datepicker-day:hover:not(:disabled):not(.is-selected),
-.master-datepicker-popup.acm-gst-cal .master-datepicker-cell:hover:not(.is-selected) { background: rgba(124,58,237,.10); color: #7c3aed; }
+.master-datepicker-popup.acm-gst-cal .master-datepicker-cell:hover:not(.is-selected) { background: rgba(8,145,178,.10); color: #0891b2; }
 .master-datepicker-popup.acm-gst-cal .master-datepicker-day.is-today,
-.master-datepicker-popup.acm-gst-cal .master-datepicker-cell.is-today { background: rgba(124,58,237,.12); color: #7c3aed; }
+.master-datepicker-popup.acm-gst-cal .master-datepicker-cell.is-today { background: rgba(8,145,178,.12); color: #0891b2; }
 .master-datepicker-popup.acm-gst-cal .master-datepicker-day.is-selected,
-.master-datepicker-popup.acm-gst-cal .master-datepicker-cell.is-selected { background: linear-gradient(135deg, #8b5cf6, #7c3aed); color: #fff; box-shadow: 0 3px 8px rgba(124,58,237,.30); }
-.master-datepicker-popup.acm-gst-cal .master-datepicker-footer .today-btn { color: #7c3aed; }
-[data-bs-theme="dark"] .master-datepicker-popup.acm-gst-cal .master-datepicker-title-btn.is-clickable { background: rgba(167,139,250,.18); border-color: rgba(167,139,250,.35); color: #c4b5fd; }
+.master-datepicker-popup.acm-gst-cal .master-datepicker-cell.is-selected { background: linear-gradient(135deg, #06b6d4, #0891b2); color: #fff; box-shadow: 0 3px 8px rgba(8,145,178,.30); }
+.master-datepicker-popup.acm-gst-cal .master-datepicker-footer .today-btn { color: #0891b2; }
+[data-bs-theme="dark"] .master-datepicker-popup.acm-gst-cal .master-datepicker-title-btn.is-clickable { background: rgba(34,211,238,.18); border-color: rgba(34,211,238,.35); color: #67e8f9; }
 [data-bs-theme="dark"] .master-datepicker-popup.acm-gst-cal .master-datepicker-day.is-today,
-[data-bs-theme="dark"] .master-datepicker-popup.acm-gst-cal .master-datepicker-cell.is-today { color: #c4b5fd; }
-[data-bs-theme="dark"] .master-datepicker-popup.acm-gst-cal .master-datepicker-footer .today-btn { color: #c4b5fd; }
+[data-bs-theme="dark"] .master-datepicker-popup.acm-gst-cal .master-datepicker-cell.is-today { color: #67e8f9; }
+[data-bs-theme="dark"] .master-datepicker-popup.acm-gst-cal .master-datepicker-footer .today-btn { color: #67e8f9; }
 /* 8px between the Company DD / Owner KYC / Trade Licence tabs and the card below. */
 .acm-kyc-stage .acm-subtabs-row.acm-subtabs-row { margin-bottom: 8px; }
 /* Same 12px on the left and right of the popup content. The 8px scrollbar lives inside the
@@ -4011,12 +3978,12 @@ const SCOPED_CSS = `
 .acm-body { scrollbar-gutter: stable; padding-left: 12px !important; padding-right: 4px !important; }
 .acm-card > .acm-stepper { padding-left: 12px !important; padding-right: 12px !important; }
 .acm-body::-webkit-scrollbar { width: 8px; }
-.acm-body::-webkit-scrollbar-thumb { background: #ddd6fe; border-radius: 99px; }
+.acm-body::-webkit-scrollbar-thumb { background: #bfeaf2; border-radius: 99px; }
 
-.acm-section-icon { width: 25px; height: 25px; border-radius: 8px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; background: #f5f1fe; color: #7c3aed; border: 1px solid #e2d4fa; }
-.acm-section-title { font-size: 11px; font-weight: 600; letter-spacing: .02em; text-transform: uppercase; color: #5b21b6; }
-.acm-section-sub { font-size: 10.5px; color: #a78bfa; font-weight: 500; display: inline-block; margin-left: 8px; }
-.acm-section-sub::before { content: '|'; margin-right: 7px; color: #c4b5fd; font-weight: 600; }
+.acm-section-icon { width: 25px; height: 25px; border-radius: 8px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; background: #f1fcfe; color: #0891b2; border: 1px solid #d4f4fa; }
+.acm-section-title { font-size: 11px; font-weight: 600; letter-spacing: .02em; text-transform: uppercase; color: #155e75; }
+.acm-section-sub { font-size: 10.5px; color: #22d3ee; font-weight: 500; display: inline-block; margin-left: 8px; }
+.acm-section-sub::before { content: '|'; margin-right: 7px; color: #67e8f9; font-weight: 600; }
 .acm-section-body-table { padding: 10px 14px 12px 18px !important; }
 /* International address row has 5 fields (no State Code / GST): 3 on top, 2 halves below, instead of a hole in slot 6. */
 .acm-row-3:has(> :nth-child(5):last-child) { grid-template-columns: repeat(6, 1fr); }
@@ -4061,21 +4028,21 @@ const SCOPED_CSS = `
   cursor: default; padding: 1px 2px; border-radius: 4px;
   transition: background .12s;
 }
-.acm-hs-inline:hover { background: rgba(124,58,237,0.06); }
+.acm-hs-inline:hover { background: rgba(8,145,178,0.06); }
 .acm-hs-inline-lbl {
   color: #64748b; font-size: 11px; font-weight: 500;
   letter-spacing: .01em; white-space: nowrap; flex-shrink: 0;
 }
 .acm-hs-inline-val {
-  color: #6d28d9; font-weight: 600;
+  color: #0e7490; font-weight: 600;
   line-height: 1.4; min-width: 0; flex: 1 1 auto;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .acm-hs-inline-val.is-empty { color: #cbd5e1; font-weight: 500; }
 
-[data-bs-theme="dark"] .acm-hs-inline:hover { background: rgba(167,139,250,0.10); }
+[data-bs-theme="dark"] .acm-hs-inline:hover { background: rgba(34,211,238,0.10); }
 [data-bs-theme="dark"] .acm-hs-inline-lbl { color: #94a3b8; }
-[data-bs-theme="dark"] .acm-hs-inline-val { color: #c4b5fd; }
+[data-bs-theme="dark"] .acm-hs-inline-val { color: #67e8f9; }
 [data-bs-theme="dark"] .acm-hs-inline-val.is-empty { color: #475569; }
 
 @media (max-width: 900px) {
@@ -4083,12 +4050,12 @@ const SCOPED_CSS = `
 }
 
 .acm-footer {
-  padding: 14px 22px; border-top: 1px solid #e9e2f7;
-  background: #f5f2fc;
+  padding: 14px 22px; border-top: 1px solid #e2f4f7;
+  background: #f2fafc;
   display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-shrink: 0;
 }
 .acm-req-note { font-size: 12px; color: #64748b; font-weight: 500; display: inline-flex; align-items: center; gap: 7px; }
-.acm-req-dot { flex-shrink: 0; width: 7px; height: 7px; border-radius: 50%; background: #7c3aed; }
+.acm-req-dot { flex-shrink: 0; width: 7px; height: 7px; border-radius: 50%; background: #0891b2; }
 .acm-req-star { color: #f06548; font-weight: 600; }
 .acm-footer-actions { display: inline-flex; align-items: center; gap: 8px; }
 .acm-btn-prev, .acm-btn-next {
@@ -4096,19 +4063,19 @@ const SCOPED_CSS = `
   cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
   transition: transform .12s, background .15s, box-shadow .15s, border-color .15s;
 }
-.acm-btn-prev { border: 1.5px solid #ddd6fe; background: #fff; color: #7c3aed; }
-.acm-btn-prev:hover { background: #f5f1fe; border-color: #7c3aed; }
-.acm-btn-next { position: relative; overflow: hidden; border: none; color: #fff; background: linear-gradient(135deg, #8b5cf6, #7c3aed, #5b21b6); box-shadow: 0 6px 18px rgba(124,58,237,.5), 0 1px 0 rgba(255,255,255,.2) inset; text-shadow: 0 1px 2px rgba(0,0,0,.18); }
-.acm-btn-next:hover { transform: translateY(-1px); box-shadow: 0 8px 22px rgba(124,58,237,.6), 0 1px 0 rgba(255,255,255,.2) inset; }
+.acm-btn-prev { border: 1.5px solid #bfeaf2; background: #fff; color: #0891b2; }
+.acm-btn-prev:hover { background: #f1fcfe; border-color: #0891b2; }
+.acm-btn-next { position: relative; overflow: hidden; border: none; color: #fff; background: linear-gradient(135deg, #06b6d4, #0891b2, #155e75); box-shadow: 0 6px 18px rgba(8,145,178,.5), 0 1px 0 rgba(255,255,255,.2) inset; text-shadow: 0 1px 2px rgba(0,0,0,.18); }
+.acm-btn-next:hover { transform: translateY(-1px); box-shadow: 0 8px 22px rgba(8,145,178,.6), 0 1px 0 rgba(255,255,255,.2) inset; }
 
 .acm-subtabs-row { display: flex; gap: 8px; margin-bottom: 16px; flex-wrap: wrap; }
 .acm-subtabs-row .dt-tabrail .dt-tab { height: 40px; font-size: 12.5px; }
-.acm-nested-tab { padding: 7px 18px; border-radius: 10px; border: 1.5px solid #c4b5fd; background: #fff; color: #6d28d9; font-family: inherit; font-size: 12px; font-weight: 700; cursor: pointer; transition: all .2s; white-space: nowrap; }
-.acm-nested-tab:hover:not(.is-active) { background: #ede9fe; }
-.acm-nested-tab.is-active { background: linear-gradient(135deg, #7c3aed, #6d28d9); color: #fff; border-color: #7c3aed; box-shadow: 0 3px 10px rgba(109,40,217,.35); }
-[data-bs-theme="dark"] .acm-nested-tab { background: transparent; color: #c4b5fd; border: 1.5px solid rgba(167,139,250,0.40); }
-[data-bs-theme="dark"] .acm-nested-tab:hover:not(.is-active) { background: rgba(167,139,250,0.10); }
-[data-bs-theme="dark"] .acm-nested-tab.is-active { background: linear-gradient(135deg,#6d28d9,#4c1d95); color: #fff; border-color: #7c3aed; }
+.acm-nested-tab { padding: 7px 18px; border-radius: 10px; border: 1.5px solid #67e8f9; background: #fff; color: #0e7490; font-family: inherit; font-size: 12px; font-weight: 700; cursor: pointer; transition: all .2s; white-space: nowrap; }
+.acm-nested-tab:hover:not(.is-active) { background: #cffafe; }
+.acm-nested-tab.is-active { background: linear-gradient(135deg, #0891b2, #0e7490); color: #fff; border-color: #0891b2; box-shadow: 0 3px 10px rgba(40,187,217,.35); }
+[data-bs-theme="dark"] .acm-nested-tab { background: transparent; color: #67e8f9; border: 1.5px solid rgba(34,211,238,0.40); }
+[data-bs-theme="dark"] .acm-nested-tab:hover:not(.is-active) { background: rgba(34,211,238,0.10); }
+[data-bs-theme="dark"] .acm-nested-tab.is-active { background: linear-gradient(135deg,#0e7490,#164e63); color: #fff; border-color: #0891b2; }
 
 /* Full-width search under the card header; the count sits on the header's right
    (same layout as the Consignee / Supplier KYC cards). */
@@ -4116,60 +4083,60 @@ const SCOPED_CSS = `
 .acm-doc-search { position: relative; flex: 1; max-width: none; min-width: 0; }
 .acm-doc-search input {
   width: 100%; height: 38px; padding: 0 34px 0 36px !important;
-  border: 1px solid color-mix(in srgb, #a78bfa 20%, var(--vz-border-color, #e9ebec)) !important; border-radius: 10px !important;
-  background: color-mix(in srgb, #a78bfa 5%, var(--vz-card-bg, #fff)) !important;
+  border: 1px solid color-mix(in srgb, #22d3ee 20%, var(--vz-border-color, #e9ebec)) !important; border-radius: 10px !important;
+  background: color-mix(in srgb, #22d3ee 5%, var(--vz-card-bg, #fff)) !important;
   font-family: inherit; font-size: 13px !important; color: var(--vz-body-color, #495057);
   transition: border-color .18s, box-shadow .18s, background .18s;
 }
 .acm-doc-search input::placeholder { color: #94a3b8; opacity: .45; font-weight: 400; }
-.acm-doc-search input:focus { outline: none; background: var(--vz-card-bg, #fff) !important; border-color: #7c3aed !important; box-shadow: 0 0 0 3px rgba(124,58,237,.15) !important; }
-.acm-doc-search-icon { position: absolute; left: 13px; top: 50%; transform: translateY(-50%); color: #a78bfa; pointer-events: none; }
+.acm-doc-search input:focus { outline: none; background: var(--vz-card-bg, #fff) !important; border-color: #0891b2 !important; box-shadow: 0 0 0 3px rgba(8,145,178,.15) !important; }
+.acm-doc-search-icon { position: absolute; left: 13px; top: 50%; transform: translateY(-50%); color: #22d3ee; pointer-events: none; }
 .acm-doc-count {
   margin-left: auto; flex-shrink: 0;
-  font-size: 11px; font-weight: 700; color: #6d28d9; white-space: nowrap;
-  padding: 5px 12px; border-radius: 999px; background: #f5f1fe; border: 1px solid #e2d4fa;
+  font-size: 11px; font-weight: 700; color: #0e7490; white-space: nowrap;
+  padding: 5px 12px; border-radius: 999px; background: #f1fcfe; border: 1px solid #d4f4fa;
 }
 .acm-table-wrap {
   width: 100%;
   max-width: 100%;
-  border: 1px solid #ece4fb;
+  border: 1px solid #e4f7fb;
   border-radius: 12px;
   background: #fff;
-  box-shadow: 0 2px 8px rgba(124,58,237,.06);
+  box-shadow: 0 2px 8px rgba(8,145,178,.06);
   overflow-x: auto;
   overflow-y: auto;
   max-height: 380px;
   -webkit-overflow-scrolling: touch;
   scrollbar-width: thin;
-  scrollbar-color: #a78bfa #ede9fe;
+  scrollbar-color: #22d3ee #cffafe;
 }
 .acm-table-wrap::-webkit-scrollbar { height: 8px; width: 8px; }
-.acm-table-wrap::-webkit-scrollbar-track { background: #ede9fe; border-radius: 999px; }
-.acm-table-wrap::-webkit-scrollbar-thumb { background: #a78bfa; border-radius: 999px; }
-.acm-table-wrap::-webkit-scrollbar-thumb:hover { background: #7c3aed; }
-.acm-table-wrap::-webkit-scrollbar-corner { background: #ede9fe; }
+.acm-table-wrap::-webkit-scrollbar-track { background: #cffafe; border-radius: 999px; }
+.acm-table-wrap::-webkit-scrollbar-thumb { background: #22d3ee; border-radius: 999px; }
+.acm-table-wrap::-webkit-scrollbar-thumb:hover { background: #0891b2; }
+.acm-table-wrap::-webkit-scrollbar-corner { background: #cffafe; }
 .acm-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 12.5px; min-width: 900px; font-family: var(--font-sans); }
-.acm-table thead tr { background: linear-gradient(180deg, #faf7ff, #f5efff); }
+.acm-table thead tr { background: linear-gradient(180deg, #f0fdff, #e6fbff); }
 .acm-table thead th {
   position: sticky;
   top: 0;
   z-index: 5;
   /* The list pages' header band (DataTable .hr-dt .dt-table thead th), violet. */
-  background: linear-gradient(180deg, #faf9ff, #f1edfd);
-  box-shadow: inset 0 -1.5px 0 #e2d9fb;
+  background: linear-gradient(180deg, #f9feff, #edfafd);
+  box-shadow: inset 0 -1.5px 0 #d9f5fb;
   padding: 10px 16px;
   text-align: left;
   font-size: 9.5px;
   font-weight: 800;
   letter-spacing: .07em;
-  color: color-mix(in srgb, #5b21b6 55%, #64748b);
+  color: color-mix(in srgb, #155e75 55%, #64748b);
   text-transform: uppercase;
-  box-shadow: inset 0 -1.5px 0 0 #e9d5ff;
+  box-shadow: inset 0 -1.5px 0 0 #cdeef4;
   white-space: nowrap;
 }
 .acm-table tbody td {
   padding: 14px 16px;
-  border-bottom: 1px solid #f5f3ff;
+  border-bottom: 1px solid #ecfeff;
   color: #1f2937;
   vertical-align: middle;
   font-size: 11.5px;
@@ -4188,20 +4155,20 @@ const SCOPED_CSS = `
 .master-select-menu.acm-seg-menu .master-select-item { font-family: var(--font-sans); font-weight: 500; }
 .master-select-menu.acm-seg-menu .master-select-item.active { font-weight: 500; }
 .acm-table tbody tr:last-child td { border-bottom: none; }
-.acm-table tbody tr:hover td { background: #faf7ff; }
+.acm-table tbody tr:hover td { background: #f0fdff; }
 .acm-empty-row td { text-align: center; color: #9ca3af; padding: 26px 14px !important; font-size: 11.5px; font-style: italic; background: #fafaff; }
-.acm-empty-row strong { color: #6d28d9; font-style: normal; }
+.acm-empty-row strong { color: #0e7490; font-style: normal; }
 
 .acm-doc-code {
   display: inline-block;
   padding: 4px 10px;
   border-radius: 7px;
-  background: linear-gradient(135deg, #f5f3ff, #ede9fe);
-  color: #5b21b6;
+  background: linear-gradient(135deg, #ecfeff, #cffafe);
+  color: #155e75;
   font-family: ui-monospace, 'JetBrains Mono', monospace;
   font-size: 11.5px;
   font-weight: 700;
-  border: 1px solid #c4b5fd;
+  border: 1px solid #67e8f9;
   letter-spacing: .02em;
   white-space: nowrap;
 }
@@ -4232,8 +4199,8 @@ const SCOPED_CSS = `
 .acm-expiry-soon   { background: linear-gradient(135deg,#fef3c7,#fde68a); color: #92400e; border: 1px solid #fcd34d; }
 
 .acm-row-actions { display: inline-flex; gap: 4px; }
-.acm-row-btn { width: 26px; height: 26px; border-radius: 7px; border: 1px solid #e0d9f7; background: #fff; color: #7c3aed; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; padding: 0; }
-.acm-row-btn:hover { background: #ede9fe; border-color: #c4b5fd; }
+.acm-row-btn { width: 26px; height: 26px; border-radius: 7px; border: 1px solid #d9f2f7; background: #fff; color: #0891b2; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; padding: 0; }
+.acm-row-btn:hover { background: #cffafe; border-color: #67e8f9; }
 .acm-row-btn-del { color: #ef4444; }
 .acm-row-btn-del:hover { background: #fee2e2; border-color: #fca5a5; }
 .acm-doc-action { width: 28px; height: 28px; border-radius: 7px; border: 1.5px solid; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; transition: all .15s; }
@@ -4241,31 +4208,31 @@ const SCOPED_CSS = `
 .acm-doc-action-upload:hover { background: linear-gradient(135deg, #0ea5e9, #0284c7); color: #fff; border-color: #0284c7; }
 .acm-doc-action-download { border-color: #bbf7d0; background: linear-gradient(135deg, #f0fdf4, #dcfce7); color: #16a34a; }
 .acm-doc-action-download:hover { background: linear-gradient(135deg, #22c55e, #16a34a); color: #fff; border-color: #16a34a; }
-.acm-doc-action-view { border-color: #c4b5fd; background: linear-gradient(135deg, #f5f3ff, #ede9fe); color: #6d28d9; }
-.acm-doc-action-view:hover { background: linear-gradient(135deg, #a78bfa, #7c3aed); color: #fff; }
+.acm-doc-action-view { border-color: #67e8f9; background: linear-gradient(135deg, #ecfeff, #cffafe); color: #0e7490; }
+.acm-doc-action-view:hover { background: linear-gradient(135deg, #22d3ee, #0891b2); color: #fff; }
 
 .acm-pill-yes, .acm-pill-no { display: inline-block; padding: 2px 9px; border-radius: 20px; font-size: 10px; font-weight: 700; }
 .acm-pill-yes { background: linear-gradient(135deg,#dcfce7,#bbf7d0); color: #15803d; border: 1px solid #86efac; }
 .acm-pill-no { background: linear-gradient(135deg,#fee2e2,#fecaca); color: #b91c1c; border: 1px solid #fca5a5; }
 
-.acm-primary-row td { background: linear-gradient(180deg, #faf7ff, #f5efff); }
-.acm-primary-row:hover td { background: #f3edff; }
+.acm-primary-row td { background: linear-gradient(180deg, #f0fdff, #e6fbff); }
+.acm-primary-row:hover td { background: #edfcff; }
 .acm-type-cell { display: inline-flex; align-items: center; gap: 7px; flex-wrap: wrap; }
-.acm-primary-tag { display: inline-block; padding: 2px 8px; border-radius: 20px; font-size: 9.5px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; background: linear-gradient(135deg, #ede9fe, #ddd6fe); color: #5b21b6; border: 1px solid #c4b5fd; }
+.acm-primary-tag { display: inline-block; padding: 2px 8px; border-radius: 20px; font-size: 9.5px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; background: linear-gradient(135deg, #cffafe, #bfeaf2); color: #155e75; border: 1px solid #67e8f9; }
 
-.acm-add-pill { display: inline-flex; align-items: center; gap: 6px; box-sizing: border-box; height: 40px; padding: 0 16px; border-radius: 10px; border: none; background: linear-gradient(135deg, #8b5cf6, #7c3aed, #5b21b6); color: #fff; font-family: inherit; font-size: 11.5px; font-weight: 700; line-height: 1; cursor: pointer; transition: transform .14s, box-shadow .14s; white-space: nowrap; box-shadow: 0 3px 9px rgba(124,58,237,.42); flex-shrink: 0; }
-.acm-add-pill:hover { transform: translateY(-1px); box-shadow: 0 6px 16px rgba(124,58,237,.5); }
+.acm-add-pill { display: inline-flex; align-items: center; gap: 6px; box-sizing: border-box; height: 40px; padding: 0 16px; border-radius: 10px; border: none; background: linear-gradient(135deg, #06b6d4, #0891b2, #155e75); color: #fff; font-family: inherit; font-size: 11.5px; font-weight: 700; line-height: 1; cursor: pointer; transition: transform .14s, box-shadow .14s; white-space: nowrap; box-shadow: 0 3px 9px rgba(8,145,178,.42); flex-shrink: 0; }
+.acm-add-pill:hover { transform: translateY(-1px); box-shadow: 0 6px 16px rgba(8,145,178,.5); }
 
 .acm-header-right { display: flex; align-items: center; gap: 8px; position: relative; z-index: 1; flex-shrink: 0; }
 .acm-gst-btn { display: inline-flex; align-items: center; gap: 6px; box-sizing: border-box; height: 40px; padding: 0 16px; border-radius: 10px; border: 1px solid rgba(255,255,255,.25); background: rgba(255,255,255,.15); color: #fff; font-family: inherit; font-size: 11.5px; font-weight: 700; cursor: pointer; transition: all .18s; white-space: nowrap; position: relative; z-index: 1; }
 .acm-gst-btn:hover:not(.is-disabled) { background: rgba(255,255,255,.25); transform: translateY(-1px); }
 .acm-gst-btn.is-disabled { opacity: .45; cursor: not-allowed; }
-.acm-gst-count { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: #fff; color: #6d28d9; font-size: 11px; font-weight: 800; }
-.acm-gst-btn.is-disabled .acm-gst-count { background: rgba(255,255,255,0.45); color: #6d28d9; }
+.acm-gst-count { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: #fff; color: #0e7490; font-size: 11px; font-weight: 800; }
+.acm-gst-btn.is-disabled .acm-gst-count { background: rgba(255,255,255,0.45); color: #0e7490; }
 
-.acm-gst-overlay { position: fixed; inset: 0; background: rgba(17,12,40,0.55); backdrop-filter: blur(2px); display: flex; align-items: center; justify-content: center; z-index: 1200; padding: 24px; }
+.acm-gst-overlay { position: fixed; inset: 0; background: rgba(12,35,40,0.55); backdrop-filter: blur(2px); display: flex; align-items: center; justify-content: center; z-index: 1200; padding: 24px; }
 .acm-gst-card { width: min(920px, 96vw); max-height: 88vh; display: flex; flex-direction: column; background: var(--vz-card-bg, #fff); border: 0.5px solid #fff; border-radius: 18px; box-shadow: 0 24px 70px rgba(0,0,0,0.35); overflow: hidden; }
-.acm-gst-head { position: relative; overflow: hidden; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 17px 22px; background: linear-gradient(115deg, #4c1d95 0%, #5b21b6 30%, #6d28d9 60%, #7c3aed 82%, #8b5cf6 100%); color: #fff; border-top-left-radius: 16px; border-top-right-radius: 16px; }
+.acm-gst-head { position: relative; overflow: hidden; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 17px 22px; background: linear-gradient(115deg, #164e63 0%, #155e75 30%, #0e7490 60%, #0891b2 82%, #06b6d4 100%); color: #fff; border-top-left-radius: 16px; border-top-right-radius: 16px; }
 .acm-gst-head::before { content: ''; position: absolute; inset: 0; opacity: .35; pointer-events: none; background-image: radial-gradient(rgba(255,255,255,.16) 1px, transparent 1px); background-size: 16px 16px; }
 .acm-gst-head-left { position: relative; z-index: 1; display: flex; align-items: center; gap: 12px; }
 .acm-gst-head-icon { width: 38px; height: 38px; border-radius: 11px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; background: linear-gradient(135deg, rgba(255,255,255,.3), rgba(255,255,255,.12)); border: 1px solid rgba(255,255,255,.38); box-shadow: 0 5px 14px rgba(0,0,0,.18), 0 1px 0 rgba(255,255,255,.4) inset; }
@@ -4273,7 +4240,7 @@ const SCOPED_CSS = `
 .acm-gst-sub { font-size: 11px; font-weight: 500; color: rgba(255,255,255,.82); text-shadow: none; line-height: 1.2; margin-top: 1px; }
 .acm-gst-head-actions { position: relative; z-index: 1; display: flex; align-items: center; gap: 10px; }
 .acm-gst-head-actions .acm-add-pill { background: rgba(255,255,255,0.18); border-color: rgba(255,255,255,0.55); color: #fff; box-shadow: none; }
-.acm-gst-head-actions .acm-add-pill:hover { background: #fff; color: #6d28d9; border-color: #fff; }
+.acm-gst-head-actions .acm-add-pill:hover { background: #fff; color: #0e7490; border-color: #fff; }
 .acm-gst-body { padding: 20px 22px 22px; overflow-y: auto; }
 .acm-gst-form { padding: 0; margin: 0; }
 .acm-gst-form-card .acm-gst-form .acm-row-2 { grid-template-columns: repeat(3, 1fr); }
@@ -4286,11 +4253,11 @@ const SCOPED_CSS = `
   .acm-gst-form-card .acm-gst-form .acm-row-2 { grid-template-columns: 1fr; }
 }
 .acm-gst-form-actions { display: flex; justify-content: flex-end; gap: 12px; margin-top: 18px; }
-.acm-btn-ghost { padding: 8px 18px; border-radius: 9px; border: 1.5px solid #c4b5fd; background: #fff; color: #6d28d9; font-family: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer; }
-.acm-btn-ghost:hover:not(:disabled) { background: #ede9fe; }
-.acm-btn-primary { display: inline-flex; align-items: center; justify-content: center; gap: 7px; padding: 8px 18px; border-radius: 9px; border: none; background: linear-gradient(135deg, #7c3aed, #6d28d9); color: #fff; font-family: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer; }
+.acm-btn-ghost { padding: 8px 18px; border-radius: 9px; border: 1.5px solid #67e8f9; background: #fff; color: #0e7490; font-family: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer; }
+.acm-btn-ghost:hover:not(:disabled) { background: #cffafe; }
+.acm-btn-primary { display: inline-flex; align-items: center; justify-content: center; gap: 7px; padding: 8px 18px; border-radius: 9px; border: none; background: linear-gradient(135deg, #0891b2, #0e7490); color: #fff; font-family: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer; }
 .acm-btn-primary:disabled, .acm-btn-ghost:disabled { opacity: 0.6; cursor: not-allowed; }
-.acm-gst-table-wrap { border: 1px solid #ece9f6; border-radius: 12px; overflow: hidden; }
+.acm-gst-table-wrap { border: 1px solid #e9f4f6; border-radius: 12px; overflow: hidden; }
 .acm-gst-table-wrap .wl-pager { margin-top: 0; border-radius: 0; }
 .acm-gst-table { width: 100%; border-collapse: collapse; }
 .acm-gst-table thead tr { background: transparent; }
@@ -4307,42 +4274,42 @@ const SCOPED_CSS = `
 .acm-gst-status-suspended { background: #fef3c7; color: #b45309; }
 .acm-gst-status-cancelled { background: #fee2e2; color: #b91c1c; }
 
-[data-bs-theme="dark"] .acm-gst-card { background: #0f1729; border-color: rgba(167,139,250,0.22); }
-[data-bs-theme="dark"] .acm-gst-table-wrap { border-color: rgba(167,139,250,0.25); }
+[data-bs-theme="dark"] .acm-gst-card { background: #0f1729; border-color: rgba(34,211,238,0.22); }
+[data-bs-theme="dark"] .acm-gst-table-wrap { border-color: rgba(34,211,238,0.25); }
 [data-bs-theme="dark"] .acm-gst-table thead tr { background: transparent; }
-[data-bs-theme="dark"] .acm-gst-table td { color: #cbd5e1; border-top-color: rgba(167,139,250,0.15); }
+[data-bs-theme="dark"] .acm-gst-table td { color: #cbd5e1; border-top-color: rgba(34,211,238,0.15); }
 [data-bs-theme="dark"] .acm-gst-status-active { background: rgba(34,197,94,0.15); color: #6ee7b7; box-shadow: inset 0 0 0 1px rgba(34,197,94,0.3); }
 [data-bs-theme="dark"] .acm-gst-status-inactive,
 [data-bs-theme="dark"] .acm-gst-status-cancelled { background: rgba(239,68,68,0.15); color: #fca5a5; box-shadow: inset 0 0 0 1px rgba(239,68,68,0.3); }
 [data-bs-theme="dark"] .acm-gst-status-suspended { background: rgba(245,158,11,0.15); color: #fcd34d; box-shadow: inset 0 0 0 1px rgba(245,158,11,0.3); }
-[data-bs-theme="dark"] .acm-btn-ghost { background: rgba(167,139,250,0.12); border-color: rgba(167,139,250,0.40); color: #c4b5fd; }
-[data-bs-theme="dark"] .acm-btn-ghost:hover:not(:disabled) { background: rgba(167,139,250,0.22); border-color: rgba(167,139,250,0.55); color: #ddd6fe; }
+[data-bs-theme="dark"] .acm-btn-ghost { background: rgba(34,211,238,0.12); border-color: rgba(34,211,238,0.40); color: #67e8f9; }
+[data-bs-theme="dark"] .acm-btn-ghost:hover:not(:disabled) { background: rgba(34,211,238,0.22); border-color: rgba(34,211,238,0.55); color: #bfeaf2; }
 
 .acm-doc-pag-wrap { display: block; padding: 0; border: 0; background: transparent; }
 .acm-doc-pag-wrap .wl-pager { margin-top: 0; padding-left: 16px; padding-right: 16px; }
 
 .acm-attach-link {
   display: inline-flex; align-items: center; gap: 5px;
-  color: #7c3aed; font-family: inherit;
+  color: #0891b2; font-family: inherit;
   font-size: 12px; font-weight: 700;
   cursor: pointer; background: none; border: none; padding: 0;
   text-decoration: none;
 }
-.acm-attach-link:hover { color: #5b21b6; text-decoration: underline; }
+.acm-attach-link:hover { color: #155e75; text-decoration: underline; }
 
 .acm-sub-modal { position: fixed; inset: 0; z-index: 10001; display: flex; align-items: center; justify-content: center; padding: 18px; background: rgba(20,20,30,.45); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
-.acm-sub-card { width: 100%; max-width: 880px; max-height: calc(100vh - 36px); background: #fff; border: 1px solid #e9e6f5; border-radius: 14px; overflow: hidden; display: flex; flex-direction: column; box-shadow: 0 20px 56px -16px rgba(15,15,30,.32), 0 8px 24px rgba(15,15,30,.14); animation: acmSlideUp .3s cubic-bezier(.34,1.56,.64,1); }
-.acm-sub-header { background: linear-gradient(110deg, #7c3aed 0%, #8b5cf6 60%, #a78bfa 100%); padding: 14px 22px; display: flex; align-items: center; justify-content: space-between; flex-shrink: 0; }
+.acm-sub-card { width: 100%; max-width: 880px; max-height: calc(100vh - 36px); background: #fff; border: 1px solid #e6f3f5; border-radius: 14px; overflow: hidden; display: flex; flex-direction: column; box-shadow: 0 20px 56px -16px rgba(15,15,30,.32), 0 8px 24px rgba(15,15,30,.14); animation: acmSlideUp .3s cubic-bezier(.34,1.56,.64,1); }
+.acm-sub-header { background: linear-gradient(110deg, #0891b2 0%, #06b6d4 60%, #22d3ee 100%); padding: 14px 22px; display: flex; align-items: center; justify-content: space-between; flex-shrink: 0; }
 .acm-sub-title { font-size: 16px; font-weight: 800; color: #fff; letter-spacing: -.3px; }
 .acm-sub-close { width: 30px; height: 30px; border-radius: 50%; border: 1.5px solid rgba(255,255,255,.4); background: rgba(255,255,255,.15); color: #fff; cursor: pointer; display: flex; align-items: center; justify-content: center; padding: 0; }
 .acm-sub-close:hover { background: rgba(255,255,255,.32); transform: rotate(90deg); }
-.acm-sub-body { flex: 1; padding: 20px 24px; overflow-y: auto; background: linear-gradient(180deg, #fff 0%, #fbfaff 100%); }
-.acm-sub-footer { padding: 14px 22px; display: flex; justify-content: center; gap: 12px; border-top: 1px solid #efeaf9; background: #faf9fd; flex-shrink: 0; }
-.acm-btn-save { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; height: 40px; padding: 0 18px; border-radius: 10px; border: none; background: linear-gradient(135deg, #7c3aed, #5b21b6); color: #fff; font-family: inherit; font-size: 11.5px; font-weight: 700; cursor: pointer; box-shadow: 0 3px 10px rgba(109,40,217,.35); }
+.acm-sub-body { flex: 1; padding: 20px 24px; overflow-y: auto; background: linear-gradient(180deg, #fff 0%, #fafeff 100%); }
+.acm-sub-footer { padding: 14px 22px; display: flex; justify-content: center; gap: 12px; border-top: 1px solid #eaf7f9; background: #f7fdfe; flex-shrink: 0; }
+.acm-btn-save { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; height: 40px; padding: 0 18px; border-radius: 10px; border: none; background: linear-gradient(135deg, #0891b2, #155e75); color: #fff; font-family: inherit; font-size: 11.5px; font-weight: 700; cursor: pointer; box-shadow: 0 3px 10px rgba(40,187,217,.35); }
 
 .acm-doc-sub-card { max-width: 920px; border-radius: 18px; background: #fff !important; box-shadow: 0 24px 60px -16px rgba(15,15,30,.32), 0 8px 24px rgba(15,15,30,.14); }
 .acm-doc-sub-header {
-  background: linear-gradient(135deg, #4c1d95 0%, #6d28d9 35%, #7c3aed 70%, #8b5cf6 100%) !important;
+  background: linear-gradient(135deg, #164e63 0%, #0e7490 35%, #0891b2 70%, #06b6d4 100%) !important;
   /* Title on the left (like the Consignee popups); right padding keeps it clear of the close button. */
   border-bottom: none; padding: 16px 64px 16px 22px; justify-content: flex-start; position: relative;
 }
@@ -4358,46 +4325,46 @@ const SCOPED_CSS = `
 .acm-doc-sub-card .acm-sub-body { background: #fff !important; padding: 18px 26px 8px; }
 .acm-doc-sub-footer { background: #fff !important; border-top: none; padding: 6px 22px 22px; justify-content: flex-end; }
 .acm-doc-sub-footer .acm-btn-mini-cancel {
-  background: #fff; border: 1.5px solid #c4b5fd; color: #7c3aed;
+  background: #fff; border: 1.5px solid #67e8f9; color: #0891b2;
   padding: 0 22px; border-radius: 10px; font-weight: 700; font-size: 11.5px; cursor: pointer;
 }
-.acm-doc-sub-footer .acm-btn-mini-cancel:hover { background: #faf5ff; }
+.acm-doc-sub-footer .acm-btn-mini-cancel:hover { background: #f5fdff; }
 .acm-doc-save {
-  background: linear-gradient(135deg, #4c1d95 0%, #6d28d9 35%, #7c3aed 70%, #8b5cf6 100%) !important;
-  box-shadow: 0 4px 12px rgba(109,40,217,.35);
+  background: linear-gradient(135deg, #164e63 0%, #0e7490 35%, #0891b2 70%, #06b6d4 100%) !important;
+  box-shadow: 0 4px 12px rgba(40,187,217,.35);
   padding: 0 44px !important; min-width: 120px; font-size: 11.5px !important;
 }
-.acm-doc-save:hover { filter: brightness(1.08); box-shadow: 0 6px 16px rgba(109,40,217,.45); }
+.acm-doc-save:hover { filter: brightness(1.08); box-shadow: 0 6px 16px rgba(40,187,217,.45); }
 .acm-doc-name-row { display: flex; align-items: stretch; gap: 8px; }
 .acm-doc-plus-btn {
   flex-shrink: 0; width: 38px; height: 38px; border-radius: 9px;
-  border: 1.5px solid #c4b5fd; background: #faf5ff; color: #7c3aed;
+  border: 1.5px solid #67e8f9; background: #f5fdff; color: #0891b2;
   cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
   transition: background .15s, border-color .15s;
 }
-.acm-doc-plus-btn:hover { background: #ede9fe; border-color: #7c3aed; }
+.acm-doc-plus-btn:hover { background: #cffafe; border-color: #0891b2; }
 
 .acm-fileslot-drop {
   display: inline-flex; align-items: center; gap: 8px;
   width: 100%; height: 40px;
   padding: 0 12px;
-  border: 1.5px dashed #c4b5fd; border-radius: 10px;
-  background: #faf7ff; color: #6d28d9;
+  border: 1.5px dashed #67e8f9; border-radius: 10px;
+  background: #f0fdff; color: #0e7490;
   cursor: pointer; transition: all .18s;
   font-family: inherit;
   white-space: nowrap;
   overflow: hidden;
 }
-.acm-fileslot-drop:hover { border-color: #7c3aed; background: #ede9fe; }
+.acm-fileslot-drop:hover { border-color: #0891b2; background: #cffafe; }
 .acm-fileslot-drop.acm-input-error { border-color: #ef4444; background: #fef2f2; }
-.acm-fileslot-drop-icon { display: inline-flex; flex-shrink: 0; color: #7c3aed; }
-.acm-fileslot-drop-title { font-size: 12px; font-weight: 700; color: #5b21b6; flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.acm-fileslot-drop-icon { display: inline-flex; flex-shrink: 0; color: #0891b2; }
+.acm-fileslot-drop-title { font-size: 12px; font-weight: 700; color: #155e75; flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .acm-fileslot-drop-size {
   flex-shrink: 0;
   padding: 2px 8px;
   border-radius: 999px;
-  background: rgba(124,58,237,0.10);
-  color: #6d28d9;
+  background: rgba(8,145,178,0.10);
+  color: #0e7490;
   font-size: 10px; font-weight: 700;
   letter-spacing: .03em;
 }
@@ -4405,34 +4372,34 @@ const SCOPED_CSS = `
 .acm-fileslot-chip {
   display: flex; align-items: center; gap: 8px;
   width: 100%; min-height: 40px; padding: 6px 8px 6px 10px;
-  border: 1.5px solid #e0d9f7; border-radius: 10px;
+  border: 1.5px solid #d9f2f7; border-radius: 10px;
   background: #fff;
 }
-.acm-fileslot-chip.is-existing { border-color: #c4b5fd; background: linear-gradient(180deg, #faf7ff, #f5efff); }
+.acm-fileslot-chip.is-existing { border-color: #67e8f9; background: linear-gradient(180deg, #f0fdff, #e6fbff); }
 .acm-fileslot-chip.is-new      { border-color: #86efac; background: linear-gradient(180deg, #f0fdf4, #ecfdf5); }
 .acm-fileslot-icon {
   width: 26px; height: 26px; border-radius: 7px;
   display: inline-flex; align-items: center; justify-content: center;
-  background: #ede9fe; color: #6d28d9; flex-shrink: 0;
+  background: #cffafe; color: #0e7490; flex-shrink: 0;
 }
 .acm-fileslot-chip.is-new .acm-fileslot-icon { background: #d1fae5; color: #047857; }
 .acm-fileslot-name {
   flex: 1; min-width: 0;
-  font-size: 11.5px; color: #3b0764; font-weight: 600;
+  font-size: 11.5px; color: #075464; font-weight: 600;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .acm-fileslot-actions { display: inline-flex; gap: 4px; flex-shrink: 0; }
 .acm-fileslot-btn {
   width: 26px; height: 26px; border-radius: 7px;
-  border: 1px solid #e0d9f7; background: #fff;
-  color: #7c3aed; cursor: pointer;
+  border: 1px solid #d9f2f7; background: #fff;
+  color: #0891b2; cursor: pointer;
   display: inline-flex; align-items: center; justify-content: center;
   padding: 0; transition: all .15s;
 }
-.acm-fileslot-btn:hover:not(:disabled) { background: #ede9fe; border-color: #c4b5fd; }
+.acm-fileslot-btn:hover:not(:disabled) { background: #cffafe; border-color: #67e8f9; }
 .acm-fileslot-btn:disabled { opacity: .45; cursor: not-allowed; }
-.acm-fileslot-btn-view { border-color: #c4b5fd; background: linear-gradient(135deg, #f5f3ff, #ede9fe); color: #6d28d9; }
-.acm-fileslot-btn-view:hover:not(:disabled) { background: linear-gradient(135deg, #a78bfa, #7c3aed); color: #fff; border-color: #7c3aed; }
+.acm-fileslot-btn-view { border-color: #67e8f9; background: linear-gradient(135deg, #ecfeff, #cffafe); color: #0e7490; }
+.acm-fileslot-btn-view:hover:not(:disabled) { background: linear-gradient(135deg, #22d3ee, #0891b2); color: #fff; border-color: #0891b2; }
 .acm-fileslot-btn-del { color: #ef4444; }
 .acm-fileslot-btn-del:hover:not(:disabled) { background: #fee2e2; border-color: #fca5a5; }
 
@@ -4444,18 +4411,18 @@ const SCOPED_CSS = `
 }
 .acm-fileslot-removed-text { font-size: 11.5px; color: #b91c1c; font-weight: 600; }
 
-[data-bs-theme="dark"] .acm-fileslot-drop { background: rgba(124,58,237,0.10); border-color: rgba(167,139,250,0.40); color: #c4b5fd; }
-[data-bs-theme="dark"] .acm-fileslot-drop:hover { background: rgba(124,58,237,0.18); border-color: #a78bfa; }
-[data-bs-theme="dark"] .acm-fileslot-drop-title { color: #ddd6fe; }
-[data-bs-theme="dark"] .acm-fileslot-drop-size { background: rgba(167,139,250,0.22); color: #ddd6fe; }
+[data-bs-theme="dark"] .acm-fileslot-drop { background: rgba(8,145,178,0.10); border-color: rgba(34,211,238,0.40); color: #67e8f9; }
+[data-bs-theme="dark"] .acm-fileslot-drop:hover { background: rgba(8,145,178,0.18); border-color: #22d3ee; }
+[data-bs-theme="dark"] .acm-fileslot-drop-title { color: #bfeaf2; }
+[data-bs-theme="dark"] .acm-fileslot-drop-size { background: rgba(34,211,238,0.22); color: #bfeaf2; }
 [data-bs-theme="dark"] .acm-fileslot-chip { background: #11182a; border-color: rgba(255,255,255,0.10); }
-[data-bs-theme="dark"] .acm-fileslot-chip.is-existing { background: rgba(124,58,237,0.10); border-color: rgba(167,139,250,0.30); }
+[data-bs-theme="dark"] .acm-fileslot-chip.is-existing { background: rgba(8,145,178,0.10); border-color: rgba(34,211,238,0.30); }
 [data-bs-theme="dark"] .acm-fileslot-chip.is-new { background: rgba(16,185,129,0.10); border-color: rgba(110,231,183,0.40); }
-[data-bs-theme="dark"] .acm-fileslot-icon { background: rgba(167,139,250,0.22); color: #c4b5fd; }
+[data-bs-theme="dark"] .acm-fileslot-icon { background: rgba(34,211,238,0.22); color: #67e8f9; }
 [data-bs-theme="dark"] .acm-fileslot-chip.is-new .acm-fileslot-icon { background: rgba(16,185,129,0.22); color: #6ee7b7; }
 [data-bs-theme="dark"] .acm-fileslot-name { color: #ecfdf5; }
-[data-bs-theme="dark"] .acm-fileslot-btn { background: rgba(255,255,255,0.04); border-color: rgba(255,255,255,0.12); color: #c4b5fd; }
-[data-bs-theme="dark"] .acm-fileslot-btn:hover:not(:disabled) { background: rgba(167,139,250,0.18); border-color: rgba(167,139,250,0.40); }
+[data-bs-theme="dark"] .acm-fileslot-btn { background: rgba(255,255,255,0.04); border-color: rgba(255,255,255,0.12); color: #67e8f9; }
+[data-bs-theme="dark"] .acm-fileslot-btn:hover:not(:disabled) { background: rgba(34,211,238,0.18); border-color: rgba(34,211,238,0.40); }
 [data-bs-theme="dark"] .acm-fileslot-btn-del { color: #fca5a5; }
 [data-bs-theme="dark"] .acm-fileslot-btn-del:hover:not(:disabled) { background: rgba(239,68,68,0.18); border-color: rgba(252,165,165,0.50); }
 [data-bs-theme="dark"] .acm-fileslot-removed { background: rgba(239,68,68,0.10); border-color: rgba(252,165,165,0.40); }
@@ -4491,7 +4458,7 @@ const SCOPED_CSS = `
   box-shadow: 0 24px 60px -16px rgba(0,0,0,.65), 0 8px 24px rgba(0,0,0,.45);
 }
 [data-bs-theme="dark"] .acm-doc-sub-header {
-  background: linear-gradient(135deg, #2e1065 0%, #4c1d95 35%, #6d28d9 70%, #7c3aed 100%) !important;
+  background: linear-gradient(135deg, #105765 0%, #164e63 35%, #0e7490 70%, #0891b2 100%) !important;
 }
 [data-bs-theme="dark"] .acm-doc-sub-title { color: #fff; }
 [data-bs-theme="dark"] .acm-doc-sub-header .acm-sub-close {
@@ -4503,43 +4470,43 @@ const SCOPED_CSS = `
 [data-bs-theme="dark"] .acm-doc-sub-card .acm-sub-body { background: #11182a !important; }
 [data-bs-theme="dark"] .acm-doc-sub-footer { background: #11182a !important; }
 [data-bs-theme="dark"] .acm-doc-sub-footer .acm-btn-mini-cancel {
-  background: transparent; border-color: rgba(167,139,250,0.45); color: #c4b5fd;
+  background: transparent; border-color: rgba(34,211,238,0.45); color: #67e8f9;
 }
-[data-bs-theme="dark"] .acm-doc-sub-footer .acm-btn-mini-cancel:hover { background: rgba(167,139,250,0.12); }
+[data-bs-theme="dark"] .acm-doc-sub-footer .acm-btn-mini-cancel:hover { background: rgba(34,211,238,0.12); }
 [data-bs-theme="dark"] .acm-doc-save {
-  background: linear-gradient(135deg, #2e1065 0%, #4c1d95 35%, #6d28d9 70%, #7c3aed 100%) !important;
+  background: linear-gradient(135deg, #105765 0%, #164e63 35%, #0e7490 70%, #0891b2 100%) !important;
   color: #fff !important;
   box-shadow: 0 4px 12px rgba(0,0,0,.55);
 }
 [data-bs-theme="dark"] .acm-doc-save:hover { filter: brightness(1.15); }
 [data-bs-theme="dark"] .acm-doc-plus-btn {
-  background: rgba(167,139,250,0.10);
-  border-color: rgba(167,139,250,0.45);
-  color: #c4b5fd;
+  background: rgba(34,211,238,0.10);
+  border-color: rgba(34,211,238,0.45);
+  color: #67e8f9;
 }
-[data-bs-theme="dark"] .acm-doc-plus-btn:hover { background: rgba(167,139,250,0.20); border-color: #a78bfa; color: #ede9fe; }
-.acm-btn-save:hover { background: linear-gradient(135deg, #6d28d9, #4c1d95); transform: translateY(-1px); }
-.acm-btn-mini-cancel { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; height: 40px; padding: 0 18px; border-radius: 10px; border: 1.5px solid rgba(124,58,237,.3); background: #fff; color: #5b21b6; font-family: inherit; font-size: 11.5px; font-weight: 700; cursor: pointer; }
-.acm-btn-mini-cancel:hover { border-color: #7c3aed; }
+[data-bs-theme="dark"] .acm-doc-plus-btn:hover { background: rgba(34,211,238,0.20); border-color: #22d3ee; color: #cffafe; }
+.acm-btn-save:hover { background: linear-gradient(135deg, #0e7490, #164e63); transform: translateY(-1px); }
+.acm-btn-mini-cancel { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; height: 40px; padding: 0 18px; border-radius: 10px; border: 1.5px solid rgba(8,145,178,.3); background: #fff; color: #155e75; font-family: inherit; font-size: 11.5px; font-weight: 700; cursor: pointer; }
+.acm-btn-mini-cancel:hover { border-color: #0891b2; }
 
 .acm-radio-pills { display: inline-flex; gap: 10px; flex-wrap: wrap; }
-.acm-radio-pill { display: inline-flex; align-items: center; gap: 8px; padding: 8px 18px; border: 1.5px solid #e5e1f3; border-radius: 9px; background: #fff; cursor: pointer; font-size: 12px; font-weight: 700; color: #6b7280; user-select: none; }
-.acm-radio-pill input[type="radio"] { accent-color: #7c3aed; width: 13px; height: 13px; margin: 0; }
-.acm-radio-pill.is-active { border-color: #7c3aed; background: #f5f3ff; color: #5b21b6; box-shadow: 0 0 0 3px rgba(124,58,237,.10); }
+.acm-radio-pill { display: inline-flex; align-items: center; gap: 8px; padding: 8px 18px; border: 1.5px solid #e1f0f3; border-radius: 9px; background: #fff; cursor: pointer; font-size: 12px; font-weight: 700; color: #6b7280; user-select: none; }
+.acm-radio-pill input[type="radio"] { accent-color: #0891b2; width: 13px; height: 13px; margin: 0; }
+.acm-radio-pill.is-active { border-color: #0891b2; background: #ecfeff; color: #155e75; box-shadow: 0 0 0 3px rgba(8,145,178,.10); }
 
-.acm-history { margin: 10px 30px 0 22px; border-radius: 12px; border: 1.5px solid #c4b5fd; background: #fff; overflow: hidden; box-shadow: 0 2px 12px rgba(109,40,217,.09); flex-shrink: 0; max-height: 46px; transition: max-height .38s cubic-bezier(.4,0,.2,1); }
+.acm-history { margin: 10px 30px 0 22px; border-radius: 12px; border: 1.5px solid #67e8f9; background: #fff; overflow: hidden; box-shadow: 0 2px 12px rgba(40,187,217,.09); flex-shrink: 0; max-height: 46px; transition: max-height .38s cubic-bezier(.4,0,.2,1); }
 .acm-history.acm-hist-open { max-height: 340px; }
-.acm-history-header { height: 46px; box-sizing: border-box; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 16px; cursor: pointer; background: linear-gradient(110deg, #f5f3ff 0%, #ede9fe 100%); border-left: 4px solid #7c3aed; user-select: none; }
-.acm-history-header:hover { background: linear-gradient(110deg, #ede9fe, #ddd6fe); }
+.acm-history-header { height: 46px; box-sizing: border-box; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 16px; cursor: pointer; background: linear-gradient(110deg, #ecfeff 0%, #cffafe 100%); border-left: 4px solid #0891b2; user-select: none; }
+.acm-history-header:hover { background: linear-gradient(110deg, #cffafe, #bfeaf2); }
 .acm-history-header-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.acm-history-icon { width: 28px; height: 28px; border-radius: 8px; background: linear-gradient(135deg, #7c3aed, #5b21b6); color: #fff; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
-.acm-history-title { font-size: 13px; font-weight: 700; letter-spacing: -0.01em; color: #3b0764; white-space: nowrap; }
-.acm-history-meta { font-size: 10.5px; font-weight: 500; color: #7c3aed; margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.acm-history-icon { width: 28px; height: 28px; border-radius: 8px; background: linear-gradient(135deg, #0891b2, #155e75); color: #fff; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.acm-history-title { font-size: 13px; font-weight: 700; letter-spacing: -0.01em; color: #075464; white-space: nowrap; }
+.acm-history-meta { font-size: 10.5px; font-weight: 500; color: #0891b2; margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .acm-history-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
-.acm-history-badge { padding: 3px 11px; border-radius: 20px; background: linear-gradient(135deg, #7c3aed, #6d28d9); color: #fff; font-size: 8.5px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; white-space: nowrap; }
-.acm-history-chevron { width: 22px; height: 22px; border-radius: 50%; background: rgba(124,58,237,.12); display: flex; align-items: center; justify-content: center; color: #7c3aed; transition: transform .3s; }
+.acm-history-badge { padding: 3px 11px; border-radius: 20px; background: linear-gradient(135deg, #0891b2, #0e7490); color: #fff; font-size: 8.5px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; white-space: nowrap; }
+.acm-history-chevron { width: 22px; height: 22px; border-radius: 50%; background: rgba(8,145,178,.12); display: flex; align-items: center; justify-content: center; color: #0891b2; transition: transform .3s; }
 .acm-history-chevron.acm-open { transform: rotate(180deg); }
-.acm-history-body { overflow-y: auto; max-height: calc(340px - 46px); border-top: 1px solid #ede9fe; }
+.acm-history-body { overflow-y: auto; max-height: calc(340px - 46px); border-top: 1px solid #cffafe; }
 
 @media (max-width: 900px) {
   .acm-card { max-width: 100%; }
@@ -4553,40 +4520,40 @@ const SCOPED_CSS = `
 
 [data-bs-theme="dark"] .acm-card {
   background: linear-gradient(165deg, #0b1220 0%, #11182a 45%, #131c30 100%);
-  border-color: rgba(167,139,250,0.20);
+  border-color: rgba(34,211,238,0.20);
   box-shadow: 0 32px 80px -20px rgba(0,0,0,0.7), 0 12px 30px rgba(0,0,0,0.45);
 }
 [data-bs-theme="dark"] .acm-body {
   background: #0c1322;
-  scrollbar-color: #4c1d95 #11182a;
+  scrollbar-color: #164e63 #11182a;
 }
 [data-bs-theme="dark"] .acm-body::-webkit-scrollbar-track { background: #11182a; }
-[data-bs-theme="dark"] .acm-body::-webkit-scrollbar-thumb { background: #6d28d9; }
+[data-bs-theme="dark"] .acm-body::-webkit-scrollbar-thumb { background: #0e7490; }
 [data-bs-theme="dark"] .acm-stepper,
-[data-bs-theme="dark"] .acm-tabs { background: #0c1322; border-bottom-color: rgba(167,139,250,0.18); }
+[data-bs-theme="dark"] .acm-tabs { background: #0c1322; border-bottom-color: rgba(34,211,238,0.18); }
 
 [data-bs-theme="dark"] .acm-header {
-  background: linear-gradient(135deg, #1e1838 0%, #251c44 50%, #2a1d49 100%);
-  border-bottom-color: rgba(167,139,250,0.20);
+  background: linear-gradient(135deg, #183338 0%, #1c3d44 50%, #1d4249 100%);
+  border-bottom-color: rgba(34,211,238,0.20);
 }
-[data-bs-theme="dark"] .acm-title { color: #e9d5ff; }
+[data-bs-theme="dark"] .acm-title { color: #cdeef4; }
 [data-bs-theme="dark"] .acm-subtitle { color: #9aa0b4; }
 [data-bs-theme="dark"] .acm-close {
   background: rgba(255,255,255,0.06);
-  border-color: rgba(167,139,250,0.30);
-  color: #c4b5fd;
+  border-color: rgba(34,211,238,0.30);
+  color: #67e8f9;
 }
 [data-bs-theme="dark"] .acm-close:hover {
-  background: rgba(167,139,250,0.15);
-  border-color: #a78bfa;
-  color: #e9d5ff;
+  background: rgba(34,211,238,0.15);
+  border-color: #22d3ee;
+  color: #cdeef4;
 }
-[data-bs-theme="dark"] .acm-top-progress { background: rgba(167,139,250,.14); }
-[data-bs-theme="dark"] .acm-top-progress > span { background: linear-gradient(90deg, transparent, #a78bfa 30%, #c4b5fd 70%, transparent); }
+[data-bs-theme="dark"] .acm-top-progress { background: rgba(34,211,238,.14); }
+[data-bs-theme="dark"] .acm-top-progress > span { background: linear-gradient(90deg, transparent, #22d3ee 30%, #67e8f9 70%, transparent); }
 
-[data-bs-theme="dark"] .acm-step-active { background: linear-gradient(135deg, rgba(76,29,149,0.45) 0%, rgba(109,40,217,0.30) 100%); border-color: #a78bfa; box-shadow: 0 6px 22px rgba(0,0,0,.4), 0 0 0 1px rgba(167,139,250,.15) inset; }
+[data-bs-theme="dark"] .acm-step-active { background: linear-gradient(135deg, rgba(29,129,149,0.45) 0%, rgba(40,187,217,0.30) 100%); border-color: #22d3ee; box-shadow: 0 6px 22px rgba(0,0,0,.4), 0 0 0 1px rgba(34,211,238,.15) inset; }
 [data-bs-theme="dark"] .acm-step-active .acm-step-title { color: #f1f5f9; }
-[data-bs-theme="dark"] .acm-step-active .acm-step-sub { color: #c4b5fd; }
+[data-bs-theme="dark"] .acm-step-active .acm-step-sub { color: #67e8f9; }
 [data-bs-theme="dark"] .acm-step-done { background: linear-gradient(135deg, rgba(6,95,70,0.45) 0%, rgba(16,185,129,0.20) 100%); border-color: #34d399; box-shadow: 0 6px 20px rgba(0,0,0,.4); }
 [data-bs-theme="dark"] .acm-step-done .acm-step-title { color: #d1fae5; }
 [data-bs-theme="dark"] .acm-step-done .acm-step-sub { color: #6ee7b7; }
@@ -4594,166 +4561,166 @@ const SCOPED_CSS = `
 [data-bs-theme="dark"] .acm-step-incomplete .acm-step-badge { background: #2b3650; color: #cbd5e1; }
 [data-bs-theme="dark"] .acm-step-incomplete .acm-step-title { color: #cbd5e1; }
 [data-bs-theme="dark"] .acm-step-incomplete .acm-step-sub { color: #94a3b8; }
-[data-bs-theme="dark"] .acm-step-pending { background: rgba(40,52,70,0.75); border-color: rgba(167,139,250,0.18); opacity: 0.92; }
-[data-bs-theme="dark"] .acm-step-pending .acm-step-badge { background: #232c44; border-color: rgba(167,139,250,0.25); color: #94a3b8; }
+[data-bs-theme="dark"] .acm-step-pending { background: rgba(40,52,70,0.75); border-color: rgba(34,211,238,0.18); opacity: 0.92; }
+[data-bs-theme="dark"] .acm-step-pending .acm-step-badge { background: #232c44; border-color: rgba(34,211,238,0.25); color: #94a3b8; }
 [data-bs-theme="dark"] .acm-step-pending .acm-step-num { background: #232c44; color: #cbd5e1; border-color: #11182a; }
 [data-bs-theme="dark"] .acm-step-pending .acm-step-title { color: #cbd5e1; }
 [data-bs-theme="dark"] .acm-step-pending .acm-step-sub { color: #94a3b8; }
 [data-bs-theme="dark"] .acm-connector-line { background: rgba(255,255,255,0.06); }
 
-[data-bs-theme="dark"] .acm-history { background: #11182a; border-color: rgba(167,139,250,0.20); box-shadow: 0 2px 12px rgba(0,0,0,0.35); }
-[data-bs-theme="dark"] .acm-history-header { background: linear-gradient(110deg, rgba(76,29,149,0.30) 0%, rgba(109,40,217,0.20) 100%); border-left-color: #a78bfa; }
-[data-bs-theme="dark"] .acm-history-header:hover { background: linear-gradient(110deg, rgba(76,29,149,0.40), rgba(109,40,217,0.30)); }
-[data-bs-theme="dark"] .acm-history-title { color: #ede9fe; }
-[data-bs-theme="dark"] .acm-history-meta { color: #c4b5fd; }
-[data-bs-theme="dark"] .acm-history-body { border-top-color: rgba(167,139,250,0.18); }
-[data-bs-theme="dark"] .acm-history-badge { background: rgba(124,58,237,0.30); color: #c4b5fd; }
-[data-bs-theme="dark"] .acm-history-icon { background: linear-gradient(135deg, #4c1d95, #2e1065); }
-[data-bs-theme="dark"] .acm-history-chevron { background: rgba(167,139,250,0.15); color: #c4b5fd; }
+[data-bs-theme="dark"] .acm-history { background: #11182a; border-color: rgba(34,211,238,0.20); box-shadow: 0 2px 12px rgba(0,0,0,0.35); }
+[data-bs-theme="dark"] .acm-history-header { background: linear-gradient(110deg, rgba(29,129,149,0.30) 0%, rgba(40,187,217,0.20) 100%); border-left-color: #22d3ee; }
+[data-bs-theme="dark"] .acm-history-header:hover { background: linear-gradient(110deg, rgba(29,129,149,0.40), rgba(40,187,217,0.30)); }
+[data-bs-theme="dark"] .acm-history-title { color: #cffafe; }
+[data-bs-theme="dark"] .acm-history-meta { color: #67e8f9; }
+[data-bs-theme="dark"] .acm-history-body { border-top-color: rgba(34,211,238,0.18); }
+[data-bs-theme="dark"] .acm-history-badge { background: rgba(8,145,178,0.30); color: #67e8f9; }
+[data-bs-theme="dark"] .acm-history-icon { background: linear-gradient(135deg, #164e63, #105765); }
+[data-bs-theme="dark"] .acm-history-chevron { background: rgba(34,211,238,0.15); color: #67e8f9; }
 
-[data-bs-theme="dark"] .acm-tab-off { color: #a89fc7; }
-[data-bs-theme="dark"] .acm-tab-on { color: #c4b5fd; border-bottom-color: #a78bfa; }
+[data-bs-theme="dark"] .acm-tab-off { color: #9fc0c7; }
+[data-bs-theme="dark"] .acm-tab-on { color: #67e8f9; border-bottom-color: #22d3ee; }
 .acm-tab { border-radius: 9px 9px 0 0; transition: color .15s, border-color .15s, background .15s; }
-.acm-tab-off:hover { color: #6d28d9; background: rgba(124,58,237,.05); border-bottom-color: #c4b5fd; }
-.acm-tab-on { color: #5b21b6; background: rgba(124,58,237,.08); border-bottom-color: #7c3aed; }
-.acm-tab:focus-visible { outline: 2px solid #a78bfa; outline-offset: -2px; }
-[data-bs-theme="dark"] .acm-tab-off:hover { color: #ddd6fe; background: rgba(167,139,250,.08); border-bottom-color: rgba(167,139,250,.45); }
-[data-bs-theme="dark"] .acm-tab-on { background: rgba(167,139,250,.12); }
+.acm-tab-off:hover { color: #0e7490; background: rgba(8,145,178,.05); border-bottom-color: #67e8f9; }
+.acm-tab-on { color: #155e75; background: rgba(8,145,178,.08); border-bottom-color: #0891b2; }
+.acm-tab:focus-visible { outline: 2px solid #22d3ee; outline-offset: -2px; }
+[data-bs-theme="dark"] .acm-tab-off:hover { color: #bfeaf2; background: rgba(34,211,238,.08); border-bottom-color: rgba(34,211,238,.45); }
+[data-bs-theme="dark"] .acm-tab-on { background: rgba(34,211,238,.12); }
 .acm-root .master-select-wrap:not(.show):not(.disabled) .master-select-toggle:hover:not(:disabled) {
-  border-color: rgba(124,58,237,.55) !important;
-  box-shadow: 0 2px 6px rgba(124,58,237,.08) !important;
+  border-color: rgba(8,145,178,.55) !important;
+  box-shadow: 0 2px 6px rgba(8,145,178,.08) !important;
 }
 .acm-root .master-select-wrap.show .master-select-toggle {
   background: var(--vz-card-bg, #fff) !important;
-  border-color: #7c3aed !important;
-  box-shadow: 0 0 0 3px rgba(124,58,237,.15), 0 4px 12px rgba(124,58,237,.12) !important;
+  border-color: #0891b2 !important;
+  box-shadow: 0 0 0 3px rgba(8,145,178,.15), 0 4px 12px rgba(8,145,178,.12) !important;
 }
-.acm-root .master-select-wrap.show .master-select-chev { color: #7c3aed; }
+.acm-root .master-select-wrap.show .master-select-chev { color: #0891b2; }
 .acm-root .master-select-wrap.invalid .master-select-toggle { border-color: #ef4444 !important; }
 .acm-root .master-select-wrap.invalid.show .master-select-toggle { box-shadow: 0 0 0 3px rgba(239,68,68,.15) !important; }
-[data-bs-theme="dark"] .acm-root .master-select-wrap:not(.show):not(.disabled) .master-select-toggle:hover:not(:disabled) { border-color: #a78bfa !important; box-shadow: 0 2px 8px rgba(0,0,0,.3) !important; }
-[data-bs-theme="dark"] .acm-root .master-select-wrap.show .master-select-toggle { background: #1a1430 !important; border-color: #a78bfa !important; box-shadow: 0 0 0 3px rgba(167,139,250,.2) !important; }
-[data-bs-theme="dark"] .acm-root .master-select-wrap.show .master-select-chev { color: #c4b5fd; }
+[data-bs-theme="dark"] .acm-root .master-select-wrap:not(.show):not(.disabled) .master-select-toggle:hover:not(:disabled) { border-color: #22d3ee !important; box-shadow: 0 2px 8px rgba(0,0,0,.3) !important; }
+[data-bs-theme="dark"] .acm-root .master-select-wrap.show .master-select-toggle { background: #142b30 !important; border-color: #22d3ee !important; box-shadow: 0 0 0 3px rgba(34,211,238,.2) !important; }
+[data-bs-theme="dark"] .acm-root .master-select-wrap.show .master-select-chev { color: #67e8f9; }
 
 [data-bs-theme="dark"] .acm-section {
   background: #1f2942;
-  border-color: rgba(167,139,250,0.35);
+  border-color: rgba(34,211,238,0.35);
   box-shadow:
     0 6px 22px rgba(0,0,0,0.50),
     inset 0 1px 0 rgba(255,255,255,0.06);
 }
 [data-bs-theme="dark"] .acm-section-head {
-  background: linear-gradient(110deg, rgba(124,58,237,0.22) 0%, rgba(167,139,250,0.10) 100%);
-  border-bottom-color: rgba(167,139,250,0.28);
+  background: linear-gradient(110deg, rgba(8,145,178,0.22) 0%, rgba(34,211,238,0.10) 100%);
+  border-bottom-color: rgba(34,211,238,0.28);
 }
-[data-bs-theme="dark"] .acm-section-icon { background: linear-gradient(135deg, #7c3aed, #5b21b6); color: #fff; border-color: rgba(167,139,250,0.55); box-shadow: 0 2px 8px rgba(124,58,237,0.35); }
+[data-bs-theme="dark"] .acm-section-icon { background: linear-gradient(135deg, #0891b2, #155e75); color: #fff; border-color: rgba(34,211,238,0.55); box-shadow: 0 2px 8px rgba(8,145,178,0.35); }
 [data-bs-theme="dark"] .acm-section-title { color: #ffffff; }
 [data-bs-theme="dark"] .acm-section-sub { color: #d1d5db; }
 
 [data-bs-theme="dark"] .acm-root .master-select-toggle {
   background: #131c33;
-  border-color: rgba(167,139,250,0.50);
+  border-color: rgba(34,211,238,0.50);
   color: #ffffff;
 }
 [data-bs-theme="dark"] .acm-root .master-select-toggle:disabled { color: #94a3b8; }
 [data-bs-theme="dark"] .acm-root .master-datepicker-toggle {
   background: #131c33;
-  border-color: rgba(167,139,250,0.50);
+  border-color: rgba(34,211,238,0.50);
   color: #ffffff;
 }
-[data-bs-theme="dark"] .acm-root .master-datepicker-toggle:hover { border-color: rgba(167,139,250,0.75); }
+[data-bs-theme="dark"] .acm-root .master-datepicker-toggle:hover { border-color: rgba(34,211,238,0.75); }
 [data-bs-theme="dark"] .acm-root .master-datepicker-toggle::placeholder { color: #94a3b8; }
 [data-bs-theme="dark"] .acm-root .master-datepicker-toggle:disabled { color: #94a3b8; }
 
 [data-bs-theme="dark"] .acm-root .avm-master-select .master-select-wrap:not(.disabled):not(.show) .master-select-toggle:not(:disabled) {
-  background: #110c25 !important;
-  border-color: #3b2a6b !important;
+  background: #0c2125 !important;
+  border-color: #2a606b !important;
 }
 /* Locked dropdowns (Address Type, State before a Country is picked) take the
    same surface as the rest, not the lighter disabled purple. */
 [data-bs-theme="dark"] .acm-root .avm-master-select .master-select-wrap.disabled .master-select-toggle,
 [data-bs-theme="dark"] .acm-root .avm-master-select .master-select-toggle:disabled {
-  background: #110c25 !important;
-  border-color: #3b2a6b !important;
+  background: #0c2125 !important;
+  border-color: #2a606b !important;
 }
 .acm-root .master-select-placeholder {
   opacity: 1;
   color: color-mix(in srgb, var(--vz-secondary-color) 65%, transparent);
 }
 [data-bs-theme="dark"] .acm-field .avm-input.acm-input-error { background: rgba(239,68,68,0.10); border-color: #ef4444; }
-[data-bs-theme="dark"] .acm-radio-pill { background: #131c33; border-color: rgba(167,139,250,0.40); color: #ddd6fe; }
-[data-bs-theme="dark"] .acm-radio-pill.is-active { background: rgba(124,58,237,0.45); border-color: #a78bfa; color: #ffffff; }
+[data-bs-theme="dark"] .acm-radio-pill { background: #131c33; border-color: rgba(34,211,238,0.40); color: #bfeaf2; }
+[data-bs-theme="dark"] .acm-radio-pill.is-active { background: rgba(8,145,178,0.45); border-color: #22d3ee; color: #ffffff; }
 
-[data-bs-theme="dark"] .acm-add-pill { background: rgba(167,139,250,0.12); border-color: rgba(167,139,250,0.40); color: #c4b5fd; }
-[data-bs-theme="dark"] .acm-add-pill:hover { background: rgba(167,139,250,0.22); border-color: #a78bfa; color: #ede9fe; }
-[data-bs-theme="dark"] .acm-row-btn { background: #1c2531; border-color: rgba(167,139,250,0.20); color: #c4b5fd; }
-[data-bs-theme="dark"] .acm-row-btn:hover { background: rgba(167,139,250,0.18); border-color: #a78bfa; color: #ede9fe; }
+[data-bs-theme="dark"] .acm-add-pill { background: rgba(34,211,238,0.12); border-color: rgba(34,211,238,0.40); color: #67e8f9; }
+[data-bs-theme="dark"] .acm-add-pill:hover { background: rgba(34,211,238,0.22); border-color: #22d3ee; color: #cffafe; }
+[data-bs-theme="dark"] .acm-row-btn { background: #1c2531; border-color: rgba(34,211,238,0.20); color: #67e8f9; }
+[data-bs-theme="dark"] .acm-row-btn:hover { background: rgba(34,211,238,0.18); border-color: #22d3ee; color: #cffafe; }
 [data-bs-theme="dark"] .acm-row-btn-del:hover { background: rgba(239,68,68,0.18); border-color: #ef4444; color: #fca5a5; }
 
 [data-bs-theme="dark"] .acm-table thead tr {
   background: linear-gradient(180deg, rgba(28,37,49,0.85), rgba(17,24,42,0.85)) !important;
 }
 [data-bs-theme="dark"] .acm-table thead th {
-  color: #c4b5fd !important;
+  color: #67e8f9 !important;
   background: #16202d !important;
-  box-shadow: inset 0 -1.5px 0 0 rgba(167,139,250,0.20) !important;
+  box-shadow: inset 0 -1.5px 0 0 rgba(34,211,238,0.20) !important;
   border-bottom-color: transparent !important;
 }
 [data-bs-theme="dark"] .acm-table tbody td {
   color: #e2e8f0;
   border-bottom-color: rgba(255,255,255,0.06);
 }
-[data-bs-theme="dark"] .acm-table tbody tr:hover td { background: rgba(167,139,250,0.06) !important; }
+[data-bs-theme="dark"] .acm-table tbody tr:hover td { background: rgba(34,211,238,0.06) !important; }
 [data-bs-theme="dark"] .acm-empty-row td { color: #64748b !important; background: transparent !important; }
-[data-bs-theme="dark"] .acm-empty-row strong { color: #c4b5fd !important; }
+[data-bs-theme="dark"] .acm-empty-row strong { color: #67e8f9 !important; }
 [data-bs-theme="dark"] .acm-table tbody td[style*="color: rgb(31, 41, 55)"],
 [data-bs-theme="dark"] .acm-table tbody td[style*="color:#1f2937"] { color: #f1f5f9 !important; }
 [data-bs-theme="dark"] .acm-table tbody td[style*="color: rgb(107, 114, 128)"],
 [data-bs-theme="dark"] .acm-table tbody td[style*="color:#6b7280"] { color: #94a3b8 !important; }
 [data-bs-theme="dark"] .acm-section-body-table { background: transparent !important; }
-[data-bs-theme="dark"] .acm-table-wrap { background: transparent; border-color: rgba(167,139,250,0.25); scrollbar-color: #6d28d9 #11182a; }
+[data-bs-theme="dark"] .acm-table-wrap { background: transparent; border-color: rgba(34,211,238,0.25); scrollbar-color: #0e7490 #11182a; }
 [data-bs-theme="dark"] .acm-table-wrap::-webkit-scrollbar-track { background: #11182a; }
-[data-bs-theme="dark"] .acm-table-wrap::-webkit-scrollbar-thumb { background: #6d28d9; }
-[data-bs-theme="dark"] .acm-table-wrap::-webkit-scrollbar-thumb:hover { background: #7c3aed; }
+[data-bs-theme="dark"] .acm-table-wrap::-webkit-scrollbar-thumb { background: #0e7490; }
+[data-bs-theme="dark"] .acm-table-wrap::-webkit-scrollbar-thumb:hover { background: #0891b2; }
 [data-bs-theme="dark"] .acm-table-wrap::-webkit-scrollbar-corner { background: #11182a; }
 [data-bs-theme="dark"] .acm-expiry-na     { background: rgba(255,255,255,0.05); color: #94a3b8; border-color: rgba(255,255,255,0.10); }
 [data-bs-theme="dark"] .acm-issue-date    { background: rgba(99,102,241,0.20); color: #c7d2fe; border-color: rgba(99,102,241,0.40); }
 [data-bs-theme="dark"] .acm-expiry-future { background: rgba(16,185,129,0.18); color: #6ee7b7; border-color: rgba(16,185,129,0.40); }
 [data-bs-theme="dark"] .acm-expiry-past   { background: rgba(239,68,68,0.18); color: #fca5a5; border-color: rgba(239,68,68,0.40); }
 [data-bs-theme="dark"] .acm-expiry-soon   { background: rgba(245,158,11,0.18); color: #fcd34d; border-color: rgba(245,158,11,0.40); }
-[data-bs-theme="dark"] .acm-doc-code { background: rgba(167,139,250,0.15); color: #c4b5fd; border-color: rgba(167,139,250,0.30); }
+[data-bs-theme="dark"] .acm-doc-code { background: rgba(34,211,238,0.15); color: #67e8f9; border-color: rgba(34,211,238,0.30); }
 [data-bs-theme="dark"] .acm-pill-yes { background: rgba(16,185,129,0.18); color: #6ee7b7; border-color: rgba(16,185,129,0.40); }
 [data-bs-theme="dark"] .acm-pill-no  { background: rgba(255,255,255,0.06); color: #94a3b8; border-color: rgba(255,255,255,0.20); }
-[data-bs-theme="dark"] .acm-primary-row td { background: rgba(124,58,237,0.10); }
-[data-bs-theme="dark"] .acm-primary-row:hover td { background: rgba(124,58,237,0.16); }
-[data-bs-theme="dark"] .acm-primary-tag { background: rgba(124,58,237,0.20); color: #ddd6fe; border-color: rgba(167,139,250,0.40); }
-[data-bs-theme="dark"] .acm-attach-link { color: #c4b5fd; }
-[data-bs-theme="dark"] .acm-attach-link:hover { color: #ede9fe; }
-[data-bs-theme="dark"] .acm-doc-action-upload { background: rgba(167,139,250,0.12); color: #c4b5fd; border-color: rgba(167,139,250,0.30); }
+[data-bs-theme="dark"] .acm-primary-row td { background: rgba(8,145,178,0.10); }
+[data-bs-theme="dark"] .acm-primary-row:hover td { background: rgba(8,145,178,0.16); }
+[data-bs-theme="dark"] .acm-primary-tag { background: rgba(8,145,178,0.20); color: #bfeaf2; border-color: rgba(34,211,238,0.40); }
+[data-bs-theme="dark"] .acm-attach-link { color: #67e8f9; }
+[data-bs-theme="dark"] .acm-attach-link:hover { color: #cffafe; }
+[data-bs-theme="dark"] .acm-doc-action-upload { background: rgba(34,211,238,0.12); color: #67e8f9; border-color: rgba(34,211,238,0.30); }
 [data-bs-theme="dark"] .acm-doc-action-download { background: rgba(16,185,129,0.12); color: #6ee7b7; border-color: rgba(16,185,129,0.30); }
 [data-bs-theme="dark"] .acm-doc-action-view { background: rgba(56,189,248,0.12); color: #7dd3fc; border-color: rgba(56,189,248,0.30); }
 
 [data-bs-theme="dark"] .acm-doc-toolbar { background: transparent; }
 [data-bs-theme="dark"] .acm-doc-search input {
   background: #131c33 !important;
-  border-color: rgba(167,139,250,0.40) !important;
+  border-color: rgba(34,211,238,0.40) !important;
   color: #ffffff;
 }
 [data-bs-theme="dark"] .acm-doc-search input::placeholder { color: #94a3b8; }
 [data-bs-theme="dark"] .acm-doc-search input:focus {
-  border-color: #a78bfa !important;
-  box-shadow: 0 0 0 3px rgba(167,139,250,0.22) !important;
+  border-color: #22d3ee !important;
+  box-shadow: 0 0 0 3px rgba(34,211,238,0.22) !important;
 }
-[data-bs-theme="dark"] .acm-doc-search-icon { color: #c4b5fd; }
-[data-bs-theme="dark"] .acm-doc-count { color: #c4b5fd; background: rgba(124,58,237,0.18); border-color: rgba(167,139,250,0.35); }
+[data-bs-theme="dark"] .acm-doc-search-icon { color: #67e8f9; }
+[data-bs-theme="dark"] .acm-doc-count { color: #67e8f9; background: rgba(8,145,178,0.18); border-color: rgba(34,211,238,0.35); }
 
 [data-bs-theme="dark"] .acm-footer {
   background: linear-gradient(180deg, rgba(15,23,42,0.6) 0%, rgba(17,24,42,0.95) 100%);
-  border-top-color: rgba(167,139,250,0.25);
+  border-top-color: rgba(34,211,238,0.25);
 }
-[data-bs-theme="dark"] .acm-req-note { color: #c4b5fd; font-weight: 600; }
-[data-bs-theme="dark"] .acm-btn-prev { background: rgba(167,139,250,0.08); color: #ddd6fe; border-color: rgba(167,139,250,0.45); }
-[data-bs-theme="dark"] .acm-btn-prev:hover { background: rgba(167,139,250,0.18); border-color: #a78bfa; color: #ffffff; }
+[data-bs-theme="dark"] .acm-req-note { color: #67e8f9; font-weight: 600; }
+[data-bs-theme="dark"] .acm-btn-prev { background: rgba(34,211,238,0.08); color: #bfeaf2; border-color: rgba(34,211,238,0.45); }
+[data-bs-theme="dark"] .acm-btn-prev:hover { background: rgba(34,211,238,0.18); border-color: #22d3ee; color: #ffffff; }
 
 
 @media (max-width: 1440px) {
