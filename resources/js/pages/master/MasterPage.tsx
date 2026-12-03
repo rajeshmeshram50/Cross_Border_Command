@@ -83,18 +83,35 @@ export default function MasterPage() {
   return <MasterPageInner key={cfg.slug} cfg={cfg} navigate={navigate} />;
 }
 
+/** The Master page's own Add form, opened on its own from a "+" button in another popup
+ *  (Product / Service / Supplier forms). Same form, fields, validation and save as the Master page. */
+export function MasterQuickAddForm({ slug, defaults, onClose, onSaved }: {
+  slug: string;
+  defaults?: Record<string, string>;
+  onClose: () => void;
+  onSaved: (row: Record<string, unknown>) => void;
+}) {
+  const navigate = useNavigate();
+  const cfg = getMasterConfig(slug);
+  if (!cfg) return null;
+  return <MasterPageInner key={cfg.slug} cfg={cfg} navigate={navigate} quick={{ defaults, onClose, onSaved }} />;
+}
+
 function MasterPageInner({
   cfg,
   navigate,
+  quick,
 }: {
   cfg: MasterConfig;
   navigate: ReturnType<typeof useNavigate>;
+  /** Set: render only the Add form (see MasterQuickAddForm). */
+  quick?: { defaults?: Record<string, string>; onClose: () => void; onSaved: (row: Record<string, unknown>) => void };
 }) {
   const { user, refresh } = useAuth();
   const backTo    = cfg.parent?.path ?? '/master';
   const backLabel = cfg.parent ? 'Back' : 'Back to Master list';
   useEffect(() => {
-    refresh();
+    if (!quick) refresh();
   }, [cfg.slug]);
   const toast = useToast();
   const [records, setRecords] = useState<any[]>([]);
@@ -224,7 +241,7 @@ function MasterPageInner({
   const modalSize: 'lg' | 'xl' | undefined =
     nonSecFieldCount <= 4 ? undefined : nonSecFieldCount <= 9 ? 'lg' : 'xl';
   const defaultFieldSpan: number =
-    modalSize === undefined ? 12 : modalSize === 'lg' ? 6 : 4;
+    modalSize === undefined ? (quick && cfg.slug === 'uom' ? 6 : 12) : modalSize === 'lg' ? 6 : 4;
 
   const labelFieldForRef = (refSlug: string, fallback?: string): string => {
     const f = cfg.fields.find(ff => ff.ref === refSlug);
@@ -275,6 +292,7 @@ function MasterPageInner({
   }, [optsApiFields.map(f => f.n).join('|')]);
 
   useEffect(() => {
+    if (quick) { openAdd(); fetchApiOpts(); return; }
     let aborted = false;
     setLoading(true);
     setEditingId(null);
@@ -307,7 +325,7 @@ function MasterPageInner({
 
   useEffect(() => {
     setKpiRows(null);
-    if (!serverPaged || !cfg.kpis?.length) return;
+    if (quick || !serverPaged || !cfg.kpis?.length) return;
     let aborted = false;
     api.get(masterEndpoint(cfg))
       .then(r => { if (!aborted) setKpiRows(Array.isArray(r.data) ? r.data : []); })
@@ -315,7 +333,7 @@ function MasterPageInner({
     return () => { aborted = true; };
   }, [cfg.slug, serverPaged, kpiTick]);
 
-  const editing = editingId != null ? records.find(r => r.id === editingId) : null;
+  const editing = editingId != null ? records.find(r => r.id === editingId) : (quick?.defaults ?? null);
   const statusOnlyEdit = !!cfg.inUseStatusOnly && !!editing?.in_use;
 
   const tenantScopedRecords = useMemo(() => {
@@ -404,7 +422,7 @@ function MasterPageInner({
     setViewOnly(false);
     setSublistValues({});
     setApiAutogen({});
-    seedRadioValues(null);
+    seedRadioValues(quick?.defaults ?? null);
     setModalOpen(true);
     fetchRefs();
     const apiFields = cfg.fields.filter(f => (f as any).autogenApi);
@@ -845,6 +863,7 @@ function MasterPageInner({
         }
         bumpCounts(data, 1);
         toast.success('Created', `${cfg.titleSingular || cfg.title} created successfully`);
+        if (quick) { bustAllMasterBundles(); setModalOpen(false); quick.onSaved(data); return; }
       }
       bustAllMasterBundles();
       setKpiTick(t => t + 1);
@@ -1454,6 +1473,96 @@ function MasterPageInner({
     return { all: searchMatched.length, active, inactive: searchMatched.length - active };
   }, [records, searchMatched, serverPaged, serverCounts, totalRows]);
 
+  const closeForm = () => { setModalOpen(false); quick?.onClose(); };
+  const formModal = (
+    <>
+      <MasterFormStyles />
+      <Modal
+        isOpen={modalOpen}
+        toggle={() => {}}
+        size={modalSize}
+        centered
+        modalClassName="master-modal mp-tealf"
+        contentClassName="whm-addmdl mp-tealf-content"
+        backdropClassName="mp-tealf-backdrop"
+        backdrop="static"
+        keyboard={false}
+        zIndex={quick ? 1200 : undefined}
+      >
+        <div className="spi-mdl-head">
+          <div className="spi-mdl-head-left">
+            <div className="spi-mdl-head-ico"><i className={cfg.icon} style={{ fontSize: 20 }} /></div>
+            <div className="min-w-0">
+              <div className="spi-mdl-title">
+                {viewOnly ? `View ${singular}` : editingId != null ? `Edit ${singular}` : `Add ${singular}`}
+              </div>
+              <div className="spi-mdl-sub">
+                {viewOnly ? `Viewing details for this ${singular.toLowerCase()}` :
+                 editingId != null ? `Update the details of this ${singular.toLowerCase()}` :
+                 `Fill in the details to register a new ${singular.toLowerCase()}`}
+              </div>
+            </div>
+          </div>
+          <button type="button" className="spi-mdl-x" onClick={closeForm} disabled={saving} aria-label="Close">
+            <i className="ri-close-line" style={{ fontSize: 18 }} />
+          </button>
+        </div>
+        <Form onSubmit={handleSave} noValidate>
+          <ModalBody className="mp-tealf-body">
+            <fieldset disabled={saving} style={{ border: 0, margin: 0, padding: 0, minWidth: 0, pointerEvents: saving ? 'none' : undefined }}>
+            {sectionedFields.map((group, gIdx) => {
+              return (
+                <div key={gIdx} className="whm-card">
+                  {group.sec && (
+                    <div className="whm-sec">
+                      <span className="whm-sec__ico"><i className={cfg.icon} /></span>
+                      <b>{group.sec}</b>
+                    </div>
+                  )}
+                  <Row className="g-2">
+                    {group.fields
+                      .filter((f) => {
+                        if (!f.showWhen) return true;
+                        const live = radioValues[f.showWhen.field];
+                        const fromRow = editing?.[f.showWhen.field];
+                        const cur = String((live ?? fromRow) ?? '');
+                        const need = Array.isArray(f.showWhen.equals)
+                          ? f.showWhen.equals.map(String)
+                          : [String(f.showWhen.equals)];
+                        return need.includes(cur);
+                      })
+                      .map((f, i) => renderField(f, i, editing, viewOnly || (statusOnlyEdit && f.n !== 'status'), refData, labelFieldForRef, fieldErrors, clearFieldError, defaultFieldSpan, tenantScopedRecords, sublistValues, (field, next) => setSublistValues(prev => ({ ...prev, [field.n]: next })), apiAutogen, radioValues, (name, value) => setRadioValues((prev) => ({ ...prev, [name]: value })), apiOpts))}
+                  </Row>
+                </div>
+              );
+            })}
+            </fieldset>
+          </ModalBody>
+          <div className="spi-mdl-foot">
+            {viewOnly
+              ? <span />
+              : <span className="whm-footnote"><i className="ri-information-line" style={{ fontSize: 15, color: '#0891b2' }} /> Fields marked * are required</span>}
+            <div className="spi-mdl-foot-btns">
+              <button type="button" className="spi-mdl-cancel" disabled={saving} onClick={closeForm}>
+                {viewOnly ? 'Close' : 'Cancel'}
+              </button>
+              {!viewOnly && (
+                <button type="submit" className="spi-mdl-confirm" disabled={saving} aria-busy={saving || undefined}>
+                  {saving ? <span className="spi-mdl-spin" aria-hidden /> : <i className="ri-check-line" style={{ fontSize: 16 }} />}
+                  {saving
+                    ? (editingId != null ? 'Updating...' : 'Saving...')
+                    : (editingId != null ? `Update ${singular}` : `Save ${singular}`)}
+                </button>
+              )}
+            </div>
+          </div>
+        </Form>
+        {saving && <MasterSavingLock label={editingId != null ? `Updating ${singular.toLowerCase()}…` : `Saving ${singular.toLowerCase()}…`} />}
+      </Modal>
+    </>
+  );
+  if (quick) return formModal;
+
   if (!caps.view) {
     return (
       <Row>
@@ -1729,88 +1838,7 @@ function MasterPageInner({
         }
       />
 
-      <MasterFormStyles />
-      <Modal
-        isOpen={modalOpen}
-        toggle={() => {}}
-        size={modalSize}
-        centered
-        modalClassName="master-modal mp-tealf"
-        contentClassName="whm-addmdl mp-tealf-content"
-        backdropClassName="mp-tealf-backdrop"
-        backdrop="static"
-        keyboard={false}
-      >
-        <div className="spi-mdl-head">
-          <div className="spi-mdl-head-left">
-            <div className="spi-mdl-head-ico"><i className={cfg.icon} style={{ fontSize: 20 }} /></div>
-            <div className="min-w-0">
-              <div className="spi-mdl-title">
-                {viewOnly ? `View ${singular}` : editingId != null ? `Edit ${singular}` : `Add ${singular}`}
-              </div>
-              <div className="spi-mdl-sub">
-                {viewOnly ? `Viewing details for this ${singular.toLowerCase()}` :
-                 editingId != null ? `Update the details of this ${singular.toLowerCase()}` :
-                 `Fill in the details to register a new ${singular.toLowerCase()}`}
-              </div>
-            </div>
-          </div>
-          <button type="button" className="spi-mdl-x" onClick={() => setModalOpen(false)} disabled={saving} aria-label="Close">
-            <i className="ri-close-line" style={{ fontSize: 18 }} />
-          </button>
-        </div>
-        <Form onSubmit={handleSave} noValidate>
-          <ModalBody className="mp-tealf-body">
-            <fieldset disabled={saving} style={{ border: 0, margin: 0, padding: 0, minWidth: 0, pointerEvents: saving ? 'none' : undefined }}>
-            {sectionedFields.map((group, gIdx) => {
-              return (
-                <div key={gIdx} className="whm-card">
-                  {group.sec && (
-                    <div className="whm-sec">
-                      <span className="whm-sec__ico"><i className={cfg.icon} /></span>
-                      <b>{group.sec}</b>
-                    </div>
-                  )}
-                  <Row className="g-2">
-                    {group.fields
-                      .filter((f) => {
-                        if (!f.showWhen) return true;
-                        const live = radioValues[f.showWhen.field];
-                        const fromRow = editing?.[f.showWhen.field];
-                        const cur = String((live ?? fromRow) ?? '');
-                        const need = Array.isArray(f.showWhen.equals)
-                          ? f.showWhen.equals.map(String)
-                          : [String(f.showWhen.equals)];
-                        return need.includes(cur);
-                      })
-                      .map((f, i) => renderField(f, i, editing, viewOnly || (statusOnlyEdit && f.n !== 'status'), refData, labelFieldForRef, fieldErrors, clearFieldError, defaultFieldSpan, tenantScopedRecords, sublistValues, (field, next) => setSublistValues(prev => ({ ...prev, [field.n]: next })), apiAutogen, radioValues, (name, value) => setRadioValues((prev) => ({ ...prev, [name]: value })), apiOpts))}
-                  </Row>
-                </div>
-              );
-            })}
-            </fieldset>
-          </ModalBody>
-          <div className="spi-mdl-foot">
-            {viewOnly
-              ? <span />
-              : <span className="whm-footnote"><i className="ri-information-line" style={{ fontSize: 15, color: '#0891b2' }} /> Fields marked * are required</span>}
-            <div className="spi-mdl-foot-btns">
-              <button type="button" className="spi-mdl-cancel" disabled={saving} onClick={() => setModalOpen(false)}>
-                {viewOnly ? 'Close' : 'Cancel'}
-              </button>
-              {!viewOnly && (
-                <button type="submit" className="spi-mdl-confirm" disabled={saving} aria-busy={saving || undefined}>
-                  {saving ? <span className="spi-mdl-spin" aria-hidden /> : <i className="ri-check-line" style={{ fontSize: 16 }} />}
-                  {saving
-                    ? (editingId != null ? 'Updating...' : 'Saving...')
-                    : (editingId != null ? `Update ${singular}` : `Save ${singular}`)}
-                </button>
-              )}
-            </div>
-          </div>
-        </Form>
-        {saving && <MasterSavingLock label={editingId != null ? `Updating ${singular.toLowerCase()}…` : `Saving ${singular.toLowerCase()}…`} />}
-      </Modal>
+      {formModal}
 
       <DeleteConfirmModal
         open={deleteOpen}

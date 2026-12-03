@@ -659,7 +659,7 @@
 .mp-tealf .whm-sec__ico i { font-size: 14px; line-height: 1; }
 .mp-tealf .spi-mdl-foot { padding: 12px 22px; border-top-color: #e3f1f5; background: transparent; }
 .mp-tealf .spi-mdl-cancel,
-.mp-tealf .spi-mdl-confirm { height: 42px; border-radius: 12px; }
+.mp-tealf .spi-mdl-confirm { height: 40px; border-radius: 12px; }
 
 .master-modal.mp-tealf label { font-size: 9.5px; letter-spacing: .06em; color: #5b7585; }
 .master-modal.mp-tealf label > i { color: #0891b2 !important; }
@@ -994,3 +994,11 @@ body:has(.master-modal) .master-select-menu[style*="min-width"] { width: 0 !impo
   height: 40px !important;
   min-height: 40px !important;
 }
+
+/* Segment Add / Edit in the Master form look (ClmSegmentPage SegmentModal masterLook):
+   Master page width, Auto badge, name counter and lock hint. */
+.master-modal.seg-mf .modal-dialog { max-width: 620px; }
+.seg-mf .seg-mf-auto { font-size: 9.5px; letter-spacing: .06em; padding: 3px 8px; color: #fff; background: linear-gradient(135deg, #22d3ee, #0891b2); box-shadow: 0 2px 6px rgba(8, 145, 178, .3); }
+.seg-mf .seg-mf-count { margin-left: auto; font-size: 10px; font-weight: 600; letter-spacing: 0; text-transform: none; color: #94a3b8; }
+.seg-mf .seg-mf-count.is-full { color: #dc2626; }
+.seg-mf .seg-mf-hint { margin-top: 4px; font-size: 11.5px; color: var(--vz-secondary-color); }

@@ -3,7 +3,12 @@ import WorklistPager from "../../../components/ui/WorklistPager";
 import { createPortal } from 'react-dom';
 import api from '../../../api';
 import { ShimmerClmMaster } from '../../../components/ui/Shimmer';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { Modal } from 'reactstrap';
+import { MasterFormStyles, MasterSavingLock } from '../../master/masterFormKit';
+import '../../../../css/master.css';
+import '../../p2p/p2p-common.css';
+import '../../inventory-management/warehouse/warehouse-master.css';
 import { useToast } from '../../../contexts/ToastContext';
 import { useConfirm } from '../../../contexts/ConfirmContext';
 import { CLM_CSS, usePagedList, useAutoFitRows } from '../shared/clmShared';
@@ -69,6 +74,8 @@ export default function ClmSegmentPage() {
   const toast = useToast();
   const confirm  = useConfirm();
   const navigate = useNavigate();
+  // Opened from the Master Control Center (/master/segments): the Master-style Add / Edit form.
+  const inMaster = useLocation().pathname.startsWith('/master');
 
   const [tab, setTab]           = useState<'all'|'highly'|'less'>('all');
   const [bcFilter, setBcFilter] = useState<'all'|'allowed'|'not'>('all');
@@ -426,6 +433,7 @@ export default function ClmSegmentPage() {
 
       {modalOpen && (
         <SegmentModal
+          masterLook={inMaster}
           existing={editing}
           nextCode={nextSegmentCode(topCodesRef.current)}
           existingSegments={rows.filter(r => r.id !== editing?.id)}
@@ -447,8 +455,14 @@ export default function ClmSegmentPage() {
   );
 }
 
-export function SegmentModal(props: { existing: Segment | null; nextCode: string; existingSegments?: { name: string; regulatory_status?: string }[]; onClose: () => void; onSave: (f: SegmentForm) => SaveResult | Promise<SaveResult> | void | Promise<void>; }) {
-  const { existing, nextCode, existingSegments = [], onClose, onSave } = props;
+export function SegmentModal(props: {
+  existing: Segment | null; nextCode: string; existingSegments?: { name: string; regulatory_status?: string }[];
+  onClose: () => void; onSave: (f: SegmentForm) => SaveResult | Promise<SaveResult> | void | Promise<void>;
+  /** The Master page's form look (teal header, field card, footer). Used from the Master Control
+   *  Center and the "+" in the Service form; the CLM page keeps its own look. */
+  masterLook?: boolean;
+}) {
+  const { existing, nextCode, existingSegments = [], onClose, onSave, masterLook } = props;
   const isEdit = !!existing;
 
   const [name, setName]     = useState(existing?.name ?? '');
@@ -498,6 +512,114 @@ export function SegmentModal(props: { existing: Segment | null; nextCode: string
       }
     } finally { setSaving(false); }
   };
+
+  if (masterLook) {
+    const lockHint = (what: string) => `${what} is locked because this segment is in use${existing?.used_in?.length ? ` by ${existing.used_in.join(', ')}` : ''}`;
+    return (
+      <>
+        <MasterFormStyles />
+        <Modal
+          isOpen
+          toggle={() => { /* explicit Cancel only */ }}
+          centered
+          modalClassName="master-modal mp-tealf seg-mf"
+          contentClassName="whm-addmdl mp-tealf-content"
+          backdropClassName="mp-tealf-backdrop"
+          backdrop="static"
+          keyboard={false}
+          zIndex={1200}
+        >
+          <div className="spi-mdl-head">
+            <div className="spi-mdl-head-left">
+              <div className="spi-mdl-head-ico"><i className={isEdit ? 'ri-edit-2-line' : 'ri-apps-2-line'} style={{ fontSize: 20 }} /></div>
+              <div className="min-w-0">
+                <div className="spi-mdl-title">{isEdit ? 'Edit Segment' : 'Add Segment'}</div>
+                <div className="spi-mdl-sub">{isEdit ? 'Update the details of this segment' : 'Fill in the details to register a new segment'}</div>
+              </div>
+            </div>
+            <button type="button" className="spi-mdl-x" onClick={onClose} disabled={saving} aria-label="Close">
+              <i className="ri-close-line" style={{ fontSize: 18 }} />
+            </button>
+          </div>
+          <form onSubmit={(e) => { e.preventDefault(); void handleSave(); }} noValidate>
+            <div className="modal-body mp-tealf-body">
+              <fieldset disabled={saving} style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}>
+                <div className="whm-card">
+                  <div className="row g-2">
+                    <div className="col-md-12 master-field-row">
+                      <label className="d-flex align-items-center gap-2">
+                        <span>Segment Code</span>
+                        {!isEdit && <span className="badge rounded-pill text-uppercase fw-semibold seg-mf-auto"><i className="ri-magic-line" style={{ fontSize: 10, marginRight: 3 }} />Auto</span>}
+                      </label>
+                      <div className="master-field">
+                        <i className="ri-qr-code-line master-field-icon" />
+                        <input className="form-control master-field-auto" value={isEdit ? existing!.code : nextCode} readOnly tabIndex={-1} />
+                      </div>
+                    </div>
+                    <div className="col-md-12 master-field-row">
+                      <label className="d-flex align-items-center gap-2">
+                        <span>Segment Name<span className="req-star">*</span></span>
+                        {!inUse && <span className={`seg-mf-count${name.length >= 255 ? ' is-full' : ''}`}>{name.length}/255</span>}
+                      </label>
+                      <div className="master-field">
+                        <i className="ri-apps-2-line master-field-icon" />
+                        <input className={`form-control${errors.name ? ' is-invalid' : ''}`} placeholder="e.g. Tobacco, Rice, Food Grade Ethanol" maxLength={255}
+                          value={name} onChange={e => { setName(e.target.value); setErrors(p => ({ ...p, name: '' })); }}
+                          readOnly={inUse} tabIndex={inUse ? -1 : undefined} autoFocus={!inUse} />
+                      </div>
+                      {inUse && <div className="seg-mf-hint">{lockHint('Segment name')} — renaming would break those records.</div>}
+                      {errors.name && <div className="invalid-feedback" style={{ display: 'block', fontSize: 11.5, marginTop: 4 }}>{errors.name}</div>}
+                    </div>
+                    <div className="col-md-12 master-field-row">
+                      <label className="d-flex align-items-center gap-2"><span>Regulatory Status<span className="req-star">*</span></span></label>
+                      <div className="master-field sel">
+                        <i className="ri-shield-check-line master-field-icon" />
+                        <MasterSelect
+                          value={reg}
+                          invalid={!!errors.reg}
+                          disabled={inUse}
+                          placeholder="Select..."
+                          options={[{ value: 'highly', label: 'Highly Regulated' }, { value: 'less', label: 'Less Regulated' }]}
+                          onChange={(v) => { setReg(v as Reg); setErrors(p => ({ ...p, reg: '' })); }}
+                        />
+                      </div>
+                      {inUse && <div className="seg-mf-hint">{lockHint('Regulatory status')} — re-classifying would break those records.</div>}
+                      {errors.reg && <div className="invalid-feedback" style={{ display: 'block', fontSize: 11.5, marginTop: 4 }}>{errors.reg}</div>}
+                    </div>
+                    <div className="col-md-12 master-field-row">
+                      <label className="d-flex align-items-center gap-2"><span>Customer ≠ Consignee<span className="req-star">*</span></span></label>
+                      <div className="master-field sel">
+                        <i className="ri-user-shared-line master-field-icon" />
+                        <MasterSelect
+                          value={bc}
+                          invalid={!!errors.bc}
+                          placeholder="Select..."
+                          options={[{ value: 'allowed', label: 'Allowed' }, { value: 'not_allowed', label: 'Not Allowed' }]}
+                          onChange={(v) => { setBc(v as BC); setErrors(p => ({ ...p, bc: '' })); }}
+                        />
+                      </div>
+                      {errors.bc && <div className="invalid-feedback" style={{ display: 'block', fontSize: 11.5, marginTop: 4 }}>{errors.bc}</div>}
+                    </div>
+                  </div>
+                </div>
+              </fieldset>
+            </div>
+            <div className="spi-mdl-foot">
+              <span className="whm-footnote"><i className="ri-information-line" style={{ fontSize: 15, color: '#0891b2' }} /> Fields marked * are required</span>
+              <div className="spi-mdl-foot-btns">
+                <button type="button" className="spi-mdl-cancel" disabled={saving} onClick={onClose}>Cancel</button>
+                <button type="submit" className="spi-mdl-confirm" disabled={saving} aria-busy={saving || undefined}>
+                  {saving ? <span className="spi-mdl-spin" aria-hidden /> : <i className="ri-check-line" style={{ fontSize: 16 }} />}
+                  {saving ? (isEdit ? 'Updating...' : 'Saving...') : (isEdit ? 'Update Segment' : 'Save Segment')}
+                </button>
+              </div>
+            </div>
+          </form>
+          {saving && <MasterSavingLock label={isEdit ? 'Updating segment…' : 'Saving segment…'} />}
+        </Modal>
+      </>
+    );
+  }
 
   return createPortal((
     <div className="clm-modal-bd">

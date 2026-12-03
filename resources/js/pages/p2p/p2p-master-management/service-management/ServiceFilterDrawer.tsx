@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode }
 import { createPortal } from 'react-dom';
 import { MasterMultiSelect } from '../../../../components/ui/MasterMultiSelect';
 import { SVC_TYPES, type ServiceTab } from './serviceData';
-import { apiError, fetchServiceFilterOptions, loadSegmentCodes, type FacetKey, type FacetOption, type ServiceFilterOptions } from './serviceApi';
+import { apiError, fetchServiceFilterOptions, loadSegmentInfo, type FacetKey, type FacetOption, type ServiceFilterOptions } from './serviceApi';
 import { useToast } from '../../../../contexts/ToastContext';
 
 export type FilterKey = FacetKey | 'stype' | 'tds';
@@ -73,8 +73,9 @@ export default function ServiceFilterDrawer({
   }, [toast]);
 
   /* Segment ids (e.g. SEG-0004) shown before each segment name. */
-  const [segCodes, setSegCodes] = useState<Record<string, string> | null>(null);
-  useEffect(() => { loadSegmentCodes().then(setSegCodes).catch(() => setSegCodes({})); }, []);
+  const [segInfo, setSegInfo] = useState<Record<string, { code: string; reg: 'highly' | 'less' | null }> | null>(null);
+  useEffect(() => { loadSegmentInfo().then(setSegInfo).catch(() => setSegInfo({})); }, []);
+  const segCodes = segInfo;
 
   const defs = defsFor(tab);
   const optsLoading = !opts;
@@ -83,7 +84,10 @@ export default function ServiceFilterDrawer({
     defs.forEach(d => {
       if (d.k === 'stype') out.stype = SVC_TYPES[tab].subs.map(s => ({ value: s.k, label: s.full, count: subCounts[s.k] ?? 0 }));
       else if (d.k === 'tds') out.tds = opts ? [{ value: '0', label: '0%', count: opts.total }] : [];
-      else if (d.k === 'segment') out.segment = (opts?.segment ?? []).map(o => ({ ...o, code: segCodes?.[o.value] || undefined }));
+      else if (d.k === 'segment') out.segment = (opts?.segment ?? []).map(o => {
+        const s = segInfo?.[o.value];
+        return { ...o, code: s?.code || undefined, tag: s?.reg ? { text: s.reg === 'highly' ? 'High Regulatory' : 'Low Regulatory', tone: s.reg === 'highly' ? 'red' as const : 'green' as const } : undefined };
+      });
       else out[d.k] = opts?.[d.k] ?? [];
     });
     return out;
@@ -217,7 +221,7 @@ export default function ServiceFilterDrawer({
         <div className="svfd-applied">
           {applied.length ? (
             <>
-              <div className="svfd-applied__hd"><b>Applied Filters</b><button type="button" onClick={() => onChange({})}>Clear all</button></div>
+              <div className="svfd-applied__hd"><b>Applied Filters</b></div>
               <div className="svfd-applied__list" ref={rowRef}>
                 {applied.slice(0, fit).map(a => tagEl(a, true))}
                 {applied.length > fit && (
@@ -286,7 +290,7 @@ export default function ServiceFilterDrawer({
                       ) : (
                       <MasterMultiSelect
                         values={filters[d.k] ?? []}
-                        options={(optionsOf[d.k] ?? []).map(o => ({ value: o.value, label: o.label, code: o.code }))}
+                        options={(optionsOf[d.k] ?? []).map(o => ({ value: o.value, label: o.label, code: o.code, tag: o.tag }))}
                         placeholder={`Select ${d.t}`}
                         overflowAfter={1}
                         overflowTitle={d.t}

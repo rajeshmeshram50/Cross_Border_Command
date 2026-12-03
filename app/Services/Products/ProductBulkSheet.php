@@ -49,6 +49,10 @@ class ProductBulkSheet
         'cold_chain_temp_min'   => ['Min Temperature (°C)', false, null, 16, 'Required when Cold Chain = Yes. Between -100 and 100.'],
         'cold_chain_temp_max'   => ['Max Temperature (°C)', false, null, 16, 'Required when Cold Chain = Yes. Must not be below Min.'],
         'confidential_info'     => ['Confidential Info', false, null, 28, 'Internal notes — never printed. Max 2000 characters.'],
+        'expires_after_days'    => ['Expires After (Days)', false, null, 16, 'Optional. Whole days after stock is received (1 – 36500).'],
+        'best_before_days'      => ['Best Before (Days)', false, null, 16, 'Optional. Whole days (0 – 36500).'],
+        'scrap_alert_days'      => ['Scrap Alert (Days)', false, null, 16, 'Optional. Whole days (0 – 36500).'],
+        'send_alert_days'       => ['Send Alert (Days)', false, null, 16, 'Optional. Whole days (0 – 36500).'],
         'base_price'            => ['Selling Price (Without GST)', false, null, 20, 'Optional. Base selling price, without GST.'],
         'gst'                   => ['GST %', true, 'gst', 10, 'Pick from the list (GST master). GST Amount and Total are calculated.'],
     ];
@@ -364,6 +368,12 @@ class ProductBulkSheet
             else $a['base_price'] = round((float) $price, 2);
         }
 
+        // ── shelf-life (all optional) — import whatever whole number is in the cell; never block the row ──
+        foreach (['expires_after_days', 'best_before_days', 'scrap_alert_days', 'send_alert_days'] as $k) {
+            $raw = str_replace([',', ' '], '', $get($k));
+            $a[$k] = ($raw !== '' && ctype_digit($raw)) ? (int) $raw : null;
+        }
+
         return [$a, $m];
     }
 
@@ -382,6 +392,7 @@ class ProductBulkSheet
                 $p->cold_chain ? 'Yes' : 'No',
                 $p->cold_chain ? $p->cold_chain_temp_min : '', $p->cold_chain ? $p->cold_chain_temp_max : '',
                 $p->confidential_info,
+                $p->expires_after_days, $p->best_before_days, $p->scrap_alert_days, $p->send_alert_days,
                 $money($p->base_price),
                 $p->gstPercentage ? self::pct($p->gstPercentage->percentage) : '',
                 $money($p->gst_amount), $money($p->total_price),

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import { createPortal } from 'react-dom';
 import api from '../../../../api';
 import { useToast } from '../../../../contexts/ToastContext';
@@ -26,7 +26,7 @@ const CHECK = '<polyline points="20 6 9 17 4 12"/>';
 // drawn asterisk: a typed "*" sits high in the line, this one is dead-centre
 const STAR = '<line x1="12" y1="3" x2="12" y2="21"/><line x1="4.2" y1="7.5" x2="19.8" y2="16.5"/><line x1="19.8" y1="7.5" x2="4.2" y2="16.5"/>';
 
-/* Review table: the same columns as the template preview (minus Inventory Details), with values read
+/* Review table: the same columns as the template preview (all of them), with values read
    from the uploaded file in the browser - the dry run only returns row number + name. Validation stays
    on the server. Columns are matched by their header text, so the column order in the file does not matter. */
 type SheetRow = Record<string, string>; // keyed by COLS[].k
@@ -82,9 +82,9 @@ const SEC_ICO: Record<Section, string> = {
   Inventory: '<rect x="3" y="4" width="18" height="18" rx="2"/><line x1="3" y1="10" x2="21" y2="10"/>',
   Sales: '<line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>',
 };
-/* Review table: every template column except Inventory Details (as Suraj set it), px width per column
-   wide enough for its data and its header; how each value is shown. */
-const REVIEW_COLS = COLS.filter(c => c.s !== 'Inventory');
+/* Review table: every template column, Inventory Details included (Expires After, Best Before, Scrap
+   Alert, Send Alert), px width per column wide enough for its data and its header; how each value is shown. */
+const REVIEW_COLS = COLS;
 const colPx = (c: Col) => Math.max(110, Math.round(c.w * 7), Math.round(c.h.length * 7.6 + (c.req ? 12 : 0) + 30));
 const REVIEW_WIDTH = 64 + REVIEW_COLS.reduce((t, c) => t + colPx(c), 0) + 320;
 const TEXT_COLS = new Set(['name', 'generic', 'desc', 'make', 'confidential']);
@@ -108,6 +108,7 @@ function reviewCell(k: string, val: string | null | undefined, v: SheetRow) {
       ? <span className="ibp-tag ibp-tag--c" title={v.tmin || v.tmax ? `${v.tmin ?? ''}…${v.tmax ?? ''} °C` : undefined}>Yes</span>
       : <span className="ibp-tag">No</span>;
     case 'tmin': case 'tmax': return `${s} °C`;
+    case 'exp': case 'best': case 'remove': case 'alert': return `${s} days`;
     case 'price': return `₹ ${s}`;
     case 'gst': return `${s.replace('%', '').trim()}%`;
     case 'hsn': return s;
@@ -116,70 +117,19 @@ function reviewCell(k: string, val: string | null | undefined, v: SheetRow) {
 }
 const GRID = '<rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="9" x2="9" y2="21"/>';
 const DOC = '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/>';
-const CHEV = '<polyline points="6 9 12 15 18 9"/>';
-const TICK = '<polyline points="20 6 9 17 4 12"/>';
 const HINT = {
-  products: `Scroll sideways to see all ${COLS.length} columns · 1 example record — try the dropdowns`,
+  products: `Scroll sideways to see all ${COLS.length} columns · 1 example record`,
   ins: 'What each column means, whether it is required and the values it accepts',
 };
 const colWidth = (c: Col) => Math.max(120, Math.min(260, c.w * 7.2));
 const showVal = (c: Col, v: string) => (c.k === 'gst' && v ? `${v}%` : v);
 
-/** Dropdown of an example-row cell: portalled, flips above when there is no room below,
-    closes on an outside click, Esc, or when the sheet / popup scrolls. */
-function CellMenu({ col, list, value, anchor, onPick, onClose }: { col: Col; list: string[]; value: string; anchor: HTMLElement; onPick: (v: string) => void; onClose: () => void }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [pos, setPos] = useState<{ left: number; top?: number; bottom?: number; minWidth: number } | null>(null);
-  useLayoutEffect(() => {
-    const r = anchor.getBoundingClientRect();
-    const below = window.innerHeight - r.bottom > 240;
-    setPos({ left: r.left, minWidth: Math.min(Math.max(r.width, 200), 320), ...(below ? { top: r.bottom + 6 } : { bottom: window.innerHeight - r.top + 6 }) });
-  }, [anchor]);
-  // Once its real width is known, keep the menu inside the popup: near the right edge it lines up
-  // with the cell's right side instead of running past the popup.
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!pos || !el) return;
-    const r = anchor.getBoundingClientRect();
-    const box = (anchor.closest('.ibp-modal') ?? document.body).getBoundingClientRect();
-    const w = el.offsetWidth;
-    let left = r.left;
-    if (left + w > box.right - 8) left = Math.max(box.left + 8, r.right - w);
-    if (left !== pos.left) setPos(p => (p ? { ...p, left } : p));
-  }, [pos, anchor]);
-  useEffect(() => {
-    const down = (e: MouseEvent) => { const t = e.target as Node; if (!ref.current?.contains(t) && !anchor.contains(t)) onClose(); };
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopImmediatePropagation(); onClose(); } };
-    const scroll = (e: Event) => { if (!ref.current?.contains(e.target as Node)) onClose(); };
-    document.addEventListener('mousedown', down, true);
-    window.addEventListener('keydown', key, true);
-    window.addEventListener('scroll', scroll, true);
-    return () => { document.removeEventListener('mousedown', down, true); window.removeEventListener('keydown', key, true); window.removeEventListener('scroll', scroll, true); };
-  }, [anchor, onClose]);
-  if (!pos) return null;
-  return createPortal(
-    <div ref={ref} className="ibp-menu" role="listbox" aria-label={col.h} style={pos}>
-      <div className="ibp-menu__hd">{col.h}</div>
-      {!col.req && <button type="button" onClick={() => onPick('')}>— Leave blank —</button>}
-      {list.length === 0 && <div className="ibp-menu__empty">No values in the master yet</div>}
-      {list.map(v => (
-        <button type="button" key={v} className={v === value ? 'is-on' : undefined} role="option" aria-selected={v === value} title={showVal(col, v)} onClick={() => onPick(v)}>
-          <span>{showVal(col, v)}</span>{v === value && <Svg d={TICK} size={12} w={3} />}
-        </button>
-      ))}
-    </div>,
-    document.body,
-  );
-}
-
-/** Step 1 preview: the Products sheet (section bands, header, one example row with dropdowns)
+/** Step 1 preview: the Products sheet (section bands, header, one example row shown as plain values)
     and the Instructions sheet, as in the Figma. */
 function TemplatePreview() {
   const lists = LISTS;
   const [tab, setTab] = useState<'products' | 'ins'>('products');
-  const [row, setRow] = useState<Record<string, string>>(SAMPLE);
-  const [menu, setMenu] = useState<{ col: Col; el: HTMLElement } | null>(null);
-  const closeMenu = useMemo(() => () => setMenu(null), []);
+  const row = SAMPLE;
 
   // Consecutive columns of one section share a band.
   const bands = useMemo(() => {
@@ -193,7 +143,7 @@ function TemplatePreview() {
       <div className="ibp-tabsrow">
         <div className="ibp-tabs" role="tablist">
           {([['products', GRID, 'Products'], ['ins', DOC, 'Instructions']] as const).map(([k, ico, lbl]) => (
-            <button key={k} type="button" role="tab" aria-selected={tab === k} className={`ibp-tab${tab === k ? ' is-on' : ''}`} onClick={() => { setTab(k); setMenu(null); }}>
+            <button key={k} type="button" role="tab" aria-selected={tab === k} className={`ibp-tab${tab === k ? ' is-on' : ''}`} onClick={() => setTab(k)}>
               <span className="ibp-tab__ico"><Svg d={ico} size={12} /></span>{lbl}<span className="ibp-tab__n">{COLS.length}</span>
             </button>
           ))}
@@ -228,14 +178,9 @@ function TemplatePreview() {
                   {COLS.map(c => {
                     const v = row[c.k] ?? '';
                     let body;
-                    if (c.l) {
-                      body = (
-                        <button type="button" className={`ibp-dd${v ? '' : ' is-empty'}`} aria-haspopup="listbox" title={v ? showVal(c, v) : undefined}
-                          onClick={e => { const el = e.currentTarget; setMenu(m => (m?.el === el ? null : { col: c, el })); }}>
-                          <span>{v ? showVal(c, v) : c.k === 'hazClass' ? 'Only if Hazardous' : 'Select'}</span><Svg d={CHEV} size={12} w={2.6} />
-                        </button>
-                      );
-                    } else if (c.t === 'code') body = <span className="ibp-code">{v}</span>;
+                    // List columns show their example value as plain text, like the other cells.
+                    if (c.l) body = <span className="ibp-v">{v ? showVal(c, v) : <i>—</i>}</span>;
+                    else if (c.t === 'code') body = <span className="ibp-code">{v}</span>;
                     else if (c.t === 'int') body = <span className="ibp-days">{v}<small>days</small></span>;
                     else body = <span className={`ibp-v${c.t === 'text' ? '' : ' ibp-v--n'}`}>{v ? (c.k === 'price' ? `₹ ${v}` : /Temp/.test(c.h) ? `${v} °C` : v) : <i>—</i>}</span>;
                     return <td key={c.k} className={c.t === 'text' ? undefined : 'c'}>{body}</td>;
@@ -275,11 +220,6 @@ function TemplatePreview() {
         )}
       </div>
 
-      {menu && (
-        <CellMenu col={menu.col} list={lists[menu.col.l!]} value={row[menu.col.k] ?? ''} anchor={menu.el}
-          onPick={v => { setRow(r => ({ ...r, [menu.col.k]: v })); setMenu(null); }}
-          onClose={closeMenu} />
-      )}
     </>
   );
 }
@@ -308,6 +248,7 @@ export default function ImportBulkProducts({ onClose, onImported }: Props) {
   const toast = useToast();
   const [downloaded, setDownloaded] = useState(false);
   const [downloading, setDownloading] = useState(false);
+  const [reporting, setReporting] = useState(false);   // building + saving the error report
   const [file, setFile] = useState<File | null>(null);
   const [fileErr, setFileErr] = useState('');
   const [phase, setPhase] = useState<'idle' | 'checking' | 'checked' | 'importing'>('idle');
@@ -340,10 +281,10 @@ export default function ImportBulkProducts({ onClose, onImported }: Props) {
     const { documentElement: html, body } = document;
     const prev = [html.style.overflow, body.style.overflow];
     html.style.overflow = 'hidden'; body.style.overflow = 'hidden';
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && phase !== 'importing') onClose(); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && phase !== 'importing' && !downloading && !reporting) onClose(); };
     window.addEventListener('keydown', onKey);
     return () => { html.style.overflow = prev[0]; body.style.overflow = prev[1]; window.removeEventListener('keydown', onKey); };
-  }, [onClose, phase]);
+  }, [onClose, phase, downloading, reporting]);
 
   /** Dry run: the server checks every row with the Add Product rules; nothing is saved. */
   const check = async (f: File) => {
@@ -376,11 +317,24 @@ export default function ImportBulkProducts({ onClose, onImported }: Props) {
   const clear = () => { reqRef.current++; setFile(null); setFileErr(''); setResult(null); setSheetRows({}); setPhase('idle'); };
   const onDrop = (e: DragEvent<HTMLDivElement>) => { e.preventDefault(); setOver(false); pick(e.dataTransfer.files); };
 
-  const errorReport = () => {
-    if (!result) return;
-    const q = (v: unknown) => { const s = String(v ?? ''); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
-    const lines = ['Row,Product Name,Errors', ...result.errors.map(r => [r.row, r.name ?? '', r.messages.join('; ')].map(q).join(','))];
-    saveBlob(new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv' }), 'Product_Import_Errors.csv');
+  // Error report: the button shows a spinner while the file is prepared and saved, and every other
+  // action in the popup waits until it is done (no double clicks, no closing half way).
+  const errorReport = async () => {
+    if (!result || reporting) return;
+    setReporting(true);
+    const started = Date.now();
+    try {
+      await new Promise(r => setTimeout(r, 0)); // let the spinner paint before the work starts
+      const q = (v: unknown) => { const s = String(v ?? ''); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+      const lines = ['Row,Product Name,Errors', ...result.errors.map(r => [r.row, r.name ?? '', r.messages.join('; ')].map(q).join(','))];
+      saveBlob(new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv' }), 'Product_Import_Errors.csv');
+    } catch {
+      toast.error('Error report not downloaded', 'Please try again.');
+    } finally {
+      const left = 500 - (Date.now() - started); // keep the spinner visible briefly so the click is seen
+      if (left > 0) await new Promise(r => setTimeout(r, left));
+      setReporting(false);
+    }
   };
 
   /** Import: the valid rows are saved (rows with errors skipped and reported). */
@@ -425,6 +379,8 @@ export default function ImportBulkProducts({ onClose, onImported }: Props) {
     : result ? `${plural(result.summary.total, 'product row')} read`
     : '';
   const busy = phase === 'checking' || phase === 'importing';
+  // Something is running (template download, error report, import): every other action waits.
+  const locked = downloading || reporting || phase === 'importing';
 
   return createPortal(
     <div className="ibp-ov">
@@ -435,7 +391,7 @@ export default function ImportBulkProducts({ onClose, onImported }: Props) {
             <div className="ibp-hd__t" id="ibp-title">Import Bulk Products</div>
             <div className="ibp-hd__s">Create many products at once from the Excel template — imported products start as Zero Supplier (Inactive) until suppliers are mapped.</div>
           </div>
-          <button type="button" className="ibp-hd__x" onClick={onClose} disabled={phase === 'importing'} aria-label="Close"><Svg d={X} size={15} /></button>
+          <button type="button" className="ibp-hd__x" onClick={onClose} disabled={locked} aria-label="Close"><Svg d={X} size={15} /></button>
         </div>
 
         <div className="ibp-bd">
@@ -448,7 +404,7 @@ export default function ImportBulkProducts({ onClose, onImported }: Props) {
                 <small>Download the template, fill one product per row following the columns below, then upload it in Step 2</small>
               </div>
               <span className={`ibp-st ${downloaded ? 'ibp-st--ok' : 'ibp-st--cur'}`}><i />{downloaded ? 'Downloaded' : 'Start here'}</span>
-              <button type="button" className="ibp-tpl" onClick={download} disabled={downloading} aria-busy={downloading}>
+              <button type="button" className="ibp-tpl" onClick={download} disabled={locked} aria-busy={downloading}>
                 <Svg d={DL} />{downloading ? 'Downloading…' : 'Download Template'}
               </button>
             </div>
@@ -482,11 +438,13 @@ export default function ImportBulkProducts({ onClose, onImported }: Props) {
                       {invalid > 0 && <small>fix them in the file and upload again, or import the valid rows now.</small>}
                     </span>
                     {invalid > 0 && (
-                      <button type="button" className="ibp-errdl" onClick={errorReport}><Svg d={DL} size={13} />Download Error Report</button>
+                      <button type="button" className="ibp-errdl" onClick={errorReport} disabled={locked} aria-busy={reporting}>
+                        {reporting ? <span className="ibp-spin ibp-spin--sm" /> : <Svg d={DL} size={13} />}{reporting ? 'Preparing report…' : 'Download Error Report'}
+                      </button>
                     )}
                   </div>
                 )}
-                <button type="button" className="ibp-rm" title="Remove file" aria-label="Remove file" onClick={clear} disabled={phase === 'importing'}><Svg d={X} /></button>
+                <button type="button" className="ibp-rm" title="Remove file" aria-label="Remove file" onClick={clear} disabled={locked}><Svg d={X} /></button>
               </div>
             ) : (
               <div className={`ibp-drop${over ? ' is-over' : ''}`} role="button" tabIndex={0}
@@ -500,7 +458,7 @@ export default function ImportBulkProducts({ onClose, onImported }: Props) {
             )}
 
             {result && rows.length > 0 && (
-              /* Review table with the template's columns (minus Inventory Details) on one header row, as
+              /* Review table with all the template's columns on one header row, as
                  Suraj set it; every column (Sr. No and Status too) scrolls sideways together; long values
                  open in full on click. */
               <div className="ibp-tw ibp-tw--wide">
@@ -551,8 +509,8 @@ export default function ImportBulkProducts({ onClose, onImported }: Props) {
         <div className="ibp-ft">
           <span className="ibp-ft__note"><Svg d={INFO} size={13} />Columns marked <b className="ibp-chip" aria-label="star"><Svg d={STAR} size={10} w={2.6} /></b> are required</span>
           <div className="ibp-ft__b">
-            <button type="button" className="ibp-btn ibp-btn--g" onClick={onClose} disabled={phase === 'importing'}>Cancel</button>
-            <button type="button" className="ibp-btn ibp-btn--p" disabled={!valid || busy || !!fileErr} onClick={importNow} aria-busy={phase === 'importing'}>
+            <button type="button" className="ibp-btn ibp-btn--g" onClick={onClose} disabled={locked}>Cancel</button>
+            <button type="button" className="ibp-btn ibp-btn--p" disabled={!valid || busy || locked || !!fileErr} onClick={importNow} aria-busy={phase === 'importing'}>
               <Svg d={UP} /><span>{phase === 'importing' ? 'Importing…' : valid ? `Import ${plural(valid, 'Product')}` : 'Import Products'}</span>
             </button>
           </div>

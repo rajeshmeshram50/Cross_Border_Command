@@ -21,7 +21,9 @@
   --sfh-f7f4ff: #f0fdff;
   --sfh-ece7f8: #dff1f6;
   font-family: var(--font-sans);
-  background: #ffffff;
+  /* Transparent (as in dark mode): the panel is as tall as its rows now, so a white page wrapper
+     would show as an extra white card behind / under the table. */
+  background: transparent;
   padding: 0 10px 8px;   /* 8px between the panel and the page footer */
   margin: 0 -0.75rem -1rem;
   color: #0f172a;
@@ -49,16 +51,30 @@
   box-shadow: 0 4px 16px rgba(20, 88, 101, .06), 0 1px 3px rgba(15, 23, 42, .04);
 }
 
-/* List view: the panel has a fixed height (fills the screen) and only the table scrolls;
-   the toolbar stays on top and the footer stays pinned. Cards scroll with the page. */
-.prd-panel > * { flex-shrink: 0; }
-.prd-panel > .prd-tbl-wrap,
-.prd-panel > .prd-empty { flex: 1 1 auto; min-height: 0; }
-.prd-panel > .prd-tbl-wrap { overflow-y: auto; scrollbar-width: thin; scrollbar-color: #a9d9e6 transparent; }
+/* The panel is as tall as its rows: the pager sits right under the last row / card (not pinned
+   to the bottom of the screen) and the page scrolls when the rows are taller than the screen. */
+.prd-panel > .prd-tbl-wrap { overflow-y: auto; }
+/* Table scrollbar drawn by us: a thin soft light-teal bar (as light as the page scrollbar), only a touch deeper on hover / drag and
+   no arrow buttons. scrollbar-width / -color are reset because app.css sets them on every element,
+   which makes Chrome ignore ::-webkit-scrollbar; Firefox keeps a thin teal one. */
+.prd-panel > .prd-tbl-wrap, [data-bs-theme="dark"] .prd-panel > .prd-tbl-wrap { scrollbar-width: auto; scrollbar-color: auto; }
+.prd-tbl-wrap::-webkit-scrollbar { width: 5px; height: 5px; }
+.prd-tbl-wrap::-webkit-scrollbar-track { background: transparent; }
+.prd-tbl-wrap::-webkit-scrollbar-thumb { background: #bfe6ef; border-radius: 99px; }
+.prd-tbl-wrap::-webkit-scrollbar-thumb:hover,
+.prd-tbl-wrap::-webkit-scrollbar-thumb:active { background: #a9dce8; } /* only a touch deeper */
+.prd-tbl-wrap::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+.prd-tbl-wrap::-webkit-scrollbar-corner { background: transparent; }
+[data-bs-theme="dark"] .prd-tbl-wrap::-webkit-scrollbar-thumb { background: rgba(34, 211, 238, .3); }
+[data-bs-theme="dark"] .prd-tbl-wrap::-webkit-scrollbar-thumb:hover,
+[data-bs-theme="dark"] .prd-tbl-wrap::-webkit-scrollbar-thumb:active { background: rgba(34, 211, 238, .38); }
+@supports not selector(::-webkit-scrollbar) {
+  .prd-panel > .prd-tbl-wrap { scrollbar-width: thin; scrollbar-color: #bfe6ef transparent; }
+}
 .prd-tbl thead th { position: sticky; top: 0; z-index: 2; }
 
 .prd-panel .prd-grid {
-  padding: 0 16px 8px;   /* 8px between the last card row and the footer */
+  padding: 0 8px 8px;   /* 8px from the panel sides, 8px between the last card row and the footer */
   align-content: start;
 }
 
@@ -69,7 +85,7 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 14px 20px 12px;
+  padding: 8px;
   margin-bottom: 8px;
   background: #fff;
   border-bottom: 1px solid #e6f3f7;
@@ -79,6 +95,8 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  box-sizing: border-box;
+  height: 48px; /* outer rail = 48, same as the Filters button and search */
   padding: 3px;
   flex-shrink: 0;
   border: 1px solid #e3edf1;
@@ -91,7 +109,7 @@
   display: inline-flex;
   align-items: center;
   gap: 9px;
-  height: 40px; /* + 3px rail padding + 1px border each side = a 48px tab bar */
+  height: 40px; /* fills the 48px rail: 48 - 3px padding - 1px border each side */
   padding: 0 12px 0 8px;
   border: 0;
   border-radius: 11px;
@@ -451,8 +469,8 @@
 
 .prd-pcard-thumb-seg {
   position: absolute;
-  left: 10px;
-  bottom: 9px;
+  left: 8px;
+  bottom: 8px;
   z-index: 3;
   font-size: 9px;
   font-weight: 800;
@@ -472,8 +490,8 @@
 
 .prd-pcard-edit {
   position: absolute;
-  left: 10px;
-  top: 10px;
+  left: 8px;
+  top: 8px;
   z-index: 4;
   display: inline-flex;
   align-items: center;
@@ -547,8 +565,8 @@
 
 .prd-pcard-status {
   position: absolute;
-  right: 10px;
-  top: 10px;
+  right: 8px;
+  top: 8px;
   z-index: 3;
   display: inline-flex;
   align-items: center;
@@ -592,8 +610,8 @@
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 13px 13px 11px;
+  gap: 8px;
+  padding: 8px 8px 4px; /* 8px all round, 4px above the dashed line (Haz badge -> buttons) */
 }
 
 .prd-pcard-title {
@@ -758,7 +776,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 9px 13px 11px;
+  padding: 4px 8px 8px; /* 4px below the dashed line */
   border-top: 1px dashed #e7f5f8;
   margin-top: auto;
   background: linear-gradient(180deg, transparent, rgba(241, 252, 254, .45));
@@ -1520,7 +1538,7 @@ button.prd-lcnt:hover:not(:disabled) { transform: translateY(-1px); }
   font-family: var(--font-sans);
 }
 .prd-afp {
-  width: 100%; max-width: 1100px; max-height: calc(100vh - 40px); display: flex; flex-direction: column; overflow: hidden;
+  width: 100%; max-width: 720px; max-height: calc(100vh - 40px); display: flex; flex-direction: column; overflow: hidden;
   border-radius: 26px; border: 1px solid rgba(255, 255, 255, .7); background: linear-gradient(180deg, #f4fbfd, #eef7fa);
   box-shadow: 0 50px 120px -30px rgba(8, 47, 73, .7), 0 0 0 6px rgba(255, 255, 255, .12);
 }
@@ -1537,10 +1555,10 @@ button.prd-lcnt:hover:not(:disabled) { transform: translateY(-1px); }
 .prd-afp-sub { margin-top: 3px; font-size: 12px; font-weight: 500; color: rgba(255, 255, 255, .85); }
 .prd-afp-x { flex: 0 0 40px; width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center; cursor: pointer; color: #fff; border: 1px solid rgba(255, 255, 255, .25); background: rgba(255, 255, 255, .16); }
 .prd-afp-x:hover { background: rgba(255, 255, 255, .3); }
-.prd-afp-bd { flex: 1 1 auto; min-height: 0; padding: 10px 18px; overflow: hidden; display: flex; flex-direction: column; background: linear-gradient(180deg, #f6fdfe 0%, #fff 18%); }
+.prd-afp-bd { flex: 1 1 auto; min-height: 0; padding: 8px 16px; overflow: hidden; display: flex; flex-direction: column; background: linear-gradient(180deg, #f6fdfe 0%, #fff 18%); }
 .prd-afp-card {
   position: relative; flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow: hidden;
-  padding: 12px 16px 12px 20px; border-radius: 16px; background: #fff; border: 1px solid #d7eef4;
+  padding: 8px 8px 8px 12px; border-radius: 16px; background: #fff; border: 1px solid #d7eef4;
   box-shadow: 0 1px 2px rgba(15, 23, 42, .04), 0 10px 24px -20px rgba(8, 145, 178, .5);
 }
 .prd-afp-card::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: linear-gradient(180deg, #22d3ee, #0891b2 55%, #0e7490); }
@@ -1551,7 +1569,7 @@ button.prd-lcnt:hover:not(:disabled) { transform: translateY(-1px); }
 /* the header colour + its bottom line are also painted on the frame, so the scrollbar lane beside
    the header matches it instead of showing a white gap */
 .prd-afp-tw {
-  flex: 1 1 auto; min-height: 0; max-height: 52vh; overflow: auto; border: 1px solid #dcedf2; border-radius: 14px;
+  flex: 1 1 auto; min-height: 0; max-height: min(60vh, 285px); overflow: auto; /* 40px header + 5 rows (48px + 1px line), then it scrolls */ border: 1px solid #dcedf2; border-radius: 14px;
   background: linear-gradient(#d3ecf2, #d3ecf2) 0 39px / 100% 1px no-repeat, linear-gradient(#f0fbfd, #e3f6fa) 0 0 / 100% 39px no-repeat, #fff;
 }
 [data-bs-theme="dark"] .prd-afp-tw {
@@ -1572,16 +1590,18 @@ button.prd-lcnt:hover:not(:disabled) { transform: translateY(-1px); }
 }
 .prd-afp-tbl { width: 100%; border-collapse: separate; border-spacing: 0; }
 .prd-afp-tbl th { position: sticky; top: 0; z-index: 1; padding: 12px 10px; text-align: left; font-size: 9.5px; font-weight: 800; letter-spacing: .07em; text-transform: uppercase; color: #0e7490; background: linear-gradient(#f0fbfd, #e3f6fa); border-bottom: 1px solid #d3ecf2; white-space: nowrap; }
-.prd-afp-tbl th:first-child, .prd-afp-tbl td:first-child { width: 80px; text-align: center; }
-.prd-afp-tbl th:last-child, .prd-afp-tbl td:last-child { width: 90px; text-align: center; }
-.prd-afp-tbl td { padding: 12px 10px; border-top: 1px solid #eef6f8; font-size: 11.5px; font-weight: 700; color: #0c2c3a; vertical-align: middle; }
+.prd-afp-tbl { table-layout: fixed; }
+.prd-afp-tbl th:first-child, .prd-afp-tbl td:first-child { width: 64px; text-align: center; }
+.prd-afp-tbl th:nth-child(2), .prd-afp-tbl td:nth-child(2) { width: 170px; }
+.prd-afp-tbl th:last-child, .prd-afp-tbl td:last-child { width: 72px; text-align: center; }
+.prd-afp-tbl td { padding: 8px 10px; border-top: 1px solid #eef6f8; font-size: 11.5px; font-weight: 700; color: #0c2c3a; vertical-align: middle; }
 .prd-afp-tbl tbody tr:first-child td { border-top: 0; }
 .prd-afp-tbl tbody tr:hover td { background: #f5fdfe; }
 .prd-afp-sr { display: inline-grid; place-items: center; min-width: 26px; height: 26px; padding: 0 5px; border-radius: 8px; border: 1px solid #bfeaf2; background: #ecfeff; font-size: 11px; font-weight: 800; color: #0e7490; }
 .prd-afp-f { font-size: 12.5px; font-weight: 800; color: #0c2c3a; }
-.prd-afp-v { display: inline-block; max-width: 360px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; padding: 3px 10px; border-radius: 999px; border: 1px solid #a5e8f2; background: #ecfeff; font-size: 11px; font-weight: 700; color: #0e7490; }
+.prd-afp-v { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; padding: 3px 10px; border-radius: 999px; border: 1px solid #a5e8f2; background: #ecfeff; font-size: 11px; font-weight: 700; color: #0e7490; }
 .prd-afp-del {
-  width: 40px; height: 40px; border-radius: 10px; display: inline-grid; place-items: center; cursor: pointer; color: #0e7490;
+  width: 32px; height: 32px; border-radius: 9px; display: inline-grid; place-items: center; cursor: pointer; color: #0e7490;
   border: 1px solid #d8eef4; background: linear-gradient(150deg, #fff, #e6fafd); box-shadow: 0 2px 6px -2px rgba(8, 145, 178, .35), inset 0 1px 0 #fff;
   transition: background .15s, color .15s, border-color .15s;
 }
@@ -1594,8 +1614,8 @@ button.prd-lcnt:hover:not(:disabled) { transform: translateY(-1px); }
 @media (max-width: 575.98px) {
   .prd-afp-ov { padding: 12px; }
   .prd-afp { border-radius: 20px; }
-  .prd-afp-tbl th:first-child, .prd-afp-tbl td:first-child, .prd-afp-tbl th:last-child, .prd-afp-tbl td:last-child { width: 64px; }
-  .prd-afp-v { max-width: 150px; }
+  .prd-afp-tbl th:first-child, .prd-afp-tbl td:first-child, .prd-afp-tbl th:last-child, .prd-afp-tbl td:last-child { width: 52px; }
+  .prd-afp-tbl th:nth-child(2), .prd-afp-tbl td:nth-child(2) { width: 110px; }
 }
 [data-bs-theme="dark"] .prd-afp { background: #0e1b24; border-color: rgba(34, 211, 238, .22); }
 [data-bs-theme="dark"] .prd-afp-hd-ico { background: linear-gradient(145deg, #0e2a35, #0b3a48); color: #67e8f9; }
@@ -1655,7 +1675,7 @@ button.prd-lcnt:hover:not(:disabled) { transform: translateY(-1px); }
 .prd-fx-grp {
   position: relative;
   flex-shrink: 0;
-  padding: 12px 14px 14px 18px;
+  padding: 8px 8px 8px 12px; /* 8px all round; left = 4px accent bar + 8px */
   border: 1px solid #d7eef4;
   border-radius: 16px;
   background: #fff;
@@ -1663,7 +1683,7 @@ button.prd-lcnt:hover:not(:disabled) { transform: translateY(-1px); }
 }
 .prd-fx-grp::before { content: ''; position: absolute; inset: -1px; border-radius: 16px; pointer-events: none; background: linear-gradient(#22d3ee, #0891b2 55%, #0e7490) no-repeat 0 0 / 4px 100%; }
 .prd-fx-grp.is-act { border-color: #a5e3ee; }
-.prd-fx-grp__hd { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.prd-fx-grp__hd { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
 .prd-fx-grp__ico { flex-shrink: 0; width: 30px; height: 30px; display: flex; align-items: center; justify-content: center; border: 1px solid #c4ecf4; border-radius: 9px; background: #e0f7fb; color: #0891b2; }
 .prd-fx-grp__hd b { display: flex; align-items: center; gap: 8px; font-size: 11.5px; font-weight: 800; line-height: 1.5; letter-spacing: .09em; text-transform: uppercase; color: #0e7490; }
 .prd-fx-grp__hd small { display: none; }
@@ -1674,13 +1694,12 @@ button.prd-lcnt:hover:not(:disabled) { transform: translateY(-1px); }
   position: relative;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  padding: 12px;
+  gap: 8px;
+  padding: 8px;
   border: 1px solid #d9ecf2;
   border-radius: 12px;
   background: linear-gradient(#f3fbfd 0, #fff 46px);
 }
-.prd-fx-qgrid { gap: 8px; }
-.prd-fx-grid { gap: 12px 10px; }
 
 /* quick filter tiles */
 .prd-fx-qt {
@@ -1749,7 +1768,9 @@ button.prd-lcnt:hover:not(:disabled) { transform: translateY(-1px); }
 .prd-fx-tagv { display: inline-flex; align-items: center; box-sizing: border-box; height: 22px; min-width: 0; max-width: 100%; overflow: hidden; padding: 0 8px; border: 1px solid #bfeaf2; border-radius: 6px; background: #ecfeff; color: #0e7490; font-size: 11px; font-weight: 800; line-height: 1; white-space: nowrap; text-overflow: ellipsis; }
 .prd-fx-more { flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; height: 22px; min-width: 26px; padding: 0 7px; border: 1px solid #0e7490; border-radius: 6px; background: #0e7490; color: #fff; font-size: 10.5px; font-weight: 800; line-height: 1; }
 .prd-fx-chev { flex-shrink: 0; width: 24px; height: 24px; display: flex; align-items: center; justify-content: center; border-radius: 7px; background: #ecfeff; color: #0891b2; transition: transform .2s, background .15s; }
-.prd-fx-dd.is-open .prd-fx-chev { transform: rotate(180deg); background: #0891b2; color: #fff; }
+/* Open (Figma): the arrow only turns up - the tile stays light, no fill and no border. */
+.prd-fx-dd.is-open .prd-fx-chev { transform: rotate(180deg); background: #ecfeff; color: #0891b2; }
+[data-bs-theme="dark"] .prd-fx-dd.is-open .prd-fx-chev { background: rgba(8, 145, 178, .18); color: #67e8f9; }
 .prd-fx-dd.is-frozen .prd-fx-trig { border-color: #cbd5e1; background: repeating-linear-gradient(135deg, #eef2f6 0 6px, #e5eaf0 6px 12px); box-shadow: none; cursor: not-allowed; }
 .prd-fx-dd.is-frozen .prd-fx-trig::before { background: #94a3b8; }
 .prd-fx-dd.is-frozen .prd-fx-chev { background: transparent; color: #94a3b8; }
@@ -1822,7 +1843,7 @@ button.prd-lcnt:hover:not(:disabled) { transform: translateY(-1px); }
 .prd-fx-shim-box { flex-shrink: 0; width: 16px; height: 16px; border-radius: 5px; }
 .prd-fx-shim-line { height: 10px; border-radius: 6px; }
 .prd-fx-fb:disabled { opacity: .5; cursor: not-allowed; }
-.prd-fx-fb.is-pri { margin-left: auto; padding: 0 14px; color: #fff; background: linear-gradient(135deg, #0e7490, #0891b2 55%, #22d3ee); box-shadow: 0 6px 14px -8px rgba(8, 145, 178, .85); }
+.prd-fx-fb.is-pri { margin-left: auto; padding: 0 14px; border: 0; color: #fff; background: linear-gradient(135deg, #0e7490, #0891b2 55%, #22d3ee); box-shadow: 0 6px 14px -9px rgba(8, 145, 178, .55); }
 
 .prd-filter-days {
   display: flex;
@@ -1883,7 +1904,8 @@ button.prd-lcnt:hover:not(:disabled) { transform: translateY(-1px); }
 
 .prd-fbtn.ghost { border-color: #cfe6ee; background: #fff; color: #0e7490; font-size: 12.5px; font-weight: 700; }
 .prd-fbtn.ghost:hover:not(:disabled) { background: #ecfeff; }
-.prd-fbtn.primary { color: #fff; font-size: 12.5px; font-weight: 800; background: linear-gradient(135deg, #0e7490, #0891b2 55%, #22d3ee); box-shadow: 0 10px 22px -10px rgba(8, 145, 178, .8); }
+/* Primary: borderless (no edge line) with a soft shadow, as in the Figma. */
+.prd-fbtn.primary { border: 0; color: #fff; font-size: 12.5px; font-weight: 800; background: linear-gradient(135deg, #0e7490, #0891b2 55%, #22d3ee); box-shadow: 0 8px 18px -10px rgba(8, 145, 178, .55); }
 .prd-fbtn.primary:hover { transform: translateY(-1px); }
 .prd-fbtn-cnt { margin-left: 2px; }
 .prd-fbtn:disabled { opacity: .5; cursor: not-allowed; transform: none; }
@@ -2120,4 +2142,33 @@ button.prd-lcnt:hover:not(:disabled) { transform: translateY(-1px); }
   100% {
     transform: scale(1);
   }
+}
+
+/* While the Products page is open, the page's scroll area always keeps room for its scrollbar, so the
+   scrollbar coming and going (fewer / more rows while searching) never shifts the page sideways. */
+body:has(.prd-root) .main-content { scrollbar-gutter: stable; }
+
+/* Gradient buttons with a transparent 1px border: paint the gradient under the border too, otherwise
+   it repeats into the border area and shows as a dark line round the edge (Done, Show Results,
+   active quick filter, ticked option box, active Filters icon). */
+:is(.prd-fbtn, .prd-fx-fb, .prd-fx-qt, .prd-filter-btn__ico, .prd-fx-box) { background-origin: border-box; }
+
+/* Search box: never show the browser's autofill tint (light blue / grey block behind the text) - the
+   field keeps its own background and text colour even if Chrome fills it from a saved entry. */
+.prd-search input:-webkit-autofill,
+.prd-search input:-webkit-autofill:hover,
+.prd-search input:-webkit-autofill:focus {
+  -webkit-text-fill-color: #0f172a;
+  caret-color: #0f172a;
+  -webkit-box-shadow: 0 0 0 1000px #fff inset;
+  box-shadow: 0 0 0 1000px #fff inset;
+  transition: background-color 9999s ease-out 0s;
+}
+[data-bs-theme="dark"] .prd-search input:-webkit-autofill,
+[data-bs-theme="dark"] .prd-search input:-webkit-autofill:hover,
+[data-bs-theme="dark"] .prd-search input:-webkit-autofill:focus {
+  -webkit-text-fill-color: #e2e8f0;
+  caret-color: #e2e8f0;
+  -webkit-box-shadow: 0 0 0 1000px #0f1b24 inset;
+  box-shadow: 0 0 0 1000px #0f1b24 inset;
 }
