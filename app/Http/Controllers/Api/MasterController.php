@@ -1045,7 +1045,7 @@ class MasterController extends Controller
         }
 
         $moduleSlug = "master.{$slug}";
-        $moduleId = Module::where('slug', $moduleSlug)->value('id');
+        $moduleId = Module::idForSlug($moduleSlug);
         if (!$moduleId) {
             abort(403, "No module registered for {$moduleSlug}");
         }
