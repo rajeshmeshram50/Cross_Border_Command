@@ -23,7 +23,8 @@ import { useScrollLock } from '../../../../hooks/useScrollLock';
 import SalesCustomerSendForSignatureModal from './SalesCustomerSendForSignatureModal';
 import CustomerOriginPicker from './CustomerOriginPicker';
 import AttachPicker from '../../../p2p/procurement-management/sourcing-tracker/AttachPicker';
-import { FLAG_ICON, flagKind, compliantOf, riskOf } from '../PartyListKit';
+import { FLAG_ICON, flagKind, compliantOf, riskOf, isHighReg, PartyListModal, dmy, parseDate, dummyCreated, contactsOf, type PartyContact } from '../PartyListKit';
+import { Shell as CmcShell, ic as cic, I as CI } from './CustomerConsigneesModal';
 import SearchClear from '../../../../components/ui/SearchClear';
 import { readCustomerMasterBundle,writeCustomerMasterBundle, bustCustomerMasterBundle,} from './customerBundleCache';
 import '../../../p2p/p2p-master-management/supplier-management/add-vendor-modal.css';
@@ -146,6 +147,8 @@ interface LinkCust {
   country: string; state: string; city: string; pin: string; contact: string; phone: string; email: string;
   segment_ids: number[]; segments: { id?: number; code?: string | null; name: string; regulatory_status?: string | null }[];
   sameAsCount: number; gstNumber: string;
+  /* eslint-disable-next-line @typescript-eslint/no-explicit-any */
+  raw?: any;
 }
 
 export interface EditCustomer {
@@ -440,6 +443,7 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
           segments: Array.isArray(c.segments) ? c.segments : [],
           sameAsCount: typeof c.sameAsCustomerConsigneeCount === 'number' ? c.sameAsCustomerConsigneeCount : 0,
           gstNumber: c.gstNumber ?? '',
+          raw: c,
         })));
       })
       .catch(() => { if (!cancelled) setLinkCusts([]); })
@@ -2535,18 +2539,26 @@ function CustomerPickStep({ origin, options, loading, onBack, onCancel, onContin
   );
 }
 
+const LC_PAGE = 5;const LC_USERS = <><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M23 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" /></>;const LC_BLDG = <><rect x="4" y="2" width="16" height="20" rx="2" /><line x1="9" y1="6" x2="9.01" y2="6" /><line x1="15" y1="6" x2="15.01" y2="6" /><line x1="9" y1="10" x2="9.01" y2="10" /><line x1="15" y1="10" x2="15.01" y2="10" /><line x1="9" y1="14" x2="9.01" y2="14" /><line x1="15" y1="14" x2="15.01" y2="14" /><path d="M10 22v-4h4v4" /></>;
 /* Consignee header › Linked Customers — view, link more (same origin), unlink. Saved with the consignee. */
 function LinkedCustomersPop({ origin, linked, all, sameAsId, consigneeCode, onLink, onUnlink, onClose }: {
   origin: Origin; linked: LinkCust[]; all: LinkCust[]; sameAsId: number | null; consigneeCode: string;
   onLink: (ids: number[]) => void; onUnlink: (id: number) => void; onClose: () => void;
 }) {
-  const [adding, setAdding] = useState(false);
+  /* Link Customer → prototype flow: "How do you want to link?" (Add New / Link Existing) → Link Customers picker. */
+  const [step, setStep] = useState<'choose' | 'link' | null>(null);
+  const [choice, setChoice] = useState<'new' | 'link'>('new');
   const [sel, setSel] = useState<number[]>([]);
   const [q, setQ] = useState('');
   const word = origin === 'international' ? 'international' : 'domestic';
   const avail = all.filter(c => isDomesticCountry(c.country) === (origin === 'domestic') && !linked.some(l => l.db_id === c.db_id)).sort((a, b) => a.name.localeCompare(b.name));
   const ql = q.trim().toLowerCase();
   const rows = linked.filter(c => !ql || [c.id, c.name, c.type, c.classification, c.country, c.state, c.contact, c.segments.map(s => `${s.code ?? ''} ${s.name}`).join(' ')].join(' ').toLowerCase().includes(ql));
+  const [page, setPage] = useState(1);
+  const [listPop, setListPop] = useState<{ kind: 'seg' | 'contact'; code: string; name: string; segs: { name: string; code: string; reg: 'hi' | 'lo' | null }[]; contacts: PartyContact[] } | null>(null);
+  const pages = Math.max(1, Math.ceil(rows.length / LC_PAGE));
+  const pg = Math.min(page, pages);
+  const slice = rows.slice((pg - 1) * LC_PAGE, pg * LC_PAGE);
   return (
     <PopShell wide icon={lcIc(LC_I.users, 20)} title="Linked Customers" sub={`Customers linked to this ${word} consignee`} onClose={onClose}
       note={<>Changes apply to <b className="acm-lc-chipcode">{consigneeCode}</b> · only {word} customers can be linked · saved with the consignee</>}
@@ -2562,59 +2574,107 @@ function LinkedCustomersPop({ origin, linked, all, sameAsId, consigneeCode, onLi
               <span className="acm-section-title">LINKED CUSTOMERS <span className="acm-count-pill">{linked.length}</span></span>
               <span className="acm-section-sub">Customers this consignee receives goods for</span>
             </div>
-            <div className="acm-lc-q">{lcIc(LC_I.search, 14)}<input type="text" value={q} onChange={e => setQ(e.target.value)} placeholder="Search customer, code, segment or country..." /></div>
-            <button type="button" className="acm-add-pill" disabled={!avail.length} title={avail.length ? undefined : `All ${word} customers are already linked`} onClick={() => { setSel([]); setAdding(a => !a); }}>
-              {lcIc(LC_I.plus, 11)} Link Customer
-            </button>
-          </div>
-        </div>
-        {adding && (
-          <div className="acm-lc-addbox">
-            <CustomerMultiPick options={avail} value={sel} onChange={setSel} origin={origin} primaryTag={false} />
-            <div className="acm-lc-addbox__ft">
-              <button type="button" className="acm-btn-mini-cancel" onClick={() => setAdding(false)}>Cancel</button>
-              <button type="button" className="acm-btn-save acm-doc-save" disabled={!sel.length} onClick={() => { onLink(sel); setSel([]); setAdding(false); }}>{lcIc(LC_I.link, 13)} Link {sel.length ? `${sel.length} ` : ''}Selected</button>
+            <div className="cmc-q">
+              {cic(CI.search, 14)}
+              <input type="text" value={q} onChange={e => { setQ(e.target.value); setPage(1); }} placeholder="Search customer, code, segment or country..." />
+              {q && <button type="button" className="cmc-q__x" aria-label="Clear search" onClick={() => { setQ(''); setPage(1); }}>{cic(CI.x, 12)}</button>}
             </div>
+            <button type="button" className="cmc-addbtn" onClick={() => { setSel([]); setChoice('new'); setStep('choose'); }}>{cic(CI.plus, 13)}Link Customer</button>
           </div>
-        )}
-        <div className="acm-section-body acm-section-body-table">
-          <div className="acm-table-wrap dt-root hr-dt" data-accent="teal">
-            <table className="acm-table dt-table acm-lc-tbl">
-              <thead><tr><th>Sr. No</th><th>Customer Code</th><th className="is-l">Customer</th><th>Customer Segment</th><th>Classification &amp; Flags</th><th className="is-l">Location</th><th className="is-l">Contact Person</th><th>Compliant Status</th><th>Action</th></tr></thead>
+          <div className="cmc-tw">
+            <table className="cmc-tbl" style={{ minWidth: 1370 }}>
+              <colgroup>
+                <col style={{ width: 52 }} /><col style={{ width: 96 }} /><col style={{ width: 240 }} />
+                <col style={{ width: 190 }} /><col style={{ width: 160 }} /><col style={{ width: 210 }} /><col style={{ width: 220 }} />
+                <col style={{ width: 130 }} /><col style={{ width: 72 }} />
+              </colgroup>
+              <thead><tr>
+                <th>Sr. No</th><th>Customer Code</th><th className="is-l">Customer</th><th>Customer Segment</th>
+                <th>Classification &amp; Flags</th><th className="is-l">Location</th><th className="is-l">Contact Person</th><th>Compliant Status</th><th>Action</th>
+              </tr></thead>
               <tbody>
-                {rows.length === 0 ? (
-                  <tr className="acm-empty-row"><td colSpan={9} className="acm-gst-empty">{q ? `No linked customer matches “${q}”` : 'No customers linked yet — use Link Customer.'}</td></tr>
-                ) : rows.map((c, i) => {
-                  const seg = c.segments[0];
+                {linked.length === 0 ? (
+                  <tr><td colSpan={9}><div className="cmc-none">No customers linked to this consignee yet — use <b>Link Customer</b> to link one.</div></td></tr>
+                ) : rows.length === 0 ? (
+                  <tr><td colSpan={9}><div className="cmc-none">No linked customer matches “{q}”</div></td></tr>
+                ) : slice.map((c, i) => {
+                  const segs = c.segments;
+                  const seg = segs[0];
                   const fk = c.classification ? flagKind(c.classification) : null;
                   const isSrc = sameAsId === c.db_id;
                   const only = linked.length === 1;
                   const lock = isSrc ? 'This customer is the Same as Customer source — turn Same as Customer off first' : only ? 'A consignee must stay linked to at least one customer' : '';
+                  const india = isDomesticCountry(c.country);
+                  const iso = String(c.raw?.country_iso ?? '');
+                  const cs = contactsOf(c.raw ?? {});
+                  const ok = lcStatus(c) === 'Compliant';
                   return (
                     <tr key={c.db_id}>
-                      <td><span className="dt-serial">{i + 1}</span></td>
-                      <td><span className="acm-lc-code is-lg">{c.id}</span></td>
+                      <td><span className="cmc-sr">{(pg - 1) * LC_PAGE + i + 1}</span></td>
+                      <td><span className="cmc-idcell"><span className="cmc-idpill">{c.id}</span><span className="cmc-iddate">{dmy(parseDate(c.raw?.created_at ?? c.raw?.createdAt) ?? dummyCreated(c.id))}</span></span></td>
                       <td className="is-l">
-                        <div className="acm-lc-name">
-                          <b>{c.name}</b>
-                          <span className="acm-lc-tags">
-                            {linked[0]?.db_id === c.db_id && <span className="acm-lc-pri">Primary</span>}
-                            {isSrc && <span className="acm-lc-same">{lcIc(LC_I.copy, 10)}Same as Customer source</span>}
-                            {!isSrc && c.sameAsCount > 0 && <span className="acm-lc-used">{lcIc(LC_I.copy, 10)}Used for another consignee</span>}
-                          </span>
+                        <div className="cmc-name">
+                          <span className="cmc-name__ico">{cic(LC_BLDG, 15)}</span>
+                          <div className="cmc-name__t">
+                            <b title={c.name}>{c.name || '—'}</b>
+                            {c.type && <span className="cmc-type"><i />{c.type}</span>}
+                            {(c.state || c.country) && <span className="cmc-name__loc">{cic(CI.pin, 11)}{[c.state, c.country].filter(Boolean).join(', ')}</span>}
+                            {isSrc && <span className="cmc-used" title={`Used as the Same as Customer source for ${consigneeCode}`}>{cic(CI.copy, 10)}Used for Consignee – {consigneeCode}</span>}
+                            {!isSrc && c.sameAsCount > 0 && <span className="cmc-used" title="Already the Same as Customer source of another consignee">{cic(CI.copy, 10)}Used for another consignee{c.sameAsCount > 1 ? ` +${c.sameAsCount - 1}` : ''}</span>}
+                          </div>
                         </div>
                       </td>
-                      <td>{seg
-                        ? <span className="acm-lc-seg" title={c.segments.map(s => (s.code ? `${s.code}: ${s.name}` : s.name)).join(', ')}>{seg.code && <b>{seg.code}</b>}{seg.name}{c.segments.length > 1 && <em>+{c.segments.length - 1}</em>}</span>
-                        : <span className="acm-cua-none">—</span>}</td>
-                      <td>{fk ? <span className={`acm-lc-flag is-${fk}`}>{lcIc(FLAG_ICON[fk], 11)}{c.classification}</span> : <span className="acm-cua-none">—</span>}</td>
-                      <td className="is-l"><span className="acm-lc-loc"><b>{c.state || c.city || '—'}</b><small>{c.country || '—'}</small></span></td>
-                      <td className="is-l"><span className="acm-lc-loc"><b>{c.contact || '—'}</b><small>{c.phone || c.email || '—'}</small></span></td>
-                      <td><LcStatus c={c} /></td>
                       <td>
-                        <Tooltip label={lock || 'Unlink Customer'}>
-                          <span><button type="button" className="acm-row-btn acm-row-btn-del" aria-label="Unlink Customer" disabled={!!lock} onClick={() => onUnlink(c.db_id)}>{lcIc(LC_I.unlink, 13)}</button></span>
-                        </Tooltip>
+                        {!seg ? <span className="cmc-nomap">—</span> : (
+                          <div className="cmc-seg">
+                            <div className="cmc-segc">
+                              <span className="cmc-segc__b" title={seg.name}>{seg.name}</span>
+                              {seg.code && <b className="cmc-segc__id">{seg.code}</b>}
+                              {seg.regulatory_status != null && seg.regulatory_status !== '' && (
+                                <span className={`cmc-reg ${isHighReg(seg.regulatory_status) ? 'is-hi' : 'is-lo'}`}><i />{isHighReg(seg.regulatory_status) ? 'High' : 'Low'} Regulatory</span>
+                              )}
+                            </div>
+                            {segs.length > 1 && (
+                              <Tooltip label={segs.map(s => (s.code ? `${s.code}: ${s.name}` : s.name)).join(', ')}>
+                                <button type="button" className="cmc-more" onClick={() => setListPop({ kind: 'seg', code: c.id, name: c.name, segs: segs.map(s => ({ name: s.name, code: s.code ?? '', reg: s.regulatory_status ? (isHighReg(s.regulatory_status) ? 'hi' as const : 'lo' as const) : null })), contacts: [] })}>+{segs.length - 1} more</button>
+                              </Tooltip>
+                            )}
+                          </div>
+                        )}
+                      </td>
+                      <td>{fk
+                        ? <span className={`cmc-flag cmc-flag--${fk}`}>{cic(FLAG_ICON[fk], 11)}{c.classification}</span>
+                        : <span className="cmc-nomap">—</span>}</td>
+                      <td className="is-l">
+                        <div className="cmc-loc">
+                          <span className="cmc-loc__ico">{cic(india ? CI.pin : CI.globe, 15)}</span>
+                          <div className="cmc-loc__b">
+                            <div className="cmc-loc__top"><b>{india ? (c.city || c.state || '—') : (c.country || '—')}</b>{iso && !india && <span className="cmc-loc__cc">{iso}</span>}</div>
+                            <div className="cmc-loc__row">
+                              <span>{india ? `${c.state || '—'}, India` : (c.state || c.city || '—')}</span>
+                              {c.pin && <><i /><span><em>{india ? 'PIN' : 'ZIP'}</em>{c.pin}</span></>}
+                            </div>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="is-l">
+                        <div className="cmc-contact">
+                          <b><span className="cmc-contact__n" title={c.contact}>{c.contact || '—'}</span>{cs.length > 1 && (
+                            <Tooltip label={`View all ${cs.length} contacts`}>
+                              <button type="button" className="cul-contact-more" onClick={() => setListPop({ kind: 'contact', code: c.id, name: c.name, segs: [], contacts: cs })}>+{cs.length - 1}</button>
+                            </Tooltip>
+                          )}</b>
+                          {c.phone && <span className={c.raw?.whatsapp === 'Yes' ? 'is-wa' : ''}>{cic(CI.phone, 11)}{c.phone}</span>}
+                          {c.email && <span>{cic(CI.mail, 11)}<a href={`mailto:${c.email}`} title={c.email}>{c.email}</a></span>}
+                        </div>
+                      </td>
+                      <td><span className={`cmc-st${ok ? '' : ' is-no'}`}><i />{ok ? 'Compliant' : 'Non Compliant'}</span></td>
+                      <td>
+                        <div className="cmc-acts">
+                          <Tooltip label={lock || 'Unlink Customer'}>
+                            <span><button type="button" className="cmc-act" aria-label="Unlink Customer" disabled={!!lock} onClick={() => onUnlink(c.db_id)}>{cic(CI.unlink, 15)}</button></span>
+                          </Tooltip>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -2622,6 +2682,20 @@ function LinkedCustomersPop({ origin, linked, all, sameAsId, consigneeCode, onLi
               </tbody>
             </table>
           </div>
+          {linked.length > 0 && (
+            <div className="cmc-foot">
+              <span className="cmc-pg-info">
+                {rows.length ? <>Showing <b>{(pg - 1) * LC_PAGE + 1}–{Math.min(pg * LC_PAGE, rows.length)}</b> of <b>{rows.length}</b> customer{rows.length === 1 ? '' : 's'}</> : <>Showing <b>0</b> of <b>0</b> customers</>}
+              </span>
+              <div className="cmc-pg-ctrls">
+                <button type="button" className="cmc-pg-btn" disabled={pg === 1} onClick={() => setPage(pg - 1)}>Prev</button>
+                {Array.from({ length: pages }, (_, k) => k + 1).map(n => (
+                  <button key={n} type="button" className={`cmc-pg-num${n === pg ? ' is-active' : ''}`} onClick={() => setPage(n)}>{n}</button>
+                ))}
+                <button type="button" className="cmc-pg-btn" disabled={pg === pages} onClick={() => setPage(pg + 1)}>Next</button>
+              </div>
+            </div>
+          )}
         </div>
       </div>
     </PopShell>
@@ -6850,4 +6924,5 @@ a.acm-s2link:hover { background: #0891b2; color: #fff; }
   .acm-card, .acm-sub-card, .acm-s2up-modal { border-radius: 26px !important; border: 1px solid rgba(255,255,255,.7) !important; box-shadow: 0 50px 120px -30px rgba(8,47,73,.7), 0 0 0 6px rgba(255,255,255,.12) !important; }
   [data-bs-theme="dark"] :is(.acm-card, .acm-sub-card, .acm-s2up-modal) { border-color: rgba(148,163,184,.22) !important; box-shadow: 0 50px 120px -30px rgba(0,0,0,.8), 0 0 0 6px rgba(255,255,255,.05) !important; }
 }
+/* Pop-ups (Same as Customer, Linked Customers, address & contact…): header + footer stay put, only the body scrolls. */.acm-cua-card > .acm-pop-hd, .acm-cua-card > .acm-pop-ft { flex-shrink: 0; }.acm-cua-card > .acm-pop-bd { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 `;
