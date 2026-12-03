@@ -47,7 +47,7 @@ class ClmMasterAccess
     private static function moduleId(string $slug): ?int
     {
         if (!array_key_exists($slug, self::$moduleCache)) {
-            self::$moduleCache[$slug] = Module::where('slug', $slug)->value('id');
+            self::$moduleCache[$slug] = Module::idForSlug($slug);
         }
         return self::$moduleCache[$slug] ? (int) self::$moduleCache[$slug] : null;
     }
