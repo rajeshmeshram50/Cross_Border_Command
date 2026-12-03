@@ -564,7 +564,11 @@ class ClientController extends Controller
         $cacheKey = \App\Support\MasterBundleCache::key('client:form-bundle', $user?->id);
 
         $bundle = Cache::remember($cacheKey, now()->addMinutes(5), function () use ($user) {
-            $scope = fn ($q) => \App\Support\MasterVisibility::applyReadScope($q, $user);
+            // organization_types / plans / countries may be global tables without a
+            // client_id column — only tenant-scope the ones that have it.
+            $scope = fn ($q) => \Illuminate\Support\Facades\Schema::hasColumn($q->getModel()->getTable(), 'client_id')
+                ? \App\Support\MasterVisibility::applyReadScope($q, $user)
+                : $q;
 
             return [
                 'organization_types' => OrganizationType::query()
