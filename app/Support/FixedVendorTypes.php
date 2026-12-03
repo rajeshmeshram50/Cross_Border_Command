@@ -10,8 +10,8 @@ use Illuminate\Support\Facades\DB;
  * tied to a supplier category — kind / service_type / classification — that
  * the Supplier forms, Purchase Orders and Supplier Invoices depend on.
  *
- * Shared by the migration that keeps only these rows and by MasterDataSeeder,
- * so the database, the migration and the seeder always hold the same list.
+ * Used by the migration that keeps only these rows, so the database and the
+ * migration always hold the same list.
  */
 class FixedVendorTypes
 {
