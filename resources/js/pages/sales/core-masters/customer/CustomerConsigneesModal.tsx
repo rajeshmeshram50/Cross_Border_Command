@@ -4,7 +4,7 @@ import { useToast } from '../../../../contexts/ToastContext';
 import api from '../../../../api';
 import Tooltip from '../../../../components/ui/Tooltip';
 import AddConsigneeModal, { type ConsigneeRow } from '../consignee/AddConsigneeModal';
-import { FLAG_ICON, flagKind, compliantOf, riskOf, isHighReg, PartyListModal } from '../PartyListKit';
+import { FLAG_ICON, flagKind, compliantOf, riskOf, isHighReg, PartyListModal, dmy, parseDate, dummyCreated } from '../PartyListKit';
 
 /* ══ Customer › "Map Consignee" (Kryptone_V2 prototype) ══
    1. Mapped consignees of this customer (same origin) — search, pager, unmap.
@@ -234,7 +234,7 @@ export default function CustomerConsigneesModal({ open, customer, onClose, title
                     return (
                       <tr key={r.db_id || r.id}>
                         <td><span className="cmc-sr">{(pg - 1) * PAGE + i + 1}</span></td>
-                        <td><span className="cmc-idpill">{r.id}</span></td>
+                        <td><span className="cmc-idcell"><span className="cmc-idpill">{r.id}</span><span className="cmc-iddate">{dmy(parseDate(r.raw?.created_at ?? r.raw?.createdAt) ?? dummyCreated(r.id))}</span></span></td>
                         <td className="is-l">
                           <div className="cmc-name">
                             <span className="cmc-name__ico">{ic(I.truck, 15)}</span>
@@ -622,6 +622,8 @@ export const CSS = `
 .cmc-loc__row i { width: 3px; height: 3px; border-radius: 50%; background: #a7c4cf; }
 .cmc-loc__row em { font: 800 9.5px/1 'DM Sans', sans-serif; font-style: normal; color: #0e7490; letter-spacing: .4px; margin-right: 4px; }
 .cmc-contact { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.cmc-contact > b { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.cmc-contact > b .cmc-contact__n { display: block; font: inherit; color: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cmc-contact b { font: 800 12px/1.3 'DM Sans', sans-serif; color: #0c2c3a; }
 .cmc-contact span { display: inline-flex; align-items: center; gap: 5px; font: 600 10.5px/1.35 'DM Sans', sans-serif; color: #64748b; min-width: 0; }
 .cmc-contact span.is-wa svg { color: #16a34a; }
@@ -730,11 +732,23 @@ export const CSS = `
 [data-bs-theme="dark"] .cmc-tw { border-color: rgba(34,211,238,.18); }
 
 /* Header icon + close — prototype cpo-hd: white→teal tile with a teal icon, translucent close button */
-.cmc-hd__ico { width: 50px !important; height: 50px !important; flex: 0 0 50px !important; border-radius: 16px !important; display: flex !important; align-items: center !important; justify-content: center !important; color: #0891b2 !important; background: linear-gradient(145deg, #fff, #e0f7fb) !important; border: 0 !important; box-shadow: 0 10px 24px -8px rgba(0,0,0,.35), inset 0 -2px 0 rgba(8,145,178,.15) !important; }
+.cmc-hd { gap: 12px !important; padding: 14px 18px !important; background: linear-gradient(110deg, #0e7490, #0891b2 50%, #06b6d4 80%, #22d3ee) !important; }
+.cmc-hd__ico { width: 42px !important; height: 42px !important; flex: 0 0 42px !important; border-radius: 13px !important; display: flex !important; align-items: center !important; justify-content: center !important; color: #0891b2 !important; background: rgba(255,255,255,.96) !important; border: 0 !important; box-shadow: inset 0 1px 0 rgba(255,255,255,.7), 0 4px 12px rgba(8,47,73,.25) !important; }
 .cmc-hd__ico svg { stroke: #0891b2 !important; width: 22px; height: 22px; }
-.cmc-hd__x { width: 40px !important; height: 40px !important; flex: 0 0 40px !important; border-radius: 10px !important; display: flex !important; align-items: center !important; justify-content: center !important; background: rgba(255,255,255,.16) !important; border: 1px solid rgba(255,255,255,.25) !important; color: #fff !important; box-shadow: none !important; }
+.cmc-hd__t { color: #fff; font-size: 19px !important; font-weight: 800 !important; letter-spacing: -.3px; line-height: 1.2; text-shadow: 0 1px 2px rgba(0,0,0,.15); }
+.cmc-hd__s { color: rgba(255,255,255,.85); opacity: 1 !important; font-size: 12px !important; font-weight: 500; margin-top: 3px !important; line-height: 1.35; }
+.cmc-hd__x { width: 32px !important; height: 32px !important; flex: 0 0 32px !important; border-radius: 10px !important; display: flex !important; align-items: center !important; justify-content: center !important; background: rgba(255,255,255,.16) !important; border: 1px solid rgba(255,255,255,.25) !important; color: #fff !important; box-shadow: none !important; backdrop-filter: blur(4px); }
 .cmc-hd__x:hover { background: rgba(255,255,255,.28) !important; color: #fff !important; }
 .cmc-hd__x svg { stroke: #fff !important; }
+.cmc-hd { position: relative; overflow: hidden; }.cmc-hd::before { content: ''; position: absolute; inset: 0; background: radial-gradient(ellipse at 0% 120%, rgba(8,47,73,.35), transparent 55%); pointer-events: none; }.cmc-hd::after { content: ''; position: absolute; right: -40px; top: -60px; width: 220px; height: 220px; border-radius: 50%; border: 26px solid rgba(255,255,255,.08); pointer-events: none; }.cmc-hd > * { position: relative; z-index: 1; }
+.cmc-modal { border-radius: 26px !important; border: 1px solid rgba(255,255,255,.7) !important; overflow: hidden; background: linear-gradient(180deg, #f4fbfd 0%, #eef7fa 100%) !important; box-shadow: 0 50px 120px -30px rgba(8,47,73,.7), 0 0 0 6px rgba(255,255,255,.12) !important; }
+[data-bs-theme="dark"] .cmc-modal { background: #0b1626 !important; border-color: rgba(148,163,184,.22) !important; box-shadow: 0 50px 120px -30px rgba(0,0,0,.8), 0 0 0 6px rgba(255,255,255,.05) !important; }
+.cmc-used { display: inline-flex; align-items: center; gap: 4px; align-self: flex-start; height: 20px; margin-top: 4px; padding: 0 8px; border-radius: 999px; background: #fffbeb; border: 1px solid #fde68a; color: #b45309; font: 800 9.5px/1 'DM Sans', sans-serif; letter-spacing: .1px; white-space: nowrap; }
+.cmc-used svg { stroke: currentColor; }
+[data-bs-theme="dark"] .cmc-used { background: rgba(245,158,11,.12); border-color: rgba(245,158,11,.35); color: #fcd34d; }
+.cmc-idcell { display: inline-flex; flex-direction: column; align-items: center; gap: 5px; }
+.cmc-iddate { display: block; font-size: 10.5px; font-weight: 600; color: #6a869c; white-space: nowrap; text-align: center; }
+[data-bs-theme="dark"] .cmc-iddate { color: #94a3b8; }
 [data-bs-theme="dark"] .cmc-hd__ico { background: linear-gradient(145deg, #e0f7fb, #a5f3fc) !important; color: #0e7490 !important; }
 @media (max-width: 760px) {
   .cmcc-grid { grid-template-columns: 1fr; }
