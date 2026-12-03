@@ -663,6 +663,149 @@ export default function IdimsHeader() {
     );
   };
 
+  // ── P2P mega menu (port of the Kryptone_V2 prototype) ──────────────────
+  // Row 1: Quick Action Links. Row 2: Analytics & Insights (collapsible) |
+  // Master Management | P2P Lifecycle split into 4 stages. Entries with a
+  // `leaf` use that menu leaf's permission + route; entries without a route
+  // are pages not built yet and show a "Coming soon" toast.
+  /* P2P mega menu: shrink its content just enough that every Quick Action label fits in full
+     (no "…") at any screen size / browser zoom. Measures the buttons' natural width against the
+     row and sets CSS zoom on the panel's inner wrapper (the panel box itself keeps its size and
+     position). 1 on wide screens; never below .6. */
+  const p2pQaRef = useRef<HTMLDivElement | null>(null);
+  useLayoutEffect(() => {
+    if (openDD !== 'p2p') return;
+    const fit = () => {
+      const row = p2pQaRef.current;
+      const inner = row?.closest('.idims-dd-inner') as HTMLElement | null;
+      if (!row || !inner) return;
+      inner.style.zoom = '1';
+      const btns = Array.from(row.children) as HTMLElement[];
+      const gap = parseFloat(getComputedStyle(row).columnGap || '0') || 0;
+      const natural = btns.reduce((t, b) => {
+        const lbl = b.querySelector<HTMLElement>('.c2c-paybtn-label');
+        const cut = lbl ? Math.max(0, lbl.scrollWidth - lbl.clientWidth) : 0;
+        return t + b.offsetWidth + cut;
+      }, 0) + gap * Math.max(0, btns.length - 1);
+      const avail = row.clientWidth;
+      const z = natural > avail ? Math.max(0.6, Math.floor((avail / natural) * 100) / 100) : 1;
+      inner.style.zoom = String(z);
+    };
+    fit();
+    const raf = requestAnimationFrame(fit);
+    window.addEventListener('resize', fit);
+    return () => { cancelAnimationFrame(raf); window.removeEventListener('resize', fit); };
+  }, [openDD]);
+  const [p2pAnaOpen, setP2pAnaOpen] = useState<Record<string, boolean>>({});
+  const soon = (label: string) => { closeMenus(); toast.info(label, 'Coming soon.'); };
+
+  const runP2p = (e: P2pEntry) => {
+    if (e.leaf) { if (leafCanView({ id: e.leaf, label: e.label })) go(e.path ?? p2pLeafPath(e.leaf)); return; }
+    if (e.path) { go(e.path); return; }
+    soon(e.label);
+  };
+  const p2pEnabled = (e: P2pEntry) => !e.leaf || leafCanView({ id: e.leaf, label: e.label });
+
+  const renderP2pItem = (e: P2pEntry, c: string, bg: string) => {
+    const enabled = p2pEnabled(e);
+    return (
+      <button key={e.label} type="button" className={`idims-dd-item p2pj-item${enabled ? '' : ' is-locked'}`}
+        style={{ '--ac': c, '--hv': bg } as React.CSSProperties}
+        aria-disabled={!enabled}
+        title={enabled ? undefined : 'You don’t have permission for this module'}
+        onClick={() => runP2p(e)}>
+        <span className="idims-dd-item-ico" style={{ background: bg }}>{p2pSvg(e.d, c, 16, 2)}</span>
+        <span className="idims-dd-item-text">
+          <span className="idims-dd-item-label">{e.label}</span>
+          <span className="idims-dd-item-desc">{e.desc}</span>
+        </span>
+        {!enabled && <span className="idims-dd-lock">{IC.lockSm}</span>}
+      </button>
+    );
+  };
+
+  const renderP2pMega = () => (
+    <>
+      <div className="p2pj-qa-wrap">
+        <div className="idims-dd-section-label p2pj-qa-label" style={{ color: P2P_C.qa }}>
+          <span className="dd-sl-dot" style={{ background: P2P_C.qa }} />Quick Action Links
+        </div>
+        <div className="p2pj-qa-row" ref={p2pQaRef}>
+          {P2P_QUICK.map(q => {
+            const enabled = p2pEnabled(q);
+            return (
+              <button key={q.label} type="button" className="c2c-paybtn p2pj-actbtn" disabled={!enabled}
+                title={enabled ? undefined : `${q.label} — you don’t have permission for this module`}
+                // Label cut off with "…" → tooltip shows the full label; otherwise the description (if any).
+                onMouseEnter={ev => {
+                  if (!enabled) return;
+                  const s = ev.currentTarget.querySelector<HTMLElement>('.c2c-paybtn-label');
+                  ev.currentTarget.title = s && s.scrollWidth > s.clientWidth ? q.label : (q.desc ?? '');
+                }}
+                onClick={() => runP2p(q)}>
+                <span className="c2c-paybtn-ico">{p2pSvg(q.d, '#fff', 12, q.sw ?? 2.3)}</span>
+                <span className="c2c-paybtn-label">{q.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="idims-dd-grid p2p-grid">
+        <div className="idims-dd-col" style={{ borderTop: `3px solid ${P2P_C.purple}` }}>
+          <div className="idims-dd-section-label" style={{ color: P2P_C.purple }}>
+            <span className="dd-sl-dot" style={{ background: P2P_C.purple }} />P2P Analytics &amp; Insights
+          </div>
+          <div className="p2pj-ana-tree">
+            {P2P_ANALYTICS.map(g => {
+              const open = !!p2pAnaOpen[g.key];
+              return (
+                <div key={g.key} className="p2pj-ana-group">
+                  <button type="button" className="p2pj-ana-grouphead" style={{ color: g.text }} aria-expanded={open}
+                    onClick={() => setP2pAnaOpen(s => ({ ...s, [g.key]: !s[g.key] }))}>
+                    <span className="p2pj-ana-grouphead-main"><span className="p2pj-dot" style={{ background: g.c }} />{g.label}</span>
+                    <svg className="p2pj-ana-chev" style={{ transform: open ? 'rotate(90deg)' : 'none' }} width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><polyline points="9 6 15 12 9 18" /></svg>
+                  </button>
+                  {open && <div className="p2pj-ana-groupbody">{g.items.map(e => renderP2pItem(e, g.c, g.bg))}</div>}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="idims-dd-col" style={{ borderTop: `3px solid ${P2P_C.purple}` }}>
+          <div className="idims-dd-section-label" style={{ color: P2P_C.purple }}>
+            <span className="dd-sl-dot" style={{ background: P2P_C.purple }} />P2P Master Management
+          </div>
+          {P2P_MASTER.map(e => renderP2pItem(e, P2P_C.purple, P2P_C.purpleBg))}
+        </div>
+
+        <div className="idims-dd-col p2pj-col" style={{ borderTop: `3px solid ${P2P_C.sky}` }}>
+          <div className="idims-dd-section-label" style={{ color: P2P_C.sky }}>
+            <span className="dd-sl-dot" style={{ background: P2P_C.sky }} />Procure to Pay (P2P) Lifecycle (P2P Journey)
+          </div>
+          <div className="p2pj-split">
+            {P2P_STAGES.map((s, i) => (
+              <div key={s.key} className={`p2pj-sub${i ? ' p2pj-sub--divider' : ''}`}>
+                {i > 0 && (
+                  <span className="p2pj-flow-arrow">
+                    <span className="p2pj-flow-chip" style={{ background: `linear-gradient(135deg,${P2P_STAGES[i - 1].bg},${s.bg})` }}>
+                      <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke={s.c} strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><polyline points="9 5 16 12 9 19" /></svg>
+                    </span>
+                  </span>
+                )}
+                <div className={`p2pj-steplabel p2pj-steplabel--${s.key}`}>
+                  <span className="p2pj-dot" />{s.label}
+                </div>
+                {s.items.map(e => renderP2pItem(e, s.c, s.bg))}
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </>
+  );
+
   const renderClmChild = (leaf: Leaf, accent: string, bg: string) => {
     const enabled = isSuperAdmin || !!perms[leaf.id]?.can_view;
     const Icon = getLucide(leaf.icon);
@@ -940,17 +1083,12 @@ export default function IdimsHeader() {
                       >
                         <div className="idims-dd-topbar" />
                         <div className="idims-dd-inner">
-                          {item.dd === 'clm' ? renderClmMega() : item.dd === 'cv' ? renderCvMega() : (
+                          {item.dd === 'clm' ? renderClmMega() : item.dd === 'cv' ? renderCvMega() : item.dd === 'p2p' ? renderP2pMega() : (
                             (() => {
-                              const acc = item.dd === 'p2p' ? P2P_ACCENT : COL_ACCENT;
-                              const bgs = item.dd === 'p2p' ? P2P_BG : COL_BG;
                               const allCols = colsFor(item.dd!);
-                              const gridTpl = item.dd === 'p2p' && allCols.length > 1
-                                ? `repeat(${allCols.length - 1}, 1fr) 1.22fr`
-                                : `repeat(${allCols.length || 1}, 1fr)`;
                               return (
-                                <div className="idims-dd-grid" style={{ gridTemplateColumns: gridTpl }}>
-                                  {allCols.map((groups, i) => renderCol(groups, item.dd!, acc[i], bgs[i], i))}
+                                <div className="idims-dd-grid" style={{ gridTemplateColumns: `repeat(${allCols.length || 1}, 1fr)` }}>
+                                  {allCols.map((groups, i) => renderCol(groups, item.dd!, COL_ACCENT[i], COL_BG[i], i))}
                                 </div>
                               );
                             })()
@@ -1093,8 +1231,87 @@ export default function IdimsHeader() {
 
 const COL_ACCENT = ['#7C3AED', '#0EA5E9', '#0D9488', '#7C3AED', '#0EA5E9', '#0D9488'];
 const COL_BG = ['#F5F3FF', '#F0F9FF', '#F0FDFA', '#F5F3FF', '#F0F9FF', '#F0FDFA'];
-const P2P_ACCENT = ['#7C3AED', '#7C3AED', '#F59E0B', '#0D9488'];
-const P2P_BG = ['#F5F3FF', '#F5F3FF', '#FFFBEB', '#F0FDFA'];
+// P2P mega menu data. `d` is the inner markup of a 24x24 stroke icon (static
+// strings, copied from the prototype). `leaf` = existing P2P menu leaf: its
+// permission gates the entry and its route is opened. No leaf and no path =
+// page not built yet ("Coming soon").
+type P2pEntry = { label: string; desc?: string; d: string; sw?: number; leaf?: string; path?: string };
+
+const P2P_C = {
+  purple: '#7C3AED', purpleBg: '#F5F3FF',
+  sky: '#0EA5E9', skyBg: '#F0F9FF',
+  teal: '#0D9488', tealBg: '#F0FDFA',
+  amber: '#F59E0B', amberBg: '#FFFBEB',
+  green: '#10B981', greenBg: '#ECFDF5',
+  qa: '#0E7490',
+};
+
+const p2pSvg = (d: string, color: string, size: number, sw: number) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={sw}
+    strokeLinecap="round" strokeLinejoin="round" dangerouslySetInnerHTML={{ __html: d }} />
+);
+
+const P2P_D = {
+  doc: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/>',
+  pay: '<line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>',
+  pkg: '<path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/>',
+};
+
+const P2P_QUICK: P2pEntry[] = [
+  { label: 'P2P Command Center', sw: 2.2, d: '<rect x="3" y="3" width="7" height="9"/><rect x="14" y="3" width="7" height="5"/><rect x="14" y="12" width="7" height="9"/><rect x="3" y="16" width="7" height="5"/>' },
+  { label: 'Product Vs Supplier Tracker', desc: 'Product Vs Supplier Tracker — opens Product Management', leaf: 'p2p.product', d: '<polyline points="17 3 21 7 17 11"/><line x1="21" y1="7" x2="9" y2="7"/><polyline points="7 13 3 17 7 21"/><line x1="3" y1="17" x2="15" y2="17"/>' },
+  { label: 'Procurement to Inventory Tracker', desc: 'Manage and track all inventory records through a single tracker.', sw: 2.2, d: P2P_D.pkg },
+  { label: 'Create New Procurement', sw: 2.6, d: '<line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>' },
+  { label: 'Create RFQ', desc: 'Create a Request for Quotation (RFQ)', leaf: 'p2p.sourcing_tracker', sw: 2.2, d: P2P_D.doc + '<line x1="12" y1="18" x2="12" y2="12"/><line x1="9" y1="15" x2="15" y2="15"/>' },
+  { label: 'Create PO', leaf: 'p2p.order', sw: 2.1, d: P2P_D.doc + '<line x1="12" y1="13" x2="12" y2="17"/><line x1="10" y1="15" x2="14" y2="15"/>' },
+  { label: 'Physical Inspection', d: '<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/>' },
+  { label: 'Create SPI', leaf: 'p2p.invoice', d: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>' },
+  { label: 'Procurement Payment', d: P2P_D.pay },
+];
+
+const P2P_ANALYTICS: { key: string; label: string; c: string; bg: string; text: string; items: P2pEntry[] }[] = [
+  { key: 'src', label: 'Procurement Management Analytics', c: P2P_C.amber, bg: P2P_C.amberBg, text: '#B45309', items: [
+    { label: 'Procurements Tracker', desc: 'Track every procurement at a glance.', d: '<line x1="12" y1="20" x2="12" y2="10"/><line x1="18" y1="20" x2="18" y2="4"/><line x1="6" y1="20" x2="6" y2="16"/>' },
+  ] },
+  { key: 'pur', label: 'Purchase Management Analytics', c: P2P_C.teal, bg: P2P_C.tealBg, text: '#0F766E', items: [
+    { label: 'PO Vs SPI Vs Debit Note Tracker', desc: 'Match PO, SPI & debit notes.', d: '<polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/>' },
+  ] },
+  { key: 'inv', label: 'Inventory Management Analytics', c: P2P_C.sky, bg: P2P_C.skyBg, text: '#0369A1', items: [
+    { label: 'Temporary Putaway Vs GRN Vs QA Tracker', desc: 'Putaway, GRN & QA in one view.', d: P2P_D.pkg },
+  ] },
+  { key: 'pay', label: 'Payment Management Analytics', c: P2P_C.green, bg: P2P_C.greenBg, text: '#047857', items: [
+    { label: 'Procurement Payment Tracker', desc: 'Payment status by procurement.', d: P2P_D.pay },
+    { label: 'Revenue Vs Spend Tracker', desc: 'Compare revenue vs. spend.', d: '<polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/>' },
+  ] },
+];
+
+const P2P_MASTER: P2pEntry[] = [
+  { label: 'Product Management', desc: 'Manage products & procurement readiness.', leaf: 'p2p.product', d: '<path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/>' },
+  { label: 'Supplier Management', desc: 'Manage supplier onboarding & compliance.', leaf: 'p2p.supplier', d: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="22" y1="11" x2="16" y2="11"/>' },
+  { label: 'Service Management', desc: 'Manage services & service catalogue.', leaf: 'p2p.service', d: '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>' },
+];
+
+const P2P_STAGES: { key: string; label: string; c: string; bg: string; items: P2pEntry[] }[] = [
+  { key: 'amber', label: 'Procurement Management', c: P2P_C.amber, bg: P2P_C.amberBg, items: [
+    { label: 'Unified Procurement Management Tracker', desc: 'Track every procurement record, from all sources, in one place.', d: '<polyline points="21 8 21 21 3 21 3 8"/><rect x="1" y="3" width="22" height="5"/><line x1="10" y1="12" x2="14" y2="12"/>' },
+    { label: 'Sourcing Management Tracker', desc: 'Assign sourcing targets and manage Requests for Quotation (RFQs).', leaf: 'p2p.sourcing_tracker', d: '<circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><polyline points="8 11 10 13 14 9"/>' },
+    { label: 'Journey: Procure to Pay (P2P)', desc: 'Follow each procurement end to end, from request to payment.', leaf: 'p2p.case_to_case', d: '<circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/>' },
+  ] },
+  { key: 'teal', label: 'Purchase Management', c: P2P_C.teal, bg: P2P_C.tealBg, items: [
+    { label: 'Purchase Order (PO)', desc: 'Create & track purchase orders.', leaf: 'p2p.order', d: P2P_D.doc + '<line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/>' },
+    { label: 'Advance Refund Management', desc: 'Recover advances where Supplier Tax Invoice is not generated', leaf: 'p2p.advance_refund', d: P2P_D.doc + '<polyline points="12 18 9 15 12 12"/><path d="M9 15h5a2 2 0 0 0 2-2v-1"/>' },
+    { label: 'Supplier Debit Note Management', desc: 'Recover payments where Supplier Tax Invoice is generated', d: P2P_D.doc + '<line x1="8" y1="15" x2="16" y2="15"/>' },
+  ] },
+  { key: 'sky', label: 'Inventory Management', c: P2P_C.sky, bg: P2P_C.skyBg, items: [
+    { label: 'Supplier Purchase Invoice (Temporary Putaway)', desc: 'Receive goods and do temporary putaway.', leaf: 'p2p.invoice', d: '<rect x="1" y="4" width="22" height="16" rx="2"/><line x1="1" y1="10" x2="23" y2="10"/>' },
+    { label: 'GRN (Inward)', desc: 'Receive stock and create inventory entry.', d: '<rect x="4" y="4" width="16" height="18" rx="2"/><polyline points="9 11 12 14 17 9"/>' },
+    { label: 'Stock Inspection (QA)', desc: 'Check received stock quality before using it.', d: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/>' },
+  ] },
+  { key: 'green', label: 'Payment Management', c: P2P_C.green, bg: P2P_C.greenBg, items: [
+    { label: 'Procurement Payments', desc: 'Payment status across every procurement.', d: P2P_D.pay },
+    { label: 'Payment Request Management', desc: 'Review and action every pending PO payment request.', leaf: 'p2p.payment_request', d: '<path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4z"/>' },
+  ] },
+];
 
 const IC = {
   grid: <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M3 3h8v8H3V3zm10 0h8v8h-8V3zm0 10h8v8h-8v-8zM3 13h8v8H3v-8z" /></svg>,
@@ -1357,7 +1574,53 @@ const IDIMS_CSS = `
 
 .idims-dropdown { position: fixed; top: 116px; left: 50%; transform: translateX(-50%); width: min(1060px, calc(100vw - 48px)); max-height: calc(100vh - 128px); display: flex; flex-direction: column; background: #fff; border: 1.5px solid #E8ECF5; border-radius: 18px; box-shadow: 0 24px 70px rgba(15,23,42,.28); z-index: 1050; overflow: hidden; animation: idimsDD .18s cubic-bezier(.22,1,.36,1) both; }
 .idims-dd-wide { width: min(1480px, calc(100vw - 28px)); }
-.idims-dd-p2p { width: min(1320px, calc(100vw - 28px)); }
+.idims-dd-p2p { width: min(97vw, 1720px); max-width: calc(100vw - 24px); }
+.idims-dd-p2p .idims-dd-inner { padding: 8px; overflow-x: auto; }
+.idims-dd-p2p .idims-dd-grid.p2p-grid { grid-template-columns: max-content fit-content(228px) minmax(0,1fr); align-items: start; }
+.idims-dd-p2p .idims-dd-col { padding: 14px 18px; }
+.idims-dd-p2p .p2pj-col { padding-bottom: 10px; }
+.idims-dd-p2p .p2pj-item { width: 100%; min-width: 0; padding: 10px; gap: 10px; margin-bottom: 5px; }
+.idims-dd-p2p .p2pj-item:hover { background: var(--hv, #F5F3FF); }
+.idims-dd-p2p .p2pj-item .idims-dd-item-ico { width: 36px; height: 36px; border-radius: 10px; }
+.idims-dd-p2p .p2pj-item .idims-dd-item-label { font-size: 12.5px; line-height: 1.25; white-space: normal; }
+.idims-dd-p2p .p2pj-item .idims-dd-item-desc { font-size: 9.5px; line-height: 1.45; margin-top: 1px; }
+.p2pj-ana-tree { display: flex; flex-direction: column; gap: 7px; }
+.p2pj-ana-group { display: flex; flex-direction: column; gap: 7px; }
+.p2pj-ana-grouphead { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; padding: 5px 2px 8px 1px; background: none; border: none; border-bottom: 1px solid #F1F4FB; cursor: pointer; user-select: none; font-family: var(--font-sans); transition: opacity .15s; }
+.p2pj-ana-grouphead:hover { opacity: .7; }
+.p2pj-ana-grouphead-main { display: flex; align-items: center; gap: 7px; min-width: 0; font-size: 9.5px; font-weight: 800; letter-spacing: .3px; text-transform: uppercase; white-space: nowrap; }
+.p2pj-ana-chev { flex-shrink: 0; transition: transform .16s; }
+.p2pj-ana-groupbody { display: flex; flex-direction: column; gap: 7px; }
+.p2pj-ana-groupbody .p2pj-item { margin-bottom: 0 !important; }
+.p2pj-dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; }
+.p2pj-split { display: flex; gap: 14px; align-items: flex-start; }
+.p2pj-sub { flex: 1 1 0; min-width: 0; position: relative; }
+.p2pj-sub--divider { border-left: 1px solid #F1F4FB; padding-left: 14px; }
+.p2pj-sub--divider::before { content: ''; position: absolute; top: 16px; left: -70px; width: 90px; border-top: 1.5px dotted #C7CFDB; z-index: 0; }
+.p2pj-steplabel { position: relative; z-index: 1; display: inline-flex; align-items: center; gap: 7px; max-width: 100%; border-radius: 999px; padding: 7px 16px; margin-bottom: 11px; font-size: 9.5px; font-weight: 800; letter-spacing: .9px; text-transform: uppercase; white-space: normal; }
+.p2pj-steplabel--amber { color: #B45309; background: linear-gradient(135deg,#fff 0%,#FFFBEB 140%); border: 1px solid rgba(217,119,6,.32); box-shadow: 0 1px 2px rgba(15,23,42,.05),0 6px 16px -5px rgba(245,158,11,.55),inset 0 1px 0 rgba(255,255,255,.75); }
+.p2pj-steplabel--amber .p2pj-dot { background: #F59E0B; box-shadow: 0 0 0 3px rgba(245,158,11,.18); }
+.p2pj-steplabel--teal { color: #0F766E; background: linear-gradient(135deg,#fff 0%,#F0FDFA 140%); border: 1px solid rgba(13,148,136,.32); box-shadow: 0 1px 2px rgba(15,23,42,.05),0 6px 16px -5px rgba(13,148,136,.5),inset 0 1px 0 rgba(255,255,255,.75); }
+.p2pj-steplabel--teal .p2pj-dot { background: #0D9488; box-shadow: 0 0 0 3px rgba(13,148,136,.16); }
+.p2pj-steplabel--sky { color: #0369A1; background: linear-gradient(135deg,#fff 0%,#F0F9FF 140%); border: 1px solid rgba(3,105,161,.32); box-shadow: 0 1px 2px rgba(15,23,42,.05),0 6px 16px -5px rgba(14,165,233,.5),inset 0 1px 0 rgba(255,255,255,.75); }
+.p2pj-steplabel--sky .p2pj-dot { background: #0EA5E9; box-shadow: 0 0 0 3px rgba(14,165,233,.18); }
+.p2pj-steplabel--green { color: #047857; background: linear-gradient(135deg,#fff 0%,#ECFDF5 140%); border: 1px solid rgba(5,150,105,.32); box-shadow: 0 1px 2px rgba(15,23,42,.05),0 6px 16px -5px rgba(16,185,129,.5),inset 0 1px 0 rgba(255,255,255,.75); }
+.p2pj-steplabel--green .p2pj-dot { background: #10B981; box-shadow: 0 0 0 3px rgba(16,185,129,.16); }
+.p2pj-flow-arrow { position: absolute; top: 3px; left: -13px; width: 26px; height: 26px; display: flex; align-items: center; justify-content: center; z-index: 2; }
+.p2pj-flow-chip { display: flex; align-items: center; justify-content: center; width: 21px; height: 21px; border-radius: 7px; box-shadow: 0 3px 8px -2px rgba(15,23,42,.28), inset 0 1px 0 rgba(255,255,255,.65); }
+.idims-dd-p2p .p2pj-qa-wrap { margin-bottom: 8px; }
+.idims-dd-p2p .p2pj-qa-row { overflow-x: auto; scrollbar-width: none; padding-bottom: 8px; }
+.idims-dd-p2p .p2pj-qa-row::-webkit-scrollbar { display: none; }
+.idims-dark .p2pj-ana-grouphead { border-bottom-color: #262B38; }
+.idims-dark .p2pj-sub--divider { border-left-color: #262B38; }
+.idims-dark .p2pj-sub--divider::before { border-top-color: #3A4150; }
+.idims-dark .p2pj-steplabel { background: #1E2230 !important; box-shadow: none !important; }
+.idims-dark .p2pj-steplabel--amber { color: #FBBF24; }
+.idims-dark .p2pj-steplabel--teal { color: #2DD4BF; }
+.idims-dark .p2pj-steplabel--sky { color: #38BDF8; }
+.idims-dark .p2pj-steplabel--green { color: #34D399; }
+.idims-dark .idims-dd-p2p .p2pj-item:hover { background: rgba(167,139,250,.12); }
+.idims-dark .idims-dd-p2p .p2pj-item:hover .idims-dd-item-label { color: var(--ac); }
 .idims-dd-inv { width: max-content; min-width: 320px; max-width: calc(100vw - 40px); }
 .idims-dd-inv .idims-dd-grid { grid-template-columns: minmax(300px, max-content); }
 .idims-dd-med { width: min(620px, calc(100vw - 28px)); }
