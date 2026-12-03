@@ -30,30 +30,7 @@ import { lazyPage } from '../../../../utils/lazyPage';
 const AddCustomerModal = lazyPage(() => import('./AddCustomerModal'));
 const CustomerConsigneesModal = lazyPage(() => import('./CustomerConsigneesModal'));
 const CustomerEvidenceVaultModal = lazyPage(() => import('./CustomerEvidenceVaultModal'));
-function SegChip({ name, status, split = false }: { name: string; status?: string | null; split?: boolean }) {
-  const ref = useRef<HTMLSpanElement>(null);
-  const clipped = useIsClipped(ref, name);
-  if (split) {
-    const pill = <span ref={ref} className="smc-seg">{name}</span>;
-    return (
-      <>
-        {clipped ? <Tooltip label={name}>{pill}</Tooltip> : pill}
-        {status !== undefined
-          ? <SegmentBadge status={status} style={{ marginLeft: 'auto', flexShrink: 0 }} />
-          : <SegmentNameBadge name={name} style={{ marginLeft: 'auto', flexShrink: 0 }} />}
-      </>
-    );
-  }
-  const chip = (
-    <span className="smc-seg smc-seg--withbadge">
-      <span ref={ref} className="smc-seg-name">{name}</span>
-      {status !== undefined
-        ? <SegmentBadge status={status} style={{ marginLeft: 0, flexShrink: 0 }} />
-        : <SegmentNameBadge name={name} style={{ marginLeft: 0 }} />}
-    </span>
-  );
-  return clipped ? <Tooltip label={name}>{chip}</Tooltip> : chip;
-}
+const ImportBulkCustomers = lazyPage(() => import('./ImportBulkCustomers'));
 
 function TypePill({ value, style }: { value: string; style: React.CSSProperties }) {
   const ref = useRef<HTMLSpanElement>(null);
@@ -517,12 +494,12 @@ export default function SalesCustomers() {
             </div>
           </div>
           {canAdd && (
-            <div className="cstrip__right">
-              <button
-                type="button"
-                className="cstrip__action-btn"
-                onClick={() => { setEditing(null); setAddOpen(true); }}
-              >
+            <div className="cstrip__right" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <button type="button" className="cstrip__action-btn cstrip__action-btn--ghost" onClick={() => setImportOpen(true)}>
+                {sv(P.upload, 14, 2.4)}
+                Import Bulk Customers
+              </button>
+              <button type="button" className="cstrip__action-btn" onClick={() => { setEditing(null); setOriginOpen(true); import('./AddCustomerModal').catch(() => { }); }}>
                 <span className="cstrip__action-btn-sheen" />
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
                 Add Customer

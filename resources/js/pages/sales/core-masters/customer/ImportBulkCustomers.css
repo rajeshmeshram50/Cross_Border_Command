@@ -1,0 +1,42 @@
+/* Import Bulk Customers — only what the shared Import Bulk popup (import-bulk.css) does not have:
+   the Domestic / International scope switch above Step 1 (prototype "sbi-scope"). */
+
+.ibp-modal .ibc-scope { flex: 0 0 auto; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.ibp-modal .ibc-sc {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid #d7eef4;
+  border-radius: 14px;
+  background: #fff;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: all .15s;
+  box-shadow: 0 8px 18px -18px rgba(8, 79, 99, .8);
+}
+.ibp-modal .ibc-sc:hover:not(:disabled) { border-color: #a5e9f3; background: #fbfeff; }
+.ibp-modal .ibc-sc.is-on { border-color: #22d3ee; background: linear-gradient(120deg, #ecfeff, #fff 70%); box-shadow: 0 0 0 3px rgba(34, 211, 238, .15), 0 10px 22px -16px rgba(8, 145, 178, .8); }
+.ibp-modal .ibc-sc:disabled { cursor: not-allowed; opacity: .6; }
+.ibp-modal .ibc-sc__ic { flex: 0 0 40px; width: 40px; height: 40px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid #e2e8f0; border-radius: 12px; background: #f1f5f9; color: #94a3b8; }
+.ibp-modal .ibc-sc.is-on .ibc-sc__ic { border-color: transparent; color: #fff; background: linear-gradient(140deg, #22d3ee 0%, #0891b2 55%, #0e7490 100%) border-box; box-shadow: 0 6px 12px -6px rgba(8, 145, 178, .75); }
+.ibp-modal .ibc-sc__t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.ibp-modal .ibc-sc__t b { font-size: 13.5px; font-weight: 700; color: #475569; }
+.ibp-modal .ibc-sc.is-on .ibc-sc__t b { color: #0c4a6e; }
+.ibp-modal .ibc-sc__t small { font-size: 11px; font-weight: 500; color: #6a869c; }
+.ibp-modal .ibc-sc__ck { width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; color: #fff; background: linear-gradient(140deg, #22d3ee, #0891b2); }
+.ibp-modal .ibc-tags { display: inline-flex; flex-wrap: wrap; justify-content: center; gap: 4px; max-width: 100%; }
+
+@media (max-width: 720px) {
+  .ibp-modal .ibc-scope { grid-template-columns: 1fr; }
+}
+
+[data-bs-theme="dark"] .ibp-modal .ibc-sc { border-color: rgba(34, 211, 238, .18); background: #0c1a22; box-shadow: none; }
+[data-bs-theme="dark"] .ibp-modal .ibc-sc:hover:not(:disabled) { border-color: rgba(34, 211, 238, .4); background: #0f2630; }
+[data-bs-theme="dark"] .ibp-modal .ibc-sc.is-on { border-color: #22d3ee; background: linear-gradient(120deg, rgba(8, 145, 178, .22), #0c1a22 70%); box-shadow: 0 0 0 3px rgba(34, 211, 238, .15); }
+[data-bs-theme="dark"] .ibp-modal .ibc-sc__ic { border-color: rgba(255, 255, 255, .12); background: rgba(255, 255, 255, .05); color: #6b8f9c; }
+[data-bs-theme="dark"] .ibp-modal .ibc-sc__t b { color: #94a3b8; }
+[data-bs-theme="dark"] .ibp-modal .ibc-sc.is-on .ibc-sc__t b { color: #e0f7fb; }
+[data-bs-theme="dark"] .ibp-modal .ibc-sc__t small { color: #8fb1bf; }
