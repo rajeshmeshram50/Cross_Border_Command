@@ -9,19 +9,15 @@ import { type EditCustomer } from './AddCustomerModal';
 import { type CustomerLite } from './CustomerConsigneesModal';
 import { type CustomerVaultTarget } from './CustomerEvidenceVaultModal';
 import { ShimmerTable } from '../../../../components/ui/Shimmer';
-import FilterChipsBar from '../FilterChipsBar';
-import useDismissPopover from '../../../../hooks/useDismissPopover';
 import AddCustomerModalShimmer from './AddCustomerModalShimmer';
 import CustomerOriginPicker, { type CustomerOrigin } from './CustomerOriginPicker';
 import api from '../../../../api';
 import { readCustomerMasterBundle, writeCustomerMasterBundle } from './customerBundleCache';
-import PartyFilterModal, {
-  applyPartyFilters,
-  countPartyFilterValues,
-  isDomesticParty,
-  CUSTOMER_FACETS,
-  type PartyFilters,
-} from '../PartyFilterModal';
+import { isDomesticParty } from '../PartyFilterModal';
+import {
+  P, sv, WA_GLYPH, FLAG_ICON, flagKind, KEY_ACCOUNTS, compliantOf, riskOf, isHighReg, dmy, dummyCreated, parseDate,
+  sinceBucket, SINCE_OPTS, CATEGORY_OPTS, FLAG_OPTS, passAll, filtCount, Clip, PartyFilterDrawer, PartyPager, PartyToolbar, PartyListModal, contactsOf, type PartyContact, type Sec,
+} from '../PartyListKit';
 import { lazyPage } from '../../../../utils/lazyPage';
 
 const AddCustomerModal = lazyPage(() => import('./AddCustomerModal'));
@@ -81,15 +77,32 @@ const toRow = (c: Customer): Row => {
   };
 };
 
-function useDebouncedValue<T>(value: T, ms = 300): T {
-  const [v, setV] = useState(value);
-  useEffect(() => {
-    const t = setTimeout(() => setV(value), ms);
-    return () => clearTimeout(t);
-  }, [value, ms]);
-  return v;
-}
-
+/* ── Filter drawer sections (prototype cufdJs) ── */
+type SecKey = 'category' | 'segment' | 'flag' | 'risk' | 'country' | 'state' | 'compliant' | 'wa' | 'since';
+const SECS: Sec<SecKey, Row>[] = [
+  { key: 'category', title: 'Customer Category', ico: P.cat, val: r => r.category, seed: CATEGORY_OPTS },
+  { key: 'segment', title: 'Customer Segment', ico: P.grid, multi: true, val: r => r.segs.map(s => s.name) },
+  { key: 'flag', title: 'Classification & Flags', ico: P.flag, val: r => r.flag, seed: FLAG_OPTS },
+  { key: 'risk', title: 'Risk Level', ico: P.warn, val: r => r.risk ? `${r.risk} Risk` : '', opts: ['Low Risk', 'Medium Risk', 'High Risk'] },
+  { key: 'country', title: 'Country', ico: P.globe, val: r => r.country },
+  { key: 'state', title: 'State / Region', ico: P.pin, val: r => r.state },
+  { key: 'compliant', title: 'Compliant Status', ico: P.shieldOk, val: r => r.compliant, opts: ['Compliant', 'Non Compliant'] },
+  { key: 'wa', title: 'WhatsApp', ico: P.wa, val: r => r.wa ? 'WhatsApp Enabled' : 'Not on WhatsApp', opts: ['WhatsApp Enabled', 'Not on WhatsApp'] },
+  { key: 'since', title: 'Customer Since', ico: P.cal, val: r => sinceBucket(r.created), opts: SINCE_OPTS },
+];
+const GRPS: { title: string; sub: string; keys: SecKey[]; ico: ReactNode }[] = [
+  { title: 'Classification', sub: 'Category, segment, account flag and risk', keys: ['category', 'segment', 'flag', 'risk'], ico: P.grid },
+  { title: 'Location', sub: 'Where the customer is based', keys: ['country', 'state'], ico: P.pin },
+  { title: 'Compliance & Engagement', sub: 'KYC status, WhatsApp reach and customer age', keys: ['compliant', 'wa', 'since'], ico: P.shieldOk },
+];
+const PRESETS: { key: SecKey; vals: string[]; title: string; sub: string; ico: ReactNode }[] = [
+  { key: 'flag', vals: KEY_ACCOUNTS, title: 'Key accounts', sub: 'VIP, Premium & Strategic', ico: P.star },
+  { key: 'risk', vals: ['High Risk'], title: 'High risk only', sub: 'Customers flagged high risk', ico: P.warn },
+  { key: 'compliant', vals: ['Non Compliant'], title: 'Non compliant', sub: 'KYC pending or failed', ico: P.xCircle },
+  { key: 'wa', vals: ['WhatsApp Enabled'], title: 'WhatsApp enabled', sub: 'Reachable on WhatsApp', ico: P.wa },
+];
+type Filt = Record<SecKey, string[]>;
+const EMPTY_FILT = (): Filt => ({ category: [], segment: [], flag: [], risk: [], country: [], state: [], compliant: [], wa: [], since: [] });
 
 /* Room to leave under the card. The app footer usually sits OUTSIDE the
    scroller (its own slot below .main-content), so the scroller's height already
@@ -112,16 +125,7 @@ export default function SalesCustomers() {
   const canAdd  = isSuperAdmin || !!customerPerm?.can_add;
   const canEdit = isSuperAdmin || !!customerPerm?.can_edit;
 
-  const [filters, setFilters] = useState<PartyFilters>({});
-  const [filterOpen, setFilterOpen] = useState(false);
-
-  const [tabSwitching, setTabSwitching] = useState(false);
-
-  useEffect(() => {
-    setTabSwitching(true);
-    const t = window.setTimeout(() => setTabSwitching(false), 450);
-    return () => window.clearTimeout(t);
-  }, [tab]);
+  const [scope, setScope] = useState<Scope>('international');
   const [q, setQ] = useState('');
   const [page, setPage] = useState(1);
   const [filt, setFilt] = useState<Filt>(EMPTY_FILT);
@@ -145,91 +149,7 @@ export default function SalesCustomers() {
     document.body.style.overflow = 'hidden';
     document.documentElement.style.overflow = 'hidden';
     return () => { document.body.style.overflow = b; document.documentElement.style.overflow = h; };
-  }, [pendingEdit]);
-  const [customers, setCustomers] = useState<(Customer & { db_id?: number })[]>([]);
-  const [loading, setLoading]     = useState(true);
-  const tableCardRef = useRef<HTMLDivElement>(null);
-  const [pageSize, setPageSize] = useState(ROWS_PER_PAGE);
-  const [manualSize, setManualSize] = useState(false);
-  useEffect(() => {
-    const el = tableCardRef.current;
-    if (!el) return;
-    const fit = (heightOnly = false) => {
-
-      const headH = (el.querySelector('.smc-table-wrap thead') as HTMLElement | null)?.offsetHeight || 0;
-      if (headH) el.style.setProperty('--smc-thead-h', `${headH}px`);
-      const footH = (el.querySelector('.smc-table-wrap .tc-wl-pag') as HTMLElement | null)?.offsetHeight || 0;
-      if (footH) el.style.setProperty('--smc-foot-h', `${footH}px`);
-
-
-      const scroller = (el.closest('.main-content') as HTMLElement | null) ?? null;
-      const offsetTop = scroller
-        ? el.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop
-        : el.getBoundingClientRect().top + (document.scrollingElement?.scrollTop ?? 0);
-      const spaceH = scroller ? scroller.clientHeight : window.innerHeight;
-      const cardSpace = spaceH - offsetTop - bottomReserve(scroller);
-
-      delete el.dataset.unpinned;
-      const h = Math.max(240, cardSpace);
-
-      const next = `${h}px`;
-      if (el.style.height !== next) {
-        el.style.flex = 'none';
-        el.style.height = next;
-        el.style.maxHeight = next;
-      }
-
-      const toolbarH = (el.querySelector('.smc-toolbar') as HTMLElement | null)?.offsetHeight || 0;
-
-      const filterbarH = (el.querySelector('.smc-filterbar') as HTMLElement | null)?.offsetHeight || 0;
-      const theadH   = (el.querySelector('.smc-table-wrap thead') as HTMLElement | null)?.offsetHeight || 0;
-
-      const footerH  = (el.querySelector('.tc-wl-pag, .smc-table-wrap > .row') as HTMLElement | null)?.offsetHeight || 0;
-      const rowEl    = el.querySelector('.smc-table-wrap tbody tr') as HTMLElement | null;
-      const rowH     = rowEl?.getBoundingClientRect().height || 44;
-
-      const scrollBox = el.querySelector('.smc-table-wrap .table-responsive') as HTMLElement | null;
-      const avail = scrollBox
-        ? scrollBox.clientHeight - theadH
-        : h - toolbarH - filterbarH - theadH - footerH - 8;
-
-      /* The card keeps the height of the space under the header: the table scrolls
-         inside it, not the page. */
-      if (heightOnly || manualSize) return;   // user chose a Rows-per-page value — don't override it
-      setPageSize(TABLE_ROWS);
-    };
-    const onResize = () => fit();
-    fit();
-    const t = window.setTimeout(onResize, 120);
-    window.addEventListener('resize', onResize);
-    let ro: ResizeObserver | undefined;
-    let roSettle: (() => void) | undefined;
-    const banner = document.querySelector('.smc-bref');
-    if (banner && typeof ResizeObserver !== 'undefined') {
-
-      let lastH = (banner as HTMLElement).getBoundingClientRect().height;
-
-      let settle: number | undefined;
-      ro = new ResizeObserver(entries => {
-        const h = entries[0]?.contentRect.height ?? 0;
-        if (Math.abs(h - lastH) < 1) return;
-        lastH = h;
-        fit(true);
-        window.clearTimeout(settle);
-        settle = window.setTimeout(onResize, 180);
-      });
-      ro.observe(banner);
-      roSettle = () => window.clearTimeout(settle);
-    }
-    return () => {
-      window.clearTimeout(t);
-      window.removeEventListener('resize', onResize);
-      roSettle?.();
-      ro?.disconnect();
-    };
-  }, [wdhOpen, loading, manualSize]);
-
-  const debouncedQ = useDebouncedValue(q, 300);
+  }, [drawerOpen, listPop]);
 
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [loading, setLoading] = useState(true);
@@ -240,35 +160,9 @@ export default function SalesCustomers() {
     api.get('/customers', { params: { tab: 'all' } })
       .then(r => { if (reqId === reqIdRef.current) setCustomers(Array.isArray(r.data?.data) ? r.data.data : []); })
       .catch(() => { if (reqId === reqIdRef.current) setCustomers([]); })
-      .finally(() => {
-        if (reqId !== reqIdRef.current) return;
-        setLoading(false);
-        setTabSwitching(false);
-      });
-  }, [debouncedQ]);
-
-  useEffect(() => { fetchCustomers(); }, [fetchCustomers]);
-
-
-  const facetFiltered = useMemo(
-    () => applyPartyFilters(customers, filters),
-    [customers, filters],
-  );
-  const tabCounts = useMemo(() => {
-    const recurring = facetFiltered.filter(c => c.recurring).length;
-    return { all: facetFiltered.length, recurring, fresh: facetFiltered.length - recurring };
-  }, [facetFiltered]);
-  const visibleCustomers = useMemo(() => {
-    if (tab === 'fresh')     return facetFiltered.filter(c => !c.recurring);
-    if (tab === 'recurring') return facetFiltered.filter(c => c.recurring);
-    return facetFiltered;
-  }, [facetFiltered, tab]);
-  const activeFilterCount = countPartyFilterValues(filters);
-  const filterChips: { label: string; onRemove: () => void }[] = [];
-  if (filters.region) filterChips.push({ label: `Customer Type: ${filters.region === 'domestic' ? 'Domestic' : 'International'}`, onRemove: () => setFilters(f => ({ ...f, region: undefined })) });
-  (filters.segments ?? []).forEach(s => filterChips.push({ label: `Segment: ${s}`, onRemove: () => setFilters(f => ({ ...f, segments: (f.segments ?? []).filter(x => x !== s) })) }));
-  (filters.countries ?? []).forEach(c => filterChips.push({ label: `Country: ${c}`, onRemove: () => setFilters(f => ({ ...f, countries: (f.countries ?? []).filter(x => x !== c) })) }));
-  if (filters.whatsapp) filterChips.push({ label: `Whatsapp: ${filters.whatsapp}`, onRemove: () => setFilters(f => ({ ...f, whatsapp: undefined })) });
+      .finally(() => { if (reqId === reqIdRef.current) setLoading(false); });
+  };
+  useEffect(() => { fetchCustomers(); }, []);
 
   useEffect(() => {
     const warm = () => {
@@ -286,28 +180,39 @@ export default function SalesCustomers() {
     return () => clearTimeout(t);
   }, []);
 
-  const switchTab = (next: 'all' | 'fresh' | 'recurring') => {
-    if (next === tab) return;
-    setTab(next);   // the shimmer rides the `tab` effect above
-  };
-  const onSearch = (v: string) => { setQ(v); };
+  const rows = useMemo(() => customers.map(toRow), [customers]);
+  /* Segment names for the bulk-import template / checks, from the loaded customers. */
+  const importSegments = useMemo(() => Array.from(new Set(customers.flatMap(c => (c.segments?.length
+    ? c.segments.map(s => s.name)
+    : String(c.segment ?? '').split(',')).map(s => s.trim()).filter(Boolean)))), [customers]);
+  const inScope = useMemo(() => ({
+    international: rows.filter(r => r.intl),
+    domestic: rows.filter(r => !r.intl),
+  }), [rows]);
+  const base = inScope[scope];
+  const nFilt = filtCount(SECS, filt);
+  const needle = q.trim().toLowerCase();
+  const list = useMemo(() => {
+    const src = base.filter(r => passAll(SECS, r, filt));
+    if (!needle) return src;
+    return src.filter(r => [r.code, r.name, r.category, r.flag, r.risk, r.compliant, r.state, r.country, r.contact, r.phone, r.email, ...r.segs.map(s => s.name)]
+      .join(' ').toLowerCase().includes(needle));
+  }, [base, filt, needle]);
+  const pages = Math.max(1, Math.ceil(list.length / SIZE));
+  const cur = Math.min(page, pages);
+  const st = (cur - 1) * SIZE;
+  const pageRows = list.slice(st, st + SIZE);
+  useEffect(() => { setPage(1); }, [scope, needle, filt]);
+  // "Customer Since" needs a created date; the list API does not send one yet.
+  const groups = GRPS;
 
-  const ActionBtn = ({ title, icon, color, onClick }: { title: string; icon: string; color: 'primary'|'success'|'info'|'danger'|'warning'; onClick: () => void }) => {
-    const variant = color === 'success' ? 'smc-act-map' : color === 'info' ? 'smc-act-vault' : 'smc-act-edit';
-    return (
-      <Tooltip label={title}>
-        <button
-          type="button"
-          aria-label={title}
-          className={`smc-act ${variant} d-inline-flex align-items-center justify-content-center`}
-          onClick={onClick}
-        >
-          {icon === 'edit-svg'
-            ? <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 20h9" /><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z" /></svg>
-            : <i className={`${icon} fs-14`} />}
-        </button>
-      </Tooltip>
-    );
+  const switchScope = (s: Scope) => { if (s === scope) return; setScope(s); setQ(''); };
+
+  /* Edit opens the form straight away — the "Linked Consignee Alert" confirm was removed on request. */
+  const openEdit = (c: Customer) => { setEditing(c as unknown as EditCustomer); setAddOpen(true); };
+  const openMap = (c: Customer) => {
+    if (!c.db_id) { toast.info('Save customer first', 'Map Consignee needs a saved customer record.'); return; }
+    setMapTarget({ id: c.id, db_id: c.db_id, company: c.company, country: c.country ?? '' });
   };
   const openVault = (c: Customer) => setVaultTarget({
     id: c.id, db_id: c.db_id, company: c.company, type: c.type ?? '', segment: c.segment ?? '',
@@ -502,104 +407,59 @@ export default function SalesCustomers() {
         </div>
       </div>
 
-      <div className="smc-table-card dt-root hr-dt" data-accent="violet" ref={tableCardRef}>
+      <div className="cul-card">
+        <PartyToolbar
+          scope={scope} onScope={switchScope}
+          labels={['International Customer', 'Domestic Customer']}
+          counts={{ international: inScope.international.length, domestic: inScope.domestic.length }}
+          nFilt={nFilt} onFilters={() => setDrawerOpen(true)} filterTip="Filter customers"
+          q={q} setQ={setQ} matches={list.length}
+          placeholder="Search by customer code, name, category, segment, state, country, contact, phone or email..."
+        />
 
-        <div className="smc-toolbar">
-          <div className="dt-tabrail hr-dt flex-shrink-0" data-accent="violet">
-            <div className="dt-tabs" role="tablist">
-              <button type="button" role="tab" aria-selected={tab === 'all'} className={`dt-tab ${tab === 'all' ? 'on' : 'off'}`} onClick={() => switchTab('all')}>
-                <i className="ri-list-check-2" /> All Customers
-                <span className="dt-tab-count">{tabCounts.all}</span>
-              </button>
-              <button type="button" role="tab" aria-selected={tab === 'fresh'} className={`dt-tab ${tab === 'fresh' ? 'on' : 'off'}`} onClick={() => switchTab('fresh')}>
-                <i className="ri-group-line" /> Fresh Customers
-                <span className="dt-tab-count">{tabCounts.fresh}</span>
-              </button>
-              <button type="button" role="tab" aria-selected={tab === 'recurring'} className={`dt-tab ${tab === 'recurring' ? 'on' : 'off'}`} onClick={() => switchTab('recurring')}>
-                <i className="ri-refresh-line" /> Recurring Customers
-                <span className="dt-tab-count">{tabCounts.recurring}</span>
-              </button>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            className={`dt-filter-btn ${activeFilterCount > 0 ? 'on' : ''}`}
-            onClick={() => setFilterOpen(true)}
-          >
-            <i className="ri-equalizer-line" />
-            Filter
-            {activeFilterCount > 0 && <span className="dt-filter-badge">{activeFilterCount}</span>}
-          </button>
-          <div className="dt-search">
-            <i className="ri-search-line dt-search-icon" />
-            <input
-              type="search"
-              name="customer-list-search"
-              autoComplete="new-password"
-              data-lpignore="true"
-              data-form-type="other"
-              placeholder="Search by name, ID, company, email, segment..."
-              value={q}
-              onChange={(e) => onSearch(e.target.value)}
-            />
-            {q && (
-              <button type="button" className="dt-search-clear" aria-label="Clear search" onClick={() => setQ('')}>
-                <i className="ri-close-line" />
-              </button>
-            )}
-          </div>
-        </div>
-
-        <FilterChipsBar chips={filterChips} onClearAll={() => setFilters({})} prefix="smc" />
-
-        <div className="smc-table-wrap">
-          {(loading && customers.length === 0) || tabSwitching ? (
-            <ShimmerTable rows={pageSize} cols={13} />
+        <div className="cul-tblwrap">
+          {loading && customers.length === 0 ? (
+            <ShimmerTable rows={SIZE} cols={11} />
           ) : (
-            <TableContainer
-              columns={columns}
-              data={visibleCustomers}
-              isGlobalFilter={false}
-              customPageSize={pageSize}
-              tableClass="table align-middle table-nowrap mb-0 dt-table"
-              theadClass="table-light"
-              divClass="table-responsive"
-              SearchPlaceholder="Search customers..."
-              worklistPagination
-              pageSizeOptions={[5, 10, 12, 15, 25, 50]}
-              onPageSizeChange={(n) => { setManualSize(true); setPageSize(n); }}
-            />
-          )}
-
-          {!loading && !tabSwitching && visibleCustomers.length === 0 && (
-            <div className="smc-empty py-4">
-              {customers.length > 0 && activeFilterCount > 0 ? (
-                <>
-                  No customers match the {activeFilterCount} selected filter{activeFilterCount > 1 ? 's' : ''}
-                  {' — '}
-                  <button type="button" className="smc-empty-link" onClick={() => setFilters({})}>clear filters</button>
-                </>
-              ) : 'No customers found'}
-            </div>
+            <table className="cul-tbl">
+              <colgroup>{WIDTHS.map((w, i) => <col key={i} style={{ width: w }} />)}</colgroup>
+              <thead><tr>{COLS.map(c => <th key={c}>{c}</th>)}</tr></thead>
+              <tbody>
+                {pageRows.length
+                  ? pageRows.map(renderRow)
+                  : <tr><td colSpan={11} className="cul-empty">{nFilt ? 'No customers match the selected filters.' : 'No customers match your search.'}</td></tr>}
+              </tbody>
+            </table>
           )}
         </div>
 
         <PartyPager total={list.length} page={cur} size={SIZE} noun="customer" onPage={setPage} />
       </div>
 
-      <PartyFilterModal
-        open={filterOpen}
-        onClose={() => setFilterOpen(false)}
-        onApply={setFilters}
-        initial={filters}
-        rows={customers}
-        facets={CUSTOMER_FACETS}
-        title="Filter Customers"
-        typeLabel="Customer Type"
-        theme="purple"
-        className="smc-filter-modal"
-      />
+      {createPortal(
+        <PartyFilterDrawer
+          open={drawerOpen} onClose={() => setDrawerOpen(false)} noun="customers" title="Filter Customers"
+          secs={SECS} groups={groups} presets={PRESETS}
+          base={base} allRows={rows} filt={filt} setFilt={setFilt} empty={EMPTY_FILT} shown={list.length}
+        />,
+        document.body,
+      )}
+
+      {/* "+N more" segments / "+N" contacts — read-only list (prototype cuListModal). */}
+      {listPop && createPortal(
+        <PartyListModal
+          kind={listPop.kind} who="Customer" code={listPop.row.code} name={listPop.row.name} domestic={!listPop.row.intl}
+          segs={listPop.row.segs} contacts={listPop.row.contacts} onClose={closeListPop}
+        />,
+        document.body,
+      )}
+
+      {originOpen && (
+        <CustomerOriginPicker
+          onCancel={() => setOriginOpen(false)}
+          onContinue={(o) => { setOriginOpen(false); setAddOrigin(o); setEditing(null); setAddOpen(true); }}
+        />
+      )}
 
       {addOpen && (
         <Suspense fallback={<AddCustomerModalShimmer title={editing ? `Edit Customer — ${editing.company || editing.id}` : 'Add Customer'} />}>
