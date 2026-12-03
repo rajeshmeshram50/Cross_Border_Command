@@ -122,7 +122,31 @@ const KYC_TAB_META: Record<DocSubTab, { title: string; sub: string; nameCol: str
 const newId = (prefix: string) => prefix + '_' + Math.random().toString(36).slice(2, 9);
 
 type StageMemoryEntry = { stage: Stage; maxStage: Stage; tab: StageTab; kycSub: KycSubTab; evTab: EvTab };
-const stageMemory = new Map<number, StageMemoryEntry>();
+const stageMemory = new Map<string, StageMemoryEntry>();
+
+/* One form, two parties (prototype: Add Customer and Add Consignee are the same form, consignee mode
+   relabels it and adds the linked-customer steps). Sub-components read the wording from here. */
+export type Party = 'customer' | 'consignee';
+const PartyCtx = createContext<Party>('customer');
+/* The customer / consignee name, for pop-up subtitles ("Certificate of Incorporation — Gulf Star Trading LLC"). */
+const PartyNameCtx = createContext<string>('');
+const usePartyWords = () => {
+  const p = useContext(PartyCtx);
+  const c = p === 'consignee';
+  return { party: p, isCons: c, noun: c ? 'consignee' : 'customer', Noun: c ? 'Consignee' : 'Customer', NOUN: c ? 'CONSIGNEE' : 'CUSTOMER' };
+};
+
+/** The consignee being edited (consignee mode). */
+export interface EditConsigneeLite {
+  id: string; db_id?: number; company?: string; customerId?: string; customer_db_id?: number; same_as_customer?: boolean; country?: string;
+}
+/** A customer option for the consignee's linked-customer steps. */
+interface LinkCust {
+  db_id: number; id: string; name: string; legalName: string; type: string; classification: string; risk: string; website: string;
+  country: string; state: string; city: string; pin: string; contact: string; phone: string; email: string;
+  segment_ids: number[]; segments: { id?: number; code?: string | null; name: string; regulatory_status?: string | null }[];
+  sameAsCount: number; gstNumber: string;
+}
 
 export interface EditCustomer {
   id: string; db_id?: number; company: string; type: string; segment: string; segment_ids?: number[];
@@ -217,10 +241,28 @@ interface Props {
   onSaved?: (savedId?: number | null) => void;
   leadCurrency?: string | null;
   initialStage?: Stage;
+  /* Origin already chosen on the list page (CustomerOriginPicker) — the form skips its own picker. */
+  initialOrigin?: Origin | null;
+  /* Consignee mode */
+  party?: Party;
+  consignee?: EditConsigneeLite | null;
+  preselectedCustomerId?: string;
+  preselectedCustomerDbId?: number;
+  existingMirrorCount?: number;
 }
 
-export default function AddCustomerModal({ open, onClose, customer, onSaved, initialStage, leadCurrency }: Props) {
-  const isEdit = !!customer;
+export default function AddCustomerModal(props: Props) {
+  return <PartyCtx.Provider value={props.party ?? 'customer'}><PartyForm {...props} /></PartyCtx.Provider>;
+}
+
+function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrency, initialOrigin, party = 'customer', consignee, preselectedCustomerId, preselectedCustomerDbId }: Props) {
+  const C = party === 'consignee';
+  const W = usePartyWords();
+  /* The record being edited — a customer (customer mode) or a consignee (consignee mode). */
+  const rec: { db_id?: number; id?: string; company?: string; country?: string } | null = C ? (consignee ?? null) : (customer ?? null);
+  const isEdit = !!rec;
+  const BASE = C ? '/consignees' : '/customers';
+  const memKeyOf = (id: number | null | undefined) => (id ? `${party}:${id}` : null);
   const toast = useToast();
   const confirm = useConfirm();
 
@@ -501,7 +543,7 @@ export default function AddCustomerModal({ open, onClose, customer, onSaved, ini
     const fetchAndUpdate = async (withSync: boolean) => {
       try {
         const r = await api.get('/clm/signature-requests', {
-          params: { party_id: partyId, model_name: 'Customer', sync: withSync ? 1 : 0 },
+          params: { party_id: partyId, model_name: C ? 'Consignee' : 'Customer', sync: withSync ? 1 : 0 },
         });
         if (cancelled) return;
         const rows: Array<{
@@ -849,7 +891,7 @@ export default function AddCustomerModal({ open, onClose, customer, onSaved, ini
       // view=list: only `code` is read from these rows, and the full version
       // carries every trade document's drafted body — over a megabyte for this
       // party (113 kB even after gzip).
-      api.get('/clm/trade-doc-library/for-party/buyer', { params: { view: 'list' } })
+      api.get(`/clm/trade-doc-library/for-party/${C ? 'consignee' : 'buyer'}`, { params: { view: 'list' } })
         .then(r => Array.isArray(r.data?.data) ? r.data.data : [])
         .catch(() => [] as Array<{ code: string }>),
     ]).then(([results, partyDocs]) => {
@@ -1004,7 +1046,9 @@ export default function AddCustomerModal({ open, onClose, customer, onSaved, ini
       case 'coGstApplicable':
         return null;
       case 'coGstNumber':
-        if (!isDomesticCountry(f.country)) return null;
+        if (!domesticOrigin) return null;
+        // consignee GST has no API field yet — never block an existing consignee on it
+        if (C && isEdit && !(f.coGstNumber ?? '').trim()) return null;
         return gstNumberError((f.coGstNumber ?? '').trim(), f.stateCode) ?? null;
       case 'coTin': {
         if (domesticOrigin) return null;
@@ -1147,7 +1191,26 @@ export default function AddCustomerModal({ open, onClose, customer, onSaved, ini
     });
   };
 
-  const buildPayload = () => ({
+  const buildPayload = (): Record<string, any> => C ? buildConsigneePayload() : buildCustomerPayload();
+  /* Consignee API: linked customers + Same-as flag; segment is derived from the customers server-side. */
+  const buildConsigneePayload = () => {
+    const base = buildCustomerPayload();
+    return {
+      customer_id:      linkedIds[0] ?? null,
+      customer_ids:     linkedIds,
+      company_name:     base.company_name,
+      legal_name:       base.legal_name || null,
+      segment:          base.segment || null,
+      classification:   base.classification || null,
+      risk_level:       base.risk_level || null,
+      website:          base.website || null,
+      status:           'Active' as const,
+      same_as_customer: sameAs,
+      primary_address:  base.primary_address,
+      locations:        base.locations,
+    };
+  };
+  const buildCustomerPayload = () => ({
     company_name:   form.coName,
     legal_name:     form.coLegal,
     type:           form.coType,
