@@ -822,7 +822,8 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
       cpEmail:  customer?.email ?? '',
       cpWa:     customer?.whatsapp === 'No' ? 'no' : 'yes', cpCardName: '', cpCardUrl: '',
     });
-    setLocations([]);
+    setLocations([]); setBanks([]); setOriginPick(rec ? null : (initialOrigin ?? null));
+    setPrimaryCustId(null); setExtraCustIds([]); setSameAs(false); setSameAsOwn(null); setConsPop(null);
     setKycDocs([]);
     setKycOwners([]);
     setGstRows([]);
@@ -864,6 +865,14 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
         setLockedSegmentReasons(d.locked_segment_reasons && typeof d.locked_segment_reasons === 'object' ? d.locked_segment_reasons : {});
         setSegReqKeys(d.segment_required_doc_keys && typeof d.segment_required_doc_keys === 'object' ? d.segment_required_doc_keys : {});
         setUploadedKeys(Array.isArray(d.uploaded_doc_keys) ? d.uploaded_doc_keys : []);
+        if (C) {
+          const pid = typeof d.customer_id === 'number' ? d.customer_id : null;
+          const ids: number[] = Array.isArray(d.customer_ids) ? d.customer_ids.map(Number).filter(Boolean) : [];
+          setPrimaryCustId(pid ?? ids[0] ?? null);
+          setExtraCustIds(ids.filter(x => x !== pid));
+          setSameAs(!!d.same_as_customer);
+          setSameAsOwn(d.same_as_customer ? (pid ?? null) : null);
+        }
         setForm({
           coName:   d.company       ?? '',
           coLegal:  d.legalName     ?? d.company ?? '',
