@@ -4,9 +4,7 @@ import { useToast } from '../../../../contexts/ToastContext';
 import api from '../../../../api';
 import Tooltip from '../../../../components/ui/Tooltip';
 import AddConsigneeModal, { type ConsigneeRow } from '../consignee/AddConsigneeModal';
-import { MasterSelect } from '../../../../components/ui/MasterSelect';
-import { useTheme } from '../../../../contexts/ThemeContext';
-import SearchClear from '../../../../components/ui/SearchClear';
+import { FLAG_ICON, flagKind, compliantOf, riskOf, isHighReg, PartyListModal } from '../PartyListKit';
 
 
 export interface CustomerLite {
@@ -203,10 +201,34 @@ export default function CustomerConsigneesModal({ open, customer, onClose, title
                     const fk = r.classification ? flagKind(r.classification) : null;
                     const src = r.sameAs ? custById(r.primaryCustomerId) : null;
                     return (
-                      <tr key={c.id}>
-                        <td><span className="ccm-srno">{(page - 1) * ROWS_PER_PAGE + i + 1}</span></td>
-                        <td><span className="ccm-id-chip">{c.id}</span></td>
-                        <td className="ccm-company">{c.company || '—'}</td>
+                      <tr key={r.db_id || r.id}>
+                        <td><span className="cmc-sr">{(pg - 1) * PAGE + i + 1}</span></td>
+                        <td><span className="cmc-idpill">{r.id}</span></td>
+                        <td className="is-l">
+                          <div className="cmc-name">
+                            <span className="cmc-name__ico">{ic(I.truck, 15)}</span>
+                            <div className="cmc-name__t">
+                              <b title={r.company}>{r.company || '—'}</b>
+                              {r.type && <span className="cmc-type"><i />{r.type}</span>}
+                              {(r.state || r.country) && <span className="cmc-name__loc">{ic(I.pin, 11)}{[r.state, r.country].filter(Boolean).join(', ')}</span>}
+                            </div>
+                          </div>
+                        </td>
+                        <td>
+                          {r.sameAs ? (
+                            <div className="cmc-src is-same" title={src ? `Profile copied from customer ${src.name} (${src.code})` : 'Profile copied from the customer'}>
+                              <span className="cmc-src__tag">{ic(I.copy, 11)}Same as Customer</span>
+                              <b>{src?.name || customer.company}</b>
+                              <span className="cmc-src__m"><em>{src?.code || customer.id}</em>{src?.type && <i>{src.type}</i>}</span>
+                            </div>
+                          ) : (
+                            <div className="cmc-src is-ind" title="Consignee created with its own details">
+                              <span className="cmc-src__tag">{ic(I.user, 11)}Independent</span>
+                              <b>New Consignee Profile</b>
+                              <span className="cmc-src__m"><i>Own details &amp; documents</i></span>
+                            </div>
+                          )}
+                        </td>
                         <td>
                           {!seg ? <span className="cmc-nomap">—</span> : (
                             <div className="cmc-seg">
