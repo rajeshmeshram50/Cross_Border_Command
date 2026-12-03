@@ -40,3 +40,7 @@
 [data-bs-theme="dark"] .ibp-modal .ibc-sc__t b { color: #94a3b8; }
 [data-bs-theme="dark"] .ibp-modal .ibc-sc.is-on .ibc-sc__t b { color: #e0f7fb; }
 [data-bs-theme="dark"] .ibp-modal .ibc-sc__t small { color: #8fb1bf; }
+
+/* Frame — same as the service master forms (mp-tealf): rounded, translucent white border + soft white ring. */
+.ibc-ov .ibp-modal { border-radius: 26px !important; border: 1px solid rgba(255,255,255,.7) !important; box-shadow: 0 50px 120px -30px rgba(8,47,73,.7), 0 0 0 6px rgba(255,255,255,.12) !important; }
+[data-bs-theme="dark"] .ibc-ov .ibp-modal { border-color: rgba(148,163,184,.22) !important; box-shadow: 0 50px 120px -30px rgba(0,0,0,.8), 0 0 0 6px rgba(255,255,255,.05) !important; }

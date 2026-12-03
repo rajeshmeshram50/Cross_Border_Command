@@ -344,7 +344,7 @@ function ImportBulkCustomersPopup({ onClose, existingNames, segments, initialSco
   const S = scopeName(scope);
 
   return createPortal(
-    <div className="ibp-ov">
+    <div className="ibp-ov ibc-ov">
       <div className="ibp-modal" role="dialog" aria-modal="true" aria-labelledby="ibc-title">
         <div className="ibp-hd">
           <div className="ibp-hd__ico"><Svg d={UP} size={22} /></div>
