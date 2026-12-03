@@ -1440,5 +1440,42 @@
 .svfd-grp { padding: 8px 8px 8px 12px; } /* left: 4px strip + 8px */
 /* Drawer footer buttons (Reset / Show Results): 40px high. */
 .svfd-btn { height: 40px; }
+
+/* List height follows the rows: the pager sits right under the last row (no empty space down to the
+   bottom of the screen); with more rows than fit, the page scrolls instead of the table. */
+.page-content:has(> .container-fluid > .svm-page) { height: auto; min-height: 100%; }
+.page-content:has(> .container-fluid > .svm-page) > .container-fluid,
+.svm-page,
+.svm-page .ord-list,
+.svm-page .tvc-list,
+.svm-page .tvc-list > .whm-tblwrap { flex: 0 0 auto; min-height: 0; }
+.svm-page .tvc-list > .whm-tblwrap { overflow-x: auto; overflow-y: hidden; overscroll-behavior: auto; } /* let the wheel scroll the page over the table */
+.svm-page .tvc-list > .whm-tblwrap:has(> .svm-table.is-empty) { display: block; }
+.svm-page .whm-tbl.svm-table.is-empty { height: auto; }
+.svm-page .whm-tbl.svm-table.is-empty tbody td.mv-empty { height: 300px; }
+/* Service name: one line, then "…" (full name in the tooltip). */
+.svm-name-main { display: block; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; max-width: 100%; }
 /* Dropdown footer (Select All / Clear / Done): 8px padding and 8px between the buttons. */
 .mms-menu.svfd-menu .mms-foot--bulk { padding: 8px; gap: 8px; }
+/* No rows (empty list / no filter match): fill the screen again instead of a fixed box, so no page scroll. */
+.page-content:has(> .container-fluid > .svm-page .svm-table.is-empty) { height: 100%; min-height: 0; }
+.page-content:has(> .container-fluid > .svm-page .svm-table.is-empty) > .container-fluid,
+.svm-page:has(.svm-table.is-empty),
+.svm-page:has(.svm-table.is-empty) .ord-list,
+.svm-page:has(.svm-table.is-empty) .tvc-list,
+.svm-page:has(.svm-table.is-empty) .tvc-list > .whm-tblwrap { flex: 1 1 auto; min-height: 0; }
+.svm-page .tvc-list > .whm-tblwrap:has(> .svm-table.is-empty) { display: flex; flex-direction: column; }
+.svm-page .whm-tbl.svm-table.is-empty { flex: 1 1 auto; height: 100%; }
+.svm-page .whm-tbl.svm-table.is-empty tbody td.mv-empty { height: 100%; }
+/* Table horizontal scrollbar: thin teal, no arrow buttons, no hover change. */
+.svm-page .tvc-list > .whm-tblwrap { scrollbar-width: thin; scrollbar-color: #a5e8f5 transparent; }
+.svm-page .tvc-list > .whm-tblwrap::-webkit-scrollbar { height: 8px; }
+.svm-page .tvc-list > .whm-tblwrap::-webkit-scrollbar-track { background: transparent; }
+.svm-page .tvc-list > .whm-tblwrap::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+.svm-page .tvc-list > .whm-tblwrap::-webkit-scrollbar-thumb,
+.svm-page .tvc-list > .whm-tblwrap::-webkit-scrollbar-thumb:hover,
+.svm-page .tvc-list > .whm-tblwrap::-webkit-scrollbar-thumb:active { background: #a5e8f5; border-radius: 8px; }
+[data-bs-theme="dark"] .svm-page .tvc-list > .whm-tblwrap { scrollbar-color: rgba(255, 255, 255, .22) transparent; }
+[data-bs-theme="dark"] .svm-page .tvc-list > .whm-tblwrap::-webkit-scrollbar-thumb,
+[data-bs-theme="dark"] .svm-page .tvc-list > .whm-tblwrap::-webkit-scrollbar-thumb:hover,
+[data-bs-theme="dark"] .svm-page .tvc-list > .whm-tblwrap::-webkit-scrollbar-thumb:active { background: rgba(255, 255, 255, .22); }
