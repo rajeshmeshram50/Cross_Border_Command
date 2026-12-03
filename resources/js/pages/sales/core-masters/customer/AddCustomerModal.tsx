@@ -1429,29 +1429,22 @@ export default function AddCustomerModal({ open, onClose, customer, onSaved, ini
           {/* Inside the scrolling body, so opening it pushes the KYC tabs and table down
               (scroll to reach them) instead of squeezing them into the space left below it. */}
           {stage > 1 && (
-          <div className={`acm-history ${historyOpen ? 'acm-hist-open' : ''}`}>
-            <div className="acm-history-header" onClick={() => setHistoryOpen(o => !o)}>
-              <div className="acm-history-header-left">
-                <div className="acm-history-icon">
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
-                    <polyline points="12 8 12 12 14 14"/><path d="M3.05 11a9 9 0 1 1 .5 4M3 16v-5h5"/>
-                  </svg>
-                </div>
-                <div>
-                  <div className="acm-history-title">What you did in previous stages</div>
-                  <div className="acm-history-meta">{stage - 1 === 1 ? 'Stage 1 completed' : `Stages 1–${stage - 1} completed`} — review your entries below</div>
-                </div>
+          <div className={`acm-sum${historyOpen ? ' is-open' : ''}`}>
+            <div className="acm-sum__hd" role="button" aria-expanded={historyOpen} onClick={() => setHistoryOpen(o => !o)}>
+              <span className="acm-sum__ico">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round"><path d="M3 3v5h5"/><path d="M3.05 13A9 9 0 1 0 6 5.3L3 8"/><path d="M12 7v5l4 2"/></svg>
+              </span>
+              <div className="acm-sum__mid">
+                <div className="acm-sum__row"><span className="acm-sum__label">Summary</span><span className="acm-sum__sep" /><span className="acm-sum__title">What We Did in the Previous Stages</span></div>
+                <div className="acm-sum__sub">Read-only summary of all completed stages so far — {stage - 1} stage{stage - 1 === 1 ? '' : 's'} done.</div>
               </div>
-              <div className="acm-history-actions">
-                <span className="acm-history-badge">{stage - 1} stage{stage - 1 === 1 ? '' : 's'} completed</span>
-                <div className={`acm-history-chevron ${historyOpen ? 'acm-open' : ''}`}>
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><polyline points="6 9 12 15 18 9"/></svg>
-                </div>
+              <span className="acm-sum__toggle"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round"><polyline points="6 9 12 15 18 9"/></svg></span>
+            </div>
+            {historyOpen && (
+              <div className="acm-sum__bd">
+                <HistoryStage1 form={form} locations={locations} customerId={rec?.id} segments={masters.segments} domestic={domesticOrigin} />
               </div>
-            </div>
-            <div className="acm-history-body">
-              <HistoryStage1 form={form} locations={locations} customerId={customer?.id} segments={masters.segments} />
-            </div>
+            )}
           </div>
           )}
           {stage === 1 && showShimmer && <Stage1FormShimmer />}
@@ -3860,43 +3853,68 @@ function ReadInline({ label, value, span, node: rich, tip }: { label: string; va
   return v ? <Tooltip label={tipLabel}>{node}</Tooltip> : node;
 }
 
-function HistoryStage1({ form, locations, customerId, segments = [] }: { form: any; locations: LocationRow[]; customerId?: string; segments?: MasterOpt[] }) {
-  const segItems = (form.coSeg ?? []).map((v: string) => segments.find(s => String(s.id) === String(v))).filter(Boolean) as MasterOpt[];
-  const wa = form.cpWa === 'yes' ? 'Yes' : form.cpWa === 'no' ? 'No' : '';
+/* "What We Did in the Previous Stages" — prototype cposum stage card: numbered header + Completed badge,
+   field groups in a 4-column grid (label over value, "— Not provided" when empty). */
+function SumField({ label, value, span, full }: { label: string; value?: React.ReactNode; span?: number; full?: boolean }) {
+  const empty = value == null || (typeof value === 'string' && !value.trim());
   return (
-    <div className="acm-hs-mirror">
-      <div className="acm-hs-grid">
-        <ReadInline label="Customer ID"               value={customerId} />
-        <ReadInline label="Company Name"              value={form.coName} />
-        <ReadInline label="Company Legal Name"        value={form.coLegal} />
-        <ReadInline label="Customer Category"         value={form.coType} />
-
-        <ReadInline label="Company Website"           value={form.coWeb} />
-        <ReadInline label="Customer Segment"          value={segItems.map(s => (s.code ? `${s.code}: ${s.name}` : s.name)).join(', ')} node={<SegmentNameList compact items={segItems} />} tip={<SegmentNameList items={segItems} />} />
-        <ReadInline label="Classification"            value={form.coClass} />
-        <ReadInline label="Risk Level"                value={form.coRisk} />
-
-        <ReadInline label="Registered Office Address" value={form.addr} span={2} />
-        <ReadInline label="Country"                   value={form.country} />
-        <ReadInline label="State"                     value={form.state} />
-
-        <ReadInline label="City"                      value={form.city} />
-        <ReadInline label={pinLabel(form.country)}         value={form.pin} />
-        <ReadInline label="Contact Person Name"       value={form.cpName} />
-        <ReadInline label="Designation"               value={form.cpDesig} />
-
-        <ReadInline label="Contact No"                value={form.cpTel} />
-        <ReadInline label="Email"                     value={form.cpEmail} />
-        <ReadInline label="WhatsApp Enable"           value={wa} />
-        {locations.length > 0 && (
-          <ReadInline label="Additional Locations" value={`${locations.length} captured`} />
-        )}
+    <div className={`acm-sumf${full ? ' is-full' : ''}`} style={span ? { gridColumn: `span ${span}` } : undefined}>
+      <div className="acm-sumf__l">{label}</div>
+      <div className={`acm-sumf__v${empty ? ' is-empty' : ''}`}>{empty ? '— Not provided' : value}</div>
+    </div>
+  );
+}
+function HistoryStage1({ form, locations, customerId, segments = [], domestic }: { form: any; locations: LocationRow[]; customerId?: string; segments?: MasterOpt[]; domestic: boolean }) {
+  const W = usePartyWords();
+  const segItems = (form.coSeg ?? []).map((v: string) => segments.find(s => String(s.id) === String(v))).filter(Boolean) as MasterOpt[];
+  const hasPrimary = !!(form.addr || '').trim() || !!(form.cpName || '').trim();
+  const count = (hasPrimary ? 1 : 0) + locations.length;
+  const all = [
+    ...(hasPrimary ? [{ type: form.addrType, cpName: form.cpName, city: form.city }] : []),
+    ...locations.map(l => ({ type: l.type, cpName: l.cpName, city: l.city })),
+  ].map(a => `${a.type ? a.type + ' — ' : ''}${a.cpName}${a.city ? ` (${a.city})` : ''}`).join(', ');
+  const check = <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12"/></svg>;
+  return (
+    <div className="acm-sum-stage">
+      <div className="acm-sum-stage__hd">
+        <span className="acm-sum-stage__num">01</span>
+        <span className="acm-sum-stage__t">{W.Noun} Legal Identity</span>
+        <span className="acm-sum-stage__done">{check} Completed</span>
+      </div>
+      <div className="acm-sum-stage__bd">
+        <div className="acm-sum-grp">
+          <div className="acm-sum-grp__t">Basic Company Details</div>
+          <div className="acm-sum-grid">
+            <SumField label="Company Name"       value={form.coName} />
+            <SumField label="Company Legal Name" value={form.coLegal} />
+            <SumField label="Company Website"    value={form.coWeb} />
+            <SumField label={`${W.Noun} Segment`} value={segItems.map(s => s.name).join(', ')} />
+            <SumField label={`${W.Noun} Category`} value={form.coType} />
+            <SumField label="Classification & Flags" value={form.coClass} />
+            <SumField label="Risk Level"         value={form.coRisk} />
+            {domestic
+              ? <SumField label="GST Number" value={form.coGstNumber} />
+              : <SumField label="Tax Identification Number (TIN)" value={form.coTin} />}
+            <SumField label="Origin"             value={domestic ? 'Domestic' : 'International'} />
+            <SumField label="Edit Reference"     value={customerId || `New ${W.Noun}`} span={3} />
+          </div>
+        </div>
+        <div className="acm-sum-grp">
+          <div className="acm-sum-grp__t">Address &amp; Contact Person Details</div>
+          <div className="acm-sum-grid">
+            <SumField label="Addresses & Contacts" value={count ? `${count} added` : ''} />
+            <SumField label="Primary Contact"      value={hasPrimary ? `${form.cpName}${form.cpDesig ? ' · ' + form.cpDesig : ''}` : ''} />
+            <SumField label="Contact No"           value={hasPrimary ? form.cpTel : ''} />
+            <SumField label="Email"                value={hasPrimary ? form.cpEmail : ''} />
+            {count > 0 && <SumField label="All Addresses & Contacts" value={all} full />}
+          </div>
+        </div>
       </div>
     </div>
   );
 }
 
-function Field({ label, required, children, error, fieldKey }: { label: string; required?: boolean; children: React.ReactNode; error?: string; fieldKey?: string }) {
+function Field({ label, tag, required, children, error, fieldKey }: { label: string; tag?: React.ReactNode; required?: boolean; children: React.ReactNode; error?: string; fieldKey?: string }) {
   return (
     <div className={`acm-field avm-field avm-master-select${error ? ' has-error' : ''}`} data-field={fieldKey}>
       <span className="avm-field-label">{label}{tag}{required && <span className="avm-req">*</span>}</span>
