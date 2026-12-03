@@ -1699,7 +1699,7 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
             </div>
             {historyOpen && (
               <div className="acm-sum__bd">
-                <HistoryStage1 form={form} locations={locations} customerId={rec?.id} segments={masters.segments} domestic={domesticOrigin} />
+                <HistoryStage1 form={form} locations={locations} customerId={rec?.id} segments={masters.segments} domestic={domesticOrigin} linked={C ? linkedRows : undefined} sameAs={sameAs} />
               </div>
             )}
           </div>
@@ -4834,7 +4834,7 @@ function SumField({ label, value, span, full }: { label: string; value?: React.R
     </div>
   );
 }
-function HistoryStage1({ form, locations, customerId, segments = [], domestic }: { form: any; locations: LocationRow[]; customerId?: string; segments?: MasterOpt[]; domestic: boolean }) {
+function HistoryStage1({ form, locations, customerId, segments = [], domestic, linked, sameAs }: { form: any; locations: LocationRow[]; customerId?: string; segments?: MasterOpt[]; domestic: boolean; linked?: LinkCust[]; sameAs?: boolean }) {
   const W = usePartyWords();
   const segItems = (form.coSeg ?? []).map((v: string) => segments.find(s => String(s.id) === String(v))).filter(Boolean) as MasterOpt[];
   const hasPrimary = !!(form.addr || '').trim() || !!(form.cpName || '').trim();
@@ -4869,6 +4869,17 @@ function HistoryStage1({ form, locations, customerId, segments = [], domestic }:
             <SumField label="Edit Reference"     value={customerId || `New ${W.Noun}`} span={3} />
           </div>
         </div>
+        {linked && (
+          <div className="acm-sum-grp">
+            <div className="acm-sum-grp__t">Linked Customers</div>
+            <div className="acm-sum-grid">
+              <SumField label="Linked Customers" value={linked.length ? `${linked.length} linked` : ''} />
+              <SumField label="Primary Customer" value={linked[0] ? `${linked[0].name}${linked[0].id ? ` · ${linked[0].id}` : ''}` : ''} />
+              <SumField label="Same as Customer" value={sameAs && linked[0] ? `Yes — copied from ${linked[0].name}` : 'No'} span={2} />
+              {linked.length > 1 && <SumField label="All Linked Customers" value={linked.map(c => (c.id ? `${c.name} (${c.id})` : c.name)).join(', ')} full />}
+            </div>
+          </div>
+        )}
         <div className="acm-sum-grp">
           <div className="acm-sum-grp__t">Address &amp; Contact Person Details</div>
           <div className="acm-sum-grid">
