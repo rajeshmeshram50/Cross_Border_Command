@@ -1572,7 +1572,14 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
           loading={linkCustsLoading}
           onBack={() => setOriginPick(null)}
           onCancel={handleClose}
-          onContinue={(ids) => { setPrimaryCustId(ids[0]); setExtraCustIds(ids.slice(1)); }}
+          onContinue={(ids) => {
+            setPrimaryCustId(ids[0]); setExtraCustIds(ids.slice(1));
+            /* International consignee: start the address in the primary customer's country (domestic is always India). */
+            const primary = linkCusts.find(c => c.db_id === ids[0]);
+            if (origin === 'international' && primary?.country && !isDomesticCountry(primary.country)) {
+              setForm(prev => ((prev.country ?? '').trim() ? prev : { ...prev, country: primary.country }));
+            }
+          }}
         />
       </>
     ), document.body);
