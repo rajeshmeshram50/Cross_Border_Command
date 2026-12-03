@@ -152,15 +152,10 @@ const PRESETS: { key: SecKey; vals: string[]; title: string; sub: string; ico: R
 type Filt = Record<SecKey, string[]>;
 const EMPTY_FILT = (): Filt => ({ origin: [], category: [], segment: [], flag: [], customer: [], links: [], country: [], state: [], compliant: [], wa: [], since: [] });
 
-  return (
-    <Tooltip label={name} disabled={!cut}>
-      <span className="smcg-seg smcg-seg--withbadge">
-        <span className="smcg-seg-name" ref={ref}>{name}</span>
-        <SegmentNameBadge name={name} style={{ marginLeft: 0 }} />
-      </span>
-    </Tooltip>
-  );
-}
+const COLS = ['Sr. No', 'Consignee Code', 'Consignee', 'Consignee Origin', 'Consignee Segment', 'Classification & Flags', 'Location', 'Contact Person', 'Compliant Status', 'Linked Customers', 'Action'];
+const WIDTHS = [38, 78, 260, 150, 126, 120, 190, 172, 130, 74, 262];
+type Scope = 'international' | 'domestic';
+const SIZE = 10;
 
 export default function SalesConsignee() {
   /* Start the regulatory-badge lookup with the page, not with the rows. The
@@ -176,6 +171,7 @@ export default function SalesConsignee() {
   const canAdd  = isSuperAdmin || !!perm?.can_add;
   const canEdit = isSuperAdmin || !!perm?.can_edit;
 
+  const [scope, setScope] = useState<Scope>('international');
   const [q, setQ] = useState('');
   /* Customer Type (Domestic/India vs International), Segment, Country, Whatsapp
    * and Same as Customer. Applied client-side: /consignees returns the whole
@@ -328,6 +324,138 @@ export default function SalesConsignee() {
       </div>
     );
   }
+
+  const renderRow = (r: Row, i: number) => {
+    const fk = r.flag ? flagKind(r.flag) : null;
+    const extra = Math.max(0, r.contacts.length - 1);
+    const seg = r.segs[0];
+    const n = r.linked.length;
+    return (
+      <tr key={r.code + i}>
+        <td><span className="cul-sr">{st + i + 1}</span></td>
+        <td>
+          <div className="cul-idcell">
+            <span className="cul-idpill">{r.code}</span>
+            <Tooltip label="Consignee created on"><span className="cul-iddate">{dmy(r.created ?? dummyCreated(r.code))}</span></Tooltip>
+          </div>
+        </td>
+        <td>
+          <div className="cul-namecell">
+            <span className="cul-namecell__ico">{sv(P.truck, 15)}</span>
+            <div className="cul-namecell__t">
+              <Clip as="b" text={r.name} />
+              {r.category && (
+                <span className="cul-type"><span className="cul-type__dot" /><Clip text={r.category} className="cul-type__t" /></span>
+              )}
+              {(r.state || r.country) && (
+                <span className="cul-namecell__loc">{sv(P.pin, 11)}{[r.state, r.country].filter(Boolean).join(', ')}</span>
+              )}
+            </div>
+          </div>
+        </td>
+        <td>
+          {r.same && r.mirror ? (
+            <Tooltip label={`Profile copied from customer ${r.mirror.name ?? ''} (${r.mirror.code ?? ''})`}>
+              <div className="cnm-src is-same">
+                <span className="cnm-src__tag">{sv(P.copy, 11)}Same as Customer</span>
+                <b>{r.mirror.name || '—'}</b>
+                <span className="cnm-src__m">
+                  {r.mirror.code && <span className="cul-idpill">{r.mirror.code}</span>}
+                  {r.mirror.type && <i>{r.mirror.type}</i>}
+                </span>
+              </div>
+            </Tooltip>
+          ) : (
+            <Tooltip label="Consignee created with its own details">
+              <div className="cnm-src is-ind">
+                <span className="cnm-src__tag">{sv(P.user, 11)}Independent</span>
+                <b>New Consignee Profile</b>
+                <span className="cnm-src__m"><i>Own details &amp; documents</i></span>
+              </div>
+            </Tooltip>
+          )}
+        </td>
+        <td>
+          {!seg ? <span className="cul-nomap">—</span> : (
+            <div className="cul-one">
+              <div className="cul-segc">
+                <Clip text={seg.name} className="cul-segc__b" />
+                {seg.code && <b className="cul-segc__id">{seg.code}</b>}
+                {seg.reg && <span className={`cul-reg ${seg.reg === 'hi' ? 'is-hi' : 'is-lo'}`}><i />{seg.reg === 'hi' ? 'High' : 'Low'} Regulatory</span>}
+              </div>
+              {r.segs.length > 1 && (
+                <Tooltip label={`View all ${r.segs.length} segments`}>
+                  <button type="button" className="cul-more" onClick={() => setListPop({ row: r, kind: 'seg' })}>+{r.segs.length - 1} more</button>
+                </Tooltip>
+              )}
+            </div>
+          )}
+        </td>
+        <td>
+          {fk ? (
+            <Tooltip label={r.flag}>
+              <span className={`cul-flag cul-flag--${fk}`}>{sv(FLAG_ICON[fk], 11)}{r.flag}</span>
+            </Tooltip>
+          ) : <span className="cul-nomap">—</span>}
+        </td>
+        <td>
+          {r.intl ? (
+            <div className="cul-loc">
+              <span className="cul-loc__ico">{sv(P.globe, 15)}</span>
+              <div className="cul-loc__b">
+                <div className="cul-loc__top"><Clip as="b" text={r.country || '—'} />{r.iso && <Tooltip label="Country code"><span className="cul-loc__cc">{r.iso}</span></Tooltip>}</div>
+                <div className="cul-loc__row"><span title={r.state || undefined}>{sv(P.pin, 11)}<span className="cul-loc__tx">{r.state || '—'}</span></span><i /><span className="cul-loc__zip" title={r.zip || undefined}><em>ZIP</em><span className="cul-loc__tx">{r.zip || '—'}</span></span></div>
+              </div>
+            </div>
+          ) : (
+            <div className="cul-dloc">
+              <div className="cul-dloc__city"><b>{r.state || '—'}</b>, {r.country || 'India'}</div>
+              <div className="cul-dloc__row">{r.gst ? <span className="cul-dloc__pin">GST {r.gst}</span> : <span className="cul-nomap">No GST state code</span>}</div>
+            </div>
+          )}
+        </td>
+        <td>
+          {!r.contact && !r.phone && !r.email ? <span className="cul-nomap">—</span> : (
+            <div className="cul-contact">
+              <b>
+                <Clip text={r.contact || '—'} className="cul-contact__n" />
+                {extra > 0 && (
+                  <Tooltip label={`View all ${extra + 1} contacts`}>
+                    <button type="button" className="cul-contact-more" onClick={() => setListPop({ row: r, kind: 'contact' })}>+{extra}</button>
+                  </Tooltip>
+                )}
+              </b>
+              {r.phone && (r.wa
+                ? <Tooltip label="WhatsApp enabled"><span className="cul-wa">{WA_GLYPH}{r.phone}</span></Tooltip>
+                : <span>{sv(P.phone, 11)}{r.phone}</span>)}
+              {r.email && <span>{sv(P.mail, 11)}<a href={`mailto:${r.email}`} title={r.email}>{r.email}</a></span>}
+            </div>
+          )}
+        </td>
+        <td><span className={`cul-status ${r.compliant === 'Compliant' ? 'is-low' : 'is-high'}`}><i />{r.compliant}</span></td>
+        <td>
+          <Tooltip label={n ? `${n} customer${n === 1 ? '' : 's'} linked — click to view: ${r.linked.map(m => m.name ?? m.code).join(', ')}` : 'No customers linked'}>
+            <button type="button" className={`cul-cnt${n ? '' : ' is-zero'}`} onClick={() => setMappedTarget(r.c)}>{n}</button>
+          </Tooltip>
+        </td>
+        <td>
+          <div className="cul-acts">
+            {canEdit && (
+              <Tooltip label="Edit Consignee">
+                <button type="button" className="cul-act cul-act--edit" aria-label="Edit Consignee" onClick={() => { setEditing(r.c); setAddOpen(true); }}>{sv(P.edit, 14)}</button>
+              </Tooltip>
+            )}
+            <Tooltip label="Link Customer">
+              <button type="button" className="cul-act" aria-label="Link Customer" onClick={() => setMappedTarget(r.c)}>{sv(P.link, 14)}</button>
+            </Tooltip>
+            <Tooltip label="Open Evidence Vault">
+              <button type="button" className="cul-vaultbtn" onClick={() => openVault(r.c)}>{sv(P.shield, 13)}Evidence Vault</button>
+            </Tooltip>
+          </div>
+        </td>
+      </tr>
+    );
+  };
 
   return (
     <div className="smcg-root">
