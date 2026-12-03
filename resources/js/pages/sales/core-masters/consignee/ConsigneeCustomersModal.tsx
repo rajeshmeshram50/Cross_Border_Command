@@ -339,7 +339,8 @@ function LinkCustomers({ consignee, origin, available, loading, onBack, onMapped
   const list = available.filter(c => !ql || [c.company, c.id, c.type, c.state, c.country, c.contact].join(' ').toLowerCase().includes(ql));
   const allOn = list.length > 0 && list.every(c => sel.includes(c.db_id));
   const toggle = (id: number) => { setErr(false); setSel(s => s.includes(id) ? s.filter(x => x !== id) : [...s, id]); };
-  const toggleAll = () => setSel(s => allOn ? s.filter(id => !list.some(c => c.db_id === id)) : [...s, ...list.map(c => c.db_id).filter(id => !s.includes(id))]);
+  /* Select all picks every listed customer and closes the dropdown; Deselect all keeps it open. */
+  const toggleAll = () => { setErr(false); setSel(s => allOn ? s.filter(id => !list.some(c => c.db_id === id)) : [...s, ...list.map(c => c.db_id).filter(id => !s.includes(id))]); if (!allOn) setOpen(false); };
 
   const place = () => {
     const r = trigRef.current?.getBoundingClientRect(); if (!r) return;
@@ -436,8 +437,9 @@ function LinkCustomers({ consignee, origin, available, loading, onBack, onMapped
       </div>
 
       {open && createPortal(
-        <div ref={menuRef} className="cmc-menu" style={pos} onKeyDown={e => { if (e.key === 'Escape') { e.stopPropagation(); setOpen(false); } }}>
+        <div ref={menuRef} className="cmc-menu cmc-menu--cu" style={pos} onKeyDown={e => { if (e.key === 'Escape') { e.stopPropagation(); setOpen(false); } }}>
           <style>{CSS}</style>
+          <style>{CU_MENU_CSS}</style>
           <div className="cmc-msearch">{ic(I.search, 13)}<input autoFocus type="text" value={q} onChange={e => setQ(e.target.value)} placeholder="Search by name, code, category, country or contact…" /></div>
           <div className="cmc-mlist">
             {list.length ? (
@@ -452,7 +454,7 @@ function LinkCustomers({ consignee, origin, available, loading, onBack, onMapped
                       <span className="cmc-box">{ic(I.check, 11, 3)}</span>
                       <span className="cmc-av">{initials(c.company)}</span>
                       <span className="cmc-opt__b">
-                        <span className="cmc-opt__t"><b>{c.company}</b><span className="cmc-code">{c.id}</span></span>
+                        <span className="cmc-opt__t"><span className="cmc-code is-solid">{c.id}</span><b>{c.company}</b><span className={`cmc-otag${origin === 'international' ? ' is-intl' : ''}`}>{origin === 'international' ? 'International' : 'Domestic'}</span></span>
                         <span className="cmc-meta"><span>{IC_CAT}{c.type || '—'}</span><i /><span>{IC_PIN}{[c.state, c.country].filter(Boolean).join(', ') || '—'}</span><i /><span>{IC_USR}{c.contact || '—'}</span></span>
                       </span>
                       <Status r={c} />
@@ -470,3 +472,23 @@ function LinkCustomers({ consignee, origin, available, loading, onBack, onMapped
     </Shell>
   );
 }
+
+/* Link Existing Customers dropdown — prototype cnx menu (card rows, solid code first, origin tag). */
+const CU_MENU_CSS = `
+.cmc-trig.is-open .cmc-chev { transform: rotate(180deg); }
+.cmc-chev { transition: transform .2s; }
+.cmc-menu--cu .cmc-gh { position: sticky; top: 0; z-index: 1; background: #fff; padding: 6px 6px 8px; }
+.cmc-menu--cu .cmc-all { height: 24px; padding: 0 10px; border-radius: 999px; border: 1px solid #bfeaf2; background: #ecfeff; color: #0e7490; font: 700 10.5px/1 'DM Sans', sans-serif; text-transform: none; letter-spacing: 0; }
+.cmc-menu--cu .cmc-opt { gap: 12px; padding: 11px 14px 11px 12px; margin: 0 0 6px; border: 1px solid #e3f1f5; border-radius: 14px; background: #fff; box-shadow: 0 1px 0 rgba(8,79,99,.04); }
+.cmc-menu--cu .cmc-opt:not(.is-on):hover { background: #f5fdfe; border-color: #cdeef4; }
+.cmc-menu--cu .cmc-opt.is-on { border-color: #67e8f9; background: linear-gradient(100deg, #ecfeff 0%, #f7fdfe 55%, #fff 100%); box-shadow: 0 0 0 3px rgba(34,211,238,.14), 0 12px 24px -18px rgba(8,145,178,.8); }
+.cmc-menu--cu .cmc-av { flex: 0 0 40px; width: 40px; height: 40px; border-radius: 12px; font: 800 12.5px/1 'DM Sans', sans-serif; background: linear-gradient(145deg, #67e8f9 0%, #22d3ee 35%, #0891b2 75%, #0e7490 100%); box-shadow: 0 8px 16px -8px rgba(8,145,178,.85), inset 0 1px 0 rgba(255,255,255,.35); }
+.cmc-menu--cu .cmc-opt__t { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; row-gap: 5px; }
+.cmc-menu--cu .cmc-code.is-solid { height: 21px; padding: 0 8px; border-radius: 7px; border: 0; background: linear-gradient(135deg, #0e7490, #0891b2 55%, #22d3ee); color: #fff; font: 800 10px/1 'DM Sans', sans-serif; letter-spacing: .3px; }
+.cmc-otag { display: inline-flex; align-items: center; height: 19px; padding: 0 8px; border-radius: 999px; background: #ecfeff; border: 1px solid #bfeaf2; color: #0e7490; font: 700 9.5px/1 'DM Sans', sans-serif; white-space: nowrap; }
+.cmc-otag.is-intl { background: #e0f2fe; border-color: #bae6fd; color: #0369a1; }
+[data-bs-theme="dark"] .cmc-menu--cu .cmc-gh { background: #10202a; }
+[data-bs-theme="dark"] .cmc-menu--cu .cmc-opt { background: rgba(34,211,238,.03); border-color: rgba(34,211,238,.16); }
+[data-bs-theme="dark"] .cmc-menu--cu .cmc-opt.is-on { background: rgba(34,211,238,.1); border-color: rgba(34,211,238,.45); }
+[data-bs-theme="dark"] :is(.cmc-menu--cu .cmc-all, .cmc-otag) { background: rgba(34,211,238,.1); border-color: rgba(34,211,238,.25); color: #67e8f9; }
+`;
