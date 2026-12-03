@@ -1720,3 +1720,8 @@ body:has(.svf-modal) .master-modal.mp-tealf .modal-body.mp-tealf-body { backgrou
 body:has(.svf-modal) .master-modal.mp-tealf .spi-mdl-foot { background: linear-gradient(180deg, rgba(244, 251, 253, .9), #eef7fa); border-top: 1px solid #dceff4; }
 [data-bs-theme="dark"] body:has(.svf-modal) .master-modal.mp-tealf .modal-body.mp-tealf-body { background: #0c1a22; }
 [data-bs-theme="dark"] body:has(.svf-modal) .master-modal.mp-tealf .spi-mdl-foot { background: rgba(255, 255, 255, .02); border-top-color: rgba(34, 211, 238, .14); }
+/* No "Fields marked * are required" note in the quick-add footer (buttons stay on the right). */
+body:has(.svf-modal) .master-modal.mp-tealf .spi-mdl-foot .whm-footnote { display: none; }
+/* Quick-add dropdowns: the picked option as in the service form's own dropdowns (light teal row, no left strip). */
+body:has(.svf-modal):has(.mp-tealf) .master-select-menu .master-select-item.active { background: rgba(8, 145, 178, .10) !important; color: #0e7490 !important; font-weight: 600; box-shadow: none; }
+[data-bs-theme="dark"] body:has(.svf-modal):has(.mp-tealf) .master-select-menu .master-select-item.active { background: rgba(34, 211, 238, .16) !important; color: #67e8f9 !important; box-shadow: none; }

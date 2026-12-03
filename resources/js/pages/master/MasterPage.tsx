@@ -241,7 +241,7 @@ function MasterPageInner({
   const modalSize: 'lg' | 'xl' | undefined =
     nonSecFieldCount <= 4 ? undefined : nonSecFieldCount <= 9 ? 'lg' : 'xl';
   const defaultFieldSpan: number =
-    modalSize === undefined ? 12 : modalSize === 'lg' ? 6 : 4;
+    modalSize === undefined ? (quick && cfg.slug === 'uom' ? 6 : 12) : modalSize === 'lg' ? 6 : 4;
 
   const labelFieldForRef = (refSlug: string, fallback?: string): string => {
     const f = cfg.fields.find(ff => ff.ref === refSlug);
