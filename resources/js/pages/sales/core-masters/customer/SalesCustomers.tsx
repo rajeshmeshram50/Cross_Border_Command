@@ -1,6 +1,4 @@
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import SegmentBadge, { SegmentNameBadge } from '../../../../components/ui/SegmentBadge';
-import '../../../../components/ui/DataTable.css';
+import { Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import '../../../p2p/p2p-master-management/supplier-management/supplier-management.css';
 import './SalesCustomers.css';
 import { createPortal } from 'react-dom';
@@ -14,9 +12,8 @@ import { ShimmerTable } from '../../../../components/ui/Shimmer';
 import FilterChipsBar from '../FilterChipsBar';
 import useDismissPopover from '../../../../hooks/useDismissPopover';
 import AddCustomerModalShimmer from './AddCustomerModalShimmer';
-import { useIsClipped } from '../../../../components/ui/DataTable';
+import CustomerOriginPicker, { type CustomerOrigin } from './CustomerOriginPicker';
 import api from '../../../../api';
-import TableContainer from '../../../../velzon/Components/Common/TableContainerReactTable';
 import { readCustomerMasterBundle, writeCustomerMasterBundle } from './customerBundleCache';
 import PartyFilterModal, {
   applyPartyFilters,
@@ -38,10 +35,10 @@ const ImportBulkCustomers = lazyPage(() => import('./ImportBulkCustomers'));
    from GET /customers as it is today (no backend changes): fields the API does
    not return yet (created date, compliant status) use what is available. */
 
+type Address = { cp_name?: string | null; cp_contact?: string | null; cp_email?: string | null; cp_designation?: string | null; type?: string | null };
 type Customer = {
   id: string; db_id?: number;
-  company: string; type: string; segment: string;
-  /** Each segment with its own Reg status — two may share a name. */
+  company: string; type: string | null; segment: string | null;
   segments?: { id: number; code?: string | null; name: string; regulatory_status?: string | null }[];
   classification?: string | null; riskLevel?: string | null;
   country: string | null; country_iso?: string | null; state?: string | null; stateCode?: string | null; pin?: string | null; city?: string | null;
@@ -111,11 +108,9 @@ export default function SalesCustomers() {
   const { user } = useAuth();
   const isSuperAdmin = user?.user_type === 'super_admin';
   const customerPerm = user?.permissions?.['sales.customers'];
-  const canView   = isSuperAdmin || !!customerPerm?.can_view;
-  const canAdd    = isSuperAdmin || !!customerPerm?.can_add;
-  const canEdit   = isSuperAdmin || !!customerPerm?.can_edit;
-
-  const [tab, setTab] = useState<'all' | 'fresh' | 'recurring'>('all');
+  const canView = isSuperAdmin || !!customerPerm?.can_view;
+  const canAdd  = isSuperAdmin || !!customerPerm?.can_add;
+  const canEdit = isSuperAdmin || !!customerPerm?.can_edit;
 
   const [filters, setFilters] = useState<PartyFilters>({});
   const [filterOpen, setFilterOpen] = useState(false);
@@ -128,10 +123,13 @@ export default function SalesCustomers() {
     return () => window.clearTimeout(t);
   }, [tab]);
   const [q, setQ] = useState('');
-  const [wdhOpen, setWdhOpen] = useState(false);
-  const [segOpen, setSegOpen] = useState<{ id: string | number; items: { name: string; status?: string | null }[]; x: number; y: number } | null>(null);
+  const [page, setPage] = useState(1);
+  const [filt, setFilt] = useState<Filt>(EMPTY_FILT);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [wdhOpen, setWdhOpen] = useState(true);
+  const [listPop, setListPop] = useState<{ row: Row; kind: 'seg' | 'contact' } | null>(null);
+  const closeListPop = () => setListPop(null);
 
-  useDismissPopover(!!segOpen, () => setSegOpen(null), { inside: '.smc-seg-pop', watch: tab });
   const [addOpen, setAddOpen] = useState(false);
   const [editing, setEditing] = useState<EditCustomer | null>(null);
   /* Add Customer: Domestic / International picker first (instant, its own small module), then the form. */
@@ -233,17 +231,14 @@ export default function SalesCustomers() {
 
   const debouncedQ = useDebouncedValue(q, 300);
 
+  const [customers, setCustomers] = useState<Customer[]>([]);
+  const [loading, setLoading] = useState(true);
   const reqIdRef = useRef(0);
-
-  const fetchCustomers = useCallback(() => {
+  const fetchCustomers = () => {
     const reqId = ++reqIdRef.current;
     setLoading(true);
-    api.get('/customers', { params: { tab: 'all', q: debouncedQ } })
-      .then(r => {
-        if (reqId !== reqIdRef.current) return;
-        const list = Array.isArray(r.data?.data) ? r.data.data : [];
-        setCustomers(list);
-      })
+    api.get('/customers', { params: { tab: 'all' } })
+      .then(r => { if (reqId === reqIdRef.current) setCustomers(Array.isArray(r.data?.data) ? r.data.data : []); })
       .catch(() => { if (reqId === reqIdRef.current) setCustomers([]); })
       .finally(() => {
         if (reqId !== reqIdRef.current) return;
@@ -279,21 +274,16 @@ export default function SalesCustomers() {
     const warm = () => {
       // Fetch the form's code ahead of the first click so Add Customer opens
       // straight into the form, not the loading shell (same module as the lazy import).
-      import('./AddCustomerModal').catch(() => {  });
+      import('./AddCustomerModal').catch(() => { });
       if (readCustomerMasterBundle()) return;
-      api.get('/customers/master-bundle')
-        .then(res => writeCustomerMasterBundle(res.data))
-        .catch(() => {  });
+      api.get('/customers/master-bundle').then(res => writeCustomerMasterBundle(res.data)).catch(() => { });
     };
-    const w = window as Window & {
-      requestIdleCallback?: (cb: () => void) => number;
-      cancelIdleCallback?: (h: number) => void;
-    };
-    const handle = w.requestIdleCallback ? w.requestIdleCallback(warm) : window.setTimeout(warm, 800);
-    return () => {
-      if (w.requestIdleCallback) w.cancelIdleCallback?.(handle);
-      else window.clearTimeout(handle);
-    };
+    if ('requestIdleCallback' in window) {
+      const h = window.requestIdleCallback(warm);
+      return () => window.cancelIdleCallback(h);
+    }
+    const t = setTimeout(warm, 800);
+    return () => clearTimeout(t);
   }, []);
 
   const switchTab = (next: 'all' | 'fresh' | 'recurring') => {
@@ -327,7 +317,6 @@ export default function SalesCustomers() {
   if (!canView) {
     return (
       <div className="smc-root">
-
         <div className="smc-cstrip">
           <div className="smc-cstrip-left">
             <div>
@@ -452,21 +441,21 @@ export default function SalesCustomers() {
   };
 
   return (
-    <div className="smc-root">
+    <div className="smc-root cul-page">
 
       <div className="sup-fig">
-        <div className="cstrip">
+        <div className="cstrip cstrip--teal">
           <span className="cstrip__accent" />
           <span className="cstrip__glow" />
           <span className="cstrip__sheen" />
           <div className="cstrip__left">
             <div className="cstrip__avatar-wrap">
-              <div className="cstrip__avatar"><i className="ri-group-line" style={{ fontSize: 17, color: '#fff' }} /></div>
+              <div className="cstrip__avatar" style={{ color: '#fff' }}>{sv(P.users, 17)}</div>
               <span className="cstrip__online-dot" />
             </div>
             <div className="min-w-0">
-              <div className="cstrip__title">Customers</div>
-              <div className="cstrip__sub">Manage customer onboarding and lifecycle with strict compliance, KYC verification, and product mapping for sales readiness.</div>
+              <div className="cstrip__title">Customer Management</div>
+              <div className="cstrip__sub">Create and manage customers with KYC, compliance verification, consignee mapping, and commercial terms for quotation and sales readiness.</div>
             </div>
           </div>
           {canAdd && (
@@ -477,35 +466,33 @@ export default function SalesCustomers() {
               </button>
               <button type="button" className="cstrip__action-btn" onClick={() => { setEditing(null); setOriginOpen(true); import('./AddCustomerModal').catch(() => { }); }}>
                 <span className="cstrip__action-btn-sheen" />
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
+                {sv(P.plus, 13, 2.8)}
                 Add Customer
               </button>
             </div>
           )}
         </div>
-        <div className={`bref-box smc-bref ${wdhOpen ? '' : 'is-collapsed'}`}>
+        <div className={`bref-box bref-box--teal smc-bref ${wdhOpen ? '' : 'is-collapsed'}`}>
           <div className="bref-box__header" onClick={() => setWdhOpen(o => !o)} role="button">
-            <div className="bref-box__header-ico"><i className="ri-group-line" style={{ fontSize: 15 }} /></div>
+            <div className="bref-box__header-ico">{sv(P.users, 13, 2.4)}</div>
             <div className="bref-box__header-mid">
               <div className="bref-box__header-row">
-                <div className="bref-box__header-label">Customers</div>
+                <div className="bref-box__header-label">Customer Management</div>
                 <div className="bref-box__header-sep" />
                 <div className="bref-box__header-title">What We Are Doing Here</div>
               </div>
-              <div className="bref-box__header-sub">4 steps to complete customer setup.</div>
+              <div className="bref-box__header-sub">Register customers, classify them by category and risk, map addresses and contact persons, and verify KYC and due diligence to keep every customer compliant and sales-ready.</div>
             </div>
             <div className="bref-box__header-right">
-              <div className="bref-box__toggle">
-                <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round"><polyline points="6 9 12 15 18 9" /></svg>
-              </div>
+              <div className="bref-box__toggle">{sv(P.chev, 10, 2.8)}</div>
             </div>
           </div>
           <div className="bref-box__body">
-            {STEPS.map(s => (
-              <div className="bref-item" key={s.n}>
+            {STEPS.map((s, i) => (
+              <div className="bref-item" key={s.name}>
                 <div className="bref-item__top">
-                  <div className="bref-item__ico"><i className={s.icon} style={{ fontSize: 12 }} /></div>
-                  <span className="bref-item__num">Step {String(s.n).padStart(2, '0')}</span>
+                  <div className="bref-item__ico">{sv(s.ico, 11, 2.4)}</div>
+                  <span className="bref-item__num">Step {String(i + 1).padStart(2, '0')}</span>
                 </div>
                 <div className="bref-item__title">{s.name}</div>
                 <div className="bref-item__desc">{s.desc}</div>
@@ -597,6 +584,8 @@ export default function SalesCustomers() {
             </div>
           )}
         </div>
+
+        <PartyPager total={list.length} page={cur} size={SIZE} noun="customer" onPage={setPage} />
       </div>
 
       <PartyFilterModal
@@ -635,11 +624,7 @@ export default function SalesCustomers() {
 
       {!!vaultTarget && (
         <Suspense fallback={null}>
-          <CustomerEvidenceVaultModal
-            open={!!vaultTarget}
-            customer={vaultTarget}
-            onClose={() => setVaultTarget(null)}
-          />
+          <CustomerEvidenceVaultModal open={!!vaultTarget} customer={vaultTarget} onClose={() => setVaultTarget(null)} />
         </Suspense>
       )}
 
@@ -679,35 +664,14 @@ export default function SalesCustomers() {
         </div>
       )}
 
-      {segOpen && (() => {
-        const ROWS_MAX_H = 108;            // ≈ 3 rows (~34px each)
-        const estH = Math.min(24 + ROWS_MAX_H + 16, 40 + segOpen.items.length * 34);
-        const left = Math.max(8, Math.min(segOpen.x, window.innerWidth - 230));
-        const top  = Math.max(8, Math.min(segOpen.y, window.innerHeight - estH - 8));
-        return createPortal(
-          <>
-            <div onClick={() => setSegOpen(null)} style={{ position: 'fixed', inset: 0, zIndex: 1090 }} />
-            <div className="smc-seg-pop" style={{ position: 'fixed', left, top, zIndex: 1091, width: 268, borderRadius: 12, padding: 8 }}>
-              <div className="smc-seg-pop-title">Segments ({segOpen.items.length})</div>
-              <div style={{ maxHeight: ROWS_MAX_H, overflowY: 'auto' }}>
-                {segOpen.items.map((it, i) => (
-                  <div key={i} className={`smc-seg-pop-row ${i % 2 ? 'alt' : ''}`}>
-                    <SegChip name={it.name} status={it.status} split />
-                  </div>
-                ))}
-              </div>
-            </div>
-          </>,
-          document.body
-        );
-      })()}
     </div>
   );
 }
 
-const STEPS: { n: number; name: string; desc: string; icon: string }[] = [
-  { n: 1, name: 'Create Customer',  desc: 'Add basic company, contact, and legal details to create the customer profile.', icon: 'ri-user-add-line' },
-  { n: 2, name: 'Customer KYC',     desc: 'Check documents, identity, GST scrutiny & compliance to validate customer authenticity.', icon: 'ri-shield-check-line' },
-  { n: 3, name: 'Trade Document',   desc: 'Execute agreements digitally to make the customer legally approved for trade.', icon: 'ri-file-text-line' },
-  { n: 4, name: 'Product Mapping',  desc: 'Link customer with products, pricing, and tax details for sales use.', icon: 'ri-links-line' },
+const STEPS: { name: string; desc: string; ico: ReactNode }[] = [
+  { name: 'Customer Registration', desc: 'Capture company identity, website and GST / TIN details.', ico: P.userPlus },
+  { name: 'Classification & Risk Profiling', desc: 'Set category, segments, account flags and risk level.', ico: P.flag },
+  { name: 'Address & Contact Persons', desc: 'Add billing, shipping and office addresses with contacts.', ico: P.pin },
+  { name: 'KYC & Due Diligence', desc: 'Upload and verify KYC, due diligence and trade licence.', ico: P.shieldChk },
+  { name: 'Compliance & Evidence Vault', desc: 'Track compliant status and keep verified records.', ico: P.checkCircle },
 ];
