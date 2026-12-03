@@ -111,9 +111,10 @@
   background: #f7fdfe;
   color: #0e7490;
   cursor: pointer;
-  transition: background .15s, color .15s;
+  transition: background .15s, color .15s, border-color .15s;
 }
-.pvx-x:hover { background: #0e7490; color: #fff; }
+/* Hover: the border takes the fill colour too, so no light / white ring shows round the dark button. */
+.pvx-x:hover { background: #0e7490; border-color: #0e7490; color: #fff; }
 
 /* ── two columns ── */
 .pvx-main { flex: 1 1 auto; min-height: 0; display: flex; gap: 8px; }
@@ -725,6 +726,7 @@
 [data-bs-theme="dark"] .pvx-strip__title { color: #e2e8f0; }
 [data-bs-theme="dark"] .pvx-strip__sub { color: #67e8f9; }
 [data-bs-theme="dark"] .pvx-x { background: rgba(255, 255, 255, .04); border-color: rgba(34, 211, 238, .25); color: #67e8f9; }
+[data-bs-theme="dark"] .pvx-x:hover { background: #0e7490; border-color: #0e7490; color: #fff; }
 [data-bs-theme="dark"] .pvx-col { background: #0c1a22; border-color: rgba(34, 211, 238, .18); }
 [data-bs-theme="dark"] .pvx-col__hd { background: linear-gradient(135deg, #10222b, #0d2a35); border-bottom-color: rgba(34, 211, 238, .16); }
 [data-bs-theme="dark"] .pvx-col__title { color: #e2e8f0; }

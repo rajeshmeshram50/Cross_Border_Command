@@ -1766,7 +1766,9 @@ button.prd-lcnt:hover:not(:disabled) { transform: translateY(-1px); }
 .prd-fx-tagv { display: inline-flex; align-items: center; box-sizing: border-box; height: 22px; min-width: 0; max-width: 100%; overflow: hidden; padding: 0 8px; border: 1px solid #bfeaf2; border-radius: 6px; background: #ecfeff; color: #0e7490; font-size: 11px; font-weight: 800; line-height: 1; white-space: nowrap; text-overflow: ellipsis; }
 .prd-fx-more { flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; height: 22px; min-width: 26px; padding: 0 7px; border: 1px solid #0e7490; border-radius: 6px; background: #0e7490; color: #fff; font-size: 10.5px; font-weight: 800; line-height: 1; }
 .prd-fx-chev { flex-shrink: 0; width: 24px; height: 24px; display: flex; align-items: center; justify-content: center; border-radius: 7px; background: #ecfeff; color: #0891b2; transition: transform .2s, background .15s; }
-.prd-fx-dd.is-open .prd-fx-chev { transform: rotate(180deg); background: #0891b2; color: #fff; }
+/* Open (Figma): the arrow only turns up - the tile stays light, no fill and no border. */
+.prd-fx-dd.is-open .prd-fx-chev { transform: rotate(180deg); background: #ecfeff; color: #0891b2; }
+[data-bs-theme="dark"] .prd-fx-dd.is-open .prd-fx-chev { background: rgba(8, 145, 178, .18); color: #67e8f9; }
 .prd-fx-dd.is-frozen .prd-fx-trig { border-color: #cbd5e1; background: repeating-linear-gradient(135deg, #eef2f6 0 6px, #e5eaf0 6px 12px); box-shadow: none; cursor: not-allowed; }
 .prd-fx-dd.is-frozen .prd-fx-trig::before { background: #94a3b8; }
 .prd-fx-dd.is-frozen .prd-fx-chev { background: transparent; color: #94a3b8; }
@@ -1839,7 +1841,7 @@ button.prd-lcnt:hover:not(:disabled) { transform: translateY(-1px); }
 .prd-fx-shim-box { flex-shrink: 0; width: 16px; height: 16px; border-radius: 5px; }
 .prd-fx-shim-line { height: 10px; border-radius: 6px; }
 .prd-fx-fb:disabled { opacity: .5; cursor: not-allowed; }
-.prd-fx-fb.is-pri { margin-left: auto; padding: 0 14px; color: #fff; background: linear-gradient(135deg, #0e7490, #0891b2 55%, #22d3ee); box-shadow: 0 6px 14px -8px rgba(8, 145, 178, .85); }
+.prd-fx-fb.is-pri { margin-left: auto; padding: 0 14px; border: 0; color: #fff; background: linear-gradient(135deg, #0e7490, #0891b2 55%, #22d3ee); box-shadow: 0 6px 14px -9px rgba(8, 145, 178, .55); }
 
 .prd-filter-days {
   display: flex;
@@ -1900,7 +1902,8 @@ button.prd-lcnt:hover:not(:disabled) { transform: translateY(-1px); }
 
 .prd-fbtn.ghost { border-color: #cfe6ee; background: #fff; color: #0e7490; font-size: 12.5px; font-weight: 700; }
 .prd-fbtn.ghost:hover:not(:disabled) { background: #ecfeff; }
-.prd-fbtn.primary { color: #fff; font-size: 12.5px; font-weight: 800; background: linear-gradient(135deg, #0e7490, #0891b2 55%, #22d3ee); box-shadow: 0 10px 22px -10px rgba(8, 145, 178, .8); }
+/* Primary: borderless (no edge line) with a soft shadow, as in the Figma. */
+.prd-fbtn.primary { border: 0; color: #fff; font-size: 12.5px; font-weight: 800; background: linear-gradient(135deg, #0e7490, #0891b2 55%, #22d3ee); box-shadow: 0 8px 18px -10px rgba(8, 145, 178, .55); }
 .prd-fbtn.primary:hover { transform: translateY(-1px); }
 .prd-fbtn-cnt { margin-left: 2px; }
 .prd-fbtn:disabled { opacity: .5; cursor: not-allowed; transform: none; }
@@ -2142,3 +2145,8 @@ button.prd-lcnt:hover:not(:disabled) { transform: translateY(-1px); }
 /* While the Products page is open, the page's scroll area always keeps room for its scrollbar, so the
    scrollbar coming and going (fewer / more rows while searching) never shifts the page sideways. */
 body:has(.prd-root) .main-content { scrollbar-gutter: stable; }
+
+/* Gradient buttons with a transparent 1px border: paint the gradient under the border too, otherwise
+   it repeats into the border area and shows as a dark line round the edge (Done, Show Results,
+   active quick filter, ticked option box, active Filters icon). */
+:is(.prd-fbtn, .prd-fx-fb, .prd-fx-qt, .prd-filter-btn__ico, .prd-fx-box) { background-origin: border-box; }

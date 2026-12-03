@@ -4628,3 +4628,6 @@ body:has(.apm-modal) .master-modal.mp-tealf .modal-dialog:not(.modal-lg):not(.mo
 [data-bs-theme="dark"] .apm-mgst-ft { background: rgba(255, 255, 255, .02); border-top-color: rgba(34, 211, 238, .14); }
 [data-bs-theme="dark"] .apm-mgst-btn--g { background: transparent; border-color: rgba(34, 211, 238, .25); color: #cbd5e1; }
 [data-bs-theme="dark"] .apm-mgst-btn--g:hover { background: rgba(8, 145, 178, .12); border-color: rgba(34, 211, 238, .4); }
+
+/* Same fix for the form's gradient pieces with a transparent border (no dark edge line). */
+:is(.apm-sup-unmap, .apm-sup-del, .apm-temp-chip) { background-origin: border-box; }

@@ -682,3 +682,6 @@
 .ibp-drop.is-bad .ibp-errdl .ibp-spin--sm { border-color: rgba(220, 38, 38, .3); border-top-color: #dc2626; }
 .ibp-errdl:disabled { cursor: not-allowed; opacity: .7; transform: none; }
 .ibp-errdl[aria-busy="true"] { cursor: progress; opacity: 1; }
+
+/* Gradient buttons / icons with a transparent border: gradient under the border too (no dark edge line). */
+:is(.ibp-btn, .ibp-tab__ico) { background-origin: border-box; }
