@@ -406,11 +406,7 @@ export default function SalesConsignee() {
           </div>
           {canAdd && (
             <div className="cstrip__right">
-              <button
-                type="button"
-                className="cstrip__action-btn"
-                onClick={() => { setEditing(null); setAddOpen(true); }}
-              >
+              <button type="button" className="cstrip__action-btn" onClick={() => { setEditing(null); setAddOpen(true); }}>
                 <span className="cstrip__action-btn-sheen" />
                 {sv(P.plus, 13, 2.8)}
                 Add Consignee
