@@ -132,9 +132,9 @@ export default function SalesCustomers() {
   const [addOrigin, setAddOrigin] = useState<CustomerOrigin | null>(null);
   const [mapTarget, setMapTarget] = useState<CustomerLite | null>(null);
   const [vaultTarget, setVaultTarget] = useState<CustomerVaultTarget | null>(null);
-  const [pendingEdit, setPendingEdit] = useState<Customer | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
   useEffect(() => {
-    if (!pendingEdit) return;
+    if (!drawerOpen && !listPop) return;
     const b = document.body.style.overflow;
     const h = document.documentElement.style.overflow;
     document.body.style.overflow = 'hidden';
@@ -453,11 +453,12 @@ export default function SalesCustomers() {
       )}
 
       {addOpen && (
-        <Suspense fallback={<AddCustomerModalShimmer title={editing ? `Edit Customer — ${editing.company || editing.id}` : 'Add Customer'} />}>
+        <Suspense fallback={<AddCustomerModalShimmer title={editing ? `Edit Customer — ${editing.id || editing.company}` : 'Add Customer'} />}>
           <AddCustomerModal
             open={addOpen}
             customer={editing}
-            onClose={() => { setAddOpen(false); setEditing(null); }}
+            initialOrigin={editing ? null : addOrigin}
+            onClose={() => { setAddOpen(false); setEditing(null); setAddOrigin(null); }}
             onSaved={() => { fetchCustomers(); toast.success(editing ? 'Customer updated' : 'Customer added'); }}
           />
         </Suspense>
@@ -475,40 +476,17 @@ export default function SalesCustomers() {
         </Suspense>
       )}
 
-      {pendingEdit && (
-        <div className="smc-confirm-overlay" onMouseDown={() => setPendingEdit(null)}>
-          <div className="smc-confirm-card" onMouseDown={e => e.stopPropagation()}>
-            <div className="smc-confirm-icon">
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
-                <line x1="12" y1="9" x2="12" y2="13" />
-                <line x1="12" y1="17" x2="12.01" y2="17" />
-              </svg>
-            </div>
-            <div className="smc-confirm-title">Linked Consignee Alert</div>
-            <div className="smc-confirm-body">
-              This customer has{' '}
-              {pendingEdit.consignees && pendingEdit.consignees > 1
-                ? <><strong>{pendingEdit.consignees}</strong> consignees mapped to it.</>
-                : <>a consignee mapped to it.</>}
-              <br />
-              Updating <strong>{pendingEdit.company}</strong> may also affect{' '}
-              {pendingEdit.consignees && pendingEdit.consignees > 1 ? 'those linked consignees' : 'the linked consignee'}.
-              <br />
-              Do you want to continue?
-            </div>
-            <div className="smc-confirm-actions">
-              <button type="button" className="smc-confirm-cancel" onClick={() => setPendingEdit(null)}>Cancel</button>
-              <button
-                type="button"
-                className="smc-confirm-ok"
-                onClick={() => { const c = pendingEdit; setPendingEdit(null); setEditing(c); setAddOpen(true); }}
-              >
-                Continue
-              </button>
-            </div>
-          </div>
-        </div>
+      {importOpen && (
+        <Suspense fallback={null}>
+          <ImportBulkCustomers
+            open={importOpen}
+            onClose={() => setImportOpen(false)}
+            initialScope={scope}
+            existingNames={customers.map(c => c.company)}
+            segments={importSegments}
+            onImported={fetchCustomers}
+          />
+        </Suspense>
       )}
 
     </div>

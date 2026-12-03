@@ -1243,7 +1243,7 @@ export default function AddCustomerModal({ open, onClose, customer, onSaved, ini
     inFlightRef.current = true;
     setSaving(true);
     try {
-      const persistedDbId = (isEdit && customer?.db_id) || savedDbId;
+      const persistedDbId = (isEdit && rec?.db_id) || savedDbId;
       let finalDbId: number | null = persistedDbId || null;
       const attempt = async (confirmDocRemoval: boolean): Promise<void> => {
         const payload = { ...buildPayload(), ...(confirmDocRemoval ? { confirm_segment_doc_removal: true } : {}) };
@@ -1310,7 +1310,7 @@ export default function AddCustomerModal({ open, onClose, customer, onSaved, ini
     try {
       const attempt = async (confirmDocRemoval: boolean): Promise<number | null> => {
         const payload = { ...buildPayload(), ...(confirmDocRemoval ? { confirm_segment_doc_removal: true } : {}) };
-        const persistedDbId = (isEdit && customer?.db_id) || savedDbId;
+        const persistedDbId = (isEdit && rec?.db_id) || savedDbId;
         try {
           if (persistedDbId) {
             await api.put(`${BASE}/${persistedDbId}`, payload);
@@ -1385,11 +1385,16 @@ export default function AddCustomerModal({ open, onClose, customer, onSaved, ini
     setStage(1);
   };
 
-  const atStart = stage === 1 && tab === 'identification';
-  const onFinalTab = stage === 2 && kycSub === 'trade-licence';
-  const nextLabel = onFinalTab
-    ? (isEdit ? 'Update Customer' : 'Submit Customer')
-    : 'Save & Next';
+  const atStart = stage === 1;
+  const onFinalTab = stage === 2 && kycSub === kycTabs[kycTabs.length - 1];
+  /* Edit mode, Stage 2: the prototype's footer is Previous + "Update Customer / Consignee" on every
+     document tab, and it saves straight away (submitCustomer) instead of stepping to the next tab. */
+  const updateNow = isEdit && stage === 2;
+  const nextLabel = updateNow
+    ? `Update ${W.Noun}`
+    : onFinalTab
+      ? (isEdit ? 'Update Customer' : 'Submit Customer')
+      : 'Save & Next';
 
   const stage2Missing = '';
   const nextLocked = false;
@@ -1413,8 +1418,8 @@ export default function AddCustomerModal({ open, onClose, customer, onSaved, ini
               </svg>
             </div>
             <div>
-              <div className="acm-title">{isEdit ? `Edit Customer — ${customer!.company || customer!.id}` : 'Add Customer'}</div>
-              <div className="acm-subtitle">{isEdit ? 'Update customer details, KYC, and trade documents.' : 'Capture, verify, and onboard customers with complete compliance and product readiness.'}</div>
+              <div className="acm-title">{isEdit ? `Edit ${W.Noun} — ${rec!.id || rec!.company}` : `Add ${W.Noun}`}</div>
+              <div className="acm-subtitle">{isEdit ? `Review, update, and modify this ${W.noun} profile, addresses, contacts, and compliance details.` : C ? 'Capture, verify, and onboard consignees with complete compliance and delivery readiness.' : 'Capture, verify, and onboard customers with complete compliance and sales readiness.'}</div>
             </div>
           </div>
           <div className="acm-header-right">
@@ -1478,8 +1483,8 @@ export default function AddCustomerModal({ open, onClose, customer, onSaved, ini
           </div>
           )}
           {stage === 1 && showShimmer && <Stage1FormShimmer />}
-          {stage === 1 && !showShimmer && tab === 'identification' && (
-            <Stage1Identification form={form} setF={setF} masters={masters} errors={errors} currentCustomerId={savedDbId ?? customer?.db_id ?? null} unruledSegments={segRulesLoaded ? masters.segments.filter(s => !ruledSegCodes.has(s.code ?? '')).map(s => String(s.id)) : []} clearErr={(k) => setErrors(e => { if (!e[k]) return e; const n = { ...e }; delete n[k]; return n; })} validateField={validateField} segTypesById={segTypesById} onGstGate={reportGstGate} guardSegmentRemove={(prev, vs) => {
+          {stage === 1 && !showShimmer && (<>
+            <Stage1Identification domestic={domesticOrigin} isEdit={isEdit} form={form} setF={setF} masters={masters} errors={errors} currentCustomerId={savedDbId ?? rec?.db_id ?? null} unruledSegments={segRulesLoaded ? masters.segments.filter(s => !ruledSegCodes.has(s.code ?? '')).map(s => String(s.id)) : []} clearErr={(k) => setErrors(e => { if (!e[k]) return e; const n = { ...e }; delete n[k]; return n; })} validateField={validateField} segTypesById={segTypesById} onGstGate={reportGstGate} guardSegmentRemove={(prev, vs) => {
               const removed = prev.filter(s => !vs.includes(s));
               if (!removed.length) return vs;
               const lockedRemoved = removed.filter(s => lockedSegments.some(l => l.toLowerCase() === segNameOf(s).toLowerCase()));
@@ -2371,14 +2376,105 @@ function Stage2Shimmer() {
 }
 
 
-function Stage1Identification({ form, setF, masters, errors, clearErr, validateField, guardSegmentRemove, gstLocked, onCountryBlockedByGst, docsLocked = false, onCountryBlockedByDocs, mapLeadLocked = false, onCountryBlockedByLead, currentCustomerId, unruledSegments = [], segTypesById, onGstGate }:
-  { form: any; setF: (k: any, v: any) => void; masters: MasterLists; errors: Record<string, string>; clearErr: (k: string) => void; validateField: (k: string, nextForm: any) => void; guardSegmentRemove: (prev: string[], next: string[]) => string[];
-    gstLocked: boolean;
-    onCountryBlockedByGst: () => void;
-    docsLocked?: boolean;
-    onCountryBlockedByDocs?: () => void;
-    mapLeadLocked?: boolean;
-    onCountryBlockedByLead?: () => void;
+/* Customer Segment · multi-select — prototype "sfseg" dropdown: ID chip + name + regulatory pill,
+   search, "N selected" footer with Clear / Done. The panel portals to <body> so it is never clipped. */
+type SegOpt = { value: string; code: string; name: string; high: boolean; disabled?: string };
+function SegmentMultiSelect({ value, options, invalid, onChange, disabled = false, disabledHint }: {
+  value: string[]; options: SegOpt[]; invalid?: boolean; onChange: (v: string[]) => void; disabled?: boolean; disabledHint?: string;
+}) {
+  const trigRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+  const [q, setQ] = useState('');
+  const [pos, setPos] = useState<React.CSSProperties>({});
+  const byVal = useMemo(() => new Map(options.map(o => [o.value, o])), [options]);
+  const sel = value.filter(v => byVal.has(v));
+
+  const place = useCallback(() => {
+    const r = trigRef.current?.getBoundingClientRect();
+    if (!r) return;
+    const below = window.innerHeight - r.bottom;
+    const up = below < 340 && r.top > below;
+    setPos({ left: r.left, width: Math.max(r.width, 420), ...(up ? { bottom: window.innerHeight - r.top + 6 } : { top: r.bottom + 6 }) });
+  }, []);
+  useLayoutEffect(() => { if (open) place(); }, [open, place]);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      const t = e.target as Node;
+      if (panelRef.current?.contains(t) || trigRef.current?.contains(t)) return;
+      setOpen(false);
+    };
+    const onMove = () => place();
+    document.addEventListener('mousedown', onDown, true);
+    window.addEventListener('resize', onMove);
+    window.addEventListener('scroll', onMove, true);
+    return () => {
+      document.removeEventListener('mousedown', onDown, true);
+      window.removeEventListener('resize', onMove);
+      window.removeEventListener('scroll', onMove, true);
+    };
+  }, [open, place]);
+
+  const qq = q.trim().toLowerCase();
+  const list = options.filter(o => !qq || `${o.code} ${o.name}`.toLowerCase().includes(qq));
+  const toggle = (v: string) => onChange(sel.includes(v) ? sel.filter(x => x !== v) : [...sel, v]);
+  const CK = <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.4" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12"/></svg>;
+
+  return (
+    <div className={`acm-sfseg${open ? ' is-open' : ''}${invalid ? ' is-invalid' : ''}`}>
+      <button type="button" ref={trigRef} className="acm-sfseg__trig" disabled={disabled} title={disabled ? disabledHint : undefined} onClick={() => { if (disabled) return; setQ(''); setOpen(o => !o); }} aria-haspopup="listbox" aria-expanded={open}>
+        <span className="acm-sfseg__val">
+          {sel.length === 0
+            ? <span className="acm-sfseg__ph">Select Segment</span>
+            : <>
+                {sel.slice(0, 2).map(v => { const o = byVal.get(v)!; return (
+                  <span key={v} className="acm-sfseg__tag" title={`${o.code}: ${o.name}`}>{o.code && <b>{o.code}</b>}<span>{o.name}</span></span>
+                ); })}
+                {sel.length > 2 && <span className="acm-sfseg__more">+{sel.length - 2}</span>}
+              </>}
+        </span>
+      </button>
+      {open && createPortal(
+        <div ref={panelRef} className="acm-sfseg-panel" style={pos} role="listbox" aria-multiselectable="true"
+          onKeyDown={e => { if (e.key === 'Escape') { e.stopPropagation(); setOpen(false); trigRef.current?.focus(); } }}>
+          <div className="acm-sfseg-search">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            <input autoFocus type="text" value={q} onChange={e => setQ(e.target.value)} placeholder="Search segment ID or name" />
+          </div>
+          <div className="acm-sfseg-list">
+            {list.length === 0 && <div className="acm-sfseg-empty">No segments match</div>}
+            {list.map(o => {
+              const on = sel.includes(o.value);
+              const blocked = !!o.disabled && !on;
+              const row = (
+                <button key={o.value} type="button" role="option" aria-selected={on} aria-disabled={blocked || undefined}
+                  className={`acm-sfseg-opt${on ? ' is-on' : ''}${blocked ? ' is-disabled' : ''}`}
+                  onClick={() => { if (!blocked) toggle(o.value); }}>
+                  <span className="acm-sfseg-box">{CK}</span>
+                  {o.code && <span className="acm-sfseg-chip">{o.code}</span>}
+                  <span className="acm-sfseg-opt__t">{o.name}</span>
+                  <span className={`acm-sfseg-reg ${o.high ? 'is-hi' : 'is-lo'}`}>{o.high ? 'High' : 'Low'} Regulatory</span>
+                </button>
+              );
+              return blocked ? <Tooltip key={o.value} label={o.disabled}>{row}</Tooltip> : row;
+            })}
+          </div>
+          <div className="acm-sfseg-ft">
+            <span>{sel.length} selected</span>
+            <button type="button" className="acm-sfseg-ft__clr" onClick={() => onChange([])}>Clear</button>
+            <button type="button" className="acm-sfseg-ft__done" onClick={() => setOpen(false)}>Done</button>
+          </div>
+        </div>,
+        document.body,
+      )}
+    </div>
+  );
+}
+
+function Stage1Identification({ domestic, isEdit, form, setF, masters, errors, clearErr, validateField, guardSegmentRemove, currentCustomerId, unruledSegments = [], segTypesById, onGstGate }:
+  { domestic: boolean; isEdit: boolean;
+    form: any; setF: (k: any, v: any) => void; masters: MasterLists; errors: Record<string, string>; clearErr: (k: string) => void; validateField: (k: string, nextForm: any) => void; guardSegmentRemove: (prev: string[], next: string[]) => string[];
     currentCustomerId?: number | null;
     unruledSegments?: string[];
     segTypesById: Map<string, Set<SegDocType>>;
