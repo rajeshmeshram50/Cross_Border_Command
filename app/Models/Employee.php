@@ -158,6 +158,60 @@ class Employee extends Model
 
     protected $hidden = ['face_descriptor', 'photoDocument'];
 
+    /**
+     * Batch-resolved values for the appended other_assets_resolved /
+     * ancillary_roles_resolved, filled by primeAppends(). A WeakMap keyed on
+     * the model, so nothing leaks into toArray() and entries die with the model.
+     */
+    private static ?\WeakMap $primed = null;
+
+    /**
+     * Resolve the appended fields of many employees in a few queries instead of
+     * a few queries per employee (photo, other assets, ancillary roles). Call it
+     * on a list before it is serialised. The output is identical to resolving
+     * them one by one: same columns, same order, same scopes.
+     */
+    public static function primeAppends(iterable $employees): void
+    {
+        $list = [];
+        foreach ($employees as $e) {
+            if ($e instanceof self && $e->exists) $list[spl_object_id($e)] = $e;
+        }
+        if (!$list) return;
+        $list = new \Illuminate\Database\Eloquent\Collection(array_values($list));
+
+        $list->loadMissing('photoDocument');
+
+        self::$primed ??= new \WeakMap();
+
+        $assetIds = $list->flatMap(fn ($e) => (array) ($e->other_master_asset_ids ?? []))->filter()->unique()->values()->all();
+        $assets = $assetIds
+            ? \App\Models\Masters\Assets::query()->whereIn('id', $assetIds)->get(['id', 'asset_name', 'code', 'asset_number'])
+            : new \Illuminate\Database\Eloquent\Collection();
+
+        $roleIdsOf = function ($e): array {
+            $ids = (array) ($e->ancillary_role_ids ?? []);
+            if (empty($ids) && $e->ancillary_role_id) $ids = [$e->ancillary_role_id];
+            return $ids;
+        };
+        $roleIds = $list->flatMap($roleIdsOf)->filter()->unique()->values()->all();
+        $roles = $roleIds
+            ? \App\Models\Masters\Roles::query()->whereIn('id', $roleIds)->get(['id', 'name'])
+            : new \Illuminate\Database\Eloquent\Collection();
+
+        foreach ($list as $e) {
+            $ids = (array) ($e->other_master_asset_ids ?? []);
+            $mine = empty($ids) ? collect() : $assets->filter(fn ($a) => in_array($a->id, $ids))
+                ->sortBy(fn ($a) => array_search($a->id, $ids))->values();
+
+            $rids = $roleIdsOf($e);
+            $myRoles = empty($rids) ? collect() : $roles->filter(fn ($r) => in_array($r->id, $rids))
+                ->sortBy(fn ($r) => array_search($r->id, $rids))->values();
+
+            self::$primed[$e] = ['asset_ids' => $ids, 'assets' => $mine, 'role_ids' => $rids, 'roles' => $myRoles];
+        }
+    }
+
     protected $casts = [
         'date_of_birth'  => 'date',
         'date_of_joining' => 'date',
@@ -223,7 +277,8 @@ class Employee extends Model
 
         $branch = $this->relationLoaded('branch') ? $this->getRelation('branch') : null;
         if (!$branch || !array_key_exists('shifts', $branch->getAttributes())) {
-            $branch = $this->branch()->first();
+            // Without a branch_id the lookup could only be "where id is null" — skip it.
+            $branch = $this->branch_id ? $this->branch()->first() : null;
         }
         if (!$branch) {
             return [null, null];
@@ -358,6 +413,8 @@ class Employee extends Model
         if ($value instanceof \Illuminate\Support\Collection) return $value;
 
         $ids = (array) ($this->other_master_asset_ids ?? []);
+        $primed = self::$primed[$this] ?? null;
+        if ($primed && $primed['asset_ids'] === $ids) return $primed['assets'];
         if (empty($ids)) return collect();
         return \App\Models\Masters\Assets::query()
             ->whereIn('id', $ids)
@@ -374,6 +431,8 @@ class Employee extends Model
         if (empty($ids) && $this->ancillary_role_id) {
             $ids = [$this->ancillary_role_id];
         }
+        $primed = self::$primed[$this] ?? null;
+        if ($primed && $primed['role_ids'] === $ids) return $primed['roles'];
         if (empty($ids)) return collect();
         return \App\Models\Masters\Roles::query()
             ->whereIn('id', $ids)
