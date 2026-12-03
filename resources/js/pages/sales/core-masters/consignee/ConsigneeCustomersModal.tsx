@@ -5,11 +5,13 @@ import api from '../../../../api';
 import Tooltip from '../../../../components/ui/Tooltip';
 import { Shell, CSS, ic, I } from '../customer/CustomerConsigneesModal';
 import { FLAG_ICON, flagKind, compliantOf, riskOf, isHighReg, PartyListModal } from '../PartyListKit';
+import AddCustomerModal from '../customer/AddCustomerModal';
 
 /* ══ Consignee › "Mapped Customers" — same pop-up as Customer › "Map Consignee"
    (CustomerConsigneesModal: Shell, cmc-* styles), the other way round:
    1. Customers this consignee is linked to — search, pager, unmap.
-   2. "Map Customer" — multi-select of the same-origin customers not linked yet
+   2. "How do you want to map?" — Add New Customer (customer form, mapped on save) or Link Existing Customers.
+   3. "Map Customer" — multi-select of the same-origin customers not linked yet
       (POST /consignees/{id}/map-customer per customer). */
 
 export interface ConsigneeLite {
@@ -61,19 +63,44 @@ export default function ConsigneeCustomersModal({ open, consignee, onClose, onCh
   const [q, setQ] = useState('');
   const [segPop, setSegPop] = useState<{ code: string; name: string; segs: { name: string; code: string; reg: 'hi' | 'lo' | null }[] } | null>(null);
   const [page, setPage] = useState(1);
-  const [step, setStep] = useState<'list' | 'link'>('list');
+  const [step, setStep] = useState<'list' | 'choose' | 'link'>('list');
+  const [choice, setChoice] = useState<'new' | 'link'>('new');
+  const [addOpen, setAddOpen] = useState(false);
+  /* AddCustomerModal can report the same save more than once (save, then close) — map each new customer once. */
+  const mappedNewRef = useRef<Set<number>>(new Set());
 
   const intl = !isIndia(consignee?.country);
   const origin = intl ? 'international' : 'domestic';
 
-  useEffect(() => {
-    if (!open) { setQ(''); setPage(1); setStep('list'); return; }
-    setLinkedIds((consignee?.customers ?? []).map(c => Number(c.id)));
+  const loadAll = () => {
     setLoading(true);
-    api.get('/customers', { params: { tab: 'all' } })
+    return api.get('/customers', { params: { tab: 'all' } })
       .then(r => setAll((Array.isArray(r.data?.data) ? r.data.data : []).map(toRow)))
       .catch(e => { setAll([]); toast.error('Failed to load customers', e?.response?.data?.message ?? 'Please try again.'); })
       .finally(() => setLoading(false));
+  };
+  /* Add New Customer — the new customer is mapped to this consignee as soon as the form saves it. */
+  const mapNewCustomer = async (custId?: number | null) => {
+    if (!custId || !consignee?.db_id || mappedNewRef.current.has(custId)) return;
+    mappedNewRef.current.add(custId);
+    try {
+      const r = await api.post(`/consignees/${consignee.db_id}/map-customer`, { customer_id: custId });
+      const back = r.data?.data?.customers;
+      setLinkedIds(prev => Array.isArray(back) ? back.map((m: { id: number }) => Number(m.id)) : [...prev, custId]);
+      toast.success(`New customer mapped to ${consignee.company}`);
+      onChanged?.();
+    } catch (e: unknown) {
+      mappedNewRef.current.delete(custId);
+      const msg = (e as { response?: { data?: { message?: string } } })?.response?.data?.message;
+      toast.error('Customer saved but could not be mapped', msg ?? 'Map it from Link Existing Customers.');
+    }
+    loadAll();
+  };
+
+  useEffect(() => {
+    if (!open) { setQ(''); setPage(1); setStep('list'); setChoice('new'); setAddOpen(false); return; }
+    setLinkedIds((consignee?.customers ?? []).map(c => Number(c.id)));
+    loadAll();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, consignee?.db_id]);
 
@@ -123,7 +150,7 @@ export default function ConsigneeCustomersModal({ open, consignee, onClose, onCh
                 <input type="text" value={q} onChange={e => setQ(e.target.value)} placeholder="Search customer, code, segment or country..." />
                 {q && <button type="button" className="cmc-q__x" aria-label="Clear search" onClick={() => setQ('')}>{ic(I.x, 12)}</button>}
               </div>
-              <button type="button" className="cmc-addbtn" onClick={() => setStep('link')} disabled={!consignee.db_id}>{ic(I.plus, 13)}Map Customer</button>
+              <button type="button" className="cmc-addbtn" onClick={() => setStep('choose')} disabled={!consignee.db_id}>{ic(I.plus, 13)}Map Customer</button>
             </div>
             <div className="cmc-tw">
               <table className="cmc-tbl" style={{ minWidth: 1370 }}>
@@ -234,10 +261,55 @@ export default function ConsigneeCustomersModal({ open, consignee, onClose, onCh
         </Shell>
       )}
 
+      {step === 'choose' && (
+        <Shell icon={I.link} title="Map Customer" sub={<>{consignee.company} · {consignee.id} · add a new customer or link existing ones</>}
+          onClose={() => setStep('list')} z={1095}
+          footNote="Customers are mapped to consignees of the same origin"
+          footBtns={<>
+            <button type="button" className="cmc-btn cmc-btn--g" onClick={() => setStep('list')}>{ic(I.back)} Back</button>
+            <button type="button" className="cmc-btn cmc-btn--p" onClick={() => {
+              if (choice === 'link') { setStep('link'); return; }
+              setStep('list'); setAddOpen(true);
+            }}>Continue {ic(I.next)}</button>
+          </>}>
+          <div className="cmc-card">
+            <div className="cmc-sec">
+              <span className="cmc-sec__ico">{ic(USERS)}</span>
+              <div className="cmc-sec__t"><b>HOW DO YOU WANT TO MAP?</b><small>Choose how the customer for {consignee.company} should be added</small></div>
+            </div>
+            <div className="cmcc-grid">
+              {([
+                { k: 'new' as const, ico: I.plus, t: 'Add New Customer', tag: 'Create', dis: false,
+                  d: <>Create a new {origin} customer — it is mapped to {consignee.company} as soon as it is saved.</>,
+                  pts: ['Full customer form · stage 1 & 2', `Mapped to ${consignee.company} on save`, 'Saved to the customer master'] },
+                { k: 'link' as const, ico: I.link, t: 'Link Existing Customers', tag: 'Link', dis: !loading && available.length === 0,
+                  d: <>Pick one or more existing {origin} customers and map them to {consignee.company}.</>,
+                  pts: ['Multi-select from the customer master', `Only ${origin} customers not yet mapped`, loading ? 'Checking available customers…' : `${available.length} customer${available.length === 1 ? '' : 's'} available`] },
+              ]).map(c => (
+                <button key={c.k} type="button" disabled={c.dis} className={`cmcc-card${choice === c.k ? ' is-on' : ''}${c.dis ? ' is-dis' : ''}`} onClick={() => setChoice(c.k)}>
+                  <span className="cmcc-card__top"><span className="cmcc-card__ico">{ic(c.ico, 20)}</span><span className="cmcc-tag">{c.tag}</span><span className="cmcc-radio"><i /></span></span>
+                  <b>{c.t}</b><small>{c.d}</small>
+                  <span className="cmcc-pts">{c.pts.map(p => <span key={p}>{ic(I.check, 11)}{p}</span>)}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </Shell>
+      )}
+
+      {addOpen && (
+        <AddCustomerModal
+          open
+          initialOrigin={origin}
+          onClose={() => setAddOpen(false)}
+          onSaved={id => { void mapNewCustomer(id); }}
+        />
+      )}
+
       {step === 'link' && consignee.db_id && (
         <LinkCustomers
           consignee={{ ...consignee, db_id: consignee.db_id }} origin={origin} available={available} loading={loading}
-          onBack={() => setStep('list')}
+          onBack={() => setStep('choose')}
           onMapped={ids => { setLinkedIds(ids); setStep('list'); onChanged?.(); }}
         />
       )}
