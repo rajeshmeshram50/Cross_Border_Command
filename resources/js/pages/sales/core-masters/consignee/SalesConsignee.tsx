@@ -1,22 +1,18 @@
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties } from 'react';
-import { SegmentNameBadge, useSegmentStatusByName } from '../../../../components/ui/SegmentBadge';
+import { Suspense, useCallback, useEffect, useMemo, useState, type ComponentProps, type ReactNode } from 'react';
+import { useSegmentStatusByName } from '../../../../components/ui/SegmentBadge';
 import '../../../../components/ui/DataTable.css';
 import '../../../p2p/p2p-master-management/supplier-management/supplier-management.css';
 import './SalesConsignee.css';
 import { createPortal } from 'react-dom';
-import { useNavigate } from 'react-router-dom';
 import { useToast } from '../../../../contexts/ToastContext';
 import { useAuth } from '../../../../contexts/AuthContext';
-import { useTheme } from '../../../../contexts/ThemeContext';
 import BaseTooltip from '../../../../components/ui/Tooltip';
 // Consignee tooltips follow the active app theme (light pill in light mode)
 // instead of the shared component's always-dark default — QA #34.
 const Tooltip = (props: ComponentProps<typeof BaseTooltip>) => <BaseTooltip themed {...props} />;
-import DeleteConfirmModal from '../../../../components/ui/DeleteConfirmModal';
 import { type ConsigneeRow } from './AddConsigneeModal';
 import { type ConsigneeVaultTarget } from './ConsigneeEvidenceVaultModal';
 import { ShimmerTable } from '../../../../components/ui/Shimmer';
-import WorklistPager from '../../../../components/ui/WorklistPager';
 import api from '../../../../api';
 import TableContainer from '../../../../velzon/Components/Common/TableContainerReactTable';
 import { MasterSelect } from '../../../../components/ui/MasterSelect';
@@ -158,10 +154,7 @@ type Scope = 'international' | 'domestic';
 const SIZE = 10;
 
 export default function SalesConsignee() {
-  /* Start the regulatory-badge lookup with the page, not with the rows. The
-     row badges only asked for it once the consignee list had rendered, so the
-     badges trailed the rows by a full round trip (~1.3 s on live, QA #14).
-     Same shared, de-duplicated request the badges use — nothing extra is sent. */
+  /* Start the regulatory-badge lookup with the page, not with the rows (QA #14). */
   useSegmentStatusByName();
   const toast = useToast();
   const { user } = useAuth();
@@ -192,9 +185,8 @@ export default function SalesConsignee() {
   useDismissPopover(!!segOpen, () => setSegOpen(null), { inside: '.smcg-seg-pop', watch: q });
   const [addOpen, setAddOpen] = useState(false);
   const [editing, setEditing] = useState<ConsigneeRow | null>(null);
-  const [rows, setRows] = useState<ConsigneeRow[]>([]);
+  const [rows, setRows] = useState<Row[]>([]);
   const [loading, setLoading] = useState(true);
-  const [delTarget, setDelTarget] = useState<ConsigneeRow | null>(null);
   const [vaultTarget, setVaultTarget] = useState<ConsigneeVaultTarget | null>(null);
   // Consignee whose "Mapped Customers" list popup is open.
   const [mappedTarget, setMappedTarget] = useState<ConsigneeRow | null>(null);
@@ -215,23 +207,27 @@ export default function SalesConsignee() {
     try {
       const r = await api.get('/consignees');
       const data: any[] = Array.isArray(r.data?.data) ? r.data.data : [];
-      setRows(data.map((d: any): ConsigneeRow => ({
-        id:             String(d.id ?? ''),
-        db_id:          typeof d.db_id === 'number' ? d.db_id : undefined,
-        customerId:     String(d.customer_code ?? d.customer_id ?? ''),
-        customer_db_id: typeof d.customer_id === 'number' ? d.customer_id : undefined,
-        customers:      Array.isArray(d.customers) ? d.customers : [],
-        company:        d.company ?? '',
-        segment:        d.segment ?? '',
-        risk:           d.riskLevel ?? '',
-        contact:        d.contact ?? '',
-        email:          d.email ?? '',
-        phone:          d.phone ?? '',
-        country:        d.country ?? '',
-        country_iso:    d.country_iso ?? null,
-        countryDetail:  d.countryDetail ?? d.city ?? '',
-        same_as_customer: !!d.same_as_customer,
-      })));
+      setRows(data.map((d: any) => {
+        const c: ConsigneeRow = {
+          id:             String(d.id ?? ''),
+          db_id:          typeof d.db_id === 'number' ? d.db_id : undefined,
+          customerId:     String(d.customer_code ?? d.customer_id ?? ''),
+          customer_db_id: typeof d.customer_id === 'number' ? d.customer_id : undefined,
+          customers:      Array.isArray(d.customers) ? d.customers : [],
+          company:        d.company ?? '',
+          segment:        d.segment ?? '',
+          risk:           d.riskLevel ?? '',
+          contact:        d.contact ?? '',
+          email:          d.email ?? '',
+          phone:          d.phone ?? '',
+          country:        d.country ?? '',
+          country_iso:    d.country_iso ?? null,
+          countryDetail:  d.countryDetail ?? d.city ?? '',
+          whatsapp:       d.whatsapp ?? null,
+          same_as_customer: !!d.same_as_customer,
+        };
+        return toRow(d, c);
+      }));
     } catch (e: any) {
       toast.error('Failed to load consignees', e?.response?.data?.message ?? 'Please try again.');
       setRows([]);
@@ -244,33 +240,11 @@ export default function SalesConsignee() {
   useEffect(() => {
     if (readCustomerMasterBundle()) return;
     const warm = () => {
-      api.get('/customers/master-bundle')
-        .then(res => writeCustomerMasterBundle(res.data))
-        .catch(() => {  });
+      api.get('/customers/master-bundle').then(res => writeCustomerMasterBundle(res.data)).catch(() => { });
     };
-    const w = window as Window & {
-      requestIdleCallback?: (cb: () => void) => number;
-      cancelIdleCallback?: (h: number) => void;
-    };
-    const handle = w.requestIdleCallback ? w.requestIdleCallback(warm) : window.setTimeout(warm, 800);
-    return () => {
-      if (w.requestIdleCallback) w.cancelIdleCallback?.(handle);
-      else window.clearTimeout(handle);
-    };
-  }, []);
-
-  const handleDelete = async () => {
-    if (!delTarget?.db_id) { setDelTarget(null); return; }
-    setDeleting(true);
-    try {
-      await api.delete(`/consignees/${delTarget.db_id}`);
-      toast.success('Consignee deleted', delTarget.company);
-      setDelTarget(null);
-      fetchRows();
-    } catch (e: any) {
-      toast.error('Delete failed', e?.response?.data?.message ?? 'Please try again.');
-    } finally {
-      setDeleting(false);
+    if ('requestIdleCallback' in window) {
+      const h = window.requestIdleCallback(warm);
+      return () => window.cancelIdleCallback(h);
     }
   };
 
@@ -312,7 +286,6 @@ export default function SalesConsignee() {
   if (!canView) {
     return (
       <div className="smcg-root">
-
         <div className="smcg-cstrip">
           <div className="smcg-cstrip-left">
             <div>
@@ -458,18 +431,16 @@ export default function SalesConsignee() {
   };
 
   return (
-    <div className="smcg-root">
+    <div className="smcg-root cul-page">
 
-      {/* Header strip + "What We Are Doing Here" — the Supplier list's header
-          (.sup-fig .cstrip) and step-card banner, in one .sup-fig, in the page's emerald. */}
       <div className="sup-fig">
-        <div className="cstrip">
+        <div className="cstrip cstrip--teal">
           <span className="cstrip__accent" />
           <span className="cstrip__glow" />
           <span className="cstrip__sheen" />
           <div className="cstrip__left">
             <div className="cstrip__avatar-wrap">
-              <div className="cstrip__avatar"><i className="ri-truck-line" style={{ fontSize: 17, color: '#fff' }} /></div>
+              <div className="cstrip__avatar" style={{ color: '#fff' }}>{sv(P.truck, 17)}</div>
               <span className="cstrip__online-dot" />
             </div>
             <div className="min-w-0">
@@ -485,35 +456,33 @@ export default function SalesConsignee() {
                 onClick={() => { setEditing(null); setAddOpen(true); }}
               >
                 <span className="cstrip__action-btn-sheen" />
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
+                {sv(P.plus, 13, 2.8)}
                 Add Consignee
               </button>
             </div>
           )}
         </div>
-        <div className={`bref-box smcg-bref ${wdhOpen ? '' : 'is-collapsed'}`}>
+        <div className={`bref-box bref-box--teal smcg-bref ${wdhOpen ? '' : 'is-collapsed'}`}>
           <div className="bref-box__header" onClick={() => setWdhOpen(o => !o)} role="button">
-            <div className="bref-box__header-ico"><i className="ri-truck-line" style={{ fontSize: 15 }} /></div>
+            <div className="bref-box__header-ico">{sv(P.truck, 13, 2.4)}</div>
             <div className="bref-box__header-mid">
               <div className="bref-box__header-row">
-                <div className="bref-box__header-label">Consignee</div>
+                <div className="bref-box__header-label">Consignee Management</div>
                 <div className="bref-box__header-sep" />
                 <div className="bref-box__header-title">What We Are Doing Here</div>
               </div>
-              <div className="bref-box__header-sub">4 steps to complete consignee setup.</div>
+              <div className="bref-box__header-sub">Manage consignee master records, link them to customers, verify delivery addresses and compliance, and set shipping preferences to ensure dispatch and delivery readiness.</div>
             </div>
             <div className="bref-box__header-right">
-              <div className="bref-box__toggle">
-                <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round"><polyline points="6 9 12 15 18 9" /></svg>
-              </div>
+              <div className="bref-box__toggle">{sv(P.chev, 10, 2.8)}</div>
             </div>
           </div>
           <div className="bref-box__body">
-            {STEPS.map(s => (
-              <div className="bref-item" key={s.n}>
+            {STEPS.map((s, i) => (
+              <div className="bref-item" key={s.name}>
                 <div className="bref-item__top">
-                  <div className="bref-item__ico"><i className={s.icon} style={{ fontSize: 12 }} /></div>
-                  <span className="bref-item__num">Step {String(s.n).padStart(2, '0')}</span>
+                  <div className="bref-item__ico">{sv(s.ico, 11, 2.4)}</div>
+                  <span className="bref-item__num">Step {String(i + 1).padStart(2, '0')}</span>
                 </div>
                 <div className="bref-item__title">{s.name}</div>
                 <div className="bref-item__desc">{s.desc}</div>
@@ -574,7 +543,7 @@ export default function SalesConsignee() {
 
         <div className="smcg-table-wrap">
           {loading && rows.length === 0 ? (
-            <ShimmerTable rows={pageSize} cols={13} />
+            <ShimmerTable rows={SIZE} cols={11} />
           ) : (
             <TableContainer
               key={q.trim() ? 'search-mode' : 'all-mode'}
@@ -607,6 +576,8 @@ export default function SalesConsignee() {
             </div>
           )}
         </div>
+
+        <PartyPager total={list.length} page={cur} size={SIZE} noun="consignee" onPage={setPage} />
       </div>
 
       {/* Options derive from `rows` (everything loaded), NOT `filtered` —
@@ -661,11 +632,12 @@ export default function SalesConsignee() {
   );
 }
 
-const STEPS: { n: number; name: string; desc: string; tag: string; icon: string }[] = [
-  { n: 1, name: 'Create Consignee',           desc: 'Add consignee company, address, country, and contact details.',                tag: 'Foundation Step',      icon: 'ri-truck-line' },
-  { n: 2, name: 'Customer & Trade Linkage',   desc: 'Map consignee with the correct customer and trade flow.',                       tag: 'Relationship Mapping', icon: 'ri-links-line' },
-  { n: 3, name: 'Compliance & Risk Details',  desc: 'Capture compliance, country risk, and required document details.',              tag: 'Risk & Compliance',    icon: 'ri-shield-check-line' },
-  { n: 4, name: 'Shipment & Export Readiness',desc: 'Prepare consignee for PI, shipment, export, and execution workflows.',          tag: 'Final Execution',      icon: 'ri-ship-line' },
+const STEPS: { name: string; desc: string; ico: ReactNode }[] = [
+  { name: 'Consignee Registration', desc: 'Create consignee profiles and receiving-party details.', ico: P.userPlus },
+  { name: 'Customer Linkage', desc: 'Link each consignee to its customer and sales orders.', ico: P.link },
+  { name: 'Delivery Address Verification', desc: 'Verify delivery locations, ports and contact points.', ico: P.pin },
+  { name: 'Compliance & Documentation', desc: 'Verify consignee KYC, licences and import documents.', ico: P.shieldChk },
+  { name: 'Shipping Readiness', desc: 'Approve consignees for dispatch and delivery.', ico: P.checkCircle },
 ];
 
 const IconTruck = () => (
