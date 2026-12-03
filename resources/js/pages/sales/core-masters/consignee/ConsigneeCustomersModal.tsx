@@ -397,19 +397,19 @@ function LinkCustomers({ consignee, origin, available, loading, onBack, onMapped
 
   const IC_CAT = ic(I.cat, 11), IC_PIN = ic(I.pin, 11), IC_USR = ic(I.user, 11);
   return (
-    <Shell icon={I.link} title="Map Customer" sub={<>Map one or more {origin} customers to {consignee.company}</>}
+    <Shell icon={I.link} title="Link Customers" sub={<>Link one or more {origin} customers to this consignee</>}
       onClose={onBack} z={1095}
       footNote="Fields marked * are required"
       footBtns={<>
         <button type="button" className="cmc-btn cmc-btn--g" onClick={onBack} disabled={busy}>{ic(I.back)} Back</button>
         <button type="button" className="cmc-btn cmc-btn--p" onClick={doMap} disabled={!sel.length || busy}>
-          {ic(I.link, 13)} {busy ? 'Mapping…' : picked.length > 1 ? `Map ${picked.length} Customers` : 'Map Customer'}
+          {ic(I.link, 13)} {busy ? 'Linking…' : picked.length > 1 ? `Link ${picked.length} Customers` : 'Link Customer'}
         </button>
       </>}>
       <div className="cmc-card">
         <div className="cmc-sec">
           <span className="cmc-sec__ico">{ic(USERS)}</span>
-          <div className="cmc-sec__t"><b>SELECT CUSTOMERS</b><small>{loading ? 'Loading customers…' : `${available.length} ${origin} customer${available.length === 1 ? '' : 's'} available · already mapped customers are hidden`}</small></div>
+          <div className="cmc-sec__t"><b>SELECT CUSTOMER</b><small>{loading ? 'Loading customers…' : `${available.length} ${origin} customer${available.length === 1 ? '' : 's'} available · already linked customers are hidden`}</small></div>
         </div>
         <div className={`cmc-f${err ? ' is-err' : ''}`}>
           <label>Customers <i className="cmc-req">*</i></label>
