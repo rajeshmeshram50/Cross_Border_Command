@@ -424,6 +424,10 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
   const [sameAsOwn, setSameAsOwn] = useState<number | null>(null); // the source this consignee already had when opened
   const [consPop, setConsPop] = useState<'linked' | 'same' | null>(null);
   const [sameAsBusy, setSameAsBusy] = useState(false);
+  /* Linked Customers › Link Customer › Add New Customer — the nested customer form; its saved id is linked once. */
+  const [newCustOpen, setNewCustOpen] = useState(false);
+  const [linkReload, setLinkReload] = useState(0);
+  const newCustLinkedRef = useRef<Set<number>>(new Set());
   const linkedIds = primaryCustId ? [primaryCustId, ...extraCustIds.filter(x => x !== primaryCustId)] : [];
   const linkedRows = linkedIds.map(id => linkCusts.find(c => c.db_id === id)).filter((x): x is LinkCust => !!x);
   useEffect(() => {
@@ -450,7 +454,7 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
       .finally(() => { if (!cancelled) setLinkCustsLoading(false); });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, C]);
+  }, [open, C, linkReload]);
   /* Opened from a customer's Map Consignee: that customer is the primary and sets the origin. */
   useEffect(() => {
     if (!open || !C || isEdit || primaryCustId) return;
@@ -2019,7 +2023,22 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
             else setExtraCustIds(prev => prev.filter(x => x !== id));
             toast.info(`${c?.name ?? 'Customer'} unlinked`, 'Saved with the consignee.');
           }}
+          onAddNew={() => setNewCustOpen(true)}
           onClose={() => setConsPop(null)}
+        />
+      )}
+      {C && newCustOpen && (
+        <AddCustomerModal
+          open
+          initialOrigin={origin}
+          onClose={() => setNewCustOpen(false)}
+          onSaved={(id) => {
+            if (!id || newCustLinkedRef.current.has(id)) return;
+            newCustLinkedRef.current.add(id);
+            setExtraCustIds(prev => (id === primaryCustId || prev.includes(id) ? prev : [...prev, id]));
+            setLinkReload(n => n + 1);
+            toast.success('New customer linked to this consignee', 'Saved with the consignee.');
+          }}
         />
       )}
       {C && consPop === 'same' && (
@@ -2541,9 +2560,9 @@ function CustomerPickStep({ origin, options, loading, onBack, onCancel, onContin
 
 const LC_PAGE = 5;const LC_USERS = <><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M23 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" /></>;const LC_BLDG = <><rect x="4" y="2" width="16" height="20" rx="2" /><line x1="9" y1="6" x2="9.01" y2="6" /><line x1="15" y1="6" x2="15.01" y2="6" /><line x1="9" y1="10" x2="9.01" y2="10" /><line x1="15" y1="10" x2="15.01" y2="10" /><line x1="9" y1="14" x2="9.01" y2="14" /><line x1="15" y1="14" x2="15.01" y2="14" /><path d="M10 22v-4h4v4" /></>;
 /* Consignee header › Linked Customers — view, link more (same origin), unlink. Saved with the consignee. */
-function LinkedCustomersPop({ origin, linked, all, sameAsId, consigneeCode, onLink, onUnlink, onClose }: {
+function LinkedCustomersPop({ origin, linked, all, sameAsId, consigneeCode, onLink, onUnlink, onAddNew, onClose }: {
   origin: Origin; linked: LinkCust[]; all: LinkCust[]; sameAsId: number | null; consigneeCode: string;
-  onLink: (ids: number[]) => void; onUnlink: (id: number) => void; onClose: () => void;
+  onLink: (ids: number[]) => void; onUnlink: (id: number) => void; onAddNew: () => void; onClose: () => void;
 }) {
   /* Link Customer → prototype flow: "How do you want to link?" (Add New / Link Existing) → Link Customers picker. */
   const [step, setStep] = useState<'choose' | 'link' | null>(null);
@@ -2560,19 +2579,20 @@ function LinkedCustomersPop({ origin, linked, all, sameAsId, consigneeCode, onLi
   const pg = Math.min(page, pages);
   const slice = rows.slice((pg - 1) * LC_PAGE, pg * LC_PAGE);
   return (
-    <PopShell wide icon={lcIc(LC_I.users, 20)} title="Linked Customers" sub={`Customers linked to this ${word} consignee`} onClose={onClose}
-      note={<>Changes apply to <b className="acm-lc-chipcode">{consigneeCode}</b> · only {word} customers can be linked · saved with the consignee</>}
-      foot={<>
-        <button type="button" className="acm-btn-mini-cancel" onClick={onClose}>Cancel</button>
-        <button type="button" className="acm-btn-save acm-doc-save" onClick={onClose}>{lcIc(LC_I.check, 13)} Save Mapping</button>
-      </>}>
-      <div className="acm-section acm-section-purple acm-pop-sec">
-        <div className="acm-section-head">
-          <div className="acm-section-head-row" style={{ width: '100%' }}>
-            <div className="acm-section-icon">{lcIc(LC_I.users)}</div>
-            <div>
-              <span className="acm-section-title">LINKED CUSTOMERS <span className="acm-count-pill">{linked.length}</span></span>
-              <span className="acm-section-sub">Customers this consignee receives goods for</span>
+    <>
+      {/* Same pop-up as the Consignee list's Linked Customers (prototype cnlLinked). z 10000 = the form layer: it opens after the consignee form (so above it), and the Add New Customer form opens after it (so in front). */}
+      <CmcShell wide z={10000} icon={LC_USERS} title="Linked Customers" sub={`Customers linked to this ${word} consignee`} onClose={onClose}
+        footNote={<>Changes apply to <b className="cmc-chip">{consigneeCode}</b> · only {word} customers can be linked</>}
+        footBtns={<>
+          <button type="button" className="cmc-btn cmc-btn--g" onClick={onClose}>Cancel</button>
+          <button type="button" className="cmc-btn cmc-btn--p" onClick={onClose}>{cic(CI.check)}Save Mapping</button>
+        </>}>
+        <div className="cmc-card">
+          <div className="cmc-sec">
+            <span className="cmc-sec__ico">{cic(LC_USERS)}</span>
+            <div className="cmc-sec__t">
+              <b>LINKED CUSTOMERS <span className="cmc-badge">{linked.length}</span></b>
+              <small>Customers this consignee receives goods for</small>
             </div>
             <div className="cmc-q">
               {cic(CI.search, 14)}
@@ -2697,8 +2717,61 @@ function LinkedCustomersPop({ origin, linked, all, sameAsId, consigneeCode, onLi
             </div>
           )}
         </div>
-      </div>
-    </PopShell>
+      </CmcShell>
+      {listPop && createPortal(
+        <PartyListModal kind={listPop.kind} who="Customer" code={listPop.code} name={listPop.name} domestic={origin === 'domestic'} segs={listPop.segs} contacts={listPop.contacts} onClose={() => setListPop(null)} />,
+        document.body,
+      )}
+      {/* Rendered on document.body so they open above the Linked Customers pop-up (also on body), not behind it. */}
+      {step && createPortal(<>
+      {step === 'choose' && (
+        <PopShell z={10010} icon={lcIc(LC_I.users, 20)} title="Link Customer" sub={<>{consigneeCode} · add a new customer or link existing ones</>} onClose={() => setStep(null)}
+          note="Customers are linked to consignees of the same origin"
+          foot={<>
+            <button type="button" className="acm-btn-mini-cancel" onClick={() => setStep(null)}>{lcIc(LC_I.back, 13)} Back</button>
+            <button type="button" className="acm-btn-save acm-doc-save" onClick={() => {
+              if (choice === 'link') { setStep('link'); return; }
+              setStep(null); onAddNew();
+            }}>Continue {lcIc(LC_I.next, 13)}</button>
+          </>}>
+          <SubSection icon={lcIc(LC_I.users)} title="HOW DO YOU WANT TO LINK?" sub="Choose how the customer for this consignee should be added">
+            <div className="acm-mapc-grid">
+              {([
+                { k: 'new' as const, ico: LC_I.plus, t: 'Add New Customer', tag: 'Create', dis: false,
+                  d: `Create a new ${word} customer — it is linked to this consignee as soon as it is saved.`,
+                  pts: ['Full customer form · stage 1 & 2', 'Linked to this consignee on save', 'Saved to the customer master'] },
+                { k: 'link' as const, ico: LC_I.link, t: 'Link Existing Customers', tag: 'Link', dis: avail.length === 0,
+                  d: `Pick one or more existing ${word} customers and link them to this consignee.`,
+                  pts: ['Multi-select from the customer master', `Only ${word} customers not yet linked`, `${avail.length} customer${avail.length === 1 ? '' : 's'} available`] },
+              ]).map(c => (
+                <button key={c.k} type="button" disabled={c.dis} className={`acm-mapc${choice === c.k ? ' is-on' : ''}${c.dis ? ' is-dis' : ''}`} onClick={() => setChoice(c.k)}>
+                  <span className="acm-mapc__top"><span className="acm-mapc__ico">{lcIc(c.ico, 18)}</span><span className="acm-mapc__tag">{c.tag}</span><span className="acm-mapc__radio"><i /></span></span>
+                  <b>{c.t}</b><small>{c.d}</small>
+                  <span className="acm-mapc__pts">{c.pts.map(p => <span key={p}>{lcIc(LC_I.check, 10, 3)}{p}</span>)}</span>
+                </button>
+              ))}
+            </div>
+          </SubSection>
+        </PopShell>
+      )}
+      {step === 'link' && (
+        <PopShell z={10010} icon={lcIc(LC_I.link, 20)} title="Link Customers" sub={`Link one or more ${word} customers to this consignee`} onClose={() => setStep(null)}
+          foot={<>
+            <button type="button" className="acm-btn-mini-cancel" onClick={() => setStep('choose')}>{lcIc(LC_I.back, 13)} Back</button>
+            <button type="button" className="acm-btn-save acm-doc-save" disabled={!sel.length} onClick={() => { onLink(sel); setSel([]); setStep(null); }}>
+              {lcIc(LC_I.link, 13)} {sel.length > 1 ? `Link ${sel.length} Customers` : 'Link Customer'}
+            </button>
+          </>}>
+          <SubSection icon={lcIc(LC_I.users)} title="SELECT CUSTOMER" sub={`${avail.length} ${word} customer${avail.length === 1 ? '' : 's'} available · already linked customers are hidden`}>
+            <div className="acm-field avm-field">
+              <span className="avm-field-label">Customers<span className="avm-req">*</span></span>
+              <CustomerMultiPick options={avail} value={sel} onChange={setSel} origin={origin} primaryTag={false} />
+            </div>
+          </SubSection>
+        </PopShell>
+      )}
+      </>, document.body)}
+    </>
   );
 }
 
