@@ -714,7 +714,7 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
     }
     const ownerId = savedDbId || rec?.db_id || null;
     if (!ownerId) {
-      toast.error('Save first', 'Save the customer before attaching reference documents.');
+      toast.error('Save first', `Save the ${W.noun} before attaching reference documents.`);
       return;
     }
     const [sub, doc_code] = refKey.split('::');
@@ -1760,7 +1760,7 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
             <div className="acm-kyc-stage acm-s2">
               <KycTabRail tabs={kycTabs} sub={effSub} setSub={(s) => { setKycSub(s); setKycSearch(''); }} />
               {effSub === 'bank'
-                ? <BankDetailsPanel domestic={domesticOrigin} customerName={form.coName || 'this customer'} rows={banks} setRows={setBanks} />
+                ? <BankDetailsPanel domestic={domesticOrigin} customerName={form.coName || `this ${W.noun}`} rows={banks} setRows={setBanks} />
                 : <GstScrutinyPanel rows={gstRows} onAdd={addGstRow} onDelete={deleteGstRow} defaultGstNumber={form.coGstNumber} customerName={form.coName || `this ${W.noun}`} />}
             </div>
           )}
@@ -3940,6 +3940,7 @@ function DocumentSubModal({ sub, masters, customerId, editing, onClose, onSaved,
     onClose: () => void;
     onSaved: (row: any) => void;
     onDocTypeAdded: (opt: MasterOpt) => void }) {
+  const W = usePartyWords();
   const toast = useToast();
   const [d, setD] = useState<NewDoc>(() => editing ? {
     name:       editing.name             ?? '',
@@ -3995,7 +3996,7 @@ function DocumentSubModal({ sub, masters, customerId, editing, onClose, onSaved,
     if (Object.keys(next).length > 0) return;
 
     if (!customerId) {
-      toast.warning('Save customer first', 'Complete Stage 1 before adding KYC documents.');
+      toast.warning(`Save ${W.noun} first`, 'Complete Stage 1 before adding KYC documents.');
       return;
     }
 
@@ -4304,6 +4305,7 @@ function OwnerDDSubModal({ masters, customerId, editing, onClose, onSaved, base 
     editing?: { id: number; owner_name: string; designation?: string | null; official_email?: string | null; phone_number?: string | null; id_proof_path?: string | null; id_proof_url?: string | null; id_proof_name?: string | null; address_proof_path?: string | null; address_proof_url?: string | null; address_proof_name?: string | null; photograph_path?: string | null; photograph_url?: string | null; photograph_name?: string | null } | null;
     onClose: () => void;
     onSaved: (row: any) => void }) {
+  const W = usePartyWords();
   const toast = useToast();
   const [d, setD] = useState<NewOwnerDD>(() => editing ? {
     ownerName:     editing.owner_name      ?? '',
@@ -4344,7 +4346,7 @@ function OwnerDDSubModal({ masters, customerId, editing, onClose, onSaved, base 
     }
 
     if (!customerId) {
-      toast.warning('Save customer first', 'Complete Stage 1 before adding owner KYC.');
+      toast.warning(`Save ${W.noun} first`, 'Complete Stage 1 before adding owner KYC.');
       return;
     }
 
