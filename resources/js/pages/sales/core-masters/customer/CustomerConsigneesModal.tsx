@@ -760,4 +760,6 @@ export const CSS = `
   .cmcc-grid { grid-template-columns: 1fr; }
   .cmc-q { width: 100%; }
 }
+/* Buttons — 40px like every form / pop-up button. */
+:is(.cmc-btn, .cmc-addbtn) { height: 40px !important; min-height: 40px !important; max-height: 40px !important; padding-top: 0 !important; padding-bottom: 0 !important; box-sizing: border-box !important; display: inline-flex !important; align-items: center !important; justify-content: center !important; }
 `;
