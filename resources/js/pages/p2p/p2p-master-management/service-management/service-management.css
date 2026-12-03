@@ -1436,3 +1436,5 @@
 /* Drawer body: 8px padding and 8px between the cards, as in the Product filter (.prd-filter-body). */
 .svfd-bd { padding: 8px; gap: 8px; }
 .svfd-ft { padding: 8px; }
+/* Filter cards (Quick Filters, Classification, …): 8px padding on every side. */
+.svfd-grp { padding: 8px 8px 8px 12px; } /* left: 4px strip + 8px */
