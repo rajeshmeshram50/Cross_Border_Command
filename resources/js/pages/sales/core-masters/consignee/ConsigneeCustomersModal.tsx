@@ -4,7 +4,7 @@ import { useToast } from '../../../../contexts/ToastContext';
 import api from '../../../../api';
 import Tooltip from '../../../../components/ui/Tooltip';
 import { Shell, CSS, ic, I } from '../customer/CustomerConsigneesModal';
-import { FLAG_ICON, flagKind, compliantOf, riskOf, isHighReg, PartyListModal } from '../PartyListKit';
+import { FLAG_ICON, flagKind, compliantOf, riskOf, isHighReg, PartyListModal, dmy, parseDate, dummyCreated, contactsOf, type PartyContact } from '../PartyListKit';
 import AddCustomerModal from '../customer/AddCustomerModal';
 
 /* ══ Consignee › "Mapped Customers" — same pop-up as Customer › "Map Consignee"
@@ -20,6 +20,9 @@ export interface ConsigneeLite {
   company: string;
   country?: string;
   customers?: { id: number }[];
+  /* Set when this consignee copied its profile from a customer ("Same as Customer"). */
+  same_as_customer?: boolean;
+  customer_db_id?: number;
 }
 
 type SegRow = { id?: number; code?: string | null; name: string; regulatory_status?: string | null };
@@ -29,6 +32,8 @@ interface CuRow {
   segments: SegRow[]; segment: string;
   country: string; iso: string; state: string; city: string; pin: string;
   contact: string; phone: string; email: string; wa: boolean;
+  /* eslint-disable-next-line @typescript-eslint/no-explicit-any */
+  raw: any;
 }
 
 const PAGE = 5;
@@ -40,6 +45,7 @@ const toRow = (d: any): CuRow => ({
   segments: Array.isArray(d.segments) ? d.segments : [], segment: d.segment ?? '',
   country: d.country ?? '', iso: d.country_iso ?? '', state: d.state ?? '', city: d.city ?? '', pin: d.pin ?? '',
   contact: d.contact ?? '', phone: d.phone ?? '', email: d.email ?? '', wa: d.whatsapp === 'Yes',
+  raw: d,
 });
 const segsOf = (r: CuRow): SegRow[] => r.segments.length
   ? r.segments
@@ -62,6 +68,7 @@ export default function ConsigneeCustomersModal({ open, consignee, onClose, onCh
   const [linkedIds, setLinkedIds] = useState<number[]>([]);
   const [q, setQ] = useState('');
   const [segPop, setSegPop] = useState<{ code: string; name: string; segs: { name: string; code: string; reg: 'hi' | 'lo' | null }[] } | null>(null);
+  const [conPop, setConPop] = useState<{ code: string; name: string; contacts: PartyContact[] } | null>(null);
   const [page, setPage] = useState(1);
   const [step, setStep] = useState<'list' | 'choose' | 'link'>('list');
   const [choice, setChoice] = useState<'new' | 'link'>('new');
@@ -128,12 +135,14 @@ export default function ConsigneeCustomersModal({ open, consignee, onClose, onCh
   useEffect(() => { setPage(1); }, [ql]);
 
   if (!open || !consignee) return null;
+  // Customer this consignee copied its profile from — tagged "Used for Consignee" (prototype cnu-tag--used).
+  const sourceId = consignee.same_as_customer ? Number(consignee.customer_db_id ?? consignee.customers?.[0]?.id ?? 0) || null : null;
 
   return (
     <>
       {step === 'list' && (
-        <Shell wide icon={I.link} title="Mapped Customers" sub={<>{consignee.company} · {consignee.id} · {origin} consignee</>} onClose={onClose}
-          footNote={<>Changes apply to <b className="cmc-chip">{consignee.id}</b> · only {origin} customers can be mapped</>}
+        <Shell wide icon={USERS} title="Linked Customers" sub={<>{consignee.company} · {consignee.id} · {origin} consignee</>} onClose={onClose}
+          footNote={<>Changes apply to <b className="cmc-chip">{consignee.id}</b> · only {origin} customers can be linked</>}
           footBtns={<>
             <button type="button" className="cmc-btn cmc-btn--g" onClick={onClose}>Cancel</button>
             <button type="button" className="cmc-btn cmc-btn--p" onClick={onClose}>{ic(I.check)}Save Mapping</button>
@@ -142,15 +151,15 @@ export default function ConsigneeCustomersModal({ open, consignee, onClose, onCh
             <div className="cmc-sec">
               <span className="cmc-sec__ico">{ic(USERS)}</span>
               <div className="cmc-sec__t">
-                <b>MAPPED CUSTOMERS <span className="cmc-badge">{rows.length}</span></b>
-                <small>Customers that {consignee.company} receives goods for</small>
+                <b>LINKED CUSTOMERS <span className="cmc-badge">{rows.length}</span></b>
+                <small>Customers this consignee receives goods for</small>
               </div>
               <div className="cmc-q">
                 {ic(I.search, 14)}
                 <input type="text" value={q} onChange={e => setQ(e.target.value)} placeholder="Search customer, code, segment or country..." />
                 {q && <button type="button" className="cmc-q__x" aria-label="Clear search" onClick={() => setQ('')}>{ic(I.x, 12)}</button>}
               </div>
-              <button type="button" className="cmc-addbtn" onClick={() => setStep('choose')} disabled={!consignee.db_id}>{ic(I.plus, 13)}Map Customer</button>
+              <button type="button" className="cmc-addbtn" onClick={() => setStep('choose')} disabled={!consignee.db_id}>{ic(I.plus, 13)}Link Customer</button>
             </div>
             <div className="cmc-tw">
               <table className="cmc-tbl" style={{ minWidth: 1370 }}>
@@ -167,7 +176,7 @@ export default function ConsigneeCustomersModal({ open, consignee, onClose, onCh
                   {loading ? Array.from({ length: 3 }).map((_, i) => (
                     <tr key={`sk${i}`} className="cmc-skel">{Array.from({ length: 9 }).map((__, c) => <td key={c}><span /></td>)}</tr>
                   )) : rows.length === 0 ? (
-                    <tr><td colSpan={9}><div className="cmc-none">No customers mapped to this consignee yet — use <b>Map Customer</b> to map one.</div></td></tr>
+                    <tr><td colSpan={9}><div className="cmc-none">No customers linked to this consignee yet — use <b>Link Customer</b> to link one.</div></td></tr>
                   ) : filtered.length === 0 ? (
                     <tr><td colSpan={9}><div className="cmc-none">No mapped customer matches “{q}”</div></td></tr>
                   ) : slice.map((r, i) => {
@@ -177,7 +186,7 @@ export default function ConsigneeCustomersModal({ open, consignee, onClose, onCh
                     return (
                       <tr key={r.db_id || r.id}>
                         <td><span className="cmc-sr">{(pg - 1) * PAGE + i + 1}</span></td>
-                        <td><span className="cmc-idpill">{r.id}</span></td>
+                        <td><span className="cmc-idcell"><span className="cmc-idpill">{r.id}</span><span className="cmc-iddate">{dmy(parseDate(r.raw?.created_at ?? r.raw?.createdAt) ?? dummyCreated(r.id))}</span></span></td>
                         <td className="is-l">
                           <div className="cmc-name">
                             <span className="cmc-name__ico">{ic(BLDG, 15)}</span>
@@ -185,6 +194,7 @@ export default function ConsigneeCustomersModal({ open, consignee, onClose, onCh
                               <b title={r.company}>{r.company || '—'}</b>
                               {r.type && <span className="cmc-type"><i />{r.type}</span>}
                               {(r.state || r.country) && <span className="cmc-name__loc">{ic(I.pin, 11)}{[r.state, r.country].filter(Boolean).join(', ')}</span>}
+                              {r.db_id === sourceId && <span className="cmc-used" title={`Used as the source profile for ${consignee.id} ${consignee.company}`}>{ic(I.copy, 10)}Used for Consignee – {consignee.id}</span>}
                             </div>
                           </div>
                         </td>
@@ -223,7 +233,11 @@ export default function ConsigneeCustomersModal({ open, consignee, onClose, onCh
                         </td>
                         <td className="is-l">
                           <div className="cmc-contact">
-                            <b>{r.contact || '—'}</b>
+                            <b><span className="cmc-contact__n" title={r.contact}>{r.contact || "—"}</span>{(() => { const cs = contactsOf(r.raw); const extra = cs.length - 1; return extra > 0 && (
+                              <Tooltip label={`View all ${cs.length} contacts`}>
+                                <button type="button" className="cul-contact-more" onClick={() => setConPop({ code: r.id, name: r.company, contacts: cs })}>+{extra}</button>
+                              </Tooltip>
+                            ); })()}</b>
                             {r.phone && <span className={r.wa ? 'is-wa' : ''}>{ic(I.phone, 11)}{r.phone}</span>}
                             {r.email && <span>{ic(I.mail, 11)}<a href={`mailto:${r.email}`} title={r.email}>{r.email}</a></span>}
                           </div>
@@ -262,7 +276,7 @@ export default function ConsigneeCustomersModal({ open, consignee, onClose, onCh
       )}
 
       {step === 'choose' && (
-        <Shell icon={I.link} title="Map Customer" sub={<>{consignee.company} · {consignee.id} · add a new customer or link existing ones</>}
+        <Shell icon={I.link} title="Link Customer" sub={<>{consignee.company} · {consignee.id} · add a new customer or link existing ones</>}
           onClose={() => setStep('list')} z={1095}
           footNote="Customers are mapped to consignees of the same origin"
           footBtns={<>
@@ -313,6 +327,7 @@ export default function ConsigneeCustomersModal({ open, consignee, onClose, onCh
           onMapped={ids => { setLinkedIds(ids); setStep('list'); onChanged?.(); }}
         />
       )}
+      {conPop && createPortal(<PartyListModal kind="contact" who="Customer" code={conPop.code} name={conPop.name} domestic={!intl} segs={[]} contacts={conPop.contacts} onClose={() => setConPop(null)} />, document.body)}
       {segPop && createPortal(        <PartyListModal kind="seg" who="Customer" code={segPop.code} name={segPop.name} domestic={!intl}          segs={segPop.segs} contacts={[]} onClose={() => setSegPop(null)} />,        document.body,      )}
     </>
   );
