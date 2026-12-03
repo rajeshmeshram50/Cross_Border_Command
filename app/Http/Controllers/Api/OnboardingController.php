@@ -293,7 +293,7 @@ class OnboardingController extends Controller
             return;
         }
 
-        $moduleId = Module::where('slug', 'hr.onboarding')->value('id');
+        $moduleId = Module::idForSlug('hr.onboarding');
         if ($moduleId && Permission::where('user_id', $user->id)
             ->where('module_id', $moduleId)
             ->where('can_add', true)
