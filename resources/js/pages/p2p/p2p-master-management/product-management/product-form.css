@@ -1285,7 +1285,8 @@
   transition: background .15s, border-color .15s, box-shadow .15s;
 }
 
-.apm-dropzone:not(.has-imgs):hover {
+/* Same hover on every upload box - the empty ones, the uploaded file and the images box. */
+.apm-dropzone:hover {
   background: #ecfeff;
   border-color: #22d3ee;
   box-shadow: 0 0 0 4px rgba(34, 211, 238, .12);
@@ -2358,6 +2359,7 @@ body.apm-map-gate-open .supch-ov {
 [data-bs-theme="dark"] .apm-step-icon {
   background: #123845;
   color: #8fb1bf;
+  border-color: rgba(34, 211, 238, .22); /* soft teal, not the light-mode near-white border */
 }
 
 [data-bs-theme="dark"] .apm-step-num-badge {
@@ -2610,7 +2612,7 @@ body.apm-map-gate-open .supch-ov {
   color: #67e8f9;
 }
 
-[data-bs-theme="dark"] .apm-dropzone:not(.has-imgs):hover {
+[data-bs-theme="dark"] .apm-dropzone:hover {
   background: rgba(34, 211, 238, .1);
   border-color: #22d3ee;
 }

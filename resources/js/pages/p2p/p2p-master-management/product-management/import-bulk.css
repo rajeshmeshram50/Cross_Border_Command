@@ -675,3 +675,10 @@
 [data-bs-theme="dark"] .ibp-itbl td.ibp-note { color: #cbd5e1; }
 
 /* example-row dropdown */
+
+/* Error report button: small spinner in the icon's place while the report is prepared; a busy or
+   locked button cannot be clicked. */
+.ibp-spin.ibp-spin--sm { width: 13px; height: 13px; border-width: 2px; border-color: rgba(8, 145, 178, .3); border-top-color: #0891b2; }
+.ibp-drop.is-bad .ibp-errdl .ibp-spin--sm { border-color: rgba(220, 38, 38, .3); border-top-color: #dc2626; }
+.ibp-errdl:disabled { cursor: not-allowed; opacity: .7; transform: none; }
+.ibp-errdl[aria-busy="true"] { cursor: progress; opacity: 1; }

@@ -26,7 +26,7 @@ const CHECK = '<polyline points="20 6 9 17 4 12"/>';
 // drawn asterisk: a typed "*" sits high in the line, this one is dead-centre
 const STAR = '<line x1="12" y1="3" x2="12" y2="21"/><line x1="4.2" y1="7.5" x2="19.8" y2="16.5"/><line x1="19.8" y1="7.5" x2="4.2" y2="16.5"/>';
 
-/* Review table: the same columns as the template preview (minus Inventory Details), with values read
+/* Review table: the same columns as the template preview (all of them), with values read
    from the uploaded file in the browser - the dry run only returns row number + name. Validation stays
    on the server. Columns are matched by their header text, so the column order in the file does not matter. */
 type SheetRow = Record<string, string>; // keyed by COLS[].k
@@ -82,9 +82,9 @@ const SEC_ICO: Record<Section, string> = {
   Inventory: '<rect x="3" y="4" width="18" height="18" rx="2"/><line x1="3" y1="10" x2="21" y2="10"/>',
   Sales: '<line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>',
 };
-/* Review table: every template column except Inventory Details (as Suraj set it), px width per column
-   wide enough for its data and its header; how each value is shown. */
-const REVIEW_COLS = COLS.filter(c => c.s !== 'Inventory');
+/* Review table: every template column, Inventory Details included (Expires After, Best Before, Scrap
+   Alert, Send Alert), px width per column wide enough for its data and its header; how each value is shown. */
+const REVIEW_COLS = COLS;
 const colPx = (c: Col) => Math.max(110, Math.round(c.w * 7), Math.round(c.h.length * 7.6 + (c.req ? 12 : 0) + 30));
 const REVIEW_WIDTH = 64 + REVIEW_COLS.reduce((t, c) => t + colPx(c), 0) + 320;
 const TEXT_COLS = new Set(['name', 'generic', 'desc', 'make', 'confidential']);
@@ -108,6 +108,7 @@ function reviewCell(k: string, val: string | null | undefined, v: SheetRow) {
       ? <span className="ibp-tag ibp-tag--c" title={v.tmin || v.tmax ? `${v.tmin ?? ''}…${v.tmax ?? ''} °C` : undefined}>Yes</span>
       : <span className="ibp-tag">No</span>;
     case 'tmin': case 'tmax': return `${s} °C`;
+    case 'exp': case 'best': case 'remove': case 'alert': return `${s} days`;
     case 'price': return `₹ ${s}`;
     case 'gst': return `${s.replace('%', '').trim()}%`;
     case 'hsn': return s;
@@ -247,6 +248,7 @@ export default function ImportBulkProducts({ onClose, onImported }: Props) {
   const toast = useToast();
   const [downloaded, setDownloaded] = useState(false);
   const [downloading, setDownloading] = useState(false);
+  const [reporting, setReporting] = useState(false);   // building + saving the error report
   const [file, setFile] = useState<File | null>(null);
   const [fileErr, setFileErr] = useState('');
   const [phase, setPhase] = useState<'idle' | 'checking' | 'checked' | 'importing'>('idle');
@@ -279,10 +281,10 @@ export default function ImportBulkProducts({ onClose, onImported }: Props) {
     const { documentElement: html, body } = document;
     const prev = [html.style.overflow, body.style.overflow];
     html.style.overflow = 'hidden'; body.style.overflow = 'hidden';
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && phase !== 'importing') onClose(); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && phase !== 'importing' && !downloading && !reporting) onClose(); };
     window.addEventListener('keydown', onKey);
     return () => { html.style.overflow = prev[0]; body.style.overflow = prev[1]; window.removeEventListener('keydown', onKey); };
-  }, [onClose, phase]);
+  }, [onClose, phase, downloading, reporting]);
 
   /** Dry run: the server checks every row with the Add Product rules; nothing is saved. */
   const check = async (f: File) => {
@@ -315,11 +317,24 @@ export default function ImportBulkProducts({ onClose, onImported }: Props) {
   const clear = () => { reqRef.current++; setFile(null); setFileErr(''); setResult(null); setSheetRows({}); setPhase('idle'); };
   const onDrop = (e: DragEvent<HTMLDivElement>) => { e.preventDefault(); setOver(false); pick(e.dataTransfer.files); };
 
-  const errorReport = () => {
-    if (!result) return;
-    const q = (v: unknown) => { const s = String(v ?? ''); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
-    const lines = ['Row,Product Name,Errors', ...result.errors.map(r => [r.row, r.name ?? '', r.messages.join('; ')].map(q).join(','))];
-    saveBlob(new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv' }), 'Product_Import_Errors.csv');
+  // Error report: the button shows a spinner while the file is prepared and saved, and every other
+  // action in the popup waits until it is done (no double clicks, no closing half way).
+  const errorReport = async () => {
+    if (!result || reporting) return;
+    setReporting(true);
+    const started = Date.now();
+    try {
+      await new Promise(r => setTimeout(r, 0)); // let the spinner paint before the work starts
+      const q = (v: unknown) => { const s = String(v ?? ''); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+      const lines = ['Row,Product Name,Errors', ...result.errors.map(r => [r.row, r.name ?? '', r.messages.join('; ')].map(q).join(','))];
+      saveBlob(new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv' }), 'Product_Import_Errors.csv');
+    } catch {
+      toast.error('Error report not downloaded', 'Please try again.');
+    } finally {
+      const left = 500 - (Date.now() - started); // keep the spinner visible briefly so the click is seen
+      if (left > 0) await new Promise(r => setTimeout(r, left));
+      setReporting(false);
+    }
   };
 
   /** Import: the valid rows are saved (rows with errors skipped and reported). */
@@ -364,6 +379,8 @@ export default function ImportBulkProducts({ onClose, onImported }: Props) {
     : result ? `${plural(result.summary.total, 'product row')} read`
     : '';
   const busy = phase === 'checking' || phase === 'importing';
+  // Something is running (template download, error report, import): every other action waits.
+  const locked = downloading || reporting || phase === 'importing';
 
   return createPortal(
     <div className="ibp-ov">
@@ -374,7 +391,7 @@ export default function ImportBulkProducts({ onClose, onImported }: Props) {
             <div className="ibp-hd__t" id="ibp-title">Import Bulk Products</div>
             <div className="ibp-hd__s">Create many products at once from the Excel template — imported products start as Zero Supplier (Inactive) until suppliers are mapped.</div>
           </div>
-          <button type="button" className="ibp-hd__x" onClick={onClose} disabled={phase === 'importing'} aria-label="Close"><Svg d={X} size={15} /></button>
+          <button type="button" className="ibp-hd__x" onClick={onClose} disabled={locked} aria-label="Close"><Svg d={X} size={15} /></button>
         </div>
 
         <div className="ibp-bd">
@@ -387,7 +404,7 @@ export default function ImportBulkProducts({ onClose, onImported }: Props) {
                 <small>Download the template, fill one product per row following the columns below, then upload it in Step 2</small>
               </div>
               <span className={`ibp-st ${downloaded ? 'ibp-st--ok' : 'ibp-st--cur'}`}><i />{downloaded ? 'Downloaded' : 'Start here'}</span>
-              <button type="button" className="ibp-tpl" onClick={download} disabled={downloading} aria-busy={downloading}>
+              <button type="button" className="ibp-tpl" onClick={download} disabled={locked} aria-busy={downloading}>
                 <Svg d={DL} />{downloading ? 'Downloading…' : 'Download Template'}
               </button>
             </div>
@@ -421,11 +438,13 @@ export default function ImportBulkProducts({ onClose, onImported }: Props) {
                       {invalid > 0 && <small>fix them in the file and upload again, or import the valid rows now.</small>}
                     </span>
                     {invalid > 0 && (
-                      <button type="button" className="ibp-errdl" onClick={errorReport}><Svg d={DL} size={13} />Download Error Report</button>
+                      <button type="button" className="ibp-errdl" onClick={errorReport} disabled={locked} aria-busy={reporting}>
+                        {reporting ? <span className="ibp-spin ibp-spin--sm" /> : <Svg d={DL} size={13} />}{reporting ? 'Preparing report…' : 'Download Error Report'}
+                      </button>
                     )}
                   </div>
                 )}
-                <button type="button" className="ibp-rm" title="Remove file" aria-label="Remove file" onClick={clear} disabled={phase === 'importing'}><Svg d={X} /></button>
+                <button type="button" className="ibp-rm" title="Remove file" aria-label="Remove file" onClick={clear} disabled={locked}><Svg d={X} /></button>
               </div>
             ) : (
               <div className={`ibp-drop${over ? ' is-over' : ''}`} role="button" tabIndex={0}
@@ -439,7 +458,7 @@ export default function ImportBulkProducts({ onClose, onImported }: Props) {
             )}
 
             {result && rows.length > 0 && (
-              /* Review table with the template's columns (minus Inventory Details) on one header row, as
+              /* Review table with all the template's columns on one header row, as
                  Suraj set it; every column (Sr. No and Status too) scrolls sideways together; long values
                  open in full on click. */
               <div className="ibp-tw ibp-tw--wide">
@@ -490,8 +509,8 @@ export default function ImportBulkProducts({ onClose, onImported }: Props) {
         <div className="ibp-ft">
           <span className="ibp-ft__note"><Svg d={INFO} size={13} />Columns marked <b className="ibp-chip" aria-label="star"><Svg d={STAR} size={10} w={2.6} /></b> are required</span>
           <div className="ibp-ft__b">
-            <button type="button" className="ibp-btn ibp-btn--g" onClick={onClose} disabled={phase === 'importing'}>Cancel</button>
-            <button type="button" className="ibp-btn ibp-btn--p" disabled={!valid || busy || !!fileErr} onClick={importNow} aria-busy={phase === 'importing'}>
+            <button type="button" className="ibp-btn ibp-btn--g" onClick={onClose} disabled={locked}>Cancel</button>
+            <button type="button" className="ibp-btn ibp-btn--p" disabled={!valid || busy || locked || !!fileErr} onClick={importNow} aria-busy={phase === 'importing'}>
               <Svg d={UP} /><span>{phase === 'importing' ? 'Importing…' : valid ? `Import ${plural(valid, 'Product')}` : 'Import Products'}</span>
             </button>
           </div>

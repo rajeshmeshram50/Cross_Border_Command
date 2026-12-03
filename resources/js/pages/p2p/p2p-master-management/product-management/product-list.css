@@ -51,7 +51,24 @@
 
 /* The panel is as tall as its rows: the pager sits right under the last row / card (not pinned
    to the bottom of the screen) and the page scrolls when the rows are taller than the screen. */
-.prd-panel > .prd-tbl-wrap { overflow-y: auto; scrollbar-width: thin; scrollbar-color: #a9d9e6 transparent; }
+.prd-panel > .prd-tbl-wrap { overflow-y: auto; }
+/* Table scrollbar drawn by us: a thin soft light-teal bar (as light as the page scrollbar), only a touch deeper on hover / drag and
+   no arrow buttons. scrollbar-width / -color are reset because app.css sets them on every element,
+   which makes Chrome ignore ::-webkit-scrollbar; Firefox keeps a thin teal one. */
+.prd-panel > .prd-tbl-wrap, [data-bs-theme="dark"] .prd-panel > .prd-tbl-wrap { scrollbar-width: auto; scrollbar-color: auto; }
+.prd-tbl-wrap::-webkit-scrollbar { width: 5px; height: 5px; }
+.prd-tbl-wrap::-webkit-scrollbar-track { background: transparent; }
+.prd-tbl-wrap::-webkit-scrollbar-thumb { background: #bfe6ef; border-radius: 99px; }
+.prd-tbl-wrap::-webkit-scrollbar-thumb:hover,
+.prd-tbl-wrap::-webkit-scrollbar-thumb:active { background: #a9dce8; } /* only a touch deeper */
+.prd-tbl-wrap::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+.prd-tbl-wrap::-webkit-scrollbar-corner { background: transparent; }
+[data-bs-theme="dark"] .prd-tbl-wrap::-webkit-scrollbar-thumb { background: rgba(34, 211, 238, .3); }
+[data-bs-theme="dark"] .prd-tbl-wrap::-webkit-scrollbar-thumb:hover,
+[data-bs-theme="dark"] .prd-tbl-wrap::-webkit-scrollbar-thumb:active { background: rgba(34, 211, 238, .38); }
+@supports not selector(::-webkit-scrollbar) {
+  .prd-panel > .prd-tbl-wrap { scrollbar-width: thin; scrollbar-color: #bfe6ef transparent; }
+}
 .prd-tbl thead th { position: sticky; top: 0; z-index: 2; }
 
 .prd-panel .prd-grid {
