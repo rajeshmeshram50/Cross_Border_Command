@@ -32,58 +32,56 @@ const CustomerConsigneesModal = lazyPage(() => import('./CustomerConsigneesModal
 const CustomerEvidenceVaultModal = lazyPage(() => import('./CustomerEvidenceVaultModal'));
 const ImportBulkCustomers = lazyPage(() => import('./ImportBulkCustomers'));
 
-function TypePill({ value, style }: { value: string; style: React.CSSProperties }) {
-  const ref = useRef<HTMLSpanElement>(null);
-  const clipped = useIsClipped(ref, value);
-  const pill = <span ref={ref} className="smc-type-pill" style={style}>{value}</span>;
-  return clipped ? <Tooltip label={value}>{pill}</Tooltip> : pill;
-}
+/* ══ Customer list — port of the Kryptone_V2 prototype (customerListView):
+   International / Domestic scope tabs, Filters drawer + search with a match
+   chip, an 11-column stacked-cell table and a 10-a-page pager. Data comes
+   from GET /customers as it is today (no backend changes): fields the API does
+   not return yet (created date, compliant status) use what is available. */
 
 type Customer = {
   id: string; db_id?: number;
   company: string; type: string; segment: string;
   /** Each segment with its own Reg status — two may share a name. */
   segments?: { id: number; code?: string | null; name: string; regulatory_status?: string | null }[];
-  country: string; country_iso?: string | null; contact: string; phone: string; email: string;
-  whatsapp: 'Yes' | 'No'; consignees: number;
-  riskLevel?: string | null; city?: string | null;
-  recurring?: boolean;
-  hasSameAsCustomerConsignees?: boolean;
-  sameAsCustomerConsigneeCount?: number;
-};
-const TYPE_COLORS: Record<string, { bg: string; color: string; border: string }> = {
-  'Retailer':     { bg:'rgba(59,130,246,0.14)',  color:'#2563eb', border:'rgba(59,130,246,0.38)' },
-  'Exporter':     { bg:'rgba(34,197,94,0.14)',   color:'#16a34a', border:'rgba(34,197,94,0.38)' },
-  'Reseller':     { bg:'rgba(239,68,68,0.14)',   color:'#dc2626', border:'rgba(239,68,68,0.38)' },
-  'Wholesaler':   { bg:'rgba(245,158,11,0.16)',  color:'#d97706', border:'rgba(245,158,11,0.40)' },
-  'Manufacturer': { bg:'rgba(124,58,237,0.16)',  color:'#7c3aed', border:'rgba(124,58,237,0.40)' },
-  'Trader':       { bg:'rgba(6,182,212,0.16)',   color:'#0891b2', border:'rgba(6,182,212,0.40)' },
-  'Distributor':  { bg:'rgba(219,39,119,0.16)',  color:'#db2777', border:'rgba(219,39,119,0.40)' },
-  'Importer':     { bg:'rgba(13,148,136,0.16)',  color:'#0d9488', border:'rgba(13,148,136,0.40)' },
+  classification?: string | null; riskLevel?: string | null;
+  country: string | null; country_iso?: string | null; state?: string | null; stateCode?: string | null; pin?: string | null; city?: string | null;
+  contact: string | null; cpDesig?: string | null; phone: string | null; email: string | null;
+  whatsapp: 'Yes' | 'No' | null; consignees: number;
+  locations?: Address[];
+  created_at?: string | null; createdAt?: string | null;
 };
 
-/** 12 entries per page; the table card is sized to fit exactly 12 rows. */
-const TABLE_ROWS = 12;
-const ROWS_PER_PAGE = TABLE_ROWS;
-const titleCase = (s: string): string => {
-  if (!s) return s;
-  if (s === s.toUpperCase() && /[A-Z]/.test(s)) return s;
-  const idx = s.search(/[a-zA-Z]/);
-  if (idx === -1) return s;
-  return s.slice(0, idx) + s[idx].toUpperCase() + s.slice(idx + 1);
+type Scope = 'international' | 'domestic';
+const SIZE = 10;
+
+/* ── Row view model ── */
+type Row = {
+  c: Customer;
+  code: string; name: string; category: string; flag: string; risk: string;
+  intl: boolean; state: string; country: string; iso: string; gst: string; zip: string;
+  contact: string; phone: string; email: string; wa: boolean; contacts: PartyContact[];
+  segs: { name: string; code: string; reg: 'hi' | 'lo' | null }[];
+  compliant: 'Compliant' | 'Non Compliant';
+  created: Date | null; consignees: number;
 };
-
-const TruncatedCell = ({ value, className, max = 60, caseSensitive = false, maxWidth = '100%' }: { value?: string | null; className?: string; max?: number; caseSensitive?: boolean; maxWidth?: number | string }) => {
-  const ref = useRef<HTMLSpanElement>(null);
-
-  const raw = (value ?? '').trim();
-  const v = raw ? (caseSensitive ? raw : titleCase(raw)) : '';
-  const clipped = useIsClipped(ref, v);
-  if (!raw) return <span className="text-muted">—</span>;
-  const jsTrunc = v.length > max;
-  const display = jsTrunc ? v.slice(0, max) + '…' : v;
-  const inner = <span ref={ref} className={className} style={{ maxWidth, display: 'inline-block', overflow: 'hidden', textOverflow: 'ellipsis', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>{display}</span>;
-  return (jsTrunc || clipped) ? <Tooltip label={v}>{inner}</Tooltip> : inner;
+const toRow = (c: Customer): Row => {
+  const flag = (c.classification ?? '').trim();
+  const risk = riskOf(c.riskLevel);
+  const segs = c.segments?.length
+    ? c.segments.map(s => ({ name: s.name, code: s.code ?? '', reg: s.regulatory_status ? (isHighReg(s.regulatory_status) ? 'hi' as const : 'lo' as const) : null }))
+    : String(c.segment ?? '').split(',').map(s => s.trim()).filter(Boolean).map(name => ({ name, code: '', reg: null }));
+  const contacts = contactsOf(c);
+  return {
+    c,
+    code: c.id, name: c.company || '—', category: c.type ?? '', flag, risk,
+    intl: !isDomesticParty(c), state: c.state ?? '', country: c.country ?? '', iso: c.country_iso ?? '',
+    gst: c.stateCode ?? '', zip: c.pin ?? '',
+    contact: c.contact ?? '', phone: c.phone ?? '', email: c.email ?? '', wa: c.whatsapp === 'Yes', contacts,
+    segs,
+    compliant: compliantOf(flag, risk),
+    created: parseDate(c.created_at ?? c.createdAt) ?? dummyCreated(c.id),
+    consignees: Number(c.consignees ?? 0),
+  };
 };
 
 function useDebouncedValue<T>(value: T, ms = 300): T {
@@ -136,7 +134,9 @@ export default function SalesCustomers() {
   useDismissPopover(!!segOpen, () => setSegOpen(null), { inside: '.smc-seg-pop', watch: tab });
   const [addOpen, setAddOpen] = useState(false);
   const [editing, setEditing] = useState<EditCustomer | null>(null);
-
+  /* Add Customer: Domestic / International picker first (instant, its own small module), then the form. */
+  const [originOpen, setOriginOpen] = useState(false);
+  const [addOrigin, setAddOrigin] = useState<CustomerOrigin | null>(null);
   const [mapTarget, setMapTarget] = useState<CustomerLite | null>(null);
   const [vaultTarget, setVaultTarget] = useState<CustomerVaultTarget | null>(null);
   const [pendingEdit, setPendingEdit] = useState<Customer | null>(null);
@@ -319,145 +319,10 @@ export default function SalesCustomers() {
       </Tooltip>
     );
   };
-
-  const columns = useMemo<any[]>(() => [
-    {
-      header: 'Sr No',
-      id: '__sr',
-      accessorFn: (_row: any, i: number) => i + 1,
-      meta: { align: 'center' },
-      cell: (info: any) => <span className="dt-serial">{info.row.index + 1}</span>,
-      enableSorting: false,
-    },
-    {
-      header: 'Customer ID',
-      accessorKey: 'id',
-      meta: { align: 'center' },
-      cell: (info: any) => <span className="dt-id-chip">{info.getValue()}</span>,
-    },
-    {
-      header: 'Company Name',
-      accessorKey: 'company',
-      cell: (info: any) => <TruncatedCell value={info.getValue()} className="smc-company" />,
-    },
-    {
-      header: 'Cust Category',
-      accessorKey: 'type',
-      meta: { align: 'start' },
-      cell: (info: any) => {
-        const v = info.getValue() as string | null;
-        if (!v) return <span className="text-muted">—</span>;
-        const t = TYPE_COLORS[v] || { bg: 'rgba(124,58,237,0.14)', color: '#7c3aed', border: 'rgba(124,58,237,0.40)' };
-        return <TypePill value={v} style={{ background: t.bg, color: t.color, borderColor: t.border }} />;
-      },
-    },
-    {
-
-      header: 'Customer Type',
-      id: 'tradeType',
-      accessorFn: (row: Customer) => (isDomesticParty(row) ? 'Domestic' : 'International'),
-      meta: { align: 'start' },
-      cell: (info: any) => {
-        const domestic = info.getValue() === 'Domestic';
-        return (
-          <span className={`smc-trade-pill ${domestic ? 'is-domestic' : 'is-intl'}`}>
-            {info.getValue()}
-          </span>
-        );
-      },
-    },
-    {
-      header: 'Segment',
-      accessorKey: 'segment',
-      meta: { align: 'start' },
-      cell: (info: any) => {
-        const row = info.row.original as Customer;
-        const segList: { name: string; status?: string | null }[] = row.segments?.length
-          ? row.segments.map(s => ({ name: s.name, status: s.regulatory_status ?? null }))
-          : String(info.getValue() ?? '').split(',').map((s: string) => s.trim()).filter(Boolean).map((name: string) => ({ name }));
-        if (segList.length === 0) return <span className="text-muted">—</span>;
-        const extra = segList.length - 1;
-        const rowId = row.id;
-        return (
-          <span className="d-inline-flex align-items-center" style={{ gap: 4, maxWidth: '100%', minWidth: 0 }}>
-            {/* Pill truncates via CSS (.smc-seg); SegChip hangs the hover
-                reveal on it when the name is really cut (QA #39 / #43). */}
-            <SegChip name={segList[0].name} status={segList[0].status} />
-            {extra > 0 && (
-              <Tooltip label={`View ${extra} more`}>
-                <button
-                  type="button"
-                  className="smc-seg-more"
-                  onClick={e => { const b = e.currentTarget.getBoundingClientRect(); setSegOpen(prev => prev?.id === rowId ? null : { id: rowId, items: segList, x: b.left, y: b.bottom + 4 }); }}
-                >+{extra}</button>
-              </Tooltip>
-            )}
-          </span>
-        );
-      },
-    },
-    { header: 'Country',        accessorKey: 'country', meta: { align: 'center' }, cell: (i: any) => {
-        // Show the short ISO code (aligned, compact) with the full name on
-        // hover; fall back to the raw name when the master has no match (QA #20).
-        const name = i.getValue() as string | null;
-        const iso  = (i.row.original as Customer).country_iso;
-        if (iso) return <span className="smc-country" title={name || undefined}>{iso}</span>;
-        return <TruncatedCell value={name} className="smc-country" max={16} />;
-      } },
-    { header: 'Contact Person', accessorKey: 'contact', cell: (i: any) => <TruncatedCell value={i.getValue()} className="smc-contact" max={16} /> },
-    { header: 'Contact No',     accessorKey: 'phone',   meta: { align: 'start' }, cell: (i: any) => <span className="smc-mono">{i.getValue() || '—'}</span> },
-    { header: 'Email',          accessorKey: 'email',   cell: (i: any) => <TruncatedCell value={i.getValue()} className="smc-email" caseSensitive /> },
-    {
-      header: () => <div className="text-center">WhatsApp</div>,
-      accessorKey: 'whatsapp',
-      meta: { align: 'center' },
-      cell: (info: any) => info.getValue() === 'Yes'
-        ? <span className="smc-wa yes">Yes</span>
-        : <span className="smc-wa no">No</span>,
-    },
-    {
-      header: () => <div className="text-center">Consignees</div>,
-      accessorKey: 'consignees',
-      meta: { align: 'center' },
-      cell: (info: any) => <span className="smc-cons">{Number(info.getValue() ?? 0)}</span>,
-    },
-    {
-      header: () => <div className="text-center">Actions</div>,
-      id: '__actions',
-      meta: { align: 'center' },
-      enableSorting: false,
-      cell: (info: any) => {
-        const c = info.row.original as Customer;
-        return (
-          <div className="d-inline-flex align-items-center gap-2 justify-content-center">
-            {canEdit && <ActionBtn title="Edit Customer"           icon="edit-svg"           color="primary" onClick={() => {
-              if ((c.consignees ?? 0) > 0) {
-                setPendingEdit(c);
-              } else {
-                setEditing(c);
-                setAddOpen(true);
-              }
-            }} />}
-                       <ActionBtn title="Map Consignee"            icon="ri-team-line"       color="success" onClick={() => {
-                         if (!c.db_id) { toast.info('Save customer first', 'Map Consignee needs a saved customer record.'); return; }
-                         setMapTarget({ id: c.id, db_id: c.db_id, company: c.company, country: c.country });
-                       }} />
-                       <ActionBtn title="Customer Evidence Vault"  icon="ri-file-shield-line" color="info"   onClick={() => setVaultTarget({
-                         id: c.id,
-                         db_id: c.db_id,
-                         company: c.company,
-                         type: c.type,
-                         segment: c.segment,
-                         country: c.country,
-                         contact: c.contact,
-                         contactCity: c.city ?? undefined,
-                         risk: c.riskLevel ?? undefined,
-                       })} />
-          </div>
-        );
-      },
-    },
-  ], [canEdit]);
+  const openVault = (c: Customer) => setVaultTarget({
+    id: c.id, db_id: c.db_id, company: c.company, type: c.type ?? '', segment: c.segment ?? '',
+    country: c.country ?? '', contact: c.contact ?? '', contactCity: c.city ?? undefined, risk: c.riskLevel ?? undefined,
+  });
 
   if (!canView) {
     return (
@@ -474,6 +339,117 @@ export default function SalesCustomers() {
       </div>
     );
   }
+
+  const renderRow = (r: Row, i: number) => {
+    const fk = r.flag ? flagKind(r.flag) : null;
+    const rk = r.risk === 'High' ? 'is-high' : r.risk === 'Medium' ? 'is-med' : 'is-low';
+    const extra = Math.max(0, r.contacts.length - 1);
+    const seg = r.segs[0];
+    return (
+      <tr key={r.code + i}>
+        <td><span className="cul-sr">{st + i + 1}</span></td>
+        <td>
+          <div className="cul-idcell">
+            <span className="cul-idpill">{r.code}</span>
+            <Tooltip label="Customer created on"><span className="cul-iddate">{dmy(r.created ?? dummyCreated(r.code))}</span></Tooltip>
+          </div>
+        </td>
+        <td>
+          <div className="cul-namecell">
+            <span className="cul-namecell__ico">{sv(P.bldg, 15)}</span>
+            <div className="cul-namecell__t">
+              <Clip as="b" text={r.name} />
+              {r.category && (
+                <span className="cul-type"><span className="cul-type__dot" /><Clip text={r.category} className="cul-type__t" /></span>
+              )}
+              {(r.state || r.country) && (
+                <span className="cul-namecell__loc">{sv(P.pin, 11)}{[r.state, r.country].filter(Boolean).join(', ')}</span>
+              )}
+            </div>
+          </div>
+        </td>
+        <td>
+          {!seg ? <span className="cul-nomap">—</span> : (
+            <div className="cul-one">
+              <div className="cul-segc">
+                <Clip text={seg.name} className="cul-segc__b" />
+                {seg.code && <b className="cul-segc__id">{seg.code}</b>}
+                {seg.reg && <span className={`cul-reg ${seg.reg === 'hi' ? 'is-hi' : 'is-lo'}`}><i />{seg.reg === 'hi' ? 'High' : 'Low'} Regulatory</span>}
+              </div>
+              {r.segs.length > 1 && (
+                <Tooltip label={`View all ${r.segs.length} segments`}>
+                  <button type="button" className="cul-more" onClick={() => setListPop({ row: r, kind: 'seg' })}>+{r.segs.length - 1} more</button>
+                </Tooltip>
+              )}
+            </div>
+          )}
+        </td>
+        <td>
+          {fk ? (
+            <Tooltip label={r.flag}>
+              <span className={`cul-flag cul-flag--${fk}`}>{sv(FLAG_ICON[fk], 11)}{r.flag}</span>
+            </Tooltip>
+          ) : <span className="cul-nomap">—</span>}
+        </td>
+        <td>{r.risk ? <span className={`cul-status ${rk}`}><i />{r.risk} Risk</span> : <span className="cul-nomap">—</span>}</td>
+        <td>
+          {r.intl ? (
+            <div className="cul-loc">
+              <span className="cul-loc__ico">{sv(P.globe, 15)}</span>
+              <div className="cul-loc__b">
+                <div className="cul-loc__top"><Clip as="b" text={r.country || '—'} />{r.iso && <Tooltip label="Country code"><span className="cul-loc__cc">{r.iso}</span></Tooltip>}</div>
+                <div className="cul-loc__row"><span title={r.state || undefined}>{sv(P.pin, 11)}<span className="cul-loc__tx">{r.state || '—'}</span></span><i /><span className="cul-loc__zip" title={r.zip || undefined}><em>ZIP</em><span className="cul-loc__tx">{r.zip || '—'}</span></span></div>
+              </div>
+            </div>
+          ) : (
+            <div className="cul-dloc">
+              <div className="cul-dloc__city"><b>{r.state || '—'}</b>, {r.country || 'India'}</div>
+              <div className="cul-dloc__row">{r.gst ? <span className="cul-dloc__pin">GST {r.gst}</span> : <span className="cul-nomap">No GST state code</span>}</div>
+            </div>
+          )}
+        </td>
+        <td>
+          {!r.contact && !r.phone && !r.email ? <span className="cul-nomap">—</span> : (
+            <div className="cul-contact">
+              <b>
+                <Clip text={r.contact || '—'} className="cul-contact__n" />
+                {extra > 0 && (
+                  <Tooltip label={`View all ${extra + 1} contacts`}>
+                    <button type="button" className="cul-contact-more" onClick={() => setListPop({ row: r, kind: 'contact' })}>+{extra}</button>
+                  </Tooltip>
+                )}
+              </b>
+              {r.phone && (r.wa
+                ? <Tooltip label="WhatsApp enabled"><span className="cul-wa">{WA_GLYPH}{r.phone}</span></Tooltip>
+                : <span>{sv(P.phone, 11)}{r.phone}</span>)}
+              {r.email && <span>{sv(P.mail, 11)}<a href={`mailto:${r.email}`} title={r.email}>{r.email}</a></span>}
+            </div>
+          )}
+        </td>
+        <td><span className={`cul-status ${r.compliant === 'Compliant' ? 'is-low' : 'is-high'}`}><i />{r.compliant}</span></td>
+        <td>
+          <Tooltip label={r.consignees ? `${r.consignees} consignee${r.consignees === 1 ? '' : 's'} mapped — click to view` : 'No consignees mapped'}>
+            <button type="button" className={`cul-cnt${r.consignees ? '' : ' is-zero'}`} onClick={() => openMap(r.c)}>{r.consignees}</button>
+          </Tooltip>
+        </td>
+        <td>
+          <div className="cul-acts">
+            {canEdit && (
+              <Tooltip label="Edit Customer">
+                <button type="button" className="cul-act cul-act--edit" aria-label="Edit Customer" onClick={() => openEdit(r.c)}>{sv(P.edit, 14)}</button>
+              </Tooltip>
+            )}
+            <Tooltip label={`Map Consignee${r.consignees ? ` · ${r.consignees} mapped` : ''}`}>
+              <button type="button" className="cul-act" aria-label="Map Consignee" onClick={() => openMap(r.c)}>{sv(P.truck, 14)}</button>
+            </Tooltip>
+            <Tooltip label="Open Evidence Vault">
+              <button type="button" className="cul-vaultbtn" onClick={() => openVault(r.c)}>{sv(P.shield, 13)}Evidence Vault</button>
+            </Tooltip>
+          </div>
+        </td>
+      </tr>
+    );
+  };
 
   return (
     <div className="smc-root">
