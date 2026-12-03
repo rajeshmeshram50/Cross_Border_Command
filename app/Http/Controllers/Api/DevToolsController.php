@@ -66,7 +66,7 @@ class DevToolsController extends Controller
         if (in_array($user->user_type, ['super_admin', 'client_admin'], true)) {
             return;
         }
-        $moduleId = \App\Models\Module::where('slug', 'dev-tools')->value('id');
+        $moduleId = \App\Models\Module::idForSlug('dev-tools');
         $ok = $moduleId && \App\Models\Permission::where('user_id', $user->id)
             ->where('module_id', $moduleId)->where('can_view', true)->exists();
         if (!$ok) {
