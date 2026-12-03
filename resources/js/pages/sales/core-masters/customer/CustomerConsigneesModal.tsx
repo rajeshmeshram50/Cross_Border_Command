@@ -302,16 +302,10 @@ export default function CustomerConsigneesModal({ open, customer, onClose, title
                         </td>
                         <td><Status r={r} /></td>
                         <td>
-                          <div className="ccm-row-actions">
-                            <Tooltip label="Edit Consignee">
-                              <button
-                                type="button"
-                                className="ccm-row-btn"
-                                aria-label="Edit"
-                                onClick={() => { setEditing(c); setAddOpen(true); }}
-                              >
-                                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 20h9" /><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z" /></svg>
-                              </button>
+                          <div className="cmc-acts">
+                            <Tooltip label="Unmap Consignee">
+                              <button type="button" className="cmc-act" aria-label="Unmap Consignee"
+                                onClick={() => toast.info('Unmap Consignee', 'Coming soon.')}>{ic(I.unlink, 15)}</button>
                             </Tooltip>
                           </div>
                         </td>
