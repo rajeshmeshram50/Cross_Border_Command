@@ -391,6 +391,70 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
     cpName:'', cpDesig:'', cpTel:'', cpEmail:'', cpWa:'yes' as 'yes'|'no'|'',
     cpCardName:'', cpCardUrl:'',
   });
+  /* Domestic / International — picked before the form opens (prototype "Choose the customer's origin");
+     an existing customer's origin follows its country and cannot change. */
+  const [originPick, setOriginPick] = useState<Origin | null>(null);
+  const origin: Origin | null = originPick
+    ?? (isEdit ? (isDomesticCountry(form.country || rec?.country) ? 'domestic' : 'international') : null);
+  const domesticOrigin = origin === 'domestic';
+  const hasPrimary = !!(form.addr || '').trim() || !!(form.cpName || '').trim();
+  const [banks, setBanks] = useState<BankRow[]>([]);
+
+  /* ── Consignee mode: linked customers (first = primary), Same as Customer ── */
+  const [linkCusts, setLinkCusts] = useState<LinkCust[]>([]);
+  const [linkCustsLoading, setLinkCustsLoading] = useState(false);
+  const [primaryCustId, setPrimaryCustId] = useState<number | null>(null);
+  const [extraCustIds, setExtraCustIds] = useState<number[]>([]);
+  const [sameAs, setSameAs] = useState(false);
+  const [sameAsOwn, setSameAsOwn] = useState<number | null>(null); // the source this consignee already had when opened
+  const [consPop, setConsPop] = useState<'linked' | 'same' | null>(null);
+  const [sameAsBusy, setSameAsBusy] = useState(false);
+  const linkedIds = primaryCustId ? [primaryCustId, ...extraCustIds.filter(x => x !== primaryCustId)] : [];
+  const linkedRows = linkedIds.map(id => linkCusts.find(c => c.db_id === id)).filter((x): x is LinkCust => !!x);
+  useEffect(() => {
+    if (!open || !C) return;
+    let cancelled = false;
+    setLinkCustsLoading(true);
+    api.get('/customers', { params: { tab: 'all' } })
+      .then(r => {
+        if (cancelled) return;
+        const rows: any[] = Array.isArray(r.data?.data) ? r.data.data : [];
+        setLinkCusts(rows.filter(c => typeof c.db_id === 'number').map(c => ({
+          db_id: c.db_id, id: String(c.id ?? ''), name: c.company ?? '', legalName: c.legalName ?? c.company ?? '',
+          type: c.type ?? '', classification: c.classification ?? '', risk: c.riskLevel ?? '', website: c.website ?? '',
+          country: c.country ?? '', state: c.state ?? '', city: c.city ?? '', pin: c.pin ?? '',
+          contact: c.contact ?? '', phone: c.phone ?? '', email: c.email ?? '',
+          segment_ids: Array.isArray(c.segment_ids) ? c.segment_ids.map(Number) : [],
+          segments: Array.isArray(c.segments) ? c.segments : [],
+          sameAsCount: typeof c.sameAsCustomerConsigneeCount === 'number' ? c.sameAsCustomerConsigneeCount : 0,
+          gstNumber: c.gstNumber ?? '',
+        })));
+      })
+      .catch(() => { if (!cancelled) setLinkCusts([]); })
+      .finally(() => { if (!cancelled) setLinkCustsLoading(false); });
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, C]);
+  /* Opened from a customer's Map Consignee: that customer is the primary and sets the origin. */
+  useEffect(() => {
+    if (!open || !C || isEdit || primaryCustId) return;
+    if (!preselectedCustomerId && !preselectedCustomerDbId) return;
+    const c = linkCusts.find(x => (preselectedCustomerDbId && x.db_id === preselectedCustomerDbId) || (preselectedCustomerId && x.id === preselectedCustomerId));
+    if (!c) return;
+    setPrimaryCustId(c.db_id);
+    const o: Origin = isDomesticCountry(c.country) ? 'domestic' : 'international';
+    setOriginPick(o);
+    setForm(prev => ({ ...prev, country: o === 'domestic' ? DOMESTIC_COUNTRY : (isDomesticCountry(prev.country) ? '' : prev.country) }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, C, isEdit, linkCusts, preselectedCustomerId, preselectedCustomerDbId]);
+  /* A consignee's segments are the union of its linked customers' segments (the server derives them the same way). */
+  useEffect(() => {
+    if (!C || !linkedRows.length) return;
+    const ids: string[] = [];
+    for (const c of linkedRows) for (const id of c.segment_ids) if (!ids.includes(String(id))) ids.push(String(id));
+    setForm(prev => (prev.coSeg.join(',') === ids.join(',') ? prev : { ...prev, coSeg: ids }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [C, linkedIds.join(','), linkCusts]);
   const setF = <K extends keyof typeof form>(k: K, v: (typeof form)[K]) => setForm(prev => ({ ...prev, [k]: v }));
 
   const [locations, setLocations] = useState<LocationRow[]>([]);
@@ -1462,6 +1526,101 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
   const stage2Missing = '';
   const nextLocked = false;
 
+  /* Step 0 — Add Customer: choose Domestic or International before the form opens. */
+  if (!origin) {
+    const lc = (leadCurrency ?? '').trim().toUpperCase();
+    const forced: Origin | null = lc ? (lc === 'INR' ? 'domestic' : 'international') : null;
+    return createPortal((
+      <>
+        <style>{SCOPED_CSS}</style>
+        <CustomerOriginPicker
+          party={party}
+          forced={forced}
+          leadCurrency={lc || null}
+          onCancel={handleClose}
+          onContinue={(o) => {
+            setOriginPick(o);
+            setForm(prev => ({ ...prev, country: o === 'domestic' ? DOMESTIC_COUNTRY : (isDomesticCountry(prev.country) ? '' : prev.country) }));
+          }}
+        />
+      </>
+    ), document.body);
+  }
+
+  /* Consignee — opened from a customer's Map Consignee: wait for that customer before showing the form. */
+  if (C && !isEdit && !primaryCustId && (preselectedCustomerId || preselectedCustomerDbId)) {
+    return createPortal((<><style>{SCOPED_CSS}</style><div className="acm-och-ov acm-wait"><span className="acm-wait__spin" /></div></>), document.body);
+  }
+  /* Consignee — step 1: choose the customers this consignee is mapped to. */
+  if (C && !isEdit && !primaryCustId) {
+    return createPortal((
+      <>
+        <style>{ACM_SHELL_CSS}</style>
+        <style>{SCOPED_CSS}</style>
+        <CustomerPickStep
+          origin={origin}
+          options={linkCusts}
+          loading={linkCustsLoading}
+          onBack={() => setOriginPick(null)}
+          onCancel={handleClose}
+          onContinue={(ids) => { setPrimaryCustId(ids[0]); setExtraCustIds(ids.slice(1)); }}
+        />
+      </>
+    ), document.body);
+  }
+
+  const effSub: KycSubTab = kycTabs.includes(kycSub) ? kycSub : 'company-dd';
+
+  /* Same as Customer — copy the chosen linked customer's details, addresses and contacts (not attachments). */
+  const applySameAs = async (custId: number) => {
+    setSameAsBusy(true);
+    try {
+      const r = await api.get(`/customers/${custId}`);
+      const d = r.data?.data ?? {};
+      const pa = d.primary_address ?? {};
+      setForm(prev => ({
+        ...prev,
+        coName: d.company ?? '', coLegal: d.legalName ?? d.company ?? '', coWeb: d.website ?? '', coType: d.type ?? '',
+        coClass: d.classification ?? '', coRisk: d.riskLevel ?? '',
+        coGstNumber: domesticOrigin ? (d.gstNumber ?? '') : '', coTin: domesticOrigin ? '' : prev.coTin,
+        addrType: pa.type || DEFAULT_ADDRESS_TYPE, addr: pa.address_line ?? '', country: pa.country ?? prev.country, state: pa.state ?? '',
+        stateCode: pa.state_code ?? '', city: pa.city ?? '', pin: pa.pin ?? '',
+        cpName: pa.cp_name ?? '', cpDesig: pa.cp_designation ?? '', cpTel: pa.cp_contact ?? '', cpEmail: pa.cp_email ?? '',
+        cpWa: pa.cp_whatsapp === 'no' ? 'no' : 'yes', cpCardName: '', cpCardUrl: '',
+      }));
+      const extra: any[] = Array.isArray(d.locations) ? d.locations : [];
+      setLocations(extra.map((a: any) => ({
+        id: newId('loc'), type: a.type ?? '', line: a.address_line ?? '', country: a.country ?? '', state: a.state ?? '', city: a.city ?? '', pin: a.pin ?? '',
+        cpName: a.cp_name ?? '', cpDesignation: a.cp_designation ?? '', cpContact: a.cp_contact ?? '', cpEmail: a.cp_email ?? '',
+        cpWhatsapp: a.cp_whatsapp === 'no' ? 'no' : 'yes',
+      })));
+      // the source becomes the primary customer (the server keys the Same-as rule on it)
+      const others = linkedIds.filter(x => x !== custId);
+      setPrimaryCustId(custId); setExtraCustIds(others);
+      setSameAs(true); setErrors({}); setStage(1); setConsPop(null);
+      toast.success('Consignee filled with customer details', d.company ?? '');
+    } catch (err: any) {
+      toast.error('Could not load the customer', err?.response?.data?.message ?? 'Please try again.');
+    } finally { setSameAsBusy(false); }
+  };
+
+  /* Address & Contact Person list — row 1 is the primary address (sent as primary_address). */
+  const primaryRow: LocationRow = {
+    id: PRIMARY_ID, type: form.addrType, line: form.addr, country: form.country, state: form.state, city: form.city, pin: form.pin,
+    cpName: form.cpName, cpDesignation: form.cpDesig, cpContact: form.cpTel, cpEmail: form.cpEmail, cpWhatsapp: form.cpWa,
+    cardName: form.cpCardName, cardUrl: form.cpCardUrl,
+  };
+  const addressRows: LocationRow[] = hasPrimary ? [primaryRow, ...locations] : [...locations];
+  const writePrimary = (rec: Omit<LocationRow, 'id'>) => setForm(prev => ({
+    ...prev,
+    addrType: rec.type, addr: rec.line, country: rec.country, state: rec.state,
+    stateCode: isDomesticCountry(rec.country) ? (masters.stateCodes.find(sc => sc.stateName === rec.state)?.code ?? '') : '',
+    city: rec.city, pin: rec.pin,
+    cpName: rec.cpName, cpDesig: rec.cpDesignation, cpTel: rec.cpContact, cpEmail: rec.cpEmail, cpWa: rec.cpWhatsapp,
+    cpCardName: rec.cardName ?? '', cpCardUrl: rec.cardUrl ?? '',
+  }));
+  const clearAddrError = () => setErrors(e => { if (!e.addresses) return e; const n = { ...e }; delete n.addresses; return n; });
+
   return createPortal((
     <PartyNameCtx.Provider value={form.coName || rec?.company || ''}>
     <div className={`acm-root${settled ? ' acm-root--settled' : ''}`}>
@@ -1486,30 +1645,14 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
             </div>
           </div>
           <div className="acm-header-right">
-            {(() => {
-              const gstOn = isDomesticCountry(form.country);
-              const hasGstNo = !!(form.coGstNumber ?? '').trim();
-              const identitySaved = !!(savedDbId || customer?.db_id);
-              const canScrutinise = gstOn && hasGstNo && identitySaved;
-              return (
-                <button
-                  type="button"
-                  className={`acm-gst-btn${canScrutinise ? '' : ' is-disabled'}`}
-                  onClick={() => { if (canScrutinise) setGstPopupOpen(true); }}
-                  disabled={!canScrutinise}
-                  title={
-                    canScrutinise ? 'Manage GST Scrutiny'
-                      : !gstOn ? 'Set GST Applicable = Yes to enable'
-                      : !hasGstNo ? 'Enter the GST Number to enable'
-                      : 'Save the Customer Legal Identity step to enable'
-                  }
-                >
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
-                  GST Scrutiny
-                  {gstRows.length > 0 && <span className="acm-gst-count">{gstRows.length}</span>}
-                </button>
-              );
-            })()}
+            {C && (<>
+              <button type="button" className={`acm-hd-btn${sameAs ? ' is-on' : ''}`} onClick={() => setConsPop('same')} title="Copy a linked customer's details into this consignee">
+                {lcIc(LC_I.copy, 14)}<span>Same as Customer</span>
+              </button>
+              <button type="button" className="acm-hd-btn" onClick={() => setConsPop('linked')} title="View and manage customers linked to this consignee">
+                {lcIc(LC_I.users, 14)}<span>Linked Customers</span><b className="acm-hd-cnt">{linkedIds.length}</b>
+              </button>
+            </>)}
             <button type="button" className="acm-close" onClick={handleClose} aria-label="Close">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
             </button>
@@ -1834,13 +1977,38 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
         }}
       />
 
-      <GstScrutinyManagePopup
-        open={gstPopupOpen}
-        rows={gstRows}
-        onClose={() => setGstPopupOpen(false)}
-        onAdd={addGstRow}
-        defaultGstNumber={form.coGstNumber}
-      />
+      {C && consPop === 'linked' && (
+        <LinkedCustomersPop
+          origin={origin}
+          linked={linkedRows}
+          all={linkCusts}
+          sameAsId={sameAs ? primaryCustId : null}
+          consigneeCode={rec?.id || 'this consignee'}
+          onLink={(ids) => {
+            setExtraCustIds(prev => [...prev, ...ids.filter(id => id !== primaryCustId && !prev.includes(id))]);
+            toast.success(`${ids.length} customer${ids.length > 1 ? 's' : ''} linked to this consignee`, 'Saved with the consignee.');
+          }}
+          onUnlink={(id) => {
+            const c = linkCusts.find(x => x.db_id === id);
+            if (id === primaryCustId) { const [next, ...rest] = extraCustIds; setPrimaryCustId(next ?? null); setExtraCustIds(rest); }
+            else setExtraCustIds(prev => prev.filter(x => x !== id));
+            toast.info(`${c?.name ?? 'Customer'} unlinked`, 'Saved with the consignee.');
+          }}
+          onClose={() => setConsPop(null)}
+        />
+      )}
+      {C && consPop === 'same' && (
+        <SameAsPop
+          linked={linkedRows}
+          sameAsId={sameAs ? primaryCustId : null}
+          ownSourceId={sameAsOwn}
+          busy={sameAsBusy}
+          onApply={applySameAs}
+          onTurnOff={() => { setSameAs(false); setConsPop(null); toast.info('Same as Customer turned off', 'The copied details stay in the form and can be edited.'); }}
+          onManage={() => setConsPop('linked')}
+          onClose={() => setConsPop(null)}
+        />
+      )}
     </div>
     </PartyNameCtx.Provider>
   ), document.body);
@@ -2255,44 +2423,143 @@ function CustomerMultiPick({ options, value, onChange, origin, loading, primaryT
   const word = origin === 'international' ? 'international' : 'domestic';
   return (
     <>
-    <div className="acm-gst-overlay" role="dialog" aria-modal="true">
-      <div className="acm-gst-card">
-        <div className="acm-gst-head">
-          <div className="acm-gst-head-left">
-            <div className="acm-gst-head-icon">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="9" y1="13" x2="15" y2="13"/><line x1="9" y1="17" x2="15" y2="17"/></svg>
+      <button type="button" ref={trigRef} className={`acm-lc-trig${open ? ' is-open' : ''}`} onClick={() => { setQ(''); setOpen(o => !o); }} disabled={loading}>
+        <span className="acm-lc-trig__v">
+          {!picked.length
+            ? <span className="acm-lc-ph">{loading ? 'Loading customers…' : `Select ${word} customers`}</span>
+            : <>
+                {picked.slice(0, 3).map(c => <span key={c.db_id} className="acm-lc-chip"><span className="acm-lc-av is-xs">{lcInitials(c.name)}</span>{c.name}</span>)}
+                {picked.length > 3 && <span className="acm-lc-chip is-more">+{picked.length - 3} more</span>}
+              </>}
+        </span>
+        <span className="acm-lc-chev">{lcIc(LC_I.chev, 14)}</span>
+      </button>
+      <div className={`acm-lc-prev${picked.length ? '' : ' is-empty'}`}>
+        {!picked.length ? (
+          <div className="acm-lc-empty">{lcIc(LC_I.users, 18)}<span>Select one or more customers to see their details here.</span></div>
+        ) : (
+          <>
+            <div className="acm-lc-sel__hd"><b>{picked.length} customer{picked.length === 1 ? '' : 's'} selected</b><button type="button" className="acm-lc-clr" onClick={() => onChange([])}>Clear all</button></div>
+            <div className="acm-lc-sel">
+              {picked.map((c, i) => (
+                <div key={c.db_id} className="acm-lc-row">
+                  <span className="acm-lc-av is-sm">{lcInitials(c.name)}</span>
+                  <div className="acm-lc-row__b">
+                    <div className="acm-lc-row__t"><b>{c.name}</b><span className="acm-lc-code">{c.id}</span>{primaryTag && i === 0 && <span className="acm-lc-pri">Primary</span>}</div>
+                    <LcMeta c={c} />
+                  </div>
+                  <LcStatus c={c} />
+                  <button type="button" className="acm-lc-rm" aria-label="Remove" onClick={() => toggle(c.db_id)}>{lcIc(LC_I.x, 12)}</button>
+                </div>
+              ))}
             </div>
+          </>
+        )}
+      </div>
+      {open && createPortal(
+        <div ref={menuRef} className="acm-lc-menu" style={pos} onKeyDown={e => { if (e.key === 'Escape') { e.stopPropagation(); setOpen(false); } }}>
+          <div className="acm-lc-msearch">{lcIc(LC_I.search, 13)}<input autoFocus type="text" value={q} onChange={e => setQ(e.target.value)} placeholder="Search by name, code, category, country or contact…" /></div>
+          <div className="acm-lc-mlist">
+            {list.length ? (
+              <>
+                <div className="acm-lc-gh">{origin === 'international' ? 'International' : 'Domestic'} Customers<span>{list.length}</span>
+                  <button type="button" className="acm-lc-all" onClick={() => { onChange(allOn ? value.filter(id => !list.some(c => c.db_id === id)) : [...value, ...list.map(c => c.db_id).filter(id => !value.includes(id))]); if (!allOn) setOpen(false); }}>{allOn ? 'Deselect all' : 'Select all'}</button>
+                </div>
+                {list.map(c => {
+                  const on = value.includes(c.db_id);
+                  return (
+                    <button key={c.db_id} type="button" className={`acm-lc-opt${on ? ' is-on' : ''}`} onClick={() => toggle(c.db_id)}>
+                      <span className="acm-lc-box">{lcIc(LC_I.check, 11, 3)}</span>
+                      <span className="acm-lc-av">{lcInitials(c.name)}</span>
+                      <span className="acm-lc-opt__b">
+                        <span className="acm-lc-opt__t"><span className="acm-lc-code is-solid">{c.id}</span><b>{c.name}</b>{c.sameAsCount > 0 && <span className="acm-lc-used" title="Already the Same as Customer source of another consignee — can only be linked">{lcIc(LC_I.copy, 10)}Used for Consignee</span>}<span className={`acm-lc-otag${origin === 'international' ? ' is-intl' : ''}`}>{origin === 'international' ? 'International' : 'Domestic'}</span></span>
+                        <LcMeta c={c} />
+                      </span>
+                      <LcStatus c={c} />
+                    </button>
+                  );
+                })}
+              </>
+            ) : (
+              <div className="acm-lc-mempty">{q ? `No customers match “${q}”` : `No ${word} customers available`}</div>
+            )}
+          </div>
+        </div>,
+        document.body,
+      )}
+    </>
+  );
+}
+
+/* Add Consignee — step 1: choose the customers this consignee is mapped to (first = primary). */
+function CustomerPickStep({ origin, options, loading, onBack, onCancel, onContinue }: {
+  origin: Origin; options: LinkCust[]; loading: boolean; onBack: () => void; onCancel: () => void; onContinue: (ids: number[]) => void;
+}) {
+  const [sel, setSel] = useState<number[]>([]);
+  const word = origin === 'international' ? 'international' : 'domestic';
+  const avail = options.filter(c => isDomesticCountry(c.country) === (origin === 'domestic')).sort((a, b) => a.name.localeCompare(b.name));
+  return (
+    <PopShell icon={lcIc(LC_I.truck, 20)} title="Add Consignee" sub={`Select the customers you want to map this ${word} consignee to`} onClose={onCancel}
+      foot={<>
+        <button type="button" className="acm-btn-mini-cancel" onClick={onBack}>{lcIc(LC_I.back, 13)} Back</button>
+        <button type="button" className="acm-btn-save acm-doc-save" disabled={!sel.length} onClick={() => onContinue(sel)}>Continue {lcIc(LC_I.next, 13)}</button>
+      </>}>
+      <SubSection icon={lcIc(LC_I.users)} title="SELECT CUSTOMERS" sub={`Showing ${word} customers only · the consignee will be linked to every selected customer · the first one is the primary`}>
+        <div className="acm-field avm-field">
+          <span className="avm-field-label">Customers<span className="avm-req">*</span></span>
+          <CustomerMultiPick options={avail} value={sel} onChange={setSel} origin={origin} loading={loading} />
+        </div>
+      </SubSection>
+    </PopShell>
+  );
+}
+
+/* Consignee header › Linked Customers — view, link more (same origin), unlink. Saved with the consignee. */
+function LinkedCustomersPop({ origin, linked, all, sameAsId, consigneeCode, onLink, onUnlink, onClose }: {
+  origin: Origin; linked: LinkCust[]; all: LinkCust[]; sameAsId: number | null; consigneeCode: string;
+  onLink: (ids: number[]) => void; onUnlink: (id: number) => void; onClose: () => void;
+}) {
+  const [adding, setAdding] = useState(false);
+  const [sel, setSel] = useState<number[]>([]);
+  const [q, setQ] = useState('');
+  const word = origin === 'international' ? 'international' : 'domestic';
+  const avail = all.filter(c => isDomesticCountry(c.country) === (origin === 'domestic') && !linked.some(l => l.db_id === c.db_id)).sort((a, b) => a.name.localeCompare(b.name));
+  const ql = q.trim().toLowerCase();
+  const rows = linked.filter(c => !ql || [c.id, c.name, c.type, c.classification, c.country, c.state, c.contact, c.segments.map(s => `${s.code ?? ''} ${s.name}`).join(' ')].join(' ').toLowerCase().includes(ql));
+  return (
+    <PopShell wide icon={lcIc(LC_I.users, 20)} title="Linked Customers" sub={`Customers linked to this ${word} consignee`} onClose={onClose}
+      note={<>Changes apply to <b className="acm-lc-chipcode">{consigneeCode}</b> · only {word} customers can be linked · saved with the consignee</>}
+      foot={<>
+        <button type="button" className="acm-btn-mini-cancel" onClick={onClose}>Cancel</button>
+        <button type="button" className="acm-btn-save acm-doc-save" onClick={onClose}>{lcIc(LC_I.check, 13)} Save Mapping</button>
+      </>}>
+      <div className="acm-section acm-section-purple acm-pop-sec">
+        <div className="acm-section-head">
+          <div className="acm-section-head-row" style={{ width: '100%' }}>
+            <div className="acm-section-icon">{lcIc(LC_I.users)}</div>
             <div>
               <span className="acm-section-title">LINKED CUSTOMERS <span className="acm-count-pill">{linked.length}</span></span>
               <span className="acm-section-sub">Customers this consignee receives goods for</span>
             </div>
-          </div>
-          <div className="acm-gst-head-actions">
-            {!adding && (
-              <button type="button" className="acm-add-pill" onClick={() => { setDraft({ ...EMPTY_GST_DRAFT, gstNumber: ((defaultGstNumber || rows[0]?.gst_number || '') as string).toUpperCase() }); setErrs({}); setAdding(true); }}>
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-                Add GST Scrutiny
-              </button>
-            )}
-            <button type="button" className="acm-close" onClick={onClose} aria-label="Close">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+            <div className="acm-lc-q">{lcIc(LC_I.search, 14)}<input type="text" value={q} onChange={e => setQ(e.target.value)} placeholder="Search customer, code, segment or country..." /></div>
+            <button type="button" className="acm-add-pill" disabled={!avail.length} title={avail.length ? undefined : `All ${word} customers are already linked`} onClick={() => { setSel([]); setAdding(a => !a); }}>
+              {lcIc(LC_I.plus, 11)} Link Customer
             </button>
           </div>
         </div>
-
-        <div className="acm-gst-body">
-          <div className="acm-gst-table-wrap dt-root hr-dt" data-accent="violet">
-            <table className="acm-gst-table dt-table">
-              <thead>
-                <tr>
-                  <th className="acm-gst-srno-col">SR NO</th>
-                  <th>GST Number</th>
-                  <th>Status</th>
-                  <th>Last Filing Date</th>
-                  <th>Prev Non-GST 2A Invoice</th>
-                  <th>Red Flags</th>
-                </tr>
-              </thead>
+        {adding && (
+          <div className="acm-lc-addbox">
+            <CustomerMultiPick options={avail} value={sel} onChange={setSel} origin={origin} primaryTag={false} />
+            <div className="acm-lc-addbox__ft">
+              <button type="button" className="acm-btn-mini-cancel" onClick={() => setAdding(false)}>Cancel</button>
+              <button type="button" className="acm-btn-save acm-doc-save" disabled={!sel.length} onClick={() => { onLink(sel); setSel([]); setAdding(false); }}>{lcIc(LC_I.link, 13)} Link {sel.length ? `${sel.length} ` : ''}Selected</button>
+            </div>
+          </div>
+        )}
+        <div className="acm-section-body acm-section-body-table">
+          <div className="acm-table-wrap dt-root hr-dt" data-accent="teal">
+            <table className="acm-table dt-table acm-lc-tbl">
+              <thead><tr><th>Sr. No</th><th>Customer Code</th><th className="is-l">Customer</th><th>Customer Segment</th><th>Classification &amp; Flags</th><th className="is-l">Location</th><th className="is-l">Contact Person</th><th>Compliant Status</th><th>Action</th></tr></thead>
               <tbody>
                 {rows.length === 0 ? (
                   <tr className="acm-empty-row"><td colSpan={9} className="acm-gst-empty">{q ? `No linked customer matches “${q}”` : 'No customers linked yet — use Link Customer.'}</td></tr>
@@ -2303,23 +2570,31 @@ function CustomerMultiPick({ options, value, onChange, origin, loading, primaryT
                   const only = linked.length === 1;
                   const lock = isSrc ? 'This customer is the Same as Customer source — turn Same as Customer off first' : only ? 'A consignee must stay linked to at least one customer' : '';
                   return (
-                    <tr key={r.id}>
-                      <td className="acm-gst-srno-col"><span className="dt-serial">{sr}</span></td>
-                      <td>{r.gst_number}</td>
-                      <td><span className={`acm-gst-status acm-gst-status-${String(r.status).toLowerCase()}`}>{r.status}</span></td>
-                      <td>{r.last_filing_date || '—'}</td>
-                      <td>{(() => {
-                        const v = r.prev_non_gst_2a_invoice || '';
-                        if (!v) return '—';
-                        const span = <span style={{ display: 'inline-block', maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>{v}</span>;
-                        return v.length > 26 ? <Tooltip label={v}>{span}</Tooltip> : span;
-                      })()}</td>
-                      <td>{(() => {
-                        const v = r.red_flags || '';
-                        if (!v) return '—';
-                        const span = <span style={{ display: 'inline-block', maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>{v}</span>;
-                        return v.length > 26 ? <Tooltip label={v}>{span}</Tooltip> : span;
-                      })()}</td>
+                    <tr key={c.db_id}>
+                      <td><span className="dt-serial">{i + 1}</span></td>
+                      <td><span className="acm-lc-code is-lg">{c.id}</span></td>
+                      <td className="is-l">
+                        <div className="acm-lc-name">
+                          <b>{c.name}</b>
+                          <span className="acm-lc-tags">
+                            {linked[0]?.db_id === c.db_id && <span className="acm-lc-pri">Primary</span>}
+                            {isSrc && <span className="acm-lc-same">{lcIc(LC_I.copy, 10)}Same as Customer source</span>}
+                            {!isSrc && c.sameAsCount > 0 && <span className="acm-lc-used">{lcIc(LC_I.copy, 10)}Used for another consignee</span>}
+                          </span>
+                        </div>
+                      </td>
+                      <td>{seg
+                        ? <span className="acm-lc-seg" title={c.segments.map(s => (s.code ? `${s.code}: ${s.name}` : s.name)).join(', ')}>{seg.code && <b>{seg.code}</b>}{seg.name}{c.segments.length > 1 && <em>+{c.segments.length - 1}</em>}</span>
+                        : <span className="acm-cua-none">—</span>}</td>
+                      <td>{fk ? <span className={`acm-lc-flag is-${fk}`}>{lcIc(FLAG_ICON[fk], 11)}{c.classification}</span> : <span className="acm-cua-none">—</span>}</td>
+                      <td className="is-l"><span className="acm-lc-loc"><b>{c.state || c.city || '—'}</b><small>{c.country || '—'}</small></span></td>
+                      <td className="is-l"><span className="acm-lc-loc"><b>{c.contact || '—'}</b><small>{c.phone || c.email || '—'}</small></span></td>
+                      <td><LcStatus c={c} /></td>
+                      <td>
+                        <Tooltip label={lock || 'Unlink Customer'}>
+                          <span><button type="button" className="acm-row-btn acm-row-btn-del" aria-label="Unlink Customer" disabled={!!lock} onClick={() => onUnlink(c.db_id)}>{lcIc(LC_I.unlink, 13)}</button></span>
+                        </Tooltip>
+                      </td>
                     </tr>
                   );
                 })}
@@ -2332,30 +2607,53 @@ function CustomerMultiPick({ options, value, onChange, origin, loading, primaryT
   );
 }
 
-    {adding && (
-      <div className="acm-gst-overlay" style={{ zIndex: 1300, background: 'rgba(6,4,18,0.82)', backdropFilter: 'blur(3px)' }} role="dialog" aria-modal="true">
-        <div className="acm-gst-card acm-gst-form-card" style={{ width: 'min(900px, 96vw)' }}>
-          <div className="acm-gst-head">
-            <div className="acm-gst-head-left">
-              <div className="acm-gst-head-icon">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="9" y1="13" x2="15" y2="13"/><line x1="9" y1="17" x2="15" y2="17"/></svg>
-              </div>
-              <div>
-                <div className="acm-gst-title">GST Scrutiny</div>
-                <div className="acm-gst-sub">GST profile, filing status &amp; compliance red-flags</div>
-              </div>
-            </div>
-            <div className="acm-gst-head-actions">
-              <button type="button" className="acm-close" onClick={() => { if (!busy) closeForm(); }} disabled={busy} aria-label="Close">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+/* Consignee header › Same as Customer — copy a linked customer's details + addresses / contacts. */
+function SameAsPop({ linked, sameAsId, ownSourceId, busy, onApply, onTurnOff, onManage, onClose }: {
+  linked: LinkCust[]; sameAsId: number | null; ownSourceId: number | null; busy: boolean;
+  onApply: (id: number) => void; onTurnOff: () => void; onManage: () => void; onClose: () => void;
+}) {
+  const usedElsewhere = (c: LinkCust) => c.sameAsCount > 0 && c.db_id !== ownSourceId;
+  const free = linked.filter(c => !usedElsewhere(c));
+  const [pick, setPick] = useState<number | null>(sameAsId ?? (free.length === 1 ? free[0].db_id : null));
+  return (
+    <PopShell icon={lcIc(LC_I.copy, 20)} title="Same as Customer" sub="Copy a linked customer's details into this consignee" onClose={onClose} busy={busy}
+      note={<>Only linked customers are listed · <a href="#" onClick={e => { e.preventDefault(); onManage(); }}>Manage linked customers</a></>}
+      foot={<>
+        {sameAsId && <button type="button" className="acm-btn-mini-cancel" onClick={onTurnOff} disabled={busy}>Turn off</button>}
+        <button type="button" className="acm-btn-mini-cancel" onClick={onClose} disabled={busy}>Cancel</button>
+        <button type="button" className="acm-btn-save acm-doc-save" disabled={!pick || busy} onClick={() => pick && onApply(pick)}>{lcIc(LC_I.copy, 13)} {busy ? 'Copying…' : 'Apply Customer Details'}</button>
+      </>}>
+      <SubSection icon={lcIc(LC_I.copy)} title="SELECT LINKED CUSTOMER" sub="Choose whose details should be copied into this consignee">
+        {!linked.length && <div className="acm-lc-none">No customers are linked to this consignee yet. <a href="#" onClick={e => { e.preventDefault(); onManage(); }}>Link a customer</a> first.</div>}
+        {linked.length > 0 && !free.length && (
+          <div className="acm-lc-usedall">{IC_INFO}<span>Every linked customer has already been used to create another consignee. They stay linked to this consignee, but their details can't be copied — fill the consignee details manually or link another customer.</span></div>
+        )}
+        <div className="acm-lc-same-list">
+          {linked.map(c => {
+            const used = usedElsewhere(c);
+            const on = !used && pick === c.db_id;
+            const card = (
+              <button key={c.db_id} type="button" disabled={used} className={`acm-lc-sc${on ? ' is-on' : ''}${used ? ' is-used' : ''}`} onClick={() => setPick(c.db_id)}>
+                <span className="acm-lc-radio">{used ? lcIc(LC_I.lock, 11) : <i />}</span>
+                <span className="acm-lc-av">{lcInitials(c.name)}</span>
+                <span className="acm-lc-opt__b">
+                  <span className="acm-lc-opt__t"><b>{c.name}</b><span className="acm-lc-code">{c.id}</span>{used && <span className="acm-lc-linkonly">Link only</span>}{sameAsId === c.db_id && <span className="acm-lc-same">Current source</span>}</span>
+                  <LcMeta c={c} />
+                </span>
+                <LcStatus c={c} />
               </button>
             );
             return used ? <Tooltip key={c.db_id} label="Already used as the Same as Customer source of another consignee — link only">{card}</Tooltip> : card;
           })}
         </div>
-      </div>
-    )}
-    </>
+        <div className="acm-lc-will">
+          <b>{IC_INFO}What will be copied</b>
+          <span><em className="is-ok">{lcIc(LC_I.check, 11)}Copied</em>All text fields, addresses &amp; contact persons.</span>
+          <span><em className="is-no">{lcIc(LC_I.x, 11)}Not copied</em>Attachments — upload them for this consignee.</span>
+          <span className="acm-lc-will__n">Existing consignee values will be replaced and stay editable.</span>
+        </div>
+      </SubSection>
+    </PopShell>
   );
 }
 
