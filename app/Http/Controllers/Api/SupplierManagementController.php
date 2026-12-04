@@ -150,6 +150,28 @@ class SupplierManagementController extends Controller
         ];
     }
 
+    /** GET /vendors/{id}/mapped-items — the "Mapped Products & Services" tab (products + active services). */
+    public function mappedItems(Request $request, int $id): JsonResponse
+    {
+        $vendor = $this->vendor($request, $id);
+        $products = $this->productRows($request, $vendor);
+        $services = $this->serviceRows($request, $vendor, !$request->boolean('include_inactive'));
+
+        $inr = fn ($rows) => round(array_sum(array_map(fn ($r) => (float) $r['inr_amount'], $rows)), 2);
+        return response()->json([
+            'products' => $products,
+            'services' => $services,
+            'summary'  => [
+                'products'      => count($products),
+                'services'      => count(array_filter($services, fn ($s) => $s['status'] === 'active')),
+                'total'         => count($products) + count(array_filter($services, fn ($s) => $s['status'] === 'active')),
+                'products_inr'  => $inr($products),
+                'services_inr'  => $inr(array_filter($services, fn ($s) => $s['status'] === 'active')),
+            ],
+            'meta'     => $this->mapMeta($vendor),
+        ]);
+    }
+
     /** GET /vendors/{id}/mappable-products?q= — products for the Map Product popup (AUTO fields filled). */
     public function mappableProducts(Request $request, int $id): JsonResponse
     {
