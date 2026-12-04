@@ -30,6 +30,7 @@ class Client extends Model
         'gst_number',
         'pan_number',
         'plan_id',
+        'suggested_plan_id',
         'plan_type',
         'status',
         'plan_expires_at',
@@ -69,6 +70,13 @@ class Client extends Model
     public function plan(): BelongsTo
     {
         return $this->belongsTo(Plan::class);
+    }
+
+    /* What a super admin recommended on the client form. Never what the
+       client is entitled to — only a paid activation moves plan_id. */
+    public function suggestedPlan(): BelongsTo
+    {
+        return $this->belongsTo(Plan::class, 'suggested_plan_id');
     }
 
     public function createdBy(): BelongsTo

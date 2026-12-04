@@ -543,7 +543,9 @@ class AuthController extends Controller
         if ($client) {
             $expired = $client->plan_expires_at && $client->plan_expires_at->isPast();
             $planInfo = [
-                'suggested_plan_id' => $client?->plan_id,
+                /* Falls back to plan_id for rows written before the column
+                   existed, so the highlight on the plan page keeps working. */
+                'suggested_plan_id' => $client?->suggested_plan_id ?? $client?->plan_id,
                 'has_plan' => $client?->plan_id !== null && $client?->plan_type === 'paid',
                 'expired' => $expired,
                 'plan_name' => $client?->plan?->name,
