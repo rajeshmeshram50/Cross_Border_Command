@@ -67,6 +67,149 @@ class SupplierManagementController extends Controller
         return response()->json(['data' => SupplierListQuery::facets($this->baseQuery($request), $request, $request->user())]);
     }
 
+    /* ───────────── Export ───────────── */
+
+    /** GET /vendors/export?format=xlsx|csv — the list with the same search / tabs / filters (ids= for selected rows). */
+    public function export(Request $request)
+    {
+        $format = $request->query('format', 'xlsx') === 'csv' ? 'csv' : 'xlsx';
+        $user = $request->user();
+
+        $q = $this->baseQuery($request);
+        SupplierListQuery::ids($q, $request);
+        $ids = SupplierListQuery::bare($q)->pluck('vendors.id')->map(fn ($x) => (int) $x)->all();
+        $compliance = SupplierListQuery::compliance($ids, $user);
+        SupplierListQuery::filters($q, $request, $compliance);
+
+        $q->with(SupplierBulkSheet::EXPORT_WITH)
+            ->withCount(['productMappings', 'serviceMappings' => fn ($s) => $s->where('status', 'active')])
+            ->orderBy('vendors.vendor_code');
+
+        $body = (new SupplierBulkSheet($request->query('scope', 'domestic'), $user))->exportBody($q->lazy(500), $format, $compliance);
+        return $this->download($body, 'Suppliers_' . now()->format('Y-m-d_His') . '.' . $format, $format);
+    }
+
+    /** GET /vendors/{id}/export — one supplier (details, contacts, banks, GST scrutiny, mapped products & services). */
+    public function exportOne(Request $request, int $id)
+    {
+        $user = $request->user();
+        $vendor = $this->vendor($request, $id);
+        $vendor->load(array_merge(SupplierBulkSheet::EXPORT_WITH, ['addresses', 'gstScrutiny']));
+
+        $products = $this->productRows($request, $vendor);
+        $services = $this->serviceRows($request, $vendor, true);
+        $compliance = SupplierCompliance::status((int) $vendor->id, (int) $vendor->client_id);
+
+        $body = (new SupplierBulkSheet('domestic', $user))->exportOne($vendor, $products, $services, $compliance);
+        $name = 'Supplier_' . preg_replace('/[^A-Za-z0-9_-]+/', '_', $vendor->vendor_code . '_' . $vendor->company_name) . '.xlsx';
+        return $this->download($body, $name, 'xlsx');
+    }
+
+    /* ───────────── Import ───────────── */
+
+    /** GET /vendors/import/template?scope=domestic|international */
+    public function importTemplate(Request $request)
+    {
+        $scope = $request->query('scope') === 'international' ? 'international' : 'domestic';
+        $body = (new SupplierBulkSheet($scope, $request->user()))->template();
+        return $this->download($body, 'Supplier_Bulk_Import_' . ucfirst($scope) . '.xlsx', 'xlsx');
+    }
+
+    /**
+     * POST /vendors/import  multipart: file (.xlsx|.csv), scope, dry_run?, skip_invalid?
+     *   dry_run=1      → validate only (errors + preview), nothing saved
+     *   default        → all-or-nothing: any invalid row → 422, nothing saved
+     *   skip_invalid=1 → saves the valid rows, reports the invalid ones
+     */
+    public function import(Request $request): JsonResponse
+    {
+        $request->validate([
+            'file'         => 'required|file|max:' . SupplierBulkSheet::MAX_KB . '|extensions:xlsx,csv',
+            'scope'        => ['required', Rule::in(['domestic', 'international'])],
+            'dry_run'      => 'nullable|boolean',
+            'skip_invalid' => 'nullable|boolean',
+        ], [
+            'file.extensions' => 'Upload the Excel (.xlsx) template or a .csv file.',
+            'file.max'        => 'The file must be ' . (SupplierBulkSheet::MAX_KB / 1024) . ' MB or smaller.',
+        ]);
+
+        $user = $request->user();
+        if (!$user->client_id) {
+            return response()->json(['message' => 'Suppliers are imported into a client — log in as a client / branch user.'], 422);
+        }
+        $scope = $request->input('scope');
+        $sheet = new SupplierBulkSheet($scope, $user);
+        $file = $request->file('file');
+
+        try {
+            $rows = $sheet->readFile($file->getRealPath(), strtolower($file->getClientOriginalExtension()));
+        } catch (\RuntimeException $e) {
+            return response()->json(['message' => $e->getMessage(), 'errors' => ['file' => [$e->getMessage()]]], 422);
+        }
+
+        $fail = fn (string $msg) => response()->json(['message' => $msg, 'errors' => ['file' => [$msg]]], 422);
+        if (!$rows) return $fail('No supplier rows found below the header row.');
+        if (count($rows) > SupplierBulkSheet::MAX_ROWS) return $fail('The file has ' . count($rows) . ' rows. Import up to ' . SupplierBulkSheet::MAX_ROWS . ' suppliers at a time.');
+        [$missing, $otherTemplate] = $sheet->missingColumns($rows);
+        if ($otherTemplate) {
+            $other = $scope === 'international' ? 'Domestic' : 'International';
+            return $fail("This looks like the {$other} template. Switch to the {$other} Supplier tab, or download the " . ucfirst($scope) . ' template.');
+        }
+        if ($missing) return $fail('Missing required column(s): ' . implode(', ', $missing) . '. Download the latest template and copy your data into it.');
+
+        $result = $sheet->validate($rows, (int) $user->client_id);
+        if (!$result['valid'] && !$result['errors']) return $fail('No supplier rows found below the header row.');
+        $summary = [
+            'scope'        => $scope,
+            'rows'         => count($result['valid']) + count($result['errors']),
+            'valid_rows'   => count($result['valid']),
+            'invalid_rows' => count($result['errors']),
+        ];
+
+        if ($request->boolean('dry_run')) {
+            return response()->json([
+                'message' => $summary['invalid_rows'] ? "{$summary['invalid_rows']} of {$summary['rows']} rows have errors." : "All {$summary['rows']} rows are valid.",
+                'summary' => $summary,
+                'errors'  => $result['errors'],
+                'preview' => array_slice(array_map(fn ($v) => [
+                    'row'          => $v['row'],
+                    'company_name' => $v['data']['company_name'],
+                    'legal_name'   => $v['data']['legal_name'],
+                    'gst_number'   => $v['data']['gst_number'],
+                    'contact'      => $v['data']['address']['contact_name'],
+                    'bank'         => (bool) $v['data']['bank'],
+                ], $result['valid']), 0, 50),
+            ]);
+        }
+
+        if ($result['errors'] && !$request->boolean('skip_invalid')) {
+            return response()->json([
+                'message' => "{$summary['invalid_rows']} of {$summary['rows']} rows have errors — nothing was imported. Fix them or import with skip_invalid=1.",
+                'summary' => $summary,
+                'errors'  => $result['errors'],
+            ], 422);
+        }
+        if (!$result['valid']) {
+            return response()->json(['message' => 'No valid rows to import.', 'summary' => $summary + ['imported' => 0], 'errors' => $result['errors']], 422);
+        }
+
+        $created = [];
+        DB::transaction(function () use ($result, $sheet, &$created) {
+            foreach ($result['valid'] as $v) {
+                $vendor = $sheet->create($v['data']);
+                $created[] = ['row' => $v['row'], 'id' => $vendor->id, 'vendor_code' => $vendor->vendor_code, 'company_name' => $vendor->company_name];
+            }
+        });
+        MasterBundleCache::bump();
+
+        return response()->json([
+            'message'  => count($created) . ' supplier(s) imported' . ($result['errors'] ? ', ' . count($result['errors']) . ' row(s) skipped.' : '.') . ' They start as Non Compliant until KYC is completed.',
+            'summary'  => $summary + ['imported' => count($created)],
+            'imported' => $created,
+            'errors'   => $result['errors'],
+        ], 201);
+    }
+
     /* ───────────── Purchase History ───────────── */
 
     /**

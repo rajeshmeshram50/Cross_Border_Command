@@ -180,6 +180,10 @@ Route::middleware(['auth:sanctum', 'user.active', 'tenant'])->group(function () 
     Route::get   ('/vendors/master-bundle',            [\App\Http\Controllers\Api\VendorController::class, 'masterBundle']);
     // Supplier Management: filter drawer, bulk import / export, Mapped Products & Services
     Route::get   ('/vendors/filter-options',           [\App\Http\Controllers\Api\SupplierManagementController::class, 'filterOptions']);
+    Route::get   ('/vendors/export',                   [\App\Http\Controllers\Api\SupplierManagementController::class, 'export']);
+    Route::get   ('/vendors/import/template',          [\App\Http\Controllers\Api\SupplierManagementController::class, 'importTemplate']);
+    Route::post  ('/vendors/import',                   [\App\Http\Controllers\Api\SupplierManagementController::class, 'import']);
+    Route::get   ('/vendors/{id}/export',              [\App\Http\Controllers\Api\SupplierManagementController::class, 'exportOne'])->whereNumber('id');
     Route::get   ('/vendors/{id}/mapped-items',        [\App\Http\Controllers\Api\SupplierManagementController::class, 'mappedItems'])->whereNumber('id');
     Route::get   ('/vendors/{id}/purchase-orders',     [\App\Http\Controllers\Api\SupplierManagementController::class, 'purchaseHistory'])->whereNumber('id');
     Route::get   ('/vendors/{id}/mappable-products',   [\App\Http\Controllers\Api\SupplierManagementController::class, 'mappableProducts'])->whereNumber('id');
