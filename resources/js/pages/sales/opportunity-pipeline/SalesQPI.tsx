@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { segmentLabel } from '../../../components/ui/SegmentBadge';
 import { createPortal } from 'react-dom';
+import { useSearchParams } from 'react-router-dom';
 import { Dropdown, DropdownToggle, DropdownMenu, DropdownItem } from 'reactstrap';
 import '../../../components/ui/DataTable.css';
 import '../../p2p/p2p-master-management/supplier-management/supplier-management.css';
@@ -464,7 +465,12 @@ const STEPS = [
 export default function SalesQPI() {
   const toast = useToast();
   const { user: currentUser } = useAuth();
-  const [tab, setTab] = useState<QPITab>('quotation');
+  // ?tab=pi (Sales Matrix "Create PI" quick link) opens the PI tab; also re-applied when the link
+  // is clicked while this page is already open.
+  const [searchParams] = useSearchParams();
+  const tabParam: QPITab = searchParams.get('tab') === 'pi' ? 'pi' : 'quotation';
+  const [tab, setTab] = useState<QPITab>(tabParam);
+  useEffect(() => { setTab(tabParam); }, [tabParam]);
   const [piSub, setPiSub] = useState<PISubTab>('with');
   const [wdhOpen, setWdhOpen] = useState(false);
   const [q, setQ] = useState('');
