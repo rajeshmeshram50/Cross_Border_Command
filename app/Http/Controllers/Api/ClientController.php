@@ -440,10 +440,21 @@ class ClientController extends Controller
                 $adminData = array_filter([
                     'name' => $request->admin_name,
                     'email' => $request->admin_email,
-                    'phone' => $request->admin_phone,
-                    'designation' => $request->admin_designation,
                     'status' => $request->admin_status,
                 ], fn($v) => $v !== null);
+
+                /* Phone and designation are nullable, so clearing one has to
+                   WRITE null. Dropping nulls kept the old value, and the edit
+                   looked as if it had been ignored. A key that is absent still
+                   means "leave unchanged"; a key sent empty means "clear it". */
+                foreach (['phone' => 'admin_phone', 'designation' => 'admin_designation'] as $col => $key) {
+                    if (! $request->has($key)) {
+                        continue;
+                    }
+                    $value = $request->input($key);
+                    $value = is_string($value) ? trim($value) : $value;
+                    $adminData[$col] = ($value === '' || $value === null) ? null : $value;
+                }
 
                 $passwordChanged = false;
                 if ($request->admin_password) {
@@ -553,7 +564,11 @@ class ClientController extends Controller
         $cacheKey = \App\Support\MasterBundleCache::key('client:form-bundle', $user?->id);
 
         $bundle = Cache::remember($cacheKey, now()->addMinutes(5), function () use ($user) {
-            $scope = fn ($q) => \App\Support\MasterVisibility::applyReadScope($q, $user);
+            // organization_types / plans / countries may be global tables without a
+            // client_id column — only tenant-scope the ones that have it.
+            $scope = fn ($q) => \Illuminate\Support\Facades\Schema::hasColumn($q->getModel()->getTable(), 'client_id')
+                ? \App\Support\MasterVisibility::applyReadScope($q, $user)
+                : $q;
 
             return [
                 'organization_types' => OrganizationType::query()

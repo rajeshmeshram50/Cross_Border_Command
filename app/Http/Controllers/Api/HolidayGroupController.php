@@ -25,17 +25,32 @@ class HolidayGroupController extends Controller
         $q = HolidayGroup::query()->withCount(['holidays', 'employees']);
         $this->applyScope($q, $request->user(), $request->integer('branch_id') ?: null);
 
-        if ($search = $request->query('search')) {
+        // `search` (HR pages) or `q` (the generic Masters page).
+        if ($search = trim((string) ($request->query('search') ?? $request->query('q') ?? ''))) {
             $q->where(function ($w) use ($search) {
                 $w->where('name', 'ilike', "%{$search}%")
-                  ->orWhere('code', 'ilike', "%{$search}%");
+                  ->orWhere('code', 'ilike', "%{$search}%")
+                  ->orWhere('description', 'ilike', "%{$search}%");
             });
         }
         if ($status = $request->query('status')) {
             $q->where('status', $status);
         }
 
-        return response()->json($q->orderBy('code')->get());
+        $q->orderBy('code');
+
+        /* The Masters page asks for a page (per_page / page) and reads the
+           Laravel paginator shape (data + total). Every other caller (HR
+           Holiday page, employee form, Control Center card) gets the full
+           array as before. */
+        if ($request->has('per_page') || $request->has('page')) {
+            $perPage = (int) $request->query('per_page', 10);
+            $perPage = ($perPage > 0 && $perPage <= 200) ? $perPage : 10;
+            $page = max(1, (int) $request->query('page', 1));
+            return response()->json($q->paginate($perPage, ['*'], 'page', $page));
+        }
+
+        return response()->json($q->get());
     }
 
     public function show(Request $request, $id)
@@ -152,7 +167,7 @@ class HolidayGroupController extends Controller
         if (!$user) abort(401, 'Authentication required');
         if (method_exists($user, 'isSuperAdmin') && $user->isSuperAdmin()) return;
 
-        $moduleId = Module::where('slug', self::MODULE_SLUG)->value('id');
+        $moduleId = Module::idForSlug(self::MODULE_SLUG);
         if (!$moduleId) {
             if (in_array($user->user_type, ['client_admin', 'branch_user'], true)) return;
             abort(403, 'Holiday module not enabled.');

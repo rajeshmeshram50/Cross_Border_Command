@@ -77,10 +77,22 @@ class RecruitmentController extends Controller
                 ? min(self::MAX_PER_PAGE, (int) $requested)
                 : self::DEFAULT_PER_PAGE;
 
-            return response()->json($q->paginate($perPage));
+            $page = $q->paginate($perPage);
+            $this->primeEmployees($page->getCollection());
+            return response()->json($page);
         }
 
-        return response()->json($q->get());
+        $rows = $q->get();
+        $this->primeEmployees($rows);
+        return response()->json($rows);
+    }
+
+    /** Hiring manager / assigned HR photos in one query instead of one per row. */
+    private function primeEmployees($rows): void
+    {
+        \App\Models\Employee::primeAppends(
+            collect($rows)->flatMap(fn ($r) => [$r->hiringManager, $r->assignedHr])->filter()
+        );
     }
 
     public function stats(Request $request)
@@ -316,7 +328,7 @@ class RecruitmentController extends Controller
             ->exists();
         if ($isReportingManager) return;
 
-        $moduleId = Module::where('slug', self::MODULE_SLUG)->value('id');
+        $moduleId = Module::idForSlug(self::MODULE_SLUG);
         if (!$moduleId) {
             if (in_array($user->user_type, ['client_admin', 'branch_user'], true)) return;
             abort(403, 'Recruitment module not enabled.');

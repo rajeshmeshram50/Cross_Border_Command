@@ -1210,7 +1210,7 @@ class ExitController extends Controller
     private function authorizeExit($user, string $flag): void
     {
         if ($user->isSuperAdmin()) return;
-        $moduleId = Module::where('slug', 'hr.exit')->value('id');
+        $moduleId = Module::idForSlug('hr.exit');
         if (!$moduleId) {
             if (in_array($user->user_type, ['client_admin', 'branch_user'], true)) return;
             abort(403, 'Exit Management module not enabled.');

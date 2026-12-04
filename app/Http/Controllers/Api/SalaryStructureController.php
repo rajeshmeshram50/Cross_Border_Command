@@ -18,7 +18,9 @@ class SalaryStructureController extends Controller
 
     private const ONBOARDING_STAGES = 6;
 
-    private ?bool $payrollGrant = null;
+    /** User object => has payroll edit / approve grant. Keyed on the request's user object,
+     *  so the answer lives for one request only and is never handed to another user. */
+    private ?\WeakMap $payrollGrant = null;
 
     private function rosterBranchFilter(Request $request, $user): ?int
     {
@@ -119,7 +121,8 @@ class SalaryStructureController extends Controller
     public function index(Request $request)
     {
         $user = $request->user();
-        $q = SalaryStructure::query()->orderByDesc('id');
+        // serialize() reads employee->pf_type: load it with the list, not once per row.
+        $q = SalaryStructure::query()->with('employee:id,pf_type')->orderByDesc('id');
 
         if ($user && $user->client_id) {
             $q->where('client_id', $user->client_id);
@@ -430,12 +433,15 @@ class SalaryStructureController extends Controller
 
     private function hasPayrollGrant($user): bool
     {
-        if ($this->payrollGrant !== null) return $this->payrollGrant;
+        // Laravel reuses a route's controller instance within one process: a plain cached
+        // value could hand one user's answer to the next request (or outlive a revoke).
+        $this->payrollGrant ??= new \WeakMap();
+        if (isset($this->payrollGrant[$user])) return $this->payrollGrant[$user];
 
-        $moduleId = Module::where('slug', 'hr.payroll')->value('id');
-        if (!$moduleId) return $this->payrollGrant = false;
+        $moduleId = Module::idForSlug('hr.payroll');
+        if (!$moduleId) return $this->payrollGrant[$user] = false;
 
-        return $this->payrollGrant = Permission::where('user_id', $user->id)
+        return $this->payrollGrant[$user] = Permission::where('user_id', $user->id)
             ->where('module_id', $moduleId)
             ->where(fn ($q) => $q->where('can_edit', true)->orWhere('can_approve', true))
             ->exists();
@@ -448,7 +454,7 @@ class SalaryStructureController extends Controller
         if (in_array($user->user_type, ['super_admin', 'client_admin'], true)) return true;
         if ($user->user_type === 'employee') return false;
 
-        $moduleId = Module::where('slug', 'hr.payroll')->value('id');
+        $moduleId = Module::idForSlug('hr.payroll');
         if (!$moduleId) return false;
 
         return Permission::where('user_id', $user->id)
@@ -461,7 +467,7 @@ class SalaryStructureController extends Controller
     {
         if (!$user) return false;
 
-        $moduleId = Module::where('slug', $slug)->value('id');
+        $moduleId = Module::idForSlug($slug);
         if (!$moduleId) return false;
 
         return Permission::where('user_id', $user->id)

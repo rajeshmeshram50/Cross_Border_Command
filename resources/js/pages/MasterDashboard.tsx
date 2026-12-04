@@ -222,7 +222,8 @@ export default function MasterDashboard() {
       try {
         const rows = src.rows((await api.get(src.url)).data);
         const active = rows.filter(r => String(r?.status ?? '').toLowerCase().trim() === 'active').length;
-        entry = { active, inactive: rows.length - active, total: rows.length };
+        // Holiday Group Master has no Inactive state on the card — always show 0 (bug #112).
+        entry = { active, inactive: leaf.id === 'hr.holiday' ? 0 : rows.length - active, total: rows.length };
       } catch {}
       if (cancelled) return;
       setCounts(prev => ({ ...prev, [leaf.id]: entry }));
@@ -308,7 +309,10 @@ export default function MasterDashboard() {
     for (const k in counts) {
       active   += counts[k].active;
       inactive += counts[k].inactive;
-      records  += counts[k].total;
+      // Total Records = Active + Inactive as displayed, so the three KPI tiles
+      // always reconcile (bug #117). A card's own `total` can exceed what it
+      // shows — Holiday Group pins Inactive to 0 (bug #112).
+      records  += counts[k].active + counts[k].inactive;
     }
     return { total, active, inactive, records };
   }, [groups, counts]);

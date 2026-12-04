@@ -382,7 +382,7 @@ class ExitNoticePaymentController extends Controller
         if ($user->isSuperAdmin()) return true;
         if (in_array($user->user_type, ['super_admin', 'client_admin', 'branch_user'], true)) return true;
 
-        $moduleId = Module::where('slug', 'hr.exit')->value('id');
+        $moduleId = Module::idForSlug('hr.exit');
         if (!$moduleId) return false;
 
         return Permission::where('user_id', $user->id)

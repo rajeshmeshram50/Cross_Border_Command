@@ -64,7 +64,11 @@ class MyTeamController extends Controller
         }
         if ($status = $request->query('status')) $q->where('status', $status);
 
-        $employees = $q->orderBy('display_name')->limit(500)->get()->map(function ($e) {
+        $rows = $q->orderBy('display_name')->limit(500)->get();
+        // One query each for photos / assets / roles instead of one per employee —
+        // for the rows and for their reporting managers, which are serialised too.
+        Employee::primeAppends($rows->merge($rows->pluck('reportingManager')->filter()));
+        $employees = $rows->map(function ($e) {
             $name = null;
             if ($e->reportingManager) {
                 $m = $e->reportingManager;
@@ -769,7 +773,7 @@ class MyTeamController extends Controller
             return false;
         }
 
-        $moduleId = Module::where('slug', 'hr.expense')->value('id');
+        $moduleId = Module::idForSlug('hr.expense');
         if (!$moduleId) {
             return $user->user_type === 'branch_user';
         }

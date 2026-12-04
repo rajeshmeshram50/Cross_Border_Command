@@ -211,7 +211,9 @@ class Attendance extends Model
             $emp = $this->rowEmployee();
             $branch = $emp?->relationLoaded('branch') ? $emp->getRelation('branch') : null;
             if ($emp && (!$branch || !array_key_exists('shifts', $branch->getAttributes()))) {
-                $branch = $emp->branch()->first();
+                // No branch_id (e.g. the employee was loaded with a narrow select): the
+                // lookup could only be "where id is null", which never matches — skip it.
+                $branch = $emp->branch_id ? $emp->branch()->first() : null;
             }
             foreach ((array) ($branch->shifts ?? []) as $s) {
                 if (strcasecmp(trim((string) ($s['name'] ?? '')), $name) !== 0) continue;

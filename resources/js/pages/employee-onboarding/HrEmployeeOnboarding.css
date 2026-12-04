@@ -1675,3 +1675,43 @@
   background: rgba(185, 28, 28, 0.20) !important;
   border-color: rgba(252, 165, 165, 0.45) !important;
 }
+
+/* The Velzon theme puts Montserrat on h1-h6, and these headings are h5/h6 —
+   so at the same weight they rendered heavier than the rest of the form. */
+.onb-cl-title,
+.onb-doc-cat-title,
+.onb-doc-comp-doc-name,
+.onb-doc-comp-name,
+.onb-doc-prev-title,
+.onb-doc-row-name,
+.onb-ee-section-title,
+.onb-ee-title,
+.onb-init-banner-title,
+.onb-init-name,
+.onb-init-section-title,
+.onb-pay-check-name,
+.onb-pay-section-title,
+.onb-pol-doc-name,
+.onb-pol-section-title,
+.onb-prov-section-title,
+.onb-ver-info-name,
+.onb-ver-section-title,
+.onb-ver-stage-name,
+.occ-title {
+  font-family: 'DM Sans', var(--font-sans, system-ui), sans-serif;
+}
+
+/* Every stage section title at 13.5px: Document Management sat at 13px and
+   Provisioning set no size at all, so each stage read differently. */
+.onb-doc-cat-title,
+.onb-prov-section-title {
+  font-size: 13.5px;
+}
+
+/* Stage headings at the body weight — .onb-ee-title was the last 800 left
+   among them, the rest of the stages were already 700. */
+.onb-init-banner-title,
+.onb-init-section-title,
+.onb-ee-title {
+  font-weight: 700;
+}

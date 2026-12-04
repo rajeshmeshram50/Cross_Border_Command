@@ -319,6 +319,8 @@ export default function Profile() {
     const name = profileName.trim();
     if (!name) { toast.warning('Required', 'Full name cannot be empty'); return; }
     if (name.length < 2) { toast.warning('Too short', 'Full name must be at least 2 characters'); return; }
+    // Reject names made only of symbols/hyphens (e.g. "-------") — must have a letter.
+    if (!/[A-Za-z]/.test(name)) { toast.warning('Invalid name', 'Full name must contain letters, not only symbols'); return; }
     if (profilePhone) {
       // Same country-aware validation used by BranchForm — falls back to the
       // generic E.164 check (7–15 digits) when the user has no country on

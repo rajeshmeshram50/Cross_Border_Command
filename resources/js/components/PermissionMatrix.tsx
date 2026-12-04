@@ -443,7 +443,7 @@ export default function PermissionMatrix({
       rows.push(
         <tr key={mod.id}>
           <td className="py-2" style={{ paddingLeft: `${0.75 + depth * 1.75}rem` }}>
-            <div className="d-flex align-items-center gap-2">
+            <div className="d-flex align-items-center gap-2 min-w-0">
 
 
 
@@ -465,9 +465,9 @@ export default function PermissionMatrix({
                   <i className={`ri-folder${isOpen ? '-open' : ''}-fill`}></i>
                 </span>
               </div>
-              <div>
-                <strong>{mod.name}</strong>
-                {mod.description && <div className="text-muted fs-11">{mod.description}</div>}
+              <div className="min-w-0">
+                <strong className="d-block text-truncate" title={mod.name}>{mod.name}</strong>
+                {mod.description && <div className="text-muted fs-11 text-truncate" title={mod.description}>{mod.description}</div>}
               </div>
               <Badge
                 pill

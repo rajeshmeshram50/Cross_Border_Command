@@ -1060,7 +1060,8 @@ class HrDocumentTemplateController extends Controller
 
         if ($withHeaderFooter) {
             $headerCfg = is_array($row->header_config) ? $row->header_config : [];
-            $logoPath  = $headerCfg['logo_path'] ?: $this->latestClientLogo($row->client_id);
+            // header_config saved without a logo has no logo_path key — fall back to the client logo.
+            $logoPath  = ($headerCfg['logo_path'] ?? null) ?: $this->latestClientLogo($row->client_id);
             $title     = (string) ($headerCfg['title'] ?? '');
             $subtitle  = (string) ($headerCfg['subtitle'] ?? '');
             $hAlign    = (string) ($headerCfg['align']    ?? 'right');
@@ -1233,7 +1234,7 @@ class HrDocumentTemplateController extends Controller
     {
         if (!$user) return false;
         if ($user->isSuperAdmin()) return true;
-        $moduleId = Module::where('slug', self::MODULE_SLUG)->value('id');
+        $moduleId = Module::idForSlug(self::MODULE_SLUG);
         if (!$moduleId) {
             return in_array($user->user_type, ['client_admin', 'branch_user'], true);
         }
@@ -1247,7 +1248,7 @@ class HrDocumentTemplateController extends Controller
         if (!$user) abort(401, 'Authentication required');
         if ($user->isSuperAdmin()) return;
 
-        $moduleId = Module::where('slug', self::MODULE_SLUG)->value('id');
+        $moduleId = Module::idForSlug(self::MODULE_SLUG);
         if (!$moduleId) {
             if (in_array($user->user_type, ['client_admin', 'branch_user'], true)) return;
             abort(403, 'Document Templates module not enabled.');

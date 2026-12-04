@@ -94,6 +94,9 @@ class ClmTncController extends Controller
             ->orderBy('id', 'desc');
         MasterVisibility::applyReadScope($query, $user, $request->integer('branch_id') ?: null);
         $rows = $query->get();
+        // The usage memo lives on the controller, which Laravel may reuse across requests
+        // in one process — start every listing from an empty memo.
+        $this->segmentsOfClient = $this->usageBySegments = [];
         // Which documents use each entry, so the page can lock its delete - the same two checks
         // libraryDestroy refuses on (tncInUse: Quotations / PIs; proformaUsage: PIs / POs by code),
         // so a button that looks deletable never meets a 409.
@@ -251,6 +254,7 @@ class ClmTncController extends Controller
         // A segment-wise T&C is applied to a Quotation / PI whenever that document
         // has a line-item product in the T&C's segment (same match the PDF uses).
         // If any such document exists, the entry is in use and must not be deleted.
+        $this->segmentsOfClient = $this->usageBySegments = [];   // fresh check, never a memo from another request
         $used = $this->tncInUse($row);
         if (($used['pi'] + $used['quote']) > 0) {
             $parts = [];
@@ -289,22 +293,31 @@ class ClmTncController extends Controller
      * Reuses SegmentGuard::tncMatches so this matches exactly what the PDF does.
      * Global / unscoped entries resolve to no segment and are left deletable.
      */
+    /** Per-request memo for tncInUse: entries with the same client + segments share one result. */
+    private array $segmentsOfClient = [];
+    private array $usageBySegments = [];
+
     private function tncInUse(ClmTncLibrary $row): array
     {
         $segIds = SegmentGuard::ids($row->segment_ids ?? []);
         if (!$segIds) {
-            $segIds = ClmSegment::where('client_id', $row->client_id)
-                ->get(['id', 'name', 'regulatory_status'])
+            $segIds = ($this->segmentsOfClient[(int) $row->client_id] ??= ClmSegment::where('client_id', $row->client_id)
+                ->get(['id', 'name', 'regulatory_status']))
                 ->filter(fn ($s) => SegmentGuard::tncMatches($row, $s))
                 ->pluck('id')->map(fn ($i) => (int) $i)->all();
         }
         if (!$segIds) return ['pi' => 0, 'quote' => 0];
 
+        $sorted = $segIds;
+        sort($sorted);
+        $key = (int) $row->client_id . ':' . implode(',', $sorted);
+        if (isset($this->usageBySegments[$key])) return $this->usageBySegments[$key];
+
         $productIds = Product::where('client_id', $row->client_id)
             ->whereIn('segment_id', $segIds)->pluck('id');
-        if ($productIds->isEmpty()) return ['pi' => 0, 'quote' => 0];
+        if ($productIds->isEmpty()) return $this->usageBySegments[$key] = ['pi' => 0, 'quote' => 0];
 
-        return [
+        return $this->usageBySegments[$key] = [
             'pi'    => (int) DB::table('proforma_invoice_items')->whereIn('product_id', $productIds)->distinct()->count('proforma_invoice_id'),
             'quote' => (int) DB::table('quotation_items')->whereIn('product_id', $productIds)->distinct()->count('quotation_id'),
         ];

@@ -232,7 +232,7 @@ class BulkEmployeeSeeder extends Seeder
             throw new \RuntimeException(
                 'BulkEmployeeSeeder cannot run — these master records are missing from this database: '
                     . implode(', ', $missing)
-                    . '. Seed the masters first (MasterDataSeeder / GeographySeeder), then re-run.'
+                    . '. Create these masters for the client first (and run GeographySeeder), then re-run.'
             );
         }
     }

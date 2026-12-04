@@ -124,6 +124,10 @@ const PW_RULES = [
   'One number',
 ] as const;
 
+/* Nullable branch-user fields: an empty box must clear them, so they are sent
+   as empty rather than omitted. */
+const CLEARABLE_USER_FIELDS = ['user_phone', 'user_designation'] as const;
+
 function validatePasswordRules(password: string): string[] {
   const errors: string[] = [];
   if (password.length < 8) errors.push('At least 8 characters');
@@ -821,6 +825,9 @@ export default function BranchForm({ onBack, editId }: Props) {
         if (logoFile || profilePhotoFile || signatureFile) {
           const fd = new FormData();
           Object.keys(payload).forEach(k => { if (payload[k] !== null && payload[k] !== undefined) fd.append(k, String(payload[k])); });
+          /* A cleared phone/designation has to reach the server as empty — an
+             omitted key means "leave unchanged", so it would never clear. */
+          CLEARABLE_USER_FIELDS.forEach(k => { if (payload[k] === null) fd.append(k, ''); });
           fd.append('shifts', JSON.stringify(cleanShifts));
           fd.append('bank_accounts', JSON.stringify(cleanBanks));
           fd.append('late_mark_policy', JSON.stringify(latePolicy));

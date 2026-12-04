@@ -59,6 +59,10 @@ const PW_RULES = [
   'One number',
 ] as const;
 
+/* Nullable admin fields: an empty box must clear them, so they are sent as
+   empty rather than omitted. */
+const CLEARABLE_ADMIN_FIELDS = ['admin_phone', 'admin_designation'] as const;
+
 function validatePasswordRules(password: string): string[] {
   const errors: string[] = [];
   if (password.length < 8) errors.push('At least 8 characters');
@@ -565,6 +569,9 @@ export default function ClientForm({ onBack, editId }: Props) {
         if (logoFile || faviconFile || profilePhotoFile) {
           const fd = new FormData();
           Object.keys(payload).forEach(k => { if (payload[k] !== null && payload[k] !== undefined) fd.append(k, payload[k]); });
+          /* A cleared phone/designation has to reach the server as empty — an
+             omitted key means "leave unchanged", so it would never clear. */
+          CLEARABLE_ADMIN_FIELDS.forEach(k => { if (payload[k] === null) fd.append(k, ''); });
           if (logoFile)         fd.append('logo', logoFile);
           if (faviconFile)      fd.append('favicon', faviconFile);
           if (profilePhotoFile) fd.append('profile_photo', profilePhotoFile);
@@ -1304,7 +1311,9 @@ export default function ClientForm({ onBack, editId }: Props) {
                   placeholder="CEO / Director" />
               </Col>
               <Col md={4}>
-                <Lbl>{isEdit ? 'Password' : 'Password'} {!isEdit && <span className="text-danger">*</span>}</Lbl>
+                {/* Mandatory in both modes: on edit the field is pre-filled with
+                    the current password and cannot be left blank. */}
+                <Lbl>Password <span className="text-danger">*</span></Lbl>
                 <div style={{ position: 'relative' }}>
                   <Input
                     style={{ ...css.input, paddingRight: 64 }}

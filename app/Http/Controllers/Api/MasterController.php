@@ -221,6 +221,8 @@ class MasterController extends Controller
                 $q = ($inventoryModel ?? $modelClass)::query();
                 if ($inventoryModel === null) {
                     $this->applyScope($q, $user, $branchFilter);
+                } else {
+                    $this->applyInventoryScope($q, $slug, $user, $branchFilter);
                 }
                 $stat = $q->selectRaw(
                     "COUNT(*) AS total, "
@@ -246,8 +248,10 @@ class MasterController extends Controller
                 continue;
             }
             try {
-                $total  = (int) $modelClass::query()->count();
-                $active = (int) $modelClass::query()->where('status', 1)->count();
+                $base = $modelClass::query();
+                $this->applyInventoryScope($base, $slug, $user, $branchFilter);
+                $total  = (int) (clone $base)->count();
+                $active = (int) (clone $base)->where('status', 1)->count();
                 $out[$slug] = ['active' => $active, 'inactive' => max(0, $total - $active), 'total' => $total];
             } catch (\Throwable $e) {
                 $out[$slug] = ['active' => 0, 'inactive' => 0, 'total' => 0];
@@ -376,7 +380,24 @@ class MasterController extends Controller
             $q->with(self::OWNERSHIP_WITH);
         }
         if (in_array($slug, ['departments', 'designations'], true)) {
-            $q->withCount('employees');
+            /* Departments / designations are shared across a client's branches,
+               so the Employees count depends on who is looking:
+               - client admin / client user → every branch of their client
+                 (2 branches × 5 employees = 10), whatever the switcher says;
+               - branch user / employee → only their own branch;
+               - super admin → everyone. */
+            $countUser     = $request->user();
+            $countType     = $countUser?->user_type;
+            $countClientId = $countUser?->client_id ?? optional($countUser?->branch)->client_id;
+            $clientWide    = in_array($countType, ['client_admin', 'client_user'], true);
+            $countBranch   = (!$clientWide && $countType !== 'super_admin' && $countUser?->branch_id)
+                ? (int) $countUser->branch_id
+                : null;
+            $q->withCount(['employees' => fn($e) => $e
+                ->when($countType !== 'super_admin' && $countClientId,
+                    fn($w) => $w->where('employees.client_id', $countClientId))
+                ->when($countBranch !== null,
+                    fn($w) => $w->where('employees.branch_id', $countBranch))]);
         }
         if ($slug === 'state_codes') {
             $q->with('state:id,name,country_id');
@@ -481,14 +502,28 @@ class MasterController extends Controller
                     ->select(\Illuminate\Support\Facades\DB::raw('LOWER(CAST(status AS TEXT)) as s'), \Illuminate\Support\Facades\DB::raw('COUNT(*) as c'))
                     ->groupBy(\Illuminate\Support\Facades\DB::raw('LOWER(CAST(status AS TEXT))'))
                     ->pluck('c', 's');
-                $inactive = (int) ($byStatus['inactive'] ?? 0);
                 $total = (int) $byStatus->sum();
-                $statusCounts = ['all' => $total, 'active' => $total - $inactive, 'inactive' => $inactive];
                 $tab = strtolower((string) $request->query('status_tab', ''));
-                if ($tab === 'inactive') {
-                    $q->whereRaw('LOWER(TRIM(CAST(status AS CHAR(32)))) = ?', ['inactive']);
-                } elseif ($tab === 'active') {
-                    $q->where(fn($w) => $w->whereNull('status')->orWhereRaw('LOWER(TRIM(CAST(status AS CHAR(32)))) <> ?', ['inactive']));
+                if ($this->hasExtraStatuses($slug)) {
+                    /* Masters with statuses beyond Active / Inactive (Assets:
+                       Under Repair, Disposed) — Active means status = Active and
+                       every other status is Inactive, the same split the Master
+                       Control Center card shows (counts()). */
+                    $active = (int) ($byStatus['active'] ?? 0);
+                    $statusCounts = ['all' => $total, 'active' => $active, 'inactive' => $total - $active];
+                    if ($tab === 'inactive') {
+                        $q->where(fn($w) => $w->whereNull('status')->orWhereRaw('LOWER(TRIM(CAST(status AS CHAR(32)))) <> ?', ['active']));
+                    } elseif ($tab === 'active') {
+                        $q->whereRaw('LOWER(TRIM(CAST(status AS CHAR(32)))) = ?', ['active']);
+                    }
+                } else {
+                    $inactive = (int) ($byStatus['inactive'] ?? 0);
+                    $statusCounts = ['all' => $total, 'active' => $total - $inactive, 'inactive' => $inactive];
+                    if ($tab === 'inactive') {
+                        $q->whereRaw('LOWER(TRIM(CAST(status AS CHAR(32)))) = ?', ['inactive']);
+                    } elseif ($tab === 'active') {
+                        $q->where(fn($w) => $w->whereNull('status')->orWhereRaw('LOWER(TRIM(CAST(status AS CHAR(32)))) <> ?', ['inactive']));
+                    }
                 }
             }
             $page = $this->paginateMaster($q, $request, ['*']);
@@ -1010,7 +1045,7 @@ class MasterController extends Controller
         }
 
         $moduleSlug = "master.{$slug}";
-        $moduleId = Module::where('slug', $moduleSlug)->value('id');
+        $moduleId = Module::idForSlug($moduleSlug);
         if (!$moduleId) {
             abort(403, "No module registered for {$moduleSlug}");
         }
@@ -1116,6 +1151,45 @@ class MasterController extends Controller
         }
 
         return $data;
+    }
+
+    /**
+     * Scope an Inventory master count (warehouses, zones, racks, product flags)
+     * exactly like its own list page (BaseInventoryController::scopeTenant):
+     * the user's client, plus the user's branch (or the switcher's branch for a
+     * client admin) with branch-less rows. Product flags also include platform
+     * rows, as their list does. No client (super admin) → nothing to count,
+     * matching the inventory list's "No tenant context".
+     */
+    private function applyInventoryScope($q, string $slug, $user, ?int $branchFilter): void
+    {
+        $table = $q->getModel()->getTable();
+        if (!$user->client_id) {
+            $q->whereRaw('1 = 0');
+            return;
+        }
+        $slug === 'product_flags'
+            ? $q->where(fn($w) => $w->whereNull("$table.client_id")->orWhere("$table.client_id", $user->client_id))
+            : $q->where("$table.client_id", $user->client_id);
+
+        $branchId = $user->branch_id ? (int) $user->branch_id : $branchFilter;
+        if ($branchId !== null) {
+            $q->where(fn($w) => $w->whereNull("$table.branch_id")->orWhere("$table.branch_id", $branchId));
+        }
+    }
+
+    /** True when the master's status select offers Active plus statuses beyond
+     *  Active / Inactive (e.g. Assets: Under Repair, Disposed). */
+    private function hasExtraStatuses(string $slug): bool
+    {
+        foreach (self::SCHEMAS[$slug]['fields'] ?? [] as $f) {
+            if (($f['n'] ?? null) === 'status') {
+                $opts = array_map('strtolower', $f['opts'] ?? []);
+                return in_array('active', $opts, true)
+                    && count(array_diff($opts, ['active', 'inactive'])) > 0;
+            }
+        }
+        return false;
     }
 
     private function applyScope($q, $user, ?int $branchFilter = null): void

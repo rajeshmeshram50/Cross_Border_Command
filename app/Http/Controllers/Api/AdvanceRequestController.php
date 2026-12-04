@@ -508,7 +508,7 @@ class AdvanceRequestController extends Controller
         $uid = (int) $user->id;
         if (array_key_exists($uid, $this->hrExpenseView)) return $this->hrExpenseView[$uid];
 
-        $moduleId = Module::where('slug', 'hr.expense')->value('id');
+        $moduleId = Module::idForSlug('hr.expense');
         if (!$moduleId) {
             return $this->hrExpenseView[$uid] = false;
         }
@@ -596,7 +596,7 @@ class AdvanceRequestController extends Controller
         if (!$user) abort(401, 'Authentication required');
         if ($user->user_type === 'super_admin') return;
 
-        $moduleId = Module::where('slug', 'hr.expense')->value('id');
+        $moduleId = Module::idForSlug('hr.expense');
         if (!$moduleId) {
             if (in_array($user->user_type, ['client_admin', 'client_user', 'branch_user'], true)) {
                 return;
@@ -616,7 +616,7 @@ class AdvanceRequestController extends Controller
     {
         if (!$user) return false;
         if ($user->user_type === 'super_admin') return true;
-        $moduleId = Module::where('slug', 'hr.expense')->value('id');
+        $moduleId = Module::idForSlug('hr.expense');
         if (!$moduleId) {
             return in_array($user->user_type, ['client_admin', 'client_user', 'branch_user'], true);
         }

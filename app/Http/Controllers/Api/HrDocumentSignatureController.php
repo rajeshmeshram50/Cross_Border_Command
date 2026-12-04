@@ -1120,6 +1120,10 @@ class HrDocumentSignatureController extends Controller
 
     private function fillSignerDesignations($rows)
     {
+        // Every list response passes through here: resolve the employees' photos
+        // in one query instead of one per row.
+        Employee::primeAppends(collect($rows)->pluck('employee')->filter());
+
         $missing = [];
         foreach ($rows as $row) {
             foreach ((array) $row->signers as $s) {

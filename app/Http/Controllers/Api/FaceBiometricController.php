@@ -109,7 +109,7 @@ class FaceBiometricController extends Controller
 
     private function assertMayEditEmployees($user): void
     {
-        $moduleId = Module::where('slug', 'hr.employee')->value('id');
+        $moduleId = Module::idForSlug('hr.employee');
         if (!$moduleId) {
             if (in_array($user->user_type, ['client_admin', 'branch_user'], true)) return;
             abort(403, 'Employees module not enabled.');

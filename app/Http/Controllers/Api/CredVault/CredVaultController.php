@@ -5005,7 +5005,7 @@ class CredVaultController extends Controller
 
         $this->memo("module:{$u->id}", function () use ($u) {
             if ($u->isClientAdmin()) return true;
-            $moduleId = Module::where('slug', self::MODULE_SLUG)->value('id');
+            $moduleId = Module::idForSlug(self::MODULE_SLUG);
             $allowed = $moduleId && Permission::where('user_id', $u->id)->where('module_id', $moduleId)->where('can_view', true)->exists();
             if (!$allowed) $this->reject('You do not have access to Credentials Vault. Ask your admin to grant it in Permissions.', null, 403);
             return true;
