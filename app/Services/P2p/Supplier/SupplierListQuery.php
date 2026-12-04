@@ -1,0 +1,371 @@
+<?php
+
+namespace App\Services\P2p\Supplier;
+
+use App\Models\Vendor;
+use App\Support\SupplierCompliance;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * Supplier Management list: search, scope tabs, type tabs and the filter drawer
+ * (same facets as the Figma "Filter Suppliers" drawer). Shared by the list,
+ * the filter-options counts and the export so all three always agree.
+ *
+ * Query params (all optional, comma-separated or array):
+ *   q                    search (code, name, legal name, email, GST/TIN, type, segment, state, country, contact)
+ *   scope                domestic | international
+ *   kind                 all | material | logistics | services          (type sub-tabs)
+ *   type_ids             Supplier Type ids
+ *   segment_ids          Segment ids
+ *   regulatory           high | low                                     (segment regulatory level)
+ *   categories           star, general, high_risk, blacklisted
+ *   risk_level_ids       Risk Level ids
+ *   behaviour_ids        Supplier Behaviour ids
+ *   country_ids          Country ids
+ *   state_ids            State ids
+ *   compliance           compliant, non_compliant
+ *   mapped               none, 1-3, 4-6, 7+                             (products + active services)
+ *   since                0-3, 3-6, 6-12, 12+                            (months since created)
+ *   status               draft | inactive | active
+ *   ids                  only these supplier ids (export of selected rows)
+ */
+final class SupplierListQuery
+{
+    public const FILTERS = [
+        'type_ids', 'segment_ids', 'regulatory', 'categories', 'risk_level_ids', 'behaviour_ids',
+        'country_ids', 'state_ids', 'compliance', 'mapped', 'since',
+    ];
+
+    public const MAPPED_BUCKETS = ['none' => 'Not mapped', '1-3' => '1 – 3 mapped', '4-6' => '4 – 6 mapped', '7+' => '7 or more mapped'];
+    public const SINCE_BUCKETS  = ['0-3' => 'Last 3 months', '3-6' => '3 – 6 months', '6-12' => '6 – 12 months', '12+' => 'Over 12 months'];
+    public const REGULATORY     = ['high' => 'High Regulatory', 'low' => 'Low Regulatory'];
+    public const CATEGORIES     = ['star' => 'Star Supplier', 'general' => 'Regular Supplier', 'high_risk' => 'High Risk Supplier', 'blacklisted' => 'Blacklisted Supplier'];
+    public const KINDS          = ['material' => 'Material/ Goods Suppliers', 'logistics' => 'FFD/ Transporter Suppliers', 'services' => 'Service Suppliers'];
+
+    public static function list(Request $r, string $key): array
+    {
+        $v = $r->query($key, $r->input($key));
+        $parts = is_array($v) ? $v : explode(',', (string) $v);
+        return array_values(array_unique(array_filter(array_map(fn ($x) => trim((string) $x), $parts), fn ($x) => $x !== '')));
+    }
+
+    public static function ints(Request $r, string $key): array
+    {
+        return array_values(array_filter(array_map('intval', self::list($r, $key)), fn ($x) => $x > 0));
+    }
+
+    /** SQL expression: mapped products + active mapped services of vendors.id */
+    public static function mappedCountSql(): string
+    {
+        return '((select count(*) from vendor_product_mappings vpm where vpm.vendor_id = vendors.id and vpm.deleted_at is null)'
+            . ' + (select count(*) from p2p_service_suppliers pss where pss.vendor_id = vendors.id and pss.status = \'active\'))';
+    }
+
+    public static function search(Builder $q, ?string $term): void
+    {
+        $term = trim((string) $term);
+        if ($term === '') return;
+        $like = '%' . str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $term) . '%';
+        $cat = str_replace(' ', '_', mb_strtolower($term));
+
+        $q->where(function ($w) use ($like, $cat) {
+            $w->where('vendors.company_name', 'ilike', $like)
+                ->orWhere('vendors.legal_name', 'ilike', $like)
+                ->orWhere('vendors.vendor_code', 'ilike', $like)
+                ->orWhere('vendors.primary_email', 'ilike', $like)
+                ->orWhere('vendors.gst_number', 'ilike', $like)
+                ->orWhere('vendors.supplier_category', 'ilike', "%{$cat}%")
+                ->orWhereHas('addresses', fn ($a) => $a->where('contact_name', 'ilike', $like)
+                    ->orWhere('contact_no', 'ilike', $like)
+                    ->orWhere('email', 'ilike', $like)
+                    ->orWhere('city', 'ilike', $like)
+                    ->orWhere('state_code', 'ilike', $like))
+                ->orWhereHas('primaryAddress.state', fn ($s) => $s->where('name', 'ilike', $like))
+                ->orWhereHas('primaryAddress.country', fn ($c) => $c->where('name', 'ilike', $like))
+                ->orWhereHas('vendorType', fn ($t) => $t->where('name', 'ilike', $like))
+                ->orWhereHas('vendorTypes', fn ($t) => $t->where('master_vendor_types.name', 'ilike', $like))
+                ->orWhereHas('segments', fn ($g) => $g->where('clm_segments.name', 'ilike', $like));
+        });
+    }
+
+    /** Domestic = India (or no country yet); International = any other country. */
+    public static function scope(Builder $q, ?string $scope): void
+    {
+        $india = fn ($a) => $a->whereHas('country', fn ($c) => $c->whereRaw('LOWER(name) = ?', ['india']));
+        if ($scope === 'domestic') {
+            $q->where(fn ($w) => $w->whereHas('primaryAddress', $india)
+                ->orWhereDoesntHave('primaryAddress')
+                ->orWhereHas('primaryAddress', fn ($a) => $a->whereNull('country_id')));
+        } elseif ($scope === 'international') {
+            $q->whereHas('primaryAddress', fn ($a) => $a->whereNotNull('country_id')
+                ->whereHas('country', fn ($c) => $c->whereRaw('LOWER(name) <> ?', ['india'])));
+        }
+    }
+
+    /** Type sub-tab: a supplier with several types shows under each of their tabs. */
+    public static function kind(Builder $q, ?string $kind): void
+    {
+        if (!isset(self::KINDS[$kind ?? ''])) return;
+        $q->where(fn ($w) => $w->whereHas('vendorTypes', fn ($t) => $t->where('master_vendor_types.kind', $kind))
+            ->orWhere(fn ($x) => $x->whereDoesntHave('vendorTypes')
+                ->whereHas('vendorType', fn ($t) => $t->where('kind', $kind))));
+    }
+
+    /**
+     * Filter drawer. Within a facet values are OR-ed, across facets AND-ed.
+     * `$compliance` = vendor id => SupplierCompliance status (computed once by the caller).
+     */
+    public static function filters(Builder $q, Request $r, array $compliance = [], ?string $skip = null): void
+    {
+        $f = fn (string $k) => $k !== $skip;
+
+        if ($f('type_ids') && ($ids = self::ints($r, 'type_ids'))) {
+            $q->where(fn ($w) => $w->whereHas('vendorTypes', fn ($t) => $t->whereIn('master_vendor_types.id', $ids))
+                ->orWhere(fn ($x) => $x->whereDoesntHave('vendorTypes')->whereIn('vendors.vendor_type_id', $ids)));
+        }
+        if ($f('segment_ids') && ($ids = self::ints($r, 'segment_ids'))) {
+            $q->where(fn ($w) => $w->whereHas('segments', fn ($s) => $s->whereIn('clm_segments.id', $ids))
+                ->orWhereIn('vendors.segment_id', $ids));
+        }
+        if ($f('regulatory') && ($reg = array_intersect(self::list($r, 'regulatory'), array_keys(self::REGULATORY)))) {
+            $values = [];
+            if (in_array('high', $reg, true)) $values = array_merge($values, ['highly', 'high']);
+            if (in_array('low', $reg, true))  $values = array_merge($values, ['less', 'low']);
+            $q->whereHas('segments', fn ($s) => $s->whereIn(DB::raw('LOWER(clm_segments.regulatory_status)'), $values));
+        }
+        if ($f('categories') && ($cats = array_intersect(self::list($r, 'categories'), array_keys(self::CATEGORIES)))) {
+            $q->where(function ($w) use ($cats) {
+                $w->whereIn('vendors.supplier_category', $cats);
+                if (in_array('general', $cats, true)) $w->orWhereNull('vendors.supplier_category');
+            });
+        }
+        if ($f('risk_level_ids') && ($ids = self::ints($r, 'risk_level_ids'))) {
+            $q->whereIn('vendors.risk_level_id', $ids);
+        }
+        if ($f('behaviour_ids') && ($ids = self::ints($r, 'behaviour_ids'))) {
+            $q->whereIn('vendors.vendor_behaviour_id', $ids);
+        }
+        if ($f('country_ids') && ($ids = self::ints($r, 'country_ids'))) {
+            $q->whereHas('primaryAddress', fn ($a) => $a->whereIn('country_id', $ids));
+        }
+        if ($f('state_ids') && ($ids = self::ints($r, 'state_ids'))) {
+            $q->whereHas('primaryAddress', fn ($a) => $a->whereIn('state_id', $ids));
+        }
+        if ($f('compliance') && ($comp = self::list($r, 'compliance'))) {
+            $want = [];
+            foreach ($compliance as $vid => $status) {
+                $isC = $status === SupplierCompliance::COMPLIANT;
+                if (($isC && in_array('compliant', $comp, true)) || (!$isC && in_array('non_compliant', $comp, true))) $want[] = (int) $vid;
+            }
+            $q->whereIn('vendors.id', $want ?: [0]);
+        }
+        if ($f('mapped') && ($buckets = array_intersect(self::list($r, 'mapped'), array_keys(self::MAPPED_BUCKETS)))) {
+            $n = self::mappedCountSql();
+            $q->where(function ($w) use ($buckets, $n) {
+                foreach ($buckets as $b) {
+                    match ($b) {
+                        'none' => $w->orWhereRaw("$n = 0"),
+                        '1-3'  => $w->orWhereRaw("$n between 1 and 3"),
+                        '4-6'  => $w->orWhereRaw("$n between 4 and 6"),
+                        '7+'   => $w->orWhereRaw("$n >= 7"),
+                    };
+                }
+            });
+        }
+        if ($f('since') && ($buckets = array_intersect(self::list($r, 'since'), array_keys(self::SINCE_BUCKETS)))) {
+            $now = now();
+            $q->where(function ($w) use ($buckets, $now) {
+                foreach ($buckets as $b) {
+                    match ($b) {
+                        '0-3'  => $w->orWhere('vendors.created_at', '>=', $now->copy()->subMonths(3)),
+                        '3-6'  => $w->orWhereBetween('vendors.created_at', [$now->copy()->subMonths(6), $now->copy()->subMonths(3)]),
+                        '6-12' => $w->orWhereBetween('vendors.created_at', [$now->copy()->subMonths(12), $now->copy()->subMonths(6)]),
+                        '12+'  => $w->orWhere('vendors.created_at', '<', $now->copy()->subMonths(12)),
+                    };
+                }
+            });
+        }
+    }
+
+    public static function ids(Builder $q, Request $r): void
+    {
+        if ($ids = self::ints($r, 'ids')) $q->whereIn('vendors.id', $ids);
+    }
+
+    /** A copy of the query for counting / plucking (no eager loads, order or select). */
+    public static function bare(Builder $q): Builder
+    {
+        $b = clone $q;
+        $b->setEagerLoads([]);
+        $b->reorder();
+        $b->getQuery()->columns = null;
+        $b->getQuery()->bindings['select'] = [];   // withCount(... where status = ?) bindings belong to the dropped columns
+        return $b;
+    }
+
+    public static function compliance(array $vendorIds, $user): array
+    {
+        $clientId = (int) ($user->client_id ?? optional($user->branch ?? null)->client_id ?? 0);
+        return $vendorIds ? SupplierCompliance::statuses($vendorIds, $clientId) : [];
+    }
+
+    /**
+     * Filter drawer option lists with counts. Each facet is counted with every
+     * other selected filter applied (not its own), like the Figma drawer.
+     */
+    public static function facets(Builder $base, Request $r, $user): array
+    {
+        $allIds = self::bare($base)->pluck('vendors.id')->map(fn ($x) => (int) $x)->all();
+        $compliance = self::compliance($allIds, $user);
+
+        $idsFor = function (string $facet) use ($base, $r, $compliance): array {
+            $q = self::bare($base);
+            self::filters($q, $r, $compliance, $facet);
+            return $q->pluck('vendors.id')->map(fn ($x) => (int) $x)->all();
+        };
+        $in = fn (array $ids) => $ids ?: [0];
+
+        // Supplier Type (pivot, with fallback to vendor_type_id)
+        $ids = $idsFor('type_ids');
+        $typeRows = DB::table('master_vendor_types as t')
+            ->leftJoin('vendor_vendor_types as vt', 'vt.vendor_type_id', '=', 't.id')
+            ->whereIn('vt.vendor_id', $in($ids))
+            ->groupBy('t.id', 't.name', 't.kind')
+            ->orderBy('t.id')
+            ->get(['t.id', 't.name', 't.kind', DB::raw('count(distinct vt.vendor_id) as c')]);
+        $legacy = DB::table('vendors')->whereIn('id', $in($ids))->whereNotNull('vendor_type_id')
+            ->whereNotExists(fn ($s) => $s->select(DB::raw(1))->from('vendor_vendor_types')->whereColumn('vendor_vendor_types.vendor_id', 'vendors.id'))
+            ->groupBy('vendor_type_id')->selectRaw('vendor_type_id, count(*) as c')->pluck('c', 'vendor_type_id');
+        $types = [];
+        foreach ($typeRows as $t) $types[(int) $t->id] = ['id' => (int) $t->id, 'name' => $t->name, 'kind' => $t->kind, 'count' => (int) $t->c];
+        foreach ($legacy as $tid => $c) {
+            if (isset($types[(int) $tid])) $types[(int) $tid]['count'] += (int) $c;
+            elseif ($t = DB::table('master_vendor_types')->where('id', $tid)->first(['id', 'name', 'kind'])) {
+                $types[(int) $tid] = ['id' => (int) $t->id, 'name' => $t->name, 'kind' => $t->kind, 'count' => (int) $c];
+            }
+        }
+
+        // Segment
+        $ids = $idsFor('segment_ids');
+        $segments = DB::table('vendor_segments as vs')->join('clm_segments as s', 's.id', '=', 'vs.segment_id')
+            ->whereIn('vs.vendor_id', $in($ids))
+            ->groupBy('s.id', 's.code', 's.name', 's.regulatory_status')->orderBy('s.name')
+            ->get(['s.id', 's.code', 's.name', 's.regulatory_status', DB::raw('count(distinct vs.vendor_id) as count')])
+            ->map(fn ($s) => ['id' => (int) $s->id, 'code' => $s->code, 'name' => $s->name, 'regulatory' => self::regKey($s->regulatory_status), 'count' => (int) $s->count])->all();
+
+        // Regulatory level
+        $ids = $idsFor('regulatory');
+        $regCounts = DB::table('vendor_segments as vs')->join('clm_segments as s', 's.id', '=', 'vs.segment_id')
+            ->whereIn('vs.vendor_id', $in($ids))
+            ->get(['vs.vendor_id', 's.regulatory_status']);
+        $regulatory = [];
+        foreach (self::REGULATORY as $k => $label) {
+            $regulatory[] = ['key' => $k, 'label' => $label,
+                'count' => $regCounts->filter(fn ($x) => self::regKey($x->regulatory_status) === $k)->pluck('vendor_id')->unique()->count()];
+        }
+
+        // Category
+        $ids = $idsFor('categories');
+        $catRaw = DB::table('vendors')->whereIn('id', $in($ids))->groupBy('supplier_category')->selectRaw('supplier_category, count(*) as c')->pluck('c', 'supplier_category');
+        $categories = [];
+        foreach (self::CATEGORIES as $k => $label) {
+            $c = (int) ($catRaw[$k] ?? 0) + ($k === 'general' ? (int) ($catRaw[''] ?? 0) : 0);
+            $categories[] = ['key' => $k, 'label' => $label, 'count' => $c];
+        }
+
+        // Country / State (primary address)
+        $ids = $idsFor('country_ids');
+        $countries = DB::table('vendor_addresses as a')->join('master_countries as c', 'c.id', '=', 'a.country_id')
+            ->where('a.is_primary', true)->whereIn('a.vendor_id', $in($ids))
+            ->groupBy('c.id', 'c.name')->orderBy('c.name')
+            ->get(['c.id', 'c.name', DB::raw('count(distinct a.vendor_id) as count')])
+            ->map(fn ($x) => ['id' => (int) $x->id, 'name' => $x->name, 'count' => (int) $x->count])->all();
+        $ids = $idsFor('state_ids');
+        $states = DB::table('vendor_addresses as a')->join('master_states as s', 's.id', '=', 'a.state_id')
+            ->where('a.is_primary', true)->whereIn('a.vendor_id', $in($ids))
+            ->groupBy('s.id', 's.name', 'a.country_id')->orderBy('s.name')
+            ->get(['s.id', 's.name', 'a.country_id', DB::raw('count(distinct a.vendor_id) as count')])
+            ->map(fn ($x) => ['id' => (int) $x->id, 'name' => $x->name, 'country_id' => (int) $x->country_id, 'count' => (int) $x->count])->all();
+
+        // Compliance
+        $ids = $idsFor('compliance');
+        $cc = ['compliant' => 0, 'non_compliant' => 0];
+        foreach ($ids as $id) {
+            $cc[($compliance[$id] ?? SupplierCompliance::COMPLIANT) === SupplierCompliance::COMPLIANT ? 'compliant' : 'non_compliant']++;
+        }
+
+        // Mapped products / services
+        $ids = $idsFor('mapped');
+        $n = self::mappedCountSql();
+        $mappedRaw = DB::table('vendors')->whereIn('id', $in($ids))->selectRaw("$n as n")->pluck('n')->map(fn ($x) => (int) $x);
+        $mapped = [];
+        foreach (self::MAPPED_BUCKETS as $k => $label) {
+            $mapped[] = ['key' => $k, 'label' => $label, 'count' => $mappedRaw->filter(fn ($x) => match ($k) {
+                'none' => $x === 0, '1-3' => $x >= 1 && $x <= 3, '4-6' => $x >= 4 && $x <= 6, default => $x >= 7,
+            })->count()];
+        }
+
+        // Supplier since
+        $ids = $idsFor('since');
+        $dates = DB::table('vendors')->whereIn('id', $in($ids))->pluck('created_at');
+        $since = [];
+        foreach (self::SINCE_BUCKETS as $k => $label) {
+            $since[] = ['key' => $k, 'label' => $label, 'count' => $dates->filter(fn ($d) => $d && self::sinceKey($d) === $k)->count()];
+        }
+
+        return [
+            'total'       => count($allIds),
+            'types'       => array_values($types),
+            'segments'    => $segments,
+            'regulatory'  => $regulatory,
+            'categories'  => $categories,
+            'countries'   => $countries,
+            'states'      => $states,
+            'compliance'  => [
+                ['key' => 'compliant', 'label' => SupplierCompliance::COMPLIANT, 'count' => $cc['compliant']],
+                ['key' => 'non_compliant', 'label' => SupplierCompliance::NON_COMPLIANT, 'count' => $cc['non_compliant']],
+            ],
+            'mapped'      => $mapped,
+            'since'       => $since,
+            'presets'     => [
+                ['key' => 'star', 'label' => 'Star suppliers', 'params' => ['categories' => 'star']],
+                ['key' => 'high_risk', 'label' => 'High risk only', 'params' => ['categories' => 'high_risk']],
+                ['key' => 'non_compliant', 'label' => 'Non compliant', 'params' => ['compliance' => 'non_compliant']],
+                ['key' => 'high_regulatory', 'label' => 'High regulatory', 'params' => ['regulatory' => 'high']],
+            ],
+        ];
+    }
+
+    public static function regKey(?string $status): ?string
+    {
+        $s = mb_strtolower(trim((string) $status));
+        return match (true) {
+            in_array($s, ['highly', 'high'], true) => 'high',
+            in_array($s, ['less', 'low'], true)    => 'low',
+            default                                => null,
+        };
+    }
+
+    public static function sinceKey($date): string
+    {
+        $months = \Illuminate\Support\Carbon::parse($date)->diffInMonths(now());
+        return match (true) {
+            $months < 3  => '0-3',
+            $months < 6  => '3-6',
+            $months < 12 => '6-12',
+            default      => '12+',
+        };
+    }
+
+    public static function mappedKey(int $n): string
+    {
+        return match (true) {
+            $n === 0 => 'none',
+            $n <= 3  => '1-3',
+            $n <= 6  => '4-6',
+            default  => '7+',
+        };
+    }
+}
