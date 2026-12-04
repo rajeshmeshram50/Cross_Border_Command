@@ -348,6 +348,20 @@ class VendorController extends Controller
         ]);
     }
 
+    /** GET /vendors/{id}/bank-accounts — Bank Details table. */
+    public function bankAccounts(Request $request, int $id): JsonResponse
+    {
+        $vendor = Vendor::query()->forUser($request->user())->findOrFail($id);
+        $intl = !$this->vendorIsIndian($vendor);
+        $rows = $vendor->bankAccounts()->get()->map(fn ($b) => $this->shapeBank($b, $intl))->values();
+        return response()->json(['data' => $rows, 'meta' => [
+            'origin'        => $intl ? 'international' : 'domestic',
+            'routing_label' => $intl ? 'SWIFT / BIC Code' : 'IFSC Code',
+            'account_label' => $intl ? 'Account No / IBAN' : 'Account Number',
+            'count'         => $rows->count(),
+        ]]);
+    }
+
     public function show(Request $request, int $id): JsonResponse
     {
         $user = $request->user();
@@ -586,16 +600,48 @@ class VendorController extends Controller
             ], 422);
         }
 
-        if (($data['gst_applicable'] ?? null) === 'Yes' && !empty($data['gst_number'])) {
-            $stateCode = trim((string) ($data['address']['state_code'] ?? ''));
-            if ($stateCode !== '') {
-                $expected = str_pad($stateCode, 2, '0', STR_PAD_LEFT);
-                if (substr(strtoupper(trim((string) $data['gst_number'])), 0, 2) !== $expected) {
+        if ($isIndia && trim((string) ($data['gst_number'] ?? '')) === '') {
+            return response()->json([
+                'message' => 'GST Number is required for a domestic supplier.',
+                'errors'  => ['gst_number' => ['GST Number is required for a domestic supplier.']],
+            ], 422);
+        }
+
+        if ($isIntl) {
+            // International: no GST state code — the address keeps none.
+            $data['gst_applicable'] = null;
+            if (is_array($address)) $address['state_code'] = null;
+        } elseif (($data['gst_applicable'] ?? null) === 'Yes' && !empty($data['gst_number'])) {
+            $gst = strtoupper(trim((string) $data['gst_number']));
+            if (!preg_match('/^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/', $gst)) {
+                return response()->json([
+                    'message' => 'GST Number must be a valid 15-character GSTIN, e.g. 27AAAAA0000A1Z5.',
+                    'errors'  => ['gst_number' => ['GST Number must be a valid 15-character GSTIN.']],
+                ], 422);
+            }
+            $data['gst_number'] = $gst;
+
+            // Domestic: State Code is required, comes from the State when not sent,
+            // and must equal the first 2 digits of the GSTIN.
+            if (!is_array($address) && !empty($data['id'])) {
+                // No address in this call: check against the saved one.
+                $saved = DB::table('vendor_addresses')->where('vendor_id', (int) $data['id'])->where('is_primary', true)->first(['state_id', 'state_code']);
+                $savedCode = $saved ? $this->domesticStateCode($saved->state_id, $saved->state_code) : null;
+                if ($savedCode && ($err = $this->stateCodeError($savedCode, null, $gst))) {
+                    return response()->json(['message' => $err, 'errors' => ['gst_number' => [$err]]], 422);
+                }
+            } elseif (is_array($address)) {
+                $stateCode = $this->domesticStateCode($address['state_id'] ?? null, $address['state_code'] ?? null);
+                if ($stateCode === null) {
                     return response()->json([
-                        'message' => "GST Number must start with the state code {$expected}.",
-                        'errors'  => ['gst_number' => ["GST Number must start with the state code {$expected}."]],
+                        'message' => 'State Code is required for a domestic supplier.',
+                        'errors'  => ['address.state_code' => ['State Code is required for a domestic supplier.']],
                     ], 422);
                 }
+                if ($err = $this->stateCodeError($stateCode, $address['state_id'] ?? null, $gst)) {
+                    return response()->json(['message' => $err, 'errors' => ['address.state_code' => [$err]]], 422);
+                }
+                $address['state_code'] = $stateCode;
             }
         }
 
@@ -825,6 +871,21 @@ class VendorController extends Controller
             'primary_attachment'                       => 'nullable|file|mimes:jpg,jpeg,png,webp,pdf|max:' . self::MAX_UPLOAD_KB,
             'convert_supplier_id'                      => 'nullable|integer',
         ], [], self::FIELD_LABELS);
+
+        // Same address rule as Stage 1: domestic keeps a 2-digit GST State Code that
+        // matches the GSTIN; an international address has no State Code.
+        $pa = $data['primary_address'];
+        $paCountry = $pa['country_id'] ?? DB::table('vendor_addresses')->where('vendor_id', $vendor->id)->where('is_primary', true)->value('country_id');
+        $paIndia = !$paCountry || DB::table('master_countries')->where('id', $paCountry)->whereRaw('LOWER(name) = ?', ['india'])->exists();
+        if (!$paIndia) {
+            $data['primary_address']['state_code'] = null;
+        } elseif (!empty($pa['state_id']) || !empty($pa['state_code'])) {
+            $code = $this->domesticStateCode($pa['state_id'] ?? null, $pa['state_code'] ?? null);
+            if ($code && ($err = $this->stateCodeError($code, $pa['state_id'] ?? null, $vendor->gst_applicable === 'Yes' ? $vendor->gst_number : null))) {
+                return response()->json(['message' => $err, 'errors' => ['primary_address.state_code' => [$err]]], 422);
+            }
+            $data['primary_address']['state_code'] = $code;
+        }
 
         $convertSource = null;
         if (! empty($data['convert_supplier_id'])) {
@@ -1126,6 +1187,15 @@ class VendorController extends Controller
     {
         $isIntl = $vendor !== null && !$this->vendorIsIndian($vendor);
 
+        // International form sends "SWIFT / BIC Code" — stored in the same routing column as IFSC.
+        if ($request->filled('swift_code') && !$request->filled('ifsc')) {
+            $request->merge(['ifsc' => $request->input('swift_code')]);
+        }
+        $request->merge(array_filter([
+            'ifsc'           => $request->filled('ifsc') ? strtoupper(preg_replace('/\s+/', '', (string) $request->input('ifsc'))) : null,
+            'account_number' => $request->filled('account_number') ? preg_replace('/\s+/', '', (string) $request->input('account_number')) : null,
+        ], fn ($v) => $v !== null));
+
         $routingRule = $isIntl
             ? 'regex:/^[A-Za-z]{6}[A-Za-z0-9]{2}([A-Za-z0-9]{3})?$/'
             : 'regex:/^[A-Za-z]{4}0[A-Za-z0-9]{6}$/';
@@ -1134,10 +1204,10 @@ class VendorController extends Controller
             : 'IFSC Code is invalid (format: 4 letters + 0 + 6 characters, e.g. HDFC0001234).';
 
         $accountRule = $isIntl
-            ? 'regex:/^[A-Za-z0-9]{8,34}$/'
+            ? 'regex:/^[A-Za-z0-9]{6,34}$/'
             : 'regex:/^[0-9]{9,18}$/';
         $accountMsg = $isIntl
-            ? 'Account Number must be 8–34 letters or digits, with no spaces.'
+            ? 'Account No / IBAN must be 6–34 letters or digits, with no spaces.'
             : 'Account Number must be 9–18 digits.';
 
         return $request->validate([
@@ -1145,6 +1215,7 @@ class VendorController extends Controller
             'branch_name'    => 'required|string|max:255',
             'account_number' => ['required', 'string', $accountRule],
             'ifsc'           => ['required', 'string', $routingRule],
+            'swift_code'     => 'nullable|string|max:16',
             'branch_address' => 'nullable|string|max:500',
             'cheque'         => 'nullable|file|mimes:jpg,jpeg,png,webp,pdf|max:' . self::MAX_UPLOAD_KB,
             'cheque_path'    => 'nullable|string|max:500',
@@ -1165,14 +1236,18 @@ class VendorController extends Controller
             ->exists();
     }
 
-    private function shapeBank(VendorBankAccount $b): array
+    private function shapeBank(VendorBankAccount $b, ?bool $intl = null): array
     {
+        $intl ??= $b->vendor ? !$this->vendorIsIndian($b->vendor) : false;
         return [
             'id'             => $b->id,
             'bank_name'      => $b->bank_name,
             'branch_name'    => $b->branch_name,
             'account_number' => $b->account_number,
             'ifsc'           => $b->ifsc,
+            'swift_code'     => $intl ? $b->ifsc : null,
+            'ifsc_code'      => $intl ? null : $b->ifsc,
+            'routing_label'  => $intl ? 'SWIFT / BIC Code' : 'IFSC Code',
             'branch_address' => $b->branch_address,
             'cheque_path'    => $b->cheque_path,
             'cheque_url'     => file_url($b->cheque_path),
@@ -1766,22 +1841,7 @@ class VendorController extends Controller
 
     private function nextVendorCode(?int $clientId, ?int $branchId = null): string
     {
-        $codes = Vendor::withTrashed()
-            ->where('client_id', $clientId)
-            ->when(
-                $branchId === null,
-                fn($q) => $q->whereNull('branch_id'),
-                fn($q) => $q->where('branch_id', $branchId)
-            )
-            ->pluck('vendor_code');
-
-        $max = 0;
-        foreach ($codes as $code) {
-            if ($code && preg_match('/(\d+)$/', (string) $code, $m)) {
-                $max = max($max, (int) $m[1]);
-            }
-        }
-        return 'S-' . str_pad((string) ($max + 1), 3, '0', STR_PAD_LEFT);
+        return \App\Services\P2p\Supplier\SupplierCode::next($clientId, $branchId);
     }
 
     private function absorbFile(Request $request, string $inputKey, int $vendorId, string $slug, ?string $existingPath): ?string
@@ -1988,16 +2048,7 @@ class VendorController extends Controller
                 'attachment_url'    => file_url($o->attachment_path),
             ])->all(),
 
-            'bank_accounts' => $v->bankAccounts->map(fn($b) => [
-                'id'             => $b->id,
-                'bank_name'      => $b->bank_name,
-                'branch_name'    => $b->branch_name,
-                'account_number' => $b->account_number,
-                'ifsc'           => $b->ifsc,
-                'branch_address' => $b->branch_address,
-                'cheque_path'    => $b->cheque_path,
-                'cheque_url'     => file_url($b->cheque_path),
-            ])->all(),
+            'bank_accounts' => $v->bankAccounts->map(fn($b) => $this->shapeBank($b, $this->originOf($v) === 'international'))->all(),
 
             'gst_scrutiny' => $v->gstScrutiny->map(fn($g) => [
                 'id'                       => $g->id,
