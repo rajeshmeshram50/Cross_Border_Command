@@ -23,6 +23,7 @@ class Consignee extends Model
         'customer_id',
         'consignee_code',
         'company_name', 'legal_name', 'segment', 'segment_ids', 'classification', 'risk_level',
+        'gst_applicable', 'gst_number',
         'website', 'primary_email', 'status',
         'same_as_customer',
     ];
@@ -61,7 +62,8 @@ class Consignee extends Model
 
     public function addresses(): HasMany
     {
-        return $this->hasMany(ConsigneeAddress::class)->orderByDesc('is_primary')->orderBy('id');
+        // Contact persons in creation order (oldest first); the oldest row is the record's main contact.
+        return $this->hasMany(ConsigneeAddress::class)->orderBy('id');
     }
 
     public function primaryAddress(): HasOne
@@ -77,6 +79,16 @@ class Consignee extends Model
     public function owners(): HasMany
     {
         return $this->hasMany(ConsigneeOwner::class)->orderByDesc('id');
+    }
+
+    public function bankAccounts(): HasMany
+    {
+        return $this->hasMany(ConsigneeBankAccount::class)->orderBy('id');
+    }
+
+    public function gstScrutiny(): HasMany
+    {
+        return $this->hasMany(ConsigneeGstScrutiny::class)->orderByDesc('id');
     }
 
     public function scopeForUser(Builder $q, $user, ?int $branchFilter = null): Builder

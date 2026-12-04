@@ -10,7 +10,10 @@ use App\Models\ConsigneeOwner;
 use App\Models\Customer;
 use App\Support\Gst;
 use App\Support\MasterVisibility;
-use App\Support\PostalCode;
+use App\Services\Sales\ConsigneeForm;
+use App\Services\Sales\ConsigneeLinks;
+use App\Services\Sales\PartyContacts;
+use App\Services\Sales\PartyListQuery;
 use App\Support\SegmentGuard;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -47,28 +50,72 @@ class ConsigneeController extends Controller
         $q = Consignee::query()
             ->forUser($user, $request->integer('branch_id') ?: null)
             ->with(['primaryAddress', 'addresses', 'customer', 'customers.primaryAddress'])
-            ->orderByDesc('id');
+            ->withCount(['customers', 'bankAccounts', 'gstScrutiny']);
 
-        if ($search = trim((string) $request->query('q', ''))) {
-            $q->where(function ($w) use ($search) {
-                $w->where('company_name',   'ilike', "%{$search}%")
-                    ->orWhere('legal_name',   'ilike', "%{$search}%")
-                    ->orWhere('consignee_code', 'ilike', "%{$search}%")
-                    ->orWhere('primary_email', 'ilike', "%{$search}%")
-                    ->orWhere('segment',      'ilike', "%{$search}%");
-            });
-        }
+        // Search + filters (see PartyListQuery), then the Domestic / International tab.
+        PartyListQuery::consignees($q, $request);
+        $originCounts = PartyListQuery::originCounts($q);
+        $origin = $request->query('origin');
+        PartyListQuery::origin($q, $origin);
+        PartyListQuery::sort($q, $request->query('sort'), 'consignee_code');
 
-        if ($customerId = $request->query('customer_id')) {
-            $q->whereHas('customers', fn($w) => $w->whereKey((int) $customerId));
+        $meta = [
+            'origin'        => in_array($origin, ['domestic', 'international'], true) ? $origin : 'all',
+            'origin_counts' => $originCounts,
+        ];
+
+        $page    = (int) $request->query('page', 0);
+        $perPage = min((int) $request->query('per_page', 0), 200);
+        if ($page > 0 || $perPage > 0) {
+            $perPage = $perPage > 0 ? $perPage : 50;
+            $page    = $page > 0 ? $page : 1;
+            $total   = (clone $q)->count();
+            return response()->json($meta + [
+                'count'     => $total,
+                'page'      => $page,
+                'per_page'  => $perPage,
+                'last_page' => max(1, (int) ceil($total / $perPage)),
+                'data'      => $q->forPage($page, $perPage)->get()->map(fn($c) => $this->shape($c))->all(),
+            ]);
         }
 
         $rows = $q->get()->map(fn($c) => $this->shape($c))->all();
 
-        return response()->json([
+        return response()->json($meta + [
             'count' => count($rows),
             'data'  => $rows,
         ]);
+    }
+
+    /** GET /consignees/filter-options — values + counts for the list filter drawer. */
+    public function filterOptions(Request $request): JsonResponse
+    {
+        return response()->json(['data' => PartyListQuery::consigneeOptions($request->user(), $request)]);
+    }
+
+    /** GET /consignees/gst-available?gst_number=&ignore_id= — branch-wise duplicate check. */
+    public function gstAvailable(Request $request): JsonResponse
+    {
+        [$clientId, $branchId] = $this->resolveOwnership($request->user());
+        $gst = strtoupper(trim((string) $request->query('gst_number', '')));
+        if ($gst === '') {
+            return response()->json(['data' => ['available' => true, 'taken_by' => null]]);
+        }
+        $ignoreId = (int) $request->query('ignore_id', 0);
+
+        $row = Consignee::query()
+            ->whereNull('deleted_at')
+            ->where('gst_number', $gst)
+            ->where('same_as_customer', false)
+            ->where(fn ($q) => $clientId === null ? $q->whereNull('client_id') : $q->where('client_id', $clientId))
+            ->where(fn ($q) => $branchId === null ? $q->whereNull('branch_id') : $q->where('branch_id', $branchId))
+            ->when($ignoreId > 0, fn ($q) => $q->where('id', '!=', $ignoreId))
+            ->first(['id', 'company_name', 'legal_name']);
+
+        return response()->json(['data' => [
+            'available' => $row === null,
+            'taken_by'  => $row ? ($row->legal_name ?: $row->company_name) : null,
+        ]]);
     }
 
     public function show(Request $request, $id): JsonResponse
@@ -76,7 +123,8 @@ class ConsigneeController extends Controller
         $user = $request->user();
         $row = Consignee::query()
             ->forUser($user)
-            ->with(['primaryAddress', 'addresses', 'customer', 'customers.primaryAddress'])
+            ->with(['primaryAddress', 'addresses', 'customer', 'customers.primaryAddress', 'bankAccounts', 'gstScrutiny'])
+            ->withCount(['customers', 'bankAccounts', 'gstScrutiny'])
             ->findOrFail($id);
 
         $documents = $this->safeDelegate(
@@ -141,6 +189,8 @@ class ConsigneeController extends Controller
             'owners'          => $owners['data'] ?? [],
             'segment_uploads' => $segmentUploads ?: ['data' => [], 'by_category' => [], 'count' => 0],
             'customer_locations' => $customerLocations,
+            'bank_accounts'      => $row->bankAccounts->map(fn($b) => PartyBankAccountController::shapeRow($b))->all(),
+            'gst_scrutiny'       => $row->gstScrutiny->map(fn($g) => ConsigneeGstScrutinyController::shapeRow($g))->all(),
         ]);
     }
 
@@ -161,60 +211,10 @@ class ConsigneeController extends Controller
         $user = $request->user();
         [$clientId, $branchId] = $this->resolveOwnership($user);
 
-        $data = $this->validatePayload($request, null, $clientId);
-        foreach ($data['customer_ids'] as $cid) {
-            $this->assertCustomerInScope($user, (int) $cid);
-        }
-        $this->assertSingleMirrorPerCustomer((int) $data['customer_id'], !empty($data['same_as_customer']), null);
-        $this->assertCountryCompatible($data['primary_address']['country'] ?? null, $data['customer_ids']);
-        $this->assertContactEmailNotCustomers(
-            $data['primary_address']['cp_email'] ?? null,
-            !empty($data['same_as_customer']),
-            $data['customer_ids'],
-        );
+        $data = ConsigneeForm::validate($request->all(), null, $clientId, $branchId);
+        ConsigneeForm::assertLinkage($user, $data);
 
-        $row = DB::transaction(function () use ($data, $user, $clientId, $branchId) {
-            $primary = $data['primary_address'];
-
-            if ($clientId !== null) {
-                DB::table('clients')->where('id', $clientId)->lockForUpdate()->first();
-            }
-            $code = $this->nextConsigneeCode($clientId, $branchId);
-
-            $consignee = Consignee::create([
-                'client_id'      => $clientId,
-                'branch_id'      => $branchId,
-                'created_by'       => optional($user)->id,
-                'customer_id'      => (int) $data['customer_id'],
-                'consignee_code'   => $code,
-                'company_name'     => $data['company_name'],
-                'legal_name'       => $data['legal_name']     ?? null,
-                'segment'          => SegmentGuard::forCustomers($data['customer_ids']) ?: null,
-                'segment_ids'      => SegmentGuard::idsForCustomers($data['customer_ids']) ?: null,
-                'classification'   => $data['classification'] ?? null,
-                'risk_level'       => $data['risk_level']     ?? null,
-                'website'          => $data['website']        ?? null,
-                'primary_email'    => $primary['cp_email']    ?? null,
-                'status'           => $data['status']         ?? 'Active',
-                'same_as_customer' => (bool) ($data['same_as_customer'] ?? false),
-            ]);
-
-            ConsigneeAddress::create(array_merge($primary, [
-                'consignee_id' => $consignee->id,
-                'is_primary'   => true,
-            ]));
-
-            foreach ($data['locations'] ?? [] as $loc) {
-                ConsigneeAddress::create(array_merge($loc, [
-                    'consignee_id' => $consignee->id,
-                    'is_primary'   => false,
-                ]));
-            }
-
-            $consignee->customers()->sync($data['customer_ids']);
-
-            return $consignee->load(['primaryAddress', 'addresses', 'customer', 'customers.primaryAddress']);
-        });
+        $row = ConsigneeForm::create($data, $user, $clientId, $branchId);
 
         return response()->json(['data' => $this->shape($row)], 201);
     }
@@ -228,20 +228,20 @@ class ConsigneeController extends Controller
             return response()->json(['message' => $denial], 403);
         }
 
-        $data = $this->validatePayload($request, (int) $consignee->id, $consignee->client_id);
-        foreach ($data['customer_ids'] as $cid) {
-            $this->assertCustomerInScope($user, (int) $cid);
+        $data = ConsigneeForm::validate($request->all(), (int) $consignee->id, $consignee->client_id, $consignee->branch_id);
+        ConsigneeForm::assertLinkage($user, $data, $consignee);
+
+        // Customers dropped from customer_ids are unmapped — same guard as the unmap endpoint.
+        $dropped = array_diff($consignee->customers()->pluck('customers.id')->map(fn ($i) => (int) $i)->all(), $data['customer_ids']);
+        foreach ($dropped as $cid) {
+            if ($used = ConsigneeLinks::pairUsage((int) $cid, (int) $consignee->id)) {
+                $name = Customer::whereKey($cid)->value('company_name') ?: ('#' . $cid);
+                return response()->json([
+                    'message' => "Can't unmap {$name} — it is used with this consignee on " . implode(', ', $used) . '.',
+                    'errors'  => ['customer_ids' => ["{$name} is used with this consignee on " . implode(', ', $used) . '.']],
+                ], 422);
+            }
         }
-        $this->assertCountryCompatible($data['primary_address']['country'] ?? null, $data['customer_ids']);
-        $intendsMirror = array_key_exists('same_as_customer', $data)
-            ? (bool) $data['same_as_customer']
-            : (bool) $consignee->same_as_customer;
-        $this->assertSingleMirrorPerCustomer((int) $data['customer_id'], $intendsMirror, $consignee->id);
-        $this->assertContactEmailNotCustomers(
-            $data['primary_address']['cp_email'] ?? null,
-            $intendsMirror,
-            $data['customer_ids'],
-        );
 
         $derivedSegment = SegmentGuard::forCustomers($data['customer_ids']);
 
@@ -265,39 +265,20 @@ class ConsigneeController extends Controller
         $derivedIds = SegmentGuard::consigneeIds($data['customer_ids'], $keep, $consignee);
 
         $row = DB::transaction(function () use ($consignee, $data, $derivedSegment, $derivedIds) {
-            $primary = $data['primary_address'];
-
-            $consignee->update([
-                'customer_id'      => (int) $data['customer_id'],
-                'company_name'     => $data['company_name'],
-                'legal_name'       => $data['legal_name']     ?? null,
+            $consignee->update(ConsigneeForm::columns($data) + [
                 'segment'          => $derivedSegment ?: null,
                 'segment_ids'      => $derivedIds ?: null,
-                'classification'   => $data['classification'] ?? null,
-                'risk_level'       => $data['risk_level']     ?? null,
-                'website'          => $data['website']        ?? null,
-                'primary_email'    => $primary['cp_email']    ?? null,
-                'status'           => $data['status']         ?? $consignee->status,
-                'same_as_customer' => array_key_exists('same_as_customer', $data)
-                    ? (bool) $data['same_as_customer']
-                    : $consignee->same_as_customer,
+                'status'           => $data['status'] ?? $consignee->status,
+                'same_as_customer' => $data['same_as_customer'] ?? $consignee->same_as_customer,
             ]);
 
-            ConsigneeAddress::where('consignee_id', $consignee->id)->delete();
-            ConsigneeAddress::create(array_merge($primary, [
-                'consignee_id' => $consignee->id,
-                'is_primary'   => true,
-            ]));
-            foreach ($data['locations'] ?? [] as $loc) {
-                ConsigneeAddress::create(array_merge($loc, [
-                    'consignee_id' => $consignee->id,
-                    'is_primary'   => false,
-                ]));
-            }
+            // Contacts: update by id, add new, remove the rest (creation order is kept).
+            PartyContacts::sync($consignee, ConsigneeAddress::class, 'consignee_id', $data['contacts'], 'consignee_contacts/');
 
             $consignee->customers()->sync($data['customer_ids']);
 
-            return $consignee->load(['primaryAddress', 'addresses', 'customer', 'customers.primaryAddress']);
+            return $consignee->load(['primaryAddress', 'addresses', 'customer', 'customers.primaryAddress'])
+                ->loadCount(['customers', 'bankAccounts', 'gstScrutiny']);
         });
 
         return response()->json(['data' => $this->shape($row)]);
@@ -407,7 +388,35 @@ class ConsigneeController extends Controller
         ]);
     }
 
+    /** POST /consignees/{id}/map-customer  { customer_id } or { customer_ids: [..] } */
     public function mapCustomer(Request $request, $id): JsonResponse
+    {
+        $user = $request->user();
+        $consignee = Consignee::query()->forUser($user)->with('primaryAddress')->findOrFail($id);
+
+        if ($denial = MasterVisibility::hierarchicalDenial($user, $consignee, 'edit')) {
+            return response()->json(['message' => $denial], 403);
+        }
+
+        if (!$request->filled('customer_ids') && $request->filled('customer_id')) {
+            $request->merge(['customer_ids' => [$request->input('customer_id')]]);
+        }
+        $data = $request->validate([
+            'customer_ids'   => 'required|array|min:1|max:100',
+            'customer_ids.*' => 'integer|distinct|exists:customers,id',
+        ]);
+        ConsigneeForm::assertCustomersInScope($user, $data['customer_ids']);
+
+        $customers = Customer::query()->forUser($user)->whereIn('id', $data['customer_ids'])->get();
+        DB::transaction(function () use ($consignee, $customers) {
+            foreach ($customers as $customer) ConsigneeLinks::map($consignee, $customer);
+        });
+
+        return $this->linkedResponse($consignee, $customers->count() . ' customer(s) mapped to ' . $consignee->company_name . '.');
+    }
+
+    /** DELETE /consignees/{id}/customers/{customer} — unmap a customer from this consignee. */
+    public function unmapCustomer(Request $request, $id, $customerId): JsonResponse
     {
         $user = $request->user();
         $consignee = Consignee::query()->forUser($user)->findOrFail($id);
@@ -416,46 +425,33 @@ class ConsigneeController extends Controller
             return response()->json(['message' => $denial], 403);
         }
 
-        $data = $request->validate([
-            'customer_id' => 'required|integer|exists:customers,id',
-        ]);
-        $this->assertCustomerInScope($user, (int) $data['customer_id']);
+        $customer = Customer::query()->forUser($user)->findOrFail((int) $customerId);
+        ConsigneeLinks::unmap($consignee, $customer);
 
-        $customer = Customer::query()->forUser($user)->findOrFail($data['customer_id']);
+        return $this->linkedResponse($consignee, $customer->company_name . ' unmapped from ' . $consignee->company_name . '.');
+    }
 
-        $this->assertCountryCompatible(
-            optional($consignee->primaryAddress)->country,
-            [(int) $customer->id],
-        );
+    private function linkedResponse(Consignee $consignee, string $message): JsonResponse
+    {
+        $consignee = $consignee->fresh(['primaryAddress', 'addresses', 'customer', 'customers.primaryAddress'])
+            ->loadCount(['customers', 'bankAccounts', 'gstScrutiny']);
+        return response()->json(['message' => $message, 'data' => $this->shape($consignee)]);
+    }
 
-        if ($consignee->customers()->whereKey($customer->id)->exists()) {
-            return response()->json([
-                'message' => "“{$customer->company_name}” is already mapped to this consignee.",
-                'errors'  => ['customer_id' => ['This customer is already mapped to this consignee.']],
-            ], 422);
-        }
-
-        DB::transaction(function () use ($consignee, $customer) {
-            $consignee->customers()->syncWithoutDetaching([$customer->id]);
-
-            $derived = SegmentGuard::forCustomers(
-                $consignee->customers()->pluck('customers.id')->all()
-            );
-            $derivedIds = SegmentGuard::idsForCustomers($consignee->customers()->pluck('customers.id')->all());
-            if ($derived !== (string) $consignee->segment || $derivedIds !== SegmentGuard::ids($consignee->segment_ids ?? [])) {
-                $consignee->update(['segment' => $derived ?: null, 'segment_ids' => $derivedIds ?: null]);
-            }
-        });
-
-        $consignee->load(['primaryAddress', 'addresses', 'customer', 'customers.primaryAddress']);
-        return response()->json(['data' => $this->shape($consignee)]);
+    /** Shape used by other controllers (e.g. a customer's mapped consignees). */
+    public static function shapeRow(Consignee $c): array
+    {
+        return (new self())->shape($c);
     }
 
     private function shape(Consignee $c): array
     {
-        $primary = $c->primaryAddress;
+        $primary = $c->relationLoaded('addresses')
+            ? ($c->addresses->firstWhere('is_primary', true) ?? $c->addresses->sortBy('id')->first())
+            : $c->primaryAddress;
+        $contacts = $c->relationLoaded('addresses') ? PartyContacts::list($c->addresses) : [];
         $mapped = $c->relationLoaded('customers')
-            ? $c->customers->map(function ($m) {
+            ? $c->customers->map(function ($m) use ($c) {
                 $pa = $m->relationLoaded('primaryAddress') ? $m->primaryAddress : null;
                 return [
                     'id'      => $m->id,
@@ -466,8 +462,13 @@ class ConsigneeController extends Controller
                     'type'    => $m->type,
                     'risk'    => $m->risk_level,
                     'status'  => $m->status,
+                    'classification' => $m->classification,
                     'country' => $pa?->country,
+                    'country_iso' => \App\Models\Masters\Countries::isoFor($pa?->country),
+                    'state'   => $pa?->state,
                     'city'    => $pa?->city,
+                    'whatsapp' => $pa?->cp_whatsapp,
+                    'is_own_customer' => (int) $m->id === (int) $c->customer_id,
                     'contact' => $pa?->cp_name,
                     'email'   => $pa?->cp_email,
                     'phone'   => $pa?->cp_contact,
@@ -489,10 +490,15 @@ class ConsigneeController extends Controller
             'segments'        => SegmentGuard::rowsFor(SegmentGuard::idsOf($c)),
             'classification'  => $c->classification,
             'riskLevel'       => $c->risk_level,
+            'gstApplicable'   => $c->gst_applicable,
+            'gstNumber'       => $c->gst_number,
             'website'         => $c->website,
             'status'          => $c->status,
             'country'         => $primary?->country,
+            'country_name'    => $primary?->country,
             'country_iso'     => \App\Models\Masters\Countries::isoFor($primary?->country),
+            'origin'          => Gst::isDomestic($primary?->country) ? 'domestic' : 'international',
+            'stateCode'       => $primary?->state_code,
             'countryDetail'   => trim(implode(', ', array_filter([$primary?->city, $primary?->state, $primary?->country]))),
             'state'           => $primary?->state,
             'city'            => $primary?->city,
@@ -506,6 +512,14 @@ class ConsigneeController extends Controller
             'whatsapp'        => $primary?->cp_whatsapp === 'yes' ? 'Yes' : ($primary?->cp_whatsapp === 'no' ? 'No' : null),
             'same_as_customer' => (bool) $c->same_as_customer,
             'risk'            => $c->risk_level,
+            'customers_count' => count($mapped) ?: (int) ($c->customers_count ?? 0),
+            'bank_accounts_count' => (int) ($c->bank_accounts_count ?? 0),
+            'gst_scrutiny_count'  => (int) ($c->gst_scrutiny_count ?? 0),
+            'created_at'      => optional($c->created_at)->toIso8601String(),
+            // All address & contact persons, oldest first (no primary / secondary).
+            'contacts'        => $contacts,
+            'contacts_count'  => count($contacts),
+            // Legacy keys kept for the current screens.
             'locations'       => $c->addresses
                 ->where('is_primary', false)
                 ->values()
@@ -533,234 +547,6 @@ class ConsigneeController extends Controller
         ];
     }
 
-    private function validatePayload(Request $request, ?int $consigneeId = null, $clientId = null, $branchId = null): array
-    {
-        $sameAsCustomer = (bool) $request->input('same_as_customer', false);
-
-        $incomingIds = $request->input('customer_ids');
-        if ((!is_array($incomingIds) || count($incomingIds) === 0) && $request->filled('customer_id')) {
-            $request->merge(['customer_ids' => [$request->input('customer_id')]]);
-        }
-
-        $rules = [
-            'customer_ids'     => 'required|array|min:1',
-            'customer_ids.*'   => 'integer|exists:customers,id',
-            'company_name'     => 'required|string|max:255',
-            'legal_name'       => 'nullable|string|max:255',
-            'segment'          => 'nullable|string|max:1024',
-            'classification'   => 'nullable|string|max:64',
-            'risk_level'       => 'nullable|string|max:32',
-            'website'          => 'nullable|string|max:500',
-            'status'           => 'nullable|in:Active,Inactive',
-            'same_as_customer' => 'sometimes|boolean',
-
-            'primary_address'                => 'required|array',
-            'primary_address.type'           => 'required|string|max:64',
-            'primary_address.address_line'   => 'required|string|min:4|max:75',
-            'primary_address.country'        => 'nullable|string|max:64',
-            'primary_address.state'          => 'nullable|string|max:64',
-            'primary_address.city'           => 'nullable|string|max:64',
-            'primary_address.pin'            => [
-                'nullable', 'string',
-                PostalCode::rule(fn () => $request->input('primary_address.country')),
-            ],
-            'primary_address.cp_name'        => 'required|string|max:255',
-            'primary_address.cp_designation' => 'nullable|string|max:128',
-            'primary_address.cp_whatsapp'    => 'nullable|in:yes,no',
-
-            'locations'                  => 'sometimes|array',
-            'locations.*.type'           => 'required_with:locations|string|max:64',
-            'locations.*.address_line'   => 'required_with:locations|string|min:4|max:75',
-            'locations.*.country'        => 'nullable|string|max:64',
-            'locations.*.state'          => 'nullable|string|max:64',
-            'locations.*.city'           => 'nullable|string|max:64',
-            'locations.*.pin'            => ['nullable', 'string', PostalCode::locationRule($request->all())],
-            'locations.*.cp_name'        => 'required_with:locations|string|max:255',
-            'locations.*.cp_designation' => 'nullable|string|max:128',
-            'locations.*.cp_contact'     => ['nullable', 'string', 'regex:/^\+?[0-9\s-]{7,15}$/'],
-            'locations.*.cp_email'       => ['nullable', 'email', 'max:255', 'regex:/^[A-Za-z0-9._%+-]+@[A-Za-z0-9][A-Za-z0-9.-]*\.[A-Za-z]{2,}$/'],
-            'locations.*.cp_whatsapp'    => 'nullable|in:yes,no',
-        ];
-
-        if (!$sameAsCustomer) {
-            $rules['legal_name'] = [
-                'nullable',
-                'string',
-                'max:255',
-                function ($attribute, $value, $fail) use ($clientId, $consigneeId, $branchId) {
-                    if (!trim((string) $value)) return;
-                    $exists = Consignee::query()
-                        ->whereNull('deleted_at')
-                        ->where(function ($q) use ($clientId) {
-                            $clientId === null ? $q->whereNull('client_id') : $q->where('client_id', $clientId);
-                        })
-                        ->where(function ($q) use ($branchId) {
-                            $branchId === null ? $q->whereNull('branch_id') : $q->where('branch_id', $branchId);
-                        })
-                        ->whereRaw('LOWER(legal_name) = ?', [mb_strtolower(trim((string) $value))])
-                        ->when($consigneeId, fn($q) => $q->where('id', '!=', $consigneeId))
-                        ->exists();
-                    if ($exists) {
-                        $fail('This legal name is already used by another consignee in this branch.');
-                    }
-                },
-            ];
-            $rules['primary_address.cp_email'] = [
-                'required',
-                'email',
-                'max:255',
-                'regex:/^[A-Za-z0-9._%+-]+@[A-Za-z0-9][A-Za-z0-9.-]*\.[A-Za-z]{2,}$/',
-                Rule::unique('consignees', 'primary_email')
-                    ->where(function ($q) use ($clientId, $branchId) {
-                        $q->whereNull('deleted_at');
-                        $clientId === null ? $q->whereNull('client_id') : $q->where('client_id', $clientId);
-                        $branchId === null ? $q->whereNull('branch_id') : $q->where('branch_id', $branchId);
-                    })
-                    ->ignore($consigneeId),
-            ];
-            $rules['primary_address.cp_contact'] = [
-                'required',
-                'string',
-                'regex:/^\+?[0-9\s-]{7,15}$/',
-                function ($attribute, $value, $fail) use ($clientId, $consigneeId, $branchId) {
-                    if (!trim((string) $value)) return;
-                    $exists = ConsigneeAddress::query()
-                        ->where('cp_contact', $value)
-                        ->where('is_primary', true)
-                        ->whereHas('consignee', function ($q) use ($clientId, $consigneeId, $branchId) {
-                            $q->whereNull('deleted_at');
-                            $clientId === null ? $q->whereNull('client_id') : $q->where('client_id', $clientId);
-                            $branchId === null ? $q->whereNull('branch_id') : $q->where('branch_id', $branchId);
-                            if ($consigneeId) $q->where('id', '!=', $consigneeId);
-                        })
-                        ->exists();
-                    if ($exists) {
-                        $fail('This phone number is already used by another consignee in this branch.');
-                    }
-                },
-            ];
-        } else {
-            $rules['primary_address.cp_email']   = ['required', 'email', 'max:255', 'regex:/^[A-Za-z0-9._%+-]+@[A-Za-z0-9][A-Za-z0-9.-]*\.[A-Za-z]{2,}$/'];
-            $rules['primary_address.cp_contact'] = ['nullable', 'string', 'regex:/^\+?[0-9\s-]{7,15}$/'];
-        }
-
-        $data = $request->validate($rules);
-
-        $data['customer_ids'] = array_values(array_unique(array_map('intval', $data['customer_ids'])));
-        // customer_ids[0] is the consignee's OWN customer — for a Same-as-Customer
-        // consignee that is the one it mirrors. Extra mapped customers are allowed.
-        $data['customer_id']  = $data['customer_ids'][0];
-
-        $primary       = $data['primary_address'] ?? [];
-        $seenEmails    = [];
-        $seenPhones    = [];
-        $primaryEmail  = strtolower(trim((string) ($primary['cp_email']   ?? '')));
-        $primaryPhone  = trim((string) ($primary['cp_contact'] ?? ''));
-        if ($primaryEmail) $seenEmails[$primaryEmail] = 'primary_address';
-        if ($primaryPhone) $seenPhones[$primaryPhone] = 'primary_address';
-        $errors = [];
-        foreach ($data['locations'] ?? [] as $i => $loc) {
-            $email = strtolower(trim((string) ($loc['cp_email']   ?? '')));
-            $phone = trim((string) ($loc['cp_contact'] ?? ''));
-            if ($email && isset($seenEmails[$email])) {
-                $errors["locations.{$i}.cp_email"]   = ['This email is already used by another address on this consignee.'];
-            }
-            if ($phone && isset($seenPhones[$phone])) {
-                $errors["locations.{$i}.cp_contact"] = ['This phone number is already used by another address on this consignee.'];
-            }
-            if ($email) $seenEmails[$email] = "locations.{$i}";
-            if ($phone) $seenPhones[$phone] = "locations.{$i}";
-        }
-        if (!empty($errors)) {
-            throw \Illuminate\Validation\ValidationException::withMessages($errors);
-        }
-
-        return $data;
-    }
-
-    private function assertCustomerInScope($user, int $customerId): void
-    {
-        $exists = Customer::query()
-            ->forUser($user)
-            ->whereKey($customerId)
-            ->exists();
-        if (!$exists) abort(404, 'Customer not found');
-    }
-
-    private function assertCountryCompatible(?string $consigneeCountry, array $customerIds): void
-    {
-        $ids = array_values(array_filter(array_map('intval', $customerIds)));
-        if (empty($ids)) return;
-
-        $consigneeDomestic = Gst::isDomestic($consigneeCountry);
-
-        $customers = Customer::query()
-            ->whereIn('id', $ids)
-            ->with('primaryAddress:id,customer_id,country')
-            ->get(['id', 'company_name']);
-
-        $bad = [];
-        foreach ($customers as $c) {
-            $cCountry = optional($c->primaryAddress)->country;
-            if (Gst::isDomestic($cCountry) !== $consigneeDomestic) {
-                $bad[] = $c->company_name . ' (' . (trim((string) $cCountry) ?: 'no country') . ')';
-            }
-        }
-
-        if (!empty($bad)) {
-            $side = $consigneeDomestic ? 'in India' : 'outside India';
-            abort(response()->json([
-                'message' => 'This consignee is in ' . ($consigneeDomestic ? 'India' : (trim((string) $consigneeCountry) ?: 'no country'))
-                    . ', so it can only be mapped to customers ' . $side . '. Not allowed: ' . implode(', ', $bad) . '.',
-                'errors'  => ['customer_ids' => ['Customer and consignee must both be in India, or both outside it.']],
-            ], 422));
-        }
-    }
-
-    private function assertSingleMirrorPerCustomer(int $customerId, bool $intendsMirror, ?int $ignoreConsigneeId): void
-    {
-        if (!$intendsMirror) return;
-        $q = Consignee::query()
-            ->where('customer_id', $customerId)
-            ->where('same_as_customer', true);
-        if ($ignoreConsigneeId !== null) $q->where('id', '!=', $ignoreConsigneeId);
-        if ($q->exists()) {
-            abort(response()->json([
-                'message' => 'Only one same-as-customer consignee is allowed per customer.',
-                'errors'  => [
-                    'same_as_customer' => ['This customer already has a same-as-customer consignee. Untick the toggle or pick a different customer.'],
-                ],
-            ], 422));
-        }
-    }
-
-    private function assertContactEmailNotCustomers(?string $cpEmail, bool $isMirror, array $customerIds): void
-    {
-        if ($isMirror) return;
-        $email = mb_strtolower(trim((string) $cpEmail));
-        if ($email === '') return;
-
-        $ids = array_values(array_filter(array_map('intval', $customerIds)));
-        if (empty($ids)) return;
-
-        $clash = Customer::query()
-            ->whereIn('customers.id', $ids)
-            ->whereHas('addresses', fn ($q) => $q->whereRaw('LOWER(cp_email) = ?', [$email]))
-            ->pluck('company_name')
-            ->all();
-
-        if (!empty($clash)) {
-            abort(response()->json([
-                'message' => 'This contact person email is already used by ' . implode(', ', $clash)
-                    . '. A consignee that is not the same as the customer needs its own contact email,'
-                    . ' or tick "Same as customer".',
-                'errors'  => [
-                    'primary_address.cp_email' => ['Already used by the mapped customer. Use a different email, or tick "Same as customer".'],
-                ],
-            ], 422));
-        }
-    }
-
     private function resolveOwnership($user): array
     {
         if (!$user) return [null, null];
@@ -768,31 +554,5 @@ class ConsigneeController extends Controller
         $clientId = $user->client_id ?? ($user->branch?->client_id);
         $branchId = $user->branch_id;
         return [$clientId, $branchId];
-    }
-
-    private function nextConsigneeCode($clientId, $branchId = null): string
-    {
-        $codes = Consignee::withTrashed()
-            ->when(
-                $clientId === null,
-                fn($q) => $q->whereNull('client_id'),
-                fn($q) => $q->where('client_id', $clientId)
-            )
-            ->when(
-                $branchId === null,
-                fn($q) => $q->whereNull('branch_id'),
-                fn($q) => $q->where('branch_id', $branchId)
-            )
-            ->pluck('consignee_code');
-
-        $max = 0;
-        foreach ($codes as $c) {
-            if (preg_match('/^CN-0*(\d+)$/', (string) $c, $m)) {
-                $n = (int) $m[1];
-                if ($n > $max) $max = $n;
-            }
-        }
-
-        return 'CN-' . str_pad((string) ($max + 1), 3, '0', STR_PAD_LEFT);
     }
 }

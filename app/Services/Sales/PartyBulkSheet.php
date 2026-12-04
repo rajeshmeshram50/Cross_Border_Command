@@ -1,0 +1,466 @@
+<?php
+
+namespace App\Services\Sales;
+
+use App\Models\ClmSegmentRule;
+use App\Models\Consignee;
+use App\Models\Customer;
+use App\Models\Masters\AddressTypes;
+use App\Models\Masters\Countries;
+use App\Models\Masters\CustomerClassifications;
+use App\Models\Masters\CustomerTypes;
+use App\Models\Masters\RiskLevels;
+use App\Models\Masters\Segments;
+use App\Models\Masters\States;
+use App\Services\CredVault\VaultFile;
+use App\Support\Gst;
+use App\Support\MasterVisibility;
+use App\Support\SegmentGuard;
+use Illuminate\Http\Exceptions\HttpResponseException;
+use Illuminate\Validation\ValidationException;
+
+/**
+ * Bulk Customer / Consignee Import + Export — same columns as the Add form.
+ *
+ *   GET  /{customers|consignees}/import/template
+ *   POST /{customers|consignees}/import          (file, dry_run?, skip_invalid?)
+ *   GET  /{customers|consignees}/export          (same filters as the list)
+ *
+ * One row = one Address & Contact Person. Rows with the same "Company Legal Name"
+ * are one record: the first row carries the company details, the next rows add
+ * more contacts (their company columns may be left blank).
+ */
+final class PartyBulkSheet
+{
+    public const MAX_ROWS = 1000;
+    public const MAX_KB   = 5120;
+    private const TEMPLATE_ROWS = 1000;
+
+    /** key => [header, required, list-key|null, width, note] */
+    private const COMPANY = [
+        'customer' => [
+            'company_name'   => ['Company Name', true, null, 30, 'Display name of the customer (max 255).'],
+            'legal_name'     => ['Company Legal Name', true, null, 34, 'Registered legal name — unique in your branch. Repeat it on the next rows to add more contacts to the same customer.'],
+            'type'           => ['Customer Category', true, 'type', 22, 'Pick from the list (Customer Category master).'],
+            'segment'        => ['Customer Segment', true, 'segment', 24, 'Pick from the list. For more than one, separate with commas.'],
+            'classification' => ['Classification & Flags', true, 'classification', 22, 'Pick from the list (Classification & Flags master).'],
+            'risk_level'     => ['Risk Level', true, 'risk_level', 12, 'Pick from the list (Risk Level master).'],
+            'website'        => ['Company Website', false, null, 26, 'Optional, e.g. https://www.example.com'],
+            'gst_number'     => ['GST Number', false, null, 20, 'Required when Country = India (15-character GSTIN). Leave blank for international.'],
+        ],
+        'consignee' => [
+            'customer_codes' => ['Customer Codes', true, null, 20, 'Customer code(s) this consignee receives goods for, e.g. C-001 or C-001, C-004. All must be on the same side of the India border as the consignee.'],
+            'company_name'   => ['Company Name', true, null, 30, 'Display name of the consignee (max 255).'],
+            'legal_name'     => ['Company Legal Name', true, null, 34, 'Registered legal name — unique in your branch. Repeat it on the next rows to add more contacts to the same consignee.'],
+            'classification' => ['Classification & Flags', false, 'classification', 22, 'Optional. Pick from the list.'],
+            'risk_level'     => ['Risk Level', true, 'risk_level', 12, 'Pick from the list (Risk Level master).'],
+            'website'        => ['Company Website', false, null, 26, 'Optional, e.g. https://www.example.com'],
+            'gst_number'     => ['GST Number', false, null, 20, 'Required when Country = India (15-character GSTIN). Leave blank for international.'],
+        ],
+    ];
+
+    private const CONTACT = [
+        'type'           => ['Address Type', true, 'address_type', 22, 'Pick from the list. More than one Registered Office is allowed.'],
+        'address_line'   => ['Address', true, null, 40, '4 to 75 characters.'],
+        'country'        => ['Country', true, 'country', 20, 'India = domestic. All contacts of one record must be in India, or all outside it.'],
+        'state'          => ['State', true, 'state', 20, 'Pick from the list (must belong to the Country).'],
+        'city'           => ['City', true, null, 16, 'City name.'],
+        'pin'            => ['PIN / ZIP Code', true, null, 14, 'India: exactly 6 digits. Other countries: up to 12 letters / digits.'],
+        'cp_name'        => ['Contact Person Name', true, null, 24, 'Full name.'],
+        'cp_designation' => ['Designation', true, null, 20, 'e.g. Purchase Manager.'],
+        'cp_contact'     => ['Contact No', true, null, 16, '7 to 15 digits, + allowed (e.g. +91 9822011223).'],
+        'cp_email'       => ['Email ID', true, null, 28, 'Unique per contact in the record.'],
+        'cp_whatsapp'    => ['WhatsApp Enabled', false, 'yes_no', 14, 'Yes or No (blank = No).'],
+    ];
+
+    private array $lists = [];
+    private array $maps  = [];
+    private array $stateCountry = [];   // normalised state => [normalised country ids…]
+
+    public function __construct(private string $party, private $user)
+    {
+        if (!isset(self::COMPANY[$party])) throw new \InvalidArgumentException("Unknown party {$party}");
+    }
+
+    public function columns(): array
+    {
+        $cols = [];
+        foreach (self::COMPANY[$this->party] as $k => $c) $cols["co.{$k}"] = $c;
+        foreach (self::CONTACT as $k => $c) $cols["cp.{$k}"] = $c;
+        return $cols;
+    }
+
+    private function sheetName(): string
+    {
+        return $this->party === 'customer' ? 'Customers' : 'Consignees';
+    }
+
+    private static function norm($v): string
+    {
+        return mb_strtolower(preg_replace('/\s+/', ' ', trim((string) $v)));
+    }
+
+    /* ─────────────────────────── masters ─────────────────────────── */
+
+    private function active(string $model, array $cols)
+    {
+        return $model::query()
+            ->whereRaw('LOWER(status) = ?', ['active'])
+            ->tap(fn ($q) => MasterVisibility::applyReadScope($q, $this->user))
+            ->orderBy('id')
+            ->get(array_merge(['id'], $cols));
+    }
+
+    private function loadMasters(): void
+    {
+        if ($this->maps) return;
+        $add = function (string $key, $rows, callable $display) {
+            $this->lists[$key] = [];
+            $this->maps[$key] = [];
+            foreach ($rows as $r) {
+                $label = trim((string) $display($r));
+                if ($label === '') continue;
+                $this->maps[$key][self::norm($label)] ??= ['id' => (int) $r->id, 'label' => $label];
+                if (!in_array($label, $this->lists[$key], true)) $this->lists[$key][] = $label;
+            }
+        };
+
+        $add('type', $this->active(CustomerTypes::class, ['name']), fn ($r) => $r->name);
+        $add('classification', $this->active(CustomerClassifications::class, ['name']), fn ($r) => $r->name);
+        $add('risk_level', $this->active(RiskLevels::class, ['name']), fn ($r) => $r->name);
+        $add('address_type', $this->active(AddressTypes::class, ['name']), fn ($r) => $r->name);
+        $countries = $this->active(Countries::class, ['name']);
+        $add('country', $countries, fn ($r) => $r->name);
+        $states = $this->active(States::class, ['name', 'country_id']);
+        $add('state', $states, fn ($r) => $r->name);
+        $countryName = $countries->pluck('name', 'id')->map(fn ($n) => self::norm($n))->all();
+        foreach ($states as $s) {
+            $this->stateCountry[self::norm($s->name)][] = $countryName[$s->country_id] ?? null;
+        }
+
+        // Same segment list as the Add Customer form: active segments that have document rules.
+        $rules = ClmSegmentRule::query()->whereRaw('(COALESCE(mandatory_count, 0) + COALESCE(optional_count, 0)) > 0');
+        MasterVisibility::applyReadScope($rules, $this->user);
+        $codes = $rules->distinct()->pluck('segment_code')->filter()->all();
+        $add('segment', Segments::query()->whereRaw('LOWER(status) = ?', ['active'])
+            ->tap(fn ($q) => MasterVisibility::applyReadScope($q, $this->user))
+            ->whereIn('code', $codes ?: [''])->orderBy('id')->get(['id', 'name']), fn ($r) => $r->name);
+
+        $this->lists['yes_no'] = ['Yes', 'No'];
+    }
+
+    private static function listTitle(string $k): string
+    {
+        return [
+            'type' => 'Customer Category', 'classification' => 'Classification & Flags', 'risk_level' => 'Risk Level',
+            'address_type' => 'Address Type', 'country' => 'Country', 'state' => 'State', 'segment' => 'Segment', 'yes_no' => 'Yes / No',
+        ][$k] ?? $k;
+    }
+
+    private static function colLetter(int $i): string
+    {
+        $s = '';
+        for ($i++; $i > 0; $i = intdiv($i - 1, 26)) $s = chr(65 + ($i - 1) % 26) . $s;
+        return $s;
+    }
+
+    /* ─────────────────────────── template ─────────────────────────── */
+
+    public function template(): string
+    {
+        $this->loadMasters();
+        $cols    = $this->columns();
+        $keys    = array_keys($cols);
+        $headers = array_map(fn ($c) => $c[0] . ($c[1] ? ' *' : ''), array_values($cols));
+        $widths  = array_map(fn ($c) => $c[3], array_values($cols));
+
+        $listKeys = array_values(array_unique(array_filter(array_map(fn ($c) => $c[2], $cols))));
+        $height   = max(array_map(fn ($k) => count($this->lists[$k] ?? []), $listKeys) ?: [0]);
+        $listRows = [array_map(fn ($k) => self::listTitle($k), $listKeys)];
+        for ($i = 0; $i < $height; $i++) $listRows[] = array_map(fn ($k) => $this->lists[$k][$i] ?? '', $listKeys);
+
+        $validations = [];
+        foreach ($keys as $ci => $key) {
+            $listKey = $cols[$key][2];
+            // Segment allows comma-separated values, so it gets no hard dropdown.
+            if (!$listKey || $listKey === 'segment' || empty($this->lists[$listKey])) continue;
+            $lc = self::colLetter(array_search($listKey, $listKeys, true));
+            $cl = self::colLetter($ci);
+            $validations[] = [
+                'sqref'   => "{$cl}2:{$cl}" . (self::TEMPLATE_ROWS + 1),
+                'formula' => "Lists!\${$lc}\$2:\${$lc}\$" . (count($this->lists[$listKey]) + 1),
+                'prompt'  => $cols[$key][4],
+            ];
+        }
+
+        $label = $this->party;
+        $instructions = [['Column', 'Required', 'Rule']];
+        foreach ($cols as $c) $instructions[] = [$c[0], $c[1] ? 'Yes' : 'No', $c[4]];
+        $instructions[] = ['', '', ''];
+        $instructions[] = ['General', '', "One row per address & contact person, from row 2 of the \"{$this->sheetName()}\" sheet. Up to " . self::MAX_ROWS . ' rows and ' . (self::MAX_KB / 1024) . ' MB per file (.xlsx or .csv).'];
+        $instructions[] = ['General', '', "Rows with the same Company Legal Name are one {$label}: the first row's company details are used, the next rows add more contacts."];
+        $instructions[] = ['General', '', ucfirst($label) . ' codes are generated automatically. Legal name, GST number and the first contact\'s email / phone must be unique in your branch.'];
+        $instructions[] = ['General', '', 'Domestic vs International comes from the Country (India = domestic). GST Number is required for India only.'];
+        if ($this->party === 'consignee') {
+            $instructions[] = ['General', '', 'Segments are taken from the mapped customers. Same-as-Customer consignees are not imported — create them from Add Consignee.'];
+        }
+        $instructions[] = ['General', '', 'Documents, bank details, GST scrutiny and business cards are not imported — add them from Edit after the import.'];
+
+        $textCols = array_values(array_filter(array_map(fn ($k) => array_search($k, $keys, true), ['cp.pin', 'cp.cp_contact', 'co.gst_number']), fn ($i) => $i !== false));
+
+        return VaultFile::xlsx([
+            ['name' => $this->sheetName(), 'rows' => [$headers], 'head' => true, 'freeze' => true, 'widths' => $widths, 'validations' => $validations, 'text_cols' => $textCols],
+            ['name' => 'Instructions', 'rows' => $instructions, 'head' => true, 'widths' => [26, 10, 100]],
+            ['name' => 'Lists', 'rows' => $listRows, 'head' => true, 'hidden' => true],
+        ]);
+    }
+
+    /* ─────────────────────────── import ─────────────────────────── */
+
+    public function readFile(string $path, string $ext): array
+    {
+        if ($ext === 'xlsx') {
+            $want = self::norm($this->sheetName());
+            [$name, $rows] = VaultFile::readXlsxSheet($path, fn ($n) => self::norm($n) === $want);
+            if ($name === '') [, $rows] = VaultFile::readXlsxSheet($path);
+        } else {
+            $rows = VaultFile::read($path, $ext);
+        }
+        return array_values(array_filter($rows, fn ($r) => implode('', array_map('strval', $r)) !== ''));
+    }
+
+    private function headerKey(string $h): ?string
+    {
+        static $index = [];
+        if (!isset($index[$this->party])) {
+            foreach ($this->columns() as $k => $c) $index[$this->party][self::norm($c[0])] = $k;
+        }
+        return $index[$this->party][self::norm(rtrim(trim($h), '* '))] ?? null;
+    }
+
+    public function missingColumns(array $rows): array
+    {
+        $present = [];
+        foreach (array_keys($rows[0] ?? []) as $h) {
+            if ($k = $this->headerKey((string) $h)) $present[$k] = true;
+        }
+        $missing = [];
+        foreach ($this->columns() as $k => $c) {
+            if ($c[1] && !isset($present[$k])) $missing[] = $c[0];
+        }
+        return $missing;
+    }
+
+    /** Group rows by legal name → [['rows' => [rowNo…], 'co' => [...], 'contacts' => [[...]…]]] */
+    private function group(array $rows): array
+    {
+        $groups = [];
+        $byName = [];
+        foreach ($rows as $i => $raw) {
+            $rowNo = $i + 2;
+            $v = ['co' => [], 'cp' => []];
+            foreach ($raw as $h => $val) {
+                if ($k = $this->headerKey((string) $h)) {
+                    [$part, $field] = explode('.', $k, 2);
+                    $v[$part][$field] = trim((string) $val);
+                }
+            }
+            $key = self::norm($v['co']['legal_name'] ?? '');
+            if ($key === '' || !isset($byName[$key])) {
+                $byName[$key ?: '#' . $rowNo] = count($groups);
+                $groups[] = ['rows' => [$rowNo], 'co' => $v['co'], 'contacts' => [$v['cp']]];
+            } else {
+                $g = &$groups[$byName[$key]];
+                $g['rows'][] = $rowNo;
+                $g['contacts'][] = $v['cp'];
+                foreach ($v['co'] as $f => $val) {
+                    if (($g['co'][$f] ?? '') === '' && $val !== '') $g['co'][$f] = $val;
+                }
+                unset($g);
+            }
+        }
+        return $groups;
+    }
+
+    /**
+     * @return array{valid: array<int, array{rows: int[], data: array}>, errors: array}
+     *         `data` is ready for CustomerForm::create / ConsigneeForm::create.
+     */
+    public function validate(array $rows, $clientId, $branchId): array
+    {
+        $this->loadMasters();
+        $valid = [];
+        $errors = [];
+        $seen = ['gst' => [], 'email' => [], 'phone' => []];
+
+        foreach ($this->group($rows) as $g) {
+            [$data, $msgs, $byRow] = $this->validateGroup($g, $clientId, $branchId, $seen);
+            if ($msgs || $byRow) {
+                foreach ($byRow + [$g['rows'][0] => []] as $rowNo => $m) {
+                    $m = $rowNo === $g['rows'][0] ? array_merge($msgs, $m) : $m;
+                    if ($m) $errors[] = ['row' => $rowNo, 'name' => $g['co']['legal_name'] ?? ($g['co']['company_name'] ?? ''), 'messages' => array_values(array_unique($m))];
+                }
+                continue;
+            }
+            $valid[] = ['rows' => $g['rows'], 'data' => $data];
+            if ($data['gst_number'] ?? null) $seen['gst'][$data['gst_number']] = $g['rows'][0];
+            $seen['email'][strtolower($data['primary_address']['cp_email'])] = $g['rows'][0];
+            $seen['phone'][preg_replace('/[\s-]/', '', $data['primary_address']['cp_contact'])] = $g['rows'][0];
+        }
+        usort($errors, fn ($a, $b) => $a['row'] <=> $b['row']);
+
+        return ['valid' => $valid, 'errors' => $errors];
+    }
+
+    private function lookup(string $list, string $value, string $label, array &$m): ?string
+    {
+        if ($value === '') return null;
+        $hit = $this->maps[$list][self::norm($value)] ?? null;
+        if (!$hit) { $m[] = "{$label} \"{$value}\" is not in the master list."; return null; }
+        return $hit['label'];
+    }
+
+    private function validateGroup(array $g, $clientId, $branchId, array $seen): array
+    {
+        $co = $g['co'];
+        $m = [];
+        $byRow = [];
+
+        foreach (self::COMPANY[$this->party] as $k => $c) {
+            if ($c[1] && ($co[$k] ?? '') === '') $m[] = "{$c[0]} is required.";
+        }
+
+        $input = [
+            'company_name' => $co['company_name'] ?? '',
+            'legal_name'   => $co['legal_name'] ?? '',
+            'risk_level'   => $this->lookup('risk_level', $co['risk_level'] ?? '', 'Risk Level', $m),
+            'classification' => $this->lookup('classification', $co['classification'] ?? '', 'Classification & Flags', $m),
+            'website'      => ($co['website'] ?? '') ?: null,
+            'gst_number'   => ($co['gst_number'] ?? '') ?: null,
+            'status'       => 'Active',
+        ];
+
+        if ($this->party === 'customer') {
+            $input['type'] = $this->lookup('type', $co['type'] ?? '', 'Customer Category', $m);
+            $segIds = [];
+            foreach (array_filter(array_map('trim', explode(',', $co['segment'] ?? ''))) as $name) {
+                $hit = $this->maps['segment'][self::norm($name)] ?? null;
+                $hit ? $segIds[] = $hit['id'] : $m[] = "Customer Segment \"{$name}\" is not in the segment list.";
+            }
+            $input['segment_ids'] = array_values(array_unique($segIds)) ?: null;
+        } else {
+            $codes = array_values(array_unique(array_filter(array_map(fn ($c) => strtoupper(trim($c)), explode(',', $co['customer_codes'] ?? '')))));
+            $found = $codes ? Customer::query()->forUser($this->user)->whereIn('customer_code', $codes)->pluck('id', 'customer_code')->all() : [];
+            foreach (array_diff($codes, array_keys($found)) as $miss) $m[] = "Customer \"{$miss}\" was not found.";
+            $input['customer_ids'] = array_values(array_map('intval', array_intersect_key($found, array_flip($codes))));
+            $input['same_as_customer'] = false;
+        }
+
+        $input['contacts'] = [];
+        foreach ($g['contacts'] as $i => $cp) {
+            $rowNo = $g['rows'][$i];
+            $rm = [];
+            $country = $this->lookup('country', $cp['country'] ?? '', 'Country', $rm);
+            $state = $this->lookup('state', $cp['state'] ?? '', 'State', $rm);
+            if ($country && $state && !in_array(self::norm($country), $this->stateCountry[self::norm($state)] ?? [], true)) {
+                $rm[] = "State \"{$state}\" does not belong to {$country}.";
+            }
+            $input['contacts'][] = [
+                'type'           => $this->lookup('address_type', $cp['type'] ?? '', 'Address Type', $rm),
+                'address_line'   => $cp['address_line'] ?? '',
+                'country'        => $country,
+                'state'          => $state,
+                'city'           => $cp['city'] ?? '',
+                'pin'            => $cp['pin'] ?? '',
+                'cp_name'        => $cp['cp_name'] ?? '',
+                'cp_designation' => $cp['cp_designation'] ?? '',
+                'cp_contact'     => $cp['cp_contact'] ?? '',
+                'cp_email'       => $cp['cp_email'] ?? '',
+                'cp_whatsapp'    => ($cp['cp_whatsapp'] ?? '') === '' ? 'no' : $cp['cp_whatsapp'],
+            ];
+            if ($rm) $byRow[$rowNo] = $rm;
+        }
+
+        if ($m || $byRow) return [null, $m, $byRow];
+
+        // Same field rules as the Add form.
+        try {
+            $data = $this->party === 'customer'
+                ? CustomerForm::validate($input, null, $clientId, $branchId)
+                : ConsigneeForm::validate($input, null, $clientId, $branchId);
+            if ($this->party === 'consignee') ConsigneeForm::assertLinkage($this->user, $data);
+        } catch (ValidationException $e) {
+            foreach ($e->errors() as $key => $msgs) {
+                if (preg_match('/^contacts\.(\d+)\./', $key, $x) && isset($g['rows'][(int) $x[1]])) {
+                    $byRow[$g['rows'][(int) $x[1]]] = array_merge($byRow[$g['rows'][(int) $x[1]]] ?? [], $msgs);
+                } else {
+                    $m = array_merge($m, $msgs);
+                }
+            }
+            return [null, $m, $byRow];
+        } catch (HttpResponseException $e) {
+            $m[] = (string) ($e->getResponse()->getData(true)['message'] ?? 'Invalid customer mapping.');
+            return [null, $m, $byRow];
+        } catch (\Symfony\Component\HttpKernel\Exception\HttpException $e) {
+            $m[] = $e->getMessage() ?: 'Invalid customer mapping.';
+            return [null, $m, $byRow];
+        }
+
+        // Repeats inside the file.
+        if (($gst = $data['gst_number'] ?? null) && isset($seen['gst'][$gst])) $m[] = "GST Number {$gst} is repeated (also on row {$seen['gst'][$gst]}).";
+        $email = strtolower($data['primary_address']['cp_email']);
+        if (isset($seen['email'][$email])) $m[] = "Email {$email} is repeated (also on row {$seen['email'][$email]}).";
+        $phone = preg_replace('/[\s-]/', '', $data['primary_address']['cp_contact']);
+        if (isset($seen['phone'][$phone])) $m[] = "Contact No {$data['primary_address']['cp_contact']} is repeated (also on row {$seen['phone'][$phone]}).";
+        if ($m) return [null, $m, $byRow];
+
+        if ($this->party === 'customer') {
+            $names = SegmentGuard::namesFor($data['segment_ids'] ?? []);
+            $data['segment'] = $names !== '' ? $names : null;
+        }
+
+        return [$data, [], []];
+    }
+
+    /* ─────────────────────────── export ─────────────────────────── */
+
+    public function exportBody(iterable $records, string $format): string
+    {
+        $cols = $this->columns();
+        $first = $this->party === 'customer' ? 'Customer Code' : 'Consignee Code';
+        $extra = $this->party === 'customer'
+            ? ['Customer Type', 'Mapped Consignees', 'Status', 'Created On']
+            : ['Consignee Type', 'Same as Customer', 'Mapped Customers', 'Status', 'Created On'];
+        $header = array_merge([$first], array_map(fn ($c) => $c[0], array_values($cols)), $extra);
+
+        $rows = [];
+        foreach ($records as $r) {
+            $contacts = $r->addresses->sortBy('id')->values();
+            if ($contacts->isEmpty()) $contacts = collect([null]);
+            $main = $contacts->first();
+            $origin = Gst::isDomestic($main?->country) ? 'Domestic' : 'International';
+
+            foreach ($contacts as $a) {
+                $co = $this->party === 'customer'
+                    ? [$r->customer_code, $r->company_name, $r->legal_name, $r->type, $r->segment, $r->classification, $r->risk_level, $r->website, $r->gst_number]
+                    : [$r->consignee_code, $r->customers->pluck('customer_code')->filter()->implode(', '), $r->company_name, $r->legal_name, $r->classification, $r->risk_level, $r->website, $r->gst_number];
+                $cp = [
+                    $a?->type, $a?->address_line, $a?->country, $a?->state, $a?->city, $a?->pin,
+                    $a?->cp_name, $a?->cp_designation, $a?->cp_contact, $a?->cp_email,
+                    $a ? ($a->cp_whatsapp === 'yes' ? 'Yes' : 'No') : '',
+                ];
+                $ex = $this->party === 'customer'
+                    ? [$origin, (int) ($r->consignees_count ?? 0), $r->status, optional($r->created_at)->format('d/m/Y')]
+                    : [$origin, $r->same_as_customer ? 'Yes' : 'No', $r->customers->count(), $r->status, optional($r->created_at)->format('d/m/Y')];
+                $rows[] = array_merge($co, $cp, $ex);
+            }
+        }
+
+        if ($format === 'csv') return VaultFile::csv($header, $rows);
+
+        return VaultFile::xlsx([[
+            'name' => $this->sheetName(), 'rows' => array_merge([$header], $rows), 'head' => true, 'freeze' => true,
+            'widths' => array_merge([14], array_map(fn ($c) => $c[3], array_values($cols)), array_fill(0, count($extra), 16)),
+        ]]);
+    }
+}

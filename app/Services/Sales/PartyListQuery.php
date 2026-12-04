@@ -1,0 +1,264 @@
+<?php
+
+namespace App\Services\Sales;
+
+use App\Models\Consignee;
+use App\Models\Customer;
+use App\Models\Masters\Countries;
+use App\Support\Gst;
+use App\Support\SegmentGuard;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\Request;
+
+/**
+ * List filters for GET /customers and GET /consignees (also used by their export and
+ * filter-options endpoints). Every array filter takes `key[]=a&key[]=b` or `key=a,b`.
+ *
+ * Shared:   q, origin (domestic|international), classification[], risk_level[],
+ *           segment_ids[], country[], whatsapp (yes|no), status (Active|Inactive),
+ *           created_from / created_to (Y-m-d), sort, ids[]
+ * Customer: type[] (Customer Category), has_consignees (yes|no)
+ * Consignee: same_as_customer (yes|no), customer_id, customer_ids[]
+ */
+final class PartyListQuery
+{
+    public const SORTS = ['newest', 'oldest', 'name_asc', 'name_desc', 'code_asc', 'code_desc'];
+
+    public static function arr(Request $r, string $key): array
+    {
+        $v = $r->query($key);
+        if ($v === null || $v === '') return [];
+        $list = is_array($v) ? $v : explode(',', (string) $v);
+        return array_values(array_filter(array_map(fn ($x) => trim((string) $x), $list), fn ($x) => $x !== ''));
+    }
+
+    private static function yesNo(Request $r, string $key): ?string
+    {
+        $v = PartyContacts::yesNo($r->query($key));
+        return in_array($v, ['yes', 'no'], true) ? $v : null;
+    }
+
+    /** Domestic = main contact in India. */
+    public static function origin(Builder $q, ?string $origin): void
+    {
+        if (!in_array($origin, ['domestic', 'international'], true)) return;
+        $india = fn ($a) => $a->where('country', Gst::DOMESTIC_COUNTRY);
+        $origin === 'domestic' ? $q->whereHas('primaryAddress', $india) : $q->whereDoesntHave('primaryAddress', $india);
+    }
+
+    /** Filters shared by both lists — everything except `origin` (counted separately). */
+    private static function common(Builder $q, Request $r, string $codeCol): void
+    {
+        if ($ids = array_filter(array_map('intval', self::arr($r, 'ids')))) $q->whereIn('id', $ids);
+        if ($v = self::arr($r, 'classification')) $q->whereIn('classification', $v);
+        if ($v = self::arr($r, 'risk_level'))     $q->whereIn('risk_level', $v);
+        if ($v = self::arr($r, 'status'))         $q->whereIn('status', $v);
+
+        if ($seg = array_filter(array_map('intval', self::arr($r, 'segment_ids')))) {
+            $q->where(function ($w) use ($seg) {
+                foreach ($seg as $id) $w->orWhereRaw('segment_ids::jsonb @> ?::jsonb', [json_encode([$id])]);
+            });
+        }
+        if ($countries = self::arr($r, 'country')) {
+            $q->whereHas('primaryAddress', fn ($a) => $a->whereIn('country', $countries));
+        }
+        if ($wa = self::yesNo($r, 'whatsapp')) {
+            $q->whereHas('primaryAddress', fn ($a) => $a->where('cp_whatsapp', $wa));
+        }
+        if ($from = $r->query('created_from')) $q->whereDate('created_at', '>=', $from);
+        if ($to = $r->query('created_to'))     $q->whereDate('created_at', '<=', $to);
+    }
+
+    public static function sort(Builder $q, ?string $sort, string $codeCol): void
+    {
+        match ($sort) {
+            'oldest'    => $q->orderBy('id'),
+            'name_asc'  => $q->orderByRaw('LOWER(company_name) ASC')->orderBy('id'),
+            'name_desc' => $q->orderByRaw('LOWER(company_name) DESC')->orderByDesc('id'),
+            'code_asc'  => $q->orderByRaw("NULLIF(regexp_replace({$codeCol}, '\\D', '', 'g'), '')::int ASC NULLS LAST")->orderBy('id'),
+            'code_desc' => $q->orderByRaw("NULLIF(regexp_replace({$codeCol}, '\\D', '', 'g'), '')::int DESC NULLS LAST")->orderByDesc('id'),
+            default     => $q->orderByDesc('id'),
+        };
+    }
+
+    public static function customerSearch(Builder $q, string $search): void
+    {
+        $exact = mb_strtoupper($search);
+        $q->where(function ($w) use ($search, $exact) {
+            $w->where('customer_code', $exact)
+                ->orWhere('customer_code', 'ilike', "%{$search}%")
+                ->orWhere('primary_email', 'ilike', $search . '%')
+                ->orWhere('company_name', 'ilike', "%{$search}%")
+                ->orWhere('legal_name', 'ilike', "%{$search}%")
+                ->orWhere('segment', 'ilike', "%{$search}%")
+                ->orWhere('type', 'ilike', "%{$search}%")
+                ->orWhere('classification', 'ilike', "%{$search}%")
+                ->orWhere('gst_number', 'ilike', "%{$search}%")
+                ->orWhereHas('addresses', function ($a) use ($search) {
+                    $a->where(function ($x) use ($search) {
+                        $x->where('country', 'ilike', "%{$search}%")
+                            ->orWhere('state', 'ilike', "%{$search}%")
+                            ->orWhere('city', 'ilike', "%{$search}%")
+                            ->orWhere('cp_name', 'ilike', "%{$search}%")
+                            ->orWhere('cp_email', 'ilike', "%{$search}%")
+                            ->orWhere('cp_contact', 'ilike', "%{$search}%");
+                    });
+                });
+        });
+    }
+
+    public static function consigneeSearch(Builder $q, string $search): void
+    {
+        $q->where(function ($w) use ($search) {
+            $w->where('company_name', 'ilike', "%{$search}%")
+                ->orWhere('legal_name', 'ilike', "%{$search}%")
+                ->orWhere('consignee_code', 'ilike', "%{$search}%")
+                ->orWhere('primary_email', 'ilike', "%{$search}%")
+                ->orWhere('segment', 'ilike', "%{$search}%")
+                ->orWhere('classification', 'ilike', "%{$search}%")
+                ->orWhere('gst_number', 'ilike', "%{$search}%")
+                ->orWhereHas('customers', fn ($c) => $c->where('company_name', 'ilike', "%{$search}%")->orWhere('customer_code', 'ilike', "%{$search}%"))
+                ->orWhereHas('addresses', function ($a) use ($search) {
+                    $a->where(function ($x) use ($search) {
+                        $x->where('country', 'ilike', "%{$search}%")
+                            ->orWhere('state', 'ilike', "%{$search}%")
+                            ->orWhere('city', 'ilike', "%{$search}%")
+                            ->orWhere('cp_name', 'ilike', "%{$search}%")
+                            ->orWhere('cp_email', 'ilike', "%{$search}%")
+                            ->orWhere('cp_contact', 'ilike', "%{$search}%");
+                    });
+                });
+        });
+    }
+
+    /** Customer list filters (all except `origin` and `tab`). */
+    public static function customers(Builder $q, Request $r): void
+    {
+        if ($s = trim((string) $r->query('q', ''))) self::customerSearch($q, $s);
+        self::common($q, $r, 'customer_code');
+        if ($v = self::arr($r, 'type')) $q->whereIn('type', $v);
+        if ($has = self::yesNo($r, 'has_consignees')) {
+            $has === 'yes' ? $q->whereHas('consignees') : $q->whereDoesntHave('consignees');
+        }
+    }
+
+    /** Consignee list filters (all except `origin`). */
+    public static function consignees(Builder $q, Request $r): void
+    {
+        if ($s = trim((string) $r->query('q', ''))) self::consigneeSearch($q, $s);
+        self::common($q, $r, 'consignee_code');
+        if ($same = self::yesNo($r, 'same_as_customer')) $q->where('same_as_customer', $same === 'yes');
+
+        $cust = array_filter(array_map('intval', array_merge(self::arr($r, 'customer_ids'), self::arr($r, 'customer_id'))));
+        if ($cust) $q->whereHas('customers', fn ($w) => $w->whereIn('customers.id', $cust));
+    }
+
+    /** Counts for the Domestic / International tabs on a filtered query. */
+    public static function originCounts(Builder $q): array
+    {
+        $dom = (clone $q)->whereHas('primaryAddress', fn ($a) => $a->where('country', Gst::DOMESTIC_COUNTRY))->count();
+        $all = (clone $q)->count();
+        return ['all' => $all, 'domestic' => $dom, 'international' => $all - $dom];
+    }
+
+    /* ─────────────────────────── filter options ─────────────────────────── */
+
+    private static function bucket(array &$b, $value): void
+    {
+        $value = trim((string) $value);
+        if ($value === '') return;
+        $b[$value] = ($b[$value] ?? 0) + 1;
+    }
+
+    private static function facet(array $b): array
+    {
+        ksort($b, SORT_NATURAL | SORT_FLAG_CASE);
+        return array_map(fn ($v, $n) => ['value' => $v, 'label' => $v, 'count' => $n], array_keys($b), $b);
+    }
+
+    private static function countriesFacet(array $b): array
+    {
+        ksort($b, SORT_NATURAL | SORT_FLAG_CASE);
+        return array_map(fn ($v, $n) => ['value' => $v, 'label' => $v, 'iso' => Countries::isoFor($v), 'count' => $n], array_keys($b), $b);
+    }
+
+    private static function segmentsFacet(array $b): array
+    {
+        $rows = SegmentGuard::rowsFor(array_keys($b));
+        $out = [];
+        foreach ($rows as $row) {
+            $id = (int) ($row['id'] ?? 0);
+            $out[] = $row + ['value' => $id, 'label' => $row['name'] ?? (string) $id, 'count' => $b[$id] ?? 0];
+        }
+        usort($out, fn ($x, $y) => strnatcasecmp((string) $x['label'], (string) $y['label']));
+        return $out;
+    }
+
+    /** Facet values + counts over the rows the user can see (optionally inside one origin). */
+    public static function customerOptions($user, Request $r): array
+    {
+        $q = Customer::query()->forUser($user, $r->integer('branch_id') ?: null)
+            ->with('primaryAddress:id,customer_id,is_primary,country,cp_whatsapp');
+        self::origin($q, $r->query('origin'));
+
+        $f = ['type' => [], 'classification' => [], 'risk_level' => [], 'status' => [], 'country' => [], 'whatsapp' => [], 'segment' => [], 'origin' => []];
+        foreach ($q->get(['id', 'type', 'classification', 'risk_level', 'status', 'segment', 'segment_ids', 'client_id', 'branch_id']) as $c) {
+            self::bucket($f['type'], $c->type);
+            self::bucket($f['classification'], $c->classification);
+            self::bucket($f['risk_level'], $c->risk_level);
+            self::bucket($f['status'], $c->status);
+            self::bucket($f['country'], $c->primaryAddress?->country);
+            self::bucket($f['whatsapp'], $c->primaryAddress?->cp_whatsapp);
+            self::bucket($f['origin'], Gst::isDomestic($c->primaryAddress?->country) ? 'domestic' : 'international');
+            foreach (SegmentGuard::idsOf($c) as $id) $f['segment'][(int) $id] = ($f['segment'][(int) $id] ?? 0) + 1;
+        }
+
+        return [
+            'type'           => self::facet($f['type']),
+            'classification' => self::facet($f['classification']),
+            'risk_level'     => self::facet($f['risk_level']),
+            'status'         => self::facet($f['status']),
+            'country'        => self::countriesFacet($f['country']),
+            'whatsapp'       => self::facet($f['whatsapp']),
+            'origin'         => self::facet($f['origin']),
+            'segment'        => self::segmentsFacet($f['segment']),
+        ];
+    }
+
+    public static function consigneeOptions($user, Request $r): array
+    {
+        $q = Consignee::query()->forUser($user, $r->integer('branch_id') ?: null)
+            ->with(['primaryAddress:id,consignee_id,is_primary,country,cp_whatsapp', 'customers:id,customer_code,company_name']);
+        self::origin($q, $r->query('origin'));
+
+        $f = ['classification' => [], 'risk_level' => [], 'status' => [], 'country' => [], 'whatsapp' => [], 'segment' => [], 'origin' => [], 'same_as_customer' => []];
+        $customers = [];
+        foreach ($q->get(['id', 'classification', 'risk_level', 'status', 'segment', 'segment_ids', 'same_as_customer', 'client_id', 'branch_id']) as $c) {
+            self::bucket($f['classification'], $c->classification);
+            self::bucket($f['risk_level'], $c->risk_level);
+            self::bucket($f['status'], $c->status);
+            self::bucket($f['country'], $c->primaryAddress?->country);
+            self::bucket($f['whatsapp'], $c->primaryAddress?->cp_whatsapp);
+            self::bucket($f['origin'], Gst::isDomestic($c->primaryAddress?->country) ? 'domestic' : 'international');
+            self::bucket($f['same_as_customer'], $c->same_as_customer ? 'yes' : 'no');
+            foreach (SegmentGuard::idsOf($c) as $id) $f['segment'][(int) $id] = ($f['segment'][(int) $id] ?? 0) + 1;
+            foreach ($c->customers as $m) {
+                $customers[$m->id] ??= ['value' => $m->id, 'code' => $m->customer_code, 'label' => $m->company_name, 'count' => 0];
+                $customers[$m->id]['count']++;
+            }
+        }
+        usort($customers, fn ($x, $y) => strnatcasecmp((string) $x['label'], (string) $y['label']));
+
+        return [
+            'classification'   => self::facet($f['classification']),
+            'risk_level'       => self::facet($f['risk_level']),
+            'status'           => self::facet($f['status']),
+            'country'          => self::countriesFacet($f['country']),
+            'whatsapp'         => self::facet($f['whatsapp']),
+            'origin'           => self::facet($f['origin']),
+            'same_as_customer' => self::facet($f['same_as_customer']),
+            'segment'          => self::segmentsFacet($f['segment']),
+            'customer'         => array_values($customers),
+        ];
+    }
+}

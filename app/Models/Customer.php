@@ -61,7 +61,8 @@ class Customer extends Model
 
     public function addresses(): HasMany
     {
-        return $this->hasMany(CustomerAddress::class)->orderByDesc('is_primary')->orderBy('id');
+        // Contact persons in creation order (oldest first); the oldest row is the record's main contact.
+        return $this->hasMany(CustomerAddress::class)->orderBy('id');
     }
 
     public function primaryAddress(): HasOne
@@ -82,6 +83,11 @@ class Customer extends Model
     public function gstScrutiny(): HasMany
     {
         return $this->hasMany(CustomerGstScrutiny::class)->orderByDesc('id');
+    }
+
+    public function bankAccounts(): HasMany
+    {
+        return $this->hasMany(CustomerBankAccount::class)->orderBy('id');
     }
 
     public function consignees(): BelongsToMany

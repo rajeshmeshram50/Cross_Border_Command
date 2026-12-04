@@ -1,0 +1,2707 @@
+{
+    "info": {
+        "name": "Sales · Customer & Consignee (/api/customers, /api/consignees)",
+        "_postman_id": "5c1d7e2a-sales-cust-cons-0001",
+        "description": "Sales Matrix › Customer Management + Consignee Management (Figma rebuild).\n\nRun order: 0. Auth → 1. Master bundle (fills {{segment_id}}) → 2. Create customer (fills {{customer_id}}, {{contact_id}}) → 7. Create consignee (fills {{consignee_id}}) → anything else.\n\nWhat changed (🆕 new · 🔁 changed · ♻ existing):\n🔁 Contacts are ONE list `contacts[]` in requests and responses — no primary / secondary. Sorted by creation (oldest first); updated by id so the order is stable. The old primary_address + locations payload is still accepted.\n🔁 More than one Registered Office per customer / consignee.\n🔁 GST number: only GSTIN format + branch-wise duplicate check (state-code check removed).\n🔁 GST Scrutiny: status Active / Inactive is required.\n🔁 Lists: server-side filters (origin tab, classification, risk, segment, country, WhatsApp, status, dates, category, same-as-customer, customer), sort, opt-in pagination, origin_counts; rows carry country_name + country_iso, classification, contacts.\n🆕 Filter options, bulk import (template / dry run / import) + export for both.\n🆕 Unmap (both sides) + multi-select map.\n🆕 Bank Details (customer + consignee), Consignee GST Number + GST Scrutiny, contact business card.\n♻ Evidence Vault endpoints (documents, owners, segment uploads, clone-from-customer) are unchanged.\n\nSegments: one flat list (master-bundle `segments`) — the Product / Service split is gone.\nCompliant status is frontend-only in this phase (no API field).\n\nExample responses were captured from the real API on a local database (emails / phones masked, lists cut to 2 rows).",
+        "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+    },
+    "auth": {
+        "type": "bearer",
+        "bearer": [
+            {
+                "key": "token",
+                "value": "{{token}}",
+                "type": "string"
+            }
+        ]
+    },
+    "item": [
+        {
+            "name": "0. Auth",
+            "description": "Login once; every other request uses the bearer {{token}}.",
+            "item": [
+                {
+                    "name": "Login (stores {{token}})",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            },
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/login",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "login"
+                            ]
+                        },
+                        "description": "♻ EXISTING API. Reused as-is. NOTE: logging in through the API ends the same user's other session (single-session login) — use a test user.",
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n  \"email\": \"{{email}}\",\n  \"password\": \"{{password}}\"\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        },
+                        "auth": {
+                            "type": "noauth"
+                        }
+                    },
+                    "response": [],
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "const j = pm.response.json();",
+                                    "if (j.token) pm.collectionVariables.set('token', j.token);"
+                                ]
+                            }
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "name": "1. Masters & filter options",
+            "description": "Dropdowns of the Add forms and the list filter drawers.",
+            "item": [
+                {
+                    "name": "Master bundle (Add Customer / Add Consignee dropdowns)",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/customers/master-bundle",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "customers",
+                                "master-bundle"
+                            ]
+                        },
+                        "description": "♻ EXISTING API. customer_types, segments (one flat list — no Product / Service grouping), customer_classifications, risk_levels, address_types, countries, states, state_codes, designations, document_type. Cached 5 min."
+                    },
+                    "response": [],
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "const j = pm.response.json();",
+                                    "if (j.segments && j.segments[0]) pm.collectionVariables.set('segment_id', j.segments[0].id);",
+                                    "pm.test('status 2xx', () => pm.expect(pm.response.code).to.be.within(200, 299));"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "Customer filter options (values + counts)",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/customers/filter-options",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "customers",
+                                "filter-options"
+                            ],
+                            "query": [
+                                {
+                                    "key": "origin",
+                                    "value": "domestic",
+                                    "description": "optional — counts inside one tab",
+                                    "disabled": true
+                                }
+                            ]
+                        },
+                        "description": "🆕 NEW API. Facets for the Customer filter drawer over the customers you can see: type (Customer Category), classification, risk_level, status, country (+ ISO code), whatsapp, origin, segment."
+                    },
+                    "response": [
+                        {
+                            "name": "200 OK",
+                            "status": "OK",
+                            "code": 200,
+                            "_postman_previewlanguage": "json",
+                            "header": [
+                                {
+                                    "key": "Content-Type",
+                                    "value": "application/json"
+                                }
+                            ],
+                            "body": "{\n    \"data\": {\n        \"type\": [\n            {\n                \"value\": \"Retailer\",\n                \"label\": \"Retailer\",\n                \"count\": 7\n            },\n            {\n                \"value\": \"Wholesaler\",\n                \"label\": \"Wholesaler\",\n                \"count\": 7\n            }\n        ],\n        \"classification\": [\n            {\n                \"value\": \"Standard\",\n                \"label\": \"Standard\",\n                \"count\": 8\n            },\n            {\n                \"value\": \"VIP\",\n                \"label\": \"VIP\",\n                \"count\": 6\n            }\n        ],\n        \"risk_level\": [\n            {\n                \"value\": \"High\",\n                \"label\": \"High\",\n                \"count\": 5\n            },\n            {\n                \"value\": \"Low\",\n                \"label\": \"Low\",\n                \"count\": 9\n            }\n        ],\n        \"status\": [\n            {\n                \"value\": \"Active\",\n                \"label\": \"Active\",\n                \"count\": 14\n            }\n        ],\n        \"country\": [\n            {\n                \"value\": \"India\",\n                \"label\": \"India\",\n                \"iso\": \"IN\",\n                \"count\": 12\n            },\n            {\n                \"value\": \"Iran\",\n                \"label\": \"Iran\",\n                \"iso\": \"IR\",\n                \"count\": 2\n            }\n        ],\n        \"whatsapp\": [\n            {\n                \"value\": \"no\",\n                \"label\": \"no\",\n                \"count\": 6\n            },\n            {\n                \"value\": \"yes\",\n                \"label\": \"yes\",\n                \"count\": 8\n            }\n        ],\n        \"origin\": [\n            {\n                \"value\": \"domestic\",\n                \"label\": \"domestic\",\n                \"count\": 12\n            },\n            {\n                \"value\": \"international\",\n                \"label\": \"international\",\n                \"count\": 2\n            }\n        ],\n        \"segment\": [\n            {\n                \"id\": 41,\n                \"code\": \"SG-022\",\n                \"name\": \"1234567\",\n                \"regulatory_status\": \"less\",\n                \"value\": 41,\n                \"label\": \"1234567\",\n                \"count\": 1\n            },\n            {\n                \"id\": 34,\n                \"code\": \"SG-021\",\n                \"name\": \"1234567\",\n                \"regulatory_status\": \"highly\",\n                \"value\": 34,\n                \"label\": \"1234567\",\n                \"count\": 1\n            }\n        ]\n    }\n}"
+                        }
+                    ]
+                },
+                {
+                    "name": "Consignee filter options (values + counts)",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/consignees/filter-options",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "consignees",
+                                "filter-options"
+                            ],
+                            "query": [
+                                {
+                                    "key": "origin",
+                                    "value": "domestic",
+                                    "description": "optional — counts inside one tab",
+                                    "disabled": true
+                                }
+                            ]
+                        },
+                        "description": "🆕 NEW API. Facets for the Consignee filter drawer: classification, risk_level, status, country (+ ISO), whatsapp, origin, same_as_customer, segment, customer (mapped customers)."
+                    },
+                    "response": [
+                        {
+                            "name": "200 OK",
+                            "status": "OK",
+                            "code": 200,
+                            "_postman_previewlanguage": "json",
+                            "header": [
+                                {
+                                    "key": "Content-Type",
+                                    "value": "application/json"
+                                }
+                            ],
+                            "body": "{\n    \"data\": {\n        \"classification\": [\n            {\n                \"value\": \"Standard\",\n                \"label\": \"Standard\",\n                \"count\": 3\n            },\n            {\n                \"value\": \"VIP\",\n                \"label\": \"VIP\",\n                \"count\": 6\n            }\n        ],\n        \"risk_level\": [\n            {\n                \"value\": \"High\",\n                \"label\": \"High\",\n                \"count\": 4\n            },\n            {\n                \"value\": \"Low\",\n                \"label\": \"Low\",\n                \"count\": 5\n            }\n        ],\n        \"status\": [\n            {\n                \"value\": \"Active\",\n                \"label\": \"Active\",\n                \"count\": 9\n            }\n        ],\n        \"country\": [\n            {\n                \"value\": \"India\",\n                \"label\": \"India\",\n                \"iso\": \"IN\",\n                \"count\": 6\n            },\n            {\n                \"value\": \"Iran\",\n                \"label\": \"Iran\",\n                \"iso\": \"IR\",\n                \"count\": 3\n            }\n        ],\n        \"whatsapp\": [\n            {\n                \"value\": \"no\",\n                \"label\": \"no\",\n                \"count\": 2\n            },\n            {\n                \"value\": \"yes\",\n                \"label\": \"yes\",\n                \"count\": 7\n            }\n        ],\n        \"origin\": [\n            {\n                \"value\": \"domestic\",\n                \"label\": \"domestic\",\n                \"count\": 6\n            },\n            {\n                \"value\": \"international\",\n                \"label\": \"international\",\n                \"count\": 3\n            }\n        ],\n        \"same_as_customer\": [\n            {\n                \"value\": \"no\",\n                \"label\": \"no\",\n                \"count\": 4\n            },\n            {\n                \"value\": \"yes\",\n                \"label\": \"yes\",\n                \"count\": 5\n            }\n        ],\n        \"segment\": [\n            {\n                \"id\": 41,\n                \"code\": \"SG-022\",\n                \"name\": \"1234567\",\n                \"regulatory_status\": \"less\",\n                \"value\": 41,\n                \"label\": \"1234567\",\n                \"count\": 1\n            },\n            {\n                \"id\": 34,\n                \"code\": \"SG-021\",\n                \"name\": \"1234567\",\n                \"regulatory_status\": \"highly\",\n                \"value\": 34,\n                \"label\": \"1234567\",\n                \"count\": 1\n            }\n        ],\n        \"customer\": [\n            {\n                \"value\": 10,\n                \"code\": \"C-010\",\n                \"label\": \"Apex Remedies\",\n                \"count\": 1\n            },\n            {\n                \"value\": 13,\n                \"code\": \"C-013\",\n                \"label\": \"Internatioan PI\",\n                \"count\": 2\n            }\n        ]\n    }\n}"
+                        }
+                    ]
+                },
+                {
+                    "name": "Customer GST number available? (branch-wise)",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/customers/gst-available?gst_number=27AADCS1234M1Z1",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "customers",
+                                "gst-available"
+                            ],
+                            "query": [
+                                {
+                                    "key": "gst_number",
+                                    "value": "27AADCS1234M1Z1",
+                                    "description": "GSTIN"
+                                },
+                                {
+                                    "key": "ignore_id",
+                                    "value": "{{customer_id}}",
+                                    "description": "when editing",
+                                    "disabled": true
+                                }
+                            ]
+                        },
+                        "description": "🔁 CHANGED API. Live duplicate check while typing. Only branch-wise duplicates — the GST state-code check was removed from the customer save."
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Consignee GST number available? (branch-wise)",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/consignees/gst-available?gst_number=27AAACS7777M1Z3",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "consignees",
+                                "gst-available"
+                            ],
+                            "query": [
+                                {
+                                    "key": "gst_number",
+                                    "value": "27AAACS7777M1Z3",
+                                    "description": "GSTIN"
+                                },
+                                {
+                                    "key": "ignore_id",
+                                    "value": "{{consignee_id}}",
+                                    "description": "when editing",
+                                    "disabled": true
+                                }
+                            ]
+                        },
+                        "description": "🆕 NEW API. Same check for consignees (Same-as-Customer consignees are ignored — they share the customer's GST)."
+                    },
+                    "response": []
+                }
+            ]
+        },
+        {
+            "name": "2. Customers",
+            "description": "Customer list, Add / Edit / View / Delete.",
+            "item": [
+                {
+                    "name": "List customers (tabs, filters, pagination)",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/customers?tab=all&origin=domestic&sort=newest&page=1&per_page=25",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "customers"
+                            ],
+                            "query": [
+                                {
+                                    "key": "tab",
+                                    "value": "all",
+                                    "description": "fresh (default) | recurring | all"
+                                },
+                                {
+                                    "key": "q",
+                                    "value": "",
+                                    "description": "search: code, name, legal name, segment, classification, GST, country / state / city, contact name / email / phone",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "origin",
+                                    "value": "domestic",
+                                    "description": "domestic | international (tab); omit for all — response.origin_counts has both counts"
+                                },
+                                {
+                                    "key": "classification[]",
+                                    "value": "",
+                                    "description": "Classification & Flags (repeat or comma-separated)",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "risk_level[]",
+                                    "value": "",
+                                    "description": "Low / Medium / High …",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "segment_ids[]",
+                                    "value": "",
+                                    "description": "segment ids (any match)",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "country[]",
+                                    "value": "",
+                                    "description": "country names of the main contact",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "whatsapp",
+                                    "value": "",
+                                    "description": "yes | no (main contact)",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "status",
+                                    "value": "",
+                                    "description": "Active | Inactive",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "created_from",
+                                    "value": "",
+                                    "description": "Y-m-d",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "created_to",
+                                    "value": "",
+                                    "description": "Y-m-d",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "sort",
+                                    "value": "newest",
+                                    "description": "newest | oldest | name_asc | name_desc | code_asc | code_desc"
+                                },
+                                {
+                                    "key": "page",
+                                    "value": "1",
+                                    "description": "opt-in server pagination (omit page + per_page = full list, as before)"
+                                },
+                                {
+                                    "key": "per_page",
+                                    "value": "25",
+                                    "description": "max 200"
+                                },
+                                {
+                                    "key": "type[]",
+                                    "value": "",
+                                    "description": "Customer Category",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "has_consignees",
+                                    "value": "",
+                                    "description": "yes | no",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "ids[]",
+                                    "value": "",
+                                    "description": "only these ids",
+                                    "disabled": true
+                                }
+                            ]
+                        },
+                        "description": "🔁 CHANGED API. Server-side search + filters. Tabs: `origin` (Domestic / International) and the existing `tab` (fresh / recurring / all). Each row adds: contacts[] (oldest first), contacts_count, country_name, country_iso, origin, classification, gstNumber, consignees, bank_accounts_count, gst_scrutiny_count, created_at. Old keys (primary_address, locations, contact, phone, email…) are still returned."
+                    },
+                    "response": [
+                        {
+                            "name": "200 OK",
+                            "status": "OK",
+                            "code": 200,
+                            "_postman_previewlanguage": "json",
+                            "header": [
+                                {
+                                    "key": "Content-Type",
+                                    "value": "application/json"
+                                }
+                            ],
+                            "body": "{\n    \"tab\": \"all\",\n    \"origin\": \"international\",\n    \"tab_counts\": {\n        \"all\": 2,\n        \"recurring\": 2,\n        \"fresh\": 0\n    },\n    \"origin_counts\": {\n        \"all\": 14,\n        \"domestic\": 12,\n        \"international\": 2\n    },\n    \"count\": 2,\n    \"page\": 1,\n    \"per_page\": 5,\n    \"last_page\": 1,\n    \"data\": [\n        {\n            \"id\": \"C-013\",\n            \"db_id\": 13,\n            \"company\": \"Internatioan PI\",\n            \"legalName\": \"aqerqe\",\n            \"type\": \"Retailer\",\n            \"segment\": \"Petroleum & Petrochemicals, Food Grade Ethanol\",\n            \"segment_ids\": [\n                8,\n                3\n            ],\n            \"segments\": [\n                {\n                    \"id\": 8,\n                    \"code\": \"SG-007\",\n                    \"name\": \"Petroleum & Petrochemicals\",\n                    \"regulatory_status\": \"highly\"\n                },\n                {\n                    \"id\": 3,\n                    \"code\": \"SG-002\",\n                    \"name\": \"Food Grade Ethanol\",\n                    \"regulatory_status\": \"highly\"\n                }\n            ],\n            \"classification\": \"Standard\",\n            \"riskLevel\": \"Low\",\n            \"gstApplicable\": \"No\",\n            \"gstNumber\": null,\n            \"website\": null,\n            \"status\": \"Active\",\n            \"isMapLead\": \"Yes\",\n            \"country\": \"Iran\",\n            \"country_name\": \"Iran\",\n            \"country_iso\": \"IR\",\n            \"origin\": \"international\",\n            \"state\": \"Alborz\",\n            \"stateCode\": null,\n            \"city\": \"Pune\",\n            \"pin\": \"408923\",\n            \"addr\": \"Office No.821 , 8 Floor, solitaire business hub, Balewadi High St, Gaon, Ba\",\n            \"addrType\": \"Registered Office\",\n            \"contact\": \"React Dev\",\n            \"cpDesig\": \"Admin\",\n            \"phone\": \"21••••1213\",\n            \"email\": \"a***@mailinator.com\",\n            \"whatsapp\": \"Yes\",\n            \"consignees\": 2,\n            \"recurring\": true,\n            \"hasSameAsCustomerConsignees\": true,\n            \"sameAsCustomerConsigneeCount\": 1,\n            \"bank_accounts_count\": 0,\n            \"gst_scrutiny_count\": 0,\n            \"created_at\": \"2026-07-17T06:55:12+00:00\",\n            \"contacts\": [\n                {\n                    \"id\": 65,\n                    \"sr_no\": 1,\n                    \"type\": \"Registered Office\",\n                    \"address_line\": \"Office No.821 , 8 Floor, solitaire business hub, Balewadi High St, Gaon, Ba\",\n                    \"country\": \"Iran\",\n                    \"country_iso\": \"IR\",\n                    \"state\": \"Alborz\",\n                    \"state_code\": null,\n                    \"city\": \"Pune\",\n                    \"pin\": \"408923\",\n                    \"cp_name\": \"React Dev\",\n                    \"cp_designation\": \"Admin\",\n                    \"cp_contact\": \"21••••1213\",\n                    \"cp_email\": \"a***@mailinator.com\",\n                    \"cp_whatsapp\": \"yes\",\n                    \"business_card_name\": null,\n                    \"business_card_url\": null,\n                    \"created_at\": \"2026-09-18T09:18:38+00:00\"\n                }\n            ],\n            \"contacts_count\": 1,\n            \"locations\": [],\n            \"primary_address\": {\n                \"id\": 65,\n                \"type\": \"Registered Office\",\n                \"address_line\": \"Office No.821 , 8 Floor, solitaire business hub, Balewadi High St, Gaon, Ba\",\n                \"country\": \"Iran\",\n                \"state\": \"Alborz\",\n                \"state_code\": null,\n                \"city\": \"Pune\",\n                \"pin\": \"408923\",\n                \"cp_name\": \"React Dev\",\n                \"cp_designation\": \"Admin\",\n                \"cp_contact\": \"21••••1213\",\n                \"cp_email\": \"a***@mailinator.com\",\n                \"cp_whatsapp\": \"yes\"\n            }\n        },\n        {\n            \"id\": \"C-008\",\n            \"db_id\": 8,\n            \"company\": \"Vertex Lifesciences\",\n            \"legalName\": \"Vertex Lifesciences Pvt Ltd\",\n            \"type\": \"Wholesaler\",\n            \"segment\": \"Mediciens, Tobacco & Tobacco Products\",\n            \"segment_ids\": [\n                1,\n                2\n            ],\n            \"segments\": [\n                {\n                    \"id\": 1,\n                    \"code\": \"SG-001\",\n                    \"name\": \"Mediciens\",\n                    \"regulatory_status\": \"highly\"\n                },\n                {\n                    \"id\": 2,\n                    \"code\": \"SG-001\",\n                    \"name\": \"Tobacco & Tobacco Products\",\n                    \"regulatory_status\": \"highly\"\n                }\n            ],\n            \"classification\": \"VIP\",\n            \"riskLevel\": \"High\",\n            \"gstApplicable\": \"No\",\n            \"gstNumber\": null,\n            \"website\": \"https://vertexlifesciences.example.com\",\n            \"status\": \"Active\",\n            \"isMapLead\": \"Yes\",\n            \"country\": \"Iran\",\n            \"country_name\": \"Iran\",\n            \"country_iso\": \"IR\",\n            \"origin\": \"international\",\n            \"state\": \"Ardabil\",\n            \"stateCode\": null,\n            \"city\": \"Bengaluru\",\n            \"pin\": \"560066\",\n            \"addr\": \"112, Industrial Estate, Bengaluru\",\n            \"addrType\": \"Registered Office\",\n            \"contact\": \"Contact Vertex Lifesciences\",\n            \"cpDesig\": \"Procurement Manager\",\n            \"phone\": \"+91••••••2488\",\n            \"email\": \"v***@mailinator.com\",\n            \"whatsapp\": \"No\",\n            \"consignees\": 1,\n            \"recurring\": true,\n            \"hasSameAsCustomerConsignees\": true,\n            \"sameAsCustomerConsigneeCount\": 1,\n            \"bank_accounts_count\": 0,\n            \"gst_scrutiny_count\": 0,\n            \"created_at\": \"2026-06-29T05:56:08+00:00\",\n            \"contacts\": [\n                {\n                    \"id\": 82,\n                    \"sr_no\": 1,\n                    \"type\": \"Registered Office\",\n                    \"address_line\": \"112, Industrial Estate, Bengaluru\",\n                    \"country\": \"Iran\",\n                    \"country_iso\": \"IR\",\n                    \"state\": \"Ardabil\",\n                    \"state_code\": null,\n                    \"city\": \"Bengaluru\",\n                    \"pin\": \"560066\",\n                    \"cp_name\": \"Contact Vertex Lifesciences\",\n                    \"cp_designation\": \"Procurement Manager\",\n                    \"cp_contact\": \"+91••••••2488\",\n                    \"cp_email\": \"v***@mailinator.com\",\n                    \"cp_whatsapp\": \"no\",\n                    \"business_card_name\": null,\n                    \"business_card_url\": null,\n                    \"created_at\": \"2026-10-06T10:24:00+00:00\"\n                }\n            ],\n            \"contacts_count\": 1,\n            \"locations\": [],\n            \"primary_address\": {\n                \"id\": 82,\n                \"type\": \"Registered Office\",\n                \"address_line\": \"112, Industrial Estate, Bengaluru\",\n                \"country\": \"Iran\",\n                \"state\": \"Ardabil\",\n                \"state_code\": null,\n                \"city\": \"Bengaluru\",\n                \"pin\": \"560066\",\n                \"cp_name\": \"Contact Vertex Lifesciences\",\n                \"cp_designation\": \"Procurement Manager\",\n                \"cp_contact\": \"+91••••••2488\",\n                \"cp_email\": \"v***@mailinator.com\",\n                \"cp_whatsapp\": \"no\"\n            }\n        }\n    ]\n}"
+                        }
+                    ]
+                },
+                {
+                    "name": "Create customer",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            },
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/customers",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "customers"
+                            ]
+                        },
+                        "description": "🔁 CHANGED API. One flat contacts[] list (no primary / secondary). Domestic / International comes from the country of the contacts (India = domestic). GST: required for India, GSTIN format, unique in the branch — the state-code match is gone, any state's GSTIN is accepted. More than one Registered Office is allowed. The old primary_address + locations[] payload is still accepted.",
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n  \"company_name\": \"Sunrise Distributors\",\n  \"legal_name\": \"Sunrise Distributors Pvt Ltd\",\n  \"type\": \"Retailer\",\n  \"segment_ids\": [\n    \"{{segment_id}}\"\n  ],\n  \"classification\": \"Standard\",\n  \"risk_level\": \"Low\",\n  \"website\": \"https://www.sunrisedist.in\",\n  \"gst_number\": \"33AADCS1234M1ZQ\",\n  \"contacts\": [\n    {\n      \"type\": \"Registered Office\",\n      \"address_line\": \"Plot 12, MIDC Industrial Area\",\n      \"country\": \"India\",\n      \"state\": \"Maharashtra\",\n      \"city\": \"Pune\",\n      \"pin\": \"411001\",\n      \"cp_name\": \"Rahul Mehta\",\n      \"cp_designation\": \"Purchase Manager\",\n      \"cp_contact\": \"+91 9822000001\",\n      \"cp_email\": \"rahul@example.com\",\n      \"cp_whatsapp\": \"yes\"\n    },\n    {\n      \"type\": \"Registered Office\",\n      \"address_line\": \"Unit 4, Andheri East\",\n      \"country\": \"India\",\n      \"state\": \"Maharashtra\",\n      \"city\": \"Mumbai\",\n      \"pin\": \"400069\",\n      \"cp_name\": \"Priya Nair\",\n      \"cp_designation\": \"Purchase Manager\",\n      \"cp_contact\": \"+91 9822000002\",\n      \"cp_email\": \"priya@example.com\",\n      \"cp_whatsapp\": \"no\"\n    }\n  ]\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        }
+                    },
+                    "response": [
+                        {
+                            "name": "201 Created",
+                            "status": "Created",
+                            "code": 201,
+                            "_postman_previewlanguage": "json",
+                            "header": [
+                                {
+                                    "key": "Content-Type",
+                                    "value": "application/json"
+                                }
+                            ],
+                            "body": "{\n    \"data\": {\n        \"id\": \"C-015\",\n        \"db_id\": 30,\n        \"company\": \"Smoke Test Pharma\",\n        \"legalName\": \"Smoke Test Pharma Pvt Ltd\",\n        \"type\": \"Retailer\",\n        \"segment\": \"Pharmaceuticals & APIs\",\n        \"segment_ids\": [\n            4\n        ],\n        \"segments\": [\n            {\n                \"id\": 4,\n                \"code\": \"SG-003\",\n                \"name\": \"Pharmaceuticals & APIs\",\n                \"regulatory_status\": \"highly\"\n            }\n        ],\n        \"classification\": \"Standard\",\n        \"riskLevel\": \"Low\",\n        \"gstApplicable\": \"Yes\",\n        \"gstNumber\": \"33AADCS1234M1ZQ\",\n        \"website\": \"https://smoke.example.com\",\n        \"status\": \"Active\",\n        \"isMapLead\": \"No\",\n        \"country\": \"India\",\n        \"country_name\": \"India\",\n        \"country_iso\": \"IN\",\n        \"origin\": \"domestic\",\n        \"state\": \"Maharashtra\",\n        \"stateCode\": \"27\",\n        \"city\": \"Pune\",\n        \"pin\": \"411001\",\n        \"addr\": \"Plot 12, MIDC Industrial Area\",\n        \"addrType\": \"Registered Office\",\n        \"contact\": \"Rahul Mehta\",\n        \"cpDesig\": \"Purchase Manager\",\n        \"phone\": \"+91 9822000001\",\n        \"email\": \"rahul.smoke@example.com\",\n        \"whatsapp\": \"Yes\",\n        \"consignees\": 0,\n        \"recurring\": false,\n        \"hasSameAsCustomerConsignees\": false,\n        \"sameAsCustomerConsigneeCount\": 0,\n        \"bank_accounts_count\": 0,\n        \"gst_scrutiny_count\": 0,\n        \"created_at\": \"2026-12-03T07:41:27+00:00\",\n        \"contacts\": [\n            {\n                \"id\": 115,\n                \"sr_no\": 1,\n                \"type\": \"Registered Office\",\n                \"address_line\": \"Plot 12, MIDC Industrial Area\",\n                \"country\": \"India\",\n                \"country_iso\": \"IN\",\n                \"state\": \"Maharashtra\",\n                \"state_code\": \"27\",\n                \"city\": \"Pune\",\n                \"pin\": \"411001\",\n                \"cp_name\": \"Rahul Mehta\",\n                \"cp_designation\": \"Purchase Manager\",\n                \"cp_contact\": \"+91 9822000001\",\n                \"cp_email\": \"rahul.smoke@example.com\",\n                \"cp_whatsapp\": \"yes\",\n                \"business_card_name\": null,\n                \"business_card_url\": null,\n                \"created_at\": \"2026-12-03T07:41:27+00:00\"\n            },\n            {\n                \"id\": 116,\n                \"sr_no\": 2,\n                \"type\": \"Registered Office\",\n                \"address_line\": \"Unit 4, Andheri East\",\n                \"country\": \"India\",\n                \"country_iso\": \"IN\",\n                \"state\": \"Maharashtra\",\n                \"state_code\": \"27\",\n                \"city\": \"Mumbai\",\n                \"pin\": \"400069\",\n                \"cp_name\": \"Priya Nair\",\n                \"cp_designation\": \"Purchase Manager\",\n                \"cp_contact\": \"+91 9822000002\",\n                \"cp_email\": \"priya.smoke@example.com\",\n                \"cp_whatsapp\": \"no\",\n                \"business_card_name\": null,\n                \"business_card_url\": null,\n                \"created_at\": \"2026-12-03T07:41:27+00:00\"\n            }\n        ],\n        \"contacts_count\": 2,\n        \"locations\": [\n            {\n                \"id\": 116,\n                \"type\": \"Registered Office\",\n                \"address_line\": \"Unit 4, Andheri East\",\n                \"country\": \"India\",\n                \"state\": \"Maharashtra\",\n                \"state_code\": \"27\",\n                \"city\": \"Mumbai\",\n                \"pin\": \"400069\",\n                \"cp_name\": \"Priya Nair\",\n                \"cp_designation\": \"Purchase Manager\",\n                \"cp_contact\": \"+91 9822000002\",\n                \"cp_email\": \"priya.smoke@example.com\",\n                \"cp_whatsapp\": \"no\"\n            }\n        ],\n        \"primary_address\": {\n            \"id\": 115,\n            \"type\": \"Registered Office\",\n            \"address_line\": \"Plot 12, MIDC Industrial Area\",\n            \"country\": \"India\",\n            \"state\": \"Maharashtra\",\n            \"state_code\": \"27\",\n            \"city\": \"Pune\",\n            \"pin\": \"411001\",\n            \"cp_name\": \"Rahul Mehta\",\n            \"cp_designation\": \"Purchase Manager\",\n            \"cp_contact\": \"+91 9822000001\",\n            \"cp_email\": \"rahul.smoke@example.com\",\n            \"cp_whatsapp\": \"yes\"\n        }\n    }\n}"
+                        },
+                        {
+                            "name": "422 Duplicate GST in branch",
+                            "status": "Unprocessable Content",
+                            "code": 422,
+                            "_postman_previewlanguage": "json",
+                            "header": [
+                                {
+                                    "key": "Content-Type",
+                                    "value": "application/json"
+                                }
+                            ],
+                            "body": "{\n    \"message\": \"This GST Number is already used by another customer in this branch.\",\n    \"errors\": {\n        \"gst_number\": [\n            \"This GST Number is already used by another customer in this branch.\"\n        ]\n    }\n}"
+                        }
+                    ],
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "const j = pm.response.json();",
+                                    "if (j.data && j.data.db_id) pm.collectionVariables.set('customer_id', j.data && j.data.db_id);",
+                                    "pm.test('status 2xx', () => pm.expect(pm.response.code).to.be.within(200, 299));",
+                                    "if (j.data && j.data.contacts[0]) pm.collectionVariables.set('contact_id', j.data.contacts[0].id);"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "Show customer (edit / view)",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/customers/{{customer_id}}",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "customers",
+                                "{{customer_id}}"
+                            ]
+                        },
+                        "description": "🔁 CHANGED API. Adds bank_accounts[] and data.contacts[] (with business_card_url). documents / owners / segment_uploads (Evidence Vault) unchanged."
+                    },
+                    "response": [
+                        {
+                            "name": "200 OK",
+                            "status": "OK",
+                            "code": 200,
+                            "_postman_previewlanguage": "json",
+                            "header": [
+                                {
+                                    "key": "Content-Type",
+                                    "value": "application/json"
+                                }
+                            ],
+                            "body": "{\n    \"data\": {\n        \"id\": \"C-015\",\n        \"db_id\": 30,\n        \"company\": \"Smoke Test Pharma\",\n        \"legalName\": \"Smoke Test Pharma Pvt Ltd\",\n        \"type\": \"Retailer\",\n        \"segment\": \"Pharmaceuticals & APIs\",\n        \"segment_ids\": [\n            4\n        ],\n        \"segments\": [\n            {\n                \"id\": 4,\n                \"code\": \"SG-003\",\n                \"name\": \"Pharmaceuticals & APIs\",\n                \"regulatory_status\": \"highly\"\n            }\n        ],\n        \"classification\": \"Standard\",\n        \"riskLevel\": \"Low\",\n        \"gstApplicable\": \"Yes\",\n        \"gstNumber\": \"33AADCS1234M1ZQ\",\n        \"website\": \"https://smoke.example.com\",\n        \"status\": \"Active\",\n        \"isMapLead\": \"No\",\n        \"country\": \"India\",\n        \"country_name\": \"India\",\n        \"country_iso\": \"IN\",\n        \"origin\": \"domestic\",\n        \"state\": \"Maharashtra\",\n        \"stateCode\": \"27\",\n        \"city\": \"Mumbai\",\n        \"pin\": \"400069\",\n        \"addr\": \"Unit 4, Andheri East\",\n        \"addrType\": \"Registered Office\",\n        \"contact\": \"Priya Nair\",\n        \"cpDesig\": \"Purchase Manager\",\n        \"phone\": \"+91 9822000002\",\n        \"email\": \"priya.smoke@example.com\",\n        \"whatsapp\": \"No\",\n        \"consignees\": 0,\n        \"recurring\": false,\n        \"hasSameAsCustomerConsignees\": false,\n        \"sameAsCustomerConsigneeCount\": 0,\n        \"bank_accounts_count\": 1,\n        \"gst_scrutiny_count\": 1,\n        \"created_at\": \"2026-12-03T07:41:27+00:00\",\n        \"contacts\": [\n            {\n                \"id\": 116,\n                \"sr_no\": 1,\n                \"type\": \"Registered Office\",\n                \"address_line\": \"Unit 4, Andheri East\",\n                \"country\": \"India\",\n                \"country_iso\": \"IN\",\n                \"state\": \"Maharashtra\",\n                \"state_code\": \"27\",\n                \"city\": \"Mumbai\",\n                \"pin\": \"400069\",\n                \"cp_name\": \"Priya Nair\",\n                \"cp_designation\": \"Purchase Manager\",\n                \"cp_contact\": \"+91 9822000002\",\n                \"cp_email\": \"priya.smoke@example.com\",\n                \"cp_whatsapp\": \"no\",\n                \"business_card_name\": \"card.png\",\n                \"business_card_url\": \"/storage/customer_contacts/30/MBmfbwh1ha9O3BGsIFxLo7Sa8qiQReDwfKO1cx87.png\",\n                \"created_at\": \"2026-12-03T07:41:27+00:00\"\n            },\n            {\n                \"id\": 117,\n                \"sr_no\": 2,\n                \"type\": \"Warehouse\",\n                \"address_line\": \"Gala 9, Bhiwandi\",\n                \"country\": \"India\",\n                \"country_iso\": \"IN\",\n                \"state\": \"Maharashtra\",\n                \"state_code\": \"27\",\n                \"city\": \"Thane\",\n                \"pin\": \"421302\",\n                \"cp_name\": \"Amit K\",\n                \"cp_designation\": \"Purchase Manager\",\n                \"cp_contact\": \"+91 9822000003\",\n                \"cp_email\": \"amit.smoke@example.com\",\n                \"cp_whatsapp\": \"yes\",\n                \"business_card_name\": null,\n                \"business_card_url\": null,\n                \"created_at\": \"2026-12-03T07:41:27+00:00\"\n            }\n        ],\n        \"contacts_count\": 2,\n        \"locations\": [\n            {\n                \"id\": 117,\n                \"type\": \"Warehouse\",\n                \"address_line\": \"Gala 9, Bhiwandi\",\n                \"country\": \"India\",\n                \"state\": \"Maharashtra\",\n                \"state_code\": \"27\",\n                \"city\": \"Thane\",\n                \"pin\": \"421302\",\n                \"cp_name\": \"Amit K\",\n                \"cp_designation\": \"Purchase Manager\",\n                \"cp_contact\": \"+91 9822000003\",\n                \"cp_email\": \"amit.smoke@example.com\",\n                \"cp_whatsapp\": \"yes\"\n            }\n        ],\n        \"primary_address\": {\n            \"id\": 116,\n            \"type\": \"Registered Office\",\n            \"address_line\": \"Unit 4, Andheri East\",\n            \"country\": \"India\",\n            \"state\": \"Maharashtra\",\n            \"state_code\": \"27\",\n            \"city\": \"Mumbai\",\n            \"pin\": \"400069\",\n            \"cp_name\": \"Priya Nair\",\n            \"cp_designation\": \"Purchase Manager\",\n            \"cp_contact\": \"+91 9822000002\",\n            \"cp_email\": \"priya.smoke@example.com\",\n            \"cp_whatsapp\": \"no\"\n        },\n        \"locked_segments\": [],\n        \"locked_segment_reasons\": [],\n        \"segment_required_doc_keys\": {\n            \"Pharmaceuticals & APIs\": [\n                \"kyc|KYC-001\",\n                \"kyc|KYC-002\"\n            ]\n        },\n        \"uploaded_doc_keys\": []\n    },\n    \"documents\": [],\n    \"owners\": [],\n    \"segment_uploads\": {\n        \"data\": [],\n        \"by_category\": {\n            \"kyc\": [],\n            \"dd\": [],\n            \"tl\": [],\n            \"td\": [],\n            \"qc\": []\n        },\n        \"count\": 0\n    },\n    \"gst_scrutiny\": [\n        {\n            \"id\": 31,\n            \"gst_number\": \"33AADCS1234M1ZQ\",\n            \"status\": \"Inactive\",\n            \"last_filing_date\": \"2026-11-10\",\n            \"prev_non_gst_2a_invoice\": null,\n            \"red_flags\": \"Late filing Q2\"\n        }\n    ],\n    \"bank_accounts\": [\n        {\n            \"id\": 8,\n            \"bank_name\": \"HDFC Bank Ltd\",\n            \"branch_name\": \"Pune Camp\",\n            \"account_holder_name\": \"Smoke Test Pharma Pvt Ltd\",\n            \"account_number\": \"50100012345678\",\n            \"account_number_masked\": \"••••••••••5678\",\n            \"ifsc_code\": \"HDFC0001234\",\n            \"swift_code\": null,\n            \"bank_address\": \"Camp, Pune\",\n            \"proof_name\": \"cheque.pdf\",\n            \"proof_url\": \"/storage/customer_bank_accounts/30/wGYEV6cUdBclszVfqI77wNTDG1DEuKmIZuqKy8WE.pdf\",\n            \"status\": \"Inactive\",\n            \"created_at\": \"2026-12-03T07:41:27+00:00\",\n            \"updated_at\": \"2026-12-03T07:41:27+00:00\"\n        }\n    ]\n}"
+                        }
+                    ]
+                },
+                {
+                    "name": "Update customer",
+                    "request": {
+                        "method": "PUT",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            },
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/customers/{{customer_id}}",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "customers",
+                                "{{customer_id}}"
+                            ]
+                        },
+                        "description": "🔁 CHANGED API. Contacts are updated by id (send `id`), new rows are added, rows left out are removed — ids and creation order stay stable. If the oldest contact is removed, the next oldest becomes the main contact. Segment-removal guards (409 requires_doc_confirmation / 422) unchanged.",
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n  \"company_name\": \"Sunrise Distributors\",\n  \"legal_name\": \"Sunrise Distributors Pvt Ltd\",\n  \"type\": \"Retailer\",\n  \"segment_ids\": [\n    \"{{segment_id}}\"\n  ],\n  \"classification\": \"Standard\",\n  \"risk_level\": \"Low\",\n  \"website\": \"https://www.sunrisedist.in\",\n  \"gst_number\": \"33AADCS1234M1ZQ\",\n  \"contacts\": [\n    {\n      \"id\": \"{{contact_id}}\",\n      \"type\": \"Registered Office\",\n      \"address_line\": \"Plot 12, MIDC Industrial Area\",\n      \"country\": \"India\",\n      \"state\": \"Maharashtra\",\n      \"city\": \"Pune\",\n      \"pin\": \"411001\",\n      \"cp_name\": \"Rahul Mehta\",\n      \"cp_designation\": \"Head of Purchase\",\n      \"cp_contact\": \"+91 9822000001\",\n      \"cp_email\": \"rahul@example.com\",\n      \"cp_whatsapp\": \"yes\"\n    },\n    {\n      \"type\": \"Warehouse\",\n      \"address_line\": \"Gala 9, Bhiwandi\",\n      \"country\": \"India\",\n      \"state\": \"Maharashtra\",\n      \"city\": \"Thane\",\n      \"pin\": \"421302\",\n      \"cp_name\": \"Amit K\",\n      \"cp_designation\": \"Purchase Manager\",\n      \"cp_contact\": \"+91 9822000003\",\n      \"cp_email\": \"amit@example.com\",\n      \"cp_whatsapp\": \"yes\"\n    }\n  ]\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        }
+                    },
+                    "response": [
+                        {
+                            "name": "200 OK",
+                            "status": "OK",
+                            "code": 200,
+                            "_postman_previewlanguage": "json",
+                            "header": [
+                                {
+                                    "key": "Content-Type",
+                                    "value": "application/json"
+                                }
+                            ],
+                            "body": "{\n    \"data\": {\n        \"id\": \"C-015\",\n        \"db_id\": 30,\n        \"company\": \"Smoke Test Pharma\",\n        \"legalName\": \"Smoke Test Pharma Pvt Ltd\",\n        \"type\": \"Retailer\",\n        \"segment\": \"Pharmaceuticals & APIs\",\n        \"segment_ids\": [\n            4\n        ],\n        \"segments\": [\n            {\n                \"id\": 4,\n                \"code\": \"SG-003\",\n                \"name\": \"Pharmaceuticals & APIs\",\n                \"regulatory_status\": \"highly\"\n            }\n        ],\n        \"classification\": \"Standard\",\n        \"riskLevel\": \"Low\",\n        \"gstApplicable\": \"Yes\",\n        \"gstNumber\": \"33AADCS1234M1ZQ\",\n        \"website\": \"https://smoke.example.com\",\n        \"status\": \"Active\",\n        \"isMapLead\": \"No\",\n        \"country\": \"India\",\n        \"country_name\": \"India\",\n        \"country_iso\": \"IN\",\n        \"origin\": \"domestic\",\n        \"state\": \"Maharashtra\",\n        \"stateCode\": \"27\",\n        \"city\": \"Pune\",\n        \"pin\": \"411001\",\n        \"addr\": \"Plot 12, MIDC Industrial Area\",\n        \"addrType\": \"Registered Office\",\n        \"contact\": \"Rahul Mehta\",\n        \"cpDesig\": \"Head of Purchase\",\n        \"phone\": \"+91 9822000001\",\n        \"email\": \"rahul.smoke@example.com\",\n        \"whatsapp\": \"Yes\",\n        \"consignees\": 0,\n        \"recurring\": false,\n        \"hasSameAsCustomerConsignees\": false,\n        \"sameAsCustomerConsigneeCount\": 0,\n        \"bank_accounts_count\": 0,\n        \"gst_scrutiny_count\": 0,\n        \"created_at\": \"2026-12-03T07:41:27+00:00\",\n        \"contacts\": [\n            {\n                \"id\": 115,\n                \"sr_no\": 1,\n                \"type\": \"Registered Office\",\n                \"address_line\": \"Plot 12, MIDC Industrial Area\",\n                \"country\": \"India\",\n                \"country_iso\": \"IN\",\n                \"state\": \"Maharashtra\",\n                \"state_code\": \"27\",\n                \"city\": \"Pune\",\n                \"pin\": \"411001\",\n                \"cp_name\": \"Rahul Mehta\",\n                \"cp_designation\": \"Head of Purchase\",\n                \"cp_contact\": \"+91 9822000001\",\n                \"cp_email\": \"rahul.smoke@example.com\",\n                \"cp_whatsapp\": \"yes\",\n                \"business_card_name\": null,\n                \"business_card_url\": null,\n                \"created_at\": \"2026-12-03T07:41:27+00:00\"\n            },\n            {\n                \"id\": 116,\n                \"sr_no\": 2,\n                \"type\": \"Registered Office\",\n                \"address_line\": \"Unit 4, Andheri East\",\n                \"country\": \"India\",\n                \"country_iso\": \"IN\",\n                \"state\": \"Maharashtra\",\n                \"state_code\": \"27\",\n                \"city\": \"Mumbai\",\n                \"pin\": \"400069\",\n                \"cp_name\": \"Priya Nair\",\n                \"cp_designation\": \"Purchase Manager\",\n                \"cp_contact\": \"+91 9822000002\",\n                \"cp_email\": \"priya.smoke@example.com\",\n                \"cp_whatsapp\": \"no\",\n                \"business_card_name\": null,\n                \"business_card_url\": null,\n                \"created_at\": \"2026-12-03T07:41:27+00:00\"\n            }\n        ],\n        \"contacts_count\": 3,\n        \"locations\": [\n            {\n                \"id\": 116,\n                \"type\": \"Registered Office\",\n                \"address_line\": \"Unit 4, Andheri East\",\n                \"country\": \"India\",\n                \"state\": \"Maharashtra\",\n                \"state_code\": \"27\",\n                \"city\": \"Mumbai\",\n                \"pin\": \"400069\",\n                \"cp_name\": \"Priya Nair\",\n                \"cp_designation\": \"Purchase Manager\",\n                \"cp_contact\": \"+91 9822000002\",\n                \"cp_email\": \"priya.smoke@example.com\",\n                \"cp_whatsapp\": \"no\"\n            },\n            {\n                \"id\": 117,\n                \"type\": \"Warehouse\",\n                \"address_line\": \"Gala 9, Bhiwandi\",\n                \"country\": \"India\",\n                \"state\": \"Maharashtra\",\n                \"state_code\": \"27\",\n                \"city\": \"Thane\",\n                \"pin\": \"421302\",\n                \"cp_name\": \"Amit K\",\n                \"cp_designation\": \"Purchase Manager\",\n                \"cp_contact\": \"+91 9822000003\",\n                \"cp_email\": \"amit.smoke@example.com\",\n                \"cp_whatsapp\": \"yes\"\n            }\n        ],\n        \"primary_address\": {\n            \"id\": 115,\n            \"type\": \"Registered Office\",\n            \"address_line\": \"Plot 12, MIDC Industrial Area\",\n            \"country\": \"India\",\n            \"state\": \"Maharashtra\",\n            \"state_code\": \"27\",\n            \"city\": \"Pune\",\n            \"pin\": \"411001\",\n            \"cp_name\": \"Rahul Mehta\",\n            \"cp_designation\": \"Head of Purchase\",\n            \"cp_contact\": \"+91 9822000001\",\n            \"cp_email\": \"rahul.smoke@example.com\",\n            \"cp_whatsapp\": \"yes\"\n        }\n    }\n}"
+                        }
+                    ]
+                },
+                {
+                    "name": "Delete customer",
+                    "request": {
+                        "method": "DELETE",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/customers/{{customer_id}}",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "customers",
+                                "{{customer_id}}"
+                            ]
+                        },
+                        "description": "♻ EXISTING API. Soft delete; unmaps its consignees (a consignee left with no customer is deleted)."
+                    },
+                    "response": []
+                }
+            ]
+        },
+        {
+            "name": "3. Customer GST Scrutiny",
+            "description": "Domestic customers only. GST number defaults to the customer's GST.",
+            "item": [
+                {
+                    "name": "List GST scrutiny",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/customers/{{customer_id}}/gst-scrutiny",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "customers",
+                                "{{customer_id}}",
+                                "gst-scrutiny"
+                            ]
+                        },
+                        "description": "♻ EXISTING API. Newest first."
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Add GST scrutiny",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            },
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/customers/{{customer_id}}/gst-scrutiny",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "customers",
+                                "{{customer_id}}",
+                                "gst-scrutiny"
+                            ]
+                        },
+                        "description": "🔁 CHANGED API. status is now REQUIRED: Active | Inactive. gst_number optional (customer's GST is used). Duplicate GST check is branch-wise.",
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n  \"status\": \"Active\",\n  \"last_filing_date\": \"2026-10-11\",\n  \"prev_non_gst_2a_invoice\": \"INV-2026-0091\",\n  \"red_flags\": \"None\"\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        }
+                    },
+                    "response": [
+                        {
+                            "name": "201 Created",
+                            "status": "Created",
+                            "code": 201,
+                            "_postman_previewlanguage": "json",
+                            "header": [
+                                {
+                                    "key": "Content-Type",
+                                    "value": "application/json"
+                                }
+                            ],
+                            "body": "{\n    \"data\": {\n        \"id\": 31,\n        \"gst_number\": \"33AADCS1234M1ZQ\",\n        \"status\": \"Inactive\",\n        \"last_filing_date\": \"2026-11-10\",\n        \"prev_non_gst_2a_invoice\": null,\n        \"red_flags\": \"Late filing Q2\"\n    }\n}"
+                        }
+                    ],
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "const j = pm.response.json();",
+                                    "if (j.data && j.data.id) pm.collectionVariables.set('gst_id', j.data && j.data.id);",
+                                    "pm.test('status 2xx', () => pm.expect(pm.response.code).to.be.within(200, 299));"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "Update GST scrutiny",
+                    "request": {
+                        "method": "PUT",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            },
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/customers/{{customer_id}}/gst-scrutiny/{{gst_id}}",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "customers",
+                                "{{customer_id}}",
+                                "gst-scrutiny",
+                                "{{gst_id}}"
+                            ]
+                        },
+                        "description": "🔁 CHANGED API. Same rules as Add.",
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n  \"status\": \"Inactive\",\n  \"last_filing_date\": \"2026-10-11\",\n  \"prev_non_gst_2a_invoice\": \"INV-2026-0091\",\n  \"red_flags\": \"None\"\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        }
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Delete GST scrutiny",
+                    "request": {
+                        "method": "DELETE",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/customers/{{customer_id}}/gst-scrutiny/{{gst_id}}",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "customers",
+                                "{{customer_id}}",
+                                "gst-scrutiny",
+                                "{{gst_id}}"
+                            ]
+                        },
+                        "description": "♻ EXISTING API. Hard delete."
+                    },
+                    "response": []
+                }
+            ]
+        },
+        {
+            "name": "4. Customer Bank Details",
+            "description": "Stage 2 › Bank Details (new).",
+            "item": [
+                {
+                    "name": "List bank accounts",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/customers/{{customer_id}}/bank-accounts",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "customers",
+                                "{{customer_id}}",
+                                "bank-accounts"
+                            ]
+                        },
+                        "description": "🆕 NEW API. Bank Details tab of the customer. `origin` tells which code applies (domestic → IFSC, international → SWIFT)."
+                    },
+                    "response": [
+                        {
+                            "name": "200 OK",
+                            "status": "OK",
+                            "code": 200,
+                            "_postman_previewlanguage": "json",
+                            "header": [
+                                {
+                                    "key": "Content-Type",
+                                    "value": "application/json"
+                                }
+                            ],
+                            "body": "{\n    \"origin\": \"domestic\",\n    \"count\": 1,\n    \"data\": [\n        {\n            \"id\": 8,\n            \"bank_name\": \"HDFC Bank Ltd\",\n            \"branch_name\": \"Pune Camp\",\n            \"account_holder_name\": \"Smoke Test Pharma Pvt Ltd\",\n            \"account_number\": \"50100012345678\",\n            \"account_number_masked\": \"••••••••••5678\",\n            \"ifsc_code\": \"HDFC0001234\",\n            \"swift_code\": null,\n            \"bank_address\": \"Camp, Pune\",\n            \"proof_name\": \"cheque.pdf\",\n            \"proof_url\": \"/storage/customer_bank_accounts/30/wGYEV6cUdBclszVfqI77wNTDG1DEuKmIZuqKy8WE.pdf\",\n            \"status\": \"Inactive\",\n            \"created_at\": \"2026-12-03T07:41:27+00:00\",\n            \"updated_at\": \"2026-12-03T07:41:27+00:00\"\n        }\n    ]\n}"
+                        }
+                    ]
+                },
+                {
+                    "name": "Add bank account (multipart)",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/customers/{{customer_id}}/bank-accounts",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "customers",
+                                "{{customer_id}}",
+                                "bank-accounts"
+                            ]
+                        },
+                        "description": "🆕 NEW API. Domestic: IFSC required. International: SWIFT / BIC required, account number may be an IBAN.",
+                        "body": {
+                            "mode": "formdata",
+                            "formdata": [
+                                {
+                                    "key": "bank_name",
+                                    "type": "text",
+                                    "value": "HDFC Bank",
+                                    "description": "required ≤150"
+                                },
+                                {
+                                    "key": "branch_name",
+                                    "type": "text",
+                                    "value": "FC Road, Pune",
+                                    "description": "required ≤150"
+                                },
+                                {
+                                    "key": "account_holder_name",
+                                    "type": "text",
+                                    "value": "Sunrise Distributors Pvt Ltd",
+                                    "description": "optional ≤150"
+                                },
+                                {
+                                    "key": "account_number",
+                                    "type": "text",
+                                    "value": "50100012345678",
+                                    "description": "required · domestic 9–18 digits · intl 5–34 letters/digits · unique on this record"
+                                },
+                                {
+                                    "key": "ifsc_code",
+                                    "type": "text",
+                                    "value": "HDFC0001234",
+                                    "description": "domestic: required (AAAA0XXXXXX)"
+                                },
+                                {
+                                    "key": "swift_code",
+                                    "type": "text",
+                                    "value": "",
+                                    "description": "international: required (8 or 11 chars)"
+                                },
+                                {
+                                    "key": "bank_address",
+                                    "type": "text",
+                                    "value": "FC Road, Pune 411004",
+                                    "description": "required ≤500"
+                                },
+                                {
+                                    "key": "status",
+                                    "type": "text",
+                                    "value": "Active",
+                                    "description": "Active | Inactive (default Active)"
+                                },
+                                {
+                                    "key": "proof",
+                                    "type": "file",
+                                    "description": "required · cancelled cheque / bank letter · pdf, jpg, png ≤2 MB",
+                                    "src": []
+                                }
+                            ]
+                        }
+                    },
+                    "response": [
+                        {
+                            "name": "201 Created",
+                            "status": "Created",
+                            "code": 201,
+                            "_postman_previewlanguage": "json",
+                            "header": [
+                                {
+                                    "key": "Content-Type",
+                                    "value": "application/json"
+                                }
+                            ],
+                            "body": "{\n    \"message\": \"Bank account added.\",\n    \"data\": {\n        \"id\": 8,\n        \"bank_name\": \"HDFC Bank\",\n        \"branch_name\": \"Pune\",\n        \"account_holder_name\": \"Smoke Test Pharma Pvt Ltd\",\n        \"account_number\": \"50100012345678\",\n        \"account_number_masked\": \"••••••••••5678\",\n        \"ifsc_code\": \"HDFC0001234\",\n        \"swift_code\": null,\n        \"bank_address\": \"FC Road, Pune\",\n        \"proof_name\": \"cheque.pdf\",\n        \"proof_url\": \"/storage/customer_bank_accounts/30/wGYEV6cUdBclszVfqI77wNTDG1DEuKmIZuqKy8WE.pdf\",\n        \"status\": \"Active\",\n        \"created_at\": \"2026-12-03T07:41:27+00:00\",\n        \"updated_at\": \"2026-12-03T07:41:27+00:00\"\n    }\n}"
+                        }
+                    ],
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "const j = pm.response.json();",
+                                    "if (j.data && j.data.id) pm.collectionVariables.set('bank_id', j.data && j.data.id);",
+                                    "pm.test('status 2xx', () => pm.expect(pm.response.code).to.be.within(200, 299));"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "Show bank account",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/customers/{{customer_id}}/bank-accounts/{{bank_id}}",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "customers",
+                                "{{customer_id}}",
+                                "bank-accounts",
+                                "{{bank_id}}"
+                            ]
+                        },
+                        "description": "🆕 NEW API. "
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Update bank account (multipart; PUT also works)",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/customers/{{customer_id}}/bank-accounts/{{bank_id}}",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "customers",
+                                "{{customer_id}}",
+                                "bank-accounts",
+                                "{{bank_id}}"
+                            ]
+                        },
+                        "description": "🆕 NEW API. proof optional on update; remove_proof=1 clears it.",
+                        "body": {
+                            "mode": "formdata",
+                            "formdata": [
+                                {
+                                    "key": "bank_name",
+                                    "type": "text",
+                                    "value": "HDFC Bank Ltd",
+                                    "description": "required"
+                                },
+                                {
+                                    "key": "branch_name",
+                                    "type": "text",
+                                    "value": "Camp, Pune",
+                                    "description": "required"
+                                },
+                                {
+                                    "key": "account_number",
+                                    "type": "text",
+                                    "value": "50100012345678",
+                                    "description": "required"
+                                },
+                                {
+                                    "key": "ifsc_code",
+                                    "type": "text",
+                                    "value": "HDFC0001234",
+                                    "description": "domestic required"
+                                },
+                                {
+                                    "key": "bank_address",
+                                    "type": "text",
+                                    "value": "Camp, Pune",
+                                    "description": "required"
+                                },
+                                {
+                                    "key": "status",
+                                    "type": "text",
+                                    "value": "Inactive",
+                                    "description": "Active | Inactive"
+                                },
+                                {
+                                    "key": "proof",
+                                    "type": "file",
+                                    "description": "optional replacement",
+                                    "src": []
+                                },
+                                {
+                                    "key": "remove_proof",
+                                    "type": "text",
+                                    "value": "0",
+                                    "description": "1 = remove the current proof"
+                                }
+                            ]
+                        }
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Delete bank account",
+                    "request": {
+                        "method": "DELETE",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/customers/{{customer_id}}/bank-accounts/{{bank_id}}",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "customers",
+                                "{{customer_id}}",
+                                "bank-accounts",
+                                "{{bank_id}}"
+                            ]
+                        },
+                        "description": "🆕 NEW API. Deletes the row and its proof file."
+                    },
+                    "response": []
+                }
+            ]
+        },
+        {
+            "name": "5. Customer Contact Business Card",
+            "description": "Contacts are saved with the customer (contacts[]); only the card file has its own endpoint.",
+            "item": [
+                {
+                    "name": "Upload business card (multipart)",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/customers/{{customer_id}}/contacts/{{contact_id}}/business-card",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "customers",
+                                "{{customer_id}}",
+                                "contacts",
+                                "{{contact_id}}",
+                                "business-card"
+                            ]
+                        },
+                        "description": "🆕 NEW API. Optional attachment on an Address & Contact Person row. contact_id = an id from data.contacts[].",
+                        "body": {
+                            "mode": "formdata",
+                            "formdata": [
+                                {
+                                    "key": "file",
+                                    "type": "file",
+                                    "description": "required · pdf, jpg, png, webp ≤2 MB",
+                                    "src": []
+                                }
+                            ]
+                        }
+                    },
+                    "response": [
+                        {
+                            "name": "200 OK",
+                            "status": "OK",
+                            "code": 200,
+                            "_postman_previewlanguage": "json",
+                            "header": [
+                                {
+                                    "key": "Content-Type",
+                                    "value": "application/json"
+                                }
+                            ],
+                            "body": "{\n    \"message\": \"Business card uploaded.\",\n    \"data\": {\n        \"id\": 116,\n        \"sr_no\": null,\n        \"type\": \"Registered Office\",\n        \"address_line\": \"Unit 4, Andheri East\",\n        \"country\": \"India\",\n        \"country_iso\": \"IN\",\n        \"state\": \"Maharashtra\",\n        \"state_code\": \"27\",\n        \"city\": \"Mumbai\",\n        \"pin\": \"400069\",\n        \"cp_name\": \"Priya Nair\",\n        \"cp_designation\": \"Purchase Manager\",\n        \"cp_contact\": \"+91 9822000002\",\n        \"cp_email\": \"priya.smoke@example.com\",\n        \"cp_whatsapp\": \"no\",\n        \"business_card_name\": \"card.png\",\n        \"business_card_url\": \"/storage/customer_contacts/30/MBmfbwh1ha9O3BGsIFxLo7Sa8qiQReDwfKO1cx87.png\",\n        \"created_at\": \"2026-12-03T07:41:27+00:00\"\n    }\n}"
+                        }
+                    ]
+                },
+                {
+                    "name": "Remove business card",
+                    "request": {
+                        "method": "DELETE",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/customers/{{customer_id}}/contacts/{{contact_id}}/business-card",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "customers",
+                                "{{customer_id}}",
+                                "contacts",
+                                "{{contact_id}}",
+                                "business-card"
+                            ]
+                        },
+                        "description": "🆕 NEW API. "
+                    },
+                    "response": []
+                }
+            ]
+        },
+        {
+            "name": "6. Customer ⇄ Consignee Mapping",
+            "description": "Map / unmap from either side. Domestic only with domestic, international only with international.",
+            "item": [
+                {
+                    "name": "Customer's mapped consignees (Map Consignee pop-up)",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/consignees?customer_id={{customer_id}}",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "consignees"
+                            ],
+                            "query": [
+                                {
+                                    "key": "customer_id",
+                                    "value": "{{customer_id}}",
+                                    "description": "mapped to this customer"
+                                }
+                            ]
+                        },
+                        "description": "🔁 CHANGED API. Same list endpoint filtered by customer."
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Map existing consignees to a customer (multi-select)",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            },
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/customers/{{customer_id}}/map-consignees",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "customers",
+                                "{{customer_id}}",
+                                "map-consignees"
+                            ]
+                        },
+                        "description": "🆕 NEW API. Link Existing Consignees. Every consignee must be on the same side of the India border; already-mapped ones are rejected.",
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n  \"consignee_ids\": [\n    \"{{consignee_id}}\"\n  ]\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        }
+                    },
+                    "response": [
+                        {
+                            "name": "200 OK",
+                            "status": "OK",
+                            "code": 200,
+                            "_postman_previewlanguage": "json",
+                            "header": [
+                                {
+                                    "key": "Content-Type",
+                                    "value": "application/json"
+                                }
+                            ],
+                            "body": "{\n    \"message\": \"1 consignee(s) mapped to Shree Agro Exports.\",\n    \"count\": 1,\n    \"data\": [\n        {\n            \"id\": \"CN-009\",\n            \"db_id\": 17,\n            \"customer_id\": 30,\n            \"customer_code\": \"C-015\",\n            \"customer_name\": \"Smoke Test Pharma\",\n            \"customer_ids\": [\n                1,\n                30\n            ],\n            \"customers\": [\n                {\n                    \"id\": 1,\n                    \"code\": \"C-001\",\n                    \"name\": \"Shree Agro Exports\",\n                    \"segment\": \"Mediciens\",\n                    \"segments\": [\n                        {\n                            \"id\": 1,\n                            \"code\": \"SG-001\",\n                            \"name\": \"Mediciens\",\n                            \"regulatory_status\": \"highly\"\n                        }\n                    ],\n                    \"type\": \"Retailer\",\n                    \"risk\": \"Low\",\n                    \"status\": \"Active\",\n                    \"classification\": \"Standard\",\n                    \"country\": \"India\",\n                    \"country_iso\": \"IN\",\n                    \"state\": \"Maharashtra\",\n                    \"city\": \"Pune\",\n                    \"whatsapp\": \"yes\",\n                    \"is_own_customer\": false,\n                    \"contact\": \"Contact Shree Agro Exports\",\n                    \"email\": \"s***@mailinator.com\",\n                    \"phone\": \"+91••••••0311\"\n                },\n                {\n                    \"id\": 30,\n                    \"code\": \"C-015\",\n                    \"name\": \"Smoke Test Pharma\",\n                    \"segment\": \"Pharmaceuticals & APIs\",\n                    \"segments\": [\n                        {\n                            \"id\": 4,\n                            \"code\": \"SG-003\",\n                            \"name\": \"Pharmaceuticals & APIs\",\n                            \"regulatory_status\": \"highly\"\n                        }\n                    ],\n                    \"type\": \"Retailer\",\n                    \"risk\": \"Low\",\n                    \"status\": \"Active\",\n                    \"classification\": \"Standard\",\n                    \"country\": \"India\",\n                    \"country_iso\": \"IN\",\n                    \"state\": \"Maharashtra\",\n                    \"city\": \"Mumbai\",\n                    \"whatsapp\": \"no\",\n                    \"is_own_customer\": true,\n                    \"contact\": \"Priya Nair\",\n                    \"email\": \"priya.smoke@example.com\",\n                    \"phone\": \"+91 9822000002\"\n                }\n            ],\n            \"company\": \"Smoke Warehouse\",\n            \"legalName\": \"Smoke Warehouse LLP\",\n            \"segment\": \"Mediciens, Pharmaceuticals & APIs\",\n            \"segment_ids\": [\n                1,\n                4\n            ],\n            \"segments\": [\n                {\n                    \"id\": 1,\n                    \"code\": \"SG-001\",\n                    \"name\": \"Mediciens\",\n                    \"regulatory_status\": \"highly\"\n                },\n                {\n                    \"id\": 4,\n                    \"code\": \"SG-003\",\n                    \"name\": \"Pharmaceuticals & APIs\",\n                    \"regulatory_status\": \"highly\"\n                }\n            ],\n            \"classification\": \"Standard\",\n            \"riskLevel\": \"Low\",\n            \"gstApplicable\": \"Yes\",\n            \"gstNumber\": \"27AAACS7777M1Z3\",\n            \"website\": null,\n            \"status\": \"Active\",\n            \"country\": \"India\",\n            \"country_name\": \"India\",\n            \"country_iso\": \"IN\",\n            \"origin\": \"domestic\",\n            \"stateCode\": \"27\",\n            \"countryDetail\": \"Pune, Maharashtra, India\",\n            \"state\": \"Maharashtra\",\n            \"city\": \"Pune\",\n            \"pin\": \"411001\",\n            \"addr\": \"Plot 12, MIDC Industrial Area\",\n            \"addrType\": \"Warehouse\",\n            \"contact\": \"Dock Lead\",\n            \"cpDesig\": \"Purchase Manager\",\n            \"phone\": \"+91 9822000020\",\n            \"email\": \"dock.smoke@example.com\",\n            \"whatsapp\": \"Yes\",\n            \"same_as_customer\": false,\n            \"risk\": \"Low\",\n            \"customers_count\": 2,\n            \"bank_accounts_count\": 0,\n            \"gst_scrutiny_count\": 0,\n            \"created_at\": \"2026-12-03T07:41:28+00:00\",\n            \"contacts\": [\n                {\n                    \"id\": 69,\n                    \"sr_no\": 1,\n                    \"type\": \"Warehouse\",\n                    \"address_line\": \"Plot 12, MIDC Industrial Area\",\n                    \"country\": \"India\",\n                    \"country_iso\": \"IN\",\n                    \"state\": \"Maharashtra\",\n                    \"state_code\": \"27\",\n                    \"city\": \"Pune\",\n                    \"pin\": \"411001\",\n                    \"cp_name\": \"Dock Lead\",\n                    \"cp_designation\": \"Purchase Manager\",\n                    \"cp_contact\": \"+91 9822000020\",\n                    \"cp_email\": \"dock.smoke@example.com\",\n                    \"cp_whatsapp\": \"yes\",\n                    \"business_card_name\": null,\n                    \"business_card_url\": null,\n                    \"created_at\": \"2026-12-03T07:41:28+00:00\"\n                }\n            ],\n            \"contacts_count\": 1,\n            \"locations\": [],\n            \"primary_address\": {\n                \"id\": 69,\n                \"type\": \"Warehouse\",\n                \"address_line\": \"Plot 12, MIDC Industrial Area\",\n                \"country\": \"India\",\n                \"state\": \"Maharashtra\",\n                \"city\": \"Pune\",\n                \"pin\": \"411001\",\n                \"cp_name\": \"Dock Lead\",\n                \"cp_designation\": \"Purchase Manager\",\n                \"cp_contact\": \"+91 9822000020\",\n                \"cp_email\": \"dock.smoke@example.com\",\n                \"cp_whatsapp\": \"yes\"\n            }\n        }\n    ]\n}"
+                        }
+                    ]
+                },
+                {
+                    "name": "Unmap a consignee from a customer",
+                    "request": {
+                        "method": "DELETE",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/customers/{{customer_id}}/consignees/{{consignee_id}}",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "customers",
+                                "{{customer_id}}",
+                                "consignees",
+                                "{{consignee_id}}"
+                            ]
+                        },
+                        "description": "🆕 NEW API. Blocked (422) when: it is the consignee's only customer · the consignee is this customer's Same-as-Customer copy · the pair is used on a Lead / Quotation / Proforma Invoice. If it was the consignee's own customer, the next mapped customer takes over. Consignee segments are re-derived."
+                    },
+                    "response": [
+                        {
+                            "name": "200 OK",
+                            "status": "OK",
+                            "code": 200,
+                            "_postman_previewlanguage": "json",
+                            "header": [
+                                {
+                                    "key": "Content-Type",
+                                    "value": "application/json"
+                                }
+                            ],
+                            "body": "{\n    \"message\": \"Smoke Warehouse unmapped from Smoke Test Pharma.\",\n    \"count\": 0,\n    \"data\": []\n}"
+                        },
+                        {
+                            "name": "422 Last customer",
+                            "status": "Unprocessable Content",
+                            "code": 422,
+                            "_postman_previewlanguage": "json",
+                            "header": [
+                                {
+                                    "key": "Content-Type",
+                                    "value": "application/json"
+                                }
+                            ],
+                            "body": "{\n    \"message\": \"“Smoke Warehouse” must stay mapped to at least one customer. Map another customer first, or delete the consignee.\",\n    \"errors\": {\n        \"customer_id\": [\n            \"“Smoke Warehouse” must stay mapped to at least one customer. Map another customer first, or delete the consignee.\"\n        ]\n    }\n}"
+                        }
+                    ]
+                },
+                {
+                    "name": "Map customers to a consignee (one or many)",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            },
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/consignees/{{consignee_id}}/map-customer",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "consignees",
+                                "{{consignee_id}}",
+                                "map-customer"
+                            ]
+                        },
+                        "description": "🔁 CHANGED API. Now also takes customer_ids[] (old { customer_id } still works).",
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n  \"customer_ids\": [\n    \"{{customer_id}}\"\n  ]\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        }
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Unmap a customer from a consignee",
+                    "request": {
+                        "method": "DELETE",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/consignees/{{consignee_id}}/customers/{{customer_id}}",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "consignees",
+                                "{{consignee_id}}",
+                                "customers",
+                                "{{customer_id}}"
+                            ]
+                        },
+                        "description": "🆕 NEW API. Same rules as the customer-side unmap."
+                    },
+                    "response": [
+                        {
+                            "name": "200 OK",
+                            "status": "OK",
+                            "code": 200,
+                            "_postman_previewlanguage": "json",
+                            "header": [
+                                {
+                                    "key": "Content-Type",
+                                    "value": "application/json"
+                                }
+                            ],
+                            "body": "{\n    \"message\": \"Shree Agro Exports unmapped from Smoke Warehouse.\",\n    \"data\": {\n        \"id\": \"CN-009\",\n        \"db_id\": 17,\n        \"customer_id\": 30,\n        \"customer_code\": \"C-015\",\n        \"customer_name\": \"Smoke Test Pharma\",\n        \"customer_ids\": [\n            30\n        ],\n        \"customers\": [\n            {\n                \"id\": 30,\n                \"code\": \"C-015\",\n                \"name\": \"Smoke Test Pharma\",\n                \"segment\": \"Pharmaceuticals & APIs\",\n                \"segments\": [\n                    {\n                        \"id\": 4,\n                        \"code\": \"SG-003\",\n                        \"name\": \"Pharmaceuticals & APIs\",\n                        \"regulatory_status\": \"highly\"\n                    }\n                ],\n                \"type\": \"Retailer\",\n                \"risk\": \"Low\",\n                \"status\": \"Active\",\n                \"classification\": \"Standard\",\n                \"country\": \"India\",\n                \"country_iso\": \"IN\",\n                \"state\": \"Maharashtra\",\n                \"city\": \"Mumbai\",\n                \"whatsapp\": \"no\",\n                \"is_own_customer\": true,\n                \"contact\": \"Priya Nair\",\n                \"email\": \"priya.smoke@example.com\",\n                \"phone\": \"+91 9822000002\"\n            }\n        ],\n        \"company\": \"Smoke Warehouse\",\n        \"legalName\": \"Smoke Warehouse LLP\",\n        \"segment\": \"Pharmaceuticals & APIs\",\n        \"segment_ids\": [\n            4\n        ],\n        \"segments\": [\n            {\n                \"id\": 4,\n                \"code\": \"SG-003\",\n                \"name\": \"Pharmaceuticals & APIs\",\n                \"regulatory_status\": \"highly\"\n            }\n        ],\n        \"classification\": \"Standard\",\n        \"riskLevel\": \"Low\",\n        \"gstApplicable\": \"Yes\",\n        \"gstNumber\": \"27AAACS7777M1Z3\",\n        \"website\": null,\n        \"status\": \"Active\",\n        \"country\": \"India\",\n        \"country_name\": \"India\",\n        \"country_iso\": \"IN\",\n        \"origin\": \"domestic\",\n        \"stateCode\": \"27\",\n        \"countryDetail\": \"Pune, Maharashtra, India\",\n        \"state\": \"Maharashtra\",\n        \"city\": \"Pune\",\n        \"pin\": \"411001\",\n        \"addr\": \"Plot 12, MIDC Industrial Area\",\n        \"addrType\": \"Warehouse\",\n        \"contact\": \"Dock Lead\",\n        \"cpDesig\": \"Purchase Manager\",\n        \"phone\": \"+91 9822000020\",\n        \"email\": \"dock.smoke@example.com\",\n        \"whatsapp\": \"Yes\",\n        \"same_as_customer\": false,\n        \"risk\": \"Low\",\n        \"customers_count\": 1,\n        \"bank_accounts_count\": 0,\n        \"gst_scrutiny_count\": 0,\n        \"created_at\": \"2026-12-03T07:41:28+00:00\",\n        \"contacts\": [\n            {\n                \"id\": 69,\n                \"sr_no\": 1,\n                \"type\": \"Warehouse\",\n                \"address_line\": \"Plot 12, MIDC Industrial Area\",\n                \"country\": \"India\",\n                \"country_iso\": \"IN\",\n                \"state\": \"Maharashtra\",\n                \"state_code\": \"27\",\n                \"city\": \"Pune\",\n                \"pin\": \"411001\",\n                \"cp_name\": \"Dock Lead\",\n                \"cp_designation\": \"Purchase Manager\",\n                \"cp_contact\": \"+91 9822000020\",\n                \"cp_email\": \"dock.smoke@example.com\",\n                \"cp_whatsapp\": \"yes\",\n                \"business_card_name\": null,\n                \"business_card_url\": null,\n                \"created_at\": \"2026-12-03T07:41:28+00:00\"\n            }\n        ],\n        \"contacts_count\": 1,\n        \"locations\": [],\n        \"primary_address\": {\n            \"id\": 69,\n            \"type\": \"Warehouse\",\n            \"address_line\": \"Plot 12, MIDC Industrial Area\",\n            \"country\": \"India\",\n            \"state\": \"Maharashtra\",\n            \"city\": \"Pune\",\n            \"pin\": \"411001\",\n            \"cp_name\": \"Dock Lead\",\n            \"cp_designation\": \"Purchase Manager\",\n            \"cp_contact\": \"+91 9822000020\",\n            \"cp_email\": \"dock.smoke@example.com\",\n            \"cp_whatsapp\": \"yes\"\n        }\n    }\n}"
+                        },
+                        {
+                            "name": "422 Pair used on a quotation",
+                            "status": "Unprocessable Content",
+                            "code": 422,
+                            "_postman_previewlanguage": "json",
+                            "header": [
+                                {
+                                    "key": "Content-Type",
+                                    "value": "application/json"
+                                }
+                            ],
+                            "body": "{\n    \"message\": \"Can't unmap — “International” with “dwqedwqda” is used on 1 lead, 1 quotation, 2 proforma invoices.\",\n    \"errors\": {\n        \"customer_id\": [\n            \"Can't unmap — “International” with “dwqedwqda” is used on 1 lead, 1 quotation, 2 proforma invoices.\"\n        ]\n    }\n}"
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "name": "7. Consignees",
+            "description": "Consignee list, Add / Edit / View / Delete.",
+            "item": [
+                {
+                    "name": "List consignees (tabs, filters, pagination)",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/consignees?origin=domestic&sort=newest&page=1&per_page=25",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "consignees"
+                            ],
+                            "query": [
+                                {
+                                    "key": "q",
+                                    "value": "",
+                                    "description": "search: code, name, legal name, segment, classification, GST, country / state / city, contact name / email / phone",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "origin",
+                                    "value": "domestic",
+                                    "description": "domestic | international (tab); omit for all — response.origin_counts has both counts"
+                                },
+                                {
+                                    "key": "classification[]",
+                                    "value": "",
+                                    "description": "Classification & Flags (repeat or comma-separated)",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "risk_level[]",
+                                    "value": "",
+                                    "description": "Low / Medium / High …",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "segment_ids[]",
+                                    "value": "",
+                                    "description": "segment ids (any match)",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "country[]",
+                                    "value": "",
+                                    "description": "country names of the main contact",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "whatsapp",
+                                    "value": "",
+                                    "description": "yes | no (main contact)",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "status",
+                                    "value": "",
+                                    "description": "Active | Inactive",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "created_from",
+                                    "value": "",
+                                    "description": "Y-m-d",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "created_to",
+                                    "value": "",
+                                    "description": "Y-m-d",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "sort",
+                                    "value": "newest",
+                                    "description": "newest | oldest | name_asc | name_desc | code_asc | code_desc"
+                                },
+                                {
+                                    "key": "page",
+                                    "value": "1",
+                                    "description": "opt-in server pagination (omit page + per_page = full list, as before)"
+                                },
+                                {
+                                    "key": "per_page",
+                                    "value": "25",
+                                    "description": "max 200"
+                                },
+                                {
+                                    "key": "same_as_customer",
+                                    "value": "",
+                                    "description": "yes | no",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "customer_id",
+                                    "value": "",
+                                    "description": "mapped to this customer",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "customer_ids[]",
+                                    "value": "",
+                                    "description": "mapped to any of these",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "ids[]",
+                                    "value": "",
+                                    "description": "only these ids",
+                                    "disabled": true
+                                }
+                            ]
+                        },
+                        "description": "🔁 CHANGED API. Server-side search + filters; `origin` tab. Each row adds contacts[] (oldest first), contacts_count, country_name, country_iso, origin, classification, gstNumber, customers[] (with classification, country_iso, is_own_customer), customers_count, bank_accounts_count, gst_scrutiny_count, created_at."
+                    },
+                    "response": [
+                        {
+                            "name": "200 OK",
+                            "status": "OK",
+                            "code": 200,
+                            "_postman_previewlanguage": "json",
+                            "header": [
+                                {
+                                    "key": "Content-Type",
+                                    "value": "application/json"
+                                }
+                            ],
+                            "body": "{\n    \"origin\": \"domestic\",\n    \"origin_counts\": {\n        \"all\": 1,\n        \"domestic\": 1,\n        \"international\": 0\n    },\n    \"count\": 1,\n    \"page\": 1,\n    \"per_page\": 10,\n    \"last_page\": 1,\n    \"data\": [\n        {\n            \"id\": \"CN-009\",\n            \"db_id\": 17,\n            \"customer_id\": 30,\n            \"customer_code\": \"C-015\",\n            \"customer_name\": \"Smoke Test Pharma\",\n            \"customer_ids\": [\n                1,\n                30\n            ],\n            \"customers\": [\n                {\n                    \"id\": 1,\n                    \"code\": \"C-001\",\n                    \"name\": \"Shree Agro Exports\",\n                    \"segment\": \"Mediciens\",\n                    \"segments\": [\n                        {\n                            \"id\": 1,\n                            \"code\": \"SG-001\",\n                            \"name\": \"Mediciens\",\n                            \"regulatory_status\": \"highly\"\n                        }\n                    ],\n                    \"type\": \"Retailer\",\n                    \"risk\": \"Low\",\n                    \"status\": \"Active\",\n                    \"classification\": \"Standard\",\n                    \"country\": \"India\",\n                    \"country_iso\": \"IN\",\n                    \"state\": \"Maharashtra\",\n                    \"city\": \"Pune\",\n                    \"whatsapp\": \"yes\",\n                    \"is_own_customer\": false,\n                    \"contact\": \"Contact Shree Agro Exports\",\n                    \"email\": \"s***@mailinator.com\",\n                    \"phone\": \"+91••••••0311\"\n                },\n                {\n                    \"id\": 30,\n                    \"code\": \"C-015\",\n                    \"name\": \"Smoke Test Pharma\",\n                    \"segment\": \"Pharmaceuticals & APIs\",\n                    \"segments\": [\n                        {\n                            \"id\": 4,\n                            \"code\": \"SG-003\",\n                            \"name\": \"Pharmaceuticals & APIs\",\n                            \"regulatory_status\": \"highly\"\n                        }\n                    ],\n                    \"type\": \"Retailer\",\n                    \"risk\": \"Low\",\n                    \"status\": \"Active\",\n                    \"classification\": \"Standard\",\n                    \"country\": \"India\",\n                    \"country_iso\": \"IN\",\n                    \"state\": \"Maharashtra\",\n                    \"city\": \"Mumbai\",\n                    \"whatsapp\": \"no\",\n                    \"is_own_customer\": true,\n                    \"contact\": \"Priya Nair\",\n                    \"email\": \"priya.smoke@example.com\",\n                    \"phone\": \"+91 9822000002\"\n                }\n            ],\n            \"company\": \"Smoke Warehouse\",\n            \"legalName\": \"Smoke Warehouse LLP\",\n            \"segment\": \"Mediciens, Pharmaceuticals & APIs\",\n            \"segment_ids\": [\n                1,\n                4\n            ],\n            \"segments\": [\n                {\n                    \"id\": 1,\n                    \"code\": \"SG-001\",\n                    \"name\": \"Mediciens\",\n                    \"regulatory_status\": \"highly\"\n                },\n                {\n                    \"id\": 4,\n                    \"code\": \"SG-003\",\n                    \"name\": \"Pharmaceuticals & APIs\",\n                    \"regulatory_status\": \"highly\"\n                }\n            ],\n            \"classification\": \"Standard\",\n            \"riskLevel\": \"Low\",\n            \"gstApplicable\": \"Yes\",\n            \"gstNumber\": \"27AAACS7777M1Z3\",\n            \"website\": null,\n            \"status\": \"Active\",\n            \"country\": \"India\",\n            \"country_name\": \"India\",\n            \"country_iso\": \"IN\",\n            \"origin\": \"domestic\",\n            \"stateCode\": \"27\",\n            \"countryDetail\": \"Pune, Maharashtra, India\",\n            \"state\": \"Maharashtra\",\n            \"city\": \"Pune\",\n            \"pin\": \"411001\",\n            \"addr\": \"Plot 12, MIDC Industrial Area\",\n            \"addrType\": \"Warehouse\",\n            \"contact\": \"Dock Lead\",\n            \"cpDesig\": \"Purchase Manager\",\n            \"phone\": \"+91 9822000020\",\n            \"email\": \"dock.smoke@example.com\",\n            \"whatsapp\": \"Yes\",\n            \"same_as_customer\": false,\n            \"risk\": \"Low\",\n            \"customers_count\": 2,\n            \"bank_accounts_count\": 0,\n            \"gst_scrutiny_count\": 0,\n            \"created_at\": \"2026-12-03T07:41:28+00:00\",\n            \"contacts\": [\n                {\n                    \"id\": 69,\n                    \"sr_no\": 1,\n                    \"type\": \"Warehouse\",\n                    \"address_line\": \"Plot 12, MIDC Industrial Area\",\n                    \"country\": \"India\",\n                    \"country_iso\": \"IN\",\n                    \"state\": \"Maharashtra\",\n                    \"state_code\": \"27\",\n                    \"city\": \"Pune\",\n                    \"pin\": \"411001\",\n                    \"cp_name\": \"Dock Lead\",\n                    \"cp_designation\": \"Purchase Manager\",\n                    \"cp_contact\": \"+91 9822000020\",\n                    \"cp_email\": \"dock.smoke@example.com\",\n                    \"cp_whatsapp\": \"yes\",\n                    \"business_card_name\": null,\n                    \"business_card_url\": null,\n                    \"created_at\": \"2026-12-03T07:41:28+00:00\"\n                }\n            ],\n            \"contacts_count\": 1,\n            \"locations\": [],\n            \"primary_address\": {\n                \"id\": 69,\n                \"type\": \"Warehouse\",\n                \"address_line\": \"Plot 12, MIDC Industrial Area\",\n                \"country\": \"India\",\n                \"state\": \"Maharashtra\",\n                \"city\": \"Pune\",\n                \"pin\": \"411001\",\n                \"cp_name\": \"Dock Lead\",\n                \"cp_designation\": \"Purchase Manager\",\n                \"cp_contact\": \"+91 9822000020\",\n                \"cp_email\": \"dock.smoke@example.com\",\n                \"cp_whatsapp\": \"yes\"\n            }\n        }\n    ]\n}"
+                        }
+                    ]
+                },
+                {
+                    "name": "Create consignee",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            },
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/consignees",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "consignees"
+                            ]
+                        },
+                        "description": "🔁 CHANGED API. customer_ids[0] is the consignee's own customer (the one a Same-as-Customer consignee mirrors). Segments are taken from the customers. New: gst_number (required for India, unique in the branch; a Same-as-Customer consignee takes the customer's GST when blank). Contacts: one flat contacts[] list, same rules as customers. Branch-wise duplicate checks now really use the branch (they used to ignore it).",
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n  \"customer_ids\": [\n    \"{{customer_id}}\"\n  ],\n  \"same_as_customer\": false,\n  \"company_name\": \"Sunrise Distributors — Bhiwandi Warehouse\",\n  \"legal_name\": \"Sunrise Logistics LLP\",\n  \"classification\": \"Standard\",\n  \"risk_level\": \"Low\",\n  \"website\": \"\",\n  \"gst_number\": \"27AAACS7777M1Z3\",\n  \"contacts\": [\n    {\n      \"type\": \"Warehouse\",\n      \"address_line\": \"Gala 5, Bhiwandi\",\n      \"country\": \"India\",\n      \"state\": \"Maharashtra\",\n      \"city\": \"Thane\",\n      \"pin\": \"421302\",\n      \"cp_name\": \"Dock Lead\",\n      \"cp_designation\": \"Purchase Manager\",\n      \"cp_contact\": \"+91 9822000020\",\n      \"cp_email\": \"dock@example.com\",\n      \"cp_whatsapp\": \"yes\"\n    }\n  ]\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        }
+                    },
+                    "response": [
+                        {
+                            "name": "201 Created",
+                            "status": "Created",
+                            "code": 201,
+                            "_postman_previewlanguage": "json",
+                            "header": [
+                                {
+                                    "key": "Content-Type",
+                                    "value": "application/json"
+                                }
+                            ],
+                            "body": "{\n    \"data\": {\n        \"id\": \"CN-009\",\n        \"db_id\": 17,\n        \"customer_id\": 30,\n        \"customer_code\": \"C-015\",\n        \"customer_name\": \"Smoke Test Pharma\",\n        \"customer_ids\": [\n            1,\n            30\n        ],\n        \"customers\": [\n            {\n                \"id\": 1,\n                \"code\": \"C-001\",\n                \"name\": \"Shree Agro Exports\",\n                \"segment\": \"Mediciens\",\n                \"segments\": [\n                    {\n                        \"id\": 1,\n                        \"code\": \"SG-001\",\n                        \"name\": \"Mediciens\",\n                        \"regulatory_status\": \"highly\"\n                    }\n                ],\n                \"type\": \"Retailer\",\n                \"risk\": \"Low\",\n                \"status\": \"Active\",\n                \"classification\": \"Standard\",\n                \"country\": \"India\",\n                \"country_iso\": \"IN\",\n                \"state\": \"Maharashtra\",\n                \"city\": \"Pune\",\n                \"whatsapp\": \"yes\",\n                \"is_own_customer\": false,\n                \"contact\": \"Contact Shree Agro Exports\",\n                \"email\": \"s***@mailinator.com\",\n                \"phone\": \"+91••••••0311\"\n            },\n            {\n                \"id\": 30,\n                \"code\": \"C-015\",\n                \"name\": \"Smoke Test Pharma\",\n                \"segment\": \"Pharmaceuticals & APIs\",\n                \"segments\": [\n                    {\n                        \"id\": 4,\n                        \"code\": \"SG-003\",\n                        \"name\": \"Pharmaceuticals & APIs\",\n                        \"regulatory_status\": \"highly\"\n                    }\n                ],\n                \"type\": \"Retailer\",\n                \"risk\": \"Low\",\n                \"status\": \"Active\",\n                \"classification\": \"Standard\",\n                \"country\": \"India\",\n                \"country_iso\": \"IN\",\n                \"state\": \"Maharashtra\",\n                \"city\": \"Mumbai\",\n                \"whatsapp\": \"no\",\n                \"is_own_customer\": true,\n                \"contact\": \"Priya Nair\",\n                \"email\": \"priya.smoke@example.com\",\n                \"phone\": \"+91 9822000002\"\n            }\n        ],\n        \"company\": \"Smoke Warehouse\",\n        \"legalName\": \"Smoke Warehouse LLP\",\n        \"segment\": \"Mediciens, Pharmaceuticals & APIs\",\n        \"segment_ids\": [\n            1,\n            4\n        ],\n        \"segments\": [\n            {\n                \"id\": 1,\n                \"code\": \"SG-001\",\n                \"name\": \"Mediciens\",\n                \"regulatory_status\": \"highly\"\n            },\n            {\n                \"id\": 4,\n                \"code\": \"SG-003\",\n                \"name\": \"Pharmaceuticals & APIs\",\n                \"regulatory_status\": \"highly\"\n            }\n        ],\n        \"classification\": \"Standard\",\n        \"riskLevel\": \"Low\",\n        \"gstApplicable\": \"Yes\",\n        \"gstNumber\": \"27AAACS7777M1Z3\",\n        \"website\": null,\n        \"status\": \"Active\",\n        \"country\": \"India\",\n        \"country_name\": \"India\",\n        \"country_iso\": \"IN\",\n        \"origin\": \"domestic\",\n        \"stateCode\": \"27\",\n        \"countryDetail\": \"Pune, Maharashtra, India\",\n        \"state\": \"Maharashtra\",\n        \"city\": \"Pune\",\n        \"pin\": \"411001\",\n        \"addr\": \"Plot 12, MIDC Industrial Area\",\n        \"addrType\": \"Warehouse\",\n        \"contact\": \"Dock Lead\",\n        \"cpDesig\": \"Purchase Manager\",\n        \"phone\": \"+91 9822000020\",\n        \"email\": \"dock.smoke@example.com\",\n        \"whatsapp\": \"Yes\",\n        \"same_as_customer\": false,\n        \"risk\": \"Low\",\n        \"customers_count\": 2,\n        \"bank_accounts_count\": 0,\n        \"gst_scrutiny_count\": 0,\n        \"created_at\": \"2026-12-03T07:41:28+00:00\",\n        \"contacts\": [\n            {\n                \"id\": 69,\n                \"sr_no\": 1,\n                \"type\": \"Warehouse\",\n                \"address_line\": \"Plot 12, MIDC Industrial Area\",\n                \"country\": \"India\",\n                \"country_iso\": \"IN\",\n                \"state\": \"Maharashtra\",\n                \"state_code\": \"27\",\n                \"city\": \"Pune\",\n                \"pin\": \"411001\",\n                \"cp_name\": \"Dock Lead\",\n                \"cp_designation\": \"Purchase Manager\",\n                \"cp_contact\": \"+91 9822000020\",\n                \"cp_email\": \"dock.smoke@example.com\",\n                \"cp_whatsapp\": \"yes\",\n                \"business_card_name\": null,\n                \"business_card_url\": null,\n                \"created_at\": \"2026-12-03T07:41:28+00:00\"\n            }\n        ],\n        \"contacts_count\": 1,\n        \"locations\": [],\n        \"primary_address\": {\n            \"id\": 69,\n            \"type\": \"Warehouse\",\n            \"address_line\": \"Plot 12, MIDC Industrial Area\",\n            \"country\": \"India\",\n            \"state\": \"Maharashtra\",\n            \"city\": \"Pune\",\n            \"pin\": \"411001\",\n            \"cp_name\": \"Dock Lead\",\n            \"cp_designation\": \"Purchase Manager\",\n            \"cp_contact\": \"+91 9822000020\",\n            \"cp_email\": \"dock.smoke@example.com\",\n            \"cp_whatsapp\": \"yes\"\n        }\n    }\n}"
+                        }
+                    ],
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "const j = pm.response.json();",
+                                    "if (j.data && j.data.db_id) pm.collectionVariables.set('consignee_id', j.data && j.data.db_id);",
+                                    "pm.test('status 2xx', () => pm.expect(pm.response.code).to.be.within(200, 299));",
+                                    "if (j.data && j.data.contacts[0]) pm.collectionVariables.set('cn_contact_id', j.data.contacts[0].id);"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "Show consignee (edit / view)",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/consignees/{{consignee_id}}",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "consignees",
+                                "{{consignee_id}}"
+                            ]
+                        },
+                        "description": "🔁 CHANGED API. Adds bank_accounts[] and gst_scrutiny[]; data.contacts[]. Evidence Vault data (documents / owners / segment_uploads) unchanged."
+                    },
+                    "response": [
+                        {
+                            "name": "200 OK",
+                            "status": "OK",
+                            "code": 200,
+                            "_postman_previewlanguage": "json",
+                            "header": [
+                                {
+                                    "key": "Content-Type",
+                                    "value": "application/json"
+                                }
+                            ],
+                            "body": "{\n    \"data\": {\n        \"id\": \"CN-009\",\n        \"db_id\": 17,\n        \"customer_id\": 1,\n        \"customer_code\": \"C-001\",\n        \"customer_name\": \"Shree Agro Exports\",\n        \"customer_ids\": [\n            1\n        ],\n        \"customers\": [\n            {\n                \"id\": 1,\n                \"code\": \"C-001\",\n                \"name\": \"Shree Agro Exports\",\n                \"segment\": \"Mediciens\",\n                \"segments\": [\n                    {\n                        \"id\": 1,\n                        \"code\": \"SG-001\",\n                        \"name\": \"Mediciens\",\n                        \"regulatory_status\": \"highly\"\n                    }\n                ],\n                \"type\": \"Retailer\",\n                \"risk\": \"Low\",\n                \"status\": \"Active\",\n                \"classification\": \"Standard\",\n                \"country\": \"India\",\n                \"country_iso\": \"IN\",\n                \"state\": \"Maharashtra\",\n                \"city\": \"Pune\",\n                \"whatsapp\": \"yes\",\n                \"is_own_customer\": true,\n                \"contact\": \"Contact Shree Agro Exports\",\n                \"email\": \"s***@mailinator.com\",\n                \"phone\": \"+91••••••0311\"\n            }\n        ],\n        \"company\": \"Smoke Warehouse\",\n        \"legalName\": \"Smoke Warehouse LLP\",\n        \"segment\": \"Mediciens\",\n        \"segment_ids\": [\n            1\n        ],\n        \"segments\": [\n            {\n                \"id\": 1,\n                \"code\": \"SG-001\",\n                \"name\": \"Mediciens\",\n                \"regulatory_status\": \"highly\"\n            }\n        ],\n        \"classification\": \"Standard\",\n        \"riskLevel\": \"Low\",\n        \"gstApplicable\": \"Yes\",\n        \"gstNumber\": \"27AAACS7777M1Z3\",\n        \"website\": null,\n        \"status\": \"Active\",\n        \"country\": \"India\",\n        \"country_name\": \"India\",\n        \"country_iso\": \"IN\",\n        \"origin\": \"domestic\",\n        \"stateCode\": \"27\",\n        \"countryDetail\": \"Pune, Maharashtra, India\",\n        \"state\": \"Maharashtra\",\n        \"city\": \"Pune\",\n        \"pin\": \"411001\",\n        \"addr\": \"Plot 12, MIDC Industrial Area\",\n        \"addrType\": \"Warehouse\",\n        \"contact\": \"Dock Lead\",\n        \"cpDesig\": \"Purchase Manager\",\n        \"phone\": \"+91 9822000020\",\n        \"email\": \"dock.smoke@example.com\",\n        \"whatsapp\": \"Yes\",\n        \"same_as_customer\": false,\n        \"risk\": \"Low\",\n        \"customers_count\": 1,\n        \"bank_accounts_count\": 1,\n        \"gst_scrutiny_count\": 1,\n        \"created_at\": \"2026-12-03T07:41:28+00:00\",\n        \"contacts\": [\n            {\n                \"id\": 69,\n                \"sr_no\": 1,\n                \"type\": \"Warehouse\",\n                \"address_line\": \"Plot 12, MIDC Industrial Area\",\n                \"country\": \"India\",\n                \"country_iso\": \"IN\",\n                \"state\": \"Maharashtra\",\n                \"state_code\": \"27\",\n                \"city\": \"Pune\",\n                \"pin\": \"411001\",\n                \"cp_name\": \"Dock Lead\",\n                \"cp_designation\": \"Purchase Manager\",\n                \"cp_contact\": \"+91 9822000020\",\n                \"cp_email\": \"dock.smoke@example.com\",\n                \"cp_whatsapp\": \"yes\",\n                \"business_card_name\": null,\n                \"business_card_url\": null,\n                \"created_at\": \"2026-12-03T07:41:28+00:00\"\n            }\n        ],\n        \"contacts_count\": 1,\n        \"locations\": [],\n        \"primary_address\": {\n            \"id\": 69,\n            \"type\": \"Warehouse\",\n            \"address_line\": \"Plot 12, MIDC Industrial Area\",\n            \"country\": \"India\",\n            \"state\": \"Maharashtra\",\n            \"city\": \"Pune\",\n            \"pin\": \"411001\",\n            \"cp_name\": \"Dock Lead\",\n            \"cp_designation\": \"Purchase Manager\",\n            \"cp_contact\": \"+91 9822000020\",\n            \"cp_email\": \"dock.smoke@example.com\",\n            \"cp_whatsapp\": \"yes\"\n        },\n        \"locked_segments\": []\n    },\n    \"documents\": [],\n    \"owners\": [],\n    \"segment_uploads\": {\n        \"data\": [],\n        \"by_category\": {\n            \"kyc\": [],\n            \"dd\": [],\n            \"tl\": [],\n            \"td\": [],\n            \"qc\": []\n        },\n        \"count\": 0\n    },\n    \"customer_locations\": [],\n    \"bank_accounts\": [\n        {\n            \"id\": 4,\n            \"bank_name\": \"ICICI Bank\",\n            \"branch_name\": \"Bhiwandi\",\n            \"account_holder_name\": null,\n            \"account_number\": \"000401234567\",\n            \"account_number_masked\": \"••••••••4567\",\n            \"ifsc_code\": \"ICIC0000004\",\n            \"swift_code\": null,\n            \"bank_address\": \"Bhiwandi\",\n            \"proof_name\": \"letter.pdf\",\n            \"proof_url\": \"/storage/consignee_bank_accounts/17/KbHBK2dIaNl6rJ6BDkqf0RVzfohUw5TpByrPkvGu.pdf\",\n            \"status\": \"Active\",\n            \"created_at\": \"2026-12-03T07:41:28+00:00\",\n            \"updated_at\": \"2026-12-03T07:41:28+00:00\"\n        }\n    ],\n    \"gst_scrutiny\": [\n        {\n            \"id\": 4,\n            \"gst_number\": \"27AAACS7777M1Z3\",\n            \"status\": \"Active\",\n            \"last_filing_date\": \"2026-10-11\",\n            \"prev_non_gst_2a_invoice\": null,\n            \"red_flags\": null,\n            \"created_at\": \"2026-12-03T07:41:28+00:00\"\n        }\n    ]\n}"
+                        }
+                    ]
+                },
+                {
+                    "name": "Update consignee",
+                    "request": {
+                        "method": "PUT",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            },
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/consignees/{{consignee_id}}",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "consignees",
+                                "{{consignee_id}}"
+                            ]
+                        },
+                        "description": "🔁 CHANGED API. Contacts updated by id like customers. Customers removed from customer_ids are unmapped — blocked when that pair is used on a Lead / Quotation / PI.",
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n  \"customer_ids\": [\n    \"{{customer_id}}\"\n  ],\n  \"same_as_customer\": false,\n  \"company_name\": \"Sunrise Distributors — Bhiwandi Warehouse\",\n  \"legal_name\": \"Sunrise Logistics LLP\",\n  \"classification\": \"Standard\",\n  \"risk_level\": \"Low\",\n  \"website\": \"\",\n  \"gst_number\": \"27AAACS7777M1Z3\",\n  \"contacts\": [\n    {\n      \"id\": \"{{cn_contact_id}}\",\n      \"type\": \"Warehouse\",\n      \"address_line\": \"Gala 5, Bhiwandi\",\n      \"country\": \"India\",\n      \"state\": \"Maharashtra\",\n      \"city\": \"Thane\",\n      \"pin\": \"421302\",\n      \"cp_name\": \"Dock Lead\",\n      \"cp_designation\": \"Purchase Manager\",\n      \"cp_contact\": \"+91 9822000020\",\n      \"cp_email\": \"dock@example.com\",\n      \"cp_whatsapp\": \"yes\"\n    }\n  ]\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        }
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Delete consignee",
+                    "request": {
+                        "method": "DELETE",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/consignees/{{consignee_id}}",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "consignees",
+                                "{{consignee_id}}"
+                            ]
+                        },
+                        "description": "♻ EXISTING API. Soft delete."
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Same as Customer — copy KYC from the customer",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            },
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/consignees/{{consignee_id}}/clone-from-customer",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "consignees",
+                                "{{consignee_id}}",
+                                "clone-from-customer"
+                            ]
+                        },
+                        "description": "♻ EXISTING API. Unchanged (Evidence Vault documents / owners are copied).",
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n  \"customer_id\": \"{{customer_id}}\"\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        }
+                    },
+                    "response": []
+                }
+            ]
+        },
+        {
+            "name": "8. Consignee GST Scrutiny",
+            "description": "New — same form as the customer one; domestic consignees only.",
+            "item": [
+                {
+                    "name": "List GST scrutiny",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/consignees/{{consignee_id}}/gst-scrutiny",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "consignees",
+                                "{{consignee_id}}",
+                                "gst-scrutiny"
+                            ]
+                        },
+                        "description": "🆕 NEW API. "
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Add GST scrutiny",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            },
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/consignees/{{consignee_id}}/gst-scrutiny",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "consignees",
+                                "{{consignee_id}}",
+                                "gst-scrutiny"
+                            ]
+                        },
+                        "description": "🆕 NEW API. 422 for an international consignee. gst_number defaults to the consignee GST.",
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n  \"status\": \"Active\",\n  \"last_filing_date\": \"2026-10-11\",\n  \"prev_non_gst_2a_invoice\": \"INV-2026-0091\",\n  \"red_flags\": \"None\"\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        }
+                    },
+                    "response": [
+                        {
+                            "name": "201 Created",
+                            "status": "Created",
+                            "code": 201,
+                            "_postman_previewlanguage": "json",
+                            "header": [
+                                {
+                                    "key": "Content-Type",
+                                    "value": "application/json"
+                                }
+                            ],
+                            "body": "{\n    \"message\": \"GST scrutiny added.\",\n    \"data\": {\n        \"id\": 4,\n        \"gst_number\": \"27AAACS7777M1Z3\",\n        \"status\": \"Active\",\n        \"last_filing_date\": \"2026-10-11\",\n        \"prev_non_gst_2a_invoice\": null,\n        \"red_flags\": null,\n        \"created_at\": \"2026-12-03T07:41:28+00:00\"\n    }\n}"
+                        }
+                    ],
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "const j = pm.response.json();",
+                                    "if (j.data && j.data.id) pm.collectionVariables.set('cn_gst_id', j.data && j.data.id);",
+                                    "pm.test('status 2xx', () => pm.expect(pm.response.code).to.be.within(200, 299));"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "Update GST scrutiny",
+                    "request": {
+                        "method": "PUT",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            },
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/consignees/{{consignee_id}}/gst-scrutiny/{{cn_gst_id}}",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "consignees",
+                                "{{consignee_id}}",
+                                "gst-scrutiny",
+                                "{{cn_gst_id}}"
+                            ]
+                        },
+                        "description": "🆕 NEW API. ",
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n  \"status\": \"Inactive\",\n  \"last_filing_date\": \"2026-10-11\",\n  \"prev_non_gst_2a_invoice\": \"INV-2026-0091\",\n  \"red_flags\": \"None\"\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        }
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Delete GST scrutiny",
+                    "request": {
+                        "method": "DELETE",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/consignees/{{consignee_id}}/gst-scrutiny/{{cn_gst_id}}",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "consignees",
+                                "{{consignee_id}}",
+                                "gst-scrutiny",
+                                "{{cn_gst_id}}"
+                            ]
+                        },
+                        "description": "🆕 NEW API. "
+                    },
+                    "response": []
+                }
+            ]
+        },
+        {
+            "name": "9. Consignee Bank Details",
+            "description": "Stage 2 › Bank Details (new).",
+            "item": [
+                {
+                    "name": "List bank accounts",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/consignees/{{consignee_id}}/bank-accounts",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "consignees",
+                                "{{consignee_id}}",
+                                "bank-accounts"
+                            ]
+                        },
+                        "description": "🆕 NEW API. Bank Details tab of the consignee. `origin` tells which code applies (domestic → IFSC, international → SWIFT)."
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Add bank account (multipart)",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/consignees/{{consignee_id}}/bank-accounts",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "consignees",
+                                "{{consignee_id}}",
+                                "bank-accounts"
+                            ]
+                        },
+                        "description": "🆕 NEW API. Domestic: IFSC required. International: SWIFT / BIC required, account number may be an IBAN.",
+                        "body": {
+                            "mode": "formdata",
+                            "formdata": [
+                                {
+                                    "key": "bank_name",
+                                    "type": "text",
+                                    "value": "HDFC Bank",
+                                    "description": "required ≤150"
+                                },
+                                {
+                                    "key": "branch_name",
+                                    "type": "text",
+                                    "value": "FC Road, Pune",
+                                    "description": "required ≤150"
+                                },
+                                {
+                                    "key": "account_holder_name",
+                                    "type": "text",
+                                    "value": "Sunrise Distributors Pvt Ltd",
+                                    "description": "optional ≤150"
+                                },
+                                {
+                                    "key": "account_number",
+                                    "type": "text",
+                                    "value": "50100012345678",
+                                    "description": "required · domestic 9–18 digits · intl 5–34 letters/digits · unique on this record"
+                                },
+                                {
+                                    "key": "ifsc_code",
+                                    "type": "text",
+                                    "value": "HDFC0001234",
+                                    "description": "domestic: required (AAAA0XXXXXX)"
+                                },
+                                {
+                                    "key": "swift_code",
+                                    "type": "text",
+                                    "value": "",
+                                    "description": "international: required (8 or 11 chars)"
+                                },
+                                {
+                                    "key": "bank_address",
+                                    "type": "text",
+                                    "value": "FC Road, Pune 411004",
+                                    "description": "required ≤500"
+                                },
+                                {
+                                    "key": "status",
+                                    "type": "text",
+                                    "value": "Active",
+                                    "description": "Active | Inactive (default Active)"
+                                },
+                                {
+                                    "key": "proof",
+                                    "type": "file",
+                                    "description": "required · cancelled cheque / bank letter · pdf, jpg, png ≤2 MB",
+                                    "src": []
+                                }
+                            ]
+                        }
+                    },
+                    "response": [
+                        {
+                            "name": "201 Created",
+                            "status": "Created",
+                            "code": 201,
+                            "_postman_previewlanguage": "json",
+                            "header": [
+                                {
+                                    "key": "Content-Type",
+                                    "value": "application/json"
+                                }
+                            ],
+                            "body": "{\n    \"message\": \"Bank account added.\",\n    \"data\": {\n        \"id\": 4,\n        \"bank_name\": \"ICICI Bank\",\n        \"branch_name\": \"Bhiwandi\",\n        \"account_holder_name\": null,\n        \"account_number\": \"000401234567\",\n        \"account_number_masked\": \"••••••••4567\",\n        \"ifsc_code\": \"ICIC0000004\",\n        \"swift_code\": null,\n        \"bank_address\": \"Bhiwandi\",\n        \"proof_name\": \"letter.pdf\",\n        \"proof_url\": \"/storage/consignee_bank_accounts/17/KbHBK2dIaNl6rJ6BDkqf0RVzfohUw5TpByrPkvGu.pdf\",\n        \"status\": \"Active\",\n        \"created_at\": \"2026-12-03T07:41:28+00:00\",\n        \"updated_at\": \"2026-12-03T07:41:28+00:00\"\n    }\n}"
+                        }
+                    ],
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "const j = pm.response.json();",
+                                    "if (j.data && j.data.id) pm.collectionVariables.set('bank_id', j.data && j.data.id);",
+                                    "pm.test('status 2xx', () => pm.expect(pm.response.code).to.be.within(200, 299));"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "Show bank account",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/consignees/{{consignee_id}}/bank-accounts/{{bank_id}}",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "consignees",
+                                "{{consignee_id}}",
+                                "bank-accounts",
+                                "{{bank_id}}"
+                            ]
+                        },
+                        "description": "🆕 NEW API. "
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Update bank account (multipart; PUT also works)",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/consignees/{{consignee_id}}/bank-accounts/{{bank_id}}",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "consignees",
+                                "{{consignee_id}}",
+                                "bank-accounts",
+                                "{{bank_id}}"
+                            ]
+                        },
+                        "description": "🆕 NEW API. proof optional on update; remove_proof=1 clears it.",
+                        "body": {
+                            "mode": "formdata",
+                            "formdata": [
+                                {
+                                    "key": "bank_name",
+                                    "type": "text",
+                                    "value": "HDFC Bank Ltd",
+                                    "description": "required"
+                                },
+                                {
+                                    "key": "branch_name",
+                                    "type": "text",
+                                    "value": "Camp, Pune",
+                                    "description": "required"
+                                },
+                                {
+                                    "key": "account_number",
+                                    "type": "text",
+                                    "value": "50100012345678",
+                                    "description": "required"
+                                },
+                                {
+                                    "key": "ifsc_code",
+                                    "type": "text",
+                                    "value": "HDFC0001234",
+                                    "description": "domestic required"
+                                },
+                                {
+                                    "key": "bank_address",
+                                    "type": "text",
+                                    "value": "Camp, Pune",
+                                    "description": "required"
+                                },
+                                {
+                                    "key": "status",
+                                    "type": "text",
+                                    "value": "Inactive",
+                                    "description": "Active | Inactive"
+                                },
+                                {
+                                    "key": "proof",
+                                    "type": "file",
+                                    "description": "optional replacement",
+                                    "src": []
+                                },
+                                {
+                                    "key": "remove_proof",
+                                    "type": "text",
+                                    "value": "0",
+                                    "description": "1 = remove the current proof"
+                                }
+                            ]
+                        }
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Delete bank account",
+                    "request": {
+                        "method": "DELETE",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/consignees/{{consignee_id}}/bank-accounts/{{bank_id}}",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "consignees",
+                                "{{consignee_id}}",
+                                "bank-accounts",
+                                "{{bank_id}}"
+                            ]
+                        },
+                        "description": "🆕 NEW API. Deletes the row and its proof file."
+                    },
+                    "response": []
+                }
+            ]
+        },
+        {
+            "name": "10. Consignee Contact Business Card",
+            "description": "Same as the customer business card.",
+            "item": [
+                {
+                    "name": "Upload business card (multipart)",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/consignees/{{consignee_id}}/contacts/{{cn_contact_id}}/business-card",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "consignees",
+                                "{{consignee_id}}",
+                                "contacts",
+                                "{{cn_contact_id}}",
+                                "business-card"
+                            ]
+                        },
+                        "description": "🆕 NEW API. Optional attachment on an Address & Contact Person row. contact_id = an id from data.contacts[].",
+                        "body": {
+                            "mode": "formdata",
+                            "formdata": [
+                                {
+                                    "key": "file",
+                                    "type": "file",
+                                    "description": "required · pdf, jpg, png, webp ≤2 MB",
+                                    "src": []
+                                }
+                            ]
+                        }
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Remove business card",
+                    "request": {
+                        "method": "DELETE",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/consignees/{{consignee_id}}/contacts/{{cn_contact_id}}/business-card",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "consignees",
+                                "{{consignee_id}}",
+                                "contacts",
+                                "{{cn_contact_id}}",
+                                "business-card"
+                            ]
+                        },
+                        "description": "🆕 NEW API. "
+                    },
+                    "response": []
+                }
+            ]
+        },
+        {
+            "name": "11. Bulk Import / Export",
+            "description": "Same flow as Product Management: template → dry run → import → export.",
+            "item": [
+                {
+                    "name": "Download customer import template (.xlsx)",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/customers/import/template",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "customers",
+                                "import",
+                                "template"
+                            ]
+                        },
+                        "description": "🆕 NEW API. Sheets: Customers (headers + dropdowns from your masters), Instructions, Lists (hidden). One row per contact; same Company Legal Name = same customer."
+                    },
+                    "response": [
+                        {
+                            "name": "200 OK",
+                            "status": "OK",
+                            "code": 200,
+                            "_postman_previewlanguage": "text",
+                            "header": [
+                                {
+                                    "key": "Content-Type",
+                                    "value": "application/octet-stream"
+                                }
+                            ],
+                            "body": "<21022 bytes application/vnd.openxmlformats-officedocument.spreadsheetml.sheet>"
+                        }
+                    ]
+                },
+                {
+                    "name": "Import customers — validate only (dry run)",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/customers/import",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "customers",
+                                "import"
+                            ]
+                        },
+                        "description": "🆕 NEW API. Validates every row with the same rules as the Add form; saves nothing.",
+                        "body": {
+                            "mode": "formdata",
+                            "formdata": [
+                                {
+                                    "key": "file",
+                                    "type": "file",
+                                    "description": "required · .xlsx (template) or .csv · ≤5 MB · ≤1000 rows",
+                                    "src": []
+                                },
+                                {
+                                    "key": "dry_run",
+                                    "type": "text",
+                                    "value": "1",
+                                    "description": "1 = only validate"
+                                }
+                            ]
+                        }
+                    },
+                    "response": [
+                        {
+                            "name": "200 OK",
+                            "status": "OK",
+                            "code": 200,
+                            "_postman_previewlanguage": "json",
+                            "header": [
+                                {
+                                    "key": "Content-Type",
+                                    "value": "application/json"
+                                }
+                            ],
+                            "body": "{\n    \"message\": \"1 of 4 rows have errors.\",\n    \"summary\": {\n        \"rows\": 4,\n        \"valid_records\": 2,\n        \"invalid_records\": 1,\n        \"invalid_rows\": 1\n    },\n    \"errors\": [\n        {\n            \"row\": 5,\n            \"name\": \"Bulk Bad Ltd\",\n            \"messages\": [\n                \"Customer Category \\\"No Such Category\\\" is not in the master list.\"\n            ]\n        }\n    ],\n    \"preview\": [\n        {\n            \"rows\": [\n                2,\n                3\n            ],\n            \"name\": \"Bulk One\",\n            \"legal_name\": \"Bulk One Pvt Ltd\",\n            \"origin\": \"domestic\",\n            \"contacts\": 2\n        },\n        {\n            \"rows\": [\n                4\n            ],\n            \"name\": \"Bulk Two\",\n            \"legal_name\": \"Bulk Two FZE\",\n            \"origin\": \"international\",\n            \"contacts\": 1\n        }\n    ]\n}"
+                        }
+                    ]
+                },
+                {
+                    "name": "Import customers",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/customers/import",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "customers",
+                                "import"
+                            ]
+                        },
+                        "description": "🆕 NEW API. Default all-or-nothing (any bad row → 422, nothing saved). skip_invalid=1 saves the valid records and reports the rest.",
+                        "body": {
+                            "mode": "formdata",
+                            "formdata": [
+                                {
+                                    "key": "file",
+                                    "type": "file",
+                                    "description": "required",
+                                    "src": []
+                                },
+                                {
+                                    "key": "skip_invalid",
+                                    "type": "text",
+                                    "value": "1",
+                                    "description": "1 = import the valid rows, report the invalid ones"
+                                }
+                            ]
+                        }
+                    },
+                    "response": [
+                        {
+                            "name": "201 Created",
+                            "status": "Created",
+                            "code": 201,
+                            "_postman_previewlanguage": "json",
+                            "header": [
+                                {
+                                    "key": "Content-Type",
+                                    "value": "application/json"
+                                }
+                            ],
+                            "body": "{\n    \"message\": \"2 customer(s) imported, 1 row(s) skipped.\",\n    \"summary\": {\n        \"rows\": 4,\n        \"valid_records\": 2,\n        \"invalid_records\": 1,\n        \"invalid_rows\": 1,\n        \"imported\": 2\n    },\n    \"imported\": [\n        {\n            \"rows\": [\n                2,\n                3\n            ],\n            \"id\": 32,\n            \"code\": \"C-017\",\n            \"name\": \"Bulk One\"\n        },\n        {\n            \"rows\": [\n                4\n            ],\n            \"id\": 33,\n            \"code\": \"C-018\",\n            \"name\": \"Bulk Two\"\n        }\n    ],\n    \"errors\": [\n        {\n            \"row\": 5,\n            \"name\": \"Bulk Bad Ltd\",\n            \"messages\": [\n                \"Customer Category \\\"No Such Category\\\" is not in the master list.\"\n            ]\n        }\n    ]\n}"
+                        },
+                        {
+                            "name": "422 Errors, nothing imported",
+                            "status": "Unprocessable Content",
+                            "code": 422,
+                            "_postman_previewlanguage": "json",
+                            "header": [
+                                {
+                                    "key": "Content-Type",
+                                    "value": "application/json"
+                                }
+                            ],
+                            "body": "{\n    \"message\": \"1 of 4 rows have errors — nothing was imported. Fix them or import with skip_invalid=1.\",\n    \"summary\": {\n        \"rows\": 4,\n        \"valid_records\": 2,\n        \"invalid_records\": 1,\n        \"invalid_rows\": 1\n    },\n    \"errors\": [\n        {\n            \"row\": 5,\n            \"name\": \"Bulk Bad Ltd\",\n            \"messages\": [\n                \"Customer Category \\\"No Such Category\\\" is not in the master list.\"\n            ]\n        }\n    ]\n}"
+                        }
+                    ]
+                },
+                {
+                    "name": "Export customers (.xlsx / .csv)",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/customers/export?format=xlsx",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "customers",
+                                "export"
+                            ],
+                            "query": [
+                                {
+                                    "key": "format",
+                                    "value": "xlsx",
+                                    "description": "xlsx | csv"
+                                },
+                                {
+                                    "key": "origin",
+                                    "value": "",
+                                    "description": "domestic | international",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "q",
+                                    "value": "",
+                                    "description": "search",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "ids[]",
+                                    "value": "",
+                                    "description": "selected rows only",
+                                    "disabled": true
+                                }
+                            ]
+                        },
+                        "description": "🆕 NEW API. Exactly the filtered list (same query params as the list endpoint). One row per contact person."
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Download consignee import template (.xlsx)",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/consignees/import/template",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "consignees",
+                                "import",
+                                "template"
+                            ]
+                        },
+                        "description": "🆕 NEW API. Sheets: Consignees (headers + dropdowns from your masters), Instructions, Lists (hidden). One row per contact; same Company Legal Name = same consignee."
+                    },
+                    "response": [
+                        {
+                            "name": "200 OK",
+                            "status": "OK",
+                            "code": 200,
+                            "_postman_previewlanguage": "text",
+                            "header": [
+                                {
+                                    "key": "Content-Type",
+                                    "value": "application/octet-stream"
+                                }
+                            ],
+                            "body": "<20226 bytes application/vnd.openxmlformats-officedocument.spreadsheetml.sheet>"
+                        }
+                    ]
+                },
+                {
+                    "name": "Import consignees — validate only (dry run)",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/consignees/import",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "consignees",
+                                "import"
+                            ]
+                        },
+                        "description": "🆕 NEW API. Validates every row with the same rules as the Add form; saves nothing.",
+                        "body": {
+                            "mode": "formdata",
+                            "formdata": [
+                                {
+                                    "key": "file",
+                                    "type": "file",
+                                    "description": "required · .xlsx (template) or .csv · ≤5 MB · ≤1000 rows",
+                                    "src": []
+                                },
+                                {
+                                    "key": "dry_run",
+                                    "type": "text",
+                                    "value": "1",
+                                    "description": "1 = only validate"
+                                }
+                            ]
+                        }
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Import consignees",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/consignees/import",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "consignees",
+                                "import"
+                            ]
+                        },
+                        "description": "🆕 NEW API. Default all-or-nothing (any bad row → 422, nothing saved). skip_invalid=1 saves the valid records and reports the rest.",
+                        "body": {
+                            "mode": "formdata",
+                            "formdata": [
+                                {
+                                    "key": "file",
+                                    "type": "file",
+                                    "description": "required",
+                                    "src": []
+                                },
+                                {
+                                    "key": "skip_invalid",
+                                    "type": "text",
+                                    "value": "1",
+                                    "description": "1 = import the valid rows, report the invalid ones"
+                                }
+                            ]
+                        }
+                    },
+                    "response": [
+                        {
+                            "name": "201 Created",
+                            "status": "Created",
+                            "code": 201,
+                            "_postman_previewlanguage": "json",
+                            "header": [
+                                {
+                                    "key": "Content-Type",
+                                    "value": "application/json"
+                                }
+                            ],
+                            "body": "{\n    \"message\": \"1 consignee(s) imported, 1 row(s) skipped.\",\n    \"summary\": {\n        \"rows\": 2,\n        \"valid_records\": 1,\n        \"invalid_records\": 1,\n        \"invalid_rows\": 1,\n        \"imported\": 1\n    },\n    \"imported\": [\n        {\n            \"rows\": [\n                2\n            ],\n            \"id\": 18,\n            \"code\": \"CN-010\",\n            \"name\": \"Bulk WH\"\n        }\n    ],\n    \"errors\": [\n        {\n            \"row\": 3,\n            \"name\": \"Bulk WH 2 LLP\",\n            \"messages\": [\n                \"Customer \\\"C-999\\\" was not found.\"\n            ]\n        }\n    ]\n}"
+                        }
+                    ]
+                },
+                {
+                    "name": "Export consignees (.xlsx / .csv)",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/consignees/export?format=xlsx",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "consignees",
+                                "export"
+                            ],
+                            "query": [
+                                {
+                                    "key": "format",
+                                    "value": "xlsx",
+                                    "description": "xlsx | csv"
+                                },
+                                {
+                                    "key": "origin",
+                                    "value": "",
+                                    "description": "domestic | international",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "q",
+                                    "value": "",
+                                    "description": "search",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "ids[]",
+                                    "value": "",
+                                    "description": "selected rows only",
+                                    "disabled": true
+                                }
+                            ]
+                        },
+                        "description": "🆕 NEW API. Exactly the filtered list (same query params as the list endpoint). One row per contact person."
+                    },
+                    "response": []
+                }
+            ]
+        }
+    ],
+    "variable": [
+        {
+            "key": "base_url",
+            "value": "http://127.0.0.1:8000/api",
+            "type": "string",
+            "description": ""
+        },
+        {
+            "key": "email",
+            "value": "",
+            "type": "string",
+            "description": "Test user"
+        },
+        {
+            "key": "password",
+            "value": "CHANGE_ME",
+            "type": "string",
+            "description": ""
+        },
+        {
+            "key": "token",
+            "value": "",
+            "type": "string",
+            "description": "Set by Login"
+        },
+        {
+            "key": "segment_id",
+            "value": "",
+            "type": "string",
+            "description": "Set by Master bundle"
+        },
+        {
+            "key": "customer_id",
+            "value": "",
+            "type": "string",
+            "description": "Set by Create customer"
+        },
+        {
+            "key": "contact_id",
+            "value": "",
+            "type": "string",
+            "description": "Set by Create customer"
+        },
+        {
+            "key": "consignee_id",
+            "value": "",
+            "type": "string",
+            "description": "Set by Create consignee"
+        },
+        {
+            "key": "cn_contact_id",
+            "value": "",
+            "type": "string",
+            "description": "Set by Create consignee"
+        },
+        {
+            "key": "gst_id",
+            "value": "",
+            "type": "string",
+            "description": "Set by Add GST scrutiny"
+        },
+        {
+            "key": "cn_gst_id",
+            "value": "",
+            "type": "string",
+            "description": "Set by Add consignee GST scrutiny"
+        },
+        {
+            "key": "bank_id",
+            "value": "",
+            "type": "string",
+            "description": "Set by Add bank account"
+        }
+    ]
+}

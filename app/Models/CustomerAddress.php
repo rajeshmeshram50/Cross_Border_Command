@@ -11,6 +11,7 @@ class CustomerAddress extends Model
         'customer_id',
         'type', 'address_line', 'country', 'state', 'state_code', 'city', 'pin',
         'cp_name', 'cp_designation', 'cp_contact', 'cp_email', 'cp_whatsapp',
+        'business_card_path', 'business_card_name',
         'is_primary',
     ];
 
