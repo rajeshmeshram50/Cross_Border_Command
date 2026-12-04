@@ -53,11 +53,11 @@
 
 /* The panel is as tall as its rows: the pager sits right under the last row / card (not pinned
    to the bottom of the screen) and the page scrolls when the rows are taller than the screen. */
-.prd-panel > .prd-tbl-wrap { overflow-y: auto; }
+.prd-panel .prd-tbl-wrap { overflow-y: auto; }
 /* Table scrollbar drawn by us: a thin soft light-teal bar (as light as the page scrollbar), only a touch deeper on hover / drag and
    no arrow buttons. scrollbar-width / -color are reset because app.css sets them on every element,
    which makes Chrome ignore ::-webkit-scrollbar; Firefox keeps a thin teal one. */
-.prd-panel > .prd-tbl-wrap, [data-bs-theme="dark"] .prd-panel > .prd-tbl-wrap { scrollbar-width: auto; scrollbar-color: auto; }
+.prd-panel .prd-tbl-wrap, [data-bs-theme="dark"] .prd-panel .prd-tbl-wrap { scrollbar-width: auto; scrollbar-color: auto; }
 .prd-tbl-wrap::-webkit-scrollbar { width: 5px; height: 5px; }
 .prd-tbl-wrap::-webkit-scrollbar-track { background: transparent; }
 .prd-tbl-wrap::-webkit-scrollbar-thumb { background: #bfe6ef; border-radius: 99px; }
@@ -69,7 +69,7 @@
 [data-bs-theme="dark"] .prd-tbl-wrap::-webkit-scrollbar-thumb:hover,
 [data-bs-theme="dark"] .prd-tbl-wrap::-webkit-scrollbar-thumb:active { background: rgba(34, 211, 238, .38); }
 @supports not selector(::-webkit-scrollbar) {
-  .prd-panel > .prd-tbl-wrap { scrollbar-width: thin; scrollbar-color: #bfe6ef transparent; }
+  .prd-panel .prd-tbl-wrap { scrollbar-width: thin; scrollbar-color: #bfe6ef transparent; }
 }
 .prd-tbl thead th { position: sticky; top: 0; z-index: 2; }
 
@@ -833,8 +833,10 @@
 }
 
 /* List view footer = the app's shared WorklistPager (as on the Suppliers list), in teal.
-   Themed only through its --tcwl-* variables; the shared rules stay untouched. */
-.prd-root {
+   Themed only through its --tcwl-* variables; the shared rules stay untouched.
+   The Supplier list (.sup-list) uses the same pager, so it shares this block. */
+.prd-root,
+.sup-list {
   --tcwl-text: #0e7490;
   --tcwl-accent: #0891b2;
   --tcwl-border: #a5e8f2;
@@ -859,7 +861,7 @@
   --sfhd-a89fc7: #8fb1bf;
 }
 /* exact Suppliers-list pager values (measured) */
-.prd-panel > .prd-wl-pag {
+.prd-panel .prd-wl-pag {
   margin: 0;
   padding: 10px 14px;
   border-radius: 0;
@@ -869,7 +871,7 @@
 .prd-wl-pag :is(.tc-wl-info, .tc-wl-rows, .tc-wl-btn) { background: #fff; border-color: #a5e8f5; }
 .prd-wl-pag .tc-wl-btn { color: #0e7490; }
 .prd-wl-pag .tc-wl-range { box-shadow: 0 3px 12px rgba(8, 145, 178, .4), inset 0 1px 0 rgba(255, 255, 255, .2); }
-[data-bs-theme="dark"] .prd-panel > .prd-wl-pag { background: rgba(8, 145, 178, .08); border-top-color: rgba(34, 211, 238, .2); }
+[data-bs-theme="dark"] .prd-panel .prd-wl-pag { background: rgba(8, 145, 178, .08); border-top-color: rgba(34, 211, 238, .2); }
 [data-bs-theme="dark"] .prd-wl-pag :is(.tc-wl-info, .tc-wl-rows, .tc-wl-btn) { background: rgba(255, 255, 255, .04); border-color: rgba(34, 211, 238, .3); }
 [data-bs-theme="dark"] .prd-wl-pag .tc-wl-btn { color: #67e8f9; }
 
@@ -1729,6 +1731,8 @@ button.prd-lcnt:hover:not(:disabled) { transform: translateY(-1px); }
 .prd-fx-qt.is-on .prd-fx-qt__t b { color: #fff; }
 .prd-fx-qt.is-on .prd-fx-qt__t small { color: rgba(255, 255, 255, .85); }
 .prd-fx-qt.is-on .prd-fx-qt__ck { opacity: 1; }
+/* A tile's match count (FxQuick count) on the selected teal tile. */
+.prd-fx-qt.is-on .prd-fx-opt__n { background: rgba(255, 255, 255, .25); color: #fff; }
 .prd-fx-qt.is-frozen { border-color: #cbd5e1; background: repeating-linear-gradient(135deg, #eef2f6 0 6px, #e5eaf0 6px 12px); cursor: not-allowed; }
 .prd-fx-qt.is-frozen .prd-fx-qt__ico { border-color: #cbd5e1; background: #f1f5f9; color: #94a3b8; }
 .prd-fx-qt.is-frozen .prd-fx-qt__t b { color: #475569; }
@@ -1794,6 +1798,9 @@ button.prd-lcnt:hover:not(:disabled) { transform: translateY(-1px); }
   box-shadow: 0 22px 44px -18px rgba(8, 47, 73, .45), 0 0 0 4px rgba(34, 211, 238, .06);
 }
 .prd-fx-menu.is-right { left: auto; right: 0; }
+/* Not enough room below inside the drawer: the menu opens above the field's box instead (its
+   bottom offset is measured in FxMulti). */
+.prd-fx-menu.is-up { top: auto; }
 .prd-fx-menu__search { display: flex; align-items: center; gap: 7px; height: 34px; margin: 8px 8px 4px; padding: 0 10px; border: 1px solid #e2eef2; border-radius: 9px; background: #fbfdfe; color: #0891b2; }
 .prd-fx-menu__search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; font-family: inherit; font-size: 12px; font-weight: 500; color: #0c2c3a; }
 .prd-fx-menu *, .prd-fx-menu *::before, .prd-fx-menu *::after { box-sizing: border-box; }
@@ -1951,8 +1958,6 @@ button.prd-lcnt:hover:not(:disabled) { transform: translateY(-1px); }
   background: rgba(34, 211, 238, .18);
   border-color: rgba(34, 211, 238, .34);
 }
-
-
 
 /* The light thumb background must not paint under the see-through dark border (it showed as a
    white line between the image and the card body). */
@@ -2127,20 +2132,6 @@ button.prd-lcnt:hover:not(:disabled) { transform: translateY(-1px); }
 
   100% {
     background-position: 400px 0;
-  }
-}
-
-@keyframes prd-check-pop {
-  0% {
-    transform: scale(.7);
-  }
-
-  60% {
-    transform: scale(1.15);
-  }
-
-  100% {
-    transform: scale(1);
   }
 }
 

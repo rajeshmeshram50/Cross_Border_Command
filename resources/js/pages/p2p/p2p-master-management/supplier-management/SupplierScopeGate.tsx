@@ -33,6 +33,10 @@ type Props = {
   subtitle?: string;
   /* true: a click outside the card does nothing - only Cancel / x close it (Add Product uses this). */
   noOutsideClose?: boolean;
+  /* true: the Add Supplier cards of the Figma (openSupplierTypeChoice) - an origin tag, the
+     "who -> where" strip, Currency / GST / Tax ID rows and what the form will ask. Every other
+     caller keeps the compact cards. */
+  detailed?: boolean;
 };
 
 const SCOPED_CSS = `
@@ -208,18 +212,52 @@ function Tick({ size, width }: { size: number; width: number }) {
   );
 }
 
+/* Line icons for the detailed cards (Figma openSupplierTypeChoice), drawn once. */
+const DI = (d: React.ReactNode, size = 12) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden>{d}</svg>
+);
+const D_ICO = {
+  truck: DI(<><rect x="1" y="3" width="15" height="13" /><polygon points="16 8 20 8 23 11 23 16 16 16 16 8" /><circle cx="5.5" cy="18.5" r="2.5" /><circle cx="18.5" cy="18.5" r="2.5" /></>, 11),
+  ship: DI(<><path d="M2 20c2 1 4 1 6 0s4-1 6 0 4 1 6 0" /><path d="M4 17l-1-5h18l-1 5" /><path d="M6 12V7h12v5" /><path d="M12 3v4" /></>, 11),
+  arrow: DI(<><line x1="5" y1="12" x2="19" y2="12" /><polyline points="12 5 19 12 12 19" /></>, 11),
+  currency: DI(<><line x1="12" y1="1" x2="12" y2="23" /><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" /></>),
+  percent: DI(<><line x1="19" y1="5" x2="5" y2="19" /><circle cx="6.5" cy="6.5" r="2.5" /><circle cx="17.5" cy="17.5" r="2.5" /></>),
+  doc: DI(<><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /></>),
+};
+
+/* What the detailed card adds per origin. */
+type ScopeDetail = {
+  tag: { label: string; icon: React.ReactNode };
+  desc: string;
+  flow: [string, string];
+  rows: Array<{ icon: React.ReactNode; k: string; v: string }>;
+  pills: string[];
+};
+
 const OPTIONS: Array<{
   key: SupplierScope;
   title: string;
   desc: string;
   pills: string[];
   icon: React.ReactNode;
+  detail: ScopeDetail;
 }> = [
   {
     key: 'domestic',
     title: 'Domestic Supplier',
     desc: 'Supplier registered and operating within India',
     pills: ['GST', 'PAN', 'Instant'],
+    detail: {
+      tag: { label: 'Local Purchase', icon: D_ICO.truck },
+      desc: 'Supplier based in India — we purchase in ₹ with GST.',
+      flow: ['Indian supplier', 'Purchase in India'],
+      rows: [
+        { icon: D_ICO.currency, k: 'Currency', v: 'INR (₹)' },
+        { icon: D_ICO.percent, k: 'GST', v: 'Charged on supplier invoice' },
+        { icon: D_ICO.doc, k: 'Tax ID', v: 'GST Number · PAN' },
+      ],
+      pills: ['Price in ₹', 'GST %', 'State & GST Code'],
+    },
     icon: (
       <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
         <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
@@ -232,6 +270,17 @@ const OPTIONS: Array<{
     title: 'International Supplier',
     desc: 'Supplier registered and operating outside India',
     pills: ['Export Docs', 'Customs', 'Forex'],
+    detail: {
+      tag: { label: 'Import', icon: D_ICO.ship },
+      desc: 'Supplier based outside India — we import in foreign currency.',
+      flow: ['Overseas supplier', 'Import to India'],
+      rows: [
+        { icon: D_ICO.currency, k: 'Currency', v: 'Foreign · USD, EUR, AED…' },
+        { icon: D_ICO.percent, k: 'GST', v: 'Not charged by supplier' },
+        { icon: D_ICO.doc, k: 'Tax ID', v: 'TIN · supplier country' },
+      ],
+      pills: ['Price in Currency', 'Exchange Rate', 'INR Equivalent'],
+    },
     icon: (
       <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
         <circle cx="12" cy="12" r="9.5" />
@@ -242,7 +291,7 @@ const OPTIONS: Array<{
   },
 ];
 
-export default function SupplierScopeGate({ onChoose, onClose, title, subtitle, noOutsideClose }: Props) {
+export default function SupplierScopeGate({ onChoose, onClose, title, subtitle, noOutsideClose, detailed }: Props) {
   const [selected, setSelected] = useState<SupplierScope | null>(null);
 
   // Esc closes, and the page behind must not scroll while this is up. The
@@ -273,7 +322,7 @@ export default function SupplierScopeGate({ onChoose, onClose, title, subtitle, 
           not be over the form this leads to: nothing has been typed yet, and
           re-opening costs one click. */}
       <div className="supch-ov" onClick={(e) => { if (!noOutsideClose && e.target === e.currentTarget) onClose(); }}>
-        <div className="supch-box" role="dialog" aria-modal="true" aria-label="Choose supplier origin">
+        <div className={`supch-box${detailed ? ' supch-box--detailed' : ''}`} role="dialog" aria-modal="true" aria-label="Choose supplier origin">
           <div className="supch-header">
             <div className="supch-header-pattern" />
             <div className="supch-hrow">
@@ -309,7 +358,7 @@ export default function SupplierScopeGate({ onChoose, onClose, title, subtitle, 
                 <button
                   key={opt.key}
                   type="button"
-                  className={`supch-card${selected === opt.key ? ' is-selected' : ''}`}
+                  className={`supch-card supch-card--${opt.key}${selected === opt.key ? ' is-selected' : ''}`}
                   aria-pressed={selected === opt.key}
                   onClick={() => setSelected(opt.key)}
                   /* Double-click commits — the same shortcut the old
@@ -319,15 +368,39 @@ export default function SupplierScopeGate({ onChoose, onClose, title, subtitle, 
                 >
                   <span className="supch-glow" />
                   <span className="supch-check"><Tick size={12} width={3.2} /></span>
-                  <span className="supch-iconbox">{opt.icon}</span>
-                  <span className="supch-card-title">{opt.title}</span>
-                  <span className="supch-card-desc">{opt.desc}</span>
-                  <span className="supch-divider" />
-                  <span className="supch-pills">
-                    {opt.pills.map(p => (
-                      <span className="supch-pill" key={p}><Tick size={8} width={3} />{p}</span>
-                    ))}
-                  </span>
+                  {detailed ? (
+                    <>
+                      <span className="supch-top">
+                        <span className="supch-iconbox">{opt.icon}</span>
+                        <span className="supch-tag">{opt.detail.tag.icon}{opt.detail.tag.label}</span>
+                      </span>
+                      <span className="supch-card-title">{opt.title}</span>
+                      <span className="supch-card-desc">{opt.detail.desc}</span>
+                      <span className="supch-flow"><span>{opt.detail.flow[0]}</span><i>{D_ICO.arrow}</i><span>{opt.detail.flow[1]}</span></span>
+                      <span className="supch-rows">
+                        {opt.detail.rows.map(r => (
+                          <span className="supch-row" key={r.k}>
+                            <span className="supch-row__i">{r.icon}</span>
+                            <span className="supch-row__k">{r.k}</span>
+                            <span className="supch-row__v">{r.v}</span>
+                          </span>
+                        ))}
+                      </span>
+                      <span className="supch-pills">{opt.detail.pills.map(p => <span className="supch-pill" key={p}>{p}</span>)}</span>
+                    </>
+                  ) : (
+                    <>
+                      <span className="supch-iconbox">{opt.icon}</span>
+                      <span className="supch-card-title">{opt.title}</span>
+                      <span className="supch-card-desc">{opt.desc}</span>
+                      <span className="supch-divider" />
+                      <span className="supch-pills">
+                        {opt.pills.map(p => (
+                          <span className="supch-pill" key={p}><Tick size={8} width={3} />{p}</span>
+                        ))}
+                      </span>
+                    </>
+                  )}
                 </button>
               ))}
             </div>

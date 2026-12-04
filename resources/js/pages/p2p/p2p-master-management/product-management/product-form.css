@@ -684,15 +684,16 @@
 }
 .apm-modal .apm-temp-input .apm-input:disabled { background: #f1f5f9; }
 /* The browser's own up/down spinner on the form's number fields, drawn as two teal arrows (9px apart)
-   on a soft rounded light-cyan pill, like the form's other small chips (e.g. "days"), and always shown; it still steps the value the normal way. Hidden while disabled. */
-.apm-modal input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
-.apm-modal input[type="number"]::-webkit-inner-spin-button {
+   on a soft rounded light-cyan pill, like the form's other small chips (e.g. "days"), and always shown; it still steps the value the normal way. Hidden while disabled.
+   Shared with the Supplier Map Product / Map Service form (.sup-map--form). */
+:is(.apm-modal, .sup-map--form) input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+:is(.apm-modal, .sup-map--form) input[type="number"]::-webkit-inner-spin-button {
   -webkit-appearance: none;
   width: 16px; height: 26px; margin: 0 0 0 6px; opacity: 1; cursor: pointer;
   background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='26' viewBox='0 0 16 26'%3E%3Crect x='.5' y='.5' width='15' height='25' rx='7.5' fill='%23ecfeff' stroke='%23c5ecf4'/%3E%3Cpath d='M8 4.5l3.5 4h-7z' fill='%230891b2'/%3E%3Cpath d='M8 21.5l3.5-4h-7z' fill='%230891b2'/%3E%3C/svg%3E") no-repeat center / 16px 26px;
 }
-.apm-modal input[type="number"]:disabled::-webkit-inner-spin-button { visibility: hidden; }
-[data-bs-theme="dark"] .apm-modal input[type="number"]::-webkit-inner-spin-button {
+:is(.apm-modal, .sup-map--form) input[type="number"]:disabled::-webkit-inner-spin-button { visibility: hidden; }
+[data-bs-theme="dark"] :is(.apm-modal, .sup-map--form) input[type="number"]::-webkit-inner-spin-button {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='26' viewBox='0 0 16 26'%3E%3Crect x='.5' y='.5' width='15' height='25' rx='7.5' fill='%2310303c' stroke='%231f5566'/%3E%3Cpath d='M8 4.5l3.5 4h-7z' fill='%2367e8f9'/%3E%3Cpath d='M8 21.5l3.5-4h-7z' fill='%2367e8f9'/%3E%3C/svg%3E");
 }
 
@@ -725,7 +726,6 @@
 /* "Cold Chain" and "Temperature Range" labels on one line: the Temperature label row also holds the
    24px range badges, so both label rows get the same 24px height (text centred in it). */
 .apm-coldchain-box .apm-field-label { min-height: 24px; }
-
 
 .apm-coldchain-hint {
   font-size: 11.5px;
@@ -849,7 +849,6 @@
   background: rgba(255, 255, 255, .02);
   border-color: rgba(34, 211, 238, .16);
 }
-
 
 [data-bs-theme="dark"] .apm-coldchain-hint,
 [data-bs-theme="dark"] .apm-shelf-h,
@@ -1259,7 +1258,6 @@
   position: relative;
 }
 
-
 .apm-input.has-prefix {
   padding-left: 28px;
 }
@@ -1592,7 +1590,6 @@ body.apm-supplier-wizard-open :is(.apm-backdrop, .apm-sup-overlay, .apm-mv-backd
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
 }
-
 
 body.apm-map-gate-open .supch-ov {
   z-index: 1120;
@@ -3603,35 +3600,10 @@ body.apm-map-gate-open .supch-ov {
   background: #fff;
 }
 
-.apm-gst-label-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 8px;
-}
-
 .apm-gst-label {
   font-size: 12.5px;
   font-weight: 700;
   color: #3b0764;
-}
-
-.apm-gst-plus {
-  width: 24px;
-  height: 24px;
-  border-radius: 7px;
-  border: none;
-  background: linear-gradient(135deg, #8b5cf6, #7c3aed);
-  color: #fff;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  flex-shrink: 0;
-}
-
-.apm-gst-plus:hover {
-  filter: brightness(1.08);
 }
 
 .apm-gst-hint {
@@ -4255,20 +4227,6 @@ body.apm-map-gate-open .supch-ov {
   font-size: 12.5px;
   font-weight: 700;
   color: #0c4a6e;
-}
-
-:where(.apm-modal, .apm-sup-modal, .apm-mv-popup, .apm-gst-overlay:not(.svs-teal)) .apm-gst-plus {
-  width: 24px;
-  height: 24px;
-  border-radius: 7px;
-  border: none;
-  background: linear-gradient(135deg, #06b6d4, #0891b2);
-  color: #fff;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  flex-shrink: 0;
 }
 
 :where(.apm-modal, .apm-sup-modal, .apm-mv-popup, .apm-gst-overlay:not(.svs-teal)) .apm-gst-hint b {

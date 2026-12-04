@@ -2187,34 +2187,6 @@ html:not([data-bs-theme="dark"]) .cev-chip .seg-reg-badge { background: #fff !im
   flex-shrink: 0;
 }
 
-.cev-deal {
-  --dl-row: #fff;
-  --dl-zebra: #fafbff;
-  --dl-hover: #f0fdff;
-  --dl-ink: #083344;
-  --dl-sub: #64748b;
-  --dl-muted: #94a3b8;
-  --dl-border: #eef0fa;
-  --dl-line: #e8eaf5;
-  --dl-panel: #fafbff;
-  --dl-docrow: #fff;
-  --dl-docline: #f0f2fa;
-}
-
-[data-bs-theme="dark"] .cev-deal {
-  --dl-row: #101c2b;
-  --dl-zebra: #13212f;
-  --dl-hover: #193044;
-  --dl-ink: #e7f2f7;
-  --dl-sub: #9db2c4;
-  --dl-muted: #7f97aa;
-  --dl-border: rgba(148, 197, 255, .10);
-  --dl-line: rgba(148, 197, 255, .12);
-  --dl-panel: #0d1925;
-  --dl-docrow: #101c2b;
-  --dl-docline: rgba(148, 197, 255, .08);
-}
-
 @media (max-width: 640px) {
   .cev-shp-toggle {
     display: flex;

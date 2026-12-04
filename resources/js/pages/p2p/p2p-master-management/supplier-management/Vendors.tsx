@@ -17,14 +17,19 @@ import {
   readVendorMasterBundle,
   writeVendorMasterBundle,
 } from './vendorBundleCache';
-import '../../../../components/ui/DataTable.css';   // .dt-root / .dt-search / .dt-table — the shared list table and search
 import './supplier-management.css';
 import './supplier-scope-gate-teal.css';
 import '../../../sales/core-masters/customer/SalesCustomers.css';   // .smc-* - the Customer list's classes
+import '../product-management/product-list.css';   // .prd-toolbar / .prd-scope-tab / .prd-filter-btn / .prd-search - the Product list's toolbar
+import './supplier-list.css';   // only what the Supplier list does differently from the Product list
+import './supplier-tabs.css';   // the supplier type tab strip (shared with the Supplier wizard)
 import { lazyPage } from '../../../../utils/lazyPage';
 import { serviceBucketOf } from './serviceMapping';
+import { supplierCategory, CategoryChip } from './supplierCategory';
+import { fxSvg, FxApplied, FxGroupHead, FxQuick, FxMulti, type FxOpt } from '../product-management/filterDrawer';
 
 const AddVendorModal = lazyPage(() => import('./AddVendorModal'));
+const SupplierViewModal = lazyPage(() => import('./SupplierViewModal'));
 const MappedProductsViewPopup = lazyPage(() =>
   import('./AddVendorModal').then(m => ({ default: m.MappedProductsViewPopup })));
 /* Mapped Services (a service-provider supplier's Map Product / Service), loaded with the modal's
@@ -34,13 +39,14 @@ const MappedServicesViewPopup = lazyPage(() =>
     default: (p: { vendorId: number; typeName: string; international: boolean; code?: string; name?: string; onClose: () => void; onChanged?: () => void }) => {
       const bucket = serviceBucketOf(p.typeName);
       // From the list: "Map New Service" in the header, like the list's Mapped Products popup.
-      return bucket ? <m.MappedServicesPopup {...p} bucket={bucket} addInHeader /> : null;
+      return bucket ? <m.MappedServicesPopup {...p} bucket={bucket} /> : null;
     },
   })));
 /** Supplier Types mapped to SERVICES, not products (./serviceMapping, shared with the form). */
 const isServiceType = (t: string) => serviceBucketOf(t) !== null;
 const SupplierScopeGate = lazyPage(() => import('./SupplierScopeGate'));
 const SupplierEvidenceVaultModal = lazyPage(() => import('./SupplierEvidenceVaultModal'));
+const ImportBulkSuppliers = lazyPage(() => import('./ImportBulkSuppliers'));
 
 const warmVendorWizard = () => { void import('./AddVendorModal'); };
 
@@ -61,7 +67,7 @@ export type Vendor = {
   opportunityCount: number;
   segment?: string;
   segments?: string[];
-  segmentItems?: { id?: number; name: string; reg?: string | null }[];
+  segmentItems?: { id?: number; name: string; code?: string | null; reg?: string | null }[];
   risk?: string;
   compliance?: string;
   category?: string;
@@ -93,7 +99,6 @@ export type SupplierContact = {
   isPrimary: boolean;
 };
 
-const PER_PAGE_KEY = 'cbc.p2p.suppliers.perPage.v2';
 
 type SupplierTab = 'all' | 'fresh' | 'recurring';
 
@@ -106,8 +111,10 @@ type ApiVendor = {
   created_at?: string | null;
   primary_email: string | null;
   vendor_type?: { id: number; name: string | null } | null;
-  segment?: { id: number; name: string | null; regulatory_status?: string | null } | null;
-  segments?: { id: number; name: string | null; regulatory_status?: string | null }[] | null;
+  segment?: { id: number; name: string | null; code?: string | null; regulatory_status?: string | null } | null;
+  /* `code` (SEG-xxx) is shown under the name once the list API sends it; it does not yet
+     (VendorController::index loads segments:id,name,regulatory_status). */
+  segments?: { id: number; name: string | null; code?: string | null; regulatory_status?: string | null }[] | null;
   risk_level?: { id: number; name: string | null } | null;
   compliance_behaviour?: { id: number; name: string | null } | null;
   compliance_status?: string | null;
@@ -141,10 +148,6 @@ type ApiVendor = {
   }> | null;
 };
 
-/* Map a supplier type label to one of the Figma pill colour kinds:
- *   logistics → cyan, services → amber, everything else → purple (material).
- * Matching is loose so variants like "Logistic" / "Service Provider" land
- * on the right colour. */
 /* A text cell that shows its full value on hover only when it is really cut -
    the Customer list's TruncatedCell, measured from the DOM. */
 function ClipCell({ value, className }: { value?: string | null; className?: string }) {
@@ -155,18 +158,6 @@ function ClipCell({ value, className }: { value?: string | null; className?: str
   const inner = <span ref={ref} className={className} style={{ maxWidth: '100%', display: 'inline-block', overflow: 'hidden', textOverflow: 'ellipsis', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>{v}</span>;
   return clipped ? <Tooltip label={v}>{inner}</Tooltip> : inner;
 }
-
-/* A segment chip's name, with its full text on hover only when the chip cuts
-   it — the Customer list's SegChip, measured from the DOM. */
-function SegNameCell({ name }: { name: string }) {
-  const ref = useRef<HTMLSpanElement>(null);
-  const clipped = useIsClipped(ref, name);
-  const inner = <span ref={ref} className="smc-seg-name">{name}</span>;
-  return clipped ? <Tooltip label={name}>{inner}</Tooltip> : inner;
-}
-
-/* Supplier Type pill colours: classes (.sup-type--material / --logistics / --services in
-   supplier-management.css), so light and dark mode both follow the design. */
 
 function typeKind(type: string): 'material' | 'logistics' | 'services' {
   const t = (type || '').toLowerCase();
@@ -179,6 +170,37 @@ function typeKind(type: string): 'material' | 'logistics' | 'services' {
   if (t.includes('service')) return 'services';
   return 'material';
 }
+
+/* Supplier Type badge colour (Figma SL_SVC_GROUP): material teal, FFD violet, and the service
+   types green (soft), rose (trackable / consumable) or amber (every other service). */
+type TypeTone = 'mat' | 'ffd' | 'soft' | 'self' | 'other';
+const SERVICE_TONE: Record<string, TypeTone> = {
+  'soft service provider': 'soft',
+  'trackable services': 'self',
+  'consumable services': 'self',
+};
+function typeTone(type: string): TypeTone {
+  const kind = typeKind(type);
+  if (kind === 'logistics') return 'ffd';
+  if (kind === 'services') return SERVICE_TONE[type.trim().toLowerCase()] ?? 'other';
+  return 'mat';
+}
+
+/* Line icons used in the row cells (Figma SL_I), sized by CSS. */
+const svgProps = { viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2.2, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, 'aria-hidden': true };
+const IcoBuilding = <svg {...svgProps}><rect x="4" y="2" width="16" height="20" rx="2" /><line x1="9" y1="6" x2="9.01" y2="6" /><line x1="15" y1="6" x2="15.01" y2="6" /><line x1="9" y1="10" x2="9.01" y2="10" /><line x1="15" y1="10" x2="15.01" y2="10" /><line x1="9" y1="14" x2="9.01" y2="14" /><line x1="15" y1="14" x2="15.01" y2="14" /><path d="M10 22v-4h4v4" /></svg>;
+const IcoPin = <svg {...svgProps}><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" /><circle cx="12" cy="10" r="3" /></svg>;
+const IcoPhone = <svg {...svgProps}><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z" /></svg>;
+const IcoMail = <svg {...svgProps}><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z" /><polyline points="22,6 12,13 2,6" /></svg>;
+
+const IcoEdit = <svg {...svgProps}><path d="M12 20h9" /><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z" /></svg>;
+const IcoTag = <svg {...svgProps}><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z" /><line x1="7" y1="7" x2="7.01" y2="7" /></svg>;
+const IcoEye = <svg {...svgProps}><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" /><circle cx="12" cy="12" r="3" /></svg>;
+const IcoShield = <svg {...svgProps}><path d="M12 2l8 4v6c0 5-3.5 8-8 10-4.5-2-8-5-8-10V6z" /></svg>;
+
+/** A real value, or nothing ('—' is the mapper's placeholder). */
+const real = (v?: string | null) => (v && v !== '—' ? v : '');
+const isHighReg = (reg?: string | null) => (reg ?? '').trim().toLowerCase().startsWith('high');
 
 /* ── Supplier Flag ────────────────────────────────────────────────────────
  * The Figma column reads "Genuine" / "High Risk". There is no dedicated flag
@@ -197,27 +219,6 @@ function typeKind(type: string): 'material' | 'logistics' | 'services' {
    string for "high"/"medium" — so it never showed anything the Risk Level
    column did not already say, and it could not show Star or Blacklisted at
    all because risk has no such value. It is a real field now. */
-type CatIcon = 'star' | 'medal' | 'warn' | 'ban';
-function supplierCategory(cat?: string): { label: string; cls: string; icon: CatIcon } | null {
-  switch ((cat || '').trim().toLowerCase()) {
-    case 'star':        return { label: 'Star Supplier',        cls: 'sl-cat--star',  icon: 'star'  };
-    case 'general':     return { label: 'General Supplier',     cls: 'sl-cat--general', icon: 'medal' };
-    case 'high_risk':   return { label: 'High Risk Supplier',   cls: 'sl-cat--risk',  icon: 'warn'  };
-    case 'blacklisted': return { label: 'Blacklisted Supplier', cls: 'sl-cat--black', icon: 'ban'   };
-    default:            return null;
-  }
-}
-
-/* One glyph per category. Drawn inline rather than pulled from an icon font so
-   the badge renders identically wherever this table is embedded. */
-function CatIconSvg({ kind }: { kind: CatIcon }) {
-  const common = { width: 11, height: 11, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2.2, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const };
-  if (kind === 'star')  return <svg {...common}><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" /></svg>;
-  if (kind === 'medal') return <svg {...common}><circle cx="12" cy="8" r="6" /><path d="M15.477 12.89 17 22l-5-3-5 3 1.523-9.11" /></svg>;
-  if (kind === 'warn')  return <svg {...common}><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" /><path d="M12 9v4M12 17h.01" /></svg>;
-  return <svg {...common}><circle cx="12" cy="12" r="10" /><line x1="4.93" y1="4.93" x2="19.07" y2="19.07" /></svg>;
-}
-
 /* ── Compliant Status ─────────────────────────────────────────────────────
  * The prototype renders a boolean (Compliant / Non Compliant). The real
  * Compliance Behaviour master is not boolean — it holds ten states (Compliant,
@@ -235,33 +236,58 @@ function complianceTone(status?: string): { label: string; cls: string } | null 
      Behaviour master this used to bucket by keyword. Nothing is guessed from
      the wording here any more — the label IS the answer. */
   const no = s.toLowerCase().startsWith('non');
-  return { label: s, cls: no ? 'sl-compliant--no' : 'sl-compliant--yes' };
+  return { label: s, cls: no ? 'sup-status--no' : 'sup-status--on' };
 }
 
-/* ── Filter Suppliers (the design's centred modal) ──────────────────────────
- * Ticks are a DRAFT inside the modal: the list changes only on Apply Filters.
- * Cancel, ×, Esc and the backdrop drop the draft. "N of M suppliers match" is
- * still the real answer from the server — a count-only request for the draft. */
-const CAT_OPTS: Array<{ key: string; label: string; hint: string; icon: CatIcon }> = [
-  { key: 'star',        label: 'Star Supplier',        hint: 'Top-rated, high-volume',      icon: 'star'  },
-  { key: 'general',     label: 'General Supplier',     hint: 'Standard approved suppliers', icon: 'medal' },
-  { key: 'high_risk',   label: 'High Risk Supplier',   hint: 'Flagged for closer review',   icon: 'warn'  },
-  { key: 'blacklisted', label: 'Blacklisted Supplier', hint: 'Blocked from new orders',     icon: 'ban'   },
+/* ── Filter Suppliers (Figma right-side drawer) ─────────────────────────────
+ * Picks are a DRAFT inside the drawer: the list changes only on Show Results.
+ * x drops the draft. "N of M" is still the real answer from the server - a
+ * count-only request for the draft. */
+const CAT_OPTS: Array<{ key: string; label: string }> = [
+  { key: 'star',        label: 'Star Supplier' },
+  { key: 'general',     label: 'General Supplier' },
+  { key: 'high_risk',   label: 'High Risk Supplier' },
+  { key: 'blacklisted', label: 'Blacklisted Supplier' },
 ];
 
-const COMP_OPTS: Array<{ key: string; label: string; hint: string; glyph: ReactNode }> = [
-  {
-    key: 'compliant', label: 'Compliant', hint: 'All KYC & documents verified',
-    glyph: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 12l2 2 4-4" /><circle cx="12" cy="12" r="9" /></svg>,
-  },
-  {
-    key: 'non_compliant', label: 'Non Compliant', hint: 'Pending or failed compliance',
-    glyph: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="9" /><line x1="12" y1="8" x2="12" y2="13" /><line x1="12" y1="16.5" x2="12.01" y2="16.5" /></svg>,
-  },
+/* Compliant Status options, with the status dot the list's pill uses. */
+const COMP_OPTS: Array<{ key: string; label: string; dot: string }> = [
+  { key: 'compliant',     label: 'Compliant',     dot: '#10b981' },
+  { key: 'non_compliant', label: 'Non Compliant', dot: '#ef4444' },
 ];
 
-const IcoFunnel = () => <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" /></svg>;
-const IcoTick = () => <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.4" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12" /></svg>;
+/* Filters drawn from the Figma that the supplier API does not take yet (VendorController::index
+   filters by category and compliance only). They can be picked and show as chips; they reach the
+   list when the API supports them. */
+type ExtraKey = 'type' | 'segment' | 'reg' | 'country' | 'state' | 'mapped' | 'since';
+type ExtraFilters = Record<ExtraKey, string[]>;
+const NO_EXTRAS: ExtraFilters = { type: [], segment: [], reg: [], country: [], state: [], mapped: [], since: [] };
+const EXTRA_LABEL: Record<ExtraKey, string> = {
+  type: 'Supplier Type', segment: 'Supplier Segment', reg: 'Regulatory Level', country: 'Country',
+  state: 'State / Region', mapped: 'Mapped Products / Services', since: 'Supplier Since',
+};
+const REG_OPTS = [
+  { value: 'high', label: 'High Regulatory', dot: '#ef4444' },
+  { value: 'low', label: 'Low Regulatory', dot: '#10b981' },
+];
+const MAPPED_OPTS = [
+  { value: 'mapped', label: 'Has mapped products / services' },
+  { value: 'none', label: 'Nothing mapped yet' },
+];
+const SINCE_OPTS = [
+  { value: 'last_7', label: 'Last 7 days' },
+  { value: 'last_30', label: 'Last 30 days' },
+  { value: 'last_90', label: 'Last 90 days' },
+  { value: 'this_year', label: 'This year' },
+  { value: 'older', label: 'More than a year ago' },
+];
+/* The supplier masters the options come from (GET /vendors/master-bundle, cached by vendorBundleCache). */
+type SupplierMasters = {
+  vendor_types?: { id: number; name: string }[];
+  segments?: { id: number; name?: string | null; title?: string | null; code?: string | null; regulatory_status?: string | null }[];
+  countries?: { id: number; name: string }[];
+  states?: { id: number; name: string; country_id?: number | null }[];
+};
 
 function RefineSuppliers(props: {
   open: boolean;
@@ -277,9 +303,27 @@ function RefineSuppliers(props: {
   onApply: (cat: string[], comp: string[]) => Promise<void> | void;
   /** How many suppliers a draft would return (count only; the list is not touched). */
   countFor: (cat: string[], comp: string[]) => Promise<number>;
+  /** The type tab: Supplier Type shows only where a tab holds more than one type (All, Service). */
+  kindTab: SupplierKind;
 }) {
   const { open, onOpenChange, facets, applied, onApply, countFor } = props;
   const dialogRef = useRef<HTMLDivElement>(null);
+
+  /* Options for the Figma fields the API does not filter by yet, from the cached supplier masters. */
+  const [masters, setMasters] = useState<SupplierMasters | null>(() => readVendorMasterBundle<SupplierMasters>());
+  useEffect(() => {
+    if (!open || masters) return;
+    let live = true;
+    api.get<SupplierMasters>('/vendors/master-bundle')
+      .then(r => { if (!live) return; writeVendorMasterBundle(r.data); setMasters(r.data); })
+      .catch(() => { if (live) setMasters({}); });
+    return () => { live = false; };
+  }, [open, masters]);
+  const [extras, setExtras] = useState<ExtraFilters>(NO_EXTRAS);
+  const toggleExtra = (k: ExtraKey, v: string) =>
+    setExtras(e => ({ ...e, [k]: e[k].includes(v) ? e[k].filter(x => x !== v) : [...e[k], v] }));
+  const setExtra = (k: ExtraKey, v: string[]) => setExtras(e => ({ ...e, [k]: v }));
+  const showType = props.kindTab === 'all' || props.kindTab === 'services';
 
   // The draft starts from what is applied each time the modal opens.
   const [catSel, setCatSel] = useState<string[]>(applied.cat);
@@ -290,7 +334,8 @@ function RefineSuppliers(props: {
   }, [open]);
   const toggle = (list: string[], set: (v: string[]) => void, k: string) =>
     set(list.includes(k) ? list.filter(x => x !== k) : [...list, k]);
-  const draftCount = catSel.length + compSel.length;
+  const extraCount = Object.values(extras).reduce((n, v) => n + v.length, 0);
+  const draftCount = catSel.length + compSel.length + extraCount;
 
   // "N of M suppliers match" for the draft: the list's own total while the draft equals what is
   // applied, otherwise a count-only request (debounced; a newer one wins).
@@ -320,120 +365,198 @@ function RefineSuppliers(props: {
     finally { setApplying(false); onOpenChange(false); }
   };
 
-  // Esc cancels; the page behind stays still (html too: a body-only lock still lets it scroll).
+  // The page behind stays still while the drawer is open (html too: a body-only lock still lets it scroll).
   useEffect(() => {
     if (!open) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') cancel(); };
-    document.addEventListener('keydown', onKey);
     const b = document.body.style.overflow;
     const h = document.documentElement.style.overflow;
     document.body.style.overflow = 'hidden';
     document.documentElement.style.overflow = 'hidden';
     return () => {
-      document.removeEventListener('keydown', onKey);
       document.body.style.overflow = b;
       document.documentElement.style.overflow = h;
     };
-  }, [open, cancel]);
+  }, [open]);
 
   const grand = facets?.grand_total ?? 0;
+  /* One open dropdown at a time; a click anywhere else in the drawer closes it. */
+  type Panel = 'cat' | 'comp' | ExtraKey;
+  const [panel, setPanel] = useState<Panel | null>(null);
+  useEffect(() => { if (!open) setPanel(null); }, [open]);
+  const togglePanel = (k: Panel) => setPanel(p => (p === k ? null : k));
+  const catCount = (k: string) => facets?.category[k as keyof SupplierFacets['category']];
+  const compCount = (k: string) => facets?.compliance[k as keyof SupplierFacets['compliance']];
 
-  const option = (key: string, label: string, hint: string, ico: ReactNode, n: number | null, on: boolean, toggle: () => void) => (
-    /* No supplier with this value (n = 0): disabled, not just faded (QA #29). One already ticked
-       stays clickable so it can be unticked. */
-    <button key={key} type="button" role="checkbox" aria-checked={on} className={`supfm-opt${on ? ' is-on' : ''}${n === 0 ? ' is-empty' : ''}`}
-      onClick={toggle} disabled={n === 0 && !on} title={n === 0 && !on ? 'No supplier has this yet' : undefined}>
-      <span className="supfm-chk"><IcoTick /></span>
-      <span className="supfm-ico">{ico}</span>
-      <span className="supfm-txt"><b>{label}</b><small>{hint}</small></span>
-      <span className="supfm-n">{n ?? '–'}</span>
-    </button>
+  /* Options of the not-yet-filtered fields. State follows the picked countries. */
+  const mastersLoading = open && !masters;
+  const extraOpts: Record<ExtraKey, FxOpt[]> = useMemo(() => {
+    const m = masters ?? {};
+    const types = (m.vendor_types ?? []).filter(t => props.kindTab !== 'services' || isServiceType(t.name));
+    const states = (m.states ?? []).filter(s => !extras.country.length || extras.country.includes(String(s.country_id ?? '')));
+    return {
+      type: types.map(t => ({ value: String(t.id), label: t.name })),
+      segment: (m.segments ?? []).map(g => ({
+        value: String(g.id), label: String(g.title ?? g.name ?? ''),
+        seg: { code: g.code ?? undefined, reg: g.regulatory_status ? (isHighReg(g.regulatory_status) ? 'hi' as const : 'lo' as const) : undefined },
+      })).filter(o => o.label),
+      reg: REG_OPTS,
+      country: (m.countries ?? []).map(c => ({ value: String(c.id), label: c.name })),
+      state: states.map(s => ({ value: String(s.id), label: s.name })),
+      mapped: MAPPED_OPTS,
+      since: SINCE_OPTS,
+    };
+  }, [masters, props.kindTab, extras.country]);
+  const extraField = (k: ExtraKey, path: ReactNode, opts?: { wide?: boolean; noSearch?: boolean; menuMinWidth?: number }) => (
+    <FxMulti
+      label={EXTRA_LABEL[k]} placeholder={`Select ${EXTRA_LABEL[k].toLowerCase()}`}
+      open={panel === k} onToggle={() => togglePanel(k)} onClose={() => setPanel(null)}
+      loading={mastersLoading && !['reg', 'mapped', 'since'].includes(k)}
+      options={extraOpts[k]} selected={extras[k]} onToggleOpt={v => toggleExtra(k, v)} onSet={v => setExtra(k, v)}
+      path={path} wide={opts?.wide} noSearch={opts?.noSearch} menuMinWidth={opts?.menuMinWidth}
+    />
   );
 
+  const chips = [
+    ...catSel.map(k => ({ id: `cat:${k}`, group: 'Category', label: CAT_OPTS.find(o => o.key === k)?.label ?? k, onRemove: () => toggle(catSel, setCatSel, k) })),
+    ...compSel.map(k => ({ id: `comp:${k}`, group: 'Compliant Status', label: COMP_OPTS.find(o => o.key === k)?.label ?? k, onRemove: () => toggle(compSel, setCompSel, k) })),
+    ...(Object.keys(extras) as ExtraKey[]).flatMap(k => extras[k].map(v => ({
+      id: `${k}:${v}`, group: EXTRA_LABEL[k], label: extraOpts[k].find(o => o.value === v)?.label ?? v, onRemove: () => toggleExtra(k, v),
+    }))),
+  ];
+  const clearDraft = () => { setCatSel([]); setCompSel([]); setExtras(NO_EXTRAS); };
+  // Show Results: apply the draft, or just close when it is what the list already shows (CS-2324).
+  const showResults = () => { if (same) onOpenChange(false); else void apply(); };
+
   return (
-    <div className="sl-refine">
+    <div className="prd-filter-wrap">
+      {/* The Product list's Filters button (Figma pl-fbtn): sliders tile, label, applied-count badge. */}
       <button
         type="button"
-        className={`sl-refine-btn${open ? ' is-open' : ''}${props.active ? ' has-active' : ''}`}
+        className={`prd-filter-btn${open || props.active ? ' is-active' : ''}`}
         onClick={() => onOpenChange(true)}
         aria-haspopup="dialog"
         aria-expanded={open}
       >
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
-          <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />
-        </svg>
-        Filter
-        {props.active > 0 && <span className="sl-refine-badge">{props.active}</span>}
+        <span className="prd-filter-btn__ico">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><line x1="4" y1="21" x2="4" y2="14" /><line x1="4" y1="10" x2="4" y2="3" /><line x1="12" y1="21" x2="12" y2="12" /><line x1="12" y1="8" x2="12" y2="3" /><line x1="20" y1="21" x2="20" y2="16" /><line x1="20" y1="12" x2="20" y2="3" /><line x1="1" y1="14" x2="7" y2="14" /><line x1="9" y1="8" x2="15" y2="8" /><line x1="17" y1="16" x2="23" y2="16" /></svg>
+        </span>
+        <span>Filters</span>
+        {props.active > 0 && <span className="prd-filter-badge">{props.active}</span>}
       </button>
 
-      {open && createPortal(
-        <div className="supfm-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) cancel(); }}>
-          <div className="supfm" role="dialog" aria-modal="true" aria-label="Filter Suppliers" ref={dialogRef} tabIndex={-1}>
-            <div className="supfm-hd">
-              <span className="supfm-hd__ico"><IcoFunnel /></span>
-              <div className="supfm-hd__t">
-                <b>Filter Suppliers</b>
-                <small>Narrow the list by category and compliance · <span>{props.scopeLabel}</span></small>
+      {/* Filter Suppliers (Figma sfdRender): the Product list's filter drawer and its pieces. It closes only
+          from x and Show Results. */}
+      {createPortal((
+        <>
+          <div className={`prd-filter-overlay${open ? ' open' : ''}`} onClick={() => setPanel(null)} aria-hidden={!open} />
+          <aside className={`prd-filter-drawer${open ? ' open' : ''}`} role="dialog" aria-modal="true" aria-label="Filter Suppliers"
+            aria-hidden={!open} ref={dialogRef} tabIndex={-1} onClick={() => setPanel(null)}>
+            <div className="prd-filter-head">
+              <span className="prd-filter-head-icon" aria-hidden>{fxSvg(<polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />, 18)}</span>
+              <div className="prd-filter-head-titles">
+                <div className="prd-filter-head-title">Filter Suppliers</div>
+                <div className="prd-filter-head-sub">
+                  {draftCount ? `${draftCount} filter${draftCount === 1 ? '' : 's'} applied` : 'No filters applied'}
+                  {' · '}{shownN ?? '…'} of {grand} {props.scopeLabel.toLowerCase()}
+                </div>
               </div>
-              <button type="button" className="supfm-x" onClick={cancel} aria-label="Close">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
+              <button type="button" className="prd-filter-clear-all" onClick={clearDraft} disabled={!draftCount}>Clear All</button>
+              <button type="button" className="prd-filter-icon-btn close" onClick={cancel} aria-label="Close filters" disabled={applying}>
+                {fxSvg(<><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></>, 16)}
               </button>
             </div>
 
-            <div className="supfm-body">
-              <section className="supfm-sec">
-                <div className="supfm-sec__hd">
-                  <span className="supfm-sec__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z" /><line x1="7" y1="7" x2="7.01" y2="7" /></svg></span>
-                  <div className="supfm-sec__t"><b>Supplier Category</b><small>Filter by supplier rating</small></div>
-                  {catSel.length > 0 && <span className="supfm-sel">{catSel.length} selected</span>}
-                </div>
-                <div className="supfm-grid">
-                  {CAT_OPTS.map(t => option(
-                    t.key, t.label, t.hint, <CatIconSvg kind={t.icon} />,
-                    facets ? facets.category[t.key as keyof SupplierFacets['category']] : null,
-                    catSel.includes(t.key), () => toggle(catSel, setCatSel, t.key),
-                  ))}
+            <FxApplied
+              chips={chips}
+              drawerOpen={open}
+              emptyText="Pick options below, then click Show Results to apply them."
+              popupSub={props.scopeLabel}
+              onClearAll={clearDraft}
+            />
+
+            <div className="prd-filter-body">
+              <section className={`prd-fx-grp${catSel.includes('star') || catSel.includes('high_risk') || compSel.includes('non_compliant') || extras.reg.includes('high') ? ' is-act' : ''}`}>
+                <FxGroupHead title="Quick Filters" sub="One-tap presets for the most common views" path={<polyline points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />} />
+                <div className="prd-fx-qgrid">
+                  <FxQuick title="Star suppliers" sub="Top-rated, high-volume" count={catCount('star') ?? null}
+                    on={catSel.includes('star')} onClick={() => toggle(catSel, setCatSel, 'star')}
+                    path={<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />} />
+                  <FxQuick title="High risk only" sub="Flagged for closer review" count={catCount('high_risk') ?? null}
+                    on={catSel.includes('high_risk')} onClick={() => toggle(catSel, setCatSel, 'high_risk')}
+                    path={<><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" /><line x1="12" y1="9" x2="12" y2="13" /><line x1="12" y1="17" x2="12.01" y2="17" /></>} />
+                  <FxQuick title="Non compliant" sub="KYC pending or failed" count={compCount('non_compliant') ?? null}
+                    on={compSel.includes('non_compliant')} onClick={() => toggle(compSel, setCompSel, 'non_compliant')}
+                    path={<><circle cx="12" cy="12" r="10" /><line x1="15" y1="9" x2="9" y2="15" /><line x1="9" y1="9" x2="15" y2="15" /></>} />
+                  <FxQuick title="High regulatory" sub="Deals in high-regulatory segments"
+                    on={extras.reg.includes('high')} onClick={() => toggleExtra('reg', 'high')}
+                    path={<><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" /><line x1="12" y1="8" x2="12" y2="12" /><line x1="12" y1="16" x2="12.01" y2="16" /></>} />
                 </div>
               </section>
 
-              <section className="supfm-sec">
-                <div className="supfm-sec__hd">
-                  <span className="supfm-sec__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 2l8 4v6c0 5-3.5 8-8 10-4.5-2-8-5-8-10V6z" /><path d="M9 12l2 2 4-4" /></svg></span>
-                  <div className="supfm-sec__t"><b>Compliant Status</b><small>Filter by KYC / compliance result</small></div>
-                  {compSel.length > 0 && <span className="supfm-sel">{compSel.length} selected</span>}
+              {(() => {
+                const classN = catSel.length + extras.type.length + extras.segment.length + extras.reg.length;
+                return (
+                  <section className={`prd-fx-grp${classN ? ' is-act' : ''}`}>
+                    <FxGroupHead title="Classification" sub="Type, segment, regulation and category" count={classN}
+                      path={<><rect x="3" y="3" width="7" height="7" /><rect x="14" y="3" width="7" height="7" /><rect x="14" y="14" width="7" height="7" /><rect x="3" y="14" width="7" height="7" /></>} />
+                    <div className="prd-fx-grid">
+                      {showType && extraField('type', <path d="M20.59 13.41 13.42 20.58a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z" />)}
+                      {extraField('segment', <><polygon points="12 2 2 7 12 12 22 7 12 2" /><polyline points="2 17 12 22 22 17" /><polyline points="2 12 12 17 22 12" /></>, { menuMinWidth: 380 })}
+                      {extraField('reg', <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />, { noSearch: true })}
+                      {/* The last field of an odd row spans it (Figma). */}
+                      <FxMulti
+                        label="Supplier Category" placeholder="Select supplier category" noSearch wide={!showType}
+                        open={panel === 'cat'} onToggle={() => togglePanel('cat')} onClose={() => setPanel(null)}
+                        loading={!facets}
+                        options={CAT_OPTS.map(o => ({ value: o.key, label: o.label, count: catCount(o.key) }))}
+                        selected={catSel} onToggleOpt={v => toggle(catSel, setCatSel, v)} onSet={setCatSel}
+                        path={<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />}
+                      />
+                    </div>
+                  </section>
+                );
+              })()}
+
+              <section className={`prd-fx-grp${extras.country.length + extras.state.length ? ' is-act' : ''}`}>
+                <FxGroupHead title="Location" sub="Where the supplier is registered" count={extras.country.length + extras.state.length}
+                  path={<><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" /><circle cx="12" cy="10" r="3" /></>} />
+                <div className="prd-fx-grid">
+                  {extraField('country', <><circle cx="12" cy="12" r="10" /><line x1="2" y1="12" x2="22" y2="12" /></>)}
+                  {extraField('state', <><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" /><circle cx="12" cy="10" r="3" /></>)}
                 </div>
-                <div className="supfm-grid">
-                  {COMP_OPTS.map(t => option(
-                    t.key, t.label, t.hint, t.glyph,
-                    facets ? facets.compliance[t.key as keyof SupplierFacets['compliance']] : null,
-                    compSel.includes(t.key), () => toggle(compSel, setCompSel, t.key),
-                  ))}
+              </section>
+
+              <section className={`prd-fx-grp${compSel.length + extras.mapped.length + extras.since.length ? ' is-act' : ''}`}>
+                <FxGroupHead title="Compliance & Readiness" sub="Documents, mapping and onboarding" count={compSel.length + extras.mapped.length + extras.since.length}
+                  path={<><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" /><path d="M9 12l2 2 4-4" /></>} />
+                <div className="prd-fx-grid">
+                  <FxMulti
+                    label="Compliant Status" placeholder="Select compliant status" noSearch
+                    open={panel === 'comp'} onToggle={() => togglePanel('comp')} onClose={() => setPanel(null)}
+                    loading={!facets}
+                    options={COMP_OPTS.map(o => ({ value: o.key, label: o.label, count: compCount(o.key), dot: o.dot }))}
+                    selected={compSel} onToggleOpt={v => toggle(compSel, setCompSel, v)} onSet={setCompSel}
+                    path={<><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" /><polyline points="22 4 12 14.01 9 11.01" /></>}
+                  />
+                  {extraField('mapped', <><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z" /><line x1="7" y1="7" x2="7.01" y2="7" /></>, { noSearch: true })}
+                  {extraField('since', <><rect x="3" y="4" width="18" height="18" rx="2" /><line x1="16" y1="2" x2="16" y2="6" /><line x1="8" y1="2" x2="8" y2="6" /><line x1="3" y1="10" x2="21" y2="10" /></>, { wide: true, noSearch: true })}
                 </div>
               </section>
             </div>
 
-            <div className="supfm-ft">
-              {/* Clears the draft; the list follows only on Apply. */}
-              <button type="button" className="supfm-clear" onClick={() => { setCatSel([]); setCompSel([]); }} disabled={!draftCount}>
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><polyline points="3 3 3 8 8 8" /></svg>
-                Clear All
+            <div className="prd-filter-footer">
+              <button type="button" className="prd-fbtn ghost" onClick={clearDraft} disabled={!draftCount || applying}>
+                {fxSvg(<><path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5" /></>, 14)}
+                Reset
               </button>
-              <span className="supfm-res"><b>{shownN ?? '…'}</b> of {grand} suppliers match</span>
-              <span className="supfm-sp" />
-              <button type="button" className="supfm-cancel" onClick={cancel} disabled={applying}>Cancel</button>
-              {/* Nothing to apply until the ticks differ from what the list already uses (CS-2324):
-                  disabled with no selection, and after a change that was put back. */}
-              <button type="button" className="supfm-apply" onClick={() => { void apply(); }} disabled={applying || same} aria-busy={applying || undefined}
-                title={same && !applying ? 'Select a category or compliance status to filter by' : undefined}>
-                {applying
-                  ? <><span className="supfm-spin" aria-hidden />Applying…</>
-                  : <><IcoTick />Apply Filters{draftCount > 0 ? ` (${draftCount})` : ''}</>}
+              <button type="button" className="prd-fbtn primary" onClick={showResults} disabled={applying} aria-busy={applying || undefined}>
+                {fxSvg(<polyline points="20 6 9 17 4 12" />, 14)}
+                {applying ? 'Applying…' : <>Show Results <span className="prd-fbtn-cnt">({shownN ?? '…'})</span></>}
               </button>
             </div>
-          </div>
-        </div>,
-        document.body,
-      )}
+          </aside>
+        </>
+      ), document.body)}
     </div>
   );
 }
@@ -455,9 +578,45 @@ const SUPPLIER_KINDS: { key: SupplierKind; label: string }[] = [
   { key: 'services', label: 'Service Suppliers' },
 ] as const;
 
+/** The Domestic / International scope tabs (Figma slTabsHtml: home / globe glyphs). */
+const SCOPE_TABS: { key: 'domestic' | 'international'; label: string; icon: ReactNode }[] = [
+  { key: 'domestic', label: 'Domestic Supplier', icon: <><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /><polyline points="9 22 9 12 15 12 15 22" /></> },
+  { key: 'international', label: 'International Supplier', icon: <><circle cx="12" cy="12" r="9.5" /><line x1="2.5" y1="12" x2="21.5" y2="12" /><path d="M12 2.5a14.5 14.5 0 0 1 0 19M12 2.5a14.5 14.5 0 0 0 0 19" /></> },
+];
+
+/** List columns, in the Figma's order (supplierListView), with the Figma's column widths
+    (measured from the design at full width). The supplier type sits under the name. */
+const SUPPLIER_COLUMNS = [
+  { label: 'Sr. No',                     width: '3.6%' },
+  { label: 'Supplier Code',              width: '5.6%' },
+  { label: 'Supplier',                   width: '16.3%' },
+  { label: 'Supplier Segment',           width: '11.8%' },
+  { label: 'Supplier Category',          width: '11.7%' },
+  { label: 'Compliant Status',           width: '7%' },
+  { label: 'Location',                   width: '8%' },
+  { label: 'Contact Person',             width: '10.9%' },
+  { label: 'Mapped Products / Services', width: '5.8%' },
+  { label: 'Action',                     width: '19.3%' },
+] as const;
 
 /** "State, Country" for the supplier cell (either may be missing). */
 const place = (v: Vendor) => [v.state !== '—' ? v.state : '', v.country ?? ''].filter(Boolean).join(', ');
+
+/** What the Evidence Vault modal needs to know about a list row. */
+const vaultTargetOf = (v: Vendor): SupplierVaultTarget => ({
+  id: v.code,
+  db_id: v.id,
+  company: v.companyName,
+  risk: v.risk,
+  segment: v.segment,
+  segments: v.segments,
+  segmentItems: v.segmentItems,
+  country: v.country,
+  type: v.type,
+  contact: v.contactName,
+  contactCity: v.city,
+  email: real(v.email) || undefined,
+});
 
 export default function Vendors() {
   const { user } = useAuth();
@@ -495,6 +654,8 @@ export default function Vendors() {
   const [kindTab, setKindTab] = useState<SupplierKind>('all');
   const [kindCounts, setKindCounts] = useState<Record<SupplierKind, number> | null>(null);
   const [addOpen, setAddOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
+  const closeImport = useCallback(() => setImportOpen(false), []);
   /* Domestic / International is asked BEFORE the form opens, because the
      answer changes what the form may OFFER — Country, and the GST block that
      hangs off it — rather than being one more field inside it. Null while the
@@ -565,13 +726,17 @@ export default function Vendors() {
   }, []);
   const [vaultTarget, setVaultTarget] = useState<SupplierVaultTarget | null>(null);
   const [contactsTarget, setContactsTarget] = useState<Vendor | null>(null);
-  /* When set, the read-only Mapped Products popup lists this supplier's product
-     mappings — opened from the Mapped Products count badge. */
+  /* The supplier open in the Supplier View drawer (eye icon). */
+  const [viewTarget, setViewTarget] = useState<Vendor | null>(null);
+  /* When set, the Mapped Products popup lists (and maps) this supplier's products. */
   const [mappedTarget, setMappedTarget] = useState<Vendor | null>(null);
   /* A service-provider supplier's Mapped Services popup, and how many services each supplier
      is mapped to. The vendor list has no service count, so it comes from ONE call: every
      service with its active suppliers' names, counted per supplier name. */
   const [servicesTarget, setServicesTarget] = useState<Vendor | null>(null);
+  /* The mapped count and the Map action open the same popup (Figma slMapOpen):
+     services for a service-provider supplier, products for every other type. */
+  const openMapped = (v: Vendor) => (isServiceType(v.type) ? setServicesTarget(v) : setMappedTarget(v));
   const [serviceCounts, setServiceCounts] = useState<Map<string, number>>(new Map());
   const loadServiceCounts = useCallback(() => {
     api.get<{ data?: { supplier_names?: string[] }[] }>('/p2p/services', { params: { per_page: 200 } })
@@ -640,20 +805,9 @@ export default function Vendors() {
   const [total, setTotal] = useState(0);
   const reqRef = useRef(0);
   const [debouncedSearch, setDebouncedSearch] = useState('');
-  const [rpp, setRpp] = useState<number>(() => {
-    try {
-      const n = Number(localStorage.getItem(PER_PAGE_KEY));
-      return Number.isFinite(n) && n >= 10 && n <= 200 ? n : 10;
-    } catch {
-      return 10;
-    }
-  });
-  /* True until the user picks a size this visit. */
-  const autoFitRef = useRef(true);
-  const rppRef = useRef(rpp);
-  rppRef.current = rpp;
-  const pageRef = useRef(page);
-  pageRef.current = page;
+  /* Rows per page, as on the Product list: 10 by default and the panel is as tall as its rows
+     (pager right under the last row, the page scrolls) - no fitting to the screen height. */
+  const [rpp, setRpp] = useState(10);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   /* While the page (or the table) scrolls, rows sliding under a still mouse must not fire their
@@ -709,8 +863,8 @@ export default function Vendors() {
       opportunityCount: Number(row.opportunity_count ?? 0) || 0,
       segment:     row.segment?.name ? segmentLabel(row.segment.name, row.segment.regulatory_status) : undefined,
       segmentItems: (() => {
-        const arr = (row.segments ?? []).filter(s => s.name).map(s => ({ id: s.id, name: String(s.name), reg: s.regulatory_status }));
-        return arr.length ? arr : (row.segment?.name ? [{ id: row.segment.id, name: row.segment.name, reg: row.segment.regulatory_status }] : []);
+        const arr = (row.segments ?? []).filter(s => s.name).map(s => ({ id: s.id, name: String(s.name), code: s.code, reg: s.regulatory_status }));
+        return arr.length ? arr : (row.segment?.name ? [{ id: row.segment.id, name: row.segment.name, code: row.segment.code, reg: row.segment.regulatory_status }] : []);
       })(),
       segments:    (() => {
         const arr = (row.segments ?? []).filter(s => s.name).map(s => segmentLabel(s.name, s.regulatory_status));
@@ -800,14 +954,8 @@ export default function Vendors() {
   useEffect(() => { void refresh(); }, [refresh]);
   useEffect(() => { setPage(1); }, [tab, debouncedSearch, scopeTab, kindTab, catParam, compParam]);
 
-  /* Last measured list height (scroller + pager), so the shimmer shown during a
-     swap occupies exactly the same space as the rows it stands in for. */
-  const [shimH, setShimH] = useState<number | null>(null);
-  /* The table area's real height (rows + pager) from the last rendered list.
-     shimH covers only the rows' scroller, so a swap shimmer held to it dropped
-     the 57px pager band: the card shrank and grew back on every tab switch and
-     the page jumped. Read when a swap starts, while the old list (with the
-     fit logic's final heights) is still on screen. */
+  /* The table area's real height (rows + pager) from the last rendered list, read when a swap
+     starts, so the swap shimmer holds the same height and the page does not jump. */
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const wrapHRef = useRef<number | null>(null);
   useEffect(() => {
@@ -816,86 +964,6 @@ export default function Vendors() {
     setSwapping(true);
   }, [scopeTab, kindTab, catParam, compParam, debouncedSearch, page, tab, rpp]);
 
-  /* Layout effect: the scroller is a fresh element after every swap, and its
-     fixed height has to be set before the browser paints it - set after paint,
-     the full-height list showed for a frame and the page scrollbar flashed. */
-  useLayoutEffect(() => {
-    const recompute = () => {
-      const el = scrollRef.current;
-      if (!el) return;
-
-      if (window.innerWidth <= 820) { el.style.minHeight = ''; el.style.height = ''; el.style.maxHeight = ''; return; }
-
-      const top = el.getBoundingClientRect().top;
-      /* Measured, not assumed: the rows are the Customer list's (.smc-table-wrap)
-         now, shorter than the old 54px. Fallbacks cover the shimmer pass. */
-      const THEAD = (el.querySelector('thead') as HTMLElement | null)?.offsetHeight || 40;
-      const ROW = (el.querySelector('tbody tr') as HTMLElement | null)?.offsetHeight || 41;
-      const PAGER = 56;
-      const footerEl = document.querySelector('footer.footer') as HTMLElement | null;
-      const footerH = footerEl?.offsetHeight ?? 0;
-      const bottomReserve = footerH > 0 ? footerH + 8 : 15;
-
-      const scrollbarH = Math.min(20, Math.max(0, el.offsetHeight - el.clientHeight));
-
-      // -2: the card's borders round up, which left the page 2px of scroll (and a scrollbar).
-      const cardH = Math.max(240, window.innerHeight - top - bottomReserve - 2);
-      const avail = cardH - THEAD - PAGER - scrollbarH;
-      const fit = Math.max(10, Math.floor(avail / ROW));
-      if (autoFitRef.current && fit !== rppRef.current) {
-        const firstRow = (pageRef.current - 1) * rppRef.current;
-        setRpp(fit);
-        setPage(Math.floor(firstRow / fit) + 1);
-        try { localStorage.setItem(PER_PAGE_KEY, String(fit)); } catch { /* private mode */ }
-      }
-
-      // cardH covers the whole card; the pager is now its sibling, so the
-      // scroller gets what is left after that band. FIXED to that height (not only a minimum):
-      // rows that do not fit scroll inside the table, so the page itself never scrolls.
-      const h = `${cardH - PAGER}px`;
-      // Remembered for the shimmer pass, which has no scroller to size.
-      setShimH(prev => (prev === cardH ? prev : cardH));
-      if (el.style.minHeight !== h) el.style.minHeight = h;
-      if (el.style.height !== h) el.style.height = h;
-      // A max as well: the scroller is a flex item that would otherwise grow to its rows' height.
-      if (el.style.maxHeight !== h) el.style.maxHeight = h;
-    };
-    recompute();
-    const raf = requestAnimationFrame(recompute);
-    // The "What We Are Doing Here" strip collapses over .3s (max-height
-    // transition). Measuring now reads the pre-collapse top and sizes the card
-    // too short, leaving a gap above the footer — re-measure once it settles.
-    const stripSettle = setTimeout(recompute, 340);
-    let settleTimer: ReturnType<typeof setTimeout> | null = null;
-    const recomputeDebounced = () => { if (settleTimer) clearTimeout(settleTimer); settleTimer = setTimeout(recompute, 140); };
-    window.addEventListener('resize', recomputeDebounced);
-    /* The fixed height is measured from where the table STARTS. Anything above it that settles
-       later — the top menu folding items into "More", the "What We Are Doing Here" banner, the
-       toolbar, fonts — moves that start without a window resize, and a height measured before the
-       move left an empty band under the card (or pushed it past the footer). Watch every block
-       above the table (the earlier siblings of each ancestor) and re-measure when one resizes. */
-    /* Re-measured at once, not through the 140ms debounce: a ResizeObserver callback runs after
-       layout but BEFORE paint, so measuring here fixes the height before the wrong one is ever
-       shown. Debounced, the page painted the empty band first and only snapped right a moment
-       later. Only the blocks ABOVE the table are watched, so the table's own new height can't
-       re-trigger this. */
-    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => recompute()) : null;
-    if (ro && scrollRef.current) {
-      for (let n: Element | null = scrollRef.current; n && n !== document.body; n = n.parentElement) {
-        // border-box: a block can change height through padding / borders, not only content.
-        for (let s = n.previousElementSibling; s; s = s.previousElementSibling) ro.observe(s, { box: 'border-box' });
-      }
-    }
-    void document.fonts?.ready.then(recompute);
-    return () => {
-      if (settleTimer) clearTimeout(settleTimer);
-      clearTimeout(stripSettle);
-      window.removeEventListener('resize', recomputeDebounced);
-      cancelAnimationFrame(raf);
-      ro?.disconnect();
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tab, search, loading, swapping, brefOpen, rpp, vendors.length > 0]);
 useEffect(() => {
   if (!allowed) return;
 
@@ -1009,6 +1077,11 @@ useEffect(() => {
               </div>
             </div>
             <div className="cstrip__right">
+              <button type="button" className="cstrip__action-btn" onClick={() => setImportOpen(true)}>
+                <span className="cstrip__action-btn-sheen" />
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="17 8 12 3 7 8" /><line x1="12" y1="3" x2="12" y2="15" /></svg>
+                Import Bulk Suppliers
+              </button>
               <button type="button" className="cstrip__action-btn" onPointerEnter={warmVendorWizard} onFocus={warmVendorWizard} onClick={() => { setEditingId(null); setEditingStep(null); setAddScope(null); setScopeGateOpen(true); }}>
                 <span className="cstrip__action-btn-sheen" />
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
@@ -1077,25 +1150,25 @@ useEffect(() => {
           {/* .sup-fig stays the ancestor: the category / compliance pills and
               the Refine panel are styled under it. */}
           <div className="sup-fig">
-          <div className="smc-table-card dt-root hr-dt" data-accent="teal">
-            <div className="smc-toolbar">
-              {/* Domestic / International: the design's main tabs (icon tile, label, count). */}
-              <div className="sup-tabs" role="tablist">
-                <button type="button" role="tab" aria-selected={scopeTab === 'domestic'} className={`sup-tab${scopeTab === 'domestic' ? ' is-on' : ''}`} onClick={() => switchScope('domestic')}>
-                  <span className="sup-tab__ico"><i className="ri-home-4-line" /></span>Domestic Supplier
-                  <span className="sup-tab__c">{facets?.scope?.domestic ?? 0}</span>
-                </button>
-                <button type="button" role="tab" aria-selected={scopeTab === 'international'} className={`sup-tab${scopeTab === 'international' ? ' is-on' : ''}`} onClick={() => switchScope('international')}>
-                  <span className="sup-tab__ico"><i className="ri-global-line" /></span>International Supplier
-                  <span className="sup-tab__c">{facets?.scope?.international ?? 0}</span>
-                </button>
+          {/* Panel, toolbar, table and pager = the Product list's (product-list.css). */}
+          <div className="prd-panel">
+            {/* Toolbar: scope tabs | Filters | search. */}
+            <div className="prd-toolbar">
+              <div className="prd-scope-tabs" role="tablist">
+                {SCOPE_TABS.map(t => (
+                  <button key={t.key} type="button" role="tab" aria-selected={scopeTab === t.key} className={`prd-scope-tab${scopeTab === t.key ? ' is-on' : ''}`} onClick={() => switchScope(t.key)}>
+                    <span className="prd-scope-tab__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">{t.icon}</svg></span>
+                    <span className="prd-scope-tab__lbl">{t.label}</span>
+                    <span className="prd-scope-cnt">{facets?.scope?.[t.key] ?? 0}</span>
+                  </button>
+                ))}
               </div>
-              {/* Filter, then search, on the right — the design's order. */}
-              <div className="sup-tools">
+              <div className="prd-toolbar-find">
               <RefineSuppliers
                 open={filterOpen}
                 onOpenChange={setFilterOpen}
                 facets={facets}
+                kindTab={kindTab}
                 shown={total}
                 active={activeFilters}
                 applied={appliedFilters}
@@ -1110,12 +1183,12 @@ useEffect(() => {
                 countFor={countSuppliersFor}
                 scopeLabel={isIntlScope ? 'International Suppliers' : 'Domestic Suppliers'}
               />
-              <div className="dt-search">
-                <i className="ri-search-line dt-search-icon" />
+              <div className="prd-search">
+                <svg className="prd-search-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" /></svg>
                 <input
-                  type="search"
+                  type="text"
                   name="supplier-list-search"
-                  autoComplete="new-password"
+                  autoComplete="off"
                   data-lpignore="true"
                   data-form-type="other"
                   placeholder="Search by supplier code, name, type, state, country, contact, phone or email…"
@@ -1123,9 +1196,11 @@ useEffect(() => {
                   onChange={(e) => setSearch(e.target.value)}
                 />
                 {search && (
-                  <button type="button" className="dt-search-clear" aria-label="Clear search" onClick={() => setSearch('')}>
-                    <i className="ri-close-line" />
-                  </button>
+                  <Tooltip label="Clear search">
+                    <button type="button" className="prd-search-clear" aria-label="Clear search" onClick={() => setSearch('')}>
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
+                    </button>
+                  </Tooltip>
                 )}
               </div>
               </div>
@@ -1143,194 +1218,137 @@ useEffect(() => {
                 );
               })}
             </div>
-            <div className="smc-table-wrap sup-table-wrap" ref={wrapRef}>
+            <div className="sup-table-wrap" ref={wrapRef}>
             {loading || swapping ? (
               /* Held to the list's own height while a tab / filter / page swaps.
                  Unbounded, the shimmer grew ~400px past the window, the page
                  scrollbar flashed in, and the Filter button and search box
                  jumped 10px sideways on every tab switch. */
-              /* key: a fresh element. Without it React reused the scroller's DOM
-                 node, which still carried the fit logic's inline max-height
-                 (rows only), and that clipped the shimmer 57px short. */
-              <div key="swap-shimmer" style={(wrapHRef.current ?? shimH) ? { height: wrapHRef.current ?? shimH ?? undefined, overflow: 'hidden' } : undefined}>
+              <div key="swap-shimmer" style={wrapHRef.current ? { height: wrapHRef.current, overflow: 'hidden' } : undefined}>
                 <ShimmerTable rows={Math.min(rpp, 12)} cols={11} />
               </div>
             ) : (
               <>
-                <div className={`table-responsive${refetching ? ' is-refetching' : ''}`} ref={scrollRef}>
-                  <table className="table align-middle table-nowrap mb-0 dt-table">
-                    <thead className="table-light">
-                      <tr>
-                        <th style={{ textAlign: 'center' }}>Sr. No</th>
-                        <th style={{ textAlign: 'center' }}>Supplier Code</th>
-                        <th>Supplier</th>
-                        <th style={{ textAlign: 'center' }}>Supplier Type</th>
-                        <th>Segment</th>
-                        <th>Location</th>
-                        <th>Contact Person</th>
-                        <th style={{ textAlign: 'center' }}>Supplier Category</th>
-                        <th style={{ textAlign: 'center' }}>Compliant Status</th>
-                        <th style={{ textAlign: 'center' }}>Mapped Products / Services</th>
-                        <th style={{ textAlign: 'center' }}>Action</th>
-                      </tr>
+                <div className={`prd-tbl-wrap${refetching ? ' is-refetching' : ''}`} ref={scrollRef}>
+                  <table className="prd-tbl sup-tbl">
+                    <colgroup>{SUPPLIER_COLUMNS.map(c => <col key={c.label} style={{ width: c.width }} />)}</colgroup>
+                    <thead>
+                      <tr>{SUPPLIER_COLUMNS.map(c => <th key={c.label}>{c.label}</th>)}</tr>
                     </thead>
                     <tbody>
                       {pageRows.map((v, i) => {
-                        const kind = typeKind(v.type);
+                        const tone = typeTone(v.type);
                         const flag = supplierCategory(v.category);
                         const compliance = complianceTone(v.compliance);
+                        const seg = v.segmentItems?.[0];
+                        const moreSegs = (v.segmentItems?.length ?? 0) - 1;
+                        const hasState = real(v.state) !== '';
                         return (
-                          <tr key={v.id}>
-                            <td style={{ textAlign: 'center' }}><span className="dt-serial">{start + i + 1}</span></td>
-                            <td style={{ textAlign: 'center' }}>
-                              <span className="sup-code">
-                                <span className="dt-id-chip">{v.code}</span>
-                                {v.createdOn && <span className="sup-sub">{v.createdOn}</span>}
+                          <tr key={v.id} className="prd-tr">
+                            <td><span className="prd-sr">{start + i + 1}</span></td>
+                            <td>
+                              <span className="sup-id">
+                                <span className="sup-id__pill">{v.code}</span>
+                                {v.createdOn && <span className="sup-id__date">{v.createdOn}</span>}
                               </span>
                             </td>
                             <td>
-                              {/* Icon tile, name, location. Type and contact count have their own columns. */}
-                              <span className="sup-cell">
-                                <span className="sup-cell__ico" aria-hidden><i className="ri-building-2-line" /></span>
-                                <span className="sup-cell__txt">
-                                  <ClipCell value={v.companyName} className="smc-company sup-name" />
-                                  {place(v) && <span className="sup-sub sup-sub--loc"><i className="ri-map-pin-line" aria-hidden />{place(v)}</span>}
-                                </span>
-                              </span>
-                            </td>
-                            <td style={{ textAlign: 'center' }}>
-                              {v.type && v.type !== 'Pending'
-                                ? <span className={`smc-type-pill sup-type sup-type--${kind}`}>{v.type}</span>
-                                : <span className="text-muted">—</span>}
+                              {/* Figma name cell: icon tile, then name / supplier type / location. */}
+                              <div className="sup-name">
+                                <span className="sup-name__ico">{IcoBuilding}</span>
+                                <div className="sup-name__t">
+                                  <ClipCell value={v.companyName} className="sup-name__b" />
+                                  {v.type && v.type !== 'Pending' && <span className={`sup-type sup-type--${tone}`}><i />{v.type}</span>}
+                                  {place(v) && <span className="sup-name__loc">{IcoPin}{place(v)}</span>}
+                                </div>
+                              </div>
                             </td>
                             <td>
-                              {v.segmentItems && v.segmentItems.length > 0 ? (
-                                <span className="d-inline-flex align-items-center" style={{ gap: 4, maxWidth: '100%', minWidth: 0 }}>
-                                  {/* The name tooltip hangs on the NAME only, never the
-                                      whole chip: the Reg badge inside carries its own
-                                      tooltip, and moving onto it never left the chip, so
-                                      both stayed up at once (QA #50). */}
-                                  <span className="smc-seg smc-seg--withbadge">
-                                    <SegNameCell name={v.segmentItems[0].name} />
-                                    <SegmentBadge status={v.segmentItems[0].reg} style={{ marginLeft: 0, flexShrink: 0 }} />
-                                  </span>
-                                  {v.segmentItems.length > 1 && (
-                                    <Tooltip label={`View ${v.segmentItems.length - 1} more`}>
+                              {/* The Product list's segment cell: name chip, code, regulatory badge. */}
+                              {seg ? (
+                                <div className="prd-lseg">
+                                  <span className="prd-lseg-b" title={seg.name}>{seg.name}</span>
+                                  {seg.code && <b className="prd-lseg-id">{seg.code}</b>}
+                                  {seg.reg && <span className={`prd-lreg ${isHighReg(seg.reg) ? 'is-hi' : 'is-lo'}`}><i />{isHighReg(seg.reg) ? 'High' : 'Low'} Regulatory</span>}
+                                  {moreSegs > 0 && (
+                                    <Tooltip label={`View all ${moreSegs + 1} supplier segments`}>
                                       <button
                                         type="button"
-                                        className="smc-seg-more"
+                                        className="sup-more"
                                         onClick={(e) => {
                                           const r = e.currentTarget.getBoundingClientRect();
                                           setSegPop({ segments: v.segmentItems ?? [], x: r.left, y: r.bottom + 6, top: r.top });
                                         }}
-                                      >+{v.segmentItems.length - 1}</button>
+                                      >+{moreSegs} more</button>
                                     </Tooltip>
                                   )}
-                                </span>
-                              ) : <span className="text-muted">—</span>}
+                                </div>
+                              ) : <span className="sup-dash">—</span>}
                             </td>
                             <td>
-                              <span className="sup-loc">
-                                <span><b className="sup-strong">{v.state !== '—' ? v.state : (v.country ?? '—')}</b>{v.state !== '—' && v.country && <span className="sup-sub">, {v.country}</span>}</span>
-                                {!isIntlScope && v.stateCode && <span className="sup-sub">GST <b className="smc-mono sup-strong">{v.stateCode}</b></span>}
-                              </span>
-                            </td>
-                            <td>
-                              <span className="sup-ct">
-                                <span className="d-inline-flex align-items-center" style={{ gap: 4, maxWidth: '100%', minWidth: 0 }}>
-                                  <ClipCell value={v.contactName} className="smc-contact sup-strong" />
-                                  {v.contacts.length > 1 && (
-                                    <Tooltip label={`View all ${v.contacts.length} contacts`}>
-                                      <button type="button" className="smc-seg-more" onClick={() => setContactsTarget(v)}>
-                                        +{v.contacts.length - 1}
-                                      </button>
-                                    </Tooltip>
-                                  )}
-                                </span>
-                                {v.phone && v.phone !== '—' && <span className="sup-sub"><i className="ri-phone-line" aria-hidden /><span className="smc-mono">{v.phone}</span></span>}
-                                {v.email && v.email !== '—' && <span className="sup-sub"><i className="ri-mail-line" aria-hidden /><ClipCell value={v.email} className="smc-email" /></span>}
-                              </span>
-                            </td>
-                            <td style={{ textAlign: 'center' }}>
                               {flag
-                                ? (
-                                  <span className={`sl-cat ${flag.cls}`}>
-                                    <CatIconSvg kind={flag.icon} />
-                                    {flag.label}
-                                  </span>
-                                )
-                                : <Tooltip label="No category set on this supplier yet"><span className="text-muted">—</span></Tooltip>}
+                                ? <CategoryChip category={v.category} />
+                                : <Tooltip label="No category set on this supplier yet"><span className="sup-dash">—</span></Tooltip>}
                             </td>
-                            <td style={{ textAlign: 'center' }}>
+                            <td>
                               {compliance
-                                ? (
-                                  <span className={`sl-compliant ${compliance.cls}`}>
-                                    <span className="sl-compliant__dot" aria-hidden />
-                                    {compliance.label}
-                                  </span>
-                                )
-                                : <Tooltip label="No compliance behaviour set on this supplier yet"><span className="text-muted">—</span></Tooltip>}
+                                ? <span className={`sup-status ${compliance.cls}`}><i />{compliance.label}</span>
+                                : <Tooltip label="No compliance behaviour set on this supplier yet"><span className="sup-dash">—</span></Tooltip>}
                             </td>
-                            <td style={{ textAlign: 'center' }}>
+                            <td>
+                              <div className="sup-loc">
+                                <span className="sup-loc__city">
+                                  <b>{hasState ? v.state : (v.country || '—')}</b>{hasState && v.country && <>, {v.country}</>}
+                                </span>
+                                {v.stateCode && !isIntlScope
+                                  ? <span className="sup-loc__gst">GST {v.stateCode}</span>
+                                  : <span className="sup-nomap">{isIntlScope ? 'GST not applicable' : 'No GST state code'}</span>}
+                              </div>
+                            </td>
+                            <td>
+                              {real(v.contactName) ? (
+                                <div className="sup-contact">
+                                  <b>
+                                    <ClipCell value={v.contactName} />
+                                    {v.contacts.length > 1 && (
+                                      <Tooltip label={`View all ${v.contacts.length} contacts`}>
+                                        <button type="button" className="sup-contact__more" onClick={() => setContactsTarget(v)}>+{v.contacts.length - 1}</button>
+                                      </Tooltip>
+                                    )}
+                                  </b>
+                                  {real(v.phone) && <span>{IcoPhone}{v.phone}</span>}
+                                  {real(v.email) && <span>{IcoMail}<a href={`mailto:${v.email}`} title={v.email}>{v.email}</a></span>}
+                                </div>
+                              ) : <span className="sup-dash">—</span>}
+                            </td>
+                            <td>
                               {/* A service-provider supplier counts and opens its SERVICES; every
                                   other type keeps its products. */}
-                              {isServiceType(v.type) ? (() => {
-                                const n = serviceCounts.get(v.companyName.trim().toLowerCase()) ?? 0;
-                                return n > 0 ? (
-                                  <Tooltip label="View mapped services">
-                                    <button type="button" className="sl-prodcount" onClick={() => setServicesTarget(v)}>{n}</button>
-                                  </Tooltip>
-                                ) : (
-                                  <Tooltip label="No services mapped to this supplier yet">
-                                    <span className="sl-prodcount sl-prodcount--zero">0</span>
+                              {(() => {
+                                const svc = isServiceType(v.type);
+                                const n = svc ? (serviceCounts.get(v.companyName.trim().toLowerCase()) ?? 0) : v.mappedProducts;
+                                const what = svc ? 'services' : 'products';
+                                /* Zero opens the same popup too: its empty state offers Map Product / Map Service. */
+                                return (
+                                  <Tooltip label={n > 0 ? `View mapped ${what}` : `No ${what} mapped yet — click to map`}>
+                                    <button type="button" className={`prd-lcnt${n > 0 ? '' : ' is-zero'}`} onClick={() => openMapped(v)}>{n}</button>
                                   </Tooltip>
                                 );
-                              })() : v.mappedProducts > 0 ? (
-                                <Tooltip label="View mapped products">
-                                  <button type="button" className="sl-prodcount" onClick={() => setMappedTarget(v)}>
-                                    {v.mappedProducts}
-                                  </button>
-                                </Tooltip>
-                              ) : (
-                                <Tooltip label="No products mapped to this supplier yet">
-                                  <span className="sl-prodcount sl-prodcount--zero">0</span>
-                                </Tooltip>
-                              )}
+                              })()}
                             </td>
-                            <td style={{ textAlign: 'center' }}>
-                              {/* The Supplier list's own action pair (kept as it was):
-                                  the edit square and the "Evidence Vault" button. */}
-                              <div className="sl-actions">
+                            <td>
+                              {/* Figma action set: Edit | Map | View (the Product list's .prd-lact) + Evidence Vault. */}
+                              <div className="prd-lacts">
                                 <Tooltip label="Edit Supplier">
-                                <button
-                                  type="button"
-                                  className="sl-act-btn sl-act-btn--edit"
-                                  onClick={() => { setEditingId(v.id); setEditingStep(null); setAddOpen(true); }}
-                                >
-                                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20h9" /><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z" /></svg>
-                                </button>
+                                  <button type="button" className="prd-lact prd-lact--edit" aria-label={`Edit ${v.code}`} onClick={() => { setEditingId(v.id); setEditingStep(null); setAddOpen(true); }}>{IcoEdit}</button>
                                 </Tooltip>
-                                <button
-                                  type="button"
-                                  className="sl-evault-btn"
-                                  onClick={() => setVaultTarget({
-                                    id: v.code,
-                                    db_id: v.id,
-                                    company: v.companyName,
-                                    risk: v.risk,
-                                    segment: v.segment,
-                                    segments: v.segments,
-                                    segmentItems: v.segmentItems,
-                                    country: v.country,
-                                    type: v.type,
-                                    contact: v.contactName,
-                                    contactCity: v.city,
-                                    email: v.email && v.email !== '—' ? v.email : undefined,
-                                  })}
-                                >
-                                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 2l8 4v6c0 5-3.5 8-8 10-4.5-2-8-5-8-10V6z" /></svg>
-                                  <span>Evidence Vault</span>
-                                </button>
+                                <Tooltip label="Map Product / Service">
+                                  <button type="button" className="prd-lact" aria-label={`Map products or services to ${v.code}`} onClick={() => openMapped(v)}>{IcoTag}</button>
+                                </Tooltip>
+                                <Tooltip label="View Supplier Details">
+                                  <button type="button" className="prd-lact" aria-label={`View ${v.code}`} onClick={() => setViewTarget(v)}>{IcoEye}</button>
+                                </Tooltip>
+                                <button type="button" className="sup-vault" onClick={() => setVaultTarget(vaultTargetOf(v))}>{IcoShield}Evidence Vault</button>
                               </div>
                             </td>
                           </tr>
@@ -1340,7 +1358,7 @@ useEffect(() => {
                   </table>
                   {pageRows.length === 0 && <div className="smc-empty py-4">No suppliers found</div>}
                 </div>
-                <WorklistPager className={`tc-wl-pag${refetching ? ' is-refetching' : ''}`} total={total} page={curPage} pageSize={rpp} onPage={setPage} onPageSize={(n) => { autoFitRef.current = false; setRpp(n); setPage(1); }} pageSizeOptions={[10, 25, 50]} />
+                <WorklistPager className={`tc-wl-pag prd-wl-pag${refetching ? ' is-refetching' : ''}`} total={total} page={curPage} pageSize={rpp} onPage={setPage} onPageSize={(n) => { setRpp(n); setPage(1); }} pageSizeOptions={[10, 25, 50]} />
               </>
             )}
             </div>
@@ -1354,9 +1372,17 @@ useEffect(() => {
       {scopeGateOpen && (
         <Suspense fallback={null}>
         <SupplierScopeGate
+          detailed
+          noOutsideClose
           onClose={() => setScopeGateOpen(false)}
           onChoose={scope => { setAddScope(scope); setScopeGateOpen(false); setAddOpen(true); }}
         />
+        </Suspense>
+      )}
+
+      {importOpen && (
+        <Suspense fallback={null}>
+          <ImportBulkSuppliers initialScope={scopeTab} onClose={closeImport} />
         </Suspense>
       )}
 
@@ -1476,7 +1502,12 @@ useEffect(() => {
           />
         </Suspense>
       )}
-
+      {viewTarget && (
+        <Suspense fallback={null}>
+          <SupplierViewModal supplier={viewTarget} onClose={() => setViewTarget(null)} onOpenVault={() => setVaultTarget(vaultTargetOf(viewTarget))}
+            onChanged={() => { void refresh({ silent: true }); loadServiceCounts(); }} />
+        </Suspense>
+      )}
     </>
   );
 }

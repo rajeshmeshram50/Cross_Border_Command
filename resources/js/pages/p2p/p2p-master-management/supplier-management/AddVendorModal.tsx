@@ -11,9 +11,7 @@ import Tooltip from '../../../../components/ui/Tooltip';
 import SearchClear from '../../../../components/ui/SearchClear';
 import WorklistPager from '../../../../components/ui/WorklistPager';
 import { Shimmer, ShimmerForm, ShimmerTable } from '../../../../components/ui/Shimmer';
-import { MasterMultiSelect } from '../../../master/masterFormKit';
 import { useRuledSegments, type SegDocType } from '../../../../hooks/useRuledSegments';
-import AuthorityBadges from '../../../clm/compliance/AuthorityBadges';
 import AttachPicker from '../../procurement-management/sourcing-tracker/AttachPicker';
 import type { SegmentForm } from '../../../clm/compliance/ClmSegmentPage';
 import { MasterDatePicker } from '../../../../components/ui/MasterDatePicker';
@@ -30,6 +28,13 @@ import {
   bustVendorMasterBundle,
 } from './vendorBundleCache';
 import './add-vendor-modal.css';
+/* Map Product / Map Service popups reuse the Product module's "Map Product Suppliers" popup
+   (.apm-sup-*): the same Figma design. supplier-map.css holds only what Supplier does differently. */
+import '../product-management/product-form.css';
+import '../product-management/product-list.css';   // .prd-tbl / .prd-lp / .prd-lseg / .prd-lact - the Map Products table
+import './supplier-map.css';
+import './supplier-tabs.css';     // the underlined tab strip shared with the Supplier list
+import './supplier-wizard.css';   // the Add / Edit Supplier wizard frame: header, stage cards, footer
 import { serviceBucketOf, type ServiceBucket } from './serviceMapping';
 import { SVC_ICONS } from '../service-management/serviceIcons';
 import { lazyPage } from '../../../../utils/lazyPage';
@@ -71,40 +76,18 @@ function validateContactNumber(value: string, label = 'Contact No', isIndia = fa
 
 const digitsOnly = (raw: string, max = 15): string => (raw || '').replace(/\D/g, '').slice(0, max);
 
-function ContactNoInput(props: {
-  value: string;
-  onChange: (next: string) => void;
-  isIndia: boolean;
-  readOnly?: boolean;
-}) {
-  const { value, onChange, isIndia, readOnly } = props;
-  if (isIndia) {
-    return (
-      <div className="avm-phone-in">
-        <span className="avm-phone-cc">+91</span>
-        <input
-          className="avm-input avm-phone-field"
-          placeholder="9876543210"
-          inputMode="numeric"
-          pattern="\d*"
-          maxLength={10}
-          value={value}
-          readOnly={readOnly}
-          onChange={e => onChange(digitsOnly(e.target.value, 10))}
-        />
-      </div>
-    );
-  }
+/** Contact number (Figma: one plain box). Digits only - 10 for an Indian supplier, up to 15 otherwise. */
+function ContactNoInput(props: { value: string; onChange: (next: string) => void; isIndia: boolean }) {
+  const max = props.isIndia ? 10 : 15;
   return (
     <input
       className="avm-input"
+      type="tel"
       placeholder="Enter contact number"
       inputMode="numeric"
-      pattern="\d*"
-      maxLength={15}
-      value={value}
-      readOnly={readOnly}
-      onChange={e => onChange(digitsOnly(e.target.value))}
+      maxLength={max}
+      value={props.value}
+      onChange={e => props.onChange(digitsOnly(e.target.value, max))}
     />
   );
 }
@@ -260,6 +243,14 @@ export type ProductMappingRow = {
   gstPercentage: number;
   gstAmount: number;
   totalAmount: number;
+  /* Product details the Map Products table shows (Figma sfMapProdCard). Read from the
+     product-mappings API under the Product API's own field names; empty until it sends them. */
+  genericName?: string;
+  imageUrl?: string;
+  hazardous?: boolean | null;
+  hazardClass?: string;
+  uom?: string;
+  segmentCode?: string;
 };
 
 export type ProductMappingDraft = {
@@ -287,7 +278,17 @@ export type ProductMappingOpt = {
   value: string; label: string; code: string; name: string;
   hsn: string; segment: string; segmentId: number | null; segmentName?: string; segmentReg?: string | null;
   basePrice: string; gstPercentage: string;
+  /* Shown in the Map Product picker rows (Figma sfPmItem). */
+  genericName?: string; imageUrl?: string; active?: boolean;
 };
+
+/** The product-list (lite) fields the Map Product picker shows; both product fetches use this. */
+type ProductPickFields = { generic_name?: string | null; primary_image_url?: string | null; primary_image?: string | null; status?: string | null };
+const productPickExtras = (r: ProductPickFields) => ({
+  genericName: r.generic_name ?? '',
+  imageUrl: r.primary_image_url || resolveFileUrl(r.primary_image),
+  active: r.status == null ? undefined : String(r.status).toLowerCase() === 'active',
+});
 
 async function loadMappableProducts(): Promise<ProductMappingOpt[]> {
   type Row = {
@@ -296,7 +297,7 @@ async function loadMappableProducts(): Promise<ProductMappingOpt[]> {
     hsn?: { hsn_code?: string } | null;
     segment?: { id?: number; title?: string; regulatory_status?: string } | null;
     gst_percentage?: { percentage?: number | string } | null;
-  };
+  } & ProductPickFields;
   const res = await api.get<{ data?: Row[] } | Row[]>('/products?per_page=500&lite=1');
   const rows = Array.isArray(res.data) ? res.data : (res.data?.data ?? []);
   return rows
@@ -313,6 +314,7 @@ async function loadMappableProducts(): Promise<ProductMappingOpt[]> {
       segmentId: r.segment_id ?? r.segment?.id ?? null,
       basePrice:     r.base_price != null ? String(r.base_price) : '',
       gstPercentage: r.gst_percentage?.percentage != null ? String(r.gst_percentage.percentage) : '',
+      ...productPickExtras(r),
     }));
 }
 
@@ -374,6 +376,18 @@ const KYC_TAB_ICON: Record<KycTab, ReactNode> = {
   bank:    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><line x1="3" y1="22" x2="21" y2="22" /><line x1="6" y1="18" x2="6" y2="11" /><line x1="10" y1="18" x2="10" y2="11" /><line x1="14" y1="18" x2="14" y2="11" /><line x1="18" y1="18" x2="18" y2="11" /><polygon points="12 2 20 7 4 7" /></svg>,
   gst:     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 2l8 4v6c0 5-3.5 8-8 10-4.5-2-8-5-8-10V6z" /><path d="M9 12l2 2 4-4" /></svg>,
 };
+
+/* How long segment picking must pause before the segment document rules are fetched. */
+const SEG_DOCS_DEBOUNCE_MS = 350;
+
+/* Step 2 tabs, in order; GST Scrutiny shows only for a GST-registered supplier. */
+const KYC_TABS: { key: KycTab; label: string }[] = [
+  { key: 'company', label: 'Company Due Diligence' },
+  { key: 'owner', label: 'Owner KYC' },
+  { key: 'license', label: 'Trade Licence' },
+  { key: 'bank', label: 'Bank Details' },
+  { key: 'gst', label: 'GST Scrutiny' },
+];
 
 const KYC_TAB_TITLE: Record<string, string> = {
   company: 'Company Due Diligence',
@@ -526,11 +540,20 @@ export default function AddVendorModal(props: {
   const [companyName, setCompanyName] = useState('');
   const [legalName,   setLegalName]   = useState('');
   const [vendorType,  setVendorType]  = useState(() => (!props.vendorId && props.initialSupplierType) || '');
+  /* Supplier Type is multi-select in the Figma, but the API saves ONE type (vendor_type_id): the first pick is
+     vendorType (saved, drives mapping / documents / tabs); the others stay on screen until the API takes a list. */
+  const [extraVendorTypes, setExtraVendorTypes] = useState<string[]>([]);
   const [savedVendorType, setSavedVendorType] = useState('');
   const typeUnsaved = squashType(vendorType) !== squashType(savedVendorType);
   const isGoodsSupplier = squashType(savedVendorType) === squashType('Material/ Goods');
   const serviceBucket = serviceBucketOf(savedVendorType);
   const canMapAnything = isGoodsSupplier || serviceBucket !== null;
+  /* Header button label from the types picked right now (Figma sfSyncMapBtn): Material/ Goods maps
+     products, a service type maps services, both = "Product / Service"; FFD / none hides the button. */
+  const pickedTypes = vendorType ? [vendorType, ...extraVendorTypes] : extraVendorTypes;
+  const picksGoods = pickedTypes.some(t => squashType(t) === squashType('Material/ Goods'));
+  const picksService = pickedTypes.some(t => serviceBucketOf(t) !== null);
+  const mapLabel = picksGoods && picksService ? 'Product / Service' : picksGoods ? 'Product' : 'Service';
   const [website,     setWebsite]     = useState('');
   const [supplierCategory, setSupplierCategory] = useState('general');
   const [gstApplicable, setGstApplicable] = useState<'Yes' | 'No'>('No');
@@ -762,12 +785,9 @@ export default function AddVendorModal(props: {
   }, []);
   const [whatsappEnabled, setWhatsappEnabled] = useState(true);
   const [attachment, setAttachment] = useState<File | null>(null);
-  const [primarySaved, setPrimarySaved] = useState(false);
   type PrimarySnapshot = { name: string; designation: string; phone: string; email: string; whatsapp: boolean; attachmentName: string; attachmentHref: string };
   const [savedPrimary, setSavedPrimary] = useState<PrimarySnapshot | null>(null);
-  const [savingPrimary, setSavingPrimary] = useState(false);
   const [editingPrimary, setEditingPrimary] = useState(false);
-  const primaryCardRef = useRef<HTMLDivElement>(null);
   const [primaryAttachmentPath, setPrimaryAttachmentPath] = useState<string>('');
   const [primaryAttachmentUrl, setPrimaryAttachmentUrl] = useState<string>('');
 
@@ -873,20 +893,7 @@ export default function AddVendorModal(props: {
     return Math.max(0, Math.ceil(((recentReminds[reqId] ?? 0) - Date.now()) / 1000));
   };
 
-  type ProductOpt = {
-    value: string;             
-    label: string;             
-    code: string;
-    name: string;
-    hsn: string;
-    segment: string;
-    segmentId: number | null;
-    segmentName?: string;
-    segmentReg?: string | null;
-
-    basePrice: string;
-    gstPercentage: string;
-  };
+  type ProductOpt = ProductMappingOpt;
   const [productOpts,    setProductOpts]    = useState<ProductOpt[]>([]);
   const [productOptsLoaded, setProductOptsLoaded] = useState(false);
   const [, setGstPctOpts] = useState<Opt[]>([]);
@@ -1013,6 +1020,7 @@ export default function AddVendorModal(props: {
     })();
   }, []);
 
+  const segDocsCacheRef = useRef(new Map<string, Promise<unknown>>());
   const segmentDirtyRef = useRef(false);
   useEffect(() => {
     if (!segmentDirtyRef.current) {
@@ -1039,16 +1047,27 @@ export default function AddVendorModal(props: {
 
     let cancelled = false;
     setSegmentDocsLoading(true);
-    Promise.all([
+    /* Ticking segments one after another must not fire a request burst per click: wait until the
+       picking pauses, and reuse every segment's / library's answer already fetched (a failed one is
+       dropped from the cache so the next pass retries it). */
+    const cached = <T,>(key: string, load: () => Promise<T>): Promise<T> => {
+      const hit = segDocsCacheRef.current.get(key) as Promise<T> | undefined;
+      if (hit) return hit;
+      const p = load().catch(err => { segDocsCacheRef.current.delete(key); throw err; });
+      segDocsCacheRef.current.set(key, p);
+      return p;
+    };
+    const timer = window.setTimeout(() => Promise.all([
       Promise.all(
         ids.map(id =>
-          api.get(`/clm/segment-rules/for-segment/${id}`, { params: { document_type: supplierDocType } })
-            .then(r => r.data?.data ?? {})
+          cached(`rules:${id}:${supplierDocType}`, () =>
+            api.get(`/clm/segment-rules/for-segment/${id}`, { params: { document_type: supplierDocType } }).then(r => r.data?.data ?? {}))
             .catch(() => ({}))
         )
       ),
-      api.get('/clm/trade-doc-library/for-party/supplier', { params: { view: 'list', ...(vendorType ? { vendor_type: vendorType } : {}) } })
-        .then(r => Array.isArray(r.data?.data) ? r.data.data : [])
+      cached(`party:${vendorType ?? ''}`, () =>
+        api.get('/clm/trade-doc-library/for-party/supplier', { params: { view: 'list', ...(vendorType ? { vendor_type: vendorType } : {}) } })
+          .then(r => Array.isArray(r.data?.data) ? r.data.data : []))
         .catch(() => [] as Array<{ code: string; name: string }>),
     ]).then(([results, partyDocs]) => {
       if (cancelled) return;
@@ -1086,8 +1105,8 @@ export default function AddVendorModal(props: {
         attachment: null,
         attachmentName: '',
       })));
-    }).finally(() => { if (!cancelled) setSegmentDocsLoading(false); });
-    return () => { cancelled = true; setSegmentDocsLoading(false); };
+    }).finally(() => { if (!cancelled) setSegmentDocsLoading(false); }), SEG_DOCS_DEBOUNCE_MS);
+    return () => { cancelled = true; window.clearTimeout(timer); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [step, segment, supplierDocType, vendorType]);
 
@@ -1483,8 +1502,8 @@ export default function AddVendorModal(props: {
     }
     if (!state) errs.state = 'State is required';
     if (supplierDocType === 'domestic') {
-      if (!stateCode.trim()) errs.stateCode = 'State Code is required';
-      else if (!/^\d{1,2}$/.test(stateCode.trim())) errs.stateCode = 'State Code must be a 1–2 digit GST code';
+      // The GST state code comes from the State (it is not shown); a State without one cannot be saved.
+      if (state && !/^\d{1,2}$/.test(stateCode.trim())) errs.state = 'This State has no GST state code set up — pick another State or ask an admin to add it';
     }
     if (!city.trim())             errs.city             = 'City is required';
     if (Object.keys(errs).length) { flagErrors(errs); return false; }
@@ -1565,9 +1584,19 @@ export default function AddVendorModal(props: {
     }
   };
 
-  const saveContacts = async (opts?: { outerSpinner?: boolean }): Promise<boolean> => {
+  /** Saves the address and the primary contact. The primary contact comes from the Add Contact Person
+      popup (`primary`) or, on Save & Next, from the last saved values. */
+  const saveContacts = async (opts?: { outerSpinner?: boolean; primary?: PrimaryContactInput }): Promise<boolean> => {
     const useOuter = opts?.outerSpinner !== false;
     if (!vendorId) { toast.error('Step blocked', 'Save Identity information first.'); return false; }
+    const p: PrimaryContactInput = opts?.primary ?? {
+      name: contactName, designation, phone: contactNo, email, whatsapp: whatsappEnabled,
+      file: attachment, attachmentPath: primaryAttachmentPath,
+    };
+    if (!p.name.trim()) {
+      toast.error('Add a contact person', 'Use Add Contact Person to add the supplier’s primary point of contact.');
+      return false;
+    }
     const errs: Record<string, string> = {};
     if (!registeredOffice.trim())  errs.registeredOffice = 'Registered Office Address is required';
     if (!country)                  errs.country          = 'Country is required';
@@ -1576,16 +1605,15 @@ export default function AddVendorModal(props: {
     }
     if (!state) errs.state = 'State is required';
     if (supplierDocType === 'domestic') {
-      if (!stateCode.trim()) errs.stateCode = 'State Code is required';
-      else if (!/^\d{1,2}$/.test(stateCode.trim())) errs.stateCode = 'State Code must be a 1–2 digit GST code';
+      // The GST state code comes from the State (it is not shown); a State without one cannot be saved.
+      if (state && !/^\d{1,2}$/.test(stateCode.trim())) errs.state = 'This State has no GST state code set up — pick another State or ask an admin to add it';
     }
     if (!city.trim())              errs.city             = 'City is required';
-    if (!contactName.trim())       errs.contactName      = 'Contact Person Name is required';
-    if (!designation.trim())       errs.designation      = 'Designation is required';
-    if (!contactNo.trim())         errs.contactNo        = 'Contact No is required';
-    if (!email.trim())             errs.email            = 'Email is required';
-    if (!errs.email && email)      { const e = validateEmail(email);              if (e) errs.email     = e; }
-    if (!errs.contactNo && contactNo) { const e = validateContactNumber(contactNo, 'Contact No', supplierDocType === 'domestic'); if (e) errs.contactNo = e; }
+    if (!p.designation.trim())     errs.designation      = 'Designation is required';
+    if (!p.phone.trim())           errs.contactNo        = 'Contact No is required';
+    if (!p.email.trim())           errs.email            = 'Email is required';
+    if (!errs.email && p.email)    { const e = validateEmail(p.email);            if (e) errs.email     = e; }
+    if (!errs.contactNo && p.phone) { const e = validateContactNumber(p.phone, 'Contact No', supplierDocType === 'domestic'); if (e) errs.contactNo = e; }
     if (pincode)                   { const e = validatePincode(pincode);          if (e) errs.pincode   = e; }
     if (Object.keys(errs).length) { flagErrors(errs); return false; }
 
@@ -1602,15 +1630,15 @@ export default function AddVendorModal(props: {
         city,
         pincode: pincode || '',
         google_location: googleLocation.trim(),
-        contact_name: contactName,
-        designation,
-        contact_no: contactNo,
-        email,
-        whatsapp_enabled: whatsappEnabled ? '1' : '0',
+        contact_name: p.name,
+        designation: p.designation,
+        contact_no: p.phone,
+        email: p.email,
+        whatsapp_enabled: p.whatsapp ? '1' : '0',
       };
       Object.entries(pa).forEach(([k, v]) => fd.append(`primary_address[${k}]`, v));
-      if (attachment) fd.append('primary_attachment', attachment);
-      else if (primaryAttachmentPath) fd.append('primary_address[attachment_path]', primaryAttachmentPath);
+      if (p.file) fd.append('primary_attachment', p.file);
+      else if (p.attachmentPath) fd.append('primary_address[attachment_path]', p.attachmentPath);
       if (props.convertSupplierId) fd.append('convert_supplier_id', String(props.convertSupplierId));
 
       const { data } = await api.post(`/vendors/${vendorId}/step/contacts`, fd, {
@@ -1620,12 +1648,18 @@ export default function AddVendorModal(props: {
       setPrimaryAttachmentPath(savedPa?.attachment_path ?? '');
       setPrimaryAttachmentUrl(savedPa?.attachment_url ?? '');
       setSavedPrimary({
-        name: contactName, designation, phone: contactNo, email,
-        whatsapp: whatsappEnabled,
-        attachmentName: attachment?.name ?? (savedPa?.attachment_path ? (savedPa.attachment_path.split('/').pop() ?? '') : ''),
+        name: p.name, designation: p.designation, phone: p.phone, email: p.email,
+        whatsapp: p.whatsapp,
+        attachmentName: p.file?.name ?? (savedPa?.attachment_path ? (savedPa.attachment_path.split('/').pop() ?? '') : ''),
         attachmentHref: savedPa?.attachment_url || (savedPa?.attachment_path ? resolveFileUrl(savedPa.attachment_path) : ''),
       });
-      if (attachment) setAttachment(null);
+      // Keep the primary values in step, so Save & Next re-sends what was just saved.
+      setContactName(p.name);
+      setDesignation(p.designation);
+      setContactNo(p.phone);
+      setEmail(p.email);
+      setWhatsappEnabled(p.whatsapp);
+      setAttachment(null);
       setFieldErrors({});
       toast.success('Contacts saved', 'Address & contact persons captured');
       return true;
@@ -2057,11 +2091,11 @@ export default function AddVendorModal(props: {
   };
 
   const kycTabAddMeta: Record<KycTab, { label: string; onClick: () => void }> = {
-    company: { label: '+ Add More Due Diligence', onClick: openDdPopup },
-    owner:   { label: '+ Add Owner KYC',          onClick: openOwnerPopup },
-    license: { label: '+ Add Trade License',      onClick: openLicPopup },
-    bank:    { label: '+ Add More Bank',          onClick: openBankPopup },
-    gst:     { label: '+ Add GST Scrutiny',       onClick: openGstPopup },
+    company: { label: 'Add More Due Diligence', onClick: openDdPopup },
+    owner:   { label: 'Add Owner KYC',          onClick: openOwnerPopup },
+    license: { label: 'Add Trade License',      onClick: openLicPopup },
+    bank:    { label: 'Add More Bank',          onClick: openBankPopup },
+    gst:     { label: 'Add GST Scrutiny',       onClick: openGstPopup },
   };
 
   const toggleTradeDocSign = (code: string) => {
@@ -2144,7 +2178,7 @@ export default function AddVendorModal(props: {
         hsn?: { hsn_code?: string } | null;
         segment?: { id?: number; title?: string; regulatory_status?: string } | null;
         gst_percentage?: { percentage?: number | string } | null;
-      };
+      } & ProductPickFields;
       const res = await api.get<{ data?: ProductRow[] } | ProductRow[]>('/products?per_page=500&lite=1');
       const rows = Array.isArray(res.data) ? res.data : (res.data?.data ?? []);
       const eligible = rows.filter(r => r.segment_id != null || r.segment?.id != null);
@@ -2160,6 +2194,7 @@ export default function AddVendorModal(props: {
         segmentId: r.segment_id ?? r.segment?.id ?? null,
         basePrice:     r.base_price != null ? String(r.base_price) : '',
         gstPercentage: r.gst_percentage?.percentage != null ? String(r.gst_percentage.percentage) : '',
+        ...productPickExtras(r),
       }));
       setProductOpts(opts);
       return opts;
@@ -2356,43 +2391,28 @@ export default function AddVendorModal(props: {
   };
 
   const [contactEditingId, setContactEditingId] = useState<number | null>(null);
-  const savePrimaryContact = async () => {
-    const errs: Record<string, string> = {};
-    if (!contactName.trim())  errs.contactName = 'Contact Person Name is required';
-    if (!designation.trim())  errs.designation = 'Designation is required';
-    if (!contactNo.trim())    errs.contactNo   = 'Contact No is required';
-    else { const e = validateContactNumber(contactNo, 'Contact No', supplierDocType === 'domestic'); if (e) errs.contactNo = e; }
-    if (!email.trim())        errs.email       = 'Email is required';
-    else { const e = validateEmail(email); if (e) errs.email = e; }
-    if (Object.keys(errs).length) {
-      setFieldErrors(prev => ({ ...prev, ...errs }));
-      toast.error('Missing required fields', 'Please fix the highlighted fields');
-      return;
-    }
-    setSavingPrimary(true);
-    try {
-      const ok = await saveContacts({ outerSpinner: false });   
-      if (ok) { setPrimarySaved(true); setEditingPrimary(false); }
-    } finally {
-      setSavingPrimary(false);
-    }
-  };
-  const savedPrimaryComplete = !!(
-    savedPrimary
-    && savedPrimary.name.trim()
-    && savedPrimary.designation.trim()
-    && savedPrimary.phone.trim()
-    && savedPrimary.email.trim()
-  );
-  const primaryLocked = (primarySaved || (isEdit && savedPrimaryComplete)) && !editingPrimary;
-  const startEditPrimary = () => {
-    setEditingPrimary(true);
-    primaryCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-  };
-
+  /* Figma: every contact is added in the Add Contact Person popup. The first one (and an edit of the
+     primary row) is the supplier's primary contact, saved with the address; the rest are extra contacts. */
   const openContactPopup = () => {
     setContactEditingId(null);
+    setEditingPrimary(!savedPrimary);
     setContactDraft({ name: '', designation: '', phone: '', email: '', whatsapp: true, attachmentName: '', attachmentFile: null });
+    setContactPopupOpen(true);
+  };
+  const startEditPrimary = () => {
+    setContactEditingId(null);
+    setEditingPrimary(true);
+    setContactDraft({
+      name: contactName,
+      designation,
+      phone: contactNo,
+      email,
+      whatsapp: whatsappEnabled,
+      attachmentName: savedPrimary?.attachmentName ?? '',
+      attachmentFile: attachment,
+      attachmentPath: primaryAttachmentPath || undefined,
+      attachmentUrl: primaryAttachmentUrl || undefined,
+    });
     setContactPopupOpen(true);
   };
   const openContactEdit = (id: number) => {
@@ -2449,7 +2469,7 @@ export default function AddVendorModal(props: {
     if (emailErr) { toast.error('Invalid Email', emailErr); return; }
     const emailNorm = contactDraft.email.trim().toLowerCase();
     const usedEmails = new Set<string>([
-      email.trim().toLowerCase(),
+      ...(editingPrimary ? [] : [email.trim().toLowerCase()]),
       ...extraContacts.filter(c => c.id !== contactEditingId).map(c => (c.email ?? '').trim().toLowerCase()),
     ].filter(Boolean));
     if (usedEmails.has(emailNorm)) {
@@ -2457,6 +2477,23 @@ export default function AddVendorModal(props: {
       return;
     }
     if (!vendorId) { toast.error('Step blocked', 'Save Identity information first.'); return; }
+
+    if (editingPrimary) {
+      const ok = await saveContacts({
+        outerSpinner: false,
+        primary: {
+          name: contactDraft.name.trim(),
+          designation: contactDraft.designation.trim(),
+          phone: contactDraft.phone,
+          email: emailNorm,
+          whatsapp: contactDraft.whatsapp,
+          file: contactDraft.attachmentFile ?? null,
+          attachmentPath: contactDraft.attachmentFile ? undefined : contactDraft.attachmentPath,
+        },
+      });
+      if (ok) { setContactPopupOpen(false); setEditingPrimary(false); }
+      return;
+    }
 
     const fd = new FormData();
     fd.append('contact_name', contactDraft.name);
@@ -2523,26 +2560,19 @@ export default function AddVendorModal(props: {
   return createPortal((
     <div className="avm-backdrop">
       <div className="avm-modal" onClick={(e) => e.stopPropagation()} style={{ position: 'relative' }}>
-        {(saving || savingPrimary || segAddLoading) && <div className="avm-busy-veil" aria-hidden />}
-        <div className="avm-head">
-          <div className="avm-head-left">
-            <div className="avm-head-icon">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
-                <circle cx="9" cy="7" r="4" />
-                <line x1="19" y1="8" x2="19" y2="14" />
-                <line x1="22" y1="11" x2="16" y2="11" />
-              </svg>
-            </div>
-            <div className="min-w-0">
-              <div className="avm-title">{isEdit ? `Edit Supplier${vendorCode ? ` — ${vendorCode}` : ''}` : 'Add Supplier'}</div>
-              <div className="avm-sub">{isEdit ? 'Review, update, and modify this supplier profile, compliance, and product details.' : 'Capture, verify, and onboard suppliers with complete compliance and product readiness.'}</div>
-            </div>
+        {(saving || segAddLoading) && <div className="avm-busy-veil" aria-hidden />}
+        {/* Wizard frame (Figma supplierModalShell / renderSupplierStage): header, stage cards, footer - supplier-wizard.css. */}
+        <div className="svw-head">
+          <div className="svw-head-ico">{SVW_ICO.addUser}</div>
+          <div className="svw-head-txt">
+            <div className="svw-title">{isEdit ? `Edit Supplier${vendorCode ? ` — ${vendorCode}` : ''}` : 'Add Supplier'}</div>
+            <div className="svw-sub">{isEdit ? 'Review, update, and modify this supplier profile, compliance, and product details.' : 'Capture, verify, and onboard suppliers with complete compliance and product readiness.'}</div>
           </div>
-          <div className="avm-head-right">
-            {canMapProducts && (
+          <div className="svw-head-acts">
+            {canMapProducts && (picksGoods || picksService) && (
               <button
-                className="avm-map-btn"
+                type="button"
+                className="svw-head-btn"
                 onClick={() => { if (isGoodsSupplier) setMappedListOpen(true); else if (serviceBucket) setMappedServicesOpen(true); }}
                 disabled={!vendorId || typeUnsaved || !canMapAnything}
                 title={!vendorId ? 'Save the Supplier Legal Identity step first to map products or services'
@@ -2551,36 +2581,34 @@ export default function AddVendorModal(props: {
                   : serviceBucket ? 'Map services to this supplier'
                   : 'Products or services can’t be mapped to this Supplier Type'}
               >
-                <i className="ri-price-tag-line" /> <span className="avm-map-btn-label">Map Product / Service</span>
+                {SVW_ICO.tag}<span>Map {mapLabel}{picksGoods && productMappings.length > 0 ? ` (${productMappings.length})` : ''}</span>
               </button>
             )}
-            <button className="avm-close" onClick={onClose} aria-label="Close">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
-            </button>
+            <button type="button" className="svw-close" onClick={onClose} aria-label="Close">{SVW_ICO.close}</button>
           </div>
         </div>
 
-        <div className="avm-stepper-wrap">
-          <div className="avm-stepper">
-            <StepperItem n={1} title="Supplier Legal Identity"   sub="Company, GST, PAN & contact" current={step} tone="violet" icon="ri-building-2-line" />
-            <div className="avm-step-arrow">›</div>
-            <StepperItem n={2} title="KYC / Due Diligence"       sub="Docs, identity & compliance" current={step} tone="purple" icon="ri-shield-check-line" />
-          </div>
+        <div className="svw-stages">
+          <WizardStage n={1} title="Supplier Legal Identity" sub="Company, GST, PAN & contact" current={step} icon={SVW_ICO.building} />
+          <div className={`svw-stage-link${step > 1 ? ' is-done' : ''}`} aria-hidden />
+          <WizardStage n={2} title="Standard Documentation" sub="Due diligence, KYC, licence & bank" current={step} icon={SVW_ICO.shield} />
         </div>
 
         <div className="avm-body">
           {step === 1 && (
-            <div className="avm-tabs">
+            <div className="sup-kinds svw-tabs" role="tablist">
               <button
-                className={`avm-tab ${idTab === 'identification' ? 'on' : ''}`}
+                type="button" role="tab" aria-selected={idTab === 'identification'}
+                className={`sup-kind${idTab === 'identification' ? ' is-on' : ''}`}
                 disabled={loadingEdit || mastersLoading || advancing}
                 onClick={() => setIdTab('identification')}
-              >Supplier Identification &amp; Address Details</button>
+              ><span className="sup-kind__ico">{SVW_ICO.idCard}</span>Supplier Identification &amp; Address Details</button>
               <button
-                className={`avm-tab ${idTab === 'address' ? 'on' : ''}`}
+                type="button" role="tab" aria-selected={idTab === 'address'}
+                className={`sup-kind${idTab === 'address' ? ' is-on' : ''}`}
                 disabled={saving || advancing || loadingEdit || mastersLoading}
                 onClick={async () => { if (saving || advancing || idTab === 'address') return; setAdvancing(true); try { const ok = await saveIdentity(); if (ok) setIdTab('address'); } finally { setAdvancing(false); } }}
-              >Contact Person Details</button>
+              ><span className="sup-kind__ico">{SVW_ICO.user}</span>Contact Person Details</button>
             </div>
           )}
           {(loadingEdit || mastersLoading || advancing) ? (
@@ -2608,7 +2636,6 @@ export default function AddVendorModal(props: {
               | { label: string; kind: 'line'; parts: string[]; empty: string };
             type PrevStage = {
               name: string;
-              tone: 'violet' | 'teal' | 'purple';
               groups: PrevGroup[];
             };
             const prevStages: PrevStage[] = [];
@@ -2634,7 +2661,6 @@ export default function AddVendorModal(props: {
 
               prevStages.push({
                 name: 'Stage 1 — Supplier Legal Identity',
-                tone: 'violet',
                 groups: [
                   { label: 'Company Information', kind: 'grid', fields: identityFields },
                   {
@@ -2642,7 +2668,6 @@ export default function AddVendorModal(props: {
                     parts: joined([
                       registeredOffice, city,
                       labelFor(state, stateOpts),
-                      stateCode ? `State Code ${stateCode}` : '',
                       labelFor(country, countryOpts),
                     ]),
                     empty: 'No address entered yet',
@@ -2703,7 +2728,6 @@ export default function AddVendorModal(props: {
               if (kycGroups.length) {
                 prevStages.push({
                   name: 'Stage 2 — KYC / Due Diligence',
-                  tone: 'teal',
                   groups: kycGroups,
                 });
               }
@@ -2712,59 +2736,58 @@ export default function AddVendorModal(props: {
             if (prevStages.length === 0) return null;
 
             return (
-              <div className="avm-prev">
-                <div className="avm-prev-head">
-                  <span className="avm-prev-ico"><i className="ri-time-line" /></span>
-                  <div className="avm-prev-headtext">
-                    <div className="avm-prev-title">What you did in previous stages</div>
-                    <div className="avm-prev-subtitle">Stage {step - 1} completed — review your entry below</div>
+              /* "What We Did in the Previous Stages" (Figma sfPrevSummary): the Product module's summary
+                 strip (product-form.css .apm-prev-*) - Summary | title, note, chevron; numbered stage cards. */
+              <div className={`apm-prev svw-prev${prevOpen ? ' is-open' : ''}`}>
+                <div className="apm-prev-head" role="button" tabIndex={0} aria-expanded={prevOpen}
+                  onClick={() => setPrevOpen(o => !o)}
+                  onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setPrevOpen(o => !o); } }}>
+                  <span className="apm-prev-ico">{SVW_ICO.history}</span>
+                  <div className="apm-prev-headtext">
+                    <div className="apm-prev-row">
+                      <span className="apm-prev-label">Summary</span>
+                      <span className="apm-prev-sep" />
+                      <span className="apm-prev-title">What We Did in the Previous Stages</span>
+                    </div>
+                    <div className="apm-prev-sub">Read-only summary of all completed stages so far — {prevStages.length} stage{prevStages.length !== 1 ? 's' : ''} done.</div>
                   </div>
-                  <button className="avm-prev-toggle" onClick={() => setPrevOpen(o => !o)}>
-                    <span className="avm-prev-toggle-pill">{step - 1} stage{step - 1 > 1 ? 's' : ''} completed</span>
-                    <i className="ri-arrow-down-s-line avm-prev-toggle-chev" style={{ transform: prevOpen ? 'rotate(180deg)' : 'none', transition: 'transform .2s' }} />
-                  </button>
+                  <span className="apm-prev-chev">{SVW_ICO.chevD}</span>
                 </div>
                 {prevOpen && (
-                  <div className="avm-prev-body">
-                    {prevStages.map(s => (
-                      <div key={s.name} className={`avm-prev-stage tone-${s.tone}`}>
-                        <div className="avm-prev-stage-label">
-                          <span className="avm-prev-check">
-                            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12" /></svg>
-                          </span>
-                          {s.name}
+                  <div className="apm-prev-body">
+                    {prevStages.map((st, si) => (
+                      <div key={st.name} className="apm-prev-stage">
+                        <div className="apm-prev-stage-hd">
+                          <span className="apm-prev-stage-num">{String(si + 1).padStart(2, '0')}</span>
+                          <span className="apm-prev-stage-t">{st.name}</span>
+                          <span className="apm-prev-stage-done">{SVW_ICO.tick}Completed</span>
                         </div>
-                        {s.groups.map(g => (
-                          <div key={g.label} className="avm-prev-group">
-                            <div className="avm-prev-glabel">{g.label}</div>
-                            {g.kind === 'grid' ? (
-                              <div className="avm-prev-grid">
-                                {g.fields.map((f, j) => (
-                                  <div key={`${f.label}-${j}`} className="avm-prev-cell">
-                                    <span className="avm-prev-k">{f.label}</span>
-                                    {f.href ? (
-                                      <Tooltip label={f.value}><a href={f.href} target="_blank" rel="noopener noreferrer" className="avm-prev-v avm-prev-link">{f.value}</a></Tooltip>
-                                    ) : (
-                                      <Tooltip label={f.tip ?? f.value}><span className="avm-prev-v">{f.node ?? f.value}</span></Tooltip>
-                                    )}
-                                    {f.suffix ? <span className="avm-prev-suffix">{f.suffix}</span> : null}
+                        <div className="apm-prev-stage-bd">
+                          {st.groups.map(g => (
+                            <div key={g.label} className="apm-prev-grp">
+                              <div className="apm-prev-grp-t">{g.label}</div>
+                              <div className="apm-prev-sumgrid">
+                                {g.kind === 'grid' ? g.fields.map((f, j) => {
+                                  const empty = !f.node && (!f.value || f.value === '—');
+                                  return (
+                                    <div key={`${f.label}-${j}`} className="apm-prev-sumcell">
+                                      <span className="apm-prev-sumk">{f.label}</span>
+                                      {empty ? <span className="apm-prev-sumv is-empty">— Not provided</span>
+                                        : f.href ? <Tooltip label={f.value}><a href={f.href} target="_blank" rel="noopener noreferrer" className="apm-prev-sumv svw-prev-link">{f.value}</a></Tooltip>
+                                        : <Tooltip label={f.tip ?? f.value}><span className="apm-prev-sumv">{f.node ?? f.value}{f.suffix ? <span className="svw-prev-suffix"> {f.suffix}</span> : null}</span></Tooltip>}
+                                    </div>
+                                  );
+                                }) : (
+                                  <div className="apm-prev-sumcell is-full">
+                                    {g.parts.length
+                                      ? <span className="apm-prev-sumv">{g.parts.join(' · ')}</span>
+                                      : <span className="apm-prev-sumv is-empty">— {g.empty}</span>}
                                   </div>
-                                ))}
+                                )}
                               </div>
-                            ) : (
-                              <div className="avm-prev-line">
-                                {g.parts.length
-                                  ? g.parts.map((p, j) => (
-                                      <span key={j}>
-                                        {j > 0 && <span className="avm-prev-dot">·</span>}
-                                        {p}
-                                      </span>
-                                    ))
-                                  : <span className="avm-prev-empty">{g.empty}</span>}
-                              </div>
-                            )}
-                          </div>
-                        ))}
+                            </div>
+                          ))}
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -2776,7 +2799,7 @@ export default function AddVendorModal(props: {
           {step === 1 && (
             <>
               {idTab === 'identification' && (
-                <SectionCard tone="violet" icon={<i className="ri-home-line" />} title="Basic Company Details" subtitle="Supplier identity, type, and risk classification">
+                <SectionCard icon={<i className="ri-home-line" />} title="Basic Company Details" subtitle="Supplier identity, type, and risk classification">
                   <div className="avm-grid-3">
                     <Field label="Company Name" required error={fieldErrors.companyName}>
                       <input
@@ -2796,9 +2819,15 @@ export default function AddVendorModal(props: {
                         onChange={e => handleCompanyNameChange(e.target.value, 'legalName', setLegalName)}
                       />
                     </Field>
-                    <Field label="Supplier Type" required error={fieldErrors.vendorType}>
+                    <Field label="Supplier Type" required error={fieldErrors.vendorType}
+                      hint={<span className="svw-multi">Multi-select</span>}>
                       <LockField locked={!!typeLock} onLockClick={typeLockToast}>
-                        <SupplierTypeSelect value={vendorType} onChange={(v) => { setVendorType(v); clearFieldError('vendorType'); }} invalid={!!fieldErrors.vendorType} disabled={!!typeLock} />
+                        <SupplierTypeSelect
+                          value={pickedTypes}
+                          onChange={(v) => { setVendorType(v[0] ?? ''); setExtraVendorTypes(v.slice(1)); clearFieldError('vendorType'); }}
+                          invalid={!!fieldErrors.vendorType}
+                          disabled={!!typeLock}
+                        />
                       </LockField>
                     </Field>
                   </div>
@@ -2806,83 +2835,82 @@ export default function AddVendorModal(props: {
                     <Field label="Company Website" error={fieldErrors.website}>
                       <input className="avm-input" placeholder="https://abclogistics.com" value={website} onChange={e => { setWebsite(e.target.value); clearFieldError('website'); }} />
                     </Field>
-                    <Field label="Supplier Segment" required addNew addLoading={segAddLoading} onAdd={openSegmentAdd} error={fieldErrors.segment}>
-                      <div className="avm-master-select">
-                        <MasterMultiSelect
-                          value={segment}
-                          options={sortedSegmentOpts}
-                          placeholder="Select Segment"
-                          disabledValues={disabledSegmentIds}
-                          disabledHint={segmentDisabledHint}
-                          renderBadges={(id) => {
-                            const t = segTypesById.get(String(id));
-                            const reg = <SegmentBadge status={segmentOpts.find(o => o.value === String(id))?.reg} />;
-                            if (!t || t.size === 0) return reg;
-                            const badge = (text: string, title: string, color: string, bg: string, bd: string, onClick?: (e: React.MouseEvent) => void) => (
-                              <span className="seg-type-badge" title={title} onClick={onClick} style={{ fontSize: 9.5, fontWeight: 700, letterSpacing: '.02em', padding: '1px 6px', borderRadius: 10, whiteSpace: 'nowrap', color, background: bg, border: `1px solid ${bd}`, cursor: onClick ? 'pointer' : undefined, '--sb-dk': SEG_TAG_DARK[text] } as React.CSSProperties}>{text}</span>
+                    <Field label="Supplier Segment" required addNew addLoading={segAddLoading} onAdd={openSegmentAdd} error={fieldErrors.segment}
+                      hint={<span className="svw-multi">Multi-select</span>}>
+                      <SegmentPicker
+                        value={segment}
+                        options={sortedSegmentOpts}
+                        placeholder="Select Segment"
+                        invalid={!!fieldErrors.segment}
+                        disabledValues={disabledSegmentIds}
+                        disabledHint={segmentDisabledHint}
+                        extraBadges={(id) => {
+                          const t = segTypesById.get(String(id));
+                          if (!t || t.size === 0) return null;
+                          const badge = (text: string, title: string, color: string, bg: string, bd: string, onClick?: (e: React.MouseEvent) => void) => (
+                            <span className="seg-type-badge" title={title} onClick={onClick} style={{ fontSize: 9.5, fontWeight: 700, letterSpacing: '.02em', padding: '1px 6px', borderRadius: 10, whiteSpace: 'nowrap', color, background: bg, border: `1px solid ${bd}`, cursor: onClick ? 'pointer' : undefined, '--sb-dk': SEG_TAG_DARK[text] } as React.CSSProperties}>{text}</span>
+                          );
+                          const intl = () => badge('INT', 'International rule', '#3730a3', '#eef2ff', '#c7d2fe');
+                          const dom  = () => badge('DOM', 'Domestic rule', '#0f766e', '#ecfdf5', '#99f6e4');
+                          if (t.has('international') && t.has('domestic')) {
+                            return expandedSegBadges.has(String(id))
+                              ? <>{intl()}{dom()}</>
+                              : badge('+2', 'Both International & Domestic — click to show', '#6d28d9', '#f5f3ff', '#ddd6fe',
+                                  (e) => { e.stopPropagation(); toggleSegBadge(String(id)); });
+                          }
+                          return t.has('international') ? intl() : dom();
+                        }}
+                        onChange={vs => {
+                          const added = vs.filter(s => !segment.includes(s));
+                          const badAdd = country ? added.filter(s => {
+                            const t = segTypesById.get(String(s));
+                            return t && t.size > 0 && !t.has(supplierDocType);
+                          }) : [];
+                          if (badAdd.length) {
+                            const names = badAdd.map(segText);
+                            const label = supplierDocType === 'domestic' ? 'Domestic' : 'International';
+                            toast.error(
+                              'Segment not allowed',
+                              `${names.join(', ')} has no ${label} rule — this is a ${label} supplier. Add the ${label} rule in the Document Control Panel first.`,
                             );
-                            const intl = () => badge('INT', 'International rule', '#3730a3', '#eef2ff', '#c7d2fe');
-                            const dom  = () => badge('DOM', 'Domestic rule', '#0f766e', '#ecfdf5', '#99f6e4');
-                            if (t.has('international') && t.has('domestic')) {
-                              return expandedSegBadges.has(String(id))
-                                ? <>{reg}{intl()}{dom()}</>
-                                : <>{reg}{badge('+2', 'Both International & Domestic — click to show', '#6d28d9', '#f5f3ff', '#ddd6fe',
-                                    (e) => { e.stopPropagation(); toggleSegBadge(String(id)); })}</>;
+                            vs = vs.filter(s => !badAdd.includes(s));
+                          }
+                          const removed = segment.filter(s => !vs.includes(s));
+                          if (removed.length) {
+                            const lockedRemoved = removed.filter(s => lockedSegments.includes(s));
+                            const uploadedSet = new Set(uploadedKeys);
+                            const docRemoved = removed.filter(s => !lockedRemoved.includes(s)
+                              && (segReqKeys[String(s)] ?? []).some(k => uploadedSet.has(k)));
+                            if (lockedRemoved.length) {
+                              const label = segText;
+                              const by = (r: string) => lockedRemoved.filter(s => lockedSegmentReasons[String(s)] === r).map(label);
+                              const poNames   = lockedRemoved.filter(s => !['spi', 'product'].includes(lockedSegmentReasons[String(s)] ?? '')).map(label);
+                              const spiNames  = by('spi');
+                              const prodNames = by('product');
+                              if (poNames.length) {
+                                toast.error('Cannot remove segment', `${poNames.join(', ')} — used on a Purchase Order.`);
+                              }
+                              if (spiNames.length) {
+                                toast.error('Cannot remove segment', `${spiNames.join(', ')} — used on a Supplier Invoice.`);
+                              }
+                              if (prodNames.length) {
+                                toast.error('Cannot remove segment', `${prodNames.join(', ')} — has a mapped product. Unmap it first.`);
+                              }
                             }
-                            return <>{reg}{t.has('international') ? intl() : dom()}</>;
-                          }}
-                          onChange={vs => {
-                            const added = vs.filter(s => !segment.includes(s));
-                            const badAdd = country ? added.filter(s => {
-                              const t = segTypesById.get(String(s));
-                              return t && t.size > 0 && !t.has(supplierDocType);
-                            }) : [];
-                            if (badAdd.length) {
-                              const names = badAdd.map(segText);
-                              const label = supplierDocType === 'domestic' ? 'Domestic' : 'International';
+                            if (docRemoved.length) {
+                              const n = docRemoved.map(segText);
                               toast.error(
-                                'Segment not allowed',
-                                `${names.join(', ')} has no ${label} rule — this is a ${label} supplier. Add the ${label} rule in the Document Control Panel first.`,
+                                'Cannot remove segment',
+                                `${n.join(', ')} — has uploaded documents. Delete them in KYC / Due Diligence first.`,
                               );
-                              vs = vs.filter(s => !badAdd.includes(s));
                             }
-                            const removed = segment.filter(s => !vs.includes(s));
-                            if (removed.length) {
-                              const lockedRemoved = removed.filter(s => lockedSegments.includes(s));
-                              const uploadedSet = new Set(uploadedKeys);
-                              const docRemoved = removed.filter(s => !lockedRemoved.includes(s)
-                                && (segReqKeys[String(s)] ?? []).some(k => uploadedSet.has(k)));
-                              if (lockedRemoved.length) {
-                                const label = segText;
-                                const by = (r: string) => lockedRemoved.filter(s => lockedSegmentReasons[String(s)] === r).map(label);
-                                const poNames   = lockedRemoved.filter(s => !['spi', 'product'].includes(lockedSegmentReasons[String(s)] ?? '')).map(label);
-                                const spiNames  = by('spi');
-                                const prodNames = by('product');
-                                if (poNames.length) {
-                                  toast.error('Cannot remove segment', `${poNames.join(', ')} — used on a Purchase Order.`);
-                                }
-                                if (spiNames.length) {
-                                  toast.error('Cannot remove segment', `${spiNames.join(', ')} — used on a Supplier Invoice.`);
-                                }
-                                if (prodNames.length) {
-                                  toast.error('Cannot remove segment', `${prodNames.join(', ')} — has a mapped product. Unmap it first.`);
-                                }
-                              }
-                              if (docRemoved.length) {
-                                const n = docRemoved.map(segText);
-                                toast.error(
-                                  'Cannot remove segment',
-                                  `${n.join(', ')} — has uploaded documents. Delete them in KYC / Due Diligence first.`,
-                                );
-                              }
-                              const blocked = [...lockedRemoved, ...docRemoved];
-                              if (blocked.length) vs = [...vs, ...blocked.filter(s => !vs.includes(s))];
-                            }
-                            setSegment(vs);
-                            clearFieldError('segment');
-                          }}
-                        />
-                      </div>
+                            const blocked = [...lockedRemoved, ...docRemoved];
+                            if (blocked.length) vs = [...vs, ...blocked.filter(s => !vs.includes(s))];
+                          }
+                          setSegment(vs);
+                          clearFieldError('segment');
+                        }}
+                      />
                     </Field>
                     <Field label="Risk Level" required error={fieldErrors.riskLevel}>
                       <SelectInput value={riskLevel} onChange={(v) => { setRiskLevel(v); clearFieldError('riskLevel'); }} placeholder="Select" options={riskLevelOpts} />
@@ -2900,12 +2928,33 @@ export default function AddVendorModal(props: {
                         options={SUPPLIER_CATEGORY_OPTS}
                       />
                     </Field>
+                    <Field
+                      label={isInternational ? 'Tax Identification Number (TIN)' : 'GST Number'}
+                      required={isInternational || gstApplicable === 'Yes'}
+                      error={fieldErrors.gstNumber}
+                    >
+                      <LockField locked={stateLocked} onLockClick={lockToast}>
+                        <input
+                          className="avm-input"
+                          placeholder={isInternational ? 'e.g. GB 123456789 / 01' : 'e.g. 27AADCI6120M1ZH'}
+                          value={gstNumber}
+                          maxLength={isInternational ? TIN_MAX : 15}
+                          disabled={stateLocked || (!isInternational && gstApplicable !== 'Yes')}
+                          onChange={e => {
+                            setGstNumber(isInternational
+                              ? sanitizeTin(e.target.value)
+                              : e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 15));
+                            clearFieldError('gstNumber');
+                          }}
+                        />
+                      </LockField>
+                    </Field>
                   </div>
                 </SectionCard>
               )}
 
               {idTab === 'identification' && (
-                <SectionCard tone="violet" icon={<i className="ri-map-pin-line" />} title="Supplier Address Details" subtitle="Registered office and location">
+                <SectionCard icon={<i className="ri-map-pin-line" />} title="Supplier Address Details" subtitle="Registered office and location">
                   <div className="avm-grid-2" style={{ gridTemplateColumns: '1fr' }}>
                     <Field label="Registered Office Address" required error={fieldErrors.registeredOffice}>
                       <input
@@ -2917,7 +2966,7 @@ export default function AddVendorModal(props: {
                       />
                     </Field>
                   </div>
-                  <div className="avm-grid-4">
+                  <div className="avm-grid-3">
                     <Field label="Country" required error={fieldErrors.country}>
                       <LockField
                         locked={stateLocked || countryScopeLocked}
@@ -2949,58 +2998,13 @@ export default function AddVendorModal(props: {
                         />
                       </LockField>
                     </Field>
-                    {!isInternational && (
-                    <Field label="State Code" required error={fieldErrors.stateCode}>
-                      <LockField locked={stateLocked} onLockClick={lockToast}>
-                        <input
-                          className="avm-input avm-input-ro"
-                          placeholder="Auto-filled from State"
-                          value={stateCode}
-                          readOnly
-                          disabled={stateLocked}
-                          tabIndex={-1}
-                          title="GST state code — automatically set from the selected State"
-                        />
-                      </LockField>
-                    </Field>
-                    )}
-                    <Field
-                      label={isInternational ? 'Tax Identification Number (TIN)' : 'GST Number'}
-                      required={isInternational || gstApplicable === 'Yes'}
-                      error={fieldErrors.gstNumber}
-                    >
-                      <LockField locked={stateLocked} onLockClick={lockToast}>
-                        <input
-                          className="avm-input"
-                          placeholder={isInternational ? 'e.g. GB 123456789 / 01' : 'e.g. 27AADCI6120M1ZH'}
-                          value={gstNumber}
-                          maxLength={isInternational ? TIN_MAX : 15}
-                          disabled={stateLocked || (!isInternational && gstApplicable !== 'Yes')}
-                          onChange={e => {
-                            setGstNumber(isInternational
-                              ? sanitizeTin(e.target.value)
-                              : e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 15));
-                            clearFieldError('gstNumber');
-                          }}
-                        />
-                      </LockField>
-                    </Field>
-                    {isInternational && (
-                      <CityField
-                        value={city}
-                        error={fieldErrors.city}
-                        onChange={v => applySanitizer(v, 'city', setCity, raw => sanitizeKycAlpha(raw, 60))}
-                      />
-                    )}
+                    <CityField
+                      value={city}
+                      error={fieldErrors.city}
+                      onChange={v => applySanitizer(v, 'city', setCity, raw => sanitizeKycAlpha(raw, 60))}
+                    />
                   </div>
-                  <div className="avm-grid-2" style={{ gridTemplateColumns: isInternational ? '1fr' : '3fr 9fr' }}>
-                    {!isInternational && (
-                      <CityField
-                        value={city}
-                        error={fieldErrors.city}
-                        onChange={v => applySanitizer(v, 'city', setCity, raw => sanitizeKycAlpha(raw, 60))}
-                      />
-                    )}
+                  <div className="avm-grid-1">
                     <Field label="Google Location Link" error={fieldErrors.googleLocation}>
                       <input
                         className="avm-input"
@@ -3016,63 +3020,9 @@ export default function AddVendorModal(props: {
 
               {idTab === 'address' && (
                 <>
-                  <div ref={primaryCardRef}>
-                  <SectionCard tone="violet" icon={<i className="ri-user-3-line" />} title="Primary Contact Person Details" subtitle="Primary point of contact for this supplier" headerAction={
-                    primaryLocked
-                      ? <span className="avm-doc-count"><i className="ri-lock-2-line" /> Saved — locked</span>
-                      : (
-                        <button className="avm-section-add-btn" onClick={savePrimaryContact} disabled={savingPrimary}>
-                          {savingPrimary
-                            ? <><span className="avm-spinner" role="status" aria-hidden="true" /> Saving…</>
-                            : <><i className="ri-save-line" /> Save Contact</>}
-                        </button>
-                      )
-                  }>
-                    <div
-                      className="avm-grid-4"
-                      onClick={() => { if (primaryLocked) toast.info('Primary contact locked', 'Click the Edit icon on the primary row below to change it.'); }}
-                    >
-                      <Field label="Contact Person Name" required error={fieldErrors.contactName}>
-                        <input className="avm-input" placeholder="Rahul Sharma" value={contactName} maxLength={60} readOnly={primaryLocked} onChange={e => applySanitizer(e.target.value, 'contactName', setContactName, raw => sanitizeKycAlpha(raw, 60))} />
-                      </Field>
-                      <Field label="Designation" required error={fieldErrors.designation}>
-                        <input className="avm-input" placeholder="Manager" value={designation} maxLength={60} readOnly={primaryLocked} onChange={e => applySanitizer(e.target.value, 'designation', setDesignation, raw => sanitizeKycDesignation(raw, 60))} />
-                      </Field>
-                      <Field label="Contact No" required error={fieldErrors.contactNo}>
-                        <ContactNoInput
-                          value={contactNo}
-                          isIndia={supplierDocType === 'domestic'}
-                          readOnly={primaryLocked}
-                          onChange={(v) => { setContactNo(v); clearFieldError('contactNo'); }}
-                        />
-                      </Field>
-                      <Field label="Email" required error={fieldErrors.email}>
-                        <input className="avm-input" placeholder="rahul@abclogistics.com" value={email} readOnly={primaryLocked} onChange={e => { setEmail(e.target.value.toLowerCase()); clearFieldError('email'); }} />
-                      </Field>
-                    </div>
-                    <div className="avm-grid-2">
-                      <Field label="WhatsApp Enabled?">
-                        <button
-                          type="button"
-                          role="switch"
-                          aria-checked={whatsappEnabled}
-                          className={`avm-wa-switch${whatsappEnabled ? ' is-on' : ''}`}
-                          disabled={primaryLocked}
-                          onClick={() => setWhatsappEnabled(v => !v)}
-                        >
-                          <span className="avm-wa-switch__track"><span className="avm-wa-switch__knob" /></span>
-                          <span className="avm-wa-switch__lbl">{whatsappEnabled ? 'Enabled' : 'Disabled'}</span>
-                        </button>
-                      </Field>
-                      <Field label="Attachment (Business Card)">
-                        <FileChooser file={attachment} onPick={(f) => { setAttachment(f); if (!f) { setPrimaryAttachmentPath(''); setPrimaryAttachmentUrl(''); } }} existingPath={primaryAttachmentPath} existingUrl={primaryAttachmentUrl || undefined} placeholder="No files attached" imagesPdfOnly readOnly={primaryLocked} />
-                      </Field>
-                    </div>
-                  </SectionCard>
-                  </div>
-
-                  <SectionCard tone="violet" className="avm-section-grow" icon={<i className="ri-user-add-line" />} title="Additional Contact Persons" subtitle="Add more points of contact for this supplier" headerAction={
-                    <button className="avm-section-add-btn" onClick={openContactPopup}>+ Add More Contact Person</button>
+                  <SectionCard className="svw-sec--stack" icon={SVW_ICO.addUserSm} title="Contact Persons Details" subtitle="Points of contact for this supplier"
+                    count={(savedPrimary ? 1 : 0) + extraContacts.length} headerAction={
+                    <button type="button" className="apm-sup-map" onClick={openContactPopup}>{MAP_ICO.plus}Add Contact Person</button>
                   }>
                     {(() => {
                       type Row = {
@@ -3115,107 +3065,63 @@ export default function AddVendorModal(props: {
                       }));
 
                       if (rows.length === 0) {
-                        return <div className="avm-empty">No contact persons added yet.</div>;
+                        return (
+                          <div className="apm-sup-empty">
+                            <span className="apm-sup-empty__ico">{SVW_ICO.user}</span>
+                            <b>No contact persons added yet</b>
+                            <small>Use <em>Add Contact Person</em> to add a point of contact for this supplier.</small>
+                          </div>
+                        );
                       }
                       return (
-                        <div className="table-responsive avm-contacts-scroll">
-                          <table className="table align-middle table-nowrap mb-0 avm-mini-table">
-                            <thead className="table-light">
+                        <div className="apm-sup-tablewrap">
+                          <table className="prd-tbl svw-tbl svw-contact-tbl">
+                            <thead>
                               <tr>
-                                <th>Sr No</th>
+                                <th>Sr. No</th>
                                 <th>Name</th>
                                 <th>Designation</th>
-                                <th>Phone</th>
+                                <th>Contact No</th>
                                 <th>Email</th>
                                 <th>WhatsApp</th>
-                                <th>Attachment</th>
-                                <th>Actions</th>
+                                <th>Business Card</th>
+                                <th>Action</th>
                               </tr>
                             </thead>
                             <tbody>
                               {rows.map((r, idx) => (
-                                <tr key={r.key}>
-                                  <td>{idx + 1}</td>
+                                <tr key={r.key} className="prd-tr">
+                                  <td><span className="prd-sr">{idx + 1}</span></td>
                                   <td>
-                                    <Tooltip label={r.name || '—'}>
-                                      <strong className="avm-contact-name">{r.name && r.name.length > 20 ? r.name.slice(0, 20) + '…' : (r.name || '—')}</strong>
-                                    </Tooltip>
-                                    {r.isPrimary && (
-                                      <span className="avm-primary-tag ms-2">Primary</span>
-                                    )}
-                                  </td>
-                                  <td>
-                                    {r.designation
-                                      ? <Tooltip label={r.designation}><span>{r.designation.length > 25 ? r.designation.slice(0, 25) + '…' : r.designation}</span></Tooltip>
-                                      : '—'}
-                                  </td>
-                                  <td><span className="font-monospace fs-13">{r.phone || '—'}</span></td>
-                                  <td>
-                                    {r.email
-                                      ? <Tooltip label={r.email}><span>{r.email.length > 24 ? r.email.slice(0, 24) + '…' : r.email}</span></Tooltip>
-                                      : '—'}
-                                  </td>
-                                  <td>
-                                    <span className={r.whatsapp ? 'avm-wa-yes' : 'avm-wa-no'}>
-                                      {r.whatsapp ? '✓ Yes' : '— No'}
+                                    <span className="svw-cname">
+                                      <span className="svw-cname__av" aria-hidden>{initialsOf(r.name)}</span>
+                                      <b>{r.name || '—'}</b>
                                     </span>
                                   </td>
+                                  <td><span className="prd-ltxt svw-clip" title={r.designation}>{r.designation || '—'}</span></td>
+                                  <td>{r.phone ? <span className="svw-cline">{SVW_ICO.phone}{r.phone}</span> : <span className="prd-ltxt">—</span>}</td>
+                                  <td>{r.email ? <span className="svw-cline svw-clip" title={r.email}>{SVW_ICO.mail}{r.email}</span> : <span className="prd-ltxt">—</span>}</td>
+                                  <td><span className={`svw-status${r.whatsapp ? ' is-on' : ''}`}><i />{r.whatsapp ? 'Yes' : 'No'}</span></td>
+                                  <td><FileChip name={r.attachmentName} href={r.attachmentHref} /></td>
                                   <td>
-                                    {r.attachmentName ? (
-                                      r.attachmentHref ? (
-                                        <Tooltip label={r.attachmentName}>
-                                          <a
-                                            href={r.attachmentHref}
-                                            target="_blank"
-                                            rel="noopener noreferrer"
-                                            className="fs-13 d-inline-flex align-items-center"
-                                            style={{ color: 'var(--avm-link, #0891b2)', textDecoration: 'underline', textUnderlineOffset: 2 }}
-                                          >
-                                            <i className="ri-attachment-line me-1" />
-                                            {r.attachmentName.length > 20 ? r.attachmentName.slice(0, 20) + '…' : r.attachmentName}
-                                          </a>
-                                        </Tooltip>
-                                      ) : (
-                                        <Tooltip label={r.attachmentName}>
-                                          <span className="fs-13"><i className="ri-attachment-line text-muted me-1" />{r.attachmentName.length > 20 ? r.attachmentName.slice(0, 20) + '…' : r.attachmentName}</span>
-                                        </Tooltip>
-                                      )
-                                    ) : (
-                                      <span className="text-muted fs-13">—</span>
-                                    )}
-                                  </td>
-                                  <td>
-                                    <div className="avm-row-actions">
+                                    <div className="prd-lacts">
                                       {r.isPrimary ? (
                                         <>
                                           <Tooltip label="Edit primary contact">
-                                            <button type="button" className="avm-row-btn" onClick={startEditPrimary} aria-label="Edit primary contact">
-                                              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" /><path d="M18.5 2.5a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" /></svg>
-                                            </button>
+                                            <button type="button" className="prd-lact prd-lact--edit" onClick={startEditPrimary} aria-label="Edit primary contact">{MAP_ROW_ICO.edit}</button>
                                           </Tooltip>
                                           <Tooltip label="Primary contact can’t be deleted">
-                                            <button
-                                              type="button"
-                                              className="avm-row-btn avm-row-btn-del"
-                                              aria-label="Delete (not allowed)"
-                                              style={{ opacity: 0.4, cursor: 'not-allowed' }}
-                                              onClick={() => toast.info('Primary contact locked', 'The primary contact can’t be deleted here.')}
-                                            >
-                                              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="3 6 5 6 21 6" /><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" /><path d="M10 11v6M14 11v6" /><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" /></svg>
-                                            </button>
+                                            <button type="button" className="prd-lact is-locked" aria-label="Delete (not allowed)"
+                                              onClick={() => toast.info('Primary contact locked', 'The primary contact can’t be deleted here.')}>{MAP_ROW_ICO.bin}</button>
                                           </Tooltip>
                                         </>
                                       ) : (
                                         <>
                                           <Tooltip label="Edit">
-                                            <button type="button" className="avm-row-btn" onClick={() => r.contactId !== undefined && openContactEdit(r.contactId)} aria-label="Edit">
-                                              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" /><path d="M18.5 2.5a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" /></svg>
-                                            </button>
+                                            <button type="button" className="prd-lact prd-lact--edit" onClick={() => r.contactId !== undefined && openContactEdit(r.contactId)} aria-label={`Edit ${r.name}`}>{MAP_ROW_ICO.edit}</button>
                                           </Tooltip>
                                           <Tooltip label="Delete">
-                                            <button type="button" className="avm-row-btn avm-row-btn-del" onClick={() => r.contactId !== undefined && removeExtraContact(r.contactId)} aria-label="Delete">
-                                              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="3 6 5 6 21 6" /><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" /><path d="M10 11v6M14 11v6" /><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" /></svg>
-                                            </button>
+                                            <button type="button" className="prd-lact" onClick={() => r.contactId !== undefined && removeExtraContact(r.contactId)} aria-label={`Delete ${r.name}`}>{MAP_ROW_ICO.bin}</button>
                                           </Tooltip>
                                         </>
                                       )}
@@ -3235,23 +3141,22 @@ export default function AddVendorModal(props: {
           )}
 
           {step === 2 && (<>
-            <div className="avm-pill-tabs">
-              <button className={`avm-pill ${kycTab === 'company' ? 'on' : ''}`} onClick={() => setKycTab('company')}><span className="avm-pill__ico" aria-hidden>{KYC_TAB_ICON.company}</span>Company Due Diligence</button>
-              <button className={`avm-pill ${kycTab === 'owner'   ? 'on' : ''}`} onClick={() => setKycTab('owner')}><span className="avm-pill__ico" aria-hidden>{KYC_TAB_ICON.owner}</span>Owner KYC</button>
-              <button className={`avm-pill ${kycTab === 'license' ? 'on' : ''}`} onClick={() => setKycTab('license')}><span className="avm-pill__ico" aria-hidden>{KYC_TAB_ICON.license}</span>Trade Licence</button>
-              <button className={`avm-pill ${kycTab === 'bank'    ? 'on' : ''}`} onClick={() => setKycTab('bank')}><span className="avm-pill__ico" aria-hidden>{KYC_TAB_ICON.bank}</span>Bank Details</button>
-              {gstApplicable === 'Yes' && (
-                <button className={`avm-pill ${kycTab === 'gst'     ? 'on' : ''}`} onClick={() => setKycTab('gst')}><span className="avm-pill__ico" aria-hidden>{KYC_TAB_ICON.gst}</span>GST Scrutiny</button>
-              )}
+            <div className="sup-kinds svw-tabs" role="tablist">
+              {KYC_TABS.filter(t => t.key !== 'gst' || gstApplicable === 'Yes').map(t => (
+                <button key={t.key} type="button" role="tab" aria-selected={kycTab === t.key}
+                  className={`sup-kind${kycTab === t.key ? ' is-on' : ''}`} onClick={() => setKycTab(t.key)}>
+                  <span className="sup-kind__ico">{KYC_TAB_ICON[t.key]}</span>{t.label}
+                </button>
+              ))}
             </div>
-            <SectionCard tone="purple" icon={<i className="ri-file-line" style={{ transform: 'scaleX(-1)' }} />} title={KYC_TAB_TITLE[kycTab] ?? 'KYC / Due Diligence'} subtitle={KYC_TAB_SUB[kycTab] ?? 'Upload statutory & identity proofs'} headerAction={
+            <SectionCard icon={<i className="ri-file-line" style={{ transform: 'scaleX(-1)' }} />} title={KYC_TAB_TITLE[kycTab] ?? 'KYC / Due Diligence'} subtitle={KYC_TAB_SUB[kycTab] ?? 'Upload statutory & identity proofs'} headerAction={
               <div className="d-inline-flex align-items-center gap-2">
                 {kycTab !== 'bank' && kycTab !== 'gst' && (
-                  <span className="avm-doc-count">{kycDocCount} document{kycDocCount === 1 ? '' : 's'}</span>
+                  <span className="apm-sup-card-count svw-count">{kycDocCount} document{kycDocCount === 1 ? '' : 's'}</span>
                 )}
                 {(kycTab === 'bank' || kycTab === 'gst') && (
-                  <button className="avm-section-add-btn" onClick={kycTabAddMeta[kycTab].onClick}>
-                    {kycTabAddMeta[kycTab].label}
+                  <button type="button" className="apm-sup-map" onClick={kycTabAddMeta[kycTab].onClick}>
+                    {MAP_ICO.plus}{kycTabAddMeta[kycTab].label}
                   </button>
                 )}
               </div>
@@ -3322,7 +3227,6 @@ export default function AddVendorModal(props: {
                   lockRemove={isEdit}
                   international={supplierDocType === "international"}
                   onEdit={openBankEdit}
-                  onClearFile={(id) => setBankRows(prev => prev.map(r => r.id === id ? { ...r, chequeFile: null, chequeFileName: '', existingPath: undefined } : r))}
                 />
               )}
               {kycTab === 'gst' && (
@@ -3332,8 +3236,8 @@ export default function AddVendorModal(props: {
           </>)}
 
           {step === 3 && (
-            <SectionCard tone="green" icon={<i className="ri-box-3-line" />} title="Products Details" subtitle="Link products to this vendor with purchase price & GST" headerAction={
-              <button className="avm-section-add-btn" onClick={openMapPopup}>+ Add More Products</button>
+            <SectionCard icon={<i className="ri-box-3-line" />} title="Products Details" subtitle="Link products to this vendor with purchase price & GST" headerAction={
+              <button type="button" className="apm-sup-map" onClick={openMapPopup}>{MAP_ICO.plus}Add More Products</button>
             }>
               <ProductMappingTable rows={productMappings} onRemove={removeMapRow} onEdit={openMapEdit} />
             </SectionCard>
@@ -3341,37 +3245,23 @@ export default function AddVendorModal(props: {
           </>)}
         </div>
 
-        <div className="avm-foot">
-          <div className="avm-foot-note">
-            <span className="avm-foot-dot" /> Fields marked with <span className="avm-req">*</span> are required
-          </div>
-          <div className="avm-foot-right">
-            {!(step === 1 && idTab === 'identification') && <button className="avm-btn-outline" onClick={goPrev}>← Previous</button>}
-            {!(step === 2 && kycTabOrder.indexOf(kycTab) === kycTabOrder.length - 1) ? (
-              <button className="avm-btn-primary" onClick={goNext} disabled={saving || loadingEdit || mastersLoading}>
-                <span className="avm-btn-stack" data-busy={saving || undefined}>
-                  <span className="avm-btn-stack-idle">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v13a2 2 0 0 1-2 2z" /><polyline points="17 21 17 13 7 13 7 21" /><polyline points="7 3 7 8 15 8" /></svg>
-                    {isEdit ? 'Update' : 'Save'} &amp; Next →
-                  </span>
-                  <span className="avm-btn-stack-busy">
-                    <span className="avm-spinner" role="status" aria-hidden="true" /> Saving…
-                  </span>
-                </span>
-              </button>
-            ) : (
-              <button className="avm-btn-primary" onClick={finishSupplier} disabled={saving || loadingEdit || mastersLoading}>
-                <span className="avm-btn-stack" data-busy={saving || undefined}>
-                  <span className="avm-btn-stack-idle">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v13a2 2 0 0 1-2 2z" /><polyline points="17 21 17 13 7 13 7 21" /><polyline points="7 3 7 8 15 8" /></svg>
-                    {isEdit ? 'Update Supplier' : 'Save Supplier'}
-                  </span>
-                  <span className="avm-btn-stack-busy">
-                    <span className="avm-spinner" role="status" aria-hidden="true" /> Saving…
-                  </span>
-                </span>
-              </button>
+        <div className="svw-foot">
+          <span className="svw-req"><i aria-hidden />Fields marked with <b>*</b> are required</span>
+          <div className="svw-foot-btns">
+            {!(step === 1 && idTab === 'identification') && (
+              <button type="button" className="svw-btn svw-btn--ghost" onClick={goPrev}>{SVW_ICO.chevL}Previous</button>
             )}
+            {(() => {
+              const last = step === 2 && kycTabOrder.indexOf(kycTab) === kycTabOrder.length - 1;
+              return (
+                <button type="button" className="svw-btn svw-btn--primary" onClick={last ? finishSupplier : goNext}
+                  disabled={saving || loadingEdit || mastersLoading} aria-busy={saving || undefined}>
+                  {saving ? <span className="avm-spinner" role="status" aria-hidden="true" /> : SVW_ICO.doc}
+                  {saving ? 'Saving…' : last ? (isEdit ? 'Update Supplier' : 'Submit Supplier') : <>{isEdit ? 'Update' : 'Save'} &amp; Next</>}
+                  {!saving && !last && SVW_ICO.chevR}
+                </button>
+              );
+            })()}
           </div>
         </div>
       </div>
@@ -3383,6 +3273,7 @@ export default function AddVendorModal(props: {
           onClose={() => setContactPopupOpen(false)}
           onSave={saveContactDraft}
           isIndia={supplierDocType === 'domestic'}
+          supplierName={companyName.trim() || undefined}
         />
       )}
 
@@ -3422,6 +3313,7 @@ export default function AddVendorModal(props: {
           isEdit={editingBankId !== null}
           existingAccounts={bankRows.filter(b => b.id !== editingBankId).map(b => b.accountNumber.trim())}
           international={supplierDocType === 'international'}
+          supplierName={companyName.trim() || undefined}
         />
       )}
       {gstPopupOpen && (
@@ -3430,16 +3322,18 @@ export default function AddVendorModal(props: {
           setDraft={setGstDraft}
           onClose={() => setGstPopupOpen(false)}
           onSave={saveGstDraft}
+          supplierName={companyName.trim() || undefined}
         />
       )}
-      {mappedListOpen && (
-        <MappedProductsPopup
-          rows={productMappings}
-          onAdd={openMapPopup}
-          onRemove={removeMapRow}
-          onEdit={openMapEdit}
+      {/* Map Product / Service in the header: the same Figma Map popups as the Supplier list. */}
+      {mappedListOpen && vendorId && (
+        <MappedProductsViewPopup
+          vendorId={Number(vendorId)}
+          code={vendorCode}
+          name={companyName.trim() || vendorCode}
+          segmentIds={segment.map(Number).filter(n => Number.isFinite(n) && n > 0)}
+          onRowsChange={setProductMappings}
           onClose={() => setMappedListOpen(false)}
-          busy={mappingBusy}
         />
       )}
       {mappedServicesOpen && vendorId && serviceBucket && (
@@ -3447,12 +3341,14 @@ export default function AddVendorModal(props: {
           vendorId={Number(vendorId)}
           bucket={serviceBucket}
           international={isInternational}
+          code={vendorCode}
+          name={companyName.trim() || undefined}
           onClose={() => setMappedServicesOpen(false)}
         />
       )}
       {newProductOpen && (
         <Suspense fallback={null}>
-          <style>{'.apm-backdrop{z-index:1120;}.apm-sup-overlay{z-index:1125;}.apm-gst-overlay{z-index:1180;}'}</style>
+          <style>{'.apm-backdrop{z-index:1120;}.apm-sup-overlay:not(.sup-map-ov){z-index:1125;}.apm-gst-overlay{z-index:1180;}'}</style>
           <AddProductModal
             productId={newProductId}
             hideSupplierMapping
@@ -3468,6 +3364,7 @@ export default function AddVendorModal(props: {
       )}
       {mapPopupOpen && (
         <AddProductMappingPopup
+          supplierName={companyName.trim() || undefined}
           onAddProduct={() => setNewProductOpen(true)}
           addingProduct={newProductBusy}
           optsLoaded={productOptsLoaded}
@@ -3615,6 +3512,17 @@ export default function AddVendorModal(props: {
 
 type VendorMasterSlug = 'vendor_types' | 'risk_levels' | 'vendor_behaviour' | 'segments' | 'compliance_behaviours' | 'countries';
 
+/** The primary contact as sent with the address (POST /vendors/{id}/step/contacts). */
+type PrimaryContactInput = {
+  name: string;
+  designation: string;
+  phone: string;
+  email: string;
+  whatsapp: boolean;
+  file: File | null;
+  attachmentPath?: string;
+};
+
 type ContactDraft = {
   name: string;
   designation: string;
@@ -3632,12 +3540,12 @@ function ContactAddPopup(props: {
   onClose: () => void;
   onSave: () => void | Promise<void>;
   isIndia?: boolean;
+  supplierName?: string;
 }) {
   const { draft, setDraft, onClose, onSave, isIndia = false } = props;
   const confirm = useConfirm();
   const set = <K extends keyof ContactDraft>(k: K, v: ContactDraft[K]) => setDraft({ ...draft, [k]: v });
   const [errors, setErrors] = useState<{ name?: string; designation?: string; phone?: string; email?: string }>({});
-  const [saving, setSaving] = useState(false);
   const handleNameChange = (raw: string) => {
     const { cleaned, error } = sanitizeKycAlpha(raw, 60);
     setDraft({ ...draft, name: cleaned });
@@ -3648,171 +3556,191 @@ function ContactAddPopup(props: {
     setDraft({ ...draft, designation: cleaned });
     setErrors(prev => ({ ...prev, designation: error }));
   };
-  return createPortal((
-    <div className="avm-cp-backdrop">
-      <div className="avm-cp-popup">
-        <div className="avm-cp-head">
-          <div className="avm-cp-title">
-            <i className="ri-user-add-line" /> Add Contact Person
-          </div>
-          <button className="avm-close avm-cp-close" onClick={onClose} aria-label="Close" disabled={saving}>
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
-          </button>
+  /* Required fields are checked first; nothing is saved until they are filled. */
+  const save = async () => {
+    const errs: typeof errors = { ...errors };
+    errs.name        = draft.name.trim()        ? errs.name        : 'Contact Person Name is required';
+    errs.designation = draft.designation.trim() ? errs.designation : 'Designation is required';
+    errs.phone       = draft.phone.trim()       ? undefined        : 'Contact No is required';
+    errs.email       = draft.email.trim()       ? undefined        : 'Email is required';
+    setErrors(errs);
+    if (Object.values(errs).some(Boolean)) return;
+    await onSave();
+  };
+  const pickCard = async (f: File | null) => {
+    if (!f && (draft.attachmentFile || draft.attachmentPath)) {
+      const ok = await confirm({
+        title: 'Remove Attachment?',
+        message: 'This attachment will be removed from this contact person. It is deleted for good once you save.',
+        confirmLabel: 'Remove',
+        cancelLabel: 'Cancel',
+        tone: 'danger',
+        icon: 'delete-bin-line',
+      });
+      if (!ok) return;
+    }
+    setDraft({ ...draft, attachmentFile: f, attachmentName: f?.name ?? '', attachmentPath: f ? draft.attachmentPath : undefined });
+  };
+  /* Figma: Contact Person Details (name, designation, number / email, WhatsApp) and Business Card. */
+  return (
+    <MapFormFrame
+      wide
+      title="Add Contact Person"
+      sub={`Add a point of contact for ${props.supplierName ?? 'this supplier'}`}
+      icon={SVW_ICO.addUser}
+      saveLabel="Save Contact"
+      note={FORM_NOTE.required}
+      onClose={onClose}
+      onSave={save}
+    >
+      <SectionCard icon={SVW_ICO.user} title="Contact Person Details" subtitle="Name, designation and how to reach this person">
+        <div className="avm-grid-3">
+          <Field label="Contact Person Name" required error={errors.name}>
+            <input className="avm-input" placeholder="Enter name" value={draft.name} maxLength={60} onChange={e => handleNameChange(e.target.value)} />
+          </Field>
+          <Field label="Designation" required error={errors.designation}>
+            <input className="avm-input" placeholder="Enter designation" value={draft.designation} maxLength={60} onChange={e => handleDesignationChange(e.target.value)} />
+          </Field>
+          <Field label="Contact No" required error={errors.phone}>
+            <ContactNoInput value={draft.phone} isIndia={isIndia} onChange={(v) => { set('phone', v); setErrors(prev => ({ ...prev, phone: undefined })); }} />
+          </Field>
+          <Field label="Email" required error={errors.email}>
+            <input className="avm-input" placeholder="Enter email" value={draft.email} onChange={e => { set('email', e.target.value.toLowerCase()); setErrors(prev => ({ ...prev, email: undefined })); }} />
+          </Field>
+          <Field label="WhatsApp Enabled?">
+            <button type="button" role="switch" aria-checked={draft.whatsapp} className={`avm-wa-switch${draft.whatsapp ? ' is-on' : ''}`} onClick={() => set('whatsapp', !draft.whatsapp)}>
+              <span className="avm-wa-switch__track"><span className="avm-wa-switch__knob" /></span>
+              <span className="avm-wa-switch__lbl">{draft.whatsapp ? 'Enabled' : 'Disabled'}</span>
+            </button>
+          </Field>
         </div>
-
-        <div className="avm-cp-body">
-          {saving && <div className="avm-cp-saving-veil" />}
-          <SectionCard tone="violet" className="avm-cp-sec" icon={<i className="ri-user-add-line" />} title="Contact Person Details" subtitle="Fields marked * are required">
-          <div className="avm-grid-4">
-            <Field label="Contact Person Name" required error={errors.name}>
-              <input
-                className="avm-input"
-                placeholder="Enter name"
-                value={draft.name}
-                maxLength={60}
-                onChange={e => handleNameChange(e.target.value)}
-              />
-            </Field>
-            <Field label="Designation" required error={errors.designation}>
-              <input
-                className="avm-input"
-                placeholder="Enter designation"
-                value={draft.designation}
-                maxLength={60}
-                onChange={e => handleDesignationChange(e.target.value)}
-              />
-            </Field>
-            <Field label="Contact No" required error={errors.phone}>
-              <ContactNoInput
-                value={draft.phone}
-                isIndia={isIndia}
-                onChange={(v) => { set('phone', v); setErrors(prev => ({ ...prev, phone: undefined })); }}
-              />
-            </Field>
-            <Field label="Email" required error={errors.email}>
-              <input className="avm-input" placeholder="Enter email" value={draft.email} onChange={e => { set('email', e.target.value.toLowerCase()); setErrors(prev => ({ ...prev, email: undefined })); }} />
-            </Field>
-          </div>
-
-          <div className="avm-grid-2">
-            <Field label="WhatsApp Enabled?">
-              <button
-                type="button"
-                role="switch"
-                aria-checked={draft.whatsapp}
-                className={`avm-wa-switch${draft.whatsapp ? ' is-on' : ''}`}
-                onClick={() => set('whatsapp', !draft.whatsapp)}
-              >
-                <span className="avm-wa-switch__track"><span className="avm-wa-switch__knob" /></span>
-                <span className="avm-wa-switch__lbl">{draft.whatsapp ? 'Enabled' : 'Disabled'}</span>
-              </button>
-            </Field>
-            <Field label="Attachments">
-              <FileChooser
-                imagesPdfOnly
-                file={draft.attachmentFile ?? null}
-                existingPath={draft.attachmentFile ? undefined : draft.attachmentPath}
-                existingUrl={draft.attachmentFile ? undefined : draft.attachmentUrl}
-                existingName={draft.attachmentFile ? undefined : (draft.attachmentName || undefined)}
-                onPick={async (f) => {
-                  if (!f && (draft.attachmentFile || draft.attachmentPath)) {
-                    const ok = await confirm({
-                      title: 'Remove Attachment?',
-                      message: 'This attachment will be removed from this contact person. It is deleted for good once you save.',
-                      confirmLabel: 'Remove',
-                      cancelLabel: 'Cancel',
-                      tone: 'danger',
-                      icon: 'delete-bin-line',
-                    });
-                    if (!ok) return;
-                  }
-                  setDraft({
-                    ...draft,
-                    attachmentFile: f,
-                    attachmentName: f?.name ?? '',
-                    attachmentPath: f ? draft.attachmentPath : undefined,
-                  });
-                }}
-                placeholder="No files attached"
-              />
-            </Field>
-          </div>
-          </SectionCard>
-        </div>
-
-        <div className="avm-cp-foot">
-          <button className="avm-btn-ghost" onClick={onClose} disabled={saving}>Cancel</button>
-          <button
-            className="avm-btn-primary"
-            disabled={saving}
-            onClick={async () => {
-              if (saving) return;
-              const errs: typeof errors = { ...errors };
-              errs.name        = draft.name.trim()        ? errs.name        : 'Contact Person Name is required';
-              errs.designation = draft.designation.trim() ? errs.designation : 'Designation is required';
-              errs.phone       = draft.phone.trim()       ? undefined        : 'Contact No is required';
-              errs.email       = draft.email.trim()       ? undefined        : 'Email is required';
-              setErrors(errs);
-              if (Object.values(errs).some(Boolean)) return;
-              setSaving(true);
-              try { await onSave(); } finally { setSaving(false); }
-            }}
-          >
-            {saving
-              ? <><span className="avm-spinner" role="status" aria-hidden="true" /> Saving…</>
-              : <><i className="ri-save-line" /> Save</>}
-          </button>
-        </div>
-      </div>
-    </div>
-  ), document.body);
+      </SectionCard>
+      <SectionCard icon={SVW_ICO.clip} title="Business Card" subtitle="Optional — attach the contact person’s business card">
+        <Field label="Attachment (Business Card)" hint={<span className="avm-field-hint">Optional</span>}>
+          <UploadField
+            file={draft.attachmentFile ?? null}
+            existingPath={draft.attachmentFile ? undefined : draft.attachmentPath}
+            existingUrl={draft.attachmentFile ? undefined : draft.attachmentUrl}
+            existingName={draft.attachmentFile ? undefined : (draft.attachmentName || undefined)}
+            onPick={pickCard}
+            prompt="Click to upload business card"
+            camera={{ title: 'Take a photo of the business card', subject: 'business card', namePrefix: 'business-card' }}
+          />
+        </Field>
+      </SectionCard>
+    </MapFormFrame>
+  );
 }
 
-function StepperItem(props: {
-  n: number; title: string; sub: string; current: number;
-  tone: 'violet' | 'teal' | 'purple' | 'green';
-  icon: string;
-}) {
-  const state = props.current > props.n ? 'done' : props.current === props.n ? 'active' : 'idle';
+/* Wizard frame icons (Figma supplierModalShell / renderSupplierStage). */
+const svwSvg = (d: ReactNode, size: number, width = 2.2) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={width} strokeLinecap="round" strokeLinejoin="round" aria-hidden>{d}</svg>
+);
+const SVW_ICO = {
+  addUser: svwSvg(<><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><line x1="19" y1="8" x2="19" y2="14" /><line x1="22" y1="11" x2="16" y2="11" /></>, 22),
+  bank: svwSvg(<path d="M3 21h18M5 21V10M19 21V10M9 21v-6h6v6M12 3l9 5H3z" />, 22),
+  bankSm: svwSvg(<path d="M3 21h18M5 21V10M19 21V10M9 21v-6h6v6M12 3l9 5H3z" />, 14),
+  pin: svwSvg(<><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" /><circle cx="12" cy="10" r="3" /></>, 14),
+  docSearch: svwSvg(<><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /><circle cx="11.5" cy="14.5" r="2.5" /><line x1="13.3" y1="16.3" x2="15" y2="18" /></>, 22),
+  docSearchSm: svwSvg(<><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /><circle cx="11.5" cy="14.5" r="2.5" /><line x1="13.3" y1="16.3" x2="15" y2="18" /></>, 14),
+  flag: svwSvg(<><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z" /><line x1="4" y1="22" x2="4" y2="15" /></>, 14),
+  phone: svwSvg(<path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.79 19.79 0 0 1 2.12 4.18 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z" />, 11),
+  mail: svwSvg(<><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z" /><polyline points="22,6 12,13 2,6" /></>, 11),
+  addUserSm: svwSvg(<><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><line x1="19" y1="8" x2="19" y2="14" /><line x1="22" y1="11" x2="16" y2="11" /></>, 14),
+  building: svwSvg(<><path d="M3 21h18M5 21V7l8-4v18M19 21V11l-6-4" /><path d="M9 9v.01M9 12v.01M9 15v.01M9 18v.01" /></>, 18, 2),
+  shield: svwSvg(<><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" /><polyline points="9 12 11 14 15 10" /></>, 18, 2),
+  check: svwSvg(<polyline points="20 6 9 17 4 12" />, 18, 2.6),
+  idCard: svwSvg(<><rect x="4" y="3" width="16" height="18" rx="2" /><line x1="8" y1="8" x2="16" y2="8" /><line x1="8" y1="12" x2="16" y2="12" /><line x1="8" y1="16" x2="12" y2="16" /></>, 12),
+  user: svwSvg(<><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" /></>, 12),
+  clip: svwSvg(<path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" />, 14),
+  tag: svwSvg(<><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z" /><line x1="7" y1="7" x2="7.01" y2="7" /></>, 14),
+  close: svwSvg(<><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></>, 16, 2.6),
+  doc: svwSvg(<><rect x="5" y="3" width="14" height="18" rx="2" /><path d="M9 7h6" /></>, 15),
+  chevL: svwSvg(<polyline points="15 18 9 12 15 6" />, 14, 2.4),
+  chevR: svwSvg(<polyline points="9 18 15 12 9 6" />, 14, 2.4),
+  chevD: svwSvg(<polyline points="6 9 12 15 18 9" />, 10, 2.8),
+  tick: svwSvg(<polyline points="20 6 9 17 4 12" />, 10, 3.2),
+  history: svwSvg(<><path d="M3 3v5h5" /><path d="M3.05 13A9 9 0 1 0 6 5.3L3 8" /><path d="M12 7v5l4 2" /></>, 14, 2.3),
+  file: svwSvg(<><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /></>, 14),
+  cal: svwSvg(<><rect x="3" y="4" width="18" height="18" rx="2" /><line x1="16" y1="2" x2="16" y2="6" /><line x1="8" y1="2" x2="8" y2="6" /><line x1="3" y1="10" x2="21" y2="10" /></>, 14),
+  upload: svwSvg(<><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="17 8 12 3 7 8" /><line x1="12" y1="3" x2="12" y2="15" /></>, 22),
+};
+
+/** "Durgesh Urkude" -> "DU" (the contact row's avatar). */
+const initialsOf = (name: string) =>
+  name.trim().split(/\s+/).map(w => w[0] ?? '').join('').slice(0, 2).toUpperCase() || '?';
+
+/** A table's file cell (Figma sfContactList business card / bank proof): the file with View / Download,
+    or a grey "Not attached". */
+function FileChip({ name, href, none = 'Not attached' }: { name: string; href: string; none?: string }) {
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  if (!name) return <span className="svw-card svw-card--none">{none}</span>;
+  const download = async () => {
+    if (busy || !href) return;
+    setBusy(true);
+    try { await downloadFile(href, name); }
+    catch { toast.error('Download failed', 'Could not download the file. Please try again.'); }
+    finally { setBusy(false); }
+  };
   return (
-    <div className={`avm-step avm-step-${state} avm-step-${props.tone}`}>
-      <div className="avm-step-ico">
-        {state === 'done'
-          ? <><i className="ri-check-line" /><span className="avm-step-ico-check"><i className="ri-check-line" /></span></>
-          : <><i className={props.icon} /><span className="avm-step-ico-num">{props.n}</span></>}
+    <span className="svw-card" title={name}>
+      <span className="svw-card__ico">{SVW_ICO.file}</span>
+      <span className="svw-card__n">{name}</span>
+      {href && (
+        <span className="svw-card__acts">
+          <a href={href} target="_blank" rel="noopener noreferrer" className="svw-card__b" aria-label={`View ${name}`}>{MAP_ROW_ICO.eye}</a>
+          <button type="button" className="svw-card__b svw-card__b--dl" aria-label={`Download ${name}`} aria-busy={busy || undefined}
+            disabled={busy} onClick={() => { void download(); }}>{MAP_ROW_ICO.down}</button>
+        </span>
+      )}
+    </span>
+  );
+}
+
+/** One stage card of the wizard (Figma sf-stage-card): current = teal, done = green with a tick. */
+function WizardStage(props: { n: number; title: string; sub: string; current: number; icon: ReactNode }) {
+  const done = props.current > props.n;
+  const current = props.current === props.n;
+  return (
+    <div className={`svw-stage${current ? ' is-current' : ''}${done ? ' is-done' : ''}`}>
+      <div className="svw-stage-ico">
+        {done ? SVW_ICO.check : props.icon}
+        <span className="svw-stage-num">{done ? '✓' : props.n}</span>
       </div>
-      <div className="avm-step-text">
-        <div className="avm-step-title">{props.title}</div>
-        <div className="avm-step-sub">{props.sub}</div>
+      <div className="svw-stage-txt">
+        <div className="svw-stage-name">{props.title}</div>
+        <div className="svw-stage-desc">{props.sub}</div>
       </div>
-      {state === 'active' && <span className="avm-step-badge avm-step-badge-active">In Progress</span>}
-      {state === 'done'   && <span className="avm-step-badge avm-step-badge-done">Completed</span>}
+      {current && <span className="svw-stage-flag">In Progress</span>}
+      {done && <span className="svw-stage-flag svw-stage-flag--done">Completed</span>}
     </div>
   );
 }
 
+/** A form section (Figma whm-card + whm-sec) drawn with the Product module's card (.apm-sup-card):
+    icon tile, uppercase title + note, an optional action on the right, then the fields. */
 function SectionCard(props: {
-  tone: 'violet' | 'amber' | 'teal' | 'green' | 'purple';
   icon: ReactNode;
   title: string;
   subtitle: string;
   headerAction?: ReactNode;
+  /** A count pill after the title (shown when above zero). */
+  count?: number;
   className?: string;
   children: ReactNode;
 }) {
   return (
-    <div className={`avm-section avm-section-${props.tone}${props.className ? ` ${props.className}` : ''}`}>
-      <div className="avm-section-head">
-        <div className="avm-section-head-left">
-          <div className="avm-section-icon">{props.icon}</div>
-          <div className="avm-section-headtext">
-            <div className="avm-section-title">{props.title}</div>
-            <div className="avm-section-sub">{props.subtitle}</div>
-          </div>
-        </div>
+    <div className={`apm-sup-card svw-sec${props.className ? ` ${props.className}` : ''}`}>
+      <div className="apm-sup-bar">
+        <span className="apm-sup-card-ico">{props.icon}</span>
+        <span className="apm-sup-card-tw">
+          <span className="apm-sup-card-title">{props.title}{!!props.count && <span className="apm-sup-card-count">{props.count}</span>}</span>
+          <small className="svw-sec-sub">{props.subtitle}</small>
+        </span>
         {props.headerAction}
       </div>
-      <div className="avm-section-body">{props.children}</div>
+      <div className="svw-sec-body">{props.children}</div>
     </div>
   );
 }
@@ -3829,15 +3757,7 @@ function SkelField({ label = 60 }: { label?: number }) {
 function Step1ContactSkeleton() {
   return (
     <>
-      <SectionCard tone="violet" icon={<i className="ri-user-3-line" />} title="Primary Contact Person Details" subtitle="Primary point of contact for this supplier"
-        headerAction={<Shimmer width={136} height={30} radius={999} />}>
-        <div className="avm-grid-4">
-          {[58, 44, 40, 30, 50].map((w, i) => <SkelField key={i} label={w} />)}
-          <div aria-hidden />
-          <div style={{ gridColumn: 'span 2' }}><SkelField label={34} /></div>
-        </div>
-      </SectionCard>
-      <SectionCard tone="violet" className="avm-section-grow" icon={<i className="ri-user-add-line" />} title="Additional Contact Persons" subtitle="Add more points of contact for this supplier"
+      <SectionCard className="svw-sec--stack" icon={SVW_ICO.addUserSm} title="Contact Persons Details" subtitle="Points of contact for this supplier"
         headerAction={<Shimmer width={194} height={40} radius={11} />}>
         <div className="avm-skel-tbl" aria-hidden>
           {[0, 1, 2].map(r => (
@@ -3854,12 +3774,12 @@ function Step1ContactSkeleton() {
 function Step1IdentitySkeleton() {
   return (
     <>
-      <SectionCard tone="violet" icon={<i className="ri-home-line" />} title="Basic Company Details" subtitle="Supplier identity, type, and risk classification">
+      <SectionCard icon={<i className="ri-home-line" />} title="Basic Company Details" subtitle="Supplier identity, type, and risk classification">
         <div className="avm-grid-3">
           {[52, 62, 46, 50, 58, 40, 56, 60, 64].map((w, i) => <SkelField key={i} label={w} />)}
         </div>
       </SectionCard>
-      <SectionCard tone="violet" icon={<i className="ri-map-pin-line" />} title="Supplier Address Details" subtitle="Registered office and location">
+      <SectionCard icon={<i className="ri-map-pin-line" />} title="Supplier Address Details" subtitle="Registered office and location">
         <div className="avm-grid-2" style={{ gridTemplateColumns: '1fr' }}><SkelField label={28} /></div>
         <div className="avm-grid-4">
           {[42, 38, 52, 30].map((w, i) => <SkelField key={i} label={w} />)}
@@ -3942,117 +3862,60 @@ function SelectInput(props: {
   );
 }
 
-function SupplierTypeSelect(props: { value: string; onChange: (v: string) => void; invalid?: boolean; disabled?: boolean }) {
-  const { value, onChange } = props;
-  const [open, setOpen] = useState(false);
-  const [pos, setPos] = useState<{ left: number; top: number; width: number; maxH: number; up: boolean } | null>(null);
-  const btnRef = useRef<HTMLButtonElement>(null);
-  const panelRef = useRef<HTMLDivElement>(null);
-  const label = SUPPLIER_TYPE_OPTS.find(o => o.value === value)?.label ?? value;
+/* Supplier Type (Figma sfTypeOpen / sfTypeRender / sfTypePaint): the Segment picker's trigger, panel and
+   rows - checkboxes, group headings with indented sub-types, "N selected" with Clear / Done. The trigger
+   shows the first two picks as plain tags and "+N" for the rest. */
+const TYPE_PANEL_MAX_H = 400;
+const TYPE_PANEL_MIN_W = 300;
 
-  const place = () => {
-    const r = btnRef.current?.getBoundingClientRect();
-    if (!r) return;
-    const below = window.innerHeight - r.bottom - 12;
-    const above = r.top - 12;
-    const up = below < 220 && above > below;
-    setPos({ left: r.left, width: r.width, top: up ? r.top - 6 : r.bottom + 6, maxH: Math.min(320, up ? above : below), up });
+function SupplierTypeSelect(props: { value: string[]; onChange: (v: string[]) => void; invalid?: boolean; disabled?: boolean }) {
+  const { value, onChange } = props;
+  const { open, pos, trigRef, panelRef, show, close } = usePickerPanel(TYPE_PANEL_MAX_H, TYPE_PANEL_MIN_W);
+  const picked = useMemo(() => new Set(value), [value]);
+  const labelOf = (v: string) => SUPPLIER_TYPE_OPTS.find(o => o.value === v)?.label ?? v;
+  const toggleOpt = (v: string) => onChange(picked.has(v) ? value.filter(x => x !== v) : [...value, v]);
+
+  const opt = (o: { value: string; label: string }, sub: boolean) => {
+    const on = picked.has(o.value);
+    return (
+      <button key={o.value} type="button" role="option" aria-selected={on}
+        className={`sup-seg-opt${sub ? ' is-sub' : ''}${on ? ' is-on' : ''}`} onClick={() => toggleOpt(o.value)}>
+        <span className="sup-seg-box">{MAP_ICO.check}</span>
+        <span className="sup-seg-opt__t">{o.label}</span>
+      </button>
+    );
   };
 
-  useEffect(() => {
-    if (!open) return;
-    place();
-    const onDown = (e: MouseEvent) => {
-      const t = e.target as Node;
-      if (!btnRef.current?.contains(t) && !panelRef.current?.contains(t)) setOpen(false);
-    };
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); setOpen(false); btnRef.current?.focus(); } };
-    let frame = 0;
-    const follow = () => {
-      frame = 0;
-      const btn = btnRef.current, panel = panelRef.current;
-      if (!btn || !panel) return;
-      const r = btn.getBoundingClientRect();
-      const box = (btn.closest('.avm-body') as HTMLElement | null)?.getBoundingClientRect();
-      if (box && (r.top < box.top || r.bottom > box.bottom)) { setOpen(false); return; }
-      const up = panel.classList.contains('is-up');
-      panel.style.left = `${r.left}px`;
-      panel.style.width = `${r.width}px`;
-      if (up) panel.style.bottom = `${window.innerHeight - (r.top - 6)}px`;
-      else panel.style.top = `${r.bottom + 6}px`;
-    };
-    const onMove = (e: Event) => {
-      if (panelRef.current?.contains(e.target as Node)) return;
-      if (!frame) frame = requestAnimationFrame(follow);
-    };
-    const onResize = () => setOpen(false);
-    document.addEventListener('mousedown', onDown);
-    document.addEventListener('keydown', onKey, true);
-    window.addEventListener('resize', onResize);
-    window.addEventListener('scroll', onMove, true);
-    requestAnimationFrame(() => panelRef.current?.querySelector('.is-sel')?.scrollIntoView({ block: 'nearest' }));
-    return () => {
-      if (frame) cancelAnimationFrame(frame);
-      document.removeEventListener('mousedown', onDown);
-      document.removeEventListener('keydown', onKey, true);
-      window.removeEventListener('resize', onResize);
-      window.removeEventListener('scroll', onMove, true);
-    };
-  }, [open]);
-
-  const pick = (v: string) => { onChange(v); setOpen(false); btnRef.current?.focus(); };
-  const tick = <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12" /></svg>;
-  const opt = (o: { value: string; label: string }, sub: boolean) => (
-    <button
-      key={o.value}
-      type="button"
-      role="option"
-      aria-selected={o.value === value}
-      className={`avm-tsel-opt${sub ? ' is-sub' : ''}${o.value === value ? ' is-sel' : ''}`}
-      onClick={() => pick(o.value)}
-    >
-      {sub && <b className="avm-tsel-tree" aria-hidden />}
-      <span>{o.label}</span>
-      <i aria-hidden>{tick}</i>
-    </button>
-  );
-
   return (
-    <div className={`avm-tsel${open ? ' is-open' : ''}${props.invalid ? ' is-invalid' : ''}`}>
-      <button
-        ref={btnRef}
-        type="button"
-        className={`avm-tsel-btn${value ? '' : ' is-ph'}`}
-        disabled={props.disabled}
-        aria-haspopup="listbox"
-        aria-expanded={open}
-        onClick={() => setOpen(o => !o)}
-      >
-        <span className="avm-tsel-val">{value ? label : 'Select Supplier Type'}</span>
-        <span className="avm-tsel-chev" aria-hidden>
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><polyline points="6 9 12 15 18 9" /></svg>
-        </span>
+    <>
+      <button ref={trigRef} type="button" className={`sup-pick sup-seg${open ? ' is-open' : ''}${props.invalid ? ' is-invalid' : ''}`}
+        disabled={props.disabled} onClick={() => (open ? close() : show())} aria-haspopup="listbox" aria-expanded={open}>
+        {value.length === 0 ? <span className="sup-pick__ph">Select Supplier Type</span> : (
+          <span className="sup-pick__val">
+            {value.slice(0, SEG_TAGS_SHOWN).map(v => <span key={v} className="sup-seg__tag" title={labelOf(v)}><span>{labelOf(v)}</span></span>)}
+            {value.length > SEG_TAGS_SHOWN && <span className="sup-seg__more">+{value.length - SEG_TAGS_SHOWN}</span>}
+          </span>
+        )}
+        <span className="sup-pick__chev" aria-hidden>{MAP_ICO.chev}</span>
       </button>
-      {open && pos && createPortal(
-        <div
-          ref={panelRef}
-          className={`avm-tsel-panel${pos.up ? ' is-up' : ''}`}
-          role="listbox"
-          aria-label="Supplier Type"
-          style={{ left: pos.left, width: pos.width, maxHeight: pos.maxH, ...(pos.up ? { bottom: window.innerHeight - pos.top } : { top: pos.top }) }}
-        >
-          <div className="avm-tsel-list">
+      {open && pos && createPortal((
+        <div ref={panelRef} className="sup-pick-panel" style={{ ...pos, maxHeight: TYPE_PANEL_MAX_H }}>
+          <div className="sup-pick-panel__list" role="listbox" aria-label="Supplier Type" aria-multiselectable="true">
             {SUPPLIER_TYPE_TREE.map(n => 'group' in n ? (
-              <div key={n.group} className="avm-tsel-grp" role="group" aria-label={n.group}>
-                <div className="avm-tsel-head">{n.group}</div>
+              <div key={n.group} role="group" aria-label={n.group}>
+                <div className="sup-seg-grp">{n.group}</div>
                 {n.items.map(o => opt(o, true))}
               </div>
             ) : opt(n, false))}
           </div>
-        </div>,
-        document.body,
-      )}
-    </div>
+          <div className="sup-seg-ft">
+            <span>{value.length} selected</span>
+            <button type="button" className="sup-seg-ft__clr" onClick={() => onChange([])} disabled={value.length === 0}>Clear</button>
+            <button type="button" className="sup-seg-ft__done" onClick={() => close(true)}>Done</button>
+          </div>
+        </div>
+      ), document.body)}
+    </>
   );
 }
 
@@ -4226,7 +4089,7 @@ function FileChooser(props: {
 }
 
 function EmptyTable(props: { label: string }) {
-  return <div className="avm-empty">{props.label}</div>;
+  return <div className="apm-sup-empty"><small>{props.label}</small></div>;
 }
 
 type KycTableHeader = string | { label: string; className?: string };
@@ -4240,9 +4103,9 @@ function KycTable(props: {
 }) {
   if (props.isEmpty) return <EmptyTable label={props.empty} />;
   return (
-    <div className={`table-responsive table-card border rounded avm-kyc-table-wrap${props.wrapClassName ? ` ${props.wrapClassName}` : ''}`}>
-      <table className={`table align-middle mb-0 avm-kyc-table${props.tableClassName ? ` ${props.tableClassName}` : ''}`}>
-        <thead className="table-light">
+    <div className={`apm-sup-tablewrap${props.wrapClassName ? ` ${props.wrapClassName}` : ''}`}>
+      <table className={`prd-tbl svw-tbl${props.tableClassName ? ` ${props.tableClassName}` : ''}`}>
+        <thead>
           <tr>
             {props.headers.map((h, i) => (
               typeof h === 'string'
@@ -4273,24 +4136,98 @@ function fmtDMY(iso?: string | null): string {
   return isNaN(d.getTime()) ? String(iso) : `${String(d.getDate()).padStart(2, '0')}-${DMY_MONTHS[d.getMonth()]}-${d.getFullYear()}`;
 }
 
-function segExpiryTone(iso?: string): string {
-  if (!iso) return '';
-  const d = new Date(iso);
-  if (isNaN(d.getTime())) return '';
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  return d < today ? 'is-expired' : 'is-valid';
+/* Expiry chip tone (Figma sfDocBadges): an uploaded date is red once expired, amber within 90 days,
+   green after that. Without an upload the segment's rule shows: N/A grey, Varies amber, other text teal. */
+type ExpiryTone = 'na' | 'info' | 'ok' | 'warn' | 'bad';
+const EXPIRY_WARN_DAYS = 90;
+function expiryTone(uploadedIso?: string, rule?: string | null): ExpiryTone {
+  if (uploadedIso) {
+    const d = new Date(uploadedIso);
+    if (!isNaN(d.getTime())) {
+      const days = (d.getTime() - Date.now()) / 864e5;
+      return days < 0 ? 'bad' : days <= EXPIRY_WARN_DAYS ? 'warn' : 'ok';
+    }
+  }
+  if (!rule || /^n\/?a$/i.test(rule.trim())) return 'na';
+  return /^varies$/i.test(rule.trim()) ? 'warn' : 'info';
 }
 
 type SegRefRow = { code: string; name: string; authority?: string | null; authority_list?: string[] | null; expiry?: string | null; requirement: 'M' | 'O' };
 
-function ClippedName({ text, maxWidth }: { text: string; maxWidth: number }) {
+/** A document name cut to the column; the tooltip shows only when it is actually cut. */
+function ClippedName({ text }: { text: string }) {
   const ref = useRef<HTMLElement | null>(null);
   const cut = useIsClipped(ref, text);
   return (
     <Tooltip label={text} disabled={!cut}>
-      <strong ref={ref} style={{ display: 'block', maxWidth, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{text}</strong>
+      <strong ref={ref} className="svw-doc-name">{text}</strong>
     </Tooltip>
+  );
+}
+
+/** Requirement (Figma sfStatusPill): Mandatory / Optional as a two-part switch, the segment's rule lit. */
+function RequirementSwitch({ mandatory }: { mandatory: boolean }) {
+  return (
+    <span className="svw-reqs">
+      <span className={mandatory ? 'is-on' : undefined}>{mandatory && MAP_ICO.check}Mandatory</span>
+      <span className={mandatory ? undefined : 'is-on'}>Optional</span>
+    </span>
+  );
+}
+
+const authorityList = (value?: string | string[] | null): string[] =>
+  (Array.isArray(value) ? value : String(value ?? '').split(',')).map(s => String(s).trim()).filter(Boolean);
+
+/** Issuing authority cell (Figma sfAuthCell): the first authority, and a "+N" pill that opens the full list. */
+function AuthorityCell({ value, code, docName }: { value?: string | string[] | null; code: string; docName: string }) {
+  const [open, setOpen] = useState(false);
+  const list = authorityList(value);
+  if (list.length === 0) return <span className="prd-ltxt">—</span>;
+  return (
+    <span className="svw-auth">
+      <span className="svw-auth-t" title={list[0]}>{list[0]}</span>
+      {list.length > 1 && (
+        <button type="button" className="svw-auth-more" aria-label={`View all ${list.length} issuing authorities`} onClick={() => setOpen(true)}>+{list.length - 1}</button>
+      )}
+      {open && <AuthorityListPopup list={list} code={code} docName={docName} onClose={() => setOpen(false)} />}
+    </span>
+  );
+}
+
+/** Issuing Authorities popup (Figma sfAuthModal). */
+function AuthorityListPopup(props: { list: string[]; code: string; docName: string; onClose: () => void }) {
+  return (
+    <MapPopupFrame
+      form
+      title={`Issuing Authorities · ${props.code}`}
+      sub={`${props.docName} — ${props.list.length} authorities can issue this document`}
+      icon={SVW_ICO.building}
+      onClose={props.onClose}
+      footerStart={<span className="apm-sup-foot-note">{MAP_ICO.info}Any one of these authorities can issue the document</span>}
+      footer={<button type="button" className="apm-btn-primary" onClick={props.onClose}>Close</button>}
+    >
+      <div className="apm-sup-card">
+        <div className="apm-sup-bar">
+          <span className="apm-sup-card-ico">{SVW_ICO.building}</span>
+          <span className="apm-sup-card-tw">
+            <span className="apm-sup-card-title">Issuing Authorities <span className="apm-sup-card-count">{props.list.length}</span></span>
+          </span>
+        </div>
+        <div className="apm-sup-tablewrap">
+          <table className="prd-tbl svw-auth-tbl">
+            <thead><tr><th>Sr. No</th><th>Issuing Authority</th></tr></thead>
+            <tbody>
+              {props.list.map((a, i) => (
+                <tr key={a} className="prd-tr">
+                  <td><span className="prd-sr">{i + 1}</span></td>
+                  <td><span className="prd-lseg-b">{a}</span></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </MapPopupFrame>
   );
 }
 
@@ -4336,81 +4273,70 @@ function SupplierSegmentRefTable(props: {
   const filtered = lo
     ? rows.filter(r => `${r.code} ${r.name} ${r.authority ?? ''}`.toLowerCase().includes(lo))
     : rows;
+  /* "DD DOCUMENT NAME" -> "Search DD document name…" (Figma). */
+  const placeholder = `Search ${title.replace(/ NAME$/i, '').split(' ').map(w => (w.length <= 3 ? w.toUpperCase() : w.toLowerCase())).join(' ')} name…`;
   return (
     <>
-      <div className="avm-kyc-search">
-        <i className="ri-search-line" />
-        <input autoComplete="off" value={q} onChange={e => setQ(e.target.value)} placeholder={`Search ${title.replace(/ NAME$/i, '').split(' ').map(w => (w.length <= 3 ? w.toUpperCase() : w.toLowerCase())).join(' ')} name…`} />
-        {q && <button type="button" className="avm-kyc-search-clear" onClick={() => setQ('')} aria-label="Clear"><i className="ri-close-line" /></button>}
-      </div>
-      <div className="table-responsive table-card border rounded avm-kyc-table-wrap">
-        <table className="table align-middle mb-0 avm-kyc-table avm-segref-table">
-          <thead className="table-light">
+      <label className="sup-map-search svw-search">
+        {MAP_ICO.search}
+        <input type="text" autoComplete="off" data-lpignore="true" value={q} onChange={e => setQ(e.target.value)} placeholder={placeholder} aria-label={placeholder} />
+        {q && <button type="button" className="sup-map-search__x" aria-label="Clear search" onClick={() => setQ('')}>{MAP_ICO.close}</button>}
+      </label>
+      {filtered.length === 0 ? (
+        <div className="apm-sup-empty"><small>No documents match "{q.trim()}".</small></div>
+      ) : (
+      <div className="apm-sup-tablewrap">
+        <table className="prd-tbl svw-tbl svw-doc-tbl">
+          <thead>
             <tr>
-              <th style={{ width: 64 }}>SR NO</th>
-              <th style={{ width: 120 }}>AUTO CODE</th>
+              <th>Sr No</th>
+              <th>Document Code</th>
               <th>{title}</th>
-              <th style={{ width: 180 }}>ISSUING AUTHORITY</th>
-              <th style={{ width: 120 }}>ISSUE DATE</th>
-              <th style={{ width: 110 }}>EXPIRY</th>
-              <th style={{ width: 170 }}>REQUIREMENT</th>
-              <th style={{ width: 150 }}>ACTIONS</th>
+              <th>Issuing Authority</th>
+              <th>Issuing Date</th>
+              <th>Expiry</th>
+              <th>Requirement</th>
+              <th>Actions</th>
             </tr>
           </thead>
           <tbody>
             {filtered.map((r, i) => {
               const refKey = `${tabKey}::${r.code}`;
               const uploaded = uploads[refKey];
-              const uploadedIssue = uploaded?.issue ? fmtSegRefExpiry(uploaded.issue) : '';
-              const uploadedExpiry = uploaded?.expiry ? fmtSegRefExpiry(uploaded.expiry) : '';
-              const expiryText = uploadedExpiry || r.expiry || 'N/A';
-              const isDate = !!uploadedExpiry || !!(r.expiry && /\d/.test(r.expiry));
-              const expTone = segExpiryTone(uploaded?.expiry);
+              const issued = fmtSegRefExpiry(uploaded?.issue);
+              const expiryText = fmtSegRefExpiry(uploaded?.expiry) || r.expiry || 'N/A';
+              const mandatory = r.requirement === 'M';
+              const downloading = downloadingKey === refKey;
               return (
-                <tr key={r.code}>
-                  <td><span className="avm-sr-badge">{String(i + 1).padStart(2, '0')}</span></td>
-                  <td><span className="avm-auto-code">{r.code}</span></td>
+                <tr key={r.code} className="prd-tr">
+                  <td><span className="prd-sr">{String(i + 1).padStart(2, '0')}</span></td>
+                  <td><span className="svw-code">{r.code}</span></td>
+                  <td><ClippedName text={r.name || ''} /></td>
+                  <td><AuthorityCell value={r.authority_list?.length ? r.authority_list : r.authority} code={r.code} docName={r.name} /></td>
+                  <td>{issued ? <span className="svw-idate">{issued}</span> : <span className="prd-ltxt">—</span>}</td>
+                  <td><span className={`svw-exp svw-exp--${expiryTone(uploaded?.expiry, r.expiry)}`}>{expiryText}</span></td>
                   <td>
-                    <ClippedName text={r.name || ''} maxWidth={300} />
-                  </td>
-                  <td><AuthorityBadges value={r.authority_list && r.authority_list.length ? r.authority_list : r.authority} /></td>
-                  <td><span className="avm-exp-pill is-na">{uploadedIssue || 'N/A'}</span></td>
-                  <td><span className={`avm-exp-pill ${isDate ? 'is-date' : 'is-na'} ${expTone}`}>{expiryText}</span></td>
-                  <td>
-                    <div className="avm-req-pair">
-                      <span className={`avm-req-pill ${r.requirement === 'M' ? 'on-m' : 'off'}`}>{r.requirement === 'M' && '✓ '}Mandatory</span>
-                      <span className={`avm-req-pill ${r.requirement === 'O' ? 'on-o' : 'off'}`}>Optional</span>
-                    </div>
+                    <RequirementSwitch mandatory={mandatory} />
+
                   </td>
                   <td>
-                    <div className="avm-kyc-actions">
+                    <div className="prd-lacts">
                       {uploaded ? (
                         <>
                           <Tooltip label={`View ${uploaded.name}`}>
-                            <a href={uploaded.url} target="_blank" rel="noreferrer" className="avm-kyc-act view" aria-label="View"><i className="ri-eye-line" /></a>
+                            <a href={uploaded.url} target="_blank" rel="noreferrer" className="prd-lact" aria-label={`View ${uploaded.name}`}>{MAP_ROW_ICO.eye}</a>
                           </Tooltip>
-                          <Tooltip label={downloadingKey === refKey ? 'Downloading…' : `Download ${uploaded.name}`}>
-                            <button
-                              type="button"
-                              className="avm-kyc-act down"
-                              aria-label="Download"
-                              disabled={downloadingKey === refKey}
-                              onClick={() => doDownload(refKey, uploaded.url, uploaded.name)}
-                            >
-                              <i className={downloadingKey === refKey ? 'ri-loader-4-line avm-spin' : 'ri-download-2-line'} />
-                            </button>
+                          <Tooltip label={downloading ? 'Downloading…' : `Download ${uploaded.name}`}>
+                            <button type="button" className="prd-lact" aria-label={`Download ${uploaded.name}`} aria-busy={downloading || undefined}
+                              disabled={downloading} onClick={() => doDownload(refKey, uploaded.url, uploaded.name)}>{MAP_ROW_ICO.down}</button>
                           </Tooltip>
                           <Tooltip label="Re-upload">
-                            <button type="button" className="avm-kyc-act reup" aria-label="Re-upload" onClick={() => setPopupRow(r)}>
-                              <i className="ri-refresh-line" />
-                            </button>
+                            <button type="button" className="prd-lact" aria-label="Re-upload" onClick={() => setPopupRow(r)}>{MAP_ROW_ICO.reup}</button>
                           </Tooltip>
                         </>
                       ) : (
                         <Tooltip label="Upload">
-                          <button type="button" className="avm-kyc-act up" aria-label="Upload" onClick={() => setPopupRow(r)}>
-                            <i className="ri-upload-2-line" />
-                          </button>
+                          <button type="button" className="prd-lact" aria-label={`Upload ${r.name}`} onClick={() => setPopupRow(r)}>{MAP_ROW_ICO.up}</button>
                         </Tooltip>
                       )}
                     </div>
@@ -4418,12 +4344,10 @@ function SupplierSegmentRefTable(props: {
                 </tr>
               );
             })}
-            {filtered.length === 0 && (
-              <tr><td colSpan={8} style={{ textAlign: 'center', padding: '18px', color: '#94a3b8' }}>No documents match your search.</td></tr>
-            )}
           </tbody>
         </table>
       </div>
+      )}
       {popupRow && (
         <SegmentRefUploadPopup
           title={title}
@@ -4433,6 +4357,74 @@ function SupplierSegmentRefTable(props: {
           onSubmit={async (f, expiryDate, issueDate) => { const ok = await onSubmit(popupRow, f, expiryDate, issueDate); if (ok) setPopupRow(null); }}
         />
       )}
+    </>
+  );
+}
+
+/** Image / PDF upload area (Figma): a dashed strip that opens Upload file / Take photo (AttachPicker);
+    once a file is chosen it shows as a file chip with the table's action tiles - View, Replace, Delete. */
+const IMG_PDF_HINT = 'JPG, PNG, WEBP or PDF · max 2 MB';
+/** A stored path's file name without the upload prefix ("1712__card.jpg" -> "card.jpg"). */
+const storedFileName = (path: string) => {
+  const raw = path.split('/').pop() ?? '';
+  return raw.includes('__') ? raw.slice(raw.indexOf('__') + 2) : raw;
+};
+function UploadField(props: {
+  file: File | null;
+  existingUrl?: string;
+  existingPath?: string;
+  existingName?: string;
+  onPick: (f: File | null) => void | Promise<void>;
+  prompt: string;
+  camera: { title: string; subject: string; namePrefix: string };
+  noDelete?: boolean;
+}) {
+  const toast = useToast();
+  const tileRef = useRef<HTMLButtonElement>(null);
+  const fileRef = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+  const close = useCallback(() => setOpen(false), []);
+  const hasFile = !!props.file || !!props.existingUrl || !!props.existingPath;
+  // A picked file is viewed from a blob URL, released when the file changes or the field closes.
+  const blobUrl = useMemo(() => (props.file ? URL.createObjectURL(props.file) : ''), [props.file]);
+  useEffect(() => () => { if (blobUrl) URL.revokeObjectURL(blobUrl); }, [blobUrl]);
+  const viewUrl = blobUrl || props.existingUrl || (props.existingPath ? resolveFileUrl(props.existingPath) : '');
+  const fileName = props.file?.name || props.existingName || (props.existingPath ? storedFileName(props.existingPath) : '') || 'Attachment';
+  const pick = (f: File) => {
+    if (FILE_DENY_EXT_RE.test(f.name)) { toast.error('Unsafe file type blocked', `${f.name} — executable / script files are not allowed`); return; }
+    if (!(f.type && IMG_PDF_MIME_RE.test(f.type)) && !IMG_PDF_EXT_RE.test(f.name)) { toast.error('Unsupported file', `Only ${IMG_PDF_LABEL} files are allowed`); return; }
+    if (f.size > FILE_MAX_BYTES) { toast.error('File too large', `${f.name} exceeds the 2 MB limit`); return; }
+    void props.onPick(f);
+  };
+  return (
+    <>
+      {hasFile ? (
+        <div ref={fileRef} className="svw-card svw-card--field">
+          <span className="svw-card__ico">{SVW_ICO.file}</span>
+          <span className="svw-card__n" title={fileName}>{fileName}</span>
+          <div className="prd-lacts">
+            {viewUrl && (
+              <Tooltip label={`View ${fileName}`}>
+                <a href={viewUrl} target="_blank" rel="noopener noreferrer" className="prd-lact" aria-label={`View ${fileName}`}>{MAP_ROW_ICO.eye}</a>
+              </Tooltip>
+            )}
+            <Tooltip label="Replace">
+              <button type="button" className="prd-lact" aria-label="Replace file" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(true)}>{MAP_ROW_ICO.reup}</button>
+            </Tooltip>
+            {!props.noDelete && (
+              <Tooltip label="Remove">
+                <button type="button" className="prd-lact" aria-label={`Remove ${fileName}`} onClick={() => { void props.onPick(null); }}>{MAP_ROW_ICO.bin}</button>
+              </Tooltip>
+            )}
+          </div>
+        </div>
+      ) : (
+        <button type="button" ref={tileRef} className="avm-doc-upload" onClick={() => setOpen(true)} aria-haspopup="menu" aria-expanded={open}>
+          <span className="avm-doc-upload-ico"><i className="ri-upload-2-line" /></span>
+          <span className="avm-doc-upload-txt"><b>{props.prompt}</b><small>{IMG_PDF_HINT}</small></span>
+        </button>
+      )}
+      <AttachPicker anchorRef={hasFile ? fileRef : tileRef} open={open} onClose={close} accept={IMG_PDF_ACCEPT} onFile={pick} camera={props.camera} />
     </>
   );
 }
@@ -4451,17 +4443,6 @@ export function SegmentRefUploadPopup(props: {
   const [expiryDate, setExpiryDate] = useState<string>(existing?.expiry ?? '');
   const [issueDate, setIssueDate] = useState<string>(existing?.issue ?? '');
   const catLabel = title.replace(/ (DOCUMENT )?NAME$/i, '').replace(/\bDD\b/i, 'Due Diligence');
-  const tileRef = useRef<HTMLButtonElement>(null);
-  const docRef = useRef<HTMLDivElement>(null);
-  const [attachOpen, setAttachOpen] = useState(false);
-  const closeAttach = useCallback(() => setAttachOpen(false), []);
-  const pickFile = (f: File) => {
-    if (FILE_DENY_EXT_RE.test(f.name)) { toast.error('Unsafe file type blocked', `${f.name} — executable / script files are not allowed`); return; }
-    if (!(f.type && IMG_PDF_MIME_RE.test(f.type)) && !IMG_PDF_EXT_RE.test(f.name)) { toast.error('Unsupported file', `Only ${IMG_PDF_LABEL} files are allowed`); return; }
-    if (f.size > FILE_MAX_BYTES) { toast.error('File too large', `${f.name} exceeds the 2 MB limit`); return; }
-    setFile(f);
-  };
-  const hasDoc = !!file || !!existing?.url;
   const save = async () => {
     if (hasExpiry && !expiryDate) { toast.error('Expiry date required', 'Pick the expiry date, or switch Expiry to No.'); return; }
     if (issueDate && hasExpiry && expiryDate && expiryDate < issueDate) {
@@ -4484,64 +4465,54 @@ export function SegmentRefUploadPopup(props: {
     await onSubmit(toSubmit, hasExpiry ? expiryDate : undefined, issueDate || undefined);
   };
   const today = todayIso();
+  const authorities = authorityList(row.authority_list?.length ? row.authority_list : row.authority).join(', ') || '—';
+  /* Figma sfDocOpen: Document Details (fetched from the checklist, locked) and Validity & Attachment. */
   return (
-    <PopupShell title={`Upload ${catLabel} Document`} icon="ri-upload-cloud-2-line" subtitle={row.name} panelClassName="avm-cp-popup-doc" onClose={onClose} onSave={save}>
-      <SectionCard tone="violet" className="avm-cp-sec" icon={<i className="ri-file-shield-2-line" />} title={`${catLabel} Document`} subtitle="Fields marked * are required">
-      <div className="avm-doc-lib">
-        <Field label="Auto Code">
-          <input className="avm-input avm-input-ro avm-input-code" value={row.code} readOnly tabIndex={-1} />
-        </Field>
-        <Field label="Document Name">
-          <Tooltip label={row.name}><input className="avm-input avm-input-ro" value={row.name} readOnly tabIndex={-1} /></Tooltip>
-        </Field>
-        <Field label="Issuing Authority">
-          <Tooltip label={row.authority || '—'}><input className="avm-input avm-input-ro" value={row.authority || '—'} readOnly tabIndex={-1} /></Tooltip>
-        </Field>
-      </div>
-      <div className="avm-grid-2">
-        <Field label="Issue Date" hint={<span className="avm-field-hint">Optional</span>}>
-          <MasterDatePicker value={issueDate} onChange={setIssueDate} placeholder="Select issue date" maxDate={today} />
-        </Field>
-        <Field label="Expiry" hint={!hasExpiry ? <span className="avm-field-hint">Has an expiry date?</span> : undefined}>
-          <div className="avm-expiry-row">
-            <div className="avm-yesno" role="radiogroup" aria-label="Does this document have an expiry date?">
-              <button type="button" role="radio" aria-checked={hasExpiry} className={`avm-yesno-btn${hasExpiry ? ' on' : ''}`} onClick={() => setHasExpiry(true)}>Yes</button>
-              <button type="button" role="radio" aria-checked={!hasExpiry} className={`avm-yesno-btn${!hasExpiry ? ' on' : ''}`} onClick={() => { setHasExpiry(false); setExpiryDate(''); }}>No</button>
-            </div>
-            {hasExpiry && (
-              <div className="avm-expiry-date">
-                <MasterDatePicker value={expiryDate} onChange={setExpiryDate} placeholder="Select expiry date" minDate={issueDate && issueDate > today ? issueDate : today} />
-              </div>
-            )}
-          </div>
-        </Field>
-      </div>
-      <div className="avm-grid-1">
-        <Field label="Upload Document" required>
-          {hasDoc ? (
-            <div ref={docRef}>
-              <FileChooser
-                file={file}
-                existingUrl={existing && !existing.file ? existing.url : undefined}
-                existingName={existing && !existing.file ? existing.name : undefined}
-                onPick={f => setFile(f)}
-                placeholder="Upload document (JPG / PNG / PDF, max 2 MB)"
-                imagesPdfOnly
-                noDelete
-                onReplace={() => setAttachOpen(true)}
-              />
-            </div>
-          ) : (
-            <button type="button" ref={tileRef} className="avm-doc-upload" onClick={() => setAttachOpen(true)}
-              aria-haspopup="menu" aria-expanded={attachOpen}>
-              <span className="avm-doc-upload-ico"><i className="ri-upload-2-line" /></span>
-              <span className="avm-doc-upload-txt"><b>Click to upload</b><small>JPG, PNG, WEBP or PDF · max 2 MB</small></span>
+    <PopupShell
+      title={`${existing ? 'Re-upload' : 'Upload'} ${catLabel} Document`}
+      icon={SVW_ICO.upload}
+      subtitle={row.name}
+      saveLabel={existing ? 'Update Document' : 'Save Document'}
+      footNote={FORM_NOTE.auto}
+      onClose={onClose}
+      onSave={save}
+    >
+      <SectionCard icon={SVW_ICO.file} title="Document Details" subtitle="Document code, document name and issuing authority are fetched from the checklist">
+        <div className="avm-grid-3">
+          <Field label="Document Code">{auto(row.code, '—')}</Field>
+          <Field label="Document Name">{auto(row.name, '—', row.name)}</Field>
+          <Field label="Issuing Authority">{auto(authorities, '—', authorities)}</Field>
+        </div>
+      </SectionCard>
+      <SectionCard icon={SVW_ICO.cal} title="Validity & Attachment" subtitle="Issue date is optional — add an expiry date if the document expires">
+        <div className="avm-grid-3">
+          <Field label="Issue Date" hint={<span className="avm-field-hint">Optional</span>}>
+            <MasterDatePicker value={issueDate} onChange={setIssueDate} placeholder="Select issue date" maxDate={today} />
+          </Field>
+          <Field label="Expiry" hint={<span className="avm-field-hint">Has an expiry date?</span>}>
+            <button type="button" role="switch" aria-checked={hasExpiry} className={`avm-wa-switch${hasExpiry ? ' is-on' : ''}`}
+              onClick={() => { setHasExpiry(!hasExpiry); if (hasExpiry) setExpiryDate(''); }}>
+              <span className="avm-wa-switch__track"><span className="avm-wa-switch__knob" /></span>
+              <span className="avm-wa-switch__lbl">{hasExpiry ? 'Yes — document expires' : 'No expiry date'}</span>
             </button>
+          </Field>
+          {hasExpiry && (
+            <Field label="Expiry Date" required>
+              <MasterDatePicker value={expiryDate} onChange={setExpiryDate} placeholder="Select expiry date" minDate={issueDate && issueDate > today ? issueDate : today} />
+            </Field>
           )}
-          <AttachPicker anchorRef={hasDoc ? docRef : tileRef} open={attachOpen} onClose={closeAttach} accept={IMG_PDF_ACCEPT} onFile={pickFile}
-            camera={{ title: `Take a photo of the ${row.name}`, subject: row.name, namePrefix: row.code.toLowerCase() || 'document' }} />
+        </div>
+        <Field label="Attachment" required>
+          <UploadField
+            file={file}
+            existingUrl={existing && !existing.file ? existing.url : undefined}
+            existingName={existing && !existing.file ? existing.name : undefined}
+            onPick={setFile}
+            prompt="Click to upload document"
+            noDelete
+            camera={{ title: `Take a photo of the ${row.name}`, subject: row.name, namePrefix: row.code.toLowerCase() || 'document' }}
+          />
         </Field>
-      </div>
       </SectionCard>
     </PopupShell>
   );
@@ -4556,28 +4527,48 @@ function AttachmentCell(props: {
 }) {
   const { fileName, file, existingPath, existingUrl } = props;
   const hasContent = !!(fileName || file || existingPath);
-  if (!hasContent) return <span className="text-muted fs-13">—</span>;
+  if (!hasContent) return <span className="prd-ltxt">—</span>;
   const href = file
     ? URL.createObjectURL(file)
     : (existingUrl || (existingPath ? resolveFileUrl(existingPath) : ''));
+  const label = fileName || 'Attachment';
   return href ? (
-    <Tooltip label={`Open ${fileName || 'Attachment'}`}>
-      <a
-        href={href}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="fs-13 text-truncate d-inline-flex align-items-center"
-        style={{ maxWidth: 260, color: 'var(--avm-link, #0891b2)', textDecoration: 'underline', textUnderlineOffset: 2 }}
-      >
-        {fileName || 'Attachment'}
-      </a>
+    <Tooltip label={`Open ${label}`}>
+      <a href={href} target="_blank" rel="noopener noreferrer" className="svw-file is-link">{label}</a>
     </Tooltip>
   ) : (
-    <Tooltip label={fileName || 'Attachment'}>
-      <span className="fs-13 text-truncate d-inline-flex align-items-center" style={{ maxWidth: 260 }}>
-        {fileName || 'Attachment'}
-      </span>
-    </Tooltip>
+    <Tooltip label={label}><span className="svw-file">{label}</span></Tooltip>
+  );
+}
+
+/** A saved document row's actions: Upload / replace (images or PDF) and, when allowed, Remove. */
+function DocRowActions(props: { name: string; hasFile: boolean; onAttach?: (file: File) => void; onRemove?: () => void }) {
+  const toast = useToast();
+  return (
+    <div className="prd-lacts">
+      {props.onAttach && (
+        <Tooltip label={props.hasFile ? 'Replace file' : 'Upload'}>
+          <label className="prd-lact" aria-label={`${props.hasFile ? 'Replace' : 'Upload'} ${props.name}`}>
+            {props.hasFile ? MAP_ROW_ICO.reup : MAP_ROW_ICO.up}
+            <input type="file" hidden accept={IMG_PDF_ACCEPT} onChange={e => {
+              const f = e.target.files?.[0];
+              e.currentTarget.value = '';
+              if (!f) return;
+              if (!IMG_PDF_EXT_RE.test(f.name) && !IMG_PDF_MIME_RE.test(f.type || '')) {
+                toast.error('Unsupported file type', 'Only JPG, JPEG, PNG or PDF files are allowed.');
+                return;
+              }
+              props.onAttach?.(f);
+            }} />
+          </label>
+        </Tooltip>
+      )}
+      {props.onRemove && (
+        <Tooltip label="Remove">
+          <button type="button" className="prd-lact" onClick={props.onRemove} aria-label={`Remove ${props.name}`}>{MAP_ROW_ICO.bin}</button>
+        </Tooltip>
+      )}
+    </div>
   );
 }
 
@@ -4588,69 +4579,45 @@ function DdTable(props: {
   onClearFile?: (id: string) => void;
   readOnly?: boolean;
 }) {
-  const toast = useToast();
   return (
     <KycTable
       isEmpty={props.rows.length === 0}
       empty="No due-diligence documents are required for this supplier's segment."
+      tableClassName="svw-doc-tbl"
       headers={[
-        'SR NO', 'AUTO CODE', 'DD DOCUMENT NAME', 'ISSUING AUTHORITY', 'EXPIRY', 'STATUS', 'FILE',
-        ...(props.readOnly ? [] : ['ACTIONS']),
+        'Sr No', 'Document Code', 'DD Document Name', 'Issuing Authority', 'Expiry', 'Requirement', 'File',
+        ...(props.readOnly ? [] : ['Actions']),
       ]}
     >
       {props.rows.map((r, i) => (
-            <tr key={r.id}>
-              <td>{String(i + 1).padStart(2, '0')}</td>
-              <td><span className="avm-auto-code">{r.code}</span></td>
-              <td><strong>{r.documentName}</strong></td>
-              <td className="avm-cell-authority">{r.issuingAuthority}</td>
-              <td>{r.expiry || 'N/A'}</td>
-              <td>
-                <span className={`avm-pill ${r.mandatory ? 'avm-pill-success' : 'avm-pill-muted'}`}>
-                  {r.mandatory ? '✓ Mandatory' : 'Optional'}
-                </span>
-              </td>
-              <td>
-                <AttachmentCell
-                  fileName={r.fileName}
-                  file={r.file}
-                  existingPath={r.existingPath}
-                  existingUrl={r.existingUrl}
-                  onClear={props.onClearFile && !props.readOnly ? () => props.onClearFile?.(r.id) : undefined}
-                />
-              </td>
-              {!props.readOnly && (
-                <td>
-                  <div className="hstack gap-1">
-                    {props.onAttach && (
-                      <Tooltip label="Upload">
-                        <label className="btn btn-sm btn-soft-primary mb-0" aria-label="Upload">
-                          <i className={r.fileName ? 'ri-checkbox-circle-line' : 'ri-upload-2-line'} />
-                          <input type="file" hidden accept={IMG_PDF_ACCEPT} onChange={e => {
-                            const f = e.target.files?.[0];
-                            e.currentTarget.value = '';
-                            if (!f) return;
-                            if (!IMG_PDF_EXT_RE.test(f.name) && !IMG_PDF_MIME_RE.test(f.type || '')) {
-                              toast.error('Unsupported file type', 'Only JPG, JPEG, PNG or PDF files are allowed.');
-                              return;
-                            }
-                            if (props.onAttach) props.onAttach(r.id, f);
-                          }} />
-                        </label>
-                      </Tooltip>
-                    )}
-                    {props.onRemove && !r.mandatory && (
-                      <Tooltip label="Remove">
-                        <button type="button" className="btn btn-sm btn-soft-danger" onClick={() => props.onRemove?.(r.id)} aria-label="Remove">
-                          <i className="ri-delete-bin-line" />
-                        </button>
-                      </Tooltip>
-                    )}
-                  </div>
-                </td>
-              )}
-            </tr>
-          ))}
+        <tr key={r.id} className="prd-tr">
+          <td><span className="prd-sr">{String(i + 1).padStart(2, '0')}</span></td>
+          <td><span className="svw-code">{r.code}</span></td>
+          <td><ClippedName text={r.documentName} /></td>
+          <td><AuthorityCell value={r.issuingAuthority} code={r.code} docName={r.documentName} /></td>
+          <td><span className={`svw-exp svw-exp--${expiryTone(undefined, r.expiry)}`}>{r.expiry || 'N/A'}</span></td>
+          <td><RequirementSwitch mandatory={r.mandatory} /></td>
+          <td>
+            <AttachmentCell
+              fileName={r.fileName}
+              file={r.file}
+              existingPath={r.existingPath}
+              existingUrl={r.existingUrl}
+              onClear={props.onClearFile && !props.readOnly ? () => props.onClearFile?.(r.id) : undefined}
+            />
+          </td>
+          {!props.readOnly && (
+            <td>
+              <DocRowActions
+                name={r.documentName}
+                hasFile={!!r.fileName}
+                onAttach={props.onAttach ? f => props.onAttach?.(r.id, f) : undefined}
+                onRemove={props.onRemove && !r.mandatory ? () => props.onRemove?.(r.id) : undefined}
+              />
+            </td>
+          )}
+        </tr>
+      ))}
     </KycTable>
   );
 }
@@ -4665,46 +4632,37 @@ function OwnerKycTable(props: {
     <KycTable
       isEmpty={props.rows.length === 0}
       empty="No owner-KYC documents are required for this supplier's segment."
+      tableClassName="svw-doc-tbl"
       headers={[
-        'SR NO', 'AUTO CODE', 'KYC DOCUMENT NAME', 'ISSUING AUTHORITY', 'DOCUMENT NO',
-        'ISSUE DATE', 'EXPIRY', 'STATUS', 'FILE',
-        ...(props.readOnly ? [] : ['ACTIONS']),
+        'Sr No', 'Document Code', 'KYC Document Name', 'Issuing Authority', 'Document No',
+        'Issuing Date', 'Expiry', 'Status', 'File',
+        ...(props.readOnly ? [] : ['Actions']),
       ]}
     >
       {props.rows.map((r, i) => (
-            <tr key={r.id}>
-              <td>{String(i + 1).padStart(2, '0')}</td>
-              <td><span className="avm-auto-code">{r.code}</span></td>
-              <td><strong>{r.documentName}</strong></td>
-              <td className="avm-cell-authority">{r.issuingAuthority}</td>
-              <td><span className="font-monospace fs-13">{r.documentNumber || '—'}</span></td>
-              <td>{fmtDMY(r.issueDate)}</td>
-              <td>{r.expiry || 'N/A'}</td>
-              <td>
-                <span className={`avm-pill ${r.status === 'Active' ? 'avm-pill-success' : 'avm-pill-muted'}`}>
-                  {r.status}
-                </span>
-              </td>
-              <td>
-                <AttachmentCell
-                  fileName={r.fileName}
-                  file={r.file}
-                  existingPath={r.existingPath}
-                  existingUrl={r.existingUrl}
-                  onClear={props.onClearFile && !props.readOnly ? () => props.onClearFile?.(r.id) : undefined}
-                />
-              </td>
-              {!props.readOnly && (
-                <td>
-                  <Tooltip label="Remove">
-                    <button type="button" className="btn btn-sm btn-soft-danger" onClick={() => props.onRemove?.(r.id)} aria-label="Remove">
-                      <i className="ri-delete-bin-line" />
-                    </button>
-                  </Tooltip>
-                </td>
-              )}
-            </tr>
-          ))}
+        <tr key={r.id} className="prd-tr">
+          <td><span className="prd-sr">{String(i + 1).padStart(2, '0')}</span></td>
+          <td><span className="svw-code">{r.code}</span></td>
+          <td><ClippedName text={r.documentName} /></td>
+          <td><AuthorityCell value={r.issuingAuthority} code={r.code} docName={r.documentName} /></td>
+          <td><span className="svw-mono">{r.documentNumber || '—'}</span></td>
+          <td><span className="svw-idate">{fmtDMY(r.issueDate)}</span></td>
+          <td><span className={`svw-exp svw-exp--${expiryTone(undefined, r.expiry)}`}>{r.expiry || 'N/A'}</span></td>
+          <td><span className={`svw-status${r.status === 'Active' ? ' is-on' : ''}`}><i />{r.status}</span></td>
+          <td>
+            <AttachmentCell
+              fileName={r.fileName}
+              file={r.file}
+              existingPath={r.existingPath}
+              existingUrl={r.existingUrl}
+              onClear={props.onClearFile && !props.readOnly ? () => props.onClearFile?.(r.id) : undefined}
+            />
+          </td>
+          {!props.readOnly && (
+            <td><DocRowActions name={r.documentName} hasFile={!!r.fileName} onRemove={props.onRemove ? () => props.onRemove?.(r.id) : undefined} /></td>
+          )}
+        </tr>
+      ))}
     </KycTable>
   );
 }
@@ -4716,133 +4674,122 @@ function TradeLicenseTable(props: {
   onClearFile?: (id: string) => void;
   readOnly?: boolean;
 }) {
-  const toast = useToast();
   return (
     <KycTable
       isEmpty={props.rows.length === 0}
       empty="No trade licences are required for this supplier's segment."
+      tableClassName="svw-doc-tbl"
       headers={[
-        'SR NO', 'AUTO CODE', 'LICENSE TYPE', 'LICENSE NO', 'ISSUING AUTHORITY',
-        'ISSUE', 'EXPIRY', 'FILE',
-        ...(props.readOnly ? [] : ['ACTIONS']),
+        'Sr No', 'Document Code', 'Licence Type', 'Licence No', 'Issuing Authority',
+        'Issuing Date', 'Expiry', 'File',
+        ...(props.readOnly ? [] : ['Actions']),
       ]}
     >
-          {props.rows.map((r, i) => {
-            const isSeed = r.id.startsWith('seed-');
-            return (
-              <tr key={r.id}>
-                <td>{String(i + 1).padStart(2, '0')}</td>
-                <td><span className="avm-auto-code">{r.code}</span></td>
-                <td><strong>{r.licenseType}</strong></td>
-                <td><span className="font-monospace fs-13">{r.licenseNumber || '—'}</span></td>
-                <td className="avm-cell-authority">{r.issuingAuthority}</td>
-                <td>{fmtDMY(r.issueDate)}</td>
-                <td>{fmtDMY(r.expiryDate)}</td>
-                <td>
-                  <AttachmentCell
-                    fileName={r.fileName}
-                    file={r.file}
-                    existingPath={r.existingPath}
-                    existingUrl={r.existingUrl}
-                    onClear={props.onClearFile && !props.readOnly ? () => props.onClearFile?.(r.id) : undefined}
-                  />
-                </td>
-                {!props.readOnly && (
-                  <td>
-                    <div className="hstack gap-1">
-                      {props.onAttach && (
-                        <Tooltip label="Upload">
-                          <label className="btn btn-sm btn-soft-primary mb-0" aria-label="Upload">
-                            <i className={r.fileName ? 'ri-checkbox-circle-line' : 'ri-upload-2-line'} />
-                            <input type="file" hidden accept={IMG_PDF_ACCEPT} onChange={e => {
-                              const f = e.target.files?.[0];
-                              e.currentTarget.value = '';
-                              if (!f) return;
-                              if (!IMG_PDF_EXT_RE.test(f.name) && !IMG_PDF_MIME_RE.test(f.type || '')) {
-                                toast.error('Unsupported file type', 'Only JPG, JPEG, PNG or PDF files are allowed.');
-                                return;
-                              }
-                              if (props.onAttach) props.onAttach(r.id, f);
-                            }} />
-                          </label>
-                        </Tooltip>
-                      )}
-                      {props.onRemove && !isSeed && (
-                        <Tooltip label="Remove">
-                          <button type="button" className="btn btn-sm btn-soft-danger" onClick={() => props.onRemove?.(r.id)} aria-label="Remove">
-                            <i className="ri-delete-bin-line" />
-                          </button>
-                        </Tooltip>
-                      )}
-                    </div>
-                  </td>
-                )}
-              </tr>
-            );
-          })}
+      {props.rows.map((r, i) => (
+        <tr key={r.id} className="prd-tr">
+          <td><span className="prd-sr">{String(i + 1).padStart(2, '0')}</span></td>
+          <td><span className="svw-code">{r.code}</span></td>
+          <td><ClippedName text={r.licenseType} /></td>
+          <td><span className="svw-mono">{r.licenseNumber || '—'}</span></td>
+          <td><AuthorityCell value={r.issuingAuthority} code={r.code} docName={r.licenseType} /></td>
+          <td><span className="svw-idate">{fmtDMY(r.issueDate)}</span></td>
+          <td>
+            {r.expiryDate
+              ? <span className={`svw-exp svw-exp--${expiryTone(r.expiryDate)}`}>{fmtDMY(r.expiryDate)}</span>
+              : <span className="svw-exp svw-exp--na">N/A</span>}
+          </td>
+          <td>
+            <AttachmentCell
+              fileName={r.fileName}
+              file={r.file}
+              existingPath={r.existingPath}
+              existingUrl={r.existingUrl}
+              onClear={props.onClearFile && !props.readOnly ? () => props.onClearFile?.(r.id) : undefined}
+            />
+          </td>
+          {!props.readOnly && (
+            <td>
+              <DocRowActions
+                name={r.licenseType}
+                hasFile={!!r.fileName}
+                onAttach={props.onAttach ? f => props.onAttach?.(r.id, f) : undefined}
+                onRemove={props.onRemove && !r.id.startsWith('seed-') ? () => props.onRemove?.(r.id) : undefined}
+              />
+            </td>
+          )}
+        </tr>
+      ))}
     </KycTable>
   );
 }
 
-function BankTable(props: { rows: BankRow[];  international?: boolean; onRemove?: (id: string) => void; onEdit?: (row: BankRow) => void; onClearFile?: (id: string) => void;  lockRemove?: boolean }) {
+/* Bank Details table (Figma sfBankPanel): the proof is a file chip; Edit / Delete when allowed. */
+function BankTable(props: { rows: BankRow[]; international?: boolean; onRemove?: (id: string) => void; onEdit?: (row: BankRow) => void; lockRemove?: boolean }) {
+  const hasActions = !!props.onEdit || (!!props.onRemove && !props.lockRemove);
   return (
     <KycTable
       isEmpty={props.rows.length === 0}
       empty="No bank records added yet."
       headers={[
-        'SR NO', 'BANK NAME', 'BRANCH', 'ACCOUNT NO',
-        props.international ? 'SWIFT / BIC' : 'IFSC CODE',
-        'BRANCH ADDRESS', 'PROOF ATTACHMENT',
+        'Sr No', 'Bank Name', 'Branch', props.international ? 'Account No / IBAN' : 'Account No',
+        props.international ? 'SWIFT / BIC' : 'IFSC Code', 'Branch Address', 'Proof',
+        ...(hasActions ? ['Action'] : []),
       ]}
     >
-          {props.rows.map((r, i) => (
-            <tr key={r.id}>
-              <td><span className="avm-sr-badge">{String(i + 1).padStart(2, '0')}</span></td>
-              <td><strong>{r.bankName}</strong></td>
-              <td>{r.branchName}</td>
-              <td><span className="font-monospace fs-13">{r.accountNumber}</span></td>
-              <td><span className="font-monospace fs-13">{r.ifsc}</span></td>
-              <td>{r.branchAddress
-                ? (r.branchAddress.length > 30
-                    ? <Tooltip label={r.branchAddress}><span>{r.branchAddress.slice(0, 30)}…</span></Tooltip>
-                    : r.branchAddress)
-                : '—'}</td>
-              <td>
-                <AttachmentCell
-                  fileName={r.chequeFileName}
-                  file={r.chequeFile}
-                  existingPath={r.existingPath}
-                  existingUrl={r.existingUrl}
-                  onClear={props.onClearFile ? () => props.onClearFile?.(r.id) : undefined}
-                />
-              </td>
-            </tr>
-          ))}
+      {props.rows.map((r, i) => (
+        <tr key={r.id} className="prd-tr">
+          <td><span className="prd-sr">{String(i + 1).padStart(2, '0')}</span></td>
+          <td><ClippedName text={r.bankName} /></td>
+          <td><span className="prd-ltxt">{r.branchName || '—'}</span></td>
+          <td><span className="svw-mono">{r.accountNumber}</span></td>
+          <td><span className="svw-code">{r.ifsc}</span></td>
+          <td><span className="prd-ltxt svw-clip" title={r.branchAddress}>{r.branchAddress || '—'}</span></td>
+          <td>
+            <FileChip
+              name={r.chequeFileName}
+              href={r.existingUrl || (r.existingPath ? resolveFileUrl(r.existingPath) : '')}
+            />
+          </td>
+          {hasActions && (
+            <td>
+              <div className="prd-lacts">
+                {props.onEdit && (
+                  <Tooltip label="Edit">
+                    <button type="button" className="prd-lact prd-lact--edit" aria-label={`Edit ${r.bankName}`} onClick={() => props.onEdit?.(r)}>{MAP_ROW_ICO.edit}</button>
+                  </Tooltip>
+                )}
+                {props.onRemove && !props.lockRemove && (
+                  <Tooltip label="Delete">
+                    <button type="button" className="prd-lact" aria-label={`Delete ${r.bankName}`} onClick={() => props.onRemove?.(r.id)}>{MAP_ROW_ICO.bin}</button>
+                  </Tooltip>
+                )}
+              </div>
+            </td>
+          )}
+        </tr>
+      ))}
     </KycTable>
   );
 }
 
+/* GST Scrutiny table (Figma sfGstPanel). There is no delete endpoint for a scrutiny entry, so no actions. */
 function GstScrutinyTable(props: { rows: GstScrutinyRow[] }) {
   return (
     <KycTable
       isEmpty={props.rows.length === 0}
-      empty="No GST scrutiny entries added yet."
-      tableClassName="avm-no-actions avm-gst-table"
-      headers={['SR NO', 'SCRUTINY DATE', 'GST NUMBER', 'STATUS', 'LAST FILING', 'PREV 2A INVOICE', 'RED FLAGS']}
+      empty={'No GST scrutiny records. Click "Add GST Scrutiny" to begin.'}
+      tableClassName="svw-gst-tbl"
+      headers={['Sr No', 'Scrutiny Date', 'GST Number', 'GST Status', 'Last Filing', 'Invoice Ref', 'Red Flags']}
     >
       {props.rows.map((r, i) => (
-        <tr key={r.id}>
-          <td><span className="avm-sr-badge">{String(i + 1).padStart(2, '0')}</span></td>
-          <td>{fmtDMY(r.scrutinyDate)}</td>
-          <td><span className="font-monospace fs-13">{r.gstNumber}</span></td>
-          <td>
-            <span className={`avm-pill ${r.status === 'Active' ? 'avm-pill-success' : 'avm-pill-danger'}`}>
-              {r.status}
-            </span>
-          </td>
-          <td>{fmtDMY(r.lastFilingDate)}</td>
-          <td>{r.prevNonGst2aInvoice || '—'}</td>
-          <td>{r.redFlags || '—'}</td>
+        <tr key={r.id} className="prd-tr">
+          <td><span className="prd-sr">{String(i + 1).padStart(2, '0')}</span></td>
+          <td><span className="svw-idate">{fmtDMY(r.scrutinyDate)}</span></td>
+          <td><span className="svw-code">{r.gstNumber}</span></td>
+          <td><span className={`svw-status ${r.status === 'Active' ? 'is-on' : 'is-bad'}`}><i />{r.status}</span></td>
+          <td><span className="svw-idate">{fmtDMY(r.lastFilingDate)}</span></td>
+          <td><span className="prd-ltxt svw-clip" title={r.prevNonGst2aInvoice}>{r.prevNonGst2aInvoice || '—'}</span></td>
+          <td><span className="prd-ltxt svw-clip" title={r.redFlags}>{r.redFlags || '—'}</span></td>
         </tr>
       ))}
     </KycTable>
@@ -4850,7 +4797,6 @@ function GstScrutinyTable(props: { rows: GstScrutinyRow[] }) {
 }
 
 const MAPPED_PAGE_SIZE = 3;
-const LIST_MAPPED_PAGE_SIZE = 10;
 
 function useMappedProductsPaging(rows: ProductMappingRow[] | null, pageSize: number = MAPPED_PAGE_SIZE) {
   const [search, setSearchRaw] = useState('');
@@ -4902,37 +4848,6 @@ function MappedProductsSearch(props: { value: string; onChange: (v: string) => v
         aria-label={props.label ?? 'Search mapped products'}
       />
       <SearchClear show={props.value} onClear={() => props.onChange('')} />
-    </div>
-  );
-}
-
-function PagedMappingTable(props: {
-  paging: ReturnType<typeof useMappedProductsPaging>;
-  onRemove: (id: string) => void;
-  onEdit?: (id: string) => void;
-  busy?: boolean;
-}) {
-  const { paging } = props;
-  if (paging.filtered.length === 0) {
-    return <div className="avm-empty avm-empty-accent">No mapped products match "{paging.search.trim()}".</div>;
-  }
-  return (
-    <div className="avm-mapped-paged">
-      <ProductMappingTable
-        rows={paging.pageRows}
-        srOffset={paging.start}
-        onRemove={props.onRemove}
-        onEdit={props.onEdit}
-        busy={props.busy}
-        allowRemove={false}
-      />
-      <WorklistPager
-        className="avm-mapped-pager"
-        total={paging.filtered.length}
-        page={paging.page}
-        pageSize={paging.pageSize}
-        onPage={paging.setPage}
-      />
     </div>
   );
 }
@@ -5015,42 +4930,6 @@ function CityField(props: { value: string; error?: string; onChange: (v: string)
 
 type Setter<T> = (v: T) => void;
 
-function MappedProductsPopup(props: {
-  rows: ProductMappingRow[];
-  onAdd: () => void;
-  onRemove: (id: string) => void;
-  onEdit: (id: string) => void;
-  onClose: () => void;
-  busy?: boolean;
-}) {
-  const n = props.rows.length;
-  const busy = !!props.busy;
-  const paging = useMappedProductsPaging(props.rows);
-  return (
-    <PopupChrome
-      title="Mapped Products"
-      subtitle="Products linked to this supplier with price & GST"
-      icon="ri-box-3-line"
-      panelClassName="avm-cp-popup-wide"
-      onClose={props.onClose}
-      busy={busy}
-      footer={<button className="avm-btn-ghost" onClick={props.onClose} disabled={busy}>Close</button>}
-    >
-      <div className="avm-mapped-toolbar">
-        <MappedProductsSearch value={paging.search} onChange={paging.setSearch} />
-        <button className="avm-section-add-btn" onClick={props.onAdd} disabled={busy}>
-          <i className="ri-add-line" /> Map Product
-        </button>
-      </div>
-      {n === 0 ? (
-        <div className="avm-empty avm-empty-accent">No products mapped yet. Click "Map Product" to begin.</div>
-      ) : (
-        <PagedMappingTable paging={paging} onRemove={props.onRemove} onEdit={props.onEdit} busy={busy} />
-      )}
-    </PopupChrome>
-  );
-}
-
 const auto = (value: string, placeholder: string, title?: string) => (
   <div className="avm-auto" title={title}>
     <i className="ri-lock-line avm-auto-lock" aria-hidden />
@@ -5059,35 +4938,10 @@ const auto = (value: string, placeholder: string, title?: string) => (
   </div>
 );
 
-const ICON_EDIT = <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" /><path d="M18.5 2.5a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" /></svg>;
-const ICON_TRASH = <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="3 6 5 6 21 6" /><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" /><path d="M10 11v6M14 11v6" /><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" /></svg>;
-
-function SmpSearch(props: { name: string; label: string; placeholder: string; value: string; onChange: (v: string) => void; disabled?: boolean }) {
-  return (
-    <div className="smp-toolbar">
-      <div className="ui-search-abs smp-search">
-        <i className="ri-search-line" />
-        <input
-          type="search"
-          name={props.name}
-          autoComplete="new-password"
-          data-lpignore="true"
-          data-form-type="other"
-          placeholder={props.placeholder}
-          value={props.value}
-          disabled={props.disabled}
-          onChange={e => props.onChange(e.target.value)}
-          aria-label={props.label}
-        />
-        <SearchClear show={props.value} onClear={() => props.onChange('')} />
-      </div>
-    </div>
-  );
-}
-
 type ServiceListRow = {
   id: number; code: string; name: string; category?: string | null; hsn_code?: string | null;
   gst_percentage?: number | null; status?: string;
+  segment?: string | null; uom?: string | null; service_type?: ServiceBucket['serviceType'] | null;
 };
 type ServiceMappingApiRow = {
   id: number; service_id: number; service_code?: string | null; service_name?: string | null;
@@ -5102,6 +4956,8 @@ type MappedServiceRow = {
   origin: 'domestic' | 'international';
   currency: string; price: number; exchangeRate: number | null;
   gstPercentage: number; gstAmount: number; total: number; inr: number; remarks: string;
+  /* From the service catalog, for the Map Services table (Figma sfMapSvcCard). */
+  category: string; segment: string; uom: string; serviceType: ServiceBucket['serviceType'] | null;
 };
 const servicePayload = (r: Pick<MappedServiceRow, 'serviceId' | 'origin' | 'price' | 'currency' | 'exchangeRate' | 'remarks'>) => ({
   service_id: r.serviceId,
@@ -5129,11 +4985,15 @@ export function MappedServicesPopup(props: {
   vendorId: number;
   bucket: ServiceBucket;
   international: boolean;
-  onClose: () => void;
+  /** Popup close; not used when `inline`. */
+  onClose?: () => void;
   onChanged?: () => void;
-  addInHeader?: boolean;
   code?: string;
   name?: string;
+  /** Only the card (the Supplier View drawer), not the Map popup around it. */
+  inline?: boolean;
+  /** Reports the mapped count once loaded and after every change. */
+  onCount?: (n: number) => void;
 }) {
   const toast = useToast();
   const confirm = useConfirm();
@@ -5207,6 +5067,8 @@ export function MappedServicesPopup(props: {
             exchangeRate: m.exchange_rate != null ? num(m.exchange_rate) : null,
             gstPercentage: num(m.gst_percentage), gstAmount: num(m.gst_amount),
             total: num(m.total_amount), inr: num(m.inr_amount ?? m.total_amount), remarks: m.remarks ?? '',
+            category: svc?.category || m.category || '', segment: svc?.segment || '', uom: svc?.uom || '',
+            serviceType: svc?.service_type ?? kind.bucket?.serviceType ?? null,
           };
         }));
       setFailed(false);
@@ -5218,6 +5080,8 @@ export function MappedServicesPopup(props: {
     }
   }, [vendorId]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { void load(); }, [load]);
+  const onCount = props.onCount;
+  useEffect(() => { if (rows) onCount?.(rows.length); }, [rows, onCount]);
 
   useEffect(() => {
     if (!international) return;
@@ -5239,20 +5103,6 @@ export function MappedServicesPopup(props: {
     return (rows ?? []).filter((_, i) => !q || haystacks[i].includes(q));
   }, [rows, haystacks, search]);
 
-  /* Footer pager, as on Mapped Products: 10 a page, back to page 1 on a new search, and to the
-     last page when a service is mapped (the new row is appended there). */
-  const [svcPage, setSvcPage] = useState(1);
-  useEffect(() => { setSvcPage(1); }, [search]);
-  const prevSvcLen = useRef<number | null>(null);
-  useEffect(() => {
-    const len = rows ? rows.length : null;
-    if (len !== null && prevSvcLen.current !== null && len > prevSvcLen.current) setSvcPage(Math.ceil(len / LIST_MAPPED_PAGE_SIZE));
-    prevSvcLen.current = len;
-  }, [rows]);
-  const svcPages = Math.max(1, Math.ceil(filtered.length / LIST_MAPPED_PAGE_SIZE));
-  const svcCurPage = Math.min(svcPage, svcPages);
-  const svcStart = (svcCurPage - 1) * LIST_MAPPED_PAGE_SIZE;
-  const pageRows = filtered.slice(svcStart, svcStart + LIST_MAPPED_PAGE_SIZE);
 
   const mapped = useMemo(() => new Set((rows ?? []).map(r => r.serviceId)), [rows]);
   const editRow = editingId != null ? (rows ?? []).find(r => r.mapId === editingId) ?? null : null;
@@ -5361,181 +5211,174 @@ export function MappedServicesPopup(props: {
 
   const bucketLabel = SERVICE_BUCKET_LABEL[bucket.serviceType];
 
-  return (
-    <>
-      <PopupChrome
-        title={props.code ? `Mapped Services — ${props.code}` : 'Mapped Services'}
-        subtitle={props.name ? <>
-          <Tooltip label={props.name}><span className="smp-sub-name">{props.name}</span></Tooltip>
-          <span className="smp-sub-rest"> · {bucketLabel} linked to this supplier with price{international ? '' : ' & GST'}</span>
-        </> : `${bucketLabel} linked to this supplier with price${international ? '' : ' & GST'}`}
-        icon={SVC_ICONS.wrench}
-        panelClassName={`avm-cp-popup-wide avm-cp-popup-mapped avm-cp-popup-svc${props.addInHeader ? ' avm-cp-popup-svc-list' : ''}`}
-        onClose={props.onClose}
-        headerAction={props.addInHeader ? (
-          <button type="button" className="smp-head-add" onClick={openForm} disabled={services === null || rows === null || servesNone}
-            title={servesNone ? 'This supplier’s type does not supply services' : undefined}>
-            <i className="ri-add-line" aria-hidden /> Map New Service
-          </button>
-        ) : undefined}
-        footer={<>
-          {rows && rows.length > 0 && filtered.length > 0 && (
-            <div className="smp-pag smp-foot-pager">
-              <WorklistPager total={filtered.length} page={svcCurPage} pageSize={LIST_MAPPED_PAGE_SIZE} onPage={setSvcPage} />
+  const card = (
+        <div className="apm-sup-card">
+          <MapCardBar
+            icon={SVC_ICONS.wrench}
+            title="Mapped Services"
+            count={rows?.length ?? 0}
+            sub={bucketLabel}
+            search={search}
+            onSearch={setSearch}
+            placeholder="Search service, code, SAC or segment…"
+            action={(
+              <button type="button" className="apm-sup-map" onClick={openForm} disabled={services === null || rows === null || servesNone}
+                title={servesNone ? 'This supplier’s type does not supply services' : undefined}>
+                {MAP_ICO.plus}Map Service
+              </button>
+            )}
+          />
+          {rows === null ? (
+            <ShimmerTable rows={5} cols={9} />
+          ) : rows.length === 0 ? (
+            <div className="apm-sup-empty">
+              <span className="apm-sup-empty__ico">{SVC_ICONS.wrench}</span>
+              <b>No services mapped yet</b>
+              <small>
+                {failed ? 'Could not load the services. Close and open this popup to try again.'
+                  : servesNone ? 'This supplier’s type does not supply services, so no service can be mapped.'
+                  : <>Use <em>Map Service</em> to link the services this supplier can deliver for <em>{bucketLabel}</em>.</>}
+              </small>
             </div>
-          )}
-          <button className="avm-btn-ghost" onClick={props.onClose}>Close</button>
-        </>}
-      >
-        {props.addInHeader ? (
-          <SmpSearch name="mapped-services-search" label="Search mapped services"
-            placeholder="Search service, code, HSN/SAC, price…"
-            value={search} onChange={setSearch} disabled={!rows || rows.length === 0} />
-        ) : (
-        <div className="avm-mapped-toolbar">
-          <MappedProductsSearch value={search} onChange={setSearch}
-            placeholder="Search service, code, HSN/SAC, price…" label="Search mapped services" />
-          <button className="avm-section-add-btn" onClick={openForm} disabled={services === null || rows === null || servesNone}
-            title={servesNone ? 'This supplier’s type does not supply services' : undefined}>
-            <i className="ri-add-line" /> Map Service
-          </button>
-        </div>
-        )}
-        {rows === null ? (
-          <ShimmerTable rows={5} cols={10} />
-        ) : rows.length === 0 ? (
-          <div className="avm-empty avm-empty-accent">
-            {failed ? 'Could not load the services. Close and open this popup to try again.'
-              : servesNone ? 'This supplier’s type does not supply services, so no service can be mapped.'
-              : `No services mapped yet. Click “${props.addInHeader ? 'Map New Service' : 'Map Service'}” to begin.`}
-          </div>
-        ) : filtered.length === 0 ? (
-          <div className="avm-empty avm-empty-accent">No mapped services match "{search.trim()}".</div>
-        ) : (
-          <div className="smp-card">
-            <div className="smp-table-wrap dt-root hr-dt" data-accent="violet">
-              <table className="smp-table dt-table">
-                <thead>
-                  <tr>
-                    <th style={{ textAlign: 'center' }}>SR. NO</th>
-                    <th>SERVICE</th>
-                    <th style={{ textAlign: 'center' }}>SERVICE CODE</th>
-                    <th style={{ textAlign: 'center' }}>HSN / SAC</th>
-                    <th style={{ textAlign: 'center' }}>{international ? 'PRICE' : 'PRICE (₹)'}</th>
-                    {!international && <th style={{ textAlign: 'center' }}>GST %</th>}
-                    {!international && <th style={{ textAlign: 'center' }}>GST (₹)</th>}
-                    <th style={{ textAlign: 'center' }}>{international ? 'TOTAL (₹ VALUE)' : 'TOTAL (₹)'}</th>
-                    <th style={{ textAlign: 'center' }}>ACTIONS</th>
-                  </tr>
-                </thead>
+          ) : filtered.length === 0 ? (
+            <div className="apm-sup-empty"><small>No mapped services match "{search.trim()}".</small></div>
+          ) : (
+            <div className="apm-sup-tablewrap">
+              <table className="prd-tbl sup-map-tbl">
+                <thead><tr>{MAP_SERVICE_COLS.map(c => <th key={c}>{c}</th>)}</tr></thead>
                 <tbody>
-                  {pageRows.map((r, i) => (
-                    <tr key={r.mapId}>
-                      <td style={{ textAlign: 'center' }}><span className="dt-serial">{svcStart + i + 1}</span></td>
-                      <td>
-                        <span className="smp-prod">
-                          <span className="smp-prod-ico" aria-hidden>{SVC_ICONS.wrench}</span>
-                          <Tooltip label={r.name}><span className="smp-prod-name">{r.name}</span></Tooltip>
-                        </span>
-                      </td>
-                      <td style={{ textAlign: 'center' }}><span className="dt-id-chip">{r.code}</span></td>
-                      <td style={{ textAlign: 'center' }}><span className="smp-hsn">{r.hsn}</span></td>
-                      <td style={{ textAlign: 'center' }}><span className="smp-price">{money(r.price, r.currency)}</span></td>
-                      {!international && <td style={{ textAlign: 'center' }}><span className="smp-gst">{`${Number(r.gstPercentage.toFixed(2))}%`}</span></td>}
-                      {!international && <td style={{ textAlign: 'center' }}><span className="smp-gst-amt">{inrAmt(r.gstAmount)}</span></td>}
-                      <td style={{ textAlign: 'center' }}><span className="smp-total">{inrAmt(r.inr)}</span></td>
-                      <td style={{ textAlign: 'center' }}>
-                        <span className="d-inline-flex align-items-center gap-2">
-                          <Tooltip label="Edit service">
-                            <button type="button" aria-label="Edit service" disabled={busyId !== null}
-                              className="smc-act smc-act-edit d-inline-flex align-items-center justify-content-center" onClick={() => openEdit(r)}>
-                              {ICON_EDIT}
-                            </button>
-                          </Tooltip>
-                          <Tooltip label="Unmap service">
-                            <button type="button" aria-label="Unmap service" disabled={busyId !== null}
-                              className="smc-act smp-act-del d-inline-flex align-items-center justify-content-center" onClick={() => void unmap(r)}>
-                              {ICON_TRASH}
-                            </button>
-                          </Tooltip>
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
+                  {filtered.map((r, i) => {
+                    const intl = r.origin === 'international';
+                    const type = r.serviceType ? SVC_TYPE_BADGE[r.serviceType] : null;
+                    return (
+                      <tr key={r.mapId} className="prd-tr">
+                        <td><span className="prd-sr">{i + 1}</span></td>
+                        <td className="prd-td-prod">
+                          <div className="prd-lp">
+                            <span className="prd-lthumb sup-map-svc-ico">{SVC_ICONS.wrench}</span>
+                            <div className="prd-lpi">
+                              <b title={r.name}>{r.name}</b>
+                              {r.category && <span className="prd-lpi-gen" title={r.category}>{MAP_ROW_ICO.tag}<span>{r.category}</span></span>}
+                              <span className="prd-lpi-meta">
+                                <span className="prd-lpi-code">{r.code}</span>
+                                <span>SAC <em>{r.hsn}</em></span><i />
+                                {intl ? <span><em>{r.currency}</em> pricing</span> : <span>GST <em>{Number(r.gstPercentage.toFixed(2))}%</em></span>}
+                              </span>
+                            </div>
+                          </div>
+                        </td>
+                        <td>{type ? <span className={`sup-map-svctype sup-map-svctype--${type.tone}`}><i />{type.label}</span> : <span className="prd-ltxt">—</span>}</td>
+                        <td>{r.segment ? <div className="prd-lseg"><span className="prd-lseg-b" title={r.segment}>{r.segment}</span></div> : <span className="prd-ltxt">—</span>}</td>
+                        <td><span className="prd-ltxt">{r.uom || '—'}</span></td>
+                        <td><span className="sup-map-amt">{money(r.price, r.currency)}</span></td>
+                        <td>
+                          {intl ? <span className="prd-ltxt">No GST</span> : <>
+                            <span className="sup-map-gst">{`${Number(r.gstPercentage.toFixed(2))}%`}</span>
+                            <small className="sup-map-gv">{inrAmt(r.gstAmount)}</small>
+                          </>}
+                        </td>
+                        <td>
+                          <b className="sup-map-tot">{intl ? money(r.total, r.currency) : inrAmt(r.inr)}</b>
+                          {intl && <small className="sup-map-gv">≈ {inrAmt(r.inr)}</small>}
+                        </td>
+                        <td>
+                          <div className="prd-lacts">
+                            <Tooltip label="Edit mapping">
+                              <button type="button" className="prd-lact prd-lact--edit" aria-label={`Edit ${r.name}`} disabled={busyId !== null} onClick={() => openEdit(r)}>{MAP_ROW_ICO.edit}</button>
+                            </Tooltip>
+                            <Tooltip label="Unmap service">
+                              <button type="button" className="prd-lact" aria-label={`Unmap ${r.name}`} disabled={busyId !== null} onClick={() => void unmap(r)}>{MAP_ROW_ICO.bin}</button>
+                            </Tooltip>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
-          </div>
-        )}
-      </PopupChrome>
+          )}
+        </div>
+  );
+
+  return (
+    <>
+      {props.inline ? card : (
+        <MapPopupFrame
+          title={props.code ? `Map Services · ${props.code}` : 'Map Services'}
+          sub={`${props.name ? `${props.name} — ` : ''}link services this supplier can deliver.`}
+          icon={SVC_ICONS.wrench}
+          busy={busyId !== null}
+          onClose={() => props.onClose?.()}
+          footerStart={<MapChangesNote code={props.code} />}
+        >
+          {card}
+        </MapPopupFrame>
+      )}
 
       {formOpen && (
-        <PopupShell title={editRow ? 'Edit Mapped Service' : 'Map Service'} icon={SVC_ICONS.wrench}
-          subtitle={editRow
-            ? `Change the price${international ? ', exchange rate' : ''} or remarks of ${editRow.name}`
-            : `Link a ${bucketLabel.replace(/s$/, '').toLowerCase()} with its price for this supplier`}
-          panelClassName="avm-cp-popup-map" footNote={<>Fields marked <b>Auto</b> are fetched and locked</>}
-          onClose={closeForm} onSave={save}>
-          <SectionCard tone="violet" className="avm-cp-sec avm-svc-sec" icon={SVC_ICONS.wrench} title="Service Details" subtitle={`Pick a service from ${bucketLabel} — code and HSN / SAC fill in automatically`}>
-            <div className="avm-grid-1">
-              <Field label="Service Name" required error={err('service')}>
-                <SelectInput value={serviceId} onChange={setServiceId}
-                  placeholder={services === null ? 'Loading services…' : 'Select Service'}
-                  options={options} disabled={services === null || editRow !== null}
-                  emptyText={`No unmapped service in ${bucketLabel}${bucket.classification ? ` (${bucket.classification})` : ''} — add one in Service Management.`} />
-              </Field>
-            </div>
-            <div className="avm-grid-2">
+        <MapFormFrame
+          title={editRow ? 'Edit Mapped Service' : 'Map Service'}
+          sub={editRow
+            ? <>Change the price{international ? ', exchange rate' : ''} or remarks of <b>{editRow.name}</b></>
+            : <>Link a {bucketLabel.replace(/s$/, '').toLowerCase()} with its price for {props.name ? <b>{props.name}</b> : 'this supplier'}</>}
+          icon={SVC_ICONS.wrench}
+          saveLabel={editRow ? 'Save Changes' : 'Save Service'}
+          onClose={closeForm}
+          onSave={save}
+        >
+          <MapSection icon={SVC_ICONS.wrench} title="Service Details" note={`Pick a service from ${bucketLabel} — code and HSN / SAC fill in automatically`}>
+            <div className="avm-grid-3">
+              <div className="sup-map-span">
+                <Field label="Service Name" required error={err('service')}>
+                  <SelectInput value={serviceId} onChange={setServiceId}
+                    placeholder={services === null ? 'Loading services…' : 'Select Service'}
+                    options={options} disabled={services === null || editRow !== null}
+                    emptyText={`No unmapped service in ${bucketLabel}${bucket.classification ? ` (${bucket.classification})` : ''} — add one in Service Management.`} />
+                </Field>
+              </div>
               <Field label="Service Code">{auto(picked?.code ?? editRow?.code ?? '', 'Auto-fills from service')}</Field>
-              <Field label="HSN / SAC Code">{auto(picked?.hsn_code ?? (editRow && editRow.hsn !== '—' ? editRow.hsn : ''), '—')}</Field>
+              <Field label="HSN / SAC Code">{auto(picked?.hsn_code ?? (editRow && editRow.hsn !== '—' ? editRow.hsn : ''), 'Auto-fills from service')}</Field>
+              <Field label="Segment">{auto(picked?.segment ?? editRow?.segment ?? '', 'Auto-fills from service')}</Field>
             </div>
-          </SectionCard>
-          <SectionCard tone="violet" className="avm-cp-sec" icon={<b className="avm-sec-rs" aria-hidden>{international ? '¤' : '₹'}</b>}
+          </MapSection>
+          <MapSection icon={international ? MAP_ICO.globe : MAP_ICO.rupee}
             title={international ? 'Pricing & Exchange Rate' : 'Pricing & GST'}
-            subtitle={international ? 'Enter the price in the supplier’s currency — the ₹ value is calculated' : 'Enter the price — GST and total are calculated from the service GST %'}>
+            note={international ? 'Enter the price in the supplier’s currency — the ₹ value is calculated' : 'Enter the price — GST amount and total are calculated from the service GST %'}>
             {international ? (
-              <>
-                <div className="avm-grid-3">
-                  <Field label="Currency" required error={err('currency')}>
-                    <SelectInput value={currency} onChange={pickCurrency} placeholder="Select Currency"
-                      options={currencies.map(c => ({ value: c.code.toUpperCase(), label: c.name ? `${c.code.toUpperCase()} · ${c.name}` : c.code.toUpperCase() }))} />
-                  </Field>
-                  <Field label={`Price${currency ? ` (${currency})` : ''}`} required error={err('price')}>
-                    <input className="avm-input" type="number" min="0" step="0.01" placeholder="Enter price" value={price} onChange={e => setPrice(e.target.value)} />
-                  </Field>
-                  <Field label="Exchange Rate (₹)" required error={err('rate')}>
-                    <input className="avm-input" type="number" min="0" step="0.0001" placeholder="₹ per unit" value={rate} onChange={e => setRate(e.target.value)} />
-                  </Field>
-                </div>
-                <div className="avm-grid-2">
-                  <Field label="Total">{auto(currency && p ? money(total, currency) : '', 'Auto-computed')}</Field>
-                  <Field label="₹ Value">{auto(p && fx ? inrAmt(Math.round(total * fx * 100) / 100) : '', 'Auto-computed')}</Field>
-                </div>
-              </>
+              <div className="avm-grid-4">
+                <Field label="Currency" required error={err('currency')}>
+                  <SelectInput value={currency} onChange={pickCurrency} placeholder="Select Currency"
+                    options={currencies.map(c => ({ value: c.code.toUpperCase(), label: c.name ? `${c.code.toUpperCase()} · ${c.name}` : c.code.toUpperCase() }))} />
+                </Field>
+                <Field label={`Price${currency ? ` (${currency})` : ''}`} required error={err('price')}>
+                  <input className="avm-input" type="number" min="0" step="0.01" placeholder="Enter price" value={price} onChange={e => setPrice(e.target.value)} />
+                </Field>
+                <Field label="Exchange Rate (₹)" required error={err('rate')}>
+                  <input className="avm-input" type="number" min="0" step="0.0001" placeholder="₹ per unit" value={rate} onChange={e => setRate(e.target.value)} />
+                </Field>
+                <Field label="₹ Value">{auto(p && fx ? inrAmt(Math.round(total * fx * 100) / 100) : '', 'Auto-computed')}</Field>
+              </div>
             ) : (
-              <>
-                <div className="avm-grid-2">
-                  <Field label="Price (₹)" required error={err('price')}>
-                    <div className="avm-rs">
-                      <span className="avm-rs-sym" aria-hidden>₹</span>
-                      <input className="avm-input" type="number" min="0" step="0.01" placeholder="Enter price" value={price} onChange={e => setPrice(e.target.value)} />
-                    </div>
-                  </Field>
-                  <Field label="GST %" error={err('gst')}>{auto((picked && picked.gst_percentage != null) || editRow ? `${gstPct}%` : '', 'Auto-fills from service')}</Field>
-                </div>
-                <div className="avm-grid-2">
-                  <Field label="GST Amount (₹)">{auto((picked || editRow) && p ? gstAmt.toFixed(2) : '', 'Auto-computed')}</Field>
-                  <Field label="Total Amount (₹)">{auto((picked || editRow) && p ? total.toFixed(2) : '', 'Auto-computed')}</Field>
-                </div>
-              </>
+              <div className="avm-grid-4">
+                <Field label="Price (₹)" required error={err('price')}>
+                  <div className="avm-rs">
+                    <span className="avm-rs-sym" aria-hidden>₹</span>
+                    <input className="avm-input" type="number" min="0" step="0.01" placeholder="Enter price" value={price} onChange={e => setPrice(e.target.value)} />
+                  </div>
+                </Field>
+                <Field label="GST %" error={err('gst')}>{auto((picked && picked.gst_percentage != null) || editRow ? `${gstPct}%` : '', 'From service')}</Field>
+                <Field label="GST Amount (₹)">{auto((picked || editRow) && p ? gstAmt.toFixed(2) : '', 'Auto-computed')}</Field>
+                <Field label="Total Amount (₹)">{auto((picked || editRow) && p ? total.toFixed(2) : '', 'Auto-computed')}</Field>
+              </div>
             )}
-            <div className="avm-grid-1">
+            <div className="avm-grid-1 sup-map-row">
               <Field label="Remarks">
                 <textarea className="avm-input" rows={2} maxLength={1000} placeholder="Optional note about this service price" value={remarks} onChange={e => setRemarks(e.target.value)} />
               </Field>
             </div>
-          </SectionCard>
-        </PopupShell>
+          </MapSection>
+        </MapFormFrame>
       )}
     </>
   );
@@ -5544,92 +5387,274 @@ export function MappedServicesPopup(props: {
 const INR_FMT = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 });
 const inrAmt = (n: number) => `₹${INR_FMT.format(Number.isFinite(n) ? n : 0)}`;
 
+/* Map Products table = the Figma's sfMapProdCard, drawn with the Product list's table classes
+   (product-list.css .prd-tbl / .prd-lp / .prd-lseg / .prd-lhaz / .prd-lact - the same Figma table). */
+const MAP_PRODUCT_COLS = ['Sr. No', 'Product', 'Segment', 'Hazardous Status', 'UOM', 'Price', 'GST (%)', 'Total Cost', 'Action'] as const;
+const MAP_ROW_ICO = {
+  box: <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" /><polyline points="3.27 6.96 12 12.01 20.73 6.96" /><line x1="12" y1="22.08" x2="12" y2="12" /></svg>,
+  tag: <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z" /><line x1="7" y1="7" x2="7.01" y2="7" /></svg>,
+  warn: <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" /><line x1="12" y1="9" x2="12" y2="13" /><line x1="12" y1="17" x2="12.01" y2="17" /></svg>,
+  ok: <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12" /></svg>,
+  edit: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20h9" /><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z" /></svg>,
+  bin: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><polyline points="3 6 5 6 21 6" /><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" /><path d="M10 11v6" /><path d="M14 11v6" /></svg>,
+  up: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="17 8 12 3 7 8" /><line x1="12" y1="3" x2="12" y2="15" /></svg>,
+  eye: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" /><circle cx="12" cy="12" r="3" /></svg>,
+  down: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></svg>,
+  reup: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><polyline points="23 4 23 10 17 10" /><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" /></svg>,
+};
+
+/* Map Services table (Figma sfMapSvcCard): same table as Map Products, plus the service-type badge. */
+const MAP_SERVICE_COLS = ['Sr. No', 'Service', 'Service Type', 'Segment', 'UOM', 'Price', 'GST (%)', 'Total Cost', 'Action'] as const;
+const SVC_TYPE_BADGE: Record<ServiceBucket['serviceType'], { label: string; tone: 'soft' | 'self' | 'ops' }> = {
+  soft_digital: { label: 'Soft/ Digital Service', tone: 'soft' },
+  self_consumable: { label: 'Self Consumable Service', tone: 'self' },
+  other_operational: { label: 'Operational Service', tone: 'ops' },
+};
+
 function MappedProductsListCard(props: {
   paging: ReturnType<typeof useMappedProductsPaging>;
-  total: number;
   onEdit: (id: string) => void;
+  onUnmap: (row: ProductMappingRow) => void;
   busy?: boolean;
   empty?: ReactNode;
 }) {
   const { paging } = props;
-  return (
-    <div className="smp-wrap">
-      <SmpSearch name="mapped-products-search" label="Search mapped products"
-        placeholder="Search product, code, HSN/SAC, segment, price…"
-        value={paging.search} onChange={paging.setSearch} disabled={props.total === 0} />
-      <div className="smp-card">
-        {props.empty ? (
-          <div className="smp-empty">{props.empty}</div>
-        ) : paging.filtered.length === 0 ? (
-          <div className="smp-empty">No mapped products match "{paging.search.trim()}".</div>
-        ) : (
-          <>
-            <div className="smp-table-wrap dt-root hr-dt" data-accent="violet">
-              <table className="smp-table dt-table">
-                <thead>
-                  <tr>
-                    <th style={{ textAlign: 'center' }}>SR. NO</th>
-                    <th>PRODUCT</th>
-                    <th style={{ textAlign: 'center' }}>PRODUCT CODE</th>
-                    <th style={{ textAlign: 'center' }}>HSN / SAC</th>
-                    <th style={{ textAlign: 'center' }}>SEGMENT</th>
-                    <th style={{ textAlign: 'center' }}>PRICE (₹)</th>
-                    <th style={{ textAlign: 'center' }}>GST %</th>
-                    <th style={{ textAlign: 'center' }}>GST (₹)</th>
-                    <th style={{ textAlign: 'center' }}>TOTAL (₹)</th>
-                    <th style={{ textAlign: 'center' }}>ACTIONS</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {paging.pageRows.map((r, i) => {
-                    const segName = r.segment ? r.segment.split(' · ')[0] : '';
-                    return (
-                      <tr key={r.id}>
-                        <td style={{ textAlign: 'center' }}><span className="dt-serial">{paging.start + i + 1}</span></td>
-                        <td>
-                          <span className="smp-prod">
-                            <span className="smp-prod-ico" aria-hidden><i className="ri-box-3-line" /></span>
-                            <Tooltip label={r.productName}><span className="smp-prod-name">{r.productName}</span></Tooltip>
-                          </span>
-                        </td>
-                        <td style={{ textAlign: 'center' }}><span className="dt-id-chip">{formatProductCode(r.productCode) || r.productCode || '—'}</span></td>
-                        <td style={{ textAlign: 'center' }}><span className="smp-hsn">{r.hsnSacCode || '—'}</span></td>
-                        <td style={{ textAlign: 'center' }}>
-                          {segName ? (
-                            <span className="smp-seg-box">
-                              <span className="smc-seg smc-seg--withbadge">
-                                <span className="smc-seg-name">{segName}</span>
-                                {r.segmentReg ? <SegmentBadge status={r.segmentReg} style={{ marginLeft: 0, flexShrink: 0 }} /> : <SegmentNameBadge name={segName} style={{ marginLeft: 0, flexShrink: 0 }} />}
-                              </span>
-                            </span>
-                          ) : '—'}
-                        </td>
-                        <td style={{ textAlign: 'center' }}><span className="smp-price">{inrAmt(r.purchasePrice)}</span></td>
-                        <td style={{ textAlign: 'center' }}>{Number.isFinite(r.gstPercentage) ? <span className="smp-gst">{`${Number(r.gstPercentage.toFixed(2))}%`}</span> : '—'}</td>
-                        <td style={{ textAlign: 'center' }}><span className="smp-gst-amt">{inrAmt(r.gstAmount)}</span></td>
-                        <td style={{ textAlign: 'center' }}><span className="smp-total">{inrAmt(r.totalAmount)}</span></td>
-                        <td style={{ textAlign: 'center' }}>
-                          <Tooltip label="Edit product">
-                            <button
-                              type="button"
-                              aria-label="Edit product"
-                              className="smc-act smc-act-edit d-inline-flex align-items-center justify-content-center"
-                              onClick={() => props.onEdit(r.id)}
-                              disabled={props.busy}
-                            >
-                              {ICON_EDIT}
-                            </button>
-                          </Tooltip>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </>
-        )}
+  if (props.empty) {
+    return (
+      <div className="apm-sup-empty">
+        <span className="apm-sup-empty__ico">{MAP_ICO.tag}</span>
+        <b>No products mapped yet</b>
+        <small>{props.empty}</small>
       </div>
+    );
+  }
+  if (paging.filtered.length === 0) {
+    return <div className="apm-sup-empty"><small>No mapped products match "{paging.search.trim()}".</small></div>;
+  }
+  return (
+    <div className="apm-sup-tablewrap">
+      <table className="prd-tbl sup-map-tbl">
+        <thead><tr>{MAP_PRODUCT_COLS.map(c => <th key={c}>{c}</th>)}</tr></thead>
+        <tbody>
+          {paging.filtered.map((r, i) => {
+            const segName = r.segment ? r.segment.split(' · ')[0] : '';
+            const high = (r.segmentReg ?? '').toLowerCase().startsWith('high');
+            const code = formatProductCode(r.productCode) || r.productCode;
+            return (
+              <tr key={r.id} className="prd-tr">
+                <td><span className="prd-sr">{i + 1}</span></td>
+                <td className="prd-td-prod">
+                  <div className="prd-lp">
+                    <span className="prd-lthumb">{r.imageUrl ? <img src={r.imageUrl} alt="" loading="lazy" decoding="async" /> : MAP_ROW_ICO.box}</span>
+                    <div className="prd-lpi">
+                      <b title={r.productName}>{r.productName}</b>
+                      {r.genericName && <span className="prd-lpi-gen" title={r.genericName}>{MAP_ROW_ICO.tag}<span>{r.genericName}</span></span>}
+                      <span className="prd-lpi-meta">
+                        {code && <span className="prd-lpi-code">{code}</span>}
+                        <span>HSN <em>{r.hsnSacCode || '—'}</em></span><i />
+                        <span>GST <em>{Number(r.gstPercentage.toFixed(2))}%</em></span>
+                      </span>
+                    </div>
+                  </div>
+                </td>
+                <td>
+                  {segName ? (
+                    <div className="prd-lseg">
+                      <span className="prd-lseg-b" title={segName}>{segName}</span>
+                      {r.segmentCode && <b className="prd-lseg-id">{r.segmentCode}</b>}
+                      {r.segmentReg && <span className={`prd-lreg ${high ? 'is-hi' : 'is-lo'}`}><i />{high ? 'High' : 'Low'} Regulatory</span>}
+                    </div>
+                  ) : <span className="prd-ltxt">—</span>}
+                </td>
+                <td>
+                  {r.hazardous == null ? <span className="prd-ltxt">—</span> : (
+                    <span className={`prd-lhaz ${r.hazardous ? 'prd-lhaz--yes' : 'prd-lhaz--no'}`}>
+                      {r.hazardous ? MAP_ROW_ICO.warn : MAP_ROW_ICO.ok}
+                      <span>{r.hazardous ? `Hazardous${r.hazardClass ? `: ${r.hazardClass}` : ''}` : 'Non Hazardous'}</span>
+                    </span>
+                  )}
+                </td>
+                <td><span className="prd-ltxt">{r.uom || '—'}</span></td>
+                <td><span className="sup-map-amt">{inrAmt(r.purchasePrice)}</span></td>
+                <td>
+                  <span className="sup-map-gst">{`${Number(r.gstPercentage.toFixed(2))}%`}</span>
+                  <small className="sup-map-gv">{inrAmt(r.gstAmount)}</small>
+                </td>
+                <td><b className="sup-map-tot">{inrAmt(r.totalAmount)}</b></td>
+                <td>
+                  <div className="prd-lacts">
+                    <Tooltip label="Edit mapping">
+                      <button type="button" className="prd-lact prd-lact--edit" aria-label={`Edit ${r.productName}`} onClick={() => props.onEdit(r.id)} disabled={props.busy}>{MAP_ROW_ICO.edit}</button>
+                    </Tooltip>
+                    <Tooltip label="Unmap product">
+                      <button type="button" className="prd-lact" aria-label={`Unmap ${r.productName}`} onClick={() => props.onUnmap(r)} disabled={props.busy}>{MAP_ROW_ICO.bin}</button>
+                    </Tooltip>
+                  </div>
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/* Map popups (Figma sfMapOpen): the Product module's popup frame (.apm-sup-*) at the Supplier
+   Figma's 1240px. Every map / edit is saved when it happens, so Save Mapping only closes. */
+const MAP_ICO = {
+  tag: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z" /><line x1="7" y1="7" x2="7.01" y2="7" /></svg>,
+  plus: <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>,
+  close: <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>,
+  check: <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12" /></svg>,
+  search: <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" /></svg>,
+  chev: <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><polyline points="6 9 12 15 18 9" /></svg>,
+  info: <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10" /><line x1="12" y1="8" x2="12" y2="12" /><line x1="12" y1="16" x2="12.01" y2="16" /></svg>,
+  box: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" /><polyline points="3.27 6.96 12 12.01 20.73 6.96" /><line x1="12" y1="22.08" x2="12" y2="12" /></svg>,
+  rupee: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M6 3h12" /><path d="M6 8h12" /><path d="M6 13l8.5 8" /><path d="M6 13h3a5 5 0 0 0 0-10" /></svg>,
+  globe: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10" /><line x1="2" y1="12" x2="22" y2="12" /><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" /></svg>,
+};
+
+function MapPopupFrame(props: {
+  title: string;
+  sub?: ReactNode;
+  icon: ReactNode;
+  busy?: boolean;
+  /** The 860px Map Product / Map Service form (Figma sfpm-modal); otherwise the 1240px list. */
+  form?: boolean;
+  /** A 1100px form (the wizard's Contact / Document / Bank / GST popups). */
+  wide?: boolean;
+  onClose: () => void;
+  /** Left of the footer: the pager, or the form's AUTO note. */
+  footerStart?: ReactNode;
+  /** The footer buttons; the list's default is Cancel + Save Mapping (both close - each change is already saved). */
+  footer?: ReactNode;
+  children: ReactNode;
+}) {
+  return createPortal((
+    <div className={`apm-sup-overlay sup-map-ov${props.form ? ' sup-map-ov--form' : ''}`}>
+      <div className={`apm-sup-modal apm-sup--map sup-map${props.form ? ' sup-map--form' : ''}${props.wide ? ' sup-map--wide' : ''}`} role="dialog" aria-modal="true" aria-label={props.title}>
+        <div className="apm-sup-head">
+          <div className="apm-sup-head-ico">{props.icon}</div>
+          <div className="apm-sup-head-txt">
+            <div className="apm-sup-title">{props.title}</div>
+            {props.sub && <div className="apm-sup-sub">{props.sub}</div>}
+          </div>
+          <button type="button" className="apm-sup-close" onClick={props.onClose} disabled={props.busy} aria-label="Close">{MAP_ICO.close}</button>
+        </div>
+        <div className="apm-sup-body">
+          {props.children}
+          {props.busy && <div className="avm-cp-saving-veil" aria-hidden />}
+        </div>
+        <div className="apm-sup-foot">
+          {props.footerStart}
+          <div className="apm-sup-foot-btns">
+            {props.footer ?? <>
+              <button type="button" className="apm-btn-ghost" onClick={props.onClose} disabled={props.busy}>Cancel</button>
+              <button type="button" className="apm-btn-primary" onClick={props.onClose} disabled={props.busy}>{MAP_ICO.check}Save Mapping</button>
+            </>}
+          </div>
+        </div>
+      </div>
+    </div>
+  ), document.body);
+}
+
+/** List popups' footer note (Figma): "Changes apply to S-013". */
+function MapChangesNote({ code }: { code?: string }) {
+  return <span className="apm-sup-foot-note">{MAP_ICO.info}{code ? <>Changes apply to <b>{code}</b></> : 'Changes apply to this supplier'}</span>;
+}
+
+/** A form section (Figma whm-card + whm-sec): icon, uppercase title, note, then its fields. */
+function MapSection(props: { icon: ReactNode; title: string; note: string; children: ReactNode }) {
+  return (
+    <div className="apm-sup-card">
+      <div className="apm-sup-bar">
+        <span className="apm-sup-card-ico">{props.icon}</span>
+        <span className="apm-sup-card-tw">
+          <span className="apm-sup-card-title">{props.title}</span>
+          <small className="sup-map-sub">{props.note}</small>
+        </span>
+      </div>
+      {props.children}
+    </div>
+  );
+}
+
+/** The footer notes a form can carry. */
+const FORM_NOTE = {
+  auto: <>Fields marked <b>AUTO</b> are fetched and locked</>,
+  required: 'Fields marked * are required',
+};
+
+/** A popup form (Map Product / Map Service and the wizard's popups): a note on the left (AUTO by
+    default), Cancel + Save on the right. Save shows a spinner while it runs and blocks a second click. */
+function MapFormFrame(props: {
+  title: string;
+  sub?: ReactNode;
+  icon: ReactNode;
+  saveLabel: string;
+  note?: ReactNode;
+  wide?: boolean;
+  onClose: () => void;
+  onSave: () => void | Promise<void>;
+  children: ReactNode;
+}) {
+  const [saving, setSaving] = useState(false);
+  const save = async () => {
+    if (saving) return;
+    setSaving(true);
+    try { await props.onSave(); } finally { setSaving(false); }
+  };
+  return (
+    <MapPopupFrame
+      form
+      wide={props.wide}
+      title={props.title}
+      sub={props.sub}
+      icon={props.icon}
+      busy={saving}
+      onClose={props.onClose}
+      footerStart={<span className="apm-sup-foot-note">{MAP_ICO.info}{props.note ?? FORM_NOTE.auto}</span>}
+      footer={<>
+        <button type="button" className="apm-btn-ghost" onClick={props.onClose} disabled={saving}>Cancel</button>
+        <button type="button" className="apm-btn-primary" onClick={() => { void save(); }} disabled={saving} aria-busy={saving || undefined}>
+          {saving ? <span className="apm-spinner" aria-hidden /> : MAP_ICO.check}
+          {saving ? 'Saving…' : props.saveLabel}
+        </button>
+      </>}
+    >
+      {props.children}
+    </MapPopupFrame>
+  );
+}
+
+/** A map card's header row (Figma svf-suphead): icon, title + count + subtitle, search, map button.
+    Also the Supplier View's Purchase Orders card header. */
+export function MapCardBar(props: {
+  icon: ReactNode;
+  title: string;
+  count: number;
+  sub: string;
+  search: string;
+  onSearch: (v: string) => void;
+  placeholder: string;
+  action: ReactNode;
+}) {
+  return (
+    <div className="apm-sup-bar">
+      <span className="apm-sup-card-ico">{props.icon}</span>
+      <span className="apm-sup-card-tw">
+        <span className="apm-sup-card-title">{props.title} {props.count > 0 && <span className="apm-sup-card-count">{props.count}</span>}</span>
+        <small className="sup-map-sub">{props.sub}</small>
+      </span>
+      <label className="sup-map-search">
+        {MAP_ICO.search}
+        <input type="text" autoComplete="off" data-lpignore="true" placeholder={props.placeholder} aria-label={props.placeholder}
+          value={props.search} disabled={props.count === 0} onChange={e => props.onSearch(e.target.value)} />
+        {props.search && <button type="button" className="sup-map-search__x" aria-label="Clear search" onClick={() => props.onSearch('')}>{MAP_ICO.close}</button>}
+      </label>
+      {props.action}
     </div>
   );
 }
@@ -5640,13 +5665,22 @@ export function MappedProductsViewPopup(props: {
   name: string;
   segments?: string[];
   segmentIds?: number[];
-  onClose: () => void;
+  /** Popup close; not used when `inline`. */
+  onClose?: () => void;
   onChanged?: () => void;
+  /** Only the card (the Supplier View drawer), not the Map popup around it. */
+  inline?: boolean;
+  /** Reports the mapped count once loaded and after every change. */
+  onCount?: (n: number) => void;
+  /** Hands back the mapped rows once loaded and after every change (the wizard keeps its copy in step). */
+  onRowsChange?: (rows: ProductMappingRow[]) => void;
 }) {
   const toast = useToast();
+  const confirm = useConfirm();
   const [rows, setRows] = useState<ProductMappingRow[] | null>(null);
   const [failed, setFailed] = useState(false);
-  const paging = useMappedProductsPaging(rows, LIST_MAPPED_PAGE_SIZE);
+  // Search only: the Map popup lists every mapped product (no pager; the table scrolls).
+  const paging = useMappedProductsPaging(rows);
 
   const [mapOpen,     setMapOpen]     = useState(false);
   const [mapEditingId, setMapEditingId] = useState<string | null>(null);
@@ -5665,6 +5699,9 @@ export function MappedProductsViewPopup(props: {
       hsn_sac_code?: string | null; segment?: string | null; segment_regulatory_status?: string | null; batch_serial_lot?: string | null;
       purchase_price?: number | string | null; gst_percentage?: number | string | null;
       gst_amount?: number | string | null; total_amount?: number | string | null;
+      /* Not sent yet (VendorController::productMappings) - shown as soon as they are. */
+      generic_name?: string | null; primary_image_url?: string | null; haz_type?: string | null;
+      hazardous_class?: string | null; uom?: string | null; segment_code?: string | null;
     };
     try {
       const res = await api.get<{ data?: ApiRow[] }>(`/vendors/${props.vendorId}/product-mappings`);
@@ -5682,6 +5719,12 @@ export function MappedProductsViewPopup(props: {
         gstPercentage: Number(m.gst_percentage ?? 0),
         gstAmount: Number(m.gst_amount ?? 0),
         totalAmount: Number(m.total_amount ?? 0),
+        genericName: m.generic_name ?? '',
+        imageUrl: m.primary_image_url ?? '',
+        hazardous: m.haz_type ? !/non/i.test(m.haz_type) : null,
+        hazardClass: m.hazardous_class ?? '',
+        uom: m.uom ?? '',
+        segmentCode: m.segment_code ?? '',
       }));
       setRows(mapped);
       setFailed(false);
@@ -5700,6 +5743,8 @@ export function MappedProductsViewPopup(props: {
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.vendorId]);
+  const { onCount, onRowsChange } = props;
+  useEffect(() => { if (rows) { onCount?.(rows.length); onRowsChange?.(rows); } }, [rows, onCount, onRowsChange]);
 
   const mappableOpts = useMemo(() => {
     const segIds = new Set(props.segmentIds ?? []);
@@ -5820,56 +5865,78 @@ export function MappedProductsViewPopup(props: {
     } finally { setSaving(false); }
   };
 
+  /* Unmap (the Figma's Delete): the same save call with the row left out - storeProducts
+     replaces the supplier's whole mapping list. */
+  const unmapProduct = async (row: ProductMappingRow) => {
+    const ok = await confirm({
+      title: 'Unmap this product?',
+      message: `${row.productName} will no longer be linked to ${props.code}.`,
+      confirmLabel: 'Unmap',
+      cancelLabel: 'Cancel',
+      tone: 'danger',
+      icon: 'delete-bin-line',
+    });
+    if (!ok) return;
+    setSaving(true);
+    try {
+      await api.post(`/vendors/${props.vendorId}/step/products`, { mappings: mappingsPayload((rows ?? []).filter(r => r.id !== row.id)) });
+      await loadMappings();
+      props.onChanged?.();
+      toast.success('Product unmapped', `${row.productName} is no longer linked to ${props.code}.`);
+    } catch (err: unknown) {
+      const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message || 'Could not unmap the product';
+      toast.error('Unmap failed', msg);
+    } finally { setSaving(false); }
+  };
+
+  const card = (
+      <div className="apm-sup-card">
+        <MapCardBar
+          icon={MAP_ICO.tag}
+          title="Mapped Products"
+          count={rows?.length ?? 0}
+          sub="Material / Goods this supplier can supply"
+          search={paging.search}
+          onSearch={paging.setSearch}
+          placeholder="Search product, code, HSN or segment…"
+          action={(
+            <button type="button" className="apm-sup-map" onClick={openMapForm} disabled={saving}>{MAP_ICO.plus}Map Product</button>
+          )}
+        />
+        {rows === null ? (
+          <ShimmerTable rows={5} cols={9} />
+        ) : (
+          <MappedProductsListCard
+            paging={paging}
+            onEdit={openEditForm}
+            onUnmap={row => { void unmapProduct(row); }}
+            busy={saving}
+            empty={failed
+              ? 'Could not load the mapped products. Close and try again.'
+              : rows.length === 0 ? <>Use <em>Map Product</em> to link the <em>Material / Goods</em> this supplier can supply, with price &amp; GST.</> : null}
+          />
+        )}
+      </div>
+  );
+
   return (
     <>
-    <PopupChrome
-      title={`Mapped Products — ${props.code}`}
-      subtitle={<>
-        <Tooltip label={props.name}><span className="smp-sub-name">{props.name}</span></Tooltip>
-        <span className="smp-sub-rest"> · Products linked to this supplier with price & GST</span>
-      </>}
-      icon="ri-box-3-line"
-      panelClassName="avm-cp-popup-wide avm-cp-popup-mapped"
-      onClose={props.onClose}
-      dismissOnBackdrop={!mapOpen}
-      busy={saving}
-      headerAction={
-        <button type="button" className="smp-head-add" onClick={openMapForm} disabled={saving}>
-          <i className="ri-add-line" aria-hidden /> Map New Product
-        </button>
-      }
-      footer={<>
-        {rows && rows.length > 0 && paging.filtered.length > 0 && (
-          <div className="smp-pag smp-foot-pager">
-            <WorklistPager
-              total={paging.filtered.length}
-              page={paging.page}
-              pageSize={paging.pageSize}
-              onPage={paging.setPage}
-            />
-          </div>
-        )}
-        <button type="button" className="avm-btn-ghost" onClick={props.onClose} disabled={saving}>Close</button>
-      </>}
-    >
-      {rows === null ? (
-        <ShimmerTable rows={5} cols={9} />
-      ) : (
-        <MappedProductsListCard
-          paging={paging}
-          total={rows.length}
-          onEdit={openEditForm}
-          busy={saving}
-          empty={failed
-            ? 'Could not load the mapped products. Close and try again.'
-            : rows.length === 0 ? 'No products mapped yet. Click "Map New Product" to begin.' : null}
-        />
-      )}
-    </PopupChrome>
+    {props.inline ? card : (
+      <MapPopupFrame
+        title={`Map Products · ${props.code}`}
+        sub={`${props.name} — link products this supplier can supply.`}
+        icon={MAP_ICO.tag}
+        busy={saving}
+        onClose={() => props.onClose?.()}
+        footerStart={<MapChangesNote code={props.code} />}
+      >
+        {card}
+      </MapPopupFrame>
+    )}
 
     {newProductOpen && (
       <Suspense fallback={null}>
-        <style>{'.apm-backdrop{z-index:1120;}.apm-sup-overlay{z-index:1125;}.apm-gst-overlay{z-index:1180;}'}</style>
+        <style>{'.apm-backdrop{z-index:1120;}.apm-sup-overlay:not(.sup-map-ov){z-index:1125;}.apm-gst-overlay{z-index:1180;}'}</style>
         <AddProductModal
           productId={newProductId}
           hideSupplierMapping
@@ -5886,6 +5953,7 @@ export function MappedProductsViewPopup(props: {
 
     {mapOpen && (
       <AddProductMappingPopup
+        supplierName={props.name}
         optsLoaded
         draft={mapDraft}
         setDraft={setMapDraft}
@@ -5903,96 +5971,32 @@ export function MappedProductsViewPopup(props: {
   );
 }
 
-function PopupChrome(props: {
-  title: string;
-  icon: string | ReactNode;
-  subtitle?: ReactNode;
-  tone?: 'purple' | 'amber';
-  panelClassName?: string;
-  onClose: () => void;
-  busy?: boolean;
-  dismissOnBackdrop?: boolean;
-  headerAction?: ReactNode;
-  footer?: ReactNode;
-  children: ReactNode;
-}) {
-  const amber = props.tone === 'amber';
-  const busy = !!props.busy;
-  return createPortal((
-    <div
-      className="avm-cp-backdrop"
-      onClick={props.dismissOnBackdrop ? (e) => { if (e.target === e.currentTarget) props.onClose(); } : undefined}
-    >
-      <div className={`avm-cp-popup${amber ? ' avm-cp-amber' : ''}${props.panelClassName ? ` ${props.panelClassName}` : ''}`}>
-        <div className="avm-cp-head">
-          <div className="avm-cp-title">
-            {typeof props.icon === 'string'
-              ? <i className={props.icon} />
-              : <i className="avm-cp-ico-svg">{props.icon}</i>}
-            <div className="avm-cp-htext">
-              <div className="avm-cp-htitle">{props.title}</div>
-              {props.subtitle && <div className="avm-cp-subtitle">{props.subtitle}</div>}
-            </div>
-          </div>
-          <div className="avm-cp-hact">
-            {props.headerAction}
-            <button className="avm-close avm-cp-close" onClick={props.onClose} aria-label="Close" disabled={busy}>
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
-            </button>
-          </div>
-        </div>
-        <div className="avm-cp-body" style={{ position: 'relative' }}>
-          {props.children}
-          {busy && <div className="avm-cp-saving-veil" aria-hidden />}
-        </div>
-        {props.footer != null && <div className="avm-cp-foot">{props.footer}</div>}
-      </div>
-    </div>
-  ), document.body);
-}
-
+/** The wizard's popups (Due Diligence / Owner KYC / Trade Licence / Bank / GST / Upload Document) on the
+    shared Figma form frame (MapFormFrame): teal header, section cards, "Fields marked * are required",
+    Cancel + Save. */
 function PopupShell(props: {
   title: string;
   icon: string | ReactNode;
-  subtitle?: string;
-  tone?: 'purple' | 'amber';
-  panelClassName?: string;
+  subtitle?: ReactNode;
+  saveLabel?: string;
   footNote?: ReactNode;
   onClose: () => void;
   onSave: () => void | Promise<void>;
   children: ReactNode;
 }) {
-  const amber = props.tone === 'amber';
-  const [saving, setSaving] = useState(false);
   return (
-    <PopupChrome
+    <MapFormFrame
+      wide
       title={props.title}
-      icon={props.icon}
-      subtitle={props.subtitle}
-      tone={props.tone}
-      panelClassName={props.panelClassName}
+      sub={props.subtitle}
+      icon={typeof props.icon === 'string' ? <i className={props.icon} aria-hidden /> : props.icon}
+      saveLabel={props.saveLabel ?? 'Save'}
+      note={props.footNote ?? FORM_NOTE.required}
       onClose={props.onClose}
-      busy={saving}
-      footer={<>
-        {props.footNote && <span className="avm-cp-footnote"><i aria-hidden /><span>{props.footNote}</span></span>}
-        <button className="avm-btn-ghost" onClick={props.onClose} disabled={saving}>Cancel</button>
-        <button
-          className={`avm-btn-primary${amber ? ' avm-btn-amber' : ''}`}
-          disabled={saving}
-          onClick={async () => {
-            if (saving) return;
-            setSaving(true);
-            try { await props.onSave(); } finally { setSaving(false); }
-          }}
-        >
-          {saving
-            ? <><span className="avm-spinner" role="status" aria-hidden="true" /> Saving…</>
-            : 'Save'}
-        </button>
-      </>}
+      onSave={props.onSave}
     >
       {props.children}
-    </PopupChrome>
+    </MapFormFrame>
   );
 }
 
@@ -6105,7 +6109,7 @@ function DdAddPopup(props: {
     setErrors(prev => ({ ...prev, expiry: error }));
   };
   return (
-    <PopupShell title="Add Due Diligence Document" icon="ri-file-text-line" onClose={onClose} onSave={onSave}>
+    <PopupShell title="Add Due Diligence Document" icon="ri-file-text-line" saveLabel="Save Document" onClose={onClose} onSave={onSave}>
       <div className="avm-grid-2">
         <Field label="Auto Code">
           <input className="avm-input" value={nextCodePreview} readOnly style={{ color: '#d97706', fontFamily: 'monospace', fontWeight: 600 }} />
@@ -6190,7 +6194,7 @@ function OwnerKycAddPopup(props: {
     setErrors(prev => ({ ...prev, expiry: error }));
   };
   return (
-    <PopupShell title="Add Owner KYC Document" icon="ri-user-add-line" subtitle="Upload an identity, address, or compliance document for the owner" onClose={onClose} onSave={onSave}>
+    <PopupShell title="Add Owner KYC Document" icon="ri-user-add-line" saveLabel="Save Document" subtitle="Upload an identity, address, or compliance document for the owner" onClose={onClose} onSave={onSave}>
       <div className="avm-grid-2">
         <Field label="Auto Code">
           <input className="avm-input" value={nextCodePreview} readOnly style={{ color: '#d97706', fontFamily: 'monospace', fontWeight: 600 }} />
@@ -6282,7 +6286,7 @@ function TradeLicenseAddPopup(props: {
     setErrors(prev => ({ ...prev, issuingAuthority: error }));
   };
   return (
-    <PopupShell title="Add Trade License" icon="ri-file-list-3-line" subtitle="Register a regulatory license, certification, or trade authorization" onClose={onClose} onSave={onSave}>
+    <PopupShell title="Add Trade License" icon="ri-file-list-3-line" saveLabel="Save Licence" subtitle="Register a regulatory license, certification, or trade authorization" onClose={onClose} onSave={onSave}>
       <div className="avm-grid-2">
         <Field label="License Type" required>
           {typeOpts.length > 0
@@ -6348,8 +6352,11 @@ function BankAddPopup(props: {
   existingAccounts: string[];
   international?: boolean;
   isEdit?: boolean;
+  supplierName?: string;
 }) {
   const { draft, setDraft, onClose, onSave, existingAccounts, isEdit } = props;
+  const intl = !!props.international;
+  const proofLabel = intl ? 'Bank Letter / Account Confirmation' : 'Cancelled Cheque';
   const set = <K extends keyof typeof draft>(k: K, v: typeof draft[K]) => setDraft({ ...draft, [k]: v });
   const [errors, setErrors] = useState<{ bankName?: string; branchName?: string; branchAddress?: string; accountNumber?: string; ifsc?: string; cheque?: string }>({});
   const handleSave = async () => {
@@ -6364,7 +6371,7 @@ function BankAddPopup(props: {
       const err = props.international ? validateSwift(draft.ifsc) : validateIfsc(draft.ifsc);
       if (err) e.ifsc = err;
     }
-    if (!draft.chequeFile && !draft.existingPath) e.cheque = 'Cancelled Cheque is required';
+    if (!draft.chequeFile && !draft.existingPath) e.cheque = `${proofLabel} is required`;
     if (!e.accountNumber && existingAccounts.includes(draft.accountNumber.trim())) {
       e.accountNumber = 'This account number is already added for this supplier.';
     }
@@ -6401,69 +6408,64 @@ function BankAddPopup(props: {
     const err = validateAccountNumber(draft.accountNumber, 'Account Number', !!props.international);
     if (err) setErrors(prev => ({ ...prev, accountNumber: err }));
   };
+  /* Figma sfOpenBank: Bank Account Details, then Branch Address & Proof. */
   return (
-    <PopupShell title={isEdit ? 'Edit Bank Details' : 'Add Bank Details'} icon="ri-bank-card-line" onClose={onClose} onSave={handleSave}>
-      <SectionCard tone="violet" className="avm-cp-sec" icon={<i className="ri-bank-card-line" />} title="Bank Details" subtitle="Fields marked * are required">
-      <div className="avm-grid-4">
-        <Field label="Bank Name" required error={errors.bankName}>
-          <input
-            className="avm-input"
-            placeholder="Enter bank name"
-            value={draft.bankName}
-            maxLength={80}
-            onChange={e => handleBankNameChange(e.target.value)}
-          />
-        </Field>
-        <Field label="Branch" required error={errors.branchName}>
-          <input
-            className="avm-input"
-            placeholder="Enter branch"
-            value={draft.branchName}
-            maxLength={60}
-            onChange={e => handleBranchChange(e.target.value)}
-          />
-        </Field>
-        <Field label="Account Number" required error={errors.accountNumber}>
-          <input
-            className="avm-input"
-            placeholder={props.international ? 'Enter account / IBAN number' : 'Enter 9–18 digit account number'}
-            inputMode={props.international ? 'text' : 'numeric'}
-            value={draft.accountNumber}
-            onChange={e => handleAccountNumberChange(e.target.value)}
-            onBlur={handleAccountNumberBlur}
-          />
-        </Field>
-        <Field label={props.international ? 'SWIFT / BIC' : 'IFSC Code'} required error={errors.ifsc}>
-          <input
-            className="avm-input"
-            placeholder={props.international ? 'e.g. HDFCINBB or HDFCINBBXXX' : 'Enter IFSC code'}
-            maxLength={11}
-            value={draft.ifsc}
-            onChange={e => { set('ifsc', e.target.value.toUpperCase()); setErrors(p => ({ ...p, ifsc: undefined })); }}
-          />
-        </Field>
-      </div>
-      <div className="avm-grid-2">
-        <Field label="Branch Address" error={errors.branchAddress}>
-          <input
-            className="avm-input"
-            placeholder="Enter branch address"
-            value={draft.branchAddress}
-            maxLength={200}
-            onChange={e => handleBranchAddressChange(e.target.value)}
-          />
-        </Field>
-        <Field label="Cancelled Cheque" required error={errors.cheque}>
-          <FileChooser
-            file={draft.chequeFile}
-            existingPath={draft.existingPath}
-            existingUrl={draft.existingUrl}
-            imagesPdfOnly
-            onPick={f => { setDraft({ ...draft, chequeFile: f, chequeFileName: f?.name ?? '', existingPath: undefined, existingUrl: undefined }); setErrors(p => ({ ...p, cheque: undefined })); }}
-            placeholder="Upload Cancelled Cheque"
-          />
-        </Field>
-      </div>
+    <PopupShell
+      title={isEdit ? 'Edit Bank Details' : 'Add Bank Details'}
+      icon={SVW_ICO.bank}
+      subtitle={<>Bank account for payments to {props.supplierName ? <b>{props.supplierName}</b> : 'this supplier'} · {intl ? 'international (SWIFT)' : 'domestic (IFSC)'}</>}
+      saveLabel="Save Bank Details"
+      onClose={onClose}
+      onSave={handleSave}
+    >
+      <SectionCard icon={SVW_ICO.bankSm} title="Bank Account Details"
+        subtitle={intl ? 'Bank, branch, account number / IBAN and SWIFT / BIC' : 'Bank, branch, account number and IFSC'}>
+        <div className="avm-grid-4">
+          <Field label="Bank Name" required error={errors.bankName}>
+            <input className="avm-input" placeholder="Enter bank name" value={draft.bankName} maxLength={80} onChange={e => handleBankNameChange(e.target.value)} />
+          </Field>
+          <Field label="Branch" required error={errors.branchName}>
+            <input className="avm-input" placeholder="Enter branch" value={draft.branchName} maxLength={60} onChange={e => handleBranchChange(e.target.value)} />
+          </Field>
+          <Field label={intl ? 'Account No / IBAN' : 'Account Number'} required error={errors.accountNumber}>
+            <input
+              className="avm-input"
+              placeholder={intl ? 'e.g. AE07 0331 2345 6789 0123 456' : 'Enter account number'}
+              inputMode={intl ? 'text' : 'numeric'}
+              value={draft.accountNumber}
+              onChange={e => handleAccountNumberChange(e.target.value)}
+              onBlur={handleAccountNumberBlur}
+            />
+          </Field>
+          <Field label={intl ? 'SWIFT / BIC Code' : 'IFSC Code'} required error={errors.ifsc}>
+            <input
+              className="avm-input"
+              placeholder={intl ? 'e.g. EBILAEAD' : 'e.g. HDFC0001234'}
+              maxLength={11}
+              value={draft.ifsc}
+              onChange={e => { set('ifsc', e.target.value.toUpperCase()); setErrors(p => ({ ...p, ifsc: undefined })); }}
+            />
+          </Field>
+        </div>
+      </SectionCard>
+      <SectionCard icon={SVW_ICO.pin} title="Branch Address & Proof"
+        subtitle={intl ? 'Branch address and a bank letter / account confirmation as proof' : 'Branch address and a cancelled cheque as proof of account'}>
+        <div className="avm-grid-2">
+          <Field label="Branch Address" hint={<span className="avm-field-hint">Optional</span>} error={errors.branchAddress}>
+            <input className="avm-input" placeholder="Enter branch address" value={draft.branchAddress} maxLength={200} onChange={e => handleBranchAddressChange(e.target.value)} />
+          </Field>
+          <Field label={proofLabel} required error={errors.cheque}>
+            <UploadField
+              file={draft.chequeFile}
+              existingPath={draft.chequeFile ? undefined : draft.existingPath}
+              existingUrl={draft.chequeFile ? undefined : draft.existingUrl}
+              existingName={draft.chequeFile ? undefined : (draft.chequeFileName || undefined)}
+              onPick={f => { setDraft({ ...draft, chequeFile: f, chequeFileName: f?.name ?? '', existingPath: undefined, existingUrl: undefined }); setErrors(p => ({ ...p, cheque: undefined })); }}
+              prompt={intl ? 'Upload bank letter' : 'Upload cancelled cheque'}
+              camera={{ title: `Take a photo of the ${intl ? 'bank letter' : 'cancelled cheque'}`, subject: intl ? 'bank letter' : 'cancelled cheque', namePrefix: intl ? 'bank-letter' : 'cancelled-cheque' }}
+            />
+          </Field>
+        </div>
       </SectionCard>
     </PopupShell>
   );
@@ -6475,6 +6477,7 @@ function GstScrutinyAddPopup(props: {
   setDraft: Setter<GstScrutinyAddPopupDraft>;
   onClose: () => void;
   onSave: () => void | Promise<void>;
+  supplierName?: string;
 }) {
   const { draft, setDraft, onClose, onSave } = props;
   const set = <K extends keyof typeof draft>(k: K, v: typeof draft[K]) => setDraft({ ...draft, [k]: v });
@@ -6501,114 +6504,334 @@ function GstScrutinyAddPopup(props: {
     if (Object.keys(e).length) { setErrors(prev => ({ ...prev, ...e })); return; }
     await onSave();
   };
+  /* Figma sfOpenGst: GST Scrutiny Details, then Remarks & Red Flags. The GSTIN comes from Stage 1. */
   return (
-    <PopupShell title="Add GST Scrutiny" icon="ri-file-text-line" onClose={onClose} onSave={handleSave}>
-      <SectionCard tone="violet" className="avm-cp-sec" icon={<i className="ri-file-search-line" />} title="GST Scrutiny Details" subtitle="Fields marked * are required">
-      <div className="avm-grid-3">
-        <Field label="GST Number" required error={errors.gstNumber}>
-          <Tooltip label="Comes from the supplier's GST Number on Stage 1 — change it there">
-            <input
-              className="avm-input avm-input-ro"
-              placeholder="—"
-              value={draft.gstNumber}
-              readOnly
-              tabIndex={-1}
+    <PopupShell
+      title="Add GST Scrutiny"
+      icon={SVW_ICO.docSearch}
+      subtitle={<>Record the GST check for {props.supplierName ? <b>{props.supplierName}</b> : 'this supplier'}</>}
+      saveLabel="Save GST Scrutiny"
+      onClose={onClose}
+      onSave={handleSave}
+    >
+      <SectionCard icon={SVW_ICO.docSearchSm} title="GST Scrutiny Details" subtitle="GSTIN, current status and the last return filing date">
+        <div className="avm-grid-3">
+          <Field label="GST Number" required error={errors.gstNumber}>
+            {auto(draft.gstNumber, '—', "Comes from the supplier's GST Number on Stage 1 — change it there")}
+          </Field>
+          <Field label="GST Status" required>
+            <SelectInput value={draft.status} onChange={v => set('status', v as 'Active' | 'Inactive')} placeholder="Select GST status" options={['Active', 'Inactive']} />
+          </Field>
+          <Field label="GST Last Filing Date" required error={errors.lastFilingDate}>
+            <MasterDatePicker
+              value={draft.lastFilingDate}
+              onChange={(v) => { set('lastFilingDate', v); setErrors(p => ({ ...p, lastFilingDate: undefined })); }}
+              placeholder="dd/mm/yyyy"
+              maxDate={new Date().toISOString().slice(0, 10)}
             />
-          </Tooltip>
-        </Field>
-        <Field label="GST Status" required>
-          <SelectInput value={draft.status} onChange={v => set('status', v as 'Active' | 'Inactive')} placeholder="Select GST status" options={['Active', 'Inactive']} />
-        </Field>
-        <Field label="GST Last Filing Date" required error={errors.lastFilingDate}>
-          <MasterDatePicker
-            value={draft.lastFilingDate}
-            onChange={(v) => { set('lastFilingDate', v); setErrors(p => ({ ...p, lastFilingDate: undefined })); }}
-            placeholder="dd/mm/yyyy"
-            maxDate={new Date().toISOString().slice(0, 10)}
-          />
-        </Field>
-      </div>
-      <div className="avm-grid-2">
-        <Field label="Previous Non-GST 2A Reflected Invoice" error={errors.prevNonGst2aInvoice}>
-          <input
-            className="avm-input"
-            placeholder="Enter invoice reference (optional)"
-            value={draft.prevNonGst2aInvoice}
-            maxLength={50}
-            onChange={e => handlePrevInvoiceChange(e.target.value)}
-          />
-        </Field>
-        <Field label="Red Flags" error={errors.redFlags}>
-          <input
-            className="avm-input"
-            placeholder="Enter red flags (optional)"
-            value={draft.redFlags}
-            maxLength={300}
-            onChange={e => handleRedFlagsChange(e.target.value)}
-          />
-        </Field>
-      </div>
+          </Field>
+        </div>
+      </SectionCard>
+      <SectionCard icon={SVW_ICO.flag} title="Remarks & Red Flags" subtitle="Invoice mismatches and anything that needs attention">
+        <div className="avm-grid-2">
+          <Field label="Previous Non-GST 2A Reflected Invoice" hint={<span className="avm-field-hint">Optional</span>} error={errors.prevNonGst2aInvoice}>
+            <input className="avm-input" placeholder="Enter invoice reference" value={draft.prevNonGst2aInvoice} maxLength={50} onChange={e => handlePrevInvoiceChange(e.target.value)} />
+          </Field>
+          <Field label="Red Flags" hint={<span className="avm-field-hint">Optional</span>} error={errors.redFlags}>
+            <input className="avm-input" placeholder="Enter red flags" value={draft.redFlags} maxLength={300} onChange={e => handleRedFlagsChange(e.target.value)} />
+          </Field>
+        </div>
       </SectionCard>
     </PopupShell>
+  );
+}
+
+/* Map Product - Product Name picker (Figma sfPmToggle / sfPmItem): a search box and rich product rows
+   (image, name, generic name, code · HSN · GST · segment, status). MasterSelect can only draw a code +
+   label + badges, so this one form has its own small picker; the panel is portalled and placed
+   below (or above) the field like MasterSelect's. */
+const PICK_MAX_H = 380;
+const pickCode = (o: ProductMappingOpt) => formatProductCode(o.code) || o.code;
+
+/** A picker's portalled panel: placed below the trigger (above when there is no room), kept in place on
+    scroll / resize, closed by an outside click or Escape. Shared by ProductPicker and SegmentPicker. */
+function usePickerPanel(maxH: number, minWidth = 0) {
+  const [open, setOpen] = useState(false);
+  const [pos, setPos] = useState<{ left: number; width: number; top?: number; bottom?: number } | null>(null);
+  const trigRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+
+  const place = useCallback(() => {
+    const r = trigRef.current?.getBoundingClientRect();
+    if (!r) return;
+    const width = Math.max(r.width, minWidth);
+    const left = Math.max(8, Math.min(r.left, window.innerWidth - width - 8));
+    const below = window.innerHeight - r.bottom;
+    const next = below < maxH && r.top > below
+      ? { left, width, bottom: window.innerHeight - r.top + 6 }
+      : { left, width, top: r.bottom + 6 };
+    // Same spot: keep the old object so React skips the re-render.
+    setPos(p => p && p.left === next.left && p.width === next.width && p.top === next.top && p.bottom === next.bottom ? p : next);
+  }, [maxH, minWidth]);
+
+  useEffect(() => {
+    if (!open) return;
+    let frame = 0;
+    // At most one measure per frame, and none while the panel's own list scrolls.
+    const follow = (e?: Event) => {
+      if (e?.target instanceof Node && panelRef.current?.contains(e.target)) return;
+      if (frame) return;
+      frame = requestAnimationFrame(() => { frame = 0; place(); });
+    };
+    const onDown = (e: globalThis.MouseEvent) => {
+      const t = e.target as Node;
+      if (trigRef.current?.contains(t) || panelRef.current?.contains(t)) return;
+      setOpen(false);
+    };
+    const onKey = (e: globalThis.KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); setOpen(false); trigRef.current?.focus(); } };
+    document.addEventListener('mousedown', onDown, true);
+    document.addEventListener('keydown', onKey, true);
+    window.addEventListener('resize', follow);
+    window.addEventListener('scroll', follow, { capture: true, passive: true });
+    return () => {
+      cancelAnimationFrame(frame);
+      document.removeEventListener('mousedown', onDown, true);
+      document.removeEventListener('keydown', onKey, true);
+      window.removeEventListener('resize', follow);
+      window.removeEventListener('scroll', follow, true);
+    };
+  }, [open, place]);
+
+  const show = () => { place(); setOpen(true); };
+  const close = (refocus = false) => { setOpen(false); if (refocus) trigRef.current?.focus(); };
+  return { open, pos, trigRef, panelRef, show, close };
+}
+
+function ProductPicker(props: {
+  value: string;
+  options: ProductMappingOpt[];
+  onChange: (value: string) => void;
+  placeholder: string;
+  emptyText: string;
+  disabled?: boolean;
+}) {
+  const { open, pos, trigRef, panelRef, show, close } = usePickerPanel(PICK_MAX_H);
+  const [q, setQ] = useState('');
+  const selected = props.options.find(o => o.value === props.value) ?? null;
+
+  const list = useMemo(() => {
+    const s = q.trim().toLowerCase();
+    if (!s) return props.options;
+    return props.options.filter(o =>
+      [o.name, o.code, pickCode(o), o.hsn, o.segmentName ?? o.segment, o.genericName].some(v => (v ?? '').toLowerCase().includes(s)));
+  }, [props.options, q]);
+
+  const toggle = () => {
+    if (open) { close(); return; }
+    setQ('');
+    show();
+  };
+  const pick = (value: string) => { props.onChange(value); close(true); };
+
+  return (
+    <>
+      <button ref={trigRef} type="button" className={`sup-pick${open ? ' is-open' : ''}`} onClick={toggle} disabled={props.disabled}
+        aria-haspopup="listbox" aria-expanded={open}>
+        {selected
+          ? <span className="sup-pick__val"><b>{selected.name}</b><span className="sup-pick__code">{pickCode(selected)}</span></span>
+          : <span className="sup-pick__ph">{props.placeholder}</span>}
+        <span className="sup-pick__chev" aria-hidden>{MAP_ICO.chev}</span>
+      </button>
+      {open && pos && createPortal((
+        <div ref={panelRef} className="sup-pick-panel" style={{ ...pos, maxHeight: PICK_MAX_H }}>
+          <label className="sup-pick-panel__search">
+            {MAP_ICO.search}
+            <input type="text" autoFocus autoComplete="off" placeholder="Search product name, code, HSN or segment"
+              aria-label="Search products" value={q} onChange={e => setQ(e.target.value)} />
+          </label>
+          <div className="sup-pick-panel__list" role="listbox">
+            {list.length === 0 ? (
+              <div className="sup-pick-panel__empty">{q.trim() ? `No product matches "${q.trim()}"` : props.emptyText}</div>
+            ) : list.map(o => (
+              <button key={o.value} type="button" role="option" aria-selected={o.value === props.value}
+                className={`sup-pick-opt${o.value === props.value ? ' is-on' : ''}`} onClick={() => pick(o.value)}>
+                <span className="sup-pick-opt__th">{o.imageUrl ? <img src={o.imageUrl} alt="" loading="lazy" decoding="async" /> : MAP_ROW_ICO.box}</span>
+                <span className="sup-pick-opt__tx">
+                  <b>{o.name}</b>
+                  {o.genericName && <span className="sup-pick-opt__gen">{o.genericName}</span>}
+                  <span className="sup-pick-opt__meta">
+                    <span className="sup-pick-opt__code">{pickCode(o)}</span>
+                    <span>HSN <em>{o.hsn || '—'}</em></span><i />
+                    <span>GST <em>{o.gstPercentage || 0}%</em></span>
+                    {(o.segmentName || o.segment) && <><i /><span>{o.segmentName || o.segment}</span></>}
+                  </span>
+                </span>
+                {o.active !== undefined && <span className={`sup-pick-opt__st${o.active ? '' : ' is-off'}`}><i />{o.active ? 'Active' : 'Inactive'}</span>}
+              </button>
+            ))}
+          </div>
+        </div>
+      ), document.body)}
+    </>
+  );
+}
+
+/* Supplier Segment picker (Figma sfSegOpen / sfSegRender / sfSegPaint): the Product Name picker's trigger
+   and panel, multi-select - a checkbox, code chip, name and regulatory badge per row, "N selected" with
+   Clear / Done at the foot. The trigger shows the first two picks as tags and "+N" for the rest. */
+type SegmentPickOpt = { value: string; label: string; code?: string; reg?: string };
+const SEG_PANEL_MAX_H = 340;
+const SEG_PANEL_MIN_W = 420;
+const SEG_TAGS_SHOWN = 2;
+const isHighReg = (reg?: string) => (reg ?? '').toLowerCase().startsWith('high');
+
+function SegmentPicker(props: {
+  value: string[];
+  options: SegmentPickOpt[];
+  onChange: (value: string[]) => void;
+  placeholder: string;
+  /** Segments that cannot be added (no matching document rule); a picked one can still be removed. */
+  disabledValues?: string[];
+  disabledHint?: string;
+  /** Extra badges after the name (the Domestic / International rule tags). */
+  extraBadges?: (value: string) => ReactNode;
+  invalid?: boolean;
+}) {
+  const { open, pos, trigRef, panelRef, show, close } = usePickerPanel(SEG_PANEL_MAX_H, SEG_PANEL_MIN_W);
+  const [q, setQ] = useState('');
+  const picked = useMemo(() => new Set(props.value), [props.value]);
+  const blocked = useMemo(() => new Set(props.disabledValues ?? []), [props.disabledValues]);
+  const chosen = useMemo(() => {
+    const byValue = new Map(props.options.map(o => [o.value, o]));
+    return props.value.map(v => byValue.get(v)).filter((o): o is SegmentPickOpt => !!o);
+  }, [props.options, props.value]);
+
+  const s = q.trim().toLowerCase();
+  const list = useMemo(
+    () => (s ? props.options.filter(o => `${o.code ?? ''} ${o.label}`.toLowerCase().includes(s)) : props.options),
+    [props.options, s]);
+
+  const toggleOpt = (v: string) => {
+    if (picked.has(v)) props.onChange(props.value.filter(x => x !== v));
+    else if (!blocked.has(v)) props.onChange([...props.value, v]);
+  };
+
+  return (
+    <>
+      <button ref={trigRef} type="button" className={`sup-pick sup-seg${open ? ' is-open' : ''}${props.invalid ? ' is-invalid' : ''}`}
+        onClick={() => { if (open) close(); else { setQ(''); show(); } }} aria-haspopup="listbox" aria-expanded={open}>
+        {chosen.length === 0 ? <span className="sup-pick__ph">{props.placeholder}</span> : (
+          <span className="sup-pick__val">
+            {chosen.slice(0, SEG_TAGS_SHOWN).map(o => (
+              <span key={o.value} className="sup-seg__tag" title={o.label}>{o.code && <b>{o.code}</b>}<span>{o.label}</span></span>
+            ))}
+            {chosen.length > SEG_TAGS_SHOWN && <span className="sup-seg__more">+{chosen.length - SEG_TAGS_SHOWN}</span>}
+          </span>
+        )}
+        <span className="sup-pick__chev" aria-hidden>{MAP_ICO.chev}</span>
+      </button>
+      {open && pos && createPortal((
+        <div ref={panelRef} className="sup-pick-panel" style={{ ...pos, maxHeight: SEG_PANEL_MAX_H }}>
+          <label className="sup-pick-panel__search">
+            {MAP_ICO.search}
+            <input type="text" autoFocus autoComplete="off" placeholder="Search segment ID or name" aria-label="Search segments"
+              value={q} onChange={e => setQ(e.target.value)} />
+          </label>
+          <div className="sup-pick-panel__list" role="listbox" aria-multiselectable="true">
+            {list.length === 0 ? (
+              <div className="sup-pick-panel__empty">{s ? 'No segments match' : 'No segments yet'}</div>
+            ) : <>
+              <div className="sup-seg-grp">Segments</div>
+              {list.map(o => {
+                const on = picked.has(o.value);
+                const off = !on && blocked.has(o.value);
+                return (
+                  <button key={o.value} type="button" role="option" aria-selected={on} aria-disabled={off || undefined}
+                    className={`sup-seg-opt${on ? ' is-on' : ''}${off ? ' is-off' : ''}`}
+                    title={off && props.disabledHint ? `${o.label} — ${props.disabledHint}` : undefined}
+                    onClick={() => toggleOpt(o.value)}>
+                    <span className="sup-seg-box">{MAP_ICO.check}</span>
+                    {o.code && <span className="sup-seg-code">{o.code}</span>}
+                    <span className="sup-seg-opt__t">{o.label}</span>
+                    {props.extraBadges?.(o.value)}
+                    {o.reg && <span className={`sup-seg-reg ${isHighReg(o.reg) ? 'is-hi' : 'is-lo'}`}>{isHighReg(o.reg) ? 'High' : 'Low'} Regulatory</span>}
+                  </button>
+                );
+              })}
+            </>}
+          </div>
+          <div className="sup-seg-ft">
+            <span>{props.value.length} selected</span>
+            <button type="button" className="sup-seg-ft__clr" onClick={() => props.onChange([])} disabled={props.value.length === 0}>Clear</button>
+            <button type="button" className="sup-seg-ft__done" onClick={() => close(true)}>Done</button>
+          </div>
+        </div>
+      ), document.body)}
+    </>
   );
 }
 
 function AddProductMappingPopup(props: {
   draft: ProductMappingDraft;
   setDraft: Setter<ProductMappingDraft>;
-  productOpts: Array<{ value: string; label: string; badges?: SelectOptBadge[] }>;
+  productOpts: ProductMappingOpt[];
   onProductChange: (productIdStr: string) => void;
   recompute: (d: ProductMappingDraft) => ProductMappingDraft;
   onClose: () => void;
-  onSave: () => void;
+  onSave: () => void | Promise<void>;
   onAddProduct?: () => void;
   addingProduct?: boolean;
   optsLoaded?: boolean;
   editing?: boolean;
+  /** Shown in the subtitle ("…for <supplier>"). */
+  supplierName?: string;
 }) {
   const { draft, setDraft, productOpts, onProductChange, recompute, onClose, onSave } = props;
+  /* Figma sfOpenProductForm: Product Details (name, then code / HSN / segment) and Pricing & GST (4 across). */
   return (
-    <PopupShell title="Map Product" icon="ri-box-3-line" subtitle="Link a product with purchase price & GST for this supplier"
-      panelClassName="avm-cp-popup-map" footNote={<>Fields marked <b>Auto</b> are fetched and locked</>} onClose={onClose} onSave={onSave}>
-      <SectionCard tone="violet" className="avm-cp-sec" icon={<i className="ri-box-3-line" />} title="Product Details" subtitle="Pick a product — code, HSN / SAC and segment fill in automatically">
-      <div className="avm-grid-1">
-        <Field label="Product Name" required addNew={!!props.onAddProduct && !props.editing} addLoading={props.addingProduct} onAdd={props.onAddProduct}>
-          <SelectInput
-            value={draft.productId}
-            onChange={onProductChange}
-            placeholder={props.optsLoaded ? 'Select Product Name' : 'Loading products…'}
-            options={productOpts.map(o => ({ value: o.value, label: o.label }))}
-            disabled={props.editing || !props.optsLoaded}
-            emptyText={props.optsLoaded
-              ? 'No product in this supplier’s segments — use + to create one.'
-              : 'Loading products…'}
-          />
-        </Field>
-      </div>
-      <div className="avm-grid-3">
-        <Field label="Product Code">{auto(formatProductCode(draft.productCode) || draft.productCode, 'Auto-fills from product')}</Field>
-        <Field label="HSN / SAC Code">{auto(draft.hsnSacCode, '—')}</Field>
-        <Field label="Segment">{auto(draft.segment, '—')}</Field>
-      </div>
-      </SectionCard>
-      <SectionCard tone="violet" className="avm-cp-sec" icon={<b className="avm-sec-rs" aria-hidden>₹</b>} title="Pricing & GST" subtitle="Enter the purchase price — GST and total are calculated">
-      <div className="avm-grid-2">
-        <Field label="Purchase Price (₹)" required>
-          <div className="avm-rs">
-            <span className="avm-rs-sym" aria-hidden>₹</span>
-            <input className="avm-input" type="number" min="0" step="0.01" placeholder="Enter purchase price" value={draft.purchasePrice} onChange={e => setDraft(recompute({ ...draft, purchasePrice: e.target.value }))} />
+    <MapFormFrame
+      title={props.editing ? 'Edit Mapped Product' : 'Map Product'}
+      sub={<>Link a product with purchase price &amp; GST for {props.supplierName ? <b>{props.supplierName}</b> : 'this supplier'}</>}
+      icon={MAP_ICO.box}
+      saveLabel={props.editing ? 'Save Changes' : 'Save Product'}
+      onClose={onClose}
+      onSave={onSave}
+    >
+      <MapSection icon={MAP_ICO.box} title="Product Details" note="Pick a product — code, HSN / SAC, segment and GST fill in automatically">
+        <div className="avm-grid-3">
+          <div className="sup-map-span">
+            <Field label="Product Name" required addNew={!!props.onAddProduct && !props.editing} addLoading={props.addingProduct} onAdd={props.onAddProduct}>
+              <ProductPicker
+                value={draft.productId}
+                onChange={onProductChange}
+                placeholder={props.optsLoaded ? 'Select Product Name' : 'Loading products…'}
+                options={productOpts}
+                disabled={props.editing || !props.optsLoaded}
+                emptyText="No product in this supplier’s segments — use + to create one."
+              />
+            </Field>
           </div>
-        </Field>
-        <Field label="GST %">
-          {auto(draft.gstPercentage ? `${draft.gstPercentage}%` : '', 'Auto-fills from product', "GST % comes from the product's Sales Config — not editable here")}
-        </Field>
-      </div>
-      <div className="avm-grid-2">
-        <Field label="GST Amount (₹)">{auto(draft.gstAmount, 'Auto-computed')}</Field>
-        <Field label="Total Amount (₹)">{auto(draft.totalAmount, 'Auto-computed')}</Field>
-      </div>
-      </SectionCard>
-    </PopupShell>
+          <Field label="Product Code">{auto(formatProductCode(draft.productCode) || draft.productCode, 'Auto-fills from product')}</Field>
+          <Field label="HSN / SAC Code">{auto(draft.hsnSacCode, 'Auto-fills from product')}</Field>
+          <Field label="Segment">{auto(draft.segment, 'Auto-fills from product')}</Field>
+        </div>
+      </MapSection>
+      <MapSection icon={MAP_ICO.rupee} title="Pricing & GST" note="Enter the purchase price — GST amount and total are calculated">
+        <div className="avm-grid-4">
+          <Field label="Purchase Price (₹)" required>
+            <div className="avm-rs">
+              <span className="avm-rs-sym" aria-hidden>₹</span>
+              <input className="avm-input" type="number" min="0" step="0.01" placeholder="Enter purchase price" value={draft.purchasePrice} onChange={e => setDraft(recompute({ ...draft, purchasePrice: e.target.value }))} />
+            </div>
+          </Field>
+          <Field label="GST %">
+            {auto(draft.gstPercentage ? `${draft.gstPercentage}%` : '', 'From product', "GST % comes from the product's Sales Config — not editable here")}
+          </Field>
+          <Field label="GST Amount (₹)">{auto(draft.gstAmount, 'Auto-computed')}</Field>
+          <Field label="Total Amount (₹)">{auto(draft.totalAmount, 'Auto-computed')}</Field>
+        </div>
+      </MapSection>
+    </MapFormFrame>
   );
 }
 

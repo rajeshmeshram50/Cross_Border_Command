@@ -17,6 +17,7 @@ import { poDocumentApi } from '../../purchase-management/order/api/po-api';
 
 import { SegmentRefUploadPopup } from './AddVendorModal';
 import { SigningTrackerModal } from '../../../sales/opportunity-pipeline/SigningTrackerModal';
+import { isVaultDocUploaded, isVaultDocSigned } from './vaultCounts';
 import './supplier-evidence-vault.css';
 
 async function fetchVaultBlob(rawUrl: string): Promise<Blob | null> {
@@ -680,7 +681,7 @@ export default function SupplierEvidenceVaultModal({ open, supplier, onClose, da
     : tab === 'trade-documents' ? vault.trade_documents
     : [];
 
-  const isUploaded = (d: VaultDoc) => !!(d.attachment_url || (d.attachment && d.attachment !== '—'));
+  const isUploaded = isVaultDocUploaded;
 
   const stdAll: VaultDoc[] = [...vault.company_dd, ...vault.owner_kyc, ...vault.trade_licenses];
   const upOf = (rows: VaultDoc[]) => rows.filter(isUploaded).length;
@@ -700,7 +701,7 @@ export default function SupplierEvidenceVaultModal({ open, supplier, onClose, da
   const dealDocs  = dealRows.flatMap(r => r.docs ?? []);
   const dealAgrs  = dealRows.flatMap(r => r.agreements ?? []);
   const caseAll   = [...dealDocs, ...dealAgrs];
-  const isSigned  = (d: VaultDoc) => d.status === 'Signed' || (d.sig_state ?? '').toLowerCase() === 'completed';
+  const isSigned  = isVaultDocSigned;
   const caseSigned  = caseAll.filter(isSigned).length;
   const caseWaiting = caseAll.filter(d => d.signature_request_id && !isSigned(d)).length;
   /* Whatever is neither signed nor in flight. Counting "has no signature

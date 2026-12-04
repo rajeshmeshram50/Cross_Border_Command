@@ -3,7 +3,8 @@ import { createPortal } from 'react-dom';
 import api from '../../../../api';
 import { useToast } from '../../../../contexts/ToastContext';
 import Tooltip from '../../../../components/ui/Tooltip';
-import { COLS, SECTION_NAME, colFormat, colL, colType, saveBlob, type Col, type Lists, type Section } from './importTemplate';
+import { COLS, SECTION_NAME, saveBlob, type Col, type ImportCol, type Lists, type Section } from './importTemplate';
+import { ICO, Svg, TemplatePreview } from './importPreview';
 import './import-bulk.css';
 
 /* Import Bulk Products (Figma "pbi" popup).
@@ -12,19 +13,7 @@ import './import-bulk.css';
    Step 2: upload → dry run (POST /products/import, dry_run=1) → review table of valid rows and row
    errors + error report → Import (skip_invalid=1 when some rows have errors). */
 
-const Svg = ({ d, size = 14, w = 2.2 }: { d: string; size?: number; w?: number }) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={w}
-    strokeLinecap="round" strokeLinejoin="round" dangerouslySetInnerHTML={{ __html: d }} />
-);
-const UP = '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>';
-const DL = '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>';
-const X = '<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>';
-const XLS = '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="19"/><line x1="16" y1="13" x2="8" y2="19"/>';
-const INFO = '<circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/>';
-const ALERT = '<circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>';
-const CHECK = '<polyline points="20 6 9 17 4 12"/>';
-// drawn asterisk: a typed "*" sits high in the line, this one is dead-centre
-const STAR = '<line x1="12" y1="3" x2="12" y2="21"/><line x1="4.2" y1="7.5" x2="19.8" y2="16.5"/><line x1="19.8" y1="7.5" x2="4.2" y2="16.5"/>';
+const { up: UP, dl: DL, x: X, xls: XLS, info: INFO, alert: ALERT, check: CHECK, star: STAR } = ICO;
 
 /* Review table: the same columns as the template preview (all of them), with values read
    from the uploaded file in the browser - the dry run only returns row number + name. Validation stays
@@ -115,114 +104,9 @@ function reviewCell(k: string, val: string | null | undefined, v: SheetRow) {
     default: return textTip(s);
   }
 }
-const GRID = '<rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="9" x2="9" y2="21"/>';
-const DOC = '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/>';
-const HINT = {
-  products: `Scroll sideways to see all ${COLS.length} columns · 1 example record`,
-  ins: 'What each column means, whether it is required and the values it accepts',
-};
-const colWidth = (c: Col) => Math.max(120, Math.min(260, c.w * 7.2));
-const showVal = (c: Col, v: string) => (c.k === 'gst' && v ? `${v}%` : v);
-
-/** Step 1 preview: the Products sheet (section bands, header, one example row shown as plain values)
-    and the Instructions sheet, as in the Figma. */
-function TemplatePreview() {
-  const lists = LISTS;
-  const [tab, setTab] = useState<'products' | 'ins'>('products');
-  const row = SAMPLE;
-
-  // Consecutive columns of one section share a band.
-  const bands = useMemo(() => {
-    const out: Array<{ s: Section; n: number }> = [];
-    COLS.forEach((c, i) => { if (i && COLS[i - 1].s === c.s) out[out.length - 1].n++; else out.push({ s: c.s, n: 1 }); });
-    return out;
-  }, []);
-
-  return (
-    <>
-      <div className="ibp-tabsrow">
-        <div className="ibp-tabs" role="tablist">
-          {([['products', GRID, 'Products'], ['ins', DOC, 'Instructions']] as const).map(([k, ico, lbl]) => (
-            <button key={k} type="button" role="tab" aria-selected={tab === k} className={`ibp-tab${tab === k ? ' is-on' : ''}`} onClick={() => setTab(k)}>
-              <span className="ibp-tab__ico"><Svg d={ico} size={12} /></span>{lbl}<span className="ibp-tab__n">{COLS.length}</span>
-            </button>
-          ))}
-        </div>
-        <span className="ibp-hint"><Svg d={INFO} size={12} /><span>{HINT[tab]}</span></span>
-      </div>
-
-      <div className="ibp-pv">
-        {tab === 'products' ? (
-          <div className="ibp-scroll">
-            <table className="ibp-tbl">
-              <colgroup>{COLS.map(c => <col key={c.k} style={{ width: colWidth(c) }} />)}</colgroup>
-              <thead>
-                <tr className="ibp-band">
-                  {bands.map((b, i) => (
-                    <th key={i} colSpan={b.n}><span><Svg d={SEC_ICO[b.s]} size={12} />{SECTION_NAME[b.s]}<em>{b.n}</em></span></th>
-                  ))}
-                </tr>
-                <tr className="ibp-hdr">
-                  {COLS.map((c, i) => {
-                    const [t, m] = colType(c);
-                    return (
-                      <th key={c.k} title={c.n}>
-                        <div className="ibp-h"><b className="ibp-l">{colL(i)}</b><span>{c.h}{c.req && <i>*</i>}</span><em className={`ibp-ty ibp-ty--${m}`}>{t}</em></div>
-                      </th>
-                    );
-                  })}
-                </tr>
-              </thead>
-              <tbody>
-                <tr className="ibp-row">
-                  {COLS.map(c => {
-                    const v = row[c.k] ?? '';
-                    let body;
-                    // List columns show their example value as plain text, like the other cells.
-                    if (c.l) body = <span className="ibp-v">{v ? showVal(c, v) : <i>—</i>}</span>;
-                    else if (c.t === 'code') body = <span className="ibp-code">{v}</span>;
-                    else if (c.t === 'int') body = <span className="ibp-days">{v}<small>days</small></span>;
-                    else body = <span className={`ibp-v${c.t === 'text' ? '' : ' ibp-v--n'}`}>{v ? (c.k === 'price' ? `₹ ${v}` : /Temp/.test(c.h) ? `${v} °C` : v) : <i>—</i>}</span>;
-                    return <td key={c.k} className={c.t === 'text' ? undefined : 'c'}>{body}</td>;
-                  })}
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        ) : (
-          <div className="ibp-scroll ibp-scroll--v">
-            <table className="ibp-itbl">
-              <colgroup><col style={{ width: 72 }} /><col style={{ width: 250 }} /><col style={{ width: 200 }} /><col style={{ width: 120 }} /><col /><col style={{ width: 300 }} /></colgroup>
-              <thead><tr><th className="ibp-rn">Sr. No</th><th>Column</th><th>Form Section</th><th className="c">Required</th><th>Allowed Values / Format</th><th>Notes</th></tr></thead>
-              <tbody>
-                {COLS.map((c, i) => {
-                  const cond = !c.req && /Required when/.test(c.n);
-                  return (
-                    <tr key={c.k}>
-                      <td className="ibp-rn">{i + 1}</td>
-                      <td><b>{c.h}</b>{c.req && <i className="ibp-star">*</i>}</td>
-                      <td><span className="ibp-secchip">{SECTION_NAME[c.s]}</span></td>
-                      <td className="c"><span className={`ibp-req ibp-req--${c.req ? 'y' : cond ? 'c' : 'n'}`}>{c.req ? 'Required' : cond ? 'Conditional' : 'Optional'}</span></td>
-                      <td>
-                        <div className="ibp-vals">
-                          {c.l && lists[c.l].length
-                            ? lists[c.l].map(v => <span key={v} className="ibp-chip2" title={showVal(c, v)}>{showVal(c, v)}</span>)
-                            : <span className="ibp-fmt">{c.l ? 'Pick from the list' : colFormat(c)}</span>}
-                        </div>
-                      </td>
-                      <td className="ibp-note">{c.n}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
-
-    </>
-  );
-}
+const SECTIONS = Object.fromEntries((Object.keys(SEC_ICO) as Section[]).map(k => [k, { name: SECTION_NAME[k], icon: SEC_ICO[k] }]));
+/** Preview values with their unit: GST %, price in ₹, temperatures in °C. */
+const showVal = (c: ImportCol, v: string) => (c.k === 'gst' ? `${v}%` : c.k === 'price' ? `₹ ${v}` : /Temp/.test(c.h) ? `${v} °C` : v);
 
 /* ── Import API (POST /products/import) ── */
 type RowError = { row: number; name: string | null; messages: string[] };
@@ -408,7 +292,7 @@ export default function ImportBulkProducts({ onClose, onImported }: Props) {
                 <Svg d={DL} />{downloading ? 'Downloading…' : 'Download Template'}
               </button>
             </div>
-            <TemplatePreview />
+            <TemplatePreview cols={COLS} lists={LISTS} sample={SAMPLE} sections={SECTIONS} sheet="Products" showVal={showVal} />
           </div>
 
           {/* Step 2 — upload & review */}

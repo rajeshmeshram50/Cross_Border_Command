@@ -1,23 +1,30 @@
 /* Import Bulk Products — the template's 21 columns (they mirror the Add Product form and the
-   server template of GET /products/import/template), used by the Step 1 preview. */
+   server template of GET /products/import/template), used by the Step 1 preview.
+   The helpers below (colL / colType / colFormat / saveBlob) work on any import template's columns
+   (ImportCol) - the Supplier import uses them too. */
+
+/** One column of an import template. */
+export type ImportCol = {
+  k: string;
+  h: string;
+  req: boolean;
+  /** Dropdown list shown in the preview. */
+  l?: string;
+  t?: 'text' | 'code' | 'num' | 'int' | 'url' | 'email';
+  /** Column width (characters, as in the Excel template); the preview scales it. */
+  w: number;
+  s: string;
+  n: string;
+  /** Allowed format, when the column has its own (e.g. "15 characters, e.g. 27AAAAA0000A1Z5"). */
+  fmt?: string;
+};
 
 export type ListKey = 'segment' | 'haz' | 'hazClass' | 'uom' | 'condition' | 'packaging' | 'yesno' | 'gst';
 export type Lists = Record<ListKey, string[]>;
 export type ColType = 'text' | 'code' | 'num' | 'int';
 export type Section = 'Core' | 'General' | 'Cold Chain' | 'Inventory' | 'Sales';
 
-export type Col = {
-  k: string;
-  h: string;
-  req: boolean;
-  /** Dropdown list shown in the preview. */
-  l?: ListKey;
-  t?: ColType;
-  /** Column width (characters, as in the Excel template); the preview scales it. */
-  w: number;
-  s: Section;
-  n: string;
-};
+export type Col = ImportCol & { l?: ListKey; t?: ColType; s: Section };
 
 export const COLS: Col[] = [
   { k: 'name', h: 'Product Name', req: true, t: 'text', w: 40, s: 'Core', n: 'Unique product name — must not already exist in Product Management.' },
@@ -60,19 +67,24 @@ export function colL(i: number): string {
 }
 
 /** Type badge of a column: label + modifier. */
-export function colType(c: Col): [string, 't' | 'l' | 'd' | 'n' | 'c'] {
+export function colType(c: ImportCol): [string, 't' | 'l' | 'd' | 'n' | 'c'] {
   if (c.l) return ['List', 'l'];
   if (c.t === 'int') return ['Days', 'd'];
   if (c.t === 'num') return ['Number', 'n'];
   if (c.t === 'code') return ['Code', 'c'];
+  if (c.t === 'url') return ['URL', 'c'];
+  if (c.t === 'email') return ['Email', 'c'];
   return ['Text', 't'];
 }
 
 /** Allowed values / format text for a column (Instructions). */
-export function colFormat(c: Col): string {
+export function colFormat(c: ImportCol): string {
+  if (c.fmt) return c.fmt;
   if (c.t === 'int') return 'Whole number of days (0 – 3650)';
   if (c.t === 'num') return /Temp/.test(c.h) ? 'Number between -80 and 60' : 'Number, 0 or more';
   if (c.t === 'code') return '4, 6 or 8 digits';
+  if (c.t === 'url') return 'URL starting with http(s)://';
+  if (c.t === 'email') return 'name@company.com';
   return 'Free text';
 }
 
