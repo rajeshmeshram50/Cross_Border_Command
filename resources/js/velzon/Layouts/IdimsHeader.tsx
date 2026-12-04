@@ -425,7 +425,8 @@ export default function IdimsHeader() {
       items.push({ id: 'branches', label: 'Branches', icon: IC.branch });
       items.push({ id: 'master', label: 'Master', icon: IC.db });
       items.push({ id: 'permissions', label: 'Permissions', icon: IC.shield });
-      items.push({ id: 'credentials-vault', label: 'CredVault', icon: IC.lock, dd: 'cv' });
+      // CredVault is a branch-level vault, so the client tier does not carry it
+      // in the header. The route still resolves for anyone who has the module.
       items.push({ id: 'my-plan', label: 'My Plan', icon: IC.card });
       // Temporarily hidden from the header (route still works) — uncomment to show again.
       // if (can('dev-tools')) items.push({ id: 'dev-tools', label: 'Dev Tools', icon: IC.wrench });

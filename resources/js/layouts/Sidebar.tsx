@@ -79,6 +79,10 @@ export default function Sidebar({ current, onNavigate, collapsed, onToggle }: Pr
 
   const canView = (id: string) => {
     if (!id) return false;
+    /* Departments are a branch-level master — each branch heads its own — so
+       the client tier does not carry them. */
+    if (id === 'master.departments'
+      && (user?.user_type === 'client_admin' || user?.user_type === 'client_user')) return false;
     if (isSuperAdmin) {
       if (id.startsWith('master.')) return SUPER_ADMIN_MASTERS.has(id);
       return true;

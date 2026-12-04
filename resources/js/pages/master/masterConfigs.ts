@@ -195,34 +195,13 @@ const C: Record<string, MasterConfig> = {
         } },
       { n: 'parent_id', l: 'Parent Department', t: 'select', ref: 'departments', refL: 'name',
         noneLabel: '— None (Root Department) —' },
-      { n: 'head', l: 'Department Head', t: 'select', noneLabel: '— Select Head —',
-        // Live, active employees ranked by hierarchy — HODs first, then Team Leaders.
-        // Stored as the name string; first option is the top candidate (lowest id at the highest level).
-        optsApi: '/employees',
-        optsApiBuild: (rows: any[]) => {
-          const rankOf = (e: any) => {
-            const lvl = String(e?.designation?.level ?? e?.designation?.name ?? '').toLowerCase();
-            if (lvl.includes('hod') || lvl.includes('head of department')) return 1;
-            if (lvl.includes('team lead') || lvl.includes('tl')) return 2;
-            return 99;
-          };
-          return rows
-            .filter(e => String(e?.status ?? '').toLowerCase() === 'active')
-            .map(e => ({ e, rank: rankOf(e) }))
-            .filter(x => x.rank <= 2)
-            .sort((a, b) => a.rank - b.rank || Number(a.e.id) - Number(b.e.id))
-            .map(({ e, rank }) => {
-              const nm = (e.display_name || `${e.first_name || ''} ${e.last_name || ''}`.trim()).trim();
-              const tag = rank === 1 ? 'HOD' : 'TL';
-              return { value: nm, label: e.designation?.name ? `${nm} — ${e.designation.name}` : `${nm} — ${tag}` };
-            })
-            .filter(o => o.value);
-        } },
-      { n: 'email', l: 'Department Email', t: 'email', p: 'e.g. sd@enterprise.com' },
+      /* Department Head and Email were dropped from this master: the HOD now
+         comes from the employee mapped to the department (department +
+         designation), not a name typed here. */
       { n: 'status', l: 'Status', t: 'select', r: true, opts: ['Active', 'Inactive'] },
     ],
-    cols: ['code', 'name', 'parent_id', 'head', 'status'],
-    colL: ['Code', 'Department Name', 'Parent Dept', 'Head', 'Status'],
+    cols: ['code', 'name', 'parent_id', 'hod', 'status'],
+    colL: ['Code', 'Department Name', 'Parent Dept', 'HOD', 'Status'],
     uFields: ['code'],
     data: [],
     kpis: [
@@ -232,15 +211,14 @@ const C: Record<string, MasterConfig> = {
       { label: 'Active', icon: 'ri-checkbox-circle-line',
         gradient: 'linear-gradient(135deg,#0ab39c,#02c8a7)',
         compute: rs => rs.filter(r => String(r.status).toLowerCase() === 'active').length },
-      { label: 'Head Assigned', icon: 'ri-user-star-line',
+      /* `hod`, not the dropped `head` column: the API fills it from the
+         employee mapped to the department in the branch being viewed. */
+      { label: 'HOD Assigned', icon: 'ri-user-star-line',
         gradient: 'linear-gradient(135deg,#405189,#6691e7)',
-        compute: rs => rs.filter(r => r.head && String(r.head).trim() !== '').length },
-      { label: 'No Head', icon: 'ri-user-unfollow-line',
+        compute: rs => rs.filter(r => r.hod && String(r.hod).trim() !== '').length },
+      { label: 'No HOD', icon: 'ri-user-unfollow-line',
         gradient: 'linear-gradient(135deg,#f06548,#f4907b)',
-        compute: rs => rs.filter(r => !r.head || String(r.head).trim() === '').length },
-      { label: 'Missing Config', icon: 'ri-error-warning-line',
-        gradient: 'linear-gradient(135deg,#f7b84b,#fcd07a)',
-        compute: rs => rs.filter(r => !r.email || String(r.email).trim() === '').length },
+        compute: rs => rs.filter(r => !r.hod || String(r.hod).trim() === '').length },
       { label: 'Inactive', icon: 'ri-forbid-line',
         gradient: 'linear-gradient(135deg,#878a99,#b9bcc6)',
         compute: rs => rs.filter(r => String(r.status).toLowerCase() === 'inactive').length },
@@ -283,10 +261,10 @@ const C: Record<string, MasterConfig> = {
     desc: 'Job titles shown on letters, profiles & HR records',
     cat: 'Organization Master',
     lockedFixed: true,
-    lockedReason: 'Designations is a fixed master. The six seeded titles (Director / CEO, '
-      + 'Head of Department, Team Leader, Executive, Employee, Intern / Trainee) are the whole '
-      + 'org hierarchy, and every HR screen that groups by level depends on exactly that set. '
-      + 'Existing designations can still be edited.',
+    lockedReason: 'Designations is a fixed master. The five seeded titles (Head of Department, '
+      + 'Team Leader, Executive, Employee, Intern / Trainee) are the whole employee hierarchy — '
+      + 'Director / CEO is the Branch User, not an employee designation — and every HR screen '
+      + 'that groups by level depends on exactly that set. Existing designations can still be edited.',
     fields: [
       { n: 'name', l: 'Designation Name', t: 'text', r: true, p: 'e.g., Senior Software Engineer' },
       { n: 'code', l: 'Designation Code', t: 'text', auto: true, hint: '(auto-generated)', p: 'DGN-XXX' },

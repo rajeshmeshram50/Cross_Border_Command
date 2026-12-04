@@ -46,6 +46,10 @@ export default function TopNav({ current, onNavigate }: Props) {
 
   const canView = (id: string) => {
     if (!id) return false;
+    /* Departments are a branch-level master — each branch heads its own — so
+       the client tier does not carry them. */
+    if (id === 'master.departments'
+      && (user?.user_type === 'client_admin' || user?.user_type === 'client_user')) return false;
     if (isSuperAdmin) return true;
     if (defaultSlugs.includes(id)) return true;
     // Permissions module isn't a plan-permission row — its visibility is purely

@@ -63,6 +63,11 @@ type CountEntry = { active: number; inactive: number; total: number };
 
 const SUPER_ADMIN_ONLY_MASTERS = new Set<string>(['master.organization_types']);
 
+/* Departments belong to a branch — each branch heads its own — so the client
+   tier does not manage them. The route still resolves for anyone with the
+   permission. */
+const BRANCH_ONLY_MASTERS = new Set<string>(['master.departments']);
+
 interface CategoryStyle { color: string; icon: string; gradient: string; }
 
 const MD_TEAL_BAR  = 'linear-gradient(90deg, #67e8f9 0%, #06b6d4 50%, #0e7490 100%)';
@@ -173,6 +178,7 @@ export default function MasterDashboard() {
   const navigate = useNavigate();
   const { user } = useAuth();
   const isSuperAdmin = user?.user_type === 'super_admin';
+  const isClientTier = user?.user_type === 'client_admin' || user?.user_type === 'client_user';
   const perms = user?.permissions || {};
 
   const [closedGroups, setClosedGroups] = useState<Set<string>>(new Set());
@@ -186,9 +192,11 @@ export default function MasterDashboard() {
         .filter(g => g.children.length > 0);
     }
     return MASTER_GROUPS
-      .map(g => ({ ...g, children: g.children.filter(c => !SUPER_ADMIN_ONLY_MASTERS.has(c.id) && !!perms[MASTER_PERM_ALIAS[c.id] ?? c.id]?.can_view) }))
+      .map(g => ({ ...g, children: g.children.filter(c => !SUPER_ADMIN_ONLY_MASTERS.has(c.id)
+        && !(isClientTier && BRANCH_ONLY_MASTERS.has(c.id))
+        && !!perms[MASTER_PERM_ALIAS[c.id] ?? c.id]?.can_view) }))
       .filter(g => g.children.length > 0);
-  }, [isSuperAdmin, perms]);
+  }, [isSuperAdmin, isClientTier, perms]);
 
   const q = search.trim().toLowerCase();
   const hasSearch = q.length > 0;
