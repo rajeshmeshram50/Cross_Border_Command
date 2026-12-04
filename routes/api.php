@@ -179,6 +179,7 @@ Route::middleware(['auth:sanctum', 'user.active', 'tenant'])->group(function () 
 
     Route::get   ('/vendors/master-bundle',            [\App\Http\Controllers\Api\VendorController::class, 'masterBundle']);
     // Supplier Management: filter drawer, bulk import / export, Mapped Products & Services
+    Route::get   ('/vendors/filter-options',           [\App\Http\Controllers\Api\SupplierManagementController::class, 'filterOptions']);
     Route::get   ('/vendors/{id}/bank-accounts',       [\App\Http\Controllers\Api\VendorController::class, 'bankAccounts'])->whereNumber('id');
     Route::get   ('/vendors/{id}/gst-scrutiny',        [\App\Http\Controllers\Api\VendorController::class, 'gstScrutinyList'])->whereNumber('id');
     Route::get   ('/vendors/{id}',                     [\App\Http\Controllers\Api\VendorController::class, 'show'])->whereNumber('id');

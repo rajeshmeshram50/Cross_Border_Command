@@ -137,156 +137,77 @@ class VendorController extends Controller
             return response()->json(['count' => count($rows), 'data' => $rows]);
         }
 
+        // List + tabs + Filter drawer — see SupplierListQuery for every query param.
+        $L = \App\Services\P2p\Supplier\SupplierListQuery::class;
         $q = Vendor::query()
             ->forUser($user, $request->integer('branch_id') ?: null)
             ->with([
-                'primaryAddress:id,vendor_id,city,country_id,state_id,state_code,contact_name,email,contact_no,designation',
+                'primaryAddress:id,vendor_id,city,country_id,state_id,state_code,contact_name,email,contact_no,designation,whatsapp_enabled',
                 'primaryAddress.state:id,name',
                 'primaryAddress.country:id,name',
-                'addresses:id,vendor_id,is_primary,contact_name,designation,contact_no,email',
+                'addresses:id,vendor_id,is_primary,contact_name,designation,contact_no,email,whatsapp_enabled',
                 'vendorType:id,name,kind,service_type,classification',
+                'vendorTypes:id,name,kind,service_type,classification',
                 'segment:id,name,regulatory_status',
                 'segments:id,name,regulatory_status',
                 'riskLevel:id,name',
+                'vendorBehaviour:id,name',
                 'complianceBehaviour:id,name',
             ])
-            ->withCount('productMappings')
-            ->addSelect(DB::raw('0 as opportunity_count'))
-            ->orderByDesc('id');
+            ->withCount(['productMappings', 'serviceMappings' => fn ($s) => $s->where('status', 'active')])
+            ->addSelect(DB::raw('0 as opportunity_count'));
 
-        if ($search = trim((string) $request->query('q', ''))) {
-            $catTerm = str_replace(' ', '_', mb_strtolower($search));
-
-            $q->where(function ($w) use ($search, $catTerm) {
-                $w->where('company_name', 'ilike', "%{$search}%")
-                    ->orWhere('legal_name',   'ilike', "%{$search}%")
-                    ->orWhere('vendor_code',  'ilike', "%{$search}%")
-                    ->orWhere('primary_email', 'ilike', "%{$search}%")
-                    ->orWhere('gst_number',   'ilike', "%{$search}%")
-                    ->orWhere('supplier_category', 'ilike', "%{$catTerm}%")
-                    ->orWhereHas('addresses', function ($a) use ($search) {
-                        $a->where('contact_name', 'ilike', "%{$search}%")
-                            ->orWhere('contact_no', 'ilike', "%{$search}%")
-                            ->orWhere('email',      'ilike', "%{$search}%")
-                            ->orWhere('city',       'ilike', "%{$search}%")
-                            ->orWhere('state_code', 'ilike', "%{$search}%");
-                    })
-                    ->orWhereHas('primaryAddress.state',   fn($s) => $s->where('name', 'ilike', "%{$search}%"))
-                    ->orWhereHas('primaryAddress.country', fn($c) => $c->where('name', 'ilike', "%{$search}%"))
-                    ->orWhereHas('vendorType',             fn($t) => $t->where('name', 'ilike', "%{$search}%"))
-                    ->orWhereHas('segments',               fn($g) => $g->where('name', 'ilike', "%{$search}%"));
-            });
-        }
+        $L::search($q, $request->query('q'));
         if ($status = $request->query('status')) {
-            $q->where('status', $status);
+            $q->where('vendors.status', $status);
         }
 
-        $scope = $request->query('scope');
-        $applyScope = function ($b, string $sc) {
-            $india = fn($a) => $a->whereHas('country', fn($c) => $c->whereRaw('LOWER(name) = ?', ['india']));
-            if ($sc === 'domestic') {
-                $b->where(fn($w) => $w->whereHas('primaryAddress', $india)
-                    ->orWhereDoesntHave('primaryAddress')
-                    ->orWhereHas('primaryAddress', fn($a) => $a->whereNull('country_id')));
-            } else {
-                $b->whereHas('primaryAddress', fn($a) => $a->whereNotNull('country_id')
-                    ->whereHas('country', fn($c) => $c->whereRaw('LOWER(name) <> ?', ['india'])));
-            }
-            return $b;
-        };
-        $scopeCount = function (string $sc) use ($q, $applyScope) {
-            $b = clone $q;
-            $b->setEagerLoads([]);
-            $b->reorder();
-            $b->getQuery()->columns = null;
-            return $applyScope($b, $sc)->count();
-        };
-        $scopeCounts = ['domestic' => $scopeCount('domestic'), 'international' => $scopeCount('international')];
-        if ($scope === 'domestic' || $scope === 'international') {
-            $applyScope($q, $scope);
-        }
+        $scopeCounts = [
+            'domestic'      => tap($L::bare($q), fn ($b) => $L::scope($b, 'domestic'))->count(),
+            'international' => tap($L::bare($q), fn ($b) => $L::scope($b, 'international'))->count(),
+        ];
+        $L::scope($q, $request->query('scope'));
 
-        $tab = $request->query('tab');
-        if ($tab === 'recurring') {
+        if ($request->query('tab') === 'recurring') {
             $q->whereRaw('1 = 0');
         }
 
-        $facet = function () use ($q) {
-            $b = clone $q;
-            $b->setEagerLoads([]);
-            $b->reorder();
-            $b->getQuery()->columns = null;
-            return $b;
-        };
+        $grandTotal = $L::bare($q)->count();
 
-        $grandTotal = $facet()->count();
+        $scopedIds = $L::bare($q)->pluck('vendors.id')->map(fn ($x) => (int) $x)->all();
+        $complianceById = $L::compliance($scopedIds, $user);
 
-        $catCounts = $facet()
-            ->select('supplier_category')
-            ->selectRaw('count(*) as c')
-            ->groupBy('supplier_category')
-            ->pluck('c', 'supplier_category');
-
-        $scopedIds = $facet()->pluck('vendors.id')->map(fn($x) => (int) $x)->all();
-        $complianceById = SupplierCompliance::statuses(
-            $scopedIds,
-            (int) ($user->client_id ?? optional($user->branch ?? null)->client_id ?? 0)
-        );
-
-        $compliantIds    = [];
-        $nonCompliantIds = [];
-        foreach ($complianceById as $vid => $status) {
-            if ($status === SupplierCompliance::COMPLIANT) $compliantIds[] = $vid;
-            else                                           $nonCompliantIds[] = $vid;
-        }
-        $compliantCount    = count($compliantIds);
-        $nonCompliantCount = count($nonCompliantIds);
-
-        $csv = fn(string $key) => array_values(array_filter(array_map(
-            'trim',
-            explode(',', (string) $request->query($key, ''))
-        )));
-
-        if ($cats = $csv('categories')) {
-            $q->whereIn('supplier_category', $cats);
+        // Category / compliance chip counts: over the scoped list, before the drawer filters (as before).
+        $catCounts = $L::bare($q)->select('supplier_category')->selectRaw('count(*) as c')
+            ->groupBy('supplier_category')->pluck('c', 'supplier_category');
+        $compliantCount = 0;
+        foreach ($scopedIds as $vid) {
+            if (($complianceById[$vid] ?? SupplierCompliance::COMPLIANT) === SupplierCompliance::COMPLIANT) $compliantCount++;
         }
 
-        if ($comp = $csv('compliance')) {
-            $wanted = [];
-            if (in_array('compliant', $comp, true))     $wanted = array_merge($wanted, $compliantIds);
-            if (in_array('non_compliant', $comp, true)) $wanted = array_merge($wanted, $nonCompliantIds);
-            $q->whereIn('vendors.id', $wanted ?: [0]);
-        }
+        // Filter drawer (type, segment, regulatory, category, risk, behaviour, country, state, compliance, mapped, since)
+        $L::filters($q, $request, $complianceById);
+        $filteredIds = $L::bare($q)->pluck('vendors.id')->map(fn ($x) => (int) $x)->all();
 
-        // Supplier-type tabs (All / Material / FFD / Service): counted here with one grouped query
-        // over the filtered list, and `kind` narrows the list in SQL. The list page used to download
-        // every supplier (per_page=1000) just to count and filter these on screen.
-        $typeCounts = $facet()
-            ->select('vendors.vendor_type_id')
-            ->selectRaw('count(*) as c')
-            ->groupBy('vendors.vendor_type_id')
-            ->pluck('c', 'vendor_type_id');
-        $typeIds = $typeCounts->keys()->filter(fn($k) => $k !== '' && $k !== null)->map(fn($k) => (int) $k)->all();
-        $typeNames = $typeIds ? VendorTypes::query()->whereIn('id', $typeIds)->pluck('name', 'id') : collect();
-        $kindCounts = ['all' => 0, 'material' => 0, 'logistics' => 0, 'services' => 0];
-        $kindTypeIds = ['material' => [], 'logistics' => [], 'services' => []];
-        foreach ($typeCounts as $typeId => $c) {
-            $kindCounts['all'] += (int) $c;
-            $kind = self::supplierKind($typeNames[(int) $typeId] ?? null);
-            if ($kind !== null) {
-                $kindCounts[$kind] += (int) $c;
-                $kindTypeIds[$kind][] = (int) $typeId;
-            }
+        // Type sub-tabs (All / Material / FFD / Service). A supplier with several types counts in each of its tabs.
+        $kindCounts = ['all' => count($filteredIds), 'material' => 0, 'logistics' => 0, 'services' => 0];
+        foreach (array_keys($L::KINDS) as $k) {
+            $kindCounts[$k] = tap($L::bare($q), fn ($b) => $L::kind($b, $k))->count();
         }
-        $kind = (string) $request->query('kind', '');
-        if (isset($kindTypeIds[$kind])) {
-            $q->whereIn('vendors.vendor_type_id', $kindTypeIds[$kind] ?: [0]);
-        }
+        $L::kind($q, (string) $request->query('kind', ''));
 
-        $page = $q->paginate((int) $request->query('per_page', 24));
+        $q->orderByDesc('vendors.id');
+        $page = $q->paginate(min(200, max(1, (int) $request->query('per_page', 24))));
 
-        $page->getCollection()->transform(function ($v) use ($complianceById) {
+        $page->getCollection()->transform(function ($v) use ($complianceById, $L) {
+            $mapped = (int) $v->product_mappings_count + (int) $v->service_mappings_count;
             $v->setAttribute('compliance_status', $complianceById[(int) $v->id] ?? SupplierCompliance::COMPLIANT);
+            $v->setAttribute('mapped_count', $mapped);
+            $v->setAttribute('vendor_types_list', $v->typeList()->map(fn ($t) => ['id' => $t->id, 'name' => $t->name, 'kind' => $t->kind])->values()->all());
+            $v->setAttribute('origin', \App\Support\SupplierPricing::originOf($v->primaryAddress?->country?->name ?: 'India'));
+            $regs = $v->segments->map(fn ($s) => $L::regKey($s->regulatory_status))->filter()->unique()->values()->all();
+            $v->setAttribute('regulatory_levels', $regs);
+            $v->setAttribute('contacts_count', $v->addresses->count());
             return $v;
         });
 
@@ -296,13 +217,13 @@ class VendorController extends Controller
                 'scope'       => $scopeCounts,
                 'category' => [
                     'star'        => (int) ($catCounts['star'] ?? 0),
-                    'general'     => (int) ($catCounts['general'] ?? 0),
+                    'general'     => (int) ($catCounts['general'] ?? 0) + (int) ($catCounts[''] ?? 0),
                     'high_risk'   => (int) ($catCounts['high_risk'] ?? 0),
                     'blacklisted' => (int) ($catCounts['blacklisted'] ?? 0),
                 ],
                 'compliance' => [
                     'compliant'     => $compliantCount,
-                    'non_compliant' => $nonCompliantCount,
+                    'non_compliant' => count($scopedIds) - $compliantCount,
                 ],
                 'kind' => $kindCounts,
             ],
