@@ -1326,14 +1326,20 @@ class LeaveRequestController extends Controller
             : $employeeNotifiable;
 
         if ($row->status === 'Rejected') {
+            $this->closeApproverNotifications($row, 'rejected');
             $this->safeSend($employeeNotifiable, new LeaveRequestNotification($row, 'rejected', $comment));
             return;
         }
 
         if ($row->status === 'Approved') {
+            $this->closeApproverNotifications($row, 'approved');
             $this->safeSend($employeeNotifiable, new LeaveRequestNotification($row, 'approved', $comment));
             return;
         }
+
+        /* Moving to the next level settles THIS level's ask, so the approver who
+           just acted stops being told the request is waiting on them. */
+        $this->closeApproverNotifications($row, 'approved');
 
         foreach ($this->resolveApproverNotifiables($row, (int)$row->current_approval_level, $employee) as $r) {
             $this->safeSend($r, new LeaveRequestNotification($row, 'submitted_to_approver'));
@@ -1344,8 +1350,46 @@ class LeaveRequestController extends Controller
     {
         $employee = Employee::find($row->employee_id);
         if (!$employee) return;
+        $this->closeApproverNotifications($row, 'cancelled');
         foreach ($this->resolveApproverNotifiables($row, (int)$row->current_approval_level, $employee) as $r) {
             $this->safeSend($r, new LeaveRequestNotification($row, 'cancelled'));
+        }
+    }
+
+    /**
+     * Settle the "Action required" rows this request raised.
+     *
+     * The drawer reads its badge from the kind stored on the notification, so
+     * an approved request left its approver's row saying "Waiting on you" for
+     * ever — the decision only ever created a NEW row for the requester. The
+     * outcome is written onto the open rows and they are marked read.
+     */
+    private function closeApproverNotifications(LeaveRequest $row, string $outcome): void
+    {
+        try {
+            /* Matched in PHP, not SQL: `data` is a TEXT column, so the JSON
+               operators are not available on every driver this runs on. The
+               set is small — unread leave notifications only. */
+            /* Read or unread: the badge comes from `kind`, so an approver who
+               opened the notification before acting must still see it settle. */
+            \Illuminate\Notifications\DatabaseNotification::query()
+                ->where('type', LeaveRequestNotification::class)
+                ->get()
+                ->each(function ($note) use ($row, $outcome) {
+                    $data = is_array($note->data) ? $note->data : (json_decode((string) $note->data, true) ?: []);
+                    if ((int) ($data['request_id'] ?? 0) !== (int) $row->id) return;
+                    if (! in_array($data['kind'] ?? '', ['submitted_to_approver', 'escalated_to_hr'], true)) return;
+                    $data['kind'] = $outcome;
+                    $note->data = $data;
+                    $note->read_at = $note->read_at ?: now();
+                    $note->save();
+                });
+        } catch (\Throwable $e) {
+            // A notification that will not settle must never fail the decision.
+            Log::warning('Leave decision: could not settle approver notifications', [
+                'request_id' => $row->id,
+                'error' => $e->getMessage(),
+            ]);
         }
     }
 
