@@ -180,6 +180,12 @@ Route::middleware(['auth:sanctum', 'user.active', 'tenant'])->group(function () 
     Route::get   ('/vendors/master-bundle',            [\App\Http\Controllers\Api\VendorController::class, 'masterBundle']);
     // Supplier Management: filter drawer, bulk import / export, Mapped Products & Services
     Route::get   ('/vendors/filter-options',           [\App\Http\Controllers\Api\SupplierManagementController::class, 'filterOptions']);
+    Route::get   ('/vendors/{id}/mappable-products',   [\App\Http\Controllers\Api\SupplierManagementController::class, 'mappableProducts'])->whereNumber('id');
+    Route::get   ('/vendors/{id}/mappable-services',   [\App\Http\Controllers\Api\SupplierManagementController::class, 'mappableServices'])->whereNumber('id');
+    Route::post  ('/vendors/{id}/product-mappings',    [\App\Http\Controllers\Api\SupplierManagementController::class, 'storeProductMapping'])->whereNumber('id');
+    Route::patch ('/vendors/{id}/product-mappings/{map}', [\App\Http\Controllers\Api\SupplierManagementController::class, 'updateProductMapping'])->whereNumber('id')->whereNumber('map');
+    Route::delete('/vendors/{id}/product-mappings/{map}', [\App\Http\Controllers\Api\SupplierManagementController::class, 'destroyProductMapping'])->whereNumber('id')->whereNumber('map');
+    Route::post  ('/vendors/{id}/service-mappings',    [\App\Http\Controllers\Api\SupplierManagementController::class, 'storeServiceMapping'])->whereNumber('id');
     Route::get   ('/vendors/{id}/bank-accounts',       [\App\Http\Controllers\Api\VendorController::class, 'bankAccounts'])->whereNumber('id');
     Route::get   ('/vendors/{id}/gst-scrutiny',        [\App\Http\Controllers\Api\VendorController::class, 'gstScrutinyList'])->whereNumber('id');
     Route::get   ('/vendors/{id}',                     [\App\Http\Controllers\Api\VendorController::class, 'show'])->whereNumber('id');

@@ -232,31 +232,20 @@ class VendorController extends Controller
 
     public function productMappings(Request $request, int $id): JsonResponse
     {
-        $vendor = Vendor::query()->forUser($request->user())->findOrFail($id);
+        $vendor = Vendor::query()->forUser($request->user())->with('primaryAddress.country:id,name')->findOrFail($id);
+        $svc = new \App\Services\P2p\Supplier\SupplierProductMapping($request->user());
+        $home = \App\Services\P2p\Supplier\SupplierProductMapping::homeStateCode($request->user());
 
         $rows = VendorProductMapping::query()
             ->where('vendor_id', $vendor->id)
             ->with([
-                'product:id,product_code,name,hsn_id,segment_id',
+                'product:id,product_code,name,hsn_id,segment_id,status',
                 'product.hsn:id,hsn_code',
                 'product.segment:id,name,regulatory_status',
             ])
             ->orderBy('id')
             ->get()
-            ->map(fn(VendorProductMapping $m) => [
-                'id'               => $m->id,
-                'product_id'       => $m->product_id,
-                'product_code'     => $m->product?->product_code,
-                'product_name'     => $m->product?->name,
-                'hsn_sac_code'     => $m->product?->hsn?->hsn_code,
-                'segment'          => $m->product?->segment?->name,
-                'segment_regulatory_status' => $m->product?->segment?->regulatory_status,
-                'batch_serial_lot' => $m->batch_serial_lot,
-                'purchase_price'   => $m->purchase_price,
-                'gst_percentage'   => $m->gst_percentage,
-                'gst_amount'       => $m->gst_amount,
-                'total_amount'     => $m->total_amount,
-            ]);
+            ->map(fn (VendorProductMapping $m) => $svc->row($m, $home, $vendor->primaryAddress?->state_code));
 
         return response()->json([
             'data' => $rows,
@@ -264,6 +253,8 @@ class VendorController extends Controller
                 'vendor_id'   => $vendor->id,
                 'vendor_code' => $vendor->vendor_code,
                 'vendor_name' => $vendor->company_name,
+                'origin'      => \App\Services\P2p\Supplier\SupplierProductMapping::origin($vendor),
+                'currency'    => \App\Services\P2p\Supplier\SupplierProductMapping::currency($vendor),
                 'count'       => $rows->count(),
             ],
         ]);
@@ -1457,6 +1448,12 @@ class VendorController extends Controller
         return response()->json(['data' => $this->shape($vendor)]);
     }
 
+    /**
+     * Stage "Map Product": replaces the supplier's whole product list (rows not
+     * sent are removed). For one row at a time use POST / PATCH / DELETE
+     * /vendors/{id}/product-mappings. Prices follow SupplierProductMapping:
+     * domestic GST comes from the product, international uses currency + rate.
+     */
     public function storeProducts(Request $request, int $id): JsonResponse
     {
         $user = $request->user();
@@ -1467,93 +1464,41 @@ class VendorController extends Controller
 
         $data = $request->validate([
             'mappings'                    => 'present|array',
-            'mappings.*.product_id'       => 'required|integer|exists:products,id',
+            'mappings.*.product_id'       => 'required|integer|distinct|exists:products,id',
             'mappings.*.batch_serial_lot' => 'nullable|string|max:128',
-            'mappings.*.purchase_price'   => 'required|numeric|min:0',
+            'mappings.*.purchase_price'   => 'required|numeric|gt:0',
+            'mappings.*.currency'         => 'nullable|string|size:3|alpha',
+            'mappings.*.exchange_rate'    => 'nullable|numeric|gt:0',
+            // accepted for backwards compatibility; recomputed on the server
             'mappings.*.gst_percentage'   => 'nullable|numeric|min:0',
             'mappings.*.gst_amount'       => 'nullable|numeric|min:0',
             'mappings.*.total_amount'     => 'nullable|numeric|min:0',
-        ], [], self::FIELD_LABELS);
+        ], [
+            'mappings.*.product_id.distinct' => 'A product can only be mapped once per supplier.',
+        ], self::FIELD_LABELS);
 
-        $productIds = array_column($data['mappings'], 'product_id');
-        if (count($productIds) !== count(array_unique($productIds))) {
-            return response()->json([
-                'message' => 'A product can only be mapped once per supplier.',
-            ], 422);
+        $svc = new \App\Services\P2p\Supplier\SupplierProductMapping($user);
+        if ($data['mappings']) {
+            $svc->assertSuppliesProducts($vendor, 'mappings');
         }
 
-        // CS-2327: a product with no GST mapped (gst_id null, shown as 0%) cannot
-        // be mapped to a supplier — set its GST rate on the product first.
-        $noGst = \App\Models\Product::whereIn('id', $productIds)->whereNull('gst_id')->pluck('name', 'id');
-        if ($noGst->isNotEmpty()) {
-            return response()->json([
-                'message' => 'These products have no GST rate and cannot be mapped to a supplier — set a GST on the product first: '.$noGst->values()->implode(', ').'.',
-                'errors'  => ['mappings' => ['One or more products have no GST rate mapped.']],
-            ], 422);
+        $products = \App\Models\Product::query()->whereIn('id', array_column($data['mappings'], 'product_id'))->with('segment:id,name')->get()->keyBy('id');
+        $priced = [];
+        foreach ($data['mappings'] as $i => $row) {
+            $product = $products->get((int) $row['product_id']);
+            $priced[] = [$product, $svc->price($vendor, $product, $row, "mappings.$i.")];
         }
 
-        DB::transaction(function () use ($vendor, $data, $user) {
-            $userId = $user?->id;
+        $keep = array_map(fn ($p) => (int) $p[0]->id, $priced);
+        $dropped = VendorProductMapping::where('vendor_id', $vendor->id)
+            ->when($keep, fn ($q) => $q->whereNotIn('product_id', $keep))->get();
 
-            $vendor->productMappings()->forceDelete();
-
-            $primary = $vendor->primaryAddress;
-            $vendorSnapshot = [
-                'vendor_id'      => $vendor->id,
-                'vendor_code'    => $vendor->vendor_code,
-                'vendor_name'    => $vendor->company_name,
-                'vendor_website' => $vendor->website,
-                'contact_person' => $primary?->contact_name,
-                'contact_no'     => $primary?->contact_no,
-                'email'          => $primary?->email ?? $vendor->primary_email,
-                'designation'    => $primary?->designation,
-            ];
-
-            $nowMappedProductIds = [];
-
-            foreach ($data['mappings'] as $row) {
-                $productId = (int) $row['product_id'];
-                $nowMappedProductIds[] = $productId;
-
-                VendorProductMapping::create([
-                    'vendor_id'        => $vendor->id,
-                    'product_id'       => $productId,
-                    'batch_serial_lot' => $row['batch_serial_lot'] ?? null,
-                    'purchase_price'   => $row['purchase_price'],
-                    'gst_percentage'   => $row['gst_percentage'] ?? 0,
-                    'gst_amount'       => $row['gst_amount'] ?? 0,
-                    'total_amount'     => $row['total_amount'] ?? $row['purchase_price'],
-                    'created_by'       => $userId,
-                ]);
-
-                \App\Models\ProductVendorMap::updateOrCreate(
-                    ['product_id' => $productId, 'vendor_id' => $vendor->id],
-                    array_merge($vendorSnapshot, [
-                        'purchase_price' => $row['purchase_price'],
-                        'gst_percentage' => $row['gst_percentage'] ?? 0,
-                        'gst_amount'     => $row['gst_amount'] ?? 0,
-                        'total_amount'   => $row['total_amount'] ?? $row['purchase_price'],
-                        'map_date'       => now()->toDateString(),
-                    ])
-                );
+        DB::transaction(function () use ($vendor, $priced, $dropped, $svc) {
+            foreach ($dropped as $m) {
+                $svc->delete($vendor, $m);
             }
-
-            if (!empty($nowMappedProductIds)) {
-                \App\Models\Product::whereIn('id', array_unique($nowMappedProductIds))
-                    ->update([
-                        'status'         => 'active',
-                        'step_completed' => DB::raw('GREATEST(step_completed, 4)'),
-                    ]);
-            }
-
-            \App\Models\ProductVendorMap::where('vendor_id', $vendor->id)
-                ->when(!empty($nowMappedProductIds), fn($q) => $q->whereNotIn('product_id', $nowMappedProductIds))
-                ->delete();
-
-            if (!empty($nowMappedProductIds)) {
-                $vendor->step_completed = 4;
-                $vendor->status         = 'active';
-                $vendor->save();
+            foreach ($priced as [$product, $fields]) {
+                $svc->save($vendor, $product, $fields);
             }
         });
 
@@ -2033,10 +1978,14 @@ class VendorController extends Controller
                 'product_code'      => optional($m->product)->product_code,
                 'product_name'      => optional($m->product)->name,
                 'batch_serial_lot'  => $m->batch_serial_lot,
+                'origin'            => $m->origin ?: 'domestic',
+                'currency'          => $m->origin === 'international' ? $m->currency_code : 'INR',
                 'purchase_price'    => (float) $m->purchase_price,
+                'exchange_rate'     => $m->exchange_rate !== null ? (float) $m->exchange_rate : null,
                 'gst_percentage'    => (float) $m->gst_percentage,
                 'gst_amount'        => (float) $m->gst_amount,
                 'total_amount'      => (float) $m->total_amount,
+                'inr_amount'        => (float) ($m->inr_amount ?? $m->total_amount),
             ])->all(),
 
             'created_at' => optional($v->created_at)->toDateTimeString(),
