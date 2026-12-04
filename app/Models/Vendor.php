@@ -111,33 +111,6 @@ class Vendor extends Model
         return $this->belongsToMany(Segments::class, 'vendor_segments', 'vendor_id', 'segment_id');
     }
 
-    /** All Supplier Types (multi-select). vendor_type_id is the primary (first) one. */
-    public function vendorTypes(): BelongsToMany
-    {
-        return $this->belongsToMany(VendorTypes::class, 'vendor_vendor_types', 'vendor_id', 'vendor_type_id')
-            ->withTimestamps()
-            ->orderBy('master_vendor_types.id');
-    }
-
-    public function serviceMappings(): HasMany
-    {
-        return $this->hasMany(\App\Models\P2p\ServiceSupplier::class, 'vendor_id')->orderBy('id');
-    }
-
-    /**
-     * Type list with a fallback to the single vendor_type_id (rows saved before
-     * multi-type, or loaded without the pivot).
-     */
-    public function typeList(): \Illuminate\Support\Collection
-    {
-        $types = $this->relationLoaded('vendorTypes') ? $this->vendorTypes : $this->vendorTypes()->get();
-        if ($types->isEmpty() && $this->vendor_type_id) {
-            $one = $this->relationLoaded('vendorType') ? $this->vendorType : $this->vendorType()->first();
-            return collect($one ? [$one] : []);
-        }
-        return $types;
-    }
-
     public function addresses(): HasMany
     {
         return $this->hasMany(VendorAddress::class)
