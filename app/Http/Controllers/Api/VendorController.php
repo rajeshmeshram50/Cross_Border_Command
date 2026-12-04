@@ -70,6 +70,7 @@ class VendorController extends Controller
         'gstScrutiny',
         'productMappings.product:id,product_code,name',
         'vendorType:id,name',
+        'vendorTypes:id,name,kind,service_type,classification',
         'riskLevel:id,name',
         'vendorBehaviour:id,name',
         'segment:id,name,regulatory_status',
@@ -87,6 +88,7 @@ class VendorController extends Controller
         'gstScrutiny',
         'productMappings',
         'vendorType:id,name',
+        'vendorTypes:id,name,kind',
         'riskLevel:id,name',
         'segments:id,name',
         'segment',
@@ -467,6 +469,7 @@ class VendorController extends Controller
             'gst_applicable'           => 'nullable|string|in:Yes,No',
             'gst_number'               => 'nullable|string|max:30',
             'vendor_type_id'           => 'nullable|integer|exists:master_vendor_types,id',
+            'vendor_type_ids'          => 'nullable',
             'vendor_type'              => 'nullable|string|max:255',
             'risk_level_id'            => 'nullable|integer|exists:master_risk_levels,id',
             'vendor_behaviour_id'      => 'nullable|integer|exists:master_vendor_behaviour,id',
@@ -503,9 +506,20 @@ class VendorController extends Controller
         }
         unset($data['vendor_type']);
 
-        if (!empty($data['id']) && array_key_exists('vendor_type_id', $data)) {
-            $existing = Vendor::query()->forUser($user)->find($data['id']);
-            if ($existing && (int) $existing->vendor_type_id !== (int) $data['vendor_type_id']) {
+        // Supplier Type is multi-select: vendor_type_ids[] (or "1,2"); vendor_type_id alone still works.
+        // vendors.vendor_type_id keeps the first (primary) type.
+        $typeIds = $this->normalizeTypeIds($request->input('vendor_type_ids'), $data['vendor_type_id'] ?? null, $user);
+        $typesGiven = $request->has('vendor_type_ids') || array_key_exists('vendor_type_id', $data);
+        unset($data['vendor_type_ids']);
+        if ($typesGiven) {
+            $data['vendor_type_id'] = $typeIds[0] ?? null;
+        }
+
+        if (!empty($data['id']) && $typesGiven) {
+            $existing = Vendor::query()->forUser($user)->with('vendorTypes:id')->find($data['id']);
+            $oldTypeIds = $existing ? $existing->typeList()->pluck('id')->map(fn ($x) => (int) $x)->all() : [];
+            $removed = array_diff($oldTypeIds, $typeIds);
+            if ($existing && $removed) {
                 $held = \App\Support\SegmentGuard::vendorCommittedDocument(
                     (int) $existing->id,
                     (int) $existing->client_id,
@@ -513,7 +527,7 @@ class VendorController extends Controller
                 if ($held) {
                     $doc = $held === 'po' ? 'a Purchase Order' : 'a Supplier Invoice';
                     throw \Illuminate\Validation\ValidationException::withMessages([
-                        'vendor_type' => ["This supplier is already on {$doc}, so its Supplier Type can no longer be changed."],
+                        'vendor_type' => ["This supplier is already on {$doc}, so its existing Supplier Type(s) can no longer be removed (new types can still be added)."],
                     ]);
                 }
             }
@@ -644,7 +658,7 @@ class VendorController extends Controller
             }
         }
 
-        DB::transaction(function () use (&$vendor, $isEdit, $user, $data, $segIds, $address, $oldSegIds, $orphanUploads, $confirmDocRemoval) {
+        DB::transaction(function () use (&$vendor, $isEdit, $user, $data, $segIds, $address, $oldSegIds, $orphanUploads, $confirmDocRemoval, $typeIds, $typesGiven) {
             if ($isEdit) {
                 $vendor->fill($data);
                 $vendor->step_completed = max((int) $vendor->step_completed, 1);
@@ -665,6 +679,9 @@ class VendorController extends Controller
             }
 
             $vendor->segments()->sync($segIds);
+            if ($typesGiven) {
+                $vendor->vendorTypes()->sync($typeIds);
+            }
 
             if ($confirmDocRemoval && $orphanUploads->isNotEmpty()) {
                 foreach ($orphanUploads as $u) {
@@ -727,6 +744,53 @@ class VendorController extends Controller
             ->when($clientId, fn($q) => $q->where('client_id', $clientId))
             ->pluck('id')->flip();
         return $ids->filter(fn($id) => $existing->has($id))->values()->all();
+    }
+
+    /** Supplier Type ids from vendor_type_ids (array or "1,2") with vendor_type_id as fallback; only visible, existing types. */
+    private function normalizeTypeIds($raw, $fallbackId, $user): array
+    {
+        $ids = collect(is_array($raw) ? $raw : (is_string($raw) || is_int($raw) ? explode(',', (string) $raw) : []))
+            ->map(fn ($v) => (int) trim((string) $v))->filter(fn ($v) => $v > 0);
+        if ($ids->isEmpty() && $fallbackId) $ids = collect([(int) $fallbackId]);
+        $ids = $ids->unique()->values();
+        if ($ids->isEmpty()) return [];
+
+        $found = VendorTypes::query()->whereIn('id', $ids->all())
+            ->tap(fn ($q) => MasterVisibility::applyReadScope($q, $user))
+            ->pluck('id')->map(fn ($x) => (int) $x)->flip();
+        $missing = $ids->reject(fn ($id) => $found->has($id))->values()->all();
+        if ($missing) {
+            throw ValidationException::withMessages(['vendor_type_ids' => ['Unknown Supplier Type id(s): ' . implode(', ', $missing) . '.']]);
+        }
+        return $ids->all();
+    }
+
+    /** Domestic GST state code: the one sent, else the State's code from the State Code master. */
+    private function domesticStateCode($stateId, $stateCode): ?string
+    {
+        $code = trim((string) $stateCode);
+        if ($code === '' && $stateId) {
+            $code = (string) DB::table('master_state_codes')->where('state_id', (string) $stateId)
+                ->orderByRaw('client_id IS NULL DESC')->value('state_code');
+        }
+        if ($code === '') return null;
+        return ctype_digit($code) ? str_pad($code, 2, '0', STR_PAD_LEFT) : $code;
+    }
+
+    private function stateCodeError(string $code, $stateId, ?string $gst): ?string
+    {
+        if (!preg_match('/^\d{2}$/', $code)) return 'State Code must be 2 digits, e.g. 27.';
+        if ($stateId) {
+            $expected = DB::table('master_state_codes')->where('state_id', (string) $stateId)->pluck('state_code')
+                ->map(fn ($c) => str_pad((string) $c, 2, '0', STR_PAD_LEFT))->all();
+            if ($expected && !in_array($code, $expected, true)) {
+                return "State Code {$code} does not belong to the selected State (its code is " . implode(' / ', $expected) . ').';
+            }
+        }
+        if ($gst && substr(strtoupper($gst), 0, 2) !== $code) {
+            return "GST Number must start with the state code {$code}.";
+        }
+        return null;
     }
 
     public function storeContacts(Request $request, int $id): JsonResponse
@@ -1766,6 +1830,8 @@ class VendorController extends Controller
             'gst_number'        => $v->gst_number,
             'supplier_category' => $v->supplier_category,
             'vendor_type_name'  => optional($v->vendorType)->name,
+            'vendor_types'      => $v->typeList()->map(fn ($t) => ['id' => $t->id, 'name' => $t->name, 'kind' => $t->kind ?? null])->values()->all(),
+            'origin'            => $this->originOf($v),
             'risk_level_name'   => optional($v->riskLevel)->name,
 
             'segments' => $v->segments->isNotEmpty()
@@ -1801,6 +1867,14 @@ class VendorController extends Controller
         ];
     }
 
+    /** domestic | international from the primary address country (no country yet = domestic). */
+    private function originOf(Vendor $v): string
+    {
+        $p = $v->relationLoaded('primaryAddress') ? $v->primaryAddress : $v->primaryAddress()->with('country:id,name')->first();
+        $country = $p?->country?->name;
+        return \App\Support\SupplierPricing::originOf($country ?: 'India');
+    }
+
     private function shape(Vendor $v): array
     {
         $primary = $v->primaryAddress;
@@ -1821,6 +1895,12 @@ class VendorController extends Controller
 
             'vendor_type_id'           => $v->vendor_type_id,
             'vendor_type_name'         => optional($v->vendorType)->name,
+            'vendor_type_ids'          => $v->typeList()->pluck('id')->map(fn ($x) => (int) $x)->values()->all(),
+            'vendor_types'             => $v->typeList()->map(fn ($t) => [
+                'id' => $t->id, 'name' => $t->name, 'kind' => $t->kind ?? null,
+                'service_type' => $t->service_type ?? null, 'classification' => $t->classification ?? null,
+            ])->values()->all(),
+            'origin'                   => $this->originOf($v),
             'risk_level_id'            => $v->risk_level_id,
             'risk_level_name'          => optional($v->riskLevel)->name,
             'vendor_behaviour_id'      => $v->vendor_behaviour_id,
