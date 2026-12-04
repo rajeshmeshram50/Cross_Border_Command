@@ -416,9 +416,13 @@
   height: 2px; background: #7c5cfc; border-radius: 2px;
 }
 
+/* The grid row is as tall as its tallest cell, so a fixed-height sidebar and
+   a viewport-pinned table card fight each other: whichever is taller leaves a
+   white band under the other. The sidebar now follows the card (see
+   .lp-plan-list), and the floor is only what a tiny window needs. */
 .lp-body {
   display: grid; grid-template-columns: 280px 1fr;
-  min-height: 540px;
+  min-height: 320px;
 }
 @media (max-width: 900px) { .lp-body { grid-template-columns: 1fr; } }
 
@@ -426,6 +430,9 @@
   border-right: 1px solid var(--vz-border-color, #e5e7eb);
   padding: 16px;
   display: flex; flex-direction: column; gap: 12px;
+  /* A grid item defaults to min-height:auto, which would refuse to shrink
+     below the plan list's content and re-inflate the row. */
+  min-height: 0;
 }
 /* The product's one search field, as .smc-search on Customers and .dt-search in
    every DataTable toolbar define it: 42px tall, 11px radius, 13px/500 text, and
@@ -461,9 +468,13 @@
 }
 .lp-plan-list {
   display: flex; flex-direction: column; gap: 6px;
-  /* Cap the list height so a long plan list scrolls inside the sidebar
-     instead of stretching the whole page. */
-  max-height: 390px;
+  /* Basis 0, not auto: on `auto` the list reports its CONTENT height to the
+     flex container, the sidebar reports that to the grid, and the row grows
+     to fit every plan -- leaving a white band under the table card beside it.
+     At 0 the list asks for nothing and simply fills the height the card sets,
+     scrolling inside when there are more plans than fit. */
+  flex: 1 1 0;
+  min-height: 0;
   overflow-y: auto;
   /* Room for the scrollbar so it doesn't overlap the plan cards. */
   padding-right: 4px;
