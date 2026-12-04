@@ -53,6 +53,9 @@ class LeavePlans extends Model
     public function leaveTypes(): BelongsToMany
     {
         return $this->belongsToMany(LeaveTypes::class, 'leave_plan_leave_types', 'leave_plan_id', 'leave_type_id')
+            /* Casts config_json back to an array; a bare Pivot has none and the
+               setup wizard cannot read a JSON string. */
+            ->using(LeavePlanLeaveTypePivot::class)
             ->withPivot(['id', 'config_json', 'quota_summary', 'eoy_summary', 'is_setup'])
             ->withTimestamps();
     }

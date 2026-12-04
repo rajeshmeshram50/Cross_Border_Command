@@ -207,8 +207,14 @@ const defaultLeaveTypeConfig = (): LeaveTypeConfig => ({
   },
 });
 
-function mergeWithDefaultConfig(raw: Partial<LeaveTypeConfig> | undefined | null): LeaveTypeConfig {
+function mergeWithDefaultConfig(raw: Partial<LeaveTypeConfig> | string | undefined | null): LeaveTypeConfig {
   const def = defaultLeaveTypeConfig();
+  /* A pivot without casts sends config_json as a JSON string. Silently
+     returning the defaults here is what made a saved future year reappear
+     empty after a refresh, so parse it instead of discarding it. */
+  if (typeof raw === 'string') {
+    try { raw = JSON.parse(raw) as Partial<LeaveTypeConfig>; } catch { return def; }
+  }
   if (!raw || typeof raw !== 'object') return def;
   const accrual = { ...def.accrual, ...(raw.accrual ?? {}) };
   /* "Leave accrued periodically" and "Leave accrues based on attendance" were
