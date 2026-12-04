@@ -362,6 +362,23 @@ class VendorController extends Controller
         ]]);
     }
 
+    /** GET /vendors/{id}/gst-scrutiny — GST Scrutiny table (domestic suppliers). */
+    public function gstScrutinyList(Request $request, int $id): JsonResponse
+    {
+        $vendor = Vendor::query()->forUser($request->user())->findOrFail($id);
+        $rows = $vendor->gstScrutiny()->orderByDesc('id')->get()->map(fn ($g) => $this->shapeGst($g))->values();
+        $latest = $rows->first();
+        $fresh = $latest && $latest['scrutiny_date'] && now()->diffInMonths(\Illuminate\Support\Carbon::parse($latest['scrutiny_date'])->startOfDay(), true) < 3;
+        return response()->json(['data' => $rows, 'meta' => [
+            'applicable'     => $this->vendorIsIndian($vendor),
+            'gst_number'     => $vendor->gst_number,
+            'latest_status'  => $latest['status'] ?? null,
+            'is_fresh'       => (bool) $fresh,
+            'freshness_note' => $latest && !$fresh ? 'GST scrutiny is older than the 3-month window — refresh before the next PO.' : null,
+            'count'          => $rows->count(),
+        ]]);
+    }
+
     public function show(Request $request, int $id): JsonResponse
     {
         $user = $request->user();
@@ -1262,8 +1279,15 @@ class VendorController extends Controller
             return response()->json(['message' => $denial], 403);
         }
 
+        if ($resp = $this->gstScrutinyDenied($vendor)) return $resp;
         $data = $this->validateGst($request);
         $gst = strtoupper($data['gst_number']);
+        if ($vendor->gst_number && strtoupper((string) $vendor->gst_number) !== $gst) {
+            return response()->json([
+                'message' => "GST Scrutiny must be for the supplier's GST Number {$vendor->gst_number}.",
+                'errors'  => ['gst_number' => ["Use the supplier's GST Number {$vendor->gst_number} (change it in Supplier Legal Identity first)."]],
+            ], 422);
+        }
         $this->assertGstNumberUnique($vendor, $gst);
         $row = VendorGstScrutiny::create([
             'vendor_id'               => $vendor->id,
@@ -1289,8 +1313,15 @@ class VendorController extends Controller
         }
 
         $row = VendorGstScrutiny::where('vendor_id', $vendor->id)->findOrFail($gstId);
+        if ($resp = $this->gstScrutinyDenied($vendor)) return $resp;
         $data = $this->validateGst($request);
         $gst = strtoupper($data['gst_number']);
+        if ($vendor->gst_number && strtoupper((string) $vendor->gst_number) !== $gst) {
+            return response()->json([
+                'message' => "GST Scrutiny must be for the supplier's GST Number {$vendor->gst_number}.",
+                'errors'  => ['gst_number' => ["Use the supplier's GST Number {$vendor->gst_number} (change it in Supplier Legal Identity first)."]],
+            ], 422);
+        }
         $this->assertGstNumberUnique($vendor, $gst);
         $row->update([
             'gst_number'              => $gst,
@@ -1347,15 +1378,30 @@ class VendorController extends Controller
         }
     }
 
+    /** GST Scrutiny is for domestic (Indian) suppliers only. */
+    private function gstScrutinyDenied(Vendor $vendor): ?JsonResponse
+    {
+        if ($this->vendorIsIndian($vendor)) return null;
+        return response()->json([
+            'message' => 'GST Scrutiny is only for domestic suppliers — an international supplier has no GST.',
+            'errors'  => ['gst_number' => ['GST Scrutiny is only for domestic suppliers.']],
+        ], 422);
+    }
+
     private function validateGst(Request $request): array
     {
+        if ($request->filled('gst_number')) {
+            $request->merge(['gst_number' => strtoupper(preg_replace('/\s+/', '', (string) $request->input('gst_number')))]);
+        }
         return $request->validate([
-            'gst_number'              => 'required|string|max:16',
-            'status'                  => ['nullable', Rule::in(['Active', 'Inactive'])],
+            'gst_number'              => ['required', 'string', 'regex:/^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/'],
+            'status'                  => ['nullable', Rule::in(['Active', 'Suspended', 'Cancelled', 'Inactive'])],
             'last_filing_date'        => 'nullable|date',
             'prev_non_gst_2a_invoice' => 'nullable|string|max:255',
             'red_flags'               => 'nullable|string|max:2000',
-        ], [], self::FIELD_LABELS);
+        ], [
+            'gst_number.regex' => 'GST Number must be a valid 15-character GSTIN, e.g. 27AAAAA0000A1Z5.',
+        ], self::FIELD_LABELS);
     }
 
     private function shapeGst(VendorGstScrutiny $g): array
