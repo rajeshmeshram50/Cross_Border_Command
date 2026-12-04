@@ -181,6 +181,7 @@ Route::middleware(['auth:sanctum', 'user.active', 'tenant'])->group(function () 
     // Supplier Management: filter drawer, bulk import / export, Mapped Products & Services
     Route::get   ('/vendors/filter-options',           [\App\Http\Controllers\Api\SupplierManagementController::class, 'filterOptions']);
     Route::get   ('/vendors/{id}/mapped-items',        [\App\Http\Controllers\Api\SupplierManagementController::class, 'mappedItems'])->whereNumber('id');
+    Route::get   ('/vendors/{id}/purchase-orders',     [\App\Http\Controllers\Api\SupplierManagementController::class, 'purchaseHistory'])->whereNumber('id');
     Route::get   ('/vendors/{id}/mappable-products',   [\App\Http\Controllers\Api\SupplierManagementController::class, 'mappableProducts'])->whereNumber('id');
     Route::get   ('/vendors/{id}/mappable-services',   [\App\Http\Controllers\Api\SupplierManagementController::class, 'mappableServices'])->whereNumber('id');
     Route::post  ('/vendors/{id}/product-mappings',    [\App\Http\Controllers\Api\SupplierManagementController::class, 'storeProductMapping'])->whereNumber('id');

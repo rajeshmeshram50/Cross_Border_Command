@@ -67,6 +67,95 @@ class SupplierManagementController extends Controller
         return response()->json(['data' => SupplierListQuery::facets($this->baseQuery($request), $request, $request->user())]);
     }
 
+    /* ───────────── Purchase History ───────────── */
+
+    /**
+     * GET /vendors/{id}/purchase-orders — Purchase History tab inside View Supplier Details.
+     * Submitted / cancelled POs of the supplier (drafts are not history).
+     *   po_type        material_goods | services | ffd_transporter   (sub-tabs)
+     *   payment_status fully_paid | partially_paid | unpaid | cancelled
+     *   q              PO number / shipment id / procurement case id
+     *   page, per_page (default 10)
+     */
+    public function purchaseHistory(Request $request, int $id): JsonResponse
+    {
+        $vendor = $this->vendor($request, $id);
+
+        $base = \App\Models\P2p\PurchaseOrder::withoutGlobalScope('tenant')
+            ->where('client_id', $vendor->client_id)
+            ->where('vendor_id', $vendor->id)
+            ->where('status', '!=', \App\Models\P2p\PurchaseOrder::STATUS_DRAFT);
+        if ($term = trim((string) $request->query('q'))) {
+            $base->where(fn ($w) => $w->where('code', 'ilike', "%{$term}%")
+                ->orWhere('procurement_request_code', 'ilike', "%{$term}%")
+                ->orWhereHas('shipmentOrder', fn ($s) => $s->where('shipment_code', 'ilike', "%{$term}%")));
+        }
+
+        $paymentStatus = fn ($po) => match (true) {
+            $po->status === \App\Models\P2p\PurchaseOrder::STATUS_CANCELLED                  => 'cancelled',
+            (float) $po->grand_total > 0 && (float) $po->paid_amount >= (float) $po->grand_total - 0.005 => 'fully_paid',
+            (float) $po->paid_amount > 0                                                    => 'partially_paid',
+            default                                                                         => 'unpaid',
+        };
+        $labels = ['fully_paid' => 'Fully Paid', 'partially_paid' => 'Partially Paid', 'unpaid' => 'Unpaid', 'cancelled' => 'Cancelled'];
+        $inr = fn ($po, $v) => round((float) $v * ($po->document_type === 'international' && (float) $po->exchange_rate > 0 ? (float) $po->exchange_rate : 1), 2);
+
+        $all = (clone $base)->get(['id', 'po_type', 'status', 'grand_total', 'paid_amount', 'balance_amount', 'document_type', 'exchange_rate']);
+        $tabs = ['all' => $all->count()];
+        foreach (\App\Models\P2p\PurchaseOrder::PO_TYPES as $t) $tabs[$t] = $all->where('po_type', $t)->count();
+
+        $type = $request->query('po_type');
+        $rows = in_array($type, \App\Models\P2p\PurchaseOrder::PO_TYPES, true) ? $all->where('po_type', $type) : $all;
+        $active = $rows->where('status', '!=', \App\Models\P2p\PurchaseOrder::STATUS_CANCELLED);
+        $summary = [
+            'purchase_orders' => $rows->count(),
+            'total_po_value'  => round($active->sum(fn ($po) => $inr($po, $po->grand_total)), 2),
+            'total_paid'      => round($active->sum(fn ($po) => $inr($po, $po->paid_amount)), 2),
+            'balance'         => round($active->sum(fn ($po) => $inr($po, $po->balance_amount ?? ((float) $po->grand_total - (float) $po->paid_amount))), 2),
+            'currency'        => 'INR',
+        ];
+
+        $q = (clone $base)->with('shipmentOrder:id,shipment_code')->orderByDesc('po_date')->orderByDesc('id');
+        if (in_array($type, \App\Models\P2p\PurchaseOrder::PO_TYPES, true)) $q->where('po_type', $type);
+        $wanted = $request->query('payment_status');
+        if (isset($labels[$wanted])) {
+            $ids = $rows->filter(fn ($po) => $paymentStatus($po) === $wanted)->pluck('id')->all();
+            $q->whereIn('id', $ids ?: [0]);
+        }
+
+        $page = $q->paginate(min(100, max(1, (int) $request->query('per_page', 10))));
+        $page->getCollection()->transform(function ($po) use ($paymentStatus, $labels) {
+            $st = $paymentStatus($po);
+            $total = (float) $po->grand_total;
+            $paid = (float) $po->paid_amount;
+            return [
+                'id'                    => $po->id,
+                'po_number'             => $po->code,
+                'po_date'               => optional($po->po_date)->toDateString(),
+                'po_type'               => $po->po_type,
+                'po_type_label'         => \App\Models\P2p\PurchaseOrder::PO_TYPE_LABELS[$po->po_type] ?? $po->po_type,
+                'document_type'         => $po->document_type,
+                'shipment_id'           => $po->shipmentOrder?->shipment_code,
+                'procurement_case_id'   => $po->procurement_request_code,
+                'expected_delivery'     => optional($po->expected_delivery_date)->toDateString(),
+                'currency'              => $po->currency_code ?: 'INR',
+                'exchange_rate'         => $po->exchange_rate !== null ? (float) $po->exchange_rate : null,
+                'total_po_amount'       => round($total, 2),
+                'total_paid'            => round($paid, 2),
+                'balance'               => round($po->balance_amount !== null ? (float) $po->balance_amount : $total - $paid, 2),
+                'po_status'             => $po->status,
+                'payment_status'        => $st,
+                'payment_status_label'  => $labels[$st],
+            ];
+        });
+
+        return response()->json(array_merge($page->toArray(), [
+            'summary' => $summary,
+            'tabs'    => $tabs,
+            'meta'    => ['vendor_id' => $vendor->id, 'vendor_code' => $vendor->vendor_code, 'vendor_name' => $vendor->company_name],
+        ]));
+    }
+
     /* ───────────── Mapped Products & Services ───────────── */
 
     private function mapping(): ServiceSupplierMapping
