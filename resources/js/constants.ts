@@ -26,6 +26,14 @@ export const SUPER_ADMIN_MASTERS: ReadonlySet<string> = new Set([
   'master.address_types',
 ]);
 
+/* Masters each branch keeps for itself — the client tier does not carry them,
+   so the sidebar, the top nav and the Master dashboard all hide these from a
+   client admin / client user. */
+export const BRANCH_ONLY_MASTERS = new Set<string>([
+  'master.departments',
+  'master.roles',
+]);
+
 /* Masters grouped by the module that uses them. A master used across three or
    more modules sits in a Common group instead of being owned by one of them. */
 export const MASTER_GROUPS: MenuGroup[] = [

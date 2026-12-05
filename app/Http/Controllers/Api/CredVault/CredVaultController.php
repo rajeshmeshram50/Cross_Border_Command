@@ -958,11 +958,12 @@ class CredVaultController extends Controller
             ->groupBy('department_id')->get()->keyBy('department_id');
 
         $deps = $this->clientDepartments($u)->filter(fn ($x) => isset($levels[$x->id]) || isset($creds[$x->id]));
+        $heads = $this->deptHeads($u->client_id, $this->hodBranchOf($u));
 
         $rows = $deps->map(fn ($x) => [
             'id'                   => $x->id,
             'name'                 => $x->name,
-            'hod'                  => $this->hodOf($x, $u->client_id),
+            'hod'                  => $this->hodOf($x, $u->client_id, $this->hodBranchOf($u)),
             'members'              => array_sum($levels[$x->id] ?? []),
             'levels'               => $this->levelList($levels[$x->id] ?? []),
             'credentials'          => (int) ($creds[$x->id]->n ?? 0),
@@ -981,7 +982,7 @@ class CredVaultController extends Controller
                 'admins'      => $admins->map(fn ($a) => ['id' => $a->id, 'name' => $a->name, 'initials' => $this->initials($a->name), 'role' => 'Vault Administrator']),
                 'members'     => array_sum($all),
                 'departments' => $deps->count(),
-                'hods'        => $deps->filter(fn ($x) => filled($x->head))->count(),
+                'hods'        => $deps->filter(fn ($x) => isset($heads[(int) $x->id]))->count(),
                 'levels'      => $this->levelList($all),
             ],
             'departments' => $rows,
@@ -1043,7 +1044,7 @@ class CredVaultController extends Controller
             ->selectRaw('count(*) as n, sum(case when risk = ? then 1 else 0 end) as crit', ['critical'])->first();
 
         return [
-            'department' => $dep ? ['id' => $dep->id, 'name' => $dep->name, 'hod' => $this->hodOf($dep, $u->client_id)] : null,
+            'department' => $dep ? ['id' => $dep->id, 'name' => $dep->name, 'hod' => $this->hodOf($dep, $u->client_id, $this->hodBranchOf($u))] : null,
             'stats'      => [
                 'members'              => $members->count(),
                 'levels'               => count($counts),
@@ -1099,6 +1100,18 @@ class CredVaultController extends Controller
     protected function teamBranchOf(User $u): ?int
     {
         return $u->user_type === 'branch_user' ? (int) ($u->branch_id ?? 0) : null;
+    }
+
+    /**
+     * The branch whose HOD to show. Unlike the member and credential lists,
+     * which stay client-wide for everyone but a branch user, a head only means
+     * anything per branch — so the viewer's own branch wins, and the client
+     * tier falls back to the team's. Same rule as the department master, so
+     * the two screens name the same person.
+     */
+    protected function hodBranchOf(User $u): ?int
+    {
+        return $u->branch_id ? (int) $u->branch_id : $this->teamBranchOf($u);
     }
 
     protected function onboardedOrAdmin($q)
@@ -4768,43 +4781,69 @@ class CredVaultController extends Controller
         });
     }
 
+    /** The departments this user heads — they read their department's team credentials. */
     protected function headedDepts(User $u): array
     {
-        return $this->memo("heads:{$u->id}", fn () => array_keys(array_filter(
-            $this->deptHeads($u->client_id), fn ($uid) => $uid === $u->id)));
+        return $this->memo("heads:{$u->id}", function () use ($u) {
+            /* Derived from the user's own employee record, not from a name
+               typed into the department master: that column is shared across
+               branches, so a matching name granted access in every one. */
+            return $this->onTeam(Employee::where('employees.client_id', $u->client_id))
+                ->whereNotNull('employees.department_id')
+                /* The user's own branch, where they have one: emp_code is not
+                   unique across branches here, and without this a code shared
+                   with another branch's employee hands over that branch's
+                   department. The code match is only for employees no user row
+                   points at. */
+                ->when($u->branch_id, fn ($q) => $q->where('employees.branch_id', (int) $u->branch_id))
+                ->where(fn ($w) => $w->where('employees.user_id', $u->id)
+                    ->when($u->employee_code, fn ($x) => $x->orWhere(fn ($y) => $y
+                        ->whereNull('employees.user_id')->where('employees.emp_code', $u->employee_code))))
+                ->with('designation:id,name')
+                ->get(['id', 'user_id', 'emp_code', 'client_id', 'branch_id', 'department_id', 'designation_id'])
+                ->filter(fn ($e) => $this->levelOf($e->designation?->name) === 'hod')
+                ->pluck('department_id')->map(fn ($id) => (int) $id)->unique()->values()->all();
+        });
     }
 
-    protected function deptHeads(int $clientId): array
+    /**
+     * department id => its head, read from the employees of one branch.
+     *
+     * The head is per branch — the same department has a different one in each
+     * — so a branch must be given for the answer to mean anything. Null spans
+     * the client, which is what a client admin looking across branches gets,
+     * and then the lowest employee id wins, as the department master does.
+     */
+    protected function deptHeads(int $clientId, ?int $branchId = null): array
     {
-        return $this->memo("deptHeads:{$clientId}", function () use ($clientId) {
-            $byName = [];
-            Employee::where('client_id', $clientId)->where('status', 'Active')
-                ->get(['id', 'user_id', 'emp_code', 'client_id', 'first_name', 'middle_name', 'last_name', 'display_name'])
-                ->each(function ($e) use (&$byName) {
-                    $names = array_unique(array_filter(array_map(
-                        fn ($n) => Str::lower(preg_replace('/\s+/', ' ', trim((string) $n))),
-                        [$e->display_name, "{$e->first_name} {$e->last_name}", "{$e->first_name} {$e->middle_name} {$e->last_name}"])));
-                    foreach ($names as $n) $byName[$n][$e->id] = $e;
-                });
+        return $this->memo("deptHeads:{$clientId}:" . ($branchId ?? 'all'), function () use ($clientId, $branchId) {
+            $rows = $this->onTeam(Employee::where('employees.client_id', $clientId))
+                ->whereNotNull('employees.department_id')
+                ->when($branchId !== null, fn ($q) => $q->where('employees.branch_id', $branchId))
+                ->with('designation:id,name')
+                ->orderBy('employees.id')
+                ->get(['id', 'user_id', 'emp_code', 'client_id', 'branch_id', 'department_id', 'designation_id',
+                       'first_name', 'middle_name', 'last_name', 'display_name']);
 
             $out = [];
-            $deps = Departments::where('client_id', $clientId)->whereNotNull('head')->get(['id', 'head']);
-            foreach ($deps as $d) {
-                $hits = $byName[Str::lower(preg_replace('/\s+/', ' ', trim((string) $d->head)))] ?? [];
-                $uid  = count($hits) === 1 ? reset($hits)->resolved_user_id : null;
-                if ($uid) $out[(int) $d->id] = (int) $uid;
+            foreach ($rows as $e) {
+                $dept = (int) $e->department_id;
+                if (isset($out[$dept]) || $this->levelOf($e->designation?->name) !== 'hod') continue;
+                $name = trim($e->display_name ?: trim("{$e->first_name} {$e->last_name}"));
+                $out[$dept] = ['employee_id' => (int) $e->id, 'user_id' => $e->resolved_user_id, 'name' => $name];
             }
+
             return $out;
         });
     }
 
-    protected function hodOf(Departments $d, int $clientId): ?array
+    protected function hodOf(Departments $d, int $clientId, ?int $branchId = null): ?array
     {
-        if (!filled($d->head)) return null;
+        $head = $this->deptHeads($clientId, $branchId)[(int) $d->id] ?? null;
+        if (! $head) return null;
 
-        return ['id' => $this->deptHeads($clientId)[(int) $d->id] ?? null, 'name' => $d->head, 'initials' => $this->initials($d->head), 'role' => 'HOD'];
+        return ['id' => $head['user_id'], 'name' => $head['name'], 'initials' => $this->initials($head['name']), 'role' => 'HOD'];
     }
-
     protected function managerOf(User $u): ?int
     {
         return $this->memo("mgr:{$u->id}", function () use ($u) {

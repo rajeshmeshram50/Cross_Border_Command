@@ -976,3 +976,226 @@
 /* the pill reacts as if it were the one being hovered */
 .kx-google-wrap:hover .kx-social-btn { transform: translateY(-1px); box-shadow: 0 0 calc(16 * var(--u)) rgba(255, 255, 255, .36); }
 .kx-google-wrap .kx-social-btn { font-weight: 700; color: #16245e; }
+
+/* ── Organization / branch picker ────────────────────────────────────────────
+   Shown when one email matches accounts in several organisations or branches.
+   Built to the Kryptone picker design: it sits over the live sign-in screen,
+   which stays visible and blurred behind it. Picking a row and signing in are
+   separate steps, so a stray click cannot drop you into the wrong
+   organisation. */
+.kx-orgpick {
+  position: fixed; inset: 0; z-index: 9999;
+  width: 100%; height: 100dvh;
+  display: flex; align-items: center; justify-content: center;
+  padding: 20px;
+  font-family: 'Inter', 'Segoe UI', Arial, sans-serif;
+  /* Neutral black, not a navy tint, and blurred far enough that the sign-in
+     screen behind reads as shapes — nothing competes with the card. */
+  background: rgba(0, 0, 0, .45);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+.kx-orgpick__popup {
+  position: relative;
+  width: 750px; max-width: 100%;
+  max-height: calc(100dvh - 40px);
+  padding: 20px 19px 25px;
+  overflow-y: auto;
+  color: #f4f6ff;
+  /* 2px so the gradient reads as a drawn line, not a hairline. */
+  border: 2px solid transparent;
+  border-radius: 25px;
+  background:
+    linear-gradient(145deg, #111b32 0%, #0b1324 55%, #101329 100%) padding-box,
+    linear-gradient(135deg, #3ad9ff 0%, #2f8bff 36%, #5460e8 64%, #a95ff3 100%) border-box;
+  box-shadow:
+    inset 0 0 22px rgba(86, 113, 230, .07),
+    0 15px 45px rgba(0, 0, 0, .45),
+    -3px 5px 15px rgba(0, 145, 255, .16),
+    4px 4px 16px rgba(119, 66, 255, .16);
+  animation: kxPopupEnter .25s ease-out;
+}
+
+/* Brand lockup */
+.kx-orgpick__brand { height: 63px; display: flex; align-items: flex-start; justify-content: center; gap: 9px; }
+.kx-orgpick__mark { width: 42px; height: 42px; object-fit: contain; }
+.kx-orgpick__word { font-size: 28px; font-weight: 700; letter-spacing: .4px; line-height: 42px; }
+
+.kx-orgpick__body {
+  display: grid; grid-template-columns: 212px minmax(0, 1fr);
+  min-height: 378px;
+  padding: 19px 15px 19px 19px;
+  border: 1px solid rgba(111, 132, 185, .12);
+  border-radius: 18px;
+  background: linear-gradient(110deg, #142345 0%, #0d172b 34%, #0d1423 100%);
+  box-shadow: inset 0 0 20px rgba(38, 62, 120, .05);
+}
+
+/* Left information panel */
+.kx-orgpick__aside {
+  display: flex; flex-direction: column; justify-content: center;
+  padding: 14px 20px 4px 5px;
+  border-right: 1px solid rgba(121, 143, 190, .12);
+}
+.kx-orgpick__art {
+  display: block; width: 165px; height: 155px; margin: 0 auto 20px;
+  object-fit: contain;
+  filter: drop-shadow(0 0 17px rgba(49, 94, 255, .35));
+}
+.kx-orgpick__aside h2 { margin: 0 0 8px; font-size: 20px; font-weight: 600; line-height: 1.3; color: #f4f6ff; }
+.kx-orgpick__aside p { margin: 0; font-size: 12px; line-height: 1.45; color: #bfc9dd; }
+.kx-orgpick__dots { display: flex; gap: 7px; margin-top: 21px; }
+.kx-orgpick__dots span { width: 25px; height: 3px; background: #3c4a6a; border-radius: 5px; }
+.kx-orgpick__dots span:first-child { width: 34px; background: linear-gradient(90deg, #08aaff, #6656ff); }
+
+/* Right selection panel */
+.kx-orgpick__main { min-width: 0; padding-left: 24px; }
+.kx-orgpick__head { display: flex; align-items: flex-start; gap: 15px; margin-bottom: 19px; }
+.kx-orgpick__headico {
+  display: flex; align-items: center; justify-content: center;
+  width: 45px; height: 45px; flex-shrink: 0;
+  border-radius: 50%;
+  background: linear-gradient(145deg, #344568, #25324e);
+  color: #cbd8f7;
+}
+.kx-orgpick__headico svg { width: 26px; height: 26px; }
+.kx-orgpick__headtxt { min-width: 0; }
+.kx-orgpick__headtxt h2 { margin: 2px 0 5px; font-size: 18px; font-weight: 600; line-height: 1.4; color: #f5f7ff; }
+.kx-orgpick__headtxt p { margin: 0; font-size: 12px; line-height: 1.5; color: #c0c9dc; }
+
+/* Scrollable account list */
+.kx-orgpick__list {
+  display: flex; flex-direction: column; gap: 11px;
+  max-height: 255px; overflow-y: auto;
+  padding: 2px;
+  scrollbar-width: thin;
+  scrollbar-color: #3b5077 transparent;
+}
+/* A fourth account makes the list scroll, and 255px cuts that card in half —
+   a stray band under the last row. Fade the cut edge so it reads as "more
+   below"; gated on the fourth row, or a short list would dim for nothing. */
+.kx-orgpick__list:has(> :nth-child(4)) {
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent);
+          mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent);
+}
+
+.kx-orgpick__row {
+  display: flex; align-items: center; gap: 15px;
+  min-height: 71px; flex-shrink: 0;
+  padding: 12px 18px;
+  border: 1px solid #354055;
+  border-radius: 11px;
+  background: linear-gradient(110deg, #151e30, #141b2b);
+  cursor: pointer;
+  transition: background .2s ease, border-color .2s ease, box-shadow .2s ease;
+}
+.kx-orgpick__row:hover { border-color: #577db5; background: #1a2944; }
+/* .is-on carries the state React already knows; :has keeps it right even
+   mid-transition and on a plain label click. */
+.kx-orgpick__row.is-on,
+.kx-orgpick__row:has(input:checked) {
+  border-color: #159eff;
+  background: linear-gradient(110deg, #172d51, #14223b);
+  box-shadow: 0 0 0 1px rgba(21, 158, 255, .55), inset 0 0 12px rgba(21, 158, 255, .07);
+}
+.kx-orgpick__row:has(input:focus-visible) { outline: 2px solid #8acbff; outline-offset: 2px; }
+.kx-orgpick__row:has(input:disabled) { opacity: .55; cursor: default; }
+
+.kx-orgpick__radio {
+  appearance: none; -webkit-appearance: none;
+  width: 19px; height: 19px; margin: 0; flex-shrink: 0;
+  display: grid; place-content: center;
+  border: 2px solid #8796b0; border-radius: 50%;
+  background: transparent; cursor: pointer;
+}
+.kx-orgpick__radio::before {
+  content: ""; width: 9px; height: 9px; border-radius: 50%;
+  background: #fff; transform: scale(0); transition: transform .15s ease;
+}
+.kx-orgpick__radio:checked {
+  border-color: #70c8ff; background: #0879ff;
+  box-shadow: 0 0 8px rgba(0, 140, 255, .55);
+}
+.kx-orgpick__radio:checked::before { transform: scale(1); }
+.kx-orgpick__radio:disabled { cursor: default; }
+
+.kx-orgpick__ico {
+  display: flex; align-items: center; justify-content: center;
+  width: 42px; height: 42px; flex-shrink: 0;
+  border-radius: 8px;
+  background: linear-gradient(145deg, #344466, #283650);
+  color: #bdcbee;
+}
+.kx-orgpick__ico svg { width: 25px; height: 25px; }
+.kx-orgpick__row.is-on .kx-orgpick__ico,
+.kx-orgpick__row:has(input:checked) .kx-orgpick__ico {
+  background: linear-gradient(145deg, #344e8c, #303d70);
+  color: #d8e4ff;
+}
+
+.kx-orgpick__txt { flex: 1; min-width: 0; }
+.kx-orgpick__namerow { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.kx-orgpick__org { font-size: 15px; font-weight: 600; line-height: 1.4; color: #f4f6ff; overflow-wrap: anywhere; }
+.kx-orgpick__sub {
+  display: block; margin-top: 4px;
+  font-size: 12px; font-weight: 400; line-height: 1.5;
+  color: #bdc8de; overflow-wrap: anywhere;
+}
+.kx-orgpick__new {
+  padding: 2px 9px; border-radius: 20px;
+  background: linear-gradient(90deg, #159eff, #0875eb);
+  font-size: 10px; font-weight: 600; line-height: 1.3; color: #fff;
+}
+
+.kx-orgpick__foot { display: flex; align-items: center; justify-content: flex-end; gap: 15px; padding: 18px 3px 0; }
+.kx-orgpick__btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 9px;
+  height: 43px; border-radius: 11px;
+  font-family: inherit; font-size: 14px; font-weight: 600; color: #fff;
+  cursor: pointer; transition: all .2s ease;
+}
+.kx-orgpick__btn--ghost {
+  width: 170px; border: 1px solid #46536f;
+  background: linear-gradient(145deg, #252f46, #1b253a);
+}
+.kx-orgpick__btn--ghost:hover:not(:disabled) { background: #303d58; }
+.kx-orgpick__btn--go {
+  width: 205px; border: 1px solid #229fff;
+  background: linear-gradient(110deg, #00a9f4, #0765fb 60%, #0756ed);
+  box-shadow: inset 0 1px 2px rgba(255, 255, 255, .12), 0 3px 14px rgba(0, 100, 255, .2);
+}
+.kx-orgpick__btn--go:hover:not(:disabled) { filter: brightness(1.12); }
+.kx-orgpick__btn svg { width: 19px; height: 19px; }
+.kx-orgpick__btn:focus-visible { outline: 2px solid #8acbff; outline-offset: 3px; }
+.kx-orgpick__btn:disabled { opacity: .45; cursor: not-allowed; }
+
+@keyframes kxPopupEnter {
+  from { opacity: 0; transform: scale(.97) translateY(8px); }
+  to   { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+/* One column once the illustration would squeeze the list: the aside is
+   decoration, the list is the job. */
+@media (max-width: 650px) {
+  .kx-orgpick { padding: 14px; }
+  .kx-orgpick__popup { padding: 16px; border-radius: 20px; max-height: calc(100dvh - 28px); }
+  .kx-orgpick__brand { height: 57px; }
+  .kx-orgpick__word { font-size: 24px; }
+  .kx-orgpick__body { grid-template-columns: 1fr; min-height: auto; padding: 14px; }
+  .kx-orgpick__aside { display: none; }
+  .kx-orgpick__main { padding-left: 0; }
+  .kx-orgpick__headtxt h2 { font-size: 16px; }
+  .kx-orgpick__headico { width: 36px; height: 36px; }
+  .kx-orgpick__row { gap: 10px; padding: 12px; }
+  .kx-orgpick__ico { width: 35px; height: 35px; }
+  .kx-orgpick__org { font-size: 13px; }
+  .kx-orgpick__sub { font-size: 11px; }
+  .kx-orgpick__foot { gap: 10px; }
+  .kx-orgpick__btn { flex: 1; width: auto; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kx-orgpick__popup { animation: none; }
+  .kx-orgpick__popup * { transition: none; }
+}

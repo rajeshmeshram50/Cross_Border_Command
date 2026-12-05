@@ -16,6 +16,7 @@ use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 use App\Mail\PasswordChangedMail;
@@ -24,6 +25,16 @@ use App\Support\Settings;
 
 class ClientController extends Controller
 {
+    /* The column ships with its own migration. Until that is run the form
+       keeps the old single-column behaviour instead of 500-ing, so pulling
+       the code and migrating can happen in either order. */
+    private function hasSuggestedPlanColumn(): bool
+    {
+        /* Not cached on purpose: a stale false in a long-lived worker would
+           silently keep dropping the column after the migration ran. */
+        return Schema::hasColumn('clients', 'suggested_plan_id');
+    }
+
     public function index(Request $request)
     {
         $query = Client::with(['plan', 'createdBy'])
@@ -122,6 +133,7 @@ class ClientController extends Controller
             ],
 
             'plan_id' => 'nullable|exists:plans,id',
+            'suggested_plan_id' => 'nullable|exists:plans,id',
             'plan_type' => 'nullable|in:free,paid',
             'plan_expires_at' => 'nullable|date',
 
@@ -174,7 +186,11 @@ class ClientController extends Controller
                 'industry' => $request->industry,
                 'gst_number' => $request->gst_number,
                 'pan_number' => $request->pan_number,
-                'plan_id' => $request->plan_id,
+                /* Both columns on create: plan_id keeps the lists and the
+                   dashboard showing a plan name, suggested_plan_id is what
+                   the form owns from here on. Entitlement still needs payment
+                   — plan_type stays 'free' whatever the form sent. */
+                'plan_id' => $request->suggested_plan_id ?? $request->plan_id,
                 'plan_type' => 'free',
                 'status' => $request->status ?? 'inactive',
                 'plan_expires_at' => $request->plan_expires_at,
@@ -183,6 +199,10 @@ class ClientController extends Controller
                 'notes' => $request->notes,
                 'created_by' => $request->user()->id,
             ]);
+
+            if ($this->hasSuggestedPlanColumn()) {
+                $client->update(['suggested_plan_id' => $request->suggested_plan_id ?? $request->plan_id]);
+            }
 
             $brandingUpdates = [];
             if ($request->hasFile('logo')) {
@@ -360,6 +380,7 @@ class ClientController extends Controller
                 Rule::unique('clients', 'pan_number')->ignore($client->id)->whereNull('deleted_at'),
             ],
             'plan_id' => 'nullable|exists:plans,id',
+            'suggested_plan_id' => 'nullable|exists:plans,id',
             'plan_type' => 'nullable|in:free,paid',
             'plan_expires_at' => 'nullable|date',
             'primary_color' => 'nullable|string|max:7',
@@ -395,11 +416,19 @@ class ClientController extends Controller
                 'org_name', 'email', 'phone', 'website',
                 'address', 'city', 'state', 'district', 'taluka', 'pincode', 'country',
                 'org_type', 'sports', 'industry', 'gst_number', 'pan_number',
-                'plan_id', 'plan_type', 'status', 'plan_expires_at',
+                'suggested_plan_id', 'status',
                 'primary_color', 'secondary_color', 'notes',
             ]);
-            if (isset($payload['plan_type']) && $payload['plan_type'] === 'paid' && $client->plan_type !== 'paid') {
-                unset($payload['plan_type']);
+
+            /* plan_id, plan_type and plan_expires_at are the paid subscription:
+               SubscriptionController::activatePlan owns all three. The form may
+               only move them for a client that has never paid, so a suggestion
+               still shows up as their plan until they buy one. */
+            if ($client->plan_type !== 'paid' && array_key_exists('suggested_plan_id', $payload)) {
+                $payload['plan_id'] = $payload['suggested_plan_id'];
+            }
+            if (!$this->hasSuggestedPlanColumn()) {
+                unset($payload['suggested_plan_id']);
             }
 
             $statusBecomingInactive = isset($payload['status'])

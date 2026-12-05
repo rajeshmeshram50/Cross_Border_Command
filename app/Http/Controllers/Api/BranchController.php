@@ -48,10 +48,7 @@ class BranchController extends Controller
             $query->where('client_id', $request->query('client_id'));
         }
         if (!$request->boolean('include_head_office')) {
-            $query->where(function ($q) {
-                $q->where('code', '!=', 'HO')
-                    ->orWhere('name', 'not ilike', '% — Head Office');
-            });
+            $query->excludingHeadOffice();
         }
 
         if ($search = $request->query('search')) {
@@ -98,7 +95,7 @@ class BranchController extends Controller
         $client = \App\Models\Client::with('plan')->find($clientId);
         $maxBranches = (int) ($client?->plan?->max_branches ?? 0);
         if ($maxBranches > 0) {
-            $currentCount = Branch::where('client_id', $clientId)->count();
+            $currentCount = Branch::where('client_id', $clientId)->excludingHeadOffice()->count();
             if ($currentCount >= $maxBranches) {
                 return response()->json([
                     'message' => "Branch limit reached. Your plan allows up to {$maxBranches} branches (currently {$currentCount}). Upgrade your plan to add more.",

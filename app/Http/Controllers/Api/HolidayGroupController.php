@@ -18,11 +18,19 @@ class HolidayGroupController extends Controller
 
     private const MODULE_SLUG = 'hr.holiday';
 
+    /* Who owns the row, for the Created By column. Same shape the generic
+       Masters endpoint returns, because this master is drawn by the same page. */
+    private const OWNERSHIP_WITH = [
+        'client:id,org_name',
+        'branch:id,name',
+        'creator:id,name,user_type,branch_id',
+    ];
+
     public function index(Request $request)
     {
         $this->authorizeAction($request, 'can_view');
 
-        $q = HolidayGroup::query()->withCount(['holidays', 'employees']);
+        $q = HolidayGroup::query()->withCount(['holidays', 'employees'])->with(self::OWNERSHIP_WITH);
         $this->applyScope($q, $request->user(), $request->integer('branch_id') ?: null);
 
         // `search` (HR pages) or `q` (the generic Masters page).
@@ -47,17 +55,36 @@ class HolidayGroupController extends Controller
             $perPage = (int) $request->query('per_page', 10);
             $perPage = ($perPage > 0 && $perPage <= 200) ? $perPage : 10;
             $page = max(1, (int) $request->query('page', 1));
-            return response()->json($q->paginate($perPage, ['*'], 'page', $page));
+            return response()->json(
+                $q->paginate($perPage, ['*'], 'page', $page)
+                    ->through(fn ($row) => $this->withOwnership($row))
+            );
         }
 
-        return response()->json($q->get());
+        return response()->json($q->get()->map(fn ($row) => $this->withOwnership($row)));
     }
 
     public function show(Request $request, $id)
     {
         $this->authorizeAction($request, 'can_view');
         $row = $this->resolveRow($request, (int) $id);
-        return response()->json($row);
+        return response()->json($this->withOwnership($row));
+    }
+
+    /**
+     * The row plus who it belongs to. A branch's own group reports that branch,
+     * so the Created By column names the branch instead of showing a dash.
+     */
+    private function withOwnership(HolidayGroup $row): array
+    {
+        $row->loadMissing(self::OWNERSHIP_WITH);
+
+        return $row->toArray() + [
+            'client_name'       => $row->client?->org_name,
+            'branch_name'       => $row->branch?->name,
+            'creator_name'      => $row->creator?->name,
+            'creator_user_type' => $row->creator?->user_type,
+        ];
     }
 
     public function store(Request $request)
@@ -77,7 +104,7 @@ class HolidayGroupController extends Controller
                 'code'       => $this->allocateCode($clientId, $branchId),
             ]));
 
-            return response()->json($row, 201);
+            return response()->json($this->withOwnership($row), 201);
         });
     }
 
@@ -90,7 +117,7 @@ class HolidayGroupController extends Controller
         $data['updated_by'] = $request->user()?->id;
         $row->update($data);
 
-        return response()->json($row->fresh());
+        return response()->json($this->withOwnership($row->fresh()));
     }
 
     public function destroy(Request $request, $id)

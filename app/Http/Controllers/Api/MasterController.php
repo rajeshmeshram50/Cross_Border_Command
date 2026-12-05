@@ -104,7 +104,10 @@ class MasterController extends Controller
     private const SCHEMAS = [
         'company' => ['fields' => [['n' => 'company_name', 't' => 'text', 'r' => true], ['n' => 'short_code', 't' => 'text', 'r' => true], ['n' => 'gstin', 't' => 'text', 'r' => true, 'normalize' => 'upper'], ['n' => 'pan', 't' => 'text', 'r' => true, 'normalize' => 'upper'], ['n' => 'cin', 't' => 'text', 'normalize' => 'upper'], ['n' => 'iec', 't' => 'text'], ['n' => 'email', 't' => 'email'], ['n' => 'mobile', 't' => 'text'], ['n' => 'city', 't' => 'text'], ['n' => 'state', 't' => 'text'], ['n' => 'address', 't' => 'textarea'], ['n' => 'status', 't' => 'select', 'r' => true, 'opts' => ['Active', 'Inactive']]], 'uEach' => ['company_name', 'gstin', 'pan']],
         'bank_accounts' => ['fields' => [['n' => 'bank_name', 't' => 'text', 'r' => true, 'pattern' => "/^[A-Za-z][A-Za-z .,&'()\\-]*$/", 'patternMessage' => 'Bank Name may only contain letters (no numbers or special characters).'], ['n' => 'account_holder', 't' => 'text', 'r' => true, 'pattern' => "/^[A-Za-z][A-Za-z .,&'()\\-]*$/", 'patternMessage' => 'Account Holder may only contain letters.'], ['n' => 'account_number', 't' => 'text', 'r' => true, 'pattern' => '/^[0-9]{9,18}$/', 'patternMessage' => 'Account Number must be 9 to 18 digits.'], ['n' => 'ifsc_code', 't' => 'text', 'r' => true, 'normalize' => 'upper', 'pattern' => '/^[A-Za-z]{4}0[A-Za-z0-9]{6}$/', 'patternMessage' => 'Enter a valid 11-character IFSC code.'], ['n' => 'branch_name', 't' => 'text'], ['n' => 'city', 't' => 'text'], ['n' => 'swift_code', 't' => 'text', 'r' => true], ['n' => 'ad_code', 't' => 'text', 'r' => true, 'pattern' => '/^[0-9]{14}$/', 'patternMessage' => 'AD Code must be exactly 14 digits.'], ['n' => 'is_primary', 't' => 'select', 'opts' => ['No', 'Yes']], ['n' => 'status', 't' => 'select', 'r' => true, 'opts' => ['Active', 'Inactive']]], 'uFields' => ['account_number', 'ifsc_code']],
-        'departments' => ['fields' => [['n' => 'name', 't' => 'text', 'r' => true], ['n' => 'code', 't' => 'text', 'r' => true], ['n' => 'parent_id', 't' => 'select', 'ref' => 'departments'], ['n' => 'head', 't' => 'select'], ['n' => 'email', 't' => 'email'], ['n' => 'status', 't' => 'select', 'r' => true, 'opts' => ['Active', 'Inactive']]], 'uEach' => ['name', 'code'], 'tenantScoped' => true],
+        /* No head / email: the HOD comes from the employee mapped to the
+           department, not a name typed into this master. The columns stay for
+           the rows that already carry them (CredVault still reads `head`). */
+        'departments' => ['fields' => [['n' => 'name', 't' => 'text', 'r' => true], ['n' => 'code', 't' => 'text', 'r' => true], ['n' => 'parent_id', 't' => 'select', 'ref' => 'departments'], ['n' => 'status', 't' => 'select', 'r' => true, 'opts' => ['Active', 'Inactive']]], 'uEach' => ['name', 'code'], 'tenantScoped' => true],
         'roles' => ['fields' => [['n' => 'name', 't' => 'text', 'r' => true], ['n' => 'code', 't' => 'text'], ['n' => 'role_type', 't' => 'select', 'r' => true, 'opts' => ['Primary', 'Ancillary']], ['n' => 'department_id', 't' => 'select', 'ref' => 'departments'], ['n' => 'role_category', 't' => 'select', 'opts' => ['Technical', 'Management', 'Operational', 'Support', 'Sales', 'Compliance', 'Finance', 'HR']], ['n' => 'description', 't' => 'textarea'], ['n' => 'status', 't' => 'select', 'r' => true, 'opts' => ['Active', 'Inactive']]], 'uFields' => ['name', 'role_type', 'department_id'], 'dupContext' => ['code']],
         'designations' => ['fields' => [['n' => 'name', 't' => 'text', 'r' => true], ['n' => 'code', 't' => 'text'], ['n' => 'department_id', 't' => 'select', 'ref' => 'departments'], ['n' => 'level', 't' => 'select', 'r' => true, 'opts' => ['Director / CEO', 'Head of Department (HOD)', 'Team Leader', 'Executive', 'Employee', 'Intern / Trainee']], ['n' => 'reports_to_id', 't' => 'select', 'ref' => 'designations'], ['n' => 'status', 't' => 'select', 'r' => true, 'opts' => ['Active', 'Inactive']]], 'uFields' => ['name']],
         'kpis' => ['fields' => [['n' => 'name', 't' => 'text', 'r' => true], ['n' => 'description', 't' => 'textarea'], ['n' => 'role_id', 't' => 'select', 'r' => true, 'ref' => 'roles'], ['n' => 'target_type', 't' => 'select', 'r' => true, 'opts' => ['Numeric', 'Percentage', 'Currency', 'Boolean', 'Date-based', 'Rating']], ['n' => 'priority', 't' => 'select', 'r' => true, 'opts' => ['Critical', 'High', 'Medium', 'Low']], ['n' => 'status', 't' => 'select', 'r' => true, 'opts' => ['Active', 'Inactive']]], 'uFields' => ['name']],
@@ -357,6 +360,50 @@ class MasterController extends Controller
         return null;
     }
 
+    /** The designation level that makes an employee their department's head. */
+    private const HOD_LEVEL = 'head of department (hod)';
+
+    /**
+     * Fills each department row's `hod` from the employees, not from the master.
+     *
+     * A department row is shared (often global), so it cannot carry a head of
+     * its own — one stored name showed up in every branch, which is the bug QA
+     * reported. The head is strictly per branch: the same department has a
+     * different HOD in each one, so this reads only the branch in view and
+     * never falls back to a client-wide match. No branch in view (a client or
+     * super admin looking across branches) → no single head → dash.
+     */
+    private function attachDepartmentHeads(\Illuminate\Support\Collection $rows, ?int $branchId, ?int $clientId): void
+    {
+        /* The rows reaching here have already been through withOwnership(),
+           so they are plain arrays, not models. */
+        $byDept = collect();
+        $ids = $rows->pluck('id')->filter()->values()->all();
+
+        if ($ids && $branchId) {
+            $q = \App\Models\Employee::query()
+                ->whereIn('department_id', $ids)
+                ->where('branch_id', $branchId)
+                ->whereRaw('LOWER(COALESCE(status, \'active\')) = ?', ['active'])
+                ->whereHas('designation', fn($d) => $d->whereRaw('LOWER(level) = ?', [self::HOD_LEVEL]));
+            if ($clientId) {
+                $q->where('client_id', $clientId);
+            }
+            $byDept = $q->orderBy('id')
+                ->get(['id', 'department_id', 'display_name', 'first_name', 'last_name'])
+                ->groupBy('department_id');
+        }
+
+        $rows->transform(function ($row) use ($byDept) {
+            $emp = optional($byDept->get($row['id'] ?? null))->first();
+            $name = $emp
+                ? trim($emp->display_name ?: trim(($emp->first_name ?? '') . ' ' . ($emp->last_name ?? '')))
+                : '';
+            $row['hod'] = $name !== '' ? $name : null;
+            return $row;
+        });
+    }
+
     private function paginateMaster($q, Request $request, array $cols)
     {
         $requested = (int) $request->query('per_page', 24);
@@ -393,6 +440,12 @@ class MasterController extends Controller
             $countBranch   = (!$clientWide && $countType !== 'super_admin' && $countUser?->branch_id)
                 ? (int) $countUser->branch_id
                 : null;
+            /* The HOD column is the one thing here that is never client-wide:
+               it is read for the branch in view — the user's own branch, else
+               the one the switcher sent. */
+            $hodBranch     = $countUser?->branch_id
+                ? (int) $countUser->branch_id
+                : ($request->integer('branch_id') ?: null);
             $q->withCount(['employees' => fn($e) => $e
                 ->when($countType !== 'super_admin' && $countClientId,
                     fn($w) => $w->where('employees.client_id', $countClientId))
@@ -528,10 +581,24 @@ class MasterController extends Controller
             }
             $page = $this->paginateMaster($q, $request, ['*']);
             $page->getCollection()->transform(fn($r) => $this->withOwnership($r));
+            if ($slug === 'roles') {
+                $page->setCollection($this->attachRoleCodes($page->getCollection()));
+            }
+            if ($slug === 'departments') {
+                $this->attachDepartmentHeads($page->getCollection(), $hodBranch ?? null, $countClientId ?? null);
+            }
             return response()->json($page->toArray() + ['status_counts' => $statusCounts]);
         }
 
-        return response()->json($q->get()->map(fn($r) => $this->withOwnership($r)));
+        $rows = $q->get()->map(fn($r) => $this->withOwnership($r));
+        if ($slug === 'roles') {
+            $rows = $this->attachRoleCodes($rows);
+        }
+        if ($slug === 'departments') {
+            $this->attachDepartmentHeads($rows, $hodBranch ?? null, $countClientId ?? null);
+        }
+
+        return response()->json($rows);
     }
 
     public function show(Request $request, string $slug, $id)
@@ -541,7 +608,11 @@ class MasterController extends Controller
         $q = $modelClass::query()->with(self::OWNERSHIP_WITH);
         $this->applyScope($q, $request->user());
         $row = $q->findOrFail($id);
-        return response()->json($this->withOwnership($row));
+        $data = $this->withOwnership($row);
+        if ($slug === 'roles') {
+            $data = $this->attachRoleCodes(collect([$data]))->first();
+        }
+        return response()->json($data);
     }
 
     public function store(Request $request, string $slug)
@@ -577,7 +648,11 @@ class MasterController extends Controller
         MasterBundleCache::bump();
 
         $row->load(self::OWNERSHIP_WITH);
-        return response()->json($this->withOwnership($row), 201);
+        $body = $this->withOwnership($row);
+        if ($slug === 'roles') {
+            $body = $this->attachRoleCodes(collect([$body]))->first();
+        }
+        return response()->json($body, 201);
     }
 
     public function update(Request $request, string $slug, $id)
@@ -606,7 +681,9 @@ class MasterController extends Controller
             $row->update(['status' => $status]);
             MasterBundleCache::bump();
             $row->load(self::OWNERSHIP_WITH);
-            return response()->json($this->withOwnership($row));
+            $body = $this->withOwnership($row);
+            if ($slug === 'roles') $body = $this->attachRoleCodes(collect([$body]))->first();
+            return response()->json($body);
         }
 
         if ($row instanceof \App\Models\Masters\ServiceCategory && ($used = $row->usageCount()) > 0) {
@@ -633,7 +710,9 @@ class MasterController extends Controller
         MasterBundleCache::bump();
 
         $row->load(self::OWNERSHIP_WITH);
-        return response()->json($this->withOwnership($row));
+        $body = $this->withOwnership($row);
+        if ($slug === 'roles') $body = $this->attachRoleCodes(collect([$body]))->first();
+        return response()->json($body);
     }
 
     /**
@@ -668,6 +747,7 @@ class MasterController extends Controller
     private const AUTO_CODES = [
         'departments'      => ['col' => 'code', 'prefix' => 'DEPT-', 'pad' => 3],
         'expense_category' => ['col' => 'code', 'prefix' => 'EXC-',  'pad' => 2],
+        'roles'            => ['col' => 'code', 'prefix' => 'ROL-',  'pad' => 2],
     ];
 
     public function nextCode(Request $request, string $slug)
@@ -681,6 +761,18 @@ class MasterController extends Controller
         $col    = $cfg['col'];
         $prefix = $cfg['prefix'];
         $pad    = $cfg['pad'];
+
+        /* Roles are numbered per branch, so the preview has to count the same
+           rows the model will: the read scope also returns the client's and
+           the platform's rows, which would preview a number that is never
+           allocated. */
+        if ($slug === 'roles') {
+            [$clientId, $branchId] = $this->resolveOwnership($request, $request->user());
+            return response()->json([
+                'code'   => \App\Models\Masters\Roles::nextDisplayCodeFor($clientId, $branchId),
+                'prefix' => $prefix,
+            ]);
+        }
 
         $modelClass = $this->resolveModel($slug);
 
@@ -1073,6 +1165,47 @@ class MasterController extends Controller
         return MasterVisibility::hierarchicalDenial($user, $row, $action);
     }
 
+    /**
+     * Role codes shown as each branch's own 1, 2, 3 …, worked out on read.
+     *
+     * Nothing is renumbered in the table: the position comes from the row's
+     * place among its branch's roles by id, so it is the same on every page and
+     * under any sort — which a number counted off the rows of one page would
+     * not be, since the list is paginated server-side.
+     *
+     * @param  \Illuminate\Support\Collection  $rows  rows as withOwnership() left them
+     */
+    private function attachRoleCodes($rows)
+    {
+        $ids = $rows->pluck('id')->filter()->map(fn ($id) => (int) $id)->values();
+        if ($ids->isEmpty()) return $rows;
+
+        /* The position is counted by the database and only the page's rows come
+           back, so a branch with 10,000 roles costs the same here as one with
+           ten. Counting it in PHP meant loading every id of the branch on every
+           page. master_roles has no deleted_at, so no row has to be excluded. */
+        $table = (new \App\Models\Masters\Roles)->getTable();
+        $slots = implode(',', array_fill(0, $ids->count(), '?'));
+        $ranked = DB::select(
+            "select id, rn from ("
+            . "select id, row_number() over (partition by client_id, branch_id order by id) as rn"
+            . " from {$table}"
+            . ") ranked where id in ({$slots})",
+            $ids->all()
+        );
+
+        $ordinalById = [];
+        foreach ($ranked as $r) {
+            $ordinalById[(int) $r->id] = (int) $r->rn;
+        }
+
+        return $rows->map(function ($r) use ($ordinalById) {
+            $n = $ordinalById[$r['id'] ?? null] ?? null;
+            if ($n !== null) $r['code'] = 'ROL-' . str_pad((string) $n, 2, '0', STR_PAD_LEFT);
+            return $r;
+        });
+    }
+
     private function withOwnership($row): array
     {
         $arr = $row->toArray();
@@ -1270,14 +1403,28 @@ class MasterController extends Controller
         } else {
             [$tenantClientId, $tenantBranchId] = $this->resolveOwnership($request, $request->user());
         }
+        /* A tenant's row also clashes with a GLOBAL one of the same name. The
+           check used to look only inside the tenant, so a client could add
+           "Laptop" next to the global "Laptop" — the duplicate QA reported.
+           Tenants read global rows (MasterVisibility), so repeating one is a
+           duplicate from the user's point of view. A super admin writing a
+           global row keeps the plain global check. */
         $applyTenantScope = function ($rule) use ($tenantClientId, $tenantBranchId) {
             return $rule->where(function ($q) use ($tenantClientId, $tenantBranchId) {
-                $tenantClientId === null
-                    ? $q->whereNull('client_id')
-                    : $q->where('client_id', $tenantClientId);
-                $tenantBranchId === null
-                    ? $q->whereNull('branch_id')
-                    : $q->where('branch_id', $tenantBranchId);
+                if ($tenantClientId === null) {
+                    $q->whereNull('client_id');
+                    $tenantBranchId === null
+                        ? $q->whereNull('branch_id')
+                        : $q->where('branch_id', $tenantBranchId);
+                    return;
+                }
+
+                $q->where(function ($own) use ($tenantClientId, $tenantBranchId) {
+                    $own->where('client_id', $tenantClientId);
+                    $tenantBranchId === null
+                        ? $own->whereNull('branch_id')
+                        : $own->where('branch_id', $tenantBranchId);
+                })->orWhereNull('client_id');
             });
         };
 

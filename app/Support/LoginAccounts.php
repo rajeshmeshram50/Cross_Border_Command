@@ -36,6 +36,9 @@ final class LoginAccounts
         return $users->values();
     }
 
+    /** An organisation or branch created inside this many days is flagged "new". */
+    public const NEW_FOR_DAYS = 30;
+
     /** One entry per account, for the "choose where to sign in" picker. */
     public static function choices(Collection $users): array
     {
@@ -48,7 +51,11 @@ final class LoginAccounts
                 // though they sit on the Head Office branch — show them as such.
                 $orgLevel = EmailGuard::userBucketBranch($u->user_type, $u->branch_id) === null;
                 $branch = (!$orgLevel && $u->branch_id) ? ($u->branch?->name ?: 'Branch') : null;
+                // Badge on the picker: somewhere the person was only just added,
+                // which is usually the account they are reaching for.
+                $born = $branch ? $u->branch?->created_at : $u->effectiveClient()?->created_at;
                 return [
+                    'is_new'      => $born ? $born->gt(now()->subDays(self::NEW_FOR_DAYS)) : false,
                     'client_id'   => $u->client_id,
                     'branch_id'   => $u->branch_id,
                     'org_name'    => $org,

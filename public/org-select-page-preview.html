@@ -1,0 +1,920 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Kryptone Organization Selection — full page</title>
+<style>
+* { box-sizing: border-box; }
+
+body {
+    margin: 0;
+    font-family: "Inter", "Segoe UI", Arial, sans-serif;
+    background: #080e1c;
+}
+
+/* Backdrop — this page's own photo, framed for a centred card: the login
+   screen's picture is cropped for its left-hand text column and does not suit
+   a page with nothing but the card on it. */
+.kryptone-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    overflow: hidden;
+    background: linear-gradient(180deg, #08142b 0%, #0b1a35 45%, #1a1424 78%, #0c0a14 100%);
+}
+
+/* The photo is blurred on its own layer, not with backdrop-filter: there is
+   no live page behind this one to blur. The 3% overscan keeps the blur from
+   fraying at the window edges. */
+.kryptone-backdrop::before {
+    content: "";
+    position: absolute;
+    inset: -3%;
+    background: url('/images/kryptone/org-select-room.jpg') center / cover no-repeat;
+    filter: blur(7px);
+}
+
+/* Full-page overlay */
+
+.kryptone-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 9999;
+
+    width: 100%;
+    height: 100dvh;
+
+    display: flex;
+    align-items: center;
+    justify-content: center;
+
+    padding: 20px;
+
+    /* Its own page, so the photo stays sharp and bright behind the card —
+       the blur existed to push the login form back, and there is none here. */
+    background: rgba(4, 9, 20, 0.18);
+}
+
+.kryptone-overlay.hidden {
+    display: none;
+}
+
+/* Main popup */
+
+.kryptone-popup {
+    position: relative;
+
+    width: 750px;
+    max-width: 100%;
+    max-height: calc(100dvh - 40px);
+
+    padding: 20px 19px 25px;
+
+    overflow-y: auto;
+
+    color: #f4f6ff;
+
+    /* 2px so the gradient reads as a drawn line, not a hairline. */
+    border: 2px solid transparent;
+    border-radius: 25px;
+
+    background:
+        linear-gradient(145deg, #111b32 0%, #0b1324 55%, #101329 100%) padding-box,
+        linear-gradient(135deg, #3ad9ff 0%, #2f8bff 36%, #5460e8 64%, #a95ff3 100%) border-box;
+
+    /* The rim is the gradient BORDER; the glow only backs it, so it stays a
+       drawn line instead of a cloud. Wide, low-alpha layers washed it out. */
+    box-shadow:
+        inset 0 0 22px rgba(86, 113, 230, .07),
+        0 18px 50px rgba(0, 0, 0, .55),
+        0 0 14px rgba(0, 170, 255, .45),
+        0 0 34px rgba(90, 80, 255, .30);
+
+    animation: popupEnter .25s ease-out;
+}
+
+/* Kryptone logo */
+
+.kryptone-header {
+    height: 63px;
+
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+
+    gap: 9px;
+}
+
+.kryptone-logo {
+    width: 42px;
+    height: 42px;
+    object-fit: contain;
+}
+
+.kryptone-brand {
+    font-size: 28px;
+    font-weight: 700;
+    letter-spacing: .4px;
+    line-height: 42px;
+}
+
+/* Main inner container */
+
+.kryptone-content {
+    display: grid;
+    grid-template-columns: 212px minmax(0, 1fr);
+
+    min-height: 378px;
+
+    padding: 19px 15px 19px 19px;
+
+    border: 1px solid rgba(111, 132, 185, .12);
+    border-radius: 18px;
+
+    background: linear-gradient(110deg, #142345 0%, #0d172b 34%, #0d1423 100%);
+
+    box-shadow: inset 0 0 20px rgba(38, 62, 120, .05);
+}
+
+/* Left information section */
+
+.kryptone-info {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+
+    padding: 14px 20px 4px 5px;
+
+    border-right: 1px solid rgba(121, 143, 190, .12);
+}
+
+.building-image {
+    display: block;
+
+    width: 165px;
+    height: 155px;
+
+    margin: 0 auto 20px;
+
+    object-fit: contain;
+
+    filter: drop-shadow(0 0 17px rgba(49, 94, 255, .35));
+}
+
+.kryptone-info h2 {
+    margin: 0 0 8px;
+
+    font-size: 20px;
+    font-weight: 600;
+    line-height: 1.3;
+
+    color: #f4f6ff;
+}
+
+.kryptone-info p {
+    margin: 0;
+
+    font-size: 12px;
+    line-height: 1.45;
+
+    color: #bfc9dd;
+}
+
+.indicator-lines {
+    display: flex;
+    gap: 7px;
+
+    margin-top: 21px;
+}
+
+.indicator-lines span {
+    width: 25px;
+    height: 3px;
+
+    background: #3c4a6a;
+    border-radius: 5px;
+}
+
+.indicator-lines span:first-child {
+    width: 34px;
+
+    background: linear-gradient(90deg, #08aaff, #6656ff);
+}
+
+/* Right selection section */
+
+.kryptone-selection {
+    min-width: 0;
+    padding-left: 24px;
+}
+
+.selection-heading {
+    display: flex;
+    align-items: flex-start;
+
+    gap: 15px;
+
+    margin-bottom: 19px;
+}
+
+.heading-icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+
+    width: 45px;
+    height: 45px;
+
+    flex-shrink: 0;
+
+    border-radius: 50%;
+
+    background: linear-gradient(145deg, #344568, #25324e);
+
+    color: #cbd8f7;
+}
+
+.heading-icon svg {
+    width: 26px;
+    height: 26px;
+}
+
+.heading-text {
+    min-width: 0;
+}
+
+.heading-text h2 {
+    margin: 2px 0 5px;
+
+    font-size: 18px;
+    font-weight: 600;
+    line-height: 1.4;
+
+    color: #f5f7ff;
+}
+
+.heading-text p {
+    margin: 0;
+
+    font-size: 12px;
+    line-height: 1.5;
+
+    color: #c0c9dc;
+}
+
+/* Scrollable organization list */
+
+.organization-list {
+    display: flex;
+    flex-direction: column;
+
+    gap: 11px;
+
+    max-height: 255px;
+    overflow-y: auto;
+
+    padding: 2px;
+
+    scrollbar-width: thin;
+    scrollbar-color: #3b5077 transparent;
+}
+
+/* With a fourth account the list scrolls, and 255px cuts that card in half —
+   a stray band under the last row. Fade the cut edge so it reads as "more
+   below". Only when a fourth row exists, or a short list would dim for nothing. */
+.organization-list:has(> :nth-child(4)) {
+    -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent);
+            mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent);
+}
+
+/* Organization card */
+
+.organization-card {
+    display: flex;
+    align-items: center;
+
+    gap: 15px;
+
+    min-height: 71px;
+    flex-shrink: 0;
+
+    padding: 12px 18px;
+
+    border: 1px solid #354055;
+    border-radius: 11px;
+
+    background: linear-gradient(110deg, #151e30, #141b2b);
+
+    cursor: pointer;
+
+    transition: background .2s ease, border-color .2s ease, box-shadow .2s ease;
+}
+
+.organization-card:hover {
+    border-color: #577db5;
+    background: #1a2944;
+}
+
+/* Selected organization */
+
+.organization-card:has(input:checked) {
+    border-color: #159eff;
+
+    background: linear-gradient(110deg, #172d51, #14223b);
+
+    box-shadow:
+        0 0 0 1px rgba(21, 158, 255, .55),
+        inset 0 0 12px rgba(21, 158, 255, .07);
+}
+
+.organization-card:has(input:focus-visible) {
+    outline: 2px solid #8acbff;
+    outline-offset: 2px;
+}
+
+/* Radio button */
+
+.organization-radio {
+    appearance: none;
+    -webkit-appearance: none;
+
+    width: 19px;
+    height: 19px;
+
+    margin: 0;
+
+    flex-shrink: 0;
+
+    display: grid;
+    place-content: center;
+
+    border: 2px solid #8796b0;
+    border-radius: 50%;
+
+    background: transparent;
+    cursor: pointer;
+}
+
+.organization-radio::before {
+    content: "";
+
+    width: 9px;
+    height: 9px;
+
+    border-radius: 50%;
+    background: #ffffff;
+
+    transform: scale(0);
+
+    transition: transform .15s ease;
+}
+
+.organization-radio:checked {
+    border-color: #70c8ff;
+    background: #0879ff;
+
+    box-shadow: 0 0 8px rgba(0, 140, 255, .55);
+}
+
+.organization-radio:checked::before {
+    transform: scale(1);
+}
+
+/* Organization icon */
+
+.organization-icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+
+    width: 42px;
+    height: 42px;
+
+    flex-shrink: 0;
+
+    border-radius: 8px;
+
+    background: linear-gradient(145deg, #344466, #283650);
+
+    color: #bdcbee;
+}
+
+.organization-icon svg {
+    width: 25px;
+    height: 25px;
+}
+
+.organization-card:has(input:checked) .organization-icon {
+    background: linear-gradient(145deg, #344e8c, #303d70);
+
+    color: #d8e4ff;
+}
+
+/* Organization text */
+
+.organization-details {
+    flex: 1;
+    min-width: 0;
+}
+
+.organization-name-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+
+    gap: 10px;
+}
+
+.organization-name {
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1.4;
+
+    color: #f4f6ff;
+
+    overflow-wrap: anywhere;
+}
+
+.branch-name {
+    display: block;
+
+    margin-top: 4px;
+
+    font-size: 12px;
+    font-weight: 400;
+    line-height: 1.5;
+
+    color: #bdc8de;
+
+    overflow-wrap: anywhere;
+}
+
+.new-badge {
+    padding: 2px 9px;
+
+    border-radius: 20px;
+
+    background: linear-gradient(90deg, #159eff, #0875eb);
+
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 1.3;
+
+    color: #ffffff;
+}
+
+/* Footer */
+
+.kryptone-footer {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+
+    gap: 15px;
+
+    padding: 18px 3px 0;
+}
+
+.kryptone-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+
+    gap: 9px;
+
+    height: 43px;
+
+    border-radius: 11px;
+
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: 600;
+
+    color: #ffffff;
+
+    cursor: pointer;
+
+    transition: all .2s ease;
+}
+
+.cancel-btn {
+    width: 170px;
+
+    border: 1px solid #46536f;
+
+    background: linear-gradient(145deg, #252f46, #1b253a);
+}
+
+.cancel-btn:hover {
+    background: #303d58;
+}
+
+.continue-btn {
+    width: 205px;
+
+    border: 1px solid #229fff;
+
+    background: linear-gradient(110deg, #00a9f4, #0765fb 60%, #0756ed);
+
+    box-shadow:
+        inset 0 1px 2px rgba(255,255,255,.12),
+        0 3px 14px rgba(0,100,255,.2);
+}
+
+.continue-btn:hover {
+    filter: brightness(1.12);
+}
+
+.continue-btn svg {
+    width: 19px;
+    height: 19px;
+}
+
+.kryptone-btn:focus-visible {
+    outline: 2px solid #8acbff;
+    outline-offset: 3px;
+}
+
+.kryptone-btn:disabled {
+    opacity: .45;
+    cursor: not-allowed;
+}
+
+/* Animation */
+
+@keyframes popupEnter {
+    from { opacity: 0; transform: scale(.97) translateY(8px); }
+    to   { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+/* Mobile responsive */
+
+@media (max-width: 650px) {
+
+    .kryptone-overlay { padding: 14px; }
+
+    .kryptone-popup {
+        padding: 16px;
+        border-radius: 20px;
+        max-height: calc(100dvh - 28px);
+    }
+
+    .kryptone-header { height: 57px; }
+
+    .kryptone-brand { font-size: 24px; }
+
+    .kryptone-content {
+        grid-template-columns: 1fr;
+        min-height: auto;
+        padding: 14px;
+    }
+
+    .kryptone-info { display: none; }
+
+    .kryptone-selection { padding-left: 0; }
+
+    .heading-text h2 { font-size: 16px; }
+
+    .heading-icon { width: 36px; height: 36px; }
+
+    .organization-card { gap: 10px; padding: 12px; }
+
+    .organization-icon { width: 35px; height: 35px; }
+
+    .organization-name { font-size: 13px; }
+
+    .branch-name { font-size: 11px; }
+
+    .kryptone-footer { gap: 10px; }
+
+    .kryptone-btn { flex: 1; width: auto; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .kryptone-popup { animation: none; }
+    .kryptone-popup * { transition: none; }
+}
+</style>
+</head>
+
+<body>
+
+<!-- Reusable SVG icon -->
+
+<svg xmlns="http://www.w3.org/2000/svg"
+     style="position:absolute;width:0;height:0;overflow:hidden"
+     aria-hidden="true">
+
+    <symbol id="building-icon" viewBox="0 0 24 24">
+        <g fill="none" stroke="currentColor" stroke-width="1.5"
+           stroke-linecap="round" stroke-linejoin="round">
+            <path d="M2 22h20"/>
+            <path d="M4 22V10h5v12"/>
+            <path d="M9 22V3h10v19"/>
+            <path d="M19 22V12h3v10"/>
+            <path d="M12 6h1M15 6h1"/>
+            <path d="M12 9h1M15 9h1"/>
+            <path d="M12 12h1M15 12h1"/>
+            <path d="M12 15h1M15 15h1"/>
+            <path d="M12 18h1M15 18h1"/>
+            <path d="M6 13h1M6 16h1M6 19h1"/>
+        </g>
+    </symbol>
+
+</svg>
+
+
+<!-- Its own page: the sign-in background photo only, no login form behind. -->
+
+<div class="kryptone-backdrop"></div>
+
+
+<div class="kryptone-overlay" id="organizationModal">
+
+    <section class="kryptone-popup"
+             role="dialog"
+             aria-modal="true"
+             aria-labelledby="organizationTitle">
+
+        <!-- Logo -->
+
+        <header class="kryptone-header">
+
+            <svg class="kryptone-logo" viewBox="0 0 48 48" aria-hidden="true">
+                <defs>
+                    <linearGradient id="brandGradient" x1="0%" y1="0%" x2="100%" y2="100%">
+                        <stop offset="0%" stop-color="#42ddff"/>
+                        <stop offset="50%" stop-color="#238bff"/>
+                        <stop offset="100%" stop-color="#793ef0"/>
+                    </linearGradient>
+                </defs>
+                <path d="M5 10 Q5 4 11 4
+                         H18 V21 L33 5
+                         Q35 3 39 4 H46
+                         L27 25 L46 44
+                         H34 L18 29 V39
+                         Q18 44 12 44
+                         H11 Q5 44 5 38 Z"
+                      fill="url(#brandGradient)"/>
+            </svg>
+
+            <span class="kryptone-brand">KRYPTONE</span>
+
+        </header>
+
+
+        <div class="kryptone-content">
+
+            <!-- Left information panel -->
+
+            <aside class="kryptone-info">
+
+                <svg class="building-image" viewBox="0 0 200 185" aria-hidden="true">
+
+                    <defs>
+                        <linearGradient id="front" x1="0" y1="0" x2="1" y2="1">
+                            <stop stop-color="#269bff"/>
+                            <stop offset="1" stop-color="#4149d8"/>
+                        </linearGradient>
+                        <linearGradient id="side" x1="0" y1="0" x2="1" y2="1">
+                            <stop stop-color="#5b50eb"/>
+                            <stop offset="1" stop-color="#252c87"/>
+                        </linearGradient>
+                        <linearGradient id="roof" x1="0" y1="0" x2="1" y2="1">
+                            <stop stop-color="#72edff"/>
+                            <stop offset="1" stop-color="#3c73ff"/>
+                        </linearGradient>
+                        <radialGradient id="glow">
+                            <stop stop-color="#436dff" stop-opacity=".6"/>
+                            <stop offset="1" stop-color="#436dff" stop-opacity="0"/>
+                        </radialGradient>
+                    </defs>
+
+                    <ellipse cx="100" cy="100" rx="95" ry="80" fill="url(#glow)"/>
+                    <ellipse cx="100" cy="161" rx="90" ry="22" fill="#303b99" stroke="#677dff"/>
+
+                    <path d="M65 30 L100 12 L136 30 L100 48Z" fill="url(#roof)" stroke="#8eeaff" stroke-width="1.5"/>
+                    <path d="M65 30 L100 48 L100 158 L65 140Z" fill="url(#front)"/>
+                    <path d="M100 48 L136 30 L136 140 L100 158Z" fill="url(#side)"/>
+
+                    <g fill="#8beaff">
+                        <path d="M73 48l8 4v10l-8-4z"/>
+                        <path d="M87 55l8 4v10l-8-4z"/>
+                        <path d="M73 67l8 4v10l-8-4z"/>
+                        <path d="M87 74l8 4v10l-8-4z"/>
+                        <path d="M73 86l8 4v10l-8-4z"/>
+                        <path d="M87 93l8 4v10l-8-4z"/>
+                        <path d="M73 105l8 4v10l-8-4z"/>
+                        <path d="M87 112l8 4v10l-8-4z"/>
+                        <path d="M73 124l8 4v10l-8-4z"/>
+                        <path d="M87 131l8 4v10l-8-4z"/>
+                    </g>
+
+                    <path d="M110 62v20l5-2v-8l8 5 5-3 -9-7 9-12-6 3-7 10v-8z" fill="#d7e9ff"/>
+
+                    <path d="M34 87L57 75L80 87L57 99Z" fill="#8eb4ff"/>
+                    <path d="M34 87L57 99V166L34 154Z" fill="#248ef2"/>
+                    <path d="M57 99L80 87V154L57 166Z" fill="#3b51d0"/>
+
+                    <g fill="#8deaff">
+                        <path d="M40 103l7 4v9l-7-4z"/>
+                        <path d="M40 119l7 4v9l-7-4z"/>
+                        <path d="M40 135l7 4v9l-7-4z"/>
+                        <path d="M64 108l8-4v9l-8 4z"/>
+                        <path d="M64 124l8-4v9l-8 4z"/>
+                        <path d="M64 140l8-4v9l-8 4z"/>
+                    </g>
+
+                    <path d="M130 80L150 70L170 80L150 90Z" fill="#809cff"/>
+                    <path d="M130 80L150 90V155L130 145Z" fill="#416cf3"/>
+                    <path d="M150 90L170 80V145L150 155Z" fill="#3939aa"/>
+
+                    <g fill="#9cddff">
+                        <path d="M135 96l8 4v9l-8-4z"/>
+                        <path d="M135 112l8 4v9l-8-4z"/>
+                        <path d="M135 128l8 4v9l-8-4z"/>
+                        <path d="M156 99l8-4v9l-8 4z"/>
+                        <path d="M156 115l8-4v9l-8 4z"/>
+                        <path d="M156 131l8-4v9l-8 4z"/>
+                    </g>
+
+                    <path d="M109 133l17-8v21l-17 9z" fill="#182257" stroke="#91b4ff"/>
+
+                    <rect x="20" y="139" width="4" height="18" fill="#4a7182"/>
+                    <ellipse cx="22" cy="133" rx="10" ry="15" fill="#388e99"/>
+                    <ellipse cx="20" cy="128" rx="6" ry="9" fill="#58b8b5"/>
+
+                    <rect x="179" y="139" width="4" height="18" fill="#4a7182"/>
+                    <ellipse cx="181" cy="133" rx="10" ry="15" fill="#388e99"/>
+                    <ellipse cx="179" cy="128" rx="6" ry="9" fill="#58b8b5"/>
+
+                </svg>
+
+                <h2>
+                    Select Organization<br>
+                    &amp; Branch
+                </h2>
+
+                <p>
+                    This email is registered with more
+                    than one organization or branch.
+                    Choose which one to sign in to.
+                </p>
+
+                <div class="indicator-lines">
+                    <span></span>
+                    <span></span>
+                </div>
+
+            </aside>
+
+
+            <!-- Right selection panel -->
+
+            <div class="kryptone-selection">
+
+                <div class="selection-heading">
+
+                    <div class="heading-icon">
+                        <svg aria-hidden="true"><use href="#building-icon"/></svg>
+                    </div>
+
+                    <div class="heading-text">
+                        <h2 id="organizationTitle">Choose your organization / branch</h2>
+                        <p>
+                            This email is registered with more
+                            than one organization or branch.
+                            Choose which one to sign in to.
+                        </p>
+                    </div>
+
+                </div>
+
+
+                <div class="organization-list" role="radiogroup" aria-labelledby="organizationTitle">
+
+                    <!-- Organization 1 -->
+
+                    <label class="organization-card">
+
+                        <input type="radio" name="organization" class="organization-radio"
+                               value="1" data-organization-id="32" data-branch-id="21" checked>
+
+                        <div class="organization-icon">
+                            <svg aria-hidden="true"><use href="#building-icon"/></svg>
+                        </div>
+
+                        <div class="organization-details">
+                            <div class="organization-name-row">
+                                <span class="organization-name">NovaTech Solutions</span>
+                                <span class="new-badge">NEW</span>
+                            </div>
+                            <span class="branch-name">Branch: Kolhapur Head Office</span>
+                        </div>
+
+                    </label>
+
+
+                    <!-- Organization 2 -->
+
+                    <label class="organization-card">
+
+                        <input type="radio" name="organization" class="organization-radio"
+                               value="2" data-organization-id="33" data-branch-id="22">
+
+                        <div class="organization-icon">
+                            <svg aria-hidden="true"><use href="#building-icon"/></svg>
+                        </div>
+
+                        <div class="organization-details">
+                            <div class="organization-name-row">
+                                <span class="organization-name">Nexus Enterprises</span>
+                                <span class="new-badge">NEW</span>
+                            </div>
+                            <span class="branch-name">Branch: Pune Manufacturing Branch</span>
+                        </div>
+
+                    </label>
+
+
+                    <!-- Organization 3 -->
+
+                    <label class="organization-card">
+
+                        <input type="radio" name="organization" class="organization-radio"
+                               value="3" data-organization-id="1" data-branch-id="2">
+
+                        <div class="organization-icon">
+                            <svg aria-hidden="true"><use href="#building-icon"/></svg>
+                        </div>
+
+                        <div class="organization-details">
+                            <span class="organization-name">Inorbvict Agrotech aasa</span>
+                            <span class="branch-name">Branch: Inorbvict HealthCare Private Limited</span>
+                        </div>
+
+                    </label>
+
+
+                    <!-- Organization 4 — organisation-level account, no branch line -->
+
+                    <label class="organization-card">
+
+                        <input type="radio" name="organization" class="organization-radio"
+                               value="4" data-organization-id="34" data-branch-id="23">
+
+                        <div class="organization-icon">
+                            <svg aria-hidden="true"><use href="#building-icon"/></svg>
+                        </div>
+
+                        <div class="organization-details">
+                            <span class="organization-name">Orbit Exports LLP</span>
+                            <span class="branch-name">Organization account</span>
+                        </div>
+
+                    </label>
+
+                </div>
+
+            </div>
+
+        </div>
+
+
+        <!-- Footer buttons -->
+
+        <footer class="kryptone-footer">
+
+            <button type="button" id="cancelOrganization" class="kryptone-btn cancel-btn">
+                Cancel
+            </button>
+
+            <button type="button" id="continueOrganization" class="kryptone-btn continue-btn">
+                Continue
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                     stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M4 12h15"/>
+                    <path d="m13 6 6 6-6 6"/>
+                </svg>
+            </button>
+
+        </footer>
+
+    </section>
+
+</div>
+
+<script>
+/* Preview only — reports the picked account instead of signing in. */
+document.getElementById('continueOrganization').addEventListener('click', function () {
+    var picked = document.querySelector('.organization-radio:checked');
+    alert('Continue → client_id ' + picked.dataset.organizationId + ', branch_id ' + picked.dataset.branchId);
+});
+document.getElementById('cancelOrganization').addEventListener('click', function () {
+    document.getElementById('organizationModal').classList.add('hidden');
+});
+</script>
+
+</body>
+</html>
