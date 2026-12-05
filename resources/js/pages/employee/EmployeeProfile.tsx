@@ -2963,16 +2963,23 @@ export default function EmployeeProfile({ employeeId, employee, onBack }: Props)
     }
   };
 
-  // Snap back to the All view when the user is sitting on the Drafts pill
-  // but their saved draft for the active module just got submitted /
-  // discarded — otherwise they'd be stuck on a "No saved drafts" empty
-  // state with no obvious way out.
+  /* Snap back to All when the draft the user was looking at disappears —
+     submitted or discarded — so they aren't stranded on an empty list.
+     It must be the DISAPPEARANCE that triggers it, not emptiness: Drafts is a
+     permanent pill (CBC #68) that opens on its own "no drafts yet" state, and
+     a plain `if (!hasDraft)` fired the moment anyone with no drafts clicked it,
+     which read as the tab refusing to select at all. (#269)
+     The module is part of the memory, so switching module while on Drafts
+     doesn't count as a draft vanishing. */
+  const draftWatch = useRef<{ module: string; had: boolean }>({ module: expenseModuleTab, had: false });
   useEffect(() => {
-    if (expenseFilter !== 'draft') return;
     const hasDraft = expenseModuleTab === 'advance'
       ? advanceDrafts.length > 0
       : expenseDrafts.length > 0;
-    if (!hasDraft) setExpenseFilter('all');
+    const prev = draftWatch.current;
+    draftWatch.current = { module: expenseModuleTab, had: hasDraft };
+    if (expenseFilter !== 'draft') return;
+    if (prev.module === expenseModuleTab && prev.had && !hasDraft) setExpenseFilter('all');
   }, [expenseFilter, expenseModuleTab, expenseDrafts, advanceDrafts]);
 
 
@@ -3820,8 +3827,18 @@ export default function EmployeeProfile({ employeeId, employee, onBack }: Props)
                       value={claimDate}
                       onChange={(v) => { setClaimDate(v); clearClaimErr('date'); }}
                       invalid={!!claimErrors.date}
-                      // No future dates; only the last 30 days are claimable.
-                      minDate={new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10)}
+                      /* No future dates; only the last 30 days are claimable —
+                         and never before the employee joined, since there is no
+                         employment to claim against. The joining date wins when
+                         it falls inside the 30-day window. Submit already
+                         rejected those dates (QA #136); the calendar offered
+                         them anyway, so the rule was only discoverable by
+                         failing. (#270) */
+                      minDate={(() => {
+                        const windowStart = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10);
+                        const doj = empDetail?.date_of_joining ? String(empDetail.date_of_joining).slice(0, 10) : '';
+                        return doj && doj > windowStart ? doj : windowStart;
+                      })()}
                       maxDate={new Date().toISOString().slice(0, 10)}
                     />
                     {claimErrors.date && <div className="ep-claim-err"><i className="ri-error-warning-line" />{claimErrors.date}</div>}

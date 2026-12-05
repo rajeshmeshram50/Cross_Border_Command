@@ -348,38 +348,6 @@ export default function ExpenseTab() {
                         })}
                       </div>
                     </div>
-                    <div className="ms-auto d-flex align-items-center gap-2 flex-shrink-0">
-                        {/* Raise New Claim — inline styles can't carry :hover, so
-                            we drive the brightening + lift via mouse handlers.
-                            Hidden until the employee's own onboarding is complete
-                            (CBC #85); the server rejects the POST either way. */}
-                        {canRaiseHrRequest && (
-                        <button
-                          type="button"
-                          className="btn btn-sm fw-semibold d-inline-flex align-items-center gap-1 flex-shrink-0 ext-new-claim"
-                          onMouseEnter={e => {
-                            const t = e.currentTarget;
-                            t.style.transform = 'translateY(-1px)';
-                            t.style.boxShadow = '0 6px 16px rgba(99,102,241,0.42)';
-                            t.style.filter = 'brightness(1.06)';
-                          }}
-                          onMouseLeave={e => {
-                            const t = e.currentTarget;
-                            t.style.transform = 'translateY(0)';
-                            t.style.boxShadow = '0 4px 12px rgba(99,102,241,0.3)';
-                            t.style.filter = 'none';
-                          }}
-                          onClick={() => {
-                            // Open the unified modal in the right mode based on
-                            // which list is currently visible.
-                            setClaimMode(expenseModuleTab === 'advance' ? 'advance' : 'expense');
-                            setClaimOpen(true);
-                          }}
-                        >
-                          <i className="ri-add-line" /> {expenseModuleTab === 'advance' ? 'New Advance Request' : 'Raise New Claim'}
-                        </button>
-                        )}
-                    </div>
                   </div>
                   <div className="d-flex gap-2 flex-wrap align-items-center ext-toolbar-row ext-toolbar-row--status mb-3">
                     {/* Status tabs — the shared .dt-tabrail / .dt-tabs / .dt-tab
@@ -466,6 +434,34 @@ export default function ExpenseTab() {
                             </DropdownItem>
                           </DropdownMenu>
                         </Dropdown>
+                        {/* Same place as on the Claims tab: Search, Export, then
+                            the primary button. It used to sit on the row above,
+                            beside the Used-For pills, so the three controls moved
+                            when you switched module. (#267 / #268) */}
+                        {canRaiseHrRequest && (
+                        <button
+                          type="button"
+                          className="btn btn-sm fw-semibold d-inline-flex align-items-center gap-1 flex-shrink-0 ext-new-claim"
+                          onMouseEnter={e => {
+                            const t = e.currentTarget;
+                            t.style.transform = 'translateY(-1px)';
+                            t.style.boxShadow = '0 6px 16px rgba(99,102,241,0.42)';
+                            t.style.filter = 'brightness(1.06)';
+                          }}
+                          onMouseLeave={e => {
+                            const t = e.currentTarget;
+                            t.style.transform = 'translateY(0)';
+                            t.style.boxShadow = '0 4px 12px rgba(99,102,241,0.3)';
+                            t.style.filter = 'none';
+                          }}
+                          onClick={() => {
+                            setClaimMode(expenseModuleTab === 'advance' ? 'advance' : 'expense');
+                            setClaimOpen(true);
+                          }}
+                        >
+                          <i className="ri-add-line" /> {expenseModuleTab === 'advance' ? 'New Advance Request' : 'Raise New Claim'}
+                        </button>
+                        )}
                     </div>
                   </div>
                 </>

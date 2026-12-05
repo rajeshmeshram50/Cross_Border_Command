@@ -2509,6 +2509,17 @@
   display: block;
   margin-bottom: 8px;
 }
+/* Matches the claims table's empty panel — header + body + footer — so the
+   Drafts tab keeps the page's height instead of collapsing to a short box. */
+.dlv-empty {
+  min-height: 248px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 34px 16px;
+  text-align: center;
+}
 .dlv-flex-280 { flex: 1 1 280px; }
 .dlv-icon-advance {
   width: 36px;
@@ -3723,9 +3734,10 @@
 }
 @media (max-width: 575.98px) { .ext-search { flex: 1 1 100%; width: 100%; } }
 .ext-search-input {
-  /* 37px: the .dt-tab pill's height, as in every DataTable toolbar. This
-     toolbar is hand-built, so it did not follow when that one changed. */
-  font-size: 13px; height: 37px; border-radius: 10px;
+  /* 48px — the search is the rail's counterpart on this row, exactly as in
+     every DataTable toolbar (.dt-search, DataTable.css). This toolbar is
+     hand-built, so it kept the 37px the shared one left behind. (#267/#268) */
+  font-size: 13px; height: 48px; border-radius: 10px;
   border: 1.5px solid var(--vz-border-color);
   padding-left: 34px;
   /* Room for the ×, held open permanently so the text never reflows when it
@@ -3751,7 +3763,9 @@
   border-radius: 10px;
   font-size: 12.5px;
   font-weight: 700;
-  height: 37px;
+  /* 40px, like every button beside a 48px search in the shared toolbar. */
+  height: 40px;
+  align-self: center;
   padding: 0 14px;
 }
 .ext-new-claim {
@@ -3762,7 +3776,8 @@
   box-shadow: 0 4px 12px rgba(99,102,241,0.3);
   font-size: 12.5px;
   font-weight: 700;
-  height: 37px;
+  height: 40px;
+  align-self: center;
   padding: 0 26px;
   min-width: 210px;
   justify-content: center;
