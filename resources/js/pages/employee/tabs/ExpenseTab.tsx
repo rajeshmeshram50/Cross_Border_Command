@@ -33,6 +33,12 @@ export default function ExpenseTab() {
     exportOpen, setExportOpen, runProfileExport, readSavedDrafts,
   } = useEmployeeProfile();
 
+  /* Drafts with nothing in them falls through to the claims table, so an empty
+     Drafts tab looks like an empty Pending tab — header, row area, footer —
+     instead of a bare box. DraftListView is for drafts that exist; its cards
+     are a different shape from a table and need no header. */
+  const hasSavedDrafts = (expenseModuleTab === 'advance' ? advanceDrafts : expenseDrafts).length > 0;
+
   // Client-side pagination — same WorklistPager (Showing X–Y of Z + rows-per-page
   // + ‹ ›) the Clients / Branches lists use. Only one module's table is mounted at
   // a time, so a single page index serves both; it resets whenever the visible set
@@ -416,7 +422,7 @@ export default function ExpenseTab() {
                             <i className="ri-download-2-line" /> Export
                             <i className="ri-arrow-down-s-line" />
                           </DropdownToggle>
-                          <DropdownMenu end>
+                          <DropdownMenu end className="ext-export-menu">
                             <DropdownItem header>Download as</DropdownItem>
                             <DropdownItem onClick={() => runProfileExport('xlsx')}>
                               <i className="ri-file-excel-2-line me-2 text-success" />Excel (.xlsx)
@@ -533,7 +539,7 @@ export default function ExpenseTab() {
                           <i className="ri-download-2-line" /> Export
                           <i className="ri-arrow-down-s-line" />
                         </DropdownToggle>
-                        <DropdownMenu end>
+                        <DropdownMenu end className="ext-export-menu">
                           <DropdownItem header>Download as</DropdownItem>
                           <DropdownItem onClick={() => runProfileExport('xlsx')}>
                             <i className="ri-file-excel-2-line me-2 text-success" />Excel (.xlsx)
@@ -583,7 +589,7 @@ export default function ExpenseTab() {
                   </div>
                 </div>
               )}
-              {expenseFilter === 'draft' ? (
+              {expenseFilter === 'draft' && hasSavedDrafts ? (
                 <DraftListView
                   module={expenseModuleTab}
                   expenseEntries={expenseDrafts}
@@ -652,6 +658,18 @@ export default function ExpenseTab() {
                   onAct={actOnClaim}
                   onViewPayments={(c) => setViewClaimId(c.id)}
                   onReview={(c) => setReviewClaimId(c.id)}
+                  /* Fills the panel and pins the footer to the bottom, the way
+                     the Evidence Vault tab's table does — the rows used to stop
+                     at their own height and leave the footer floating. */
+                  fitToViewport
+                  /* On the Drafts tab this table is standing in for an empty
+                     draft list, so it says so rather than "no claims". */
+                  emptyMessage={expenseFilter === 'draft' ? (
+                    <>
+                      <i className="ri-draft-line d-block mb-2" style={{ fontSize: 32, opacity: 0.4 }} />
+                      No saved drafts.
+                    </>
+                  ) : undefined}
                 />
               )}
 
@@ -660,8 +678,13 @@ export default function ExpenseTab() {
                   used to live in the footer below. Drafts are a short resumable
                   list rendered by DraftListView, so they stay unpaged and keep
                   the plain bordered footer. */}
-              {expenseFilter !== 'draft' && (
+              {(expenseFilter !== 'draft' || !hasSavedDrafts) && (
                 <WorklistPager
+                  /* Flush under the table, like the Evidence Vault tab where
+                     DataTable draws its own footer. The pager already carries
+                     the top border and the bottom corners for that; only the
+                     shared 12px margin was holding it away from the rows. */
+                  className="ext-pager"
                   total={pagedTotal}
                   page={safePage}
                   pageSize={pageSize}

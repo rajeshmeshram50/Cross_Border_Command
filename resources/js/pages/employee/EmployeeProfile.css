@@ -2391,7 +2391,12 @@
   color: #fff;
   border: none;
   font-size: 12px;
-  padding: 7px 14px;
+  /* 40px, the house control height — it was sized by padding alone and came
+     out around 31, shorter than every other primary button on the profile.
+     border-box so any future border counts inside the 40. (#213) */
+  box-sizing: border-box;
+  height: 40px;
+  padding: 0 16px;
   border-radius: 999px;
   box-shadow: 0 4px 12px rgba(99, 102, 241, 0.28);
 }
@@ -3727,9 +3732,14 @@
    that is reserved whether the button is there or not. On a phone the box
    still takes the full row, as it always did. */
 .ext-search {
-  flex: 0 0 260px;
-  width: 260px;
-  max-width: 100%;
+  /* The shared toolbar's own sizing (.dt-search, DataTable.css): elastic from
+     a 260 basis, never past 420 — a query needs no more — and it is the item
+     that gives up width first so the tab rail keeps its tabs on one line. It
+     was pinned at a flat 260, so it stayed narrow with empty space beside it
+     and could not shrink when the row ran out of room. (#267/#268) */
+  flex: 1 1 260px;
+  min-width: 150px;
+  max-width: 420px;
   position: relative;
 }
 @media (max-width: 575.98px) { .ext-search { flex: 1 1 100%; width: 100%; } }
@@ -3755,18 +3765,66 @@
   border-color: #8b5cf6;
   box-shadow: 0 0 0 3px rgba(139,92,246,0.18);
 }
+/* The pager is this tab's table footer, so it sits ON the table — the shared
+   .wl-pager keeps a 12px margin for lists that stand apart from theirs. */
+.wl-pager.ext-pager { margin-top: 0; }
 .ext-search-icon { font-size: 14px; left: 11px; }
-.ext-export-toggle {
-  background: var(--vz-card-bg);
+/* The export menu the Expense Management page uses (.hrexp-export-* in
+   expense.css), rather than a bare Bootstrap dropdown: same card, same
+   uppercase "Download as" header, same rounded rows. The two menus list the
+   same three formats and sat on the same screen looking unrelated. */
+.ext-export-menu.dropdown-menu {
+  min-width: 210px;
+  background: var(--shim-card-bg, #fff);
+  border: 1px solid var(--shim-border, #e5e7eb);
+  border-radius: 12px;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, .20);
+  padding: 6px;
+}
+.ext-export-menu .dropdown-header {
+  font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em;
+  color: var(--vz-secondary-color);
+  padding: 6px 10px 4px;
+}
+.ext-export-menu .dropdown-item {
+  display: flex; align-items: center;
+  padding: 8px 10px;
+  border-radius: 8px;
+  font-size: 13px;
   color: var(--vz-body-color);
-  border: 1.5px solid var(--vz-border-color);
+}
+.ext-export-menu .dropdown-item:hover,
+.ext-export-menu .dropdown-item:focus {
+  background: var(--shim-secondary-bg, #f3f4f6);
+  color: var(--vz-body-color);
+}
+/* The Expense Management page's own export button (.hrexp-ghost-btn): white,
+   a violet hairline and violet text, so it reads as the quiet partner to the
+   primary CTA instead of a grey box. The 10px radius is kept rather than that
+   page's pill, because the CTA and the search beside it are 10/11px here. */
+.ext-export-toggle {
+  background: #fff;
+  color: #5a3fd1;
+  border: 1px solid rgba(124, 92, 252, .30);
   border-radius: 10px;
   font-size: 12.5px;
-  font-weight: 700;
+  font-weight: 600;
   /* 40px, like every button beside a 48px search in the shared toolbar. */
   height: 40px;
   align-self: center;
-  padding: 0 14px;
+  padding: 0 16px;
+  transition: background .15s ease, border-color .15s ease;
+}
+.ext-export-toggle:hover,
+.ext-export-toggle:focus-visible,
+.show > .ext-export-toggle {
+  background: #faf6ff;
+  border-color: rgba(124, 92, 252, .55);
+  color: #5a3fd1;
+}
+[data-bs-theme="dark"] .ext-export-toggle {
+  background: var(--vz-card-bg);
+  color: #c4b5fd;
 }
 .ext-new-claim {
   background: linear-gradient(135deg,#6366f1,#8b5cf6);
@@ -3778,8 +3836,11 @@
   font-weight: 700;
   height: 40px;
   align-self: center;
-  padding: 0 26px;
-  min-width: 210px;
+  /* Sized by its label, like every other primary button in the toolbars
+     (.cand-pill-btn: 40px tall, 0 16px padding, no min-width). A 210px floor
+     plus 26px padding made it half as wide again as Add Template for a label
+     of the same length. */
+  padding: 0 16px;
   justify-content: center;
   white-space: nowrap;
   transition: transform .15s ease, box-shadow .2s ease, filter .15s ease;
