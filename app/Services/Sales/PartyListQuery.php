@@ -39,9 +39,9 @@ final class PartyListQuery
     }
 
     /** Domestic = main contact in India. */
-    public static function origin(Builder $q, ?string $origin): void
+    public static function origin(Builder $q, $origin): void
     {
-        if (!in_array($origin, ['domestic', 'international'], true)) return;
+        if (!is_string($origin) || !in_array($origin, ['domestic', 'international'], true)) return;
         $india = fn ($a) => $a->where('country', Gst::DOMESTIC_COUNTRY);
         $origin === 'domestic' ? $q->whereHas('primaryAddress', $india) : $q->whereDoesntHave('primaryAddress', $india);
     }
@@ -65,18 +65,34 @@ final class PartyListQuery
         if ($wa = self::yesNo($r, 'whatsapp')) {
             $q->whereHas('primaryAddress', fn ($a) => $a->where('cp_whatsapp', $wa));
         }
-        if ($from = $r->query('created_from')) $q->whereDate('created_at', '>=', $from);
-        if ($to = $r->query('created_to'))     $q->whereDate('created_at', '<=', $to);
+        if ($from = self::date($r, 'created_from')) $q->whereDate('created_at', '>=', $from);
+        if ($to = self::date($r, 'created_to'))     $q->whereDate('created_at', '<=', $to);
     }
 
-    public static function sort(Builder $q, ?string $sort, string $codeCol): void
+    /** A query-string value as a trimmed string; arrays and other junk count as empty. */
+    public static function str(Request $r, string $key): string
     {
+        $v = $r->query($key);
+        return is_scalar($v) ? trim((string) $v) : '';
+    }
+
+    /** A valid Y-m-d date from the query string, else null (bad dates are ignored, not a 500). */
+    private static function date(Request $r, string $key): ?string
+    {
+        $v = self::str($r, $key);
+        if (!preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $v, $m)) return null;
+        return checkdate((int) $m[2], (int) $m[3], (int) $m[1]) ? $v : null;
+    }
+
+    public static function sort(Builder $q, $sort, string $codeCol): void
+    {
+        $sort = is_string($sort) ? $sort : null;
         match ($sort) {
             'oldest'    => $q->orderBy('id'),
             'name_asc'  => $q->orderByRaw('LOWER(company_name) ASC')->orderBy('id'),
             'name_desc' => $q->orderByRaw('LOWER(company_name) DESC')->orderByDesc('id'),
-            'code_asc'  => $q->orderByRaw("NULLIF(regexp_replace({$codeCol}, '\\D', '', 'g'), '')::int ASC NULLS LAST")->orderBy('id'),
-            'code_desc' => $q->orderByRaw("NULLIF(regexp_replace({$codeCol}, '\\D', '', 'g'), '')::int DESC NULLS LAST")->orderByDesc('id'),
+            'code_asc'  => $q->orderByRaw("NULLIF(regexp_replace({$codeCol}, '\\D', '', 'g'), '')::numeric ASC NULLS LAST")->orderBy('id'),
+            'code_desc' => $q->orderByRaw("NULLIF(regexp_replace({$codeCol}, '\\D', '', 'g'), '')::numeric DESC NULLS LAST")->orderByDesc('id'),
             default     => $q->orderByDesc('id'),
         };
     }
@@ -134,7 +150,7 @@ final class PartyListQuery
     /** Customer list filters (all except `origin` and `tab`). */
     public static function customers(Builder $q, Request $r): void
     {
-        if ($s = trim((string) $r->query('q', ''))) self::customerSearch($q, $s);
+        if ($s = self::str($r, 'q')) self::customerSearch($q, $s);
         self::common($q, $r, 'customer_code');
         if ($v = self::arr($r, 'type')) $q->whereIn('type', $v);
         if ($has = self::yesNo($r, 'has_consignees')) {
@@ -145,7 +161,7 @@ final class PartyListQuery
     /** Consignee list filters (all except `origin`). */
     public static function consignees(Builder $q, Request $r): void
     {
-        if ($s = trim((string) $r->query('q', ''))) self::consigneeSearch($q, $s);
+        if ($s = self::str($r, 'q')) self::consigneeSearch($q, $s);
         self::common($q, $r, 'consignee_code');
         if ($same = self::yesNo($r, 'same_as_customer')) $q->where('same_as_customer', $same === 'yes');
 

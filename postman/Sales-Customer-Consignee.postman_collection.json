@@ -360,7 +360,7 @@
                                 {
                                     "key": "created_from",
                                     "value": "",
-                                    "description": "Y-m-d",
+                                    "description": "Y-m-d (invalid dates are ignored)",
                                     "disabled": true
                                 },
                                 {
@@ -561,7 +561,7 @@
                                 "{{customer_id}}"
                             ]
                         },
-                        "description": "🔁 CHANGED API. Contacts are updated by id (send `id`), new rows are added, rows left out are removed — ids and creation order stay stable. If the oldest contact is removed, the next oldest becomes the main contact. Segment-removal guards (409 requires_doc_confirmation / 422) unchanged.",
+                        "description": "🔁 CHANGED API. Contacts are updated by id (send `id`), new rows are added, rows left out are removed — ids and creation order stay stable. Rows sent without an id are matched to the existing contact with the same email (else the same phone), so ids and business cards survive saves from the old screen. If the oldest contact is removed, the next oldest becomes the main contact. Segment-removal guards (409 requires_doc_confirmation / 422) unchanged.",
                         "body": {
                             "mode": "raw",
                             "raw": "{\n  \"company_name\": \"Sunrise Distributors\",\n  \"legal_name\": \"Sunrise Distributors Pvt Ltd\",\n  \"type\": \"Retailer\",\n  \"segment_ids\": [\n    \"{{segment_id}}\"\n  ],\n  \"classification\": \"Standard\",\n  \"risk_level\": \"Low\",\n  \"website\": \"https://www.sunrisedist.in\",\n  \"gst_number\": \"33AADCS1234M1ZQ\",\n  \"contacts\": [\n    {\n      \"id\": \"{{contact_id}}\",\n      \"type\": \"Registered Office\",\n      \"address_line\": \"Plot 12, MIDC Industrial Area\",\n      \"country\": \"India\",\n      \"state\": \"Maharashtra\",\n      \"city\": \"Pune\",\n      \"pin\": \"411001\",\n      \"cp_name\": \"Rahul Mehta\",\n      \"cp_designation\": \"Head of Purchase\",\n      \"cp_contact\": \"+91 9822000001\",\n      \"cp_email\": \"rahul@example.com\",\n      \"cp_whatsapp\": \"yes\"\n    },\n    {\n      \"type\": \"Warehouse\",\n      \"address_line\": \"Gala 9, Bhiwandi\",\n      \"country\": \"India\",\n      \"state\": \"Maharashtra\",\n      \"city\": \"Thane\",\n      \"pin\": \"421302\",\n      \"cp_name\": \"Amit K\",\n      \"cp_designation\": \"Purchase Manager\",\n      \"cp_contact\": \"+91 9822000003\",\n      \"cp_email\": \"amit@example.com\",\n      \"cp_whatsapp\": \"yes\"\n    }\n  ]\n}",
@@ -977,7 +977,7 @@
                                 "{{bank_id}}"
                             ]
                         },
-                        "description": "🆕 NEW API. proof optional on update; remove_proof=1 clears it.",
+                        "description": "🆕 NEW API. proof optional on update (send a new file to replace it). The proof is required, so remove_proof=1 without a new file returns 422.",
                         "body": {
                             "mode": "formdata",
                             "formdata": [
@@ -1027,7 +1027,7 @@
                                     "key": "remove_proof",
                                     "type": "text",
                                     "value": "0",
-                                    "description": "1 = remove the current proof"
+                                    "description": "leave 0 - proof is required; send a new proof file to replace it"
                                 }
                             ]
                         }
@@ -1089,7 +1089,7 @@
                                 "business-card"
                             ]
                         },
-                        "description": "🆕 NEW API. Optional attachment on an Address & Contact Person row. contact_id = an id from data.contacts[].",
+                        "description": "🆕 NEW API. Optional attachment on an Address & Contact Person row. contact_id = an id from data.contacts[]. A customer card is copied to its Same-as-Customer consignee automatically; on a Same-as-Customer consignee upload / remove returns 422 (manage it on the customer).",
                         "body": {
                             "mode": "formdata",
                             "formdata": [
@@ -1149,7 +1149,7 @@
         },
         {
             "name": "6. Customer ⇄ Consignee Mapping",
-            "description": "Map / unmap from either side. Domestic only with domestic, international only with international.",
+            "description": "Map / unmap from either side. Domestic only with domestic, international only with international. Customer and consignee must be in the same client + branch (422 otherwise).",
             "item": [
                 {
                     "name": "Customer's mapped consignees (Map Consignee pop-up)",
@@ -1452,7 +1452,7 @@
                                 {
                                     "key": "created_from",
                                     "value": "",
-                                    "description": "Y-m-d",
+                                    "description": "Y-m-d (invalid dates are ignored)",
                                     "disabled": true
                                 },
                                 {
@@ -1646,7 +1646,7 @@
                                 "{{consignee_id}}"
                             ]
                         },
-                        "description": "🔁 CHANGED API. Contacts updated by id like customers. Customers removed from customer_ids are unmapped — blocked when that pair is used on a Lead / Quotation / PI.",
+                        "description": "🔁 CHANGED API. Contacts updated by id like customers. Customers removed from customer_ids are unmapped — blocked when that pair is used on a Lead / Quotation / PI. A Same-as-Customer consignee must keep its source customer (422 if left out; order of customer_ids does not change it).",
                         "body": {
                             "mode": "raw",
                             "raw": "{\n  \"customer_ids\": [\n    \"{{customer_id}}\"\n  ],\n  \"same_as_customer\": false,\n  \"company_name\": \"Sunrise Distributors — Bhiwandi Warehouse\",\n  \"legal_name\": \"Sunrise Logistics LLP\",\n  \"classification\": \"Standard\",\n  \"risk_level\": \"Low\",\n  \"website\": \"\",\n  \"gst_number\": \"27AAACS7777M1Z3\",\n  \"contacts\": [\n    {\n      \"id\": \"{{cn_contact_id}}\",\n      \"type\": \"Warehouse\",\n      \"address_line\": \"Gala 5, Bhiwandi\",\n      \"country\": \"India\",\n      \"state\": \"Maharashtra\",\n      \"city\": \"Thane\",\n      \"pin\": \"421302\",\n      \"cp_name\": \"Dock Lead\",\n      \"cp_designation\": \"Purchase Manager\",\n      \"cp_contact\": \"+91 9822000020\",\n      \"cp_email\": \"dock@example.com\",\n      \"cp_whatsapp\": \"yes\"\n    }\n  ]\n}",
@@ -2072,7 +2072,7 @@
                                 "{{bank_id}}"
                             ]
                         },
-                        "description": "🆕 NEW API. proof optional on update; remove_proof=1 clears it.",
+                        "description": "🆕 NEW API. proof optional on update (send a new file to replace it). The proof is required, so remove_proof=1 without a new file returns 422.",
                         "body": {
                             "mode": "formdata",
                             "formdata": [
@@ -2122,7 +2122,7 @@
                                     "key": "remove_proof",
                                     "type": "text",
                                     "value": "0",
-                                    "description": "1 = remove the current proof"
+                                    "description": "leave 0 - proof is required; send a new proof file to replace it"
                                 }
                             ]
                         }
@@ -2184,7 +2184,7 @@
                                 "business-card"
                             ]
                         },
-                        "description": "🆕 NEW API. Optional attachment on an Address & Contact Person row. contact_id = an id from data.contacts[].",
+                        "description": "🆕 NEW API. Optional attachment on an Address & Contact Person row. contact_id = an id from data.contacts[]. A customer card is copied to its Same-as-Customer consignee automatically; on a Same-as-Customer consignee upload / remove returns 422 (manage it on the customer).",
                         "body": {
                             "mode": "formdata",
                             "formdata": [

@@ -71,7 +71,8 @@ final class ConsigneeForm
                 'nullable', 'required_if:gst_applicable,Yes', 'string', 'regex:' . CustomerForm::GSTIN_RE,
                 function ($attribute, $value, $fail) use ($input, $mirror, $sameScope, $consigneeId) {
                     if ($mirror || ($input['gst_applicable'] ?? null) !== 'Yes') return;
-                    $exists = Consignee::query()->where($sameScope)
+                    // Same-as-Customer copies carry their customer's GST — not a clash (matches gst-available).
+                    $exists = Consignee::query()->where($sameScope)->where('same_as_customer', false)
                         ->where('gst_number', strtoupper(trim((string) $value)))
                         ->when($consigneeId, fn ($q) => $q->where('id', '!=', $consigneeId))
                         ->exists();

@@ -36,9 +36,29 @@ class PartyContactCardController extends Controller
         return [$cfg, $party, $row];
     }
 
+    /** Same-as-Customer consignees copy the customer's contact rows — keep their card link in step. */
+    private function resyncMirrors($party, Request $request): void
+    {
+        if ($party instanceof Customer) {
+            app(\App\Services\ConsigneeKycMirror::class)->syncCoreFromCustomer($party->fresh(), $request->user()?->id);
+        }
+    }
+
+    /** A Same-as-Customer consignee's contacts are copies of the customer's — cards are managed on the customer. */
+    private function refuseMirror($party): void
+    {
+        if ($party instanceof Consignee && $party->same_as_customer) {
+            abort(response()->json([
+                'message' => "This consignee's contacts come from its customer (Same as Customer). Upload or remove the business card on the customer.",
+                'errors'  => ['file' => ["Manage this business card on the customer — this consignee is Same as Customer."]],
+            ], 422));
+        }
+    }
+
     public function store(Request $request, int $id, int $contact): JsonResponse
     {
         [$cfg, $party, $row] = $this->resolve($request, $id, $contact);
+        $this->refuseMirror($party);
         $request->validate(['file' => 'required|file|mimes:pdf,jpg,jpeg,png,webp|max:2048'], [
             'file.mimes' => 'Business card must be a PDF, JPG, PNG or WEBP file.',
             'file.max'   => 'Business card must be 2 MB or smaller.',
@@ -48,15 +68,18 @@ class PartyContactCardController extends Controller
         $path = $file->store($cfg['dir'] . $party->id, 'public');
         PartyContacts::deleteCard($row, $cfg['dir']);
         $row->update(['business_card_path' => $path, 'business_card_name' => $file->getClientOriginalName()]);
+        $this->resyncMirrors($party, $request);
 
         return response()->json(['message' => 'Business card uploaded.', 'data' => PartyContacts::shape($row->fresh())]);
     }
 
     public function destroy(Request $request, int $id, int $contact): JsonResponse
     {
-        [$cfg, , $row] = $this->resolve($request, $id, $contact);
+        [$cfg, $party, $row] = $this->resolve($request, $id, $contact);
+        $this->refuseMirror($party);
         PartyContacts::deleteCard($row, $cfg['dir']);
         $row->update(['business_card_path' => null, 'business_card_name' => null]);
+        $this->resyncMirrors($party, $request);
 
         return response()->json(['message' => 'Business card removed.', 'data' => PartyContacts::shape($row->fresh())]);
     }
