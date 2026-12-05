@@ -13,6 +13,8 @@ export interface LoginOrg {
   org_name?: string;
   branch_name?: string | null;
   name: string;
+  /** Organisation or branch created in the last 30 days — badged in the picker. */
+  is_new?: boolean;
 }
 /** Request fields that pick one account — both keys are sent once a choice is made. */
 export const accountParams = (account?: LoginOrg | null) =>
