@@ -534,13 +534,22 @@ export default function RegularizationModal({
             )}
 
             <div className="att-reg-keka-field">
-              <label className="att-reg-keka-label">Note</label>
+              {/* Marked required: submit has always refused an empty note
+                  ("Reason is required"), but nothing said so until you tried,
+                  and an approver needs the reason for the correction. */}
+              <label className="att-reg-keka-label" htmlFor="att-reg-note">
+                Note <span className="att-reg-keka-req" aria-hidden="true">*</span>
+              </label>
               <textarea
-                className="form-control att-reg-keka-note"
+                id="att-reg-note"
+                className={`form-control att-reg-keka-note${errors.reason ? ' is-invalid' : ''}`}
                 rows={3}
                 value={reason}
                 onChange={e => setReason(e.target.value)}
                 placeholder="Enter note"
+                required
+                aria-required="true"
+                aria-invalid={!!errors.reason}
               />
               {errors.reason && <small className="att-reg-keka-error">{errors.reason}</small>}
             </div>

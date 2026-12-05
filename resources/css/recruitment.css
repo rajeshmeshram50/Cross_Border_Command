@@ -11103,6 +11103,15 @@
 }
 
 .att-reg-keka-error { display: block; color: #b91c1c; font-weight: 600; font-size: 12px; margin-top: 4px; }
+/* The required mark on a label in this modal. */
+.att-reg-keka-req { color: #dc2626; font-weight: 700; }
+/* Bootstrap's .is-invalid brings its own border and a validation icon the
+   textarea has no room for; the modal's own red border is enough. */
+.att-reg-keka-note.is-invalid {
+  border-color: #dc2626 !important;
+  background-image: none !important;
+  padding-right: 12px !important;
+}
 
 .att-reg-keka-note {
   border-radius: 8px !important;
