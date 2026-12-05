@@ -581,6 +581,9 @@ class MasterController extends Controller
             }
             $page = $this->paginateMaster($q, $request, ['*']);
             $page->getCollection()->transform(fn($r) => $this->withOwnership($r));
+            if ($slug === 'roles') {
+                $page->setCollection($this->attachRoleCodes($page->getCollection()));
+            }
             if ($slug === 'departments') {
                 $this->attachDepartmentHeads($page->getCollection(), $hodBranch ?? null, $countClientId ?? null);
             }
@@ -588,6 +591,9 @@ class MasterController extends Controller
         }
 
         $rows = $q->get()->map(fn($r) => $this->withOwnership($r));
+        if ($slug === 'roles') {
+            $rows = $this->attachRoleCodes($rows);
+        }
         if ($slug === 'departments') {
             $this->attachDepartmentHeads($rows, $hodBranch ?? null, $countClientId ?? null);
         }
@@ -602,7 +608,11 @@ class MasterController extends Controller
         $q = $modelClass::query()->with(self::OWNERSHIP_WITH);
         $this->applyScope($q, $request->user());
         $row = $q->findOrFail($id);
-        return response()->json($this->withOwnership($row));
+        $data = $this->withOwnership($row);
+        if ($slug === 'roles') {
+            $data = $this->attachRoleCodes(collect([$data]))->first();
+        }
+        return response()->json($data);
     }
 
     public function store(Request $request, string $slug)
@@ -638,7 +648,11 @@ class MasterController extends Controller
         MasterBundleCache::bump();
 
         $row->load(self::OWNERSHIP_WITH);
-        return response()->json($this->withOwnership($row), 201);
+        $body = $this->withOwnership($row);
+        if ($slug === 'roles') {
+            $body = $this->attachRoleCodes(collect([$body]))->first();
+        }
+        return response()->json($body, 201);
     }
 
     public function update(Request $request, string $slug, $id)
@@ -667,7 +681,9 @@ class MasterController extends Controller
             $row->update(['status' => $status]);
             MasterBundleCache::bump();
             $row->load(self::OWNERSHIP_WITH);
-            return response()->json($this->withOwnership($row));
+            $body = $this->withOwnership($row);
+            if ($slug === 'roles') $body = $this->attachRoleCodes(collect([$body]))->first();
+            return response()->json($body);
         }
 
         if ($row instanceof \App\Models\Masters\ServiceCategory && ($used = $row->usageCount()) > 0) {
@@ -694,7 +710,9 @@ class MasterController extends Controller
         MasterBundleCache::bump();
 
         $row->load(self::OWNERSHIP_WITH);
-        return response()->json($this->withOwnership($row));
+        $body = $this->withOwnership($row);
+        if ($slug === 'roles') $body = $this->attachRoleCodes(collect([$body]))->first();
+        return response()->json($body);
     }
 
     /**
@@ -729,6 +747,7 @@ class MasterController extends Controller
     private const AUTO_CODES = [
         'departments'      => ['col' => 'code', 'prefix' => 'DEPT-', 'pad' => 3],
         'expense_category' => ['col' => 'code', 'prefix' => 'EXC-',  'pad' => 2],
+        'roles'            => ['col' => 'code', 'prefix' => 'ROL-',  'pad' => 2],
     ];
 
     public function nextCode(Request $request, string $slug)
@@ -742,6 +761,18 @@ class MasterController extends Controller
         $col    = $cfg['col'];
         $prefix = $cfg['prefix'];
         $pad    = $cfg['pad'];
+
+        /* Roles are numbered per branch, so the preview has to count the same
+           rows the model will: the read scope also returns the client's and
+           the platform's rows, which would preview a number that is never
+           allocated. */
+        if ($slug === 'roles') {
+            [$clientId, $branchId] = $this->resolveOwnership($request, $request->user());
+            return response()->json([
+                'code'   => \App\Models\Masters\Roles::nextDisplayCodeFor($clientId, $branchId),
+                'prefix' => $prefix,
+            ]);
+        }
 
         $modelClass = $this->resolveModel($slug);
 
@@ -1132,6 +1163,47 @@ class MasterController extends Controller
     private function hierarchicalDenial(?User $user, $row, string $action): ?string
     {
         return MasterVisibility::hierarchicalDenial($user, $row, $action);
+    }
+
+    /**
+     * Role codes shown as each branch's own 1, 2, 3 …, worked out on read.
+     *
+     * Nothing is renumbered in the table: the position comes from the row's
+     * place among its branch's roles by id, so it is the same on every page and
+     * under any sort — which a number counted off the rows of one page would
+     * not be, since the list is paginated server-side.
+     *
+     * @param  \Illuminate\Support\Collection  $rows  rows as withOwnership() left them
+     */
+    private function attachRoleCodes($rows)
+    {
+        $ids = $rows->pluck('id')->filter()->map(fn ($id) => (int) $id)->values();
+        if ($ids->isEmpty()) return $rows;
+
+        /* The position is counted by the database and only the page's rows come
+           back, so a branch with 10,000 roles costs the same here as one with
+           ten. Counting it in PHP meant loading every id of the branch on every
+           page. master_roles has no deleted_at, so no row has to be excluded. */
+        $table = (new \App\Models\Masters\Roles)->getTable();
+        $slots = implode(',', array_fill(0, $ids->count(), '?'));
+        $ranked = DB::select(
+            "select id, rn from ("
+            . "select id, row_number() over (partition by client_id, branch_id order by id) as rn"
+            . " from {$table}"
+            . ") ranked where id in ({$slots})",
+            $ids->all()
+        );
+
+        $ordinalById = [];
+        foreach ($ranked as $r) {
+            $ordinalById[(int) $r->id] = (int) $r->rn;
+        }
+
+        return $rows->map(function ($r) use ($ordinalById) {
+            $n = $ordinalById[$r['id'] ?? null] ?? null;
+            if ($n !== null) $r['code'] = 'ROL-' . str_pad((string) $n, 2, '0', STR_PAD_LEFT);
+            return $r;
+        });
     }
 
     private function withOwnership($row): array

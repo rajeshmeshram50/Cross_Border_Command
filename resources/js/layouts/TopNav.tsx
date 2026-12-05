@@ -2,7 +2,7 @@ import { useState, useRef, useEffect, useMemo } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
 import { useTheme } from '../contexts/ThemeContext';
-import { MENU_ITEMS } from '../constants';
+import { MENU_ITEMS, BRANCH_ONLY_MASTERS } from '../constants';
 import type { MenuGroup, MenuItem } from '../types';
 import Logo from '../components/Logo';
 import BranchSwitcher from '../components/BranchSwitcher';
@@ -46,9 +46,9 @@ export default function TopNav({ current, onNavigate }: Props) {
 
   const canView = (id: string) => {
     if (!id) return false;
-    /* Departments are a branch-level master — each branch heads its own — so
-       the client tier does not carry them. */
-    if (id === 'master.departments'
+    /* Branch-level masters — each branch heads its own departments and keeps
+       its own roles — so the client tier does not carry them. */
+    if (BRANCH_ONLY_MASTERS.has(id)
       && (user?.user_type === 'client_admin' || user?.user_type === 'client_user')) return false;
     if (isSuperAdmin) return true;
     if (defaultSlugs.includes(id)) return true;

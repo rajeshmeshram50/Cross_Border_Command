@@ -2,7 +2,7 @@ import { useState, useMemo, useEffect } from 'react';
 import { Row, Col } from 'reactstrap';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
-import { MASTER_GROUPS, SUPER_ADMIN_MASTERS } from '../constants';
+import { MASTER_GROUPS, SUPER_ADMIN_MASTERS, BRANCH_ONLY_MASTERS } from '../constants';
 import type { MenuChild, MenuGroup } from '../types';
 import api from '../api';
 import { getMasterConfig, masterEndpoint } from './master/masterConfigs';
@@ -63,10 +63,9 @@ type CountEntry = { active: number; inactive: number; total: number };
 
 const SUPER_ADMIN_ONLY_MASTERS = new Set<string>(['master.organization_types']);
 
-/* Departments belong to a branch — each branch heads its own — so the client
-   tier does not manage them. The route still resolves for anyone with the
-   permission. */
-const BRANCH_ONLY_MASTERS = new Set<string>(['master.departments']);
+/* BRANCH_ONLY_MASTERS (constants.ts) are the masters a branch keeps for itself,
+   so the client tier does not manage them. The route still resolves for anyone
+   with the permission. */
 
 interface CategoryStyle { color: string; icon: string; gradient: string; }
 
