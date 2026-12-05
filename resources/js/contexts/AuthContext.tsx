@@ -108,10 +108,11 @@ function writeCachedUser(user: AuthUser | null) {
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(() => readCachedUser());
   const [loading, setLoading] = useState(false);
-  // Tenant theme toggle, persisted across reloads. Defaults to ON so first-
-  // time logins see their brand; user can opt-out from the topbar button.
+  /* Tenant theme toggle, persisted across reloads. Defaults to OFF: everyone
+     starts on the app's own palette and the brand is opted into, not out of.
+     Only an explicit 'on' turns it on, so a missing or cleared key means off. */
   const [tenantThemeEnabled, setTenantThemeEnabled] = useState<boolean>(() => {
-    try { return localStorage.getItem('cbc_tenant_theme') !== 'off'; } catch { return true; }
+    try { return localStorage.getItem('cbc_tenant_theme') === 'on'; } catch { return false; }
   });
   const toggleTenantTheme = () => {
     setTenantThemeEnabled(prev => {
