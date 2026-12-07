@@ -33,6 +33,12 @@ export default function ExpenseTab() {
     exportOpen, setExportOpen, runProfileExport, readSavedDrafts,
   } = useEmployeeProfile();
 
+  /* Drafts with nothing in them falls through to the claims table, so an empty
+     Drafts tab looks like an empty Pending tab — header, row area, footer —
+     instead of a bare box. DraftListView is for drafts that exist; its cards
+     are a different shape from a table and need no header. */
+  const hasSavedDrafts = (expenseModuleTab === 'advance' ? advanceDrafts : expenseDrafts).length > 0;
+
   // Client-side pagination — same WorklistPager (Showing X–Y of Z + rows-per-page
   // + ‹ ›) the Clients / Branches lists use. Only one module's table is mounted at
   // a time, so a single page index serves both; it resets whenever the visible set
@@ -348,38 +354,6 @@ export default function ExpenseTab() {
                         })}
                       </div>
                     </div>
-                    <div className="ms-auto d-flex align-items-center gap-2 flex-shrink-0">
-                        {/* Raise New Claim — inline styles can't carry :hover, so
-                            we drive the brightening + lift via mouse handlers.
-                            Hidden until the employee's own onboarding is complete
-                            (CBC #85); the server rejects the POST either way. */}
-                        {canRaiseHrRequest && (
-                        <button
-                          type="button"
-                          className="btn btn-sm fw-semibold d-inline-flex align-items-center gap-1 flex-shrink-0 ext-new-claim"
-                          onMouseEnter={e => {
-                            const t = e.currentTarget;
-                            t.style.transform = 'translateY(-1px)';
-                            t.style.boxShadow = '0 6px 16px rgba(99,102,241,0.42)';
-                            t.style.filter = 'brightness(1.06)';
-                          }}
-                          onMouseLeave={e => {
-                            const t = e.currentTarget;
-                            t.style.transform = 'translateY(0)';
-                            t.style.boxShadow = '0 4px 12px rgba(99,102,241,0.3)';
-                            t.style.filter = 'none';
-                          }}
-                          onClick={() => {
-                            // Open the unified modal in the right mode based on
-                            // which list is currently visible.
-                            setClaimMode(expenseModuleTab === 'advance' ? 'advance' : 'expense');
-                            setClaimOpen(true);
-                          }}
-                        >
-                          <i className="ri-add-line" /> {expenseModuleTab === 'advance' ? 'New Advance Request' : 'Raise New Claim'}
-                        </button>
-                        )}
-                    </div>
                   </div>
                   <div className="d-flex gap-2 flex-wrap align-items-center ext-toolbar-row ext-toolbar-row--status mb-3">
                     {/* Status tabs — the shared .dt-tabrail / .dt-tabs / .dt-tab
@@ -448,7 +422,7 @@ export default function ExpenseTab() {
                             <i className="ri-download-2-line" /> Export
                             <i className="ri-arrow-down-s-line" />
                           </DropdownToggle>
-                          <DropdownMenu end>
+                          <DropdownMenu end className="ext-export-menu">
                             <DropdownItem header>Download as</DropdownItem>
                             <DropdownItem onClick={() => runProfileExport('xlsx')}>
                               <i className="ri-file-excel-2-line me-2 text-success" />Excel (.xlsx)
@@ -466,6 +440,34 @@ export default function ExpenseTab() {
                             </DropdownItem>
                           </DropdownMenu>
                         </Dropdown>
+                        {/* Same place as on the Claims tab: Search, Export, then
+                            the primary button. It used to sit on the row above,
+                            beside the Used-For pills, so the three controls moved
+                            when you switched module. (#267 / #268) */}
+                        {canRaiseHrRequest && (
+                        <button
+                          type="button"
+                          className="btn btn-sm fw-semibold d-inline-flex align-items-center gap-1 flex-shrink-0 ext-new-claim"
+                          onMouseEnter={e => {
+                            const t = e.currentTarget;
+                            t.style.transform = 'translateY(-1px)';
+                            t.style.boxShadow = '0 6px 16px rgba(99,102,241,0.42)';
+                            t.style.filter = 'brightness(1.06)';
+                          }}
+                          onMouseLeave={e => {
+                            const t = e.currentTarget;
+                            t.style.transform = 'translateY(0)';
+                            t.style.boxShadow = '0 4px 12px rgba(99,102,241,0.3)';
+                            t.style.filter = 'none';
+                          }}
+                          onClick={() => {
+                            setClaimMode(expenseModuleTab === 'advance' ? 'advance' : 'expense');
+                            setClaimOpen(true);
+                          }}
+                        >
+                          <i className="ri-add-line" /> {expenseModuleTab === 'advance' ? 'New Advance Request' : 'Raise New Claim'}
+                        </button>
+                        )}
                     </div>
                   </div>
                 </>
@@ -537,7 +539,7 @@ export default function ExpenseTab() {
                           <i className="ri-download-2-line" /> Export
                           <i className="ri-arrow-down-s-line" />
                         </DropdownToggle>
-                        <DropdownMenu end>
+                        <DropdownMenu end className="ext-export-menu">
                           <DropdownItem header>Download as</DropdownItem>
                           <DropdownItem onClick={() => runProfileExport('xlsx')}>
                             <i className="ri-file-excel-2-line me-2 text-success" />Excel (.xlsx)
@@ -587,7 +589,7 @@ export default function ExpenseTab() {
                   </div>
                 </div>
               )}
-              {expenseFilter === 'draft' ? (
+              {expenseFilter === 'draft' && hasSavedDrafts ? (
                 <DraftListView
                   module={expenseModuleTab}
                   expenseEntries={expenseDrafts}
@@ -656,6 +658,18 @@ export default function ExpenseTab() {
                   onAct={actOnClaim}
                   onViewPayments={(c) => setViewClaimId(c.id)}
                   onReview={(c) => setReviewClaimId(c.id)}
+                  /* Fills the panel and pins the footer to the bottom, the way
+                     the Evidence Vault tab's table does — the rows used to stop
+                     at their own height and leave the footer floating. */
+                  fitToViewport
+                  /* On the Drafts tab this table is standing in for an empty
+                     draft list, so it says so rather than "no claims". */
+                  emptyMessage={expenseFilter === 'draft' ? (
+                    <>
+                      <i className="ri-draft-line d-block mb-2" style={{ fontSize: 32, opacity: 0.4 }} />
+                      No saved drafts.
+                    </>
+                  ) : undefined}
                 />
               )}
 
@@ -664,8 +678,13 @@ export default function ExpenseTab() {
                   used to live in the footer below. Drafts are a short resumable
                   list rendered by DraftListView, so they stay unpaged and keep
                   the plain bordered footer. */}
-              {expenseFilter !== 'draft' && (
+              {(expenseFilter !== 'draft' || !hasSavedDrafts) && (
                 <WorklistPager
+                  /* Flush under the table, like the Evidence Vault tab where
+                     DataTable draws its own footer. The pager already carries
+                     the top border and the bottom corners for that; only the
+                     shared 12px margin was holding it away from the rows. */
+                  className="ext-pager"
                   total={pagedTotal}
                   page={safePage}
                   pageSize={pageSize}

@@ -6874,6 +6874,12 @@
 .ev-skel--icon   { width: 28px; height: 28px; border-radius: 7px; flex-shrink: 0; }
 .ev-skel--pill   { width: 46px; height: 15px; border-radius: 999px; flex-shrink: 0; }
 .ev-skel--status { width: 74px; height: 20px; border-radius: 999px; flex-shrink: 0; }
+/* Stands in for the row's action buttons, which are 28px tall. */
+.ev-skel--btn    { width: 62px; height: 28px; border-radius: 6px; flex-shrink: 0; }
+.ev-skel--btn + .ev-skel--btn { margin-left: 6px; }
+/* Nothing here is clickable, so the placeholder must not light up under the
+   pointer the way a real row does — that reads as data that is already there. */
+.ev-loading { pointer-events: none; }
 @media (prefers-reduced-motion: reduce) {
   .ev-skel { animation: none; }
 }
@@ -11097,6 +11103,15 @@
 }
 
 .att-reg-keka-error { display: block; color: #b91c1c; font-weight: 600; font-size: 12px; margin-top: 4px; }
+/* The required mark on a label in this modal. */
+.att-reg-keka-req { color: #dc2626; font-weight: 700; }
+/* Bootstrap's .is-invalid brings its own border and a validation icon the
+   textarea has no room for; the modal's own red border is enough. */
+.att-reg-keka-note.is-invalid {
+  border-color: #dc2626 !important;
+  background-image: none !important;
+  padding-right: 12px !important;
+}
 
 .att-reg-keka-note {
   border-radius: 8px !important;

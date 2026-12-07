@@ -31,18 +31,52 @@ final class SignerResolver
             return [$emp->resolved_user_id, $emp->display_name ?? 'Employee', self::designationOf($emp)];
         }
 
-        if (str_contains($r, 'ceo') || str_contains($r, 'client')) {
-            $admin = $emp->client_id
-                ? User::where('client_id', $emp->client_id)->where('user_type', 'client_admin')->first()
-                : null;
+        /* The CEO signs for the branch the employee works in — each branch here
+           is its own company — so the document goes to that branch's admin, and
+           only falls back to the client admin when the branch has none. */
+        if (str_contains($r, 'ceo')) {
+            $admin = self::branchAdmin($emp) ?? self::clientAdmin($emp);
             return [
-                $admin?->id ?? null,
-                $admin?->name ?? 'Client (CEO) (unassigned)',
+                $admin?->id,
+                $admin?->name ?? 'CEO (unassigned)',
+                $admin ? self::designationForUser($admin->id) : null,
+            ];
+        }
+
+        if (str_contains($r, 'client')) {
+            $admin = self::clientAdmin($emp);
+            return [
+                $admin?->id,
+                $admin?->name ?? 'Client (unassigned)',
                 $admin ? self::designationForUser($admin->id) : null,
             ];
         }
 
         return [null, $roleName ?: 'Unassigned', null];
+    }
+
+    /** The branch's own admin. Ordered, so two admins cannot swap between sends. */
+    private static function branchAdmin(Employee $emp): ?User
+    {
+        if (!$emp->branch_id) return null;
+
+        return User::where('client_id', $emp->client_id)
+            ->where('branch_id', $emp->branch_id)
+            ->where('user_type', 'branch_user')
+            ->where('status', 'active')
+            ->orderBy('id')
+            ->first();
+    }
+
+    private static function clientAdmin(Employee $emp): ?User
+    {
+        if (!$emp->client_id) return null;
+
+        return User::where('client_id', $emp->client_id)
+            ->where('user_type', 'client_admin')
+            ->where('status', 'active')
+            ->orderBy('id')
+            ->first();
     }
 
     public static function designationOf(Employee $emp): ?string

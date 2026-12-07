@@ -1083,6 +1083,8 @@ export default function HrEmployees({ embedEditCode, onEmbedClose }: {
   // because their balances/history are tied to it.
   const [eLeavePlanLocked, setELeavePlanLocked] = useState(false);
   const [leavePlanOptions, setLeavePlanOptions] = useState<Array<{ value: string; label: string }>>([]);
+  // The plan marked default in HR > Leave Plans — pre-filled for a new employee.
+  const [defaultLeavePlan, setDefaultLeavePlan] = useState('');
   /* Has the leave-plan list SETTLED (resolved or failed)? An empty list means
      two different things — "this tenant has no configured plans" and "the
      request has not come back yet" — and the required-rule below cannot tell
@@ -1110,6 +1112,11 @@ export default function HrEmployees({ embedEditCode, onEmbedClose }: {
             .filter(p => p.setup_complete)
             .map(p => ({ value: String(p.id), label: p.plan_name })),
         );
+        /* The plan pinned as default, kept for the pre-select below. It has to
+           be set up as well: an unconfigured plan is not in the dropdown, so
+           filling it in would show a blank field that still counts as chosen. */
+        const def = plans.find(p => p.is_default && p.setup_complete);
+        setDefaultLeavePlan(def ? String(def.id) : '');
       })
       .catch(err => console.warn('[HrEmployees] failed to load leave plans', err))
       /* Settled either way. A FAILED fetch must not leave the step permanently
@@ -1583,6 +1590,20 @@ export default function HrEmployees({ embedEditCode, onEmbedClose }: {
   const [editingDbId, setEditingDbId] = useState<number | null>(null);
   const editingDbIdRef = useRef<number | null>(null);
   useEffect(() => { editingDbIdRef.current = editingDbId; }, [editingDbId]);
+
+  /* The plan pinned as default fills the field when the employee has none —
+     a new employee, or an existing one who was never put on a plan. It is the
+     EMPTY field that decides, not whether the record is new, so an employee
+     already on a plan keeps it and a choice made on this form survives. The
+     field stays a normal dropdown, so the user can pick another. (#263)
+
+     Locked means leave is already on record, and that employee has a plan by
+     definition — guarded anyway, since filling a frozen field would offer a
+     change that cannot be saved. */
+  useEffect(() => {
+    if (!defaultLeavePlan || eLeavePlanLocked) return;
+    setELeavePlan(prev => prev || defaultLeavePlan);
+  }, [editingDbId, defaultLeavePlan, eLeavePlanLocked]);
 
   const monthlyGrossFromSalary = useCallback((): number => {
     const amt = Number(eAnnualSalary) || 0;
