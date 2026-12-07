@@ -1,15 +1,12 @@
 import { Fragment, createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { SegmentNameList } from '../../../../components/ui/SegmentBadge';
 import { createPortal } from 'react-dom';
-import AuthorityBadges from '../../../clm/compliance/AuthorityBadges';
 import { CLM_CSS } from '../../../clm/shared/clmShared';
 import api from '../../../../api';
 import { MasterSelect, MasterDatePicker } from '../../../master/masterFormKit';
 import Tooltip from '../../../../components/ui/Tooltip';
 import '../../../../components/ui/DataTable.css';
-import WorklistPager from '../../../../components/ui/WorklistPager';
 import DeleteConfirmModal from '../../../../components/ui/DeleteConfirmModal';
-import { Shimmer, ShimmerTableRows } from '../../../../components/ui/Shimmer';
+import { Shimmer } from '../../../../components/ui/Shimmer';
 import { ACM_SHELL_CSS, StepperShimmer, Stage1FormShimmer, acmShell } from './AddCustomerModalShimmer';
 import { downloadFile } from '../../../../utils/downloadFile';
 import { resolveFileUrl } from '../../../../utils/resolveFileUrl';
@@ -22,10 +19,19 @@ import { useRuledSegments, type SegDocType } from '../../../../hooks/useRuledSeg
 import { useScrollLock } from '../../../../hooks/useScrollLock';
 import SalesCustomerSendForSignatureModal from './SalesCustomerSendForSignatureModal';
 import CustomerOriginPicker from './CustomerOriginPicker';
+import {
+  MasterPicker, MasterChoices, MasterChoice, type MasterPickOption, type MkTone, MkCode, MkId, MkBadge,
+  MkPerson, MkLoc, MkLineSep, MkStack, MkTag, MasterRadioList, MasterPopupInfo, MasterPopupInfoItem,
+  type MasterRadioOption, MasterDateField, MasterSubTabs, MasterPager, MasterPopupSearch, MasterPopupCount, MkCodeChip, MkTwoLine,
+  MkDash, type MasterColumn, MasterTable, MasterPopupTableBox, MkSr, MkEntity, MkLine, MkClip,
+  MkPill, MkFile, MkActions, MkAction, MasterPopup, MasterPopupHeader, MasterPopupFooter, MasterPopupNote,
+  MasterRequiredMark, MasterPopupButton, MasterPopupCard, MasterPopupAction, MasterPopupEmpty, MasterFormGrid, MasterField, MasterInput,
+  MasterFieldNote, MasterSelectField, MasterPopupTable,
+} from '../../../../components/master-kit';
+import { ICON_ADD_PARTY, ICON_CONSIGNEE } from './AddCustomerModalShimmer';
 import AttachPicker from '../../../p2p/procurement-management/sourcing-tracker/AttachPicker';
-import { FLAG_ICON, flagKind, compliantOf, riskOf, isHighReg, PartyListModal, dmy, parseDate, dummyCreated, contactsOf, type PartyContact } from '../PartyListKit';
-import { Shell as CmcShell, ic as cic, I as CI } from './CustomerConsigneesModal';
-import SearchClear from '../../../../components/ui/SearchClear';
+import { FLAG_ICON, flagKind, compliantOf, riskOf, isHighReg, PartyInfoPopup, WA_GLYPH, dmy, parseDate, dummyCreated, contactsOf, type PartyContact, type FlagKind } from '../PartyListKit';
+import { ic as cic, I as CI } from './CustomerConsigneesModal';
 import { readCustomerMasterBundle,writeCustomerMasterBundle, bustCustomerMasterBundle,} from './customerBundleCache';
 import '../../../p2p/p2p-master-management/supplier-management/add-vendor-modal.css';
 import '../../../p2p/purchase-management/order/create-po/po-supplier-theme.css';
@@ -54,10 +60,6 @@ const stage2Tabs = (domestic: boolean): KycSubTab[] =>
 const STAGE2_TAB_LABEL: Record<KycSubTab, string> = {
   'company-dd': 'Company Due Diligence', 'owner-kyc': 'Owner KYC', 'trade-licence': 'Trade Licence',
   'bank': 'Bank Details', 'gst': 'GST Scrutiny',
-};
-const STAGE2_TAB_ICON: Record<KycSubTab, string> = {
-  'company-dd': 'ri-building-line', 'owner-kyc': 'ri-user-star-line', 'trade-licence': 'ri-file-shield-2-line',
-  'bank': 'ri-bank-line', 'gst': 'ri-file-search-line',
 };
 
 /* Bank Details — UI only for now (no API yet), held in the form state. */
@@ -197,11 +199,7 @@ function isDomesticCountry(country?: string): boolean {
 
 const PIN_DOMESTIC_RE = /^[0-9]{6}$/;
 const ZIP_INTL_RE = /^[A-Za-z0-9\s\-]+$/;
-
-const pinLabel = (country?: string) => (isDomesticCountry(country) ? 'PIN Code' : 'Zip Code');
 const pinMaxLen = (country?: string) => (isDomesticCountry(country) ? 6 : 12);
-const pinPlaceholder = (country?: string) =>
-  isDomesticCountry(country) ? 'Enter 6-digit PIN code' : 'Enter zip code';
 
 const pinSanitize = (v: string, country?: string) =>
   isDomesticCountry(country)
@@ -311,6 +309,8 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
   const [evTab, setEvTab] = useState<EvTab>('kyc-documents');
   const [, setEvSub] = useState<EvSubTab>('dd');
   const [historyOpen, setHistoryOpen] = useState(false);
+  /* The body has scrolled: only then does the sticky summary / tab strip need its own background. */
+  const [bodyScrolled, setBodyScrolled] = useState(false);
 
   const [masters, setMasters] = useState<MasterLists>(EMPTY_MASTERS);
   const [mastersLoading, setMastersLoading] = useState<boolean>(true);
@@ -409,8 +409,10 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
   /* Domestic / International — picked before the form opens (prototype "Choose the customer's origin");
      an existing customer's origin follows its country and cannot change. */
   const [originPick, setOriginPick] = useState<Origin | null>(null);
+  /* initialOrigin counts from the very first render, so a form opened with a known origin never
+     flashes the Domestic / International chooser first. */
   const origin: Origin | null = originPick
-    ?? (isEdit ? (isDomesticCountry(form.country || rec?.country) ? 'domestic' : 'international') : null);
+    ?? (isEdit ? (isDomesticCountry(form.country || rec?.country) ? 'domestic' : 'international') : (initialOrigin ?? null));
   const domesticOrigin = origin === 'domestic';
   const hasPrimary = !!(form.addr || '').trim() || !!(form.cpName || '').trim();
   const [banks, setBanks] = useState<BankRow[]>([]);
@@ -787,15 +789,7 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
   const [hydrating, setHydrating] = useState(false);
   const showShimmer = hydrating || mastersLoading;
 
-  // The card fits the (shorter) international Customer Identification form; remember that height so the
-  // Address & Contact Details tab keeps it instead of jumping to the full fixed height.
   const cardRef = useRef<HTMLDivElement>(null);
-  const [stage1CardH, setStage1CardH] = useState<number | null>(null);
-  useLayoutEffect(() => {
-    // Forget it on close: SalesMatrixDetail keeps this modal mounted between opens.
-    if (!open) { setStage1CardH(null); return; }
-    if (stage === 1 && tab === 'identification' && !showShimmer && cardRef.current) setStage1CardH(cardRef.current.offsetHeight);
-  }, [open, stage, tab, showShimmer, form.country]);
 
   useEffect(() => {
     if (!open) return;
@@ -835,7 +829,9 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
       cpWa:     customer?.whatsapp === 'No' ? 'no' : 'yes', cpCardName: '', cpCardUrl: '',
     });
     setLocations([]); setBanks([]); setOriginPick(rec ? null : (initialOrigin ?? null));
-    setPrimaryCustId(null); setExtraCustIds([]); setSameAs(false); setSameAsOwn(null); setConsPop(null);
+    /* Map Consignee passes the customer's db id: it is the primary straight away (no wait for the list). */
+    setPrimaryCustId(C && !rec && preselectedCustomerDbId ? preselectedCustomerDbId : null);
+    setExtraCustIds([]); setSameAs(false); setSameAsOwn(null); setConsPop(null);
     setKycDocs([]);
     setKycOwners([]);
     setGstRows([]);
@@ -1073,6 +1069,8 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
       if (locModal.open) { setLocModal({ open:false, editing:null }); return; }
+      // A kit popup on top (Bank / GST / …) closes itself on Escape; the form stays open.
+      if (document.querySelector('.mk-pop-ov')) return;
       handleClose();
     };
     document.addEventListener('keydown', onKey);
@@ -1570,11 +1568,11 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
   }
 
   /* Consignee — opened from a customer's Map Consignee: wait for that customer before showing the form. */
-  if (C && !isEdit && !primaryCustId && (preselectedCustomerId || preselectedCustomerDbId)) {
+  if (C && !isEdit && !primaryCustId && preselectedCustomerId && !preselectedCustomerDbId) {
     return createPortal((<><style>{SCOPED_CSS}</style><div className="acm-och-ov acm-wait"><span className="acm-wait__spin" /></div></>), document.body);
   }
-  /* Consignee — step 1: choose the customers this consignee is mapped to. */
-  if (C && !isEdit && !primaryCustId) {
+  /* Consignee — step 1: choose the customers this consignee is mapped to (not when Map Consignee named the customer). */
+  if (C && !isEdit && !primaryCustId && !preselectedCustomerDbId) {
     return createPortal((
       <>
         <style>{ACM_SHELL_CSS}</style>
@@ -1656,37 +1654,22 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
       <style>{ACM_SHELL_CSS}</style>
       <style>{SCOPED_CSS}</style>
       <style>{CLM_CSS}</style>
-      <div className="acm-card" ref={cardRef}>
+      <div className={`acm-card${stage === 1 ? ' is-fit' : ''}`} ref={cardRef}>
 
-        <div className="acm-header">
-          <div className="acm-header-left">
-            <div className="acm-header-icon">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2">
-                <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
-                <circle cx="9" cy="7" r="4" />
-                <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
-                <path d="M16 3.13a4 4 0 0 1 0 7.75" />
-              </svg>
-            </div>
-            <div>
-              <div className="acm-title">{isEdit ? `Edit ${W.Noun} — ${rec!.id || rec!.company}` : `Add ${W.Noun}`}</div>
-              <div className="acm-subtitle">{isEdit ? `Review, update, and modify this ${W.noun} profile, addresses, contacts, and compliance details.` : C ? 'Capture, verify, and onboard consignees with complete compliance and delivery readiness.' : 'Capture, verify, and onboard customers with complete compliance and sales readiness.'}</div>
-            </div>
-          </div>
-          <div className="acm-header-right">
-            {C && (<>
-              <button type="button" className={`acm-hd-btn${sameAs ? ' is-on' : ''}`} onClick={() => setConsPop('same')} title="Copy a linked customer's details into this consignee">
-                {lcIc(LC_I.copy, 14)}<span>Same as Customer</span>
-              </button>
-              <button type="button" className="acm-hd-btn" onClick={() => setConsPop('linked')} title="View and manage customers linked to this consignee">
-                {lcIc(LC_I.users, 14)}<span>Linked Customers</span><b className="acm-hd-cnt">{linkedIds.length}</b>
-              </button>
-            </>)}
-            <button type="button" className="acm-close" onClick={handleClose} aria-label="Close">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        <MasterPopupHeader form icon={C ? ICON_CONSIGNEE : ICON_ADD_PARTY} onClose={handleClose}
+          title={isEdit ? `Edit ${W.Noun} — ${rec!.id || rec!.company}` : `Add ${W.Noun}`}
+          sub={isEdit
+            ? (C ? 'Review, update, and modify this consignee profile, delivery addresses, contacts, linked customers and compliance details.'
+              : 'Review, update, and modify this customer profile, addresses, contacts, and compliance details.')
+            : C ? 'Capture, verify, and onboard consignees with complete compliance and delivery readiness.' : 'Capture, verify, and onboard customers with complete compliance and sales readiness.'}
+          actions={C ? (<>
+            <button type="button" className={`acm-hd-btn${sameAs ? ' is-on' : ''}`} onClick={() => setConsPop('same')} title="Copy a linked customer's details into this consignee">
+              {lcIc(LC_I.copy, 14)}<span>Same as Customer</span>
             </button>
-          </div>
-        </div>
+            <button type="button" className="acm-hd-btn" onClick={() => setConsPop('linked')} title="View and manage customers linked to this consignee">
+              {lcIc(LC_I.users, 14)}<span>Linked Customers</span><b className="acm-hd-cnt">{linkedIds.length}</b>
+            </button>
+          </>) : undefined} />
 
         {showShimmer && <div className="acm-top-progress" role="progressbar" aria-label="Loading"><span /></div>}
 
@@ -1695,9 +1678,11 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
           : <Stepper stage={stage} maxStage={maxStage} onGoto={gotoStage} complete={stageComplete} />}
 
 
-        <div className="acm-body">
+        <div className={`acm-body${bodyScrolled ? ' is-scrolled' : ''}`} onScroll={e => setBodyScrolled(e.currentTarget.scrollTop > 0)}>
           {/* Inside the scrolling body, so opening it pushes the KYC tabs and table down
-              (scroll to reach them) instead of squeezing them into the space left below it. */}
+              (scroll to reach them) instead of squeezing them into the space left below it.
+              Summary bar + Stage 2 tabs share one sticky block, so both stay in view while the form scrolls. */}
+          <div className={`acm-pin${stage === 2 && !showShimmer && !historyOpen ? ' is-pinned' : ''}`}>
           {stage > 1 && (
           <div className={`acm-sum${historyOpen ? ' is-open' : ''}`}>
             <div className="acm-sum__hd" role="button" aria-expanded={historyOpen} onClick={() => setHistoryOpen(o => !o)}>
@@ -1717,6 +1702,8 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
             )}
           </div>
           )}
+          {stage === 2 && !showShimmer && <KycTabRail tabs={kycTabs} sub={effSub} setSub={(s) => { setKycSub(s); setKycSearch(''); }} />}
+          </div>
           {stage === 1 && showShimmer && <Stage1FormShimmer />}
           {stage === 1 && !showShimmer && (<>
             <Stage1Identification domestic={domesticOrigin} isEdit={isEdit} form={form} setF={setF} masters={masters} errors={errors} currentCustomerId={savedDbId ?? rec?.db_id ?? null} unruledSegments={segRulesLoaded ? masters.segments.filter(s => !ruledSegCodes.has(s.code ?? '')).map(s => String(s.id)) : []} clearErr={(k) => setErrors(e => { if (!e[k]) return e; const n = { ...e }; delete n[k]; return n; })} validateField={validateField} segTypesById={segTypesById} onGstGate={reportGstGate} guardSegmentRemove={(prev, vs) => {
@@ -1758,7 +1745,6 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
           {stage === 2 && showShimmer && <Stage2Shimmer />}
           {stage === 2 && !showShimmer && (effSub === 'bank' || effSub === 'gst') && (
             <div className="acm-kyc-stage acm-s2">
-              <KycTabRail tabs={kycTabs} sub={effSub} setSub={(s) => { setKycSub(s); setKycSearch(''); }} />
               {effSub === 'bank'
                 ? <BankDetailsPanel domestic={domesticOrigin} customerName={form.coName || `this ${W.noun}`} rows={banks} setRows={setBanks} />
                 : <GstScrutinyPanel rows={gstRows} onAdd={addGstRow} onDelete={deleteGstRow} defaultGstNumber={form.coGstNumber} customerName={form.coName || `this ${W.noun}`} />}
@@ -1766,8 +1752,7 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
           )}
           {stage === 2 && !showShimmer && effSub !== 'bank' && effSub !== 'gst' && (
             <Stage2KYC
-              tabs={kycTabs}
-              sub={effSub} setSub={(s) => { setKycSub(s); setKycSearch(''); }}
+              sub={effSub}
               page={kycPage} setPage={(s, p) => setKycPage(prev => ({ ...prev, [s]: p }))}
               search={kycSearch} setSearch={setKycSearch}
               onAdd={(s) => { setEditDocId(null); setEditOwnerId(null); setDocModal({ open: true, sub: s }); }}
@@ -1803,46 +1788,32 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
           
         </div>
 
-        <div className={`acm-footer${stage === 2 ? ' acm-footer--s2' : ''}`}>
-          <div className="acm-req-note">
-            <span className="acm-req-dot" />
-            <span>Fields marked with <span className="acm-req-star">*</span> are required</span>
-          </div>
-          <div className="acm-footer-actions">
-            {!atStart && (
-              <button type="button" className="acm-btn-prev" onClick={goPrev}>
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><polyline points="15 18 9 12 15 6"/></svg>
-                Previous
-              </button>
-            )}
-            <Tooltip label={nextLocked ? stage2Missing : ''} disabled={!nextLocked}>
-              <button
-                type="button"
-                className="acm-btn-next"
-                onClick={updateNow ? submitCustomer : goNext}
-                disabled={saving || nextLocked}
-                style={
-                  saving      ? { opacity:.7, cursor:'wait' } :
-                  nextLocked  ? { opacity:.55, cursor:'not-allowed' } :
-                  undefined
-                }
-              >
-                {saving ? (
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" className="acm-cust-spin">
-                    <path d="M21 12a9 9 0 1 1-6.219-8.56" />
-                  </svg>
-                ) : (
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                    <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v13a2 2 0 0 1-2 2z" />
-                    <polyline points="17 21 17 13 7 13 7 21" />
-                    <polyline points="7 3 7 8 15 8" />
-                  </svg>
-                )}
-                <span>{saving ? 'Saving…' : nextLabel}</span>
-              </button>
-            </Tooltip>
-          </div>
-        </div>
+        <MasterPopupFooter start={<MasterPopupNote>Fields marked with <MasterRequiredMark /> are required</MasterPopupNote>}>
+          {!atStart && (
+            <MasterPopupButton onClick={goPrev}>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+              Previous
+            </MasterPopupButton>
+          )}
+          <Tooltip label={nextLocked ? stage2Missing : ''} disabled={!nextLocked}>
+            <MasterPopupButton primary onClick={updateNow ? submitCustomer : goNext} disabled={saving || nextLocked}
+              style={saving ? { cursor: 'wait' } : undefined}>
+              {saving ? (
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" className="acm-cust-spin">
+                  <path d="M21 12a9 9 0 1 1-6.219-8.56" />
+                </svg>
+              ) : (
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v13a2 2 0 0 1-2 2z" />
+                  <polyline points="17 21 17 13 7 13 7 21" />
+                  <polyline points="7 3 7 8 15 8" />
+                </svg>
+              )}
+              {saving ? 'Saving…' : nextLabel}
+              {!saving && /next/i.test(nextLabel) && <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><polyline points="9 18 15 12 9 6"/></svg>}
+            </MasterPopupButton>
+          </Tooltip>
+        </MasterPopupFooter>
 
         {saving && (
           <div className="acm-save-lock" aria-live="polite" aria-busy="true">
@@ -2061,80 +2032,12 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
 const EMPTY_GST_DRAFT: GstDraft = { gstNumber: '', status: 'Active', lastFilingDate: '', prevNonGst2aInvoice: '', redFlags: '' };
 const GST_STATUS_OPTS = [{ value: 'Active', label: 'Active' }, { value: 'Inactive', label: 'Inactive' }];
 
-/* Shared pop-up shell for the Stage 2 add forms (GST Scrutiny, Bank Details) — prototype header / footer. */
-function PopShell({ icon, title, sub, busy, onClose, onSave, saveLabel, children, foot, note, wide, z }: {
-  icon: React.ReactNode; title: string; sub: React.ReactNode; busy?: boolean;
-  onClose: () => void; onSave?: () => void; saveLabel?: string; children: React.ReactNode;
-  /* custom footer buttons (replace Cancel / Save) and note */
-  foot?: React.ReactNode; note?: React.ReactNode; wide?: boolean; z?: number;
-}) {
-  return (
-    <div className="acm-sub-modal acm-cua-ov" style={z ? { zIndex: z } : undefined} onMouseDown={e => { if (e.target === e.currentTarget && !busy) onClose(); }}>
-      <div className={`acm-sub-card acm-doc-sub-card acm-cua-card${wide ? ' is-xwide' : ''}`} role="dialog" aria-modal="true" aria-busy={busy || undefined}>
-        <div className="acm-pop-hd">
-          <div className="acm-pop-hd__ico">{icon}</div>
-          <div className="acm-pop-hd__mid">
-            <div className="acm-pop-hd__t">{title}</div>
-            <div className="acm-pop-hd__s">{sub}</div>
-          </div>
-          <Tooltip label="Close">
-            <button type="button" className="acm-sub-close" onClick={() => { if (!busy) onClose(); }} disabled={busy} aria-label="Close">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-            </button>
-          </Tooltip>
-        </div>
-        <div className={`acm-sub-body acm-pop-bd${busy ? ' is-busy' : ''}`}>{children}</div>
-        <div className="acm-pop-ft">
-          <span className="acm-pop-ft__note">{IC_INFO}{note ?? 'Fields marked * are required'}</span>
-          <div className="acm-pop-ft__b">{foot ?? (<>
-            <button type="button" className="acm-btn-mini-cancel" onClick={onClose} disabled={busy}>Cancel</button>
-            <button type="button" className="acm-btn-save acm-doc-save" onClick={onSave} disabled={busy}>
-              {busy
-                ? <svg className="acm-loading-spinner" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round"><path d="M21 12a9 9 0 1 1-6.219-8.56" /></svg>
-                : <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6"><polyline points="20 6 9 17 4 12"/></svg>}
-              {busy ? 'Saving…' : saveLabel}
-            </button>
-          </>)}</div>
-        </div>
-      </div>
-    </div>
-  );
-}
 
-/* Stage 2 panel heading (Bank Details / GST Scrutiny) — same card as the document tabs. */
-function PanelHead({ icon, title, sub, count, countLabel, onAdd, addLabel }: {
-  icon: React.ReactNode; title: string; sub: string; count: number; countLabel: string; onAdd: () => void; addLabel: string;
-}) {
-  return (
-    <div className="acm-section-head">
-      <div className="acm-section-head-row" style={{ width: '100%' }}>
-        <div className="acm-section-icon">{icon}</div>
-        <div>
-          <span className="acm-section-title">{title}</span>
-          <span className="acm-section-sub">{sub}</span>
-        </div>
-        <div className="acm-doc-count">{count} {countLabel}{count === 1 ? '' : 's'}</div>
-        <button type="button" className="acm-add-pill" onClick={onAdd}>
-          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
-          {addLabel}
-        </button>
-      </div>
-    </div>
-  );
-}
-
-const ellip = (v?: string | null, w = 200) => {
-  const t = (v ?? '').trim();
-  if (!t) return '—';
-  const span = <span style={{ display: 'inline-block', maxWidth: w, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>{t}</span>;
-  return t.length > 26 ? <Tooltip label={t}>{span}</Tooltip> : span;
-};
 
 const IC_GST  = <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>;
 const IC_DOC  = <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><circle cx="11.5" cy="14.5" r="2.5"/><line x1="13.3" y1="16.3" x2="15" y2="18"/></svg>;
 const IC_FLAG = <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg>;
 const IC_BANK = (w = 14) => <svg width={w} height={w} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"><path d="M3 21h18M5 21V10M19 21V10M9 21v-6h6v6M12 3l9 5H3z"/></svg>;
-const IC_DEL  = <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="3 6 5 6 21 6" /><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" /><path d="M10 11v6M14 11v6" /></svg>;
 
 /* Stage 2 › GST Scrutiny (domestic only) — GST number, status, and filing history. */
 function GstScrutinyPanel({ rows, onAdd, onDelete, defaultGstNumber, customerName }: {
@@ -2172,68 +2075,62 @@ function GstScrutinyPanel({ rows, onAdd, onDelete, defaultGstNumber, customerNam
   };
   const today = new Date().toISOString().slice(0, 10);
   return (
-    <div className="acm-section acm-section-purple acm-s2card">
-      <S2Head icon={IC_GST} title="GST SCRUTINY" sub="GST number, status, and filing history" count={rows.length} countLabel="record" onAdd={open} addLabel="Add GST Scrutiny" />
-      <div className="acm-section-body acm-section-body-table">
-        <div className="acm-table-wrap acm-s2wrap">
-          {/* Prototype columns; GST rows carry no scrutiny date, so that column shows the prototype's "—". */}
-          <table className="acm-s2tbl">
-            <thead>
-              <tr><th>Sr No</th><th>Scrutiny Date</th><th>GST Number</th><th>GST Status</th><th>Last Filing</th><th className="is-l">Invoice Ref</th><th className="is-l">Red Flags</th><th></th></tr>
-            </thead>
-            <tbody>
-              {rows.length === 0 ? (
-                <tr className="acm-empty-row"><td colSpan={8} className="acm-gst-empty">No GST scrutiny records. Click “Add GST Scrutiny” to begin.</td></tr>
-              ) : pageRows.map((r, i) => (
-                <tr key={r.id}>
-                  <td><span className="acm-s2sr">{s2Pad((safePage - 1) * PER + i + 1)}</span></td>
-                  <td><span className="acm-s2idate is-na">—</span></td>
-                  <td><span className="acm-s2mono">{r.gst_number}</span></td>
-                  <td><span className={`acm-gst-status acm-gst-status-${String(r.status).toLowerCase()}`}>{r.status}</span></td>
-                  <td><S2IssueDate value={r.last_filing_date} /></td>
-                  <td className="is-l">{ellip(r.prev_non_gst_2a_invoice)}</td>
-                  <td className="is-l">{ellip(r.red_flags)}</td>
-                  <td>
-                    <div className="acm-s2acts">
-                      <S2ActBtn label="Remove" icon={S2_I.del} onClick={() => setDel(r)} />
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        {rows.length > PER && <div className="acm-doc-pag-wrap"><WorklistPager className="wl-teal" total={rows.length} page={safePage} pageSize={PER} onPage={setPage} /></div>}
-      </div>
+    <>
+    <MasterPopupCard subInline icon={IC_GST} title="GST Scrutiny" sub="GST number, status, and filing history"
+      actions={<>
+        <MasterPopupCount>{rows.length} record{rows.length === 1 ? '' : 's'}</MasterPopupCount>
+        <MasterPopupAction onClick={open}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>Add GST Scrutiny</MasterPopupAction>
+      </>}>
+      <MasterPopupTableBox>
+        {/* GST rows carry no scrutiny date, so that column shows "—" (prototype). */}
+        <MasterTable<GstRow> rows={pageRows} rowKey={r => r.id} empty='No GST scrutiny records. Click "Add GST Scrutiny" to begin.' columns={[
+          { key: 'sr', label: 'Sr No', width: 56, render: (_r, i) => <MkSr pad n={(safePage - 1) * PER + i + 1} /> },
+          { key: 'sd', label: 'Scrutiny Date', width: 120, render: () => <MkDash /> },
+          { key: 'gst', label: 'GST Number', width: 170, render: r => <span className="acm-s2mono">{r.gst_number}</span> },
+          { key: 'st', label: 'GST Status', width: 120, render: r => <span className={`acm-gst-status acm-gst-status-${String(r.status).toLowerCase()}`}>{r.status}</span> },
+          { key: 'lf', label: 'Last Filing', width: 120, render: r => <S2IssueDate value={r.last_filing_date} /> },
+          { key: 'inv', label: 'Invoice Ref', width: 220, align: 'left', render: r => r.prev_non_gst_2a_invoice ? <MkClip text={r.prev_non_gst_2a_invoice} max={28} /> : <MkDash /> },
+          { key: 'rf', label: 'Red Flags', width: 260, align: 'left', render: r => r.red_flags ? <MkClip text={r.red_flags} max={34} /> : <MkDash /> },
+          { key: 'act', label: 'Actions', width: 90, render: r => (
+            <MkActions><MkAction soft label="Remove" icon={s2Ic(S2_I.del)} onClick={() => setDel(r)} /></MkActions>
+          ) },
+        ]} />
+      </MasterPopupTableBox>
+      {rows.length > PER && <MasterPager plain total={rows.length} page={safePage} pageSize={PER} onPage={setPage} />}
+    </MasterPopupCard>
 
       {adding && (
-        <PopShell icon={IC_DOC} title="Add GST Scrutiny" sub={`Record the GST check for ${customerName}`} busy={busy}
-          onClose={() => setAdding(false)} onSave={save} saveLabel="Save GST Scrutiny">
-          <SubSection icon={IC_GST} title="GST SCRUTINY DETAILS" sub="GSTIN, current status and the last return filing date">
-            <div className="acm-g3">
-              <Field label="GST Number" required error={errs.gstNumber}>
-                <input className={`avm-input avm-input-ro${errs.gstNumber ? ' acm-input-error' : ''}`} value={draft.gstNumber} readOnly
-                  title="Comes from the customer's GST Number — change it on the customer form" placeholder="—" />
-              </Field>
-              <Field label="GST Status" required>
-                <MasterSelect value={draft.status} options={GST_STATUS_OPTS} placeholder="Select GST status" onChange={v => setD('status', v as GstDraft['status'])} />
-              </Field>
-              <Field label="GST Last Filing Date" required error={errs.lastFilingDate}>
-                <MasterDatePicker value={draft.lastFilingDate} onChange={v => { setD('lastFilingDate', v); setErrs(p => ({ ...p, lastFilingDate: undefined })); }} placeholder="dd/mm/yyyy" maxDate={today} popupClassName="acm-gst-cal" />
-              </Field>
-            </div>
-          </SubSection>
-          <SubSection icon={IC_FLAG} title="REMARKS & RED FLAGS" sub="Invoice mismatches and anything that needs attention">
-            <div className="acm-g2">
-              <Field label="Previous Non-GST 2A Reflected Invoice">
-                <input className="avm-input" value={draft.prevNonGst2aInvoice} maxLength={50} onChange={e => setD('prevNonGst2aInvoice', e.target.value)} placeholder="Enter invoice reference" />
-              </Field>
-              <Field label="Red Flags">
-                <input className="avm-input" value={draft.redFlags} maxLength={300} onChange={e => setD('redFlags', e.target.value)} placeholder="Enter red flags" />
-              </Field>
-            </div>
-          </SubSection>
-        </PopShell>
+        <MasterPopup size="form" zIndex={10001} busy={busy} icon={IC_DOC} title="Add GST Scrutiny" sub={`Record the GST check for ${customerName}`}
+          onClose={() => setAdding(false)}
+          footerStart={<MasterPopupNote icon={IC_INFO}>Fields marked * are required</MasterPopupNote>}
+          footer={<>
+            <MasterPopupButton onClick={() => setAdding(false)} disabled={busy}>Cancel</MasterPopupButton>
+            <MasterPopupButton primary onClick={save} disabled={busy}>{busy ? <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" className="acm-loading-spinner"><path d="M21 12a9 9 0 1 1-6.219-8.56" /></svg> : <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12"/></svg>}{busy ? 'Saving…' : 'Save GST Scrutiny'}</MasterPopupButton>
+          </>}>
+          <MasterPopupCard icon={IC_GST} title="GST Scrutiny Details" sub="GSTIN, current status and the last return filing date">
+            <MasterFormGrid cols={3}>
+              <MasterField label="GST Number" required error={errs.gstNumber}>
+                <MasterInput readOnlyLook value={draft.gstNumber} title="Comes from the customer's GST Number — change it on the customer form" placeholder="—" />
+              </MasterField>
+              <MasterField label="GST Status" required>
+                <MasterSelectField value={draft.status} options={GST_STATUS_OPTS} placeholder="Select GST status" onChange={v => setD('status', v as GstDraft['status'])} />
+              </MasterField>
+              <MasterField label="GST Last Filing Date" required error={errs.lastFilingDate}>
+                <MasterDateField value={draft.lastFilingDate} onChange={v => { setD('lastFilingDate', v); setErrs(p => ({ ...p, lastFilingDate: undefined })); }} placeholder="dd/mm/yyyy" maxDate={today} popupClassName="acm-gst-cal" />
+              </MasterField>
+            </MasterFormGrid>
+          </MasterPopupCard>
+          <MasterPopupCard icon={IC_FLAG} title="Remarks & Red Flags" sub="Invoice mismatches and anything that needs attention">
+            <MasterFormGrid cols={2}>
+              <MasterField label="Previous Non-GST 2A Reflected Invoice">
+                <MasterInput value={draft.prevNonGst2aInvoice} maxLength={50} onChange={e => setD('prevNonGst2aInvoice', e.target.value)} placeholder="Enter invoice reference" />
+              </MasterField>
+              <MasterField label="Red Flags">
+                <MasterInput value={draft.redFlags} maxLength={300} onChange={e => setD('redFlags', e.target.value)} placeholder="Enter red flags" />
+              </MasterField>
+            </MasterFormGrid>
+          </MasterPopupCard>
+        </MasterPopup>
       )}
 
       <DeleteConfirmModal
@@ -2249,7 +2146,7 @@ function GstScrutinyPanel({ rows, onAdd, onDelete, defaultGstNumber, customerNam
           try { await onDelete(del); } finally { setDelBusy(false); setDel(null); }
         }}
       />
-    </div>
+    </>
   );
 }
 
@@ -2309,66 +2206,61 @@ function BankDetailsPanel({ domestic, customerName, rows, setRows }: {
     setEdit(null);
   };
   return (
-    <div className="acm-section acm-section-purple acm-s2card">
-      <S2Head icon={IC_BANK()} title={`${W.NOUN} BANK DETAILS`}
-        sub={intl ? 'Account / IBAN, SWIFT / BIC and bank letter proof' : 'Account, IFSC, and cancelled cheque proof'}
-        count={rows.length} countLabel="account" onAdd={() => { setErrs({}); setEdit({ id: null, d: { ...EMPTY_BANK } }); }} addLabel="Add More Bank" />
-      <div className="acm-section-body acm-section-body-table">
-        <div className="acm-table-wrap acm-s2wrap">
-          <table className="acm-s2tbl">
-            <thead>
-              <tr><th>Sr No</th><th className="is-l">Bank Name</th><th className="is-l">Branch</th><th>{intl ? 'Account No / IBAN' : 'Account No'}</th><th>{intl ? 'SWIFT / BIC' : 'IFSC Code'}</th><th className="is-l">Branch Address</th><th>Proof</th><th></th></tr>
-            </thead>
-            <tbody>
-              {rows.length === 0 ? (
-                <tr className="acm-empty-row"><td colSpan={8} className="acm-gst-empty">No bank records added yet.</td></tr>
-              ) : rows.map((b, i) => (
-                <tr key={b.id}>
-                  <td><span className="acm-s2sr">{s2Pad(i + 1)}</span></td>
-                  <td className="is-l"><span className="acm-s2name">{ellip(b.bankName, 160)}</span></td>
-                  <td className="is-l">{ellip(b.branch, 140)}</td>
-                  <td><span className="acm-s2mono">{b.account}</span></td>
-                  <td><span className="acm-s2mono">{b.code}</span></td>
-                  <td className="is-l">{ellip(b.address, 180)}</td>
-                  <td>{b.proofUrl
-                    ? <Tooltip label={b.proofName}><a className="acm-s2exp is-na acm-s2proof" href={b.proofUrl} target="_blank" rel="noopener noreferrer">{intl ? 'Bank Letter' : 'Cheque'}</a></Tooltip>
-                    : <span className="acm-s2idate is-na">—</span>}</td>
-                  <td>
-                    <div className="acm-s2acts">
-                      <S2ActBtn kind="edit" label="Edit" icon={S2_I.edit} onClick={() => { setErrs({}); setEdit({ id: b.id, d: { ...b } }); }} />
-                      <S2ActBtn label="Remove" icon={S2_I.del} onClick={() => setDel(b)} />
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
+    <>
+    <MasterPopupCard subInline icon={IC_BANK()} title={`${W.Noun} Bank Details`}
+      sub={intl ? 'Account / IBAN, SWIFT / BIC and bank letter proof' : 'Account, IFSC, and cancelled cheque proof'}
+      actions={<>
+        <MasterPopupCount>{rows.length} account{rows.length === 1 ? '' : 's'}</MasterPopupCount>
+        <MasterPopupAction onClick={() => { setErrs({}); setEdit({ id: null, d: { ...EMPTY_BANK } }); }}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>Add More Bank</MasterPopupAction>
+      </>}>
+      <MasterPopupTableBox>
+        <MasterTable<BankRow> rows={rows} rowKey={b => b.id} empty="No bank records added yet." columns={[
+          { key: 'sr', label: 'Sr No', width: 56, render: (_b, i) => <MkSr pad n={i + 1} /> },
+          { key: 'bank', label: 'Bank Name', width: 180, align: 'left', render: b => <MkTwoLine title={<MkClip text={b.bankName} max={24} />} /> },
+          { key: 'br', label: 'Branch', width: 160, align: 'left', render: b => b.branch ? <MkClip text={b.branch} max={22} /> : <MkDash /> },
+          { key: 'acc', label: intl ? 'Account No / IBAN' : 'Account No', width: 170, render: b => <span className="acm-s2mono">{b.account}</span> },
+          { key: 'code', label: intl ? 'SWIFT / BIC' : 'IFSC Code', width: 130, render: b => <span className="acm-s2mono">{b.code}</span> },
+          { key: 'addr', label: 'Branch Address', width: 220, align: 'left', render: b => b.address ? <MkClip text={b.address} max={30} /> : <MkDash /> },
+          { key: 'proof', label: 'Proof', width: 110, render: b => b.proofUrl
+            ? <Tooltip label={b.proofName}><a className="acm-s2exp is-na acm-s2proof" href={b.proofUrl} target="_blank" rel="noopener noreferrer">{intl ? 'Bank Letter' : 'Cheque'}</a></Tooltip>
+            : <MkDash /> },
+          { key: 'act', label: 'Actions', width: 110, render: b => (
+            <MkActions>
+              <MkAction label="Edit" icon={s2Ic(S2_I.edit)} onClick={() => { setErrs({}); setEdit({ id: b.id, d: { ...b } }); }} />
+              <MkAction soft label="Remove" icon={s2Ic(S2_I.del)} onClick={() => setDel(b)} />
+            </MkActions>
+          ) },
+        ]} />
+      </MasterPopupTableBox>
+    </MasterPopupCard>
 
       {edit && (
-        <PopShell icon={IC_BANK(20)} title={edit.id ? 'Edit Bank Details' : 'Add Bank Details'}
+        <MasterPopup size="wide" width={980} zIndex={10001} icon={IC_BANK(20)} title={edit.id ? 'Edit Bank Details' : 'Add Bank Details'}
           sub={`Bank account used for receipts from ${customerName} · ${intl ? 'international (SWIFT)' : 'domestic (IFSC)'}`}
-          onClose={() => setEdit(null)} onSave={save} saveLabel={edit.id ? 'Update Bank Details' : 'Save Bank Details'}>
-          <SubSection icon={IC_BANK()} title="BANK ACCOUNT DETAILS" sub={intl ? 'Bank, branch, account number / IBAN and SWIFT / BIC' : 'Bank, branch, account number and IFSC'}>
-            <div className="acm-g4">
-              <Field label="Bank Name" required error={errs.bankName}><input className={`avm-input${errs.bankName ? ' acm-input-error' : ''}`} value={edit.d.bankName} maxLength={128} onChange={e => set('bankName', e.target.value)} placeholder="Enter bank name" /></Field>
-              <Field label="Branch" required error={errs.branch}><input className={`avm-input${errs.branch ? ' acm-input-error' : ''}`} value={edit.d.branch} maxLength={128} onChange={e => set('branch', e.target.value)} placeholder="Enter branch" /></Field>
+          onClose={() => setEdit(null)}
+          footerStart={<MasterPopupNote icon={IC_INFO}>Fields marked * are required</MasterPopupNote>}
+          footer={<>
+            <MasterPopupButton onClick={() => setEdit(null)}>Cancel</MasterPopupButton>
+            <MasterPopupButton primary onClick={save}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12"/></svg>{edit.id ? 'Update Bank Details' : 'Save Bank Details'}</MasterPopupButton>
+          </>}>
+          <MasterPopupCard icon={IC_BANK()} title="Bank Account Details" sub={intl ? 'Bank, branch, account number / IBAN and SWIFT / BIC' : 'Bank, branch, account number and IFSC'}>
+            <MasterFormGrid cols={4}>
+              <MasterField label="Bank Name" required error={errs.bankName}><MasterInput value={edit.d.bankName} maxLength={128} onChange={e => set('bankName', e.target.value)} placeholder="Enter bank name" /></MasterField>
+              <MasterField label="Branch" required error={errs.branch}><MasterInput value={edit.d.branch} maxLength={128} onChange={e => set('branch', e.target.value)} placeholder="Enter branch" /></MasterField>
               {intl
-                ? <Field label="Account No / IBAN" required error={errs.account}><input className={`avm-input acm-mono${errs.account ? ' acm-input-error' : ''}`} value={edit.d.account} maxLength={34} onChange={e => set('account', e.target.value.toUpperCase().replace(/[^A-Z0-9 ]/g, ''))} placeholder="e.g. AE07 0331 2345 6789 0123 456" /></Field>
-                : <Field label="Account Number" required error={errs.account}><input className={`avm-input acm-mono${errs.account ? ' acm-input-error' : ''}`} value={edit.d.account} inputMode="numeric" maxLength={18} onChange={e => set('account', e.target.value.replace(/[^0-9]/g, ''))} placeholder="Enter account number" /></Field>}
+                ? <MasterField label="Account No / IBAN" required error={errs.account}><MasterInput value={edit.d.account} maxLength={34} onChange={e => set('account', e.target.value.toUpperCase().replace(/[^A-Z0-9 ]/g, ''))} placeholder="e.g. AE07 0331 2345 6789 0123 456" /></MasterField>
+                : <MasterField label="Account Number" required error={errs.account}><MasterInput value={edit.d.account} inputMode="numeric" maxLength={18} onChange={e => set('account', e.target.value.replace(/[^0-9]/g, ''))} placeholder="Enter account number" /></MasterField>}
               {intl
-                ? <Field label="SWIFT / BIC Code" required error={errs.code}><input className={`avm-input acm-mono${errs.code ? ' acm-input-error' : ''}`} value={edit.d.code} maxLength={11} onChange={e => set('code', e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))} placeholder="e.g. EBILAEAD" /></Field>
-                : <Field label="IFSC Code" required error={errs.code}><input className={`avm-input acm-mono${errs.code ? ' acm-input-error' : ''}`} value={edit.d.code} maxLength={11} onChange={e => set('code', e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))} placeholder="e.g. HDFC0001234" /></Field>}
-            </div>
-          </SubSection>
-          <SubSection icon={IC_PIN} title="BRANCH ADDRESS & PROOF" sub={intl ? 'Branch address and a bank letter / account confirmation as proof' : 'Branch address and a cancelled cheque as proof of account'}>
-            <div className="acm-g2">
-              <div className="acm-field avm-field">
-                <span className="avm-field-label">Branch Address <span className="acm-opt">Optional</span></span>
-                <input className="avm-input" value={edit.d.address} maxLength={255} onChange={e => set('address', e.target.value)} placeholder="Enter branch address" />
-              </div>
-              <Field label={proofLabel} required error={errs.proof}>
+                ? <MasterField label="SWIFT / BIC Code" required error={errs.code}><MasterInput value={edit.d.code} maxLength={11} onChange={e => set('code', e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))} placeholder="e.g. EBILAEAD" /></MasterField>
+                : <MasterField label="IFSC Code" required error={errs.code}><MasterInput value={edit.d.code} maxLength={11} onChange={e => set('code', e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))} placeholder="e.g. HDFC0001234" /></MasterField>}
+            </MasterFormGrid>
+          </MasterPopupCard>
+          <MasterPopupCard icon={IC_PIN} title="Branch Address & Proof" sub={intl ? 'Branch address and a bank letter / account confirmation as proof' : 'Branch address and a cancelled cheque as proof of account'}>
+            <MasterFormGrid cols={2}>
+              <MasterField label="Branch Address" hint="Optional">
+                <MasterInput value={edit.d.address} maxLength={255} onChange={e => set('address', e.target.value)} placeholder="Enter branch address" />
+              </MasterField>
+              <MasterField label={proofLabel} required error={errs.proof}>
                 <DropBox
                   name={edit.d.proofName}
                   url={edit.d.proofUrl}
@@ -2380,10 +2272,10 @@ function BankDetailsPanel({ domestic, customerName, rows, setRows }: {
                   invalid={!!errs.proof}
                   onPick={pickProof}
                 />
-              </Field>
-            </div>
-          </SubSection>
-        </PopShell>
+              </MasterField>
+            </MasterFormGrid>
+          </MasterPopupCard>
+        </MasterPopup>
       )}
 
       <DeleteConfirmModal
@@ -2394,7 +2286,7 @@ function BankDetailsPanel({ domestic, customerName, rows, setRows }: {
         onClose={() => setDel(null)}
         onConfirm={() => { if (del) setRows(prev => prev.filter(r => r.id !== del.id)); setDel(null); }}
       />
-    </div>
+    </>
   );
 }
 
@@ -2420,118 +2312,41 @@ const LC_I = {
   plus:  <><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></>,
 };
 const lcIc = (d: React.ReactNode, w = 14, sw = 2.2) => <svg width={w} height={w} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round">{d}</svg>;
-function LcStatus({ c }: { c: LinkCust }) {
-  const ok = lcStatus(c) === 'Compliant';
-  return <span className={`acm-lc-st${ok ? '' : ' is-no'}`}><i />{ok ? 'Compliant' : 'Non Compliant'}</span>;
-}
-function LcMeta({ c }: { c: LinkCust }) {
-  return (
-    <span className="acm-lc-meta">
-      <span>{lcIc(LC_I.cat, 11)}{c.type || '—'}</span><i />
-      <span>{lcIc(LC_I.pin, 11)}{[c.state, c.country].filter(Boolean).join(', ') || '—'}</span><i />
-      <span>{lcIc(LC_I.user, 11)}{c.contact || '—'}</span>
-    </span>
-  );
-}
 
 /* Multi-select of customers (same origin) — prototype cnx dropdown + selected preview. */
+/* A customer as a row of the kit picker (consignee steps): name, code, type · place · contact, status. */
+const lcOption = (c: LinkCust, tag?: MasterPickOption['tag']): MasterPickOption => ({
+  value: String(c.db_id), title: c.name || '—', initials: lcInitials(c.name), code: c.id, tag,
+  meta: [
+    { icon: lcIc(LC_I.cat, 11), text: c.type },
+    { icon: lcIc(LC_I.pin, 11), text: [c.state, c.country].filter(Boolean).join(', ') },
+    { icon: lcIc(LC_I.user, 11), text: c.contact },
+  ],
+  status: { label: lcStatus(c), ok: lcStatus(c) === 'Compliant' },
+});
+
+/* Multi-select of same-origin customers — the kit picker. With primaryTag the first pick is tagged "Primary". */
 function CustomerMultiPick({ options, value, onChange, origin, loading, primaryTag = true }: {
   options: LinkCust[]; value: number[]; onChange: (v: number[]) => void; origin: Origin; loading?: boolean; primaryTag?: boolean;
 }) {
-  const [open, setOpen] = useState(false);
-  const [q, setQ] = useState('');
-  const [pos, setPos] = useState<React.CSSProperties>({});
-  const trigRef = useRef<HTMLButtonElement>(null);
-  const menuRef = useRef<HTMLDivElement>(null);
-  const byId = useMemo(() => new Map(options.map(c => [c.db_id, c])), [options]);
-  const picked = value.map(id => byId.get(id)).filter((x): x is LinkCust => !!x);
-  const ql = q.trim().toLowerCase();
-  const list = options.filter(c => !ql || [c.name, c.id, c.type, c.state, c.country, c.contact].join(' ').toLowerCase().includes(ql));
-  const allOn = list.length > 0 && list.every(c => value.includes(c.db_id));
-  const toggle = (id: number) => onChange(value.includes(id) ? value.filter(x => x !== id) : [...value, id]);
-  const place = () => {
-    const r = trigRef.current?.getBoundingClientRect(); if (!r) return;
-    const below = window.innerHeight - r.bottom - 16;
-    const up = below < 300 && r.top > below;
-    const room = (up ? r.top - 22 : below - 6) - 64;
-    setPos({ left: r.left, width: r.width, ...(up ? { bottom: window.innerHeight - r.top + 6 } : { top: r.bottom + 6 }), ['--lc-lh' as any]: `${Math.max(160, Math.min(340, room))}px` });
-  };
-  useEffect(() => {
-    if (!open) return;
-    place();
-    const onDown = (e: MouseEvent) => { const t = e.target as Node; if (menuRef.current?.contains(t) || trigRef.current?.contains(t)) return; setOpen(false); };
-    document.addEventListener('mousedown', onDown, true);
-    window.addEventListener('resize', place);
-    return () => { document.removeEventListener('mousedown', onDown, true); window.removeEventListener('resize', place); };
-  }, [open]);
   const word = origin === 'international' ? 'international' : 'domestic';
+  const opts = options.map(c => lcOption(c,
+    primaryTag && value[0] === c.db_id ? { label: 'Primary', icon: lcIc(LC_I.check, 10, 3), title: 'The first customer picked is the primary' }
+      : c.sameAsCount > 0 ? { label: 'Used for another consignee', icon: lcIc(LC_I.copy, 10), title: 'Already the Same as Customer source of another consignee — can only be linked' }
+        : undefined));
   return (
-    <>
-      <button type="button" ref={trigRef} className={`acm-lc-trig${open ? ' is-open' : ''}`} onClick={() => { setQ(''); setOpen(o => !o); }} disabled={loading}>
-        <span className="acm-lc-trig__v">
-          {!picked.length
-            ? <span className="acm-lc-ph">{loading ? 'Loading customers…' : `Select ${word} customers`}</span>
-            : <>
-                {picked.slice(0, 3).map(c => <span key={c.db_id} className="acm-lc-chip"><span className="acm-lc-av is-xs">{lcInitials(c.name)}</span>{c.name}</span>)}
-                {picked.length > 3 && <span className="acm-lc-chip is-more">+{picked.length - 3} more</span>}
-              </>}
-        </span>
-        <span className="acm-lc-chev">{lcIc(LC_I.chev, 14)}</span>
-      </button>
-      <div className={`acm-lc-prev${picked.length ? '' : ' is-empty'}`}>
-        {!picked.length ? (
-          <div className="acm-lc-empty">{lcIc(LC_I.users, 18)}<span>Select one or more customers to see their details here.</span></div>
-        ) : (
-          <>
-            <div className="acm-lc-sel__hd"><b>{picked.length} customer{picked.length === 1 ? '' : 's'} selected</b><button type="button" className="acm-lc-clr" onClick={() => onChange([])}>Clear all</button></div>
-            <div className="acm-lc-sel">
-              {picked.map((c, i) => (
-                <div key={c.db_id} className="acm-lc-row">
-                  <span className="acm-lc-av is-sm">{lcInitials(c.name)}</span>
-                  <div className="acm-lc-row__b">
-                    <div className="acm-lc-row__t"><b>{c.name}</b><span className="acm-lc-code">{c.id}</span>{primaryTag && i === 0 && <span className="acm-lc-pri">Primary</span>}</div>
-                    <LcMeta c={c} />
-                  </div>
-                  <LcStatus c={c} />
-                  <button type="button" className="acm-lc-rm" aria-label="Remove" onClick={() => toggle(c.db_id)}>{lcIc(LC_I.x, 12)}</button>
-                </div>
-              ))}
-            </div>
-          </>
-        )}
-      </div>
-      {open && createPortal(
-        <div ref={menuRef} className="acm-lc-menu" style={pos} onKeyDown={e => { if (e.key === 'Escape') { e.stopPropagation(); setOpen(false); } }}>
-          <div className="acm-lc-msearch">{lcIc(LC_I.search, 13)}<input autoFocus type="text" value={q} onChange={e => setQ(e.target.value)} placeholder="Search by name, code, category, country or contact…" /></div>
-          <div className="acm-lc-mlist">
-            {list.length ? (
-              <>
-                <div className="acm-lc-gh">{origin === 'international' ? 'International' : 'Domestic'} Customers<span>{list.length}</span>
-                  <button type="button" className="acm-lc-all" onClick={() => { onChange(allOn ? value.filter(id => !list.some(c => c.db_id === id)) : [...value, ...list.map(c => c.db_id).filter(id => !value.includes(id))]); if (!allOn) setOpen(false); }}>{allOn ? 'Deselect all' : 'Select all'}</button>
-                </div>
-                {list.map(c => {
-                  const on = value.includes(c.db_id);
-                  return (
-                    <button key={c.db_id} type="button" className={`acm-lc-opt${on ? ' is-on' : ''}`} onClick={() => toggle(c.db_id)}>
-                      <span className="acm-lc-box">{lcIc(LC_I.check, 11, 3)}</span>
-                      <span className="acm-lc-av">{lcInitials(c.name)}</span>
-                      <span className="acm-lc-opt__b">
-                        <span className="acm-lc-opt__t"><span className="acm-lc-code is-solid">{c.id}</span><b>{c.name}</b>{c.sameAsCount > 0 && <span className="acm-lc-used" title="Already the Same as Customer source of another consignee — can only be linked">{lcIc(LC_I.copy, 10)}Used for Consignee</span>}<span className={`acm-lc-otag${origin === 'international' ? ' is-intl' : ''}`}>{origin === 'international' ? 'International' : 'Domestic'}</span></span>
-                        <LcMeta c={c} />
-                      </span>
-                      <LcStatus c={c} />
-                    </button>
-                  );
-                })}
-              </>
-            ) : (
-              <div className="acm-lc-mempty">{q ? `No customers match “${q}”` : `No ${word} customers available`}</div>
-            )}
-          </div>
-        </div>,
-        document.body,
-      )}
-    </>
+    <MasterPicker
+      options={opts}
+      selected={value.map(String)}
+      onChange={v => onChange(v.map(Number))}
+      loading={loading}
+      placeholder={`Select ${word} customers`}
+      groupTitle={`${origin === 'international' ? 'International' : 'Domestic'} Customers`}
+      searchPlaceholder="Search by name, code, category, country or contact…"
+      emptyHint="Select one or more customers to see their details here."
+      emptyIcon={lcIc(LC_I.users, 18)}
+      noun="customer"
+    />
   );
 }
 
@@ -2543,23 +2358,30 @@ function CustomerPickStep({ origin, options, loading, onBack, onCancel, onContin
   const word = origin === 'international' ? 'international' : 'domestic';
   const avail = options.filter(c => isDomesticCountry(c.country) === (origin === 'domestic')).sort((a, b) => a.name.localeCompare(b.name));
   return (
-    <PopShell icon={lcIc(LC_I.truck, 20)} title="Add Consignee" sub={`Select the customers you want to map this ${word} consignee to`} onClose={onCancel}
-      foot={<>
-        <button type="button" className="acm-btn-mini-cancel" onClick={onBack}>{lcIc(LC_I.back, 13)} Back</button>
-        <button type="button" className="acm-btn-save acm-doc-save" disabled={!sel.length} onClick={() => onContinue(sel)}>Continue {lcIc(LC_I.next, 13)}</button>
+    <MasterPopup size="form" width={900} zIndex={10000} icon={lcIc(LC_I.truck, 22)} title="Add Consignee" sub={`Select the customers you want to map this ${word} consignee to`} onClose={onCancel}
+      footerStart={<MasterPopupNote icon={IC_INFO}>Fields marked * are required</MasterPopupNote>}
+      footer={<>
+        <MasterPopupButton onClick={onBack}>{lcIc(LC_I.back, 14)}Back</MasterPopupButton>
+        <MasterPopupButton primary disabled={!sel.length} onClick={() => onContinue(sel)}>Continue{lcIc(LC_I.next, 14)}</MasterPopupButton>
       </>}>
-      <SubSection icon={lcIc(LC_I.users)} title="SELECT CUSTOMERS" sub={`Showing ${word} customers only · the consignee will be linked to every selected customer · the first one is the primary`}>
-        <div className="acm-field avm-field">
-          <span className="avm-field-label">Customers<span className="avm-req">*</span></span>
+      <MasterPopupCard icon={lcIc(LC_I.users, 14)} title="Select Customers" sub={`Showing ${word} customers only · the consignee is linked to every selected customer · the first one is the primary`}>
+        <MasterField label="Customers" required>
           <CustomerMultiPick options={avail} value={sel} onChange={setSel} origin={origin} loading={loading} />
-        </div>
-      </SubSection>
-    </PopShell>
+        </MasterField>
+      </MasterPopupCard>
+    </MasterPopup>
   );
 }
 
-const LC_PAGE = 5;const LC_USERS = <><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M23 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" /></>;const LC_BLDG = <><rect x="4" y="2" width="16" height="20" rx="2" /><line x1="9" y1="6" x2="9.01" y2="6" /><line x1="15" y1="6" x2="15.01" y2="6" /><line x1="9" y1="10" x2="9.01" y2="10" /><line x1="15" y1="10" x2="15.01" y2="10" /><line x1="9" y1="14" x2="9.01" y2="14" /><line x1="15" y1="14" x2="15.01" y2="14" /><path d="M10 22v-4h4v4" /></>;
-/* Consignee header › Linked Customers — view, link more (same origin), unlink. Saved with the consignee. */
+const LC_PAGE = 5;
+const LC_USERS = <><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M23 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" /></>;
+const LC_BLDG = <><rect x="4" y="2" width="16" height="20" rx="2" /><line x1="9" y1="6" x2="9.01" y2="6" /><line x1="15" y1="6" x2="15.01" y2="6" /><line x1="9" y1="10" x2="9.01" y2="10" /><line x1="15" y1="10" x2="15.01" y2="10" /><line x1="9" y1="14" x2="9.01" y2="14" /><line x1="15" y1="14" x2="15.01" y2="14" /><path d="M10 22v-4h4v4" /></>;
+const LC_FLAG_TONE: Record<FlagKind, MkTone> = { gold: 'gold', star: 'teal', highrisk: 'amber', blacklisted: 'crimson' };
+const lcSeg = (s: LinkCust['segments'][number]) => ({ name: s.name, code: s.code ?? '', reg: s.regulatory_status ? (isHighReg(s.regulatory_status) ? 'hi' as const : 'lo' as const) : null });
+
+/* Consignee header › Linked Customers — view, link more (same origin), unlink. Saved with the consignee.
+   Same pop-up as the Consignee list's Linked Customers, on the kit. z 10000 = the form layer (opens above
+   the consignee form); its own steps and the "+N more" lists open above it. */
 function LinkedCustomersPop({ origin, linked, all, sameAsId, consigneeCode, onLink, onUnlink, onAddNew, onClose }: {
   origin: Origin; linked: LinkCust[]; all: LinkCust[]; sameAsId: number | null; consigneeCode: string;
   onLink: (ids: number[]) => void; onUnlink: (id: number) => void; onAddNew: () => void; onClose: () => void;
@@ -2574,203 +2396,161 @@ function LinkedCustomersPop({ origin, linked, all, sameAsId, consigneeCode, onLi
   const ql = q.trim().toLowerCase();
   const rows = linked.filter(c => !ql || [c.id, c.name, c.type, c.classification, c.country, c.state, c.contact, c.segments.map(s => `${s.code ?? ''} ${s.name}`).join(' ')].join(' ').toLowerCase().includes(ql));
   const [page, setPage] = useState(1);
-  const [listPop, setListPop] = useState<{ kind: 'seg' | 'contact'; code: string; name: string; segs: { name: string; code: string; reg: 'hi' | 'lo' | null }[]; contacts: PartyContact[] } | null>(null);
+  const [listPop, setListPop] = useState<{ kind: 'seg' | 'contact'; code: string; name: string; segs: ReturnType<typeof lcSeg>[]; contacts: PartyContact[] } | null>(null);
   const pages = Math.max(1, Math.ceil(rows.length / LC_PAGE));
   const pg = Math.min(page, pages);
   const slice = rows.slice((pg - 1) * LC_PAGE, pg * LC_PAGE);
+
+  const cols: MasterColumn<LinkCust>[] = [
+    { key: 'sr', label: 'Sr. No', width: 60, render: (_, i) => <MkSr n={(pg - 1) * LC_PAGE + i + 1} /> },
+    { key: 'code', label: 'Customer Code', width: 110, render: c => <MkCode code={c.id} date={dmy(parseDate(c.raw?.created_at ?? c.raw?.createdAt) ?? dummyCreated(c.id))} dateTitle="Customer created on" /> },
+    {
+      key: 'name', label: 'Customer', width: 255, align: 'left', indent: true,
+      render: c => (
+        <MkEntity icon={lcIc(LC_BLDG, 15)} title={c.name || '—'} maxChars={20}>
+          {c.type && <MkPill tone="teal" dot type title={c.type}>{c.type}</MkPill>}
+          {(c.state || c.country) && <MkLine teal icon={lcIc(LC_I.pin, 11)}><MkClip text={[c.state, c.country].filter(Boolean).join(', ')} max={22} /></MkLine>}
+          {sameAsId === c.db_id
+            ? <MkPill tone="amber" icon={lcIc(LC_I.copy, 10)} title={`Used as the Same as Customer source for ${consigneeCode}`}>Used for Consignee – {consigneeCode}</MkPill>
+            : c.sameAsCount > 0 && <MkPill tone="amber" icon={lcIc(LC_I.copy, 10)} title="Already the Same as Customer source of another consignee">Used for another consignee{c.sameAsCount > 1 ? ` +${c.sameAsCount - 1}` : ''}</MkPill>}
+        </MkEntity>
+      ),
+    },
+    {
+      key: 'seg', label: 'Customer Segment', width: 145,
+      render: c => {
+        const seg = c.segments[0];
+        if (!seg) return <MkDash />;
+        const info = lcSeg(seg);
+        return (
+          <MkStack>
+            <MkTag title={seg.name}>{seg.name}</MkTag>
+            {seg.code && <MkId>{seg.code}</MkId>}
+            {info.reg && <MkBadge tone={info.reg === 'hi' ? 'crimson' : 'green'} dot>{info.reg === 'hi' ? 'High' : 'Low'} Regulatory</MkBadge>}
+            {c.segments.length > 1 && (
+              <MkBadge title={`View all ${c.segments.length} segments`} onClick={() => setListPop({ kind: 'seg', code: c.id, name: c.name, segs: c.segments.map(lcSeg), contacts: [] })}>+{c.segments.length - 1} more</MkBadge>
+            )}
+          </MkStack>
+        );
+      },
+    },
+    {
+      key: 'flag', label: 'Classification & Flags', width: 165,
+      render: c => {
+        const fk = c.classification ? flagKind(c.classification) : null;
+        return fk ? <MkPill tone={LC_FLAG_TONE[fk]} icon={lcIc(FLAG_ICON[fk], 11)} title={c.classification}>{c.classification}</MkPill> : <MkDash />;
+      },
+    },
+    {
+      key: 'loc', label: 'Location', width: 225, align: 'left',
+      render: c => (isDomesticCountry(c.country)
+        ? <MkLoc place={c.city || c.state || '—'} region="India" sub={c.pin ? `PIN ${c.pin}` : undefined} none="No PIN code" maxChars={14} />
+        : (
+          <MkPerson title={c.country || '—'} maxChars={16} extra={c.raw?.country_iso ? <MkBadge title="Country code">{String(c.raw.country_iso)}</MkBadge> : undefined}>
+            <MkLine icon={lcIc(LC_I.pin, 11)}>{c.state || c.city ? <MkClip text={c.state || c.city} max={12} /> : '—'}<MkLineSep /><em>ZIP</em>{c.pin ? <MkClip text={c.pin} max={10} /> : '—'}</MkLine>
+          </MkPerson>
+        )),
+    },
+    {
+      key: 'contact', label: 'Contact Person', width: 180, align: 'left',
+      render: c => {
+        if (!c.contact && !c.phone && !c.email) return <MkDash />;
+        const cs = contactsOf(c.raw ?? {});
+        return (
+          <MkPerson title={c.contact || '—'} maxChars={20}
+            extra={cs.length > 1 ? <MkBadge tone="teal" title={`View all ${cs.length} contacts`} onClick={() => setListPop({ kind: 'contact', code: c.id, name: c.name, segs: [], contacts: cs })}>+{cs.length - 1}</MkBadge> : undefined}>
+            {c.phone && (c.raw?.whatsapp === 'Yes'
+              ? <MkLine whatsapp icon={WA_GLYPH} title="WhatsApp enabled">{c.phone}</MkLine>
+              : <MkLine icon={cic(CI.phone, 11)}>{c.phone}</MkLine>)}
+            {c.email && <MkLine icon={cic(CI.mail, 11)}><a href={`mailto:${c.email}`}><MkClip text={c.email} max={20} /></a></MkLine>}
+          </MkPerson>
+        );
+      },
+    },
+    { key: 'comp', label: 'Compliant Status', width: 130, render: c => (lcStatus(c) === 'Compliant' ? <MkPill tone="green" dot>Compliant</MkPill> : <MkPill tone="red" dot>Non Compliant</MkPill>) },
+    {
+      key: 'act', label: 'Action', width: 70,
+      render: c => {
+        const lock = sameAsId === c.db_id ? 'This customer is the Same as Customer source — turn Same as Customer off first'
+          : linked.length === 1 ? 'A consignee must stay linked to at least one customer' : '';
+        return <MkActions><MkAction soft icon={lcIc(LC_I.unlink, 15)} label={lock || 'Unlink Customer'} disabled={!!lock} onClick={() => onUnlink(c.db_id)} /></MkActions>;
+      },
+    },
+  ];
+
   return (
     <>
-      {/* Same pop-up as the Consignee list's Linked Customers (prototype cnlLinked). z 10000 = the form layer: it opens after the consignee form (so above it), and the Add New Customer form opens after it (so in front). */}
-      <CmcShell wide z={10000} icon={LC_USERS} title="Linked Customers" sub={`Customers linked to this ${word} consignee`} onClose={onClose}
-        footNote={<>Changes apply to <b className="cmc-chip">{consigneeCode}</b> · only {word} customers can be linked</>}
-        footBtns={<>
-          <button type="button" className="cmc-btn cmc-btn--g" onClick={onClose}>Cancel</button>
-          <button type="button" className="cmc-btn cmc-btn--p" onClick={onClose}>{cic(CI.check)}Save Mapping</button>
+      <MasterPopup size="list" width={1400} zIndex={10000} icon={lcIc(LC_USERS, 22)} title="Linked Customers" sub={`Customers linked to this ${word} consignee`} onClose={onClose}
+        footerStart={<MasterPopupNote icon={IC_INFO}>Changes apply to <MkCode code={consigneeCode} /> · only {word} customers can be linked</MasterPopupNote>}
+        footer={<>
+          <MasterPopupButton onClick={onClose}>Cancel</MasterPopupButton>
+          <MasterPopupButton primary onClick={onClose}>{lcIc(LC_I.check, 14)}Save Mapping</MasterPopupButton>
         </>}>
-        <div className="cmc-card">
-          <div className="cmc-sec">
-            <span className="cmc-sec__ico">{cic(LC_USERS)}</span>
-            <div className="cmc-sec__t">
-              <b>LINKED CUSTOMERS <span className="cmc-badge">{linked.length}</span></b>
-              <small>Customers this consignee receives goods for</small>
-            </div>
-            <div className="cmc-q">
-              {cic(CI.search, 14)}
-              <input type="text" value={q} onChange={e => { setQ(e.target.value); setPage(1); }} placeholder="Search customer, code, segment or country..." />
-              {q && <button type="button" className="cmc-q__x" aria-label="Clear search" onClick={() => { setQ(''); setPage(1); }}>{cic(CI.x, 12)}</button>}
-            </div>
-            <button type="button" className="cmc-addbtn" onClick={() => { setSel([]); setChoice('new'); setStep('choose'); }}>{cic(CI.plus, 13)}Link Customer</button>
-          </div>
-          <div className="cmc-tw">
-            <table className="cmc-tbl" style={{ minWidth: 1370 }}>
-              <colgroup>
-                <col style={{ width: 52 }} /><col style={{ width: 96 }} /><col style={{ width: 240 }} />
-                <col style={{ width: 190 }} /><col style={{ width: 160 }} /><col style={{ width: 210 }} /><col style={{ width: 220 }} />
-                <col style={{ width: 130 }} /><col style={{ width: 72 }} />
-              </colgroup>
-              <thead><tr>
-                <th>Sr. No</th><th>Customer Code</th><th className="is-l">Customer</th><th>Customer Segment</th>
-                <th>Classification &amp; Flags</th><th className="is-l">Location</th><th className="is-l">Contact Person</th><th>Compliant Status</th><th>Action</th>
-              </tr></thead>
-              <tbody>
-                {linked.length === 0 ? (
-                  <tr><td colSpan={9}><div className="cmc-none">No customers linked to this consignee yet — use <b>Link Customer</b> to link one.</div></td></tr>
-                ) : rows.length === 0 ? (
-                  <tr><td colSpan={9}><div className="cmc-none">No linked customer matches “{q}”</div></td></tr>
-                ) : slice.map((c, i) => {
-                  const segs = c.segments;
-                  const seg = segs[0];
-                  const fk = c.classification ? flagKind(c.classification) : null;
-                  const isSrc = sameAsId === c.db_id;
-                  const only = linked.length === 1;
-                  const lock = isSrc ? 'This customer is the Same as Customer source — turn Same as Customer off first' : only ? 'A consignee must stay linked to at least one customer' : '';
-                  const india = isDomesticCountry(c.country);
-                  const iso = String(c.raw?.country_iso ?? '');
-                  const cs = contactsOf(c.raw ?? {});
-                  const ok = lcStatus(c) === 'Compliant';
-                  return (
-                    <tr key={c.db_id}>
-                      <td><span className="cmc-sr">{(pg - 1) * LC_PAGE + i + 1}</span></td>
-                      <td><span className="cmc-idcell"><span className="cmc-idpill">{c.id}</span><span className="cmc-iddate">{dmy(parseDate(c.raw?.created_at ?? c.raw?.createdAt) ?? dummyCreated(c.id))}</span></span></td>
-                      <td className="is-l">
-                        <div className="cmc-name">
-                          <span className="cmc-name__ico">{cic(LC_BLDG, 15)}</span>
-                          <div className="cmc-name__t">
-                            <b title={c.name}>{c.name || '—'}</b>
-                            {c.type && <span className="cmc-type"><i />{c.type}</span>}
-                            {(c.state || c.country) && <span className="cmc-name__loc">{cic(CI.pin, 11)}{[c.state, c.country].filter(Boolean).join(', ')}</span>}
-                            {isSrc && <span className="cmc-used" title={`Used as the Same as Customer source for ${consigneeCode}`}>{cic(CI.copy, 10)}Used for Consignee – {consigneeCode}</span>}
-                            {!isSrc && c.sameAsCount > 0 && <span className="cmc-used" title="Already the Same as Customer source of another consignee">{cic(CI.copy, 10)}Used for another consignee{c.sameAsCount > 1 ? ` +${c.sameAsCount - 1}` : ''}</span>}
-                          </div>
-                        </div>
-                      </td>
-                      <td>
-                        {!seg ? <span className="cmc-nomap">—</span> : (
-                          <div className="cmc-seg">
-                            <div className="cmc-segc">
-                              <span className="cmc-segc__b" title={seg.name}>{seg.name}</span>
-                              {seg.code && <b className="cmc-segc__id">{seg.code}</b>}
-                              {seg.regulatory_status != null && seg.regulatory_status !== '' && (
-                                <span className={`cmc-reg ${isHighReg(seg.regulatory_status) ? 'is-hi' : 'is-lo'}`}><i />{isHighReg(seg.regulatory_status) ? 'High' : 'Low'} Regulatory</span>
-                              )}
-                            </div>
-                            {segs.length > 1 && (
-                              <Tooltip label={segs.map(s => (s.code ? `${s.code}: ${s.name}` : s.name)).join(', ')}>
-                                <button type="button" className="cmc-more" onClick={() => setListPop({ kind: 'seg', code: c.id, name: c.name, segs: segs.map(s => ({ name: s.name, code: s.code ?? '', reg: s.regulatory_status ? (isHighReg(s.regulatory_status) ? 'hi' as const : 'lo' as const) : null })), contacts: [] })}>+{segs.length - 1} more</button>
-                              </Tooltip>
-                            )}
-                          </div>
-                        )}
-                      </td>
-                      <td>{fk
-                        ? <span className={`cmc-flag cmc-flag--${fk}`}>{cic(FLAG_ICON[fk], 11)}{c.classification}</span>
-                        : <span className="cmc-nomap">—</span>}</td>
-                      <td className="is-l">
-                        <div className="cmc-loc">
-                          <span className="cmc-loc__ico">{cic(india ? CI.pin : CI.globe, 15)}</span>
-                          <div className="cmc-loc__b">
-                            <div className="cmc-loc__top"><b>{india ? (c.city || c.state || '—') : (c.country || '—')}</b>{iso && !india && <span className="cmc-loc__cc">{iso}</span>}</div>
-                            <div className="cmc-loc__row">
-                              <span>{india ? `${c.state || '—'}, India` : (c.state || c.city || '—')}</span>
-                              {c.pin && <><i /><span><em>{india ? 'PIN' : 'ZIP'}</em>{c.pin}</span></>}
-                            </div>
-                          </div>
-                        </div>
-                      </td>
-                      <td className="is-l">
-                        <div className="cmc-contact">
-                          <b><span className="cmc-contact__n" title={c.contact}>{c.contact || '—'}</span>{cs.length > 1 && (
-                            <Tooltip label={`View all ${cs.length} contacts`}>
-                              <button type="button" className="cul-contact-more" onClick={() => setListPop({ kind: 'contact', code: c.id, name: c.name, segs: [], contacts: cs })}>+{cs.length - 1}</button>
-                            </Tooltip>
-                          )}</b>
-                          {c.phone && <span className={c.raw?.whatsapp === 'Yes' ? 'is-wa' : ''}>{cic(CI.phone, 11)}{c.phone}</span>}
-                          {c.email && <span>{cic(CI.mail, 11)}<a href={`mailto:${c.email}`} title={c.email}>{c.email}</a></span>}
-                        </div>
-                      </td>
-                      <td><span className={`cmc-st${ok ? '' : ' is-no'}`}><i />{ok ? 'Compliant' : 'Non Compliant'}</span></td>
-                      <td>
-                        <div className="cmc-acts">
-                          <Tooltip label={lock || 'Unlink Customer'}>
-                            <span><button type="button" className="cmc-act" aria-label="Unlink Customer" disabled={!!lock} onClick={() => onUnlink(c.db_id)}>{cic(CI.unlink, 15)}</button></span>
-                          </Tooltip>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-          {linked.length > 0 && (
-            <div className="cmc-foot">
-              <span className="cmc-pg-info">
-                {rows.length ? <>Showing <b>{(pg - 1) * LC_PAGE + 1}–{Math.min(pg * LC_PAGE, rows.length)}</b> of <b>{rows.length}</b> customer{rows.length === 1 ? '' : 's'}</> : <>Showing <b>0</b> of <b>0</b> customers</>}
-              </span>
-              <div className="cmc-pg-ctrls">
-                <button type="button" className="cmc-pg-btn" disabled={pg === 1} onClick={() => setPage(pg - 1)}>Prev</button>
-                {Array.from({ length: pages }, (_, k) => k + 1).map(n => (
-                  <button key={n} type="button" className={`cmc-pg-num${n === pg ? ' is-active' : ''}`} onClick={() => setPage(n)}>{n}</button>
-                ))}
-                <button type="button" className="cmc-pg-btn" disabled={pg === pages} onClick={() => setPage(pg + 1)}>Next</button>
-              </div>
-            </div>
+        <MasterPopupCard icon={lcIc(LC_USERS, 14)} title="Linked Customers" count={linked.length} sub="Customers this consignee receives goods for"
+          actions={<>
+            <MasterPopupSearch value={q} onChange={v => { setQ(v); setPage(1); }} placeholder="Search customer, code, segment or country..." />
+            <MasterPopupAction onClick={() => { setSel([]); setChoice('new'); setStep('choose'); }}>{lcIc(LC_I.plus, 13)}Link Customer</MasterPopupAction>
+          </>}>
+          {linked.length === 0 ? (
+            <MasterPopupEmpty icon={lcIc(LC_USERS, 22)} title="No customers linked yet">
+              Use <em>Link Customer</em> to add a new {word} customer or link existing ones.
+            </MasterPopupEmpty>
+          ) : rows.length === 0 ? (
+            <MasterPopupEmpty>No linked customer matches “{q.trim()}”.</MasterPopupEmpty>
+          ) : (
+            <>
+              <MasterPopupTableBox><MasterTable columns={cols} rows={slice} rowKey={c => c.db_id} empty="" /></MasterPopupTableBox>
+              <MasterPager plain hideNavWhenSinglePage unit={rows.length === 1 ? 'customer' : 'customers'} total={rows.length} page={pg} pageSize={LC_PAGE} onPage={setPage} />
+            </>
           )}
-        </div>
-      </CmcShell>
-      {listPop && createPortal(
-        <PartyListModal kind={listPop.kind} who="Customer" code={listPop.code} name={listPop.name} domestic={origin === 'domestic'} segs={listPop.segs} contacts={listPop.contacts} onClose={() => setListPop(null)} />,
-        document.body,
+        </MasterPopupCard>
+      </MasterPopup>
+
+      {listPop && (
+        <PartyInfoPopup kind={listPop.kind} who="Customer" code={listPop.code} name={listPop.name} domestic={origin === 'domestic'}
+          segs={listPop.segs} contacts={listPop.contacts} onClose={() => setListPop(null)} zIndex={10020} />
       )}
-      {/* Rendered on document.body so they open above the Linked Customers pop-up (also on body), not behind it. */}
-      {step && createPortal(<>
+
       {step === 'choose' && (
-        <PopShell z={10010} icon={lcIc(LC_I.users, 20)} title="Link Customer" sub={<>{consigneeCode} · add a new customer or link existing ones</>} onClose={() => setStep(null)}
-          note="Customers are linked to consignees of the same origin"
-          foot={<>
-            <button type="button" className="acm-btn-mini-cancel" onClick={() => setStep(null)}>{lcIc(LC_I.back, 13)} Back</button>
-            <button type="button" className="acm-btn-save acm-doc-save" onClick={() => {
+        <MasterPopup size="form" width={900} zIndex={10010} icon={lcIc(LC_I.users, 22)} title="Link Customer" sub={<>{consigneeCode} · add a new customer or link existing ones</>} onClose={() => setStep(null)}
+          footerStart={<MasterPopupNote icon={IC_INFO}>Customers are linked to consignees of the same origin</MasterPopupNote>}
+          footer={<>
+            <MasterPopupButton onClick={() => setStep(null)}>{lcIc(LC_I.back, 14)}Back</MasterPopupButton>
+            <MasterPopupButton primary onClick={() => {
               if (choice === 'link') { setStep('link'); return; }
               setStep(null); onAddNew();
-            }}>Continue {lcIc(LC_I.next, 13)}</button>
+            }}>Continue{lcIc(LC_I.next, 14)}</MasterPopupButton>
           </>}>
-          <SubSection icon={lcIc(LC_I.users)} title="HOW DO YOU WANT TO LINK?" sub="Choose how the customer for this consignee should be added">
-            <div className="acm-mapc-grid">
-              {([
-                { k: 'new' as const, ico: LC_I.plus, t: 'Add New Customer', tag: 'Create', dis: false,
-                  d: `Create a new ${word} customer — it is linked to this consignee as soon as it is saved.`,
-                  pts: ['Full customer form · stage 1 & 2', 'Linked to this consignee on save', 'Saved to the customer master'] },
-                { k: 'link' as const, ico: LC_I.link, t: 'Link Existing Customers', tag: 'Link', dis: avail.length === 0,
-                  d: `Pick one or more existing ${word} customers and link them to this consignee.`,
-                  pts: ['Multi-select from the customer master', `Only ${word} customers not yet linked`, `${avail.length} customer${avail.length === 1 ? '' : 's'} available`] },
-              ]).map(c => (
-                <button key={c.k} type="button" disabled={c.dis} className={`acm-mapc${choice === c.k ? ' is-on' : ''}${c.dis ? ' is-dis' : ''}`} onClick={() => setChoice(c.k)}>
-                  <span className="acm-mapc__top"><span className="acm-mapc__ico">{lcIc(c.ico, 18)}</span><span className="acm-mapc__tag">{c.tag}</span><span className="acm-mapc__radio"><i /></span></span>
-                  <b>{c.t}</b><small>{c.d}</small>
-                  <span className="acm-mapc__pts">{c.pts.map(p => <span key={p}>{lcIc(LC_I.check, 10, 3)}{p}</span>)}</span>
-                </button>
-              ))}
-            </div>
-          </SubSection>
-        </PopShell>
+          <MasterPopupCard icon={lcIc(LC_I.users, 14)} title="How do you want to link?" sub="Choose how the customer for this consignee should be added">
+            <MasterChoices>
+              <MasterChoice icon={lcIc(LC_I.plus, 20)} tag="Create" title="Add New Customer"
+                desc={`Create a new ${word} customer — it is linked to this consignee as soon as it is saved.`}
+                points={['Full customer form · stage 1 & 2', 'Linked to this consignee on save', 'Saved to the customer master']}
+                selected={choice === 'new'} onSelect={() => setChoice('new')} />
+              <MasterChoice icon={lcIc(LC_I.link, 20)} tag="Link" title="Link Existing Customers"
+                desc={`Pick one or more existing ${word} customers and link them to this consignee.`}
+                points={['Multi-select from the customer master', `Only ${word} customers not yet linked`, `${avail.length} customer${avail.length === 1 ? '' : 's'} available`]}
+                disabled={avail.length === 0} selected={choice === 'link'} onSelect={() => setChoice('link')} />
+            </MasterChoices>
+          </MasterPopupCard>
+        </MasterPopup>
       )}
       {step === 'link' && (
-        <PopShell z={10010} icon={lcIc(LC_I.link, 20)} title="Link Customers" sub={`Link one or more ${word} customers to this consignee`} onClose={() => setStep(null)}
-          foot={<>
-            <button type="button" className="acm-btn-mini-cancel" onClick={() => setStep('choose')}>{lcIc(LC_I.back, 13)} Back</button>
-            <button type="button" className="acm-btn-save acm-doc-save" disabled={!sel.length} onClick={() => { onLink(sel); setSel([]); setStep(null); }}>
-              {lcIc(LC_I.link, 13)} {sel.length > 1 ? `Link ${sel.length} Customers` : 'Link Customer'}
-            </button>
+        <MasterPopup size="form" width={900} zIndex={10010} icon={lcIc(LC_I.link, 22)} title="Link Customers" sub={`Link one or more ${word} customers to this consignee`} onClose={() => setStep(null)}
+          footerStart={<MasterPopupNote icon={IC_INFO}>Fields marked * are required</MasterPopupNote>}
+          footer={<>
+            <MasterPopupButton onClick={() => setStep('choose')}>{lcIc(LC_I.back, 14)}Back</MasterPopupButton>
+            <MasterPopupButton primary disabled={!sel.length} onClick={() => { onLink(sel); setSel([]); setStep(null); }}>
+              {lcIc(LC_I.link, 14)}{sel.length > 1 ? `Link ${sel.length} Customers` : 'Link Customer'}
+            </MasterPopupButton>
           </>}>
-          <SubSection icon={lcIc(LC_I.users)} title="SELECT CUSTOMER" sub={`${avail.length} ${word} customer${avail.length === 1 ? '' : 's'} available · already linked customers are hidden`}>
-            <div className="acm-field avm-field">
-              <span className="avm-field-label">Customers<span className="avm-req">*</span></span>
+          <MasterPopupCard icon={lcIc(LC_I.users, 14)} title="Select Customers" sub={`${avail.length} ${word} customer${avail.length === 1 ? '' : 's'} available · already linked customers are hidden`}>
+            <MasterField label="Customers" required>
               <CustomerMultiPick options={avail} value={sel} onChange={setSel} origin={origin} primaryTag={false} />
-            </div>
-          </SubSection>
-        </PopShell>
+            </MasterField>
+          </MasterPopupCard>
+        </MasterPopup>
       )}
-      </>, document.body)}
     </>
   );
 }
@@ -2783,53 +2563,63 @@ function SameAsPop({ linked, sameAsId, ownSourceId, busy, onApply, onTurnOff, on
   const usedElsewhere = (c: LinkCust) => c.sameAsCount > 0 && c.db_id !== ownSourceId;
   const free = linked.filter(c => !usedElsewhere(c));
   const [pick, setPick] = useState<number | null>(sameAsId ?? (free.length === 1 ? free[0].db_id : null));
+  /* Figma rows: category · place · "N addresses & contacts" (the contact name when the count is not known). */
+  const options: MasterRadioOption[] = linked.map(c => {
+    const used = usedElsewhere(c);
+    const nAddr = Array.isArray(c.raw?.locations) ? c.raw.locations.length : 0;
+    return {
+      value: String(c.db_id), title: c.name, initials: lcInitials(c.name), code: c.id,
+      meta: [
+        { icon: lcIc(LC_I.cat, 11), text: c.type || '—' },
+        { icon: lcIc(LC_I.pin, 11), text: [c.state, c.country].filter(Boolean).join(', ') || '—' },
+        nAddr ? { icon: lcIc(LC_I.users, 11), text: `${nAddr} address${nAddr === 1 ? '' : 'es'} & contact${nAddr === 1 ? '' : 's'}` } : { icon: lcIc(LC_I.user, 11), text: c.contact || '—' },
+      ],
+      status: { label: lcStatus(c), ok: lcStatus(c) === 'Compliant' },
+      badges: [
+        ...(used ? [{ label: 'Used for another consignee', tone: 'amber' as const, icon: lcIc(LC_I.copy, 10) }, { label: 'Link only', tone: 'dashed' as const }] : []),
+        ...(sameAsId === c.db_id ? [{ label: 'Current source', tone: 'dashed' as const }] : []),
+      ],
+      locked: used ? 'Already used as the Same as Customer source of another consignee — link only' : undefined,
+    };
+  });
   return (
-    <PopShell icon={lcIc(LC_I.copy, 20)} title="Same as Customer" sub="Copy a linked customer's details into this consignee" onClose={onClose} busy={busy}
-      note={<>Only linked customers are listed · <a href="#" onClick={e => { e.preventDefault(); onManage(); }}>Manage linked customers</a></>}
-      foot={<>
-        {sameAsId && <button type="button" className="acm-btn-mini-cancel" onClick={onTurnOff} disabled={busy}>Turn off</button>}
-        <button type="button" className="acm-btn-mini-cancel" onClick={onClose} disabled={busy}>Cancel</button>
-        <button type="button" className="acm-btn-save acm-doc-save" disabled={!pick || busy} onClick={() => pick && onApply(pick)}>{lcIc(LC_I.copy, 13)} {busy ? 'Copying…' : 'Apply Customer Details'}</button>
+    <MasterPopup size="form" zIndex={10010} busy={busy} icon={lcIc(LC_I.copy, 22)} title="Same as Customer" sub="Copy a linked customer's details into this consignee" onClose={onClose}
+      footerStart={<MasterPopupNote icon={IC_INFO}>Only linked customers are listed ·<button type="button" onClick={onManage}>Manage linked customers</button></MasterPopupNote>}
+      footer={<>
+        {sameAsId && <MasterPopupButton onClick={onTurnOff} disabled={busy}>Turn off</MasterPopupButton>}
+        <MasterPopupButton onClick={onClose} disabled={busy}>Cancel</MasterPopupButton>
+        <MasterPopupButton primary disabled={!pick || busy} onClick={() => pick && onApply(pick)}>{lcIc(LC_I.copy, 14)}{busy ? 'Copying…' : 'Apply Customer Details'}</MasterPopupButton>
       </>}>
-      <SubSection icon={lcIc(LC_I.copy)} title="SELECT LINKED CUSTOMER" sub="Choose whose details should be copied into this consignee">
-        {!linked.length && <div className="acm-lc-none">No customers are linked to this consignee yet. <a href="#" onClick={e => { e.preventDefault(); onManage(); }}>Link a customer</a> first.</div>}
-        {linked.length > 0 && !free.length && (
-          <div className="acm-lc-usedall">{IC_INFO}<span>Every linked customer has already been used to create another consignee. They stay linked to this consignee, but their details can't be copied — fill the consignee details manually or link another customer.</span></div>
+      <MasterPopupCard icon={lcIc(LC_I.copy, 14)} title="Select Linked Customer" sub="Choose whose details should be copied into this consignee">
+        {!linked.length ? (
+          <MasterPopupEmpty icon={lcIc(LC_I.users, 22)} title="No customers are linked to this consignee yet">
+            Use <em>Manage linked customers</em> to link one first.
+          </MasterPopupEmpty>
+        ) : (
+          <>
+            <MasterRadioList ariaLabel="Linked customer to copy from" options={options} value={pick ? String(pick) : null} onChange={v => setPick(Number(v))} />
+            {!free.length && (
+              <MasterPopupInfo title="Nothing to copy" icon={IC_INFO}>
+                <span className="mk-pop-info__i">Every linked customer has already been used to create another consignee. They stay linked, but their details can't be copied — fill the details manually or link another customer.</span>
+              </MasterPopupInfo>
+            )}
+          </>
         )}
-        <div className="acm-lc-same-list">
-          {linked.map(c => {
-            const used = usedElsewhere(c);
-            const on = !used && pick === c.db_id;
-            const card = (
-              <button key={c.db_id} type="button" disabled={used} className={`acm-lc-sc${on ? ' is-on' : ''}${used ? ' is-used' : ''}`} onClick={() => setPick(c.db_id)}>
-                <span className="acm-lc-radio">{used ? lcIc(LC_I.lock, 11) : <i />}</span>
-                <span className="acm-lc-av">{lcInitials(c.name)}</span>
-                <span className="acm-lc-opt__b">
-                  <span className="acm-lc-opt__t"><b>{c.name}</b><span className="acm-lc-code">{c.id}</span>{used && <span className="acm-lc-linkonly">Link only</span>}{sameAsId === c.db_id && <span className="acm-lc-same">Current source</span>}</span>
-                  <LcMeta c={c} />
-                </span>
-                <LcStatus c={c} />
-              </button>
-            );
-            return used ? <Tooltip key={c.db_id} label="Already used as the Same as Customer source of another consignee — link only">{card}</Tooltip> : card;
-          })}
-        </div>
-        <div className="acm-lc-will">
-          <b>{IC_INFO}What will be copied</b>
-          <span><em className="is-ok">{lcIc(LC_I.check, 11)}Copied</em>All text fields, addresses &amp; contact persons.</span>
-          <span><em className="is-no">{lcIc(LC_I.x, 11)}Not copied</em>Attachments — upload them for this consignee.</span>
-          <span className="acm-lc-will__n">Existing consignee values will be replaced and stay editable.</span>
-        </div>
-      </SubSection>
-    </PopShell>
+        <MasterPopupInfo title="What will be copied" icon={IC_INFO} note="Existing consignee values will be replaced and stay editable.">
+          <MasterPopupInfoItem tone="ok" label="Copied">All text fields, addresses &amp; contact persons.</MasterPopupInfoItem>
+          <MasterPopupInfoItem tone="no" label="Not copied">Attachments — re-upload them for this consignee.</MasterPopupInfoItem>
+        </MasterPopupInfo>
+      </MasterPopupCard>
+    </MasterPopup>
   );
 }
 
 function Stepper({ stage, maxStage, onGoto, complete }: { stage: Stage; maxStage: Stage; onGoto: (s: Stage) => void; complete: [boolean, boolean, boolean] }) {
   const W = usePartyWords();
   const steps = [
+    /* Figma: a building for the legal identity stage. */
     { n:1 as Stage, title:`${W.Noun} Legal Identity`, sub:'Company, GST, PAN & contact',
-      icon: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg> },
+      icon: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="4" y="2" width="16" height="20" rx="2"/><line x1="9" y1="6" x2="9.01" y2="6"/><line x1="15" y1="6" x2="15.01" y2="6"/><line x1="9" y1="10" x2="9.01" y2="10"/><line x1="15" y1="10" x2="15.01" y2="10"/><line x1="9" y1="14" x2="9.01" y2="14"/><line x1="15" y1="14" x2="15.01" y2="14"/><path d="M10 22v-4h4v4"/></svg> },
     { n:2 as Stage, title:'Standard Documentation', sub:'Due diligence, KYC, licence & bank',
       icon: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg> },
   ];
@@ -2963,6 +2753,7 @@ function SegmentMultiSelect({ value, options, invalid, onChange, disabled = fals
                 {sel.length > 2 && <span className="acm-sfseg__more">+{sel.length - 2}</span>}
               </>}
         </span>
+        <span className="acm-sfseg__chev"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><polyline points="6 9 12 15 18 9"/></svg></span>
       </button>
       {open && createPortal(
         <div ref={panelRef} className="acm-sfseg-panel" style={pos} role="listbox" aria-multiselectable="true"
@@ -3051,25 +2842,21 @@ function Stage1Identification({ domestic, isEdit, form, setF, masters, errors, c
 
   useEffect(() => { onGstGate?.({ status: gstStatus, takenBy: gstTakenBy }); }, [gstStatus, gstTakenBy, onGstGate]);
 
-  return (
-    <div className="acm-section acm-section-purple">
-      <div className="acm-section-head">
-        <div className="acm-section-icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg></div>
-        <div>
-          <span className="acm-section-title">BASIC {W.NOUN} DETAILS</span>
-          <span className="acm-section-sub">{W.Noun} identity, segment, and risk classification</span>
-        </div>
-      </div>
-      <div className="acm-section-body">
-        <div className="acm-g4">
-          <Field label="Company Name" required error={errors.coName} fieldKey="coName"><input className={`avm-input${errors.coName ? ' acm-input-error' : ''}`} value={form.coName} maxLength={30} onChange={e => set('coName', e.target.value.slice(0, 30))} placeholder="e.g. ABC Logistics" /></Field>
-          <Field label="Company Legal Name" required error={errors.coLegal} fieldKey="coLegal"><input className={`avm-input${errors.coLegal ? ' acm-input-error' : ''}`} value={form.coLegal} onChange={e => set('coLegal', e.target.value)} placeholder="ABC Logistics Pvt Ltd" /></Field>
-          <Field label="Company Website" error={errors.coWeb} fieldKey="coWeb"><input className={`avm-input${errors.coWeb ? ' acm-input-error' : ''}`} value={form.coWeb} onChange={e => set('coWeb', e.target.value)} placeholder="https://abclogistics.com" /></Field>
-          <Field label={`${W.Noun} Category`} error={errors.coType} fieldKey="coType">
-            <MasterSelect value={form.coType} options={optsWith(masters.customerTypes, form.coType)} placeholder="Select category" invalid={!!errors.coType} allowDeselect onChange={v => set('coType', v)} />
-          </Field>
+  const NOTE_OK = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3"><polyline points="20 6 9 17 4 12"/></svg>;
+  const NOTE_WARN = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>;
 
-          <Field label={`${W.Noun} Segment`} tag={<span className="acm-multi-pill">Multi-select</span>} required error={errors.coSeg} fieldKey="coSeg">
+  return (
+    <MasterPopupCard subInline title={`Basic ${W.Noun} Details`} sub={`${W.Noun} identity, segment, and risk classification`}
+      icon={<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>}>
+        <MasterFormGrid cols={4}>
+          <MasterField label="Company Name" required error={errors.coName} fieldKey="coName"><MasterInput value={form.coName} maxLength={30} onChange={e => set('coName', e.target.value.slice(0, 30))} placeholder="e.g. ABC Logistics" /></MasterField>
+          <MasterField label="Company Legal Name" required error={errors.coLegal} fieldKey="coLegal"><MasterInput value={form.coLegal} onChange={e => set('coLegal', e.target.value)} placeholder="ABC Logistics Pvt Ltd" /></MasterField>
+          <MasterField label="Company Website" error={errors.coWeb} fieldKey="coWeb"><MasterInput value={form.coWeb} onChange={e => set('coWeb', e.target.value)} placeholder="https://abclogistics.com" /></MasterField>
+          <MasterField label={`${W.Noun} Category`} error={errors.coType} fieldKey="coType">
+            <MasterSelectField value={form.coType} options={optsWith(masters.customerTypes, form.coType)} placeholder="Select category" invalid={!!errors.coType} allowDeselect onChange={v => set('coType', v)} />
+          </MasterField>
+
+          <MasterField label={`${W.Noun} Segment`} badge="Multi-select" required error={errors.coSeg} fieldKey="coSeg">
             <SegmentMultiSelect
               value={form.coSeg ?? []}
               invalid={!!errors.coSeg}
@@ -3088,58 +2875,41 @@ function Stage1Identification({ domestic, isEdit, form, setF, masters, errors, c
                 })}
               onChange={vs => set('coSeg', guardSegmentRemove(form.coSeg ?? [], vs))}
             />
-          </Field>
-          <Field label="Classification & Flags" error={errors.coClass} fieldKey="coClass">
-            <MasterSelect value={form.coClass} options={optsWith(masters.classifications, form.coClass)} placeholder="Select classification" invalid={!!errors.coClass} allowDeselect onChange={v => set('coClass', v)} />
-          </Field>
-          <Field label="Risk Level" required error={errors.coRisk} fieldKey="coRisk">
-            <MasterSelect value={form.coRisk} options={optsWith(masters.riskLevels, form.coRisk)} placeholder="Select risk level" invalid={!!errors.coRisk} onChange={v => set('coRisk', v)} />
-          </Field>
+          </MasterField>
+          <MasterField label="Classification & Flags" error={errors.coClass} fieldKey="coClass">
+            <MasterSelectField value={form.coClass} options={optsWith(masters.classifications, form.coClass)} placeholder="Select classification" invalid={!!errors.coClass} allowDeselect onChange={v => set('coClass', v)} />
+          </MasterField>
+          <MasterField label="Risk Level" required error={errors.coRisk} fieldKey="coRisk">
+            <MasterSelectField value={form.coRisk} options={optsWith(masters.riskLevels, form.coRisk)} placeholder="Select risk level" invalid={!!errors.coRisk} onChange={v => set('coRisk', v)} />
+          </MasterField>
           {domestic ? (
-            <Field label="GST Number" required error={errors.coGstNumber} fieldKey="coGstNumber">
-              <input
-                className={`avm-input ${errors.coGstNumber || gstStateMismatch || gstStatus === 'taken' ? 'acm-input-error' : ''} ${gstStatus === 'valid' && !gstStateMismatch ? 'acm-input-ok' : ''}`}
+            <MasterField label="GST Number" required error={errors.coGstNumber} fieldKey="coGstNumber">
+              <MasterInput
+                tone={gstStateMismatch || gstStatus === 'taken' ? 'error' : gstStatus === 'valid' ? 'ok' : undefined}
                 placeholder="e.g. 27AAAAA0000A1Z5"
                 maxLength={15}
                 value={form.coGstNumber ?? ''}
                 onChange={e => { setF('coGstNumber', e.target.value.toUpperCase().replace(/\s+/g, '')); clearErr('coGstNumber'); }}
               />
-              {gstStatus === 'checking' && !gstStateMismatch && (
-                <div className="acm-gst-hint acm-gst-checking">Checking GST Number…</div>
-              )}
-              {gstStatus === 'valid' && !gstStateMismatch && (
-                <div className="acm-gst-hint acm-gst-ok">
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3"><polyline points="20 6 9 17 4 12"/></svg>
-                  GST Number is valid
-                </div>
-              )}
-              {gstStateMismatch && !errors.coGstNumber && (
-                <div className="acm-gst-hint acm-gst-taken">
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
-                  {gstStateMismatch}
-                </div>
-              )}
+              {gstStatus === 'checking' && !gstStateMismatch && <MasterFieldNote>Checking GST Number…</MasterFieldNote>}
+              {gstStatus === 'valid' && !gstStateMismatch && <MasterFieldNote tone="ok" icon={NOTE_OK}>GST Number is valid</MasterFieldNote>}
+              {gstStateMismatch && !errors.coGstNumber && <MasterFieldNote tone="error" icon={NOTE_WARN}>{gstStateMismatch}</MasterFieldNote>}
               {gstStatus === 'taken' && (
-                <div className="acm-gst-hint acm-gst-taken">
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
-                  {gstTakenBy ? `Already used by ${gstTakenBy}` : 'This GST Number is already taken'}
-                </div>
+                <MasterFieldNote tone="error" icon={NOTE_WARN}>{gstTakenBy ? `Already used by ${gstTakenBy}` : 'This GST Number is already taken'}</MasterFieldNote>
               )}
-            </Field>
+            </MasterField>
           ) : (
-            <Field label="Tax Identification Number (TIN)" required={!isEdit} error={errors.coTin} fieldKey="coTin">
-              <input
-                className={`avm-input${errors.coTin ? ' acm-input-error' : ''}`}
+            <MasterField label="Tax Identification Number (TIN)" required={!isEdit} error={errors.coTin} fieldKey="coTin">
+              <MasterInput
                 placeholder="e.g. GB123456789"
                 maxLength={32}
                 value={form.coTin ?? ''}
                 onChange={e => set('coTin', e.target.value.toUpperCase())}
               />
-            </Field>
+            </MasterField>
           )}
-        </div>
-      </div>
-    </div>
+        </MasterFormGrid>
+    </MasterPopupCard>
   );
 }
 
@@ -3156,107 +2926,63 @@ function Stage1AddressContacts({ rows, error, onAdd, onEdit, onDel }:
   const IC_PH = <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.79 19.79 0 0 1 2.12 4.18 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/></svg>;
   const IC_ML = <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>;
   return (
-    <div className={`acm-section acm-section-purple acm-sec-stack${error ? ' acm-section-err' : ''}`} data-field="addresses">
-      <div className="acm-section-head">
-        <div className="acm-section-head-row" style={{ width: '100%' }}>
-          <div className="acm-section-icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="22" y1="11" x2="16" y2="11"/></svg></div>
-          <div>
-            <span className="acm-section-title">ADDRESS &amp; CONTACT PERSON DETAILS {rows.length > 0 && <span className="acm-count-pill">{rows.length}</span>}</span>
-            <span className="acm-section-sub">Points of contact for this {W.noun}</span>
-          </div>
-          <button type="button" className="acm-add-pill" onClick={onAdd}>
-            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
-            Add Contact Person
-          </button>
-        </div>
-      </div>
+    <MasterPopupCard fieldKey="addresses" title="Address & Contact Person Details" count={rows.length || undefined}
+      sub={`Points of contact for this ${W.noun}`}
+      icon={<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="22" y1="11" x2="16" y2="11"/></svg>}
+      actions={(
+        <MasterPopupAction onClick={onAdd}>
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
+          Add Contact Person
+        </MasterPopupAction>
+      )}>
       {error && <div className="acm-addr-err" role="alert"><i className="ri-error-warning-line" /> {error}</div>}
-      <div className="acm-section-body acm-section-body-table">
+      <div className="acm-addr-body">
         {rows.length === 0 ? (
-          <div className="acm-empty-card">
-            <div className="acm-empty-card__ico"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg></div>
-            <div className="acm-empty-card__t">No addresses or contact persons added yet</div>
-            <div className="acm-empty-card__s">Use <b>Add Contact Person</b> to add an address and point of contact for this {W.noun}.</div>
-          </div>
+          <MasterPopupEmpty title="No addresses or contact persons added yet"
+            icon={<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>}>
+            Use <em>Add Contact Person</em> to add an address and point of contact for this {W.noun}.
+          </MasterPopupEmpty>
         ) : (
-          <div className="acm-table-wrap dt-root hr-dt" data-accent="teal">
-            <table className="acm-table dt-table acm-cua-tbl">
-              <thead>
-                <tr>
-                  <th>Sr. No</th><th className="is-l">Address</th><th className="is-l">Contact Person</th>
-                  <th>Contact Details</th><th>WhatsApp</th><th>Attachment</th><th>Action</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((l, i) => {
-                  const cityState = [l.city, l.state].filter((x, j, a) => x && a.indexOf(x) === j).join(', ');
-                  return (
-                    <tr key={l.id}>
-                      <td><span className="dt-serial">{i + 1}</span></td>
-                      <td className="is-l">
-                        <div className="acm-cua-ad">
-                          <span className="acm-cua-ad__ico">{IC_PIN}</span>
-                          <div className="acm-cua-ad__b">
-                            <span className="acm-cua-ad__type">{l.type || 'Address'}</span>
-                            <b className="acm-cua-ad__l" title={l.line}>{l.line || '—'}</b>
-                            <div className="acm-cua-ad__meta">
-                              <span>{cityState || '—'}</span><i /><span>{l.country || '—'}</span>
-                              {l.pin && <><i /><span className="acm-cua-zip">{isDomesticCountry(l.country) ? 'PIN' : 'ZIP'} {l.pin}</span></>}
-                            </div>
-                          </div>
-                        </div>
-                      </td>
-                      <td className="is-l">
-                        <div className="acm-cua-cp">
-                          <span className="acm-cua-av">{initialsOf(l.cpName)}</span>
-                          <div><b>{l.cpName || '—'}</b><small>{l.cpDesignation || '—'}</small></div>
-                        </div>
-                      </td>
-                      <td>
-                        <div className="acm-cua-cd">
-                          <span>{IC_PH}{l.cpContact || '—'}</span>
-                          <span>{IC_ML}{l.cpEmail || '—'}</span>
-                        </div>
-                      </td>
-                      <td>{l.cpWhatsapp === 'yes'
-                        ? <span className="acm-wa-pill is-on"><i />Yes</span>
-                        : <span className="acm-wa-pill"><i />No</span>}</td>
-                      <td>{l.cardName
-                        ? (
-                          <span className="acm-cua-file" title={l.cardName}>
-                            {IC_FILE}<span className="acm-cua-file__n">{l.cardName}</span>
-                            {l.cardUrl && (
-                              <>
-                                <Tooltip label={`View ${l.cardName}`}><button type="button" className="acm-cua-file__b" aria-label="View" onClick={() => window.open(l.cardUrl, '_blank', 'noopener')}><i className="ri-eye-line" /></button></Tooltip>
-                                <Tooltip label={`Download ${l.cardName}`}><a className="acm-cua-file__b" aria-label="Download" href={l.cardUrl} download={l.cardName}><i className="ri-download-2-line" /></a></Tooltip>
-                              </>
-                            )}
-                          </span>
-                        )
-                        : <span className="acm-cua-nofile">Not attached</span>}</td>
-                      <td>
-                        <div className="acm-row-actions">
-                          <Tooltip label="Edit">
-                            <button type="button" className="acm-row-btn" aria-label="Edit" onClick={() => onEdit(l.id)}>
-                              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>
-                            </button>
-                          </Tooltip>
-                          <Tooltip label="Remove">
-                            <button type="button" className="acm-row-btn acm-row-btn-del" aria-label="Delete" onClick={() => onDel(l.id)}>
-                              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="3 6 5 6 21 6" /><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" /><path d="M10 11v6M14 11v6" /></svg>
-                            </button>
-                          </Tooltip>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+          <MasterPopupTableBox>
+            <MasterTable<LocationRow> rows={rows} rowKey={l => l.id} empty="" columns={[
+              { key: 'sr', label: 'Sr. No', width: 60, render: (_l, i) => <MkSr n={i + 1} /> },
+              { key: 'addr', label: 'Address', width: 292, align: 'left', render: l => {
+                const cityState = [l.city, l.state].filter((x, j, a) => x && a.indexOf(x) === j).join(', ');
+                return (
+                  <MkEntity icon={IC_PIN} kicker={<MkClip text={l.type || 'Address'} max={25} />} title={l.line || '—'} maxChars={25}>
+                    <MkLine>
+                      {cityState ? <MkClip text={cityState} max={17} /> : '—'}<MkLineSep />{l.country ? <MkClip text={l.country} max={17} /> : '—'}
+                      {l.pin && <><MkLineSep /><MkTag>{isDomesticCountry(l.country) ? 'PIN' : 'ZIP'} {l.pin}</MkTag></>}
+                    </MkLine>
+                  </MkEntity>
+                );
+              } },
+              { key: 'cp', label: 'Contact Person', width: 176, align: 'left', render: l => (
+                <MkEntity icon={initialsOf(l.cpName)} title={l.cpName || '—'} maxChars={20}>
+                  <MkLine>{l.cpDesignation || '—'}</MkLine>
+                </MkEntity>
+              ) },
+              { key: 'cd', label: 'Contact Details', width: 196, render: l => (
+                <MkStack>
+                  <MkLine strong icon={IC_PH}>{l.cpContact || '—'}</MkLine>
+                  <MkLine strong icon={IC_ML}>{l.cpEmail ? <MkClip text={l.cpEmail} max={20} /> : '—'}</MkLine>
+                </MkStack>
+              ) },
+              { key: 'wa', label: 'WhatsApp', width: 92, render: l => l.cpWhatsapp === 'yes'
+                ? <MkPill tone="green" dot>Yes</MkPill>
+                : <MkPill tone="grey" dot>No</MkPill> },
+              { key: 'file', label: 'Attachment', width: 236, render: l => <MkFile name={l.cardName} url={l.cardUrl} /> },
+              { key: 'act', label: 'Action', width: 112, render: l => (
+                <MkActions>
+                  <MkAction label="Edit" icon={<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>} onClick={() => onEdit(l.id)} />
+                  <MkAction soft label="Remove" icon={<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="3 6 5 6 21 6" /><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" /><path d="M10 11v6M14 11v6" /></svg>} onClick={() => onDel(l.id)} />
+                </MkActions>
+              ) },
+            ]} />
+          </MasterPopupTableBox>
         )}
       </div>
-    </div>
+    </MasterPopupCard>
   );
 }
 
@@ -3267,7 +2993,6 @@ type SegRefUploadEntry = {
 };
 
 /* ═════ Stage 2 document tables — prototype sf-doc-table cells ═════ */
-const s2Pad = (n: number) => String(n).padStart(2, '0');
 /* dd/mm/yyyy for an ISO date; anything else is shown as stored. */
 const s2Dmy = (v?: string | null) => {
   const m = String(v ?? '').match(/^(\d{4})-(\d{2})-(\d{2})/);
@@ -3338,15 +3063,29 @@ function S2Requirement({ mandatory }: { mandatory: boolean | null }) {
   );
 }
 
-/* Issuing authority as plain text — the first one, "+N" for the rest (all of them in the tooltip). */
-function S2Authority({ value }: { value?: string | null }) {
+/* Issuing authority as plain text — the first one, then a "+N" badge: hover lists them all, click opens
+   the Issuing Authorities popup (kit, over the form). */
+function S2Authority({ value, doc }: { value?: string | null; doc?: string }) {
+  const [open, setOpen] = useState(false);
   const list = String(value ?? '').split(',').map(s => s.trim()).filter(s => s && s !== '—');
   if (!list.length) return <span className="acm-s2auth is-na">—</span>;
   if (list.length === 1) return <span className="acm-s2auth" title={list[0]}>{list[0]}</span>;
   return (
     <span className="acm-s2auth-one">
       <span className="acm-s2auth" title={list[0]}>{list[0]}</span>
-      <Tooltip label={list.join(', ')}><span className="acm-s2auth-more">+{list.length - 1}</span></Tooltip>
+      <Tooltip label={`${list.join(', ')} — click to view all`}>
+        <button type="button" className="acm-s2auth-more" onClick={() => setOpen(true)} aria-label={`View all ${list.length} issuing authorities`}>+{list.length - 1}</button>
+      </Tooltip>
+      {open && (
+        <MasterPopup size="narrow" zIndex={10020} icon={s2Ic(S2_I.doc, 20)} title="Issuing Authorities"
+          sub={`${doc ? `${doc} — ` : ''}${list.length} issuing authorities`} onClose={() => setOpen(false)}
+          footer={<MasterPopupButton primary onClick={() => setOpen(false)}>Close</MasterPopupButton>}>
+          <MasterPopupCard icon={s2Ic(S2_I.doc, 14)} title="Issuing Authorities" count={list.length}>
+            <MasterPopupTable maxRows={5} alignLeft head={['Sr. No', 'Issuing Authority']}
+              rows={list.map((a, i) => [<MkSr key="sr" n={i + 1} />, <MkClip key="a" text={a} max={40} />])} />
+          </MasterPopupCard>
+        </MasterPopup>
+      )}
     </span>
   );
 }
@@ -3438,7 +3177,7 @@ function S2UploadPopup({ doc, category, onClose, onSubmit }: {
     </div>
   );
   return createPortal(
-    <div className="acm-s2up-ov" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="acm-s2up-ov">
       <div className="acm-s2up-modal" role="dialog" aria-modal="true">
         <div className="acm-s2up-hd">
           <div className="acm-s2up-hd-ico">{s2Ic(S2_I.up, 22)}</div>
@@ -3594,56 +3333,21 @@ function SegmentRefRowActions({ refKey, docName, docCode, authority, expiry, cat
   );
 }
 
-function KycTabRail({ tabs, sub, setSub }: { tabs: KycSubTab[]; sub: KycSubTab; setSub: (s: KycSubTab) => void }) {
-  return (
-    /* Prototype stage-2 tabs (slm-stab): icon tile + label, teal underline on the active tab. */
-    <div className="acm-s2tabs" role="tablist">
-      {tabs.map(s => (
-        <button
-          key={s}
-          type="button"
-          role="tab"
-          aria-selected={sub === s}
-          className={`acm-s2tab${sub === s ? ' is-active' : ''}`}
-          onClick={() => setSub(s)}
-        >
-          <span className="acm-s2tab-ico">{s2Ic(S2_TAB_SVG[s], 12)}</span>
-          <span className="acm-s2tab-lbl">{STAGE2_TAB_LABEL[s]}</span>
-        </button>
-      ))}
-    </div>
-  );
-}
-const S2_TAB_SVG: Record<KycSubTab, React.ReactNode> = {
-  'company-dd':    <><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></>,
-  'owner-kyc':     <><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="11" r="2.5"/><line x1="14" y1="10" x2="18" y2="10"/><line x1="14" y1="14" x2="18" y2="14"/><path d="M5.5 17a3.5 3.5 0 0 1 7 0"/></>,
-  'trade-licence': <><circle cx="12" cy="8" r="6"/><polyline points="8.2 13.9 7 22 12 19 17 22 15.8 13.9"/></>,
-  'bank':          <><line x1="3" y1="22" x2="21" y2="22"/><line x1="6" y1="18" x2="6" y2="11"/><line x1="10" y1="18" x2="10" y2="11"/><line x1="14" y1="18" x2="14" y2="11"/><line x1="18" y1="18" x2="18" y2="11"/><polygon points="12 2 20 7 4 7"/></>,
-  'gst':           <><path d="M12 2l8 4v6c0 5-3.5 8-8 10-4.5-2-8-5-8-10V6z"/><path d="M9 12l2 2 4-4"/></>,
+/* Tab icons: the same as the Supplier wizard's tabs (KYC_TAB_ICON). */
+const S2_TAB_ICON: Record<KycSubTab, React.ReactNode> = {
+  'company-dd':    <><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /></>,
+  'owner-kyc':     <><rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="9" cy="11" r="2.5" /><line x1="14" y1="10" x2="18" y2="10" /><line x1="14" y1="14" x2="18" y2="14" /><path d="M5.5 17a3.5 3.5 0 0 1 7 0" /></>,
+  'trade-licence': <><circle cx="12" cy="8" r="6" /><polyline points="8.2 13.9 7 22 12 19 17 22 15.8 13.9" /></>,
+  'bank':          <><line x1="3" y1="22" x2="21" y2="22" /><line x1="6" y1="18" x2="6" y2="11" /><line x1="10" y1="18" x2="10" y2="11" /><line x1="14" y1="18" x2="14" y2="11" /><line x1="18" y1="18" x2="18" y2="11" /><polygon points="12 2 20 7 4 7" /></>,
+  'gst':           <><path d="M12 2l8 4v6c0 5-3.5 8-8 10-4.5-2-8-5-8-10V6z" /><path d="M9 12l2 2 4-4" /></>,
 };
-
-/* Stage 2 card head (prototype sf-doc-head): icon · TITLE | note · filled "N documents" pill · optional add button. */
-function S2Head({ icon, title, sub, count, countLabel, onAdd, addLabel }: {
-  icon: React.ReactNode; title: string; sub: string; count: number; countLabel: string; onAdd?: () => void; addLabel?: string;
-}) {
-  return (
-    <div className="acm-s2head">
-      <span className="acm-s2head-ico">{icon}</span>
-      <b className="acm-s2head-t">{title}</b>
-      <span className="acm-s2head-note">{sub}</span>
-      <span className="acm-s2count">{count} {countLabel}{count === 1 ? '' : 's'}</span>
-      {onAdd && (
-        <button type="button" className="acm-s2add" onClick={onAdd}>
-          {s2Ic(<><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></>, 12, 2.8)}
-          {addLabel}
-        </button>
-      )}
-    </div>
-  );
+function KycTabRail({ tabs, sub, setSub }: { tabs: KycSubTab[]; sub: KycSubTab; setSub: (s: KycSubTab) => void }) {
+  return <MasterSubTabs ariaLabel="Documents" tabs={tabs.map(s => ({ key: s, label: STAGE2_TAB_LABEL[s], icon: s2Ic(S2_TAB_ICON[s], 12) }))} value={sub} onChange={setSub} />;
 }
+/* Stage 2 card head (prototype sf-doc-head): icon · TITLE | note · filled "N documents" pill · optional add button. */
 
-function Stage2KYC({ tabs, sub, setSub, page, setPage, search, setSearch,  docs, owners, loading,  segmentDocs, segmentRefUploads, setSegmentRefUploads, persistSegmentRefUpload,  onEditDoc, onDeleteDoc, onEditOwner, onDeleteOwner }:
-  { tabs: KycSubTab[]; sub: DocSubTab; setSub: (s: KycSubTab) => void;
+function Stage2KYC({ sub, page, setPage, search, setSearch,  docs, owners, loading,  segmentDocs, segmentRefUploads, setSegmentRefUploads, persistSegmentRefUpload,  onEditDoc, onDeleteDoc, onEditOwner, onDeleteOwner }:
+  { sub: DocSubTab;
     page: Record<KycSubTab, number>; setPage: (s: KycSubTab, p: number) => void;
     search: string; setSearch: (s: string) => void;
     onAdd: (s: KycSubTab) => void;
@@ -3723,166 +3427,92 @@ function Stage2KYC({ tabs, sub, setSub, page, setPage, search, setSearch,  docs,
   const codeFor = (kindLetters: string, sr: number) => `${kindLetters}-${String(sr).padStart(3, '0')}`;
 
   const nameCol = isOwners ? 'KYC Document Name' : 'Document Name';
-  const docHead = (
-    <tr>
-      <th>Sr No</th><th>Document Code</th><th className="is-l">{nameCol}</th>
-      <th className="is-l">Issuing Authority</th><th>Issuing Date</th><th>Expiry</th>
-      <th>Requirement</th><th>Actions</th>
-    </tr>
+  const nameCell = (v: string, sub?: string | null) => (
+    <MkTwoLine title={v.length > 32 ? <MkClip text={v} max={32} /> : (v || '—')} sub={sub || undefined} />
   );
-  const ownerHead = (
-    <tr>
-      <th>Sr No</th><th className="is-l">Owner Name</th><th className="is-l">Designation</th><th className="is-l">Email</th><th>Phone</th>
-      <th>ID Proof</th><th>Address Proof</th><th>Photograph</th><th>Actions</th>
-    </tr>
-  );
-  const nameCell = (v: string, sub?: string | null) => {
-    const span = <span className="acm-s2name">{v || '—'}</span>;
-    return (
-      <>
-        {v.length > 32 ? <Tooltip label={v}>{span}</Tooltip> : span}
-        {sub ? <span className="acm-s2name-sub">{sub}</span> : null}
-      </>
-    );
-  };
+  type DocRow = typeof docSlice[number];
+  type RefRow = typeof legacySlice[number];
+  type OwnerRow = typeof ownerSlice[number];
+  const srCol = { key: 'sr', label: 'Sr No', width: 56, render: (_r: unknown, i: number) => <MkSr pad n={start + i + 1} /> };
+  const refCols: MasterColumn<RefRow>[] = [
+    srCol,
+    { key: 'code', label: 'Document Code', width: 110, render: dl => <MkCodeChip>{dl.code}</MkCodeChip> },
+    { key: 'name', label: nameCol, width: 244, align: 'left', render: dl => nameCell(dl.name || '') },
+    { key: 'auth', label: 'Issuing Authority', width: 200, align: 'left', render: dl => <S2Authority value={dl.authority} doc={dl.name || undefined} /> },
+    { key: 'idate', label: 'Issuing Date', width: 96, render: dl => <S2IssueDate value={segmentRefUploads[`${sub}::${dl.code}`]?.issueDate} /> },
+    { key: 'exp', label: 'Expiry', width: 100, render: dl => <S2Expiry value={segmentRefUploads[`${sub}::${dl.code}`]?.expiryDate} fallback={dl.expiry} /> },
+    { key: 'req', label: 'Requirement', width: 200, render: dl => <S2Requirement mandatory={dl.status === 'mandatory'} /> },
+    { key: 'act', label: 'Actions', width: 156, render: dl => (
+      <SegmentRefRowActions
+        refKey={`${sub}::${dl.code}`}
+        docName={dl.name}
+        docCode={dl.code}
+        authority={dl.authority}
+        expiry={dl.expiry}
+        category={sub === 'owner-kyc' ? 'kyc' : sub === 'trade-licence' ? 'tl' : 'dd'}
+        uploads={segmentRefUploads}
+        setUploads={setSegmentRefUploads}
+        persistUpload={persistSegmentRefUpload}
+      />
+    ) },
+  ];
+  const docCols: MasterColumn<DocRow>[] = [
+    srCol,
+    { key: 'code', label: 'Document Code', width: 110, render: (_d, i) => <MkCodeChip>{codeFor(kind.toUpperCase(), start + i + 1)}</MkCodeChip> },
+    { key: 'name', label: nameCol, width: 244, align: 'left', render: d => nameCell(d.name || '', d.license_number ? `Licence No · ${d.license_number}` : null) },
+    { key: 'auth', label: 'Issuing Authority', width: 200, align: 'left', render: d => <S2Authority value={d.issuing_authority} doc={d.name || undefined} /> },
+    { key: 'idate', label: 'Issuing Date', width: 96, render: d => <S2IssueDate value={d.issue_date} /> },
+    { key: 'exp', label: 'Expiry', width: 100, render: d => <S2Expiry value={d.expiry_date} /> },
+    { key: 'req', label: 'Requirement', width: 200, render: () => <S2Requirement mandatory={null} /> },
+    { key: 'act', label: 'Actions', width: 156, render: d => (
+      <div className="acm-s2acts">
+        <S2ViewBtn url={d.attachment_url} path={d.attachment_path} label={d.attachment_name ? `View ${d.attachment_name}` : 'View attachment'} />
+        <S2ActBtn kind="edit" label="Edit" icon={S2_I.edit} onClick={() => onEditDoc(d.id)} />
+        <S2ActBtn kind="del" label="Delete" icon={S2_I.del} onClick={() => onDeleteDoc(d.id)} />
+      </div>
+    ) },
+  ];
+  const ownerCols: MasterColumn<OwnerRow>[] = [
+    srCol,
+    { key: 'name', label: 'Owner Name', width: 190, align: 'left', render: o => nameCell(o.owner_name || '') },
+    { key: 'desig', label: 'Designation', width: 150, align: 'left', render: o => <span className="acm-s2auth">{o.designation || '—'}</span> },
+    { key: 'mail', label: 'Email', width: 202, align: 'left', render: o => o.official_email ? <MkClip text={o.official_email} max={28} /> : <MkDash /> },
+    { key: 'ph', label: 'Phone', width: 120, render: o => <span className="acm-s2mono">{o.phone_number || '—'}</span> },
+    { key: 'id', label: 'ID Proof', width: 100, render: o => <BustedLink url={o.id_proof_url} path={o.id_proof_path} className="acm-s2link" /> },
+    { key: 'addr', label: 'Address Proof', width: 110, render: o => <BustedLink url={o.address_proof_url} path={o.address_proof_path} className="acm-s2link" /> },
+    { key: 'photo', label: 'Photograph', width: 100, render: o => <BustedLink url={o.photograph_url} path={o.photograph_path} className="acm-s2link" /> },
+    { key: 'act', label: 'Actions', width: 112, render: o => (
+      <div className="acm-s2acts">
+        <S2ActBtn kind="edit" label="Edit" icon={S2_I.edit} onClick={() => onEditOwner(o.id)} />
+        <S2ActBtn kind="del" label="Delete" icon={S2_I.del} onClick={() => onDeleteOwner(o.id)} />
+      </div>
+    ) },
+  ];
+  /* While loading: four rows of shimmer bars in the right columns. */
+  const shimmerOf = <R,>(cols: MasterColumn<R>[]) => cols.map(c => ({ ...c, render: () => <Shimmer height={12} width="70%" radius={4} /> })) as MasterColumn<number>[];
+  const table = loading
+    ? <MasterTable<number> rows={[1, 2, 3, 4]} rowKey={r => r} empty="" columns={shimmerOf<any>(isOwners ? ownerCols : docCols)} />
+    : showSegmentRef
+      ? <MasterTable<RefRow> rows={legacySlice} rowKey={dl => dl.code} columns={refCols}
+          empty={q ? 'No reference documents match your search.' : 'No standard documents are configured for this segment yet.'} />
+      : isOwners
+        ? <MasterTable<OwnerRow> rows={ownerSlice} rowKey={o => o.id} columns={ownerCols}
+            empty={q ? 'No owners match your search.' : 'No owners captured yet. Click "+ Add Owner KYC Document" to add one.'} />
+        : <MasterTable<DocRow> rows={docSlice} rowKey={d => d.id} columns={docCols}
+            empty={q ? 'No documents match your search.' : 'No documents in this bucket yet.'} />;
+  const countWord = (!showSegmentRef && isOwners) ? 'owner' : 'document';
 
   return (
     <div className="acm-kyc-stage acm-s2">
-      <KycTabRail tabs={tabs} sub={sub} setSub={setSub} />
-
-      <div className="acm-section acm-section-purple acm-s2card">
-        <S2Head
-          icon={s2Ic(S2_I.doc, 13)}
-          title={meta.title}
-          sub={meta.sub}
-          count={totalRows}
-          countLabel={(!showSegmentRef && isOwners) ? 'owner' : 'document'}
-        />
-
-        <div className="acm-s2search ui-search-abs">
-          {s2Ic(S2_I.search)}
-          <input autoComplete="off" type="search" placeholder={meta.placeholder} value={search} onChange={e => setSearch(e.target.value)} />
-          <SearchClear show={search} onClear={() => { setSearch(''); }} />
-        </div>
-
-        <div className="acm-section-body acm-section-body-table">
-          <div className="acm-table-wrap acm-s2wrap">
-            {loading ? (
-              <table className="acm-s2tbl">
-                <thead>{isOwners ? ownerHead : docHead}</thead>
-                <tbody><ShimmerTableRows rows={4} cols={isOwners ? 9 : 8} /></tbody>
-              </table>
-            ) : showSegmentRef ? (
-              <table className="acm-s2tbl">
-                <thead>{docHead}</thead>
-                <tbody>
-                  {totalRows === 0 ? (
-                    <tr className="acm-empty-row"><td colSpan={8}>
-                      {q
-                        ? 'No reference documents match your search.'
-                        : 'No standard documents are configured for this segment yet.'}
-                    </td></tr>
-                  ) : legacySlice.map((dl, i) => {
-                    const sr = start + i + 1;
-                    const up = segmentRefUploads[`${sub}::${dl.code}`];
-                    return (
-                      <tr key={dl.code}>
-                        <td><span className="acm-s2sr">{s2Pad(sr)}</span></td>
-                        <td><span className="acm-s2code">{dl.code}</span></td>
-                        <td className="is-l">{nameCell(dl.name || '')}</td>
-                        <td className="is-l"><S2Authority value={dl.authority} /></td>
-                        <td><S2IssueDate value={up?.issueDate} /></td>
-                        <td><S2Expiry value={up?.expiryDate} fallback={dl.expiry} /></td>
-                        <td><S2Requirement mandatory={dl.status === 'mandatory'} /></td>
-                        <td>
-                          <SegmentRefRowActions
-                            refKey={`${sub}::${dl.code}`}
-                            docName={dl.name}
-                            docCode={dl.code}
-                            authority={dl.authority}
-                            expiry={dl.expiry}
-                            category={sub === 'owner-kyc' ? 'kyc' : sub === 'trade-licence' ? 'tl' : 'dd'}
-                            uploads={segmentRefUploads}
-                            setUploads={setSegmentRefUploads}
-                            persistUpload={persistSegmentRefUpload}
-                          />
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            ) : isOwners ? (
-              <table className="acm-s2tbl">
-                <thead>{ownerHead}</thead>
-                <tbody>
-                  {totalRows === 0 ? (
-                    <tr className="acm-empty-row"><td colSpan={9}>{q ? 'No owners match your search.' : 'No owners captured yet. Click "+ Add Owner KYC Document" to add one.'}</td></tr>
-                  ) : ownerSlice.map((o, i) => (
-                    <tr key={o.id}>
-                      <td><span className="acm-s2sr">{s2Pad(start + i + 1)}</span></td>
-                      <td className="is-l">{nameCell(o.owner_name || '')}</td>
-                      <td className="is-l"><span className="acm-s2auth">{o.designation || '—'}</span></td>
-                      <td className="is-l"><span className="acm-s2auth">{o.official_email || '—'}</span></td>
-                      <td><span className="acm-s2mono">{o.phone_number || '—'}</span></td>
-                      <td><BustedLink url={o.id_proof_url}      path={o.id_proof_path}      className="acm-s2link" /></td>
-                      <td><BustedLink url={o.address_proof_url} path={o.address_proof_path} className="acm-s2link" /></td>
-                      <td><BustedLink url={o.photograph_url}    path={o.photograph_path}    className="acm-s2link" /></td>
-                      <td>
-                        <div className="acm-s2acts">
-                          <S2ActBtn kind="edit" label="Edit" icon={S2_I.edit} onClick={() => onEditOwner(o.id)} />
-                          <S2ActBtn kind="del" label="Delete" icon={S2_I.del} onClick={() => onDeleteOwner(o.id)} />
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            ) : (
-              <table className="acm-s2tbl">
-                <thead>{docHead}</thead>
-                <tbody>
-                  {totalRows === 0 ? (
-                    <tr className="acm-empty-row"><td colSpan={8}>{q ? 'No documents match your search.' : 'No documents in this bucket yet.'}</td></tr>
-                  ) : docSlice.map((d, i) => {
-                    const sr = start + i + 1;
-                    return (
-                      <tr key={d.id}>
-                        <td><span className="acm-s2sr">{s2Pad(sr)}</span></td>
-                        <td><span className="acm-s2code">{codeFor(kind.toUpperCase(), sr)}</span></td>
-                        <td className="is-l">{nameCell(d.name || '', d.license_number ? `Licence No · ${d.license_number}` : null)}</td>
-                        <td className="is-l"><S2Authority value={d.issuing_authority} /></td>
-                        <td><S2IssueDate value={d.issue_date} /></td>
-                        <td><S2Expiry value={d.expiry_date} /></td>
-                        <td><S2Requirement mandatory={null} /></td>
-                        <td>
-                          <div className="acm-s2acts">
-                            <S2ViewBtn url={d.attachment_url} path={d.attachment_path} label={d.attachment_name ? `View ${d.attachment_name}` : 'View attachment'} />
-                            <S2ActBtn kind="edit" label="Edit" icon={S2_I.edit} onClick={() => onEditDoc(d.id)} />
-                            <S2ActBtn kind="del" label="Delete" icon={S2_I.del} onClick={() => onDeleteDoc(d.id)} />
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            )}
-          </div>
-          {totalRows > KYC_PER_PAGE && (
-            <div className="acm-doc-pag-wrap">
-              <WorklistPager
-                className="wl-teal"
-                total={totalRows}
-                page={curPage}
-                pageSize={rpp}
-                onPage={(p) => setPage(sub, p)}
-                onPageSize={(n) => { setRpp(n); setPage(sub, 1); }}
-              />
-            </div>
-          )}
-        </div>
-      </div>
+      <MasterPopupCard subInline icon={s2Ic(S2_I.doc, 13)} title={meta.title} sub={meta.sub}
+        actions={<MasterPopupCount>{totalRows} {countWord}{totalRows === 1 ? '' : 's'}</MasterPopupCount>}>
+        <MasterPopupSearch block value={search} onChange={setSearch} placeholder={meta.placeholder} />
+        <MasterPopupTableBox>{table}</MasterPopupTableBox>
+        {totalRows > KYC_PER_PAGE && (
+          <MasterPager plain total={totalRows} page={curPage} pageSize={rpp}
+            onPage={(p) => setPage(sub, p)} onPageSize={(n) => { setRpp(n); setPage(sub, 1); }} />
+        )}
+      </MasterPopupCard>
     </div>
   );
 }
@@ -4642,25 +4272,9 @@ function WaToggle({ value, onChange }: { value: 'yes' | 'no' | ''; onChange: (v:
     </button>
   );
 }
-
-function SubSection({ icon, title, sub, children }: { icon: React.ReactNode; title: string; sub: string; children: React.ReactNode }) {
-  return (
-    <div className="acm-section acm-section-purple acm-pop-sec">
-      <div className="acm-section-head">
-        <div className="acm-section-icon">{icon}</div>
-        <div>
-          <span className="acm-section-title">{title}</span>
-          <span className="acm-section-sub">{sub}</span>
-        </div>
-      </div>
-      <div className="acm-section-body">{children}</div>
-    </div>
-  );
-}
 const IC_PIN  = <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>;
 const IC_USER = <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>;
 const IC_UP   = <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>;
-const IC_FILE = <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>;
 const IC_INFO = <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>;
 
 /* Attachment box (business card, bank proof) — prototype upload area.
@@ -4712,7 +4326,8 @@ function DropBox({ name, url, size, hint, placeholder, accept, invalid, onPick, 
       <span className="acm-drop__ico">{DROP_I.clip}</span>
       <span className="acm-drop__info">
         <b title={name}>{name}</b>
-        <span>{size != null ? `${size < 1024 * 1024 ? `${(size / 1024).toFixed(1)} KB` : `${(size / 1024 / 1024).toFixed(1)} MB`} · ` : ''}{url && !url.startsWith('blob:') ? 'Attached' : 'Ready to upload'}</span>
+        {/* A picked file is attached as far as the user is concerned: it is saved with the form. */}
+        <span>{ext ? `${ext.toUpperCase()} · ` : ''}{size != null ? `${size < 1024 * 1024 ? `${(size / 1024).toFixed(1)} KB` : `${(size / 1024 / 1024).toFixed(1)} MB`} · ` : ''}Attached</span>
       </span>
       <span className="acm-attacts">
         {url && DROP_VIEWABLE.includes(ext) && (
@@ -4849,34 +4464,28 @@ function LocationSubModal({ editing, masters, disallowedTypes, existingEmails = 
     if (Object.keys(next).length === 0) { onSave({ ...d, cpWhatsapp: d.cpWhatsapp || 'no' }); return; }
   };
   return (
-    <div className="acm-sub-modal acm-cua-ov" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="acm-sub-card acm-doc-sub-card acm-cua-card" role="dialog" aria-modal="true">
-        <div className="acm-pop-hd">
-          <div className="acm-pop-hd__ico">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="22" y1="11" x2="16" y2="11"/></svg>
-          </div>
-          <div className="acm-pop-hd__mid">
-            <div className="acm-pop-hd__t">{editing ? 'Edit' : 'Add'} Address &amp; Contact Person</div>
-            <div className="acm-pop-hd__s">{editing ? 'Update this address and point of contact' : 'Add an address and point of contact'} for {customerName}</div>
-          </div>
-          <Tooltip label="Close">
-            <button type="button" className="acm-sub-close" onClick={onClose} aria-label="Close">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-            </button>
-          </Tooltip>
-        </div>
-        <div className="acm-sub-body acm-pop-bd">
-          <SubSection icon={IC_PIN} title="ADDRESS DETAILS" sub="Address type, complete address and location">
-            <div className="acm-g4">
-              <Field label="Address Type" required error={errs.type}>
-                <MasterSelect value={d.type} options={optsWith(availableAddressTypes, d.type)} placeholder="Select address type" invalid={!!errs.type} onChange={v => set('type', v)} />
-              </Field>
-              <div className="acm-s3">
-                <Field label="Address" required error={errs.line}><input className={`avm-input${errs.line ? ' acm-input-error' : ''}`} value={d.line} onChange={e => set('line', e.target.value)} placeholder="Enter complete address" maxLength={75} /></Field>
-              </div>
-              <Field label="Country" required error={errs.country}>
+    <MasterPopup size="wide" zIndex={10001} icon={ICON_ADD_PARTY} onClose={onClose}
+      title={`${editing ? 'Edit' : 'Add'} Address & Contact Person`}
+      sub={`${editing ? 'Update this address and point of contact' : 'Add an address and point of contact'} for ${customerName}`}
+      footerStart={<MasterPopupNote icon={IC_INFO}>Fields marked * are required</MasterPopupNote>}
+      footer={<>
+        <MasterPopupButton onClick={onClose}>Cancel</MasterPopupButton>
+        <MasterPopupButton primary onClick={submit}>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+          {editing ? 'Update' : 'Save'}
+        </MasterPopupButton>
+      </>}>
+          <MasterPopupCard icon={IC_PIN} title="Address Details" sub="Address type, complete address and location">
+            <MasterFormGrid cols={4}>
+              <MasterField label="Address Type" required error={errs.type}>
+                <MasterSelectField value={d.type} options={optsWith(availableAddressTypes, d.type)} placeholder="Select address type" invalid={!!errs.type} onChange={v => set('type', v)} />
+              </MasterField>
+              <MasterField className="mk-span-3" label="Address" required error={errs.line}>
+                <MasterInput value={d.line} onChange={e => set('line', e.target.value)} placeholder="Enter complete address" maxLength={75} />
+              </MasterField>
+              <MasterField label="Country" required error={errs.country}>
                 <div onClickCapture={e => { if (countryLocked) { e.stopPropagation(); onCountryLocked?.(); } }}>
-                  <MasterSelect
+                  <MasterSelectField
                     value={d.country}
                     options={countryOpts}
                     disabled={domestic || countryLocked}
@@ -4893,9 +4502,9 @@ function LocationSubModal({ editing, masters, disallowedTypes, existingEmails = 
                       });
                     }} />
                 </div>
-              </Field>
-              <Field label="State" required error={errs.state}>
-                <MasterSelect
+              </MasterField>
+              <MasterField label="State" required error={errs.state}>
+                <MasterSelectField
                   value={d.state}
                   options={(() => {
                     const base = states.map(s => ({ value: s.name, label: s.name }));
@@ -4907,32 +4516,27 @@ function LocationSubModal({ editing, masters, disallowedTypes, existingEmails = 
                   invalid={!!errs.state}
                   onChange={v => set('state', v)}
                 />
-              </Field>
-              <Field label="City" required error={errs.city}><input className={`avm-input${errs.city ? ' acm-input-error' : ''}`} value={d.city} onChange={e => set('city', e.target.value)} placeholder="Enter city" /></Field>
-              <Field label={domestic ? 'PIN Code' : 'ZIP Code'} required error={errs.pin}><input className={`avm-input${errs.pin ? ' acm-input-error' : ''}`} value={d.pin} onChange={e => set('pin', pinSanitize(e.target.value, d.country))} inputMode={domestic ? 'numeric' : 'text'} maxLength={pinMaxLen(d.country)} placeholder={domestic ? 'Enter 6-digit PIN code' : 'Enter ZIP code'} /></Field>
-            </div>
-          </SubSection>
-          <SubSection icon={IC_USER} title="CONTACT PERSON DETAILS" sub="Name, designation and how to reach this person">
-            <div className="acm-g4">
-              <Field label="Contact Person Name" required error={errs.cpName}><input className={`avm-input${errs.cpName ? ' acm-input-error' : ''}`} value={d.cpName} onChange={e => set('cpName', e.target.value)} placeholder="Full name" /></Field>
-              <Field label="Designation" required error={errs.cpDesignation}>
-                <input className={`avm-input ${errs.cpDesignation ? 'acm-input-error' : ''}`} placeholder="e.g. Sales Manager" value={d.cpDesignation} onChange={e => set('cpDesignation', e.target.value)} maxLength={60} />
-              </Field>
-              <Field label="Contact No" required error={errs.cpContact}>{isDomesticCountry(d.country) ? (
-                <div className="avm-phone-in">
-                  <span className="avm-phone-cc">+91</span>
-                  <input className="avm-input avm-phone-field" type="tel" inputMode="numeric" maxLength={10} value={d.cpContact} onChange={e => set('cpContact', e.target.value.replace(/\D/g, '').slice(0, 10))} placeholder="10-digit mobile" />
-                </div>
+              </MasterField>
+              <MasterField label="City" required error={errs.city}><MasterInput value={d.city} onChange={e => set('city', e.target.value)} placeholder="Enter city" /></MasterField>
+              <MasterField label={domestic ? 'PIN Code' : 'ZIP Code'} required error={errs.pin}><MasterInput value={d.pin} onChange={e => set('pin', pinSanitize(e.target.value, d.country))} inputMode={domestic ? 'numeric' : 'text'} maxLength={pinMaxLen(d.country)} placeholder={domestic ? 'Enter 6-digit PIN code' : 'Enter ZIP code'} /></MasterField>
+            </MasterFormGrid>
+          </MasterPopupCard>
+          <MasterPopupCard icon={IC_USER} title="Contact Person Details" sub="Name, designation and how to reach this person">
+            <MasterFormGrid cols={4}>
+              <MasterField label="Contact Person Name" required error={errs.cpName}><MasterInput value={d.cpName} onChange={e => set('cpName', e.target.value)} placeholder="Full name" /></MasterField>
+              <MasterField label="Designation" required error={errs.cpDesignation}>
+                <MasterInput placeholder="e.g. Sales Manager" value={d.cpDesignation} onChange={e => set('cpDesignation', e.target.value)} maxLength={60} />
+              </MasterField>
+              <MasterField label="Contact No" required error={errs.cpContact}>{isDomesticCountry(d.country) ? (
+                <MasterInput prefix="+91" type="tel" inputMode="numeric" maxLength={10} value={d.cpContact} onChange={e => set('cpContact', e.target.value.replace(/\D/g, '').slice(0, 10))} placeholder="10-digit mobile" />
               ) : (
-                <input className={`avm-input${errs.cpContact ? ' acm-input-error' : ''}`} type="tel" value={d.cpContact} onChange={e => set('cpContact', e.target.value)} placeholder="7–15 digit mobile" />
-              )}</Field>
-              <Field label="Email Id" required error={errs.cpEmail}><input className={`avm-input${errs.cpEmail ? ' acm-input-error' : ''}`} type="email" value={d.cpEmail} onChange={e => set('cpEmail', e.target.value)} placeholder="name@company.com" /></Field>
-              <Field label="WhatsApp Enabled?" required>
+                <MasterInput type="tel" value={d.cpContact} onChange={e => set('cpContact', e.target.value)} placeholder="7–15 digit mobile" />
+              )}</MasterField>
+              <MasterField label="Email Id" required error={errs.cpEmail}><MasterInput type="email" value={d.cpEmail} onChange={e => set('cpEmail', e.target.value)} placeholder="name@company.com" /></MasterField>
+              <MasterField label="WhatsApp Enabled?" required>
                 <WaToggle value={d.cpWhatsapp} onChange={v => set('cpWhatsapp', v)} />
-              </Field>
-              <div className="acm-s3">
-                <div className="acm-field avm-field">
-                  <span className="avm-field-label">Attachment (Business Card) <span className="acm-opt">Optional</span></span>
+              </MasterField>
+              <MasterField className="mk-span-3" label="Attachment (Business Card)" hint="Optional">
                   <DropBox
                     name={d.cardName}
                     url={d.cardUrl}
@@ -4943,36 +4547,11 @@ function LocationSubModal({ editing, masters, disallowedTypes, existingEmails = 
                     onPick={pickCard}
                     onClear={() => setD(prev => ({ ...prev, cardName: '', cardUrl: '' }))}
                   />
-                </div>
-              </div>
-            </div>
-          </SubSection>
-        </div>
-        <div className="acm-pop-ft">
-          <span className="acm-pop-ft__note">{IC_INFO}Fields marked * are required</span>
-          <div className="acm-pop-ft__b">
-            <button type="button" className="acm-btn-mini-cancel" onClick={onClose}>Cancel</button>
-            <button type="button" className="acm-btn-save acm-doc-save" onClick={submit}>
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6"><polyline points="20 6 9 17 4 12"/></svg>
-              {editing ? 'Update' : 'Save'}
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
+              </MasterField>
+            </MasterFormGrid>
+          </MasterPopupCard>
+    </MasterPopup>
   );
-}
-
-function ReadInline({ label, value, span, node: rich, tip }: { label: string; value?: string | null; span?: number; node?: React.ReactNode; tip?: React.ReactNode }) {
-  const v = (value ?? '').toString().trim();
-  const node = (
-    <div className="acm-hs-inline" style={span ? { gridColumn: `span ${span}` } : undefined}>
-      <span className="acm-hs-inline-lbl">{label} :</span>
-      <span className={`acm-hs-inline-val ${!v ? 'is-empty' : ''}`}>{v ? (rich ?? v) : '—'}</span>
-    </div>
-  );
-  const tipLabel = <span style={{ fontWeight: 500 }}>{tip ? <>{label}: {tip}</> : `${label}: ${v}`}</span>;
-  return v ? <Tooltip label={tipLabel}>{node}</Tooltip> : node;
 }
 
 /* "What We Did in the Previous Stages" — prototype cposum stage card: numbered header + Completed badge,
@@ -5078,38 +4657,40 @@ function BustedLink({ url, path, label = 'View', className = 'acm-attach-link' }
   );
 }
 
-function TruncatedCell({ text, max = 28, mono = false }: { text: string; max?: number; mono?: boolean }) {
-  const t = (text ?? '').trim();
-  if (!t) return <span style={{ color: '#9ca3af' }}>—</span>;
-  const style: React.CSSProperties | undefined = mono
-    ? { fontFamily: 'ui-monospace, "JetBrains Mono", monospace', fontSize: 11.5 }
-    : undefined;
-  if (t.length <= max) return <span style={style}>{t}</span>;
-  return (
-    <Tooltip label={t} maxWidth={320}>
-      <span style={style}>{t.slice(0, max - 1)}…</span>
-    </Tooltip>
-  );
-}
-
 const SCOPED_CSS = `
 /* ═════ Customer form v2 (Kryptone_V2 prototype) ═════ */
 /* Form body / pop-ups / picker scrollbar: light teal, 6px. Chrome would use scrollbar-color/width over
    ::-webkit-scrollbar (and "thin" is wider than 6px), so the standard properties are for Firefox only. */
 /* reset the shell's / dark theme's standard scrollbar props so Chromium uses the 6px webkit bar */
-html .acm-root .acm-body, html .acm-cua-card .acm-pop-bd, html .acm-och-box { scrollbar-width: auto; scrollbar-color: auto; }
+html .acm-root .acm-body { scrollbar-width: auto; scrollbar-color: auto; }
 @supports (-moz-appearance: none) {
-  html .acm-root .acm-body, html .acm-cua-card .acm-pop-bd, html .acm-och-box { scrollbar-width: thin; scrollbar-color: #a5e6f1 transparent; }
+  html .acm-root .acm-body { scrollbar-width: thin; scrollbar-color: #a5e6f1 transparent; }
 }
-.acm-root .acm-body::-webkit-scrollbar, .acm-cua-card .acm-pop-bd::-webkit-scrollbar, .acm-och-box::-webkit-scrollbar { width: 6px; height: 6px; }
-.acm-root .acm-body::-webkit-scrollbar-track, .acm-cua-card .acm-pop-bd::-webkit-scrollbar-track, .acm-och-box::-webkit-scrollbar-track { background: #f0fbfd; border-radius: 99px; }
-.acm-root .acm-body::-webkit-scrollbar-thumb, .acm-cua-card .acm-pop-bd::-webkit-scrollbar-thumb, .acm-och-box::-webkit-scrollbar-thumb { background: #a5e6f1; border-radius: 99px; }
-.acm-root .acm-body::-webkit-scrollbar-thumb:hover, .acm-cua-card .acm-pop-bd::-webkit-scrollbar-thumb:hover, .acm-och-box::-webkit-scrollbar-thumb:hover { background: #67e8f9; }
-.acm-root .acm-body::-webkit-scrollbar-button, .acm-cua-card .acm-pop-bd::-webkit-scrollbar-button { display: none; height: 0; width: 0; }
-[data-bs-theme="dark"] .acm-root .acm-body::-webkit-scrollbar-track, [data-bs-theme="dark"] .acm-cua-card .acm-pop-bd::-webkit-scrollbar-track { background: rgba(34,211,238,.05); }
-[data-bs-theme="dark"] .acm-root .acm-body::-webkit-scrollbar-thumb, [data-bs-theme="dark"] .acm-cua-card .acm-pop-bd::-webkit-scrollbar-thumb { background: rgba(34,211,238,.35); }
+.acm-root .acm-body::-webkit-scrollbar { width: 6px; height: 6px; }
+.acm-root .acm-body::-webkit-scrollbar-track { background: #f0fbfd; border-radius: 99px; }
+.acm-root .acm-body::-webkit-scrollbar-thumb { background: #a5e6f1; border-radius: 99px; }
+.acm-root .acm-body::-webkit-scrollbar-thumb:hover { background: #67e8f9; }
+.acm-root .acm-body::-webkit-scrollbar-button { display: none; height: 0; width: 0; }
+[data-bs-theme="dark"] .acm-root .acm-body::-webkit-scrollbar-track { background: rgba(34,211,238,.05); }
+[data-bs-theme="dark"] .acm-root .acm-body::-webkit-scrollbar-thumb { background: rgba(34,211,238,.35); }
 /* Stage 1 stacks its sections in the scrolling body: they keep their height (no squeeze-and-clip). */
 .acm-body > .acm-section { flex-shrink: 0; }
+.acm-body > .mk-pop-card { flex-shrink: 0; margin: 0 0 8px; }
+.acm-body > .mk-pop-card:last-child { margin-bottom: 0; }
+/* Stage 2: the documents card fills the stage; only its table scrolls. */
+.acm-kyc-stage > .mk-pop-card { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; margin: 0; }
+.acm-kyc-stage > .mk-pop-card > .mk-pop-tblbox { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.acm-kyc-stage > .mk-pop-card > .mk-pop-tblbox > .mk-tblwrap { flex: 1 1 auto; min-height: 0; overflow: auto; }
+.acm-kyc-stage > .mk-stabs { flex-shrink: 0; }
+/* Stage 1: the popup is as tall as its content (Figma), up to the usual limit; the body scrolls past it. */
+.acm-card.is-fit { height: auto; max-height: min(92vh, calc(100vh - 24px)); }
+.acm-card > :is(.mk-pop-hd, .mk-pop-ft) { flex-shrink: 0; }
+/* Stage cards (Figma): the stage not reached yet is a white card with a light icon tile and a grey line. */
+.acm-step-active .acm-step-sub { color: #0e7490; }
+.acm-step-pending { background: #fff; border-color: #e2eef2; box-shadow: none; }
+.acm-step-pending .acm-step-badge { color: #0891b2; background: #ecfeff; border: 1px solid #c4ecf4; box-shadow: none; }
+.acm-step-pending .acm-step-num { color: #0e7490; background: #fff; box-shadow: 0 0 0 1px #c4ecf4; }
+.acm-step-pending .acm-step-sub { color: #64748b; }
 body.po-supplier-teal .master-select-badge-pop-item { background: #cffafe; color: #0e7490; }
 /* Single-select dropdowns (MasterSelect) — prototype "td" dropdown: teal field, menu, search and options.
    Scoped to body.po-supplier-teal (set while this form is open) because the menu portals to <body>. */
@@ -5134,27 +4715,21 @@ body.po-supplier-teal .master-select-empty { padding: 16px; text-align: center; 
 [data-bs-theme="dark"] body.po-supplier-teal .master-select-item { color: #e2f4f7 !important; }
 [data-bs-theme="dark"] body.po-supplier-teal .master-select-item:hover, [data-bs-theme="dark"] body.po-supplier-teal .master-select-item:focus, [data-bs-theme="dark"] body.po-supplier-teal .master-select-item.active { background: rgba(34,211,238,.14) !important; color: #fff !important; }
 /* 4 / 3 / 2-column grids with 8px rhythm; .acm-s3 spans three columns */
-.acm-g4, .acm-g3, .acm-g2 { display: grid; gap: 12px 14px; align-items: start; }
-.acm-g4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.acm-g3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.acm-g2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.acm-g4 > .acm-s3 { grid-column: span 3; }
-.acm-g4 > * , .acm-g3 > *, .acm-g2 > * { min-width: 0; }
-.acm-opt { margin-left: 6px; font-size: 10px; font-weight: 600; color: #94a3b8; text-transform: none; letter-spacing: 0; }
 
 /* Origin chip in the form header */
-.acm-origin-chip { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: 999px; font-size: 11.5px; font-weight: 700; color: #0f766e; background: #ecfdf5; border: 1px solid #a7f3d0; white-space: nowrap; }
-.acm-origin-chip.is-intl { color: #3730a3; background: #eef2ff; border-color: #c7d2fe; }
-.acm-origin-chip i { font-size: 14px; }
 
 /* Customer Segment dropdown (prototype sfseg) */
-.acm-multi-pill { display: inline-flex; align-items: center; height: 18px; padding: 0 8px; margin-left: 6px; border-radius: 999px; border: 1px solid #67e8f9; background: linear-gradient(135deg, #cffafe, #a5f3fc); color: #0e7490; font: 800 8.5px/1 'DM Sans', sans-serif; letter-spacing: .425px; text-transform: uppercase; vertical-align: middle; }
 .acm-sfseg { position: relative; width: 100%; }
-.acm-sfseg__trig { width: 100%; display: flex; align-items: center; height: 40px; padding: 0 36px 0 8px; border-radius: 10px; border: 1px solid #dfeaf0; background: #fbfdfe url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230891b2' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E") no-repeat calc(100% - 13px) 50%/12px 12px; box-shadow: inset 0 1px 2px rgba(15,23,42,.04); cursor: pointer; text-align: left; font: inherit; }
+.acm-sfseg__trig { width: 100%; display: flex; align-items: center; gap: 8px; height: 42px; padding: 0 8px; border-radius: 12px; border: 1.5px solid #dfeaf0; background: #fbfdfe; box-shadow: inset 0 1px 2px rgba(15,23,42,.04); cursor: pointer; text-align: left; font: inherit; }
+.acm-sfseg__trig:hover:not(:disabled) { border-color: #c4e3ec; background: #fff; }
+/* Same 26px chevron tile as the kit dropdowns (MasterSelectField). */
+.acm-sfseg__chev { flex: 0 0 26px; width: 26px; height: 26px; margin-left: auto; border-radius: 8px; display: flex; align-items: center; justify-content: center; color: #0891b2; background: #ecfeff; transition: transform .2s; }
+.acm-sfseg.is-open .acm-sfseg__chev { transform: rotate(180deg); }
+[data-bs-theme="dark"] .acm-sfseg__chev { color: #67e8f9; background: rgba(34,211,238,.12); }
 .acm-sfseg.is-open .acm-sfseg__trig { border-color: #22d3ee; box-shadow: 0 0 0 3px rgba(34,211,238,.16); background-color: #fff; }
 .acm-sfseg.is-invalid .acm-sfseg__trig { border-color: #ef4444; }
-.acm-sfseg__val { display: flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; }
-.acm-sfseg__ph { padding-left: 4px; font: 600 12.5px/1 'DM Sans', sans-serif; color: #9fb0bf; }
+.acm-sfseg__val { flex: 1 1 auto; display: flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; }
+.acm-sfseg__ph { padding-left: 5px; font: 600 12.5px/1 'DM Sans', sans-serif; color: #9fb0bf; }
 .acm-sfseg__tag { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px 0 4px; border-radius: 999px; border: 1px solid #bfe9f1; background: #ecfeff; color: #0e7490; font: 700 11px/1 'DM Sans', sans-serif; white-space: nowrap; max-width: 150px; min-width: 0; flex-shrink: 1; }
 .acm-sfseg__tag > span { overflow: hidden; text-overflow: ellipsis; }
 .acm-sfseg__tag b { flex-shrink: 0; height: 16px; padding: 0 6px; border-radius: 999px; background: linear-gradient(135deg, #22d3ee, #0891b2); color: #fff; font: 800 9px/16px 'DM Sans', sans-serif; }
@@ -5169,7 +4744,6 @@ body.po-supplier-teal .master-select-empty { padding: 16px; text-align: center; 
 .acm-sfseg-list::-webkit-scrollbar-thumb { background: #a5e6f1; border-radius: 99px; }
 .acm-sfseg-list::-webkit-scrollbar-button { display: none; height: 0; }
 @supports (-moz-appearance: none) { .acm-sfseg-list { scrollbar-width: thin; scrollbar-color: #a5e6f1 transparent; } }
-.acm-sfseg-grp { padding: 8px 8px 4px; font: 800 9.5px/1 'DM Sans', sans-serif; letter-spacing: .7px; text-transform: uppercase; color: #0e7490; }
 .acm-sfseg-opt { width: 100%; display: flex; align-items: center; gap: 10px; padding: 8px; border: 0; border-radius: 9px; background: transparent; cursor: pointer; text-align: left; font: inherit; }
 /* Disabled rows sit inside a Tooltip wrapper — let it fill the row so the regulatory badge stays on the right. */
 .acm-sfseg-list > :not(.acm-sfseg-opt):not(.acm-sfseg-empty):not(.acm-sfseg-grp) { display: flex !important; width: 100%; }
@@ -5189,10 +4763,19 @@ body.po-supplier-teal .master-select-empty { padding: 16px; text-align: center; 
 .acm-sfseg-empty { padding: 16px; text-align: center; font: 600 12px 'DM Sans', sans-serif; color: #94a3b8; }
 .acm-sfseg-ft { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-top: 1px solid #e8f3f6; background: #fbfeff; }
 .acm-sfseg-ft span { flex: 1; font: 700 11px 'DM Sans', sans-serif; color: #0e7490; }
-.acm-sfseg-ft button { height: 32px; padding: 0 14px; border-radius: 9px; font: 800 11.5px/1 'DM Sans', sans-serif; cursor: pointer; }
+.acm-sfseg-ft button { height: 40px; padding: 0 16px; border-radius: 10px; font: 800 12px/1 'DM Sans', sans-serif; cursor: pointer; transition: background .15s, border-color .15s, box-shadow .15s, transform .15s; }
 .acm-sfseg-ft__clr { border: 1px solid #d4eef4; background: #fff; color: #0e7490; }
 .acm-sfseg-ft__done { border: 0; color: #fff; background: linear-gradient(135deg, #0e7490, #0891b2 60%, #22c3dd); box-shadow: 0 6px 14px -8px rgba(8,145,178,.8); }
-[data-bs-theme="dark"] .acm-sfseg__trig { background-color: #0f2530; border-color: rgba(34,211,238,.22); }
+.acm-sfseg-ft__clr:hover { border-color: #a5e8f2; background: #ecfeff; }
+.acm-sfseg-ft__done:hover { transform: translateY(-1px); background: linear-gradient(135deg, #0b5f75, #0e7490 60%, #0891b2); box-shadow: 0 10px 18px -8px rgba(8,145,178,.85); }
+/* Same dark box as the kit fields (MasterField.css): no white on hover or when open. */
+[data-bs-theme="dark"] .acm-sfseg .acm-sfseg__trig { background: #0f1b24; border-color: rgba(34,211,238,.22); box-shadow: none; }
+[data-bs-theme="dark"] .acm-sfseg .acm-sfseg__trig:hover:not(:disabled) { background: #13232d; border-color: rgba(34,211,238,.4); }
+[data-bs-theme="dark"] .acm-sfseg.is-open .acm-sfseg__trig { background: #0f1b24; border-color: #22d3ee; box-shadow: 0 0 0 3px rgba(34,211,238,.16); }
+[data-bs-theme="dark"] .acm-sfseg.is-invalid .acm-sfseg__trig { border-color: #ef4444; }
+[data-bs-theme="dark"] .acm-sfseg .acm-sfseg__trig:disabled { background: rgba(255,255,255,.03); }
+[data-bs-theme="dark"] .acm-sfseg__tag { background: rgba(34,211,238,.12); border-color: rgba(34,211,238,.3); color: #a5f3fc; }
+[data-bs-theme="dark"] .acm-sfseg__ph { color: #64748b; }
 [data-bs-theme="dark"] .acm-sfseg-panel { background: #10202a; border-color: rgba(34,211,238,.22); }
 [data-bs-theme="dark"] .acm-sfseg-search { background: rgba(34,211,238,.06); border-color: rgba(34,211,238,.18); }
 [data-bs-theme="dark"] .acm-sfseg-search input, [data-bs-theme="dark"] .acm-sfseg-opt__t { color: #e2f4f7; }
@@ -5201,71 +4784,12 @@ body.po-supplier-teal .master-select-empty { padding: 16px; text-align: center; 
 [data-bs-theme="dark"] .acm-sfseg-box { background: transparent; border-color: rgba(34,211,238,.4); }
 [data-bs-theme="dark"] .acm-sfseg-ft { background: rgba(34,211,238,.04); border-top-color: rgba(34,211,238,.14); }
 [data-bs-theme="dark"] .acm-sfseg-ft__clr { background: transparent; border-color: rgba(34,211,238,.3); color: #67e8f9; }
+[data-bs-theme="dark"] .acm-sfseg-ft__clr:hover { background: rgba(34,211,238,.12); border-color: rgba(34,211,238,.5); }
 
 /* Address & Contact Person list */
-.acm-count-pill { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 18px; padding: 0 6px; margin-left: 6px; border-radius: 999px; background: #0891b2; color: #fff; font-size: 10.5px; font-weight: 800; vertical-align: middle; }
-.acm-section-err { box-shadow: 0 0 0 1.5px rgba(239,68,68,.55) inset; }
 .acm-addr-err { margin: 0 14px 8px; padding: 8px 12px; border-radius: 8px; background: #fef2f2; border: 1px solid #fecaca; color: #b91c1c; font-size: 12px; font-weight: 600; display: flex; align-items: center; gap: 6px; }
-.acm-empty-card { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 28px 16px; text-align: center; }
-.acm-empty-card__ico { width: 48px; height: 48px; border-radius: 14px; display: inline-flex; align-items: center; justify-content: center; background: #ecfeff; color: #0891b2; }
-.acm-empty-card__t { font-size: 13.5px; font-weight: 700; color: #0f2b3d; }
-.acm-empty-card__s { font-size: 12px; color: #64748b; }
-.acm-cua-tbl { min-width: 980px; }
-.acm-cua-tbl th, .acm-cua-tbl td { text-align: center; }
-.acm-cua-tbl th.is-l, .acm-cua-tbl td.is-l { text-align: left; }
-/* Sr. No: prototype whm-sr chip (light teal, not the dark dt-serial square). */
-.acm-cua-tbl .dt-serial.dt-serial { display: inline-flex; align-items: center; justify-content: center; min-width: 24px; height: 24px; padding: 0 9px; border-radius: 7px; background: #ecfeff; border: 1px solid #bfe9f1; color: #0e7490; font: 800 10.5px/1 'DM Sans', sans-serif; box-shadow: none; }
-[data-bs-theme="dark"] .acm-cua-tbl .dt-serial.dt-serial { background: rgba(34,211,238,.1); border-color: rgba(34,211,238,.3); color: #67e8f9; }
-/* Row actions: same as the Customer list's action buttons (.cul-act / .cul-act--edit): 40px, teal. */.acm-cua-tbl .acm-row-actions { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }.acm-cua-tbl .acm-row-btn.acm-row-btn { width: 40px; height: 40px; min-width: 40px; padding: 0; border: 0; border-radius: 10px; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; color: #0e7490; background: linear-gradient(150deg, #ffffff 0%, #e6fafd 100%); box-shadow: 0 2px 6px -2px rgba(8,145,178,.35), inset 0 1px 0 #fff; transition: background .18s, color .18s, transform .18s, box-shadow .18s; }.acm-cua-tbl .acm-row-btn.acm-row-btn svg { width: 16px; height: 16px; stroke-width: 2.3; }.acm-cua-tbl .acm-row-btn.acm-row-btn:hover { color: #fff; transform: translateY(-1px); background: linear-gradient(140deg, #22d3ee 0%, #0891b2 55%, #0e7490 100%); box-shadow: 0 8px 16px -6px rgba(8,145,178,.7), inset 0 1px 0 rgba(255,255,255,.3); }.acm-cua-tbl .acm-row-btn.acm-row-btn:not(.acm-row-btn-del) { color: #fff; background: linear-gradient(140deg, #22d3ee 0%, #0891b2 55%, #0e7490 100%); box-shadow: 0 6px 12px -6px rgba(8,145,178,.75), inset 0 1px 0 rgba(255,255,255,.3); }.acm-cua-tbl .acm-row-btn.acm-row-btn:not(.acm-row-btn-del):hover { background: linear-gradient(140deg, #0891b2, #0e7490 60%, #0b4f63); }[data-bs-theme="dark"] .acm-cua-tbl .acm-row-btn.acm-row-btn-del { background: #0c1a22; box-shadow: inset 0 0 0 1px rgba(34,211,238,.3); color: #67e8f9; }
-.acm-cua-ad { display: flex; align-items: center; gap: 12px; min-width: 260px; max-width: 380px; }
-.acm-cua-ad__ico { flex: 0 0 36px; width: 36px; height: 36px; border-radius: 10px; display: inline-flex; align-items: center; justify-content: center; background: linear-gradient(140deg, #22d3ee, #0891b2); color: #fff; box-shadow: 0 6px 12px -6px rgba(8,145,178,.7); }
-.acm-cua-ad__b { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-.acm-cua-ad__type { display: inline-flex; align-items: center; gap: 6px; font-size: 10px; font-weight: 800; letter-spacing: .5px; text-transform: uppercase; color: #0891b2; }
-.acm-cua-ad__l { font-size: 12.5px; font-weight: 700; color: #0f2b3d; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.acm-cua-ad__meta { display: flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 500; color: #64748b; white-space: nowrap; }
-.acm-cua-ad__meta i { width: 3px; height: 3px; border-radius: 50%; background: #67e8f9; flex: 0 0 3px; }
-.acm-cua-zip { display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border-radius: 5px; background: #ecfeff; border: 1px solid #bfeaf2; color: #0e7490; font-weight: 700; font-size: 10px; }
-.acm-cua-cp { display: flex; align-items: center; gap: 10px; }
-.acm-cua-cp b { display: block; font-size: 12.5px; color: #0f2b3d; }
-.acm-cua-cp small { display: block; font-size: 11px; color: #64748b; }
-.acm-cua-av { flex: 0 0 30px; width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; background: linear-gradient(135deg, #22d3ee, #0891b2 60%, #0e7490); color: #fff; font-size: 11px; font-weight: 800; box-shadow: 0 4px 10px -4px rgba(8,145,178,.6); }
-.acm-cua-cd { display: inline-flex; flex-direction: column; gap: 5px; align-items: flex-start; }
-.acm-cua-cd span { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: #0f2b3d; white-space: nowrap; }
-.acm-cua-cd svg { color: #0891b2; flex: 0 0 auto; }
-.acm-wa-pill { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 9px; border-radius: 999px; font: 700 10.5px/1 'DM Sans', sans-serif; background: #f1f5f9; border: 1px solid #e2e8f0; color: #64748b; white-space: nowrap; box-sizing: border-box; }
-.acm-wa-pill i { width: 6px; height: 6px; flex: 0 0 6px; border-radius: 50%; background: #94a3b8; }
-.acm-wa-pill.is-on { background: #d1fae5; border-color: #a7f3d0; color: #047857; }
-.acm-wa-pill.is-on i { background: #10b981; box-shadow: 0 0 0 3px rgba(16,185,129,.18); }
-[data-bs-theme="dark"] .acm-wa-pill { background: rgba(148,163,184,.1); border-color: rgba(148,163,184,.25); color: #94a3b8; }
-[data-bs-theme="dark"] .acm-wa-pill.is-on { background: rgba(16,185,129,.14); border-color: rgba(16,185,129,.35); color: #6ee7b7; }
-.acm-cua-file { display: inline-flex; align-items: center; gap: 6px; max-width: 200px; height: 28px; padding: 0 4px 0 8px; border-radius: 8px; background: #ecfeff; border: 1px solid #bfeaf2; color: #0e7490; font-size: 11.5px; font-weight: 600; }
-.acm-cua-file__n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.acm-cua-file__b { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 6px; border: none; background: #fff; color: #0e7490; cursor: pointer; text-decoration: none; flex: 0 0 auto; }
-.acm-cua-file__b:hover { background: #0891b2; color: #fff; }
-.acm-cua-none { font-size: 11.5px; color: #94a3b8; font-weight: 600; }
-/* "Not attached" — prototype sfc-bc--none pill */
-.acm-cua-nofile { display: inline-flex; align-items: center; height: 28px; padding: 0 10px; border-radius: 8px; border: 1px solid #e2e8f0; background: #f8fafc; color: #94a3b8; font: 600 11px/1 'DM Sans', sans-serif; white-space: nowrap; box-sizing: border-box; }
-[data-bs-theme="dark"] .acm-cua-nofile { background: rgba(148,163,184,.08); border-color: rgba(148,163,184,.22); color: #94a3b8; }
-.acm-mono { font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 12px; letter-spacing: .02em; }
-.acm-proof-pill { display: inline-flex; align-items: center; height: 24px; padding: 0 10px; border-radius: 999px; background: #ecfeff; border: 1px solid #bfeaf2; color: #0e7490; font-size: 11px; font-weight: 700; text-decoration: none; }
-.acm-proof-pill:hover { background: #0891b2; color: #fff; }
 
 /* Prototype pop-up (Address & Contact Person, GST Scrutiny, Bank Details) */
-.acm-cua-ov { z-index: 10001; }
-.acm-cua-card { width: min(1100px, 96vw) !important; max-height: 90vh; display: flex; flex-direction: column; }
-.acm-pop-hd { display: flex; align-items: center; gap: 12px; padding: 14px 16px; background: radial-gradient(circle at 88% 15%, rgba(255,255,255,.14) 0%, transparent 45%), radial-gradient(circle at 10% 95%, rgba(255,255,255,.08) 0%, transparent 40%), linear-gradient(120deg, #0b4f63 0%, #0e7490 38%, #0891b2 70%, #22d3ee 100%); color: #fff; }
-.acm-pop-hd__ico { flex: 0 0 40px; width: 40px; height: 40px; border-radius: 12px; display: inline-flex; align-items: center; justify-content: center; background: rgba(255,255,255,.16); color: #fff; }
-.acm-pop-hd__mid { flex: 1; min-width: 0; }
-.acm-pop-hd__t { font-size: 15px; font-weight: 800; letter-spacing: .01em; }
-.acm-pop-hd__s { font-size: 12px; opacity: .85; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.acm-pop-hd .acm-sub-close { background: rgba(255,255,255,.16); color: #fff; border-color: rgba(255,255,255,.3); }
-.acm-pop-bd { display: flex; flex-direction: column; gap: 8px; padding: 8px !important; overflow-y: auto; }
-.acm-pop-bd.is-busy { pointer-events: none; opacity: .7; }
-.acm-pop-sec { margin: 0 !important; }
-.acm-pop-ft { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 16px; border-top: 1px solid #cffafe; }
-.acm-pop-ft__note { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: #64748b; }
-.acm-pop-ft__b { display: flex; gap: 8px; }
-.acm-pop-ft .acm-btn-save { display: inline-flex; align-items: center; gap: 6px; }
 
 /* WhatsApp toggle — input height */
 .acm-wa-tg { display: flex; align-items: center; gap: 10px; width: 100%; height: 42px; padding: 0 12px; border-radius: 12px; border: 1px dashed #d4e6ec; background: #f6fafb; cursor: pointer; font: inherit; box-sizing: border-box; transition: background .15s, border-color .15s; }
@@ -5306,31 +4830,12 @@ body.po-supplier-teal .sta-att { z-index: 100100 !important; }
 body.po-supplier-teal .spi-mdl-backdrop.cam-layer { z-index: 100200 !important; }
 
 /* Summary groups */
-.acm-hs-group-t { margin: 6px 0 6px; font-size: 10.5px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: #0891b2; }
-.acm-hs-group-t:first-child { margin-top: 0; }
-
-
-[data-bs-theme="dark"] .acm-och-t, [data-bs-theme="dark"] .acm-och-row__v, [data-bs-theme="dark"] .acm-cua-ad__l,
-[data-bs-theme="dark"] .acm-cua-cp b, [data-bs-theme="dark"] .acm-cua-cd span, [data-bs-theme="dark"] .acm-empty-card__t { color: #e5fbff; }
 [data-bs-theme="dark"] .acm-wa-tg { border-color: rgba(34,211,238,.22); background: rgba(34,211,238,.04); }
 [data-bs-theme="dark"] .acm-wa-tg.is-on { background: rgba(34,211,238,.1); border-color: rgba(34,211,238,.35); }
 [data-bs-theme="dark"] .acm-wa-tg.is-on .acm-wa-tg__st, [data-bs-theme="dark"] .acm-drop__t { color: #67e8f9; }
 [data-bs-theme="dark"] .acm-drop { background: rgba(34,211,238,.06); border-color: rgba(34,211,238,.35); }
 [data-bs-theme="dark"] .acm-drop__t { color: #bfeaf2; }
-[data-bs-theme="dark"] .acm-pop-ft { border-top-color: rgba(34,211,238,.18); }
 [data-bs-theme="dark"] .acm-addr-err { background: rgba(239,68,68,.12); border-color: rgba(239,68,68,.35); color: #fca5a5; }
-[data-bs-theme="dark"] .acm-cua-file, [data-bs-theme="dark"] .acm-cua-zip, [data-bs-theme="dark"] .acm-proof-pill { background: rgba(34,211,238,.12); border-color: rgba(34,211,238,.25); color: #67e8f9; }
-[data-bs-theme="dark"] .acm-cua-file__b { background: rgba(255,255,255,.08); color: #67e8f9; }
-
-@media (max-width: 900px) {
-  .acm-g4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .acm-g4 > .acm-s3 { grid-column: span 2; }
-  .acm-g3 { grid-template-columns: 1fr; }
-}
-@media (max-width: 560px) {
-  .acm-g4, .acm-g2 { grid-template-columns: 1fr; }
-  .acm-g4 > .acm-s3 { grid-column: auto; }
-}
 /* ═════ end Customer form v2 ═════ */
 
 @keyframes acm-cust-spin { to { transform: rotate(360deg); } }
@@ -5340,7 +4845,7 @@ body.po-supplier-teal .spi-mdl-backdrop.cam-layer { z-index: 100200 !important; 
   100% { background-position: -200% 0; }
 }
 
-@keyframes acmSlideUp { from { opacity: 0; transform: translateY(24px) scale(.96); } to { opacity: 1; transform: translateY(0) scale(1); } }
+@keyframes acmSlideUp { from { opacity: 0; transform: translateY(16px) scale(.98); } to { opacity: 1; transform: none; } }
 
 .acm-save-lock {
   position: absolute; inset: 0; z-index: 60;
@@ -5362,17 +4867,6 @@ body.po-supplier-teal .spi-mdl-backdrop.cam-layer { z-index: 100200 !important; 
 [data-bs-theme="dark"] .acm-save-lock-spinner { border-color: rgba(34,211,238, 0.22); border-top-color: #22d3ee; }
 [data-bs-theme="dark"] .acm-save-lock-text { color: #67e8f9; }
 
-.acm-close {
-  width: 40px; height: 40px; border-radius: 10px;
-  border: 1px solid rgba(255,255,255,.25);
-  background: rgba(255,255,255,.12);
-  color: #fff;
-  cursor: pointer;
-  display: flex; align-items: center; justify-content: center;
-  transition: background .15s, transform .12s;
-  position: relative; z-index: 1;
-}
-.acm-close:hover { background: rgba(255,255,255,.22); transform: rotate(90deg); }
 @keyframes acmPillFade { from { opacity: 0; transform: translateY(-2px) } to { opacity: 1; transform: none } }
 .acm-loading-spinner {
   display: inline-flex; width: 12px; height: 12px;
@@ -5403,62 +4897,28 @@ body.po-supplier-teal .spi-mdl-backdrop.cam-layer { z-index: 100200 !important; 
 .acm-step-incomplete .acm-step-title { color: #475569; }
 .acm-step-incomplete .acm-step-sub { color: #94a3b8; }
 
-.acm-tab { background: none; border: none; border-bottom: 2.5px solid transparent; margin-bottom: -1.5px; padding: 8px 14px; font-family: inherit; font-size: 12px; font-weight: 700; color: #7baeb8; cursor: pointer; white-space: nowrap; transition: color .15s, border-color .15s; }
-.acm-tab:hover, .acm-tab-on { color: #155e75; }
-.acm-tab-on { border-bottom-color: #0891b2; }
-
 .acm-kyc-stage { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
 .acm-kyc-stage .acm-section-purple { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
-.acm-kyc-stage .acm-section-body-table { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
-.acm-kyc-stage .acm-section-body-table .acm-table-wrap { flex: 1 1 auto; min-height: 168px; }
 /* Short screens: the card still grows to the footer (no empty band under it) but never shrinks
    below its rows, so a long table scrolls the body instead of being crushed. */
 @media (max-height: 820px) {
-  .acm-kyc-stage,
-  .acm-kyc-stage .acm-section-purple,
-  .acm-kyc-stage .acm-section-body-table { flex: 1 0 auto; min-height: 0; }
-  .acm-kyc-stage .acm-section-body-table .acm-table-wrap { flex: 1 0 auto; min-height: 0; max-height: none; }
+  .acm-kyc-stage, .acm-kyc-stage .acm-section-purple { flex: 1 0 auto; min-height: 0; }
 }
 /* "What you did in previous stages" now sits inside the body: the body's padding gives its sides,
    so drop the card-level margins. While it is open the KYC card keeps its full height and the
    body scrolls, rather than the card shrinking under its own table. */
-.acm-body > .acm-history { margin: 0 0 12px; }
-.acm-body:has(> .acm-hist-open) .acm-kyc-stage,
-.acm-body:has(> .acm-hist-open) .acm-kyc-stage .acm-section-purple,
-.acm-body:has(> .acm-hist-open) .acm-kyc-stage .acm-section-body-table { flex-shrink: 0; }
 /* KYC tables look like the Customers list: the table and its pager are ONE box (no rounded
    bottom on the table meeting a second rounded band), and an empty table is one even white
    area with its message in the middle (no short tinted strip over blank white). */
-.acm-kyc-stage .acm-section-body-table .acm-table-wrap { max-height: none; border-bottom: 0; border-radius: 12px 12px 0 0; box-shadow: none; }
-.acm-kyc-stage .acm-doc-pag-wrap .wl-pager { border: 1px solid #e4f7fb; border-top: 2px solid #bfeaf2; border-radius: 0 0 12px 12px; }
-.acm-kyc-stage .acm-table-wrap:has(.acm-empty-row) > .acm-table { height: 100%; }
-.acm-kyc-stage .acm-table-wrap:has(.acm-empty-row) thead tr { height: 42px; }
-.acm-kyc-stage .acm-empty-row td { background: #fff; vertical-align: middle; }
-[data-bs-theme="dark"] .acm-kyc-stage .acm-section-body-table .acm-table-wrap { border-color: rgba(34,211,238,0.18); }
-[data-bs-theme="dark"] .acm-kyc-stage .acm-doc-pag-wrap .wl-pager { border-color: rgba(34,211,238,0.18); border-top-color: rgba(34,211,238,0.30); }
 /* KYC step: only an 8px gap between the card and the footer. */
 .acm-body:has(.acm-kyc-stage) { padding-bottom: 8px !important; }
 /* KYC table = the Customers list table: the header band runs edge to edge inside the card
    and the pager closes the card, with no second rounded box drawn around table + pager. */
-.acm-kyc-stage .acm-section-body.acm-section-body-table { padding: 0 !important; }
-.acm-kyc-stage .acm-section-body-table .acm-table-wrap.acm-table-wrap {
-  border: 0 !important; border-radius: 0 !important; box-shadow: none !important; background: transparent;
-}
-.acm-kyc-stage .acm-doc-pag-wrap .wl-pager.wl-pager {
-  border: 0 !important; border-top: 1px solid #e4f7fb !important; border-radius: 0 !important;
-}
-[data-bs-theme="dark"] .acm-kyc-stage .acm-doc-pag-wrap .wl-pager.wl-pager { border-top-color: rgba(34,211,238,0.18) !important; }
 /* The card's purple left line sits above the sticky table header (z 5), so the header
    band no longer cuts it; 8px between the search bar and the table header. */
 .acm-kyc-stage .acm-section-purple::before { z-index: 6; }
-.acm-kyc-stage .acm-doc-toolbar { padding-bottom: 8px; }
 /* GST Scrutiny form while Save waits on the server: fields and pickers take no input. */
-.acm-gst-form.is-busy .acm-row { pointer-events: none; opacity: .6; transition: opacity .15s ease; }
-.acm-gst-card .acm-close:disabled { opacity: .45; cursor: not-allowed; }
 /* GST Last Filing Date picker in the popup's violet (the shared picker is teal). */
-.acm-gst-form .master-datepicker-toggle.open,
-.acm-gst-form .master-datepicker-toggle:focus { border-color: #0891b2 !important; box-shadow: 0 0 0 3px rgba(8,145,178,.15) !important; }
-.acm-gst-form .master-datepicker-icon { color: #0891b2 !important; }
 .master-datepicker-popup.acm-gst-cal .master-datepicker-nav:hover { background: rgba(8,145,178,.10); color: #0891b2; border-color: rgba(8,145,178,.3); }
 .master-datepicker-popup.acm-gst-cal .master-datepicker-title-btn.is-clickable { background: rgba(8,145,178,.08); border-color: rgba(8,145,178,.18); color: #0891b2; }
 .master-datepicker-popup.acm-gst-cal .master-datepicker-title-btn.is-clickable:hover { background: rgba(8,145,178,.18); border-color: rgba(8,145,178,.40); color: #0e7490; }
@@ -5474,7 +4934,6 @@ body.po-supplier-teal .spi-mdl-backdrop.cam-layer { z-index: 100200 !important; 
 [data-bs-theme="dark"] .master-datepicker-popup.acm-gst-cal .master-datepicker-cell.is-today { color: #67e8f9; }
 [data-bs-theme="dark"] .master-datepicker-popup.acm-gst-cal .master-datepicker-footer .today-btn { color: #67e8f9; }
 /* 8px between the Company DD / Owner KYC / Trade Licence tabs and the card below. */
-.acm-kyc-stage .acm-subtabs-row.acm-subtabs-row { margin-bottom: 8px; }
 /* Same 12px on the left and right of the popup content. The 8px scrollbar lives inside the
    right padding, so the scrollbar space is always reserved and taken out of that padding:
    4px + 8px gutter = 12px on the right, with or without a scrollbar. The stage cards above
@@ -5483,314 +4942,31 @@ body.po-supplier-teal .spi-mdl-backdrop.cam-layer { z-index: 100200 !important; 
 .acm-card > .acm-stepper { padding-left: 12px !important; padding-right: 12px !important; }
 .acm-body::-webkit-scrollbar { width: 8px; }
 .acm-body::-webkit-scrollbar-thumb { background: #bfeaf2; border-radius: 99px; }
-
-.acm-section-icon { width: 25px; height: 25px; border-radius: 8px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; background: #f1fcfe; color: #0891b2; border: 1px solid #d4f4fa; }
-.acm-section-title { font-size: 11px; font-weight: 600; letter-spacing: .02em; text-transform: uppercase; color: #155e75; }
-.acm-section-sub { font-size: 10.5px; color: #22d3ee; font-weight: 500; display: inline-block; margin-left: 8px; }
-.acm-section-sub::before { content: '|'; margin-right: 7px; color: #67e8f9; font-weight: 600; }
-.acm-section-body-table { padding: 10px 14px 12px 18px !important; }
 /* International address row has 5 fields (no State Code / GST): 3 on top, 2 halves below, instead of a hole in slot 6. */
 .acm-row-3:has(> :nth-child(5):last-child) { grid-template-columns: repeat(6, 1fr); }
 .acm-row-3:has(> :nth-child(5):last-child) > * { grid-column: span 2; }
 .acm-row-3:has(> :nth-child(5):last-child) > :nth-child(n+4) { grid-column: span 3; }
 /* The card height is sized for the longer domestic form; the international one is a row shorter, so let the card fit it instead of leaving an empty band above the footer. */
 .acm-card:has(.acm-body > div > .acm-section .acm-row-3 > :nth-child(5):last-child) { height: auto; max-height: min(92vh, calc(100vh - 24px)); }
-.acm-section-head-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; width: 100%; }
-.acm-section-head-row > div:nth-child(2) { flex: 1; min-width: 0; }
 
 /* Field chrome (label, input, placeholder, +91 addon, error, dropdown) comes from the Supplier form's
    add-vendor-modal.css via the avm-* classes. Only the customer-specific GST states remain here. */
 .acm-field .avm-field-label { font-weight: 500; }
 .acm-field .avm-input.acm-input-error { border-color: #ef4444; }
 .acm-field .avm-input.acm-input-error:focus { box-shadow: 0 0 0 3px rgba(239,68,68,.15); }
-.acm-row .acm-field > .acm-field-note { line-height: 1.35; }
-
-.acm-field-note { display: block; color: #94a3b8; font-size: 10.5px; font-weight: 600; margin-top: 4px; letter-spacing: .02em; cursor: help; }
-[data-bs-theme="dark"] .acm-field-note { color: #94a3b8; }
-
-.acm-field .avm-input.acm-input-ok { border-color: #10b981; background: #f0fdf4; }
-.acm-field .avm-input.acm-input-ok:focus { box-shadow: 0 0 0 3.5px rgba(16,185,129,.15); }
-.acm-gst-hint { display: inline-flex; align-items: center; gap: 4px; font-size: 10.5px; font-weight: 600; margin-top: 4px; letter-spacing: .02em; }
-.acm-gst-ok { color: #059669; }
-.acm-gst-checking { color: #94a3b8; }
-.acm-gst-taken { color: #ef4444; }
-[data-bs-theme="dark"] .acm-field .avm-input.acm-input-ok { border-color: rgba(16,185,129,.55); background: rgba(16,185,129,.10); }
-[data-bs-theme="dark"] .acm-gst-ok { color: #6ee7b7; }
-[data-bs-theme="dark"] .acm-gst-checking { color: #94a3b8; }
-[data-bs-theme="dark"] .acm-gst-taken { color: #fca5a5; }
-
-.acm-hs-mirror { padding: 14px 18px 16px; }
-.acm-hs-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  column-gap: 28px;
-  row-gap: 13px;
-}
-.acm-hs-inline {
-  display: flex; align-items: baseline; gap: 6px;
-  font-size: 11.5px; min-width: 0;
-  cursor: default; padding: 1px 2px; border-radius: 4px;
-  transition: background .12s;
-}
-.acm-hs-inline:hover { background: rgba(8,145,178,0.06); }
-.acm-hs-inline-lbl {
-  color: #64748b; font-size: 11px; font-weight: 500;
-  letter-spacing: .01em; white-space: nowrap; flex-shrink: 0;
-}
-.acm-hs-inline-val {
-  color: #0e7490; font-weight: 600;
-  line-height: 1.4; min-width: 0; flex: 1 1 auto;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-}
-.acm-hs-inline-val.is-empty { color: #cbd5e1; font-weight: 500; }
-
-[data-bs-theme="dark"] .acm-hs-inline:hover { background: rgba(34,211,238,0.10); }
-[data-bs-theme="dark"] .acm-hs-inline-lbl { color: #94a3b8; }
-[data-bs-theme="dark"] .acm-hs-inline-val { color: #67e8f9; }
-[data-bs-theme="dark"] .acm-hs-inline-val.is-empty { color: #475569; }
-
-@media (max-width: 900px) {
-  .acm-hs-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
-
-.acm-footer {
-  padding: 14px 22px; border-top: 1px solid #e2f4f7;
-  background: #f2fafc;
-  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-shrink: 0;
-}
-.acm-req-note { font-size: 12px; color: #64748b; font-weight: 500; display: inline-flex; align-items: center; gap: 7px; }
-.acm-req-dot { flex-shrink: 0; width: 7px; height: 7px; border-radius: 50%; background: #0891b2; }
-.acm-req-star { color: #f06548; font-weight: 600; }
-.acm-footer-actions { display: inline-flex; align-items: center; gap: 8px; }
-.acm-btn-prev, .acm-btn-next {
-  height: 40px; padding: 0 18px; border-radius: 10px; font-family: inherit; font-size: 11.5px; font-weight: 700;
-  cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
-  transition: transform .12s, background .15s, box-shadow .15s, border-color .15s;
-}
-.acm-btn-prev { border: 1.5px solid #bfeaf2; background: #fff; color: #0891b2; }
-.acm-btn-prev:hover { background: #f1fcfe; border-color: #0891b2; }
-.acm-btn-next { position: relative; overflow: hidden; border: none; color: #fff; background: linear-gradient(135deg, #06b6d4, #0891b2, #155e75); box-shadow: 0 6px 18px rgba(8,145,178,.5), 0 1px 0 rgba(255,255,255,.2) inset; text-shadow: 0 1px 2px rgba(0,0,0,.18); }
-.acm-btn-next:hover { transform: translateY(-1px); box-shadow: 0 8px 22px rgba(8,145,178,.6), 0 1px 0 rgba(255,255,255,.2) inset; }
-
-.acm-subtabs-row { display: flex; gap: 8px; margin-bottom: 16px; flex-wrap: wrap; }
-.acm-subtabs-row .dt-tabrail .dt-tab { height: 40px; font-size: 12.5px; }
-.acm-nested-tab { padding: 7px 18px; border-radius: 10px; border: 1.5px solid #67e8f9; background: #fff; color: #0e7490; font-family: inherit; font-size: 12px; font-weight: 700; cursor: pointer; transition: all .2s; white-space: nowrap; }
-.acm-nested-tab:hover:not(.is-active) { background: #cffafe; }
-.acm-nested-tab.is-active { background: linear-gradient(135deg, #0891b2, #0e7490); color: #fff; border-color: #0891b2; box-shadow: 0 3px 10px rgba(40,187,217,.35); }
-[data-bs-theme="dark"] .acm-nested-tab { background: transparent; color: #67e8f9; border: 1.5px solid rgba(34,211,238,0.40); }
-[data-bs-theme="dark"] .acm-nested-tab:hover:not(.is-active) { background: rgba(34,211,238,0.10); }
-[data-bs-theme="dark"] .acm-nested-tab.is-active { background: linear-gradient(135deg,#0e7490,#164e63); color: #fff; border-color: #0891b2; }
 
 /* Full-width search under the card header; the count sits on the header's right
    (same layout as the Consignee / Supplier KYC cards). */
-.acm-doc-toolbar { display: flex; align-items: center; padding: 10px 14px 0 18px; background: transparent; border-bottom: none; }
-.acm-doc-search { position: relative; flex: 1; max-width: none; min-width: 0; }
-.acm-doc-search input {
-  width: 100%; height: 38px; padding: 0 34px 0 36px !important;
-  border: 1px solid color-mix(in srgb, #22d3ee 20%, var(--vz-border-color, #e9ebec)) !important; border-radius: 10px !important;
-  background: color-mix(in srgb, #22d3ee 5%, var(--vz-card-bg, #fff)) !important;
-  font-family: inherit; font-size: 13px !important; color: var(--vz-body-color, #495057);
-  transition: border-color .18s, box-shadow .18s, background .18s;
-}
-.acm-doc-search input::placeholder { color: #94a3b8; opacity: .45; font-weight: 400; }
-.acm-doc-search input:focus { outline: none; background: var(--vz-card-bg, #fff) !important; border-color: #0891b2 !important; box-shadow: 0 0 0 3px rgba(8,145,178,.15) !important; }
-.acm-doc-search-icon { position: absolute; left: 13px; top: 50%; transform: translateY(-50%); color: #22d3ee; pointer-events: none; }
-.acm-doc-count {
-  margin-left: auto; flex-shrink: 0;
-  font-size: 11px; font-weight: 700; color: #0e7490; white-space: nowrap;
-  padding: 5px 12px; border-radius: 999px; background: #f1fcfe; border: 1px solid #d4f4fa;
-}
-.acm-table-wrap {
-  width: 100%;
-  max-width: 100%;
-  border: 1px solid #e4f7fb;
-  border-radius: 12px;
-  background: #fff;
-  box-shadow: 0 2px 8px rgba(8,145,178,.06);
-  overflow-x: auto;
-  overflow-y: auto;
-  max-height: 380px;
-  -webkit-overflow-scrolling: touch;
-  scrollbar-width: thin;
-  scrollbar-color: #22d3ee #cffafe;
-}
-.acm-table-wrap::-webkit-scrollbar { height: 8px; width: 8px; }
-.acm-table-wrap::-webkit-scrollbar-track { background: #cffafe; border-radius: 999px; }
-.acm-table-wrap::-webkit-scrollbar-thumb { background: #22d3ee; border-radius: 999px; }
-.acm-table-wrap::-webkit-scrollbar-thumb:hover { background: #0891b2; }
-.acm-table-wrap::-webkit-scrollbar-corner { background: #cffafe; }
-.acm-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 12.5px; min-width: 900px; font-family: var(--font-sans); }
-.acm-table thead tr { background: linear-gradient(180deg, #f0fdff, #e6fbff); }
-.acm-table thead th {
-  position: sticky;
-  top: 0;
-  z-index: 5;
-  /* The list pages' header band (DataTable .hr-dt .dt-table thead th), violet. */
-  background: linear-gradient(180deg, #f9feff, #edfafd);
-  box-shadow: inset 0 -1.5px 0 #d9f5fb;
-  padding: 10px 16px;
-  text-align: left;
-  font-size: 9.5px;
-  font-weight: 800;
-  letter-spacing: .07em;
-  color: color-mix(in srgb, #155e75 55%, #64748b);
-  text-transform: uppercase;
-  box-shadow: inset 0 -1.5px 0 0 #cdeef4;
-  white-space: nowrap;
-}
-.acm-table tbody td {
-  padding: 14px 16px;
-  border-bottom: 1px solid #ecfeff;
-  color: #1f2937;
-  vertical-align: middle;
-  font-size: 11.5px;
-  font-weight: 500;
-  line-height: 1.45;
-}
-.acm-table tbody td:not(:last-child) *:not(i):not(svg):not(svg *):not(.seg-reg-badge) {
-  font-size: 11.5px;
-  font-weight: 500;
-}
-.acm-table tbody td:not(:last-child) .acm-doc-code.acm-doc-code {
-  font-family: 'JetBrains Mono', ui-monospace, monospace;
-  font-size: 11px;
-  font-weight: 600;
-}
-.master-select-menu.acm-seg-menu .master-select-item { font-family: var(--font-sans); font-weight: 500; }
-.master-select-menu.acm-seg-menu .master-select-item.active { font-weight: 500; }
-.acm-table tbody tr:last-child td { border-bottom: none; }
-.acm-table tbody tr:hover td { background: #f0fdff; }
-.acm-empty-row td { text-align: center; color: #9ca3af; padding: 26px 14px !important; font-size: 11.5px; font-style: italic; background: #fafaff; }
-.acm-empty-row strong { color: #0e7490; font-style: normal; }
-
-.acm-doc-code {
-  display: inline-block;
-  padding: 4px 10px;
-  border-radius: 7px;
-  background: linear-gradient(135deg, #ecfeff, #cffafe);
-  color: #155e75;
-  font-family: ui-monospace, 'JetBrains Mono', monospace;
-  font-size: 11.5px;
-  font-weight: 700;
-  border: 1px solid #67e8f9;
-  letter-spacing: .02em;
-  white-space: nowrap;
-}
-.acm-badge { display:inline-flex; align-items:center; gap:4px; padding:3px 10px; border-radius:999px; font-size:11px; font-weight:700; border:1px solid transparent; white-space:nowrap; }
-.acm-badge--mand   { background:#dcfce7; color:#15803d; border-color:#86efac; }
-.acm-badge--opt    { background:#f3f4f6; color:#4b5563; border-color:#e5e7eb; }
-.acm-badge--done   { background:#d1fae5; color:#065f46; border-color:#6ee7b7; }
-.acm-badge--miss-m { background:#fee2e2; color:#b91c1c; border-color:#fecaca; }
-.acm-badge--miss-o { background:#f3f4f6; color:#6b7280; border-color:#e5e7eb; }
-[data-bs-theme="dark"] .acm-badge--mand   { background:rgba(16,185,129,0.18); color:#6ee7b7; border-color:rgba(16,185,129,0.40); }
-[data-bs-theme="dark"] .acm-badge--opt    { background:rgba(255,255,255,0.06); color:#cbd5e1; border-color:rgba(255,255,255,0.14); }
-[data-bs-theme="dark"] .acm-badge--done   { background:rgba(16,185,129,0.18); color:#6ee7b7; border-color:rgba(16,185,129,0.40); }
-[data-bs-theme="dark"] .acm-badge--miss-m { background:rgba(239,68,68,0.18); color:#fca5a5; border-color:rgba(239,68,68,0.40); }
-[data-bs-theme="dark"] .acm-badge--miss-o { background:rgba(255,255,255,0.06); color:#94a3b8; border-color:rgba(255,255,255,0.12); }
-.acm-expiry-na, .acm-expiry-future, .acm-expiry-past, .acm-expiry-soon, .acm-issue-date {
-  display: inline-block;
-  padding: 4px 12px;
-  border-radius: 20px;
-  font-size: 11px;
-  font-weight: 700;
-  white-space: nowrap;
-  letter-spacing: .02em;
-}
-.acm-expiry-na     { background: #f3f4f6; color: #6b7280; border: 1px solid #e5e7eb; }
-.acm-issue-date    { background: linear-gradient(135deg,#e0e7ff,#c7d2fe); color: #3730a3; border: 1px solid #a5b4fc; }
-.acm-expiry-future { background: linear-gradient(135deg,#d1fae5,#a7f3d0); color: #047857; border: 1px solid #6ee7b7; }
-.acm-expiry-past   { background: linear-gradient(135deg,#fee2e2,#fecaca); color: #b91c1c; border: 1px solid #fca5a5; }
-.acm-expiry-soon   { background: linear-gradient(135deg,#fef3c7,#fde68a); color: #92400e; border: 1px solid #fcd34d; }
-
-.acm-row-actions { display: inline-flex; gap: 4px; }
-.acm-row-btn { width: 26px; height: 26px; border-radius: 7px; border: 1px solid #d9f2f7; background: #fff; color: #0891b2; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; padding: 0; }
-.acm-row-btn:hover { background: #cffafe; border-color: #67e8f9; }
-.acm-row-btn-del { color: #ef4444; }
-.acm-row-btn-del:hover { background: #fee2e2; border-color: #fca5a5; }
-.acm-doc-action { width: 28px; height: 28px; border-radius: 7px; border: 1.5px solid; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; transition: all .15s; }
-.acm-doc-action-upload { border-color: #bae6fd; background: linear-gradient(135deg, #f0f9ff, #e0f2fe); color: #0284c7; }
-.acm-doc-action-upload:hover { background: linear-gradient(135deg, #0ea5e9, #0284c7); color: #fff; border-color: #0284c7; }
-.acm-doc-action-download { border-color: #bbf7d0; background: linear-gradient(135deg, #f0fdf4, #dcfce7); color: #16a34a; }
-.acm-doc-action-download:hover { background: linear-gradient(135deg, #22c55e, #16a34a); color: #fff; border-color: #16a34a; }
-.acm-doc-action-view { border-color: #67e8f9; background: linear-gradient(135deg, #ecfeff, #cffafe); color: #0e7490; }
-.acm-doc-action-view:hover { background: linear-gradient(135deg, #22d3ee, #0891b2); color: #fff; }
-
-.acm-pill-yes, .acm-pill-no { display: inline-block; padding: 2px 9px; border-radius: 20px; font-size: 10px; font-weight: 700; }
-.acm-pill-yes { background: linear-gradient(135deg,#dcfce7,#bbf7d0); color: #15803d; border: 1px solid #86efac; }
-.acm-pill-no { background: linear-gradient(135deg,#fee2e2,#fecaca); color: #b91c1c; border: 1px solid #fca5a5; }
-
-.acm-primary-row td { background: linear-gradient(180deg, #f0fdff, #e6fbff); }
-.acm-primary-row:hover td { background: #edfcff; }
-.acm-type-cell { display: inline-flex; align-items: center; gap: 7px; flex-wrap: wrap; }
-.acm-primary-tag { display: inline-block; padding: 2px 8px; border-radius: 20px; font-size: 9.5px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; background: linear-gradient(135deg, #cffafe, #bfeaf2); color: #155e75; border: 1px solid #67e8f9; }
-
-.acm-add-pill { display: inline-flex; align-items: center; gap: 6px; box-sizing: border-box; height: 40px; padding: 0 16px; border-radius: 10px; border: none; background: linear-gradient(135deg, #06b6d4, #0891b2, #155e75); color: #fff; font-family: inherit; font-size: 11.5px; font-weight: 700; line-height: 1; cursor: pointer; transition: transform .14s, box-shadow .14s; white-space: nowrap; box-shadow: 0 3px 9px rgba(8,145,178,.42); flex-shrink: 0; }
-.acm-add-pill:hover { transform: translateY(-1px); box-shadow: 0 6px 16px rgba(8,145,178,.5); }
-
-.acm-header-right { display: flex; align-items: center; gap: 8px; position: relative; z-index: 1; flex-shrink: 0; }
-.acm-gst-btn { display: inline-flex; align-items: center; gap: 6px; box-sizing: border-box; height: 40px; padding: 0 16px; border-radius: 10px; border: 1px solid rgba(255,255,255,.25); background: rgba(255,255,255,.15); color: #fff; font-family: inherit; font-size: 11.5px; font-weight: 700; cursor: pointer; transition: all .18s; white-space: nowrap; position: relative; z-index: 1; }
-.acm-gst-btn:hover:not(.is-disabled) { background: rgba(255,255,255,.25); transform: translateY(-1px); }
-.acm-gst-btn.is-disabled { opacity: .45; cursor: not-allowed; }
-.acm-gst-count { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: #fff; color: #0e7490; font-size: 11px; font-weight: 800; }
-.acm-gst-btn.is-disabled .acm-gst-count { background: rgba(255,255,255,0.45); color: #0e7490; }
-
-.acm-gst-overlay { position: fixed; inset: 0; background: rgba(12,35,40,0.55); backdrop-filter: blur(2px); display: flex; align-items: center; justify-content: center; z-index: 1200; padding: 24px; }
-.acm-gst-card { width: min(920px, 96vw); max-height: 88vh; display: flex; flex-direction: column; background: var(--vz-card-bg, #fff); border: 0.5px solid #fff; border-radius: 18px; box-shadow: 0 24px 70px rgba(0,0,0,0.35); overflow: hidden; }
-.acm-gst-head { position: relative; overflow: hidden; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 17px 22px; background: linear-gradient(115deg, #164e63 0%, #155e75 30%, #0e7490 60%, #0891b2 82%, #06b6d4 100%); color: #fff; border-top-left-radius: 16px; border-top-right-radius: 16px; }
-.acm-gst-head::before { content: ''; position: absolute; inset: 0; opacity: .35; pointer-events: none; background-image: radial-gradient(rgba(255,255,255,.16) 1px, transparent 1px); background-size: 16px 16px; }
-.acm-gst-head-left { position: relative; z-index: 1; display: flex; align-items: center; gap: 12px; }
-.acm-gst-head-icon { width: 38px; height: 38px; border-radius: 11px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; background: linear-gradient(135deg, rgba(255,255,255,.3), rgba(255,255,255,.12)); border: 1px solid rgba(255,255,255,.38); box-shadow: 0 5px 14px rgba(0,0,0,.18), 0 1px 0 rgba(255,255,255,.4) inset; }
-.acm-gst-title { font-size: 16px; font-weight: 800; letter-spacing: -0.2px; line-height: 1.1; }
-.acm-gst-sub { font-size: 11px; font-weight: 500; color: rgba(255,255,255,.82); text-shadow: none; line-height: 1.2; margin-top: 1px; }
-.acm-gst-head-actions { position: relative; z-index: 1; display: flex; align-items: center; gap: 10px; }
-.acm-gst-head-actions .acm-add-pill { background: rgba(255,255,255,0.18); border-color: rgba(255,255,255,0.55); color: #fff; box-shadow: none; }
-.acm-gst-head-actions .acm-add-pill:hover { background: #fff; color: #0e7490; border-color: #fff; }
-.acm-gst-body { padding: 20px 22px 22px; overflow-y: auto; }
-.acm-gst-form { padding: 0; margin: 0; }
-.acm-gst-form-card .acm-gst-form .acm-row-2 { grid-template-columns: repeat(3, 1fr); }
-.acm-gst-form-card .acm-gst-form .acm-row-2 > .acm-field:last-child { grid-column: span 2; }
-@media (max-width: 900px) {
-  .acm-gst-form-card .acm-gst-form .acm-row-2 { grid-template-columns: repeat(2, 1fr); }
-  .acm-gst-form-card .acm-gst-form .acm-row-2 > .acm-field:last-child { grid-column: auto; }
-}
-@media (max-width: 680px) {
-  .acm-gst-form-card .acm-gst-form .acm-row-2 { grid-template-columns: 1fr; }
-}
-.acm-gst-form-actions { display: flex; justify-content: flex-end; gap: 12px; margin-top: 18px; }
-.acm-btn-ghost { padding: 8px 18px; border-radius: 9px; border: 1.5px solid #67e8f9; background: #fff; color: #0e7490; font-family: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer; }
-.acm-btn-ghost:hover:not(:disabled) { background: #cffafe; }
-.acm-btn-primary { display: inline-flex; align-items: center; justify-content: center; gap: 7px; padding: 8px 18px; border-radius: 9px; border: none; background: linear-gradient(135deg, #0891b2, #0e7490); color: #fff; font-family: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer; }
-.acm-btn-primary:disabled, .acm-btn-ghost:disabled { opacity: 0.6; cursor: not-allowed; }
-.acm-gst-table-wrap { border: 1px solid #e9f4f6; border-radius: 12px; overflow: hidden; }
-.acm-gst-table-wrap .wl-pager { margin-top: 0; border-radius: 0; }
-.acm-gst-table { width: 100%; border-collapse: collapse; }
-.acm-gst-table thead tr { background: transparent; }
-.acm-gst-table th { text-align: left; padding: 10px 12px; white-space: nowrap; }
-.acm-gst-table td { padding: 9px 12px; }
-.acm-gst-table td .acm-gst-status { font-size: 11.5px; font-weight: 500; }
-.acm-gst-table th:first-child, .acm-gst-table td:first-child { padding-left: 16px; }
-.acm-gst-table th:last-child, .acm-gst-table td:last-child { padding-right: 16px; }
-.acm-gst-srno-col { width: 64px; }
-.acm-gst-empty { text-align: center; color: #9ca3af; padding: 26px 12px !important; white-space: normal !important; }
 .acm-gst-status { display: inline-block; padding: 2px 10px; border-radius: 20px; font-size: 11px; font-weight: 700; }
 .acm-gst-status-active { background: #dcfce7; color: #15803d; }
 .acm-gst-status-inactive { background: #fee2e2; color: #b91c1c; }
 .acm-gst-status-suspended { background: #fef3c7; color: #b45309; }
 .acm-gst-status-cancelled { background: #fee2e2; color: #b91c1c; }
-
-[data-bs-theme="dark"] .acm-gst-card { background: #0f1729; border-color: rgba(34,211,238,0.22); }
-[data-bs-theme="dark"] .acm-gst-table-wrap { border-color: rgba(34,211,238,0.25); }
-[data-bs-theme="dark"] .acm-gst-table thead tr { background: transparent; }
-[data-bs-theme="dark"] .acm-gst-table td { color: #cbd5e1; border-top-color: rgba(34,211,238,0.15); }
 [data-bs-theme="dark"] .acm-gst-status-active { background: rgba(34,197,94,0.15); color: #6ee7b7; box-shadow: inset 0 0 0 1px rgba(34,197,94,0.3); }
 [data-bs-theme="dark"] .acm-gst-status-inactive,
 [data-bs-theme="dark"] .acm-gst-status-cancelled { background: rgba(239,68,68,0.15); color: #fca5a5; box-shadow: inset 0 0 0 1px rgba(239,68,68,0.3); }
 [data-bs-theme="dark"] .acm-gst-status-suspended { background: rgba(245,158,11,0.15); color: #fcd34d; box-shadow: inset 0 0 0 1px rgba(245,158,11,0.3); }
-[data-bs-theme="dark"] .acm-btn-ghost { background: rgba(34,211,238,0.12); border-color: rgba(34,211,238,0.40); color: #67e8f9; }
-[data-bs-theme="dark"] .acm-btn-ghost:hover:not(:disabled) { background: rgba(34,211,238,0.22); border-color: rgba(34,211,238,0.55); color: #bfeaf2; }
 
-.acm-doc-pag-wrap { display: block; padding: 0; border: 0; background: transparent; }
-.acm-doc-pag-wrap .wl-pager { margin-top: 0; padding-left: 16px; padding-right: 16px; }
 
 .acm-attach-link {
   display: inline-flex; align-items: center; gap: 5px;
@@ -5802,7 +4978,7 @@ body.po-supplier-teal .spi-mdl-backdrop.cam-layer { z-index: 100200 !important; 
 .acm-attach-link:hover { color: #155e75; text-decoration: underline; }
 
 .acm-sub-modal { position: fixed; inset: 0; z-index: 10001; display: flex; align-items: center; justify-content: center; padding: 18px; background: rgba(20,20,30,.45); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
-.acm-sub-card { width: 100%; max-width: 880px; max-height: calc(100vh - 36px); background: #fff; border: 1px solid #e6f3f5; border-radius: 14px; overflow: hidden; display: flex; flex-direction: column; box-shadow: 0 20px 56px -16px rgba(15,15,30,.32), 0 8px 24px rgba(15,15,30,.14); animation: acmSlideUp .3s cubic-bezier(.34,1.56,.64,1); }
+.acm-sub-card { width: 100%; max-width: 880px; max-height: calc(100vh - 36px); background: #fff; border: 1px solid #e6f3f5; border-radius: 14px; overflow: hidden; display: flex; flex-direction: column; box-shadow: 0 20px 56px -16px rgba(15,15,30,.32), 0 8px 24px rgba(15,15,30,.14); animation: acmSlideUp .24s cubic-bezier(.22, 1, .36, 1); }
 .acm-sub-header { background: linear-gradient(110deg, #0891b2 0%, #06b6d4 60%, #22d3ee 100%); padding: 14px 22px; display: flex; align-items: center; justify-content: space-between; flex-shrink: 0; }
 .acm-sub-title { font-size: 16px; font-weight: 800; color: #fff; letter-spacing: -.3px; }
 .acm-sub-close { width: 30px; height: 30px; border-radius: 50%; border: 1.5px solid rgba(255,255,255,.4); background: rgba(255,255,255,.15); color: #fff; cursor: pointer; display: flex; align-items: center; justify-content: center; padding: 0; }
@@ -5993,25 +5169,6 @@ body.po-supplier-teal .spi-mdl-backdrop.cam-layer { z-index: 100200 !important; 
 .acm-btn-mini-cancel { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; height: 40px; padding: 0 18px; border-radius: 10px; border: 1.5px solid rgba(8,145,178,.3); background: #fff; color: #155e75; font-family: inherit; font-size: 11.5px; font-weight: 700; cursor: pointer; }
 .acm-btn-mini-cancel:hover { border-color: #0891b2; }
 
-.acm-radio-pills { display: inline-flex; gap: 10px; flex-wrap: wrap; }
-.acm-radio-pill { display: inline-flex; align-items: center; gap: 8px; padding: 8px 18px; border: 1.5px solid #e1f0f3; border-radius: 9px; background: #fff; cursor: pointer; font-size: 12px; font-weight: 700; color: #6b7280; user-select: none; }
-.acm-radio-pill input[type="radio"] { accent-color: #0891b2; width: 13px; height: 13px; margin: 0; }
-.acm-radio-pill.is-active { border-color: #0891b2; background: #ecfeff; color: #155e75; box-shadow: 0 0 0 3px rgba(8,145,178,.10); }
-
-.acm-history { margin: 10px 30px 0 22px; border-radius: 12px; border: 1.5px solid #67e8f9; background: #fff; overflow: hidden; box-shadow: 0 2px 12px rgba(40,187,217,.09); flex-shrink: 0; max-height: 46px; transition: max-height .38s cubic-bezier(.4,0,.2,1); }
-.acm-history.acm-hist-open { max-height: 340px; }
-.acm-history-header { height: 46px; box-sizing: border-box; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 16px; cursor: pointer; background: linear-gradient(110deg, #ecfeff 0%, #cffafe 100%); border-left: 4px solid #0891b2; user-select: none; }
-.acm-history-header:hover { background: linear-gradient(110deg, #cffafe, #bfeaf2); }
-.acm-history-header-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.acm-history-icon { width: 28px; height: 28px; border-radius: 8px; background: linear-gradient(135deg, #0891b2, #155e75); color: #fff; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
-.acm-history-title { font-size: 13px; font-weight: 700; letter-spacing: -0.01em; color: #075464; white-space: nowrap; }
-.acm-history-meta { font-size: 10.5px; font-weight: 500; color: #0891b2; margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.acm-history-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
-.acm-history-badge { padding: 3px 11px; border-radius: 20px; background: linear-gradient(135deg, #0891b2, #0e7490); color: #fff; font-size: 8.5px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; white-space: nowrap; }
-.acm-history-chevron { width: 22px; height: 22px; border-radius: 50%; background: rgba(8,145,178,.12); display: flex; align-items: center; justify-content: center; color: #0891b2; transition: transform .3s; }
-.acm-history-chevron.acm-open { transform: rotate(180deg); }
-.acm-history-body { overflow-y: auto; max-height: calc(340px - 46px); border-top: 1px solid #cffafe; }
-
 @media (max-width: 900px) {
   .acm-card { max-width: 100%; }
   .acm-row-3, .acm-row-4 { grid-template-columns: repeat(2, 1fr); }
@@ -6036,22 +5193,6 @@ body.po-supplier-teal .spi-mdl-backdrop.cam-layer { z-index: 100200 !important; 
 [data-bs-theme="dark"] .acm-stepper,
 [data-bs-theme="dark"] .acm-tabs { background: #0c1322; border-bottom-color: rgba(34,211,238,0.18); }
 
-[data-bs-theme="dark"] .acm-header {
-  background: linear-gradient(135deg, #183338 0%, #1c3d44 50%, #1d4249 100%);
-  border-bottom-color: rgba(34,211,238,0.20);
-}
-[data-bs-theme="dark"] .acm-title { color: #cdeef4; }
-[data-bs-theme="dark"] .acm-subtitle { color: #9aa0b4; }
-[data-bs-theme="dark"] .acm-close {
-  background: rgba(255,255,255,0.06);
-  border-color: rgba(34,211,238,0.30);
-  color: #67e8f9;
-}
-[data-bs-theme="dark"] .acm-close:hover {
-  background: rgba(34,211,238,0.15);
-  border-color: #22d3ee;
-  color: #cdeef4;
-}
 [data-bs-theme="dark"] .acm-top-progress { background: rgba(34,211,238,.14); }
 [data-bs-theme="dark"] .acm-top-progress > span { background: linear-gradient(90deg, transparent, #22d3ee 30%, #67e8f9 70%, transparent); }
 
@@ -6071,25 +5212,6 @@ body.po-supplier-teal .spi-mdl-backdrop.cam-layer { z-index: 100200 !important; 
 [data-bs-theme="dark"] .acm-step-pending .acm-step-title { color: #cbd5e1; }
 [data-bs-theme="dark"] .acm-step-pending .acm-step-sub { color: #94a3b8; }
 [data-bs-theme="dark"] .acm-connector-line { background: rgba(255,255,255,0.06); }
-
-[data-bs-theme="dark"] .acm-history { background: #11182a; border-color: rgba(34,211,238,0.20); box-shadow: 0 2px 12px rgba(0,0,0,0.35); }
-[data-bs-theme="dark"] .acm-history-header { background: linear-gradient(110deg, rgba(29,129,149,0.30) 0%, rgba(40,187,217,0.20) 100%); border-left-color: #22d3ee; }
-[data-bs-theme="dark"] .acm-history-header:hover { background: linear-gradient(110deg, rgba(29,129,149,0.40), rgba(40,187,217,0.30)); }
-[data-bs-theme="dark"] .acm-history-title { color: #cffafe; }
-[data-bs-theme="dark"] .acm-history-meta { color: #67e8f9; }
-[data-bs-theme="dark"] .acm-history-body { border-top-color: rgba(34,211,238,0.18); }
-[data-bs-theme="dark"] .acm-history-badge { background: rgba(8,145,178,0.30); color: #67e8f9; }
-[data-bs-theme="dark"] .acm-history-icon { background: linear-gradient(135deg, #164e63, #105765); }
-[data-bs-theme="dark"] .acm-history-chevron { background: rgba(34,211,238,0.15); color: #67e8f9; }
-
-[data-bs-theme="dark"] .acm-tab-off { color: #9fc0c7; }
-[data-bs-theme="dark"] .acm-tab-on { color: #67e8f9; border-bottom-color: #22d3ee; }
-.acm-tab { border-radius: 9px 9px 0 0; transition: color .15s, border-color .15s, background .15s; }
-.acm-tab-off:hover { color: #0e7490; background: rgba(8,145,178,.05); border-bottom-color: #67e8f9; }
-.acm-tab-on { color: #155e75; background: rgba(8,145,178,.08); border-bottom-color: #0891b2; }
-.acm-tab:focus-visible { outline: 2px solid #22d3ee; outline-offset: -2px; }
-[data-bs-theme="dark"] .acm-tab-off:hover { color: #bfeaf2; background: rgba(34,211,238,.08); border-bottom-color: rgba(34,211,238,.45); }
-[data-bs-theme="dark"] .acm-tab-on { background: rgba(34,211,238,.12); }
 .acm-root .master-select-wrap:not(.show):not(.disabled) .master-select-toggle:hover:not(:disabled) {
   border-color: rgba(8,145,178,.55) !important;
   box-shadow: 0 2px 6px rgba(8,145,178,.08) !important;
@@ -6117,9 +5239,6 @@ body.po-supplier-teal .spi-mdl-backdrop.cam-layer { z-index: 100200 !important; 
   background: linear-gradient(110deg, rgba(8,145,178,0.22) 0%, rgba(34,211,238,0.10) 100%);
   border-bottom-color: rgba(34,211,238,0.28);
 }
-[data-bs-theme="dark"] .acm-section-icon { background: linear-gradient(135deg, #0891b2, #155e75); color: #fff; border-color: rgba(34,211,238,0.55); box-shadow: 0 2px 8px rgba(8,145,178,0.35); }
-[data-bs-theme="dark"] .acm-section-title { color: #ffffff; }
-[data-bs-theme="dark"] .acm-section-sub { color: #d1d5db; }
 
 [data-bs-theme="dark"] .acm-root .master-select-toggle {
   background: #131c33;
@@ -6152,79 +5271,9 @@ body.po-supplier-teal .spi-mdl-backdrop.cam-layer { z-index: 100200 !important; 
   color: color-mix(in srgb, var(--vz-secondary-color) 65%, transparent);
 }
 [data-bs-theme="dark"] .acm-field .avm-input.acm-input-error { background: rgba(239,68,68,0.10); border-color: #ef4444; }
-[data-bs-theme="dark"] .acm-radio-pill { background: #131c33; border-color: rgba(34,211,238,0.40); color: #bfeaf2; }
-[data-bs-theme="dark"] .acm-radio-pill.is-active { background: rgba(8,145,178,0.45); border-color: #22d3ee; color: #ffffff; }
-
-[data-bs-theme="dark"] .acm-add-pill { background: rgba(34,211,238,0.12); border-color: rgba(34,211,238,0.40); color: #67e8f9; }
-[data-bs-theme="dark"] .acm-add-pill:hover { background: rgba(34,211,238,0.22); border-color: #22d3ee; color: #cffafe; }
-[data-bs-theme="dark"] .acm-row-btn { background: #1c2531; border-color: rgba(34,211,238,0.20); color: #67e8f9; }
-[data-bs-theme="dark"] .acm-row-btn:hover { background: rgba(34,211,238,0.18); border-color: #22d3ee; color: #cffafe; }
-[data-bs-theme="dark"] .acm-row-btn-del:hover { background: rgba(239,68,68,0.18); border-color: #ef4444; color: #fca5a5; }
-
-[data-bs-theme="dark"] .acm-table thead tr {
-  background: linear-gradient(180deg, rgba(28,37,49,0.85), rgba(17,24,42,0.85)) !important;
-}
-[data-bs-theme="dark"] .acm-table thead th {
-  color: #67e8f9 !important;
-  background: #16202d !important;
-  box-shadow: inset 0 -1.5px 0 0 rgba(34,211,238,0.20) !important;
-  border-bottom-color: transparent !important;
-}
-[data-bs-theme="dark"] .acm-table tbody td {
-  color: #e2e8f0;
-  border-bottom-color: rgba(255,255,255,0.06);
-}
-[data-bs-theme="dark"] .acm-table tbody tr:hover td { background: rgba(34,211,238,0.06) !important; }
-[data-bs-theme="dark"] .acm-empty-row td { color: #64748b !important; background: transparent !important; }
-[data-bs-theme="dark"] .acm-empty-row strong { color: #67e8f9 !important; }
-[data-bs-theme="dark"] .acm-table tbody td[style*="color: rgb(31, 41, 55)"],
-[data-bs-theme="dark"] .acm-table tbody td[style*="color:#1f2937"] { color: #f1f5f9 !important; }
-[data-bs-theme="dark"] .acm-table tbody td[style*="color: rgb(107, 114, 128)"],
-[data-bs-theme="dark"] .acm-table tbody td[style*="color:#6b7280"] { color: #94a3b8 !important; }
-[data-bs-theme="dark"] .acm-section-body-table { background: transparent !important; }
-[data-bs-theme="dark"] .acm-table-wrap { background: transparent; border-color: rgba(34,211,238,0.25); scrollbar-color: #0e7490 #11182a; }
-[data-bs-theme="dark"] .acm-table-wrap::-webkit-scrollbar-track { background: #11182a; }
-[data-bs-theme="dark"] .acm-table-wrap::-webkit-scrollbar-thumb { background: #0e7490; }
-[data-bs-theme="dark"] .acm-table-wrap::-webkit-scrollbar-thumb:hover { background: #0891b2; }
-[data-bs-theme="dark"] .acm-table-wrap::-webkit-scrollbar-corner { background: #11182a; }
-[data-bs-theme="dark"] .acm-expiry-na     { background: rgba(255,255,255,0.05); color: #94a3b8; border-color: rgba(255,255,255,0.10); }
-[data-bs-theme="dark"] .acm-issue-date    { background: rgba(99,102,241,0.20); color: #c7d2fe; border-color: rgba(99,102,241,0.40); }
-[data-bs-theme="dark"] .acm-expiry-future { background: rgba(16,185,129,0.18); color: #6ee7b7; border-color: rgba(16,185,129,0.40); }
-[data-bs-theme="dark"] .acm-expiry-past   { background: rgba(239,68,68,0.18); color: #fca5a5; border-color: rgba(239,68,68,0.40); }
-[data-bs-theme="dark"] .acm-expiry-soon   { background: rgba(245,158,11,0.18); color: #fcd34d; border-color: rgba(245,158,11,0.40); }
-[data-bs-theme="dark"] .acm-doc-code { background: rgba(34,211,238,0.15); color: #67e8f9; border-color: rgba(34,211,238,0.30); }
-[data-bs-theme="dark"] .acm-pill-yes { background: rgba(16,185,129,0.18); color: #6ee7b7; border-color: rgba(16,185,129,0.40); }
-[data-bs-theme="dark"] .acm-pill-no  { background: rgba(255,255,255,0.06); color: #94a3b8; border-color: rgba(255,255,255,0.20); }
-[data-bs-theme="dark"] .acm-primary-row td { background: rgba(8,145,178,0.10); }
-[data-bs-theme="dark"] .acm-primary-row:hover td { background: rgba(8,145,178,0.16); }
-[data-bs-theme="dark"] .acm-primary-tag { background: rgba(8,145,178,0.20); color: #bfeaf2; border-color: rgba(34,211,238,0.40); }
 [data-bs-theme="dark"] .acm-attach-link { color: #67e8f9; }
 [data-bs-theme="dark"] .acm-attach-link:hover { color: #cffafe; }
-[data-bs-theme="dark"] .acm-doc-action-upload { background: rgba(34,211,238,0.12); color: #67e8f9; border-color: rgba(34,211,238,0.30); }
-[data-bs-theme="dark"] .acm-doc-action-download { background: rgba(16,185,129,0.12); color: #6ee7b7; border-color: rgba(16,185,129,0.30); }
-[data-bs-theme="dark"] .acm-doc-action-view { background: rgba(56,189,248,0.12); color: #7dd3fc; border-color: rgba(56,189,248,0.30); }
 
-[data-bs-theme="dark"] .acm-doc-toolbar { background: transparent; }
-[data-bs-theme="dark"] .acm-doc-search input {
-  background: #131c33 !important;
-  border-color: rgba(34,211,238,0.40) !important;
-  color: #ffffff;
-}
-[data-bs-theme="dark"] .acm-doc-search input::placeholder { color: #94a3b8; }
-[data-bs-theme="dark"] .acm-doc-search input:focus {
-  border-color: #22d3ee !important;
-  box-shadow: 0 0 0 3px rgba(34,211,238,0.22) !important;
-}
-[data-bs-theme="dark"] .acm-doc-search-icon { color: #67e8f9; }
-[data-bs-theme="dark"] .acm-doc-count { color: #67e8f9; background: rgba(8,145,178,0.18); border-color: rgba(34,211,238,0.35); }
-
-[data-bs-theme="dark"] .acm-footer {
-  background: linear-gradient(180deg, rgba(15,23,42,0.6) 0%, rgba(17,24,42,0.95) 100%);
-  border-top-color: rgba(34,211,238,0.25);
-}
-[data-bs-theme="dark"] .acm-req-note { color: #67e8f9; font-weight: 600; }
-[data-bs-theme="dark"] .acm-btn-prev { background: rgba(34,211,238,0.08); color: #bfeaf2; border-color: rgba(34,211,238,0.45); }
-[data-bs-theme="dark"] .acm-btn-prev:hover { background: rgba(34,211,238,0.18); border-color: #22d3ee; color: #ffffff; }
 
 
 @media (max-width: 1440px) {
@@ -6233,12 +5282,9 @@ body.po-supplier-teal .spi-mdl-backdrop.cam-layer { z-index: 100200 !important; 
     max-width: min(1224px, calc(100vw - 20px));
     height: min(94vh, calc(100vh - 16px));
   }
-  .acm-header { padding: 12px 18px; }
   .acm-stepper { padding: 12px 26px 10px 18px; }
-  .acm-history { margin: 10px 26px 0 18px; }
   .acm-body { padding: 14px 18px 16px; }
-  .acm-footer { padding: 10px 18px; }
-  .acm-section-body, .acm-sec-pad { padding: 14px; }
+  .acm-section-body { padding: 14px; }
 }
 
 @media (max-width: 1280px) {
@@ -6260,9 +5306,8 @@ body.po-supplier-teal .spi-mdl-backdrop.cam-layer { z-index: 100200 !important; 
   .acm-row-4 { grid-template-columns: 1fr 1fr; }
   .acm-row-3 { grid-template-columns: 1fr 1fr; }
   .acm-row-2 { grid-template-columns: 1fr 1fr; }
-  .acm-section-body, .acm-sec-pad { padding: 12px; }
+  .acm-section-body { padding: 12px; }
   .acm-stepper { padding: 10px 22px 8px 14px; flex-wrap: wrap; gap: 8px; }
-  .acm-history { margin: 10px 22px 0 14px; }
   .acm-step-connector { display: none; }
   .acm-step { flex: 1 1 calc(50% - 6px); min-width: 0; }
   .acm-tabs { margin: 10px 22px 0 14px; }
@@ -6278,47 +5323,17 @@ body.po-supplier-teal .spi-mdl-backdrop.cam-layer { z-index: 100200 !important; 
     width: 100vw;
     max-width: 100vw;
   }
-  .acm-header { padding: 14px 16px; flex-direction: column; align-items: flex-start; gap: 10px; }
-  .acm-header-icon { width: 40px; height: 40px; }
-  .acm-title { font-size: 16px; }
-  .acm-subtitle   { font-size: 11.5px; }
-  .acm-close { position: absolute; top: 12px; right: 12px; }
   .acm-stepper { flex-direction: column; align-items: stretch; gap: 8px; padding: 12px; }
-  .acm-history { margin: 10px 12px 0; }
   .acm-step-connector { display: none; }
   .acm-step { width: 100%; flex: 0 0 auto; }
   .acm-tabs { margin: 8px 12px 0; overflow-x: auto; scrollbar-width: none; }
-  .acm-tab { flex: 0 0 auto; font-size: 11.5px; padding: 8px 10px; }
   .acm-body { padding: 12px; }
   .acm-row-4, .acm-row-3, .acm-row-2 { grid-template-columns: 1fr; }
   .acm-row-3:has(> :nth-child(5):last-child) { grid-template-columns: 1fr; }
   .acm-row-3:has(> :nth-child(5):last-child) > * { grid-column: auto; }
   .acm-row { gap: 10px; }
   .acm-section-head { padding: 10px 12px; gap: 8px; }
-  .acm-section-title { font-size: 12.5px; }
-  .acm-section-sub { display: none; }
-  .acm-section-body, .acm-sec-pad { padding: 10px; }
-  .acm-footer {
-    padding: 10px 12px 14px;
-    flex-direction: column;
-    align-items: stretch;
-    gap: 8px;
-  }
-  .acm-req-note { display: none; }
-  .acm-footer-actions {
-    width: 100%;
-    display: flex;
-    flex-direction: row;
-    align-items: stretch;
-    gap: 8px;
-  }
-  .acm-btn-prev, .acm-btn-next {
-    flex: 1 1 0;
-    min-width: 0;
-    padding: 0 14px;
-    font-size: 11.5px;
-    justify-content: center;
-  }
+  .acm-section-body { padding: 10px; }
   .acm-sub-modal { padding: 0; align-items: stretch; }
   .acm-sub-card { border-radius: 0; max-height: 100vh; height: 100vh; width: 100vw; }
   .acm-sub-header { padding: 14px 16px; }
@@ -6330,16 +5345,6 @@ body.po-supplier-teal .spi-mdl-backdrop.cam-layer { z-index: 100200 !important; 
     gap: 8px;
   }
   .acm-btn-mini-cancel, .acm-btn-save, .acm-doc-save { width: 100%; flex: 0 0 auto; }
-  .acm-doc-toolbar { padding: 10px 12px 0 14px; }
-  .acm-doc-pag-wrap .wl-pager { padding-left: 12px; padding-right: 12px; }
-  .acm-doc-search { max-width: 100%; }
-  .acm-doc-count { align-self: flex-start; }
-  .acm-subtabs-row { flex-wrap: wrap; gap: 6px; }
-  .acm-recap-grid { grid-template-columns: 1fr; }
-  .acm-same-banner { padding: 10px 12px; gap: 10px; }
-  .acm-same-banner-sub { font-size: 11.5px; }
-  .acm-add-pill { font-size: 11.5px; padding: 0 12px; }
-  .acm-section-head-row { flex-wrap: wrap; gap: 8px; }
 }
 /* ═════ 8px rhythm + Service-form typography (same as Service Management forms) ═════
    Applies to the customer form and every pop-up it opens (address, GST, bank, documents). */
@@ -6347,48 +5352,30 @@ body.po-supplier-teal .spi-mdl-backdrop.cam-layer { z-index: 100200 !important; 
 :is(.acm-root, .acm-sub-modal) .acm-section:last-child { margin-bottom: 0; }
 .acm-root .acm-body > .acm-section + .acm-section { margin-top: 0; }
 .acm-root .acm-body { padding-top: 8px !important; padding-bottom: 8px !important; }
-.acm-root .acm-body > .acm-history { margin: 0 0 8px; }
 .acm-root .acm-kyc-stage { gap: 8px; }
 .acm-root .acm-kyc-stage > * { margin-top: 0; margin-bottom: 0; }
 /* Section header: 8px padding (12px on the left = 4px strip + 8px), 8px between icon / titles / actions. */
 :is(.acm-root, .acm-sub-modal) .acm-section-head { padding: 8px 8px 8px 12px; gap: 8px; }
-:is(.acm-root, .acm-sub-modal) .acm-section-head-row { gap: 8px; }
 /* Section body: 8px all round (left 12px = strip + 8px). */
 :is(.acm-root, .acm-sub-modal) .acm-section-body { padding: 8px 8px 8px 12px; }
-:is(.acm-root, .acm-sub-modal) .acm-section-body.acm-section-body-table { padding: 8px 8px 8px 12px !important; }
-.acm-root .acm-doc-toolbar { padding: 8px 8px 0 12px; }
 /* Fields: 8px between every field, row and grid. */
-:is(.acm-root, .acm-sub-modal) :is(.acm-g4, .acm-g3, .acm-g2) { gap: 8px; }
 :is(.acm-root, .acm-sub-modal) .acm-row { gap: 8px; margin-bottom: 8px; }
 :is(.acm-root, .acm-sub-modal) .acm-row:last-child { margin-bottom: 0; }
-.acm-pop-bd { gap: 8px; padding: 8px !important; }
-.acm-pop-ft { padding: 8px 16px; }
-.acm-hs-mirror .acm-hs-grid { gap: 8px; }
-.acm-addr-err { margin: 8px 8px 0 12px; }
+.acm-addr-err { margin: 0 0 8px; }
+/* Address list error: a plain red line with its icon, like the error under a field (no red box). */
+.acm-root .acm-addr-err { padding: 0 2px; border: 0; border-radius: 0; background: none; color: #ef4444; font-size: 11.5px; font-weight: 600; }
+[data-bs-theme="dark"] .acm-root .acm-addr-err { background: none; color: #f87171; }
 
 /* Container header title + sub title — Service form look. */
-:is(.acm-root, .acm-sub-modal) .acm-section-title { font-size: 11px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: #0e7490; }
-:is(.acm-root, .acm-sub-modal) .acm-section-sub { margin-left: 6px; font-size: 10.5px; font-weight: 500; letter-spacing: 0; text-transform: none; color: #5fb4c6; }
-:is(.acm-root, .acm-sub-modal) .acm-section-sub::before { margin-right: 6px; color: #a5f3fc; }
-:is(.acm-root, .acm-sub-modal) .acm-section-icon { width: 30px; height: 30px; border-radius: 8px; background: #ecfeff; border: 1px solid #bfe9f1; color: #0891b2; box-shadow: none; flex-shrink: 0; }
 
 /* Field labels — Service form look: small uppercase slate, 5px above the input. */
 :is(.acm-root, .acm-sub-modal) .avm-field-label { display: inline-flex; align-items: center; gap: 4px; height: 16px; margin: 0 0 5px; line-height: 1; font-size: 9.5px; font-weight: 800; letter-spacing: .07em; text-transform: uppercase; color: #45707f; }
 :is(.acm-root, .acm-sub-modal) .avm-field-label .avm-req { color: #f43f5e; margin-left: 0; }
-:is(.acm-root, .acm-sub-modal) .avm-field-label .acm-opt { letter-spacing: 0; }
 :is(.acm-root, .acm-sub-modal) .acm-field.has-error .avm-field-label { color: #45707f; }
-
-[data-bs-theme="dark"] :is(.acm-root, .acm-sub-modal) .acm-section-title { color: #67e8f9; }
-[data-bs-theme="dark"] :is(.acm-root, .acm-sub-modal) .acm-section-sub { color: #5fb4c6; }
-[data-bs-theme="dark"] :is(.acm-root, .acm-sub-modal) .acm-section-icon { background: rgba(34,211,238,.12); border-color: rgba(34,211,238,.3); color: #67e8f9; }
 [data-bs-theme="dark"] :is(.acm-root, .acm-sub-modal) .avm-field-label { color: #cbd5e1; }
 /* Card headers whose subtitle sits under the title (prototype whm-sec: Address & Contact Person Details,
    and every pop-up card) — no "|" separator. Basic details / Stage 2 panels keep the inline "| subtitle". */
-:is(.acm-root, .acm-sub-modal) :is(.acm-sec-stack, .acm-pop-sec) .acm-section-sub { display: block; margin: 3px 0 0; line-height: 1.3; }
-:is(.acm-root, .acm-sub-modal) :is(.acm-sec-stack, .acm-pop-sec) .acm-section-sub::before { content: none; display: none; }
-:is(.acm-root, .acm-sub-modal) :is(.acm-sec-stack, .acm-pop-sec) .acm-section-title { display: inline-flex; align-items: center; gap: 6px; }
 /* Stage 2 tabs — prototype underline tabs (sf-dd-tabs): plain text + icon, 3px teal gradient under the active tab. */
-.acm-root .acm-kyc-stage .acm-subtabs-row { margin: 0; }
 .acm-root .acm-kyc-stage .dt-tabrail { display: block; width: 100%; padding: 0 !important; margin: 0 !important; background: transparent !important; border: 0 !important; border-bottom: 1px solid #e2eef3 !important; border-radius: 0 !important; box-shadow: none !important; }
 .acm-root .acm-kyc-stage .dt-tabs { display: flex; gap: 22px !important; padding: 0 4px !important; background: transparent !important; border: 0 !important; box-shadow: none !important; }
 .acm-root .acm-kyc-stage .dt-tab { position: relative; display: inline-flex; align-items: center; gap: 8px; height: 42px !important; min-height: 42px !important; padding: 0 2px !important; border: 0 !important; border-radius: 0 !important; background: transparent !important; box-shadow: none !important; color: #64748b !important; font: 700 12.5px/1 'DM Sans', sans-serif !important; cursor: pointer; transform: none !important; }
@@ -6402,10 +5389,8 @@ body.po-supplier-teal .spi-mdl-backdrop.cam-layer { z-index: 100200 !important; 
 [data-bs-theme="dark"] .acm-root .acm-kyc-stage .dt-tab { color: #94a3b8 !important; }
 [data-bs-theme="dark"] .acm-root .acm-kyc-stage .dt-tab.on, [data-bs-theme="dark"] .acm-root .acm-kyc-stage .dt-tab:hover { color: #67e8f9 !important; }
 /* Document / record count badge — prototype sf-doc-count: teal gradient pill, white 10px text. */
-:is(.acm-root, .acm-sub-modal) .acm-doc-count { display: inline-flex !important; align-items: center !important; height: 22px !important; padding: 0 10px !important; border-radius: 999px !important; border: 0 !important; background: linear-gradient(135deg, #22d3ee, #0891b2) !important; color: #fff !important; font: 800 10px/1 'DM Sans', sans-serif !important; box-shadow: 0 4px 10px -4px rgba(8,145,178,.6) !important; white-space: nowrap; }
-[data-bs-theme="dark"] :is(.acm-root, .acm-sub-modal) .acm-doc-count { background: linear-gradient(135deg, #0891b2, #0e7490) !important; color: #fff !important; }
 /* "What We Did in the Previous Stages" — prototype bref-box (Summary) + cposum stage card */
-.acm-root .acm-body > .acm-sum { margin: 0 0 8px; flex-shrink: 0; }
+.acm-root .acm-pin > .acm-sum { margin: 0 0 8px; flex-shrink: 0; }
 .acm-sum { border-radius: 14px; border: 1px solid #c4ecf4; background: #fff; overflow: hidden; box-shadow: 0 1px 3px rgba(8,40,60,.05); }
 .acm-sum__hd { display: flex; align-items: center; gap: 10px; padding: 8px 12px; cursor: pointer; user-select: none; background: linear-gradient(110deg, #e6fbff 0%, #d8f6fc 55%, #ecfeff 100%); }
 .acm-sum.is-open .acm-sum__hd { border-bottom: 1px solid #c4ecf4; }
@@ -6449,9 +5434,9 @@ body.po-supplier-teal .spi-mdl-backdrop.cam-layer { z-index: 100200 !important; 
 [data-bs-theme="dark"] .acm-sumf__v.is-empty { color: #475569; }
 @media (max-width: 900px) { .acm-sum-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 /* Summary box — exact prototype bref-box--teal (overrides the first pass above) */
-.acm-root .acm-body > .acm-sum { position: relative; border-radius: 16px; border: 1px solid #9ce1ee; overflow: hidden; background: #fff;
+.acm-root .acm-pin > .acm-sum { position: relative; border-radius: 16px; border: 1px solid #9ce1ee; overflow: hidden; background: #fff;
   box-shadow: 0 2px 0 rgba(255,255,255,.9) inset, 0 8px 28px rgba(6,182,212,.2), 0 2px 8px rgba(0,0,0,.06); }
-.acm-root .acm-body > .acm-sum::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; z-index: 10; border-radius: 16px 0 0 16px; background: linear-gradient(180deg, #22d3ee, #0891b2, #0e7490); }
+.acm-root .acm-pin > .acm-sum::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; z-index: 10; border-radius: 16px 0 0 16px; background: linear-gradient(180deg, #22d3ee, #0891b2, #0e7490); }
 .acm-sum .acm-sum__hd { position: relative; overflow: hidden; display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 7px 12px 7px 14px;
   background: linear-gradient(110deg, #f0fdff 0%, #e8fbfd 25%, #cffafe 55%, #bff0f7 85%, #a5e9f3 100%); border-bottom: 1px solid transparent; }
 .acm-sum.is-open .acm-sum__hd { border-bottom-color: #9ce1ee; }
@@ -6472,13 +5457,18 @@ body.po-supplier-teal .spi-mdl-backdrop.cam-layer { z-index: 100200 !important; 
 .acm-sum .acm-sum-stage__bd { padding: 14px; gap: 15px; }
 .acm-sum .acm-sum-grp__t { margin-bottom: 9px; }
 .acm-sum .acm-sumf { padding: 9px 12px; }
-[data-bs-theme="dark"] .acm-root .acm-body > .acm-sum { background: #0e1b24; border-color: rgba(34,211,238,.2); box-shadow: 0 6px 22px rgba(0,0,0,.4); }
-[data-bs-theme="dark"] .acm-sum .acm-sum__hd { background: linear-gradient(110deg, #0c2630, #103642 60%, #0c2c38); }
-[data-bs-theme="dark"] .acm-sum .acm-sum__hd::after { background: none; }
+[data-bs-theme="dark"] .acm-root .acm-pin > .acm-sum { background: #0c1a22; border-color: rgba(34,211,238,.25); box-shadow: 0 6px 22px rgba(0,0,0,.4); }
+/* Dark summary bar = the Supplier wizard's (product-form.css .apm-prev-head): soft glows, faint sheen. */
+[data-bs-theme="dark"] .acm-sum .acm-sum__hd { background: linear-gradient(110deg, #10222b, #0b3142); }
+[data-bs-theme="dark"] .acm-sum .acm-sum__hd::before { background-image: radial-gradient(ellipse at 10% 50%, rgba(34,211,238,.14) 0%, transparent 50%), radial-gradient(ellipse at 90% 50%, rgba(34,211,238,.1) 0%, transparent 55%); }
+[data-bs-theme="dark"] .acm-sum .acm-sum__hd::after { background: linear-gradient(180deg, rgba(255,255,255,.04), transparent); }
+[data-bs-theme="dark"] .acm-sum.is-open .acm-sum__hd { border-bottom-color: rgba(34,211,238,.18); }
 [data-bs-theme="dark"] .acm-sum .acm-sum__title { color: #e2e8f0; }
-[data-bs-theme="dark"] .acm-sum .acm-sum__label, [data-bs-theme="dark"] .acm-sum .acm-sum__sub { color: #7dd3fc; }
-[data-bs-theme="dark"] .acm-sum .acm-sum__toggle { background: rgba(12,38,48,.7); border-color: rgba(34,211,238,.3); color: #7dd3fc; }
-[data-bs-theme="dark"] .acm-sum .acm-sum__bd { background: linear-gradient(180deg, #0c1c24, #0a1720); }
+[data-bs-theme="dark"] .acm-sum .acm-sum__label { color: #67e8f9; }
+[data-bs-theme="dark"] .acm-sum .acm-sum__sub { color: #7fb8c6; }
+[data-bs-theme="dark"] .acm-sum .acm-sum__sep { background: rgba(34,211,238,.3); }
+[data-bs-theme="dark"] .acm-sum .acm-sum__toggle { background: rgba(34,211,238,.1); border-color: rgba(34,211,238,.3); color: #67e8f9; box-shadow: none; }
+[data-bs-theme="dark"] .acm-sum .acm-sum__bd { background: #0c1a22; }
 /* Upload Document pop-up (S2UploadPopup) — prototype cpo modal: teal header band, section cards with the
    left strip and light icon tile, uppercase teal section titles, teal switch, 8px rhythm, footer divider. */
 .acm-s2up-modal { width: 980px !important; border-radius: 18px !important; }
@@ -6533,36 +5523,41 @@ body.po-supplier-teal .spi-mdl-backdrop.cam-layer { z-index: 100200 !important; 
 .acm-s2up-f .acm-drop.has-file { padding-right: 10px; }
 
 /* Header icon + close — prototype cpo-hd: white→teal tile with a teal icon, translucent close button */
-.acm-root .acm-header-icon, .acm-pop-hd__ico, .acm-s2up-hd-ico { width: 50px !important; height: 50px !important; flex: 0 0 50px !important; border-radius: 16px !important; display: flex !important; align-items: center !important; justify-content: center !important; color: #0891b2 !important; background: linear-gradient(145deg, #fff, #e0f7fb) !important; border: 0 !important; box-shadow: 0 10px 24px -8px rgba(0,0,0,.35), inset 0 -2px 0 rgba(8,145,178,.15) !important; }
-.acm-root .acm-header-icon svg, .acm-pop-hd__ico svg, .acm-s2up-hd-ico svg { stroke: #0891b2 !important; width: 22px; height: 22px; }
-.acm-root .acm-header .acm-close, .acm-pop-hd .acm-sub-close, .acm-s2up-x { width: 40px !important; height: 40px !important; flex: 0 0 40px !important; border-radius: 10px !important; display: flex !important; align-items: center !important; justify-content: center !important; background: rgba(255,255,255,.16) !important; border: 1px solid rgba(255,255,255,.25) !important; color: #fff !important; box-shadow: none !important; }
-.acm-root .acm-header .acm-close:hover, .acm-pop-hd .acm-sub-close:hover, .acm-s2up-x:hover { background: rgba(255,255,255,.28) !important; color: #fff !important; }
-.acm-root .acm-header .acm-close svg, .acm-pop-hd .acm-sub-close svg, .acm-s2up-x svg { stroke: #fff !important; }
-[data-bs-theme="dark"] .acm-root .acm-header-icon, [data-bs-theme="dark"] .acm-pop-hd__ico, [data-bs-theme="dark"] .acm-s2up-hd-ico { background: linear-gradient(145deg, #e0f7fb, #a5f3fc) !important; color: #0e7490 !important; }
+.acm-s2up-hd-ico { width: 50px !important; height: 50px !important; flex: 0 0 50px !important; border-radius: 16px !important; display: flex !important; align-items: center !important; justify-content: center !important; color: #0891b2 !important; background: linear-gradient(145deg, #fff, #e0f7fb) !important; border: 0 !important; box-shadow: 0 10px 24px -8px rgba(0,0,0,.35), inset 0 -2px 0 rgba(8,145,178,.15) !important; }
+.acm-s2up-hd-ico svg { stroke: #0891b2 !important; width: 22px; height: 22px; }
+.acm-s2up-x { width: 40px !important; height: 40px !important; flex: 0 0 40px !important; border-radius: 10px !important; display: flex !important; align-items: center !important; justify-content: center !important; background: rgba(255,255,255,.16) !important; border: 1px solid rgba(255,255,255,.25) !important; color: #fff !important; box-shadow: none !important; }
+.acm-s2up-x:hover { background: rgba(255,255,255,.28) !important; color: #fff !important; }
+.acm-s2up-x svg { stroke: #fff !important; }
+[data-bs-theme="dark"] .acm-s2up-hd-ico { background: linear-gradient(145deg, #e0f7fb, #a5f3fc) !important; color: #0e7490 !important; }
 /* Stage 2 vertical rhythm — exactly 8px: stepper → summary → tabs → document card. */
 .acm-root .acm-card > .acm-stepper { padding-bottom: 0 !important; }
 .acm-root .acm-body { padding-top: 8px !important; }
-.acm-root .acm-body > .acm-sum { margin: 0 0 8px !important; }
-.acm-root .acm-body > .acm-sum + .acm-kyc-stage, .acm-root .acm-body > .acm-kyc-stage { margin-top: 0 !important; padding-top: 0 !important; }
+.acm-root .acm-pin > .acm-sum { margin: 0 0 8px !important; }
+.acm-root .acm-body > .acm-kyc-stage { margin-top: 0 !important; padding-top: 0 !important; }
 .acm-root .acm-kyc-stage { gap: 8px !important; }
-.acm-root .acm-kyc-stage > .acm-subtabs-row, .acm-root .acm-kyc-stage > .acm-section { margin: 0 !important; }
+.acm-root .acm-kyc-stage > .acm-section { margin: 0 !important; }
 .acm-root .acm-kyc-stage .dt-tab { height: 36px !important; min-height: 36px !important; }
 /* Stage 2 card — search bar: exactly 8px above (from the card header line) and 8px below (to the table). */
-.acm-root .acm-kyc-stage .acm-doc-toolbar { padding: 8px 8px 8px 12px !important; margin: 0 !important; }
-.acm-root .acm-kyc-stage .acm-doc-toolbar .acm-doc-search { margin: 0 !important; }
-.acm-root .acm-kyc-stage .acm-doc-toolbar + .acm-section-body,
-.acm-root .acm-kyc-stage .acm-doc-toolbar + .acm-section-body-table { padding-top: 0 !important; margin-top: 0 !important; }
-.acm-root .acm-kyc-stage .acm-doc-toolbar + .acm-section-body .acm-table-wrap { margin-top: 0 !important; }
 /* Stage 2 document card — search bar sits exactly 8px under the header line and 8px above the table
    (its own 10px margins + the generic 8px body padding made it 10px / 18px). */
-.acm-root .acm-s2card > .acm-s2search { margin: 8px 8px 8px 12px !important; }
-.acm-root .acm-s2card > .acm-section-body.acm-section-body-table { padding: 0 !important; margin: 0 !important; }
 /* Tab row hugs its content (22px icon tile + 3px underline) so the visible space to the summary box above
    and the document card below is the same 8px as everywhere else. */
 .acm-root .acm-kyc-stage .dt-tab { height: 30px !important; min-height: 30px !important; padding: 0 2px 4px !important; align-items: center; }
 .acm-root .acm-kyc-stage .dt-tabs { align-items: stretch !important; }
 .acm-root .acm-kyc-stage { row-gap: 8px !important; gap: 8px !important; }
-.acm-root .acm-body > .acm-sum { margin-bottom: 8px !important; }
+.acm-root .acm-pin > .acm-sum { margin-bottom: 8px !important; }
+/* Stage 2: the summary bar and the tabs stick together under the stepper, only the form below scrolls,
+   and the first card sits right under the tab line. Opened, the summary is too tall to pin, so the
+   wrapper steps aside (display: contents) and only the tabs stick. top / margin -8px cover the body's
+   8px top padding; the background is the form's top colour. */
+.acm-root .acm-pin { display: contents; }
+.acm-root .acm-pin > .mk-stabs { margin-bottom: 0; }
+.acm-root .acm-pin.is-pinned,
+.acm-root .acm-pin:not(.is-pinned) > .mk-stabs { position: sticky; top: -8px; z-index: 6; flex-shrink: 0; margin-top: -8px; padding-top: 8px; background: transparent; }
+.acm-root .acm-pin.is-pinned { display: block; }
+/* Background only once the form has scrolled under the strip; at the top it blends into the form. */
+.acm-root .acm-body.is-scrolled :is(.acm-pin.is-pinned, .acm-pin:not(.is-pinned) > .mk-stabs) { background: #f5fdfe; }
+[data-bs-theme="dark"] .acm-root .acm-body.is-scrolled :is(.acm-pin.is-pinned, .acm-pin:not(.is-pinned) > .mk-stabs) { background: #0c1322; }
 /* Stepper — exactly 8px below the header and 8px above the next container (body has 8px top padding). */
 .acm-root .acm-card > .acm-stepper { padding: 8px 12px 0 !important; margin: 0 !important; }
 /* Equal 8px side gaps: stepper 8 / 8; body 8 on the left and 2 + the 6px reserved scrollbar lane = 8 on the right. */
@@ -6574,266 +5569,39 @@ body.po-supplier-teal .spi-mdl-backdrop.cam-layer { z-index: 100200 !important; 
 .acm-root .acm-kyc-stage .dt-tabs { min-height: 0 !important; margin: 0 !important; }
 /* Table horizontal scrollbar — same as the Service Management list view (thin grey bar, small grey arrow
    at each end, no hover effect). The standard scrollbar-* props are reset so Chromium uses these rules. */
-html :is(.acm-root, .acm-sub-modal) .acm-table-wrap { scrollbar-width: auto !important; scrollbar-color: auto !important; }
-:is(.acm-root, .acm-sub-modal) .acm-table-wrap::-webkit-scrollbar { height: 8px; }
-:is(.acm-root, .acm-sub-modal) .acm-table-wrap::-webkit-scrollbar-track { background: transparent !important; }
-:is(.acm-root, .acm-sub-modal) .acm-table-wrap::-webkit-scrollbar-thumb,
-:is(.acm-root, .acm-sub-modal) .acm-table-wrap::-webkit-scrollbar-thumb:hover,
-:is(.acm-root, .acm-sub-modal) .acm-table-wrap::-webkit-scrollbar-thumb:active {
-  background: #cbd5e1 !important; background-clip: padding-box !important; border: 2px solid transparent !important; border-radius: 10px !important;
-}
-:is(.acm-root, .acm-sub-modal) .acm-table-wrap::-webkit-scrollbar-corner { background: transparent !important; }
-:is(.acm-root, .acm-sub-modal) .acm-table-wrap::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
-:is(.acm-root, .acm-sub-modal) .acm-table-wrap::-webkit-scrollbar-button:single-button:horizontal:decrement,
-:is(.acm-root, .acm-sub-modal) .acm-table-wrap::-webkit-scrollbar-button:single-button:horizontal:increment {
-  display: block; width: 8px; height: 8px; background-color: transparent; background-repeat: no-repeat; background-position: center; background-size: 5px 5px;
-}
-:is(.acm-root, .acm-sub-modal) .acm-table-wrap::-webkit-scrollbar-button:single-button:horizontal:decrement {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 6 6'%3E%3Cpolygon points='5,0 5,6 1,3' fill='%23b6c2cf'/%3E%3C/svg%3E");
-}
-:is(.acm-root, .acm-sub-modal) .acm-table-wrap::-webkit-scrollbar-button:single-button:horizontal:increment {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 6 6'%3E%3Cpolygon points='1,0 1,6 5,3' fill='%23b6c2cf'/%3E%3C/svg%3E");
-}
-[data-bs-theme="dark"] :is(.acm-root, .acm-sub-modal) .acm-table-wrap::-webkit-scrollbar-thumb,
-[data-bs-theme="dark"] :is(.acm-root, .acm-sub-modal) .acm-table-wrap::-webkit-scrollbar-thumb:hover,
-[data-bs-theme="dark"] :is(.acm-root, .acm-sub-modal) .acm-table-wrap::-webkit-scrollbar-thumb:active { background-color: rgba(255,255,255,.18) !important; }
 /* Row actions in every table of the form (bank, GST, linked customers, address list) — the list-page look:
    Edit = filled teal (its hover colour), Delete / Unlink = the light teal tile, filled on hover. */
-:is(.acm-root, .acm-sub-modal) .acm-table .acm-row-actions { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
-:is(.acm-root, .acm-sub-modal) .acm-table .acm-row-btn.acm-row-btn { width: 40px; height: 40px; min-width: 40px; padding: 0; border: 0 !important; border-radius: 10px; display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
-  color: #0e7490; background: linear-gradient(150deg, #ffffff 0%, #e6fafd 100%); box-shadow: 0 2px 6px -2px rgba(8,145,178,.35), inset 0 1px 0 #fff;
-  transition: background .18s, color .18s, transform .18s, box-shadow .18s; }
-:is(.acm-root, .acm-sub-modal) .acm-table .acm-row-btn.acm-row-btn svg { width: 16px; height: 16px; stroke-width: 2.3; }
-:is(.acm-root, .acm-sub-modal) .acm-table .acm-row-btn.acm-row-btn:hover:not(:disabled) { color: #fff; transform: translateY(-1px); background: linear-gradient(140deg, #22d3ee 0%, #0891b2 55%, #0e7490 100%); box-shadow: 0 8px 16px -6px rgba(8,145,178,.7), inset 0 1px 0 rgba(255,255,255,.3); }
-:is(.acm-root, .acm-sub-modal) .acm-table .acm-row-btn.acm-row-btn:not(.acm-row-btn-del) { color: #fff; background: linear-gradient(140deg, #22d3ee 0%, #0891b2 55%, #0e7490 100%); box-shadow: 0 6px 12px -6px rgba(8,145,178,.75), inset 0 1px 0 rgba(255,255,255,.3); }
-:is(.acm-root, .acm-sub-modal) .acm-table .acm-row-btn.acm-row-btn:not(.acm-row-btn-del):hover:not(:disabled) { background: linear-gradient(140deg, #0891b2, #0e7490 60%, #0b4f63); }
-:is(.acm-root, .acm-sub-modal) .acm-table .acm-row-btn.acm-row-btn.acm-row-btn-del { color: #0e7490; }
-:is(.acm-root, .acm-sub-modal) .acm-table .acm-row-btn.acm-row-btn:disabled { opacity: .45; cursor: not-allowed; transform: none; }
-[data-bs-theme="dark"] :is(.acm-root, .acm-sub-modal) .acm-table .acm-row-btn.acm-row-btn.acm-row-btn-del { background: #0c1a22; box-shadow: inset 0 0 0 1px rgba(34,211,238,.3); color: #67e8f9; }
-[data-bs-theme="dark"] :is(.acm-root, .acm-sub-modal) .acm-table .acm-row-btn.acm-row-btn.acm-row-btn-del:hover:not(:disabled) { color: #fff; background: linear-gradient(140deg, #22d3ee 0%, #0891b2 55%, #0e7490 100%); }
 /* Delete / Remove row actions — no red: the light teal tile, filled teal on hover (requested). */
 .acm-s2act.acm-s2act--del { color: #0e7490 !important; background: linear-gradient(150deg, #ffffff 0%, #e6fafd 100%) !important; box-shadow: 0 2px 6px -2px rgba(8,145,178,.35), inset 0 1px 0 #fff !important; }
 .acm-s2act.acm-s2act--del:hover { color: #fff !important; background: linear-gradient(140deg, #22d3ee 0%, #0891b2 55%, #0e7490 100%) !important; box-shadow: 0 8px 16px -6px rgba(8,145,178,.7) !important; }
 [data-bs-theme="dark"] .acm-s2act.acm-s2act--del { color: #67e8f9 !important; background: rgba(34,211,238,.08) !important; box-shadow: inset 0 0 0 1px rgba(34,211,238,.25) !important; }
 /* Pop-up footer buttons: icon + text gap, and a real disabled state (prototype greys Continue until a pick). */
-.acm-pop-ft .acm-btn-mini-cancel, .acm-pop-ft .acm-btn-save { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
-.acm-pop-ft .acm-btn-save:disabled { opacity: .45; color: #fff !important; box-shadow: none !important; cursor: not-allowed; transform: none !important; }
-.acm-pop-hd { position: relative; overflow: hidden; }
-.acm-pop-hd::after { content: ''; position: absolute; top: -60px; right: -40px; width: 220px; height: 220px; border-radius: 50%; border: 26px solid rgba(255,255,255,.08); pointer-events: none; }
-.acm-pop-hd > * { position: relative; z-index: 1; }
 /* Linked Customers › Link Customer — "How do you want to link?" cards (prototype cmcc). */
-.acm-mapc-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-@media (max-width: 760px) { .acm-mapc-grid { grid-template-columns: 1fr; } }
-.acm-mapc { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 16px; border: 1.5px solid #e2eef2; border-radius: 16px; background: #fff; text-align: left; cursor: pointer; transition: all .18s ease; font-family: 'DM Sans', sans-serif; }
-.acm-mapc:hover:not(:disabled) { border-color: #a5e6f1; background: #fbfeff; }
-.acm-mapc.is-on { border-color: #22d3ee; background: linear-gradient(130deg, #ecfeff, #fff 70%); box-shadow: 0 0 0 3px rgba(34,211,238,.15), 0 12px 24px -18px rgba(8,145,178,.9); }
-.acm-mapc.is-dis { opacity: .5; cursor: not-allowed; }
-.acm-mapc__top { display: flex; align-items: center; gap: 10px; width: 100%; margin-bottom: 4px; }
-.acm-mapc__ico { width: 42px; height: 42px; flex: 0 0 42px; border-radius: 12px; display: inline-flex; align-items: center; justify-content: center; background: #ecfeff; border: 1px solid #bfeaf2; color: #0891b2; }
-.acm-mapc.is-on .acm-mapc__ico { background: linear-gradient(140deg, #22d3ee, #0891b2 55%, #0e7490); border-color: transparent; color: #fff; box-shadow: 0 6px 12px -6px rgba(8,145,178,.8); }
-.acm-mapc__tag { margin-left: auto; display: inline-flex; align-items: center; height: 22px; padding: 0 10px; border-radius: 999px; background: #ecfeff; border: 1px solid #bfeaf2; color: #0e7490; font: 800 10px/1 'DM Sans', sans-serif; letter-spacing: .4px; text-transform: uppercase; }
-.acm-mapc__radio { width: 20px; height: 20px; flex: 0 0 20px; border-radius: 50%; border: 1.5px solid #a7c4cf; display: inline-flex; align-items: center; justify-content: center; background: #fff; }
-.acm-mapc.is-on .acm-mapc__radio { border-color: #0891b2; }
-.acm-mapc.is-on .acm-mapc__radio i { width: 10px; height: 10px; border-radius: 50%; background: linear-gradient(135deg, #22d3ee, #0891b2); }
-.acm-mapc > b { font: 800 14.5px/1.25 'DM Sans', sans-serif; color: #0f2b3d; }
-.acm-mapc > small { font: 500 12px/1.45 'DM Sans', sans-serif; color: #5b7688; }
-.acm-mapc__pts { display: flex; flex-direction: column; gap: 5px; width: 100%; margin-top: 6px; padding-top: 10px; border-top: 1px dashed #d7eef4; }
-.acm-mapc__pts span { display: flex; align-items: center; gap: 7px; font: 600 11.5px/1.3 'DM Sans', sans-serif; color: #33505f; }
-.acm-mapc__pts svg { flex: 0 0 16px; width: 16px; height: 16px; padding: 3px; border-radius: 50%; background: #ecfdf5; color: #059669; }
-[data-bs-theme="dark"] .acm-mapc { background: #10202a; border-color: rgba(34,211,238,.18); }
-[data-bs-theme="dark"] .acm-mapc.is-on { background: rgba(34,211,238,.1); border-color: rgba(34,211,238,.45); }
-[data-bs-theme="dark"] .acm-mapc > b { color: #e5fbff; }
-[data-bs-theme="dark"] :is(.acm-mapc > small, .acm-mapc__pts span) { color: #94a3b8; }
-[data-bs-theme="dark"] :is(.acm-mapc__ico, .acm-mapc__tag) { background: rgba(34,211,238,.1); border-color: rgba(34,211,238,.25); color: #67e8f9; }
 /* Buttons — one height (40px) for every action button in the form and its pop-ups. */
-:is(.acm-root, .acm-sub-modal, .acm-s2up-ov, .acm-och-ov, .acm-cua-ov) :is(.acm-btn-mini-cancel, .acm-btn-save, .acm-btn-next, .acm-btn-prev, .acm-btn-primary, .acm-btn-ghost, .acm-add-pill, .acm-s2up-btn) { height: 40px !important; min-height: 40px !important; max-height: 40px !important; padding-top: 0 !important; padding-bottom: 0 !important; box-sizing: border-box !important; display: inline-flex !important; align-items: center !important; justify-content: center !important; }
 /* ═════ end 8px rhythm ═════ */
 
 /* ═════ Consignee mode — header buttons, linked customers, Same as Customer ═════ */
-.acm-hd-btn { display: inline-flex; align-items: center; gap: 7px; height: 36px; padding: 0 14px; border-radius: 10px; border: 1px solid rgba(255,255,255,.4); background: rgba(255,255,255,.14); color: #fff; font: 700 12px/1 'DM Sans', sans-serif; cursor: pointer; white-space: nowrap; transition: background .15s; }
+/* Header buttons = Figma .sf-head-btn: 40px, translucent; "is-set" (Same as Customer on) = white with teal text. */
+.acm-hd-btn { display: inline-flex; align-items: center; gap: 7px; height: 40px; padding: 0 14px; border-radius: 12px; border: 1px solid rgba(255,255,255,.38); background: rgba(255,255,255,.16); color: #fff; font: 700 12px/1 'DM Sans', sans-serif; cursor: pointer; white-space: nowrap; transition: background .15s; }
 .acm-hd-btn:hover { background: rgba(255,255,255,.24); }
-.acm-hd-btn.is-on { background: #fff; color: #0e7490; border-color: #fff; }
+.acm-hd-btn.is-on { background: #fff; color: #1986a5; border-color: #fff; box-shadow: 0 4px 12px rgba(0,0,0,.18); }
 .acm-hd-cnt { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 18px; padding: 0 6px; border-radius: 999px; background: #fff; color: #0e7490; font: 800 10.5px/1 'DM Sans', sans-serif; }
 .acm-wait { display: flex; align-items: center; justify-content: center; }
 .acm-wait__spin { width: 34px; height: 34px; border-radius: 50%; border: 3px solid rgba(255,255,255,.35); border-top-color: #fff; animation: acmSpin .8s linear infinite; }
 @keyframes acmSpin { to { transform: rotate(360deg); } }
-.acm-cua-card.is-xwide { width: calc(100vw - 24px) !important; max-width: 1400px; }
 .acm-sfseg__trig:disabled { cursor: default; background-color: #f6fafb; }
-
-.acm-lc-trig { width: 100%; display: flex; align-items: center; gap: 8px; min-height: 42px; padding: 0 12px 0 6px; border-radius: 10px; border: 1px solid #dfeaf0; background: #fbfdfe; cursor: pointer; text-align: left; font: inherit; }
-.acm-lc-trig.is-open { border-color: #22d3ee; box-shadow: 0 0 0 4px rgba(34,211,238,.14); background: #fff; }
-.acm-lc-trig__v { flex: 1; display: flex; align-items: center; gap: 6px; overflow: hidden; min-width: 0; }
-.acm-lc-ph { padding-left: 6px; font: 600 12.5px/1 'DM Sans', sans-serif; color: #9fb0bf; }
-.acm-lc-chev { color: #0891b2; display: inline-flex; }
-.acm-lc-chip { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px 0 3px; border-radius: 999px; background: #ecfeff; border: 1px solid #bfeaf2; color: #0f2b3d; font: 700 11.5px/1 'DM Sans', sans-serif; white-space: nowrap; }
-.acm-lc-chip.is-more { padding: 0 10px; background: linear-gradient(135deg, #22d3ee, #0891b2); border-color: transparent; color: #fff; }
-.acm-lc-av { flex: 0 0 32px; width: 32px; height: 32px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: linear-gradient(140deg, #22d3ee, #0891b2); color: #fff; font: 800 11px/1 'DM Sans', sans-serif; }
-.acm-lc-av.is-sm { flex-basis: 30px; width: 30px; height: 30px; font-size: 10.5px; }
-.acm-lc-av.is-xs { flex-basis: 22px; width: 22px; height: 22px; font-size: 9px; }
-.acm-lc-code { display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border-radius: 5px; background: #ecfeff; border: 1px solid #bfe9f1; color: #0e7490; font: 800 9.5px/1 'DM Sans', sans-serif; white-space: nowrap; }
-.acm-lc-code.is-lg { height: 24px; padding: 0 9px; border-radius: 7px; font-size: 10.5px; }
-.acm-lc-chipcode { display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 6px; background: #ecfeff; border: 1px solid #bfe9f1; color: #0e7490; font-size: 10.5px; font-weight: 800; }
-.acm-lc-pri { display: inline-flex; align-items: center; height: 18px; padding: 0 7px; border-radius: 999px; background: linear-gradient(135deg, #22d3ee, #0891b2); color: #fff; font: 800 9px/1 'DM Sans', sans-serif; letter-spacing: .4px; text-transform: uppercase; }
-.acm-lc-used, .acm-lc-same, .acm-lc-linkonly { display: inline-flex; align-items: center; gap: 4px; height: 18px; padding: 0 7px; border-radius: 999px; font: 800 9.5px/1 'DM Sans', sans-serif; white-space: nowrap; }
-.acm-lc-used, .acm-lc-linkonly { background: #fffbeb; border: 1px solid #fde68a; color: #b45309; }
-.acm-lc-same { background: #ecfeff; border: 1px solid #a5e6f1; color: #0e7490; }
-.acm-lc-meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font: 600 10.5px/1.3 'DM Sans', sans-serif; color: #64748b; }
-.acm-lc-meta span { display: inline-flex; align-items: center; gap: 4px; }
-.acm-lc-meta svg { color: #0891b2; }
-.acm-lc-meta i { width: 3px; height: 3px; border-radius: 50%; background: #a7c4cf; }
-.acm-lc-st { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 10px; border-radius: 999px; font: 700 10.5px/1 'DM Sans', sans-serif; white-space: nowrap; background: #ecfdf5; border: 1px solid #a7f3d0; color: #047857; flex-shrink: 0; }
-.acm-lc-st i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
-.acm-lc-st.is-no { background: #fef2f2; border-color: #fecaca; color: #b91c1c; }
-.acm-lc-prev { margin-top: 8px; border: 1px dashed #c4ecf4; border-radius: 12px; padding: 8px; background: #fbfeff; }
-.acm-lc-empty { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 18px 8px; font: 600 12px 'DM Sans', sans-serif; color: #64748b; }
-.acm-lc-empty svg { color: #0891b2; flex: 0 0 auto; }
-.acm-lc-prev.is-empty { border: 0; padding: 0; background: none; }
-.acm-lc-prev.is-empty .acm-lc-empty { justify-content: flex-start; gap: 10px; padding: 14px 16px; border: 1px dashed #bfeaf2; border-radius: 12px; background: #f5fdfe; color: #6a869c; font: 500 12px/1.4 'DM Sans', sans-serif; }
-[data-bs-theme="dark"] .acm-lc-prev.is-empty .acm-lc-empty { background: rgba(34,211,238,.05); border-color: rgba(34,211,238,.2); color: #94a3b8; }
-.acm-pop-ft__note { background: #fff; border: 1px solid #dcebf0; border-radius: 999px; padding: 6px 12px; font-size: 10.5px; font-weight: 600; color: #5f7d8b; }
-[data-bs-theme="dark"] .acm-pop-ft__note { background: transparent; border-color: rgba(34,211,238,.2); color: #94a3b8; }
-.acm-lc-sel__hd { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
-.acm-lc-sel__hd b { font: 800 11.5px 'DM Sans', sans-serif; color: #0e7490; }
-.acm-lc-clr { border: 0; background: transparent; color: #e11d48; font: 700 11.5px 'DM Sans', sans-serif; cursor: pointer; }
-.acm-lc-sel { display: flex; flex-direction: column; gap: 8px; max-height: 260px; overflow: auto; }
-.acm-lc-row { display: flex; align-items: center; gap: 10px; padding: 8px; border-radius: 10px; background: #fff; border: 1px solid #e3f4f7; }
-.acm-lc-row__b, .acm-lc-opt__b { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
-.acm-lc-row__t, .acm-lc-opt__t { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.acm-lc-row__t b, .acm-lc-opt__t b { font: 800 12.5px/1.2 'DM Sans', sans-serif; color: #0c2c3a; }
-.acm-lc-rm { width: 24px; height: 24px; border-radius: 7px; border: 0; background: #fff1f2; color: #e11d48; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0; }
-.acm-lc-menu { position: fixed; z-index: 10070; display: flex; flex-direction: column; border-radius: 14px; background: #fff; border: 1px solid #c4ecf4; box-shadow: 0 24px 48px -16px rgba(8,80,110,.35); overflow: hidden; font-family: 'DM Sans', sans-serif; }
-.acm-lc-msearch { display: flex; align-items: center; gap: 8px; margin: 8px; padding: 0 12px; height: 38px; border-radius: 10px; background: #f4fbfd; border: 1px solid #d4eef4; color: #0891b2; }
-.acm-lc-msearch input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: transparent; font: 500 12.5px 'DM Sans', sans-serif; color: #0f172a; }
-.acm-lc-mlist { max-height: var(--lc-lh, 300px); overflow: auto; padding: 0 6px 6px; }
-.acm-lc-mlist::-webkit-scrollbar { width: 6px; } .acm-lc-mlist::-webkit-scrollbar-thumb { background: #a5e6f1; border-radius: 99px; } .acm-lc-mlist::-webkit-scrollbar-track { background: #f0fbfd; }
-.acm-lc-gh { display: flex; align-items: center; gap: 6px; padding: 6px 8px; font: 800 9.5px/1 'DM Sans', sans-serif; letter-spacing: .7px; text-transform: uppercase; color: #0e7490; }
-.acm-lc-gh > span { display: inline-flex; align-items: center; height: 16px; padding: 0 6px; border-radius: 999px; background: #ecfeff; border: 1px solid #bfe9f1; }
-.acm-lc-all { margin-left: auto; border: 0; background: transparent; color: #0891b2; font: 800 10.5px 'DM Sans', sans-serif; text-transform: none; letter-spacing: 0; cursor: pointer; }
-.acm-lc-opt { width: 100%; display: flex; align-items: center; gap: 10px; padding: 8px; border: 0; border-radius: 10px; background: transparent; cursor: pointer; text-align: left; font: inherit; }
-.acm-lc-opt:hover { background: #f3fbfd; }
-.acm-lc-opt.is-on { background: #ecfeff; }
-.acm-lc-box { width: 18px; height: 18px; flex: 0 0 18px; border-radius: 6px; border: 1.5px solid #a5dfeb; background: #fff; display: inline-flex; align-items: center; justify-content: center; color: transparent; }
-.acm-lc-opt.is-on .acm-lc-box { background: linear-gradient(135deg, #22d3ee, #0891b2); border-color: transparent; color: #fff; }
 /* customer pick dropdown — prototype cnx menu */
-.acm-lc-chev { flex: 0 0 26px; width: 26px; height: 26px; border-radius: 8px; align-items: center; justify-content: center; background: #ecfeff; transition: transform .2s; }
-.acm-lc-trig.is-open .acm-lc-chev { transform: rotate(180deg); }
-.acm-lc-trig { min-height: 46px; border-radius: 12px; border-color: #d7e7ee; }
-.acm-lc-menu .acm-lc-msearch { margin: 10px; height: 40px; border-radius: 10px; border: 1px solid #d7eef4; background: #f5fdfe; }
-.acm-lc-menu .acm-lc-mlist { padding: 0 8px 8px; }
-.acm-lc-menu .acm-lc-gh { position: sticky; top: 0; z-index: 1; background: #fff; padding: 6px 6px 8px; }
-.acm-lc-menu .acm-lc-all { height: 24px; padding: 0 10px; border-radius: 999px; border: 1px solid #bfeaf2; background: #ecfeff; color: #0e7490; font: 700 10.5px/1 'DM Sans', sans-serif; }
-.acm-lc-menu .acm-lc-opt { gap: 12px; padding: 11px 14px 11px 12px; margin: 0 0 6px; border: 1px solid #e3f1f5; border-radius: 14px; background: #fff; box-shadow: 0 1px 0 rgba(8,79,99,.04); transition: border-color .15s, box-shadow .15s, background .15s; }
-.acm-lc-menu .acm-lc-opt:not(.is-on):hover { background: #f5fdfe; border-color: #cdeef4; }
-.acm-lc-menu .acm-lc-opt.is-on { border-color: #67e8f9; background: linear-gradient(100deg, #ecfeff 0%, #f7fdfe 55%, #fff 100%); box-shadow: 0 0 0 3px rgba(34,211,238,.14), 0 12px 24px -18px rgba(8,145,178,.8); }
-.acm-lc-menu .acm-lc-box { flex: 0 0 20px; width: 20px; height: 20px; border-radius: 6px; border-color: #a7c4cf; }
-.acm-lc-menu .acm-lc-av { flex: 0 0 40px; width: 40px; height: 40px; border-radius: 12px; font: 800 12.5px/1 'DM Sans', sans-serif; background: linear-gradient(145deg, #67e8f9 0%, #22d3ee 35%, #0891b2 75%, #0e7490 100%); box-shadow: 0 8px 16px -8px rgba(8,145,178,.85), inset 0 1px 0 rgba(255,255,255,.35); }
-.acm-lc-menu .acm-lc-opt__t { gap: 8px; row-gap: 5px; }
-.acm-lc-menu .acm-lc-opt__t b { font: 800 12px/1.3 'DM Sans', sans-serif; color: #0c2c3a; }
-.acm-lc-code.is-solid { height: 21px; padding: 0 8px; border-radius: 7px; border: 0; background: linear-gradient(135deg, #0e7490, #0891b2 55%, #22d3ee); color: #fff; font: 800 10px/1 'DM Sans', sans-serif; letter-spacing: .3px; box-shadow: 0 4px 10px -6px rgba(8,145,178,.9), inset 0 1px 0 rgba(255,255,255,.25); }
-.acm-lc-otag { display: inline-flex; align-items: center; height: 19px; padding: 0 8px; border-radius: 999px; background: #ecfeff; border: 1px solid #bfeaf2; color: #0e7490; font: 700 9.5px/1 'DM Sans', sans-serif; white-space: nowrap; }
-.acm-lc-otag.is-intl { background: #e0f2fe; border-color: #bae6fd; color: #0369a1; }
-[data-bs-theme="dark"] .acm-lc-menu .acm-lc-gh { background: #10202a; }
-[data-bs-theme="dark"] .acm-lc-menu .acm-lc-opt { background: rgba(34,211,238,.03); border-color: rgba(34,211,238,.16); }
-[data-bs-theme="dark"] .acm-lc-menu .acm-lc-opt.is-on { background: rgba(34,211,238,.1); border-color: rgba(34,211,238,.45); }
-[data-bs-theme="dark"] :is(.acm-lc-menu .acm-lc-all, .acm-lc-otag, .acm-lc-chev) { background: rgba(34,211,238,.1); border-color: rgba(34,211,238,.25); color: #67e8f9; }
-.acm-lc-mempty, .acm-lc-none { padding: 16px; text-align: center; font: 600 12px 'DM Sans', sans-serif; color: #94a3b8; }
-.acm-lc-q { display: flex; align-items: center; gap: 8px; width: 320px; max-width: 100%; height: 38px; padding: 0 12px; border-radius: 10px; border: 1px solid #d4eef4; background: #f8fdfe; color: #94a3b8; }
-.acm-lc-q input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; font: 500 12.5px 'DM Sans', sans-serif; color: #0f172a; }
-.acm-lc-addbox { margin: 8px 8px 0 12px; padding: 8px; border: 1px solid #c4ecf4; border-radius: 12px; background: #f7fdfe; }
-.acm-lc-addbox__ft { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
-.acm-lc-tbl { min-width: 1180px; }
-.acm-lc-tbl th, .acm-lc-tbl td { text-align: center; }
-.acm-lc-tbl .is-l { text-align: left; }
-.acm-lc-name { display: flex; flex-direction: column; gap: 4px; }
-.acm-lc-name b { font: 800 12px/1.3 'DM Sans', sans-serif; color: #0c2c3a; }
-.acm-lc-tags { display: flex; gap: 4px; flex-wrap: wrap; }
-.acm-lc-seg { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 8px; border-radius: 7px; background: #ecfeff; border: 1px solid #bfe9f1; color: #0e7490; font: 700 10.5px/1 'DM Sans', sans-serif; max-width: 180px; overflow: hidden; white-space: nowrap; }
-.acm-lc-seg b { font-weight: 800; color: #0c2c3a; }
-.acm-lc-seg em { font-style: normal; margin-left: 2px; padding: 0 5px; border-radius: 999px; background: #0891b2; color: #fff; }
-.acm-lc-flag { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 10px; border-radius: 999px; font: 700 10.5px/1 'DM Sans', sans-serif; white-space: nowrap; }
-.acm-lc-flag.is-gold { background: #fffbeb; border: 1px solid #fde68a; color: #b45309; }
-.acm-lc-flag.is-star { background: #ecfeff; border: 1px solid #bfe9f1; color: #0e7490; }
-.acm-lc-flag.is-highrisk { background: #fff7ed; border: 1px solid #fed7aa; color: #c2410c; }
-.acm-lc-flag.is-blacklisted { background: #fef2f2; border: 1px solid #fecaca; color: #b91c1c; }
-.acm-lc-loc { display: flex; flex-direction: column; gap: 2px; }
-.acm-lc-loc b { font: 800 12px/1.3 'DM Sans', sans-serif; color: #0c2c3a; }
-.acm-lc-loc small { font: 600 10.5px/1.3 'DM Sans', sans-serif; color: #64748b; }
-.acm-lc-same-list { display: flex; flex-direction: column; gap: 8px; }
-.acm-lc-same-list > :not(button) { display: flex !important; width: 100%; }
-.acm-lc-same-list > :not(button) > .acm-lc-sc { flex: 1; }
-.acm-lc-sc { width: 100%; display: flex; align-items: center; gap: 10px; padding: 10px; border-radius: 12px; border: 1.5px solid #e2eef2; background: #fff; cursor: pointer; text-align: left; font: inherit; }
-.acm-lc-sc:hover:not(:disabled) { border-color: #a5e6f1; }
-.acm-lc-sc.is-on { border-color: #22d3ee; background: linear-gradient(135deg, #ecfeff, #fff); box-shadow: 0 0 0 3px rgba(34,211,238,.15); }
-.acm-lc-sc.is-used { opacity: .6; cursor: not-allowed; }
-.acm-lc-radio { width: 20px; height: 20px; flex: 0 0 20px; border-radius: 50%; border: 1.5px solid #a7c4cf; display: inline-flex; align-items: center; justify-content: center; background: #fff; color: #94a3b8; }
-.acm-lc-sc.is-on .acm-lc-radio { border-color: #0891b2; }
-.acm-lc-sc.is-on .acm-lc-radio i { width: 10px; height: 10px; border-radius: 50%; background: linear-gradient(135deg, #22d3ee, #0891b2); }
-.acm-lc-usedall { display: flex; gap: 8px; align-items: flex-start; padding: 10px; margin-bottom: 8px; border-radius: 10px; background: #fffbeb; border: 1px solid #fde68a; color: #92400e; font: 600 11.5px/1.45 'DM Sans', sans-serif; }
-.acm-lc-will { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; padding: 10px 12px; border-radius: 12px; background: #f7fdfe; border: 1px dashed #c4ecf4; font: 600 11.5px/1.4 'DM Sans', sans-serif; color: #33505f; }
-.acm-lc-will b { display: inline-flex; align-items: center; gap: 6px; color: #0e7490; font-weight: 800; }
-.acm-lc-will span { display: flex; align-items: center; gap: 8px; }
-.acm-lc-will em { font-style: normal; display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 8px; border-radius: 999px; font-weight: 800; font-size: 10px; }
-.acm-lc-will em.is-ok { background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; }
-.acm-lc-will em.is-no { background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; }
-.acm-lc-will__n { color: #64748b; font-weight: 500; }
-[data-bs-theme="dark"] :is(.acm-lc-menu, .acm-lc-row, .acm-lc-sc) { background: #10202a; border-color: rgba(34,211,238,.18); }
-[data-bs-theme="dark"] :is(.acm-lc-trig, .acm-lc-prev, .acm-lc-q, .acm-lc-msearch, .acm-lc-addbox, .acm-lc-will) { background: rgba(34,211,238,.05); border-color: rgba(34,211,238,.2); }
-[data-bs-theme="dark"] :is(.acm-lc-row__t b, .acm-lc-opt__t b, .acm-lc-name b, .acm-lc-loc b) { color: #e5fbff; }
 /* ═════ Stage 2 — Standard Documentation (Kryptone_V2 prototype sf-* stage 2) ═════ */
 /* Tabs — prototype slm-stab: icon tile + label, 3px teal underline on the active one */
-.acm-root .acm-s2tabs { display: flex; flex-wrap: wrap; gap: 22px; margin: 0 0 8px; padding: 0; border-bottom: 1px solid #e2eef3; flex-shrink: 0; }
-.acm-root .acm-s2tab { position: relative; display: inline-flex; align-items: center; gap: 8px; height: 42px; padding: 0 2px; background: transparent; border: 0; border-radius: 0; box-shadow: none; font-family: inherit; font-size: 12.5px; font-weight: 700; color: #64748b; cursor: pointer; white-space: nowrap; transition: color .15s; }
-.acm-root .acm-s2tab::after { content: ''; position: absolute; left: 0; right: 0; bottom: -1px; height: 3px; border-radius: 3px 3px 0 0; background: transparent; }
-.acm-root .acm-s2tab:hover { color: #0e7490; }
-.acm-root .acm-s2tab.is-active { color: #0c4a6e; }
-.acm-root .acm-s2tab.is-active::after { background: linear-gradient(90deg, #0e7490, #0891b2 50%, #22d3ee); }
-.acm-s2tab-ico { width: 22px; height: 22px; border-radius: 7px; display: flex; align-items: center; justify-content: center; background: #f1f5f9; color: #94a3b8; transition: all .15s; }
-.acm-s2tab:hover .acm-s2tab-ico { background: #e0f7fb; color: #0891b2; }
-.acm-s2tab.is-active .acm-s2tab-ico { background: linear-gradient(135deg, #22d3ee, #0891b2 60%, #0e7490); color: #fff; box-shadow: 0 3px 8px -3px rgba(8,145,178,.6); }
-[data-bs-theme="dark"] .acm-root .acm-s2tabs { border-bottom-color: rgba(34,211,238,.18); }
-[data-bs-theme="dark"] .acm-root .acm-s2tab { color: #94a3b8; }
-[data-bs-theme="dark"] .acm-root .acm-s2tab:hover { color: #67e8f9; }
-[data-bs-theme="dark"] .acm-root .acm-s2tab.is-active { color: #e0f7fb; }
-[data-bs-theme="dark"] .acm-s2tab-ico { background: rgba(255,255,255,.06); color: #94a3b8; }
-[data-bs-theme="dark"] .acm-s2tab:hover .acm-s2tab-ico { background: rgba(34,211,238,.14); color: #67e8f9; }
 
 /* Card — prototype sf-doc-card */
-.acm-root .acm-section.acm-s2card { position: relative; background: #fff !important; border: 1px solid #d7eef4 !important; border-radius: 16px !important; box-shadow: 0 6px 18px -14px rgba(8,145,178,.35) !important; overflow: hidden; padding: 0 !important; }
-.acm-root .acm-section.acm-s2card::before { background: linear-gradient(#22d3ee, #0891b2 55%, #0e7490) !important; }
-.acm-s2head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 14px 10px 18px; border-bottom: 1px solid #eef7fa; }
-.acm-s2head-ico { width: 26px; height: 26px; flex-shrink: 0; border-radius: 8px; display: flex; align-items: center; justify-content: center; background: #e0f7fb; border: 1px solid #c4ecf4; color: #0891b2; }
-.acm-s2head-t { font-size: 11.5px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: #0e7490; white-space: nowrap; }
-.acm-s2head-note { flex: 1; min-width: 0; padding-left: 10px; border-left: 1px solid #d7eef4; font-size: 11px; font-weight: 500; color: #64748b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.acm-s2count { flex-shrink: 0; display: inline-flex; align-items: center; height: 22px; padding: 0 10px; border-radius: 999px; background: linear-gradient(135deg, #22d3ee, #0891b2); color: #fff; font-size: 10px; font-weight: 800; white-space: nowrap; box-shadow: 0 4px 10px -4px rgba(8,145,178,.6); }
-.acm-s2add { flex-shrink: 0; display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 13px; border: 0; border-radius: 10px; cursor: pointer; font-family: inherit; font-size: 11.5px; font-weight: 800; color: #fff; background: linear-gradient(135deg, #22d3ee, #0891b2 55%, #0e7490); box-shadow: 0 6px 14px -6px rgba(8,145,178,.7); }
-.acm-s2add:hover { transform: translateY(-1px); }
-.acm-s2search { position: relative; display: flex; align-items: center; gap: 8px; height: 42px; margin: 10px 14px 10px 18px; padding: 0 12px; border: 1.5px solid #cdeef5; border-radius: 12px; background: #fff; flex-shrink: 0; box-sizing: border-box; }
-.acm-s2search:focus-within { border-color: #22d3ee; box-shadow: 0 0 0 3px rgba(34,211,238,.16); }
-.acm-s2search > svg { flex-shrink: 0; color: #94a3b8; }
-.acm-s2search input { flex: 1; min-width: 0; height: 100%; border: 0 !important; outline: 0; background: transparent !important; box-shadow: none !important; padding: 0 !important; font-family: inherit; font-size: 12.5px; font-weight: 500; color: #0f172a; }
-.acm-s2search input::placeholder { color: #94a3b8; }
-.acm-s2search input::-webkit-search-cancel-button { display: none; }
-.acm-s2search.ui-search-abs:has(> .ui-search-clear) > input { padding-right: 30px !important; }
 
 /* Table — prototype sf-doc-table */
-.acm-root .acm-kyc-stage .acm-section-body-table .acm-table-wrap.acm-s2wrap { border: 0 !important; border-top: 1px solid #d7eef4 !important; border-radius: 0 !important; box-shadow: none !important; background: #fff; }
-.acm-s2tbl { width: 100%; min-width: 960px; border-collapse: separate; border-spacing: 0; font-family: var(--font-sans); font-size: 12px; }
-.acm-s2tbl thead th { position: sticky; top: 0; z-index: 5; padding: 11px 10px; text-align: center; white-space: nowrap; background: linear-gradient(180deg, #f4fcfe, #eaf7fb); color: #0e7490; font-size: 9.5px; font-weight: 800; letter-spacing: .07em; text-transform: uppercase; border-bottom: 1px solid #d5eef4; }
-.acm-s2tbl tbody td { padding: 11px 10px; text-align: center; vertical-align: middle; border-bottom: 1px solid #eef5f8; color: #1e293b; background: #fff; font-size: 12px; }
-.acm-s2tbl :is(th, td).is-l { text-align: left; }
-.acm-s2tbl tbody tr:nth-child(even) td { background: #fbfeff; }
-.acm-s2tbl tbody tr:hover td { background: #f0fbfd; }
-.acm-s2tbl tbody tr:last-child td { border-bottom: 0; }
-.acm-s2tbl .acm-empty-row td { text-align: center; color: #94a3b8; font-style: italic; padding: 26px 14px !important; background: #fff; }
-.acm-kyc-stage .acm-table-wrap:has(.acm-empty-row) > .acm-s2tbl { height: 100%; }
-.acm-s2sr { display: inline-flex; align-items: center; justify-content: center; width: 26px; min-width: 26px; height: 26px; border-radius: 8px; background: #ecfeff; border: 1px solid #cdeef4; color: #0e7490; font-size: 11px; font-weight: 800; }
-.acm-s2code { display: inline-flex; align-items: center; height: 26px; padding: 0 9px; border-radius: 7px; background: #ecfeff; border: 1px solid #bfe9f1; color: #0e7490; font-size: 10.5px; font-weight: 800; letter-spacing: .1px; white-space: nowrap; font-family: "Geist Mono", "JetBrains Mono", ui-monospace, monospace; }
-.acm-s2name { display: inline-block; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; color: #0f172a; font-weight: 700; }
-.acm-s2name-sub { display: block; margin-top: 2px; font-size: 10px; font-weight: 600; color: #6a869c; font-family: "JetBrains Mono", ui-monospace, monospace; }
 .acm-s2auth { display: inline-block; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; color: #475569; font-weight: 500; }
 .acm-s2auth.is-na { color: #94a3b8; }
 .acm-s2auth-one { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; }
-.acm-s2auth-more { display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 999px; background: #ecfeff; border: 1px solid #bfe9f1; color: #0e7490; font-size: 10px; font-weight: 800; cursor: default; }
+.acm-s2auth-more { display: inline-flex; align-items: center; justify-content: center; height: 22px; min-width: 32px; padding: 0 9px; border: 0; border-radius: 999px; background: linear-gradient(135deg, #22d3ee, #0891b2 55%, #0e7490); color: #fff; font-family: inherit; font-size: 10.5px; font-weight: 800; box-shadow: 0 2px 8px rgba(8,145,178,.4); cursor: pointer; transition: box-shadow .15s, transform .15s; }
+.acm-s2auth-more:hover { transform: translateY(-1px); box-shadow: 0 4px 12px rgba(8,145,178,.55); }
 .acm-s2mono { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 11px; font-weight: 600; color: #0f2b3d; }
 .acm-s2idate { font-size: 12px; font-weight: 700; color: #0f2b3d; white-space: nowrap; }
 .acm-s2idate.is-na { color: #94a3b8; font-weight: 600; }
@@ -6867,24 +5635,9 @@ a.acm-s2proof:hover { border-color: #22d3ee; color: #0e7490; }
 a.acm-s2link { display: inline-flex; align-items: center; height: 24px; padding: 0 10px; border-radius: 999px; background: #ecfeff; border: 1px solid #bfe9f1; color: #0e7490; font-size: 10.5px; font-weight: 800; text-decoration: none; }
 a.acm-s2link:hover { background: #0891b2; color: #fff; }
 /* Pager (only when the rows overflow one page) — teal, no violet band */
-.acm-s2 .acm-doc-pag-wrap .wl-pager.wl-pager { margin: 0; border: 0 !important; border-top: 1px solid #d7eef4 !important; border-radius: 0 !important; }
-[data-bs-theme="dark"] .acm-root .acm-section.acm-s2card { background: #0f1b24 !important; border-color: rgba(34,211,238,.18) !important; box-shadow: 0 6px 18px -12px rgba(0,0,0,.6) !important; }
-[data-bs-theme="dark"] .acm-s2head { border-bottom-color: rgba(34,211,238,.12); }
-[data-bs-theme="dark"] .acm-s2head-ico { background: rgba(34,211,238,.12); border-color: rgba(34,211,238,.3); color: #67e8f9; }
-[data-bs-theme="dark"] .acm-s2head-t { color: #67e8f9; }
-[data-bs-theme="dark"] .acm-s2head-note { color: #94a3b8; border-left-color: rgba(34,211,238,.2); }
-[data-bs-theme="dark"] .acm-s2search { background: rgba(255,255,255,.03); border-color: rgba(34,211,238,.22); }
-[data-bs-theme="dark"] .acm-s2search input { color: #e2e8f0; }
-[data-bs-theme="dark"] .acm-root .acm-kyc-stage .acm-section-body-table .acm-table-wrap.acm-s2wrap { background: #0f1b24; border-top-color: rgba(34,211,238,.18) !important; }
-[data-bs-theme="dark"] .acm-s2tbl thead th { background: linear-gradient(180deg, #13262f, #10212a); color: #67e8f9; border-bottom-color: rgba(34,211,238,.18); }
-[data-bs-theme="dark"] .acm-s2tbl tbody td { background: #0f1b24; color: #e2e8f0; border-bottom-color: rgba(34,211,238,.08); }
-[data-bs-theme="dark"] .acm-s2tbl tbody tr:nth-child(even) td { background: #111f29; }
-[data-bs-theme="dark"] .acm-s2tbl tbody tr:hover td { background: rgba(34,211,238,.07); }
-[data-bs-theme="dark"] .acm-s2tbl .acm-empty-row td { background: #0f1b24; }
-[data-bs-theme="dark"] :is(.acm-s2sr, .acm-s2code, .acm-s2auth-more, a.acm-s2link) { background: rgba(34,211,238,.12); border-color: rgba(34,211,238,.3); color: #67e8f9; }
-[data-bs-theme="dark"] .acm-s2name, [data-bs-theme="dark"] .acm-s2idate, [data-bs-theme="dark"] .acm-s2mono { color: #e2e8f0; }
+[data-bs-theme="dark"] a.acm-s2link { background: rgba(34,211,238,.12); border-color: rgba(34,211,238,.3); color: #67e8f9; }
+[data-bs-theme="dark"] .acm-s2idate, [data-bs-theme="dark"] .acm-s2mono { color: #e2e8f0; }
 [data-bs-theme="dark"] .acm-s2auth { color: #cbd5e1; }
-[data-bs-theme="dark"] .acm-s2name-sub { color: #7fb8c6; }
 [data-bs-theme="dark"] .acm-s2idate.is-na, [data-bs-theme="dark"] .acm-s2auth.is-na { color: #64748b; }
 [data-bs-theme="dark"] .acm-s2exp.is-na { background: rgba(255,255,255,.05); border-color: rgba(255,255,255,.12); color: #94a3b8; }
 [data-bs-theme="dark"] .acm-s2exp.is-ok { background: rgba(16,185,129,.16); border-color: rgba(16,185,129,.4); color: #6ee7b7; }
@@ -6897,14 +5650,8 @@ a.acm-s2link:hover { background: #0891b2; color: #fff; }
 [data-bs-theme="dark"] .acm-s2act--up, [data-bs-theme="dark"] .acm-s2act:hover { background: linear-gradient(140deg, #22d3ee 0%, #0891b2 55%, #0e7490 100%); color: #fff; }
 [data-bs-theme="dark"] .acm-s2act--del { background: rgba(239,68,68,.12); color: #fca5a5; }
 [data-bs-theme="dark"] .acm-s2act--del:hover { background: linear-gradient(140deg, #f87171, #dc2626); color: #fff; }
-[data-bs-theme="dark"] .acm-s2 .acm-doc-pag-wrap .wl-pager.wl-pager { border-top-color: rgba(34,211,238,.18) !important; }
 
 /* Footer on Stage 2 — prototype note pill + 40px buttons */
-.acm-footer--s2 .acm-req-note { padding: 6px 11px; border-radius: 999px; border: 1px solid #dceff4; background: #fff; font-size: 10px; font-weight: 600; line-height: 1.4; color: #6a869c; }
-.acm-footer--s2 .acm-req-note .acm-req-star { color: #ef4444; }
-.acm-footer--s2 :is(.acm-btn-prev, .acm-btn-next) { height: 40px; padding: 0 22px; border-radius: 13px; font-size: 13px; font-weight: 800; }
-.acm-footer--s2 .acm-btn-next { box-shadow: 0 10px 24px -6px rgba(8,145,178,.65), inset 0 1px 0 rgba(255,255,255,.25); }
-[data-bs-theme="dark"] .acm-footer--s2 .acm-req-note { background: rgba(255,255,255,.04); border-color: rgba(34,211,238,.2); color: #94a3b8; }
 
 /* Upload / Re-upload document popup — prototype sfDocOpen (cpo-modal + whm-card sections) */
 .acm-s2up-ov { position: fixed; inset: 0; z-index: 100000; display: flex; align-items: center; justify-content: center; padding: 20px; background: rgba(15,23,42,.5); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); font-family: var(--font-sans, "DM Sans", system-ui, sans-serif); }
@@ -6941,17 +5688,6 @@ a.acm-s2link:hover { background: #0891b2; color: #fff; }
 .acm-s2up-tg-st { font-size: 12px; font-weight: 700; color: #94a3b8; }
 .acm-s2up-tg.is-on .acm-s2up-tg-st { color: #0e7490; font-weight: 800; }
 .acm-s2up-f .master-datepicker-toggle { height: 42px; border-radius: 12px; }
-.acm-s2up-drop { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 14px; box-sizing: border-box; border: 1.5px dashed #a5e9f3; border-radius: 12px; background: #f5fdfe; cursor: pointer; outline: 0; transition: background .15s, border-color .15s; }
-.acm-s2up-drop:hover, .acm-s2up-drop:focus-visible { background: #ecfeff; border-color: #22d3ee; }
-.acm-s2up-drop.has-file { border-style: solid; background: #fff; }
-.acm-s2up-drop-ico { width: 36px; height: 36px; flex: 0 0 36px; border-radius: 10px; display: grid; place-items: center; color: #fff; background: linear-gradient(135deg, #22d3ee, #0891b2 60%, #0e7490); }
-.acm-s2up-drop-t { max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; font-weight: 800; color: #0e7490; }
-.acm-s2up-drop-s { margin-left: auto; font-size: 10.5px; font-weight: 600; color: #64748b; white-space: nowrap; }
-.acm-s2up-cur { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border: 1px solid #d7eef4; border-radius: 12px; background: #f6fbfc; text-decoration: none; }
-.acm-s2up-cur-ico { width: 30px; height: 30px; flex-shrink: 0; border-radius: 9px; display: grid; place-items: center; background: #e0f7fb; color: #0891b2; }
-.acm-s2up-cur-n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 700; color: #0f172a; }
-.acm-s2up-cur-s { display: inline-flex; align-items: center; gap: 4px; font-size: 10.5px; font-weight: 700; color: #0e7490; white-space: nowrap; }
-.acm-s2up-f.is-err .acm-s2up-drop { border-color: #fca5a5; background: #fef2f2; }
 .acm-s2up-f.is-err .master-datepicker-toggle { border-color: #fca5a5 !important; }
 .acm-s2up-err { font-size: 10.5px; font-weight: 600; color: #dc2626; }
 .acm-s2up-ft { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 12px 22px 16px; border-top: 1px solid #eef5f8; background: linear-gradient(180deg, #fbfeff, #f1f9fb); }
@@ -6965,8 +5701,6 @@ a.acm-s2link:hover { background: #0891b2; color: #fff; }
 .master-datepicker-popup.acm-s2up-cal { z-index: 100010 !important; }
 @media (max-width: 760px) {
   .acm-s2up-g3 { grid-template-columns: 1fr; }
-  .acm-s2up-drop-s { display: none; }
-  .acm-s2head-note { display: none; }
 }
 [data-bs-theme="dark"] .acm-s2up-modal { background: #0f1b24; box-shadow: 0 40px 90px -24px rgba(0,0,0,.8); }
 [data-bs-theme="dark"] .acm-s2up-hd-t, [data-bs-theme="dark"] .acm-s2up-sec b { color: #e2e8f0; }
@@ -6980,14 +5714,6 @@ a.acm-s2link:hover { background: #0891b2; color: #fff; }
 [data-bs-theme="dark"] .acm-s2up-tg.is-on { background: rgba(34,211,238,.1); border-color: rgba(34,211,238,.35); }
 [data-bs-theme="dark"] .acm-s2up-tg.is-on .acm-s2up-tg-st { color: #67e8f9; }
 [data-bs-theme="dark"] .acm-s2up-sw { background: #334155; }
-[data-bs-theme="dark"] .acm-s2up-drop { background: rgba(34,211,238,.05); border-color: rgba(34,211,238,.35); }
-[data-bs-theme="dark"] .acm-s2up-drop.has-file { background: rgba(255,255,255,.03); }
-[data-bs-theme="dark"] .acm-s2up-drop-t, [data-bs-theme="dark"] .acm-s2up-cur-s { color: #67e8f9; }
-[data-bs-theme="dark"] .acm-s2up-drop-s { color: #94a3b8; }
-[data-bs-theme="dark"] .acm-s2up-cur { background: rgba(255,255,255,.03); border-color: rgba(34,211,238,.18); }
-[data-bs-theme="dark"] .acm-s2up-cur-ico { background: rgba(34,211,238,.12); color: #67e8f9; }
-[data-bs-theme="dark"] .acm-s2up-cur-n { color: #e2e8f0; }
-[data-bs-theme="dark"] .acm-s2up-f.is-err .acm-s2up-drop { background: rgba(239,68,68,.08); border-color: rgba(239,68,68,.5); }
 [data-bs-theme="dark"] .acm-s2up-ft { background: #0c1820; border-top-color: rgba(34,211,238,.12); }
 [data-bs-theme="dark"] .acm-s2up-ft-note { background: rgba(255,255,255,.04); border-color: rgba(34,211,238,.16); color: #94a3b8; }
 [data-bs-theme="dark"] .acm-s2up-btn--g { background: transparent; border-color: rgba(255,255,255,.16); color: #cbd5e1; }
@@ -6997,5 +5723,5 @@ a.acm-s2link:hover { background: #0891b2; color: #fff; }
   .acm-card, .acm-sub-card, .acm-s2up-modal { border-radius: 26px !important; border: 1px solid rgba(255,255,255,.7) !important; box-shadow: 0 50px 120px -30px rgba(8,47,73,.7), 0 0 0 6px rgba(255,255,255,.12) !important; }
   [data-bs-theme="dark"] :is(.acm-card, .acm-sub-card, .acm-s2up-modal) { border-color: rgba(148,163,184,.22) !important; box-shadow: 0 50px 120px -30px rgba(0,0,0,.8), 0 0 0 6px rgba(255,255,255,.05) !important; }
 }
-/* Pop-ups (Same as Customer, Linked Customers, address & contact…): header + footer stay put, only the body scrolls. */.acm-cua-card > .acm-pop-hd, .acm-cua-card > .acm-pop-ft { flex-shrink: 0; }.acm-cua-card > .acm-pop-bd { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+/* Pop-ups (Same as Customer, Linked Customers, address & contact…): header + footer stay put, only the body scrolls. */
 `;

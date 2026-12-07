@@ -1819,7 +1819,7 @@ export default function SalesCustomerSendForSignatureModal({
   const singleStepFlow = launchedFromStage3 || isAgreement || isRaw;
 
   return createPortal(
-    <div className="ssf-overlay" onMouseDown={e => { if (e.target === e.currentTarget && !sending) onClose(); }} role="dialog" aria-modal="true">
+    <div className="ssf-overlay" role="dialog" aria-modal="true">
       <style>{SSF_CSS}</style>
       {/* Full-page blocking loader while the signature request is in flight. */}
       {sending && (
@@ -2598,7 +2598,7 @@ export default function SalesCustomerSendForSignatureModal({
           ? headTitleFull.slice(0, 39).trimEnd() + '…'
           : headTitleFull;
         return (
-          <div className="ssf-edit-overlay" onMouseDown={e => { if (e.target === e.currentTarget) setEditingShell(false); }}>
+          <div className="ssf-edit-overlay">
             <style>{SSF_EDIT_CSS}</style>
             <div className="ssf-edit-shell" onMouseDown={e => e.stopPropagation()}>
               <div className="ssf-edit-head">
@@ -3093,13 +3093,8 @@ export const SSF_CSS = `
 /* Canvas paints the PDF page at the wrapper width; height follows the
  * page aspect (set inline by the render effect), filling the A4-shaped
  * wrapper edge-to-edge so the drag overlay lines up with the page. */
-.ssf-preview-canvas { width: 100%; height: auto; display: block; background: #fff; }
 /* Centred "Rendering preview…" overlay shown while pdf.js parses the
  * blob — sits on top of the blank canvas inside the A4 wrapper. */
-.ssf-preview-canvas-loading {
-  position: absolute; inset: 0; z-index: 5;
-  display: flex; align-items: center; justify-content: center;
-}
 .ssf-preview-state { color: #475569; font-size: 13px; padding: 32px; }
 /* Prev / Next page navigation above the preview (parity with the
  * Quotation/PI modal's .sds-pagenav). */

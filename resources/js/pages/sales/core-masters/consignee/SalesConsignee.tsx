@@ -1,24 +1,23 @@
-import { Suspense, useCallback, useEffect, useMemo, useState, type ComponentProps, type ReactNode } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useSegmentStatusByName } from '../../../../components/ui/SegmentBadge';
-import '../../../../components/ui/DataTable.css';
-import '../../../p2p/p2p-master-management/supplier-management/supplier-management.css';
 import './SalesConsignee.css';
-import { createPortal } from 'react-dom';
 import { useToast } from '../../../../contexts/ToastContext';
 import { useAuth } from '../../../../contexts/AuthContext';
-import BaseTooltip from '../../../../components/ui/Tooltip';
-// Consignee tooltips follow the active app theme (light pill in light mode)
-// instead of the shared component's always-dark default — QA #34.
-const Tooltip = (props: ComponentProps<typeof BaseTooltip>) => <BaseTooltip themed {...props} />;
 import { type ConsigneeRow } from './AddConsigneeModal';
 import { type ConsigneeVaultTarget } from './ConsigneeEvidenceVaultModal';
 import { ShimmerTable } from '../../../../components/ui/Shimmer';
 import api from '../../../../api';
-import { isDomesticParty } from '../PartyFilterModal';
+import { isDomesticParty } from '../partyOrigin';
 import {
-  P, sv, WA_GLYPH, FLAG_ICON, flagKind, compliantOf, riskOf, isHighReg, dmy, dummyCreated, parseDate,
-  sinceBucket, SINCE_OPTS, CATEGORY_OPTS, FLAG_OPTS, passAll, filtCount, Clip, PartyFilterDrawer, PartyPager, PartyToolbar, PartyListModal, contactsOf, type PartyContact, type Sec,
+  P, sv, WA_GLYPH, OPT_DOT, FLAG_ICON, flagKind, compliantOf, riskOf, isHighReg, dmy, dummyCreated, parseDate,
+  sinceBucket, SINCE_OPTS, CATEGORY_OPTS, FLAG_OPTS, passAll, filtCount, PartyInfoPopup, contactsOf, type PartyContact, type Sec, type FlagKind,
 } from '../PartyListKit';
+import {
+  MasterPage, MasterHeader, MasterHeaderButton, MasterToolbar, MasterTabs, MasterFilterButton, MasterSearch,
+  MasterPanel, MasterTable, MasterListEmpty, MasterListEmptyAction, MasterPager, MasterFilterDrawer,
+  MkSr, MkCode, MkTag, MkStack, MkId, MkRow, MkTwoLine, MkPill, MkBadge, MkEntity, MkPlace, MkPerson, MkClip, MkLoc, MkDash, MkLine, MkLineSep, MkCount, MkActions, MkAction,
+  type MasterColumn, type MasterFilterValue, type MkTone,
+} from '../../../../components/master-kit';
 
 // The two heavy consignee modals are code-split — their chunks download only
 // when first opened, not on the list's first paint.
@@ -28,12 +27,10 @@ const ConsigneeCustomersModal = lazyPage(() => import('./ConsigneeCustomersModal
 import { readCustomerMasterBundle, writeCustomerMasterBundle } from '../customer/customerBundleCache';
 import { lazyPage } from '../../../../utils/lazyPage';
 
-/* ══ Consignee list — port of the Kryptone_V2 prototype (consigneeListView):
-   International / Domestic scope tabs, Filters drawer + search with a match
-   chip, an 11-column stacked-cell table and a 10-a-page pager. Data comes
-   from GET /consignees as it is today (no backend changes). */
+/* ══ Consignee list — Kryptone_V2 prototype (consigneeListView) on the Master Kit, same build as the
+   Customer list: header + brief, International / Domestic tabs, Filters drawer + search, an 11-column
+   table, the kit pager and empty card. Data comes from GET /consignees as it is today (no backend changes). */
 
-type Address = { cp_name?: string | null; cp_contact?: string | null; cp_email?: string | null; cp_designation?: string | null };
 type Linked = NonNullable<ConsigneeRow['customers']>[number];
 
 /* ── Row view model ── */
@@ -103,8 +100,8 @@ const PRESETS: { key: SecKey; vals: string[]; title: string; sub: string; ico: R
 type Filt = Record<SecKey, string[]>;
 const EMPTY_FILT = (): Filt => ({ origin: [], category: [], segment: [], flag: [], customer: [], links: [], country: [], state: [], compliant: [], wa: [], since: [] });
 
-const COLS = ['Sr. No', 'Consignee Code', 'Consignee', 'Consignee Origin', 'Consignee Segment', 'Classification & Flags', 'Location', 'Contact Person', 'Compliant Status', 'Linked Customers', 'Action'];
-const WIDTHS = [38, 78, 260, 150, 126, 120, 190, 172, 130, 74, 262];
+/* Flag kind -> kit pill tone (Figma sl-flag colours), same as the Customer list. */
+const FLAG_TONE: Record<FlagKind, MkTone> = { gold: 'gold', star: 'teal', highrisk: 'amber', blacklisted: 'crimson' };
 type Scope = 'international' | 'domestic';
 const SIZE = 10;
 
@@ -122,29 +119,20 @@ export default function SalesConsignee() {
   const [scope, setScope] = useState<Scope>('international');
   const [q, setQ] = useState('');
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(SIZE);
   const [filt, setFilt] = useState<Filt>(EMPTY_FILT);
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [wdhOpen, setWdhOpen] = useState(true);
   const [listPop, setListPop] = useState<{ row: Row; kind: 'seg' | 'contact' } | null>(null);
-  const closeListPop = () => setListPop(null);
 
   const [addOpen, setAddOpen] = useState(false);
   const [editing, setEditing] = useState<ConsigneeRow | null>(null);
   const [rows, setRows] = useState<Row[]>([]);
   const [loading, setLoading] = useState(true);
   const [vaultTarget, setVaultTarget] = useState<ConsigneeVaultTarget | null>(null);
-  // Consignee whose "Mapped Customers" list popup is open.
+  // Consignee whose "Linked Customers" popup is open.
   const [mappedTarget, setMappedTarget] = useState<ConsigneeRow | null>(null);
 
-  // Freeze the page behind the popups / drawer.
-  useEffect(() => {
-    if (!mappedTarget && !drawerOpen && !listPop) return;
-    const b = document.body.style.overflow;
-    const h = document.documentElement.style.overflow;
-    document.body.style.overflow = 'hidden';
-    document.documentElement.style.overflow = 'hidden';
-    return () => { document.body.style.overflow = b; document.documentElement.style.overflow = h; };
-  }, [mappedTarget, drawerOpen, listPop]);
+  /* Every popup and the filter drawer on this page are kit pieces: they lock the page themselves. */
 
   const fetchRows = useCallback(async () => {
     if (!canView) return;
@@ -183,8 +171,11 @@ export default function SalesConsignee() {
 
   useEffect(() => { fetchRows(); }, [fetchRows]);
   useEffect(() => {
-    if (readCustomerMasterBundle()) return;
     const warm = () => {
+      // Fetch the form's code ahead of the first click (as the Customer list does), so Add / Edit
+      // Consignee opens straight into the form instead of waiting for its download.
+      import('./AddConsigneeModal').catch(() => { });
+      if (readCustomerMasterBundle()) return;
       api.get('/customers/master-bundle').then(res => writeCustomerMasterBundle(res.data)).catch(() => { });
     };
     if ('requestIdleCallback' in window) {
@@ -205,19 +196,60 @@ export default function SalesConsignee() {
   const list = useMemo(() => {
     const src = base.filter(r => passAll(SECS, r, filt));
     if (!needle) return src;
-    return src.filter(r => [r.code, r.name, r.category, r.flag, r.state, r.country, r.contact, r.phone, r.email,
-      ...r.segs.map(s => s.name), ...r.linked.map(m => `${m.name ?? ''} ${m.code ?? ''}`)]
-      .join(' ').toLowerCase().includes(needle));
+    /* Every word must match somewhere in the row, in any order (same as the Customer list). */
+    const words = needle.split(/\s+/).filter(Boolean);
+    return src.filter(r => {
+      const hay = [r.code, r.name, r.category, r.flag, r.compliant, r.state, r.country, r.iso, r.zip, r.contact, r.phone, r.email,
+        ...r.segs.flatMap(sg => [sg.name, sg.code]), ...r.linked.map(m => `${m.name ?? ''} ${m.code ?? ''}`)].join(' ').toLowerCase();
+      return words.every(w => hay.includes(w));
+    });
   }, [base, filt, needle]);
-  const pages = Math.max(1, Math.ceil(list.length / SIZE));
+  const pages = Math.max(1, Math.ceil(list.length / pageSize));
   const cur = Math.min(page, pages);
-  const st = (cur - 1) * SIZE;
-  const pageRows = list.slice(st, st + SIZE);
+  const st = (cur - 1) * pageSize;
+  const pageRows = list.slice(st, st + pageSize);
   useEffect(() => { setPage(1); }, [scope, needle, filt]);
-  // "Consignee Since" needs a created date; the list API does not send one yet.
-  const groups = GRPS;
-  const switchScope = (s: Scope) => { if (s === scope) return; setScope(s); setQ(''); };
 
+  /* Filter drawer: same build as the Customer list (no option counts; segment rows show code + regulatory). */
+  const optsOf = (sec: Sec<SecKey, Row>): string[] => {
+    if (sec.opts) return sec.opts;
+    const set = new Set<string>(sec.seed ?? []);
+    (sec.multi ? rows : base).forEach(r => { const v = sec.val(r); (Array.isArray(v) ? v : [v]).forEach(x => { if (x) set.add(x); }); });
+    const seed = sec.seed ?? [];
+    return [...seed, ...Array.from(set).filter(x => !seed.includes(x)).sort((a, b) => a.localeCompare(b))];
+  };
+  const segInfo = useMemo(() => {
+    const m = new Map<string, { code?: string; reg?: 'hi' | 'lo' }>();
+    rows.forEach(r => r.segs.forEach(sg => { if (!m.has(sg.name)) m.set(sg.name, { code: sg.code || undefined, reg: sg.reg ?? undefined }); }));
+    return m;
+  }, [rows]);
+  const filterGroups = GRPS.map(g => ({
+    key: g.title, title: g.title, sub: g.sub, icon: g.ico,
+    fields: g.keys.map((k, i) => {
+      const sec = SECS.find(x => x.key === k)!;
+      return {
+        key: k, label: sec.title, icon: sec.ico, wide: g.keys.length % 2 === 1 && i === g.keys.length - 1,
+        menuMinWidth: k === 'segment' ? 380 : undefined,
+        options: optsOf(sec).map(o => ({ value: o, label: o, dot: OPT_DOT[o], seg: k === 'segment' ? segInfo.get(o) : undefined })),
+      };
+    }),
+  }));
+  const quickFilters = PRESETS.map(p => ({ key: p.title, title: p.title, sub: p.sub, icon: p.ico, field: p.key, values: p.vals }));
+  const countFor = (draft: MasterFilterValue) => base.filter(r => passAll(SECS, r, { ...EMPTY_FILT(), ...draft } as Filt)).length;
+
+  /* Tab switch: a short shimmer like the Customer / Supplier list's swap shimmer. */
+  const [swapping, setSwapping] = useState(false);
+  const swapTimer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(swapTimer.current), []);
+  const switchScope = (s: Scope) => {
+    if (s === scope) return;
+    setScope(s); setQ('');
+    setSwapping(true);
+    window.clearTimeout(swapTimer.current);
+    swapTimer.current = window.setTimeout(() => setSwapping(false), 250);
+  };
+
+  const openAdd = () => { setEditing(null); setAddOpen(true); };
   const openVault = (c: ConsigneeRow) => setVaultTarget({
     id: c.id,
     db_id: c.db_id,
@@ -254,247 +286,184 @@ export default function SalesConsignee() {
     );
   }
 
-  const renderRow = (r: Row, i: number) => {
-    const fk = r.flag ? flagKind(r.flag) : null;
-    const extra = Math.max(0, r.contacts.length - 1);
-    const seg = r.segs[0];
-    const n = r.linked.length;
-    return (
-      <tr key={r.code + i}>
-        <td><span className="cul-sr">{st + i + 1}</span></td>
-        <td>
-          <div className="cul-idcell">
-            <span className="cul-idpill">{r.code}</span>
-            <Tooltip label="Consignee created on"><span className="cul-iddate">{dmy(r.created ?? dummyCreated(r.code))}</span></Tooltip>
-          </div>
-        </td>
-        <td>
-          <div className="cul-namecell">
-            <span className="cul-namecell__ico">{sv(P.truck, 15)}</span>
-            <div className="cul-namecell__t">
-              <Clip as="b" text={r.name} />
-              {r.category && (
-                <span className="cul-type"><span className="cul-type__dot" /><Clip text={r.category} className="cul-type__t" /></span>
-              )}
-              {(r.state || r.country) && (
-                <span className="cul-namecell__loc">{sv(P.pin, 11)}{[r.state, r.country].filter(Boolean).join(', ')}</span>
-              )}
-            </div>
-          </div>
-        </td>
-        <td>
-          {r.same && r.mirror ? (
-            <Tooltip label={`Profile copied from customer ${r.mirror.name ?? ''} (${r.mirror.code ?? ''})`}>
-              <div className="cnm-src is-same">
-                <span className="cnm-src__tag">{sv(P.copy, 11)}Same as Customer</span>
-                <b>{r.mirror.name || '—'}</b>
-                <span className="cnm-src__m">
-                  {r.mirror.code && <span className="cul-idpill">{r.mirror.code}</span>}
-                  {r.mirror.type && <i>{r.mirror.type}</i>}
-                </span>
-              </div>
-            </Tooltip>
-          ) : (
-            <Tooltip label="Consignee created with its own details">
-              <div className="cnm-src is-ind">
-                <span className="cnm-src__tag">{sv(P.user, 11)}Independent</span>
-                <b>New Consignee Profile</b>
-                <span className="cnm-src__m"><i>Own details &amp; documents</i></span>
-              </div>
-            </Tooltip>
+  const columns: MasterColumn<Row>[] = [
+    { key: 'sr', label: 'Sr. No', width: 46, render: (_, i) => <MkSr n={st + i + 1} /> },
+    { key: 'code', label: 'Consignee Code', width: 88, render: r => <MkCode code={r.code} date={dmy(r.created ?? dummyCreated(r.code))} dateTitle="Consignee created on" /> },
+    {
+      key: 'name', label: 'Consignee', width: 205, align: 'left', indent: true,
+      render: r => (
+        <MkEntity icon={sv(P.truck, 15)} title={r.name} maxChars={20}>
+          {r.category && <MkPill tone="teal" dot type title={r.category}>{r.category}</MkPill>}
+          {(r.state || r.country) && <MkLine teal icon={sv(P.pin, 11)}>{[r.state, r.country].filter(Boolean).join(', ')}</MkLine>}
+        </MkEntity>
+      ),
+    },
+    {
+      /* Same as Customer (profile copied from a customer) or Independent (own details) — Figma origin cell. */
+      key: 'origin', label: 'Consignee Origin', width: 150,
+      render: r => (r.same && r.mirror ? (
+        <MkStack>
+          <MkPill tone="aqua" icon={sv(P.copy, 11)} title={`Profile copied from customer ${r.mirror.name ?? ''} (${r.mirror.code ?? ''})`}>Same as Customer</MkPill>
+          <MkTwoLine title={<MkClip text={r.mirror.name || '—'} max={20} />} />
+          {(r.mirror.code || r.mirror.type) && (
+            <MkRow>
+              {r.mirror.code && <MkTag>{r.mirror.code}</MkTag>}
+              {r.mirror.type && <MkLine>{r.mirror.type}</MkLine>}
+            </MkRow>
           )}
-        </td>
-        <td>
-          {!seg ? <span className="cul-nomap">—</span> : (
-            <div className="cul-one">
-              <div className="cul-segc">
-                <Clip text={seg.name} className="cul-segc__b" />
-                {seg.code && <b className="cul-segc__id">{seg.code}</b>}
-                {seg.reg && <span className={`cul-reg ${seg.reg === 'hi' ? 'is-hi' : 'is-lo'}`}><i />{seg.reg === 'hi' ? 'High' : 'Low'} Regulatory</span>}
-              </div>
-              {r.segs.length > 1 && (
-                <Tooltip label={`View all ${r.segs.length} segments`}>
-                  <button type="button" className="cul-more" onClick={() => setListPop({ row: r, kind: 'seg' })}>+{r.segs.length - 1} more</button>
-                </Tooltip>
-              )}
-            </div>
-          )}
-        </td>
-        <td>
-          {fk ? (
-            <Tooltip label={r.flag}>
-              <span className={`cul-flag cul-flag--${fk}`}>{sv(FLAG_ICON[fk], 11)}{r.flag}</span>
-            </Tooltip>
-          ) : <span className="cul-nomap">—</span>}
-        </td>
-        <td>
-          {r.intl ? (
-            <div className="cul-loc">
-              <span className="cul-loc__ico">{sv(P.globe, 15)}</span>
-              <div className="cul-loc__b">
-                <div className="cul-loc__top"><Clip as="b" text={r.country || '—'} />{r.iso && <Tooltip label="Country code"><span className="cul-loc__cc">{r.iso}</span></Tooltip>}</div>
-                <div className="cul-loc__row"><span title={r.state || undefined}>{sv(P.pin, 11)}<span className="cul-loc__tx">{r.state || '—'}</span></span><i /><span className="cul-loc__zip" title={r.zip || undefined}><em>ZIP</em><span className="cul-loc__tx">{r.zip || '—'}</span></span></div>
-              </div>
-            </div>
-          ) : (
-            <div className="cul-dloc">
-              <div className="cul-dloc__city"><b>{r.state || '—'}</b>, {r.country || 'India'}</div>
-              <div className="cul-dloc__row">{r.gst ? <span className="cul-dloc__pin">GST {r.gst}</span> : <span className="cul-nomap">No GST state code</span>}</div>
-            </div>
-          )}
-        </td>
-        <td>
-          {!r.contact && !r.phone && !r.email ? <span className="cul-nomap">—</span> : (
-            <div className="cul-contact">
-              <b>
-                <Clip text={r.contact || '—'} className="cul-contact__n" />
-                {extra > 0 && (
-                  <Tooltip label={`View all ${extra + 1} contacts`}>
-                    <button type="button" className="cul-contact-more" onClick={() => setListPop({ row: r, kind: 'contact' })}>+{extra}</button>
-                  </Tooltip>
-                )}
-              </b>
-              {r.phone && (r.wa
-                ? <Tooltip label="WhatsApp enabled"><span className="cul-wa">{WA_GLYPH}{r.phone}</span></Tooltip>
-                : <span>{sv(P.phone, 11)}{r.phone}</span>)}
-              {r.email && <span>{sv(P.mail, 11)}<a href={`mailto:${r.email}`} title={r.email}>{r.email}</a></span>}
-            </div>
-          )}
-        </td>
-        <td><span className={`cul-status ${r.compliant === 'Compliant' ? 'is-low' : 'is-high'}`}><i />{r.compliant}</span></td>
-        <td>
-          <Tooltip label={n ? `${n} customer${n === 1 ? '' : 's'} linked — click to view: ${r.linked.map(m => m.name ?? m.code).join(', ')}` : 'No customers linked'}>
-            <button type="button" className={`cul-cnt${n ? '' : ' is-zero'}`} onClick={() => setMappedTarget(r.c)}>{n}</button>
-          </Tooltip>
-        </td>
-        <td>
-          <div className="cul-acts">
-            {canEdit && (
-              <Tooltip label="Edit Consignee">
-                <button type="button" className="cul-act cul-act--edit" aria-label="Edit Consignee" onClick={() => { setEditing(r.c); setAddOpen(true); }}>{sv(P.edit, 14)}</button>
-              </Tooltip>
-            )}
-            <Tooltip label="Link Customer">
-              <button type="button" className="cul-act" aria-label="Link Customer" onClick={() => setMappedTarget(r.c)}>{sv(P.link, 14)}</button>
-            </Tooltip>
-            <Tooltip label="Open Evidence Vault">
-              <button type="button" className="cul-vaultbtn" onClick={() => openVault(r.c)}>{sv(P.shield, 13)}Evidence Vault</button>
-            </Tooltip>
-          </div>
-        </td>
-      </tr>
-    );
-  };
+        </MkStack>
+      ) : (
+        <MkStack>
+          <MkPill tone="grey" icon={sv(P.user, 11)} title="Consignee created with its own details">Independent</MkPill>
+          <MkTwoLine title="New Consignee Profile" />
+          <MkLine>Own details &amp; documents</MkLine>
+        </MkStack>
+      )),
+    },
+    {
+      key: 'seg', label: 'Consignee Segment', width: 125,
+      render: r => {
+        const seg = r.segs[0];
+        if (!seg) return <MkDash />;
+        return (
+          <MkStack>
+            <MkTag title={seg.name}>{seg.name}</MkTag>
+            {seg.code && <MkId>{seg.code}</MkId>}
+            {seg.reg && <MkBadge tone={seg.reg === 'hi' ? 'crimson' : 'green'} dot>{seg.reg === 'hi' ? 'High' : 'Low'} Regulatory</MkBadge>}
+            {r.segs.length > 1 && <MkBadge title={`View all ${r.segs.length} segments`} onClick={() => setListPop({ row: r, kind: 'seg' })}>+{r.segs.length - 1} more</MkBadge>}
+          </MkStack>
+        );
+      },
+    },
+    {
+      key: 'flag', label: 'Classification & Flags', width: 140,
+      render: r => {
+        const fk = r.flag ? flagKind(r.flag) : null;
+        return fk ? <MkPill tone={FLAG_TONE[fk]} icon={sv(FLAG_ICON[fk], 11)} title={r.flag}>{r.flag}</MkPill> : <MkDash />;
+      },
+    },
+    {
+      key: 'loc', label: 'Location', width: 210, align: 'left',
+      render: r => (r.intl ? (
+        <MkPlace icon={sv(P.globe, 15)} title={r.country || '—'} maxChars={15} extra={r.iso ? <MkBadge title="Country code">{r.iso}</MkBadge> : undefined}>
+          <MkLine icon={sv(P.pin, 11)}>{r.state ? <MkClip text={r.state} max={14} /> : '—'}<MkLineSep /><em>ZIP</em>{r.zip ? <MkClip text={r.zip} max={10} /> : '—'}</MkLine>
+        </MkPlace>
+      ) : (
+        <MkLoc place={r.state || '—'} region={r.country || 'India'} sub={r.gst ? `GST ${r.gst}` : undefined} none="No GST state code" maxChars={15} />
+      )),
+    },
+    {
+      key: 'contact', label: 'Contact Person', width: 160, align: 'left',
+      render: r => {
+        if (!r.contact && !r.phone && !r.email) return <MkDash />;
+        const extra = Math.max(0, r.contacts.length - 1);
+        return (
+          <MkPerson title={r.contact || '—'} maxChars={20} extra={extra > 0 ? <MkBadge tone="teal" title={`View all ${extra + 1} contacts`} onClick={() => setListPop({ row: r, kind: 'contact' })}>+{extra}</MkBadge> : undefined}>
+            {r.phone && (r.wa
+              ? <MkLine whatsapp icon={WA_GLYPH} title="WhatsApp enabled">{r.phone}</MkLine>
+              : <MkLine icon={sv(P.phone, 11)}>{r.phone}</MkLine>)}
+            {r.email && <MkLine icon={sv(P.mail, 11)}><a href={`mailto:${r.email}`}><MkClip text={r.email} max={20} /></a></MkLine>}
+          </MkPerson>
+        );
+      },
+    },
+    { key: 'comp', label: 'Compliant Status', width: 120, render: r => <MkPill tone={r.compliant === 'Compliant' ? 'green' : 'red'} dot>{r.compliant}</MkPill> },
+    {
+      key: 'linked', label: 'Linked Customers', width: 105,
+      render: r => (
+        <MkCount value={r.linked.length} onClick={() => setMappedTarget(r.c)}
+          label={r.linked.length ? `${r.linked.length} customer${r.linked.length === 1 ? '' : 's'} linked — click to view` : 'No customers linked'} />
+      ),
+    },
+    {
+      key: 'act', label: 'Action', width: 234,
+      render: r => (
+        <MkActions>
+          {canEdit && <MkAction icon={sv(P.edit, 14)} label="Edit Consignee" onClick={() => { setEditing(r.c); setAddOpen(true); }} />}
+          <MkAction soft icon={sv(P.link, 14)} label="Link Customer" onClick={() => setMappedTarget(r.c)} />
+          <MkAction showLabel icon={sv(P.shield, 13)} label="Evidence Vault" onClick={() => openVault(r.c)} />
+        </MkActions>
+      ),
+    },
+  ];
 
   return (
-    <div className="smcg-root cul-page">
+    <MasterPage>
+      <MasterHeader
+        icon={sv(P.truck, 17)}
+        title="Consignee Management"
+        subtitle="Create and manage consignees with delivery addresses, customer linkage, compliance verification, and shipping readiness for dispatch."
+        actions={canAdd ? <MasterHeaderButton onClick={openAdd}>{sv(P.plus, 13, 2.8)}Add Consignee</MasterHeaderButton> : undefined}
+        brief={{
+          label: 'Consignee Management',
+          subtitle: 'Manage consignee master records, link them to customers, verify delivery addresses and compliance, and set shipping preferences to ensure dispatch and delivery readiness.',
+          icon: sv(P.truck, 13, 2.4),
+          steps: STEPS.map(x => ({ icon: sv(x.ico, 11, 2.4), title: x.name, desc: x.desc })),
+        }}
+      />
 
-      <div className="sup-fig">
-        <div className="cstrip cstrip--teal">
-          <span className="cstrip__accent" />
-          <span className="cstrip__glow" />
-          <span className="cstrip__sheen" />
-          <div className="cstrip__left">
-            <div className="cstrip__avatar-wrap">
-              <div className="cstrip__avatar" style={{ color: '#fff' }}>{sv(P.truck, 17)}</div>
-              <span className="cstrip__online-dot" />
-            </div>
-            <div className="min-w-0">
-              <div className="cstrip__title">Consignee Management</div>
-              <div className="cstrip__sub">Create and manage consignees with delivery addresses, customer linkage, compliance verification, and shipping readiness for dispatch.</div>
-            </div>
-          </div>
-          {canAdd && (
-            <div className="cstrip__right">
-              <button type="button" className="cstrip__action-btn" onClick={() => { setEditing(null); setAddOpen(true); }}>
-                <span className="cstrip__action-btn-sheen" />
-                {sv(P.plus, 13, 2.8)}
-                Add Consignee
-              </button>
-            </div>
+      <MasterPanel>
+        <MasterToolbar
+          tabs={(
+            <MasterTabs<Scope>
+              ariaLabel="Consignee scope"
+              value={scope}
+              onChange={switchScope}
+              tabs={[
+                { key: 'international', label: 'International Consignee', icon: sv(P.globe, 15), count: inScope.international.length },
+                { key: 'domestic', label: 'Domestic Consignee', icon: sv(P.home, 15), count: inScope.domestic.length },
+              ]}
+            />
           )}
-        </div>
-        <div className={`bref-box bref-box--teal smcg-bref ${wdhOpen ? '' : 'is-collapsed'}`}>
-          <div className="bref-box__header" onClick={() => setWdhOpen(o => !o)} role="button">
-            <div className="bref-box__header-ico">{sv(P.truck, 13, 2.4)}</div>
-            <div className="bref-box__header-mid">
-              <div className="bref-box__header-row">
-                <div className="bref-box__header-label">Consignee Management</div>
-                <div className="bref-box__header-sep" />
-                <div className="bref-box__header-title">What We Are Doing Here</div>
-              </div>
-              <div className="bref-box__header-sub">Manage consignee master records, link them to customers, verify delivery addresses and compliance, and set shipping preferences to ensure dispatch and delivery readiness.</div>
-            </div>
-            <div className="bref-box__header-right">
-              <div className="bref-box__toggle">{sv(P.chev, 10, 2.8)}</div>
-            </div>
-          </div>
-          <div className="bref-box__body">
-            {STEPS.map((s, i) => (
-              <div className="bref-item" key={s.name}>
-                <div className="bref-item__top">
-                  <div className="bref-item__ico">{sv(s.ico, 11, 2.4)}</div>
-                  <span className="bref-item__num">Step {String(i + 1).padStart(2, '0')}</span>
-                </div>
-                <div className="bref-item__title">{s.name}</div>
-                <div className="bref-item__desc">{s.desc}</div>
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
+        >
+          <MasterFilterButton count={nFilt} onClick={() => setDrawerOpen(true)} title="Filter consignees" />
+          <MasterSearch
+            name="consignee-list-search"
+            value={q}
+            onChange={setQ}
+            placeholder="Search by consignee code, name, linked customer, category, segment, state, country, contact, phone or email..."
+            result={`${list.length} result${list.length === 1 ? '' : 's'}`}
+          />
+        </MasterToolbar>
 
-      <div className="cul-card">
-        <PartyToolbar
-          scope={scope} onScope={switchScope}
-          labels={['International Consignee', 'Domestic Consignee']}
-          counts={{ international: inScope.international.length, domestic: inScope.domestic.length }}
-          nFilt={nFilt} onFilters={() => setDrawerOpen(true)} filterTip="Filter consignees"
-          q={q} setQ={setQ} matches={list.length}
-          placeholder="Search by consignee code, name, linked customer, category, segment, state, country, contact, phone or email..."
-        />
+        {loading && rows.length === 0 ? (
+          <ShimmerTable rows={pageSize} cols={11} />
+        ) : swapping ? (
+          <ShimmerTable rows={Math.max(1, Math.min(pageSize, list.length))} cols={11} />
+        ) : pageRows.length === 0 ? (
+          <MasterListEmpty icon={sv(scope === 'international' ? P.globe : P.home, 30)}
+            title={needle || nFilt ? 'No consignees match' : `No ${scope} consignees set up yet`}>
+            {needle || nFilt
+              ? <>Try another name, code, linked customer, segment, contact or place, or clear the search and filters.</>
+              : <>{scope === 'international' ? 'Consignees based outside India' : 'Consignees based in India'} will appear here once they are onboarded.{canAdd && <> Use <MasterListEmptyAction onClick={openAdd}>Add Consignee</MasterListEmptyAction> to create the first one.</>}</>}
+          </MasterListEmpty>
+        ) : (
+          <MasterTable columns={columns} rows={pageRows} rowKey={(r, i) => r.code + i} empty="No consignees match your search." />
+        )}
 
-        <div className="cul-tblwrap">
-          {loading && rows.length === 0 ? (
-            <ShimmerTable rows={SIZE} cols={11} />
-          ) : (
-            <table className="cul-tbl cnm-tbl">
-              <colgroup>{WIDTHS.map((w, i) => <col key={i} style={{ width: w }} />)}</colgroup>
-              <thead><tr>{COLS.map(c => <th key={c}>{c}</th>)}</tr></thead>
-              <tbody>
-                {pageRows.length
-                  ? pageRows.map(renderRow)
-                  : (
-                    <tr><td colSpan={11} className="cul-empty">
-                      {nFilt ? 'No consignees match the selected filters.'
-                        : needle ? 'No consignees match your search.'
-                          : `No ${scope} consignees yet — use Add Consignee to create one.`}
-                    </td></tr>
-                  )}
-              </tbody>
-            </table>
-          )}
-        </div>
+        <MasterPager total={list.length} page={cur} pageSize={pageSize} onPage={setPage} onPageSize={n => { setPageSize(n); setPage(1); }} loading={loading && rows.length === 0} />
+      </MasterPanel>
 
-        <PartyPager total={list.length} page={cur} size={SIZE} noun="consignee" onPage={setPage} />
-      </div>
+      <MasterFilterDrawer
+        open={drawerOpen}
+        onClose={() => setDrawerOpen(false)}
+        title="Filter Consignees"
+        scopeLabel={scope === 'international' ? 'International Consignees' : 'Domestic Consignees'}
+        total={base.length}
+        applied={filt}
+        resultCount={list.length}
+        onApply={draft => setFilt({ ...EMPTY_FILT(), ...draft } as Filt)}
+        countFor={countFor}
+        quick={quickFilters}
+        groups={filterGroups}
+      />
 
-      {createPortal(
-        <PartyFilterDrawer
-          open={drawerOpen} onClose={() => setDrawerOpen(false)} noun="consignees" title="Filter Consignees"
-          secs={SECS} groups={groups} presets={PRESETS}
-          base={base} allRows={rows} filt={filt} setFilt={setFilt} empty={EMPTY_FILT} shown={list.length}
-        />,
-        document.body,
-      )}
-
-      {/* "+N more" segments / "+N" contacts — read-only list (prototype cuListModal). */}
-      {listPop && createPortal(
-        <PartyListModal
+      {/* "+N more" segments / "+N" contacts — the kit popup, same as the Customer list. */}
+      {listPop && (
+        <PartyInfoPopup
           kind={listPop.kind} who="Consignee" code={listPop.row.code} name={listPop.row.name} domestic={!listPop.row.intl}
-          segs={listPop.row.segs} contacts={listPop.row.contacts} onClose={closeListPop}
-        />,
-        document.body,
+          segs={listPop.row.segs} contacts={listPop.row.contacts} onClose={() => setListPop(null)}
+        />
       )}
 
       {addOpen && (
@@ -518,7 +487,7 @@ export default function SalesConsignee() {
         </Suspense>
       )}
 
-      {/* Mapped Customers — same pop-up as the Customer list's Map Consignee. */}
+      {/* Linked Customers — same pop-up as the Customer list's Map Consignee. */}
       {!!mappedTarget && (
         <Suspense fallback={null}>
           <ConsigneeCustomersModal
@@ -529,7 +498,7 @@ export default function SalesConsignee() {
           />
         </Suspense>
       )}
-    </div>
+    </MasterPage>
   );
 }
 

@@ -5,6 +5,8 @@ import { createPortal } from 'react-dom';
 import { useToast } from '../../../contexts/ToastContext';
 import { LFM_CSS } from '../opportunity-pipeline/LeadFilterModal';
 import SearchClear from '../../../components/ui/SearchClear';
+import { isDomesticParty, type FilterableParty } from './partyOrigin';
+export { isDomesticParty, type FilterableParty };
 
 /* ─────────────────────────────────────────────────────────────────────────
  * Party filter modal — shared by Customers and Consignees.
@@ -129,20 +131,7 @@ const YES_NO_OPTS: Opt[] = [
   { value: 'No',  label: 'No' },
 ];
 
-/** One row, narrowed to just what this modal filters on. */
-export type FilterableParty = {
-  country?: string | null;
-  segment?: string | null;
-  whatsapp?: string | null;
-  same_as_customer?: boolean;
-  /** Supplier Type name (supplier list only) — Material / Goods, Services,
-   *  FFD / Transporter. Absent on customer / consignee rows. */
-  type?: string | null;
-};
-
-/** India == domestic — the same rule the forms and the backend's Gst use. */
-export const isDomesticParty = (c: FilterableParty): boolean =>
-  (c.country ?? '').trim() === 'India';
+/* FilterableParty and isDomesticParty live in partyOrigin.ts (list pages import them without this popup). */
 
 /**
  * Apply the filters to a list of rows. Exported so each page and this modal can

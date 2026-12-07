@@ -582,7 +582,7 @@ export default function CustomerEvidenceVaultModal({ open, customer, onClose, da
 
   return createPortal(
     <ActionLockProvider>
-    <div className="cev-overlay sev-overlay" role="dialog" aria-modal="true" onMouseDown={(e) => { if (e.target === e.currentTarget && !uploading) onClose(); }}>
+    <div className="cev-overlay sev-overlay" role="dialog" aria-modal="true">
       <style>{CLM_CSS}</style>
       <div className="cev-card sev" onMouseDown={(e) => e.stopPropagation()}>
         <div className="cev-header">
@@ -1235,7 +1235,7 @@ export function VaultUploadPopup({ doc, category, busy, onClose, onSubmit, overl
   const heading = category === 'dd' ? 'Due Diligence' : category === 'kyc' ? 'Owner KYC' : 'Trade License';
 
   return createPortal(
-    <div className={`cev-reup-ov${overlayClass ? ` ${overlayClass}` : ''}`} onMouseDown={e => { if (e.target === e.currentTarget && !busy) onClose(); }}>
+    <div className={`cev-reup-ov${overlayClass ? ` ${overlayClass}` : ''}`}>
       <div className="cev-reup-card" role="dialog" aria-modal="true">
         <div className="cev-reup-hd">
           <div className="cev-reup-hd-l">

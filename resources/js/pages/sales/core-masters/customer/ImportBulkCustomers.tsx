@@ -1,5 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
-import { createPortal } from 'react-dom';
+import { useMemo, useRef, useState } from 'react';
 import { useToast } from '../../../../contexts/ToastContext';
 import Tooltip from '../../../../components/ui/Tooltip';
 import { colL, saveBlob } from '../../../p2p/p2p-master-management/product-management/importTemplate';
@@ -7,10 +6,11 @@ import {
   SAMPLE, SECN, buildCols, buildLists, buildTemplate, readCustomerSheet, scopeName, templateFileName, validateRows,
   type CCol, type CSection, type CheckedRow, type CustomerScope,
 } from './customerImportTemplate';
-import '../../../p2p/p2p-master-management/product-management/import-bulk.css';
+import ImportBulkPopup, { ImportIssues, importFileProblem, plural } from '../../../p2p/p2p-master-management/product-management/ImportBulkPopup';
 import './ImportBulkCustomers.css';
 
-/* Import Bulk Customers (prototype "cbi") — same popup design as Import Bulk Products.
+/* Import Bulk Customers (prototype "cbi") — the shared Import Bulk popup (ImportBulkPopup, the same as
+   Products and Suppliers); only the scope choice, the template preview and the review cells are its own.
    Domestic / International switch → Step 1: template preview (Customers / Instructions) + Download
    Template (built in the browser) → Step 2: upload, every row checked in the browser with the Add
    Customer rules, review table + error report → Import. There is no import API yet: see saveImport(). */
@@ -19,14 +19,8 @@ const Svg = ({ d, size = 14, w = 2.2 }: { d: string; size?: number; w?: number }
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={w}
     strokeLinecap="round" strokeLinejoin="round" dangerouslySetInnerHTML={{ __html: d }} />
 );
-const UP = '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>';
-const DL = '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>';
-const X = '<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>';
-const XLS = '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="19"/><line x1="16" y1="13" x2="8" y2="19"/>';
 const INFO = '<circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/>';
-const ALERT = '<circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>';
 const CHECK = '<polyline points="20 6 9 17 4 12"/>';
-const STAR = '<line x1="12" y1="3" x2="12" y2="21"/><line x1="4.2" y1="7.5" x2="19.8" y2="16.5"/><line x1="19.8" y1="7.5" x2="4.2" y2="16.5"/>';
 const GRID = '<rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="9" x2="9" y2="21"/>';
 const DOC = '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/>';
 const HOME = '<path d="M3 9l9-6 9 6v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/><polyline points="9 22 9 12 15 12 15 22"/>';
@@ -43,9 +37,6 @@ const SCOPES: Array<[CustomerScope, string, string, string]> = [
   ['international', 'International Customer', GLOBE, 'TIN · Country · ZIP · SWIFT'],
 ];
 
-const MAX_BYTES = 5 * 1024 * 1024;
-const SHOWN_ISSUES = 3;
-const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 /** Left-aligned (free text) columns; the rest are centred (prototype LEFT). */
 const LEFT = new Set(['name', 'legal', 'addr', 'baddr', 'web', 'email', 'cname', 'desig', 'bank', 'branch', 'city', 'state']);
 
@@ -221,20 +212,9 @@ function ImportBulkCustomersPopup({ onClose, existingNames, segments, initialSco
   const [fileErr, setFileErr] = useState('');
   const [phase, setPhase] = useState<'idle' | 'checking' | 'checked' | 'importing'>('idle');
   const [rows, setRows] = useState<CheckedRow[] | null>(null);
-  const [over, setOver] = useState(false);
-  const fileRef = useRef<HTMLInputElement>(null);
   const reqRef = useRef(0);
 
   const locked = downloading || reporting || phase === 'importing';
-
-  useEffect(() => {
-    const { documentElement: html, body } = document;
-    const prev = [html.style.overflow, body.style.overflow];
-    html.style.overflow = 'hidden'; body.style.overflow = 'hidden';
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !locked) onClose(); };
-    window.addEventListener('keydown', onKey);
-    return () => { html.style.overflow = prev[0]; body.style.overflow = prev[1]; window.removeEventListener('keydown', onKey); };
-  }, [onClose, locked]);
 
   const clear = () => { reqRef.current++; setFile(null); setFileErr(''); setRows(null); setPhase('idle'); };
 
@@ -277,16 +257,13 @@ function ImportBulkCustomersPopup({ onClose, existingNames, segments, initialSco
     }
   };
 
-  const pick = (list: FileList | null) => {
-    const f = list?.[0];
-    if (!f) return;
+  const pick = (f: File) => {
     reqRef.current++;
     setFile(f); setRows(null);
-    if (!/\.(xlsx|csv)$/i.test(f.name)) { setFileErr(/\.xls$/i.test(f.name) ? 'Old .xls files are not supported — open it in Excel and Save As .xlsx.' : 'Only Excel (.xlsx) or CSV files are supported.'); setPhase('idle'); return; }
-    if (f.size > MAX_BYTES) { setFileErr('File is larger than 5 MB.'); setPhase('idle'); return; }
+    const problem = importFileProblem(f);
+    if (problem) { setFileErr(problem); setPhase('idle'); return; }
     void check(f);
   };
-  const onDrop = (e: DragEvent<HTMLDivElement>) => { e.preventDefault(); setOver(false); pick(e.dataTransfer.files); };
 
   const valid = rows?.filter(r => !r.issues.length).length ?? 0;
   const invalid = (rows?.length ?? 0) - valid;
@@ -301,7 +278,7 @@ function ImportBulkCustomersPopup({ onClose, existingNames, segments, initialSco
       const q = (v: unknown) => { const s = String(v ?? ''); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
       const lines = [['Row', ...cols.map(c => c.h), 'Errors'].map(q).join(',')];
       rows.filter(r => r.issues.length).forEach(r => lines.push([r.line, ...cols.map(c => r.v[c.k]), r.issues.join('; ')].map(q).join(',')));
-      saveBlob(new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv' }), 'Customer_Import_Errors.csv');
+      saveBlob(new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv' }), 'Customer_Import_Errors.csv');
     } catch {
       toast.error('Error report not downloaded', 'Please try again.');
     } finally {
@@ -343,144 +320,76 @@ function ImportBulkCustomersPopup({ onClose, existingNames, segments, initialSco
   const reviewWidth = 64 + cols.reduce((t, c) => t + colPx(c), 0) + 320;
   const S = scopeName(scope);
 
-  return createPortal(
-    <div className="ibp-ov ibc-ov">
-      <div className="ibp-modal" role="dialog" aria-modal="true" aria-labelledby="ibc-title">
-        <div className="ibp-hd">
-          <div className="ibp-hd__ico"><Svg d={UP} size={22} /></div>
-          <div className="ibp-hd__mid">
-            <div className="ibp-hd__t" id="ibc-title">Import Bulk Customers</div>
-            <div className="ibp-hd__s">Onboard many Domestic or International customers at once — KYC documents, more addresses and consignee mapping are completed after import from Edit Customer.</div>
-          </div>
-          <button type="button" className="ibp-hd__x" onClick={onClose} disabled={locked} aria-label="Close"><Svg d={X} size={15} /></button>
-        </div>
-
-        <div className="ibp-bd">
-          {/* Domestic / International — each has its own template */}
-          <div className="ibc-scope" role="radiogroup" aria-label="Customer type">
-            {SCOPES.map(([k, lbl, ico, sub]) => (
-              <button key={k} type="button" role="radio" aria-checked={scope === k} className={`ibc-sc${scope === k ? ' is-on' : ''}`} onClick={() => switchScope(k)} disabled={locked && scope !== k}>
-                <span className="ibc-sc__ic"><Svg d={ico} size={16} /></span>
-                <span className="ibc-sc__t"><b>{lbl}</b><small>{sub}</small></span>
-                {scope === k && <span className="ibc-sc__ck"><Svg d={CHECK} size={12} /></span>}
-              </button>
-            ))}
-          </div>
-
-          {/* Step 1 — download the template */}
-          <div className="ibp-card">
-            <div className="ibp-sec">
-              <span className="ibp-sec__ico"><Svg d={XLS} /></span>
-              <div className="ibp-sec__t">
-                <b>Step 1 · Download {S} Template</b>
-                <small>Download the template, fill one customer per row following the columns below, then upload it in Step 2</small>
-              </div>
-              <span className={`ibp-st ${downloaded ? 'ibp-st--ok' : 'ibp-st--cur'}`}><i />{downloaded ? 'Downloaded' : 'Start here'}</span>
-              <button type="button" className="ibp-tpl" onClick={download} disabled={locked} aria-busy={downloading}>
-                <Svg d={DL} />{downloading ? 'Downloading…' : 'Download Template'}
-              </button>
-            </div>
-            <TemplatePreview key={scope} scope={scope} cols={cols} lists={lists} />
-          </div>
-
-          {/* Step 2 — upload & review */}
-          <div className="ibp-card">
-            <div className="ibp-sec">
-              <span className="ibp-sec__ico"><Svg d={UP} /></span>
-              <div className="ibp-sec__t">
-                <b>Step 2 · Upload &amp; Review</b>
-                <small>Upload the filled template · every row is checked with the same rules as the Add Customer form and rows with errors are skipped</small>
-              </div>
-              <span className={`ibp-st${status.cls}`}><i />{status.txt}</span>
-            </div>
-            <input ref={fileRef} type="file" accept=".xlsx,.csv" hidden onChange={e => { pick(e.target.files); e.target.value = ''; }} />
-            {file ? (
-              <div className={`ibp-drop has-file${fileErr || (rows && !valid) ? ' is-bad' : rows ? ' is-ok' : ''}`} aria-busy={busy || undefined}>
-                <span className="ibp-fic">{busy ? <span className="ibp-spin" /> : <Svg d={XLS} size={20} />}</span>
-                <div className="ibp-fx">
-                  <b>{file.name}</b>
-                  <small title={fileErr || undefined}>{(file.size / 1024).toFixed(1)} KB{fileLine ? ` · ${fileLine}` : ''}</small>
-                </div>
-                {rows && !fileErr && (
-                  <div className="ibp-res">
-                    <span className="ibp-res__ico"><Svg d={invalid ? ALERT : CHECK} size={16} w={2.4} /></span>
-                    <span className="ibp-res__t">
-                      <b>{invalid ? `${plural(invalid, 'row')} ${invalid === 1 ? 'has' : 'have'} errors and will be skipped` : `All ${plural(valid, 'row')} are valid and ready to import`}</b>
-                      {invalid > 0 && <small>fix them in the file and upload again, or import the valid rows now.</small>}
-                    </span>
-                    {invalid > 0 && (
-                      <button type="button" className="ibp-errdl" onClick={errorReport} disabled={locked} aria-busy={reporting}>
-                        {reporting ? <span className="ibp-spin ibp-spin--sm" /> : <Svg d={DL} size={13} />}{reporting ? 'Preparing report…' : 'Download Error Report'}
-                      </button>
-                    )}
-                  </div>
-                )}
-                <button type="button" className="ibp-rm" title="Remove file" aria-label="Remove file" onClick={clear} disabled={locked}><Svg d={X} /></button>
-              </div>
-            ) : (
-              <div className={`ibp-drop${over ? ' is-over' : ''}`} role="button" tabIndex={0}
-                onClick={() => fileRef.current?.click()}
-                onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileRef.current?.click(); } }}
-                onDragOver={e => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={onDrop}>
-                <span className="ibp-dic"><Svg d={UP} size={22} /></span>
-                <div className="ibp-dt">Drag &amp; drop the filled {S} template here or <u>browse</u></div>
-                <div className="ibp-ds">Excel (.xlsx) or CSV · up to 5 MB · up to 500 customers</div>
-              </div>
-            )}
-
-            {rows && rows.length > 0 && (
-              <div className="ibp-tw ibp-tw--wide">
-                <table className="ibp-rtbl ibp-rtbl--wide" style={{ width: reviewWidth }}>
-                  <colgroup>
-                    <col style={{ width: 64 }} />
-                    {cols.map(c => <col key={c.k} style={{ width: colPx(c) }} />)}
-                    <col style={{ width: 320 }} />
-                  </colgroup>
-                  <thead>
-                    <tr>
-                      <th className="c">Sr. No</th>
-                      {cols.map(c => <th key={c.k} className={LEFT.has(c.k) ? undefined : 'c'}>{c.h}{c.req && <i className="ibp-star">*</i>}</th>)}
-                      <th>Status</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {rows.map((r, idx) => (
-                      <tr key={r.line} className={r.issues.length ? 'is-bad' : undefined}>
-                        <td className="c"><span className="ibp-sr" title={`Excel row ${r.line}`}>{idx + 1}</span></td>
-                        {cols.map(c => <td key={c.k} className={LEFT.has(c.k) ? undefined : 'c'}>{reviewCell(c.k, r.v[c.k])}</td>)}
-                        <td>
-                          {r.issues.length ? (
-                            <div className="ibp-iss">
-                              <span className="ibp-pill ibp-pill--bad"><i />{plural(r.issues.length, 'issue')}</span>
-                              <ul>
-                                {r.issues.slice(0, SHOWN_ISSUES).map((m, i) => <li key={i}>{m}</li>)}
-                                {r.issues.length > SHOWN_ISSUES && (
-                                  <li className="more" title={r.issues.slice(SHOWN_ISSUES).join(' · ')}>+{r.issues.length - SHOWN_ISSUES} more — see error report</li>
-                                )}
-                              </ul>
-                            </div>
-                          ) : <span className="ibp-pill ibp-pill--ok"><i />Valid</span>}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
-        </div>
-
-        <div className="ibp-ft">
-          <span className="ibp-ft__note"><Svg d={INFO} size={13} />Columns marked <b className="ibp-chip" aria-label="star"><Svg d={STAR} size={10} w={2.6} /></b> are required</span>
-          <div className="ibp-ft__b">
-            <button type="button" className="ibp-btn ibp-btn--g" onClick={onClose} disabled={locked}>Cancel</button>
-            <button type="button" className="ibp-btn ibp-btn--p" disabled={!valid || busy || locked || !!fileErr} onClick={importNow} aria-busy={phase === 'importing'}>
-              <Svg d={UP} /><span>{phase === 'importing' ? 'Importing…' : valid ? `Import ${plural(valid, 'Customer')}` : 'Import Customers'}</span>
+  return (
+    <ImportBulkPopup
+      className="ibc-ov"
+      title="Import Bulk Customers"
+      sub="Onboard many Domestic or International customers at once — KYC documents, more addresses and consignee mapping are completed after import from Edit Customer."
+      noun="customer"
+      onClose={onClose}
+      locked={locked}
+      top={(
+        /* Domestic / International — each has its own template */
+        <div className="ibc-scope" role="radiogroup" aria-label="Customer type">
+          {SCOPES.map(([k, lbl, ico, sub]) => (
+            <button key={k} type="button" role="radio" aria-checked={scope === k} className={`ibc-sc${scope === k ? ' is-on' : ''}`} onClick={() => switchScope(k)} disabled={locked && scope !== k}>
+              <span className="ibc-sc__ic"><Svg d={ico} size={16} /></span>
+              <span className="ibc-sc__t"><b>{lbl}</b><small>{sub}</small></span>
+              {scope === k && <span className="ibc-sc__ck"><Svg d={CHECK} size={12} /></span>}
             </button>
-          </div>
+          ))}
         </div>
-      </div>
-    </div>,
-    document.body,
+      )}
+      step1Title={`Step 1 · Download ${S} Template`}
+      step1Sub="Download the template, fill one customer per row following the columns below, then upload it in Step 2"
+      downloaded={downloaded}
+      downloading={downloading}
+      onDownload={download}
+      preview={<TemplatePreview key={scope} scope={scope} cols={cols} lists={lists} />}
+      step2Sub="Upload the filled template · every row is checked with the same rules as the Add Customer form and rows with errors are skipped"
+      dropWhat={`the filled ${S} template`}
+      file={file}
+      fileErr={fileErr}
+      busy={busy}
+      fileLine={fileLine}
+      status={status}
+      checked={!!rows}
+      valid={valid}
+      invalid={invalid}
+      onPick={pick}
+      onClear={clear}
+      onErrorReport={() => { void errorReport(); }}
+      reporting={reporting}
+      table={rows && rows.length > 0 ? (
+        <div className="ibp-tw ibp-tw--wide">
+          <table className="ibp-rtbl ibp-rtbl--wide" style={{ width: reviewWidth }}>
+            <colgroup>
+              <col style={{ width: 64 }} />
+              {cols.map(c => <col key={c.k} style={{ width: colPx(c) }} />)}
+              <col style={{ width: 320 }} />
+            </colgroup>
+            <thead>
+              <tr>
+                <th className="c">Sr. No</th>
+                {cols.map(c => <th key={c.k} className={LEFT.has(c.k) ? undefined : 'c'}>{c.h}{c.req && <i className="ibp-star">*</i>}</th>)}
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r, idx) => (
+                <tr key={r.line} className={r.issues.length ? 'is-bad' : undefined}>
+                  <td className="c"><span className="ibp-sr" title={`Excel row ${r.line}`}>{idx + 1}</span></td>
+                  {cols.map(c => <td key={c.k} className={LEFT.has(c.k) ? undefined : 'c'}>{reviewCell(c.k, r.v[c.k])}</td>)}
+                  <td><ImportIssues issues={r.issues} /></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : undefined}
+      onImport={() => { void importNow(); }}
+      importing={phase === 'importing'}
+      importDisabled={!valid || busy || locked || !!fileErr}
+    />
   );
 }

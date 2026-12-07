@@ -40,9 +40,11 @@ interface Props {
   preselectedCustomerDbId?: number;
   existingMirrorCount?: number;
   initialStage?: Stage;
+  /** The origin is already known (Map Consignee: the customer's origin) — the form skips its chooser. */
+  initialOrigin?: 'domestic' | 'international';
 }
 
-export default function AddConsigneeModal({ open, consignee, onClose, onSaved, preselectedCustomerId, preselectedCustomerDbId, existingMirrorCount, initialStage }: Props) {
+export default function AddConsigneeModal({ open, consignee, onClose, onSaved, preselectedCustomerId, preselectedCustomerDbId, existingMirrorCount, initialStage, initialOrigin }: Props) {
   return (
     <AddCustomerModal
       party="consignee"
@@ -58,6 +60,7 @@ export default function AddConsigneeModal({ open, consignee, onClose, onSaved, p
       preselectedCustomerDbId={preselectedCustomerDbId}
       existingMirrorCount={existingMirrorCount}
       initialStage={initialStage}
+      initialOrigin={initialOrigin}
     />
   );
 }

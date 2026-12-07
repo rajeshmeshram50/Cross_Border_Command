@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { SegmentItemBadge, type SegmentItem } from '../../../../components/ui/SegmentBadge';
 import { createPortal } from 'react-dom';
 import CustomerEvidenceVaultModal, { ShipmentDocPanel, ShipmentDocSendForSignature, ShipmentStatusPill, SevStat, sumRatios, RATIO_COL, type VaultShipmentDoc, type ShipmentSendParty } from '../customer/CustomerEvidenceVaultModal';
@@ -281,7 +281,6 @@ export default function ConsigneeEvidenceVaultModal({ open, consignee, onClose, 
   const [segPop, setSegPop] = useState<{ title: string; items: { label: string; code?: string | null; seg?: SegmentItem }[]; x: number; y: number } | null>(null);
   // "Document Overview" popup — set to a group key to open the all-docs list.
   const [overview, setOverview] = useState<GroupKey | null>(null);
-  const [overviewPage, setOverviewPage] = useState(1);
   // Active shipment tab inside the Case-to-Case Document Overview popup.
   const [ovShip, setOvShip] = useState<number | null>(null);
   // Row currently downloading in the Document Overview — drives a per-row spinner.
@@ -295,7 +294,6 @@ export default function ConsigneeEvidenceVaultModal({ open, consignee, onClose, 
   };
   const [exporting, setExporting] = useState(false);
   const kpiStripRef = useRef<HTMLDivElement | null>(null);
-  const [kpiPaused, setKpiPaused] = useState(false);
   /* Live API payload — populated by the fetch effect below. Falls back
    * to EMPTY_VAULT if the fetch fails or the consignee has no db_id
    * (unsaved record) — never to demo rows. */
@@ -491,7 +489,7 @@ export default function ConsigneeEvidenceVaultModal({ open, consignee, onClose, 
    * rendered twice, scrollLeft wraps invisibly at the halfway mark.
    * Pauses on hover/touch. */
   useEffect(() => {
-    if (!open || kpiPaused) return;
+    if (!open) return;
     const strip = kpiStripRef.current;
     if (!strip) return;
     let raf = 0;
@@ -505,7 +503,7 @@ export default function ConsigneeEvidenceVaultModal({ open, consignee, onClose, 
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [open, kpiPaused, tab]);
+  }, [open, tab]);
 
   const vault: VaultData | null = useMemo(() => {
     if (!consignee) return null;
@@ -654,10 +652,6 @@ export default function ConsigneeEvidenceVaultModal({ open, consignee, onClose, 
   // A document counts as "uploaded" once it has an attachment; everything
   // else is "pending". These two are the only header badges we surface.
   const isUploaded = (d: VaultDoc) => !!(d.attachment_url || (d.attachment && d.attachment !== '—'));
-  const counts = {
-    Uploaded: docsForTab.filter(isUploaded).length,
-    Pending:  docsForTab.filter(d => !isUploaded(d)).length,
-  };
   /* Section-banner tally, by real document STATUS rather than just whether a
    * file is attached. An uploaded-but-expired licence is still a problem, and
    * "Uploaded 9" hid that — it counted the attachment and said nothing about
@@ -779,7 +773,7 @@ export default function ConsigneeEvidenceVaultModal({ open, consignee, onClose, 
         className="cnev-mirror-overlay"
         role="dialog"
         aria-modal="true"
-        onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}
+       
       >
         {/* CLM_CSS carries .clm-badge / .clm-pop — what AuthorityBadges and its
             +N popover are drawn with. */}
@@ -822,7 +816,7 @@ export default function ConsigneeEvidenceVaultModal({ open, consignee, onClose, 
 
   return createPortal(
     <ActionLockProvider>
-    <div className="cev-overlay sev-overlay" role="dialog" aria-modal="true" onMouseDown={(e) => { if (e.target === e.currentTarget && !uploading) onClose(); }}>
+    <div className="cev-overlay sev-overlay" role="dialog" aria-modal="true">
       {/* CLM_CSS carries .clm-badge / .clm-pop — what AuthorityBadges and its
           +N popover in the Issuing Authority column are drawn with. */}
       <style>{CLM_CSS}</style>
@@ -969,7 +963,7 @@ export default function ConsigneeEvidenceVaultModal({ open, consignee, onClose, 
                 <button
                   type="button"
                   className="cev-group-overview"
-                  onClick={() => { setOverview(g.key); setOverviewPage(1); setOvShip(null); setOvPicked([]); }}
+                  onClick={() => { setOverview(g.key); setOvShip(null); setOvPicked([]); }}
                   title="View all documents in one list"
                 >
                   <svg width={12} height={12} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.3} strokeLinecap="round" strokeLinejoin="round" aria-hidden><line x1="8" y1="6" x2="21" y2="6" /><line x1="8" y1="12" x2="21" y2="12" /><line x1="8" y1="18" x2="21" y2="18" /><line x1="3" y1="6" x2="3.01" y2="6" /><line x1="3" y1="12" x2="3.01" y2="12" /><line x1="3" y1="18" x2="3.01" y2="18" /></svg> {g.overview}
@@ -1295,7 +1289,7 @@ export default function ConsigneeEvidenceVaultModal({ open, consignee, onClose, 
         // No pagination — the full list scrolls inside the fixed-height body
         // after ~5 rows (see .cev-ov-body max-height + sticky header).
         return (
-          <div className="cev-ov-overlay sev-ov cnev-ov" role="dialog" aria-modal="true" onMouseDown={(e) => { if (e.target === e.currentTarget) { setOverview(null); setOvPicked([]); } }}>
+          <div className="cev-ov-overlay sev-ov cnev-ov" role="dialog" aria-modal="true">
             <div className="cev-ov-card">
               <div className="cev-ov-head">
                 <span className="cev-ov-head-icon"><i className="ri-list-check-2" aria-hidden /></span>
@@ -1304,7 +1298,7 @@ export default function ConsigneeEvidenceVaultModal({ open, consignee, onClose, 
                   <div className="cev-ov-sub">{sub}</div>
                 </div>
                 {activeShip && (
-                  <button type="button" className="sev-ov-back" onClick={() => { setOvShip(null); setOverviewPage(1); setOvPicked([]); }}>
+                  <button type="button" className="sev-ov-back" onClick={() => { setOvShip(null); setOvPicked([]); }}>
                     <i className="ri-arrow-left-s-line" aria-hidden /> Back to shipments
                   </button>
                 )}
@@ -1322,7 +1316,7 @@ export default function ConsigneeEvidenceVaultModal({ open, consignee, onClose, 
                     <ul className="sev-ov-picks">
                       {shipsWithDocs.map((r) => (
                         <li key={r.id}>
-                          <button type="button" className="sev-ov-pick" onClick={() => { setOvShip(r.id); setOverviewPage(1); setOvPicked([]); }}>
+                          <button type="button" className="sev-ov-pick" onClick={() => { setOvShip(r.id); setOvPicked([]); }}>
                             <span className="sev-ov-pick-code">{shipLabel(r)}</span>
                             <span className="sev-ov-pick-text">
                               <span className="sev-ov-pick-title">{r.customer}</span>

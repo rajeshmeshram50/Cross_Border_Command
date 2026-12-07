@@ -67,83 +67,6 @@
   min-width: 0;
   flex: 1;
 }
-.smcg-cstrip__accent {
-  position: absolute; left: 0; top: 0; bottom: 0;
-  width: 4px;
-  background: linear-gradient(180deg, #5eead4, #10b981, #047857);
-  border-radius: 16px 0 0 16px;
-}
-.smcg-cstrip__glow {
-  position: absolute; inset: 0; pointer-events: none;
-  background-image:
-    radial-gradient(ellipse at 10% 50%, rgba(153,246,228,.45) 0%, transparent 50%),
-    radial-gradient(ellipse at 90% 50%, rgba(94,234,212,.25) 0%, transparent 55%);
-}
-.smcg-cstrip__sheen {
-  position: absolute; top: 0; left: 0; right: 0; height: 50%;
-  pointer-events: none;
-  background: linear-gradient(180deg, rgba(255,255,255,.5), transparent);
-  border-radius: 16px 16px 0 0;
-}
-.smcg-cstrip-icon {
-  position: relative;
-  width: 46px; height: 46px; border-radius: 12px;
-  background: linear-gradient(135deg, #0d9488, #065f46);
-  display: inline-flex; align-items: center; justify-content: center;
-  color: #fff;
-  font-size: 22px;
-  flex-shrink: 0;
-  box-shadow: 0 4px 14px rgba(5,150,105,0.40), 0 0 0 3px rgba(255,255,255,0.50);
-}
-.smcg-cstrip-icon::after {
-
-  content: '';
-  position: absolute;
-  bottom: -2px; right: -2px;
-  width: 10px; height: 10px;
-  border-radius: 50%;
-  background: #22c55e;
-  border: 2px solid #ecfdf5;
-  box-shadow: 0 2px 4px rgba(34,197,94,0.40);
-}
-.smcg-cstrip-title {
-  font-size: 18px;
-  font-weight: 800;
-  color: #064e3b;
-  letter-spacing: -.3px;
-  line-height: 1.2;
-}
-.smcg-cstrip-sub {
-  font-size: 12px;
-  color: #134e3a;
-  font-weight: 400;
-  margin-top: 4px;
-  line-height: 1.5;
-  opacity: 0.85;
-}
-.smcg-cstrip-add {
-  position: relative; z-index: 1;
-  display: inline-flex; align-items: center; gap: 8px;
-  padding: 0 22px; height: 44px;
-  border: 0;
-  border-radius: 12px;
-  font-family: inherit;
-  font-size: 14px; font-weight: 700;
-  color: #fff;
-  background: #0d9488;
-  cursor: pointer;
-  white-space: nowrap;
-  flex-shrink: 0;
-  box-shadow: 0 6px 18px rgba(13,148,136,0.40), 0 1px 0 rgba(255,255,255,0.20) inset;
-  transition: transform .18s, box-shadow .18s, background .18s;
-}
-.smcg-cstrip-add:hover {
-  transform: translateY(-2px);
-  background: #0b7d72;
-  box-shadow: 0 10px 28px rgba(13,148,136,0.50), 0 1px 0 rgba(255,255,255,0.20) inset;
-}
-.smcg-cstrip-add:active { transform: translateY(0); }
-.smcg-cstrip-add i { font-size: 16px; }
 
 [data-bs-theme="dark"] .smcg-cstrip {
 
@@ -157,408 +80,20 @@
 [data-bs-theme="dark"] .smcg-cstrip::before { background-image: none; }
 [data-bs-theme="dark"] .smcg-cstrip::after  { background: none; }
 
-[data-bs-theme="dark"] .smcg-cstrip .smcg-cstrip__glow,
-[data-bs-theme="dark"] .smcg-cstrip .smcg-cstrip__sheen { display: none !important; }
-[data-bs-theme="dark"] .smcg-cstrip-title { color: #f0fdfa; }
-[data-bs-theme="dark"] .smcg-cstrip-sub   { color: #ccfbf1; opacity: 0.92; }
-[data-bs-theme="dark"] .smcg-cstrip-icon  {
-  background: linear-gradient(135deg, #10b981, #34d399);
-  box-shadow: 0 4px 14px rgba(16,185,129,0.50), 0 0 0 3px rgba(94,234,212,0.18);
-}
-[data-bs-theme="dark"] .smcg-cstrip-icon::after { border-color: #0d2f25; }
-[data-bs-theme="dark"] .smcg-cstrip-add {
-  background: #0d9488;
-  color: #fff;
-  box-shadow: 0 6px 18px rgba(13,148,136,0.50), 0 1px 0 rgba(255,255,255,0.18) inset;
-}
-[data-bs-theme="dark"] .smcg-cstrip-add:hover {
-  background: #0f766e;
-  box-shadow: 0 10px 28px rgba(13,148,136,0.60), 0 1px 0 rgba(255,255,255,0.18) inset;
-}
-
-.smcg-wdh-card {
-  position: relative;
-  background: linear-gradient(120deg, #f0fdf9 0%, #ecfdf5 40%, #d1fae5 100%);
-  border: 1.5px solid #6ee7b7;
-  border-radius: 16px;
-  overflow: hidden;
-  box-shadow: 0 4px 16px rgba(13,148,136,0.12), 0 1px 0 rgba(255,255,255,0.8) inset;
-}
-
-.smcg-wdh-card::before {
-  content: "";
-  position: absolute; left: 0; top: 0; bottom: 0;
-  width: 4px;
-  background: linear-gradient(180deg, #5eead4, #10b981, #047857);
-  border-radius: 16px 0 0 16px;
-  z-index: 2;
-}
-.smcg-wdh-toggle-row {
-  width: 100%;
-  display: flex; align-items: center; justify-content: space-between;
-  gap: 12px;
-  padding: 10px 14px 4px;
-  background: transparent;
-  border: 0;
-  cursor: pointer;
-  transition: background .2s ease;
-  text-align: left;
-  position: relative;
-  z-index: 1;
-}
-.smcg-wdh-toggle-row:hover { background: rgba(255,255,255,0.15); }
-.smcg-wdh-card.is-open .smcg-wdh-toggle-row {
-  background: linear-gradient(135deg, rgba(255,255,255,0.20), rgba(255,255,255,0.05));
-}
-
 /* Collapsed height matches the Supplier list's .bref-box__header (~48px):
    this strip is closed almost all the time, so its height is pure overhead
    above the table. */
-.smcg-wdh-card:not(.is-open) .smcg-wdh-toggle-row { padding: 7px 14px; min-height: 48px; }
-.smcg-wdh-card:not(.is-open) .smcg-wdh-bulb { width: 32px; height: 32px; border-radius: 9px; font-size: 15px; }
-.smcg-wdh-heading { display: flex; align-items: center; gap: 12px; }
-.smcg-wdh-bulb {
-  width: 40px; height: 40px; border-radius: 12px;
-  display: inline-flex; align-items: center; justify-content: center;
-  background: linear-gradient(135deg, #0d9488, #065f46);
-  box-shadow: 0 4px 10px rgba(16,185,129,0.25);
-  color: #fff; font-size: 18px; flex-shrink: 0;
-}
-.smcg-wdh-title {
-  font-size: 15px; font-weight: 800;
-  color: #064e3b;
-  line-height: 1.2;
-}
-.smcg-wdh-sub {
-  color: #047857;
-  font-size: 12px;
-  opacity: 0.85;
-}
-.smcg-wdh-chev {
-  width: 32px; height: 32px; border-radius: 50%;
-  display: inline-flex; align-items: center; justify-content: center;
-  background: rgba(255,255,255,0.55);
-  border: 1px solid rgba(5,150,105,0.20);
-  color: #047857;
-  font-size: 18px; flex-shrink: 0;
-  transition: transform .25s ease, background .15s ease;
-}
-.smcg-wdh-chev:hover { background: rgba(255,255,255,0.85); }
-.smcg-wdh-chev.is-open { transform: rotate(180deg); }
-.smcg-wdh-body-wrap {
-  overflow: hidden;
-  transition: max-height .35s ease;
-}
-.smcg-wdh-body {
-  display: flex; align-items: stretch;
-  gap: 8px;
-  padding: 0 18px 14px;
-  flex-wrap: wrap;
-}
-
-.smcg-step {
-  flex: 1 1 0;
-  min-width: 200px;
-  background: #ffffff;
-  border: 1px solid rgba(13,148,136,0.18);
-  border-left: 4px solid #0d9488;
-  border-radius: 12px;
-  padding: 9px 16px;
-  display: flex; flex-direction: column; gap: 4px;
-  box-shadow: 0 2px 8px rgba(16,185,129,0.06);
-  cursor: default;
-  transition: transform .2s ease, box-shadow .2s ease, border-color .2s ease;
-}
-.smcg-step:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 8px 22px rgba(16,185,129,0.20), 0 2px 6px rgba(16,185,129,0.12);
-}
-
-.smcg-step[data-n="0"] {
-  border-color: rgba(16,185,129,0.20);
-  border-left-color: #0d9488;
-}
-.smcg-step[data-n="0"]:hover { box-shadow: 0 8px 22px rgba(16,185,129,0.22), 0 2px 6px rgba(16,185,129,0.14); }
-.smcg-step[data-n="0"] .smcg-step-num  { background: linear-gradient(135deg, #14b8a6, #0d9488); box-shadow: 0 3px 8px rgba(13,148,136,0.35); }
-.smcg-step[data-n="0"] .smcg-step-name { color: #0f766e; }
-.smcg-step[data-n="0"] .smcg-step-tag-dot { background: #14b8a6; }
-.smcg-step[data-n="0"] .smcg-step-tag { color: #0f766e; }
-
-.smcg-step[data-n="1"] {
-  border-color: rgba(16,185,129,0.20);
-  border-left-color: #0d9488;
-}
-.smcg-step[data-n="1"]:hover { box-shadow: 0 8px 22px rgba(16,185,129,0.22), 0 2px 6px rgba(16,185,129,0.14); }
-.smcg-step[data-n="1"] .smcg-step-num  { background: linear-gradient(135deg, #14b8a6, #0d9488); box-shadow: 0 3px 8px rgba(13,148,136,0.35); }
-.smcg-step[data-n="1"] .smcg-step-name { color: #0f766e; }
-.smcg-step[data-n="1"] .smcg-step-tag-dot { background: #14b8a6; }
-.smcg-step[data-n="1"] .smcg-step-tag { color: #0f766e; }
-
-.smcg-step[data-n="2"] {
-  border-color: rgba(16,185,129,0.20);
-  border-left-color: #0d9488;
-}
-.smcg-step[data-n="2"]:hover { box-shadow: 0 8px 22px rgba(16,185,129,0.22), 0 2px 6px rgba(16,185,129,0.14); }
-.smcg-step[data-n="2"] .smcg-step-num  { background: linear-gradient(135deg, #14b8a6, #0d9488); box-shadow: 0 3px 8px rgba(13,148,136,0.35); }
-.smcg-step[data-n="2"] .smcg-step-name { color: #0f766e; }
-.smcg-step[data-n="2"] .smcg-step-tag-dot { background: #14b8a6; }
-.smcg-step[data-n="2"] .smcg-step-tag { color: #0f766e; }
-
-.smcg-step[data-n="3"] {
-  border-color: rgba(16,185,129,0.20);
-  border-left-color: #0d9488;
-}
-.smcg-step[data-n="3"]:hover { box-shadow: 0 8px 22px rgba(16,185,129,0.22), 0 2px 6px rgba(16,185,129,0.14); }
-.smcg-step[data-n="3"] .smcg-step-num  { background: linear-gradient(135deg, #14b8a6, #0d9488); box-shadow: 0 3px 8px rgba(13,148,136,0.35); }
-.smcg-step[data-n="3"] .smcg-step-name { color: #0f766e; }
-.smcg-step[data-n="3"] .smcg-step-tag-dot { background: #14b8a6; }
-.smcg-step[data-n="3"] .smcg-step-tag { color: #0f766e; }
-.smcg-step-head { display: flex; align-items: center; gap: 8px; }
-.smcg-step-num {
-  width: 26px; height: 26px; border-radius: 8px;
-
-  background: linear-gradient(135deg, #14b8a6, #0d9488);
-  display: inline-flex; align-items: center; justify-content: center;
-  color: #fff; font-size: 12px; font-weight: 700;
-  flex-shrink: 0;
-  box-shadow: 0 3px 8px rgba(13,148,136,0.35);
-}
-.smcg-step-name {
-  font-size: 14px; font-weight: 700;
-  color: #0f766e;
-  line-height: 1.2;
-}
-.smcg-step-desc {
-  font-size: 12px; color: var(--vz-secondary-color);
-  line-height: 1.45;
-  margin: 0;
-}
-.smcg-step-tag {
-  display: inline-flex; align-items: center; gap: 5px;
-  font-size: 10.5px; font-weight: 700;
-  color: #0f766e;
-  margin-top: 4px;
-}
-.smcg-step-tag-dot { width: 5px; height: 5px; border-radius: 50%; background: #14b8a6; }
-.smcg-step-arrow {
-  display: flex; align-items: center; justify-content: center;
-  flex-shrink: 0;
-
-  align-self: center;
-
-  width: 28px; height: 28px;
-  border-radius: 50%;
-  background: #ffffff;
-  border: 1px solid rgba(13,148,136,0.22);
-  color: #0d9488;
-  font-size: 16px;
-  box-shadow: 0 1px 4px rgba(13,148,136,0.12);
-}
-
-.smcg-toolbar {
-  display: flex; align-items: center; gap: 12px;
-  padding: 10px 16px;
-  background: linear-gradient(110deg, #ecfdf5 0%, #d1fae5 50%, #a7f3d0 100%);
-  border-bottom: 2px solid #6ee7b7;
-  flex-wrap: wrap;
-  position: relative;
-  z-index: 1;
-  margin-bottom: 0;
-}
-.smcg-toolbar .smcg-search {
-  position: relative;
-  flex: 1; min-width: 240px;
-  background: rgba(255,255,255,0.85);
-  border: 1px solid rgba(16,185,129,0.22);
-  border-radius: 10px;
-  padding: 0 14px 0 38px;
-  height: 42px;
-  display: flex; align-items: center;
-  box-shadow: 0 1px 3px rgba(16,185,129,0.06);
-  transition: border-color .15s, box-shadow .15s;
-}
-.smcg-toolbar .smcg-search:focus-within {
-  border-color: #10b981;
-  box-shadow: 0 0 0 3px rgba(16,185,129,0.15);
-}
-.smcg-toolbar .smcg-search-icon {
-  position: absolute; left: 14px;
-  color: #059669;
-  font-size: 16px;
-}
-.smcg-toolbar .smcg-search input {
-  flex: 1; border: 0; outline: 0; background: transparent;
-  font-family: inherit;
-  font-size: 13px;
-  color: var(--vz-body-color);
-  font-weight: 500;
-}
-.smcg-toolbar .smcg-search input::placeholder { color: var(--vz-secondary-color); }
-
-.smcg-add-btn {
-  display: inline-flex; align-items: center; gap: 8px;
-  padding: 0 22px; height: 42px;
-  border: 0; border-radius: 999px;
-  background: linear-gradient(135deg, #0d9488, #065f46);
-  color: #fff;
-  font-family: inherit;
-  font-size: 13px; font-weight: 600;
-  cursor: pointer;
-  white-space: nowrap;
-  box-shadow: 0 4px 12px rgba(16,185,129,0.30);
-  transition: transform .15s, box-shadow .15s, background .18s;
-}
-.smcg-add-btn:hover {
-  transform: translateY(-1px);
-  box-shadow: 0 6px 16px rgba(16,185,129,0.40);
-}
-.smcg-add-btn:active { transform: translateY(0); }
-.smcg-add-btn i { font-size: 16px; }
 
 /* Filter button — replaced the old "Same as Customer" MasterSelect, which is
    now the filter modal's Same as Customer facet. Keeps the dark-green gradient
    that dropdown had, so the toolbar looks unchanged at rest. */
-.smcg-filter-btn {
-  display: inline-flex; align-items: center; gap: 7px;
-  flex-shrink: 0;
-  height: 42px; padding: 0 16px;
-  border-radius: 11px;
-  font-family: inherit;
-  font-size: 12.5px; font-weight: 700;
-  white-space: nowrap;
-  cursor: pointer;
-  background: linear-gradient(120deg, #f0fdf9 0%, #ecfdf5 40%, #d1fae5 100%);
-  border: 1.5px solid rgba(16,185,129,.30);
-  color: #047857;
-  transition: background .16s, color .16s, box-shadow .16s, border-color .16s;
-}
-.smcg-filter-btn:hover {
-  background: linear-gradient(110deg, #ecfdf5 0%, #d1fae5 50%, #a7f3d0 100%);
-  border-color: rgba(16,185,129,.45);
-  color: #065f46;
-}
 /* Active state matches the Add Consignee button's dark-green gradient — a
    filtered table must be obvious at a glance, or it reads as missing data. */
-.smcg-filter-btn.on {
-  border-color: transparent;
-  background: linear-gradient(135deg, #0d9488, #065f46);
-  color: #fff;
-  box-shadow: 0 4px 12px rgba(16,185,129,.30);
-}
-.smcg-filter-btn i { font-size: 14px; }
-.smcg-filter-badge {
-  display: inline-flex; align-items: center; justify-content: center;
-  min-width: 18px; height: 18px; padding: 0 5px;
-  border-radius: 999px;
-  background: rgba(255,255,255,.28);
-  border: 1px solid rgba(255,255,255,.45);
-  color: #fff;
-  font-size: 10.5px; font-weight: 800; line-height: 1;
-}
 /* Inline "clear filters" action in the empty state — a link, not button
    chrome, so it doesn't compete with the toolbar. */
-.smcg-empty-link {
-  background: none; border: 0; padding: 0;
-  font: inherit; font-weight: 700;
-  color: #047857; cursor: pointer; text-decoration: underline;
-  pointer-events: auto;
-}
-.smcg-empty-link:hover { color: #065f46; }
-
-.smcg-table-card {
-  position: relative;
-  background: var(--vz-card-bg, #fff);
-  border: 1px solid var(--vz-border-color);
-  /* Rounded, single-frame card — the whole table (toolbar + grid + footer)
-     sits inside one clean outline like the Supplier list (QA #35). */
-  border-radius: 16px;
-  overflow: hidden;
-  display: flex; flex-direction: column;
-  flex: 1; min-height: 0;
-  box-shadow: 0 2px 0 rgba(255,255,255,0.85) inset, 0 8px 28px rgba(13,148,136,0.10), 0 2px 8px rgba(0,0,0,0.05);
-}
-
-.smcg-table-wrap {
-
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  flex: 1; min-height: 0;
-  /* No padding — the table sits flush against the card frame so there is a
-     single outline, not a card-within-a-card (QA #35). */
-  padding: 0;
-
-  position: relative;
-  scrollbar-width: thin;
-  scrollbar-color: #d1d5db transparent;
-}
-.smcg-table-wrap::-webkit-scrollbar,
-.smcg-table-wrap .table-responsive::-webkit-scrollbar { width: 8px; height: 8px; }
-.smcg-table-wrap::-webkit-scrollbar-track,
-.smcg-table-wrap .table-responsive::-webkit-scrollbar-track { background: transparent; }
-.smcg-table-wrap::-webkit-scrollbar-thumb,
-.smcg-table-wrap .table-responsive::-webkit-scrollbar-thumb {
-  background: #d1d5db;
-  border-radius: 10px;
-  border: 2px solid transparent;
-  background-clip: padding-box;
-}
-.smcg-table-wrap::-webkit-scrollbar-thumb:hover,
-.smcg-table-wrap .table-responsive::-webkit-scrollbar-thumb:hover { background: #9ca3af; background-clip: padding-box; }
-.smcg-table-wrap .table-responsive {
-  scrollbar-width: thin; scrollbar-color: #d1d5db transparent;
-  /* Owns both scrolls; explicit overflow-x so the Actions column can't be
-     clipped by the parent's overflow:hidden on a narrow screen. See the
-     Customer list for the full note (`.table-card` bleed removed too). */
-  /* min-width:0 is the real fix — as a flex item this box otherwise sizes to
-     the table's 940px min-width and gets clipped by the parent's
-     overflow:hidden, so the scrollbar never appears. See the Customer list. */
-  overflow-x: auto; overflow-y: auto; min-width: 0; max-width: 100%;
-}
-[data-bs-theme="dark"] .smcg-table-wrap,
-[data-bs-theme="dark"] .smcg-table-wrap .table-responsive,
-[data-layout-mode="dark"] .smcg-table-wrap,
-[data-layout-mode="dark"] .smcg-table-wrap .table-responsive {
-  scrollbar-color: rgba(255,255,255,0.18) transparent;
-}
-[data-bs-theme="dark"] .smcg-table-wrap::-webkit-scrollbar-thumb,
-[data-bs-theme="dark"] .smcg-table-wrap .table-responsive::-webkit-scrollbar-thumb,
-[data-layout-mode="dark"] .smcg-table-wrap::-webkit-scrollbar-thumb,
-[data-layout-mode="dark"] .smcg-table-wrap .table-responsive::-webkit-scrollbar-thumb {
-  background: rgba(255,255,255,0.18);
-}
-
-.smcg-table-wrap .table-responsive {
-  background: var(--vz-card-bg, #fff) !important;
-  /* No inner border/radius — the outer card provides the single frame. */
-  border: none !important;
-  border-radius: 0 !important;
-  /* Velzon's .table-card applies a negative margin (-$card-spacer) that used
-     to be absorbed by the wrap's padding. With the flush layout (QA #35) that
-     padding is gone, so the negative top margin dragged the header up under
-     the toolbar and the sides bled past the card edge. Reset it. */
-  margin: 0 !important;
-
-  flex: 1; min-height: 0;
-  overflow-x: auto;
-  overflow-y: auto;
-  -webkit-overflow-scrolling: touch;
-}
-.smcg-table-wrap .table { --bs-table-bg: transparent; margin-bottom: 0 !important; }
 
 /* Header colours, type and hairlines come from the shared Employee table header
    (.dt-root.hr-dt .dt-table thead th, emerald accent); only geometry is set here. */
-.smcg-table-wrap .table thead.table-light th {
-  --bs-table-bg: transparent !important;
-  --bs-table-accent-bg: transparent !important;
-
-  position: sticky; top: 0; z-index: 3;
-  padding: 9px 9px !important;
-  line-height: 1.3 !important;
-  white-space: nowrap;
-  vertical-align: middle !important;
-}
-.smcg-table-wrap .table thead th i { font-size: 12px; }
 
 /* Fixed widths for Sr No (64px), Risk Level (96px) and Same as Customer (150px)
    used to live here, pinned by position. Inserting the Consignee Type column at
@@ -571,8 +106,6 @@
 
 /* No background transition on rows — it animated the background on every theme
    flip, contributing to the white flicker when switching Dark/Light. Instant. */
-.smcg-table-wrap .table tbody tr { background: transparent; }
-.smcg-table-wrap .table tbody tr:hover { background: #f0fdf4 !important; }
 
 /* Responsive compression — copied from the Supplier list (supplier-management
  * .sup-fig media queries). Rather than letting a 13-column table push into a
@@ -592,27 +125,6 @@
  *   13 Actions 7
  * They MUST keep summing to 100.
  */
-.smcg-table-wrap .table {
-  table-layout: fixed;
-  width: 100%;
-  /* Below this the shares get too narrow — badges ("Domestic"/"Critical") and
-     the 3-icon Actions column start clipping. So the wrapper scrolls
-     HORIZONTALLY instead of crushing/cutting content (scroll > cut). */
-  min-width: 1440px;
-}
-.smcg-table-wrap .table thead th:nth-child(1),  .smcg-table-wrap .table tbody td:nth-child(1)  { width: 4%; }
-.smcg-table-wrap .table thead th:nth-child(2),  .smcg-table-wrap .table tbody td:nth-child(2)  { width: 7%; }
-.smcg-table-wrap .table thead th:nth-child(3),  .smcg-table-wrap .table tbody td:nth-child(3)  { width: 7%; }
-.smcg-table-wrap .table thead th:nth-child(4),  .smcg-table-wrap .table tbody td:nth-child(4)  { width: 10%; }
-.smcg-table-wrap .table thead th:nth-child(5),  .smcg-table-wrap .table tbody td:nth-child(5)  { width: 9%; }
-.smcg-table-wrap .table thead th:nth-child(6),  .smcg-table-wrap .table tbody td:nth-child(6)  { width: 8%; }
-.smcg-table-wrap .table thead th:nth-child(7),  .smcg-table-wrap .table tbody td:nth-child(7)  { width: 7%; }
-.smcg-table-wrap .table thead th:nth-child(8),  .smcg-table-wrap .table tbody td:nth-child(8)  { width: 8%; }
-.smcg-table-wrap .table thead th:nth-child(9),  .smcg-table-wrap .table tbody td:nth-child(9)  { width: 9%; }
-.smcg-table-wrap .table thead th:nth-child(10), .smcg-table-wrap .table tbody td:nth-child(10) { width: 10%; }
-.smcg-table-wrap .table thead th:nth-child(11), .smcg-table-wrap .table tbody td:nth-child(11) { width: 8%; }
-.smcg-table-wrap .table thead th:nth-child(12), .smcg-table-wrap .table tbody td:nth-child(12) { width: 4%; }
-.smcg-table-wrap .table thead th:nth-child(13), .smcg-table-wrap .table tbody td:nth-child(13) { width: 9%; }
 
 /* Fixed layout can't grow a column to fit its content, so anything too long is
    cut here rather than pushing the table wider. */
@@ -620,450 +132,31 @@
    labels down to "CUST CATEG" / "CONTACT PERSO" / "VHATSAP", which is worse than
    a two-line header — you couldn't tell what the column was. Body cells still
    ellipsis (values can be arbitrarily long; headers are fixed and short). */
-.smcg-table-wrap .table thead th {
-  white-space: normal;
-  overflow: visible;
-  vertical-align: middle;
-  line-height: 1.15;
-}
-.smcg-table-wrap .table tbody td {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.smcg-table-wrap .table tbody td {
-  --bs-table-bg: transparent !important;
-  background: transparent !important;
-  /* Supplier's .sl-table tbody td — 7px 9px. */
-  padding: 7px 9px !important;
-  font-size: 11.5px;
-  font-weight: 500;
-  color: var(--vz-body-color);
-  vertical-align: middle;
-  line-height: 1.45;
-  border-bottom: 1px solid rgba(16,185,129,0.08) !important;
-  white-space: nowrap;
-}
-.smcg-table-wrap .table tbody tr:last-child td { border-bottom: none !important; }
 
 /* Worklist footer: TableContainerReactTable renders `.tc-wl-pag`, whose base
    rule uses `margin: 10px -16px -16px` to bleed into a 16px-padded wrap. The
    flush layout (QA #35) removed that padding, so reset the side/bottom bleed
    to keep the footer inside the rounded card. */
-.smcg-table-wrap .tc-wl-pag {
-  margin: 0 !important;
-}
-
-.smcg-table-wrap > .row {
-  margin: 0 !important;
-  --bs-gutter-x: 0; --bs-gutter-y: 0;
-  /* Table is now flush to the card, so the footer carries its own inset
-     plus a top divider that separates it from the grid (QA #35). */
-  padding: 12px 16px;
-  border-top: 1px solid var(--vz-border-color);
-  display: flex; align-items: center; justify-content: space-between;
-  flex-wrap: wrap; gap: 8px;
-
-  flex-shrink: 0;
-  background: transparent;
-}
-.smcg-table-wrap > .row > [class^="col-"] { padding: 0; width: auto; flex: 0 0 auto; }
-.smcg-table-wrap > .row .text-muted {
-  display: inline-block !important;
-  background: #ecfdf5; border: 1.5px solid #a7f3d0;
-  color: #047857 !important; font-weight: 600; font-size: 12px;
-  padding: 5px 14px; border-radius: 20px; line-height: 1.4;
-}
-[data-bs-theme="dark"] .smcg-table-wrap > .row {
-
-  background: transparent !important;
-  border: none !important;
-}
-[data-bs-theme="dark"] .smcg-table-wrap > .row .text-muted {
-  background: rgba(16,185,129,0.10); border-color: rgba(110,231,183,0.30); color: #6ee7b7 !important;
-}
-
-.smcg-table-wrap .page-of-total {
-  background: #ecfdf5 !important; border: 1px solid #a7f3d0 !important;
-  color: #047857 !important; font-weight: 700;
-}
-[data-bs-theme="dark"] .smcg-table-wrap .page-of-total {
-  background: rgba(16,185,129,0.12) !important; border-color: rgba(110,231,183,0.35) !important; color: #6ee7b7 !important;
-}
-
-.smcg-table-wrap .pagination { align-items: center; gap: 4px; }
-.smcg-table-wrap .pagination .page-item { display: inline-flex; }
-.smcg-table-wrap .pagination .page-link {
-  border-radius: 8px !important;
-  margin: 0;
-  padding: 0;
-  height: 36px;
-  min-width: 36px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: #047857;
-  border: 1px solid #d1fae5;
-  font-weight: 600;
-  line-height: 1;
-}
-.smcg-table-wrap .pagination .page-item.active .page-link {
-  background: linear-gradient(135deg, #0d9488, #065f46);
-  border-color: #10b981;
-  color: #fff;
-  box-shadow: 0 2px 6px rgba(16,185,129,.25);
-}
-.smcg-table-wrap .pagination .page-item.disabled .page-link { color: #6ee7b7; background: #f0fdf4; }
-
-[data-bs-theme="dark"] .smcg-table-wrap .pagination .page-link {
-  background: var(--vz-secondary-bg);
-  color: #6ee7b7;
-  border-color: var(--vz-border-color);
-}
-
-.smcg-table-wrap .pagination .page-item.active .page-link,
-.smcg-table-wrap .pagination .page-link.active {
-  background: linear-gradient(135deg, #0d9488, #065f46) !important;
-  border-color: #10b981 !important;
-  color: #fff !important;
-  box-shadow: 0 2px 6px rgba(16,185,129,.25);
-}
-[data-bs-theme="dark"] .smcg-table-wrap .pagination .page-item.active .page-link,
-[data-bs-theme="dark"] .smcg-table-wrap .pagination .page-link.active {
-  background: linear-gradient(135deg, #059669, #064e3b) !important;
-  border-color: #10b981 !important;
-  color: #fff !important;
-  box-shadow: 0 2px 8px rgba(16,185,129,.35);
-}
-
-.smcg-table-wrap .pagination .page-item:first-child .page-link,
-.smcg-table-wrap .pagination .page-item:last-child .page-link {
-  background: #ecfdf5;
-  border-color: #a7f3d0;
-  color: #047857;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 36px;
-}
-.smcg-table-wrap .pagination .page-item:first-child .page-link i,
-.smcg-table-wrap .pagination .page-item:last-child .page-link i {
-  font-size: 16px;
-  line-height: 1;
-}
-.smcg-table-wrap .pagination .page-item:first-child:not(.disabled) .page-link:hover,
-.smcg-table-wrap .pagination .page-item:last-child:not(.disabled) .page-link:hover {
-  background: #d1fae5;
-  border-color: #6ee7b7;
-  color: #065f46;
-}
-.smcg-table-wrap .pagination .page-item.disabled:first-child .page-link,
-.smcg-table-wrap .pagination .page-item.disabled:last-child .page-link {
-  background: #fafafa;
-  border-color: #ececec;
-  color: #cbd5e1;
-}
-
-[data-bs-theme="dark"] .smcg-table-wrap .pagination .page-item:first-child .page-link,
-[data-bs-theme="dark"] .smcg-table-wrap .pagination .page-item:last-child .page-link {
-  background: rgba(16,185,129,0.14);
-  border-color: rgba(110,231,183,0.35);
-  color: #6ee7b7;
-}
-[data-bs-theme="dark"] .smcg-table-wrap .pagination .page-item:first-child:not(.disabled) .page-link:hover,
-[data-bs-theme="dark"] .smcg-table-wrap .pagination .page-item:last-child:not(.disabled) .page-link:hover {
-  background: rgba(16,185,129,0.28);
-  border-color: rgba(110,231,183,0.55);
-  color: #ecfdf5;
-}
-[data-bs-theme="dark"] .smcg-table-wrap .pagination .page-item.disabled:first-child .page-link,
-[data-bs-theme="dark"] .smcg-table-wrap .pagination .page-item.disabled:last-child .page-link {
-  background: rgba(255,255,255,0.04);
-  border-color: rgba(255,255,255,0.08);
-  color: rgba(255,255,255,0.28);
-}
 
 /* Footer treatment matched to the Customer list: soft pastel pagination pills
    (no bold gradient / coloured shadow) + a white count chip. Only the HUE
    differs from the customer footer (green here vs the customer's violet) — the
    consignee footer previously used a bold green gradient active pill + green
    count chip, which read as a different footer style rather than just a colour. */
-.smcg-table-wrap .pagination .page-link { background: rgba(255,255,255,0.7); }
-.smcg-table-wrap .pagination .page-item.active .page-link,
-.smcg-table-wrap .pagination .page-link.active {
-  background: #a7f3d0 !important;
-  border-color: #6ee7b7 !important;
-  color: #065f46 !important;
-  box-shadow: none !important;
-}
-.smcg-table-wrap .pagination .page-link.page-of-total {
-  border-radius: 20px !important;
-  padding: 0 16px !important;
-  height: 32px; min-width: 52px;
-  background: #d1fae5 !important;
-  border: 1.5px solid #6ee7b7 !important;
-  color: #065f46 !important;
-  font-weight: 800; font-size: 12px;
-  font-variant-numeric: tabular-nums;
-}
-.smcg-table-wrap > .row .text-muted { background: #ffffff; }
-
-.smcg-table {
-  width: 100%; min-width: 1200px;
-  border-collapse: collapse;
-  font-size: 12px;
-}
-.smcg-table thead tr {
-  background: linear-gradient(110deg, #047857 0%, #059669 40%, #10b981 75%, #34d399 100%);
-  box-shadow: 0 2px 8px rgba(5,150,105,.20);
-}
-.smcg-table thead th {
-  padding: 9px 8px;
-  font-size: 9.5px; font-weight: 800;
-  color: rgba(255,255,255,.95);
-  text-transform: uppercase; letter-spacing: .08em;
-  text-align: left; white-space: nowrap;
-  text-shadow: 0 1px 2px rgba(0,0,0,.2);
-}
-.smcg-table thead th:first-child { padding-left: 14px; }
-.smcg-table thead th.ta-c { text-align: center; }
-.smcg-table tbody td {
-  padding: 9px 8px;
-  font-size: 11.5px; font-weight: 500;
-  border-bottom: 1px solid #d1fae5;
-  vertical-align: middle;
-  white-space: nowrap;
-  color: #064e3b;
-}
-.smcg-table tbody td:first-child { padding-left: 14px; }
-.smcg-table tbody td.ta-c { text-align: center; }
-.smcg-table tbody tr.odd  td { background: linear-gradient(180deg, rgba(209,250,229,.30), rgba(167,243,208,.22)); }
-.smcg-table tbody tr.even td { background: rgba(236,253,245,.50); }
-.smcg-table tbody tr:hover td { background: linear-gradient(90deg, rgba(110,231,183,.25), rgba(52,211,153,.20), rgba(110,231,183,.25)) !important; }
-.smcg-table tbody tr:last-child td { border-bottom: none; }
 
 /* Centred on the table BODY — the strip between the header and the pager —
    not on the whole wrap, which includes the pager and pushed the message
    onto/below it when the card was short. Both heights are published by fit(). */
-.smcg-empty {
-  position: absolute;
-  left: 50%;
-  top: calc(var(--smcg-thead-h, 36px) + (100% - var(--smcg-thead-h, 36px) - var(--smcg-foot-h, 52px)) / 2);
-  width: max-content; max-width: calc(100% - 24px);
-  transform: translate(-50%, -50%);
-  text-align: center;
-  color: #10b981; font-family: inherit; font-size: 13px; font-weight: 500; font-style: normal;
-  pointer-events: none;
-  z-index: 2;
-}
-
-.smcg-shimmer-wrap {
-  background: var(--vz-card-bg, #fff);
-  border: 1px solid var(--vz-border-color, #e9ecef);
-  border-radius: 8px;
-  overflow: hidden;
-}
-.smcg-shimmer-head {
-  display: grid;
-  grid-template-columns: 60px 110px 100px minmax(160px, 1.5fr) 120px 110px 130px 1.5fr 120px 100px 100px 90px;
-  gap: 16px;
-  padding: 14px 16px;
-  background: linear-gradient(180deg, #ecfdf5 0%, #d1fae5 100%);
-  border-bottom: 1px solid rgba(16,185,129,.25);
-}
-.smcg-shimmer-row {
-  display: grid;
-  grid-template-columns: 60px 110px 100px minmax(160px, 1.5fr) 120px 110px 130px 1.5fr 120px 100px 100px 90px;
-  gap: 16px;
-  padding: 14px 16px;
-  border-bottom: 1px solid var(--vz-border-color, #f3f4f6);
-  align-items: center;
-}
-.smcg-shimmer-row:last-child { border-bottom: none; }
-[data-bs-theme="dark"] .smcg-shimmer-wrap { background: var(--vz-card-bg, #1e2837); border-color: rgba(16,185,129,.20); }
-[data-bs-theme="dark"] .smcg-shimmer-head { background: linear-gradient(180deg, rgba(16,185,129,.18) 0%, rgba(16,185,129,.10) 100%); border-bottom-color: rgba(16,185,129,.30); }
-[data-bs-theme="dark"] .smcg-shimmer-row  { border-bottom-color: rgba(255,255,255,.06); }
-
-.smcg-srno { color: #495057; font-weight: 600; font-size: 13px; }
-
-.smcg-id-chip {
-  font-family: 'JetBrains Mono', ui-monospace, monospace;
-  font-size: 11px; font-weight: 600; color: #047857;
-  background: #ecfdf5;
-  padding: 3px 9px; border-radius: 6px;
-  border: 1px solid #a7f3d0;
-  letter-spacing: .02em;
-}
-
-.smcg-cust-chip {
-  font-family: 'JetBrains Mono', ui-monospace, monospace;
-  font-size: 11px; font-weight: 600; color: #6d28d9;
-  background: #f3eeff;
-  padding: 3px 9px; border-radius: 6px;
-  border: 1px solid #e0d9f7;
-  letter-spacing: .02em;
-}
 /* "+N more" mapped-customers badge — follows the same convention as
    .smcg-seg-more (gradient pill, white bold text, shadow) but tinted purple
    to match the customer chips it sits beside. */
-.smcg-cust-more {
-  display: inline-flex; align-items: center; justify-content: center;
-  min-width: 20px; height: 20px; padding: 0 6px; border-radius: 20px;
-  border: 0; cursor: pointer; flex-shrink: 0;
-  font-size: 10px; font-weight: 800; color: #fff; font-family: inherit;
-  background: linear-gradient(135deg, #7c3aed, #6d28d9);
-  box-shadow: 0 2px 8px rgba(124,58,237,.35);
-}
-.smcg-cust-more:hover { filter: brightness(1.06); }
-
-.smcg-company { font-weight: 600; color: #064e3b; }
-
-.smcg-seg {
-  /* Truncate a long segment name inside the pill (QA #43) — same as .smc-seg. */
-  display: inline-block; vertical-align: middle;
-  max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  font-size: 11px; font-weight: 600; color: #047857;
-  background: #ecfdf5;
-  border: 1px solid #a7f3d0; border-radius: 20px;
-  padding: 3px 10px;
-}
 
 /* Pill that carries the Reg badge inside it: flex, so only the NAME truncates. */
-.smcg-seg--withbadge { display: inline-flex; align-items: center; gap: 5px; max-width: 210px; padding-right: 5px; }
-.smcg-seg-name { display: inline-block; max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-
-.smcg-seg-more {
-  display: inline-flex; align-items: center; justify-content: center;
-  min-width: 20px; height: 20px; padding: 0 6px; border-radius: 20px;
-  border: 0; cursor: pointer; flex-shrink: 0;
-  font-size: 10px; font-weight: 800; color: #fff; font-family: inherit;
-  background: linear-gradient(135deg, #14b8a6, #0d9488);
-  box-shadow: 0 2px 8px rgba(13,148,136,.35);
-}
-.smcg-seg-more:hover { filter: brightness(1.06); }
-
-.smcg-seg-pop {
-  background: #fff; border: 1.5px solid #a7f3d0;
-  box-shadow: 0 16px 40px rgba(0,0,0,.18);
-}
-.smcg-seg-pop-title {
-  font-size: 8px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase;
-  color: #0d9488; padding: 4px 8px 7px;
-}
-.smcg-seg-pop-row { display: flex; align-items: center; padding: 6px 8px; border-radius: 8px; }
-.smcg-seg-pop-row.alt { background: #f0fdf9; }
-[data-bs-theme="dark"] .smcg-seg-pop { background: #0f1f1b; border-color: rgba(13,148,136,.4); box-shadow: 0 16px 40px rgba(0,0,0,.5); }
-[data-bs-theme="dark"] .smcg-seg-pop-title { color: #5eead4; }
-[data-bs-theme="dark"] .smcg-seg-pop-row.alt { background: rgba(255,255,255,.04); }
-
-.smcg-sac-pill { display: inline-flex; align-items: center; padding: 3px 11px; border-radius: 999px; font-size: 10.5px; font-weight: 800; }
-.smcg-sac-pill.is-yes { background: rgba(16,185,129,.14); color: #059669; }
-.smcg-sac-pill.is-no  { background: rgba(100,116,139,.12); color: #64748b; }
-[data-bs-theme="dark"] .smcg-sac-pill.is-yes { background: rgba(16,185,129,.18); color: #6ee7b7; }
-[data-bs-theme="dark"] .smcg-sac-pill.is-no  { background: rgba(148,163,184,.14); color: #94a3b8; }
-
-.smcg-risk-pill {
-  display: inline-flex; align-items: center; gap: 6px;
-  padding: 4px 12px 4px 11px;
-  border-radius: 999px;
-  font-size: 10.5px; font-weight: 700;
-  letter-spacing: .02em;
-  border: 1px solid; white-space: nowrap;
-  box-shadow: inset 0 1px 0 rgba(255,255,255,.25), 0 1px 2px rgba(15,23,42,.06);
-  transition: filter .15s ease, transform .15s ease;
-}
-.smcg-risk-pill:hover { filter: brightness(1.05); transform: translateY(-1px); }
 
 /* Consignee Type (Domestic / International) — same pill shape as the Risk pill,
    with the same slate/amber pair the Customer list uses for this column, so the
    two lists read identically. Deliberately NOT green: green is this page's own
    chrome, and a green pill would blend into it instead of reading as a value. */
-.smcg-trade-pill {
-  display: inline-flex; align-items: center;
-  padding: 4px 12px;
-  border-radius: 999px;
-  font-size: 10.5px; font-weight: 700;
-  letter-spacing: .02em;
-  border: 1px solid; white-space: nowrap;
-  box-shadow: inset 0 1px 0 rgba(255,255,255,.25), 0 1px 2px rgba(15,23,42,.06);
-}
-.smcg-trade-pill.is-domestic {
-  background: rgba(100,116,139,0.14); color: #475569; border-color: rgba(100,116,139,0.38);
-}
-.smcg-trade-pill.is-intl {
-  background: rgba(245,158,11,0.16); color: #b45309; border-color: rgba(245,158,11,0.40);
-}
-[data-bs-theme="dark"] .smcg-trade-pill {
-  box-shadow: inset 0 1px 0 rgba(255,255,255,.06), 0 1px 2px rgba(0,0,0,.25);
-}
-[data-bs-theme="dark"] .smcg-trade-pill.is-domestic { color: #cbd5e1; }
-[data-bs-theme="dark"] .smcg-trade-pill.is-intl     { color: #fbbf24; }
-[data-bs-theme="dark"] .smcg-risk-pill {
-  box-shadow: inset 0 1px 0 rgba(255,255,255,.06), 0 1px 2px rgba(0,0,0,.25);
-}
-
-.smcg-risk-dot { display: none; }
-
-.smcg-country { color: #064e3b; font-weight: 600; font-size: 13px; }
-.smcg-country-sub { color: #6b7280; font-weight: 500; font-size: 11.5px; }
-.smcg-contact { color: #495057; font-weight: 500; }
-.smcg-mono    { font-family: 'JetBrains Mono', ui-monospace, monospace; color: #495057; font-size: 12px; }
-.smcg-email   { color: #059669; font-size: 12px; font-weight: 500; }
-
-.smcg-actions { display:flex; align-items:center; justify-content:center; gap:8px; flex-wrap:nowrap; }
-.smcg-act {
-  display:inline-flex; align-items:center; justify-content:center; gap:6px;
-  height:32px;
-  border-radius:9px;
-  cursor:pointer; flex-shrink:0;
-  font-family: inherit; font-size: 12px; font-weight: 700;
-  transition: all .18s cubic-bezier(.22,1,.36,1);
-  border: 1.5px solid;
-}
-
-.smcg-act-edit  { width:32px; padding:0; border-color:#5eead4; background:#ecfdf5; color:#0d9488; }
-.smcg-act-edit i { font-size:15px; }
-
-.smcg-act-vault { width:32px; padding:0; border-color:#5eead4; background:#fff; color:#0d9488; }
-.smcg-act-vault i { font-size:15px; }
-.smcg-act-edit:hover  { background: linear-gradient(135deg, #34d399, #047857); color:#fff; border-color:transparent; box-shadow:0 4px 14px rgba(5,150,105,.4); transform:translateY(-2px); }
-.smcg-act-vault:hover { background: linear-gradient(135deg, #34d399, #047857); color:#fff; border-color:transparent; box-shadow:0 4px 14px rgba(5,150,105,.4); transform:translateY(-2px); }
-
-.smcg-pagination {
-  display:flex; align-items:center; justify-content:space-between;
-  padding: 10px 18px;
-  border-top: 1.5px solid #d1fae5;
-  background: linear-gradient(180deg, #ecfdf5, #f0fdf4);
-  flex-shrink: 0;
-  gap: 12px;
-}
-.smcg-pag-pages {
-  font-size: 11.5px; font-weight: 700; color: #047857;
-  background: #fff; border: 1.5px solid #a7f3d0;
-  padding: 4px 14px; border-radius: 20px; white-space: nowrap;
-}
-.smcg-pag-info {
-  font-size: 11.5px; font-weight: 600; color: #047857;
-  background: #fff; border: 1.5px solid #a7f3d0;
-  padding: 4px 14px; border-radius: 20px; white-space: nowrap;
-  margin-left: auto;
-}
-.smcg-pag-right { display:flex; align-items:center; gap:6px; }
-.smcg-pag-btn {
-  width:32px; height:32px; border-radius:50%;
-  border:1.5px solid #a7f3d0; background:#fff;
-  cursor:pointer; display:flex; align-items:center; justify-content:center;
-  color:#047857; transition: all .15s;
-}
-.smcg-pag-btn:hover:not(:disabled) { background:#10b981; color:#fff; border-color:#10b981; }
-.smcg-pag-btn:disabled { opacity:.4; cursor:not-allowed; }
-
-@media (max-width: 900px) {
-  .smcg-wdh-body { flex-wrap: wrap; }
-  .smcg-step { flex: 1 1 calc(50% - 12px); }
-  .smcg-step-arrow { display: none; }
-}
 
 [data-bs-theme="dark"] .smcg-root {
 
@@ -1073,232 +166,33 @@
   color: var(--vz-body-color);
 }
 
-[data-bs-theme="dark"] .smcg-wdh-card {
-
-  background: linear-gradient(110deg, #0d1a16 0%, #102a22 55%, #12342a 100%);
-  border-color: rgba(52,211,153,0.22);
-  box-shadow:
-    0 2px 0 rgba(255,255,255,0.04) inset,
-    0 4px 16px rgba(0,0,0,0.35);
-}
-[data-bs-theme="dark"] .smcg-wdh-toggle-row { background: transparent; }
-[data-bs-theme="dark"] .smcg-wdh-toggle-row:hover { background: rgba(255,255,255,0.06); }
-[data-bs-theme="dark"] .smcg-wdh-card.is-open .smcg-wdh-toggle-row {
-  background: linear-gradient(135deg, rgba(255,255,255,0.08), rgba(255,255,255,0.02));
-}
-[data-bs-theme="dark"] .smcg-wdh-bulb {
-  background: linear-gradient(135deg, #10b981, #34d399);
-  box-shadow: 0 4px 10px rgba(16,185,129,0.45);
-}
-[data-bs-theme="dark"] .smcg-wdh-title { color: #f0fdfa; font-weight: 800; }
-[data-bs-theme="dark"] .smcg-wdh-sub   { color: #ccfbf1; opacity: 0.92; }
-[data-bs-theme="dark"] .smcg-wdh-chev {
-  background: rgba(255,255,255,0.12);
-  border-color: rgba(94,234,212,0.30);
-  color: #ccfbf1;
-}
-[data-bs-theme="dark"] .smcg-wdh-chev:hover { background: rgba(255,255,255,0.20); }
-
-[data-bs-theme="dark"] .smcg-step {
-  /* Opaque, with no backdrop-filter. These four cards each blurred what sat
-     behind them, and a backdrop-filter is re-composited on every frame the
-     page moves -- four blurred regions re-rendered for the length of a
-     scroll. They sit on a flat panel, so the blur was buying nothing and
-     costing frames. The colour is the same translucent navy already
-     flattened onto the band behind it. (Consignee #32) */
-  background: #0a2019;
-  border-color: rgba(16,185,129,0.30);
-}
-
-[data-bs-theme="dark"] .smcg-step[data-n="0"],
-[data-bs-theme="dark"] .smcg-step[data-n="1"],
-[data-bs-theme="dark"] .smcg-step[data-n="2"],
-[data-bs-theme="dark"] .smcg-step[data-n="3"] { border-color: rgba(16,185,129,0.40); border-left-color: #10b981; }
-[data-bs-theme="dark"] .smcg-step[data-n="0"] .smcg-step-name,
-[data-bs-theme="dark"] .smcg-step[data-n="1"] .smcg-step-name,
-[data-bs-theme="dark"] .smcg-step[data-n="2"] .smcg-step-name,
-[data-bs-theme="dark"] .smcg-step[data-n="3"] .smcg-step-name { color: #6ee7b7; }
-[data-bs-theme="dark"] .smcg-step[data-n="0"] .smcg-step-tag,
-[data-bs-theme="dark"] .smcg-step[data-n="1"] .smcg-step-tag,
-[data-bs-theme="dark"] .smcg-step[data-n="2"] .smcg-step-tag,
-[data-bs-theme="dark"] .smcg-step[data-n="3"] .smcg-step-tag { color: #6ee7b7; }
-[data-bs-theme="dark"] .smcg-step .smcg-step-num     { background: linear-gradient(135deg, #14b8a6, #0d9488); box-shadow: 0 3px 8px rgba(13,148,136,0.40); }
-[data-bs-theme="dark"] .smcg-step .smcg-step-tag-dot { background: #14b8a6; }
-[data-bs-theme="dark"] .smcg-step-desc { color: #cbd5e1; }
-[data-bs-theme="dark"] .smcg-step-arrow {
-  background: rgba(16,185,129,0.12);
-  border-color: rgba(110,231,183,0.30);
-  color: #6ee7b7;
-  box-shadow: none;
-}
-
-[data-bs-theme="dark"] .smcg-toolbar {
-  background: transparent;
-  /* The light band is a mint gradient under a solid #6ee7b7 rule, and the two
-     read as one soft edge. Dropping only the gradient left that mint rule
-     sitting on a near-black page, where it stopped being a divider and became
-     a lit bar across the width. Translucent, the way the Customers toolbar
-     already handles its own. */
-  border-bottom-color: rgba(16,185,129,0.35);
-}
-[data-bs-theme="dark"] .smcg-toolbar .smcg-search {
-  background: rgba(255,255,255,0.04);
-  border-color: rgba(16,185,129,0.25);
-  box-shadow: 0 1px 3px rgba(0,0,0,0.20);
-}
-[data-bs-theme="dark"] .smcg-toolbar .smcg-search:focus-within {
-  border-color: #10b981;
-  box-shadow: 0 0 0 3px rgba(16,185,129,0.20);
-}
-[data-bs-theme="dark"] .smcg-toolbar .smcg-search input { color: var(--vz-body-color); }
-[data-bs-theme="dark"] .smcg-toolbar .smcg-search input::placeholder { color: var(--vz-secondary-color); }
-[data-bs-theme="dark"] .smcg-toolbar .smcg-search-icon { color: #6ee7b7; }
-
 /* Filter button in dark — it had no dark rules, so it kept the light green
    gradient and sat as a bright block on the dark toolbar. Same treatment the
    Customer list's Filter gets (and the Supplier tabs): tinted-transparent when
    idle, and the active gradient kept when filters ARE applied, because that
    state must stay obvious in either theme. */
-[data-bs-theme="dark"] .smcg-toolbar .smcg-filter-btn {
-  background: rgba(16,185,129,0.10);
-  border-color: rgba(110,231,183,0.22);
-  color: #6ee7b7;
-}
-[data-bs-theme="dark"] .smcg-toolbar .smcg-filter-btn:hover {
-  background: rgba(16,185,129,0.28);
-  border-color: rgba(110,231,183,0.40);
-  color: #fff;
-}
-[data-bs-theme="dark"] .smcg-toolbar .smcg-filter-btn.on {
-  background: linear-gradient(135deg, #10b981, #047857);
-  border-color: transparent;
-  color: #fff;
-}
-
-[data-bs-theme="dark"] .smcg-table-card {
-  background: var(--vz-card-bg);
-  border-color: rgba(16,185,129,0.28);
-
-  box-shadow: 0 10px 34px rgba(0,0,0,0.45), 0 0 0 1px rgba(16,185,129,0.12), 0 6px 28px rgba(5,150,105,0.18);
-}
-
-[data-bs-theme="dark"] .smcg-table-wrap .table-responsive {
-  background: var(--vz-card-bg) !important;
-  border-color: var(--vz-border-color) !important;
-}
-[data-bs-theme="dark"] .smcg-table-wrap .table tbody tr:hover { background: rgba(16,185,129,0.08) !important; }
-[data-bs-theme="dark"] .smcg-table-wrap .table tbody td {
-  color: var(--vz-body-color);
-  border-bottom-color: rgba(16,185,129,0.10) !important;
-}
-[data-bs-theme="dark"] .smcg-table tbody td {
-  border-bottom-color: rgba(16,185,129,.18);
-  color: #d1fae5;
-}
-[data-bs-theme="dark"] .smcg-table tbody tr.odd  td { background: rgba(6,78,59,.30); }
-[data-bs-theme="dark"] .smcg-table tbody tr.even td { background: rgba(15,42,35,.50); }
-[data-bs-theme="dark"] .smcg-table tbody tr:hover td {
-  background: linear-gradient(90deg, rgba(16,185,129,.18), rgba(52,211,153,.15), rgba(16,185,129,.18)) !important;
-}
-[data-bs-theme="dark"] .smcg-srno {
-  background: rgba(16,185,129,.18); color: #6ee7b7; border-color: rgba(16,185,129,.40);
-}
-[data-bs-theme="dark"] .smcg-id-chip {
-  background: linear-gradient(135deg, rgba(6,78,59,.45), rgba(4,120,87,.50));
-  color: #6ee7b7; border-color: rgba(16,185,129,.40);
-}
-[data-bs-theme="dark"] .smcg-cust-chip {
-  background: linear-gradient(135deg, rgba(76,45,138,.45), rgba(45,27,86,.50));
-  color: #c4b5fd; border-color: rgba(167,139,250,.40);
-}
-[data-bs-theme="dark"] .smcg-company { color: #f0fdf4; }
-[data-bs-theme="dark"] .smcg-seg {
-  background: linear-gradient(135deg, rgba(6,78,59,.40), rgba(4,120,87,.50));
-  color: #6ee7b7; border-color: rgba(16,185,129,.30);
-}
-[data-bs-theme="dark"] .smcg-country     { color: #ecfdf5; }
-[data-bs-theme="dark"] .smcg-country-sub { color: #94a3b8; }
-[data-bs-theme="dark"] .smcg-contact { color: #e2e8f0; }
-[data-bs-theme="dark"] .smcg-mono    { color: #94a3b8; }
-[data-bs-theme="dark"] .smcg-email   { color: #6ee7b7; }
-[data-bs-theme="dark"] .smcg-act-edit,
-[data-bs-theme="dark"] .smcg-act-vault {
-  background: rgba(255,255,255,.04);
-  border-color: rgba(16,185,129,.35);
-  color: #6ee7b7;
-}
-[data-bs-theme="dark"] .smcg-pagination {
-  background: linear-gradient(180deg, #0a1f1a, #0f2a23);
-  border-top-color: rgba(16,185,129,.20);
-}
-[data-bs-theme="dark"] .smcg-pag-pages,
-[data-bs-theme="dark"] .smcg-pag-info {
-  background: rgba(255,255,255,.04);
-  border-color: rgba(16,185,129,.30);
-  color: #6ee7b7;
-}
-[data-bs-theme="dark"] .smcg-pag-btn {
-  background: rgba(255,255,255,.04);
-  border-color: rgba(16,185,129,.30);
-  color: #6ee7b7;
-}
-[data-bs-theme="dark"] .smcg-pag-btn:hover:not(:disabled) {
-  background: #10b981; color: #fff; border-color: #10b981;
-}
 
 @media (max-width: 1280px) {
-
-  .smcg-wdh-body .smcg-step { flex: 1 1 calc(50% - 6px); }
-  .smcg-step-arrow { display: none; }
 
   .smcg-root { padding: 12px 14px; }
 }
 @media (max-width: 1024px) {
-  .smcg-wdh-body .smcg-step { flex: 1 1 calc(50% - 6px); }
-  .smcg-step-arrow { display: none; }
 
   .smcg-cstrip { padding: 14px 16px; }
-  .smcg-wdh-card { padding: 12px 14px; }
 }
 @media (max-width: 768px) {
 
   .smcg-cstrip { flex-direction: column; align-items: stretch; gap: 14px; padding: 14px; }
-  .smcg-cstrip-add { width: 100%; justify-content: center; }
-  .smcg-cstrip-title { font-size: 17px; }
-  .smcg-cstrip-sub   { font-size: 12px; }
-
-  .smcg-wdh-body .smcg-step { flex: 1 1 100%; }
   /* Keep the heading + chevron on ONE row on mobile — the heading flexes and
      its title wraps, while the dropdown chevron stays pinned on the right
      (was wrapping to the bottom-centre). */
-  .smcg-wdh-toggle-row { flex-wrap: nowrap; gap: 10px; align-items: center; }
-  .smcg-wdh-heading { flex: 1 1 auto; min-width: 0; align-items: flex-start; }
-  .smcg-wdh-chev { flex-shrink: 0; }
 
   /* Keep the search box and the Filter button SIDE BY SIDE on mobile — search
      flexes to fill, the button stays its intrinsic width. */
-  .smcg-toolbar { flex-direction: row; flex-wrap: nowrap; align-items: center; gap: 8px; }
-  .smcg-toolbar .smcg-search { flex: 1 1 auto; min-width: 0; max-width: none; }
-  .smcg-toolbar .smcg-filter-btn { flex-shrink: 0; padding: 0 12px; }
 }
 @media (max-width: 480px) {
   .smcg-root { padding: 0; }
-  .smcg-cstrip, .smcg-wdh-card, .smcg-table-card { border-radius: 12px; }
-  .smcg-wdh-body { padding: 12px; }
-
-  .smcg-cstrip-sub { display: none; }
-  .smcg-shimmer-head, .smcg-shimmer-row {
-    grid-template-columns: repeat(12, minmax(64px, 1fr));
-    overflow-x: auto;
-  }
-}
-
-@media (max-width: 640px) {
-  .smcg-toolbar { padding: 8px; gap: 8px; }
-  .smcg-toolbar .smcg-search { min-width: 0; }
-  .smcg-table-wrap { padding: 0 !important; }
-  .smcg-table-wrap .table thead.table-light th { padding: 8px 10px !important; font-size: 10.5px !important; }
-  .smcg-table-wrap .table tbody td { padding: 8px 10px !important; font-size: 12px !important; }
+  .smcg-cstrip { border-radius: 12px; }
 }
 
 /* ── Worklist pagination footer — CONSIGNEE GREEN ──────────────────────
@@ -1308,67 +202,9 @@
    table wrapper — they cascade down to the footer inside it. This keeps the
    Consignee and Customer tables identical in structure, differing only in
    colour (QA #13). Change these six values to re-theme the footer. */
-.smcg-table-wrap {
-  --tcwl-band: linear-gradient(90deg, #f0fdf9 0%, #e7fbf3 40%, #f0fdf9 100%);
-  --tcwl-border: #a7f3d0;
-  --tcwl-text: #047857;
-  --tcwl-accent: #059669;
-  --tcwl-range-bg: linear-gradient(135deg, #34d399 0%, #10b981 55%, #047857 100%);
-  --tcwl-glow: rgba(16, 185, 129, .38);
-}
-[data-bs-theme="dark"] .smcg-table-wrap {
-  --tcwl-band-dark: linear-gradient(90deg, rgba(16, 185, 129, .08), rgba(16, 185, 129, .14), rgba(16, 185, 129, .08));
-  --tcwl-border-dark: rgba(52, 211, 153, .32);
-  --tcwl-text-dark: #6ee7b7;
-  --tcwl-btn-bg-dark: rgba(16, 185, 129, .18);
-  --tcwl-glow: rgba(16, 185, 129, .30);
-}
-[data-bs-theme="dark"] .smcg-table-wrap .tc-wl-rows-btn { color: #6ee7b7; }
-[data-bs-theme="dark"] .smcg-table-wrap .tc-wl-rows-menu { background: #0b1f19; border-color: rgba(52, 211, 153, .35); }
-[data-bs-theme="dark"] .smcg-table-wrap .tc-wl-rows-menu button { color: #a7f3d0; }
-[data-bs-theme="dark"] .smcg-table-wrap .tc-wl-rows-menu button:hover { background: rgba(16, 185, 129, .18); color: #fff; }
-[data-bs-theme="dark"] .smcg-table-wrap .tc-wl-rows-menu button.is-on { background: #059669; color: #fff; }
 
 /* ── Active-filter chips bar (above the table) — applied filters shown outside
    the modal with per-chip remove (×) + Clear all. Emerald palette. ── */
-.smcg-filterbar {
-  display: flex; align-items: flex-start; flex-wrap: wrap; gap: 8px;
-  padding: 10px 4px 2px;
-  /* Twenty-seven segments wrapped to seven rows and pushed the table off the
-     screen. Three rows is enough to see what is applied; past that the bar
-     scrolls on its own rather than growing into the page. */
-  max-height: 104px; overflow-y: auto; overscroll-behavior: contain;
-  scrollbar-width: thin;
-}
-.smcg-filterbar-lbl { font-size: 12.5px; font-weight: 700; color: #475569; margin-right: 2px; }
-.smcg-filterchip {
-  display: inline-flex; align-items: center; gap: 6px;
-  font-size: 12px; font-weight: 600; color: #047857;
-  background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 20px;
-  padding: 4px 6px 4px 12px; white-space: nowrap;
-  /* A segment name can be a whole sentence. Without a ceiling the chip ran
-     past the card's right edge; the full text is on the title attribute. */
-  max-width: 320px;
-}
-.smcg-filterchip > span {
-  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
-.smcg-filterchip button { flex-shrink: 0; }
-.smcg-filterchip button {
-  display: inline-flex; align-items: center; justify-content: center;
-  width: 18px; height: 18px; border-radius: 50%; border: none;
-  background: rgba(4,120,87,.10); color: #047857; font-size: 14px; line-height: 1;
-  cursor: pointer; transition: background .15s, color .15s;
-}
-.smcg-filterchip button:hover { background: #10b981; color: #fff; }
-.smcg-filterbar-clear {
-  border: none; background: none; color: #dc2626; font-size: 12.5px; font-weight: 700;
-  cursor: pointer; padding: 4px 6px; border-radius: 6px;
-}
-.smcg-filterbar-clear:hover { background: rgba(220,38,38,.08); text-decoration: underline; }
-[data-bs-theme="dark"] .smcg-filterbar-lbl { color: #94a3b8; }
-[data-bs-theme="dark"] .smcg-filterchip { color: #6ee7b7; background: rgba(16,185,129,.12); border-color: rgba(16,185,129,.3); }
-[data-bs-theme="dark"] .smcg-filterchip button { background: rgba(110,231,183,.15); color: #6ee7b7; }
 
 /* ── Mapped Customers popup footer ──────────────────────────────────────────
    The pager shares the row with Close, so it gives up everything that made it
@@ -1386,15 +222,6 @@
    when the card has none -- the first attempt at this left one row visible.
    And the inner scroller must stop scrolling, or the rows would hide inside a
    box that is no longer capped. */
-[data-unpinned="1"] .smcg-table-wrap {
-  flex: 0 0 auto;
-  min-height: auto;
-  overflow: visible;
-}
-[data-unpinned="1"] .smcg-table-wrap .table-responsive {
-  overflow-y: visible;
-  max-height: none;
-}
 
 
 /* ── The vertical scrollbar belongs to the ROWS, not the whole table ────────
@@ -1422,32 +249,8 @@
    When the card is unpinned (see the fit() effect) .table-responsive has no
    definite height, so the calc() resolves against auto, tbody is uncapped and
    the PAGE scrolls instead -- which is the intended behaviour there. */
-.smcg-table-wrap .table-responsive {
-  overflow-y: hidden;
-}
-.smcg-table-wrap .table {
-  display: block;
-  height: 100%;
-}
-.smcg-table-wrap .table thead,
-.smcg-table-wrap .table tbody tr {
-  display: table;
-  width: 100%;
-  table-layout: fixed;
-}
-.smcg-table-wrap .table tbody {
-  display: block;
-  overflow-y: auto;
-  overflow-x: hidden;
-  max-height: calc(100% - var(--smcg-thead-h, 36px));
-  scrollbar-width: thin;
-}
 /* Not sticky any more: it sits outside the scroller, so pinning it would only
    add a stacking context and the 1px seam that comes with it. */
-.smcg-table-wrap .table thead th {
-  position: static !important;
-  top: auto !important;
-}
 
 
 /* ── How tall the "what we are doing here" banner may get ───────────────────
@@ -1463,8 +266,6 @@
 
    clamp, so it never collapses to nothing on a very short screen and never
    exceeds the 600 it was designed around on a tall one. */
-.smcg-wdh-body-wrap { --wdh-max: clamp(160px, calc(100vh - 500px), 600px); }
-.smcg-wdh-card.is-open .smcg-wdh-body-wrap { overflow-y: auto; overscroll-behavior: contain; }
 
 /* ── Applied filters · the overflow lives in a popover ──────────────────────
  * The bar keeps a couple of chips and hands the rest to "+N more", so it is a
@@ -1472,38 +273,9 @@
  * ──────────────────────────────────────────────────────────────────────────*/
 /* Same as Customers: 2px of bottom padding left the chips on the table's
    header row, and the bar no longer wraps, so it centres with a real gap. */
-.smcg-filterbar {
-  max-height: none; overflow: visible; flex-wrap: nowrap;
-  align-items: center; padding: 10px 4px 12px;
-}
-.smcg-filterchip { flex-shrink: 1; min-width: 0; }
-
-.smcg-filterchip-more {
-  flex-shrink: 0;
-  display: inline-flex; align-items: center; gap: 4px;
-  font-size: 12px; font-weight: 700; color: #047857;
-  background: #f6fffb; border: 1px dashed #a7f3d0; border-radius: 20px;
-  padding: 4px 12px; cursor: pointer; white-space: nowrap;
-  transition: background .15s, border-color .15s;
-}
-.smcg-filterchip-more:hover { background: #ecfdf5; border-style: solid; }
 
 /* The popover reuses the Segment column's own overflow card, so "there are
    more of these than fit" looks the same wherever it happens. */
-.smcg-filterpop-lbl {
-  flex: 1; min-width: 0; font-size: 12px; font-weight: 600; color: #047857;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
-.smcg-filterpop-x {
-  flex-shrink: 0; width: 18px; height: 18px; border-radius: 50%; border: none;
-  display: inline-flex; align-items: center; justify-content: center;
-  background: rgba(4,120,87,.10); color: #047857; font-size: 14px; line-height: 1; cursor: pointer;
-  transition: background .15s, color .15s;
-}
-.smcg-filterpop-x:hover { background: #10b981; color: #fff; }
-[data-bs-theme="dark"] .smcg-filterchip-more { background: rgba(16,185,129,.12); border-color: rgba(16,185,129,.35); color: #6ee7b7; }
-[data-bs-theme="dark"] .smcg-filterpop-lbl { color: #6ee7b7; }
-[data-bs-theme="dark"] .smcg-filterpop-x { background: rgba(255,255,255,.08); color: #6ee7b7; }
 
 /* ── Same layout as the Customers list ───────────────────────────────────────── */
 /* Left edges: header icon, banner icon and the toolbar's first control start 19px in
@@ -1511,60 +283,15 @@
 .smcg-root:not(.cul-page) .sup-fig .cstrip { padding-left: 18px; padding-right: 14px; }
 .smcg-root:not(.cul-page) .sup-fig .cstrip__left { padding-left: 0; }
 .smcg-root:not(.cul-page) .sup-fig .bref-box__header { padding-left: 18px; padding-right: 14px; }
-.smcg-root .smcg-toolbar { padding: 14px; gap: 14px; }
 /* Tabs 40px / 12.5px; the search bar and Filter button stand the same 40px (as on Customers). */
 .smcg-root .dt-tabrail .dt-tab { height: 40px; font-size: 12.5px; }
 /* Search and Filter stretch to the tab rail's full height (40px tabs + the rail's padding and
    border) so every control in the row is the same height; 40px floor for a wrapped row. */
-.smcg-root .smcg-toolbar { align-items: stretch; }
 /* Filter = the tab rail / search track: 48px outer track (1px border, 3px
    padding, tint) with the 40px button face drawn inside it by ::before. */
-.smcg-root .smcg-toolbar .dt-filter-btn.dt-filter-btn {
-  position: relative; isolation: isolate; flex-shrink: 0; align-self: stretch;
-  height: 48px; min-height: 48px; padding: 0 18px;
-  border: 0;
-  background: transparent;
-  border-radius: 11px; box-shadow: none; text-shadow: none;
-  color: var(--dt-a-700);
-}
-.smcg-root .smcg-toolbar .dt-filter-btn.dt-filter-btn::before {
-  content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none;
-  border-radius: 11px;
-  background: var(--vz-card-bg, #fff);
-  border: 1px solid color-mix(in srgb, var(--dt-a-200) 45%, #fff);
-  transition: border-color .16s, background .16s, box-shadow .16s;
-}
-.smcg-root .smcg-toolbar .dt-filter-btn.dt-filter-btn > * { position: relative; z-index: 1; }
-.smcg-root .smcg-toolbar .dt-filter-btn.dt-filter-btn:hover::before { border-color: var(--dt-a-400); background: var(--dt-a-50); }
 /* Filters applied: the inner face takes the selected-tab fill. */
-.smcg-root .smcg-toolbar .dt-filter-btn.dt-filter-btn.on { color: #fff; }
-.smcg-root .smcg-toolbar .dt-filter-btn.dt-filter-btn.on::before {
-  border: 0;
-  background: linear-gradient(135deg, var(--dt-a-400) 0%, var(--dt-a-500) 35%, var(--dt-a-600) 68%, var(--dt-a-800) 100%);
-  box-shadow: 0 3px 10px rgba(var(--dt-a-rgb), .40);
-}
-[data-bs-theme="dark"] .smcg-root .smcg-toolbar .dt-filter-btn.dt-filter-btn { background: transparent; border: 0; color: #fff; text-shadow: 0 1px 2px rgba(0,0,0,.2); }
-[data-bs-theme="dark"] .smcg-root .smcg-toolbar .dt-filter-btn.dt-filter-btn::before,
-[data-bs-theme="dark"] .smcg-root .smcg-toolbar .dt-filter-btn.dt-filter-btn:not(.on)::before {
-  border: 0;
-  background: linear-gradient(135deg, #10b981 0%, #059669 50%, #047857 100%);
-  box-shadow: 0 4px 16px rgba(5,150,105,.5), 0 1px 3px rgba(4,120,87,.3), 0 1px 0 rgba(255,255,255,.2) inset;
-}
-[data-bs-theme="dark"] .smcg-root .smcg-toolbar .dt-filter-btn.dt-filter-btn:hover::before {
-  background: linear-gradient(135deg, #059669 0%, #047857 50%, #065f46 100%);
-  box-shadow: 0 8px 24px rgba(5,150,105,.6), 0 2px 6px rgba(4,120,87,.35), 0 1px 0 rgba(255,255,255,.2) inset;
-}
-.smcg-root .smcg-table-card .smcg-toolbar .dt-search.dt-search {
-  height: auto; min-height: 40px; flex: 1 1 auto; min-width: 240px; max-width: none; margin-left: 0;
-}
 /* type="search" is kept (it keeps Chrome's autofill off); hide the browser's
    own clear so dt-search-clear is the only one. */
-.smcg-toolbar .dt-search input[type="search"]::-webkit-search-cancel-button,
-.smcg-toolbar .dt-search input[type="search"]::-webkit-search-decoration {
-  -webkit-appearance: none;
-  appearance: none;
-  display: none;
-}
 
 /* Add Consignee = the Supplier header's own Add button (.sup-fig .cstrip__action-btn),
    held at 40px to match the search bar / Filter / tabs, in the page's emerald. */
@@ -1606,53 +333,11 @@
 
 /* One type size and weight for every data cell (HRMS body text: 11.5 / 500).
    Badges with a fixed design keep their own sizing. */
-.smcg-table-wrap .table tbody td:not(:last-child),
-.smcg-table-wrap .table tbody td:not(:last-child) *:not(i):not(svg):not(svg *) {
-  font-size: 11.5px !important;
-  font-weight: 500 !important;
-}
-.smcg-root .smcg-table-wrap .table tbody td:not(:last-child) .dt-serial.dt-serial { font-size: 11px !important; font-weight: 800 !important; }
-.smcg-root .smcg-table-wrap .table tbody td:not(:last-child) .dt-id-chip.dt-id-chip,
-.smcg-root .smcg-table-wrap .table tbody td:not(:last-child) .smcg-cust-chip.smcg-cust-chip {
-  font-family: 'JetBrains Mono', ui-monospace, monospace !important;
-  font-size: 11px !important;
-  font-weight: 600 !important;
-  letter-spacing: .02em;
-}
-.smcg-root .smcg-table-wrap .table tbody td:not(:last-child) .seg-reg-badge.seg-reg-badge { font-size: 10px !important; font-weight: 600 !important; }
-.smcg-root .smcg-table-wrap .table tbody td:not(:last-child) .smcg-seg-more.smcg-seg-more,
-.smcg-root .smcg-table-wrap .table tbody td:not(:last-child) .smcg-cust-more.smcg-cust-more { font-size: 10px !important; font-weight: 800 !important; }
 
 /* Segment / customer "+N" popover (portalled to <body>): the table's type. */
-.smcg-seg-pop { font-family: var(--font-sans); }
-.smcg-seg-pop .smcg-seg-pop-title { font-size: 9.5px; font-weight: 800; letter-spacing: .07em; }
-.smcg-seg-pop .smcg-seg { font-size: 11.5px; font-weight: 500; }
 /* Filter Consignees popup (PartyFilterModal, className smcg-filter-modal): the
    list view's type, and Apply Filter = the Add Consignee button. Prefixed with
    .lfm-backdrop because the shared LFM sheet is injected after this file. */
-.lfm-backdrop.smcg-filter-modal { font-family: var(--font-sans); }
-.lfm-backdrop.smcg-filter-modal .lfm-head-sub { font-weight: 500; }
-.lfm-backdrop.smcg-filter-modal .lfm-left-label { font-size: 9.5px; font-weight: 800; letter-spacing: .07em; }
-.lfm-backdrop.smcg-filter-modal .lfm-menu-item { font-weight: 500; }
-.lfm-backdrop.smcg-filter-modal .lfm-menu-item.on { font-weight: 600; }
-.lfm-backdrop.smcg-filter-modal .lfm-card { font-size: 11.5px; font-weight: 500; }
-.lfm-backdrop.smcg-filter-modal .lfm-search { font-weight: 500; }
-.lfm-backdrop.smcg-filter-modal .lfm-btn.lfm-btn-primary {
-  width: calc(100% - 24px); align-self: center;
-  height: 46px; padding: 0 18px;
-  border: none; border-radius: 12px;
-  font-size: 11.5px; font-weight: 700; letter-spacing: .02em;
-  color: #fff;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, .2);
-  background: linear-gradient(135deg, #065f46 0%, #059669 50%, #10b981 100%);
-  box-shadow: 0 4px 14px rgba(5, 150, 105, .24), 0 1px 3px rgba(4, 120, 87, .16), inset 0 1px 0 rgba(255, 255, 255, .2);
-}
-.lfm-backdrop.smcg-filter-modal .lfm-btn.lfm-btn-primary:hover {
-  color: #fff;
-  transform: translateY(-1px);
-  background: linear-gradient(135deg, #064e3b 0%, #065f46 55%, #059669 100%);
-  box-shadow: 0 8px 22px rgba(5, 150, 105, .30), 0 2px 5px rgba(4, 120, 87, .18), inset 0 1px 0 rgba(255, 255, 255, .25);
-}
 /* Header strip (Supplier .cstrip) in the same emerald as the banner, toolbar and table. */
 .smcg-root:not(.cul-page) .sup-fig .cstrip {
   border-color: #a7f3d0;
@@ -1683,247 +368,28 @@
 /* Mapped Customers popup toolbar — same layout as the Consignees popup on the
    Customers page: a 40px search that takes the free width, the count pill and
    the action button on the right. Violet, because the rows are customers. */
-.smcg-mapped-toolbar { display: flex; align-items: center; gap: 12px; padding: 14px 18px 0; }
-.smcg-mapped-search { position: relative; flex: 1 1 auto; min-width: 240px; display: flex; align-items: center; }
-.smcg-mapped-search > i { position: absolute; left: 13px; top: 50%; transform: translateY(-50%); color: #8b5cf6; font-size: 15px; pointer-events: none; }
-.smcg-mapped-search input {
-  width: 100%; height: 40px; padding: 0 34px 0 36px;
-  border: 1px solid color-mix(in srgb, #a78bfa 22%, var(--vz-border-color, #e9ebec)); border-radius: 10px;
-  background: color-mix(in srgb, #a78bfa 5%, var(--vz-card-bg, #fff));
-  font-family: inherit; font-size: 13px; font-weight: 500; color: var(--vz-body-color, #495057);
-  outline: none; transition: border-color .18s, box-shadow .18s, background .18s;
-}
-.smcg-mapped-search input::placeholder { color: #94a3b8; font-weight: 400; }
-.smcg-mapped-search input:focus { background: var(--vz-card-bg, #fff); border-color: #7c3aed; box-shadow: 0 0 0 3px rgba(124,58,237,.15); }
-.smcg-mapped-toolbar-right { display: flex; align-items: center; gap: 12px; flex-shrink: 0; }
-.smcg-mapped-count {
-  font-size: 11.5px; font-weight: 600; color: #6d28d9; white-space: nowrap;
-  padding: 6px 12px; background: #f5f3ff; border: 1px solid #ddd6fe; border-radius: 999px;
-}
 /* = the Add Customer button (Add Supplier style), 40px. */
-.smcg-mapped-add {
-  position: relative; overflow: hidden;
-  display: inline-flex; align-items: center; gap: 7px;
-  height: 40px; padding: 0 18px;
-  border: none; border-radius: 12px;
-  background: linear-gradient(135deg, #8b5cf6 0%, #7c3aed 50%, #5b21b6 100%);
-  color: #fff; font-family: inherit; font-size: 11.5px; font-weight: 700; letter-spacing: .02em; white-space: nowrap;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, .2);
-  box-shadow: 0 4px 16px rgba(124, 58, 237, .5), 0 1px 3px rgba(91, 33, 182, .3), 0 1px 0 rgba(255, 255, 255, .2) inset;
-  cursor: pointer; transition: background .2s, transform .2s, box-shadow .2s;
-}
-.smcg-mapped-add:hover {
-  background: linear-gradient(135deg, #7c3aed 0%, #5b21b6 50%, #4c1d95 100%);
-  transform: translateY(-1.5px);
-  box-shadow: 0 8px 24px rgba(124, 58, 237, .6), 0 2px 6px rgba(91, 33, 182, .35), 0 1px 0 rgba(255, 255, 255, .2) inset;
-}
-.smcg-mapped-add[aria-disabled="true"] { opacity: .5; cursor: not-allowed; transform: none; }
-[data-bs-theme="dark"] .smcg-mapped-search input { background: #131c33; border-color: rgba(167,139,250,.35); color: #e2e8f0; }
-[data-bs-theme="dark"] .smcg-mapped-search > i { color: #c4b5fd; }
-[data-bs-theme="dark"] .smcg-mapped-count { background: rgba(124,58,237,.20); border-color: rgba(167,139,250,.35); color: #c4b5fd; }
-@media (max-width: 640px) {
-  .smcg-mapped-toolbar { flex-wrap: wrap; }
-  .smcg-mapped-search { flex: 1 1 100%; min-width: 0; }
-  .smcg-mapped-toolbar-right { width: 100%; justify-content: space-between; }
-}
 
 /* Mapped Customers popup — header = the Customer form header; table + pager =
    the Consignees popup on the Customers page (.ccm-tablecard / .ccm-pag), violet. */
-.smcg-mapped-head {
-  position: relative; overflow: hidden; flex-shrink: 0;
-  display: flex; align-items: center; justify-content: space-between; gap: 12px;
-  padding: 14px 22px; color: #fff;
-  background: linear-gradient(115deg, #4c1d95 0%, #5b21b6 28%, #6d28d9 55%, #7c3aed 80%, #8b5cf6 100%);
-  border-bottom: 1px solid rgba(255, 255, 255, .22);
-  box-shadow: inset 0 2px 0 rgba(255, 255, 255, .35);
-}
-.smcg-mapped-head::before {
-  content: ''; position: absolute; inset: 0; opacity: .5; pointer-events: none;
-  background-image:
-    radial-gradient(circle at 18% 120%, rgba(255,255,255,.18), transparent 42%),
-    radial-gradient(circle at 88% -30%, rgba(216,180,254,.4), transparent 45%);
-}
-.smcg-mapped-head::after {
-  content: ''; position: absolute; top: 0; left: 0; right: 0; height: 50%;
-  pointer-events: none; background: linear-gradient(180deg, rgba(255,255,255,.16), transparent);
-}
-.smcg-mapped-head > * { position: relative; z-index: 1; }
-.smcg-mapped-head-icon {
-  width: 38px; height: 38px; border-radius: 11px; flex: 0 0 auto;
-  background: rgba(255,255,255,.18); border: 1px solid rgba(255,255,255,.25);
-  display: flex; align-items: center; justify-content: center; color: #fff;
-}
 /* Same size/weight as the page header title (.cstrip__title: Supplier Management sizes). */
-.smcg-mapped-head-title { font-size: 14.5px; font-weight: 700; letter-spacing: -.3px; line-height: 1.2; text-shadow: 0 1px 3px rgba(0,0,0,.18); }
-.smcg-mapped-head-sub { font-size: 11.5px; font-weight: 500; color: rgba(255,255,255,.85); margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.smcg-mapped-close {
-  width: 32px; height: 32px; border-radius: 9px;
-  border: 1px solid rgba(255,255,255,.25); background: rgba(255,255,255,.12);
-  color: #fff; cursor: pointer; font-size: 16px; line-height: 1;
-  transition: background .15s, transform .12s;
-}
-.smcg-mapped-close:hover { background: rgba(255,255,255,.22); transform: rotate(90deg); }
-
-.smcg-mapped-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; padding: 12px 18px 18px; }
-.smcg-mapped-card {
-  display: flex; flex-direction: column; min-height: 0;
-  background: #fff; border: 1px solid #ece4fb; border-radius: 12px; overflow: hidden;
-  box-shadow: 0 2px 12px rgba(109,40,217,.06);
-}
 /* The table is the Customers list's: dt-root.hr-dt (violet) + dt-table give the
    header band, serial badge and ID chip. The wrapper only drops dt-root's own
    card chrome, since .smcg-mapped-card already draws it. */
-.smcg-mapped-table-wrap.dt-root { display: block; border: 0; border-radius: 0; box-shadow: none; background: transparent; overflow: auto; max-height: 320px; }
-.smcg-mapped-table { width: 100%; min-width: 780px; }
-.smcg-mapped-table tbody tr:last-child td { border-bottom: none; }
 /* Cell type = the Customers list (.smc-table-wrap): 11.5 / 500, badges keep their own. */
-.smcg-mapped-table tbody td,
-.smcg-mapped-table tbody td *:not(i):not(svg):not(svg *) { font-size: 11.5px !important; font-weight: 500 !important; }
-.smcg-mapped-table tbody td .dt-serial.dt-serial { font-size: 11px !important; font-weight: 800 !important; }
-.smcg-mapped-table tbody td .dt-id-chip.dt-id-chip { font-family: 'JetBrains Mono', ui-monospace, monospace !important; font-size: 11px !important; font-weight: 600 !important; letter-spacing: .02em; }
-.smcg-mapped-table tbody td .seg-reg-badge.seg-reg-badge { font-size: 10px !important; font-weight: 600 !important; }
-.smcg-mapped-table tbody td .smc-seg-more.smc-seg-more { font-size: 10px !important; font-weight: 800 !important; }
 /* Segment pill + "+N" — the Customers list's .smc-seg rules (SalesCustomers.css
    is not loaded on this page). */
-.smcg-mapped-table .smc-seg {
-  display: inline-block; vertical-align: middle;
-  max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  color: #5b21b6; background: #f3eeff;
-  border: 1px solid #ddd6fe; border-radius: 20px;
-  padding: 3px 10px;
-}
-.smcg-mapped-table .smc-seg--withbadge { display: inline-flex; align-items: center; gap: 5px; max-width: 210px; padding-right: 5px; }
-.smcg-mapped-table .smc-seg-name { display: inline-block; max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.smcg-mapped-table .smc-seg-more {
-  display: inline-flex; align-items: center; justify-content: center;
-  min-width: 20px; height: 20px; padding: 0 6px; border-radius: 20px;
-  border: 0; cursor: pointer; flex-shrink: 0;
-  color: #fff; font-family: inherit;
-  background: linear-gradient(135deg, #7c3aed, #6d28d9);
-  box-shadow: 0 2px 8px rgba(124,58,237,.35);
-}
-.smcg-mapped-table .smc-seg-more:hover { filter: brightness(1.06); }
-[data-bs-theme="dark"] .smcg-mapped-table .smc-seg { color: #c4b5fd; background: rgba(124,58,237,0.18); border-color: rgba(167,139,250,.30); }
 
 /* Mapped Customers "+N" segment popover = the Customers list's (.smc-seg-pop),
    portalled to <body>, so its pill rules are restated here. */
-.smc-seg-pop {
-  background: #fff; border: 1.5px solid #ddd6fe;
-  box-shadow: 0 16px 40px rgba(0,0,0,.18);
-}
-.smc-seg-pop-title {
-  font-size: 8px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase;
-  color: #6d28d9; padding: 4px 8px 7px;
-}
-.smc-seg-pop-row { display: flex; align-items: center; padding: 6px 8px; border-radius: 8px; }
-.smc-seg-pop-row.alt { background: #f7f4ff; }
-.smc-seg-pop .smc-seg {
-  display: inline-block; vertical-align: middle;
-  max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  font-size: 11px; font-weight: 600; color: #5b21b6;
-  background: #f3eeff;
-  border: 1px solid #ddd6fe; border-radius: 20px;
-  padding: 3px 10px;
-}
-[data-bs-theme="dark"] .smc-seg-pop { background: #1c1438; border-color: rgba(124,58,237,.4); box-shadow: 0 16px 40px rgba(0,0,0,.5); }
-[data-bs-theme="dark"] .smc-seg-pop-title { color: #c4b5fd; }
-[data-bs-theme="dark"] .smc-seg-pop-row.alt { background: rgba(255,255,255,.04); }
-[data-bs-theme="dark"] .smc-seg-pop .smc-seg { color: #c4b5fd; background: rgba(124,58,237,0.18); border-color: rgba(167,139,250,.30); }
-.smcg-mapped-pag { display: flex; flex-shrink: 0; }
-.smcg-mapped-pag .wl-pager {
-  flex: 1; min-width: 0; margin: 0;
-  padding: 10px 14px;
-  border-top: 2px solid #ddd6fe; border-radius: 0;
-  background: linear-gradient(90deg, #faf8ff 0%, #f3effe 40%, #faf8ff 100%);
-  --tcwl-accent: #7c3aed;
-  --tcwl-text: #6d28d9;
-  --tcwl-border: #ddd6fe;
-  --tcwl-range-bg: linear-gradient(135deg, #8b5cf6 0%, #7c3aed 55%, #6d28d9 100%);
-  --tcwl-glow: rgba(124, 58, 237, .4);
-}
-[data-bs-theme="dark"] .smcg-mapped-card { background: #1a2236; border-color: rgba(167,139,250,.22); }
-[data-bs-theme="dark"] .smcg-mapped-pag .wl-pager {
-  border-top-color: rgba(167,139,250,.32);
-  background: linear-gradient(90deg, rgba(124,58,237,.08), rgba(124,58,237,.14), rgba(124,58,237,.08));
-  --tcwl-text-dark: #c4b5fd;
-  --tcwl-border-dark: rgba(167,139,250,.35);
-  --tcwl-band-dark: none;
-}
 
 /* Map Customer popup — Customer form header (shares .smcg-mapped-head), form
    field label, and the Customer form's footer buttons (Previous / Next). */
-.smcg-map-head { border-top-left-radius: 16px; border-top-right-radius: 16px; padding: 15px 20px; }
-.smcg-map-head-sub { font-size: 11.5px; font-weight: 500; color: rgba(255,255,255,.85); margin-top: 3px; line-height: 1.45; }
-.smcg-map-label { display: inline-flex; align-items: center; gap: 4px; margin-bottom: 6px; font-size: 11px; font-weight: 500; color: #3b0764; }
-.smcg-map-req { color: #f06548; font-weight: 600; }
-.smcg-map-btn-cancel,
-.smcg-map-btn-primary {
-  height: 40px; padding: 0 18px; border-radius: 10px;
-  font-family: inherit; font-size: 13px; font-weight: 600;
-  display: inline-flex; align-items: center; gap: 6px; cursor: pointer;
-  transition: transform .12s, background .15s, box-shadow .15s, border-color .15s;
-}
-.smcg-map-btn-cancel { border: 1.5px solid #ddd6fe; background: #fff; color: #7c3aed; }
-.smcg-map-btn-cancel:hover:not(:disabled) { background: #f5f1fe; border-color: #7c3aed; }
-.smcg-map-btn-primary {
-  border: none; color: #fff;
-  background: linear-gradient(135deg, #8b5cf6, #7c3aed, #5b21b6);
-  box-shadow: 0 6px 18px rgba(124,58,237,.5), 0 1px 0 rgba(255,255,255,.2) inset;
-  text-shadow: 0 1px 2px rgba(0,0,0,.18);
-}
-.smcg-map-btn-primary:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 8px 22px rgba(124,58,237,.6), 0 1px 0 rgba(255,255,255,.2) inset; }
-.smcg-map-btn-primary:disabled { opacity: .45; cursor: not-allowed; box-shadow: none; }
-.smcg-map-btn-cancel:disabled { opacity: .6; cursor: not-allowed; }
-[data-bs-theme="dark"] .smcg-map-label { color: #c4b5fd; }
-[data-bs-theme="dark"] .smcg-map-btn-cancel { background: transparent; border-color: rgba(167,139,250,.35); color: #c4b5fd; }
-[data-bs-theme="dark"] .smcg-map-btn-cancel:hover:not(:disabled) { background: rgba(167,139,250,.12); }
 
 /* Search = the tab rail's track: the same 1px border, 3px padding and tint as
    .dt-tabs (so both stand 48px), with the 40px field drawn inside it by ::before
    — the icon, input and clear button all sit inside that field. */
-.smcg-root .smcg-table-card .smcg-toolbar .dt-search.dt-search {
-  position: relative;
-  height: 48px; min-height: 48px;
-  padding: 0 14px 0 38px;
-  border: 0;
-  background: transparent;
-  border-radius: 11px;
-  box-shadow: none;
-}
-.smcg-root .smcg-table-card .smcg-toolbar .dt-search.dt-search::before {
-  content: ''; position: absolute; inset: 0; z-index: 0; pointer-events: none;
-  border-radius: 11px;
-  background: var(--vz-card-bg, #fff);
-  border: 1px solid color-mix(in srgb, var(--dt-a-200) 45%, #fff);
-  transition: border-color .16s, box-shadow .16s;
-}
-.smcg-root .smcg-table-card .smcg-toolbar .dt-search.dt-search > * { position: relative; z-index: 1; }
-.smcg-root .smcg-table-card .smcg-toolbar .dt-search.dt-search .dt-search-icon { position: absolute; }
-.smcg-root .smcg-table-card .smcg-toolbar .dt-search.dt-search:focus-within { border: 0; box-shadow: none; }
-.smcg-root .smcg-table-card .smcg-toolbar .dt-search.dt-search:focus-within::before { border-color: var(--dt-a-400); box-shadow: 0 0 0 3px rgba(var(--dt-a-rgb), .14); }
-[data-bs-theme="dark"] .smcg-root .smcg-table-card .smcg-toolbar .dt-search.dt-search { background: transparent; border: 0; }
-[data-bs-theme="dark"] .smcg-root .smcg-table-card .smcg-toolbar .dt-search.dt-search::before { background: rgba(255, 255, 255, .03); border-color: rgba(var(--dt-a-rgb), .25); }
 
 /* Consignee row actions follow the Team Vault table, in this page's green:
    Edit is the solid tile with a white icon; Archive / Evidence Vault are soft
    white-to-mint tiles with a green icon that fill solid green on hover. */
-.smcg-act.smcg-act-edit, .smcg-act.smcg-act-vault { border: 1px solid transparent; border-radius: 9px; }
-.smcg-act.smcg-act-edit {
-  color: #fff;
-  background: linear-gradient(140deg, #34d399 0%, #059669 55%, #047857 100%);
-  box-shadow: 0 6px 12px -6px rgba(5,150,105,.75), inset 0 1px 0 rgba(255,255,255,.3);
-}
-.smcg-act.smcg-act-vault {
-  color: #047857;
-  background: linear-gradient(150deg, #ffffff 0%, #e3f9ef 100%);
-  box-shadow: 0 2px 6px -2px rgba(5,150,105,.35), inset 0 1px 0 #fff;
-}
-.smcg-act.smcg-act-edit:hover { background: linear-gradient(140deg, #059669, #047857 60%, #065f46); box-shadow: 0 8px 16px -6px rgba(5,150,105,.7); transform: translateY(-1px); }
-.smcg-act.smcg-act-vault:hover {
-  color: #fff; border-color: transparent; transform: translateY(-1px);
-  background: linear-gradient(140deg, #34d399 0%, #059669 55%, #047857 100%);
-  box-shadow: 0 8px 16px -6px rgba(5,150,105,.7);
-}
-[data-bs-theme="dark"] .smcg-act.smcg-act-edit { color: #fff; border-color: transparent; background: linear-gradient(140deg, #34d399 0%, #059669 55%, #047857 100%); box-shadow: none; }
-[data-bs-theme="dark"] .smcg-act.smcg-act-vault { color: #6ee7b7; background: rgba(16,185,129,.10); border-color: rgba(52,211,153,.30); box-shadow: none; }
-[data-bs-theme="dark"] .smcg-act.smcg-act-vault:hover { color: #fff; background: #059669; border-color: #059669; }

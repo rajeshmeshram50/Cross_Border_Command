@@ -1,6 +1,7 @@
 import { Fragment } from 'react';
 import { createPortal } from 'react-dom';
 import { Shimmer } from '../../../../components/ui/Shimmer';
+import { MasterPopupHeader } from '../../../../components/master-kit';
 
 // Kept out of the AddCustomerModal chunk so the list page can show the form skeleton while that chunk downloads.
 export const ACM_SHELL_CSS = `
@@ -18,7 +19,8 @@ export const ACM_SHELL_CSS = `
 .acm-root.acm-root--settled, .acm-root--settled .acm-card { animation: none; }
 .acm-root *, .acm-root *::before, .acm-root *::after { box-sizing: border-box; }
 .acm-card {
-  width: 100%; max-width: 1224px;
+  /* Figma .sf-cust .sf-modal: the Customer / Consignee form is 1360px wide (narrower windows: full width - 40px). */
+  width: 100%; max-width: min(1360px, calc(100vw - 40px));
   height: min(92vh, calc(100vh - 24px));
   background:
     radial-gradient(ellipse at 12% 0%, rgba(181,241,253,.25), transparent 45%),
@@ -30,40 +32,9 @@ export const ACM_SHELL_CSS = `
   color: #0f2b3d;
   overflow: hidden; display: flex; flex-direction: column;
   position: relative;
-  animation: acmSlideUp .35s cubic-bezier(.34,1.56,.64,1);
+  /* Same smooth open as the kit popups (mkPopIn): no overshoot, so the form does not grow past its size and settle back. */
+  animation: acmSlideUp .24s cubic-bezier(.22, 1, .36, 1);
 }
-.acm-header {
-  position: relative;
-  background: radial-gradient(circle at 88% 15%, rgba(255,255,255,.14) 0%, transparent 45%), radial-gradient(circle at 10% 95%, rgba(255,255,255,.08) 0%, transparent 40%), linear-gradient(120deg, #0b4f63 0%, #0e7490 38%, #0891b2 70%, #22d3ee 100%);
-  padding: 14px 22px;
-  display: flex; align-items: center; justify-content: space-between; gap: 14px;
-  border-bottom: 1px solid rgba(255, 255, 255, .22);
-  box-shadow: inset 0 2px 0 rgba(255, 255, 255, .35);
-  overflow: hidden;
-  flex-shrink: 0;
-}
-.acm-header::before {
-  content: ''; position: absolute; inset: 0; opacity: .5; pointer-events: none;
-  background-image:
-    radial-gradient(circle at 18% 120%, rgba(255,255,255,.18), transparent 42%),
-    radial-gradient(circle at 88% -30%, rgba(180,242,254,.4), transparent 45%);
-}
-.acm-header::after {
-  content: ''; position: absolute; top: 0; left: 0; right: 0; height: 50%;
-  pointer-events: none;
-  background: linear-gradient(180deg, rgba(255,255,255,.16), transparent);
-}
-.acm-header-left { display: flex; align-items: center; gap: 12px; min-width: 0; position: relative; z-index: 1; }
-.acm-header-icon {
-  width: 38px; height: 38px; border-radius: 11px;
-  background: rgba(255,255,255,.18);
-  border: 1px solid rgba(255,255,255,.25);
-  color: #fff;
-  display: flex; align-items: center; justify-content: center;
-  flex-shrink: 0;
-}
-.acm-title { font-size: 18px; font-weight: 800; color: #fff; letter-spacing: -0.4px; line-height: 1.1; text-shadow: 0 1px 3px rgba(0,0,0,.18); }
-.acm-subtitle { font-size: 11.5px; font-weight: 500; color: rgba(255,255,255,.85); margin-top: 3px; }
 .acm-top-progress {
   position: relative; height: 3px;
   background: rgba(8,145,178,.10);
@@ -157,9 +128,6 @@ export const ACM_SHELL_CSS = `
 }
 [data-bs-theme="dark"] .acm-top-progress { background: rgba(34,211,238,.14); }
 /* header icon + close — prototype cpo-hd (same as the loaded form) */
-.acm-root .acm-header-icon { width: 50px !important; height: 50px !important; flex: 0 0 50px !important; border-radius: 16px !important; display: flex !important; align-items: center !important; justify-content: center !important; color: #0891b2 !important; background: linear-gradient(145deg, #fff, #e0f7fb) !important; border: 0 !important; box-shadow: 0 10px 24px -8px rgba(0,0,0,.35), inset 0 -2px 0 rgba(8,145,178,.15) !important; }
-.acm-root .acm-header-icon svg { stroke: #0891b2 !important; width: 22px; height: 22px; }
-.acm-root .acm-header .acm-close { width: 40px !important; height: 40px !important; border-radius: 10px !important; background: rgba(255,255,255,.16) !important; border: 1px solid rgba(255,255,255,.25) !important; color: #fff !important; }
 /* stepper — 8px under the header, same as the loaded form */
 .acm-root .acm-card > .acm-stepper { padding: 8px 12px 0 !important; margin: 0 !important; }
 .acm-root .acm-body { padding-top: 8px !important; }
@@ -242,18 +210,27 @@ export function Stage1FormShimmer() {
  */
 export const acmShell = { shown: false };
 
+/** Header icon of the Consignee form (Figma: a delivery truck). */
+export const ICON_CONSIGNEE = (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <rect x="1" y="3" width="15" height="13" rx="1" /><polygon points="16 8 20 8 23 11 23 16 16 16 16 8" /><circle cx="5.5" cy="18.5" r="2.5" /><circle cx="18.5" cy="18.5" r="2.5" />
+  </svg>
+);
+
+/** Header icon of the Add Customer form (Figma: person with a plus). */
+export const ICON_ADD_PARTY = (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><line x1="19" y1="8" x2="19" y2="14" /><line x1="22" y1="11" x2="16" y2="11" />
+  </svg>
+);
+
 export default function AddCustomerModalShimmer({ title }: { title: string }) {
   acmShell.shown = true;
   return createPortal((
     <div className="acm-root">
       <style>{ACM_SHELL_CSS}</style>
       <div className="acm-card">
-        <div className="acm-header">
-          <div className="acm-header-left">
-            <div className="acm-header-icon" />
-            <div><div className="acm-title">{title}</div><div className="acm-subtitle">Loading…</div></div>
-          </div>
-        </div>
+        <MasterPopupHeader form busy icon={ICON_ADD_PARTY} title={title} sub="Loading…" onClose={() => {}} />
         <div className="acm-top-progress" role="progressbar" aria-label="Loading"><span /></div>
         <StepperShimmer />
         <div className="acm-tabs">
