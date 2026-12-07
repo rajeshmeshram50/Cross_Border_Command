@@ -1,0 +1,309 @@
+/*
+ * MasterViewDrawer: the Supplier View side panel (frame, header, details panel, tabs, footer).
+ * Copied rule by rule from supplier-view.css (.spv-*) and the footer buttons from
+ * supplier-wizard.css (.svw-btn), prefix renamed to mk-vw-, same order and values.
+ * The Supplier Legal Status panel (.spv-legal / .spv-lc / .spv-ring / .spv-gst) is
+ * Supplier-only and stays in supplier-view.css; a page passes its own panel.
+ */
+
+.mk-vw-ov { position: fixed; inset: 0; z-index: 1080; font-family: 'DM Sans', system-ui, sans-serif; }
+.mk-vw-scrim {
+  position: absolute;
+  inset: 0;
+  background: rgba(8, 20, 40, .5);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  animation: mkVw-fade .25s ease both;
+}
+.mk-vw {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 85vw;
+  max-width: 100vw;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 22px 0 0 22px;
+  background: linear-gradient(180deg, #f4fbfd, #eef7fa);
+  box-shadow: -30px 0 70px -20px rgba(8, 40, 60, .5);
+  animation: mkVw-slide .32s cubic-bezier(.22, 1, .36, 1) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .mk-vw, .mk-vw-scrim { animation: none; }
+}
+.mk-vw-hd {
+  position: relative;
+  flex-shrink: 0;
+  overflow: hidden;
+  padding: 20px 22px 8px;
+  color: #fff;
+  background: linear-gradient(120deg, #0b4f63 0%, #0e7490 38%, #0891b2 70%, #22d3ee 100%);
+}
+.mk-vw-hd::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image: radial-gradient(rgba(255, 255, 255, .14) 1px, transparent 1.4px);
+  background-size: 18px 18px;
+  -webkit-mask-image: linear-gradient(105deg, transparent 40%, #000);
+  mask-image: linear-gradient(105deg, transparent 40%, #000);
+}
+.mk-vw-hd::after {
+  content: '';
+  position: absolute;
+  top: -80px;
+  right: -50px;
+  width: 240px;
+  height: 240px;
+  border: 28px solid rgba(255, 255, 255, .08);
+  border-radius: 50%;
+  pointer-events: none;
+}
+.mk-vw-hd__top { position: relative; z-index: 1; display: flex; align-items: center; gap: 14px; }
+.mk-vw-hd__ico {
+  width: 54px;
+  height: 54px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 16px;
+  background: linear-gradient(145deg, #fff, #e0f7fb);
+  color: #0891b2;
+  box-shadow: 0 10px 22px -8px rgba(0, 0, 0, .4);
+}
+.mk-vw-hd__t { flex: 1; min-width: 0; }
+.mk-vw-hd__nm { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.mk-vw-hd__nm h3 {
+  margin: 0;
+  overflow: hidden;
+  color: #fff;
+  font: 800 21px/1.15 'DM Sans', sans-serif;
+  letter-spacing: -.4px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-shadow: 0 2px 8px rgba(4, 47, 61, .35);
+}
+.mk-vw-hd__id {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: stretch;
+  height: 26px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, .4);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, .14);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .3), 0 6px 14px -8px rgba(0, 0, 0, .5);
+  backdrop-filter: blur(6px);
+}
+.mk-vw-hd__id em { width: 26px; display: flex; align-items: center; justify-content: center; background: linear-gradient(145deg, #fff, #cffafe); color: #0e7490; }
+.mk-vw-hd__id b { display: flex; align-items: center; padding: 0 10px; color: #fff; font: 600 12px 'Geist Mono', monospace; letter-spacing: .04em; }
+.mk-vw-hd__l2 { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.mk-vw-hd__cat { display: flex; align-items: baseline; gap: 6px; color: #fff; font: 700 12px/1.3 'DM Sans', sans-serif; }
+.mk-vw-hd__cat em { color: rgba(255, 255, 255, .75); font-size: 11px; font-style: normal; font-weight: 500; }
+.mk-vw-hd__sep { width: 1px; height: 16px; background: rgba(255, 255, 255, .4); }
+.mk-vw-hd__chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.mk-vw-st { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 8px; border-radius: 999px; font: 600 10.5px/1 'DM Sans', sans-serif; }
+.mk-vw-st i { width: 6px; height: 6px; border-radius: 50%; }
+.mk-vw-st--ok { border: 1px solid #a7f3d0; background: #d1fae5; color: #047857; }
+.mk-vw-st--ok i { background: #10b981; box-shadow: 0 0 0 3px rgba(16, 185, 129, .18); }
+.mk-vw-st--warn { border: 1px solid #fde68a; background: #fef3c7; color: #b45309; }
+.mk-vw-st--warn i { background: #f59e0b; }
+.mk-vw-st--bad { border: 1px solid #fecaca; background: #fef2f2; color: #dc2626; }
+.mk-vw-st--bad i { background: #ef4444; }
+.mk-vw-x {
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, .28);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, .16);
+  color: #fff;
+  cursor: pointer;
+  transition: background .15s;
+}
+.mk-vw-x:hover { background: rgba(239, 68, 68, .75); }
+.mk-vw-hwrap { position: relative; z-index: 1; display: grid; grid-template-columns: 1.15fr 1fr; gap: 8px; margin-top: 8px; }
+.mk-vw-panel {
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid rgba(255, 255, 255, .22);
+  border-radius: 16px;
+  background: rgba(255, 255, 255, .11);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .15);
+}
+.mk-vw-prof { display: grid; grid-template-columns: 1fr 1fr; align-content: start; gap: 8px; }
+.mk-vw-pi { display: flex; align-items: flex-start; gap: 10px; min-width: 0; }
+.mk-vw-pi--wide { grid-column: 1 / -1; }
+.mk-vw-pi__i,
+.mk-vw-av {
+  flex: 0 0 28px;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border: 1px solid #bfe9f1;
+  border-radius: 9px;
+  background: #ecfeff;
+  color: #0891b2;
+}
+.mk-vw-av { color: #0e7490; font: 800 11px/1 'DM Sans', sans-serif; }
+.mk-vw-pi__t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.mk-vw-pi__t small { color: rgba(207, 250, 254, .8); font: 800 9.5px/1.3 'DM Sans', sans-serif; letter-spacing: .665px; text-transform: uppercase; }
+.mk-vw-pi__t b { overflow: hidden; color: #fff; font: 700 12px/1.35 'DM Sans', sans-serif; text-overflow: ellipsis; white-space: nowrap; }
+.mk-vw-pi__t b em { margin-left: 6px; color: rgba(224, 251, 255, .8); font-size: 10.5px; font-style: normal; font-weight: 500; }
+.mk-vw-pi__t > span { overflow: hidden; color: rgba(224, 251, 255, .8); font: 500 10.5px/1.35 'DM Sans', sans-serif; text-overflow: ellipsis; white-space: nowrap; }
+.mk-vw-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.mk-vw-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 10px;
+  border: 1px solid #a5f3fc;
+  border-radius: 7px;
+  background: #ecfeff;
+  color: #0e7490;
+  font: 600 10.5px/1 'DM Sans', sans-serif;
+  white-space: nowrap;
+}
+.mk-vw-chip em {
+  height: 18px;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 6px;
+  border: 1px solid #bfe9f1;
+  border-radius: 5px;
+  background: #fff;
+  color: #0e7490;
+  font-size: 9.5px;
+  font-style: normal;
+  font-weight: 700;
+}
+.mk-vw-chip--type { border-color: #bfe9f1; border-radius: 999px; }
+.mk-vw-chip--type i { width: 6px; height: 6px; border-radius: 50%; background: #0891b2; }
+.mk-vw-pi__t b.mk-vw-mono {
+  display: inline-flex;
+  align-self: flex-start;
+  align-items: center;
+  height: 26px;
+  padding: 0 9px;
+  border: 1px solid #bfe9f1;
+  border-radius: 7px;
+  background: #ecfeff;
+  color: #0e7490;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: .1px;
+}
+.mk-vw-cl { display: flex; flex-wrap: wrap; gap: 8px; }
+.mk-vw-cl span { display: inline-flex; align-items: center; gap: 5px; color: rgba(240, 253, 255, .9); font: 500 10.5px/1.3 'DM Sans', sans-serif; }
+.mk-vw-hd .shimmer { background-color: rgba(255, 255, 255, .16); }
+.mk-vw-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding: 8px; }
+.mk-vw-tabs { align-self: flex-start; }
+.mk-vw-tabbody { min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.mk-vw-ft {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 18px;
+  border-top: 1px solid #d7eef4;
+  background: linear-gradient(180deg, rgba(255, 255, 255, .7), #fff);
+  box-shadow: 0 -10px 24px -18px rgba(8, 145, 178, .45);
+  backdrop-filter: blur(8px);
+}
+.mk-vw-ft__i { min-width: 0; display: flex; align-items: center; gap: 10px; }
+.mk-vw-ft__ico {
+  flex: 0 0 36px;
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border: 1px solid #bfe9f1;
+  border-radius: 10px;
+  background: #ecfeff;
+  color: #0891b2;
+}
+.mk-vw-ft__i > span:last-child { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.mk-vw-ft__i b { overflow: hidden; color: #0f2b3d; font: 700 12.5px/1.3 'DM Sans', sans-serif; text-overflow: ellipsis; white-space: nowrap; }
+.mk-vw-ft__i small { color: #6a869c; font: 500 11px/1.3 'DM Sans', sans-serif; }
+.mk-vw-ft__a { flex-shrink: 0; display: flex; align-items: center; gap: 8px; }
+.mk-vw-ft .mk-vw-btn--ghost { border-color: #a5e6f1; background: linear-gradient(180deg, #fff, #ecfeff); color: #0e7490; }
+.mk-vw-ft .mk-vw-btn--ghost:hover { border-color: #67e8f9; background: linear-gradient(180deg, #f4fdff, #dff8fc); }
+@media (max-width: 900px) {
+  .mk-vw { width: 100vw; border-radius: 0; }
+}
+@media (max-width: 900px) {
+  .mk-vw-hwrap { grid-template-columns: 1fr; }
+}
+[data-bs-theme="dark"] .mk-vw { background: linear-gradient(180deg, #0f1d25, #0b161c); box-shadow: -30px 0 70px -20px rgba(0, 0, 0, .7); }
+[data-bs-theme="dark"] .mk-vw-ft { border-top-color: rgba(103, 232, 249, .14); background: #0c1a22; box-shadow: none; }
+[data-bs-theme="dark"] .mk-vw-ft__ico { border-color: rgba(34, 211, 238, .3); background: rgba(34, 211, 238, .1); color: #67e8f9; }
+[data-bs-theme="dark"] .mk-vw-ft__i b { color: #e2f3f7; }
+[data-bs-theme="dark"] .mk-vw-ft__i small { color: #94b4bf; }
+[data-bs-theme="dark"] .mk-vw-ft .mk-vw-btn--ghost { border-color: rgba(103, 232, 249, .35); background: rgba(34, 211, 238, .08); color: #67e8f9; }
+[data-bs-theme="dark"] .mk-vw-ft .mk-vw-btn--ghost:hover { background: rgba(34, 211, 238, .14); }
+.mk-vw-more {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #22d3ee, #0891b2);
+  color: #fff;
+  font: 700 10px/1 'DM Sans', sans-serif;
+  box-shadow: 0 4px 10px -4px rgba(8, 145, 178, .6);
+  cursor: pointer;
+  transition: transform .15s, box-shadow .15s;
+}
+.mk-vw-more:hover { transform: translateY(-1px); box-shadow: 0 6px 14px -4px rgba(8, 145, 178, .75); }
+@keyframes mkVw-fade { from { opacity: 0; } }
+@keyframes mkVw-slide { from { transform: translateX(100%); } }
+
+.mk-vw-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 40px;
+  padding: 0 22px;
+  border-radius: 13px;
+  font: 800 13px/1 var(--font-sans);
+  cursor: pointer;
+  transition: transform .15s, box-shadow .15s, background .15s, border-color .15s;
+}
+.mk-vw-btn--primary {
+  border: 0;
+  color: #fff;
+  background: linear-gradient(135deg, #0b4f63, #0e7490 35%, #0891b2 70%, #22d3ee);
+  box-shadow: 0 10px 24px -6px rgba(8, 145, 178, .65), inset 0 1px 0 rgba(255, 255, 255, .25);
+}
+.mk-vw-btn--primary:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 12px 26px -6px rgba(8, 145, 178, .75), inset 0 1px 0 rgba(255, 255, 255, .25); }
+.mk-vw-btn--primary:disabled { opacity: .6; cursor: not-allowed; transform: none; }
+.mk-vw-btn--ghost { border: 1.5px solid #d4f4fa; background: #fff; color: #0f2b3d; box-shadow: 0 2px 6px rgba(17, 156, 184, .08); }
+.mk-vw-btn--ghost:hover { border-color: #b5f1fd; background: #f1fcfe; }
+[data-bs-theme="dark"] .mk-vw-btn--ghost { border-color: rgba(103, 232, 249, .25); background: transparent; color: #cfe3ea; box-shadow: none; }
+[data-bs-theme="dark"] .mk-vw-btn--ghost:hover { background: rgba(34, 211, 238, .08); }
+
+/* Header chips (supplier-view.css: .spv-hd .sup-flag / .spv-hd__chips > :is(.sup-flag, .spv-st)). */
+.mk-vw-hd__chips > :is(.mk-pill, .mk-vw-st) { padding-top: 2px; }
+.mk-vw-hd .mk-pill { font-weight: 600; box-shadow: none; }
+
+/* The View's tabs use the plain Product tab look (product-list.css base), not the list's:
+   13px icons and the ringed count pill. */
+.mk-vw-tabs .mk-tab__ico svg { width: 13px; height: 13px; }
+.mk-vw-tabs .mk-tab__cnt {
+  box-sizing: border-box; min-width: 24px;
+  border: 1.5px solid #67e8f9; background: #dcfafe;
+  font-variant-numeric: tabular-nums;
+}

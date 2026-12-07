@@ -1,0 +1,185 @@
+/*
+ * MasterToolbar: the row above a list table (scope tabs | Filters | search).
+ * Values match the Supplier / Product list toolbar (product-list.css .prd-toolbar /
+ * .prd-scope-tab / .prd-filter-btn / .prd-search), measured side by side in Chrome.
+ */
+
+/* ── Row ── */
+.mk-toolbar {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 8px;
+  background: var(--mk-surface); border-bottom: 1px solid #e6f3f7;
+  font-family: var(--mk-font);
+}
+.mk-toolbar__tools { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 8px; }
+
+/* ── Scope tabs ── */
+.mk-tabs {
+  flex: 0 1 auto; display: flex; align-items: stretch; gap: 5px;
+  height: 48px; padding: 3px;
+  border: 1px solid #e3edf1; border-radius: 16px;
+  background: linear-gradient(#f8fbfc, #eff5f8);
+  box-shadow: inset 0 1px 3px rgba(15, 58, 77, .05);
+}
+.mk-tab {
+  display: flex; align-items: center; gap: 9px;
+  height: 40px; padding: 0 12px 0 8px;
+  border: 0; border-radius: 11px; background: transparent;
+  font: 800 12.5px/1 var(--mk-font); letter-spacing: -.1px; white-space: nowrap;
+  color: #5f7d8b; cursor: pointer;
+  transition: color .15s, background .15s, box-shadow .15s;
+}
+.mk-tab:hover { color: #0f2d38; background: rgba(255, 255, 255, .65); }
+.mk-tab__ico {
+  flex: 0 0 auto; width: 28px; height: 28px; border-radius: 9px;
+  display: flex; align-items: center; justify-content: center; color: #fff;
+  background: linear-gradient(135deg, #67e8f9, var(--mk-teal-600) 70%, var(--mk-teal-700));
+  box-shadow: 0 3px 9px -2px rgba(var(--mk-teal-rgb), .45);
+  transition: transform .15s;
+}
+.mk-tab__ico svg { width: 15.5px; height: 15.5px; }
+.mk-tab:hover .mk-tab__ico { transform: scale(1.06); }
+.mk-tab__cnt {
+  display: flex; align-items: center; justify-content: center;
+  min-width: 18px; height: 17px; padding: 0 6px;
+  border: 1px solid #bdf0f7; border-radius: 999px; background: #e0fbff;
+  font-size: 10px; font-weight: 800; line-height: 1; color: var(--mk-teal-700);
+}
+.mk-tab.is-on {
+  color: #fff;
+  background: linear-gradient(120deg, var(--mk-teal-700), var(--mk-teal-600) 55%, var(--mk-teal-400));
+  box-shadow: 0 10px 22px -8px rgba(15, 58, 77, .4), inset 0 1px 0 rgba(255, 255, 255, .2);
+}
+.mk-tab.is-on .mk-tab__ico { transform: none; background: rgba(255, 255, 255, .24); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .4); }
+.mk-tab.is-on .mk-tab__cnt { color: #fff; background: rgba(255, 255, 255, .25); border-color: rgba(255, 255, 255, .4); }
+
+/* ── Filters button ── */
+.mk-fbtn {
+  flex: 0 0 auto; display: inline-flex; align-items: center; gap: 10px;
+  height: 48px; padding: 0 18px 0 7px;
+  border: 1px solid #d4f3f9; border-radius: 12px; background: var(--mk-surface);
+  box-shadow: 0 1px 2px rgba(var(--mk-teal-rgb), .06);
+  font: 800 12.5px/1 var(--mk-font); color: var(--mk-teal-700); cursor: pointer;
+  transition: background .15s, border-color .15s, box-shadow .15s;
+}
+.mk-fbtn:hover { background: #f0fcfe; border-color: #a5e6f1; box-shadow: 0 4px 12px -6px rgba(var(--mk-teal-rgb), .35); }
+.mk-fbtn__ico {
+  flex: 0 0 auto; width: 36px; height: 36px; border-radius: 9px;
+  display: flex; align-items: center; justify-content: center;
+  color: var(--mk-teal-600); background: #e0f7fb; border: 1px solid #c4ecf4;
+}
+.mk-fbtn__ico svg { width: 15.5px; height: 15.5px; }
+.mk-fbtn__badge {
+  min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px;
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: 10.5px; font-weight: 800; line-height: 1; color: #fff; background: var(--mk-teal-600);
+}
+.mk-fbtn.is-on { color: var(--mk-ink); border-color: #67e8f9; background: linear-gradient(135deg, #ecfeff, #e0f7fb); }
+/* "border-box" in the shorthand: the gradient also fills under the transparent border (no light edge). */
+.mk-fbtn.is-on .mk-fbtn__ico { color: #fff; border-color: transparent; background: linear-gradient(135deg, var(--mk-teal-400), var(--mk-teal-600)) border-box; }
+
+/* ── Search ── */
+.mk-search {
+  flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 9px;
+  height: 48px; padding: 0 14px 0 16px;
+  /* The outline is an inset shadow, not a border, so the input fills the full 48px. */
+  border: 0; border-radius: 12px; background: var(--mk-surface);
+  box-shadow: inset 0 0 0 1px #d8eef4;
+  transition: box-shadow .2s;
+}
+.mk-search:focus-within { box-shadow: inset 0 0 0 1px #22d3ee, 0 0 0 3px rgba(34, 211, 238, .14); }
+.mk-search__ico { flex: 0 0 auto; width: 14px; height: 14px; color: var(--mk-muted); }
+.mk-search__input {
+  flex: 1 1 0; min-width: 0; height: 100%; padding: 0;
+  border: 0; outline: 0; background: transparent;
+  font: 400 12.5px var(--mk-font); color: var(--mk-ink-strong);
+}
+.mk-search__input::placeholder { color: #94a3b8; }
+.mk-search__result {
+  flex: 0 0 auto; padding: 3px 8px;
+  border: 1px solid #bae6fd; border-radius: 8px; background: #ecfeff;
+  font-size: 10.5px; font-weight: 700; line-height: 15.75px; white-space: nowrap; color: var(--mk-teal-700);
+}
+/* Clear: always in the layout so the box never changes width while typing
+   (QA #107); hidden and unclickable while the box is empty. */
+.mk-search__clear {
+  flex: 0 0 auto; width: 26px; height: 26px; padding: 0;
+  display: flex; align-items: center; justify-content: center;
+  border: 0; border-radius: 8px; background: #ecfeff; color: var(--mk-teal-600); cursor: pointer;
+}
+.mk-search__clear:hover { background: #cffafe; }
+.mk-search__clear[hidden] { display: flex; visibility: hidden; }
+.mk-search__clear svg { width: 13px; height: 13px; }
+
+/* ── Small screens: tabs on their own line, tools under them ── */
+@media (max-width: 1100px) {
+  .mk-toolbar { flex-wrap: wrap; }
+  .mk-toolbar__tools { flex: 1 1 100%; }
+}
+@media (max-width: 560px) {
+  .mk-toolbar { padding: 12px; }
+  .mk-tabs { flex: 1 1 100%; overflow-x: auto; }
+  /* Both tabs stay in view: they share the tray, without the icon tile, the label cut with "…". */
+  .mk-tab { flex: 1 1 0; min-width: 0; justify-content: center; gap: 6px; padding: 0 8px; }
+  .mk-tab__ico { display: none; }
+  .mk-tab__lbl { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .mk-fbtn__lbl { display: none; }
+}
+
+/* ── Dark mode ── */
+[data-bs-theme="dark"] .mk-toolbar { background: transparent; border-bottom-color: rgba(34, 211, 238, .14); }
+[data-bs-theme="dark"] .mk-tabs { background: rgba(255, 255, 255, .03); border-color: rgba(34, 211, 238, .18); box-shadow: none; }
+[data-bs-theme="dark"] .mk-tab { color: #9cc3cf; }
+[data-bs-theme="dark"] .mk-tab.is-on { color: #fff; }
+[data-bs-theme="dark"] .mk-tab:not(.is-on):hover { color: #e2f6fa; background: rgba(255, 255, 255, .05); }
+[data-bs-theme="dark"] .mk-tab:not(.is-on) .mk-tab__cnt { color: #67e8f9; background: rgba(34, 211, 238, .14); border-color: rgba(103, 232, 249, .55); }
+[data-bs-theme="dark"] :is(.mk-fbtn, .mk-search) { background: #0f1b24; border-color: rgba(34, 211, 238, .22); box-shadow: none; }
+[data-bs-theme="dark"] .mk-search { box-shadow: inset 0 0 0 1px rgba(34, 211, 238, .22); }
+[data-bs-theme="dark"] .mk-fbtn { color: #67e8f9; }
+[data-bs-theme="dark"] :is(.mk-fbtn:hover, .mk-fbtn.is-on) { background: rgba(var(--mk-teal-rgb), .16); }
+[data-bs-theme="dark"] .mk-fbtn:not(.is-on) .mk-fbtn__ico { color: #67e8f9; background: rgba(34, 211, 238, .12); border-color: rgba(34, 211, 238, .25); }
+[data-bs-theme="dark"] .mk-search:focus-within { box-shadow: inset 0 0 0 1px #22d3ee, 0 0 0 3px rgba(34, 211, 238, .16); }
+[data-bs-theme="dark"] .mk-search__input::placeholder { color: #64748b; }
+[data-bs-theme="dark"] .mk-search__result { color: #67e8f9; background: rgba(34, 211, 238, .12); border-color: rgba(34, 211, 238, .3); }
+[data-bs-theme="dark"] .mk-search__clear { color: #67e8f9; background: rgba(34, 211, 238, .12); }
+
+/* ── Sub-tabs: the Supplier wizard's tab strip (supplier-tabs.css .sup-kinds/.sup-kind + supplier-wizard.css
+      .svw-tabs): 40px tabs 22px apart, an icon tile, a 3px underline. The line under the strip is an inset
+      shadow, not a border: the strip scrolls sideways and a border would clip the underline to 1px. ── */
+.mk-stabs { flex-shrink: 0; display: flex; gap: 22px; margin: 0 0 8px; padding: 0; overflow-x: auto; scrollbar-width: none; box-shadow: inset 0 -1px 0 #e2eef3; }
+.mk-stab {
+  position: relative; flex-shrink: 0; display: inline-flex; align-items: center; gap: 8px;
+  height: 40px; padding: 0 2px; border: 0; background: transparent; cursor: pointer; white-space: nowrap;
+  font: 700 12.5px/1 var(--mk-font); letter-spacing: 0; color: #64748b; transition: color .18s ease;
+}
+.mk-stab::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 3px; border-radius: 3px 3px 0 0; background: transparent; transition: background .2s ease; }
+.mk-stab:hover { color: #0e7490; }
+.mk-stab:focus-visible { outline: 2px solid #22d3ee; outline-offset: 2px; border-radius: 6px; }
+.mk-stab.is-on { color: #0c4a6e; }
+.mk-stab.is-on::after { background: linear-gradient(90deg, #0e7490, #0891b2 50%, #22d3ee); }
+.mk-stab__ico {
+  flex-shrink: 0; width: 22px; height: 22px; border-radius: 7px;
+  display: flex; align-items: center; justify-content: center;
+  background: #f1f5f9; color: #94a3b8; transition: background .2s ease, color .2s ease;
+}
+.mk-stab__ico svg { width: 12px; height: 12px; }
+.mk-stab:hover .mk-stab__ico { background: #e0f7fb; color: #0891b2; }
+.mk-stab.is-on .mk-stab__ico { color: #fff; background: linear-gradient(135deg, #22d3ee, #0891b2 60%, #0e7490); box-shadow: 0 3px 8px -2px rgba(8, 145, 178, .5); }
+.mk-stab__n { padding: 3px 9px; border: 1px solid #dde6ea; border-radius: 999px; background: #eef3f5; font-size: 8.5px; font-weight: 800; letter-spacing: .06em; color: #84a0ab; }
+.mk-stab.is-on .mk-stab__n { border: 1.5px solid #67e8f9; background: linear-gradient(135deg, #d0fbff, #a8f1fa); color: #0e7490; box-shadow: 0 2px 6px -1px rgba(8, 145, 178, .32); }
+[data-bs-theme="dark"] .mk-stabs { box-shadow: inset 0 -1px 0 rgba(34, 211, 238, .14); }
+[data-bs-theme="dark"] .mk-stab { color: #6b86a0; }
+[data-bs-theme="dark"] .mk-stab:hover { color: #a5f3fc; }
+[data-bs-theme="dark"] .mk-stab.is-on { color: #e0f7fb; }
+[data-bs-theme="dark"] .mk-stab:not(.is-on) .mk-stab__ico { background: rgba(255, 255, 255, .06); color: #6b86a0; }
+[data-bs-theme="dark"] .mk-stab:not(.is-on):hover .mk-stab__ico { background: rgba(34, 211, 238, .14); color: #67e8f9; }
+[data-bs-theme="dark"] .mk-stab__n { border-color: rgba(255, 255, 255, .12); background: rgba(255, 255, 255, .06); color: #94a8bb; }
+[data-bs-theme="dark"] .mk-stab.is-on .mk-stab__n { border-color: rgba(103, 232, 249, .55); background: linear-gradient(135deg, rgba(34, 211, 238, .22), rgba(8, 145, 178, .3)); color: #a5f3fc; }
+
+/* List sub-tabs (MasterSubTabs list): the Supplier list's type tabs (supplier-tabs.css .sup-kinds):
+   8px below the toolbar, 20px in from the panel edge, 8px between tabs, the table right under the line. */
+.mk-stabs--list { gap: 8px; margin: 0; padding: 8px 20px 0; box-shadow: inset 0 -1.5px 0 #e2eef3; }
+.mk-stabs--list .mk-stab { height: auto; padding: 0 2px 9px; letter-spacing: -.1px; }
+.mk-stabs--list .mk-stab::after { height: 2.5px; }
+.mk-stabs--list + .mk-tblwrap { border-top: 0; }
+[data-bs-theme="dark"] .mk-stabs--list { box-shadow: inset 0 -1.5px 0 rgba(34, 211, 238, .14); }

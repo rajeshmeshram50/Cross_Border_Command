@@ -1,0 +1,221 @@
+/*
+ * MasterField: form fields with the Supplier form look.
+ * Final values of the Supplier wizard fields as they render on the Supplier page
+ * (add-vendor-modal.css .avm-field / .avm-input / .avm-master-select / .avm-filechooser,
+ * overridden by the Supplier-page rules in supplier-wizard.css), verified side by side.
+ * The shared MasterSelect / MasterDatePicker components are used as-is; only the
+ * kit wrappers below restyle them.
+ */
+
+/* ── Grids: 8px across and down ── */
+:is(.mk-grid-1, .mk-grid-2, .mk-grid-3, .mk-grid-4) { display: grid; gap: 8px; }
+.mk-grid-1 { grid-template-columns: 1fr; }
+.mk-grid-2 { grid-template-columns: 1fr 1fr; }
+.mk-grid-3 { grid-template-columns: repeat(3, 1fr); }
+.mk-grid-4 { grid-template-columns: repeat(4, 1fr); }
+@media (max-width: 900px) { .mk-grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 880px) { .mk-grid-4 { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 640px) { .mk-grid-3 { grid-template-columns: 1fr; } }
+@media (max-width: 560px) { :is(.mk-grid-2, .mk-grid-4) { grid-template-columns: 1fr; } }
+
+/* ── Field: label, box, error ── */
+.mk-f { display: flex; flex-direction: column; gap: 5px; min-width: 0; font-family: var(--font-sans); }
+.mk-f__label {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 4px;
+  min-height: 18px; margin: 0; white-space: nowrap;
+  font: 800 9.5px/18px var(--font-sans); letter-spacing: .07em; text-transform: uppercase;
+  color: #45707f;
+}
+.mk-f__req { margin-left: 0; font-weight: 600; color: #e11d48; }
+/* "Optional" / "Has an expiry date?" after a label: normal case, small grey. */
+.mk-f__hint { margin-left: 2px; font: 600 9.5px/1 var(--font-sans); letter-spacing: 0; text-transform: none; color: #94a3b8; }
+/* "+" quick-add next to a label */
+.mk-f__plus {
+  width: 20px; height: 20px; padding: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+  border: none; border-radius: 6px; cursor: pointer;
+  font-size: 15px; font-weight: 600; line-height: 1; color: #fff;
+  background: linear-gradient(135deg, #22d3ee, #0891b2 55%, #0e7490);
+  box-shadow: 0 2px 5px rgba(8, 145, 178, .35), 0 1px 0 rgba(255, 255, 255, .28) inset;
+  transition: box-shadow .15s, transform .12s;
+}
+.mk-f__plus:hover:not(:disabled) { box-shadow: 0 3px 8px rgba(8, 145, 178, .48), 0 1px 0 rgba(255, 255, 255, .35) inset; }
+.mk-f__plus:active:not(:disabled) { transform: translateY(1px); }
+.mk-f__plus:disabled { opacity: .85; cursor: progress; }
+.mk-f__error {
+  display: inline-flex; align-items: center; gap: 4px; margin-top: 4px;
+  font-size: 11.5px; font-weight: 600; line-height: 1.2; color: #ef4444;
+}
+.mk-f__error i { font-size: 13px; color: #ef4444; }
+/* "Multi-select" pill after a label (Figma Add Customer segment label). */
+.mk-f__badge {
+  display: inline-flex; align-items: center; height: 18px; padding: 0 8px; margin-left: 2px;
+  border: 1px solid #67e8f9; border-radius: 999px;
+  background: linear-gradient(135deg, #cffafe, #a5f3fc); color: #0e7490;
+  font-size: 8.5px; font-weight: 800; line-height: 1; letter-spacing: .425px;
+}
+/* Line under a box */
+.mk-f__note { display: inline-flex; align-items: center; gap: 4px; margin-top: 2px; font-size: 10.5px; font-weight: 600; line-height: 1.3; letter-spacing: .02em; }
+.mk-f__note svg { flex-shrink: 0; width: 12px; height: 12px; }
+.mk-f__note.is-info { color: #94a3b8; }
+.mk-f__note.is-ok { color: #059669; }
+.mk-f__note.is-error { color: #ef4444; }
+/* In a form popup or form card the labels are teal (Supplier .sup-map--form .avm-field-label). */
+/* Field labels are grey-teal everywhere, the same as the Supplier wizard (#45707f); only section titles
+   are teal. (They used to turn teal inside form popups and cards.) */
+/* An error keeps the label its normal colour: the red box border and the red line under it say it. */
+.mk-f.has-error :is(.mk-input, .mk-select .master-select-wrap .master-select-toggle) { border-color: #ef4444; }
+.mk-f.has-error .mk-input:focus { box-shadow: 0 0 0 3px rgba(239, 68, 68, .15); }
+.mk-input.is-error { border-color: #ef4444; }
+.mk-input.is-error:focus { box-shadow: 0 0 0 3px rgba(239, 68, 68, .15); }
+.mk-input.is-ok { border-color: #10b981; background: #f0fdf4; }
+.mk-input.is-ok:focus { box-shadow: 0 0 0 3.5px rgba(16, 185, 129, .15); }
+
+/* ── Text input / textarea ── */
+.mk-input {
+  width: 100%; height: 42px; min-height: 42px; padding: 0 13px;
+  border: 1.5px solid #dfeaf0; border-radius: 12px; outline: none;
+  background: #fbfdfe; color: #0f172a;
+  font: 600 12.5px var(--font-sans);
+  box-shadow: inset 0 1px 2px rgba(15, 23, 42, .04);
+  transition: border-color .18s ease, box-shadow .18s ease, background .18s ease;
+}
+textarea.mk-input { height: auto; min-height: 74px; padding: 10px 13px; line-height: 1.5; resize: vertical; }
+.mk-input::placeholder { color: #9fb0bf; font-size: 12.5px; font-weight: 600; opacity: 1; }
+/* Hover: Figma .cpo-in:hover (#c4e3ec, white); focus is the #22d3ee line + halo. */
+.mk-input:hover:not(:disabled):not([readonly]):not(:focus) { border-color: var(--mk-field-hover); background: #fff; box-shadow: 0 2px 6px rgba(8, 145, 178, .08); }
+.mk-input:focus { border-color: var(--mk-field-focus); background: #fff; box-shadow: var(--mk-field-focus-ring); }
+/* Read-only look (a value the form fills itself) */
+.mk-input.mk-input--ro { background: #f6fafb; color: #475569; caret-color: transparent; user-select: none; cursor: not-allowed; }
+.mk-input.mk-input--ro:focus { border-color: #cfe3ea; box-shadow: none; outline: 0; }
+.mk-input:disabled { background: #eef2f6; color: #94a3b8; opacity: 1; box-shadow: none; cursor: not-allowed; }
+
+/* Input with a fixed prefix ("+91") */
+.mk-input-pre { display: flex; align-items: stretch; width: 100%; }
+.mk-input-pre__t {
+  flex-shrink: 0; display: flex; align-items: center; padding: 0 11px;
+  border: 1.5px solid #dfeaf0; border-right: 0; border-radius: 12px 0 0 12px;
+  background: #f0fbfd; color: #0e7490; font-size: 12.5px; font-weight: 800;
+}
+.mk-input-pre .mk-input { flex: 1 1 auto; min-width: 0; border-radius: 0 12px 12px 0; }
+.mk-f.has-error .mk-input-pre__t { border-color: #ef4444; }
+
+/* Column spans inside MasterFormGrid (pass as MasterField className) */
+.mk-span-2 { grid-column: span 2; }
+.mk-span-3 { grid-column: span 3; }
+@media (max-width: 880px) { :is(.mk-grid-4, .mk-grid-3) > :is(.mk-span-2, .mk-span-3) { grid-column: 1 / -1; } }
+
+/* ── Dropdown: the shared MasterSelect in the Supplier box ── */
+.mk-select .master-select-wrap .master-select-toggle {
+  height: 42px; min-height: 42px; padding: 0 8px 0 13px;
+  border: 1.5px solid #dfeaf0; border-radius: 12px;
+  background: #fbfdfe; color: #0f172a;
+  font: 600 12.5px var(--font-sans);
+  box-shadow: inset 0 1px 2px rgba(15, 23, 42, .04);
+}
+.mk-select .master-select-placeholder { color: #9fb0bf; font-size: 12.5px; font-weight: 600; opacity: 1; }
+.mk-select .master-select-toggle:hover:not(:disabled) { border-color: var(--mk-field-hover); background: #fff; box-shadow: 0 2px 6px rgba(8, 145, 178, .08); }
+/* MasterSelect.css sets the open border with !important; only an !important can replace it
+   without editing the shared file (the Supplier form does the same). */
+/* Open: the same light focus as the inputs and the search box (#22d3ee + soft ring). */
+.mk-select .master-select-wrap.show .master-select-toggle {
+  border-color: var(--mk-field-focus) !important;
+  box-shadow: var(--mk-field-open-ring) !important;
+}
+.mk-select :is(.master-select-toggle:disabled, .master-select-wrap.disabled .master-select-toggle) {
+  background: #eef2f6; color: #94a3b8; opacity: 1; box-shadow: none; cursor: not-allowed;
+}
+/* One arrow for every dropdown: a 26px light cyan tile with a thin 12px chevron. */
+.mk-select .master-select-chev {
+  width: 26px; height: 26px; flex-shrink: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+  border: 0; border-radius: 8px; font-size: 0;
+  background: #ecfeff; color: #0891b2;
+  transition: transform .2s ease, background-color .2s ease;
+}
+.mk-select .master-select-chev::before {
+  content: ''; width: 12px; height: 12px; background: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E") center / 12px no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E") center / 12px no-repeat;
+}
+.mk-select .master-select-toggle:hover:not(:disabled) .master-select-chev { background: #cffafe; }
+.mk-select .master-select-wrap.show .master-select-chev { color: #0891b2; }
+
+/* The dropdown menu opens in <body>; it carries the mk-select-menu class.
+   The item colours replace MasterSelect.css !important ones, so they need !important too. */
+/* Same light focus as the kit inputs (.mk-input:focus), not a dark teal line. */
+.master-select-menu.mk-select-menu .master-select-search-input:focus { border-color: var(--mk-field-focus); box-shadow: var(--mk-field-open-ring); }
+.master-select-menu.mk-select-menu .master-select-item:is(:hover, :focus) { background: rgba(8, 145, 178, .08) !important; }
+.master-select-menu.mk-select-menu .master-select-item.active { background: rgba(8, 145, 178, .1) !important; color: #0e7490 !important; }
+.master-select-menu.mk-select-menu .master-select-list { overscroll-behavior: contain; }
+
+/* ── File chooser ── */
+.mk-file {
+  position: relative; width: 100%; height: 40px; padding: 0 8px 0 14px;
+  display: inline-flex; align-items: center; gap: 10px;
+  border: 1px dashed #a5e9f5; border-radius: 10px;
+  background: #f7feff; color: #0e7490;
+  font-size: 13px; font-weight: 500; cursor: pointer;
+}
+.mk-file:hover { border-color: #0891b2; background: #f0fdff; }
+.mk-file__input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.mk-file__icon { flex-shrink: 0; font-size: 15px; color: #0891b2; }
+.mk-file__text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #0e7490; }
+.mk-file__link { color: #0e7490; text-decoration: underline; text-decoration-color: rgba(14, 116, 144, .35); text-underline-offset: 2px; cursor: pointer; }
+.mk-file__link:hover { color: #0b4f63; text-decoration-color: #0e7490; }
+.mk-file.has-file { cursor: default; border: 1px solid #a5e9f5; background: #f0fdff; }
+.mk-file.has-file:hover { border-color: #22d3ee; }
+.mk-file__acts { flex-shrink: 0; align-self: center; display: inline-flex; align-items: center; gap: 4px; }
+.mk-file__act {
+  position: relative; width: 26px; height: 26px; margin: 0; padding: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+  border: 1px solid var(--vz-border-color, #e5e7eb); border-radius: 6px;
+  background: #fff; color: #6b7280;
+  font-size: 0; line-height: 1; text-decoration: none; cursor: pointer; appearance: none;
+  transition: background .15s ease, border-color .15s ease, color .15s ease;
+}
+.mk-file__act i { font-size: 14px; line-height: 1; }
+.mk-file__act--replace:hover { background: #ecfeff; border-color: #0891b2; color: #0e7490; }
+.mk-file__act--delete:hover { background: rgba(240, 101, 72, .1); border-color: #f06548; color: #f06548; }
+
+/* ── Dark mode (the Supplier form's dark values; the file Replace / Delete buttons use teal
+   where the Supplier ones still fall back to their old purple) ── */
+[data-bs-theme="dark"] .mk-f__label { color: #8fb1bf; }
+[data-bs-theme="dark"] .mk-f__badge { color: #67e8f9; background: rgba(34, 211, 238, .14); border-color: rgba(34, 211, 238, .4); }
+[data-bs-theme="dark"] .mk-f__note.is-ok { color: #6ee7b7; }
+[data-bs-theme="dark"] .mk-f__note.is-error { color: #fca5a5; }
+[data-bs-theme="dark"] .mk-input,
+[data-bs-theme="dark"] .mk-select .master-select-wrap .master-select-toggle { border-color: rgba(34, 211, 238, .22); background: #0f1b24; color: #e2e8f0; box-shadow: none; }
+[data-bs-theme="dark"] :is(.mk-input:hover:not(:disabled):not([readonly]):not(:focus), .mk-select .master-select-toggle:hover:not(:disabled)) { border-color: rgba(34, 211, 238, .4); background: #13232d; }
+[data-bs-theme="dark"] .mk-input:focus { border-color: #22d3ee; background: #0f1b24; box-shadow: 0 0 0 4px rgba(34, 211, 238, .16); }
+[data-bs-theme="dark"] .mk-input-pre__t { border-color: rgba(34, 211, 238, .22); background: rgba(34, 211, 238, .08); color: #67e8f9; }
+[data-bs-theme="dark"] .mk-input.is-ok { border-color: rgba(16, 185, 129, .55); background: rgba(16, 185, 129, .1); }
+[data-bs-theme="dark"] .mk-input.is-error { border-color: #ef4444; background: rgba(239, 68, 68, .1); }
+[data-bs-theme="dark"] .mk-input.mk-input--ro { background: rgba(255, 255, 255, .03); color: #94a8bb; }
+[data-bs-theme="dark"] :is(.mk-input:disabled, .mk-select .master-select-toggle:disabled, .mk-select .master-select-wrap.disabled .master-select-toggle) { border-color: rgba(34, 211, 238, .12); background: rgba(255, 255, 255, .03); color: #64748b; }
+[data-bs-theme="dark"] .mk-select .master-select-chev { background: rgba(34, 211, 238, .12); color: #67e8f9; }
+[data-bs-theme="dark"] .mk-select .master-select-toggle:hover:not(:disabled) .master-select-chev { background: rgba(34, 211, 238, .2); }
+[data-bs-theme="dark"] .mk-select .master-select-wrap.show .master-select-chev { color: #67e8f9; }
+[data-bs-theme="dark"] .master-select-menu.mk-select-menu .master-select-search-input:focus { border-color: #22d3ee; }
+[data-bs-theme="dark"] .master-select-menu.mk-select-menu .master-select-item:is(:hover, :focus) { background: rgba(34, 211, 238, .18) !important; }
+[data-bs-theme="dark"] .master-select-menu.mk-select-menu .master-select-item.active { background: rgba(34, 211, 238, .16) !important; color: #67e8f9 !important; }
+[data-bs-theme="dark"] .mk-file { background: rgba(34, 211, 238, .06); border-color: rgba(103, 232, 249, .3); color: #67e8f9; }
+[data-bs-theme="dark"] .mk-file:hover { background: rgba(34, 211, 238, .08); border-color: rgba(103, 232, 249, .45); }
+[data-bs-theme="dark"] :is(.mk-file__text, .mk-file__link) { color: #67e8f9; }
+[data-bs-theme="dark"] .mk-file__link:hover { color: #a5f3fc; }
+[data-bs-theme="dark"] .mk-file.has-file { background: rgba(34, 211, 238, .06); border-color: rgba(103, 232, 249, .3); }
+[data-bs-theme="dark"] .mk-file__act { background: rgba(255, 255, 255, .04); border-color: rgba(34, 211, 238, .25); color: #cbd5e1; }
+[data-bs-theme="dark"] .mk-file__act--replace:hover { background: rgba(34, 211, 238, .16); border-color: #22d3ee; color: #a5f3fc; }
+[data-bs-theme="dark"] .mk-file__act--delete:hover { background: rgba(248, 113, 113, .18); border-color: #f87171; color: #fecaca; }
+
+/* Character counter (MasterField count): inside the box, bottom-right (the textarea look, for inputs too). */
+.mk-f__box { position: relative; }
+.mk-f__count { position: absolute; right: 12px; bottom: 5px; pointer-events: none; font: 700 9.5px/1 var(--font-sans); color: #94a3b8; }
+.mk-f__count.is-full { color: #ef4444; }
+.mk-f__box > .mk-input { padding-right: 64px; }
+/* Textarea: clear of the resize handle; block, so no baseline gap under it (rows stay 8px apart). */
+.mk-f__box > textarea.mk-input { display: block; padding-right: 13px; padding-bottom: 22px; }
+.mk-f__box:has(> textarea) .mk-f__count { right: 22px; bottom: 8px; }
+[data-bs-theme="dark"] .mk-f__count { color: #64748b; }
+/* A field (or nested grid) across the whole row. */
+.mk-span-full { grid-column: 1 / -1; }

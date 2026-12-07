@@ -1,0 +1,151 @@
+/**
+ * MasterToolbar: the row above a list table, built from small pieces.
+ *
+ *   <MasterToolbar tabs={<MasterTabs tabs={SCOPES} value={scope} onChange={setScope} />}>
+ *     <MasterFilterButton count={activeFilters} onClick={() => setFilterOpen(true)} />
+ *     <MasterSearch value={q} onChange={setQ} placeholder="Search by customer code, name…" />
+ *   </MasterToolbar>
+ *
+ * A page that needs its own filter popover can put any node in place of
+ * MasterFilterButton. Tab and filter icons are sized by the CSS.
+ */
+import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from 'react';
+import Tooltip from '../ui/Tooltip';
+import './tokens.css';
+import './MasterToolbar.css';
+
+const cx = (...names: (string | false | null | undefined)[]) => names.filter(Boolean).join(' ');
+
+const svg = (children: ReactNode, sw = 2.2) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{children}</svg>
+);
+const ICON_FILTER = svg(<>
+  <line x1="4" y1="21" x2="4" y2="14" /><line x1="4" y1="10" x2="4" y2="3" />
+  <line x1="12" y1="21" x2="12" y2="12" /><line x1="12" y1="8" x2="12" y2="3" />
+  <line x1="20" y1="21" x2="20" y2="16" /><line x1="20" y1="12" x2="20" y2="3" />
+  <line x1="1" y1="14" x2="7" y2="14" /><line x1="9" y1="8" x2="15" y2="8" /><line x1="17" y1="16" x2="23" y2="16" />
+</>);
+const ICON_SEARCH = svg(<><circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" /></>);
+const ICON_X = svg(<><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></>, 2.6);
+
+/* ── Row ── */
+export function MasterToolbar({ tabs, children, className }: { tabs?: ReactNode; children?: ReactNode; className?: string }) {
+  return (
+    <div className={cx('mk-toolbar', className)}>
+      {tabs}
+      {children && <div className="mk-toolbar__tools">{children}</div>}
+    </div>
+  );
+}
+
+/* ── Scope tabs ── */
+export type MasterTab<K extends string = string> = {
+  key: K;
+  label: string;
+  icon: ReactNode;
+  /** Shown in the pill after the label; hidden when undefined or null. */
+  count?: number | null;
+};
+
+export function MasterTabs<K extends string>({ tabs, value, onChange, ariaLabel }: {
+  tabs: MasterTab<K>[];
+  value: K;
+  onChange: (key: K) => void;
+  ariaLabel?: string;
+}) {
+  return (
+    <div className="mk-tabs" role="tablist" aria-label={ariaLabel}>
+      {tabs.map(t => {
+        const on = t.key === value;
+        return (
+          <button key={t.key} type="button" role="tab" aria-selected={on} className={cx('mk-tab', on && 'is-on')} onClick={() => { if (!on) onChange(t.key); }}>
+            <span className="mk-tab__ico">{t.icon}</span>
+            <span className="mk-tab__lbl">{t.label}</span>
+            {t.count != null && <span className="mk-tab__cnt">{t.count}</span>}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/** The Supplier wizard's tab strip: icon tile + text, teal underline on the active tab.
+ *  For tabs inside a form or popup; MasterTabs is the list-page tray. */
+export function MasterSubTabs<K extends string>({ tabs, value, onChange, ariaLabel, list }: {
+  tabs: { key: K; label: ReactNode; icon?: ReactNode; count?: number }[];
+  value: K;
+  onChange: (key: K) => void;
+  ariaLabel?: string;
+  /** Under a list toolbar (Supplier list #slSubTabs): inset 20px from the panel edge, 8px apart,
+   *  with the table straight under the line. Without it: the form / popup strip. */
+  list?: boolean;
+}) {
+  return (
+    <div className={cx('mk-stabs', list && 'mk-stabs--list')} role="tablist" aria-label={ariaLabel}>
+      {tabs.map(t => {
+        const on = t.key === value;
+        return (
+          <button key={t.key} type="button" role="tab" aria-selected={on} className={cx('mk-stab', on && 'is-on')} onClick={() => { if (!on) onChange(t.key); }}>
+            {t.icon && <span className="mk-stab__ico">{t.icon}</span>}
+            {t.label}
+            {t.count != null && <span className="mk-stab__n">{t.count}</span>}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/* ── Filters button ── */
+type FilterButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children'> & {
+  /** Number of applied filters; the badge shows when > 0. */
+  count?: number;
+  label?: string;
+};
+
+/** forwardRef so a page can anchor its own filter popover to the button. */
+export const MasterFilterButton = forwardRef<HTMLButtonElement, FilterButtonProps>(function MasterFilterButton(
+  { count = 0, label = 'Filters', className, ...rest }, ref,
+) {
+  return (
+    <button ref={ref} type="button" {...rest} className={cx('mk-fbtn', count > 0 && 'is-on', className)}>
+      <span className="mk-fbtn__ico">{ICON_FILTER}</span>
+      <span className="mk-fbtn__lbl">{label}</span>
+      {count > 0 && <span className="mk-fbtn__badge">{count}</span>}
+    </button>
+  );
+});
+
+/* ── Search ── */
+export function MasterSearch({ value, onChange, placeholder, result, name = 'master-list-search' }: {
+  value: string;
+  onChange: (value: string) => void;
+  placeholder: string;
+  /** Optional chip after the text, e.g. "12 results". */
+  result?: ReactNode;
+  /** Unique per page, so browsers don't autofill one list's search into another. */
+  name?: string;
+}) {
+  return (
+    <div className="mk-search">
+      <span className="mk-search__ico">{ICON_SEARCH}</span>
+      <input
+        type="text"
+        className="mk-search__input"
+        name={name}
+        autoComplete="off"
+        data-lpignore="true"
+        data-form-type="other"
+        placeholder={placeholder}
+        value={value}
+        onChange={e => onChange(e.target.value)}
+      />
+      {value && result != null && <span className="mk-search__result">{result}</span>}
+      <Tooltip label="Clear search" disabled={!value}>
+        <button type="button" className="mk-search__clear" aria-label="Clear search" hidden={!value} onClick={() => onChange('')}>
+          {ICON_X}
+        </button>
+      </Tooltip>
+    </div>
+  );
+}

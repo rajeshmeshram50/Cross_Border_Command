@@ -1,0 +1,55 @@
+/*
+ * MasterPager: the Supplier / Product list pager (WorklistPager with the
+ * Product list's "prd-wl-pag" look). Same values as product-list.css
+ * (.prd-panel .prd-wl-pag + the teal --tcwl-* block) and the Supplier list's
+ * small-screen rules, so a kit pager and the Supplier pager render the same.
+ * The shared .tc-wl-* rules in app.css stay untouched: they are themed only
+ * through the --tcwl-* variables, as on the Supplier / Product pages.
+ */
+.tc-wl-pag.mk-wlpag {
+  --tcwl-text: #0e7490;
+  --tcwl-accent: #0891b2;
+  --tcwl-border: #a5e8f2;
+  --tcwl-glow: rgba(8, 145, 178, .35);
+  --tcwl-range-bg: linear-gradient(135deg, #22d3ee 0%, #0891b2 55%, #0e7490 100%);
+  --tcwl-band: linear-gradient(90deg, #f4fdff 0%, #e3f7fb 40%, #f4fdff 100%);
+  --tcwl-band-dark: linear-gradient(90deg, rgba(8, 145, 178, .08), rgba(8, 145, 178, .14), rgba(8, 145, 178, .08));
+  --tcwl-border-dark: rgba(34, 211, 238, .3);
+  --tcwl-text-dark: #67e8f9;
+  --tcwl-btn-bg-dark: rgba(255, 255, 255, .04);
+  margin: 0; padding: 10px 14px; border-radius: 0; flex-shrink: 0;
+  border-top: 1px solid #c9ebf2;
+  background: linear-gradient(90deg, #f0fdff 0%, #e6fafe 40%, #f0fdff 100%);
+  transition: opacity .14s ease;
+}
+.mk-wlpag :is(.tc-wl-info, .tc-wl-rows) { background: #fff; border-color: #a5e8f5; }
+/* Button colours from the Figma Supplier list pager (.bst-pg-btn / .bst-pg-num.is-active):
+   ‹ › = the Prev / Next button, "1 / 5" = the current-page button. */
+.mk-wlpag .tc-wl-btn { color: #0e7490; background: #fff; border-color: #cdeef5; }
+.mk-wlpag .tc-wl-btn:hover:not(:disabled) { background: #ecfeff; border-color: #67e8f9; }
+.mk-wlpag .tc-wl-range { background: linear-gradient(135deg, #22d3ee, #0891b2); box-shadow: 0 3px 9px -3px rgba(8, 145, 178, .55); }
+.tc-wl-pag.mk-wlpag.is-refetching { opacity: .5; pointer-events: none; }
+
+@media (max-width: 820px) {
+  .tc-wl-pag.mk-wlpag { justify-content: center; padding: 10px 12px; }
+  .mk-wlpag > .tc-wl-info { flex: 1 1 100%; text-align: center; }
+  .mk-wlpag > .tc-wl-right { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; }
+}
+
+/* ── Dark mode ── */
+[data-bs-theme="dark"] .tc-wl-pag.mk-wlpag { background: rgba(8, 145, 178, .08); border-top-color: rgba(34, 211, 238, .2); }
+[data-bs-theme="dark"] .mk-wlpag :is(.tc-wl-info, .tc-wl-rows), [data-bs-theme="dark"] .mk-wlpag .tc-wl-btn { background: rgba(255, 255, 255, .04); border-color: rgba(34, 211, 238, .3); }
+[data-bs-theme="dark"] .mk-wlpag .tc-wl-btn { color: #67e8f9; }
+[data-bs-theme="dark"] .mk-wlpag .tc-wl-info .tc-wl-hl { color: #a5f3fc; }
+[data-bs-theme="dark"] .mk-wlpag .tc-wl-btn:hover:not(:disabled) { background: rgba(8, 145, 178, .28); border-color: #22d3ee; color: #fff; box-shadow: 0 4px 12px rgba(8, 145, 178, .35); }
+
+/* Inside a popup card (Supplier .sup-map-wlpag): no band, no border. */
+/* Plain (inside a popup card, under its table): Figma's dashed line above "Showing x-y of z",
+   the same values as the Supplier popups' pager. */
+.tc-wl-pag.mk-wlpag.is-plain { margin: 10px 0 0; padding: 10px 4px 2px; border: 0; border-top: 1px dashed #d8eef4; border-radius: 0; background: none; }
+[data-bs-theme="dark"] .tc-wl-pag.mk-wlpag.is-plain { background: none; border-top-color: rgba(34, 211, 238, .22); }
+/* Figma: the count is plain text here, not a pill: grey 12px with the numbers in bold. */
+.tc-wl-pag.mk-wlpag.is-plain .tc-wl-info { padding: 0; border: 0; background: none; box-shadow: none; font-size: 12px; font-weight: 500; color: #64748b; }
+.tc-wl-pag.mk-wlpag.is-plain .tc-wl-hl { color: #0f172a; font-weight: 800; }
+[data-bs-theme="dark"] .tc-wl-pag.mk-wlpag.is-plain .tc-wl-info { color: #94a3b8; }
+[data-bs-theme="dark"] .tc-wl-pag.mk-wlpag.is-plain .tc-wl-hl { color: #e2e8f0; }

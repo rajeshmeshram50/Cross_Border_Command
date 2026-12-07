@@ -1,0 +1,432 @@
+/*
+ * MasterPopup: the popup frame (header / body / footer).
+ * Exact copy of the Supplier / Product popup look (MapPopupFrame:
+ * .apm-sup-overlay / .apm-sup-modal / .sup-map--form / --wide / --narrow),
+ * measured from the built app CSS in Chrome, so a kit popup and a Supplier
+ * popup render the same.
+ */
+
+/* ── Overlay ── */
+.mk-pop-ov {
+  position: fixed; inset: 0; z-index: 1095;
+  display: flex; align-items: center; justify-content: center;
+  padding: 20px; overflow-y: auto;
+  background: radial-gradient(1200px 600px at 50% 0%, rgba(8, 145, 178, .35), rgba(8, 47, 73, .55));
+  backdrop-filter: blur(8px) saturate(1.05);
+  font-family: var(--mk-font);
+}
+.mk-pop-ov.is-form { z-index: 1110; }
+
+/* ── Box: list 1240 / form 860 / wide 1040 / narrow 560 ── */
+.mk-pop {
+  position: relative; width: 100%; max-width: min(1240px, calc(100vw - 32px)); margin: auto; overflow: hidden;
+  background: linear-gradient(#f4fbfd, #eef7fa);
+  border: 1px solid #a5f3fc; border-radius: 20px;
+  box-shadow: 0 30px 80px rgba(8, 47, 73, .5), 0 0 0 1px rgba(165, 243, 252, .6);
+  animation: mkPopIn .24s cubic-bezier(.22, 1, .36, 1);
+}
+.mk-pop--form { max-width: min(860px, calc(100vw - 32px)); }
+.mk-pop--wide { max-width: min(1040px, calc(100vw - 32px)); }
+.mk-pop--narrow { max-width: min(560px, calc(100vw - 32px)); }
+/* Grows in from the centre and never moves down: a downward slide pushed a tall popup past the
+   overlay's bottom edge for the length of the animation, so the overlay showed a scrollbar for a
+   moment, then dropped it and the popup re-centred (a visible jump). */
+@keyframes mkPopIn { from { transform: scale(.97); opacity: 0; } }
+
+/* ── Header (list / narrow) ── */
+.mk-pop-hd {
+  position: relative; overflow: hidden; flex-shrink: 0;
+  display: flex; align-items: center; gap: 12px;
+  padding: 14px 18px; color: #fff;
+  background: linear-gradient(110deg, var(--mk-teal-700), var(--mk-teal-600) 50%, var(--mk-teal-500) 80%, var(--mk-teal-400));
+}
+.mk-pop-hd::before {
+  content: ''; position: absolute; inset: 0; pointer-events: none;
+  background: radial-gradient(at 0% 120%, rgba(8, 47, 73, .35), transparent 55%);
+}
+.mk-pop-hd::after {
+  content: ''; position: absolute; right: -5%; top: -60%; width: 260px; height: 260px; border-radius: 50%; pointer-events: none;
+  background: radial-gradient(circle, rgba(255, 255, 255, .28), transparent 65%);
+}
+.mk-pop-hd > * { position: relative; z-index: 1; }
+.mk-pop-hd__ico {
+  flex-shrink: 0; width: 42px; height: 42px; border-radius: 13px;
+  display: flex; align-items: center; justify-content: center;
+  color: var(--mk-teal-600); background: rgba(255, 255, 255, .96);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .7), 0 4px 12px rgba(8, 47, 73, .25);
+}
+.mk-pop-hd__ico svg { width: 22px; height: 22px; stroke-width: 2; }
+.mk-pop-hd__txt { flex: 1; min-width: 0; }
+.mk-pop-hd__title { font-size: 16.5px; font-weight: 800; line-height: 1.5; letter-spacing: -.4px; }
+.mk-pop-hd__sub { margin-top: 3px; font-size: 12px; font-weight: 500; line-height: 1.35; color: rgba(255, 255, 255, .9); }
+.mk-pop-hd__x {
+  flex-shrink: 0; width: 40px; height: 40px; padding: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+  border: 0; border-radius: 10px; background: rgba(255, 255, 255, .2); color: #fff; cursor: pointer;
+  transition: background .15s, transform .12s;
+}
+.mk-pop-hd__x svg { width: 15px; height: 15px; }
+.mk-pop-hd__x:hover:not(:disabled) { background: rgba(255, 255, 255, .3); transform: rotate(90deg); }
+.mk-pop-hd__x:disabled { opacity: .5; cursor: not-allowed; }
+.mk-pop-hd__acts { flex-shrink: 0; display: flex; align-items: center; gap: 8px; }
+
+/* ── Header (form / wide): taller, ring, 50px icon, 19px title ── */
+.mk-pop-hd.is-form {
+  padding: 16px 22px;
+  background: linear-gradient(120deg, #0b4f63, var(--mk-teal-700) 38%, var(--mk-teal-600) 70%, var(--mk-teal-400));
+}
+.mk-pop-hd.is-form::before {
+  opacity: .55;
+  background: radial-gradient(420px 160px at 88% -20%, rgba(255, 255, 255, .45), transparent 60%),
+              radial-gradient(260px 120px at 12% 140%, rgba(103, 232, 249, .45), transparent 60%);
+}
+.mk-pop-hd.is-form::after { top: -60px; right: -40px; width: 220px; height: 220px; border: 26px solid rgba(255, 255, 255, .08); }
+.mk-pop-hd.is-form .mk-pop-hd__ico {
+  width: 50px; height: 50px; border-radius: 16px;
+  background: linear-gradient(145deg, #fff, #e0f7fb);
+  box-shadow: 0 10px 24px -8px rgba(0, 0, 0, .35), inset 0 -2px 0 rgba(8, 145, 178, .15);
+}
+.mk-pop-hd.is-form .mk-pop-hd__title { font-size: 19px; letter-spacing: -.3px; }
+.mk-pop-hd.is-form .mk-pop-hd__sub { color: rgba(255, 255, 255, .85); }
+.mk-pop-hd.is-form .mk-pop-hd__x { border: 1px solid rgba(255, 255, 255, .25); background: rgba(255, 255, 255, .16); }
+.mk-pop-hd.is-form .mk-pop-hd__x:hover:not(:disabled) { background: rgba(255, 255, 255, .26); }
+.mk-pop-hd.is-form .mk-pop-hd__x svg { width: 14px; height: 14px; }
+
+/* ── Body ── */
+.mk-pop-bd {
+  position: relative; padding: 8px;
+  max-height: calc(100vh - 220px); overflow-y: auto;
+  background: linear-gradient(#f6fdfe, #fff 18%);
+}
+:is(.mk-pop--form, .mk-pop--wide) .mk-pop-bd { display: flex; flex-direction: column; gap: 8px; }
+.mk-pop-veil { position: absolute; inset: 0; z-index: 20; cursor: progress; border-radius: inherit; background: rgba(247, 253, 254, .5); }
+
+/* ── Footer ── */
+.mk-pop-ft {
+  display: flex; align-items: center; justify-content: flex-end; gap: 8px;
+  padding: 8px; border-top: 1px solid #e3f1f5;
+  background: linear-gradient(#fbfeff, #f1f9fb);
+}
+.mk-pop-ft__btns { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+
+/* 40px popup buttons */
+.mk-pop-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  height: var(--mk-btn-h); padding: 0 22px; border-radius: 13px; white-space: nowrap;
+  font: 800 12.5px/1.5 var(--mk-font); cursor: pointer;
+  transition: background .15s, border-color .15s, color .15s, box-shadow .15s, transform .15s;
+}
+.mk-pop-btn svg { flex-shrink: 0; width: 16px; height: 16px; }
+.mk-pop-btn--ghost { color: #475569; background: #fff; border: 1px solid #e2e8f0; box-shadow: 0 1px 2px rgba(15, 23, 42, .06); }
+.mk-pop-btn--ghost:hover:not(:disabled) { color: #334155; background: #f8fafc; border-color: #cbd5e1; }
+.mk-pop-btn--primary {
+  color: #fff; border: 0;
+  background: linear-gradient(135deg, #0b4f63, var(--mk-teal-700) 35%, var(--mk-teal-600) 70%, var(--mk-teal-400));
+  box-shadow: 0 10px 24px -6px rgba(var(--mk-teal-rgb), .65), inset 0 1px 0 rgba(255, 255, 255, .25);
+}
+.mk-pop-btn--primary:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 12px 26px -6px rgba(var(--mk-teal-rgb), .75), inset 0 1px 0 rgba(255, 255, 255, .25); }
+.mk-pop-btn:disabled { opacity: .55; cursor: not-allowed; }
+/* Disabled primary = the Supplier popups' grey Continue (not a faded teal). */
+.mk-pop-btn--primary:disabled { opacity: 1; color: #94a3b8; background: #e2eef2; box-shadow: none; transform: none; }
+[data-bs-theme="dark"] .mk-pop-btn--primary:disabled { color: rgba(255, 255, 255, .35); background: rgba(255, 255, 255, .08); }
+
+/* ── Dark mode (same values as the Supplier popups) ── */
+[data-bs-theme="dark"] .mk-pop { background: #0c1a22; border-color: rgba(34, 211, 238, .3); box-shadow: 0 30px 80px rgba(0, 0, 0, .6), 0 0 0 1px rgba(34, 211, 238, .2); }
+[data-bs-theme="dark"] .mk-pop-hd__sub { color: rgba(255, 255, 255, .88); }
+[data-bs-theme="dark"] .mk-pop-bd { background: #0c1a22; }
+[data-bs-theme="dark"] .mk-pop-veil { background: rgba(6, 18, 24, .35); }
+[data-bs-theme="dark"] .mk-pop-ft { background: rgba(255, 255, 255, .03); border-top-color: rgba(34, 211, 238, .14); }
+[data-bs-theme="dark"] .mk-pop-btn--ghost { color: #cbd5e1; background: rgba(255, 255, 255, .04); border-color: rgba(255, 255, 255, .14); box-shadow: none; }
+[data-bs-theme="dark"] .mk-pop-btn--ghost:hover:not(:disabled) { color: #fff; background: rgba(255, 255, 255, .06); border-color: #94a3b8; }
+
+/* ── Read-only lists inside a popup (Supplier SupplierInfoPopup: .apm-sup-card /
+   .apm-sup-tablewrap / .sup-info-tbl / .apm-sup-foot-note), measured side by side. ── */
+.mk-pop--medium { max-width: min(784px, calc(100vw - 32px)); }
+
+/* Footer note, e.g. "Read-only · edit from Edit Customer" */
+.mk-pop-note {
+  display: inline-flex; align-items: center; gap: 7px; margin-right: auto;
+  padding: 6px 11px; border: 1px solid #dceff4; border-radius: 999px; background: #fff;
+  font-size: 10.5px; font-weight: 600; line-height: 1; color: #6a869c;
+}
+.mk-pop-note svg { flex-shrink: 0; }
+.mk-pop-note__dot { flex-shrink: 0; width: 7px; height: 7px; border-radius: 50%; background: var(--mk-teal-400); box-shadow: 0 0 0 3px rgba(34, 211, 238, .18); }
+.mk-pop-note__req { color: #ef4444; }
+
+/* Card with an icon, uppercase title and count */
+.mk-pop-card {
+  position: relative; overflow: hidden;
+  padding: 8px 8px 8px 12px;
+  border: 1px solid #d7eef4; border-radius: 16px; background: #fff;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, .04), 0 10px 24px -20px rgba(8, 145, 178, .5);
+}
+.mk-pop-card::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: linear-gradient(#22d3ee, #0891b2 55%, #0e7490); }
+.mk-pop-card__bar { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; padding: 0 0 8px; border-bottom: 1px solid #edf5f8; }
+.mk-pop-card__ico {
+  flex-shrink: 0; width: 30px; height: 30px; border-radius: 9px;
+  display: inline-flex; align-items: center; justify-content: center;
+  color: #0891b2; background: #e0f7fb; border: 1px solid #c4ecf4;
+}
+.mk-pop-card__ico svg { width: 14px; height: 14px; }
+.mk-pop-card__title { font-size: 11.5px; font-weight: 800; line-height: 1.5; letter-spacing: .09em; text-transform: uppercase; color: #0e7490; }
+.mk-pop-card__count {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 20px; height: 20px; margin-left: 6px; padding: 0 6px; border-radius: 999px;
+  font-size: 10.5px; font-weight: 900; letter-spacing: 0; color: #fff;
+  background: linear-gradient(135deg, #22d3ee, #0891b2);
+}
+
+/* The table: its wrapper's top band carries the header gradient. */
+.mk-pop-tw {
+  overflow-x: auto; border: 1px solid #dcedf2; border-radius: 14px;
+  background: linear-gradient(#f0fdff, #e3f7fb) 0 0 / 100% 35px no-repeat;
+}
+.mk-pop-tbl { width: 100%; border-collapse: collapse; font-size: 11.5px; line-height: 1.3; letter-spacing: -.264px; color: #1e293b; }
+.mk-pop-tbl th {
+  padding: 11px 6px; text-align: center; vertical-align: middle; white-space: nowrap;
+  background: linear-gradient(#f0fdff, #e3f7fb); border-bottom: 1px solid #c9ebf2;
+  font-size: 9.5px; font-weight: 800; line-height: 1.2; letter-spacing: .07em; text-transform: uppercase; color: #0e7490;
+}
+.mk-pop-tbl td { padding: 9px 6px; text-align: center; vertical-align: middle; border-bottom: 1px solid #eef5f8; }
+.mk-pop-tbl.is-left :is(th, td):not(:first-child) { text-align: left; }
+/* A stack (phone / email lines) is centred for the list's centred cells; in a left table it starts left too. */
+.mk-pop-tbl.is-left td:not(:first-child) .mk-stack { align-items: flex-start; }
+/* A chip's percentage max-width made the browser size its column for the full text (a long segment name
+   widened the table to 1000px+ and it scrolled sideways). In popup tables a chip is capped at a plain 150px. */
+.mk-pop-tbl .mk-tag { max-width: 150px; }
+/* maxRows: the body scrolls under a header that stays put. The scrollbar starts below the header
+   (--mk-hd = header height, set by MasterPopupTable), so it never runs through the header row. */
+.mk-pop-tw.is-capped { overflow-y: auto; overscroll-behavior: contain; }
+/* app.css sets scrollbar-width / scrollbar-color on every element (*); while those are set Chrome draws
+   its standard bar and ignores the ::-webkit-scrollbar rules below, so they are reset here. */
+.mk-pop-tw.is-capped, [data-bs-theme="dark"] .mk-pop-tw.is-capped { scrollbar-width: auto; scrollbar-color: auto; }
+.mk-pop-tw.is-capped .mk-pop-tbl thead th { position: sticky; top: 0; z-index: 1; }
+.mk-pop-tw.is-capped::-webkit-scrollbar { width: 6px; }
+.mk-pop-tw.is-capped::-webkit-scrollbar-track { margin-top: var(--mk-hd, 0px); background: transparent; }
+.mk-pop-tw.is-capped::-webkit-scrollbar-thumb { border-radius: 99px; background: #a5e6f1; }
+.mk-pop-tw.is-capped::-webkit-scrollbar-thumb:hover { background: #67e8f9; }
+.mk-pop-tw.is-capped::-webkit-scrollbar-button { display: none; height: 0; }
+[data-bs-theme="dark"] .mk-pop-tw.is-capped::-webkit-scrollbar-thumb { background: rgba(34, 211, 238, .35); }
+.mk-pop-tbl tbody tr:nth-child(even) td { background: #fbfeff; }
+.mk-pop-tbl tbody tr:hover td { background: #ecfafd; }
+
+[data-bs-theme="dark"] .mk-pop-note { color: #94a3b8; background: rgba(255, 255, 255, .04); border-color: rgba(34, 211, 238, .2); }
+[data-bs-theme="dark"] .mk-pop-card { background: #10222b; border-color: rgba(34, 211, 238, .18); box-shadow: 0 2px 10px rgba(0, 0, 0, .28); }
+[data-bs-theme="dark"] .mk-pop-card__bar { border-bottom-color: rgba(34, 211, 238, .14); }
+[data-bs-theme="dark"] .mk-pop-card__ico { background: rgba(8, 145, 178, .18); border-color: rgba(34, 211, 238, .3); color: #67e8f9; }
+[data-bs-theme="dark"] .mk-pop-card__title { color: #67e8f9; }
+[data-bs-theme="dark"] .mk-pop-tw { border-color: rgba(34, 211, 238, .16); background: linear-gradient(rgba(8, 145, 178, .18), rgba(8, 145, 178, .18)) 0 0 / 100% 35px no-repeat, linear-gradient(#10222b, #10222b) 0 0 / 100% 35px no-repeat; }
+[data-bs-theme="dark"] .mk-pop-tbl { color: #cbd5e1; }
+[data-bs-theme="dark"] .mk-pop-tbl th { color: #67e8f9; background: linear-gradient(rgba(8, 145, 178, .18), rgba(8, 145, 178, .18)), #10222b; border-bottom-color: rgba(34, 211, 238, .22); }
+[data-bs-theme="dark"] .mk-pop-tbl td { border-bottom-color: rgba(255, 255, 255, .06); }
+[data-bs-theme="dark"] .mk-pop-tbl tbody tr:nth-child(even) td { background: rgba(8, 145, 178, .06); }
+[data-bs-theme="dark"] .mk-pop-tbl tbody tr:hover td { background: rgba(8, 145, 178, .16); }
+
+/* Card header extras (Supplier map cards): subtitle under the title, actions on the right. */
+.mk-pop-card__tw { display: flex; flex-direction: column; min-width: 0; }
+.mk-pop-card__sub { display: block; font-size: 10.5px; font-weight: 400; line-height: 1.4; color: #6a869c; }
+.mk-pop-card__acts { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+/* subInline: "TITLE | sub" on one line (Figma Add Customer "Basic Customer Details"). */
+.mk-pop-card__tw.is-inline { flex-direction: row; flex-wrap: wrap; align-items: baseline; column-gap: 8px; }
+.mk-pop-card__tw.is-inline .mk-pop-card__sub::before { content: '|'; margin-right: 6px; color: #94a3b8; }
+/* invalid: a required list inside the card is still empty. */
+.mk-pop-card.is-invalid { border-color: #fca5a5; box-shadow: 0 0 0 1.5px rgba(239, 68, 68, .45); }
+
+/* 48px search box in a card header (Supplier .sup-map-search) */
+.mk-pop-search {
+  display: inline-flex; align-items: center; gap: 8px; flex: 0 1 500px; min-width: 200px;
+  height: 48px; margin: 0; padding: 0 10px 0 13px;
+  border: 1px solid #d8eef4; border-radius: 12px; background: #fff; color: #94a3b8;
+  transition: border-color .15s, box-shadow .15s;
+}
+.mk-pop-search:focus-within { border-color: #22d3ee; box-shadow: 0 0 0 3px rgba(34, 211, 238, .16); color: #0891b2; }
+.mk-pop-search svg { flex-shrink: 0; }
+.mk-pop-search input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: 0; background: transparent; font: 500 12.5px var(--mk-font); color: #0f2b3d; }
+.mk-pop-search input::placeholder { color: #94a3b8; font-weight: 400; }
+/* block: full width above a table (Supplier wizard .svw-search.sup-map-search: 48px, 8px to the table) */
+.mk-pop-search.is-block { display: flex; flex: none; width: 100%; min-width: 0; margin: 0 0 8px; }
+/* Count pill in a card header, e.g. "6 documents" (Supplier wizard .svw-count.apm-sup-card-count) */
+.mk-pop-cnt {
+  display: inline-flex; align-items: center; justify-content: center; height: 22px; padding: 0 10px; border-radius: 999px; white-space: nowrap;
+  font-size: 10px; font-weight: 800; line-height: 1; color: #fff;
+  background: linear-gradient(135deg, #22d3ee, #0891b2); box-shadow: 0 4px 10px -4px rgba(8, 145, 178, .6);
+}
+.mk-pop-search__x {
+  flex-shrink: 0; width: 22px; height: 22px; padding: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+  border: 0; border-radius: 7px; background: #ecfeff; color: #0e7490; cursor: pointer;
+}
+.mk-pop-search__x svg { width: 12px; height: 12px; }
+
+/* 40px "Map …" button in a card header (Supplier .apm-sup-map) */
+.mk-pop-act {
+  flex-shrink: 0; height: 40px; padding: 0 16px;
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  border: none; border-radius: 11px; cursor: pointer; white-space: nowrap;
+  font: 800 12.5px var(--mk-font); color: #fff;
+  background: linear-gradient(135deg, #0b4f63, #0e7490 35%, #0891b2 70%, #22d3ee);
+  box-shadow: 0 8px 18px -6px rgba(8, 145, 178, .6), inset 0 1px 0 rgba(255, 255, 255, .25);
+  transition: transform .12s, box-shadow .15s;
+}
+.mk-pop-act:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 10px 22px -6px rgba(8, 145, 178, .7), inset 0 1px 0 rgba(255, 255, 255, .25); }
+.mk-pop-act:disabled { background: #a5dbe6; box-shadow: none; cursor: not-allowed; opacity: .75; transform: none; }
+
+/* A list table (MasterTable) inside a popup card */
+.mk-pop-tblbox { overflow: hidden; border: 1px solid #dcedf2; border-radius: 14px; }
+.mk-pop-tblbox .mk-tblwrap { border-top: 0; }
+/* Popup tables are compact: a long header wraps onto two lines (Figma). */
+.mk-pop-tblbox .mk-tbl th { white-space: normal; }
+
+[data-bs-theme="dark"] .mk-pop-card__sub { color: #8fb1bf; }
+[data-bs-theme="dark"] .mk-pop-search { background: #0f1b24; border-color: rgba(34, 211, 238, .22); color: #64748b; }
+[data-bs-theme="dark"] .mk-pop-search input { color: #e2e8f0; }
+[data-bs-theme="dark"] .mk-pop-search input::placeholder { color: #64748b; }
+[data-bs-theme="dark"] .mk-pop-search__x { background: rgba(34, 211, 238, .12); color: #67e8f9; }
+[data-bs-theme="dark"] .mk-pop-act:disabled { background: rgba(8, 145, 178, .28); color: rgba(255, 255, 255, .55); opacity: 1; }
+[data-bs-theme="dark"] .mk-pop-tblbox { border-color: rgba(34, 211, 238, .16); }
+
+/* ── Choice cards: "pick one" option cards in a popup (Figma .cmcc-card), measured. ── */
+.mk-choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.mk-choice {
+  display: flex; flex-direction: column; gap: 6px; min-width: 0;
+  padding: 16px; text-align: left; cursor: pointer;
+  border: 1px solid #e2eef2; border-radius: 16px; background: #fff;
+  font-family: var(--mk-font);
+  transition: border-color .15s, box-shadow .15s, background .15s;
+}
+.mk-choice:hover:not(:disabled):not(.is-on) { border-color: #9ddbe8; }
+.mk-choice.is-on {
+  border-color: #22d3ee;
+  background: linear-gradient(130deg, #ecfeff, #fff 70%);
+  box-shadow: 0 0 0 3px rgba(34, 211, 238, .15), 0 12px 24px -18px rgba(8, 145, 178, .9);
+}
+.mk-choice:disabled { opacity: .5; cursor: not-allowed; }
+.mk-choice__top { display: flex; align-items: center; gap: 10px; height: 42px; margin: 0 0 4px; }
+.mk-choice__ico {
+  flex-shrink: 0; width: 42px; height: 42px; border-radius: 12px;
+  display: flex; align-items: center; justify-content: center;
+  color: #0891b2; background: #ecfeff; border: 1px solid #bfeaf2;
+}
+.mk-choice__ico svg { width: 20px; height: 20px; }
+.mk-choice.is-on .mk-choice__ico {
+  color: #fff; border-color: transparent;
+  background: linear-gradient(140deg, #22d3ee, #0891b2 55%, #0e7490) border-box;
+  box-shadow: 0 6px 12px -6px rgba(8, 145, 178, .8);
+}
+.mk-choice__tag {
+  margin-left: auto; height: 22px; padding: 0 10px;
+  display: inline-flex; align-items: center;
+  border: 1px solid #bfeaf2; border-radius: 999px; background: #ecfeff;
+  font-size: 10px; font-weight: 800; line-height: 1; letter-spacing: .4px; text-transform: uppercase; color: #0e7490;
+}
+.mk-choice__radio {
+  flex-shrink: 0; width: 20px; height: 20px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  border: 1px solid #a7c4cf; background: #fff;
+}
+.mk-choice__radio i { width: 0; height: 0; border-radius: 50%; transition: width .15s, height .15s; }
+.mk-choice.is-on .mk-choice__radio { border-color: #0891b2; }
+.mk-choice.is-on .mk-choice__radio i { width: 10px; height: 10px; background: linear-gradient(135deg, #22d3ee, #0891b2); }
+.mk-choice__t { font-size: 14.5px; font-weight: 800; line-height: 1.25; color: #0f2b3d; }
+.mk-choice__d { font-size: 12px; font-weight: 500; line-height: 1.45; color: #5b7688; }
+.mk-choice__pts { display: flex; flex-direction: column; gap: 5px; margin-top: 6px; padding-top: 10px; border-top: 1px dashed #d7eef4; }
+.mk-choice__pts > span { display: flex; align-items: center; gap: 7px; font-size: 11.5px; font-weight: 600; line-height: 1.3; color: #33505f; }
+.mk-choice__pts svg { flex-shrink: 0; width: 16px; height: 16px; padding: 3px; box-sizing: border-box; border-radius: 50%; color: #059669; background: #ecfdf5; }
+@media (max-width: 640px) { .mk-choices { grid-template-columns: 1fr; } }
+
+[data-bs-theme="dark"] .mk-choice { background: #10222b; border-color: rgba(34, 211, 238, .18); }
+[data-bs-theme="dark"] .mk-choice.is-on { background: rgba(34, 211, 238, .08); border-color: #22d3ee; box-shadow: 0 0 0 3px rgba(34, 211, 238, .16); }
+[data-bs-theme="dark"] .mk-choice:not(.is-on) .mk-choice__ico { color: #67e8f9; background: rgba(34, 211, 238, .12); border-color: rgba(34, 211, 238, .3); }
+[data-bs-theme="dark"] .mk-choice__tag { color: #67e8f9; background: rgba(34, 211, 238, .1); border-color: rgba(34, 211, 238, .3); }
+[data-bs-theme="dark"] .mk-choice__radio { background: transparent; border-color: rgba(34, 211, 238, .4); }
+[data-bs-theme="dark"] .mk-choice__t { color: #e2e8f0; }
+[data-bs-theme="dark"] .mk-choice__d { color: #94a3b8; }
+[data-bs-theme="dark"] .mk-choice__pts { border-top-color: rgba(34, 211, 238, .2); }
+[data-bs-theme="dark"] .mk-choice__pts > span { color: #cbd5e1; }
+[data-bs-theme="dark"] .mk-choice__pts svg { color: #6ee7b7; background: rgba(16, 185, 129, .14); }
+
+/* Empty state inside a popup card (Supplier .apm-sup-empty): dashed box, icon tile, title, hint. */
+.mk-pop-empty {
+  display: flex; flex-direction: column; align-items: center; gap: 6px;
+  padding: 34px 20px; text-align: center;
+  border: 1.5px dashed #bfe6ef; border-radius: 14px;
+  background: linear-gradient(#f7fdfe, #effafc);
+  font-family: var(--mk-font);
+}
+.mk-pop-empty__ico {
+  width: 48px; height: 48px; margin-bottom: 4px;
+  display: flex; align-items: center; justify-content: center;
+  border: 1px solid #cdeef5; border-radius: 15px; background: #fff; color: #0891b2;
+  box-shadow: 0 6px 16px -8px rgba(8, 145, 178, .45);
+}
+.mk-pop-empty__ico svg { width: 22px; height: 22px; }
+.mk-pop-empty b { font-size: 13.5px; font-weight: 900; color: #0f172a; }
+.mk-pop-empty small { font-size: 11.5px; color: #7b8ca0; }
+.mk-pop-empty em { font-style: normal; font-weight: 700; color: #0e7490; }
+[data-bs-theme="dark"] .mk-pop-empty { background: rgba(8, 145, 178, .08); border-color: rgba(34, 211, 238, .3); }
+[data-bs-theme="dark"] .mk-pop-empty__ico { background: rgba(255, 255, 255, .04); border-color: rgba(34, 211, 238, .3); color: #67e8f9; }
+[data-bs-theme="dark"] .mk-pop-empty b { color: #e2e8f0; }
+[data-bs-theme="dark"] .mk-pop-empty small { color: #94a3b8; }
+[data-bs-theme="dark"] .mk-pop-empty em { color: #67e8f9; }
+
+/* ── Help box (Figma Same as Customer "What will be copied": .acm-lc-will) ── */
+.mk-pop-info { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; padding: 12px 14px; border: 1px dashed #a5e6f1; border-radius: 12px; background: #f7fdfe; font-family: var(--mk-font); }
+.mk-pop-info__t { display: flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: #0e7490; }
+.mk-pop-info__t svg { flex-shrink: 0; width: 13px; height: 13px; }
+.mk-pop-info__i { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 500; color: #334155; }
+.mk-pop-info__pill { flex-shrink: 0; display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 9px; border: 1px solid; border-radius: 7px; font-style: normal; font-size: 11px; font-weight: 700; }
+.mk-pop-info__pill svg { width: 11px; height: 11px; }
+.mk-pop-info__pill.is-ok { color: #047857; background: #ecfdf5; border-color: #a7f3d0; }
+.mk-pop-info__pill.is-no { color: #b91c1c; background: #fef2f2; border-color: #fecaca; }
+.mk-pop-info__n { font-size: 11.5px; font-weight: 500; color: #64748b; }
+/* A link inside a footer note ("Manage linked customers") */
+.mk-pop-note a, .mk-pop-note button { padding: 0; border: 0; background: none; font: inherit; font-weight: 700; color: #0e7490; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+[data-bs-theme="dark"] .mk-pop-info { background: rgba(34, 211, 238, .05); border-color: rgba(34, 211, 238, .3); }
+[data-bs-theme="dark"] .mk-pop-info__t { color: #67e8f9; }
+[data-bs-theme="dark"] .mk-pop-info__i { color: #cbd5e1; }
+[data-bs-theme="dark"] .mk-pop-info__pill.is-ok { color: #6ee7b7; background: rgba(16, 185, 129, .12); border-color: rgba(16, 185, 129, .32); }
+[data-bs-theme="dark"] .mk-pop-info__pill.is-no { color: #fca5a5; background: rgba(239, 68, 68, .12); border-color: rgba(239, 68, 68, .32); }
+[data-bs-theme="dark"] .mk-pop-info__n { color: #94a3b8; }
+[data-bs-theme="dark"] :is(.mk-pop-note a, .mk-pop-note button) { color: #67e8f9; }
+
+
+/* Header action button (MasterPopupHeadButton): the Customer form's .acm-hd-btn values. */
+.mk-pop-hd__btn { display: inline-flex; align-items: center; gap: 7px; height: 40px; padding: 0 14px; border: 1px solid rgba(255, 255, 255, .38); border-radius: 12px; background: rgba(255, 255, 255, .16); color: #fff; font: 700 12px/1 var(--font-sans); white-space: nowrap; cursor: pointer; transition: background .15s; }
+.mk-pop-hd__btn svg { width: 14px; height: 14px; flex-shrink: 0; }
+.mk-pop-hd__btn:hover:not(:disabled) { background: rgba(255, 255, 255, .24); }
+.mk-pop-hd__btn.is-on { border-color: #fff; background: #fff; color: #1986a5; box-shadow: 0 4px 12px rgba(0, 0, 0, .18); }
+.mk-pop-hd__btn:disabled { cursor: not-allowed; opacity: .7; }
+
+/* Plain header (className="mk-pop--plainhd"): no decorative ring at the top-right, for popups whose
+   Figma header is a clean gradient (Add Customer / Add Consignee origin picker). */
+.mk-pop--plainhd .mk-pop-hd::after { content: none; }
+
+/* A popup list with many rows (Map Consignee, Linked Customers, Map Service Suppliers): the rows scroll
+   inside the table under a fixed column header, so the popup itself stays still - card header, search,
+   pager and footer always in view. The height leaves room for the popup header, card head, pager and
+   footer; the page-wide thin scrollbar setting is reset so the bar is the normal one. */
+.mk-pop .mk-pop-tblbox .mk-tblwrap { max-height: max(240px, calc(100vh - 400px)); overflow: auto; }
+.mk-pop .mk-pop-tblbox .mk-tbl thead th { position: sticky; top: 0; z-index: 2; }
+/* The vertical bar starts under the column header (--mk-hd, measured by MasterTable): the page-wide
+   scrollbar-width / -color would switch the styled bar off, so they are reset to auto here. */
+.mk-pop .mk-pop-tblbox .mk-tblwrap { scrollbar-width: auto; scrollbar-color: auto; }
+.mk-pop .mk-pop-tblbox .mk-tblwrap::-webkit-scrollbar { width: 6px; height: 6px; }
+.mk-pop .mk-pop-tblbox .mk-tblwrap::-webkit-scrollbar-track { margin-top: var(--mk-hd, 44px); background: transparent; }
+.mk-pop .mk-pop-tblbox .mk-tblwrap::-webkit-scrollbar-thumb { border-radius: 99px; background: #b6e3ec; }
+.mk-pop .mk-pop-tblbox .mk-tblwrap::-webkit-scrollbar-thumb:hover { background: #7cc9da; }
+.mk-pop .mk-pop-tblbox .mk-tblwrap::-webkit-scrollbar-corner { background: transparent; }
+[data-bs-theme="dark"] .mk-pop .mk-pop-tblbox .mk-tblwrap::-webkit-scrollbar-thumb { background: rgba(34, 211, 238, .3); }
+/* The header colour (and its bottom line) also runs over the scrollbar's lane, so the header reads as one
+   band to the right edge and the bar only shows beside the rows. A scroll box's own background stays put
+   while its content scrolls, so this band always sits behind the sticky header. */
+.mk-pop .mk-pop-tblbox .mk-tblwrap {
+  background:
+    linear-gradient(#c9ebf2, #c9ebf2) 0 calc(var(--mk-hd, 44px) - 1px) / 100% 1px no-repeat,
+    linear-gradient(#f0fdff, #e3f7fb) 0 0 / 100% var(--mk-hd, 44px) no-repeat;
+}
+[data-bs-theme="dark"] .mk-pop .mk-pop-tblbox .mk-tblwrap {
+  background:
+    linear-gradient(rgba(34, 211, 238, .22), rgba(34, 211, 238, .22)) 0 calc(var(--mk-hd, 44px) - 1px) / 100% 1px no-repeat,
+    linear-gradient(rgba(8, 145, 178, .18), rgba(8, 145, 178, .18)) 0 0 / 100% var(--mk-hd, 44px) no-repeat,
+    linear-gradient(#10222b, #10222b) 0 0 / 100% var(--mk-hd, 44px) no-repeat;
+}

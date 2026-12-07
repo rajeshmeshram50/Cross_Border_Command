@@ -35,11 +35,13 @@ interface Props {
    *  click cannot ask for page 2 of a set whose size is still unknown.
    *  Opt-in: every caller that omits it behaves exactly as before. */
   loading?: boolean;
+  /** What the rows are, after the total: "Showing 1–3 of 3 suppliers". Opt-in. */
+  unit?: string;
 }
 
 export default function WorklistPager({
   total, page, pageSize, onPage, onPageSize, pageSizeOptions = [10, 25, 50], className,
-  note, hideNavWhenSinglePage, loading,
+  note, hideNavWhenSinglePage, loading, unit,
 }: Props) {
   const pages = Math.max(1, Math.ceil(total / pageSize));
   const safePage = Math.min(Math.max(1, page), pages);
@@ -52,7 +54,7 @@ export default function WorklistPager({
           ? <Shimmer width={96} height={9} radius={5} style={{ display: 'inline-block', verticalAlign: 'middle' }} />
           : total === 0
             ? 'No records'
-            : <>Showing <span className="tc-wl-hl">{start + 1}–{Math.min(start + pageSize, total)}</span> of <span className="tc-wl-hl">{total}</span></>}
+            : <>Showing <span className="tc-wl-hl">{start + 1}–{Math.min(start + pageSize, total)}</span> of <span className="tc-wl-hl">{total}</span>{unit ? ` ${unit}` : null}</>}
         {!loading && note != null && <> · {note}</>}
       </span>
       {showNav && <div className="tc-wl-right">

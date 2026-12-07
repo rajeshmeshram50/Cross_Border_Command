@@ -1,0 +1,69 @@
+/*
+ * Master Kit design tokens: the teal values from the Figma (Kryptone_V2.html).
+ * Every name starts with --mk- so nothing outside the kit can pick them up.
+ * Dark mode overrides the same names, so each piece only writes its rules once.
+ */
+:root {
+  --mk-font: var(--font-sans, 'DM Sans', system-ui, sans-serif);
+
+  /* Field highlight (Figma .cpo-in): ONE place for every form (kit, Supplier, Product, Map Supplier).
+     Change these and every text box / dropdown / dropdown search box follows. */
+  --mk-field-hover: #c4e3ec;
+  --mk-field-focus: #22d3ee;
+  --mk-field-focus-ring: 0 0 0 4px rgba(34, 211, 238, .14), 0 6px 16px -10px rgba(8, 145, 178, .6);
+  --mk-field-open-ring: 0 0 0 3px rgba(34, 211, 238, .14);
+
+  /* Teal scale */
+  --mk-teal-400: #22d3ee;
+  --mk-teal-500: #06b6d4;
+  --mk-teal-600: #0891b2;
+  --mk-teal-700: #0e7490;
+  --mk-teal-800: #155e75;
+  --mk-teal-rgb: 8, 145, 178;
+
+  /* Ink and lines */
+  --mk-ink: #0c4a6e;
+  --mk-ink-strong: #0f172a;
+  --mk-sub: #0e7490;
+  --mk-label: #0891b2;
+  --mk-muted: #94a3b8;
+  --mk-line: #9ce1ee;
+  --mk-line-soft: #dff1f6;
+  --mk-surface: #fff;
+
+  /* Gradients */
+  --mk-grad-soft: linear-gradient(110deg, #f0fdff 0%, #e8fbfd 25%, #cffafe 55%, #bff0f7 85%, #a5e9f3 100%);
+  --mk-grad-glow: radial-gradient(ellipse at 10% 50%, rgba(103, 232, 249, .45) 0%, transparent 50%),
+                  radial-gradient(ellipse at 90% 50%, rgba(34, 211, 238, .25) 0%, transparent 55%);
+  --mk-grad-sheen: linear-gradient(180deg, rgba(255, 255, 255, .5), transparent) top / 100% 50% no-repeat;
+  --mk-grad-accent: linear-gradient(180deg, #22d3ee, #0891b2, #0e7490);
+  --mk-grad-icon: linear-gradient(135deg, #06b6d4 0%, #0891b2 55%, #0e7490 100%);
+  --mk-grad-btn: linear-gradient(135deg, #0e7490 0%, #0891b2 50%, #06b6d4 100%);
+  --mk-grad-btn-hover: linear-gradient(135deg, #0891b2 0%, #0e7490 50%, #155e75 100%);
+  --mk-grad-panel: linear-gradient(180deg, #f0fdff 0%, #f8fafc 100%);
+
+  /* Shadows */
+  --mk-shadow-card: 0 2px 0 rgba(255, 255, 255, .85) inset, 0 8px 28px rgba(6, 182, 212, .2), 0 2px 8px rgba(0, 0, 0, .06);
+  --mk-shadow-icon: 0 0 0 3px rgba(6, 182, 212, .25), 0 4px 14px rgba(8, 145, 178, .45);
+
+  /* Sizes */
+  --mk-radius-card: 16px;
+  --mk-btn-h: 40px;
+  --mk-gap: 8px;
+}
+
+[data-bs-theme="dark"] {
+  --mk-ink: #e0f7fb;
+  --mk-ink-strong: #e2e8f0;
+  --mk-sub: #67e8f9;
+  --mk-label: #67e8f9;
+  --mk-muted: #8fb1bf;
+  --mk-line: rgba(34, 211, 238, .28);
+  --mk-line-soft: rgba(34, 211, 238, .16);
+  --mk-surface: #0e1b24;
+  --mk-grad-soft: linear-gradient(#10303c, #10303c);
+  --mk-grad-glow: linear-gradient(transparent, transparent);
+  --mk-grad-sheen: linear-gradient(transparent, transparent);
+  --mk-grad-panel: linear-gradient(#0b1820, #0b1820);
+  --mk-shadow-card: 0 8px 28px rgba(0, 0, 0, .4);
+}
