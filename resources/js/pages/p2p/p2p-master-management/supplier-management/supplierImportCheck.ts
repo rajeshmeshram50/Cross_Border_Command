@@ -79,17 +79,13 @@ export function checkSupplierRows(
     if (!I && v.country && !/^india$/i.test(v.country)) E.push('Country must be India for domestic suppliers');
     if (I && /^india$/i.test(v.country)) E.push('International suppliers cannot be in India — use the Domestic template');
 
-    // Tax number (and, domestic, its State Code).
+    // Tax number.
     if (I) {
       v.tin = v.tin.toUpperCase().replace(/\s/g, '');
       if (v.tin && !/^[A-Z0-9-]{5,20}$/.test(v.tin)) E.push('TIN must be 5–20 letters / digits');
     } else {
       v.gst = v.gst.toUpperCase().replace(/\s/g, '');
-      v.stateCode = v.stateCode.replace(/\.0+$/, '');
-      if (/^\d$/.test(v.stateCode)) v.stateCode = `0${v.stateCode}`;
       if (v.gst && !GSTIN.test(v.gst)) E.push('GST Number must be a valid 15-character GSTIN');
-      if (v.stateCode && !/^\d{2}$/.test(v.stateCode)) E.push('State Code must be 2 digits');
-      else if (v.gst && v.stateCode && v.gst.slice(0, 2) !== v.stateCode) E.push(`State Code ${v.stateCode} does not match GST (${v.gst.slice(0, 2)})`);
     }
     const tax = I ? v.tin : v.gst;
     if (tax) {

@@ -60,18 +60,6 @@
 
 .sup-kind__ico svg { width: 12px; height: 12px; }
 
-.sup-kind__c {
-  padding: 3px 9px;
-  border: 1px solid #dde6ea;
-  border-radius: 999px;
-  background: #eef3f5;
-  color: #84a0ab;
-  font-size: 8.5px;
-  font-weight: 800;
-  letter-spacing: .06em;
-  transition: all .16s;
-}
-
 .sup-kind:hover { color: #0e7490; }
 .sup-kind:hover .sup-kind__ico { background: #e0f7fb; color: #0891b2; }
 .sup-kind:focus-visible { outline: 2px solid #22d3ee; outline-offset: 2px; border-radius: 6px; }
@@ -83,12 +71,6 @@
   color: #fff;
   box-shadow: 0 3px 8px -2px rgba(8, 145, 178, .5);
 }
-.sup-kind.is-on .sup-kind__c {
-  border: 1.5px solid #67e8f9;
-  background: linear-gradient(135deg, #d0fbff, #a8f1fa);
-  color: #0e7490;
-  box-shadow: 0 2px 6px -1px rgba(8, 145, 178, .32);
-}
 
 
 /* :not(.is-on) - the selected tab keeps its teal icon tile in dark mode too. */
@@ -98,10 +80,3 @@
 [data-bs-theme="dark"] .sup-kind.is-on { color: #e0f7fb; }
 [data-bs-theme="dark"] .sup-kind:not(.is-on) .sup-kind__ico { background: rgba(255, 255, 255, .06); color: #6b86a0; }
 [data-bs-theme="dark"] .sup-kind:not(.is-on):hover .sup-kind__ico { background: rgba(34, 211, 238, .14); color: #67e8f9; }
-[data-bs-theme="dark"] .sup-kind__c { border-color: rgba(255, 255, 255, .12); background: rgba(255, 255, 255, .06); color: #94a8bb; }
-[data-bs-theme="dark"] .sup-kind.is-on .sup-kind__c {
-  border-color: rgba(103, 232, 249, .55);
-  background: linear-gradient(135deg, rgba(34, 211, 238, .22), rgba(8, 145, 178, .3));
-  color: #a5f3fc;
-  box-shadow: none;
-}

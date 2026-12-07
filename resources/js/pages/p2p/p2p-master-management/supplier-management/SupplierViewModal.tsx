@@ -1,9 +1,13 @@
 import { Suspense, useCallback, useEffect, useState, type CSSProperties, type ReactNode } from 'react';
-import { createPortal } from 'react-dom';
+import {
+  MasterViewDrawer, MasterViewPanel, MasterViewItem, MasterViewChips, MasterViewChip, MasterViewMore, MasterViewStatus,
+  MasterViewContact, MasterViewButton,
+} from '../../../../components/master-kit';
 import api from '../../../../api';
 import { lazyPage } from '../../../../utils/lazyPage';
 import { ShimmerTable } from '../../../../components/ui/Shimmer';
-import { serviceBucketOf } from './serviceMapping';
+import { mapBooksOf } from './serviceMapping';
+import { supplierTypeRows } from './supplierTypes';
 import '../product-management/product-list.css';   // .prd-scope-tabs - the pill tabs
 import type { Vendor } from './Vendors';
 import { CategoryChip, supplierCategory } from './supplierCategory';
@@ -51,25 +55,17 @@ const SPV_ICO = {
 };
 
 const dash = (v?: string | null) => (v && v.trim() && v.trim() !== '—' ? v.trim() : '');
-const initialsOf = (name: string) => name.trim().split(/\s+/).map(w => w[0] ?? '').join('').slice(0, 2).toUpperCase() || '?';
 /* Risk pill tone (Figma svd-st): High red, Medium amber, anything else green. */
 const riskTone = (risk: string) => (/high|critical/i.test(risk) ? 'bad' : /medium/i.test(risk) ? 'warn' : 'ok');
-
-/** One labelled item of the Supplier details panel (Figma svd-pi). */
-function ProfileItem(props: { icon: ReactNode; label: string; children: ReactNode; wide?: boolean }) {
-  return (
-    <div className={`spv-pi${props.wide ? ' spv-pi--wide' : ''}`}>
-      <span className="spv-pi__i">{props.icon}</span>
-      <div className="spv-pi__t"><small>{props.label}</small>{props.children}</div>
-    </div>
-  );
-}
 
 /* The Map Product / Map Service cards, inline (no popup frame) - the same card, forms and saves as the
    list's Map popups. Loaded with that code so the drawer's header appears at once. */
 const MappedProductsCard = lazyPage(() => import('./AddVendorModal').then(m => ({ default: m.MappedProductsViewPopup })));
 const MappedServicesCard = lazyPage(() => import('./AddVendorModal').then(m => ({ default: m.MappedServicesPopup })));
 const PurchaseHistory = lazyPage(() => import('./SupplierPurchaseHistory'));
+const SupplierInfoPopup = lazyPage(() => import('./AddVendorModal').then(m => ({ default: m.SupplierInfoPopup })));
+/* Supplier types shown in the header; the rest open in the Supplier Types popup (as in the list). */
+const TYPES_SHOWN = 2;
 
 /** The tab card while its code loads: header bar (icon, title, search, button) and table rows. */
 function CardShimmer() {
@@ -269,14 +265,21 @@ export default function SupplierViewModal(props: { supplier: Vendor; onClose: ()
   const [vault, setVault] = useState<VaultData | null>(null);
   const [vaultLoading, setVaultLoading] = useState(true);
   const [tab, setTab] = useState<ViewTab>('map');
-  const [mappedCount, setMappedCount] = useState<number | null>(null);
-  const onMappedCount = useCallback((n: number) => setMappedCount(n), []);
   const [poCount, setPoCount] = useState<number | null>(null);
   const onPoCount = useCallback((n: number) => setPoCount(n), []);
   const toast = useToast();
   const [exporting, setExporting] = useState(false);
-  /* A supplier maps products or services, by its type (the list's own rule). */
-  const bucket = serviceBucketOf(s.type);
+  const [typesOpen, setTypesOpen] = useState(false);
+  /* A supplier maps products, services or both, by its types (the list's own rule). */
+  const books = mapBooksOf(s.type);
+  const bucket = books.bucket;
+  /* Both cards report their count; the tab shows the sum. */
+  const [counts, setCounts] = useState<{ p: number | null; s: number | null }>({ p: null, s: null });
+  const onProductCount = useCallback((n: number) => setCounts(c => ({ ...c, p: n })), []);
+  const onServiceCount = useCallback((n: number) => setCounts(c => ({ ...c, s: n })), []);
+  const mappedCount = (books.goods && counts.p === null) || (bucket && counts.s === null)
+    ? null
+    : (books.goods ? counts.p ?? 0 : 0) + (bucket ? counts.s ?? 0 : 0);
   const segmentIds = (s.segmentItems ?? []).map(g => g.id).filter((id): id is number => typeof id === 'number');
 
   useEffect(() => {
@@ -307,14 +310,6 @@ export default function SupplierViewModal(props: { supplier: Vendor; onClose: ()
       .finally(() => { if (live) setVaultLoading(false); });
     return () => { live = false; };
   }, [s.id]);
-
-  /* The page behind must not scroll while the drawer is open (html and body both). */
-  useEffect(() => {
-    const els = [document.documentElement, document.body];
-    const prev = els.map(e => e.style.overflow);
-    els.forEach(e => { e.style.overflow = 'hidden'; });
-    return () => els.forEach((e, i) => { e.style.overflow = prev[i]; });
-  }, []);
 
   const pa = detail?.primary_address;
   const country = dash(pa?.country_name) || dash(s.country);
@@ -350,7 +345,7 @@ export default function SupplierViewModal(props: { supplier: Vendor; onClose: ()
         ['Phone', dash(s.phone) || '—'],
         ['Email', dash(s.email) || '—'],
       ];
-      const mapped = await loadMappedForExport(s.id, !!bucket);
+      const mapped = await loadMappedForExport(s.id, !books.goods);
       await exportToExcel(`${s.code}_${s.companyName.replace(/[^A-Za-z0-9]+/g, '_')}`, { details, mapped });
       toast.success('Exported', `${s.code} saved to Excel.`);
     } catch {
@@ -362,117 +357,101 @@ export default function SupplierViewModal(props: { supplier: Vendor; onClose: ()
     poCount != null ? `${poCount} purchase order${poCount === 1 ? '' : 's'}` : '',
   ].filter(Boolean).join(' · ');
 
-  return createPortal((
-    <div className="spv-ov" role="dialog" aria-modal="true" aria-label={`${s.code} ${s.companyName}`}>
-      <div className="spv-scrim" />
-      <aside className="spv">
-        <header className="spv-hd">
-          <div className="spv-hd__top">
-            <span className="spv-hd__ico">{SPV_ICO.building}</span>
-            <div className="spv-hd__t">
-              <div className="spv-hd__nm">
-                <span className="spv-hd__id"><em>{SPV_ICO.tag}</em><b>{s.code}</b></span>
-                <h3 title={s.companyName}>{s.companyName}</h3>
-              </div>
-              <div className="spv-hd__l2">
-                <span className="spv-hd__cat">
-                  {legalName && legalName !== s.companyName && <>{legalName} </>}
-                  <em>· {intl ? 'International' : 'Domestic'} supplier</em>
-                </span>
-                <i className="spv-hd__sep" />
-                <span className="spv-hd__chips">
-                  <CategoryChip category={s.category} />
-                  {risk && <span className={`spv-st spv-st--${riskTone(risk)}`}><i />{/risk/i.test(risk) ? risk : `${risk} Risk`}</span>}
-                </span>
-              </div>
-            </div>
-            <button type="button" className="spv-x" onClick={props.onClose} aria-label="Close">{SPV_ICO.close}</button>
-          </div>
-
-          <div className="spv-hwrap">
-            <div className="spv-panel spv-prof">
-              <ProfileItem icon={SPV_ICO.type} label="Supplier Type">
-                {types.length
-                  ? <div className="spv-chips">{types.map(t => <span key={t} className="spv-chip spv-chip--type"><i />{t}</span>)}</div>
-                  : <b>—</b>}
-              </ProfileItem>
-              <ProfileItem icon={SPV_ICO.layers} label="Supplier Segment">
-                {segments.length
-                  ? <div className="spv-chips">{segments.map(g => <span key={g.id} className="spv-chip">{g.name}{g.code && <em>{g.code}</em>}</span>)}</div>
-                  : <b>—</b>}
-              </ProfileItem>
-              <ProfileItem icon={SPV_ICO.pin} label="Registered Office">
-                {detailDone ? <b title={address}>{address || '—'}</b> : <Shimmer width="70%" height={13} radius={5} />}
-                {place && <span>{place}</span>}
-              </ProfileItem>
-              <ProfileItem icon={SPV_ICO.doc} label={intl ? 'Tax ID' : 'GSTIN'}>
-                {!detailDone ? <Shimmer width={130} height={26} radius={7} /> : taxId ? <b className="spv-mono">{taxId}</b> : <b>—</b>}
-                {s.createdOn && <span>Supplier since {s.createdOn}</span>}
-              </ProfileItem>
-              <div className="spv-pi spv-pi--wide">
-                <span className="spv-av">{initialsOf(contact || '?')}</span>
-                <div className="spv-pi__t">
-                  <small>Primary Contact</small>
-                  <b>{contact || '—'}{designation && <em>{designation}</em>}</b>
-                  <div className="spv-cl">
-                    {dash(s.phone) && <span>{SPV_ICO.phone}{s.phone}</span>}
-                    {dash(s.email) && <span>{SPV_ICO.mail}{s.email}</span>}
-                  </div>
-                </div>
-              </div>
-            </div>
-            <LegalStatusPanel vault={vault} loading={vaultLoading} intl={intl} gst={detail?.gst_scrutiny} gstLoading={!detailDone} onOpenVault={props.onOpenVault} />
-          </div>
-        </header>
-
-        <div className="spv-body">
-          <div className="prd-scope-tabs spv-tabs" role="tablist">
-            {([
-              ['map', 'Mapped Products & Services', mappedCount],
-              ['po', 'Purchase History', poCount],
-            ] as [ViewTab, string, number | null][]).map(([key, label, count]) => (
-              <button key={key} type="button" role="tab" aria-selected={tab === key}
-                className={`prd-scope-tab${tab === key ? ' is-on' : ''}`} onClick={() => setTab(key)}>
-                <span className="prd-scope-tab__ico">{TAB_ICO[key]}</span>{label}
-                {count != null ? <span className="prd-scope-cnt">{count}</span> : <Shimmer width={24} height={17} radius={999} />}
-              </button>
-            ))}
-          </div>
-          {/* .sup-map: the Map popups' card styles (search box, table, money cells). */}
-          <div className="spv-tabbody sup-map">
-            {tab === 'map' && (
-              <Suspense fallback={<CardShimmer />}>
-                {bucket ? (
-                  <MappedServicesCard inline vendorId={s.id} bucket={bucket} international={intl}
-                    code={s.code} name={s.companyName} onCount={onMappedCount} onChanged={props.onChanged} />
-                ) : (
+  /* The Master Kit's view drawer (the frame, header, tabs and footer); the Legal Status panel and the tab
+     content are the Supplier's own. */
+  return (
+    <>
+      <MasterViewDrawer<ViewTab>
+        icon={SPV_ICO.building}
+        code={s.code}
+        title={s.companyName}
+        subline={<>{legalName && legalName !== s.companyName && <>{legalName} </>}<em>· {intl ? 'International' : 'Domestic'} supplier</em></>}
+        chips={<>
+          <CategoryChip category={s.category} />
+          {risk && <MasterViewStatus tone={riskTone(risk)}>{/risk/i.test(risk) ? risk : `${risk} Risk`}</MasterViewStatus>}
+        </>}
+        panels={<>
+          <MasterViewPanel>
+            <MasterViewItem icon={SPV_ICO.type} label="Supplier Type">
+              {types.length
+                ? (
+                  <MasterViewChips>
+                    {types.slice(0, TYPES_SHOWN).map(t => <MasterViewChip key={t} type>{t}</MasterViewChip>)}
+                    {types.length > TYPES_SHOWN && <MasterViewMore count={types.length - TYPES_SHOWN} onClick={() => setTypesOpen(true)} />}
+                  </MasterViewChips>
+                )
+                : <b>—</b>}
+            </MasterViewItem>
+            <MasterViewItem icon={SPV_ICO.layers} label="Supplier Segment">
+              {segments.length
+                ? <MasterViewChips>{segments.map(g => <MasterViewChip key={g.id} code={g.code ?? undefined}>{g.name}</MasterViewChip>)}</MasterViewChips>
+                : <b>—</b>}
+            </MasterViewItem>
+            <MasterViewItem icon={SPV_ICO.pin} label="Registered Office">
+              {detailDone ? <b title={address}>{address || '—'}</b> : <Shimmer width="70%" height={13} radius={5} />}
+              {place && <span>{place}</span>}
+            </MasterViewItem>
+            <MasterViewItem icon={SPV_ICO.doc} label={intl ? 'Tax ID' : 'GSTIN'}>
+              {!detailDone ? <Shimmer width={130} height={26} radius={7} /> : taxId ? <b className="mk-vw-mono">{taxId}</b> : <b>—</b>}
+              {s.createdOn && <span>Supplier since {s.createdOn}</span>}
+            </MasterViewItem>
+            <MasterViewContact name={contact || undefined} designation={designation || undefined} phone={dash(s.phone) || undefined} email={dash(s.email) || undefined} />
+          </MasterViewPanel>
+          <LegalStatusPanel vault={vault} loading={vaultLoading} intl={intl} gst={detail?.gst_scrutiny} gstLoading={!detailDone} onOpenVault={props.onOpenVault} />
+        </>}
+        tabs={[
+          { key: 'map', label: 'Mapped Products & Services', icon: TAB_ICO.map, count: mappedCount },
+          { key: 'po', label: 'Purchase History', icon: TAB_ICO.po, count: poCount },
+        ]}
+        tab={tab}
+        onTab={setTab}
+        footerIcon={SPV_ICO.buildingSm}
+        footerTitle={`${s.code} · ${s.companyName}`}
+        footerMeta={mappedCount != null && poCount != null ? footMeta : null}
+        actions={(
+          <MasterViewButton primary onClick={() => { void onExport(); }} disabled={exporting} aria-busy={exporting || undefined}>
+            {SPV_ICO.excel}{exporting ? 'Exporting…' : 'Export to Excel'}
+          </MasterViewButton>
+        )}
+        onClose={props.onClose}
+      >
+        {/* .sup-map: the Map popups' card styles (search box, table, money cells). */}
+        <div className="sup-map">
+          {tab === 'map' && (
+            <Suspense fallback={<CardShimmer />}>
+              <div className="sup-map-both">
+                {books.goods && (
                   <MappedProductsCard inline vendorId={s.id} code={s.code} name={s.companyName}
-                    segments={s.segments} segmentIds={segmentIds} onCount={onMappedCount} onChanged={props.onChanged} />
+                    segments={s.segments} segmentIds={segmentIds} onCount={onProductCount} onChanged={props.onChanged} />
                 )}
-              </Suspense>
-            )}
-            {tab === 'po' && (
-              <Suspense fallback={<CardShimmer />}>
-                <PurchaseHistory vendorId={s.id} supplierName={s.companyName} onTotal={onPoCount} />
-              </Suspense>
-            )}
-          </div>
+                {bucket && (
+                  <MappedServicesCard inline vendorId={s.id} bucket={bucket} international={intl}
+                    code={s.code} name={s.companyName} onCount={onServiceCount} onChanged={props.onChanged} />
+                )}
+              </div>
+            </Suspense>
+          )}
+          {tab === 'po' && (
+            <Suspense fallback={<CardShimmer />}>
+              <PurchaseHistory vendorId={s.id} supplierName={s.companyName} onTotal={onPoCount} />
+            </Suspense>
+          )}
         </div>
-
-        <footer className="spv-ft">
-          <span className="spv-ft__i">
-            <span className="spv-ft__ico">{SPV_ICO.buildingSm}</span>
-            <span><b>{s.code} · {s.companyName}</b>{mappedCount != null && poCount != null ? <small>{footMeta}</small> : <Shimmer width={150} height={10} radius={5} />}</span>
-          </span>
-          <div className="spv-ft__a">
-            <button type="button" className="svw-btn svw-btn--ghost" onClick={props.onClose}>Close</button>
-            <button type="button" className="svw-btn svw-btn--primary" onClick={() => { void onExport(); }} disabled={exporting} aria-busy={exporting || undefined}>
-              {SPV_ICO.excel}
-              {exporting ? 'Exporting…' : 'Export to Excel'}
-            </button>
-          </div>
-        </footer>
-      </aside>
-    </div>
-  ), document.body);
+      </MasterViewDrawer>
+      {typesOpen && (
+        <Suspense fallback={null}>
+          <SupplierInfoPopup
+            title={`Supplier Types · ${s.code}`}
+            sub={`${s.companyName} — ${types.length} types mapped`}
+            icon="tag"
+            cardTitle="Mapped Supplier Types"
+            head={['Sr. No', 'Supplier Type', 'Type Group']}
+            rows={supplierTypeRows(types)}
+            alignLeft
+            onClose={() => setTypesOpen(false)}
+          />
+        </Suspense>
+      )}
+    </>
+  );
 }

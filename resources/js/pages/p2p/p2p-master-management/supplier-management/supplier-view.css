@@ -2,15 +2,6 @@
    Prefix spv- (supplier view); every value is the Figma's final one. */
 
 /* ── Overlay, scrim and the drawer ── */
-.spv-ov { position: fixed; inset: 0; z-index: 1080; font-family: 'DM Sans', system-ui, sans-serif; }
-.spv-scrim {
-  position: absolute;
-  inset: 0;
-  background: rgba(8, 20, 40, .5);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
-  animation: spv-fade .25s ease both;
-}
 .spv {
   position: absolute;
   top: 0;
@@ -29,118 +20,15 @@
 @keyframes spv-fade { from { opacity: 0; } }
 @keyframes spv-slide { from { transform: translateX(100%); } }
 @media (prefers-reduced-motion: reduce) {
-  .spv, .spv-scrim { animation: none; }
+  .spv { animation: none; }
 }
 
-/* ── Header ── */
-.spv-hd {
-  position: relative;
-  flex-shrink: 0;
-  overflow: hidden;
-  padding: 20px 22px 8px;
-  color: #fff;
-  background: linear-gradient(120deg, #0b4f63 0%, #0e7490 38%, #0891b2 70%, #22d3ee 100%);
-}
-/* Dot pattern fading in from the right, and the big ring top-right. */
-.spv-hd::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background-image: radial-gradient(rgba(255, 255, 255, .14) 1px, transparent 1.4px);
-  background-size: 18px 18px;
-  -webkit-mask-image: linear-gradient(105deg, transparent 40%, #000);
-  mask-image: linear-gradient(105deg, transparent 40%, #000);
-}
-.spv-hd::after {
-  content: '';
-  position: absolute;
-  top: -80px;
-  right: -50px;
-  width: 240px;
-  height: 240px;
-  border: 28px solid rgba(255, 255, 255, .08);
-  border-radius: 50%;
-  pointer-events: none;
-}
-.spv-hd__top { position: relative; z-index: 1; display: flex; align-items: center; gap: 14px; }
-.spv-hd__ico {
-  width: 54px;
-  height: 54px;
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 16px;
-  background: linear-gradient(145deg, #fff, #e0f7fb);
-  color: #0891b2;
-  box-shadow: 0 10px 22px -8px rgba(0, 0, 0, .4);
-}
-.spv-hd__t { flex: 1; min-width: 0; }
-.spv-hd__nm { display: flex; align-items: center; gap: 12px; min-width: 0; }
-.spv-hd__nm h3 {
-  margin: 0;
-  overflow: hidden;
-  color: #fff;
-  font: 800 21px/1.15 'DM Sans', sans-serif;
-  letter-spacing: -.4px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  text-shadow: 0 2px 8px rgba(4, 47, 61, .35);
-}
-.spv-hd__id {
-  flex-shrink: 0;
-  display: inline-flex;
-  align-items: stretch;
-  height: 26px;
-  overflow: hidden;
-  border: 1px solid rgba(255, 255, 255, .4);
-  border-radius: 8px;
-  background: rgba(255, 255, 255, .14);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .3), 0 6px 14px -8px rgba(0, 0, 0, .5);
-  backdrop-filter: blur(6px);
-}
-.spv-hd__id em { width: 26px; display: flex; align-items: center; justify-content: center; background: linear-gradient(145deg, #fff, #cffafe); color: #0e7490; }
-.spv-hd__id b { display: flex; align-items: center; padding: 0 10px; color: #fff; font: 700 12px 'Geist Mono', monospace; letter-spacing: .04em; }
-.spv-hd__l2 { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
-.spv-hd__cat { display: flex; align-items: center; gap: 6px; color: #fff; font: 700 12px/1.3 'DM Sans', sans-serif; }
-.spv-hd__cat em { color: rgba(255, 255, 255, .75); font-size: 11px; font-style: normal; font-weight: 500; }
-.spv-hd__sep { width: 1px; height: 16px; background: rgba(255, 255, 255, .4); }
-.spv-hd__chips { display: flex; flex-wrap: wrap; gap: 8px; }
-/* DM Sans sits about 1px high in a one-line 24px pill. The pill's height is fixed, so 2px of top
-   padding moves the centred text and icon down by 1px. */
-.spv-hd__chips > :is(.sup-flag, .spv-st) { padding-top: 2px; }
-.spv-hd__chips .sup-flag { box-shadow: none; }
-
-/* Risk pill (Figma svd-st). */
-.spv-st { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 8px; border-radius: 999px; font: 700 10.5px/1 'DM Sans', sans-serif; }
-.spv-st i { width: 6px; height: 6px; border-radius: 50%; }
-.spv-st--ok { border: 1px solid #a7f3d0; background: #d1fae5; color: #047857; }
-.spv-st--ok i { background: #10b981; box-shadow: 0 0 0 3px rgba(16, 185, 129, .18); }
-.spv-st--warn { border: 1px solid #fde68a; background: #fef3c7; color: #b45309; }
-.spv-st--warn i { background: #f59e0b; }
-.spv-st--bad { border: 1px solid #fecaca; background: #fef2f2; color: #dc2626; }
-.spv-st--bad i { background: #ef4444; }
-
-.spv-x {
-  width: 40px;
-  height: 40px;
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
-  border: 1px solid rgba(255, 255, 255, .28);
-  border-radius: 12px;
-  background: rgba(255, 255, 255, .16);
-  color: #fff;
-  cursor: pointer;
-  transition: background .15s;
-}
-.spv-x:hover { background: rgba(239, 68, 68, .75); }
+/* ── Header chips (the kit drawer's .mk-vw-hd__chips): the category chip is a step lighter than the
+      list's (600, no shadow), and DM Sans sits about 1px high in the 24px pill, so 2px of top padding
+      centres the text (Figma svd header). Loaded after supplier-list.css, so these win. ── */
+.mk-vw-hd__chips .sup-flag { padding-top: 2px; font-weight: 600; box-shadow: none; }
 
 /* ── Supplier details (left) and Legal Status (right) panels on the header ── */
-.spv-hwrap { position: relative; z-index: 1; display: grid; grid-template-columns: 1.15fr 1fr; gap: 8px; margin-top: 8px; }
 .spv-panel {
   min-width: 0;
   padding: 12px 14px;
@@ -149,72 +37,6 @@
   background: rgba(255, 255, 255, .11);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .15);
 }
-.spv-prof { display: grid; grid-template-columns: 1fr 1fr; align-content: start; gap: 8px; }
-.spv-pi { display: flex; align-items: flex-start; gap: 10px; min-width: 0; }
-.spv-pi--wide { grid-column: 1 / -1; }
-.spv-pi__i,
-.spv-av {
-  flex: 0 0 28px;
-  width: 28px;
-  height: 28px;
-  display: grid;
-  place-items: center;
-  border: 1px solid #bfe9f1;
-  border-radius: 9px;
-  background: #ecfeff;
-  color: #0891b2;
-}
-.spv-av { color: #0e7490; font: 800 11px/1 'DM Sans', sans-serif; }
-.spv-pi__t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.spv-pi__t small { color: rgba(207, 250, 254, .8); font: 800 9.5px/1.3 'DM Sans', sans-serif; letter-spacing: .665px; text-transform: uppercase; }
-.spv-pi__t b { overflow: hidden; color: #fff; font: 700 12px/1.35 'DM Sans', sans-serif; text-overflow: ellipsis; white-space: nowrap; }
-.spv-pi__t b em { margin-left: 6px; color: rgba(224, 251, 255, .8); font-size: 10.5px; font-style: normal; font-weight: 500; }
-.spv-pi__t > span { overflow: hidden; color: rgba(224, 251, 255, .8); font: 500 10.5px/1.35 'DM Sans', sans-serif; text-overflow: ellipsis; white-space: nowrap; }
-.spv-chips { display: flex; flex-wrap: wrap; gap: 8px; }
-.spv-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 24px;
-  padding: 0 10px;
-  border: 1px solid #a5f3fc;
-  border-radius: 7px;
-  background: #ecfeff;
-  color: #0e7490;
-  font: 700 10.5px/1 'DM Sans', sans-serif;
-  white-space: nowrap;
-}
-.spv-chip em {
-  height: 18px;
-  display: inline-flex;
-  align-items: center;
-  padding: 0 6px;
-  border: 1px solid #bfe9f1;
-  border-radius: 5px;
-  background: #fff;
-  color: #0e7490;
-  font-size: 9.5px;
-  font-style: normal;
-  font-weight: 800;
-}
-.spv-chip--type { border-color: #bfe9f1; border-radius: 999px; }
-.spv-chip--type i { width: 6px; height: 6px; border-radius: 50%; background: #0891b2; }
-.spv-pi__t b.spv-mono {
-  display: inline-flex;
-  align-self: flex-start;
-  align-items: center;
-  height: 26px;
-  padding: 0 9px;
-  border: 1px solid #bfe9f1;
-  border-radius: 7px;
-  background: #ecfeff;
-  color: #0e7490;
-  font-size: 10.5px;
-  font-weight: 800;
-  letter-spacing: .1px;
-}
-.spv-cl { display: flex; flex-wrap: wrap; gap: 8px; }
-.spv-cl span { display: inline-flex; align-items: center; gap: 5px; color: rgba(240, 253, 255, .9); font: 500 10.5px/1.3 'DM Sans', sans-serif; }
 
 /* ── Supplier Legal Status (Figma svd-legal2 / svd-legal3 / svd-ring3 / svd-lc / svd-gst) ── */
 .spv-legal {
@@ -357,75 +179,25 @@
 .spv-gst > .spv-gst__pill--ok { border: 1px solid #a7f3d0; background: #d1fae5; color: #047857; }
 .spv-gst > .spv-gst__pill--bad { border: 1px solid #fecaca; background: #fef2f2; color: #dc2626; }
 .spv-gst > .spv-gst__pill--na { border: 1px solid #e2e8f0; background: #f1f5f9; color: #64748b; }
-
-/* Loading placeholders on the teal header: a see-through white fill under the shimmer sweep, not
-   the grey that suits white surfaces (the white Legal cards keep the grey). */
-.spv-hd .shimmer { background-color: rgba(255, 255, 255, .16); }
-.spv-hd .spv-lc .shimmer { background-color: #eef0f4; }
-[data-bs-theme="dark"] .spv-hd .spv-lc .shimmer { background-color: rgba(255, 255, 255, .08); }
 /* The tab card while its code loads: the card's header bar, then table rows. */
 .spv-cardsh { display: flex; flex-direction: column; gap: 8px; }
 .spv-cardsh__bar { display: flex; align-items: center; gap: 8px; padding-bottom: 8px; border-bottom: 1px solid #edf5f8; }
 .spv-cardsh__t { flex: 1; display: flex; flex-direction: column; gap: 6px; }
 
-/* ── Body: the pill tabs (Product's .prd-scope-tabs) and the tab's card; it scrolls under the header. ── */
-.spv-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding: 8px 18px 16px; }
-.spv-tabs { align-self: flex-start; }
-.spv-tabbody { min-width: 0; display: flex; flex-direction: column; gap: 8px; }
-
 /* Purchase History: the PO list's table in the card, framed like the Map card's table. */
 .spv-po-scroll { border: 1px solid #dcedf2; border-radius: 14px; transition: opacity .15s; }
 .spv-po-scroll.is-loading { opacity: .6; pointer-events: none; }
-.spv-po .spv-po-pag { margin-top: 8px; }
+/* Figma #svdOv .svd-po .p2p-pag: the same dashed line under the purchase orders table. */
+.spv-po .spv-po-pag { margin-top: 10px; padding: 10px 4px 2px; border-top: 1px dashed #d8eef4; }
+[data-bs-theme="dark"] .spv-po .spv-po-pag { border-top-color: rgba(34, 211, 238, .22); }
 [data-bs-theme="dark"] .spv-po-scroll { border-color: rgba(34, 211, 238, .16); }
-
-/* ── Footer (Figma vd-ft): supplier + counts on the left, Close / Export to Excel (the wizard's
-      40px .svw-btn) on the right. ── */
-.spv-ft {
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 12px 18px;
-  border-top: 1px solid #d7eef4;
-  background: linear-gradient(180deg, rgba(255, 255, 255, .7), #fff);
-  box-shadow: 0 -10px 24px -18px rgba(8, 145, 178, .45);
-  backdrop-filter: blur(8px);
-}
-.spv-ft__i { min-width: 0; display: flex; align-items: center; gap: 10px; }
-.spv-ft__ico {
-  flex: 0 0 36px;
-  width: 36px;
-  height: 36px;
-  display: grid;
-  place-items: center;
-  border: 1px solid #bfe9f1;
-  border-radius: 10px;
-  background: #ecfeff;
-  color: #0891b2;
-}
-.spv-ft__i > span:last-child { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.spv-ft__i b { overflow: hidden; color: #0f2b3d; font: 700 12.5px/1.3 'DM Sans', sans-serif; text-overflow: ellipsis; white-space: nowrap; }
-.spv-ft__i small { color: #6a869c; font: 500 11px/1.3 'DM Sans', sans-serif; }
-.spv-ft__a { flex-shrink: 0; display: flex; align-items: center; gap: 8px; }
-/* Close: teal text on a white-to-cyan fill with a cyan border (Figma .vd .mapsup-footer__btn--ghost.vd-fb). */
-.spv-ft .svw-btn--ghost { border-color: #a5e6f1; background: linear-gradient(180deg, #fff, #ecfeff); color: #0e7490; }
-.spv-ft .svw-btn--ghost:hover { border-color: #67e8f9; background: linear-gradient(180deg, #f4fdff, #dff8fc); }
 
 @media (max-width: 900px) {
   .spv { width: 100vw; border-radius: 0; }
-  .spv-hwrap { grid-template-columns: 1fr; }
 }
 
 /* ── Dark: the header keeps its teal; the drawer body goes dark. ── */
 [data-bs-theme="dark"] .spv { background: linear-gradient(180deg, #0f1d25, #0b161c); box-shadow: -30px 0 70px -20px rgba(0, 0, 0, .7); }
-[data-bs-theme="dark"] .spv-ft { border-top-color: rgba(103, 232, 249, .14); background: #0c1a22; box-shadow: none; }
-[data-bs-theme="dark"] .spv-ft__ico { border-color: rgba(34, 211, 238, .3); background: rgba(34, 211, 238, .1); color: #67e8f9; }
-[data-bs-theme="dark"] .spv-ft__i b { color: #e2f3f7; }
-[data-bs-theme="dark"] .spv-ft__i small { color: #94b4bf; }
-[data-bs-theme="dark"] .spv-ft .svw-btn--ghost { border-color: rgba(103, 232, 249, .35); background: rgba(34, 211, 238, .08); color: #67e8f9; }
-[data-bs-theme="dark"] .spv-ft .svw-btn--ghost:hover { background: rgba(34, 211, 238, .14); }
 [data-bs-theme="dark"] .spv-lc { background: #10222b; box-shadow: none; }
 [data-bs-theme="dark"] .spv-lc__t b { color: #e2f3f7; }
 [data-bs-theme="dark"] .spv-lc__t span { color: #94b4bf; }

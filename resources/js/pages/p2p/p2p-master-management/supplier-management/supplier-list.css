@@ -11,25 +11,9 @@
 /* Icons inside the tab and Filters tiles: 15.5px. */
 .sup-list :is(.prd-scope-tab__ico, .prd-filter-btn__ico) svg { width: 15.5px; height: 15.5px; }
 
-/* ── Table = the Product list's .prd-tbl (header, row zebra / hover, borders, scrollbar, pager).
-      Figma .slm-tbl differences: every cell centred except the Supplier name cell, 11px / 10px padding. ── */
-/* Fixed layout: the column widths come from the Figma (SUPPLIER_COLUMNS in Vendors.tsx); below
-   1560px the table scrolls sideways instead of squeezing the columns. */
-.sup-list .sup-tbl { table-layout: fixed; min-width: 1560px; }
-.sup-list .sup-tbl :is(th, td) { padding: 11px 10px; text-align: center; }
-.sup-list .sup-tbl td { overflow: hidden; }
-/* Headers sit on one line, as in the Figma; only "Mapped Products / Services" wraps (3 lines). */
-.sup-list .sup-tbl th { white-space: nowrap; line-height: 1.3; }
-.sup-list .sup-tbl th:nth-child(9) { white-space: normal; }
-/* As in the Figma, each header lines up with its column's content: Supplier, Location and
-   Contact Person (header and cells) start on one left edge; every other column is centred. */
-.sup-list .sup-tbl :is(th, td):is(:nth-child(3), :nth-child(7), :nth-child(8)) { text-align: left; }
-/* "Supplier" lines up with the supplier NAME, past the icon tile: 10px cell padding + 32px tile + 10px gap. */
-.sup-list .sup-tbl th:nth-child(3) { padding-left: 52px; }
-
 /* The row-fit logic (Vendors.tsx) sizes the scroller inside this wrapper. */
 .sup-list .sup-table-wrap { display: flex; flex-direction: column; min-height: 0; }
-.sup-list .sup-table-wrap.is-scrolling > .prd-tbl-wrap { pointer-events: none; }
+.sup-list .sup-table-wrap.is-scrolling .mk-tblwrap { pointer-events: none; }   /* no hover restyles while the page scrolls */
 .sup-list .is-refetching { opacity: .5; pointer-events: none; transition: opacity .14s ease; }
 
 /* ── Row cells (Figma supplierRows). Reused from the Product list as they are: .prd-sr (Sr. No),
@@ -38,45 +22,9 @@
 /* Mapped count is a button: 40px like every button. */
 .sup-list .prd-lcnt { min-width: 40px; height: 40px; border-radius: 11px; }
 
-.sup-list .sup-dash { color: #94a3b8; font-weight: 700; }
-
-/* Supplier code + created date */
-.sup-list .sup-id { display: inline-flex; flex-direction: column; align-items: center; gap: 4px; }
-.sup-list .sup-id__pill {
-  padding: 4px 9px;
-  border: 1px solid #bfe9f1;
-  border-radius: 7px;
-  background: #ecfeff;
-  color: #0e7490;
-  font: 800 10.5px/1 var(--font-sans);
-  letter-spacing: .1px;
-  white-space: nowrap;
-}
-.sup-list .sup-id__date { color: #64748b; font: 600 10px/1 var(--font-sans); white-space: nowrap; }
-
-/* Supplier: icon tile | name, type badge, location */
-.sup-list .sup-name { display: flex; align-items: center; gap: 10px; }
-.sup-list .sup-name__ico {
-  width: 32px;
-  height: 32px;
-  border-radius: 10px;
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: #fff;
-  background: linear-gradient(140deg, #22d3ee, #0891b2);
-  box-shadow: 0 4px 10px -4px rgba(8, 145, 178, .6);
-}
-.sup-list .sup-name__ico svg { width: 15px; height: 15px; }
-.sup-list .sup-name__t { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; }
-.sup-list .sup-name__b { color: #0c2c3a; font: 800 12px/1.3 var(--font-sans); }
-.sup-list .sup-name__loc { display: inline-flex; align-items: center; gap: 4px; color: #0e7490; font: 600 10.5px/1.35 var(--font-sans); white-space: nowrap; }
-.sup-list .sup-name__loc svg { width: 11px; height: 11px; flex-shrink: 0; }
-
 /* Shared pill shape: supplier type, category and compliance (Figma: 24px, 10.5px / 700) - in the list
-   and, for the category chip, the Supplier View header. */
-:is(.sup-list, .spv-hd) :is(.sup-type, .sup-flag, .sup-status) {
+   and, for the category chip, the Supplier View header (the kit drawer's .mk-vw-hd__chips). */
+:is(.sup-list, .mk-vw-hd__chips, .sup-info-tbl) :is(.sup-type, .sup-flag) {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -87,120 +35,42 @@
   font: 700 10.5px/1 var(--font-sans);
   white-space: nowrap;
 }
-.sup-list :is(.sup-type, .sup-status) i { width: 6px; height: 6px; flex-shrink: 0; border-radius: 50%; background: currentColor; }
-:is(.sup-list, .spv-hd) .sup-flag svg { width: 11px; height: 11px; flex-shrink: 0; }
+:is(.sup-list, .sup-info-tbl) .sup-type i { width: 6px; height: 6px; flex-shrink: 0; border-radius: 50%; background: currentColor; }
+:is(.sup-list, .mk-vw-hd__chips) .sup-flag svg { width: 11px; height: 11px; flex-shrink: 0; }
 
-.sup-list .sup-type--mat   { color: #0e7490; background: #ecfeff; border-color: #bfe9f1; }
-.sup-list .sup-type--ffd   { color: #7c3aed; background: #f5f3ff; border-color: #ddd6fe; }
-.sup-list .sup-type--soft  { color: #16a34a; background: #f0fdf4; border-color: #bbf7d0; }
-.sup-list .sup-type--self  { color: #e11d48; background: #fff1f2; border-color: #fecdd3; }
-.sup-list .sup-type--other { color: #d97706; background: #fffbeb; border-color: #fde68a; }
+:is(.sup-list, .sup-info-tbl) .sup-type--mat   { color: #0e7490; background: #ecfeff; border-color: #bfe9f1; }
+:is(.sup-list, .sup-info-tbl) .sup-type--ffd   { color: #7c3aed; background: #f5f3ff; border-color: #ddd6fe; }
+:is(.sup-list, .sup-info-tbl) .sup-type--soft  { color: #16a34a; background: #f0fdf4; border-color: #bbf7d0; }
+:is(.sup-list, .sup-info-tbl) .sup-type--self  { color: #e11d48; background: #fff1f2; border-color: #fecdd3; }
+:is(.sup-list, .sup-info-tbl) .sup-type--other { color: #d97706; background: #fffbeb; border-color: #fde68a; }
 
-:is(.sup-list, .spv-hd) .sup-flag { padding: 0 9px; }
-:is(.sup-list, .spv-hd) .sup-flag--star  { color: #1986a5; background: #f3ffff; border-color: #d5ffff; }
-:is(.sup-list, .spv-hd) .sup-flag--gold  { color: #a16207; background: #fefce8; border-color: #fde68a; }
-:is(.sup-list, .spv-hd) .sup-flag--risk  { color: #b45309; background: #fffbeb; border-color: #fde68a; }
-:is(.sup-list, .spv-hd) .sup-flag--black { color: #b91c1c; background: #fef2f2; border-color: #fecaca; }
-
-.sup-list .sup-status { padding: 0 8px; }
-.sup-list .sup-status--on { color: #047857; background: #d1fae5; border-color: #a7f3d0; }
-.sup-list .sup-status--on i { background: #10b981; box-shadow: 0 0 0 3px rgba(16, 185, 129, .18); }
-.sup-list .sup-status--no { color: #dc2626; background: #fef2f2; border-color: #fecaca; }
-.sup-list .sup-status--no i { background: #ef4444; }
-
-/* "+N more" segments: gradient pill under the segment */
-.sup-list .sup-more {
-  display: inline-flex;
-  align-items: center;
-  height: 20px;
-  padding: 0 10px;
-  border: 0;
-  border-radius: 999px;
-  background: linear-gradient(135deg, #22d3ee, #0891b2);
-  color: #fff;
-  font: 800 9.5px/1 var(--font-sans);
-  box-shadow: 0 4px 10px -4px rgba(8, 145, 178, .6);
-  cursor: pointer;
-  transition: transform .15s, box-shadow .15s;
-}
-.sup-list .sup-more:hover { transform: translateY(-1px); box-shadow: 0 6px 14px -4px rgba(8, 145, 178, .75); }
+:is(.sup-list, .mk-vw-hd__chips) .sup-flag { padding: 0 9px; }
+:is(.sup-list, .mk-vw-hd__chips) .sup-flag--star  { color: #1986a5; background: #f3ffff; border-color: #d5ffff; }
+:is(.sup-list, .mk-vw-hd__chips) .sup-flag--gold  { color: #a16207; background: #fefce8; border-color: #fde68a; }
+:is(.sup-list, .mk-vw-hd__chips) .sup-flag--risk  { color: #b45309; background: #fffbeb; border-color: #fde68a; }
+:is(.sup-list, .mk-vw-hd__chips) .sup-flag--black { color: #b91c1c; background: #fef2f2; border-color: #fecaca; }
 
 /* Actions: Edit / Map / View are the Product list's .prd-lacts / .prd-lact (40px tiles);
    Evidence Vault is the Figma's text button (rkm-shelfbtn) at the app's 40px / 12.5px. */
 .sup-list .prd-lacts { flex-wrap: nowrap; }
-.sup-list :is(.prd-lact, .sup-vault) svg { width: 15.5px; height: 15.5px; flex-shrink: 0; }
-.sup-list .sup-vault {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  flex-shrink: 0;
-  height: 40px;
-  padding: 0 12px;
-  border: 0;
-  border-radius: 10px;
-  background: linear-gradient(140deg, #22d3ee 0%, #0891b2 55%, #0e7490 100%);
-  color: #fff;
-  font: 700 12.5px/1 var(--font-sans);
-  letter-spacing: .2px;
-  white-space: nowrap;
-  cursor: pointer;
-  box-shadow: 0 6px 12px -6px rgba(8, 145, 178, .75), inset 0 1px 0 rgba(255, 255, 255, .3);
-  transition: background .15s, transform .15s;
-}
-.sup-list .sup-vault:hover { background: linear-gradient(140deg, #0891b2, #0e7490 60%, #0b4f63); transform: translateY(-1px); }
-.sup-list .sup-vault:focus-visible { outline: 2px solid #22d3ee; outline-offset: 2px; }
-
-/* Location: "State, Country" over the GST state code */
-.sup-list .sup-loc { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
-/* Wraps inside its fixed column (a long state such as "Andaman and Nicobar Islands"). */
-.sup-list .sup-loc__city { color: #94a3b8; font: 500 12px/1.35 var(--font-sans); }
-.sup-list .sup-loc__city b { color: #0f172a; font-weight: 700; }
-.sup-list .sup-loc__gst { color: #475569; font: 600 10.5px/1 var(--font-sans); }
-.sup-list .sup-nomap { color: #94a3b8; font-size: 10px; font-style: italic; }
-
-/* Contact person: name (+N), phone, email */
-.sup-list .sup-contact { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
-.sup-list .sup-contact b { display: flex; align-items: center; gap: 6px; max-width: 100%; color: #0c2c3a; font: 700 12px/1.35 var(--font-sans); white-space: nowrap; }
-.sup-list .sup-contact > span { display: flex; align-items: center; gap: 5px; max-width: 100%; color: #64748b; font: 500 11px/1.35 var(--font-sans); white-space: nowrap; }
-/* A long e-mail ends in "…" inside the fixed column; the full address is its title. */
-.sup-list .sup-contact a { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.sup-list .sup-contact svg { width: 11px; height: 11px; flex-shrink: 0; color: #0891b2; }
-.sup-list .sup-contact a { color: #64748b; text-decoration: none; }
-.sup-list .sup-contact a:hover { color: #0891b2; text-decoration: underline; }
-.sup-list .sup-contact__more {
-  flex-shrink: 0;
-  height: 20px;
-  padding: 0 7px;
-  border: 1px solid #cff1f8;
-  border-radius: 999px;
-  background: #eafbfe;
-  color: #0ea6cd;
-  font: 800 10px/1 var(--font-sans);
-  cursor: pointer;
-  transition: background .15s, transform .15s;
-}
-.sup-list .sup-contact__more:hover { background: #d8f4fc; transform: translateY(-1px); }
 
 /* Row cells, dark: translucent tints of the same colours (the Product list's dark recipe). */
-[data-bs-theme="dark"] .sup-list .sup-id__pill { color: #67e8f9; background: rgba(34, 211, 238, .08); border-color: rgba(34, 211, 238, .3); }
-[data-bs-theme="dark"] .sup-list :is(.sup-id__date, .sup-contact > span, .sup-contact a) { color: #94a8bb; }
-[data-bs-theme="dark"] .sup-list :is(.sup-name__b, .sup-contact b, .sup-loc__city b) { color: #e2e8f0; }
-[data-bs-theme="dark"] .sup-list :is(.sup-name__loc, .sup-contact svg) { color: #67e8f9; }
-[data-bs-theme="dark"] .sup-list .sup-loc__gst { color: #cbd5e1; }
-[data-bs-theme="dark"] .sup-list :is(.sup-loc__city, .sup-nomap, .sup-dash) { color: #7f94a8; }
-[data-bs-theme="dark"] .sup-list .sup-contact a:hover { color: #67e8f9; }
-[data-bs-theme="dark"] .sup-list .sup-contact__more { color: #67e8f9; background: rgba(34, 211, 238, .1); border-color: rgba(34, 211, 238, .3); }
 
-[data-bs-theme="dark"] .sup-list .sup-type--mat   { color: #67e8f9; background: rgba(34, 211, 238, .12); border-color: rgba(34, 211, 238, .32); }
-[data-bs-theme="dark"] .sup-list .sup-type--ffd   { color: #c4b5fd; background: rgba(139, 92, 246, .14); border-color: rgba(167, 139, 250, .34); }
-[data-bs-theme="dark"] .sup-list .sup-type--soft  { color: #86efac; background: rgba(34, 197, 94, .14); border-color: rgba(74, 222, 128, .32); }
-[data-bs-theme="dark"] .sup-list .sup-type--self  { color: #fda4af; background: rgba(244, 63, 94, .14); border-color: rgba(251, 113, 133, .32); }
-[data-bs-theme="dark"] .sup-list .sup-type--other { color: #fcd34d; background: rgba(245, 158, 11, .14); border-color: rgba(251, 191, 36, .34); }
+[data-bs-theme="dark"] :is(.sup-list, .sup-info-tbl) .sup-type--mat   { color: #67e8f9; background: rgba(34, 211, 238, .12); border-color: rgba(34, 211, 238, .32); }
+[data-bs-theme="dark"] :is(.sup-list, .sup-info-tbl) .sup-type--ffd   { color: #c4b5fd; background: rgba(139, 92, 246, .14); border-color: rgba(167, 139, 250, .34); }
+[data-bs-theme="dark"] :is(.sup-list, .sup-info-tbl) .sup-type--soft  { color: #86efac; background: rgba(34, 197, 94, .14); border-color: rgba(74, 222, 128, .32); }
+[data-bs-theme="dark"] :is(.sup-list, .sup-info-tbl) .sup-type--self  { color: #fda4af; background: rgba(244, 63, 94, .14); border-color: rgba(251, 113, 133, .32); }
+[data-bs-theme="dark"] :is(.sup-list, .sup-info-tbl) .sup-type--other { color: #fcd34d; background: rgba(245, 158, 11, .14); border-color: rgba(251, 191, 36, .34); }
 
-[data-bs-theme="dark"] :is(.sup-list, .spv-hd) .sup-flag--star  { color: #67e8f9; background: rgba(34, 211, 238, .12); border-color: rgba(34, 211, 238, .32); }
-[data-bs-theme="dark"] :is(.sup-list, .spv-hd) .sup-flag--gold  { color: #fde047; background: rgba(234, 179, 8, .12); border-color: rgba(250, 204, 21, .3); }
-[data-bs-theme="dark"] :is(.sup-list, .spv-hd) .sup-flag--risk  { color: #fcd34d; background: rgba(245, 158, 11, .14); border-color: rgba(251, 191, 36, .34); }
-[data-bs-theme="dark"] :is(.sup-list, .spv-hd) .sup-flag--black { color: #fca5a5; background: rgba(239, 68, 68, .14); border-color: rgba(239, 68, 68, .32); }
+[data-bs-theme="dark"] :is(.sup-list, .mk-vw-hd__chips) .sup-flag--star  { color: #67e8f9; background: rgba(34, 211, 238, .12); border-color: rgba(34, 211, 238, .32); }
+[data-bs-theme="dark"] :is(.sup-list, .mk-vw-hd__chips) .sup-flag--gold  { color: #fde047; background: rgba(234, 179, 8, .12); border-color: rgba(250, 204, 21, .3); }
+[data-bs-theme="dark"] :is(.sup-list, .mk-vw-hd__chips) .sup-flag--risk  { color: #fcd34d; background: rgba(245, 158, 11, .14); border-color: rgba(251, 191, 36, .34); }
+[data-bs-theme="dark"] :is(.sup-list, .mk-vw-hd__chips) .sup-flag--black { color: #fca5a5; background: rgba(239, 68, 68, .14); border-color: rgba(239, 68, 68, .32); }
 
-[data-bs-theme="dark"] .sup-list .sup-status--on { color: #6ee7b7; background: rgba(16, 185, 129, .14); border-color: rgba(16, 185, 129, .32); }
-[data-bs-theme="dark"] .sup-list .sup-status--no { color: #fca5a5; background: rgba(239, 68, 68, .14); border-color: rgba(239, 68, 68, .32); }
+
+/* Supplier type pill with "+N" for a supplier with several types (all of them on hover). */
+.sup-list .sup-types { display: inline-flex; align-items: center; gap: 4px; }
+
+/* "What We Are Doing Here" strip (collapsed): 49px in all - a 47px header inside its 1px border - with the
+   8px gap of .sup-fig / .smc-root above and below. Supplier page only (the Product page shares .bref-box). */
+.sup-list .bref-box__header { box-sizing: border-box; height: 47px; min-height: 47px; padding-top: 0; padding-bottom: 0; }

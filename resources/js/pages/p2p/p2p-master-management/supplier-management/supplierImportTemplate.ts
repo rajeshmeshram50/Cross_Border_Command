@@ -37,11 +37,10 @@ export function supplierCols(scope: SupplierImportScope): SupplierCol[] {
     { k: 'category', h: 'Supplier Category', req: false, l: 'category', w: 20, s: 'Core', n: 'Optional. Defaults to Regular Supplier.' },
     I
       ? { k: 'tin', h: 'Tax Identification Number (TIN)', req: true, t: 'code', w: 24, s: 'Core', fmt: '5–20 letters / digits', n: 'Tax / VAT / company registration number in the supplier country.' }
-      : { k: 'gst', h: 'GST Number', req: true, t: 'code', w: 20, s: 'Core', fmt: '15 characters, e.g. 27AAAAA0000A1Z5', n: '15-character GSTIN. The first 2 digits must match the State Code.' },
+      : { k: 'gst', h: 'GST Number', req: true, t: 'code', w: 20, s: 'Core', fmt: '15 characters, e.g. 27AAAAA0000A1Z5', n: '15-character GSTIN.' },
     { k: 'addr', h: 'Registered Office Address', req: true, t: 'text', w: 40, s: 'Address', n: `Building / street / area / landmark, with ${I ? 'postal' : 'PIN'} code.` },
     { k: 'country', h: 'Country', req: true, l: 'country', w: 16, s: 'Address', n: I ? 'Supplier country (not India).' : 'Always India for domestic suppliers.' },
     { k: 'state', h: I ? 'State / Province' : 'State', req: true, t: 'text', w: 18, s: 'Address', n: I ? 'State, province or emirate.' : 'Indian state name.' },
-    !I && { k: 'stateCode', h: 'State Code', req: true, t: 'code', w: 12, s: 'Address', fmt: '2 digits, e.g. 27', n: '2-digit GST state code — must match the first 2 digits of the GST Number.' },
     { k: 'city', h: 'City', req: true, t: 'text', w: 16, s: 'Address', n: 'City / town.' },
     { k: 'map', h: 'Google Location Link', req: false, t: 'url', w: 30, s: 'Address', n: 'Optional Google Maps share link.' },
     { k: 'cname', h: 'Contact Person Name', req: true, t: 'text', w: 22, s: 'Contact', n: 'Primary point of contact.' },
@@ -84,7 +83,7 @@ export function supplierLists(scope: SupplierImportScope, m: SupplierMasterNames
 export const SUPPLIER_SAMPLE: Record<SupplierImportScope, Record<string, string>> = {
   domestic: {
     name: 'Shakti Agro Traders', legal: 'Shakti Agro Traders Pvt Ltd', type: 'Material/ Goods', web: 'https://shaktiagro.in', segment: 'Rice', risk: 'Low', behaviour: 'Genuine', category: 'Regular Supplier', gst: '27AAKCS4821M1Z5',
-    addr: 'Plot 14, MIDC Industrial Area, Nashik 422010', country: 'India', state: 'Maharashtra', stateCode: '27', city: 'Nashik', map: 'https://maps.google.com/?q=Nashik',
+    addr: 'Plot 14, MIDC Industrial Area, Nashik 422010', country: 'India', state: 'Maharashtra', city: 'Nashik', map: 'https://maps.google.com/?q=Nashik',
     cname: 'Rahul Sharma', desig: 'Sales Manager', phone: '9876543210', email: 'rahul@shaktiagro.in', wa: 'Yes',
     bank: 'HDFC Bank', branch: 'Nashik Road', acc: '50200012345678', ifsc: 'HDFC0001234', baddr: 'Nashik Road, Nashik 422101',
   },

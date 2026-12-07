@@ -748,7 +748,7 @@ export default function SupplierEvidenceVaultModal({ open, supplier, onClose, da
   return createPortal(
     <VaultViewOnlyCtx.Provider value={viewOnly}>
     <ActionLockProvider>
-    <div className="cev-overlay sev-overlay" role="dialog" aria-modal="true" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="cev-overlay sev-overlay" role="dialog" aria-modal="true">
       <div className="cev-card sev spev" onMouseDown={(e) => e.stopPropagation()}>
 
         <div className="cev-header">
@@ -1175,7 +1175,7 @@ export default function SupplierEvidenceVaultModal({ open, supplier, onClose, da
 
         void overviewPage;
         return (
-          <div className={`cev-ov-overlay sev-ov spev-ov${isStd ? ' spev-ov-std' : ''}`} role="dialog" aria-modal="true" onMouseDown={(e) => { if (e.target === e.currentTarget) closeOverview(); }}>
+          <div className={`cev-ov-overlay sev-ov spev-ov${isStd ? ' spev-ov-std' : ''}`} role="dialog" aria-modal="true">
             <div className="cev-ov-card">
               <div className="cev-ov-head">
                 <span className="cev-ov-head-icon"><Glyph d={VAULT_GLYPHS.list} size={18} /></span>
@@ -1836,7 +1836,7 @@ export function VaultReuploadPopup({ doc, category, busy, onClose, onSubmit, cla
      supplier-evidence-vault.css. The className hook stays: it is how the
      Consignee vault recolours this dialog to match its own header. */
   return createPortal(
-    <div className={`cev-reup-ov${className ? ` ${className}` : ''}`} onMouseDown={e => { if (e.target === e.currentTarget && !busy) onClose(); }}>
+    <div className={`cev-reup-ov${className ? ` ${className}` : ''}`}>
       <div className="cev-reup-card" role="dialog" aria-modal="true">
         <div className="cev-reup-hd">
           <div className="cev-reup-hd-l">

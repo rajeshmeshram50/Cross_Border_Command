@@ -1,3 +1,4 @@
+import { MasterPopup, MasterPopupButton, MasterOriginCards, MasterOriginCard } from '../../../../components/master-kit';
 import { useEffect, useState } from 'react';
 
 /**
@@ -31,7 +32,7 @@ type Props = {
      it is not about to open. */
   title?: string;
   subtitle?: string;
-  /* true: a click outside the card does nothing - only Cancel / x close it (Add Product uses this). */
+  /** Kept for callers: popups never close on an outside click now, only from the close button. */
   noOutsideClose?: boolean;
   /* true: the Add Supplier cards of the Figma (openSupplierTypeChoice) - an origin tag, the
      "who -> where" strip, Currency / GST / Tax ID rows and what the form will ask. Every other
@@ -291,7 +292,35 @@ const OPTIONS: Array<{
   },
 ];
 
-export default function SupplierScopeGate({ onChoose, onClose, title, subtitle, noOutsideClose, detailed }: Props) {
+/* The detailed Add Supplier chooser (Supplier list) = the Master Kit's origin popup, the same as the Add
+   Customer / Add Consignee picker. The compact chooser (Product form, Create PO) stays as it was. */
+export default function SupplierScopeGate(props: Props) {
+  return props.detailed ? <DetailedScopeGate {...props} /> : <CompactScopeGate {...props} />;
+}
+
+function DetailedScopeGate({ onChoose, onClose, title, subtitle }: Props) {
+  const [selected, setSelected] = useState<SupplierScope | null>(null);
+  return (
+    <MasterPopup size="form" width={820} className="mk-pop--plainhd" title={title ?? 'Add Supplier'}
+      sub={subtitle ?? <>Choose the supplier&rsquo;s origin to continue</>}
+      icon={<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><line x1="19" y1="8" x2="19" y2="14" /><line x1="22" y1="11" x2="16" y2="11" /></svg>}
+      onClose={onClose}
+      footer={<>
+        <MasterPopupButton onClick={onClose}>Cancel</MasterPopupButton>
+        <MasterPopupButton primary disabled={!selected} onClick={() => { if (selected) onChoose(selected); }}>Continue{D_ICO.arrow}</MasterPopupButton>
+      </>}>
+      <MasterOriginCards>
+        {OPTIONS.map(opt => (
+          <MasterOriginCard key={opt.key} kind={opt.key} icon={opt.icon} title={opt.title}
+            tag={opt.detail.tag} desc={opt.detail.desc} flow={opt.detail.flow} rows={opt.detail.rows} pills={opt.detail.pills}
+            selected={selected === opt.key} onSelect={() => setSelected(opt.key)} onPick={() => onChoose(opt.key)} />
+        ))}
+      </MasterOriginCards>
+    </MasterPopup>
+  );
+}
+
+function CompactScopeGate({ onChoose, onClose, title, subtitle, noOutsideClose, detailed }: Props) {
   const [selected, setSelected] = useState<SupplierScope | null>(null);
 
   // Esc closes, and the page behind must not scroll while this is up. The
@@ -321,7 +350,7 @@ export default function SupplierScopeGate({ onChoose, onClose, title, subtitle, 
       {/* Backdrop dismisses, as the prototype does. Safe here in a way it would
           not be over the form this leads to: nothing has been typed yet, and
           re-opening costs one click. */}
-      <div className="supch-ov" onClick={(e) => { if (!noOutsideClose && e.target === e.currentTarget) onClose(); }}>
+      <div className="supch-ov">
         <div className={`supch-box${detailed ? ' supch-box--detailed' : ''}`} role="dialog" aria-modal="true" aria-label="Choose supplier origin">
           <div className="supch-header">
             <div className="supch-header-pattern" />

@@ -1,20 +1,26 @@
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type ComponentProps, type ReactNode } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react';
+import {
+  MasterPopup, MasterPopupButton, MasterPopupNote, MasterPopupCard, MasterPopupTable,
+  MasterPopupHeader, MasterPopupHeadButton, MasterPopupFooter, MasterRequiredMark,
+  MasterField, MasterSelectField, MasterInput, MasterDateField, MasterFile,
+  MasterPopupTableBox, MasterPopupEmpty, MasterTable,
+  MkSr, MkEntity, MkClip, MkDash, MkLine, MkPill, MkTag, MkCodeChip, MkActions, MkAction, MkRow, MkStack, MkBadge,
+  MasterPopupSearch, MasterPopupAction, MasterPager,
+  type MasterColumn,
+} from '../../../../components/master-kit';
 import { useIsClipped } from '../../../../components/ui/DataTable';
-import SegmentBadge, { SEG_TAG_DARK, segmentLabel, SegmentBadgeLine, SegmentNameBadge, SegmentNameList } from '../../../../components/ui/SegmentBadge';
+import SegmentBadge, { SEG_TAG_DARK, segmentLabel, SegmentNameBadge } from '../../../../components/ui/SegmentBadge';
 import { createPortal } from 'react-dom';
 import api from '../../../../api';
 import { resolveFileUrl } from '../../../../utils/resolveFileUrl';
 import { useToast } from '../../../../contexts/ToastContext';
 import { useConfirm } from '../../../../contexts/ConfirmContext';
-import { MasterSelect } from '../../../../components/ui/MasterSelect';
 import Tooltip from '../../../../components/ui/Tooltip';
 import SearchClear from '../../../../components/ui/SearchClear';
-import WorklistPager from '../../../../components/ui/WorklistPager';
 import { Shimmer, ShimmerForm, ShimmerTable } from '../../../../components/ui/Shimmer';
 import { useRuledSegments, type SegDocType } from '../../../../hooks/useRuledSegments';
 import AttachPicker from '../../procurement-management/sourcing-tracker/AttachPicker';
 import type { SegmentForm } from '../../../clm/compliance/ClmSegmentPage';
-import { MasterDatePicker } from '../../../../components/ui/MasterDatePicker';
 import { downloadFile } from '../../../../utils/downloadFile';
 import { formatProductCode } from '../../../../utils/formatProductCode';
 import {
@@ -35,7 +41,7 @@ import '../product-management/product-list.css';   // .prd-tbl / .prd-lp / .prd-
 import './supplier-map.css';
 import './supplier-tabs.css';     // the underlined tab strip shared with the Supplier list
 import './supplier-wizard.css';   // the Add / Edit Supplier wizard frame: header, stage cards, footer
-import { serviceBucketOf, type ServiceBucket } from './serviceMapping';
+import { serviceBucketOf, supplierTypeForBucket, type ServiceBucket } from './serviceMapping';
 import { SVC_ICONS } from '../service-management/serviceIcons';
 import { lazyPage } from '../../../../utils/lazyPage';
 
@@ -80,8 +86,7 @@ const digitsOnly = (raw: string, max = 15): string => (raw || '').replace(/\D/g,
 function ContactNoInput(props: { value: string; onChange: (next: string) => void; isIndia: boolean }) {
   const max = props.isIndia ? 10 : 15;
   return (
-    <input
-      className="avm-input"
+    <MasterInput
       type="tel"
       placeholder="Enter contact number"
       inputMode="numeric"
@@ -554,6 +559,8 @@ export default function AddVendorModal(props: {
   const picksGoods = pickedTypes.some(t => squashType(t) === squashType('Material/ Goods'));
   const picksService = pickedTypes.some(t => serviceBucketOf(t) !== null);
   const mapLabel = picksGoods && picksService ? 'Product / Service' : picksGoods ? 'Product' : 'Service';
+  /* The supplier's mapped services for the previous-stages summary (the wizard holds products only). */
+  const [mappedServices, setMappedServices] = useState<{ code: string; name: string }[]>([]);
   const [website,     setWebsite]     = useState('');
   const [supplierCategory, setSupplierCategory] = useState('general');
   const [gstApplicable, setGstApplicable] = useState<'Yes' | 'No'>('No');
@@ -898,6 +905,8 @@ export default function AddVendorModal(props: {
   const [productOptsLoaded, setProductOptsLoaded] = useState(false);
   const [, setGstPctOpts] = useState<Opt[]>([]);
   const [productMappings, setProductMappings] = useState<ProductMappingRow[]>([]);
+  /* Header "Map Product / Service (N)": products and services together (Figma). */
+  const mappedTotal = (picksGoods ? productMappings.length : 0) + (picksService ? mappedServices.length : 0);
   const [mapPopupOpen,   setMapPopupOpen]   = useState(false);
   const [newProductOpen, setNewProductOpen] = useState(false);
   const [newProductId,   setNewProductId]   = useState<number | null>(null);
@@ -1203,6 +1212,15 @@ export default function AddVendorModal(props: {
   }, [sigStatusByDoc]);
 
   useEffect(() => {
+    if (!vendorId || !picksService) { setMappedServices([]); return; }
+    let live = true;
+    api.get<{ data?: { service_code?: string | null; service_name?: string | null; status?: string | null }[] }>(`/vendors/${vendorId}/service-mappings`)
+      .then(r => { if (live) setMappedServices((r.data?.data ?? []).filter(m => (m.status ?? 'active') === 'active').map(m => ({ code: m.service_code ?? '', name: m.service_name ?? '' }))); })
+      .catch(() => { if (live) setMappedServices([]); });
+    return () => { live = false; };
+  }, [vendorId, picksService]);
+
+  useEffect(() => {
     if (!initialVendorId) return;
     type ApiAddress = {
       address_type?: string | null;
@@ -1271,8 +1289,13 @@ export default function AddVendorModal(props: {
         setWebsite(v.website ?? '');
         setGstApplicable(v.gst_applicable === 'Yes' ? 'Yes' : 'No');
         setGstNumber(v.gst_number ?? '');
-        setVendorType(canonicalSupplierType(v.vendor_type_name ?? ''));
-        setSavedVendorType(canonicalSupplierType(v.vendor_type_name ?? ''));
+        {
+          // One type today; several (comma-separated) once the API sends every picked type.
+          const types = (v.vendor_type_name ?? '').split(',').map(t => canonicalSupplierType(t.trim())).filter(Boolean);
+          setVendorType(types[0] ?? '');
+          setSavedVendorType(types[0] ?? '');
+          setExtraVendorTypes(types.slice(1));
+        }
         setRiskLevel(numStr(v.risk_level_id));
         {
           const raw = String((v as { supplier_category?: string | null }).supplier_category ?? '').trim().toLowerCase();
@@ -1456,7 +1479,7 @@ export default function AddVendorModal(props: {
       toast.error(keys.length === 1 ? 'Invalid value' : 'Please fix these fields', lines.join(' · '));
     }
     setTimeout(() => {
-      document.querySelector('.avm-field.has-error')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      document.querySelector('.mk-f.has-error')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }, 50);
   };
 
@@ -1574,7 +1597,7 @@ export default function AddVendorModal(props: {
       if (Object.keys(mapped).length) {
         setFieldErrors(prev => ({ ...prev, ...mapped }));
         setTimeout(() => {
-          document.querySelector('.avm-field.has-error')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          document.querySelector('.mk-f.has-error')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
         }, 50);
       }
       toast.error('Save failed', msg);
@@ -2043,6 +2066,31 @@ export default function AddVendorModal(props: {
       toast.success('Bank deleted', 'Bank account removed');
     } catch (err: unknown) {
       const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message || 'Could not delete bank';
+      toast.error('Delete failed', msg);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  /** Removes a GST scrutiny record (DELETE /vendors/{id}/gst-scrutiny/{gst}); a row not saved yet just leaves the list. */
+  const removeGstRow = async (id: string) => {
+    const ok = await confirm({
+      title: 'Remove GST Scrutiny?',
+      message: 'This GST scrutiny record will be permanently removed from this supplier. This action cannot be undone.',
+      confirmLabel: 'Delete',
+      cancelLabel: 'Cancel',
+      tone: 'danger',
+      icon: 'delete-bin-line',
+    });
+    if (!ok) return;
+    if (!vendorId || !/^\d+$/.test(id)) { setGstRows(prev => prev.filter(r => r.id !== id)); return; }
+    setSaving(true);
+    try {
+      await api.delete(`/vendors/${vendorId}/gst-scrutiny/${id}`);
+      setGstRows(prev => prev.filter(r => r.id !== id));
+      toast.success('GST scrutiny deleted', 'GST scrutiny record removed');
+    } catch (err: unknown) {
+      const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message || 'Could not delete GST scrutiny';
       toast.error('Delete failed', msg);
     } finally {
       setSaving(false);
@@ -2562,31 +2610,24 @@ export default function AddVendorModal(props: {
       <div className="avm-modal" onClick={(e) => e.stopPropagation()} style={{ position: 'relative' }}>
         {(saving || segAddLoading) && <div className="avm-busy-veil" aria-hidden />}
         {/* Wizard frame (Figma supplierModalShell / renderSupplierStage): header, stage cards, footer - supplier-wizard.css. */}
-        <div className="svw-head">
-          <div className="svw-head-ico">{SVW_ICO.addUser}</div>
-          <div className="svw-head-txt">
-            <div className="svw-title">{isEdit ? `Edit Supplier${vendorCode ? ` — ${vendorCode}` : ''}` : 'Add Supplier'}</div>
-            <div className="svw-sub">{isEdit ? 'Review, update, and modify this supplier profile, compliance, and product details.' : 'Capture, verify, and onboard suppliers with complete compliance and product readiness.'}</div>
-          </div>
-          <div className="svw-head-acts">
-            {canMapProducts && (picksGoods || picksService) && (
-              <button
-                type="button"
-                className="svw-head-btn"
-                onClick={() => { if (isGoodsSupplier) setMappedListOpen(true); else if (serviceBucket) setMappedServicesOpen(true); }}
-                disabled={!vendorId || typeUnsaved || !canMapAnything}
-                title={!vendorId ? 'Save the Supplier Legal Identity step first to map products or services'
-                  : typeUnsaved ? 'Supplier Type changed — click Update & Next to save it, then map products or services'
-                  : isGoodsSupplier ? 'Map products to this supplier'
-                  : serviceBucket ? 'Map services to this supplier'
-                  : 'Products or services can’t be mapped to this Supplier Type'}
-              >
-                {SVW_ICO.tag}<span>Map {mapLabel}{picksGoods && productMappings.length > 0 ? ` (${productMappings.length})` : ''}</span>
-              </button>
-            )}
-            <button type="button" className="svw-close" onClick={onClose} aria-label="Close">{SVW_ICO.close}</button>
-          </div>
-        </div>
+        {/* Wizard frame on the Master Kit (header and footer, as the Customer form); the stage strip and the
+            previous-stages summary stay the Supplier's own. */}
+        <MasterPopupHeader form icon={SVW_ICO.addUser} onClose={onClose}
+          title={isEdit ? `Edit Supplier${vendorCode ? ` — ${vendorCode}` : ''}` : 'Add Supplier'}
+          sub={isEdit ? 'Review, update, and modify this supplier profile, compliance, and product details.' : 'Capture, verify, and onboard suppliers with complete compliance and product readiness.'}
+          actions={canMapProducts && (picksGoods || picksService) ? (
+            <MasterPopupHeadButton
+              onClick={() => { if (isGoodsSupplier) setMappedListOpen(true); else if (serviceBucket) setMappedServicesOpen(true); }}
+              disabled={!vendorId || typeUnsaved || !canMapAnything}
+              title={!vendorId ? 'Save the Supplier Legal Identity step first to map products or services'
+                : typeUnsaved ? 'Supplier Type changed — click Update & Next to save it, then map products or services'
+                : isGoodsSupplier ? 'Map products to this supplier'
+                : serviceBucket ? 'Map services to this supplier'
+                : 'Products or services can’t be mapped to this Supplier Type'}
+            >
+              {SVW_ICO.tag}<span>Map {mapLabel}{mappedTotal > 0 ? ` (${mappedTotal})` : ''}</span>
+            </MasterPopupHeadButton>
+          ) : undefined} />
 
         <div className="svw-stages">
           <WizardStage n={1} title="Supplier Legal Identity" sub="Company, GST, PAN & contact" current={step} icon={SVW_ICO.building} />
@@ -2622,6 +2663,8 @@ export default function AddVendorModal(props: {
               </div>
             </div>
           ) : (<>
+          {/* Summary bar + Stage 2 tabs: one sticky block, so both stay in view while the form scrolls. */}
+          <div className={`svw-pin ${step === 2 && !prevOpen ? 'is-pinned' : 'is-free'}`}>
           {step > 1 && (() => {
             type PrevField = {
               label: string;
@@ -2630,6 +2673,8 @@ export default function AddVendorModal(props: {
               tip?: React.ReactNode;
               href?: string;        
               suffix?: string;      
+              /** Columns the cell spans in the 4-column grid (4 = the whole row). */
+              span?: 2 | 3 | 4;
             };
             type PrevGroup =
               | { label: string; kind: 'grid'; fields: PrevField[] }
@@ -2639,49 +2684,60 @@ export default function AddVendorModal(props: {
               groups: PrevGroup[];
             };
             const prevStages: PrevStage[] = [];
-            const joined = (parts: Array<string | undefined | null>) =>
-              parts.map(p => (p ?? '').trim()).filter(p => p && p !== '—');
-
             if (step > 1) {
-              const yesNo = (b: boolean) => (b ? 'Yes' : 'No');
-              const identityFields: PrevField[] = [
-                { label: 'Company Name',         value: companyName || '—' },
-                { label: 'Legal Name',           value: legalName || '—' },
-                { label: 'Supplier Type',        value: labelFor(vendorType, SUPPLIER_TYPE_OPTS) || vendorType || '—' },
-                { label: 'Segment',              value: segment.map(s => segText(s)).join(', ') || '—',
-                  node: segment.length ? (() => { const o = segmentOpts.find(x => x.value === String(segment[0])); return <SegmentBadgeLine label={o?.label ?? String(segment[0])} status={o?.reg} more={segment.length - 1} />; })() : undefined,
-                  tip: segment.length ? <SegmentNameList items={segment.map(id => { const o = segmentOpts.find(x => x.value === String(id)); return { name: o?.label ?? String(id), code: o?.code ?? null, regulatory_status: o?.reg ?? null }; })} /> : undefined },
-                { label: 'Risk Level',           value: labelFor(riskLevel, riskLevelOpts) || '—' },
-                { label: 'Supplier Behaviour',   value: vendorBehaviour || '—' },
-                { label: 'Supplier Category', value: (SUPPLIER_CATEGORY_OPTS.find(o => o.value === supplierCategory)?.label) || '—' },
+              /* Figma sfPrevSummary, stage 01: Basic Company Details, Address, Contact Persons, Product &
+                 Service Mapping - every field the stage captured, read-only. */
+              const segNames = segment.map(id => segmentOpts.find(x => x.value === String(id))?.label ?? segText(id)).join(', ');
+              const contacts = [contactName, ...extraContacts.map(c => c.name)].map(n => (n ?? '').trim()).filter(Boolean);
+              const productNames = productMappings.map(m => m.productName).filter(Boolean);
+              const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
+              const groups: PrevGroup[] = [
+                {
+                  label: 'Basic Company Details', kind: 'grid', fields: [
+                    { label: 'Company Name',         value: companyName || '—' },
+                    { label: 'Company Legal Name',   value: legalName || '—' },
+                    { label: 'Company Website',      value: website || '—' },
+                    { label: 'Supplier Type',        value: pickedTypes.map(t => labelFor(t, SUPPLIER_TYPE_OPTS) || t).join(', ') || '—' },
+                    { label: 'Supplier Segment',     value: segNames || '—' },
+                    { label: 'Supplier Category',    value: (SUPPLIER_CATEGORY_OPTS.find(o => o.value === supplierCategory)?.label) || '—' },
+                    { label: 'Risk Level',           value: labelFor(riskLevel, riskLevelOpts) || '—' },
+                    { label: 'Supplier Behaviour',   value: vendorBehaviour || '—' },
+                    { label: supplierDocType === 'domestic' ? 'GST Number' : 'Tax Identification Number (TIN)', value: gstNumber || '—' },
+                    { label: 'Origin',               value: supplierDocType === 'domestic' ? 'Domestic' : 'International' },
+                    ...(isEdit ? [{ label: 'Edit Reference', value: vendorCode || '—' }] : []),
+                  ],
+                },
+                {
+                  label: 'Supplier Address Details', kind: 'grid', fields: [
+                    { label: 'Registered Office Address', value: registeredOffice || '—', span: 4 },
+                    { label: 'Country',    value: labelFor(country, countryOpts) || '—' },
+                    { label: 'State',      value: labelFor(state, stateOpts) || '—' },
+                    ...(supplierDocType === 'domestic' ? [{ label: 'State Code', value: stateCode || '—' }] : []),
+                    { label: 'City',       value: city || '—' },
+                    { label: 'Pin Code',   value: pincode || '—' },
+                    { label: 'Google Location Link', value: googleLocation || '—', href: googleLocation || undefined, span: 3 },
+                  ],
+                },
+                {
+                  label: 'Contact Person Details', kind: 'grid', fields: [
+                    { label: 'Contact Persons',     value: contacts.length ? `${contacts.length} added` : '—' },
+                    { label: 'Primary Contact',     value: contactName ? `${contactName} · ${designation || 'Primary Contact'}` : '—' },
+                    { label: 'Contact No',          value: contactNo || '—' },
+                    { label: 'Email',               value: email || '—' },
+                    { label: 'All Contact Persons', value: contacts.join(', ') || '—', span: 4 },
+                  ],
+                },
               ];
-              identityFields.push(supplierDocType === 'domestic'
-                ? { label: 'GST Number', value: gstNumber || '—' }
-                : { label: 'Tax Identification Number (TIN)', value: gstNumber || '—' });
-
-              prevStages.push({
-                name: 'Stage 1 — Supplier Legal Identity',
-                groups: [
-                  { label: 'Company Information', kind: 'grid', fields: identityFields },
-                  {
-                    label: 'Primary Address', kind: 'line',
-                    parts: joined([
-                      registeredOffice, city,
-                      labelFor(state, stateOpts),
-                      labelFor(country, countryOpts),
-                    ]),
-                    empty: 'No address entered yet',
-                  },
-                  {
-                    label: 'Primary Contact Person', kind: 'line',
-                    parts: joined([
-                      contactName, designation, contactNo, email,
-                      `WhatsApp ${yesNo(whatsappEnabled)}`,
-                    ]),
-                    empty: 'No contact entered yet',
-                  },
-                ],
-              });
+              if (picksGoods || picksService) {
+                groups.push({
+                  label: 'Product & Service Mapping', kind: 'grid', fields: [
+                    ...(picksGoods ? [{ label: 'Mapped Products', value: plural(productMappings.length, 'product') }] : []),
+                    ...(picksService ? [{ label: 'Mapped Services', value: plural(mappedServices.length, 'service') }] : []),
+                    { label: 'Product / Service Names', value: [...productNames, ...mappedServices.map(m => m.code || m.name)].join(', ') || '—', span: 4 },
+                  ],
+                });
+              }
+              prevStages.push({ name: 'Supplier Legal Identity', groups });
             }
 
             if (step > 2) {
@@ -2727,7 +2783,7 @@ export default function AddVendorModal(props: {
               }
               if (kycGroups.length) {
                 prevStages.push({
-                  name: 'Stage 2 — KYC / Due Diligence',
+                  name: 'Standard Documentation',
                   groups: kycGroups,
                 });
               }
@@ -2770,7 +2826,7 @@ export default function AddVendorModal(props: {
                                 {g.kind === 'grid' ? g.fields.map((f, j) => {
                                   const empty = !f.node && (!f.value || f.value === '—');
                                   return (
-                                    <div key={`${f.label}-${j}`} className="apm-prev-sumcell">
+                                    <div key={`${f.label}-${j}`} className={`apm-prev-sumcell${f.span === 4 ? ' is-full' : f.span ? ` is-span${f.span}` : ''}`}>
                                       <span className="apm-prev-sumk">{f.label}</span>
                                       {empty ? <span className="apm-prev-sumv is-empty">— Not provided</span>
                                         : f.href ? <Tooltip label={f.value}><a href={f.href} target="_blank" rel="noopener noreferrer" className="apm-prev-sumv svw-prev-link">{f.value}</a></Tooltip>
@@ -2795,6 +2851,17 @@ export default function AddVendorModal(props: {
               </div>
             );
           })()}
+          {step === 2 && (
+            <div className="sup-kinds svw-tabs" role="tablist">
+              {KYC_TABS.filter(t => t.key !== 'gst' || gstApplicable === 'Yes').map(t => (
+                <button key={t.key} type="button" role="tab" aria-selected={kycTab === t.key}
+                  className={`sup-kind${kycTab === t.key ? ' is-on' : ''}`} onClick={() => setKycTab(t.key)}>
+                  <span className="sup-kind__ico">{KYC_TAB_ICON[t.key]}</span>{t.label}
+                </button>
+              ))}
+            </div>
+          )}
+          </div>
 
           {step === 1 && (
             <>
@@ -2802,8 +2869,7 @@ export default function AddVendorModal(props: {
                 <SectionCard icon={<i className="ri-home-line" />} title="Basic Company Details" subtitle="Supplier identity, type, and risk classification">
                   <div className="avm-grid-3">
                     <Field label="Company Name" required error={fieldErrors.companyName}>
-                      <input
-                        className="avm-input"
+                      <MasterInput
                         placeholder="e.g. ABC Logistics"
                         value={companyName}
                         maxLength={COMPANY_NAME_MAX}
@@ -2811,8 +2877,7 @@ export default function AddVendorModal(props: {
                       />
                     </Field>
                     <Field label="Company Legal Name" required error={fieldErrors.legalName}>
-                      <input
-                        className="avm-input"
+                      <MasterInput
                         placeholder="ABC Logistics Pvt Ltd"
                         value={legalName}
                         maxLength={COMPANY_NAME_MAX}
@@ -2820,7 +2885,7 @@ export default function AddVendorModal(props: {
                       />
                     </Field>
                     <Field label="Supplier Type" required error={fieldErrors.vendorType}
-                      hint={<span className="svw-multi">Multi-select</span>}>
+                      badge="Multi-select">
                       <LockField locked={!!typeLock} onLockClick={typeLockToast}>
                         <SupplierTypeSelect
                           value={pickedTypes}
@@ -2833,10 +2898,10 @@ export default function AddVendorModal(props: {
                   </div>
                   <div className="avm-grid-3">
                     <Field label="Company Website" error={fieldErrors.website}>
-                      <input className="avm-input" placeholder="https://abclogistics.com" value={website} onChange={e => { setWebsite(e.target.value); clearFieldError('website'); }} />
+                      <MasterInput placeholder="https://abclogistics.com" value={website} onChange={e => { setWebsite(e.target.value); clearFieldError('website'); }} />
                     </Field>
                     <Field label="Supplier Segment" required addNew addLoading={segAddLoading} onAdd={openSegmentAdd} error={fieldErrors.segment}
-                      hint={<span className="svw-multi">Multi-select</span>}>
+                      badge="Multi-select">
                       <SegmentPicker
                         value={segment}
                         options={sortedSegmentOpts}
@@ -2934,8 +2999,7 @@ export default function AddVendorModal(props: {
                       error={fieldErrors.gstNumber}
                     >
                       <LockField locked={stateLocked} onLockClick={lockToast}>
-                        <input
-                          className="avm-input"
+                        <MasterInput
                           placeholder={isInternational ? 'e.g. GB 123456789 / 01' : 'e.g. 27AADCI6120M1ZH'}
                           value={gstNumber}
                           maxLength={isInternational ? TIN_MAX : 15}
@@ -2957,8 +3021,7 @@ export default function AddVendorModal(props: {
                 <SectionCard icon={<i className="ri-map-pin-line" />} title="Supplier Address Details" subtitle="Registered office and location">
                   <div className="avm-grid-2" style={{ gridTemplateColumns: '1fr' }}>
                     <Field label="Registered Office Address" required error={fieldErrors.registeredOffice}>
-                      <input
-                        className="avm-input"
+                      <MasterInput
                         placeholder="Plot 21, Industrial Area"
                         value={registeredOffice}
                         maxLength={200}
@@ -3006,8 +3069,7 @@ export default function AddVendorModal(props: {
                   </div>
                   <div className="avm-grid-1">
                     <Field label="Google Location Link" error={fieldErrors.googleLocation}>
-                      <input
-                        className="avm-input"
+                      <MasterInput
                         placeholder="Paste the Google Maps link — e.g. https://maps.app.goo.gl/…"
                         value={googleLocation}
                         maxLength={1000}
@@ -3020,7 +3082,7 @@ export default function AddVendorModal(props: {
 
               {idTab === 'address' && (
                 <>
-                  <SectionCard className="svw-sec--stack" icon={SVW_ICO.addUserSm} title="Contact Persons Details" subtitle="Points of contact for this supplier"
+                  <SectionCard stacked icon={SVW_ICO.addUserSm} title="Contact Persons Details" subtitle="Points of contact for this supplier"
                     count={(savedPrimary ? 1 : 0) + extraContacts.length} headerAction={
                     <button type="button" className="apm-sup-map" onClick={openContactPopup}>{MAP_ICO.plus}Add Contact Person</button>
                   }>
@@ -3066,72 +3128,39 @@ export default function AddVendorModal(props: {
 
                       if (rows.length === 0) {
                         return (
-                          <div className="apm-sup-empty">
-                            <span className="apm-sup-empty__ico">{SVW_ICO.user}</span>
-                            <b>No contact persons added yet</b>
-                            <small>Use <em>Add Contact Person</em> to add a point of contact for this supplier.</small>
-                          </div>
+                          <MasterPopupEmpty icon={SVW_ICO.user} title="No contact persons added yet">
+                            Use <em>Add Contact Person</em> to add a point of contact for this supplier.
+                          </MasterPopupEmpty>
                         );
                       }
                       return (
-                        <div className="apm-sup-tablewrap">
-                          <table className="prd-tbl svw-tbl svw-contact-tbl">
-                            <thead>
-                              <tr>
-                                <th>Sr. No</th>
-                                <th>Name</th>
-                                <th>Designation</th>
-                                <th>Contact No</th>
-                                <th>Email</th>
-                                <th>WhatsApp</th>
-                                <th>Business Card</th>
-                                <th>Action</th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {rows.map((r, idx) => (
-                                <tr key={r.key} className="prd-tr">
-                                  <td><span className="prd-sr">{idx + 1}</span></td>
-                                  <td>
-                                    <span className="svw-cname">
-                                      <span className="svw-cname__av" aria-hidden>{initialsOf(r.name)}</span>
-                                      <b>{r.name || '—'}</b>
-                                    </span>
-                                  </td>
-                                  <td><span className="prd-ltxt svw-clip" title={r.designation}>{r.designation || '—'}</span></td>
-                                  <td>{r.phone ? <span className="svw-cline">{SVW_ICO.phone}{r.phone}</span> : <span className="prd-ltxt">—</span>}</td>
-                                  <td>{r.email ? <span className="svw-cline svw-clip" title={r.email}>{SVW_ICO.mail}{r.email}</span> : <span className="prd-ltxt">—</span>}</td>
-                                  <td><span className={`svw-status${r.whatsapp ? ' is-on' : ''}`}><i />{r.whatsapp ? 'Yes' : 'No'}</span></td>
-                                  <td><FileChip name={r.attachmentName} href={r.attachmentHref} /></td>
-                                  <td>
-                                    <div className="prd-lacts">
-                                      {r.isPrimary ? (
-                                        <>
-                                          <Tooltip label="Edit primary contact">
-                                            <button type="button" className="prd-lact prd-lact--edit" onClick={startEditPrimary} aria-label="Edit primary contact">{MAP_ROW_ICO.edit}</button>
-                                          </Tooltip>
-                                          <Tooltip label="Primary contact can’t be deleted">
-                                            <button type="button" className="prd-lact is-locked" aria-label="Delete (not allowed)"
-                                              onClick={() => toast.info('Primary contact locked', 'The primary contact can’t be deleted here.')}>{MAP_ROW_ICO.bin}</button>
-                                          </Tooltip>
-                                        </>
-                                      ) : (
-                                        <>
-                                          <Tooltip label="Edit">
-                                            <button type="button" className="prd-lact prd-lact--edit" onClick={() => r.contactId !== undefined && openContactEdit(r.contactId)} aria-label={`Edit ${r.name}`}>{MAP_ROW_ICO.edit}</button>
-                                          </Tooltip>
-                                          <Tooltip label="Delete">
-                                            <button type="button" className="prd-lact" onClick={() => r.contactId !== undefined && removeExtraContact(r.contactId)} aria-label={`Delete ${r.name}`}>{MAP_ROW_ICO.bin}</button>
-                                          </Tooltip>
-                                        </>
-                                      )}
-                                    </div>
-                                  </td>
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
-                        </div>
+                        <MasterPopupTableBox>
+                          <MasterTable<Row> rows={rows} rowKey={r => r.key} empty="" columns={[
+                            { key: 'sr', label: 'Sr. No', width: 60, render: (_r, i) => <MkSr n={i + 1} /> },
+                            { key: 'name', label: 'Name', width: 190, align: 'left', indent: true, render: r => (
+                              <MkEntity icon={initialsOf(r.name)} title={r.name || '—'} maxChars={20} />
+                            ) },
+                            { key: 'desig', label: 'Designation', width: 150, render: r => r.designation ? <MkClip text={r.designation} max={20} /> : <MkDash /> },
+                            { key: 'phone', label: 'Contact No', width: 130, render: r => r.phone ? <MkLine strong icon={SVW_ICO.phone}>{r.phone}</MkLine> : <MkDash /> },
+                            { key: 'email', label: 'Email', width: 190, render: r => r.email
+                              ? <MkLine strong icon={SVW_ICO.mail}><MkClip text={r.email} max={22} /></MkLine> : <MkDash /> },
+                            { key: 'wa', label: 'WhatsApp', width: 90, render: r => r.whatsapp
+                              ? <MkPill tone="green" dot>Yes</MkPill> : <MkPill tone="grey" dot>No</MkPill> },
+                            { key: 'card', label: 'Business Card', width: 220, render: r => <FileChip name={r.attachmentName} href={r.attachmentHref} /> },
+                            { key: 'act', label: 'Action', width: 100, render: r => (
+                              <MkActions>
+                                {r.isPrimary ? <>
+                                  <MkAction label="Edit primary contact" icon={MAP_ROW_ICO.edit} onClick={startEditPrimary} />
+                                  <MkAction soft locked label="Primary contact can’t be deleted" icon={MAP_ROW_ICO.bin}
+                                    onClick={() => toast.info('Primary contact locked', 'The primary contact can’t be deleted here.')} />
+                                </> : <>
+                                  <MkAction label="Edit" icon={MAP_ROW_ICO.edit} onClick={() => r.contactId !== undefined && openContactEdit(r.contactId)} />
+                                  <MkAction soft label="Delete" icon={MAP_ROW_ICO.bin} onClick={() => r.contactId !== undefined && removeExtraContact(r.contactId)} />
+                                </>}
+                              </MkActions>
+                            ) },
+                          ]} />
+                        </MasterPopupTableBox>
                       );
                     })()}
                   </SectionCard>
@@ -3141,14 +3170,6 @@ export default function AddVendorModal(props: {
           )}
 
           {step === 2 && (<>
-            <div className="sup-kinds svw-tabs" role="tablist">
-              {KYC_TABS.filter(t => t.key !== 'gst' || gstApplicable === 'Yes').map(t => (
-                <button key={t.key} type="button" role="tab" aria-selected={kycTab === t.key}
-                  className={`sup-kind${kycTab === t.key ? ' is-on' : ''}`} onClick={() => setKycTab(t.key)}>
-                  <span className="sup-kind__ico">{KYC_TAB_ICON[t.key]}</span>{t.label}
-                </button>
-              ))}
-            </div>
             <SectionCard icon={<i className="ri-file-line" style={{ transform: 'scaleX(-1)' }} />} title={KYC_TAB_TITLE[kycTab] ?? 'KYC / Due Diligence'} subtitle={KYC_TAB_SUB[kycTab] ?? 'Upload statutory & identity proofs'} headerAction={
               <div className="d-inline-flex align-items-center gap-2">
                 {kycTab !== 'bank' && kycTab !== 'gst' && (
@@ -3226,11 +3247,10 @@ export default function AddVendorModal(props: {
                   onRemove={removeBankRow}
                   lockRemove={isEdit}
                   international={supplierDocType === "international"}
-                  onEdit={openBankEdit}
                 />
               )}
               {kycTab === 'gst' && (
-                <GstScrutinyTable rows={gstRows} />
+                <GstScrutinyTable rows={gstRows} onRemove={removeGstRow} lockLast={isEdit && gstApplicable === 'Yes'} />
               )}
             </SectionCard>
           </>)}
@@ -3245,25 +3265,22 @@ export default function AddVendorModal(props: {
           </>)}
         </div>
 
-        <div className="svw-foot">
-          <span className="svw-req"><i aria-hidden />Fields marked with <b>*</b> are required</span>
-          <div className="svw-foot-btns">
-            {!(step === 1 && idTab === 'identification') && (
-              <button type="button" className="svw-btn svw-btn--ghost" onClick={goPrev}>{SVW_ICO.chevL}Previous</button>
-            )}
-            {(() => {
-              const last = step === 2 && kycTabOrder.indexOf(kycTab) === kycTabOrder.length - 1;
-              return (
-                <button type="button" className="svw-btn svw-btn--primary" onClick={last ? finishSupplier : goNext}
-                  disabled={saving || loadingEdit || mastersLoading} aria-busy={saving || undefined}>
-                  {saving ? <span className="avm-spinner" role="status" aria-hidden="true" /> : SVW_ICO.doc}
-                  {saving ? 'Saving…' : last ? (isEdit ? 'Update Supplier' : 'Submit Supplier') : <>{isEdit ? 'Update' : 'Save'} &amp; Next</>}
-                  {!saving && !last && SVW_ICO.chevR}
-                </button>
-              );
-            })()}
-          </div>
-        </div>
+        <MasterPopupFooter start={<MasterPopupNote>Fields marked with <MasterRequiredMark /> are required</MasterPopupNote>}>
+          {!(step === 1 && idTab === 'identification') && (
+            <MasterPopupButton onClick={goPrev}>{SVW_ICO.chevL}Previous</MasterPopupButton>
+          )}
+          {(() => {
+            const last = step === 2 && kycTabOrder.indexOf(kycTab) === kycTabOrder.length - 1;
+            return (
+              <MasterPopupButton primary onClick={last ? finishSupplier : goNext}
+                disabled={saving || loadingEdit || mastersLoading} aria-busy={saving || undefined}>
+                {saving ? <span className="avm-spinner" role="status" aria-hidden="true" /> : SVW_ICO.save}
+                {saving ? 'Saving…' : last ? (isEdit ? 'Update Supplier' : 'Submit Supplier') : <>{isEdit ? 'Update' : 'Save'} &amp; Next</>}
+                {!saving && !last && SVW_ICO.chevR}
+              </MasterPopupButton>
+            );
+          })()}
+        </MasterPopupFooter>
       </div>
 
       {contactPopupOpen && (
@@ -3596,16 +3613,16 @@ function ContactAddPopup(props: {
       <SectionCard icon={SVW_ICO.user} title="Contact Person Details" subtitle="Name, designation and how to reach this person">
         <div className="avm-grid-3">
           <Field label="Contact Person Name" required error={errors.name}>
-            <input className="avm-input" placeholder="Enter name" value={draft.name} maxLength={60} onChange={e => handleNameChange(e.target.value)} />
+            <MasterInput placeholder="Enter name" value={draft.name} maxLength={60} onChange={e => handleNameChange(e.target.value)} />
           </Field>
           <Field label="Designation" required error={errors.designation}>
-            <input className="avm-input" placeholder="Enter designation" value={draft.designation} maxLength={60} onChange={e => handleDesignationChange(e.target.value)} />
+            <MasterInput placeholder="Enter designation" value={draft.designation} maxLength={60} onChange={e => handleDesignationChange(e.target.value)} />
           </Field>
           <Field label="Contact No" required error={errors.phone}>
             <ContactNoInput value={draft.phone} isIndia={isIndia} onChange={(v) => { set('phone', v); setErrors(prev => ({ ...prev, phone: undefined })); }} />
           </Field>
           <Field label="Email" required error={errors.email}>
-            <input className="avm-input" placeholder="Enter email" value={draft.email} onChange={e => { set('email', e.target.value.toLowerCase()); setErrors(prev => ({ ...prev, email: undefined })); }} />
+            <MasterInput placeholder="Enter email" value={draft.email} onChange={e => { set('email', e.target.value.toLowerCase()); setErrors(prev => ({ ...prev, email: undefined })); }} />
           </Field>
           <Field label="WhatsApp Enabled?">
             <button type="button" role="switch" aria-checked={draft.whatsapp} className={`avm-wa-switch${draft.whatsapp ? ' is-on' : ''}`} onClick={() => set('whatsapp', !draft.whatsapp)}>
@@ -3616,7 +3633,7 @@ function ContactAddPopup(props: {
         </div>
       </SectionCard>
       <SectionCard icon={SVW_ICO.clip} title="Business Card" subtitle="Optional — attach the contact person’s business card">
-        <Field label="Attachment (Business Card)" hint={<span className="avm-field-hint">Optional</span>}>
+        <Field label="Attachment (Business Card)" hint="Optional">
           <UploadField
             file={draft.attachmentFile ?? null}
             existingPath={draft.attachmentFile ? undefined : draft.attachmentPath}
@@ -3655,7 +3672,8 @@ const SVW_ICO = {
   clip: svwSvg(<path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" />, 14),
   tag: svwSvg(<><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z" /><line x1="7" y1="7" x2="7.01" y2="7" /></>, 14),
   close: svwSvg(<><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></>, 16, 2.6),
-  doc: svwSvg(<><rect x="5" y="3" width="14" height="18" rx="2" /><path d="M9 7h6" /></>, 15),
+  /* Save (floppy disk), as on the Customer / Consignee form's Save & Next. */
+  save: svwSvg(<><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v13a2 2 0 0 1-2 2z" /><polyline points="17 21 17 13 7 13 7 21" /><polyline points="7 3 7 8 15 8" /></>, 15),
   chevL: svwSvg(<polyline points="15 18 9 12 15 6" />, 14, 2.4),
   chevR: svwSvg(<polyline points="9 18 15 12 9 6" />, 14, 2.4),
   chevD: svwSvg(<polyline points="6 9 12 15 18 9" />, 10, 2.8),
@@ -3718,8 +3736,8 @@ function WizardStage(props: { n: number; title: string; sub: string; current: nu
   );
 }
 
-/** A form section (Figma whm-card + whm-sec) drawn with the Product module's card (.apm-sup-card):
-    icon tile, uppercase title + note, an optional action on the right, then the fields. */
+/** A form section (Figma whm-card + whm-sec) on the kit card: icon tile, uppercase title with its note on
+    the same line (`stacked`: note under the title), an optional action on the right, then the fields. */
 function SectionCard(props: {
   icon: ReactNode;
   title: string;
@@ -3727,27 +3745,20 @@ function SectionCard(props: {
   headerAction?: ReactNode;
   /** A count pill after the title (shown when above zero). */
   count?: number;
-  className?: string;
+  stacked?: boolean;
   children: ReactNode;
 }) {
   return (
-    <div className={`apm-sup-card svw-sec${props.className ? ` ${props.className}` : ''}`}>
-      <div className="apm-sup-bar">
-        <span className="apm-sup-card-ico">{props.icon}</span>
-        <span className="apm-sup-card-tw">
-          <span className="apm-sup-card-title">{props.title}{!!props.count && <span className="apm-sup-card-count">{props.count}</span>}</span>
-          <small className="svw-sec-sub">{props.subtitle}</small>
-        </span>
-        {props.headerAction}
-      </div>
+    <MasterPopupCard icon={props.icon} title={props.title} count={props.count || undefined}
+      sub={props.subtitle} subInline={!props.stacked} actions={props.headerAction}>
       <div className="svw-sec-body">{props.children}</div>
-    </div>
+    </MasterPopupCard>
   );
 }
 
 function SkelField({ label = 60 }: { label?: number }) {
   return (
-    <div className="avm-field">
+    <div className="mk-f">
       <Shimmer width={`${label}%`} height={10} radius={4} />
       <Shimmer width="100%" height={38} radius={10} />
     </div>
@@ -3757,7 +3768,7 @@ function SkelField({ label = 60 }: { label?: number }) {
 function Step1ContactSkeleton() {
   return (
     <>
-      <SectionCard className="svw-sec--stack" icon={SVW_ICO.addUserSm} title="Contact Persons Details" subtitle="Points of contact for this supplier"
+      <SectionCard stacked icon={SVW_ICO.addUserSm} title="Contact Persons Details" subtitle="Points of contact for this supplier"
         headerAction={<Shimmer width={194} height={40} radius={11} />}>
         <div className="avm-skel-tbl" aria-hidden>
           {[0, 1, 2].map(r => (
@@ -3792,6 +3803,7 @@ function Step1IdentitySkeleton() {
   );
 }
 
+/** One wizard field on the kit MasterField: label, "*", the "+" quick-add (`addNew`), hint, badge, error. */
 function Field(props: {
   label: string;
   required?: boolean;
@@ -3799,33 +3811,12 @@ function Field(props: {
   addLoading?: boolean;
   onAdd?: () => void;
   error?: string;
-  hint?: ReactNode;
+  hint?: string;
+  badge?: string;
   children: ReactNode;
 }) {
-  return (
-    <div className={`avm-field${props.error ? ' has-error' : ''}`}>
-      <span className="avm-field-label">
-        {props.label}{props.required && <span className="avm-req">*</span>}
-        {props.addNew && (
-          <button
-            type="button"
-            className="avm-field-plus"
-            tabIndex={-1}
-            disabled={props.addLoading}
-            title={props.addLoading ? 'Opening…' : `Add new ${props.label}`}
-            onClick={(e) => { e.preventDefault(); e.stopPropagation(); if (!props.addLoading) props.onAdd?.(); }}
-          >{props.addLoading ? <span className="avm-spinner avm-spinner-sm" role="status" aria-hidden="true" /> : '+'}</button>
-        )}
-        {props.hint}
-      </span>
-      {props.children}
-      {props.error && (
-        <span className="avm-field-error">
-          <i className="ri-error-warning-line" /> {props.error}
-        </span>
-      )}
-    </div>
-  );
+  const { addNew, onAdd, ...rest } = props;
+  return <MasterField {...rest} onAdd={addNew && onAdd ? onAdd : undefined} />;
 }
 
 function LockField({ locked, onLockClick, children }: { locked: boolean; onLockClick: () => void; children: React.ReactNode }) {
@@ -3849,16 +3840,14 @@ function SelectInput(props: {
 }) {
   const normalized = props.options.map(o => typeof o === 'string' ? { value: o, label: o } : o);
   return (
-    <div className="avm-master-select">
-      <MasterSelect
-        value={props.value}
-        options={normalized}
-        placeholder={props.placeholder ?? 'Select'}
-        onChange={props.onChange}
-        disabled={props.disabled}
-        emptyText={props.emptyText}
-      />
-    </div>
+    <MasterSelectField
+      value={props.value}
+      options={normalized}
+      placeholder={props.placeholder ?? 'Select'}
+      onChange={props.onChange}
+      disabled={props.disabled}
+      emptyText={props.emptyText}
+    />
   );
 }
 
@@ -3920,7 +3909,6 @@ function SupplierTypeSelect(props: { value: string[]; onChange: (v: string[]) =>
 }
 
 const todayIso = () => { const t = new Date(); return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`; };
-const FILE_ACCEPT     = '.jpg,.jpeg,.png,.pdf,.doc,.docx,image/jpeg,image/png,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 const FILE_MAX_BYTES  = 2 * 1024 * 1024; 
 const FILE_TYPE_LABEL = 'JPG / PNG / PDF / DOC / DOCX';
 const FILE_ALLOWED_EXT_RE   = /\.(jpe?g|png|pdf|docx?)$/i;
@@ -3947,176 +3935,15 @@ function validateVendorUpload(file: File): { title: string; body: string } | nul
   return null;
 }
 
-function FileChooser(props: {
-  file: File | null;
-  onPick: (f: File | null) => void;
-  placeholder?: string;
-  existingPath?: string;
-  existingUrl?: string;
-  existingName?: string;
-  readOnly?: boolean;
-  imagesPdfOnly?: boolean;
-  noDelete?: boolean;
-  onReplace?: () => void;
-}) {
-  const { file, onPick, placeholder, existingPath, existingUrl, existingName, readOnly, imagesPdfOnly, noDelete, onReplace } = props;
-  const toast = useToast();
-
-  const ACCEPT   = imagesPdfOnly ? IMG_PDF_ACCEPT   : FILE_ACCEPT;
-  const EXT_RE   = imagesPdfOnly ? IMG_PDF_EXT_RE   : FILE_ALLOWED_EXT_RE;
-  const MIME_RE  = imagesPdfOnly ? IMG_PDF_MIME_RE  : FILE_ALLOWED_MIME_RE;
-  const LABEL    = imagesPdfOnly ? IMG_PDF_LABEL    : FILE_TYPE_LABEL;
-
-  const onChange = (e: ChangeEvent<HTMLInputElement>) => {
-    const picked = e.target.files?.[0] ?? null;
-    if (!picked) { onPick(null); return; }
-    const name = picked.name;
-    if (FILE_DENY_EXT_RE.test(name)) {
-      toast.error('Unsafe file type blocked', `${name} — executable / script files are not allowed`);
-      e.target.value = '';
-      return;
-    }
-    const mimeOk = picked.type && MIME_RE.test(picked.type);
-    const extOk  = EXT_RE.test(name);
-    if (!mimeOk && !extOk) {
-      toast.error('Unsupported file', `Only ${LABEL} files are allowed`);
-      e.target.value = '';
-      return;
-    }
-    if (picked.size > FILE_MAX_BYTES) {
-      toast.error('File too large', `${picked.name} exceeds the 2 MB limit`);
-      e.target.value = '';
-      return;
-    }
-    onPick(picked);
-  };
-
-  const hasFile = !!file || !!existingPath || !!existingUrl;
-  const stripPrefix = (n: string) => {
-    const idx = n.indexOf('__');
-    return idx >= 0 ? n.slice(idx + 2) : n;
-  };
-  const fileName = file?.name
-    ?? existingName
-    ?? (existingPath ? stripPrefix(existingPath.split('/').pop() ?? 'Attachment') : (existingUrl ? 'Uploaded file' : ''));
-  const viewHref = file
-    ? URL.createObjectURL(file)
-    : (existingUrl || (existingPath ? resolveFileUrl(existingPath) : ''));
-
-  if (!hasFile) {
-    if (readOnly) {
-      return (
-        <div className="avm-filechooser">
-          <span className="avm-filechooser-icon"><i className="ri-upload-2-line" /></span>
-          <span className="avm-filechooser-text">No files attached</span>
-        </div>
-      );
-    }
-    return (
-      <div className="avm-filechooser">
-        <input
-          type="file"
-          className="avm-filechooser-input"
-          accept={ACCEPT}
-          onChange={onChange}
-        />
-        <span className="avm-filechooser-icon"><i className="ri-upload-2-line" /></span>
-        <span className="avm-filechooser-text">{placeholder ?? `Choose file (${FILE_TYPE_LABEL}, max 2 MB)`}</span>
-      </div>
-    );
-  }
-
+/** A Stage 2 table (documents, bank, GST): the kit table in its box, or the card's empty line.
+    A `false` column is left out (e.g. Actions on a read-only table). */
+function KycTable<R>(props: { rows: R[]; rowKey: (r: R) => string; empty: string; columns: (MasterColumn<R> | false)[] }) {
+  if (!props.rows.length) return <MasterPopupEmpty>{props.empty}</MasterPopupEmpty>;
   return (
-    <div className="avm-filechooser avm-filechooser-has-file">
-      {viewHref ? (
-        <Tooltip label={`Open ${fileName}`}>
-          <a
-            href={viewHref}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="avm-filechooser-text avm-filechooser-link"
-            onClick={(e) => e.stopPropagation()}
-          >
-            {fileName}
-          </a>
-        </Tooltip>
-      ) : (
-        <Tooltip label={fileName}>
-          <span className="avm-filechooser-text">{fileName}</span>
-        </Tooltip>
-      )}
-      <div className="avm-filechooser-actions">
-        {!readOnly && onReplace && (
-          <Tooltip label="Replace file">
-            <button
-              type="button"
-              className="avm-fc-action avm-fc-replace"
-              aria-label="Replace file"
-              aria-haspopup="menu"
-              onClick={(e) => { e.stopPropagation(); e.preventDefault(); onReplace(); }}
-            >
-              <i className="ri-refresh-line" />
-            </button>
-          </Tooltip>
-        )}
-        {!readOnly && !onReplace && (
-          <Tooltip label="Replace file">
-            <label
-              className="avm-fc-action avm-fc-replace"
-              aria-label="Replace file"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <i className="ri-refresh-line" />
-              <input type="file" hidden accept={ACCEPT} onChange={onChange} />
-            </label>
-          </Tooltip>
-        )}
-        {!readOnly && !noDelete && (
-          <Tooltip label="Delete attachment">
-            <button
-              type="button"
-              className="avm-fc-action avm-fc-delete"
-              aria-label="Delete attachment"
-              onClick={(e) => { e.stopPropagation(); e.preventDefault(); onPick(null); }}
-            >
-              <i className="ri-delete-bin-line" />
-            </button>
-          </Tooltip>
-        )}
-      </div>
-    </div>
-  );
-}
-
-function EmptyTable(props: { label: string }) {
-  return <div className="apm-sup-empty"><small>{props.label}</small></div>;
-}
-
-type KycTableHeader = string | { label: string; className?: string };
-function KycTable(props: {
-  empty: string;
-  isEmpty: boolean;
-  headers: KycTableHeader[];
-  wrapClassName?: string;
-  tableClassName?: string;
-  children: ReactNode;
-}) {
-  if (props.isEmpty) return <EmptyTable label={props.empty} />;
-  return (
-    <div className={`apm-sup-tablewrap${props.wrapClassName ? ` ${props.wrapClassName}` : ''}`}>
-      <table className={`prd-tbl svw-tbl${props.tableClassName ? ` ${props.tableClassName}` : ''}`}>
-        <thead>
-          <tr>
-            {props.headers.map((h, i) => (
-              typeof h === 'string'
-                ? <th key={i}>{h}</th>
-                : <th key={i} className={h.className}>{h.label}</th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>{props.children}</tbody>
-      </table>
-    </div>
+    <MasterPopupTableBox>
+      <MasterTable<R> rows={props.rows} rowKey={props.rowKey} empty=""
+        columns={props.columns.filter((c): c is MasterColumn<R> => !!c)} />
+    </MasterPopupTableBox>
   );
 }
 
@@ -4140,15 +3967,32 @@ function fmtDMY(iso?: string | null): string {
    green after that. Without an upload the segment's rule shows: N/A grey, Varies amber, other text teal. */
 type ExpiryTone = 'na' | 'info' | 'ok' | 'warn' | 'bad';
 const EXPIRY_WARN_DAYS = 90;
+/** A date written in the document rule: "12/2026" (the end of that month), "31/12/2026" or "2026-12-31". */
+function ruleExpiryDate(rule: string): Date | null {
+  const t = rule.trim();
+  let m = t.match(/^(\d{1,2})\/(\d{4})$/);
+  if (m) return new Date(Number(m[2]), Number(m[1]), 0, 23, 59, 59);   // day 0 of the next month = last day
+  m = t.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (m) return new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1]), 23, 59, 59);
+  m = t.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (m) return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 23, 59, 59);
+  return null;
+}
+
+/* Expiry pill tone (Figma): red once expired, yellow when it runs out within EXPIRY_WARN_DAYS, green after
+   that - for an uploaded expiry date and for a date written in the rule ("12/2026"). */
 function expiryTone(uploadedIso?: string, rule?: string | null): ExpiryTone {
+  const byDate = (d: Date): ExpiryTone => {
+    const days = (d.getTime() - Date.now()) / 864e5;
+    return days < 0 ? 'bad' : days <= EXPIRY_WARN_DAYS ? 'warn' : 'ok';
+  };
   if (uploadedIso) {
     const d = new Date(uploadedIso);
-    if (!isNaN(d.getTime())) {
-      const days = (d.getTime() - Date.now()) / 864e5;
-      return days < 0 ? 'bad' : days <= EXPIRY_WARN_DAYS ? 'warn' : 'ok';
-    }
+    if (!isNaN(d.getTime())) return byDate(d);
   }
   if (!rule || /^n\/?a$/i.test(rule.trim())) return 'na';
+  const ruleDate = ruleExpiryDate(rule);
+  if (ruleDate) return byDate(ruleDate);
   return /^varies$/i.test(rule.trim()) ? 'warn' : 'info';
 }
 
@@ -4194,39 +4038,24 @@ function AuthorityCell({ value, code, docName }: { value?: string | string[] | n
   );
 }
 
+
 /** Issuing Authorities popup (Figma sfAuthModal). */
 function AuthorityListPopup(props: { list: string[]; code: string; docName: string; onClose: () => void }) {
   return (
     <MapPopupFrame
       form
+      width={640}
       title={`Issuing Authorities · ${props.code}`}
       sub={`${props.docName} — ${props.list.length} authorities can issue this document`}
       icon={SVW_ICO.building}
       onClose={props.onClose}
       footerStart={<span className="apm-sup-foot-note">{MAP_ICO.info}Any one of these authorities can issue the document</span>}
-      footer={<button type="button" className="apm-btn-primary" onClick={props.onClose}>Close</button>}
+      footer={<MasterPopupButton primary onClick={props.onClose}>Close</MasterPopupButton>}
     >
-      <div className="apm-sup-card">
-        <div className="apm-sup-bar">
-          <span className="apm-sup-card-ico">{SVW_ICO.building}</span>
-          <span className="apm-sup-card-tw">
-            <span className="apm-sup-card-title">Issuing Authorities <span className="apm-sup-card-count">{props.list.length}</span></span>
-          </span>
-        </div>
-        <div className="apm-sup-tablewrap">
-          <table className="prd-tbl svw-auth-tbl">
-            <thead><tr><th>Sr. No</th><th>Issuing Authority</th></tr></thead>
-            <tbody>
-              {props.list.map((a, i) => (
-                <tr key={a} className="prd-tr">
-                  <td><span className="prd-sr">{i + 1}</span></td>
-                  <td><span className="prd-lseg-b">{a}</span></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
+      <MasterPopupCard icon={SVW_ICO.building} title="Issuing Authorities" count={props.list.length}>
+        <MasterPopupTable alignLeft maxRows={5} head={['Sr. No', 'Issuing Authority']}
+          rows={props.list.map((a, i) => [<MkSr key="sr" n={i + 1} />, <MkTag key="a" title={a}>{a}</MkTag>])} />
+      </MasterPopupCard>
     </MapPopupFrame>
   );
 }
@@ -4283,70 +4112,41 @@ function SupplierSegmentRefTable(props: {
         {q && <button type="button" className="sup-map-search__x" aria-label="Clear search" onClick={() => setQ('')}>{MAP_ICO.close}</button>}
       </label>
       {filtered.length === 0 ? (
-        <div className="apm-sup-empty"><small>No documents match "{q.trim()}".</small></div>
+        <MasterPopupEmpty>No documents match "{q.trim()}".</MasterPopupEmpty>
       ) : (
-      <div className="apm-sup-tablewrap">
-        <table className="prd-tbl svw-tbl svw-doc-tbl">
-          <thead>
-            <tr>
-              <th>Sr No</th>
-              <th>Document Code</th>
-              <th>{title}</th>
-              <th>Issuing Authority</th>
-              <th>Issuing Date</th>
-              <th>Expiry</th>
-              <th>Requirement</th>
-              <th>Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {filtered.map((r, i) => {
-              const refKey = `${tabKey}::${r.code}`;
-              const uploaded = uploads[refKey];
-              const issued = fmtSegRefExpiry(uploaded?.issue);
-              const expiryText = fmtSegRefExpiry(uploaded?.expiry) || r.expiry || 'N/A';
-              const mandatory = r.requirement === 'M';
-              const downloading = downloadingKey === refKey;
-              return (
-                <tr key={r.code} className="prd-tr">
-                  <td><span className="prd-sr">{String(i + 1).padStart(2, '0')}</span></td>
-                  <td><span className="svw-code">{r.code}</span></td>
-                  <td><ClippedName text={r.name || ''} /></td>
-                  <td><AuthorityCell value={r.authority_list?.length ? r.authority_list : r.authority} code={r.code} docName={r.name} /></td>
-                  <td>{issued ? <span className="svw-idate">{issued}</span> : <span className="prd-ltxt">—</span>}</td>
-                  <td><span className={`svw-exp svw-exp--${expiryTone(uploaded?.expiry, r.expiry)}`}>{expiryText}</span></td>
-                  <td>
-                    <RequirementSwitch mandatory={mandatory} />
-
-                  </td>
-                  <td>
-                    <div className="prd-lacts">
-                      {uploaded ? (
-                        <>
-                          <Tooltip label={`View ${uploaded.name}`}>
-                            <a href={uploaded.url} target="_blank" rel="noreferrer" className="prd-lact" aria-label={`View ${uploaded.name}`}>{MAP_ROW_ICO.eye}</a>
-                          </Tooltip>
-                          <Tooltip label={downloading ? 'Downloading…' : `Download ${uploaded.name}`}>
-                            <button type="button" className="prd-lact" aria-label={`Download ${uploaded.name}`} aria-busy={downloading || undefined}
-                              disabled={downloading} onClick={() => doDownload(refKey, uploaded.url, uploaded.name)}>{MAP_ROW_ICO.down}</button>
-                          </Tooltip>
-                          <Tooltip label="Re-upload">
-                            <button type="button" className="prd-lact" aria-label="Re-upload" onClick={() => setPopupRow(r)}>{MAP_ROW_ICO.reup}</button>
-                          </Tooltip>
-                        </>
-                      ) : (
-                        <Tooltip label="Upload">
-                          <button type="button" className="prd-lact" aria-label={`Upload ${r.name}`} onClick={() => setPopupRow(r)}>{MAP_ROW_ICO.up}</button>
-                        </Tooltip>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+      <MasterPopupTableBox>
+        <MasterTable<SegRefRow> rows={filtered} rowKey={r => r.code} empty="" columns={[
+          { key: 'sr', label: 'Sr No', width: 60, render: (_r, i) => <MkSr n={i + 1} pad /> },
+          { key: 'code', label: 'Document Code', width: 120, render: r => <MkCodeChip>{r.code}</MkCodeChip> },
+          { key: 'name', label: title, width: 200, align: 'left', render: r => <ClippedName text={r.name || ''} /> },
+          { key: 'auth', label: 'Issuing Authority', width: 170, align: 'left', render: r => (
+            <AuthorityCell value={r.authority_list?.length ? r.authority_list : r.authority} code={r.code} docName={r.name} />
+          ) },
+          { key: 'issued', label: 'Issuing Date', width: 110, render: r => {
+            const issued = fmtSegRefExpiry(uploads[`${tabKey}::${r.code}`]?.issue);
+            return issued ? <span className="svw-idate">{issued}</span> : <MkDash />;
+          } },
+          { key: 'exp', label: 'Expiry', width: 110, render: r => {
+            const up = uploads[`${tabKey}::${r.code}`];
+            return <span className={`svw-exp svw-exp--${expiryTone(up?.expiry, r.expiry)}`}>{fmtSegRefExpiry(up?.expiry) || r.expiry || 'N/A'}</span>;
+          } },
+          { key: 'req', label: 'Requirement', width: 190, render: r => <RequirementSwitch mandatory={r.requirement === 'M'} /> },
+          { key: 'act', label: 'Actions', width: 140, render: r => {
+            const refKey = `${tabKey}::${r.code}`;
+            const up = uploads[refKey];
+            if (!up) return <MkActions><MkAction label={`Upload ${r.name}`} icon={MAP_ROW_ICO.up} onClick={() => setPopupRow(r)} /></MkActions>;
+            const downloading = downloadingKey === refKey;
+            return (
+              <MkActions>
+                <MkAction label={`View ${up.name}`} icon={MAP_ROW_ICO.eye} onClick={() => window.open(up.url, '_blank', 'noopener')} />
+                <MkAction soft busy={downloading} label={downloading ? 'Downloading…' : `Download ${up.name}`} icon={MAP_ROW_ICO.down}
+                  onClick={() => doDownload(refKey, up.url, up.name)} />
+                <MkAction soft label="Re-upload" icon={MAP_ROW_ICO.reup} onClick={() => setPopupRow(r)} />
+              </MkActions>
+            );
+          } },
+        ]} />
+      </MasterPopupTableBox>
       )}
       {popupRow && (
         <SegmentRefUploadPopup
@@ -4399,13 +4199,23 @@ function UploadField(props: {
   return (
     <>
       {hasFile ? (
-        <div ref={fileRef} className="svw-card svw-card--field">
-          <span className="svw-card__ico">{SVW_ICO.file}</span>
-          <span className="svw-card__n" title={fileName}>{fileName}</span>
-          <div className="prd-lacts">
+        /* The attached file — same as the Customer / Consignee form: clip tile, name + "PNG · Attached",
+           then View · Download · Replace · Remove. */
+        <div ref={fileRef} className="svw-card svw-card--field svw-card--attached">
+          <span className="svw-card__ico">{SVW_ICO.clip}</span>
+          <span className="svw-card__info">
+            <b className="svw-card__n" title={fileName}>{fileName}</b>
+            <small>{(fileName.split('.').pop() || 'File').toUpperCase()} · Attached</small>
+          </span>
+          <div className="prd-lacts svw-card__acts2">
             {viewUrl && (
               <Tooltip label={`View ${fileName}`}>
                 <a href={viewUrl} target="_blank" rel="noopener noreferrer" className="prd-lact" aria-label={`View ${fileName}`}>{MAP_ROW_ICO.eye}</a>
+              </Tooltip>
+            )}
+            {viewUrl && (
+              <Tooltip label={`Download ${fileName}`}>
+                <a href={viewUrl} download={fileName} className="prd-lact" aria-label={`Download ${fileName}`}>{MAP_ROW_ICO.down}</a>
               </Tooltip>
             )}
             <Tooltip label="Replace">
@@ -4486,10 +4296,10 @@ export function SegmentRefUploadPopup(props: {
       </SectionCard>
       <SectionCard icon={SVW_ICO.cal} title="Validity & Attachment" subtitle="Issue date is optional — add an expiry date if the document expires">
         <div className="avm-grid-3">
-          <Field label="Issue Date" hint={<span className="avm-field-hint">Optional</span>}>
-            <MasterDatePicker value={issueDate} onChange={setIssueDate} placeholder="Select issue date" maxDate={today} />
+          <Field label="Issue Date" hint="Optional">
+            <MasterDateField value={issueDate} onChange={setIssueDate} placeholder="Select issue date" maxDate={today} />
           </Field>
-          <Field label="Expiry" hint={<span className="avm-field-hint">Has an expiry date?</span>}>
+          <Field label="Expiry" hint="Has an expiry date?">
             <button type="button" role="switch" aria-checked={hasExpiry} className={`avm-wa-switch${hasExpiry ? ' is-on' : ''}`}
               onClick={() => { setHasExpiry(!hasExpiry); if (hasExpiry) setExpiryDate(''); }}>
               <span className="avm-wa-switch__track"><span className="avm-wa-switch__knob" /></span>
@@ -4498,7 +4308,7 @@ export function SegmentRefUploadPopup(props: {
           </Field>
           {hasExpiry && (
             <Field label="Expiry Date" required>
-              <MasterDatePicker value={expiryDate} onChange={setExpiryDate} placeholder="Select expiry date" minDate={issueDate && issueDate > today ? issueDate : today} />
+              <MasterDateField value={expiryDate} onChange={setExpiryDate} placeholder="Select expiry date" minDate={issueDate && issueDate > today ? issueDate : today} />
             </Field>
           )}
         </div>
@@ -4544,33 +4354,37 @@ function AttachmentCell(props: {
 /** A saved document row's actions: Upload / replace (images or PDF) and, when allowed, Remove. */
 function DocRowActions(props: { name: string; hasFile: boolean; onAttach?: (file: File) => void; onRemove?: () => void }) {
   const toast = useToast();
+  const fileRef = useRef<HTMLInputElement>(null);
   return (
-    <div className="prd-lacts">
-      {props.onAttach && (
-        <Tooltip label={props.hasFile ? 'Replace file' : 'Upload'}>
-          <label className="prd-lact" aria-label={`${props.hasFile ? 'Replace' : 'Upload'} ${props.name}`}>
-            {props.hasFile ? MAP_ROW_ICO.reup : MAP_ROW_ICO.up}
-            <input type="file" hidden accept={IMG_PDF_ACCEPT} onChange={e => {
-              const f = e.target.files?.[0];
-              e.currentTarget.value = '';
-              if (!f) return;
-              if (!IMG_PDF_EXT_RE.test(f.name) && !IMG_PDF_MIME_RE.test(f.type || '')) {
-                toast.error('Unsupported file type', 'Only JPG, JPEG, PNG or PDF files are allowed.');
-                return;
-              }
-              props.onAttach?.(f);
-            }} />
-          </label>
-        </Tooltip>
-      )}
-      {props.onRemove && (
-        <Tooltip label="Remove">
-          <button type="button" className="prd-lact" onClick={props.onRemove} aria-label={`Remove ${props.name}`}>{MAP_ROW_ICO.bin}</button>
-        </Tooltip>
-      )}
-    </div>
+    <MkActions>
+      {props.onAttach && <>
+        {/* Upload (no file yet) is the filled teal button; Replace is the light one. */}
+        <MkAction soft={props.hasFile} label={props.hasFile ? 'Replace file' : 'Upload'}
+          icon={props.hasFile ? MAP_ROW_ICO.reup : MAP_ROW_ICO.up} onClick={() => fileRef.current?.click()} />
+        <input ref={fileRef} type="file" hidden accept={IMG_PDF_ACCEPT} aria-label={`${props.hasFile ? 'Replace' : 'Upload'} ${props.name}`}
+          onChange={e => {
+            const f = e.target.files?.[0];
+            e.currentTarget.value = '';
+            if (!f) return;
+            if (!IMG_PDF_EXT_RE.test(f.name) && !IMG_PDF_MIME_RE.test(f.type || '')) {
+              toast.error('Unsupported file type', 'Only JPG, JPEG, PNG or PDF files are allowed.');
+              return;
+            }
+            props.onAttach?.(f);
+          }} />
+      </>}
+      {props.onRemove && <MkAction soft label="Remove" icon={MAP_ROW_ICO.bin} onClick={props.onRemove} />}
+    </MkActions>
   );
 }
+
+/* Columns the Stage 2 tables share. */
+const srCol = <R,>(): MasterColumn<R> => ({ key: 'sr', label: 'Sr No', width: 60, render: (_r, i) => <MkSr n={i + 1} pad /> });
+const codeCol = <R,>(code: (r: R) => string, label = 'Document Code'): MasterColumn<R> =>
+  ({ key: 'code', label, width: 120, render: r => code(r) ? <MkCodeChip>{code(r)}</MkCodeChip> : <MkDash /> });
+const dateCell = (iso?: string | null) => (iso ? <span className="svw-idate">{fmtDMY(iso)}</span> : <MkDash />);
+const ruleExpiryCell = (rule?: string | null) => <span className={`svw-exp svw-exp--${expiryTone(undefined, rule)}`}>{rule || 'N/A'}</span>;
+const textCell = (text?: string | null, max = 20) => (text ? <MkClip text={text} max={max} /> : <MkDash />);
 
 function DdTable(props: {
   rows: DueDiligenceRow[];
@@ -4580,45 +4394,25 @@ function DdTable(props: {
   readOnly?: boolean;
 }) {
   return (
-    <KycTable
-      isEmpty={props.rows.length === 0}
+    <KycTable<DueDiligenceRow> rows={props.rows} rowKey={r => r.id}
       empty="No due-diligence documents are required for this supplier's segment."
-      tableClassName="svw-doc-tbl"
-      headers={[
-        'Sr No', 'Document Code', 'DD Document Name', 'Issuing Authority', 'Expiry', 'Requirement', 'File',
-        ...(props.readOnly ? [] : ['Actions']),
-      ]}
-    >
-      {props.rows.map((r, i) => (
-        <tr key={r.id} className="prd-tr">
-          <td><span className="prd-sr">{String(i + 1).padStart(2, '0')}</span></td>
-          <td><span className="svw-code">{r.code}</span></td>
-          <td><ClippedName text={r.documentName} /></td>
-          <td><AuthorityCell value={r.issuingAuthority} code={r.code} docName={r.documentName} /></td>
-          <td><span className={`svw-exp svw-exp--${expiryTone(undefined, r.expiry)}`}>{r.expiry || 'N/A'}</span></td>
-          <td><RequirementSwitch mandatory={r.mandatory} /></td>
-          <td>
-            <AttachmentCell
-              fileName={r.fileName}
-              file={r.file}
-              existingPath={r.existingPath}
-              existingUrl={r.existingUrl}
-              onClear={props.onClearFile && !props.readOnly ? () => props.onClearFile?.(r.id) : undefined}
-            />
-          </td>
-          {!props.readOnly && (
-            <td>
-              <DocRowActions
-                name={r.documentName}
-                hasFile={!!r.fileName}
-                onAttach={props.onAttach ? f => props.onAttach?.(r.id, f) : undefined}
-                onRemove={props.onRemove && !r.mandatory ? () => props.onRemove?.(r.id) : undefined}
-              />
-            </td>
-          )}
-        </tr>
-      ))}
-    </KycTable>
+      columns={[
+        srCol(),
+        codeCol(r => r.code),
+        { key: 'name', label: 'DD Document Name', width: 200, align: 'left', render: r => <ClippedName text={r.documentName} /> },
+        { key: 'auth', label: 'Issuing Authority', width: 170, align: 'left', render: r => <AuthorityCell value={r.issuingAuthority} code={r.code} docName={r.documentName} /> },
+        { key: 'exp', label: 'Expiry', width: 100, render: r => ruleExpiryCell(r.expiry) },
+        { key: 'req', label: 'Requirement', width: 190, render: r => <RequirementSwitch mandatory={r.mandatory} /> },
+        { key: 'file', label: 'File', width: 170, render: r => (
+          <AttachmentCell fileName={r.fileName} file={r.file} existingPath={r.existingPath} existingUrl={r.existingUrl}
+            onClear={props.onClearFile && !props.readOnly ? () => props.onClearFile?.(r.id) : undefined} />
+        ) },
+        !props.readOnly && { key: 'act', label: 'Actions', width: 100, render: r => (
+          <DocRowActions name={r.documentName} hasFile={!!r.fileName}
+            onAttach={props.onAttach ? f => props.onAttach?.(r.id, f) : undefined}
+            onRemove={props.onRemove && !r.mandatory ? () => props.onRemove?.(r.id) : undefined} />
+        ) },
+      ]} />
   );
 }
 
@@ -4629,41 +4423,25 @@ function OwnerKycTable(props: {
   readOnly?: boolean;
 }) {
   return (
-    <KycTable
-      isEmpty={props.rows.length === 0}
+    <KycTable<OwnerKycRow> rows={props.rows} rowKey={r => r.id}
       empty="No owner-KYC documents are required for this supplier's segment."
-      tableClassName="svw-doc-tbl"
-      headers={[
-        'Sr No', 'Document Code', 'KYC Document Name', 'Issuing Authority', 'Document No',
-        'Issuing Date', 'Expiry', 'Status', 'File',
-        ...(props.readOnly ? [] : ['Actions']),
-      ]}
-    >
-      {props.rows.map((r, i) => (
-        <tr key={r.id} className="prd-tr">
-          <td><span className="prd-sr">{String(i + 1).padStart(2, '0')}</span></td>
-          <td><span className="svw-code">{r.code}</span></td>
-          <td><ClippedName text={r.documentName} /></td>
-          <td><AuthorityCell value={r.issuingAuthority} code={r.code} docName={r.documentName} /></td>
-          <td><span className="svw-mono">{r.documentNumber || '—'}</span></td>
-          <td><span className="svw-idate">{fmtDMY(r.issueDate)}</span></td>
-          <td><span className={`svw-exp svw-exp--${expiryTone(undefined, r.expiry)}`}>{r.expiry || 'N/A'}</span></td>
-          <td><span className={`svw-status${r.status === 'Active' ? ' is-on' : ''}`}><i />{r.status}</span></td>
-          <td>
-            <AttachmentCell
-              fileName={r.fileName}
-              file={r.file}
-              existingPath={r.existingPath}
-              existingUrl={r.existingUrl}
-              onClear={props.onClearFile && !props.readOnly ? () => props.onClearFile?.(r.id) : undefined}
-            />
-          </td>
-          {!props.readOnly && (
-            <td><DocRowActions name={r.documentName} hasFile={!!r.fileName} onRemove={props.onRemove ? () => props.onRemove?.(r.id) : undefined} /></td>
-          )}
-        </tr>
-      ))}
-    </KycTable>
+      columns={[
+        srCol(),
+        codeCol(r => r.code),
+        { key: 'name', label: 'KYC Document Name', width: 180, align: 'left', render: r => <ClippedName text={r.documentName} /> },
+        { key: 'auth', label: 'Issuing Authority', width: 160, align: 'left', render: r => <AuthorityCell value={r.issuingAuthority} code={r.code} docName={r.documentName} /> },
+        { key: 'no', label: 'Document No', width: 130, render: r => r.documentNumber ? <span className="svw-mono">{r.documentNumber}</span> : <MkDash /> },
+        { key: 'issued', label: 'Issuing Date', width: 110, render: r => dateCell(r.issueDate) },
+        { key: 'exp', label: 'Expiry', width: 100, render: r => ruleExpiryCell(r.expiry) },
+        { key: 'status', label: 'Status', width: 100, render: r => <MkPill tone={r.status === 'Active' ? 'green' : 'grey'} dot>{r.status}</MkPill> },
+        { key: 'file', label: 'File', width: 160, render: r => (
+          <AttachmentCell fileName={r.fileName} file={r.file} existingPath={r.existingPath} existingUrl={r.existingUrl}
+            onClear={props.onClearFile && !props.readOnly ? () => props.onClearFile?.(r.id) : undefined} />
+        ) },
+        !props.readOnly && { key: 'act', label: 'Actions', width: 90, render: r => (
+          <DocRowActions name={r.documentName} hasFile={!!r.fileName} onRemove={props.onRemove ? () => props.onRemove?.(r.id) : undefined} />
+        ) },
+      ]} />
   );
 }
 
@@ -4675,124 +4453,95 @@ function TradeLicenseTable(props: {
   readOnly?: boolean;
 }) {
   return (
-    <KycTable
-      isEmpty={props.rows.length === 0}
+    <KycTable<TradeLicenseRow> rows={props.rows} rowKey={r => r.id}
       empty="No trade licences are required for this supplier's segment."
-      tableClassName="svw-doc-tbl"
-      headers={[
-        'Sr No', 'Document Code', 'Licence Type', 'Licence No', 'Issuing Authority',
-        'Issuing Date', 'Expiry', 'File',
-        ...(props.readOnly ? [] : ['Actions']),
-      ]}
-    >
-      {props.rows.map((r, i) => (
-        <tr key={r.id} className="prd-tr">
-          <td><span className="prd-sr">{String(i + 1).padStart(2, '0')}</span></td>
-          <td><span className="svw-code">{r.code}</span></td>
-          <td><ClippedName text={r.licenseType} /></td>
-          <td><span className="svw-mono">{r.licenseNumber || '—'}</span></td>
-          <td><AuthorityCell value={r.issuingAuthority} code={r.code} docName={r.licenseType} /></td>
-          <td><span className="svw-idate">{fmtDMY(r.issueDate)}</span></td>
-          <td>
-            {r.expiryDate
-              ? <span className={`svw-exp svw-exp--${expiryTone(r.expiryDate)}`}>{fmtDMY(r.expiryDate)}</span>
-              : <span className="svw-exp svw-exp--na">N/A</span>}
-          </td>
-          <td>
-            <AttachmentCell
-              fileName={r.fileName}
-              file={r.file}
-              existingPath={r.existingPath}
-              existingUrl={r.existingUrl}
-              onClear={props.onClearFile && !props.readOnly ? () => props.onClearFile?.(r.id) : undefined}
-            />
-          </td>
-          {!props.readOnly && (
-            <td>
-              <DocRowActions
-                name={r.licenseType}
-                hasFile={!!r.fileName}
-                onAttach={props.onAttach ? f => props.onAttach?.(r.id, f) : undefined}
-                onRemove={props.onRemove && !r.id.startsWith('seed-') ? () => props.onRemove?.(r.id) : undefined}
-              />
-            </td>
-          )}
-        </tr>
-      ))}
-    </KycTable>
+      columns={[
+        srCol(),
+        codeCol(r => r.code),
+        { key: 'type', label: 'Licence Type', width: 180, align: 'left', render: r => <ClippedName text={r.licenseType} /> },
+        { key: 'no', label: 'Licence No', width: 130, render: r => r.licenseNumber ? <span className="svw-mono">{r.licenseNumber}</span> : <MkDash /> },
+        { key: 'auth', label: 'Issuing Authority', width: 160, align: 'left', render: r => <AuthorityCell value={r.issuingAuthority} code={r.code} docName={r.licenseType} /> },
+        { key: 'issued', label: 'Issuing Date', width: 110, render: r => dateCell(r.issueDate) },
+        { key: 'exp', label: 'Expiry', width: 110, render: r => (r.expiryDate
+          ? <span className={`svw-exp svw-exp--${expiryTone(r.expiryDate)}`}>{fmtDMY(r.expiryDate)}</span>
+          : <span className="svw-exp svw-exp--na">N/A</span>) },
+        { key: 'file', label: 'File', width: 160, render: r => (
+          <AttachmentCell fileName={r.fileName} file={r.file} existingPath={r.existingPath} existingUrl={r.existingUrl}
+            onClear={props.onClearFile && !props.readOnly ? () => props.onClearFile?.(r.id) : undefined} />
+        ) },
+        !props.readOnly && { key: 'act', label: 'Actions', width: 100, render: r => (
+          <DocRowActions name={r.licenseType} hasFile={!!r.fileName}
+            onAttach={props.onAttach ? f => props.onAttach?.(r.id, f) : undefined}
+            onRemove={props.onRemove && !r.id.startsWith('seed-') ? () => props.onRemove?.(r.id) : undefined} />
+        ) },
+      ]} />
+  );
+}
+
+/** Remove for a bank / GST row. `lockedTip`: the record the supplier must keep - dimmed, the tip says why. */
+function RowRemove(props: { label: string; locked: boolean; lockedTip: string; onClick: () => void }) {
+  return (
+    <MkAction soft locked={props.locked} label={props.locked ? props.lockedTip : props.label} icon={MAP_ROW_ICO.bin}
+      onClick={() => { if (!props.locked) props.onClick(); }} />
   );
 }
 
 /* Bank Details table (Figma sfBankPanel): the proof is a file chip; Edit / Delete when allowed. */
 function BankTable(props: { rows: BankRow[]; international?: boolean; onRemove?: (id: string) => void; onEdit?: (row: BankRow) => void; lockRemove?: boolean }) {
-  const hasActions = !!props.onEdit || (!!props.onRemove && !props.lockRemove);
+  const hasActions = !!props.onEdit || !!props.onRemove;
+  /* Editing a saved supplier (QA #99): it must keep one bank account, so the LAST one cannot be deleted -
+     its button stays visible but locked; extra accounts can be deleted. */
+  const lastLocked = !!props.lockRemove && props.rows.length <= 1;
   return (
-    <KycTable
-      isEmpty={props.rows.length === 0}
+    <KycTable<BankRow> rows={props.rows} rowKey={r => r.id}
       empty="No bank records added yet."
-      headers={[
-        'Sr No', 'Bank Name', 'Branch', props.international ? 'Account No / IBAN' : 'Account No',
-        props.international ? 'SWIFT / BIC' : 'IFSC Code', 'Branch Address', 'Proof',
-        ...(hasActions ? ['Action'] : []),
-      ]}
-    >
-      {props.rows.map((r, i) => (
-        <tr key={r.id} className="prd-tr">
-          <td><span className="prd-sr">{String(i + 1).padStart(2, '0')}</span></td>
-          <td><ClippedName text={r.bankName} /></td>
-          <td><span className="prd-ltxt">{r.branchName || '—'}</span></td>
-          <td><span className="svw-mono">{r.accountNumber}</span></td>
-          <td><span className="svw-code">{r.ifsc}</span></td>
-          <td><span className="prd-ltxt svw-clip" title={r.branchAddress}>{r.branchAddress || '—'}</span></td>
-          <td>
-            <FileChip
-              name={r.chequeFileName}
-              href={r.existingUrl || (r.existingPath ? resolveFileUrl(r.existingPath) : '')}
-            />
-          </td>
-          {hasActions && (
-            <td>
-              <div className="prd-lacts">
-                {props.onEdit && (
-                  <Tooltip label="Edit">
-                    <button type="button" className="prd-lact prd-lact--edit" aria-label={`Edit ${r.bankName}`} onClick={() => props.onEdit?.(r)}>{MAP_ROW_ICO.edit}</button>
-                  </Tooltip>
-                )}
-                {props.onRemove && !props.lockRemove && (
-                  <Tooltip label="Delete">
-                    <button type="button" className="prd-lact" aria-label={`Delete ${r.bankName}`} onClick={() => props.onRemove?.(r.id)}>{MAP_ROW_ICO.bin}</button>
-                  </Tooltip>
-                )}
-              </div>
-            </td>
-          )}
-        </tr>
-      ))}
-    </KycTable>
+      columns={[
+        srCol(),
+        { key: 'bank', label: 'Bank Name', width: 180, align: 'left', render: r => <ClippedName text={r.bankName} /> },
+        { key: 'branch', label: 'Branch', width: 130, render: r => textCell(r.branchName, 18) },
+        { key: 'acct', label: props.international ? 'Account No / IBAN' : 'Account No', width: 160, render: r => <span className="svw-mono">{r.accountNumber}</span> },
+        codeCol(r => r.ifsc, props.international ? 'SWIFT / BIC' : 'IFSC Code'),
+        { key: 'addr', label: 'Branch Address', width: 190, render: r => textCell(r.branchAddress, 24) },
+        { key: 'proof', label: 'Proof', width: 220, render: r => (
+          <FileChip name={r.chequeFileName} href={r.existingUrl || (r.existingPath ? resolveFileUrl(r.existingPath) : '')} />
+        ) },
+        hasActions && { key: 'act', label: 'Action', width: 100, render: r => (
+          <MkActions>
+            {props.onEdit && <MkAction label="Edit" icon={MAP_ROW_ICO.edit} onClick={() => props.onEdit?.(r)} />}
+            {props.onRemove && (
+              <RowRemove label="Remove" locked={lastLocked}
+                lockedTip="A supplier needs at least one bank account - add another one before removing this"
+                onClick={() => props.onRemove?.(r.id)} />
+            )}
+          </MkActions>
+        ) },
+      ]} />
   );
 }
 
-/* GST Scrutiny table (Figma sfGstPanel). There is no delete endpoint for a scrutiny entry, so no actions. */
-function GstScrutinyTable(props: { rows: GstScrutinyRow[] }) {
+/* GST Scrutiny table (Figma sfGstPanel). */
+function GstScrutinyTable(props: { rows: GstScrutinyRow[]; onRemove?: (id: string) => void; lockLast?: boolean }) {
+  /* Editing a GST-applicable supplier: it keeps one GST record, so the last one cannot be removed. */
+  const lastLocked = !!props.lockLast && props.rows.length <= 1;
   return (
-    <KycTable
-      isEmpty={props.rows.length === 0}
+    <KycTable<GstScrutinyRow> rows={props.rows} rowKey={r => r.id}
       empty={'No GST scrutiny records. Click "Add GST Scrutiny" to begin.'}
-      tableClassName="svw-gst-tbl"
-      headers={['Sr No', 'Scrutiny Date', 'GST Number', 'GST Status', 'Last Filing', 'Invoice Ref', 'Red Flags']}
-    >
-      {props.rows.map((r, i) => (
-        <tr key={r.id} className="prd-tr">
-          <td><span className="prd-sr">{String(i + 1).padStart(2, '0')}</span></td>
-          <td><span className="svw-idate">{fmtDMY(r.scrutinyDate)}</span></td>
-          <td><span className="svw-code">{r.gstNumber}</span></td>
-          <td><span className={`svw-status ${r.status === 'Active' ? 'is-on' : 'is-bad'}`}><i />{r.status}</span></td>
-          <td><span className="svw-idate">{fmtDMY(r.lastFilingDate)}</span></td>
-          <td><span className="prd-ltxt svw-clip" title={r.prevNonGst2aInvoice}>{r.prevNonGst2aInvoice || '—'}</span></td>
-          <td><span className="prd-ltxt svw-clip" title={r.redFlags}>{r.redFlags || '—'}</span></td>
-        </tr>
-      ))}
-    </KycTable>
+      columns={[
+        srCol(),
+        { key: 'date', label: 'Scrutiny Date', width: 110, render: r => dateCell(r.scrutinyDate) },
+        codeCol(r => r.gstNumber, 'GST Number'),
+        { key: 'status', label: 'GST Status', width: 110, render: r => <MkPill tone={r.status === 'Active' ? 'green' : 'red'} dot>{r.status}</MkPill> },
+        { key: 'filing', label: 'Last Filing', width: 110, render: r => dateCell(r.lastFilingDate) },
+        { key: 'inv', label: 'Invoice Ref', width: 150, render: r => textCell(r.prevNonGst2aInvoice) },
+        { key: 'flags', label: 'Red Flags', width: 190, render: r => textCell(r.redFlags, 24) },
+        !!props.onRemove && { key: 'act', label: 'Action', width: 80, render: r => (
+          <MkActions>
+            <RowRemove label="Remove" locked={lastLocked}
+              lockedTip="A GST-registered supplier needs at least one GST scrutiny record - add another one before removing this"
+              onClick={() => props.onRemove?.(r.id)} />
+          </MkActions>
+        ) },
+      ]} />
   );
 }
 
@@ -4852,73 +4601,47 @@ function MappedProductsSearch(props: { value: string; onChange: (v: string) => v
   );
 }
 
+/** Products step table (wizard step 3, kept for the product-mapping integration): price, GST and total per product. */
 function ProductMappingTable(props: { rows: ProductMappingRow[]; onRemove: (id: string) => void; onEdit?: (id: string) => void; busy?: boolean; readOnly?: boolean; allowRemove?: boolean; srOffset?: number }) {
+  const money = (n: number) => <span className="avm-num">₹{n.toFixed(2)}</span>;
   return (
-    <KycTable
-      isEmpty={props.rows.length === 0}
+    <KycTable<ProductMappingRow> rows={props.rows} rowKey={r => r.id}
       empty={props.readOnly
         ? 'No products mapped to this supplier yet.'
         : 'No products mapped yet. Use “+ Add More Products” to link this supplier to one or more products.'}
-      wrapClassName="avm-mapped-wrap"
-      tableClassName="avm-mapped-table"
-      headers={[
-        'SR NO', 'PRODUCT', 'CODE', 'HSN/SAC', 'SEGMENT',
-        { label: 'PRICE (₹)', className: 'text-end' },
-        { label: 'GST %', className: 'text-end' },
-        { label: 'GST (₹)', className: 'text-end' },
-        { label: 'TOTAL (₹)', className: 'text-end' },
-        ...(props.readOnly ? [] : ['ACTIONS']),
-      ]}
-    >
-          {props.rows.map((r, i) => (
-            <tr key={r.id}>
-              <td><span className="avm-sr-pill">{String((props.srOffset ?? 0) + i + 1).padStart(2, '0')}</span></td>
-              <td><strong>{r.productName}</strong></td>
-              <td><span className="avm-auto-code">{formatProductCode(r.productCode) || r.productCode}</span></td>
-              <td><span className="font-monospace fs-13">{r.hsnSacCode || '—'}</span></td>
-              <td>{r.segment ? (() => { const name = r.segment.split(' · ')[0]; return (
-                <span className="avm-seg-tag" style={{ display: 'inline-flex', alignItems: 'center', gap: 5, maxWidth: 210 }}>
-                  <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{name}</span>
-                  {r.segmentReg ? <SegmentBadge status={r.segmentReg} style={{ flexShrink: 0 }} /> : <SegmentNameBadge name={name} style={{ marginLeft: 0, flexShrink: 0 }} />}
-                </span>
-              ); })() : '—'}</td>
-              <td className="text-end avm-num fs-13">₹{r.purchasePrice.toFixed(2)}</td>
-              <td className="text-end avm-num fs-13">
-                {Number.isFinite(r.gstPercentage) ? `${r.gstPercentage.toFixed(2)}%` : '—'}
-              </td>
-              <td className="text-end avm-num fs-13">₹{r.gstAmount.toFixed(2)}</td>
-              <td className="text-end avm-num fs-13"><strong>₹{r.totalAmount.toFixed(2)}</strong></td>
-              {!props.readOnly && (
-              <td>
-                <div className="avm-row-actions">
-                  {props.onEdit && (
-                    <Tooltip label="Edit product">
-                      <button type="button" className="avm-row-btn" onClick={() => props.onEdit?.(r.id)} aria-label="Edit product" disabled={props.busy}>
-                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" /><path d="M18.5 2.5a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" /></svg>
-                      </button>
-                    </Tooltip>
-                  )}
-                  {props.allowRemove !== false && (
-                  <Tooltip label="Remove product">
-                    <button type="button" className="avm-row-btn avm-row-btn-del" onClick={() => props.onRemove(r.id)} aria-label="Remove product" disabled={props.busy}>
-                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="3 6 5 6 21 6" /><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" /><path d="M10 11v6M14 11v6" /><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" /></svg>
-                    </button>
-                  </Tooltip>
-                  )}
-                </div>
-              </td>
-              )}
-            </tr>
-          ))}
-    </KycTable>
+      columns={[
+        { key: 'sr', label: 'Sr No', width: 60, render: (_r, i) => <MkSr n={(props.srOffset ?? 0) + i + 1} pad /> },
+        { key: 'name', label: 'Product', width: 180, align: 'left', render: r => <ClippedName text={r.productName} /> },
+        { key: 'code', label: 'Code', width: 120, render: r => <MkCodeChip>{formatProductCode(r.productCode) || r.productCode}</MkCodeChip> },
+        { key: 'hsn', label: 'HSN/SAC', width: 100, render: r => r.hsnSacCode ? <span className="svw-mono">{r.hsnSacCode}</span> : <MkDash /> },
+        { key: 'seg', label: 'Segment', width: 200, render: r => {
+          if (!r.segment) return <MkDash />;
+          const name = r.segment.split(' · ')[0];
+          return (
+            <MkRow>
+              <MkTag title={name}>{name}</MkTag>
+              {r.segmentReg ? <SegmentBadge status={r.segmentReg} /> : <SegmentNameBadge name={name} style={{ marginLeft: 0 }} />}
+            </MkRow>
+          );
+        } },
+        { key: 'price', label: 'Price (₹)', width: 100, render: r => money(r.purchasePrice) },
+        { key: 'gstp', label: 'GST %', width: 80, render: r => Number.isFinite(r.gstPercentage) ? `${r.gstPercentage.toFixed(2)}%` : <MkDash /> },
+        { key: 'gst', label: 'GST (₹)', width: 100, render: r => money(r.gstAmount) },
+        { key: 'total', label: 'Total (₹)', width: 110, render: r => <b>{money(r.totalAmount)}</b> },
+        !props.readOnly && { key: 'act', label: 'Actions', width: 100, render: r => (
+          <MkActions>
+            {props.onEdit && <MkAction label="Edit product" icon={MAP_ROW_ICO.edit} disabled={props.busy} onClick={() => props.onEdit?.(r.id)} />}
+            {props.allowRemove !== false && <MkAction soft label="Remove product" icon={MAP_ROW_ICO.bin} disabled={props.busy} onClick={() => props.onRemove(r.id)} />}
+          </MkActions>
+        ) },
+      ]} />
   );
 }
 
 function CityField(props: { value: string; error?: string; onChange: (v: string) => void }) {
   return (
     <Field label="City" required error={props.error}>
-      <input
-        className="avm-input"
+      <MasterInput
         placeholder="e.g. Pune"
         value={props.value}
         maxLength={60}
@@ -4942,6 +4665,7 @@ type ServiceListRow = {
   id: number; code: string; name: string; category?: string | null; hsn_code?: string | null;
   gst_percentage?: number | null; status?: string;
   segment?: string | null; uom?: string | null; service_type?: ServiceBucket['serviceType'] | null;
+  segment_code?: string | null; segment_regulatory_status?: string | null; tds_percentage?: number | string | null;
 };
 type ServiceMappingApiRow = {
   id: number; service_id: number; service_code?: string | null; service_name?: string | null;
@@ -4949,6 +4673,9 @@ type ServiceMappingApiRow = {
   price: number | string; exchange_rate?: number | string | null; gst_percentage?: number | string | null;
   gst_amount?: number | string | null; total_amount?: number | string | null; inr_amount?: number | string | null;
   remarks?: string | null; status?: string | null;
+  /* The service's own SAC / segment / UOM, used when the service is not in the loaded catalog. */
+  hsn_code?: string | null; segment?: string | null; uom?: string | null;
+  segment_code?: string | null; segment_regulatory_status?: string | null; tds_percentage?: number | string | null;
 };
 type MappedServiceRow = {
   mapId: number;
@@ -4958,6 +4685,8 @@ type MappedServiceRow = {
   gstPercentage: number; gstAmount: number; total: number; inr: number; remarks: string;
   /* From the service catalog, for the Map Services table (Figma sfMapSvcCard). */
   category: string; segment: string; uom: string; serviceType: ServiceBucket['serviceType'] | null;
+  /* Segment code + regulatory status and TDS % (Figma row), when the API sends them. */
+  segmentCode: string; segmentReg: string | null; tds: number | null;
 };
 const servicePayload = (r: Pick<MappedServiceRow, 'serviceId' | 'origin' | 'price' | 'currency' | 'exchangeRate' | 'remarks'>) => ({
   service_id: r.serviceId,
@@ -5061,13 +4790,16 @@ export function MappedServicesPopup(props: {
           return {
             mapId: Number(m.id), serviceId: Number(m.service_id),
             code: m.service_code || svc?.code || '—', name: m.service_name || svc?.name || '—',
-            hsn: svc?.hsn_code || '—',
+            hsn: svc?.hsn_code || m.hsn_code || '—',
             origin: m.origin === 'international' ? 'international' : 'domestic',
             currency: m.currency || 'INR', price: num(m.price),
             exchangeRate: m.exchange_rate != null ? num(m.exchange_rate) : null,
             gstPercentage: num(m.gst_percentage), gstAmount: num(m.gst_amount),
             total: num(m.total_amount), inr: num(m.inr_amount ?? m.total_amount), remarks: m.remarks ?? '',
-            category: svc?.category || m.category || '', segment: svc?.segment || '', uom: svc?.uom || '',
+            category: svc?.category || m.category || '', segment: svc?.segment || m.segment || '', uom: svc?.uom || m.uom || '',
+            segmentCode: svc?.segment_code || m.segment_code || '',
+            segmentReg: svc?.segment_regulatory_status ?? m.segment_regulatory_status ?? null,
+            tds: (() => { const t = svc?.tds_percentage ?? m.tds_percentage; return t == null || t === '' ? null : num(t); })(),
             serviceType: svc?.service_type ?? kind.bucket?.serviceType ?? null,
           };
         }));
@@ -5102,20 +4834,19 @@ export function MappedServicesPopup(props: {
     const q = search.trim().toLowerCase();
     return (rows ?? []).filter((_, i) => !q || haystacks[i].includes(q));
   }, [rows, haystacks, search]);
-
+  /* 5 rows a page (Figma upx); a new search starts again at page 1. */
+  const [svcPage, setSvcPage] = useState(1);
+  useEffect(() => { setSvcPage(1); }, [search]);
+  const svcPages = Math.max(1, Math.ceil(filtered.length / MAP_PAGE_SIZE));
+  const svcPageNo = Math.min(svcPage, svcPages);
+  const svcStart = (svcPageNo - 1) * MAP_PAGE_SIZE;
+  const svcRows = filtered.slice(svcStart, svcStart + MAP_PAGE_SIZE);
 
   const mapped = useMemo(() => new Set((rows ?? []).map(r => r.serviceId)), [rows]);
   const editRow = editingId != null ? (rows ?? []).find(r => r.mapId === editingId) ?? null : null;
-  const options = useMemo(() => {
-    const opts = (services ?? [])
-      .filter(s => (!mapped.has(s.id) && s.status !== 'inactive') || (editRow != null && s.id === editRow.serviceId))
-      .map(s => ({ value: String(s.id), label: `${s.code} — ${s.name}` }));
-    if (editRow && !opts.some(o => o.value === String(editRow.serviceId))) {
-      opts.unshift({ value: String(editRow.serviceId), label: `${editRow.code} — ${editRow.name}` });
-    }
-    return opts;
-  }, [services, mapped, editRow]);
   const picked = (services ?? []).find(s => String(s.id) === serviceId) ?? null;
+  /* The services Map Service can pick: active and not mapped to this supplier yet. */
+  const pickable = useMemo(() => (services ?? []).filter(s => !mapped.has(s.id) && s.status !== 'inactive'), [services, mapped]);
 
   const p = Number(price) || 0;
   const gstPct = Number(picked?.gst_percentage ?? editRow?.gstPercentage ?? 0);
@@ -5209,96 +4940,74 @@ export function MappedServicesPopup(props: {
     }
   };
 
-  const bucketLabel = SERVICE_BUCKET_LABEL[bucket.serviceType];
+  // The card's note names the supplier type ("Trackable Services", Figma), else the bucket.
+  const bucketLabel = supplierTypeForBucket(bucket.serviceType, bucket.classification) ?? SERVICE_BUCKET_LABEL[bucket.serviceType];
 
   const card = (
-        <div className="apm-sup-card">
-          <MapCardBar
-            icon={SVC_ICONS.wrench}
-            title="Mapped Services"
-            count={rows?.length ?? 0}
-            sub={bucketLabel}
-            search={search}
-            onSearch={setSearch}
-            placeholder="Search service, code, SAC or segment…"
-            action={(
-              <button type="button" className="apm-sup-map" onClick={openForm} disabled={services === null || rows === null || servesNone}
-                title={servesNone ? 'This supplier’s type does not supply services' : undefined}>
-                {MAP_ICO.plus}Map Service
-              </button>
-            )}
-          />
-          {rows === null ? (
-            <ShimmerTable rows={5} cols={9} />
-          ) : rows.length === 0 ? (
-            <div className="apm-sup-empty">
-              <span className="apm-sup-empty__ico">{SVC_ICONS.wrench}</span>
-              <b>No services mapped yet</b>
-              <small>
-                {failed ? 'Could not load the services. Close and open this popup to try again.'
-                  : servesNone ? 'This supplier’s type does not supply services, so no service can be mapped.'
-                  : <>Use <em>Map Service</em> to link the services this supplier can deliver for <em>{bucketLabel}</em>.</>}
-              </small>
-            </div>
-          ) : filtered.length === 0 ? (
-            <div className="apm-sup-empty"><small>No mapped services match "{search.trim()}".</small></div>
-          ) : (
-            <div className="apm-sup-tablewrap">
-              <table className="prd-tbl sup-map-tbl">
-                <thead><tr>{MAP_SERVICE_COLS.map(c => <th key={c}>{c}</th>)}</tr></thead>
-                <tbody>
-                  {filtered.map((r, i) => {
-                    const intl = r.origin === 'international';
-                    const type = r.serviceType ? SVC_TYPE_BADGE[r.serviceType] : null;
-                    return (
-                      <tr key={r.mapId} className="prd-tr">
-                        <td><span className="prd-sr">{i + 1}</span></td>
-                        <td className="prd-td-prod">
-                          <div className="prd-lp">
-                            <span className="prd-lthumb sup-map-svc-ico">{SVC_ICONS.wrench}</span>
-                            <div className="prd-lpi">
-                              <b title={r.name}>{r.name}</b>
-                              {r.category && <span className="prd-lpi-gen" title={r.category}>{MAP_ROW_ICO.tag}<span>{r.category}</span></span>}
-                              <span className="prd-lpi-meta">
-                                <span className="prd-lpi-code">{r.code}</span>
-                                <span>SAC <em>{r.hsn}</em></span><i />
-                                {intl ? <span><em>{r.currency}</em> pricing</span> : <span>GST <em>{Number(r.gstPercentage.toFixed(2))}%</em></span>}
-                              </span>
-                            </div>
-                          </div>
-                        </td>
-                        <td>{type ? <span className={`sup-map-svctype sup-map-svctype--${type.tone}`}><i />{type.label}</span> : <span className="prd-ltxt">—</span>}</td>
-                        <td>{r.segment ? <div className="prd-lseg"><span className="prd-lseg-b" title={r.segment}>{r.segment}</span></div> : <span className="prd-ltxt">—</span>}</td>
-                        <td><span className="prd-ltxt">{r.uom || '—'}</span></td>
-                        <td><span className="sup-map-amt">{money(r.price, r.currency)}</span></td>
-                        <td>
-                          {intl ? <span className="prd-ltxt">No GST</span> : <>
-                            <span className="sup-map-gst">{`${Number(r.gstPercentage.toFixed(2))}%`}</span>
-                            <small className="sup-map-gv">{inrAmt(r.gstAmount)}</small>
-                          </>}
-                        </td>
-                        <td>
-                          <b className="sup-map-tot">{intl ? money(r.total, r.currency) : inrAmt(r.inr)}</b>
-                          {intl && <small className="sup-map-gv">≈ {inrAmt(r.inr)}</small>}
-                        </td>
-                        <td>
-                          <div className="prd-lacts">
-                            <Tooltip label="Edit mapping">
-                              <button type="button" className="prd-lact prd-lact--edit" aria-label={`Edit ${r.name}`} disabled={busyId !== null} onClick={() => openEdit(r)}>{MAP_ROW_ICO.edit}</button>
-                            </Tooltip>
-                            <Tooltip label="Unmap service">
-                              <button type="button" className="prd-lact" aria-label={`Unmap ${r.name}`} disabled={busyId !== null} onClick={() => void unmap(r)}>{MAP_ROW_ICO.bin}</button>
-                            </Tooltip>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
+    <MapCard
+      icon={SVC_ICONS.wrench}
+      title="Mapped Services"
+      count={rows?.length ?? 0}
+      sub={bucketLabel}
+      search={search}
+      onSearch={setSearch}
+      placeholder="Search service, code, SAC or segment…"
+      action={(
+        <MasterPopupAction onClick={openForm} disabled={services === null || rows === null || servesNone}
+          title={servesNone ? 'This supplier’s type does not supply services' : undefined}>
+          {MAP_ICO.plus}Map Service
+        </MasterPopupAction>
+      )}
+    >
+      {rows === null ? (
+        <MasterPopupTableBox><ShimmerTable rows={5} cols={9} /></MasterPopupTableBox>
+      ) : rows.length === 0 ? (
+        <MasterPopupEmpty icon={SVC_ICONS.wrench} title="No services mapped yet">
+          {failed ? 'Could not load the services. Close and open this popup to try again.'
+            : servesNone ? 'This supplier’s type does not supply services, so no service can be mapped.'
+            : <>Use <em>Map Service</em> to link the services this supplier can deliver for <em>{bucketLabel}</em>.</>}
+        </MasterPopupEmpty>
+      ) : filtered.length === 0 ? (
+        <MasterPopupEmpty>No mapped services match "{search.trim()}".</MasterPopupEmpty>
+      ) : (<>
+        <MasterPopupTableBox>
+          <MasterTable<(typeof svcRows)[number]> className="sup-map-tbl" rows={svcRows} rowKey={r => r.mapId} empty="" columns={[
+            { key: 'sr', label: 'Sr. No', width: 56, render: (_r, i) => <MkSr n={svcStart + i + 1} /> },
+            { key: 'svc', label: 'Service', width: 260, align: 'left', render: r => {
+              const intl = r.origin === 'international';
+              return (
+                <div className="prd-lp">
+                  <span className="prd-lthumb sup-map-svc-ico">{svcIconOf(r.category)}</span>
+                  <div className="prd-lpi">
+                    <b title={r.name}>{r.name}</b>
+                    {r.category && <span className="sup-map-svc-sub" title={r.category}>{r.category}</span>}
+                    <span className="prd-lpi-meta">
+                      <span className="prd-lpi-code">{r.code}</span>
+                      <span>SAC <em>{r.hsn}</em></span><i />
+                      {intl ? <span><em>{r.currency}</em> pricing</span> : <span>GST <em>{Number(r.gstPercentage.toFixed(2))}%</em></span>}
+                      {r.tds != null && <><i /><span>TDS <em>{Number(r.tds.toFixed(2))}%</em></span></>}
+                    </span>
+                  </div>
+                </div>
+              );
+            } },
+            { key: 'type', label: 'Service Type', width: 150, render: r => {
+              const type = r.serviceType ? SVC_TYPE_BADGE[r.serviceType] : null;
+              return type ? <span className={`sup-map-svctype sup-map-svctype--${type.tone}`}><i />{type.label}</span> : <MkDash />;
+            } },
+            { key: 'seg', label: 'Segment', width: 170, render: r => mapSegCell(r.segment, r.segmentCode, r.segmentReg) },
+            { key: 'uom', label: 'UOM', width: 70, render: r => r.uom || <MkDash /> },
+            { key: 'price', label: 'Price', width: 100, render: r => <span className="sup-map-amt">{money(r.price, r.currency)}</span> },
+            { key: 'gst', label: 'GST (%)', width: 95, render: r => (r.origin === 'international' ? <MkPill tone="grey">No GST</MkPill> : mapGstCell(r.gstPercentage, r.gstAmount)) },
+            { key: 'tot', label: 'Total Cost', width: 110, render: r => (r.origin === 'international'
+              ? <><b className="sup-map-tot">{money(r.total, r.currency)}</b><small className="sup-map-gv">≈ {inrAmt(r.inr)}</small></>
+              : <b className="sup-map-tot">{inrAmt(r.inr)}</b>) },
+            { key: 'act', label: 'Action', width: 96, render: r => mapActions(busyId !== null, () => openEdit(r), () => { void unmap(r); }, 'service') },
+          ]} />
+        </MasterPopupTableBox>
+        <MapPager unit={filtered.length === 1 ? 'service' : 'services'} total={filtered.length} page={svcPageNo} onPage={setSvcPage} />
+      </>)}
+    </MapCard>
   );
 
   return (
@@ -5319,32 +5028,51 @@ export function MappedServicesPopup(props: {
       {formOpen && (
         <MapFormFrame
           title={editRow ? 'Edit Mapped Service' : 'Map Service'}
-          sub={editRow
-            ? <>Change the price{international ? ', exchange rate' : ''} or remarks of <b>{editRow.name}</b></>
-            : <>Link a {bucketLabel.replace(/s$/, '').toLowerCase()} with its price for {props.name ? <b>{props.name}</b> : 'this supplier'}</>}
+          sub={<>Link a service with purchase price &amp; GST for {props.name ? <b>{props.name}</b> : 'this supplier'}</>}
           icon={SVC_ICONS.wrench}
-          saveLabel={editRow ? 'Save Changes' : 'Save Service'}
+          saveLabel={editRow ? 'Update Service' : 'Save Service'}
           onClose={closeForm}
           onSave={save}
         >
-          <MapSection icon={SVC_ICONS.wrench} title="Service Details" note={`Pick a service from ${bucketLabel} — code and HSN / SAC fill in automatically`}>
+          <MapSection icon={SVC_ICONS.wrench} title="Service Details" note="Pick a service — code, SAC, type and GST fill in automatically">
             <div className="avm-grid-3">
               <div className="sup-map-span">
                 <Field label="Service Name" required error={err('service')}>
-                  <SelectInput value={serviceId} onChange={setServiceId}
-                    placeholder={services === null ? 'Loading services…' : 'Select Service'}
-                    options={options} disabled={services === null || editRow !== null}
-                    emptyText={`No unmapped service in ${bucketLabel}${bucket.classification ? ` (${bucket.classification})` : ''} — add one in Service Management.`} />
+                  {editRow ? (
+                    /* The mapped service, read-only (Figma sfMapSvcForm): icon, name, code / SAC / GST / TDS /
+                       segment, and its service type. The service of a mapping is not changed - only its price. */
+                    <div className="sup-pick sup-pick--svc" aria-label={editRow.name}>
+                      <span className="sup-pick-opt__th">{svcIconOf(editRow.category)}</span>
+                      <span className="sup-pick-opt__tx">
+                        <b>{editRow.name}</b>
+                        <span className="sup-pick-opt__meta">
+                          <span className="sup-pick-opt__code">{editRow.code}</span>
+                          <span>SAC <em>{editRow.hsn}</em></span><i />
+                          <span>GST <em>{Number(editRow.gstPercentage.toFixed(2))}%</em></span>
+                          {editRow.tds != null && <><i /><span>TDS <em>{Number(editRow.tds.toFixed(2))}%</em></span></>}
+                          {editRow.segment && <><i />{editRow.segmentCode && <span className="sup-pick-opt__code">{editRow.segmentCode}</span>}<span>{editRow.segment}</span></>}
+                        </span>
+                      </span>
+                      {editRow.serviceType && <span className={`sup-map-svctype sup-map-svctype--${SVC_TYPE_BADGE[editRow.serviceType].tone}`}><i />{SVC_TYPE_BADGE[editRow.serviceType].label}</span>}
+                    </div>
+                  ) : (
+                    <ServicePicker value={serviceId} onChange={setServiceId}
+                      services={pickable} typeName={bucketLabel}
+                      placeholder={services === null ? 'Loading services…' : 'Select Service Name'}
+                      disabled={services === null}
+                      emptyText={`No unmapped service in ${bucketLabel}${bucket.classification ? ` (${bucket.classification})` : ''} — add one in Service Management.`} />
+                  )}
                 </Field>
               </div>
               <Field label="Service Code">{auto(picked?.code ?? editRow?.code ?? '', 'Auto-fills from service')}</Field>
               <Field label="HSN / SAC Code">{auto(picked?.hsn_code ?? (editRow && editRow.hsn !== '—' ? editRow.hsn : ''), 'Auto-fills from service')}</Field>
-              <Field label="Segment">{auto(picked?.segment ?? editRow?.segment ?? '', 'Auto-fills from service')}</Field>
+              {/* Empty until a service is picked (Figma); then the supplier's service type. */}
+              <Field label="Service Type">{auto(editRow ? (editRow.category || bucketLabel) : picked ? bucketLabel : '', 'Auto-fills from service')}</Field>
             </div>
           </MapSection>
           <MapSection icon={international ? MAP_ICO.globe : MAP_ICO.rupee}
             title={international ? 'Pricing & Exchange Rate' : 'Pricing & GST'}
-            note={international ? 'Enter the price in the supplier’s currency — the ₹ value is calculated' : 'Enter the price — GST amount and total are calculated from the service GST %'}>
+            note={international ? 'Enter the price in the supplier’s currency — the ₹ value is calculated' : 'Enter the purchase price — GST amount and total are calculated'}>
             {international ? (
               <div className="avm-grid-4">
                 <Field label="Currency" required error={err('currency')}>
@@ -5352,31 +5080,23 @@ export function MappedServicesPopup(props: {
                     options={currencies.map(c => ({ value: c.code.toUpperCase(), label: c.name ? `${c.code.toUpperCase()} · ${c.name}` : c.code.toUpperCase() }))} />
                 </Field>
                 <Field label={`Price${currency ? ` (${currency})` : ''}`} required error={err('price')}>
-                  <input className="avm-input" type="number" min="0" step="0.01" placeholder="Enter price" value={price} onChange={e => setPrice(e.target.value)} />
+                  <MasterInput type="number" min="0" step="0.01" placeholder="Enter price" value={price} onChange={e => setPrice(e.target.value)} />
                 </Field>
                 <Field label="Exchange Rate (₹)" required error={err('rate')}>
-                  <input className="avm-input" type="number" min="0" step="0.0001" placeholder="₹ per unit" value={rate} onChange={e => setRate(e.target.value)} />
+                  <MasterInput type="number" min="0" step="0.0001" placeholder="₹ per unit" value={rate} onChange={e => setRate(e.target.value)} />
                 </Field>
                 <Field label="₹ Value">{auto(p && fx ? inrAmt(Math.round(total * fx * 100) / 100) : '', 'Auto-computed')}</Field>
               </div>
             ) : (
               <div className="avm-grid-4">
-                <Field label="Price (₹)" required error={err('price')}>
-                  <div className="avm-rs">
-                    <span className="avm-rs-sym" aria-hidden>₹</span>
-                    <input className="avm-input" type="number" min="0" step="0.01" placeholder="Enter price" value={price} onChange={e => setPrice(e.target.value)} />
-                  </div>
+                <Field label="Purchase Price (₹)" required error={err('price')}>
+                  <MasterInput type="number" min="0" step="0.01" placeholder="Enter purchase price" value={price} onChange={e => setPrice(e.target.value)} />
                 </Field>
-                <Field label="GST %" error={err('gst')}>{auto((picked && picked.gst_percentage != null) || editRow ? `${gstPct}%` : '', 'From service')}</Field>
+                <Field label="GST %" error={err('gst')}>{auto((picked && picked.gst_percentage != null) || editRow ? String(gstPct) : '', 'From service')}</Field>
                 <Field label="GST Amount (₹)">{auto((picked || editRow) && p ? gstAmt.toFixed(2) : '', 'Auto-computed')}</Field>
                 <Field label="Total Amount (₹)">{auto((picked || editRow) && p ? total.toFixed(2) : '', 'Auto-computed')}</Field>
               </div>
             )}
-            <div className="avm-grid-1 sup-map-row">
-              <Field label="Remarks">
-                <textarea className="avm-input" rows={2} maxLength={1000} placeholder="Optional note about this service price" value={remarks} onChange={e => setRemarks(e.target.value)} />
-              </Field>
-            </div>
           </MapSection>
         </MapFormFrame>
       )}
@@ -5384,12 +5104,12 @@ export function MappedServicesPopup(props: {
   );
 }
 
-const INR_FMT = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 });
-const inrAmt = (n: number) => `₹${INR_FMT.format(Number.isFinite(n) ? n : 0)}`;
+/* Figma money: "₹ 37,800.00" - a space after the sign and always two decimals. */
+const INR_FMT = new Intl.NumberFormat('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const inrAmt = (n: number) => `₹ ${INR_FMT.format(Number.isFinite(n) ? n : 0)}`;
 
 /* Map Products table = the Figma's sfMapProdCard, drawn with the Product list's table classes
    (product-list.css .prd-tbl / .prd-lp / .prd-lseg / .prd-lhaz / .prd-lact - the same Figma table). */
-const MAP_PRODUCT_COLS = ['Sr. No', 'Product', 'Segment', 'Hazardous Status', 'UOM', 'Price', 'GST (%)', 'Total Cost', 'Action'] as const;
 const MAP_ROW_ICO = {
   box: <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" /><polyline points="3.27 6.96 12 12.01 20.73 6.96" /><line x1="12" y1="22.08" x2="12" y2="12" /></svg>,
   tag: <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z" /><line x1="7" y1="7" x2="7.01" y2="7" /></svg>,
@@ -5403,8 +5123,16 @@ const MAP_ROW_ICO = {
   reup: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><polyline points="23 4 23 10 17 10" /><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" /></svg>,
 };
 
+/* A mapped service's row icon by its supplier type (Figma: barcode for Trackable, and so on). */
+const SVC_ROW_ICON: Record<string, ReactNode> = {
+  [squashType('Soft Service Provider')]: SVC_ICONS.soft, [squashType('Trackable Services')]: SVC_ICONS.trackable,
+  [squashType('Consumable Services')]: SVC_ICONS.consumable, [squashType('Professional Services')]: SVC_ICONS.professional,
+  [squashType('Utility Services')]: SVC_ICONS.utility, [squashType('Facility Services')]: SVC_ICONS.facility,
+  [squashType('Maintenance Services')]: SVC_ICONS.maintenance, [squashType('Outsourcing Services')]: SVC_ICONS.outsourcing,
+};
+const svcIconOf = (type: string) => SVC_ROW_ICON[squashType(type)] ?? SVC_ICONS.wrench;
+
 /* Map Services table (Figma sfMapSvcCard): same table as Map Products, plus the service-type badge. */
-const MAP_SERVICE_COLS = ['Sr. No', 'Service', 'Service Type', 'Segment', 'UOM', 'Price', 'GST (%)', 'Total Cost', 'Action'] as const;
 const SVC_TYPE_BADGE: Record<ServiceBucket['serviceType'], { label: string; tone: 'soft' | 'self' | 'ops' }> = {
   soft_digital: { label: 'Soft/ Digital Service', tone: 'soft' },
   self_consumable: { label: 'Self Consumable Service', tone: 'self' },
@@ -5419,84 +5147,44 @@ function MappedProductsListCard(props: {
   empty?: ReactNode;
 }) {
   const { paging } = props;
-  if (props.empty) {
-    return (
-      <div className="apm-sup-empty">
-        <span className="apm-sup-empty__ico">{MAP_ICO.tag}</span>
-        <b>No products mapped yet</b>
-        <small>{props.empty}</small>
-      </div>
-    );
-  }
-  if (paging.filtered.length === 0) {
-    return <div className="apm-sup-empty"><small>No mapped products match "{paging.search.trim()}".</small></div>;
-  }
+  if (props.empty) return <MasterPopupEmpty icon={MAP_ICO.tag} title="No products mapped yet">{props.empty}</MasterPopupEmpty>;
+  if (paging.filtered.length === 0) return <MasterPopupEmpty>No mapped products match "{paging.search.trim()}".</MasterPopupEmpty>;
   return (
-    <div className="apm-sup-tablewrap">
-      <table className="prd-tbl sup-map-tbl">
-        <thead><tr>{MAP_PRODUCT_COLS.map(c => <th key={c}>{c}</th>)}</tr></thead>
-        <tbody>
-          {paging.filtered.map((r, i) => {
-            const segName = r.segment ? r.segment.split(' · ')[0] : '';
-            const high = (r.segmentReg ?? '').toLowerCase().startsWith('high');
+    <>
+      <MasterPopupTableBox>
+        <MasterTable<ProductMappingRow> className="sup-map-tbl" rows={paging.pageRows} rowKey={r => r.id} empty="" columns={[
+          { key: 'sr', label: 'Sr. No', width: 56, render: (_r, i) => <MkSr n={paging.start + i + 1} /> },
+          { key: 'prod', label: 'Product', width: 260, align: 'left', render: r => {
             const code = formatProductCode(r.productCode) || r.productCode;
             return (
-              <tr key={r.id} className="prd-tr">
-                <td><span className="prd-sr">{i + 1}</span></td>
-                <td className="prd-td-prod">
-                  <div className="prd-lp">
-                    <span className="prd-lthumb">{r.imageUrl ? <img src={r.imageUrl} alt="" loading="lazy" decoding="async" /> : MAP_ROW_ICO.box}</span>
-                    <div className="prd-lpi">
-                      <b title={r.productName}>{r.productName}</b>
-                      {r.genericName && <span className="prd-lpi-gen" title={r.genericName}>{MAP_ROW_ICO.tag}<span>{r.genericName}</span></span>}
-                      <span className="prd-lpi-meta">
-                        {code && <span className="prd-lpi-code">{code}</span>}
-                        <span>HSN <em>{r.hsnSacCode || '—'}</em></span><i />
-                        <span>GST <em>{Number(r.gstPercentage.toFixed(2))}%</em></span>
-                      </span>
-                    </div>
-                  </div>
-                </td>
-                <td>
-                  {segName ? (
-                    <div className="prd-lseg">
-                      <span className="prd-lseg-b" title={segName}>{segName}</span>
-                      {r.segmentCode && <b className="prd-lseg-id">{r.segmentCode}</b>}
-                      {r.segmentReg && <span className={`prd-lreg ${high ? 'is-hi' : 'is-lo'}`}><i />{high ? 'High' : 'Low'} Regulatory</span>}
-                    </div>
-                  ) : <span className="prd-ltxt">—</span>}
-                </td>
-                <td>
-                  {r.hazardous == null ? <span className="prd-ltxt">—</span> : (
-                    <span className={`prd-lhaz ${r.hazardous ? 'prd-lhaz--yes' : 'prd-lhaz--no'}`}>
-                      {r.hazardous ? MAP_ROW_ICO.warn : MAP_ROW_ICO.ok}
-                      <span>{r.hazardous ? `Hazardous${r.hazardClass ? `: ${r.hazardClass}` : ''}` : 'Non Hazardous'}</span>
-                    </span>
-                  )}
-                </td>
-                <td><span className="prd-ltxt">{r.uom || '—'}</span></td>
-                <td><span className="sup-map-amt">{inrAmt(r.purchasePrice)}</span></td>
-                <td>
-                  <span className="sup-map-gst">{`${Number(r.gstPercentage.toFixed(2))}%`}</span>
-                  <small className="sup-map-gv">{inrAmt(r.gstAmount)}</small>
-                </td>
-                <td><b className="sup-map-tot">{inrAmt(r.totalAmount)}</b></td>
-                <td>
-                  <div className="prd-lacts">
-                    <Tooltip label="Edit mapping">
-                      <button type="button" className="prd-lact prd-lact--edit" aria-label={`Edit ${r.productName}`} onClick={() => props.onEdit(r.id)} disabled={props.busy}>{MAP_ROW_ICO.edit}</button>
-                    </Tooltip>
-                    <Tooltip label="Unmap product">
-                      <button type="button" className="prd-lact" aria-label={`Unmap ${r.productName}`} onClick={() => props.onUnmap(r)} disabled={props.busy}>{MAP_ROW_ICO.bin}</button>
-                    </Tooltip>
-                  </div>
-                </td>
-              </tr>
+              <div className="prd-lp">
+                <span className="prd-lthumb">{r.imageUrl ? <img src={r.imageUrl} alt="" loading="lazy" decoding="async" /> : MAP_ROW_ICO.box}</span>
+                <div className="prd-lpi">
+                  <b title={r.productName}>{r.productName}</b>
+                  {r.genericName && <span className="prd-lpi-gen" title={r.genericName}>{MAP_ROW_ICO.tag}<span>{r.genericName}</span></span>}
+                  <span className="prd-lpi-meta">
+                    {code && <span className="prd-lpi-code">{code}</span>}
+                    <span>HSN <em>{r.hsnSacCode || '—'}</em></span><i />
+                    <span>GST <em>{Number(r.gstPercentage.toFixed(2))}%</em></span>
+                  </span>
+                </div>
+              </div>
             );
-          })}
-        </tbody>
-      </table>
-    </div>
+          } },
+          { key: 'seg', label: 'Segment', width: 170, render: r => mapSegCell(r.segment ? r.segment.split(' · ')[0] : '', r.segmentCode, r.segmentReg) },
+          { key: 'haz', label: 'Hazardous Status', width: 150, render: r => (r.hazardous == null ? <MkDash />
+            : r.hazardous
+              ? <MkPill tone="amber" icon={MAP_ROW_ICO.warn}>{`Hazardous${r.hazardClass ? `: ${r.hazardClass}` : ''}`}</MkPill>
+              : <MkPill tone="green" icon={MAP_ROW_ICO.ok}>Non Hazardous</MkPill>) },
+          { key: 'uom', label: 'UOM', width: 70, render: r => r.uom || <MkDash /> },
+          { key: 'price', label: 'Price', width: 100, render: r => <span className="sup-map-amt">{inrAmt(r.purchasePrice)}</span> },
+          { key: 'gst', label: 'GST (%)', width: 95, render: r => mapGstCell(r.gstPercentage, r.gstAmount) },
+          { key: 'tot', label: 'Total Cost', width: 110, render: r => <b className="sup-map-tot">{inrAmt(r.totalAmount)}</b> },
+          { key: 'act', label: 'Action', width: 96, render: r => mapActions(!!props.busy, () => props.onEdit(r.id), () => props.onUnmap(r), 'product') },
+        ]} />
+      </MasterPopupTableBox>
+      <MapPager unit={paging.filtered.length === 1 ? 'product' : 'products'} total={paging.filtered.length} page={paging.page} onPage={paging.setPage} />
+    </>
   );
 }
 
@@ -5512,9 +5200,12 @@ const MAP_ICO = {
   info: <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10" /><line x1="12" y1="8" x2="12" y2="12" /><line x1="12" y1="16" x2="12.01" y2="16" /></svg>,
   box: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" /><polyline points="3.27 6.96 12 12.01 20.73 6.96" /><line x1="12" y1="22.08" x2="12" y2="12" /></svg>,
   rupee: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M6 3h12" /><path d="M6 8h12" /><path d="M6 13l8.5 8" /><path d="M6 13h3a5 5 0 0 0 0-10" /></svg>,
+  layers: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2" /><polyline points="2 17 12 22 22 17" /><polyline points="2 12 12 17 22 12" /></svg>,
   globe: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10" /><line x1="2" y1="12" x2="22" y2="12" /><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" /></svg>,
 };
 
+/** The Map popups' frame: the kit MasterPopup. `sup-map` on the box keeps the Map cards' own styles
+    (search, tables, pager); `sup-map--form` the form-only ones (field spans, teal labels). */
 function MapPopupFrame(props: {
   title: string;
   sub?: ReactNode;
@@ -5522,8 +5213,12 @@ function MapPopupFrame(props: {
   busy?: boolean;
   /** The 860px Map Product / Map Service form (Figma sfpm-modal); otherwise the 1240px list. */
   form?: boolean;
-  /** A 1100px form (the wizard's Contact / Document / Bank / GST popups). */
+  /** A 1040px form (the wizard's Contact / Document / Bank / GST popups - Figma sfpm-modal). */
   wide?: boolean;
+  /** An exact width in px (the 640px Issuing Authorities popup). */
+  width?: number;
+  /** An extra class on the popup box. */
+  className?: string;
   onClose: () => void;
   /** Left of the footer: the pager, or the form's AUTO note. */
   footerStart?: ReactNode;
@@ -5531,33 +5226,25 @@ function MapPopupFrame(props: {
   footer?: ReactNode;
   children: ReactNode;
 }) {
-  return createPortal((
-    <div className={`apm-sup-overlay sup-map-ov${props.form ? ' sup-map-ov--form' : ''}`}>
-      <div className={`apm-sup-modal apm-sup--map sup-map${props.form ? ' sup-map--form' : ''}${props.wide ? ' sup-map--wide' : ''}`} role="dialog" aria-modal="true" aria-label={props.title}>
-        <div className="apm-sup-head">
-          <div className="apm-sup-head-ico">{props.icon}</div>
-          <div className="apm-sup-head-txt">
-            <div className="apm-sup-title">{props.title}</div>
-            {props.sub && <div className="apm-sup-sub">{props.sub}</div>}
-          </div>
-          <button type="button" className="apm-sup-close" onClick={props.onClose} disabled={props.busy} aria-label="Close">{MAP_ICO.close}</button>
-        </div>
-        <div className="apm-sup-body">
-          {props.children}
-          {props.busy && <div className="avm-cp-saving-veil" aria-hidden />}
-        </div>
-        <div className="apm-sup-foot">
-          {props.footerStart}
-          <div className="apm-sup-foot-btns">
-            {props.footer ?? <>
-              <button type="button" className="apm-btn-ghost" onClick={props.onClose} disabled={props.busy}>Cancel</button>
-              <button type="button" className="apm-btn-primary" onClick={props.onClose} disabled={props.busy}>{MAP_ICO.check}Save Mapping</button>
-            </>}
-          </div>
-        </div>
-      </div>
-    </div>
-  ), document.body);
+  return (
+    <MasterPopup
+      size={props.form ? (props.wide ? 'wide' : 'form') : 'list'}
+      width={props.width}
+      className={`sup-map apm-sup--map${props.form ? ' sup-map--form' : ''}${props.className ? ` ${props.className}` : ''}`}
+      title={props.title}
+      sub={props.sub}
+      icon={props.icon}
+      busy={props.busy}
+      onClose={props.onClose}
+      footerStart={props.footerStart}
+      footer={props.footer ?? <>
+        <MasterPopupButton onClick={props.onClose} disabled={props.busy}>Cancel</MasterPopupButton>
+        <MasterPopupButton primary onClick={props.onClose} disabled={props.busy}>{MAP_ICO.check}Save Mapping</MasterPopupButton>
+      </>}
+    >
+      {props.children}
+    </MasterPopup>
+  );
 }
 
 /** List popups' footer note (Figma): "Changes apply to S-013". */
@@ -5565,19 +5252,12 @@ function MapChangesNote({ code }: { code?: string }) {
   return <span className="apm-sup-foot-note">{MAP_ICO.info}{code ? <>Changes apply to <b>{code}</b></> : 'Changes apply to this supplier'}</span>;
 }
 
-/** A form section (Figma whm-card + whm-sec): icon, uppercase title, note, then its fields. */
+/** A form section (Figma whm-card + whm-sec) on the kit card: icon, uppercase title, note, then its fields. */
 function MapSection(props: { icon: ReactNode; title: string; note: string; children: ReactNode }) {
   return (
-    <div className="apm-sup-card">
-      <div className="apm-sup-bar">
-        <span className="apm-sup-card-ico">{props.icon}</span>
-        <span className="apm-sup-card-tw">
-          <span className="apm-sup-card-title">{props.title}</span>
-          <small className="sup-map-sub">{props.note}</small>
-        </span>
-      </div>
+    <MasterPopupCard icon={props.icon} title={props.title} sub={props.note}>
       {props.children}
-    </div>
+    </MasterPopupCard>
   );
 }
 
@@ -5617,11 +5297,11 @@ function MapFormFrame(props: {
       onClose={props.onClose}
       footerStart={<span className="apm-sup-foot-note">{MAP_ICO.info}{props.note ?? FORM_NOTE.auto}</span>}
       footer={<>
-        <button type="button" className="apm-btn-ghost" onClick={props.onClose} disabled={saving}>Cancel</button>
-        <button type="button" className="apm-btn-primary" onClick={() => { void save(); }} disabled={saving} aria-busy={saving || undefined}>
+        <MasterPopupButton onClick={props.onClose} disabled={saving}>Cancel</MasterPopupButton>
+        <MasterPopupButton primary onClick={() => { void save(); }} disabled={saving} aria-busy={saving || undefined}>
           {saving ? <span className="apm-spinner" aria-hidden /> : MAP_ICO.check}
           {saving ? 'Saving…' : props.saveLabel}
-        </button>
+        </MasterPopupButton>
       </>}
     >
       {props.children}
@@ -5631,7 +5311,18 @@ function MapFormFrame(props: {
 
 /** A map card's header row (Figma svf-suphead): icon, title + count + subtitle, search, map button.
     Also the Supplier View's Purchase Orders card header. */
-export function MapCardBar(props: {
+/* Rows per page in a Map card (Figma upx: "Showing a–b of n", Prev / pages / Next). */
+const MAP_PAGE_SIZE = 5;
+
+/** A Map card's footer: the kit pager (plain, dashed line on top) - "Showing 1–5 of 6", ‹ › - 5 rows a page. */
+function MapPager(props: { total: number; page: number; onPage: (n: number) => void; unit: string }) {
+  if (!props.total) return null;
+  return <MasterPager plain unit={props.unit} total={props.total} page={props.page} pageSize={MAP_PAGE_SIZE} onPage={props.onPage} />;
+}
+
+/** A Map card (Figma svf-suphead + its table): the kit card - icon, title + count, the note under it, the
+    search (once there is something to search) and the card's action. Also the Supplier View's Purchase Orders card. */
+export function MapCard(props: {
   icon: ReactNode;
   title: string;
   count: number;
@@ -5639,25 +5330,43 @@ export function MapCardBar(props: {
   search: string;
   onSearch: (v: string) => void;
   placeholder: string;
-  action: ReactNode;
+  action?: ReactNode;
+  className?: string;
+  children: ReactNode;
 }) {
+  const searchable = props.count > 0 || !!props.search;
   return (
-    <div className="apm-sup-bar">
-      <span className="apm-sup-card-ico">{props.icon}</span>
-      <span className="apm-sup-card-tw">
-        <span className="apm-sup-card-title">{props.title} {props.count > 0 && <span className="apm-sup-card-count">{props.count}</span>}</span>
-        <small className="sup-map-sub">{props.sub}</small>
-      </span>
-      <label className="sup-map-search">
-        {MAP_ICO.search}
-        <input type="text" autoComplete="off" data-lpignore="true" placeholder={props.placeholder} aria-label={props.placeholder}
-          value={props.search} disabled={props.count === 0} onChange={e => props.onSearch(e.target.value)} />
-        {props.search && <button type="button" className="sup-map-search__x" aria-label="Clear search" onClick={() => props.onSearch('')}>{MAP_ICO.close}</button>}
-      </label>
-      {props.action}
-    </div>
+    <MasterPopupCard className={props.className} icon={props.icon} title={props.title} count={props.count || undefined} sub={props.sub}
+      actions={(searchable || props.action) ? <>
+        {searchable && <MasterPopupSearch value={props.search} onChange={props.onSearch} placeholder={props.placeholder} />}
+        {props.action}
+      </> : undefined}>
+      {props.children}
+    </MasterPopupCard>
   );
 }
+
+/* Map table cells the products and services tables share. */
+const mapSegCell = (name: string, code?: string | null, reg?: string | null) => {
+  if (!name) return <MkDash />;
+  const high = /^high/i.test(reg ?? '');
+  return (
+    <MkStack>
+      <MkTag title={name}>{name}</MkTag>
+      {code && <MkCodeChip>{code}</MkCodeChip>}
+      {reg && <MkBadge tone={high ? 'crimson' : 'green'} dot>{high ? 'High' : 'Low'} Regulatory</MkBadge>}
+    </MkStack>
+  );
+};
+const mapGstCell = (pct: number, amount: number) => (
+  <><span className="sup-map-gst">{`${Number(pct.toFixed(2))}%`}</span><small className="sup-map-gv">{inrAmt(amount)}</small></>
+);
+const mapActions = (busy: boolean, onEdit: () => void, onUnmap: () => void, what: string) => (
+  <MkActions>
+    <MkAction label="Edit mapping" icon={MAP_ROW_ICO.edit} disabled={busy} onClick={onEdit} />
+    <MkAction soft label={`Unmap ${what}`} icon={MAP_ROW_ICO.bin} disabled={busy} onClick={onUnmap} />
+  </MkActions>
+);
 
 export function MappedProductsViewPopup(props: {
   vendorId: number;
@@ -5680,7 +5389,7 @@ export function MappedProductsViewPopup(props: {
   const [rows, setRows] = useState<ProductMappingRow[] | null>(null);
   const [failed, setFailed] = useState(false);
   // Search only: the Map popup lists every mapped product (no pager; the table scrolls).
-  const paging = useMappedProductsPaging(rows);
+  const paging = useMappedProductsPaging(rows, MAP_PAGE_SIZE);
 
   const [mapOpen,     setMapOpen]     = useState(false);
   const [mapEditingId, setMapEditingId] = useState<string | null>(null);
@@ -5890,33 +5599,30 @@ export function MappedProductsViewPopup(props: {
   };
 
   const card = (
-      <div className="apm-sup-card">
-        <MapCardBar
-          icon={MAP_ICO.tag}
-          title="Mapped Products"
-          count={rows?.length ?? 0}
-          sub="Material / Goods this supplier can supply"
-          search={paging.search}
-          onSearch={paging.setSearch}
-          placeholder="Search product, code, HSN or segment…"
-          action={(
-            <button type="button" className="apm-sup-map" onClick={openMapForm} disabled={saving}>{MAP_ICO.plus}Map Product</button>
-          )}
+    <MapCard
+      icon={MAP_ICO.tag}
+      title="Mapped Products"
+      count={rows?.length ?? 0}
+      sub="Material / Goods this supplier can supply"
+      search={paging.search}
+      onSearch={paging.setSearch}
+      placeholder="Search product, code, HSN or segment…"
+      action={<MasterPopupAction onClick={openMapForm} disabled={saving}>{MAP_ICO.plus}Map Product</MasterPopupAction>}
+    >
+      {rows === null ? (
+        <MasterPopupTableBox><ShimmerTable rows={5} cols={9} /></MasterPopupTableBox>
+      ) : (
+        <MappedProductsListCard
+          paging={paging}
+          onEdit={openEditForm}
+          onUnmap={row => { void unmapProduct(row); }}
+          busy={saving}
+          empty={failed
+            ? 'Could not load the mapped products. Close and try again.'
+            : rows.length === 0 ? <>Use <em>Map Product</em> to link the <em>Material / Goods</em> this supplier can supply, with price &amp; GST.</> : null}
         />
-        {rows === null ? (
-          <ShimmerTable rows={5} cols={9} />
-        ) : (
-          <MappedProductsListCard
-            paging={paging}
-            onEdit={openEditForm}
-            onUnmap={row => { void unmapProduct(row); }}
-            busy={saving}
-            empty={failed
-              ? 'Could not load the mapped products. Close and try again.'
-              : rows.length === 0 ? <>Use <em>Map Product</em> to link the <em>Material / Goods</em> this supplier can supply, with price &amp; GST.</> : null}
-          />
-        )}
-      </div>
+      )}
+    </MapCard>
   );
 
   return (
@@ -5968,6 +5674,67 @@ export function MappedProductsViewPopup(props: {
       />
     )}
     </>
+  );
+}
+
+/** A supplier with both a goods type and a service type (Figma slMapOpen, both books): one Map popup
+    with the Mapped Products card and the Mapped Services card, each saving on its own as in its own popup. */
+export function MappedProductsServicesPopup(props: {
+  vendorId: number;
+  code: string;
+  name: string;
+  segments?: string[];
+  segmentIds?: number[];
+  bucket: ServiceBucket;
+  international: boolean;
+  onClose: () => void;
+  onChanged?: () => void;
+}) {
+  return (
+    <MapPopupFrame
+      title={`Map Products & Services · ${props.code}`}
+      sub={`${props.name} — link products and services this supplier can supply.`}
+      icon={SVC_ICONS.mapUser}
+      onClose={props.onClose}
+      footerStart={<MapChangesNote code={props.code} />}
+    >
+      <div className="sup-map-both">
+        <MappedProductsViewPopup inline vendorId={props.vendorId} code={props.code} name={props.name}
+          segments={props.segments} segmentIds={props.segmentIds} onChanged={props.onChanged} />
+        <MappedServicesPopup inline vendorId={props.vendorId} bucket={props.bucket} international={props.international}
+          code={props.code} name={props.name} onChanged={props.onChanged} />
+      </div>
+    </MapPopupFrame>
+  );
+}
+
+/** A read-only list about one supplier (Figma slListModal: Supplier Types, Supplier Segments) on the
+    Map popup frame: one card with a count and a table, "Read-only" note, Close. */
+/** Read-only "+N" list (Supplier Types / Segments) from the Supplier list and the View popup: the Master
+ *  Kit popup and table (as the Customer list's "+N" popups). The table keeps .sup-info-tbl so the supplier
+ *  type pills keep their colours. */
+export function SupplierInfoPopup(props: {
+  title: string;
+  sub: string;
+  icon: 'tag' | 'layers';
+  cardTitle: string;
+  head: string[];
+  rows: ReactNode[][];
+  /** Text columns left-aligned (all but Sr. No) - the Supplier Types / Segments lists. */
+  alignLeft?: boolean;
+  onClose: () => void;
+}) {
+  const icon = props.icon === 'tag' ? MAP_ICO.tag : MAP_ICO.layers;
+  return (
+    <MasterPopup size="narrow" width={760} icon={icon} title={props.title} sub={props.sub} onClose={props.onClose}
+      footerStart={<MasterPopupNote icon={MAP_ICO.info}>Read-only · edit from Edit Supplier</MasterPopupNote>}
+      footer={<MasterPopupButton primary onClick={props.onClose}>Close</MasterPopupButton>}>
+      <MasterPopupCard icon={icon} title={props.cardTitle} count={props.rows.length}>
+        <div className="sup-info-tbl">
+          <MasterPopupTable alignLeft={props.alignLeft} maxRows={5} head={props.head} rows={props.rows} />
+        </div>
+      </MasterPopupCard>
+    </MasterPopup>
   );
 }
 
@@ -6112,11 +5879,10 @@ function DdAddPopup(props: {
     <PopupShell title="Add Due Diligence Document" icon="ri-file-text-line" saveLabel="Save Document" onClose={onClose} onSave={onSave}>
       <div className="avm-grid-2">
         <Field label="Auto Code">
-          <input className="avm-input" value={nextCodePreview} readOnly style={{ color: '#d97706', fontFamily: 'monospace', fontWeight: 600 }} />
+          <MasterInput readOnlyLook className="svw-code-input" value={nextCodePreview} />
         </Field>
         <Field label="DD Document Name" required error={errors.documentName}>
-          <input
-            className="avm-input"
+          <MasterInput
             placeholder="e.g. Memorandum of Association"
             value={draft.documentName}
             maxLength={DD_DOC_NAME_MAX}
@@ -6126,8 +5892,7 @@ function DdAddPopup(props: {
       </div>
       <div className="avm-grid-2">
         <Field label="Issuing Authority" required error={errors.issuingAuthority}>
-          <input
-            className="avm-input"
+          <MasterInput
             placeholder="e.g. Registrar of Companies (ROC)"
             value={draft.issuingAuthority}
             maxLength={120}
@@ -6135,8 +5900,7 @@ function DdAddPopup(props: {
           />
         </Field>
         <Field label="Expiry" error={errors.expiry}>
-          <input
-            className="avm-input"
+          <MasterInput
             placeholder="MM/YYYY or N/A"
             value={draft.expiry}
             maxLength={7}
@@ -6149,7 +5913,7 @@ function DdAddPopup(props: {
           <SelectInput value={draft.mandatory ? 'Mandatory' : 'Optional'} onChange={v => set('mandatory', v === 'Mandatory')} options={['Mandatory', 'Optional']} />
         </Field>
         <Field label="Upload Document">
-          <FileChooser
+          <MasterFile
             file={draft.file}
             existingPath={draft.existingPath}
             onPick={f => setDraft({ ...draft, file: f, fileName: f?.name ?? '', existingPath: f ? undefined : draft.existingPath })}
@@ -6197,11 +5961,10 @@ function OwnerKycAddPopup(props: {
     <PopupShell title="Add Owner KYC Document" icon="ri-user-add-line" saveLabel="Save Document" subtitle="Upload an identity, address, or compliance document for the owner" onClose={onClose} onSave={onSave}>
       <div className="avm-grid-2">
         <Field label="Auto Code">
-          <input className="avm-input" value={nextCodePreview} readOnly style={{ color: '#d97706', fontFamily: 'monospace', fontWeight: 600 }} />
+          <MasterInput readOnlyLook className="svw-code-input" value={nextCodePreview} />
         </Field>
         <Field label="KYC Document Name" required error={errors.documentName}>
-          <input
-            className="avm-input"
+          <MasterInput
             placeholder="e.g. PAN Card, Aadhaar Card, Passport"
             value={draft.documentName}
             maxLength={120}
@@ -6211,8 +5974,7 @@ function OwnerKycAddPopup(props: {
       </div>
       <div className="avm-grid-2">
         <Field label="Issuing Authority" required error={errors.issuingAuthority}>
-          <input
-            className="avm-input"
+          <MasterInput
             placeholder="e.g. Income Tax Department"
             value={draft.issuingAuthority}
             maxLength={120}
@@ -6220,8 +5982,7 @@ function OwnerKycAddPopup(props: {
           />
         </Field>
         <Field label="Document Number" error={errors.documentNumber}>
-          <input
-            className="avm-input"
+          <MasterInput
             placeholder="e.g. AABCT1234F"
             value={draft.documentNumber}
             maxLength={40}
@@ -6231,7 +5992,7 @@ function OwnerKycAddPopup(props: {
       </div>
       <div className="avm-grid-3">
         <Field label="Issue Date">
-          <MasterDatePicker
+          <MasterDateField
             value={draft.issueDate}
             onChange={(v) => set('issueDate', v)}
             placeholder="dd/mm/yyyy"
@@ -6239,8 +6000,7 @@ function OwnerKycAddPopup(props: {
           />
         </Field>
         <Field label="Expiry" error={errors.expiry}>
-          <input
-            className="avm-input"
+          <MasterInput
             placeholder="MM/YYYY or N/A"
             value={draft.expiry}
             maxLength={7}
@@ -6252,7 +6012,7 @@ function OwnerKycAddPopup(props: {
         </Field>
       </div>
       <Field label="Upload Document" required>
-        <FileChooser
+        <MasterFile
           file={draft.file}
           existingPath={draft.existingPath}
           onPick={f => setDraft({ ...draft, file: f, fileName: f?.name ?? '', existingPath: f ? undefined : draft.existingPath })}
@@ -6291,11 +6051,10 @@ function TradeLicenseAddPopup(props: {
         <Field label="License Type" required>
           {typeOpts.length > 0
             ? <SelectInput value={draft.licenseType} onChange={v => set('licenseType', v)} placeholder="Select License Type" options={typeOpts} />
-            : <input className="avm-input" placeholder="e.g. FSSAI License" value={draft.licenseType} onChange={e => set('licenseType', e.target.value)} />}
+            : <MasterInput placeholder="e.g. FSSAI License" value={draft.licenseType} onChange={e => set('licenseType', e.target.value)} />}
         </Field>
         <Field label="License Number" required error={errors.licenseNumber}>
-          <input
-            className="avm-input"
+          <MasterInput
             placeholder="e.g. 10019011000123"
             value={draft.licenseNumber}
             maxLength={40}
@@ -6305,8 +6064,7 @@ function TradeLicenseAddPopup(props: {
       </div>
       <div className="avm-grid-3">
         <Field label="Issuing Authority" required error={errors.issuingAuthority}>
-          <input
-            className="avm-input"
+          <MasterInput
             placeholder="e.g. FSSAI, Govt. of India"
             value={draft.issuingAuthority}
             maxLength={120}
@@ -6314,7 +6072,7 @@ function TradeLicenseAddPopup(props: {
           />
         </Field>
         <Field label="Issue Date" required>
-          <MasterDatePicker
+          <MasterDateField
             value={draft.issueDate}
             onChange={(v) => set('issueDate', v)}
             placeholder="dd/mm/yyyy"
@@ -6322,7 +6080,7 @@ function TradeLicenseAddPopup(props: {
           />
         </Field>
         <Field label="Expiry Date" required>
-          <MasterDatePicker
+          <MasterDateField
             value={draft.expiryDate}
             onChange={(v) => set('expiryDate', v)}
             placeholder="dd/mm/yyyy"
@@ -6331,7 +6089,7 @@ function TradeLicenseAddPopup(props: {
         </Field>
       </div>
       <Field label="License Document" required>
-        <FileChooser
+        <MasterFile
           file={draft.file}
           existingPath={draft.existingPath}
           onPick={f => setDraft({ ...draft, file: f, fileName: f?.name ?? '', existingPath: f ? undefined : draft.existingPath })}
@@ -6422,14 +6180,13 @@ function BankAddPopup(props: {
         subtitle={intl ? 'Bank, branch, account number / IBAN and SWIFT / BIC' : 'Bank, branch, account number and IFSC'}>
         <div className="avm-grid-4">
           <Field label="Bank Name" required error={errors.bankName}>
-            <input className="avm-input" placeholder="Enter bank name" value={draft.bankName} maxLength={80} onChange={e => handleBankNameChange(e.target.value)} />
+            <MasterInput placeholder="Enter bank name" value={draft.bankName} maxLength={80} onChange={e => handleBankNameChange(e.target.value)} />
           </Field>
           <Field label="Branch" required error={errors.branchName}>
-            <input className="avm-input" placeholder="Enter branch" value={draft.branchName} maxLength={60} onChange={e => handleBranchChange(e.target.value)} />
+            <MasterInput placeholder="Enter branch" value={draft.branchName} maxLength={60} onChange={e => handleBranchChange(e.target.value)} />
           </Field>
           <Field label={intl ? 'Account No / IBAN' : 'Account Number'} required error={errors.accountNumber}>
-            <input
-              className="avm-input"
+            <MasterInput
               placeholder={intl ? 'e.g. AE07 0331 2345 6789 0123 456' : 'Enter account number'}
               inputMode={intl ? 'text' : 'numeric'}
               value={draft.accountNumber}
@@ -6438,8 +6195,7 @@ function BankAddPopup(props: {
             />
           </Field>
           <Field label={intl ? 'SWIFT / BIC Code' : 'IFSC Code'} required error={errors.ifsc}>
-            <input
-              className="avm-input"
+            <MasterInput
               placeholder={intl ? 'e.g. EBILAEAD' : 'e.g. HDFC0001234'}
               maxLength={11}
               value={draft.ifsc}
@@ -6451,8 +6207,8 @@ function BankAddPopup(props: {
       <SectionCard icon={SVW_ICO.pin} title="Branch Address & Proof"
         subtitle={intl ? 'Branch address and a bank letter / account confirmation as proof' : 'Branch address and a cancelled cheque as proof of account'}>
         <div className="avm-grid-2">
-          <Field label="Branch Address" hint={<span className="avm-field-hint">Optional</span>} error={errors.branchAddress}>
-            <input className="avm-input" placeholder="Enter branch address" value={draft.branchAddress} maxLength={200} onChange={e => handleBranchAddressChange(e.target.value)} />
+          <Field label="Branch Address" hint="Optional" error={errors.branchAddress}>
+            <MasterInput placeholder="Enter branch address" value={draft.branchAddress} maxLength={200} onChange={e => handleBranchAddressChange(e.target.value)} />
           </Field>
           <Field label={proofLabel} required error={errors.cheque}>
             <UploadField
@@ -6523,7 +6279,7 @@ function GstScrutinyAddPopup(props: {
             <SelectInput value={draft.status} onChange={v => set('status', v as 'Active' | 'Inactive')} placeholder="Select GST status" options={['Active', 'Inactive']} />
           </Field>
           <Field label="GST Last Filing Date" required error={errors.lastFilingDate}>
-            <MasterDatePicker
+            <MasterDateField
               value={draft.lastFilingDate}
               onChange={(v) => { set('lastFilingDate', v); setErrors(p => ({ ...p, lastFilingDate: undefined })); }}
               placeholder="dd/mm/yyyy"
@@ -6534,11 +6290,11 @@ function GstScrutinyAddPopup(props: {
       </SectionCard>
       <SectionCard icon={SVW_ICO.flag} title="Remarks & Red Flags" subtitle="Invoice mismatches and anything that needs attention">
         <div className="avm-grid-2">
-          <Field label="Previous Non-GST 2A Reflected Invoice" hint={<span className="avm-field-hint">Optional</span>} error={errors.prevNonGst2aInvoice}>
-            <input className="avm-input" placeholder="Enter invoice reference" value={draft.prevNonGst2aInvoice} maxLength={50} onChange={e => handlePrevInvoiceChange(e.target.value)} />
+          <Field label="Previous Non-GST 2A Reflected Invoice" hint="Optional" error={errors.prevNonGst2aInvoice}>
+            <MasterInput placeholder="Enter invoice reference" value={draft.prevNonGst2aInvoice} maxLength={50} onChange={e => handlePrevInvoiceChange(e.target.value)} />
           </Field>
-          <Field label="Red Flags" hint={<span className="avm-field-hint">Optional</span>} error={errors.redFlags}>
-            <input className="avm-input" placeholder="Enter red flags" value={draft.redFlags} maxLength={300} onChange={e => handleRedFlagsChange(e.target.value)} />
+          <Field label="Red Flags" hint="Optional" error={errors.redFlags}>
+            <MasterInput placeholder="Enter red flags" value={draft.redFlags} maxLength={300} onChange={e => handleRedFlagsChange(e.target.value)} />
           </Field>
         </div>
       </SectionCard>
@@ -6605,6 +6361,81 @@ function usePickerPanel(maxH: number, minWidth = 0) {
   const show = () => { place(); setOpen(true); };
   const close = (refocus = false) => { setOpen(false); if (refocus) trigRef.current?.focus(); };
   return { open, pos, trigRef, panelRef, show, close };
+}
+
+/** Map Service's service picker (Figma sfSvcPick): the Product picker's panel and rows - type icon, name,
+    the supplier type, code / SAC / GST / TDS / segment, and the service type badge. */
+function ServicePicker(props: {
+  value: string;
+  services: ServiceListRow[];
+  /** The supplier's service type ("Trackable Services"): the line under each name and the row icon. */
+  typeName: string;
+  onChange: (value: string) => void;
+  placeholder: string;
+  emptyText: string;
+  disabled?: boolean;
+}) {
+  const { open, pos, trigRef, panelRef, show, close } = usePickerPanel(PICK_MAX_H);
+  const [q, setQ] = useState('');
+  const selected = props.services.find(o => String(o.id) === props.value) ?? null;
+  const list = useMemo(() => {
+    const t = q.trim().toLowerCase();
+    if (!t) return props.services;
+    return props.services.filter(o => [o.name, o.code, o.hsn_code, o.category, o.segment].some(v => (v ?? '').toLowerCase().includes(t)));
+  }, [props.services, q]);
+  const toggle = () => {
+    if (open) { close(); return; }
+    setQ('');
+    show();
+  };
+  const pick = (value: string) => { props.onChange(value); close(true); };
+  const pct = (v: number | string | null | undefined) => Number(Number(v ?? 0).toFixed(2));
+
+  return (
+    <>
+      <button ref={trigRef} type="button" className={`sup-pick${open ? ' is-open' : ''}`} onClick={toggle} disabled={props.disabled}
+        aria-haspopup="listbox" aria-expanded={open}>
+        {selected
+          ? <span className="sup-pick__val"><b>{selected.name}</b><span className="sup-pick__code">{selected.code}</span></span>
+          : <span className="sup-pick__ph">{props.placeholder}</span>}
+        <span className="sup-pick__chev" aria-hidden>{MAP_ICO.chev}</span>
+      </button>
+      {open && pos && createPortal((
+        <div ref={panelRef} className="sup-pick-panel sup-pick-panel--svc" style={{ ...pos, maxHeight: PICK_MAX_H }}>
+          <label className="sup-pick-panel__search">
+            {MAP_ICO.search}
+            <input type="text" autoFocus autoComplete="off" placeholder="Search service name, code, SAC or category"
+              aria-label="Search services" value={q} onChange={e => setQ(e.target.value)} />
+          </label>
+          <div className="sup-pick-panel__list" role="listbox">
+            {list.length === 0 ? (
+              <div className="sup-pick-panel__empty">{q.trim() ? `No service matches "${q.trim()}"` : props.emptyText}</div>
+            ) : list.map(o => {
+              const type = o.service_type ? SVC_TYPE_BADGE[o.service_type] : null;
+              return (
+                <button key={o.id} type="button" role="option" aria-selected={String(o.id) === props.value}
+                  className={`sup-pick-opt sup-pick-opt--svc${String(o.id) === props.value ? ' is-on' : ''}`} onClick={() => pick(String(o.id))}>
+                  <span className="sup-pick-opt__th">{svcIconOf(props.typeName)}</span>
+                  <span className="sup-pick-opt__tx">
+                    <b>{o.name}</b>
+                    <span className="sup-map-svc-sub">{props.typeName}</span>
+                    <span className="sup-pick-opt__meta">
+                      <span className="sup-pick-opt__code">{o.code}</span>
+                      <span>SAC <em>{o.hsn_code || '—'}</em></span><i />
+                      <span>GST <em>{pct(o.gst_percentage)}%</em></span>
+                      {o.tds_percentage != null && o.tds_percentage !== '' && <><i /><span>TDS <em>{pct(o.tds_percentage)}%</em></span></>}
+                      {o.segment && <><i />{o.segment_code && <span className="sup-pick-opt__code">{o.segment_code}</span>}<span>{o.segment}</span></>}
+                    </span>
+                  </span>
+                  {type && <span className={`sup-map-svctype sup-map-svctype--${type.tone}`}><i />{type.label}</span>}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ), document.body)}
+    </>
+  );
 }
 
 function ProductPicker(props: {
@@ -6821,7 +6652,7 @@ function AddProductMappingPopup(props: {
           <Field label="Purchase Price (₹)" required>
             <div className="avm-rs">
               <span className="avm-rs-sym" aria-hidden>₹</span>
-              <input className="avm-input" type="number" min="0" step="0.01" placeholder="Enter purchase price" value={draft.purchasePrice} onChange={e => setDraft(recompute({ ...draft, purchasePrice: e.target.value }))} />
+              <MasterInput type="number" min="0" step="0.01" placeholder="Enter purchase price" value={draft.purchasePrice} onChange={e => setDraft(recompute({ ...draft, purchasePrice: e.target.value }))} />
             </div>
           </Field>
           <Field label="GST %">

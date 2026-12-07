@@ -6,7 +6,8 @@ import '../../p2p-detail.css';
 import WorklistPager from '../../../../components/ui/WorklistPager';
 import { ShimmerTable } from '../../../../components/ui/Shimmer';
 import { useToast } from '../../../../contexts/ToastContext';
-import { MapCardBar } from './AddVendorModal';
+import { MasterPopupEmpty } from '../../../../components/master-kit';
+import { MapCard } from './AddVendorModal';
 
 /* Supplier View - Purchase History tab (Figma svdPOShell / svdPOListHtml): the Purchase Order list's own
    table and row, read-only (its summary mode, as the Payment Request screen uses it), for this supplier.
@@ -67,25 +68,22 @@ export default function SupplierPurchaseHistory(props: { vendorId: number; suppl
   }, [vendorId, query, page]);
 
   return (
-    <div className="apm-sup-card spv-po">
-      <MapCardBar
-        icon={PO_ICO}
-        title="Purchase Orders"
-        count={allTotal}
-        sub={`Purchase orders sent to ${props.supplierName}`}
-        search={search}
-        onSearch={setSearch}
-        placeholder="Search PO, shipment, case or status…"
-        action={null}
-      />
+    <MapCard
+      className="spv-po"
+      icon={PO_ICO}
+      title="Purchase Orders"
+      count={allTotal}
+      sub={`Purchase orders sent to ${props.supplierName}`}
+      search={search}
+      onSearch={setSearch}
+      placeholder="Search PO, shipment, case or status…"
+    >
       {rows === null ? (
         <ShimmerTable rows={5} cols={10} />
       ) : rows.length === 0 ? (
-        <div className="apm-sup-empty">
-          <span className="apm-sup-empty__ico">{PO_ICO}</span>
-          <b>{query ? 'No matching purchase orders' : 'No purchase orders yet'}</b>
-          <small>{query ? `Nothing matches "${query}". Try a PO number, shipment, case or status.` : `No purchase order has been raised against ${props.supplierName} so far.`}</small>
-        </div>
+        <MasterPopupEmpty icon={PO_ICO} title={query ? 'No matching purchase orders' : 'No purchase orders yet'}>
+          {query ? `Nothing matches "${query}". Try a PO number, shipment, case or status.` : `No purchase order has been raised against ${props.supplierName} so far.`}
+        </MasterPopupEmpty>
       ) : (
         <>
           <div className={`ord-table-scroll spv-po-scroll${loading ? ' is-loading' : ''}`}>
@@ -102,6 +100,6 @@ export default function SupplierPurchaseHistory(props: { vendorId: number; suppl
           <WorklistPager className="spv-po-pag" total={total} page={page} pageSize={PAGE_SIZE} onPage={setPage} loading={loading} hideNavWhenSinglePage />
         </>
       )}
-    </div>
+    </MapCard>
   );
 }

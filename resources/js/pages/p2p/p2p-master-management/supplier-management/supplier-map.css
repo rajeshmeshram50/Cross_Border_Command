@@ -2,24 +2,14 @@
    Built on the Product module's "Map Product Suppliers" popup (product-form.css .apm-sup-*):
    this file holds ONLY what the Supplier Figma (sfMapOpen) does differently. */
 
-/* Figma: 1240px wide (Product's popup is 1100px). The frame itself - the dark-to-cyan header with
-   its ring, the light outer ring, the Save gradient - is Product's as it is: the same Figma design. */
-.sup-map.apm-sup-modal { max-width: min(1240px, calc(100vw - 32px)); }
-/* A form opened from a list popup (Mapped Products' "Map Product", z 1100) sits above it, and below the
-   "+ Add new product" modal (1120). */
-.apm-sup-overlay.sup-map-ov--form { z-index: 1110; }
-
-/* Map Product / Map Service form (Figma sfpm-modal): 860px, its sections 8px apart. */
-.sup-map--form.apm-sup-modal { max-width: min(860px, calc(100vw - 32px)); }
-.sup-map--form .apm-sup-body { display: flex; flex-direction: column; gap: 8px; }
-/* The wizard's Contact / Document / Bank / GST popups: 1100px (Figma). */
-.sup-map--wide.apm-sup-modal { max-width: min(1100px, calc(100vw - 32px)); }
+/* The frame (sizes, header, footer, z-index) is the kit MasterPopup; MapPopupFrame passes .sup-map. */
+/* Supplier Types / Segments popups: a short table, so no fixed table width. */
+.sup-map .sup-map-tbl.sup-info-tbl { min-width: 0; }
 /* A header icon given as an icon-font glyph (PopupShell callers). */
-.sup-map .apm-sup-head-ico i { font-size: 20px; line-height: 1; }
+.sup-map .mk-pop-hd__ico i { font-size: 20px; line-height: 1; }
 /* Its first field spans the row. Field style (labels, 42px inputs, AUTO pill, 8px / 14px gaps) is the
    shared Supplier field set in supplier-wizard.css. */
 .sup-map--form .sup-map-span { grid-column: 1 / -1; min-width: 0; }
-.sup-map--form .sup-map-row { margin-top: 8px; }
 
 /* ── Product Name picker (AddVendorModal.tsx ProductPicker = Figma sfpm-trig / sfseg-panel / sfpm-opt). ── */
 .sup-pick {
@@ -161,7 +151,7 @@
 
 .sup-seg-ft { flex-shrink: 0; display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-top: 1px solid #e8f3f6; background: #fbfeff; }
 .sup-seg-ft span { flex: 1; color: #0e7490; font: 700 11px var(--font-sans); }
-.sup-seg-ft button { height: 32px; padding: 0 14px; border-radius: 9px; font: 800 11.5px/1 var(--font-sans); cursor: pointer; }
+.sup-seg-ft button { height: 40px; padding: 0 16px; border-radius: 10px; font: 800 11.5px/1 var(--font-sans); cursor: pointer; }
 .sup-seg-ft button:disabled { opacity: .5; cursor: default; }
 .sup-seg-ft__clr { border: 1px solid #d4eef4; background: #fff; color: #0e7490; }
 .sup-seg-ft__done { border: 0; background: linear-gradient(135deg, #0e7490, #0891b2 60%, #22c3dd); color: #fff; box-shadow: 0 6px 14px -8px rgba(8, 145, 178, .8); }
@@ -186,9 +176,9 @@
   flex-direction: column;
   overflow: hidden;
   border: 1px solid #c4ecf4;
-  border-radius: 14px;
+  border-radius: 16px;
   background: #fff;
-  box-shadow: 0 24px 48px -16px rgba(8, 80, 110, .35);
+  box-shadow: 0 28px 60px -20px rgba(8, 60, 90, .45), 0 0 0 1px rgba(165, 243, 252, .6);
 }
 .sup-pick-panel__search {
   display: flex;
@@ -208,6 +198,7 @@
 .sup-pick-panel__list { flex: 1; overflow: auto; padding: 0 6px 6px; scrollbar-width: thin; }
 .sup-pick-panel__empty { padding: 16px; text-align: center; color: #94a3b8; font: 600 12px var(--font-sans); }
 
+/* Picker rows (Figma sfpm-opt): plain rows with a divider; a light tint on hover and on the picked row. */
 .sup-pick-opt {
   width: 100%;
   display: flex;
@@ -270,7 +261,6 @@
 [data-bs-theme="dark"] .sup-pick-panel { border-color: rgba(34, 211, 238, .22); background: #0f1b24; box-shadow: 0 24px 48px -16px rgba(0, 0, 0, .7); }
 [data-bs-theme="dark"] .sup-pick-panel__search { border-color: rgba(34, 211, 238, .22); background: rgba(255, 255, 255, .04); color: #67e8f9; }
 [data-bs-theme="dark"] .sup-pick-panel__search input { color: #e2e8f0; }
-[data-bs-theme="dark"] .sup-pick-opt { border-bottom-color: rgba(255, 255, 255, .06); }
 [data-bs-theme="dark"] .sup-pick-opt:hover,
 [data-bs-theme="dark"] .sup-pick-opt.is-on { background: rgba(34, 211, 238, .08); }
 [data-bs-theme="dark"] .sup-pick-opt__th { border-color: rgba(34, 211, 238, .3); background: rgba(34, 211, 238, .1); color: #67e8f9; }
@@ -280,15 +270,10 @@
 [data-bs-theme="dark"] .sup-pick-opt__st { border-color: rgba(16, 185, 129, .32); background: rgba(16, 185, 129, .14); color: #6ee7b7; }
 [data-bs-theme="dark"] .sup-pick-opt__st.is-off { border-color: rgba(255, 255, 255, .12); background: rgba(255, 255, 255, .06); color: #94a8bb; }
 
-/* The saving veil covers the body while a mapping saves. */
-.sup-map .apm-sup-body { position: relative; }
+/* A goods + service supplier: the Mapped Products card above the Mapped Services card. */
+.sup-map-both { display: flex; flex-direction: column; gap: 8px; }
 
-/* Footer: the note on the left, the buttons pushed right (no pager - the table scrolls). */
-.sup-map .apm-sup-foot-btns { margin-left: auto; }
 .sup-map .apm-sup-empty__ico svg { width: 22px; height: 22px; }
-
-/* Card header subtitle (Figma .whm-sec small). */
-.sup-map .sup-map-sub { display: block; color: #6a869c; font: 400 10.5px/1.4 var(--font-sans); }
 
 /* Search box (Figma .sfm-search / .sf-doc-search), 48px like every list search: in a map card header it is
    a 500px box right of the title, next to the Map button; the wizard's document tables use it full width. */
@@ -342,7 +327,24 @@
 
 /* ── Mapped table: the Product list's .prd-tbl (Figma pll-tbl); Edit and Delete are its .prd-lact tiles.
       Only the money cells are Supplier's own (Figma sfm-amt / svms-gst / sfm-gv / sfm-tot). ── */
-.sup-map .sup-map-tbl { min-width: 1080px; }
+/* The table fits the card - no sideways scroll: the Product / Service column takes a third of the width
+   (max-width: 0 lets its long name end in "…") and the other columns size to their content. */
+.sup-map .sup-map-tbl { min-width: 0; }
+.sup-map .sup-map-tbl .prd-td-prod { width: 34%; max-width: 0; }
+.sup-map .sup-map-tbl .prd-lp { min-width: 0; gap: 12px; }
+/* Product / service cell at the Figma Map table's sizes (sfpm-th / sfpm-tx / sfpm-meta, measured):
+   42px icon tile, lines 4px apart, 13px name, a 20px meta line with 8px between its items. */
+.sup-map .sup-map-tbl .prd-lthumb { width: 42px; height: 42px; border-radius: 12px; }
+.sup-map .sup-map-tbl .prd-lpi { gap: 4px; }
+.sup-map .sup-map-tbl .prd-lpi b { font: 800 13px/1.25 var(--font-sans); color: #0b2a36; }
+.sup-map .sup-map-tbl .prd-lpi-gen { font-size: 11px; }
+.sup-map .sup-map-tbl .prd-lpi-meta { height: 20px; gap: 8px; font: 600 10.5px/1 var(--font-sans); color: #64748b; }
+/* Values a softer dark, not heavy black (Figma product picker meta). */
+.sup-map .sup-map-tbl .prd-lpi-meta em { font-weight: 700; color: #334155; }
+.sup-map .sup-map-tbl .prd-lpi-code { height: 20px; padding: 0 7px; border-radius: 6px; border-color: #bfe9f1; }
+[data-bs-theme="dark"] .sup-map .sup-map-tbl .prd-lpi b { color: #e2e8f0; }
+[data-bs-theme="dark"] .sup-map .sup-map-tbl .prd-lpi-meta { color: #94a8bb; }
+[data-bs-theme="dark"] .sup-map .sup-map-tbl .prd-lpi-meta em { color: #cbd5e1; }
 /* The rows scroll under the sticky header, so the scrollbar starts BELOW the header (track margin =
    the header row's height) - the Product list's thin teal bar. scrollbar-width / -color are reset
    because Product's map table (and app.css) set them, which makes Chrome ignore ::-webkit-scrollbar. */
@@ -366,23 +368,34 @@
 }
 .sup-map .sup-map-amt { color: #0f172a; font: 700 12px/1.2 var(--font-sans); white-space: nowrap; }
 .sup-map .sup-map-tot { color: #0e7490; font: 800 12.5px/1.2 var(--font-sans); white-space: nowrap; }
+/* GST % pill: teal with an edge (Figma svms-gst). */
 .sup-map .sup-map-gst {
   display: inline-flex;
   padding: 3px 9px;
-  border-radius: 7px;
-  background: #fef3c7;
-  color: #92400e;
-  font: 800 11px/1 var(--font-sans);
+  border: 1px solid #bfe9f1;
+  border-radius: 999px;
+  background: #ecfeff;
+  color: #0e7490;
+  font: 700 11px/1 var(--font-sans);
 }
+/* Hazardous badge: red in the Map tables (Figma sfm-haz); the Product list keeps its amber. */
+.sup-map .prd-lhaz--yes { color: #dc2626; background: #fef2f2; border-color: #fecaca; }
+[data-bs-theme="dark"] .sup-map .prd-lhaz--yes { color: #fca5a5; background: rgba(220, 38, 38, .14); border-color: rgba(248, 113, 113, .35); }
 .sup-map .sup-map-gv { display: block; margin-top: 4px; color: #64748b; font: 600 10.5px/1 var(--font-sans); white-space: nowrap; }
 /* Action icons in the Map popups and the wizard's tables (15.5px inside a 40px button). */
-:is(.sup-map, .svw-tbl) .prd-lact svg { width: 15.5px; height: 15.5px; }
+.sup-map .prd-lact svg { width: 15.5px; height: 15.5px; }
 
 /* Service icon in the Product thumb tile. */
-.sup-map .sup-map-svc-ico svg { width: 18px; height: 18px; }
+.sup-map .sup-map-svc-ico svg { width: 20px; height: 20px; }
+/* Mapped service icon tile: the Figma's deeper 3-stop teal (sfsv-th) - the same tile as the service picker rows. */
+.sup-map .sup-map-tbl .sup-map-svc-ico {
+  border-radius: 12px;
+  background: linear-gradient(135deg, #22d3ee 0%, #0891b2 60%, #0e7490 100%);
+  box-shadow: 0 8px 18px -8px rgba(8, 145, 178, .75), inset 0 1px 0 rgba(255, 255, 255, .35);
+}
 
 /* Service type badge (Figma .sfsv-grpb: soft teal, self green-teal, operational blue). */
-.sup-map .sup-map-svctype {
+:is(.sup-map, .sup-pick-panel) .sup-map-svctype {
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -393,23 +406,101 @@
   font: 800 10.5px/1 var(--font-sans);
   white-space: nowrap;
 }
-.sup-map .sup-map-svctype i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
-.sup-map .sup-map-svctype--soft { background: #ecfeff; border-color: #a5f3fc; color: #0e7490; }
-.sup-map .sup-map-svctype--self { background: #f0fdfa; border-color: #99f6e4; color: #0f766e; }
-.sup-map .sup-map-svctype--ops  { background: #eff6ff; border-color: #bfdbfe; color: #1d4ed8; }
+:is(.sup-map, .sup-pick-panel) .sup-map-svctype i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+:is(.sup-map, .sup-pick-panel) .sup-map-svctype--soft { background: #ecfeff; border-color: #a5f3fc; color: #0e7490; }
+/* Self Consumable Service: the Figma's cyan-teal badge (not the greener teal). */
+:is(.sup-map, .sup-pick-panel) .sup-map-svctype--self { background: #ecfeff; border-color: #a5f3fc; color: #0e7490; }
+:is(.sup-map, .sup-pick-panel) .sup-map-svctype--ops  { background: #eff6ff; border-color: #bfdbfe; color: #1d4ed8; }
 
-[data-bs-theme="dark"] .sup-map .sup-map-svctype--soft { background: rgba(34, 211, 238, .12); border-color: rgba(34, 211, 238, .32); color: #67e8f9; }
-[data-bs-theme="dark"] .sup-map .sup-map-svctype--self { background: rgba(20, 184, 166, .12); border-color: rgba(45, 212, 191, .32); color: #5eead4; }
-[data-bs-theme="dark"] .sup-map .sup-map-svctype--ops  { background: rgba(59, 130, 246, .14); border-color: rgba(96, 165, 250, .34); color: #93c5fd; }
+[data-bs-theme="dark"] :is(.sup-map, .sup-pick-panel) .sup-map-svctype--soft { background: rgba(34, 211, 238, .12); border-color: rgba(34, 211, 238, .32); color: #67e8f9; }
+[data-bs-theme="dark"] :is(.sup-map, .sup-pick-panel) .sup-map-svctype--self { background: rgba(34, 211, 238, .12); border-color: rgba(34, 211, 238, .32); color: #67e8f9; }
+[data-bs-theme="dark"] :is(.sup-map, .sup-pick-panel) .sup-map-svctype--ops  { background: rgba(59, 130, 246, .14); border-color: rgba(96, 165, 250, .34); color: #93c5fd; }
 [data-bs-theme="dark"] .sup-map .sup-map-amt { color: #e2e8f0; }
 [data-bs-theme="dark"] .sup-map .sup-map-tot { color: #67e8f9; }
-[data-bs-theme="dark"] .sup-map .sup-map-gst { background: rgba(245, 158, 11, .16); color: #fcd34d; }
+[data-bs-theme="dark"] .sup-map .sup-map-gst { border-color: rgba(34, 211, 238, .3); background: rgba(34, 211, 238, .12); color: #67e8f9; }
 [data-bs-theme="dark"] .sup-map .sup-map-gv { color: #94a8bb; }
-
-[data-bs-theme="dark"] .sup-map .sup-map-sub { color: #8fb1bf; }
 /* Product darkens the note pill but not its code chip ("S-030"), which stayed white. */
 [data-bs-theme="dark"] .sup-map .apm-sup-foot-note b { border-color: rgba(34, 211, 238, .3); background: rgba(34, 211, 238, .1); color: #67e8f9; }
 [data-bs-theme="dark"] .sup-map-search { background: #0f1b24; border-color: rgba(34, 211, 238, .22); color: #64748b; }
 [data-bs-theme="dark"] .sup-map-search input { color: #e2e8f0; }
 [data-bs-theme="dark"] .sup-map-search input::placeholder { color: #64748b; }
 [data-bs-theme="dark"] .sup-map-search__x { background: rgba(34, 211, 238, .12); color: #67e8f9; }
+
+/* Mapped service row: the supplier type under the name, plain (Figma sfMapSvcCard). */
+:is(.sup-map, .sup-pick-panel) .sup-map-svc-sub { color: #64748b; font: 600 11.5px/1.2 var(--font-sans); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+[data-bs-theme="dark"] :is(.sup-map, .sup-pick-panel) .sup-map-svc-sub { color: #94a3b8; }
+
+
+/* Edit Mapped Service: the mapped service shown read-only in the Service Name box (Figma sfMapSvcForm). */
+.sup-pick.sup-pick--svc { min-height: 54px; gap: 12px; padding: 6px 12px; cursor: default; }
+.sup-pick--svc .sup-pick-opt__th { width: 36px; height: 36px; }
+.sup-pick--svc .sup-pick-opt__th svg { width: 18px; height: 18px; }
+.sup-pick--svc .sup-map-svctype { flex-shrink: 0; }
+
+/* Map cards are paged (5 rows, Figma upx), so the table shows its page in full - no inner scroll. */
+.sup-map .apm-sup-tablewrap,
+.apm-sup--map.sup-map .apm-sup-tablewrap { max-height: none; }
+
+/* Service picker rows (Map Service, Figma sfsv-th): a 46px filled teal icon tile. The panel opens in a
+   portal, outside .sup-map, so the badge and type-line rules above also name .sup-pick-panel. */
+.sup-pick-opt--svc .sup-pick-opt__th {
+  width: 46px;
+  height: 46px;
+  border: 0;
+  border-radius: 13px;
+  background: linear-gradient(135deg, #22d3ee 0%, #0891b2 60%, #0e7490 100%);
+  color: #fff;
+  box-shadow: 0 8px 18px -8px rgba(8, 145, 178, .75), inset 0 1px 0 rgba(255, 255, 255, .35);
+}
+.sup-pick-opt--svc .sup-pick-opt__th svg { width: 21px; height: 21px; }
+/* Service picker panel (Figma #sfSvPanel, its own CSS): rounded rows 3px apart, each with a divider. Hover
+   lifts the row 1px with a light teal gradient, a cyan edge, a soft shadow and the teal bar at its left;
+   the picked row keeps the tint, edge and bar. */
+.sup-pick-panel--svc .sup-pick-panel__list { padding: 4px 8px 8px; }
+.sup-pick-opt.sup-pick-opt--svc {
+  position: relative;
+  gap: 14px;
+  margin: 3px 0;
+  padding: 11px 12px;
+  border: 1px solid transparent;
+  border-bottom-color: #eef5f8;
+  border-radius: 14px;
+  transition: background .15s, border-color .15s, box-shadow .15s, transform .15s;
+}
+.sup-pick-opt.sup-pick-opt--svc::before {
+  content: '';
+  position: absolute;
+  top: 12px;
+  bottom: 12px;
+  left: 0;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: linear-gradient(180deg, #22d3ee, #0891b2);
+  opacity: 0;
+  transition: opacity .15s;
+}
+.sup-pick-opt.sup-pick-opt--svc:hover { border-color: #bfe9f1; background: linear-gradient(135deg, #f5fdff, #ecfeff); box-shadow: 0 10px 22px -16px rgba(8, 145, 178, .6); transform: translateY(-1px); }
+.sup-pick-opt.sup-pick-opt--svc.is-on { border-color: #a5f3fc; background: #ecfeff; }
+.sup-pick-opt.sup-pick-opt--svc:is(:hover, .is-on)::before { opacity: 1; }
+.sup-pick-opt--svc .sup-pick-opt__tx { gap: 4px; }
+.sup-pick-opt--svc .sup-pick-opt__tx b { color: #0b2a36; font-size: 13.5px; }
+.sup-pick-opt--svc .sup-pick-opt__meta { gap: 8px; margin-top: 1px; color: #7b8fa3; font-size: 10.5px; }
+.sup-pick-opt--svc .sup-pick-opt__meta em { color: #0f172a; }
+.sup-pick-opt--svc .sup-pick-opt__code { height: 19px; padding: 0 7px; border-radius: 6px; background: linear-gradient(135deg, #ecfeff, #cffafe); }
+[data-bs-theme="dark"] .sup-pick-opt.sup-pick-opt--svc { border-bottom-color: rgba(255, 255, 255, .06); }
+[data-bs-theme="dark"] .sup-pick-opt.sup-pick-opt--svc:hover { border-color: rgba(34, 211, 238, .3); background: rgba(34, 211, 238, .08); }
+[data-bs-theme="dark"] .sup-pick-opt.sup-pick-opt--svc.is-on { border-color: rgba(34, 211, 238, .3); }
+[data-bs-theme="dark"] .sup-pick-opt--svc .sup-pick-opt__tx b { color: #e2e8f0; }
+[data-bs-theme="dark"] .sup-pick-opt--svc .sup-pick-opt__meta em { color: #cbd5e1; }
+[data-bs-theme="dark"] .sup-pick-opt--svc .sup-pick-opt__code { background: rgba(34, 211, 238, .1); }
+.sup-pick-opt--svc .sup-map-svctype { flex-shrink: 0; }
+
+/* Segment / type picker (Supplier form): hover on Clear / Done and the light cyan focus on the search
+   box - the same as the Customer segment picker and every other field. */
+.sup-seg-ft button { transition: background .15s, border-color .15s, box-shadow .15s, transform .15s; }
+.sup-seg-ft__clr:hover:not(:disabled) { border-color: #a5e8f2; background: #ecfeff; }
+.sup-seg-ft__done:hover:not(:disabled) { transform: translateY(-1px); background: linear-gradient(135deg, #0b5f75, #0e7490 60%, #0891b2); box-shadow: 0 10px 18px -8px rgba(8, 145, 178, .85); }
+.sup-pick-panel__search { transition: border-color .15s, box-shadow .15s, background .15s; }
+.sup-pick-panel__search:focus-within { border-color: var(--mk-field-focus); background: #fff; box-shadow: var(--mk-field-open-ring); }
+[data-bs-theme="dark"] .sup-seg-ft__clr:hover:not(:disabled) { border-color: rgba(34, 211, 238, .5); background: rgba(34, 211, 238, .12); }
+[data-bs-theme="dark"] .sup-pick-panel__search:focus-within { border-color: #22d3ee; background: rgba(255, 255, 255, .06); }
