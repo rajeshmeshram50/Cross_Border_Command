@@ -836,7 +836,10 @@
    Themed only through its --tcwl-* variables; the shared rules stay untouched.
    The Supplier list (.sup-list) uses the same pager, so it shares this block. */
 .prd-root,
-.sup-list {
+/* .sup-map: the Supplier Map pop-ups and View cards open outside .sup-list (a portal), and their list
+   pager (WorklistPager) needs the same teal values - otherwise it falls back to the default purple. */
+.sup-list,
+.sup-map {
   --tcwl-text: #0e7490;
   --tcwl-accent: #0891b2;
   --tcwl-border: #a5e8f2;
@@ -1404,7 +1407,7 @@ button.prd-lcnt:hover:not(:disabled) { transform: translateY(-1px); }
 /* The blur only exists while the drawer is open: a closed overlay is always in the page, and an
    invisible full-screen backdrop-filter still made the browser re-blur the whole page on every
    scroll frame - the list lagged even with the drawer shut. */
-.prd-filter-overlay.open { opacity: 1; visibility: visible; pointer-events: auto; backdrop-filter: blur(2px); transition: opacity .28s ease; }
+.prd-filter-overlay.open { opacity: 1; visibility: visible; pointer-events: auto; transition: opacity .28s ease; }
 
 .prd-filter-drawer {
   position: fixed;
@@ -1829,6 +1832,8 @@ button.prd-lcnt:hover:not(:disabled) { transform: translateY(-1px); }
 .prd-fx-opt__t.is-mono { font-family: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; }
 /* Segment menu rows (Figma segOptCss): box | code | name | regulatory badge | count. */
 .prd-fx-opt.prd-fx-sg { height: auto; min-height: 38px; display: grid; grid-template-columns: 18px 64px minmax(0, 1fr) auto 28px; column-gap: 10px; padding: 8px 12px; }
+/* No count on the row (the Supplier filters): no empty count column, so the badge ends at the row's edge. */
+.prd-fx-opt.prd-fx-sg:not(:has(.prd-fx-opt__n)) { grid-template-columns: 18px 64px minmax(0, 1fr) auto; }
 .prd-fx-sg .prd-fx-opt__t { font-weight: 700; color: #0c2c3a; }
 .prd-fx-sg .prd-fx-opt__n { justify-self: end; }
 .prd-fx-sg.is-on { background: linear-gradient(100deg, #ecfeff, #fff); }
@@ -2163,3 +2168,18 @@ body:has(.prd-root) .main-content { scrollbar-gutter: stable; }
   -webkit-box-shadow: 0 0 0 1000px #0f1b24 inset;
   box-shadow: 0 0 0 1000px #0f1b24 inset;
 }
+
+/* Smooth, steady scrolling in the filter drawer (Product + Supplier): no live blur behind it (a
+   full-screen backdrop-filter is redrawn on every scroll frame), the drawer and its body on their own
+   layers, and no scroll anchoring - when a field above finishes loading or the applied row re-measures,
+   Chrome would shift the scroll to compensate and the cards jump. */
+.prd-filter-overlay { background: rgba(11, 38, 44, .5); }
+.prd-filter-drawer { contain: layout paint; will-change: transform; }
+.prd-filter-body { overflow-anchor: none; contain: paint; will-change: scroll-position; }
+
+/* Dropdown footer buttons (Select All / Clear / Done): a hover on each (Supplier + Product filters). */
+.prd-fx-fb { transition: background .15s, border-color .15s, box-shadow .15s, transform .15s; }
+.prd-fx-fb.is-soft:hover:not(:disabled) { border-color: #67e8f9; background: #cffafe; }
+.prd-fx-fb.is-ghost:hover:not(:disabled) { border-color: #a5e8f2; background: #f0fbfd; color: #0e7490; }
+.prd-fx-fb.is-pri:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 10px 18px -9px rgba(8, 145, 178, .7); }
+[data-bs-theme="dark"] .prd-fx-fb:is(.is-soft, .is-ghost):hover:not(:disabled) { border-color: rgba(34, 211, 238, .5); background: rgba(34, 211, 238, .12); color: #67e8f9; }

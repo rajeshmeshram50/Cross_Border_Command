@@ -1,3 +1,4 @@
+@import '../../../../components/master-kit/tokens.css';
 .apm-backdrop {
   position: fixed;
   inset: 0;
@@ -1109,10 +1110,6 @@
   border-color: #ef4444 !important;
 }
 
-.apm-field.has-error .apm-field-label {
-  color: #ef4444 !important;
-}
-
 .apm-field.has-error .apm-dropzone {
   border-color: #ef4444 !important;
   background: rgba(239, 68, 68, .05) !important;
@@ -1160,13 +1157,14 @@
 }
 
 .apm-master-select .master-select-wrap .master-select-toggle:hover {
-  border-color: #a5e8f2 !important;
+  border-color: var(--mk-field-hover) !important;   /* Figma .cpo-in:hover */
 }
 
+/* Open: light cyan like the search box and the focused inputs. */
 .apm-master-select .master-select-wrap.show .master-select-toggle {
   background: #fff !important;
-  border-color: #0891b2 !important;
-  box-shadow: 0 0 0 3px rgba(8, 145, 178, .12) !important;
+  border-color: var(--mk-field-focus) !important;
+  box-shadow: var(--mk-field-open-ring) !important;
 }
 
 .apm-master-select .master-select-placeholder {
@@ -1227,10 +1225,11 @@
   box-shadow: 0 0 0 3px rgba(124, 58, 237, .12);
 }
 
-.apm-modal .apm-input:focus {
-  border-color: #22d3ee;
+.apm-modal .apm-input:focus,
+.apm-mv-popup .apm-input:focus {
+  border-color: var(--mk-field-focus);
   background: #fff;
-  box-shadow: 0 0 0 4px rgba(34, 211, 238, .16); /* Figma: bright cyan line + soft cyan halo */
+  box-shadow: var(--mk-field-focus-ring); /* Figma .cpo-in:focus (kit token) */
 }
 
 .apm-input:disabled {
@@ -2792,36 +2791,35 @@ body.apm-map-gate-open .supch-ov {
 }
 
 .apm-sup-head {
+  /* Figma list pop-up header (cpo-hd, teal): Map Products & Services, Supplier Types / Segments. */
   position: relative;
   overflow: hidden;
   flex-shrink: 0;
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 16px 22px;
+  padding: 14px 18px;
   color: #fff;
-  background: linear-gradient(120deg, #0b4f63 0%, #0e7490 38%, #0891b2 70%, #22d3ee 100%);
+  background: linear-gradient(110deg, #0e7490, #0891b2 50%, #06b6d4 80%, #22d3ee);
 }
 
+/* dark shade at the bottom-left */
 .apm-sup-head::before {
   content: '';
   position: absolute;
   inset: 0;
-  opacity: .55;
   pointer-events: none;
-  background:
-    radial-gradient(420px 160px at 88% -20%, rgba(255, 255, 255, .45), transparent 60%),
-    radial-gradient(260px 120px at 12% 140%, rgba(103, 232, 249, .45), transparent 60%);
+  background: radial-gradient(at 0% 120%, rgba(8, 47, 73, .35), transparent 55%);
 }
 
+/* soft white glow at the right */
 .apm-sup-head::after {
   content: '';
   position: absolute;
-  right: -40px;
-  top: -60px;
-  width: 220px;
-  height: 220px;
-  border: 26px solid rgba(255, 255, 255, .08);
+  right: -5%;
+  top: -60%;
+  width: 260px;
+  height: 260px;
   border-radius: 50%;
   background: radial-gradient(circle, rgba(255, 255, 255, .28), transparent 65%);
   pointer-events: none;
@@ -2835,14 +2833,14 @@ body.apm-map-gate-open .supch-ov {
 }
 
 .apm-sup-head-ico {
-  width: 50px;
-  height: 50px;
-  border-radius: 16px;
+  width: 42px;
+  height: 42px;
+  border-radius: 13px;
   flex-shrink: 0;
   color: #0891b2;
-  background: linear-gradient(145deg, #fff, #e0f7fb);
+  background: rgba(255, 255, 255, .96);
   border: 0;
-  box-shadow: 0 10px 24px -8px rgba(0, 0, 0, .35), inset 0 -2px 0 rgba(8, 145, 178, .15);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .7), 0 4px 12px rgba(8, 47, 73, .25);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -2860,17 +2858,17 @@ body.apm-map-gate-open .supch-ov {
 }
 
 .apm-sup-title {
-  font-size: 19px;
+  font-size: 16.5px;
   font-weight: 800;
   line-height: 1.5;
-  letter-spacing: -.3px;
+  letter-spacing: -.4px;
 }
 
 .apm-sup-head .apm-sup-sub {
   font-size: 12px;
   font-weight: 500;
   line-height: 1.35;
-  color: rgba(255, 255, 255, .85);
+  color: rgba(255, 255, 255, .9);
   margin-top: 3px;
   white-space: normal;
 }
@@ -2879,9 +2877,8 @@ body.apm-map-gate-open .supch-ov {
   width: 40px;
   height: 40px;
   border-radius: 10px;
-  border: 1px solid rgba(255, 255, 255, .25);
-  background: rgba(255, 255, 255, .16);
-  backdrop-filter: blur(4px);
+  border: 0;
+  background: rgba(255, 255, 255, .2);
   color: #fff;
   display: inline-flex;
   align-items: center;
@@ -2891,12 +2888,12 @@ body.apm-map-gate-open .supch-ov {
 }
 
 .apm-sup-close svg {
-  width: 14px;
-  height: 14px;
+  width: 15px;
+  height: 15px;
 }
 
 .apm-sup-close:hover:not(:disabled) {
-  background: rgba(255, 255, 255, .26);
+  background: rgba(255, 255, 255, .3);
   transform: rotate(90deg);
 }
 
@@ -4589,3 +4586,7 @@ body:has(.apm-modal) .master-modal.mp-tealf .modal-dialog:not(.modal-lg):not(.mo
 
 /* Same fix for the form's gradient pieces with a transparent border (no dark edge line). */
 :is(.apm-sup-unmap, .apm-sup-del, .apm-temp-chip) { background-origin: border-box; }
+
+/* Hover on the popup form fields (Product form, Map Supplier): Figma .cpo-in:hover, the same as the
+   Supplier and kit forms; focus keeps the #22d3ee line + halo. */
+:is(.apm-modal, .apm-mv-popup) .apm-input:hover:not(:disabled):not([readonly]):not(:focus) { border-color: var(--mk-field-hover); background: #fff; }

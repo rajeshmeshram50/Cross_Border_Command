@@ -472,8 +472,9 @@
 .ibp-tab::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2.5px; border-radius: 3px 3px 0 0; background: transparent; }
 .ibp-tab.is-on { color: #0c4a6e; }
 .ibp-tab.is-on::after { background: linear-gradient(90deg, #22d3ee, #0891b2); }
-.ibp-tab__ico { width: 22px; height: 22px; display: flex; align-items: center; justify-content: center; border: 1px solid #e2e8f0; border-radius: 7px; background: #f1f5f9; color: #94a3b8; }
-.ibp-tab.is-on .ibp-tab__ico { border-color: transparent; color: #fff; background: linear-gradient(135deg, #22d3ee, #0891b2 60%, #0e7490); box-shadow: 0 3px 8px -2px rgba(8, 145, 178, .5); }
+/* No border on icon tiles (a transparent border showed as a light edge round the active gradient). */
+.ibp-tab__ico { width: 22px; height: 22px; display: flex; align-items: center; justify-content: center; border: 0; border-radius: 7px; background: #f1f5f9; color: #94a3b8; }
+.ibp-tab.is-on .ibp-tab__ico { color: #fff; background: linear-gradient(135deg, #22d3ee, #0891b2 60%, #0e7490); box-shadow: 0 3px 8px -2px rgba(8, 145, 178, .5); }
 .ibp-tab__n { display: inline-flex; align-items: center; justify-content: center; height: 22px; padding: 0 9px; border: 1px solid #e2e8f0; border-radius: 999px; background: #f1f5f9; color: #94a3b8; font-size: 10.5px; line-height: 1; }
 .ibp-tab.is-on .ibp-tab__n { border-color: #a5e9f3; background: #ecfeff; color: #0e7490; }
 .ibp-hint { display: inline-flex; align-items: center; gap: 6px; min-width: 0; font-size: 11px; font-weight: 500; line-height: 16.5px; color: #5b7489; }
@@ -579,7 +580,7 @@
 /* ── dark mode: the Add Product popup's teal-dark look ── */
 [data-bs-theme="dark"] .ibp-ov::before { background: radial-gradient(1200px 600px at 50% 0%, rgba(8, 145, 178, .22), rgba(0, 6, 16, .75)); }
 [data-bs-theme="dark"] .ibp-modal { border-color: rgba(34, 211, 238, .22); background: #0b171d; color: #e0f7fb; box-shadow: 0 30px 80px rgba(0, 0, 0, .75); }
-[data-bs-theme="dark"] .ibp-hd__ico { color: #fff; background: rgba(255, 255, 255, .18); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .35), 0 8px 20px -10px rgba(0, 0, 0, .45); }
+[data-bs-theme="dark"] .ibp-hd__ico { color: #fff; background: rgba(255, 255, 255, .18); box-shadow: 0 8px 20px -10px rgba(0, 0, 0, .45); }
 [data-bs-theme="dark"] .ibp-bd { background: linear-gradient(#0d1d25 0%, #0b171d 18%); }
 [data-bs-theme="dark"] .ibp-card { border-color: rgba(34, 211, 238, .18); background: #0c1a22; box-shadow: none; }
 [data-bs-theme="dark"] .ibp-sec { border-bottom-color: rgba(34, 211, 238, .14); }
@@ -652,7 +653,7 @@
 [data-bs-theme="dark"] .ibp-tabsrow { border-bottom-color: rgba(34, 211, 238, .14); }
 [data-bs-theme="dark"] .ibp-tab { color: #6b8f9c; }
 [data-bs-theme="dark"] .ibp-tab.is-on { color: #e0f7fb; }
-[data-bs-theme="dark"] .ibp-tab__ico { border-color: rgba(255, 255, 255, .12); background: rgba(255, 255, 255, .05); color: #6b8f9c; }
+[data-bs-theme="dark"] .ibp-tab__ico { background: rgba(255, 255, 255, .06); color: #6b8f9c; }
 [data-bs-theme="dark"] .ibp-tab__n { border-color: rgba(255, 255, 255, .12); background: rgba(255, 255, 255, .05); color: #6b8f9c; }
 [data-bs-theme="dark"] .ibp-tab.is-on .ibp-tab__n { border-color: rgba(34, 211, 238, .35); background: rgba(8, 145, 178, .16); color: #67e8f9; }
 [data-bs-theme="dark"] .ibp-hint svg { color: #22d3ee; }
@@ -684,4 +685,4 @@
 .ibp-errdl[aria-busy="true"] { cursor: progress; opacity: 1; }
 
 /* Gradient buttons / icons with a transparent border: gradient under the border too (no dark edge line). */
-:is(.ibp-btn, .ibp-tab__ico) { background-origin: border-box; }
+.ibp-btn { background-origin: border-box; }
