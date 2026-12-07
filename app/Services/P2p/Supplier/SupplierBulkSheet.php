@@ -382,6 +382,7 @@ final class SupplierBulkSheet
                 if (!filter_var($email, FILTER_VALIDATE_EMAIL)) $E[] = 'Email is not valid.';
                 elseif (isset($seen['email'][$email])) $E[] = "Email duplicates row {$seen['email'][$email]}.";
                 elseif ($conflict = EmailGuard::conflict('vendor', $email, $clientId)) $E[] = EmailGuard::message($conflict);
+                elseif ($msg = \App\Support\SupplierContactEmail::conflict(null, $clientId, $email)) $E[] = $msg;
             }
             foreach (['web' => 'Company Website', 'map' => 'Google Location Link'] as $k => $label) {
                 if ($v[$k] !== '' && !preg_match('#^https?://\S+$#i', $v[$k])) $E[] = "{$label} must start with http:// or https://";

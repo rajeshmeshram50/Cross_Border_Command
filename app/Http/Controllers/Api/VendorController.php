@@ -27,6 +27,7 @@ use App\Services\P2p\ServiceSupplierMapping;
 use App\Support\MasterBundleCache;
 use App\Support\MasterVisibility;
 use App\Support\SupplierCompliance;
+use App\Support\SupplierContactEmail;
 use App\Support\SupplierPricing;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -830,7 +831,13 @@ class VendorController extends Controller
         $oldPrimaryAttachment = optional($vendor->addresses()->where('is_primary', true)->first())->attachment_path;
 
         try {
+            $this->assertContactEmailFree($vendor, $data['primary_address']['email'] ?? null, 'primary_address.email', null, true);
+
             DB::transaction(function () use ($request, $vendor, $data, $oldPrimaryAttachment) {
+                // Lock the supplier so parallel saves cannot both pass the email check.
+                Vendor::whereKey($vendor->id)->lockForUpdate()->first();
+                $this->assertContactEmailFree($vendor, $data['primary_address']['email'] ?? null, 'primary_address.email', null, true);
+
                 $vendor->addresses()->where('is_primary', true)->delete();
 
                 $primaryAttachment = $this->absorbFile(
@@ -901,18 +908,32 @@ class VendorController extends Controller
         }
 
         $data = $this->validateContact($request);
+        $this->assertContactEmailFree($vendor, $data['email'] ?? null, 'email');
         $path = $this->absorbFile($request, 'attachment', $vendor->id, 'contact', $data['attachment_path'] ?? null);
 
-        $row = VendorAddress::create([
-            'vendor_id'        => $vendor->id,
-            'is_primary'       => false,
-            'contact_name'     => $data['contact_name'],
-            'designation'      => $data['designation'] ?? null,
-            'contact_no'       => $data['contact_no'] ?? null,
-            'email'            => $data['email'] ?? null,
-            'whatsapp_enabled' => $data['whatsapp_enabled'] ?? false,
-            'attachment_path'  => $path,
-        ]);
+        try {
+            $row = DB::transaction(function () use ($vendor, $data, $path) {
+                // Lock the supplier so a double-click / parallel request cannot add the same email twice.
+                Vendor::whereKey($vendor->id)->lockForUpdate()->first();
+                $this->assertContactEmailFree($vendor, $data['email'] ?? null, 'email');
+
+                return VendorAddress::create([
+                    'vendor_id'        => $vendor->id,
+                    'is_primary'       => false,
+                    'contact_name'     => $data['contact_name'],
+                    'designation'      => $data['designation'] ?? null,
+                    'contact_no'       => $data['contact_no'] ?? null,
+                    'email'            => $data['email'] ?? null,
+                    'whatsapp_enabled' => $data['whatsapp_enabled'] ?? false,
+                    'attachment_path'  => $path,
+                ]);
+            });
+        } catch (ValidationException $e) {
+            if ($path && $path !== ($data['attachment_path'] ?? null)) {
+                try { Storage::disk('public')->delete($path); } catch (\Throwable $ignored) {}
+            }
+            throw $e;
+        }
 
         return response()->json(['data' => $this->shapeContact($row)], 201);
     }
@@ -930,19 +951,32 @@ class VendorController extends Controller
             ->findOrFail($contactId);
 
         $data = $this->validateContact($request);
+        $this->assertContactEmailFree($vendor, $data['email'] ?? null, 'email', $row->id);
         $old = $row->attachment_path;
         $removeAttachment = filter_var($request->input('remove_attachment', false), FILTER_VALIDATE_BOOLEAN);
         $fallback = $removeAttachment ? null : ($data['attachment_path'] ?? $old);
         $path = $this->absorbFile($request, 'attachment', $vendor->id, 'contact', $fallback);
 
-        $row->update([
-            'contact_name'     => $data['contact_name'],
-            'designation'      => $data['designation'] ?? null,
-            'contact_no'       => $data['contact_no'] ?? null,
-            'email'            => $data['email'] ?? null,
-            'whatsapp_enabled' => $data['whatsapp_enabled'] ?? false,
-            'attachment_path'  => $path,
-        ]);
+        try {
+            DB::transaction(function () use ($vendor, $row, $data, $path) {
+                Vendor::whereKey($vendor->id)->lockForUpdate()->first();
+                $this->assertContactEmailFree($vendor, $data['email'] ?? null, 'email', $row->id);
+
+                $row->update([
+                    'contact_name'     => $data['contact_name'],
+                    'designation'      => $data['designation'] ?? null,
+                    'contact_no'       => $data['contact_no'] ?? null,
+                    'email'            => $data['email'] ?? null,
+                    'whatsapp_enabled' => $data['whatsapp_enabled'] ?? false,
+                    'attachment_path'  => $path,
+                ]);
+            });
+        } catch (ValidationException $e) {
+            if ($path && $path !== $fallback) {
+                try { Storage::disk('public')->delete($path); } catch (\Throwable $ignored) {}
+            }
+            throw $e;
+        }
 
         if ($old && $old !== $path) {
             try {
@@ -995,6 +1029,15 @@ class VendorController extends Controller
         }
 
         return $data;
+    }
+
+    /** Supplier / contact-person email must be unique (same supplier and across suppliers). */
+    private function assertContactEmailFree(Vendor $vendor, ?string $email, string $field, ?int $exceptAddressId = null, bool $replacingPrimary = false): void
+    {
+        $msg = SupplierContactEmail::conflict($vendor, $vendor->client_id, $email, $exceptAddressId, $replacingPrimary);
+        if ($msg) {
+            throw ValidationException::withMessages([$field => [$msg]]);
+        }
     }
 
     private function shapeContact(VendorAddress $a): array

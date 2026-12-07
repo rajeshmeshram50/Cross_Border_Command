@@ -2453,7 +2453,19 @@ export default function AddVendorModal(props: {
     };
   };
 
+  // Ignore repeat clicks while a contact save is in flight (double-click used to create duplicate contacts).
+  const contactSavingRef = useRef(false);
   const saveContactDraft = async () => {
+    if (contactSavingRef.current) return;
+    contactSavingRef.current = true;
+    try {
+      await saveContactDraftOnce();
+    } finally {
+      contactSavingRef.current = false;
+    }
+  };
+
+  const saveContactDraftOnce = async () => {
     const missing: string[] = [];
     if (!contactDraft.name.trim())        missing.push('Contact Person Name');
     if (!contactDraft.designation.trim()) missing.push('Designation');
