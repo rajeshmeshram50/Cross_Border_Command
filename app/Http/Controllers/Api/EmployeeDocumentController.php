@@ -28,11 +28,14 @@ class EmployeeDocumentController extends Controller
 
         $this->authorizeEmployeeAccess($request, $employee);
 
-        $rows = EmployeeDocument::where('employee_id', $employee->id)
+        $docs = EmployeeDocument::where('employee_id', $employee->id)
             ->with('uploader:id,name', 'verifier:id,name')
             ->orderBy('document_key')
-            ->get()
-            ->map(fn ($d) => $this->formatRow($d));
+            ->get();
+
+        // Resolved once for the whole list, not per row.
+        $prevNames = $this->prevCompanyNames($docs);
+        $rows = $docs->map(fn ($d) => $this->formatRow($d, $prevNames));
 
         return response()->json($rows);
     }
@@ -177,12 +180,60 @@ class EmployeeDocumentController extends Controller
         }
     }
 
-    private function formatRow(EmployeeDocument $d): array
+    /**
+     * company_name for every previous employment referenced by these documents.
+     *
+     * Stage 2 of onboarding keys a previous employer's papers as
+     * `prev_{previousEmploymentId}_{docType}`, so the raw key reads "Prev 53
+     * Exp Letter" — an internal id in front of the user. One query for the
+     * whole list, keyed by id.
+     *
+     * @param  \Illuminate\Support\Collection<int, EmployeeDocument>  $docs
+     * @return array<int, string>
+     */
+    private function prevCompanyNames($docs): array
+    {
+        $ids = $docs
+            ->map(function ($d) {
+                return preg_match('/^prev_(\d+)_/', (string) $d->document_key, $m) ? (int) $m[1] : null;
+            })
+            ->filter()
+            ->unique()
+            ->values()
+            ->all();
+        if (!$ids) return [];
+
+        return \App\Models\PreviousEmployment::whereIn('id', $ids)
+            ->pluck('company_name', 'id')
+            ->filter(fn ($name) => trim((string) $name) !== '')
+            ->all();
+    }
+
+    /** "Prev 53 Exp Letter" → "Acme Pvt Ltd — Exp Letter". Null when the key is not a prev_ one. */
+    private function prevDocLabel(string $key, array $prevNames): ?string
+    {
+        if (!preg_match('/^prev_(\d+)_(.+)$/', $key, $m)) return null;
+        $id = (int) $m[1];
+        // store / verify / reject answer with ONE row and no prefetched map, so
+        // that one id is looked up here. The list path always passes the map.
+        $company = $prevNames[$id]
+            ?? ($prevNames === [] ? \App\Models\PreviousEmployment::whereKey($id)->value('company_name') : null);
+        if ($company === null || trim((string) $company) === '') return null;
+
+        $doc = ucwords(str_replace('_', ' ', $m[2]));
+
+        return trim($company) . ' — ' . $doc;
+    }
+
+    private function formatRow(EmployeeDocument $d, array $prevNames = []): array
     {
         return [
             'id'              => $d->id,
             'employee_id'     => $d->employee_id,
             'document_key'    => $d->document_key,
+            /* What to show instead of the key. Null for everything except a
+               previous employer's papers, where the key carries a row id. */
+            'label'           => $this->prevDocLabel((string) $d->document_key, $prevNames),
             'status'          => $d->status,
             'original_name'   => $d->original_name,
             'mime_type'       => $d->mime_type,
