@@ -209,7 +209,18 @@ class EmployeeDocumentController extends Controller
             ->all();
     }
 
-    /** "Prev 53 Exp Letter" → "Acme Pvt Ltd — Exp Letter". Null when the key is not a prev_ one. */
+    /** The Stage-2 slot names, so a key reads as the form's own wording. (#271) */
+    private const PREV_DOC_NAMES = [
+        'exp_letter'   => 'Experience Letter',
+        'rel_letter'   => 'Relieving Letter',
+        'salary_slips' => 'Last 3 Months Salary Slips',
+        'offer_letter' => 'Previous Offer Letter',
+    ];
+
+    /**
+     * "prev_53_salary_slips" → "Acme Pvt Ltd — Last 3 Months Salary Slips".
+     * Null only when the key is not a prev_ one.
+     */
     private function prevDocLabel(string $key, array $prevNames): ?string
     {
         if (!preg_match('/^prev_(\d+)_(.+)$/', $key, $m)) return null;
@@ -218,11 +229,23 @@ class EmployeeDocumentController extends Controller
         // that one id is looked up here. The list path always passes the map.
         $company = $prevNames[$id]
             ?? ($prevNames === [] ? \App\Models\PreviousEmployment::whereKey($id)->value('company_name') : null);
-        if ($company === null || trim((string) $company) === '') return null;
 
-        $doc = ucwords(str_replace('_', ' ', $m[2]));
+        /* A second, third … slips upload is keyed salary_slips_2, so strip the
+           tail before the lookup and show it as "(2)". */
+        $slot = $m[2];
+        $copy = null;
+        if (preg_match('/^(.*?)_(\d+)$/', $slot, $n) && isset(self::PREV_DOC_NAMES[$n[1]])) {
+            $slot = $n[1];
+            $copy = (int) $n[2];
+        }
+        $doc = self::PREV_DOC_NAMES[$slot] ?? ucwords(str_replace('_', ' ', $slot));
+        if ($copy) $doc .= " ({$copy})";
 
-        return trim($company) . ' — ' . $doc;
+        /* No company name on the employment row — the id is still no use to a
+           reader, so name the section instead of falling back to the raw key. */
+        $owner = trim((string) $company) !== '' ? trim((string) $company) : 'Previous Employment';
+
+        return $owner . ' — ' . $doc;
     }
 
     private function formatRow(EmployeeDocument $d, array $prevNames = []): array
