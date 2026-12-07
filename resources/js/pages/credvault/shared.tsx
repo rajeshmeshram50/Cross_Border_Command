@@ -109,7 +109,9 @@ export function useCvMeta(): {
   error: string | null;
   reload: () => Promise<void>;
 } {
-  const [meta, setMeta] = useState<Meta | null>(null);
+  // Starts from the cached /meta when it is already here, so the form opens on
+  // its content instead of flashing a loader for a frame.
+  const [meta, setMeta] = useState<Meta | null>(() => cvApi.peekMeta());
   const [error, setError] = useState<string | null>(null);
   const on = useRef(true);
   const reload = useCallback(() => cvApi.meta()
