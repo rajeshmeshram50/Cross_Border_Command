@@ -3894,6 +3894,60 @@ html:not([data-bs-theme="dark"]) .cev-chip .seg-reg-badge { background: #fff !im
   z-index: 100010 !important;
 }
 
+/* Customer upload dialog — calendar in the header's violet instead of the
+   picker's default teal. The popup is portalled to <body>, so it carries its
+   own class (cev-reup-cal-violet); the field itself sits inside the overlay
+   and is reached through .cev-reup-violet. Hosts that recolour the dialog
+   (Consignee) pass neither class and keep the teal. */
+.cev-reup-violet .master-datepicker-toggle:hover:not([aria-disabled="true"]) {
+  border-color: rgba(124,58,237,.55);
+  box-shadow: 0 2px 6px rgba(124,58,237,.08);
+}
+.cev-reup-violet .master-datepicker-toggle.open {
+  border-color: #7c3aed;
+  box-shadow: 0 0 0 3px rgba(124,58,237,.15), 0 4px 12px rgba(124,58,237,.12);
+}
+.cev-reup-violet .master-datepicker-icon { color: #7c3aed; }
+
+.cev-reup-cal-violet .master-datepicker-nav:hover {
+  background: rgba(124,58,237,.10); color: #7c3aed; border-color: rgba(124,58,237,.30);
+}
+.cev-reup-cal-violet .master-datepicker-title-btn.is-clickable {
+  background: rgba(124,58,237,.08); border-color: rgba(124,58,237,.18); color: #7c3aed;
+}
+.cev-reup-cal-violet .master-datepicker-title-btn.is-clickable:hover {
+  background: rgba(124,58,237,.18); border-color: rgba(124,58,237,.40); color: #6d28d9;
+}
+.cev-reup-cal-violet .master-datepicker-day:hover:not(:disabled):not(.is-selected),
+.cev-reup-cal-violet .master-datepicker-cell:hover:not(.is-selected) {
+  background: rgba(124,58,237,.10); color: #7c3aed;
+}
+.cev-reup-cal-violet .master-datepicker-day.is-today,
+.cev-reup-cal-violet .master-datepicker-cell.is-today {
+  background: rgba(124,58,237,.12); color: #7c3aed;
+}
+.cev-reup-cal-violet .master-datepicker-day.is-selected,
+.cev-reup-cal-violet .master-datepicker-cell.is-selected {
+  background: linear-gradient(135deg, #8b5cf6, #7c3aed); color: #fff;
+  box-shadow: 0 3px 8px rgba(124,58,237,.30);
+}
+.cev-reup-cal-violet .master-datepicker-footer .today-btn { color: #7c3aed; }
+
+[data-bs-theme="dark"] .master-datepicker-popup.cev-reup-cal-violet,
+[data-layout-mode="dark"] .master-datepicker-popup.cev-reup-cal-violet {
+  border-color: rgba(167,139,250,.45);
+  box-shadow: 0 0 0 1px rgba(167,139,250,.18), 0 18px 40px rgba(0,0,0,.55);
+}
+[data-bs-theme="dark"] .cev-reup-cal-violet .master-datepicker-title-btn.is-clickable {
+  background: rgba(167,139,250,.18); border-color: rgba(167,139,250,.35); color: #c4b5fd;
+}
+[data-bs-theme="dark"] .cev-reup-cal-violet .master-datepicker-title-btn.is-clickable:hover {
+  background: rgba(167,139,250,.28); border-color: rgba(167,139,250,.55); color: #ede9fe;
+}
+[data-bs-theme="dark"] .cev-reup-cal-violet .master-datepicker-day.is-today,
+[data-bs-theme="dark"] .cev-reup-cal-violet .master-datepicker-day:hover:not(:disabled):not(.is-selected),
+[data-bs-theme="dark"] .cev-reup-cal-violet .master-datepicker-footer .today-btn { color: #c4b5fd; }
+
 [data-bs-theme="dark"] .cev-reup-toggle button.on {
   background: linear-gradient(135deg, #7c3aed, #8b5cf6);
   color: #fff;

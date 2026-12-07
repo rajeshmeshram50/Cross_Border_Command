@@ -144,6 +144,13 @@ export default function CredentialFormModal({ credentialId, initialType, critica
 
   let content;
   if (failed) content = <Wait title={title} text={failed} onClose={onClose} error />;
+  // A new credential with no type chosen opens on the type picker: show that
+  // picker straight away, shimmering until the types arrive, so the popup
+  // opens in its final shape and fills in place — no form-shaped loader that
+  // is then swapped for a different box. An error still falls through to Wait.
+  else if (!meta && !credentialId && !typeKey && !(metaFailed && !retrying)) {
+    content = <TypePicker meta={null} critical={!!critical} onPick={setTypeKey} onClose={onClose} />;
+  }
   else if (!meta) {
     const err = retrying ? null : metaFailed;
     content = <Wait title={title} text={err ?? 'Loading credential types…'} onClose={onClose} error={!!err} onRetry={err ? retryMeta : undefined} head={head} />;

@@ -274,6 +274,9 @@ export interface ImportPreview {
 export type Loose = Record<string, any>;
 
 let metaCache: Promise<Meta> | null = null;
+// The same /meta once it has arrived, readable synchronously — so a popup opened
+// after the fetch renders its content on the first frame instead of a loader.
+let metaReady: Meta | null = null;
 
 /* Who these caches belong to: the signed-in token plus the active branch. The SPA
    does not reload on logout → login or on a branch switch, so module-level caches
@@ -294,6 +297,7 @@ function ensureSessionCaches(): void {
   if (cacheOwner === key) return;
   cacheOwner = key;
   metaCache = null;
+  metaReady = null;
   rowHints.clear();
   recentDetails.clear();
 }
@@ -331,9 +335,11 @@ const vaultPath = (critical: boolean) => (critical ? '/critical-vault' : '/norma
 export const cvApi = {
   meta: (fresh = false): Promise<Meta> => {
     ensureSessionCaches();
-    if (!metaCache || fresh) metaCache = get<{ data: Meta }>('/meta').then(r => r.data).catch(e => { metaCache = null; throw e; });
+    if (!metaCache || fresh) metaCache = get<{ data: Meta }>('/meta').then(r => (metaReady = r.data)).catch(e => { metaCache = null; throw e; });
     return metaCache;
   },
+  /** The cached /meta if it has already arrived for this session, else null. */
+  peekMeta: (): Meta | null => { ensureSessionCaches(); return metaReady; },
   approvers: (q?: string) => get<{ data: Loose }>('/critical-vault/approvers', { q }).then(r => r.data),
   newAuthenticator: (label?: string) => send<{ data: { secret: string; secret_display: string; otpauth_uri: string; works_with: string } }>('post', '/critical-vault/two-step/google/new', { label }).then(r => r.data),
   verifyAuthenticator: (secret: string, code: string) => send<{ message: string; data: { method: 'google'; verified: boolean } }>('post', '/critical-vault/two-step/google/verify', { secret, code }),

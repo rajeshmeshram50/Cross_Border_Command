@@ -1902,6 +1902,33 @@
 
 .cvx #crd-host .crd-pickbody {
   background: linear-gradient(180deg, #f4fbfd, #eef7fa) !important;
+  /* Cards were left painted at stale positions mid-scroll (a row drawn up
+     beside the section header). The list scrolls under a backdrop-filter
+     overlay while its tiles run transform transitions inside rounded
+     overflow:hidden cards — a mix Chrome mis-composites. Giving the scroller
+     its own layer, and each section card its own paint clip, keeps every
+     repaint inside the box that moved. */
+  transform: translateZ(0);
+  will-change: scroll-position;
+}
+
+.cvx #crd-host .crd-pickbody .mapsup-seccard {
+  contain: paint;
+}
+
+/* While the list is scrolling (TypePicker toggles .is-scrolling), tiles take
+   no pointer: the cards sliding under a still cursor no longer start and stop
+   the hover lift one after another — the motion that set the glitch off. */
+.cvx #crd-host .crd-pickbody.is-scrolling .crd-tile {
+  pointer-events: none;
+}
+
+/* Type picker's loading stand-ins (TypePicker ShimNav / ShimSections): they
+   wear the real rows' and tiles' classes for the shape, but are not buttons —
+   no hover lift, no pointer, no highlight. */
+.cvx #crd-host .crd-shim {
+  pointer-events: none;
+  cursor: default;
 }
 
 .cvx #crd-host .crd-tile.crd-tile--c {

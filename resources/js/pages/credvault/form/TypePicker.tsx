@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import type { Meta, TypeDef } from '../cvApi';
 import { Svg, cap } from '../shared';
 import { typeColor } from './formHelpers';
+import { Shimmer } from '../../../components/ui/Shimmer';
 
 const gid = (g: string) => 'crdG_' + g.replace(/[^a-z]/gi, '');
 
@@ -27,13 +28,69 @@ function Tile({ t, group, onPick, critical }: { t: TypeDef; group: string; onPic
   );
 }
 
-export default function TypePicker({ meta, critical = false, onPick, onClose }: { meta: Meta; critical?: boolean; onPick: (k: string) => void; onClose: () => void }) {
+/* Stand-ins while the credential types load: the same sidebar rows and
+   section cards the picker draws, so the popup opens at once in its final
+   shape and only the content fills in. Counts follow the real catalogue
+   roughly (5 / 4 / 7 / 5 / 4) so the swap doesn't jump. */
+const SHIM_GROUPS = [5, 4, 7, 5, 4];
+
+function ShimNav() {
+  return (
+    <>
+      {[0, ...SHIM_GROUPS].map((_, i) => (
+        <div key={i} className="crd-nav__b crd-shim" aria-hidden>
+          <Shimmer width={28} height={28} radius={9} />
+          <Shimmer width={i ? 96 + (i * 23) % 40 : 70} height={11} />
+          <span style={{ marginLeft: 'auto' }}><Shimmer width={24} height={18} radius={9} /></span>
+        </div>
+      ))}
+    </>
+  );
+}
+
+function ShimSections() {
+  return (
+    <>
+      {SHIM_GROUPS.slice(0, 3).map((n, s) => (
+        <section key={s} className="mapsup-section" aria-hidden>
+          <div className="mapsup-seccard">
+            <div className="mapsup-sechead">
+              <Shimmer width={30} height={30} radius={10} />
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                <Shimmer width={130 + (s % 2) * 30} height={12} />
+                <Shimmer width={220 + (s % 3) * 40} height={9} />
+              </div>
+            </div>
+            <div className="crd-tiles">
+              {Array.from({ length: n }, (_, i) => (
+                <div key={i} className="crd-tile crd-tile--c crd-shim">
+                  <Shimmer width={38} height={38} radius={12} />
+                  <span style={{ display: 'flex', flexDirection: 'column', gap: 7, flex: 1, minWidth: 0 }}>
+                    <Shimmer width={`${55 + ((s * 5 + i) * 13) % 30}%`} height={12} />
+                    <Shimmer width="85%" height={9} />
+                    <span style={{ display: 'flex', gap: 6 }}><Shimmer width={74} height={16} radius={8} /><Shimmer width={40} height={9} /></span>
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+      ))}
+    </>
+  );
+}
+
+export default function TypePicker({ meta, critical = false, onPick, onClose }: { meta: Meta | null; critical?: boolean; onPick: (k: string) => void; onClose: () => void }) {
   const [q, setQ] = useState('');
   const [nav, setNav] = useState('all');
   const body = useRef<HTMLDivElement>(null);
   const search = useRef<HTMLInputElement>(null);
+  // No meta yet → the popup is already open in its final shape, with shimmer
+  // in the sidebar and the tiles until the types arrive.
+  const loading = !meta;
 
   const groups = useMemo(() => {
+    if (!meta) return [];
     const byKey = new Map(meta.types.map(t => [t.key, t]));
     return meta.groups.map(g => ({ ...g, items: g.types.map(k => byKey.get(k)).filter((t): t is TypeDef => !!t) }));
   }, [meta]);
@@ -53,9 +110,34 @@ export default function TypePicker({ meta, critical = false, onPick, onClose }: 
     return () => { clearTimeout(t); document.removeEventListener('keydown', k); };
   }, []);
 
+  /* A click jumps the highlight straight to its category. The smooth scroll it
+     starts fires onScroll all the way down, and the spy used to re-highlight
+     every section it passed — so the pill stepped All → 1 → 2 → 3 → 4. While a
+     click-driven scroll is running the spy stands down; it is released once
+     the scrolling has been idle for a moment (each scroll event pushes the
+     release back), so the next scroll by the user is tracked as before. */
+  const jumping = useRef(false);
+  const jumpTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const holdSpy = () => {
+    clearTimeout(jumpTimer.current);
+    jumpTimer.current = setTimeout(() => { jumping.current = false; }, 150);
+  };
+  /* .is-scrolling switches the tiles' hover off while the list moves (see
+     credvault.css). Set straight on the node, not through state, so a scroll
+     doesn't re-render the picker on every frame. */
+  const scrollTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const markScrolling = (b: HTMLDivElement) => {
+    b.classList.add('is-scrolling');
+    clearTimeout(scrollTimer.current);
+    scrollTimer.current = setTimeout(() => b.classList.remove('is-scrolling'), 120);
+  };
+  useEffect(() => () => { clearTimeout(jumpTimer.current); clearTimeout(scrollTimer.current); }, []);
+
   const go = (id: string) => {
     const b = body.current;
     if (!b) return;
+    jumping.current = true;
+    holdSpy();
     if (id === 'all') b.scrollTo({ top: 0, behavior: 'smooth' });
     else {
       const el = b.querySelector<HTMLElement>(`#${id}`);
@@ -67,6 +149,8 @@ export default function TypePicker({ meta, critical = false, onPick, onClose }: 
   const spy = () => {
     const b = body.current;
     if (!b) return;
+    markScrolling(b);
+    if (jumping.current) { holdSpy(); return; }
     if (b.scrollTop < 8) { setNav('all'); return; }
     const vis = Array.from(b.querySelectorAll<HTMLElement>('.mapsup-section:not([hidden])'));
     let cur: string | null = null;
@@ -107,6 +191,7 @@ export default function TypePicker({ meta, critical = false, onPick, onClose }: 
           <aside className="crd-nav">
             <div className="crd-nav__h">Categories</div>
             <div className="crd-nav__list">
+              {loading ? <ShimNav /> : <>
               <button type="button" data-h40="skip" className={`crd-nav__b${nav === 'all' ? ' is-on' : ''}`} onClick={() => go('all')}>
                 <span className="crd-nav__i"><Svg d='<path d="M3 3h7v7H3zM14 3h7v7h-7zM14 14h7v7h-7zM3 14h7v7H3z"/>' size={14} /></span>
                 <span className="crd-nav__t">All types</span>
@@ -120,13 +205,15 @@ export default function TypePicker({ meta, critical = false, onPick, onClose }: 
                   <span className="crd-nav__c">{g.hits.length}</span>
                 </button>
               ))}
+              </>}
             </div>
             <div className="crd-nav__tip">
               <Svg icon="lock" size={14} />
               <div><b>Zero-knowledge vault</b><span>Secrets are encrypted before they are saved and every view is audit-logged.</span></div>
             </div>
           </aside>
-          <div className="crd-pickbody" ref={body} onScroll={spy}>
+          <div className="crd-pickbody" ref={body} onScroll={spy} aria-busy={loading || undefined}>
+            {loading && <ShimSections />}
             {shown.map(g => (
               <section key={g.name} className="mapsup-section" id={gid(g.name)} hidden={!g.hits.length}>
                 <div className="mapsup-seccard">
@@ -142,7 +229,7 @@ export default function TypePicker({ meta, critical = false, onPick, onClose }: 
                 </div>
               </section>
             ))}
-            <div className="crd-none" hidden={any}>
+            <div className="crd-none" hidden={any || loading}>
               <Svg icon="search" size={22} />
               <b>No credential type matches</b>
               <span>Try a different word — e.g. “key”, “bank” or “id”.</span>
