@@ -73,19 +73,22 @@ export const FACET_PARAM: Record<FacetKey, string> = {
 
 export interface FacetOption {
   /** Right-hand pill in the dropdown (segment regulatory level). */
-  tag?: { text: string; tone: 'red' | 'green' }; value: string; label: string; count: number; code?: string }
-export type ServiceFilterOptions = Record<FacetKey, FacetOption[]> & { total: number };
+  tag?: { text: string; tone: 'red' | 'green' }; value: string; label: string;
+  /** Services with this value; undefined when the API sends no count (the dropdown then shows none). */
+  count?: number; code?: string }
+export type ServiceFilterOptions = Record<FacetKey, FacetOption[]> & { total?: number };
 
-type ApiFacet = { value: string | number; label: string; count: number };
+type ApiFacet = { value: string | number; label: string; count?: number };
 
 /* Options across every service, not narrowed to the open tab or sub-tab. */
 export async function fetchServiceFilterOptions(signal?: AbortSignal): Promise<ServiceFilterOptions> {
   const res = await api.get<{ data: Record<string, ApiFacet[] | number> }>('/p2p/services/filter-options', { signal });
   const d = res.data?.data ?? {};
-  const out = { total: Number(d.total) || 0 } as ServiceFilterOptions;
+  /* filter-options sends no counts today: only real numbers are passed on, never a made-up 0. */
+  const out = { total: d.total != null ? Number(d.total) : undefined } as ServiceFilterOptions;
   (Object.keys(FACET_PARAM) as FacetKey[]).forEach(k => {
     const list = Array.isArray(d[k]) ? (d[k] as ApiFacet[]) : [];
-    out[k] = list.map(o => ({ value: String(o.value), label: String(o.label), count: Number(o.count) || 0 }));
+    out[k] = list.map(o => ({ value: String(o.value), label: String(o.label), count: o.count != null ? Number(o.count) : undefined }));
   });
   return out;
 }

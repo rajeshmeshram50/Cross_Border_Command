@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { MasterSelect } from '../../../../components/ui/MasterSelect';
+import {
+  MasterPopupHeader, MasterPopupHeadButton, MasterPopupFooter, MasterPopupNote, MasterRequiredMark, MasterPopupButton,
+  MasterPopupCard, MasterField, MasterInput, MasterTextarea, MasterSelectField,
+} from '../../../../components/master-kit';
 import { useToast } from '../../../../contexts/ToastContext';
 import Tooltip from '../../../../components/ui/Tooltip';
 import {
@@ -54,7 +57,6 @@ const IMAGES_MAX = 10;
 const IMG_EXT = ['jpg', 'jpeg', 'png', 'webp'];
 const ATT_EXT = ['pdf', 'jpg', 'jpeg', 'png'];
 const ATT_ACCEPT = '.pdf,.png,.jpg,.jpeg';
-const ATT_MAX_COUNT = 1;
 const VIEWABLE_EXT = ['pdf', 'jpg', 'jpeg', 'png'];
 const extOf = (f: File) => (f.name.split('.').pop() ?? '').toLowerCase();
 const overMb = (f: File, mb: number) => f.size > mb * 1024 * 1024;
@@ -269,7 +271,7 @@ export default function ServiceFormModal({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
-      if (document.querySelector('.apm-mv-backdrop, .supch-ov, .avm-backdrop, .apm-gst-overlay, .clm-modal-bd, .master-modal.show, .svf-imgmodal-backdrop, .cam-layer, .sta-att')) return;
+      if (document.querySelector('.mk-pop-ov, .apm-mv-backdrop, .supch-ov, .avm-backdrop, .apm-gst-overlay, .clm-modal-bd, .master-modal.show, .svf-imgmodal-backdrop, .cam-layer, .sta-att')) return;
       onClose();
     };
     window.addEventListener('keydown', onKey);
@@ -314,7 +316,7 @@ export default function ServiceFormModal({
     if (n) {
       toast.warning(`${n} field${n === 1 ? '' : 's'} need${n === 1 ? 's' : ''} attention`, 'Fix the highlighted fields to continue.');
       requestAnimationFrame(() => {
-        bodyRef.current?.querySelector('.svf-field.has-error')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        bodyRef.current?.querySelector('.mk-f.has-error')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       });
     }
     return n === 0;
@@ -363,7 +365,7 @@ export default function ServiceFormModal({
         if (Object.keys(next).length) {
           setErrors(cur => ({ ...cur, ...next }));
           requestAnimationFrame(() => {
-            bodyRef.current?.querySelector('.svf-field.has-error')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            bodyRef.current?.querySelector('.mk-f.has-error')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
           });
         }
       }
@@ -436,38 +438,27 @@ export default function ServiceFormModal({
       <div className="svf-modal" role="dialog" aria-modal="true" aria-label={title}>
         {supBusy && !saving && <SavingLock label="Saving suppliers…" />}
         {saving && <SavingLock label={stage === 1 ? (serviceId != null ? 'Saving changes…' : 'Saving…') : (isEdit ? 'Updating service…' : 'Submitting service…')} />}
-        <div className="svf-head">
-          <div className="svf-head-left">
-            <div className="svf-head-icon">{SVC_ICONS.wrench}</div>
-            <div>
-              <div className="svf-title">
-                {title}
-                {isEdit && <span className="svf-title-code">· {code}</span>}
-              </div>
-              <div className="svf-sub">{KIND_SUB[kind]}</div>
-            </div>
-          </div>
-          <div className="svf-head-actions">
+        <MasterPopupHeader form icon={SVC_ICONS.wrench} onClose={onClose} busy={saving}
+          title={<>{title}{isEdit && <span className="svf-title-code"> · {code}</span>}</>}
+          sub={KIND_SUB[kind]}
+          actions={<>
             <Tooltip label={gstLocked
               ? `GST is locked — ${domesticCount} domestic supplier${domesticCount === 1 ? ' is' : 's are'} mapped to this service`
               : 'Map / manage GST %'}>
-              <button type="button" className={`apm-head-btn${gstLocked ? ' is-locked' : ''}`} disabled={gstLocked}
-                onClick={() => { if (!gstLocked) setGstOpen(true); }}>
+              <MasterPopupHeadButton on={vals.gstPct != null} disabled={gstLocked} onClick={() => { if (!gstLocked) setGstOpen(true); }}>
                 {gstLocked ? SVC_ICONS.lock : SVC_ICONS.pct}
                 {vals.gstPct != null ? `GST ${vals.gstPct}%` : 'GST (%)'}
-              </button>
+              </MasterPopupHeadButton>
             </Tooltip>
             <Tooltip label={vals.tdsPct != null
               ? `TDS ${vals.tdsPct}%${vals.tdsSec ? ` · Sec ${vals.tdsSec}` : ''} — click to change`
               : 'Map TDS (optional)'}>
-              <button type="button" className={`apm-head-btn svf-tds-btn${vals.tdsPct != null ? ' is-set' : ''}`} onClick={() => setTdsOpen(true)}>
+              <MasterPopupHeadButton on={vals.tdsPct != null} onClick={() => setTdsOpen(true)}>
                 {SVC_ICONS.tdsDoc}
                 {vals.tdsPct != null ? `TDS ${vals.tdsPct}%` : 'TDS (%)'}
-              </button>
+              </MasterPopupHeadButton>
             </Tooltip>
-            <button type="button" className="svf-close" onClick={onClose} aria-label="Close">{SVC_ICONS.x}</button>
-          </div>
-        </div>
+          </>} />
 
         <div className="svf-stepper">
           <Step n={1} current={stage} title="Service Core Information" sub={stage1Sub} icon={SVC_ICONS[kind]} />
@@ -493,7 +484,7 @@ export default function ServiceFormModal({
           )}
           {stage === 2 && (
             <div className="svs-teal svf-sup-panel">
-              <SupplierMapPanel serviceName={vals.name} suppliers={suppliers} onChange={(next) => { void mapSuppliers(next); }} defaultGst={vals.gstPct}
+              <SupplierMapPanel searchable={false} serviceName={vals.name} suppliers={suppliers} onChange={(next) => { void mapSuppliers(next); }} defaultGst={vals.gstPct}
                 bucket={{
                   service_type: kind === 'soft' ? 'soft_digital' : kind === 'other' ? 'other_operational' : 'self_consumable',
                   classification: kind === 'soft' ? null : kind === 'other' ? (vals.otype ?? 'professional') : kind,
@@ -502,33 +493,25 @@ export default function ServiceFormModal({
           )}
         </div>
 
-        <div className="svf-foot">
-          <div className="svf-foot-left">
-            <span className="svf-note">
-              {SVC_ICONS.info} Fields marked <span className="svf-req">*</span> are required
-              <code>{code}</code>
-            </span>
-          </div>
-          <div className="svf-foot-right">
-            {stage === 1 ? (
-              <>
-                <button type="button" className="svf-btn-ghost" onClick={onClose}>Cancel</button>
-                <button type="button" className="svf-btn-primary" onClick={() => { void goNext(); }} disabled={saving || formLoading}>
-                  {SVC_ICONS.save} {saving ? 'Saving…' : 'Save & Next'} <span className="svf-btn-chev">{SVC_ICONS.chevron}</span>
-                </button>
-              </>
-            ) : (
-              <>
-                <button type="button" className="svf-btn-outline" onClick={() => setStage(1)} disabled={saving}>
-                  <span className="svf-btn-chev is-back">{SVC_ICONS.chevron}</span> Previous
-                </button>
-                <button type="button" className="svf-btn-primary" onClick={() => { void submit(); }} disabled={saving || supBusy}>
-                  {SVC_ICONS.save} {saving ? 'Saving…' : isEdit ? 'Update Service' : 'Submit Service'}
-                </button>
-              </>
-            )}
-          </div>
-        </div>
+        <MasterPopupFooter start={<MasterPopupNote icon={SVC_ICONS.info}>Fields marked <MasterRequiredMark /> are required <b>{code}</b></MasterPopupNote>}>
+          {stage === 1 ? (
+            <>
+              <MasterPopupButton onClick={onClose}>Cancel</MasterPopupButton>
+              <MasterPopupButton primary onClick={() => { void goNext(); }} disabled={saving || formLoading}>
+                {SVC_ICONS.save}{saving ? 'Saving…' : 'Save & Next'}<span className="svf-btn-chev">{SVC_ICONS.chevron}</span>
+              </MasterPopupButton>
+            </>
+          ) : (
+            <>
+              <MasterPopupButton onClick={() => setStage(1)} disabled={saving}>
+                <span className="svf-btn-chev is-back">{SVC_ICONS.chevron}</span>Previous
+              </MasterPopupButton>
+              <MasterPopupButton primary onClick={() => { void submit(); }} disabled={saving || supBusy}>
+                {SVC_ICONS.save}{saving ? 'Saving…' : isEdit ? 'Update Service' : 'Submit Service'}
+              </MasterPopupButton>
+            </>
+          )}
+        </MasterPopupFooter>
       </div>
 
       {quickAdd?.slug === 'segments' && (
@@ -619,10 +602,10 @@ function AttachmentRemarks({ vals, set, errors, att, noteKey, noteLabel, notePh,
 }) {
   return (
     <Section icon={SVC_ICONS.clip} title={title} sub={sub}>
-      <div className="svf-grid svf-grid-4">
+      <div className="mk-grid-4">
         <AttachmentField errors={errors} att={att} span={half ? '2' : undefined} />
         <Field label={noteLabel} span={half ? '2' : '3'} count={{ len: (vals[noteKey] ?? '').length, max: NOTE_MAX }}>
-          <textarea className="svf-input svf-textarea" rows={3} maxLength={NOTE_MAX} placeholder={notePh}
+          <MasterTextarea rows={3} maxLength={NOTE_MAX} placeholder={notePh}
             value={vals[noteKey] ?? ''} onChange={e => set(noteKey, e.target.value)} />
         </Field>
       </div>
@@ -635,7 +618,7 @@ function SoftFields({ o: opts, addMaster, att, vals, set, errors, files, setImag
   return (
     <>
       <Section icon={SVC_ICONS.soft} title="Service Core Information" sub="Service identity, provider and classification">
-        <div className="svf-grid svf-grid-4">
+        <div className="mk-grid-4">
           <Field label="Service Name" required error={errors.name} count={{ len: vals.name.length, max: NAME_MAX }}>
             <TextInput value={vals.name} maxLength={NAME_MAX} invalid={!!errors.name} onChange={v => set('name', v)} placeholder="e.g. Microsoft 365 Business" />
           </Field>
@@ -658,7 +641,7 @@ function SoftFields({ o: opts, addMaster, att, vals, set, errors, files, setImag
             <Select value={vals.uom} options={o.uom} label="Unit of Measurement" onChange={v => set('uom', v)} invalid={!!errors.uom} />
           </Field>
           <Field label="Service Description" required error={errors.desc} span="full" count={{ len: vals.desc.length, max: DESC_MAX }}>
-            <textarea className="svf-input svf-textarea" rows={3} maxLength={DESC_MAX} placeholder="Describe the scope of this service"
+            <MasterTextarea rows={3} maxLength={DESC_MAX} placeholder="Describe the scope of this service"
               value={vals.desc} onChange={e => set('desc', e.target.value)} />
           </Field>
         </div>
@@ -675,7 +658,7 @@ function OtherFields({ o: opts, addMaster, att, vals, set, setOtype, errors, fil
   return (
     <>
       <Section icon={SVC_ICONS.other} title="Service Core Information" sub="Service identity, vendor and billing details">
-        <div className="svf-grid svf-grid-3">
+        <div className="mk-grid-3">
           <Field label="Service Name" required error={errors.name} count={{ len: vals.name.length, max: NAME_MAX }}>
             <TextInput value={vals.name} maxLength={NAME_MAX} invalid={!!errors.name} onChange={v => set('name', v)} placeholder={o.ph} />
           </Field>
@@ -706,7 +689,7 @@ function OtherFields({ o: opts, addMaster, att, vals, set, setOtype, errors, fil
             <Select value={vals.uom} options={o.uom} label="Unit of Measurement" onChange={v => set('uom', v)} invalid={!!errors.uom} />
           </Field>
           <Field label="Service Description" required error={errors.desc} span="full" count={{ len: vals.desc.length, max: DESC_MAX }}>
-            <textarea className="svf-input svf-textarea" rows={3} maxLength={DESC_MAX} placeholder="Describe the scope of this service"
+            <MasterTextarea rows={3} maxLength={DESC_MAX} placeholder="Describe the scope of this service"
               value={vals.desc} onChange={e => set('desc', e.target.value)} />
           </Field>
         </div>
@@ -726,7 +709,7 @@ function MaterialFields({ o: opts, addMaster, att, kind, vals, set, errors, file
     <>
       <Section icon={SVC_ICONS[kind]} title={`${kind === 'trackable' ? 'Trackable' : 'Consumable'} Material / Goods Core Information`}
         sub="Identity, description and classification">
-        <div className="svf-grid svf-grid-3">
+        <div className="mk-grid-3">
           <Field label="Service Name" required error={errors.name} count={{ len: vals.name.length, max: NAME_MAX }}>
             <TextInput value={vals.name} maxLength={NAME_MAX} invalid={!!errors.name} onChange={v => set('name', v)} placeholder={o.ph} />
           </Field>
@@ -737,10 +720,10 @@ function MaterialFields({ o: opts, addMaster, att, kind, vals, set, errors, file
             <Select value={vals.segment} options={o.segments} label="Segment" onChange={v => set('segment', v)} invalid={!!errors.segment} />
           </Field>
           <Field label="Printable Description" required error={errors.desc} span="full" count={{ len: vals.desc.length, max: DESC_MAX }}>
-            <textarea className="svf-input svf-textarea" rows={3} maxLength={DESC_MAX} placeholder="Enter printable description"
+            <MasterTextarea rows={3} maxLength={DESC_MAX} placeholder="Enter printable description"
               value={vals.desc} onChange={e => set('desc', e.target.value)} />
           </Field>
-          <div className="svf-grid svf-grid-2 svf-span-full">
+          <div className="mk-grid-2 mk-span-full">
             <Field label="Service Images" required error={errors.img1}>
               <ImageUpload label="Service Images" files={files.img1 ?? []} invalid={!!errors.img1}
                 saved={savedImages} mainFromNew={!mainKept} onRemoveSaved={onRemoveSaved} main={main} onSetMain={onSetMain}
@@ -752,7 +735,7 @@ function MaterialFields({ o: opts, addMaster, att, kind, vals, set, errors, file
       </Section>
 
       <Section icon={SVC_ICONS.all} title="General Information" sub="Handling, classification and packaging attributes">
-        <div className="svf-grid svf-grid-3">
+        <div className="mk-grid-3">
           <Field label="Haz / Non Haz" required error={errors.haz}>
             <Select value={vals.haz} options={o.haz} label="Haz / Non Haz" invalid={!!errors.haz}
               onChange={v => set('haz', v)} />
@@ -778,9 +761,9 @@ function MaterialFields({ o: opts, addMaster, att, kind, vals, set, errors, file
       </Section>
 
       <Section icon={SVC_ICONS.clip} title="Confidential Info" sub="Internal notes visible only to the procurement team">
-        <div className="svf-grid svf-grid-4">
+        <div className="mk-grid-4">
           <Field label="Confidential Info" span="full" count={{ len: (vals.confidential ?? '').length, max: NOTE_MAX }}>
-            <textarea className="svf-input svf-textarea" rows={3} maxLength={NOTE_MAX} placeholder="Enter confidential information"
+            <MasterTextarea rows={3} maxLength={NOTE_MAX} placeholder="Enter confidential information"
               value={vals.confidential ?? ''} onChange={e => set('confidential', e.target.value)} />
           </Field>
         </div>
@@ -896,19 +879,14 @@ function Step({ n, current, title, sub, icon }: { n: number; current: number; ti
   );
 }
 
-function Section({ icon, title, sub, extra, children }: { icon: ReactNode; title: string; sub: string; extra?: ReactNode; children: ReactNode }) {
-  return (
-    <div className="svf-section">
-      <div className="svf-section-head">
-        <div className="svf-section-icon">{icon}</div>
-        <div className="svf-section-titles" title={sub}>
-          <span className="svf-section-title">{title}{extra}</span>
-        </div>
-      </div>
-      <div className="svf-section-body">{children}</div>
-    </div>
-  );
+/* Form pieces = the Master Kit (MasterPopupCard / MasterField / MasterInput / MasterSelectField), the
+   same as the Customer and Supplier forms: 8px gaps, kit labels, "+" quick-add, counters and errors. */
+function Section({ icon, title, sub, extra, children }: { icon: ReactNode; title: string; sub?: string; extra?: ReactNode; children: ReactNode }) {
+  /* Heading as in the Supplier wizard: "TITLE | sub" on one line. */
+  return <MasterPopupCard icon={icon} title={title} sub={sub} subInline actions={extra}>{children}</MasterPopupCard>;
 }
+
+const SPAN = { full: 'mk-span-full', '3': 'mk-span-3', '2': 'mk-span-2' } as const;
 
 function Field({ label, required, optional, add, onAdd, error, span, count, children }: {
   label: string; required?: boolean; optional?: boolean; add?: boolean; onAdd?: () => void; error?: string; span?: 'full' | '3' | '2';
@@ -916,41 +894,22 @@ function Field({ label, required, optional, add, onAdd, error, span, count, chil
   children: ReactNode;
 }) {
   const toast = useToast();
-  const cls = ['svf-field', error ? 'has-error' : '', span === 'full' ? 'svf-span-full' : span === '3' ? 'svf-span-3' : span === '2' ? 'svf-span-2' : ''].filter(Boolean).join(' ');
+  const quickAdd = add
+    ? (onAdd ?? (() => toast.info(`Add new ${label}`, 'New options can be added once this list is connected to its master.')))
+    : undefined;
   return (
-    <div className={cls}>
-      <span className="svf-label">
-        {label} {required && <span className="svf-req">*</span>}
-        {optional && <span className="svf-opt">Optional</span>}
-        {add && (
-          <Tooltip label={`Add new ${label}`}>
-            <button type="button" className="svf-plus" tabIndex={-1} aria-label={`Add new ${label}`}
-              onClick={(e) => {
-                e.preventDefault();
-                if (onAdd) { onAdd(); return; }
-                toast.info(`Add new ${label}`, 'New options can be added once this list is connected to its master.');
-              }}>
-              {SVC_ICONS.plus}
-            </button>
-          </Tooltip>
-        )}
-        {count && (
-          <span className={`svf-charcount${count.len >= count.max ? ' is-full' : ''}`}>
-            {count.len.toLocaleString('en-IN')}/{count.max.toLocaleString('en-IN')}
-          </span>
-        )}
-      </span>
+    <MasterField label={label} required={required} hint={optional ? 'Optional' : undefined} onAdd={quickAdd}
+      error={error} count={count} className={span ? SPAN[span] : undefined}>
       {children}
-      {error && <span className="svf-error"><i className="ri-error-warning-line" /> {error}</span>}
-    </div>
+    </MasterField>
   );
 }
 
 function TextInput({ value, onChange, placeholder, maxLength, invalid }: {
   value?: string; onChange: (v: string) => void; placeholder?: string; maxLength?: number; invalid?: boolean;
 }) {
-  return <input type="text" className={`svf-input${invalid ? ' is-invalid' : ''}`} value={value ?? ''} placeholder={placeholder}
-    maxLength={maxLength} aria-invalid={invalid || undefined} onChange={e => onChange(e.target.value)} />;
+  return <MasterInput type="text" value={value ?? ''} placeholder={placeholder} maxLength={maxLength} tone={invalid ? 'error' : undefined}
+    aria-invalid={invalid || undefined} onChange={e => onChange(e.target.value)} />;
 }
 
 function Select({ value, options, label, onChange, invalid, disabled, placeholder }: {
@@ -964,13 +923,10 @@ function Select({ value, options, label, onChange, invalid, disabled, placeholde
 }) {
   const opts = useMemo(() => options.map(o => (typeof o === 'string' ? { value: o, label: o } : o)), [options]);
   return (
-    <div className="svf-select">
-      <MasterSelect value={value ?? ''} options={opts} placeholder={placeholder ?? `Select ${label}`}
-        searchable={opts.length > 7 || opts.some(o => o.code)}
-        searchPlaceholder={opts.some(o => o.code) ? `Search ${label.toLowerCase()} ID or name` : undefined}
-        invalid={invalid} disabled={disabled} onChange={onChange}
-        menuClassName="svf-select-menu" />
-    </div>
+    <MasterSelectField value={value ?? ''} options={opts} placeholder={placeholder ?? `Select ${label}`}
+      searchable={opts.length > 7 || opts.some(o => o.code)}
+      searchPlaceholder={opts.some(o => o.code) ? `Search ${label.toLowerCase()} ID or name` : undefined}
+      invalid={invalid} disabled={disabled} onChange={onChange} />
   );
 }
 
@@ -1103,7 +1059,7 @@ function ImageUpload({ label, files, hint, invalid, onChange, saved = [], onRemo
       {picker}
 
       {showAll && createPortal((
-        <div className="svf-imgmodal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) setShowAll(false); }}>
+        <div className="svf-imgmodal-backdrop">
           <div className="svf-imgmodal" role="dialog" aria-modal="true" aria-label={label}>
             <div className="svf-imgmodal-head">
               <span className="svf-imgmodal-ico" aria-hidden>

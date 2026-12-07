@@ -1,5 +1,5 @@
-import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
-import { createPortal } from 'react-dom';
+import { useState, type CSSProperties, type ReactNode } from 'react';
+import { MasterPopup, MasterPopupButton } from '../../../../components/master-kit';
 import { SVC_TYPES, type ServiceKind, type ServiceTab, type OtherType } from './serviceData';
 import { SVC_ICONS } from './serviceIcons';
 import './service-form.css';
@@ -11,13 +11,6 @@ export default function ServiceTypeGate({
   onChoose: (kind: ServiceKind, otype?: OtherType) => void;
 }) {
   const [open, setOpen] = useState<ServiceTab | null>(null);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', onKey);
-    document.body.style.overflow = 'hidden';
-    return () => { window.removeEventListener('keydown', onKey); document.body.style.overflow = ''; };
-  }, [onClose]);
 
   const pick = (k: ServiceTab) => {
     if (k === 'soft') { onChoose('soft'); return; }
@@ -36,21 +29,20 @@ export default function ServiceTypeGate({
   ];
   const T = open ? SVC_TYPES[open] : null;
 
-  return createPortal((
-    <div className="svf-backdrop">
-      <div className="svg-modal stg-modal" role="dialog" aria-modal="true" aria-label="Add Service">
-        <div className="svf-head">
-          <div className="svf-head-left">
-            <div className="svf-head-icon">{SVC_ICONS.wrench}</div>
-            <div>
-              <div className="svf-title">Add Service</div>
-              <div className="svf-sub">Choose the primary service type, then its classification.</div>
-            </div>
-          </div>
-          <button type="button" className="svf-close" onClick={onClose} aria-label="Close">{SVC_ICONS.x}</button>
-        </div>
-
-        <div className="svg-body">
+  /* Figma svGate: the kit popup frame (940 wide) with the Service type cards inside; the
+     classification panel opens under the picked card. Escape, scroll lock and close come from MasterPopup. */
+  return (
+    <MasterPopup size="form" width={940} icon={SVC_ICONS.wrench} title="Add Service"
+      sub="Choose the primary service type, then its classification." onClose={onClose}
+      footerStart={(
+        <span className="stg-progress">
+          <span className="stg-progress-steps" aria-hidden="true">
+            <i className="is-on" /><b className={open ? 'is-on' : ''} /><i className={open ? 'is-on' : ''} />
+          </span>
+          {open ? `Now choose the ${SVC_TYPES[open].short.toLowerCase()} classification.` : 'Choose a primary service type to continue.'}
+        </span>
+      )}
+      footer={<MasterPopupButton onClick={onClose}>Cancel</MasterPopupButton>}>
           <div className="stg-cards">
             {cards.map(c => {
               const ico = SVC_ICONS[c.k === 'material' ? 'self' : c.k];
@@ -104,22 +96,6 @@ export default function ServiceTypeGate({
               </div>
             </div>
           )}
-        </div>
-
-        <div className="svf-foot">
-          <div className="svf-foot-left">
-            <span className="stg-progress">
-              <span className="stg-progress-steps" aria-hidden="true">
-                <i className="is-on" /><b className={open ? 'is-on' : ''} /><i className={open ? 'is-on' : ''} />
-              </span>
-              {open ? `Now choose the ${SVC_TYPES[open].short.toLowerCase()} classification.` : 'Choose a primary service type to continue.'}
-            </span>
-          </div>
-          <div className="svf-foot-right">
-            <button type="button" className="svf-btn-ghost" onClick={onClose}>Cancel</button>
-          </div>
-        </div>
-      </div>
-    </div>
-  ), document.body);
+    </MasterPopup>
+  );
 }

@@ -2,11 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent a
 import { createPortal } from 'react-dom';
 import api from '../../../../api';
 import { useToast } from '../../../../contexts/ToastContext';
-import Tooltip from '../../../../components/ui/Tooltip';
+import {
+  MasterPopup, MasterPopupButton, MasterPopupCard, MasterPopupAction, MasterPopupTable, MasterPopupEmpty,
+  MasterField, MasterInput, MkSr, MkPill, MkActions, MkAction,
+} from '../../../../components/master-kit';
 import '../product-management/product-form.css';
-import './service-management.css';
-import './service-form.css';
-import { SavingLock } from './serviceLoading';
+import { SVC_ICONS } from './serviceIcons';
 
 export interface GstRate { id: string; pct: number; label: string }
 
@@ -59,16 +60,6 @@ export default function ServiceGstModal({
       .finally(() => { if (live) setLoading(false); });
     return () => { live = false; };
   }, [toast]);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      e.stopImmediatePropagation();
-      if (masterOpen) setMasterOpen(false); else onClose();
-    };
-    window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
-  }, [masterOpen, onClose]);
 
   const sorted = useMemo(() => [...rates].sort((a, b) => a.pct - b.pct), [rates]);
 
@@ -127,123 +118,53 @@ export default function ServiceGstModal({
     onClose();
   };
 
-  const ico = (
-    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><line x1="19" y1="5" x2="5" y2="19" /><circle cx="6.5" cy="6.5" r="2.5" /><circle cx="17.5" cy="17.5" r="2.5" /></svg>
-  );
-  const x = (
-    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
-  );
-  const plus = (
-    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
-  );
-
+  /* Kit popups: Map GST, and the GST (%) Master over it. Escape closes the top one only. */
   return (
     <>
-      {createPortal((
-        <div className="apm-gst-overlay apm-mgst-ov">
-          <div className="apm-mgst" role="dialog" aria-modal="true" aria-label="Map GST (%)">
-            <div className="apm-mgst-hd">
-              <div className="apm-mgst-hd-ico">
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><line x1="19" y1="5" x2="5" y2="19" /><circle cx="6.5" cy="6.5" r="2.5" /><circle cx="17.5" cy="17.5" r="2.5" /></svg>
-              </div>
-              <div className="apm-mgst-hd-mid">
-                <div className="apm-mgst-title">Map GST (%){code ? ` · ${code}` : ''}</div>
-                <div className="apm-mgst-sub">{serviceName ? `${serviceName} — select` : 'Select'} the GST percentage to map for this service.</div>
-              </div>
-              <button type="button" className="apm-mgst-x" onClick={onClose} aria-label="Close">{x}</button>
-            </div>
-            <div className="apm-mgst-bd">
-              <div className="apm-mgst-card">
-                <div className="apm-mgst-sec">
-                  <span className="apm-mgst-sec-ico">
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><line x1="19" y1="5" x2="5" y2="19" /><circle cx="6.5" cy="6.5" r="2.5" /><circle cx="17.5" cy="17.5" r="2.5" /></svg>
-                  </span>
-                  <b>GST Details</b>
-                  {mapped && <span className="apm-mgst-cur">Mapped · {mapped.label}</span>}
-                </div>
-                <div className="apm-mgst-f">
-                  {/* A div, not a <label>: a label passes clicks anywhere on its row to the + button inside it. */}
-                  <div className="apm-mgst-lbl">
-                    GST % <i>*</i>
-                    <Tooltip label="Add / manage GST % master">
-                      <button type="button" className="apm-mgst-plus" onClick={() => setMasterOpen(true)} aria-label="Add / manage GST % master">
-                        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
-                      </button>
-                    </Tooltip>
-                  </div>
-                  <GstRatePicker value={pick} onChange={setPick} rates={sorted} loading={loading} />
-                </div>
-              </div>
-            </div>
-            <div className="apm-mgst-ft">
-              <button type="button" className="apm-mgst-btn apm-mgst-btn--g" onClick={onClose}>Cancel</button>
-              <button type="button" className="apm-mgst-btn apm-mgst-btn--p" disabled={!pick} onClick={mapRate}>
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12" /></svg>
-                Map GST
-              </button>
-            </div>
-          </div>
-        </div>
-      ), document.body)}
+      <MasterPopup size="form" width={560} icon={SVC_ICONS.pct} title={`Map GST (%)${code ? ` · ${code}` : ''}`}
+        sub={`${serviceName ? `${serviceName} — select` : 'Select'} the GST percentage to map for this service.`}
+        onClose={() => { if (!masterOpen) onClose(); }}
+        footer={<>
+          <MasterPopupButton onClick={onClose}>Cancel</MasterPopupButton>
+          <MasterPopupButton primary disabled={!pick} onClick={mapRate}>{SVC_ICONS.check}Map GST</MasterPopupButton>
+        </>}>
+        <MasterPopupCard icon={SVC_ICONS.pct} title="GST Details"
+          actions={mapped ? <MkPill tone="teal" dot>Mapped · {mapped.label}</MkPill> : undefined}>
+          <MasterField label="GST %" required onAdd={() => setMasterOpen(true)}>
+            <GstRatePicker value={pick} onChange={setPick} rates={sorted} loading={loading} />
+          </MasterField>
+        </MasterPopupCard>
+      </MasterPopup>
 
-      {masterOpen && createPortal((
-        <div className="apm-gst-overlay apm-gst-overlay--master svs-teal svf-gst">
-          <div className="apm-gst-modal svf-gst-master" role="dialog" aria-modal="true" aria-label="GST (%) Master" aria-busy={!!busy}>
-            {busy && <SavingLock label={busy === 'add' ? 'Saving GST rate…' : 'Removing GST rate…'} />}
-            <div className="apm-gst-head">
-              <div className="apm-gst-head-ico">{ico}</div>
-              <div className="apm-gst-head-txt">
-                <div className="apm-gst-title">GST (%) Master</div>
-                <div className="apm-gst-sub">Manage the GST percentage values available across products and services</div>
-              </div>
-              <button type="button" className="apm-gst-close" onClick={() => setMasterOpen(false)} disabled={!!busy} aria-label="Back to Map GST">{x}</button>
-            </div>
-            <div className="apm-gst-body">
-              <div className="apm-gst-bar">
-                <span className="apm-gst-count">{rates.length} rate{rates.length !== 1 ? 's' : ''} configured</span>
-                <div className="apm-gst-add-wrap">
-                  <input className="apm-input apm-gst-new" type="number" min="0" max="100" step="0.5" placeholder="e.g. 18"
-                    value={newRate} onChange={(e) => setNewRate(e.target.value)}
-                    onKeyDown={(e) => { if (e.key === 'Enter') void addRate(); }} />
-                  <button type="button" className="apm-gst-addbtn" disabled={!!busy} onClick={() => { void addRate(); }}>
-                    {plus} Add Rate
-                  </button>
-                </div>
-              </div>
-              {loading ? (
-                <div className="apm-gst-empty">Loading GST rates…</div>
-              ) : rates.length === 0 ? (
-                <div className="apm-gst-empty">No GST rates yet. Add one above.</div>
-              ) : (
-                <div className="apm-gst-tablewrap">
-                  <table className="apm-gst-table">
-                    <thead><tr><th>Sr No</th><th>GST Rate</th><th aria-label="Remove" /></tr></thead>
-                    <tbody>
-                      {sorted.map((r, i) => (
-                        <tr key={r.id}>
-                          <td><span className="apm-sup-sr">{String(i + 1).padStart(2, '0')}</span></td>
-                          <td className="apm-gst-rate">{r.label}</td>
-                          <td>
-                            <Tooltip label="Remove rate">
-                              <button type="button" className="apm-sup-del" disabled={!!busy} onClick={() => { void removeRate(r.id); }}>×</button>
-                            </Tooltip>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </div>
-            <div className="apm-gst-foot">
-              <button type="button" className="apm-btn-primary" onClick={() => setMasterOpen(false)} disabled={!!busy}>
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><polyline points="15 18 9 12 15 6" /></svg>
-                Back to Map GST
-              </button>
-            </div>
-          </div>
-        </div>
-      ), document.body)}
+      {masterOpen && (
+        <MasterPopup size="form" width={560} zIndex={1120} icon={SVC_ICONS.pct} title="GST (%) Master" busy={!!busy}
+          sub="Manage the GST percentage values available across products and services"
+          onClose={() => setMasterOpen(false)}
+          footer={<MasterPopupButton primary onClick={() => setMasterOpen(false)} disabled={!!busy}><span className="svf-btn-chev is-back">{SVC_ICONS.chevron}</span>Back to Map GST</MasterPopupButton>}>
+          <MasterPopupCard icon={SVC_ICONS.pct} title="GST Rates" count={rates.length}
+            actions={<>
+              <MasterInput className="svm-gst-new" type="number" min="0" max="100" step="0.5" placeholder="e.g. 18"
+                value={newRate} onChange={e => setNewRate(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') void addRate(); }} />
+              <MasterPopupAction disabled={!!busy} onClick={() => { void addRate(); }}>{SVC_ICONS.plus}Add Rate</MasterPopupAction>
+            </>}>
+            {loading ? (
+              <MasterPopupEmpty>Loading GST rates…</MasterPopupEmpty>
+            ) : rates.length === 0 ? (
+              <MasterPopupEmpty>No GST rates yet. Add one above.</MasterPopupEmpty>
+            ) : (
+              <MasterPopupTable maxRows={6}
+                head={['Sr. No', 'GST Rate', 'Action']}
+                rows={sorted.map((r, i) => [
+                  <MkSr key="sr" n={i + 1} pad />,
+                  <MkPill key="rate" tone="teal">{r.label}</MkPill>,
+                  <MkActions key="act">
+                    <MkAction soft icon={SVC_ICONS.trash} label="Remove rate" disabled={!!busy} onClick={() => { void removeRate(r.id); }} />
+                  </MkActions>,
+                ])} />
+            )}
+          </MasterPopupCard>
+        </MasterPopup>
+      )}
     </>
   );
 }

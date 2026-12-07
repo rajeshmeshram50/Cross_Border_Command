@@ -1,12 +1,18 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import '../../p2p-common.css';
 import '../../purchase-management/order/po-list/order.css';
 import './service-management.css';
-import WorklistPager from '../../../../components/ui/WorklistPager';
+import {
+  MasterPage, MasterHeader, MasterHeaderButton, MasterPanel, MasterToolbar, MasterTabs, MasterSubTabs, MasterFilterButton,
+  MasterSearch, MasterTable, MasterListEmpty, MasterListEmptyAction, MasterPager,
+  MkSr, MkCode, MkEntity, MkTag, MkStack, MkId, MkBadge, MkPill, MkCodeChip, MkLine, MkDash,
+  MkCount, MkSwitch, MkActions, MkAction,
+  type MasterColumn,
+} from '../../../../components/master-kit';
+import { ShimmerTable } from '../../../../components/ui/Shimmer';
 import Tooltip from '../../../../components/ui/Tooltip';
 import { useToast } from '../../../../contexts/ToastContext';
 import { useConfirm } from '../../../../contexts/ConfirmContext';
-import { formatDmy } from '../../../../utils/formatDmy';
 import api from '../../../../api';
 import {
   subLabel, subOf, SVC_TYPES, tabOfKind,
@@ -18,11 +24,15 @@ import {
   type ServiceCounts,
 } from './serviceApi';
 import { SVC_ICONS } from './serviceIcons';
-import ServiceTypeGate from './ServiceTypeGate';
-import ServiceFormModal, { type ServiceFormInput } from './ServiceFormModal';
-import ServiceSupplierModal from './ServiceSupplierModal';
+import type { ServiceFormInput } from './ServiceFormModal';
+import { lazyPage } from '../../../../utils/lazyPage';
 import ServiceFilterDrawer, { defsFor, filterCount, type FilterKey, type ServiceFilters } from './ServiceFilterDrawer';
-import { ShimServiceRows, type ShimCol } from './serviceLoading';
+
+/* The popups load on first open (like the Customer form), not with the list: the Add Service form
+   brings the CLM segment popup and the supplier mapping with it. */
+const ServiceTypeGate = lazyPage(() => import('./ServiceTypeGate'));
+const ServiceFormModal = lazyPage(() => import('./ServiceFormModal'));
+const ServiceSupplierModal = lazyPage(() => import('./ServiceSupplierModal'));
 
 const PAGE_SIZE_OPTIONS = [10, 25, 50];
 
@@ -34,10 +44,10 @@ const bucketOf = (r: ServiceRecord | null) => {
 };
 
 const STEPS = [
-  { no: '01', title: 'Create Service', desc: 'Define service name, code, scope and description.', icon: SVC_ICONS.tag },
-  { no: '02', title: 'Service Classification', desc: 'Classify as Self-Consumable, Soft / Digital or Other Operational.', icon: SVC_ICONS.layers },
-  { no: '03', title: 'SLA & Pricing Terms', desc: 'Set SLAs, billing cycle, renewal and pricing terms.', icon: SVC_ICONS.note },
-  { no: '04', title: 'Supplier Mapping', desc: 'Link services with eligible service providers.', icon: SVC_ICONS.link },
+  { title: 'Create Service', desc: 'Define service name, code, scope and description.', icon: SVC_ICONS.tag },
+  { title: 'Service Classification', desc: 'Classify as Self-Consumable, Soft / Digital or Other Operational.', icon: SVC_ICONS.layers },
+  { title: 'SLA & Pricing Terms', desc: 'Set SLAs, billing cycle, renewal and pricing terms.', icon: SVC_ICONS.note },
+  { title: 'Supplier Mapping', desc: 'Link services with eligible service providers.', icon: SVC_ICONS.link },
 ];
 
 const TABS: Array<{ key: ServiceTab; label: string; icon: ReactNode }> = [
@@ -46,57 +56,66 @@ const TABS: Array<{ key: ServiceTab; label: string; icon: ReactNode }> = [
   { key: 'other', label: SVC_TYPES.other.l, icon: SVC_ICONS.other },
 ];
 
+/* Table columns per service tab (Figma svmListHtml). Width in px; name / description read left. */
 type ColKey =
-  | 'sr' | 'code' | 'name' | 'desc' | 'otype' | 'kind' | 'category' | 'hsn' | 'provider'
-  | 'segment' | 'delivery' | 'billing' | 'uom' | 'condition' | 'mapped' | 'action' | 'ctype';
-type Col = { key: ColKey; header: string; width: number };
+  | 'sr' | 'code' | 'name' | 'desc' | 'kind' | 'category' | 'ctype' | 'hsn' | 'provider'
+  | 'segment' | 'delivery' | 'billing' | 'uom' | 'condition' | 'mapped' | 'action';
+type Col = { key: ColKey; label: string; width: number };
 
 const C = {
-  sr: { key: 'sr', header: 'Sr. No', width: 58 },
-  code: { key: 'code', header: 'Service Code', width: 104 },
-  name: { key: 'name', header: 'Service Name', width: 220 },
-  desc: { key: 'desc', header: 'Service Description', width: 230 },
-  hsn: { key: 'hsn', header: 'HSN / SAC Code', width: 120 },
-  uom: { key: 'uom', header: 'UOM', width: 96 },
-  mapped: { key: 'mapped', header: 'Mapped Supplier', width: 104 },
-  action: { key: 'action', header: 'Action', width: 160 },
+  sr: { key: 'sr', label: 'Sr. No', width: 58 },
+  code: { key: 'code', label: 'Service Code', width: 104 },
+  name: { key: 'name', label: 'Service Name', width: 220 },
+  desc: { key: 'desc', label: 'Service Description', width: 230 },
+  hsn: { key: 'hsn', label: 'HSN / SAC Code', width: 120 },
+  provider: { key: 'provider', label: 'Service Provider / Brand', width: 170 },
+  segment: { key: 'segment', label: 'Service Segment', width: 150 },
+  uom: { key: 'uom', label: 'UOM', width: 96 },
+  mapped: { key: 'mapped', label: 'Mapped Suppliers', width: 130 },
+  action: { key: 'action', label: 'Action', width: 160 },
 } satisfies Record<string, Col>;
 
-const PROVIDER_BRAND: Col = { key: 'provider', header: 'Service Provider / Brand', width: 170 };
-const SEGMENT: Col = { key: 'segment', header: 'Service Segment', width: 150 };
-const MAPPED: Col = { ...C.mapped, header: 'Mapped Suppliers', width: 130 };
 const COLUMNS: Record<ServiceTab, Col[]> = {
   material: [
-    C.sr, C.code, C.name, C.desc, { key: 'kind', header: 'Service Category', width: 116 }, C.hsn,
-    PROVIDER_BRAND, SEGMENT, C.uom, { key: 'condition', header: 'Condition', width: 130 }, MAPPED, C.action,
+    C.sr, C.code, C.name, C.desc, { key: 'kind', label: 'Service Category', width: 140 }, C.hsn,
+    C.provider, C.segment, C.uom, { key: 'condition', label: 'Condition', width: 130 }, C.mapped, C.action,
   ],
   soft: [
-    C.sr, C.code, C.name, C.desc, { key: 'category', header: 'Service Category', width: 170 }, C.hsn,
-    PROVIDER_BRAND, SEGMENT, { key: 'delivery', header: 'Service Delivery Type', width: 140 }, C.uom, MAPPED, C.action,
+    C.sr, C.code, C.name, C.desc, { key: 'category', label: 'Service Category', width: 170 }, C.hsn,
+    C.provider, C.segment, { key: 'delivery', label: 'Service Delivery Type', width: 140 }, C.uom, C.mapped, C.action,
   ],
   other: [
-    C.sr, C.code, C.name, C.desc, { key: 'ctype', header: 'Service Category / Type', width: 180 }, C.hsn,
-    { key: 'provider', header: 'Service Provider / Vendor', width: 170 }, SEGMENT,
-    { key: 'billing', header: 'Billing Frequency', width: 120 }, C.uom, MAPPED, C.action,
+    C.sr, C.code, C.name, C.desc, { key: 'ctype', label: 'Service Category / Type', width: 180 }, C.hsn,
+    { key: 'provider', label: 'Service Provider / Vendor', width: 170 }, C.segment,
+    { key: 'billing', label: 'Billing Frequency', width: 120 }, C.uom, C.mapped, C.action,
   ],
 };
-
-const SHIM_OF: Record<ColKey, ShimCol> = {
-  sr: 'sr', code: 'code', name: 'name', desc: 'desc', otype: 'pill', kind: 'pill', category: 'pill', ctype: 'ctype', hsn: 'idpill',
-  provider: 'text', segment: 'segment', delivery: 'text', billing: 'text', uom: 'text', condition: 'pill',
-  mapped: 'mapped', action: 'action',
-};
+const LEFT: ColKey[] = ['name', 'desc'];
 
 const TAB_SCOPED: FilterKey[] = ['category', 'stype'];
 
-const isBlank = (v?: string) => !v || /^select\b/i.test(v.trim());
+/** Sub-tabs to load: the open sub-tab, or the Service Type filter's picks under "All". */
+const subsFor = (tab: ServiceTab, sub: string, f: ServiceFilters) => {
+  const allSubs = SVC_TYPES[tab].subs.map(s => s.k).filter(k => k !== 'all');
+  const picked = (f.stype ?? []).filter(k => allSubs.includes(k));
+  return sub !== 'all'
+    ? (picked.length && !picked.includes(sub) ? [] : [sub])
+    : (picked.length && picked.length < allSubs.length ? picked : ['all']);
+};
 
-const clip = (v: string | undefined, cls: string) => (isBlank(v)
-  ? <span className="ord-dash">—</span>
-  : <Tooltip label={v!}><span className={`${cls} svm-clamp`}>{v}</span></Tooltip>);
-const clipBadge = (v: string | undefined, cls = 'svm-badge') => (isBlank(v)
-  ? <span className="ord-dash">—</span>
-  : <Tooltip label={v!}><span className={cls}><span className="svm-clamp">{v}</span></span></Tooltip>);
+const isBlank = (v?: string) => !v || /^select\b/i.test(v.trim());
+/** Figma cells the kit has no piece for: description (2 lines, grey) and a bold value (provider,
+ *  UOM, delivery, billing; 2 lines). Longer text ends in "..." with the full text in a tooltip. */
+const clamp = (v: string | undefined, cls: 'svl-desc' | 'svl-b') => (isBlank(v)
+  ? <MkDash />
+  : <Tooltip label={v!}><span className={cls}>{v}</span></Tooltip>);
+/** Created date as in the Figma: dd/mm/yyyy. */
+const dmy = (iso?: string) => {
+  const d = iso ? new Date(iso) : null;
+  return d && !Number.isNaN(d.getTime()) ? d.toLocaleDateString('en-GB') : undefined;
+};
+/** Outlined tag (category / segment), or a dash. */
+const tag = (v: string | undefined) => (isBlank(v) ? <MkDash /> : <MkTag title={v}>{v}</MkTag>);
 
 export default function ServiceManagement() {
   const toast = useToast();
@@ -108,7 +127,6 @@ export default function ServiceManagement() {
   const [loading, setLoading] = useState(true);
   const [reloadKey, setReloadKey] = useState(0);
   const reload = useCallback(() => setReloadKey(k => k + 1), []);
-  const [briefOpen, setBriefOpen] = useState(false);
   const [tab, setTab] = useState<ServiceTab>('material');
   const [subs, setSubs] = useState<Record<ServiceTab, string>>({ material: 'all', soft: 'all', other: 'all' });
   const [query, setQuery] = useState('');
@@ -175,11 +193,7 @@ export default function ServiceManagement() {
   useEffect(() => {
     const ctrl = new AbortController();
     setLoading(true);
-    const allSubs = SVC_TYPES[tab].subs.map(s => s.k).filter(k => k !== 'all');
-    const picked = (filters.stype ?? []).filter(k => allSubs.includes(k));
-    const subsWanted = sub !== 'all'
-      ? (picked.length && !picked.includes(sub) ? [] : [sub])
-      : (picked.length && picked.length < allSubs.length ? picked : ['all']);
+    const subsWanted = subsFor(tab, sub, filters);
     const one = (s: string, pg: number, per: number) => fetchServiceList({ tab, sub: s, q: debouncedQuery, page: pg, perPage: per, filters }, ctrl.signal);
     const load = async (): Promise<{ list: ServiceRecord[]; total: number; counts: ServiceCounts | null; last: number }> => {
       if (subsWanted.length === 1) {
@@ -216,6 +230,14 @@ export default function ServiceManagement() {
     return () => ctrl.abort();
   }, [tab, sub, debouncedQuery, page, pageSize, filters, reloadKey, toast]);
 
+  /* Drawer "N of M": how many services a draft would return (count-only requests, one per sub). */
+  const countFor = async (draft: ServiceFilters) => {
+    const f = Object.fromEntries(Object.entries(draft).filter(([, v]) => v?.length)) as ServiceFilters;
+    const totals = await Promise.all(subsFor(tab, sub, f).map(s =>
+      fetchServiceList({ tab, sub: s, q: debouncedQuery, page: 1, perPage: 1, filters: f }).then(r => Number(r.total) || 0)));
+    return totals.reduce((a, b) => a + b, 0);
+  };
+
   const tabCounts: Record<ServiceTab, number> = {
     material: counts?.self_consumable?.total ?? 0,
     soft: counts?.soft_digital?.total ?? 0,
@@ -224,13 +246,7 @@ export default function ServiceManagement() {
   const typeCounts = counts?.[TAB_TO_TYPE[tab]];
   const subCounts: Record<string, number> = { ...(typeCounts ?? {}), all: typeCounts?.total ?? 0 };
 
-  const pageSafe = page;
-  const start = (pageSafe - 1) * pageSize;
-  const pageRows = rows;
-  const shownTotal = total;
-  const listLoading = loading;
-  const columns = COLUMNS[tab];
-  const tableWidth = columns.reduce((w, c) => w + c.width, 0);
+  const start = (page - 1) * pageSize;
 
   const selectTab = (k: ServiceTab) => { setTab(k); setPage(1); };
   const selectSub = (k: string) => { setSubs(s => ({ ...s, [tab]: k })); setPage(1); };
@@ -352,177 +368,122 @@ export default function ServiceManagement() {
   const curSubLabel = sub === 'all'
     ? SVC_TYPES[tab].l
     : `${subTabs.find(s => s.k === sub)?.l ?? ''} services`;
+  const needle = query.trim();
+
+  const columns: MasterColumn<ServiceRecord>[] = COLUMNS[tab].map(c => ({
+    key: c.key, label: c.label, width: c.width,
+    align: LEFT.includes(c.key) ? 'left' : undefined,
+    indent: c.key === 'name',
+    render: (r: ServiceRecord, i: number) => renderCell(c.key, r, start + i, { edit, map: openMap, toggle: toggleActive }, segInfo),
+  }));
 
   return (
-    <div className="spi-root ord-page spi-list svm-page">
-      <div className="spi-head">
-        <div className="spi-head-left">
-          <div className="spi-head-icon">{SVC_ICONS.wrench}</div>
-          <div>
-            <div className="spi-head-title">Service Management</div>
-            <div className="spi-head-sub">
-              Manage the service catalogue, service classification, SLA &amp; pricing terms, and supplier mapping for service procurement.
-            </div>
-          </div>
-        </div>
-        <button type="button" className="spi-head-btn" onClick={() => setGateOpen(true)}>
-          {SVC_ICONS.plus} Add Service
-        </button>
-      </div>
+    <MasterPage className="svm-page">
+      <MasterHeader
+        icon={SVC_ICONS.wrench}
+        title="Service Management"
+        subtitle="Manage the service catalogue, service classification, SLA & pricing terms, and supplier mapping for service procurement."
+        actions={<MasterHeaderButton onClick={() => { setGateOpen(true); import('./ServiceFormModal').catch(() => { }); }}>{SVC_ICONS.plus}Add Service</MasterHeaderButton>}
+        brief={{
+          label: 'Service Management',
+          subtitle: 'Creating services, classifying them, setting SLA & pricing terms, and mapping service providers for procurement.',
+          icon: SVC_ICONS.maintenance,
+          steps: STEPS,
+        }}
+      />
 
-      <div className={`spi-bref ${briefOpen ? '' : 'is-collapsed'}`}>
-        <div className="spi-bref-head" onClick={() => setBriefOpen(o => !o)}>
-          <div className="spi-bref-ico">{SVC_ICONS.maintenance}</div>
-          <div className="spi-bref-mid">
-            <div className="spi-bref-row">
-              <div className="spi-bref-label">Service Management</div>
-              <div className="spi-bref-sep" />
-              <div className="spi-bref-title">What We Are Doing Here</div>
-            </div>
-            <div className="spi-bref-sub">
-              Creating services, classifying them, setting SLA &amp; pricing terms, and mapping service providers for procurement.
-            </div>
-          </div>
-          <div className="spi-bref-toggle">{SVC_ICONS.chevron}</div>
-        </div>
-        <div className="spi-bref-body">
-          {STEPS.map(step => (
-            <div className="spi-step" key={step.no}>
-              <div className="spi-step-top">
-                <span className="spi-step-ico">{step.icon}</span>
-                <span className="spi-step-num">STEP {step.no}</span>
-              </div>
-              <div className="spi-step-title">{step.title}</div>
-              <div className="spi-step-desc">{step.desc}</div>
-            </div>
-          ))}
-        </div>
-      </div>
-
-      <div className="spi-card ord-list">
-        <div className="spi-segrow">
-          <div className="spi-seg" role="tablist" aria-label="Service type">
-            {TABS.map(t => (
-              <button key={t.key} type="button" role="tab" aria-selected={tab === t.key}
-                className={`spi-seg-btn${tab === t.key ? ' is-active' : ''}`} onClick={() => selectTab(t.key)}>
-                <span className="spi-seg-ico">{t.icon}</span>
-                {t.label}
-                <span className="spi-seg-c">{tabCounts[t.key]}</span>
-              </button>
-            ))}
-          </div>
-
-          <div className="svm-tools">
-          <Tooltip label={nFilters ? `${nFilters} filter${nFilters > 1 ? 's' : ''} applied` : 'Filter services'}>
-            <button type="button" className={`svm-fbtn${nFilters ? ' is-on' : ''}`} aria-label="Filter services" onClick={() => setDrawerOpen(true)}>
-              <span className="svm-fbtn__ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><line x1="4" y1="21" x2="4" y2="14" /><line x1="4" y1="10" x2="4" y2="3" /><line x1="12" y1="21" x2="12" y2="12" /><line x1="12" y1="8" x2="12" y2="3" /><line x1="20" y1="21" x2="20" y2="16" /><line x1="20" y1="12" x2="20" y2="3" /><line x1="1" y1="14" x2="7" y2="14" /><line x1="9" y1="8" x2="15" y2="8" /><line x1="17" y1="16" x2="23" y2="16" /></svg></span>
-              <span className="svm-fbtn__t">Filters</span>
-              {nFilters > 0 && <span className="svm-fbtn__n">{nFilters}</span>}
-            </button>
-          </Tooltip>
-          <form role="search" autoComplete="off" noValidate className="cv-search-form" onSubmit={e => e.preventDefault()}>
-            <div className="bst-search parch-search whm-main-search">
-              {SVC_ICONS.search}
-              <input type="search" name="svm-search" value={query} onChange={e => { setQuery(e.target.value); setPage(1); }}
-                placeholder="Search by service ID, name, category or supplier..." aria-label="Search services"
-                autoComplete="off" autoCorrect="off" spellCheck={false} />
-              {query ? (
-                <button type="button" className="bst-search-clear" onClick={() => { setQuery(''); setPage(1); }} aria-label="Clear search">
-                  {SVC_ICONS.x}
-                </button>
-              ) : null}
-            </div>
-          </form>
-          </div>
-        </div>
+      <MasterPanel>
+        <MasterToolbar
+          tabs={(
+            <MasterTabs<ServiceTab>
+              ariaLabel="Service type"
+              value={tab}
+              onChange={selectTab}
+              tabs={TABS.map(t => ({ ...t, count: tabCounts[t.key] }))}
+            />
+          )}
+        >
+          <MasterFilterButton count={nFilters} onClick={() => setDrawerOpen(true)} title="Filter services" />
+          <MasterSearch
+            name="service-list-search"
+            value={query}
+            onChange={v => { setQuery(v); setPage(1); }}
+            placeholder="Search by service ID, name, category or supplier..."
+            result={`${total} result${total === 1 ? '' : 's'}`}
+          />
+        </MasterToolbar>
 
         {subTabs.length > 0 && (
-          <div className="spi-sub">
-            <div className="spi-subtabs" role="tablist" aria-label="Classification">
-              <button type="button" role="tab" aria-selected={sub === 'all'}
-                className={`spi-subtab ${sub === 'all' ? 'is-active' : ''}`} onClick={() => selectSub('all')}>
-                {SVC_ICONS.all} All {SVC_TYPES[tab].l}
-                <span className="spi-subtab-c">{subCounts.all ?? 0}</span>
-              </button>
-              {subTabs.map(s => (
-                <button key={s.k} type="button" role="tab" aria-selected={sub === s.k}
-                  className={`spi-subtab ${sub === s.k ? 'is-active' : ''}`} onClick={() => selectSub(s.k)}>
-                  {SVC_ICONS[s.k as keyof typeof SVC_ICONS]} {tab === 'material' ? s.full : `${s.l} Services`}
-                  <span className="spi-subtab-c">{subCounts[s.k] ?? 0}</span>
-                </button>
-              ))}
-            </div>
-          </div>
+          <MasterSubTabs<string>
+            list
+            ariaLabel="Classification"
+            value={sub}
+            onChange={selectSub}
+            tabs={[
+              { key: 'all', label: `All ${SVC_TYPES[tab].l}`, icon: SVC_ICONS.all, count: subCounts.all ?? 0 },
+              ...subTabs.map(s => ({
+                key: s.k,
+                label: tab === 'material' ? s.full : `${s.l} Services`,
+                icon: SVC_ICONS[s.k as keyof typeof SVC_ICONS],
+                count: subCounts[s.k] ?? 0,
+              })),
+            ]}
+          />
         )}
 
-        <div className="tvc-list">
-          <div className="whm-tblwrap">
-            <table className={`whm-tbl mv-tbl svm-table${pageRows.length === 0 ? ' is-empty' : ''}`} style={{ minWidth: Math.max(1180, tableWidth) }}>
-              <colgroup>{columns.map(c => <col key={c.key} style={{ width: c.width }} />)}</colgroup>
-              <thead>
-                <tr>{columns.map((c, i) => <th key={c.key} className={`mv-th-${i}`} data-col={c.key} scope="col">{c.header}</th>)}</tr>
-              </thead>
-              <tbody>
-                {listLoading ? (
-                  <ShimServiceRows cols={columns.map(c => SHIM_OF[c.key])} rows={Math.min(pageSize, 8)} />
-                ) : pageRows.length === 0 ? (
-                  <tr>
-                    <td colSpan={columns.length} className="mv-empty">
-                      <div className="mv-empty__box">
-                        <div className="mv-empty__ico">{SVC_ICONS.wrench}</div>
-                        <div className="mv-empty__t">
-                          {filtering ? 'No services match these filters' : query.trim() ? 'No services match your search' : `No ${curSubLabel.replace(/^All /, '').toLowerCase()} yet`}
-                        </div>
-                        <div className="mv-empty__s">{filtering
-                          ? 'Change or clear the filters to see more services.'
-                          : query.trim()
-                          ? 'Try a different code, name, category or supplier.'
-                          : 'Services added with Add Service will be listed here.'}</div>
-                      </div>
-                    </td>
-                  </tr>
-                ) : pageRows.map((r, i) => (
-                  <tr key={r.id ?? r.code} className={r.active ? undefined : 'is-off'}>
-                    {columns.map(c => (
-                      <td key={c.key} data-col={c.key}>{renderCell(c.key, r, start + i, { edit, map: openMap, toggle: toggleActive }, segInfo)}</td>
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
+        {loading ? (
+          <ShimmerTable rows={Math.max(1, Math.min(pageSize, rows.length || 8))} cols={columns.length} />
+        ) : rows.length === 0 ? (
+          <MasterListEmpty icon={SVC_ICONS.wrench}
+            title={filtering ? 'No services match these filters' : needle ? 'No services match your search' : `No ${curSubLabel.replace(/^All /, '').toLowerCase()} yet`}>
+            {filtering
+              ? <>Change or clear the filters to see more services.</>
+              : needle
+              ? <>Try a different code, name, category or supplier.</>
+              : <>Services added with <MasterListEmptyAction onClick={() => setGateOpen(true)}>Add Service</MasterListEmptyAction> will be listed here.</>}
+          </MasterListEmpty>
+        ) : (
+          <MasterTable
+            columns={columns}
+            rows={rows}
+            rowKey={r => r.id ?? r.code}
+            rowClassName={r => (r.active ? undefined : 'is-off')}
+            empty=""
+          />
+        )}
 
-        <WorklistPager
-          className="wl-teal"
-          total={shownTotal}
-          page={pageSafe}
+        <MasterPager
+          total={total}
+          page={page}
           pageSize={pageSize}
           onPage={setPage}
-          onPageSize={(n) => { setPageSize(n); setPage(1); }}
+          onPageSize={n => { setPageSize(n); setPage(1); }}
           pageSizeOptions={PAGE_SIZE_OPTIONS}
+          loading={loading && rows.length === 0}
         />
-      </div>
+      </MasterPanel>
 
-      {drawerOpen && (
-        <ServiceFilterDrawer
-          tab={tab}
-          sub={sub}
-          subCounts={subCounts}
-          results={total}
-          loading={loading}
-          filters={filters}
-          onChange={next => { setFilters(next); setPage(1); }}
-          onClose={() => setDrawerOpen(false)}
-        />
-      )}
-      {gateOpen && <ServiceTypeGate onClose={() => setGateOpen(false)} onChoose={chooseType} />}
+      <ServiceFilterDrawer
+        open={drawerOpen}
+        tab={tab}
+        subCounts={subCounts}
+        total={subCounts.all ?? 0}
+        results={total}
+        filters={filters}
+        onApply={next => { setFilters(next); setPage(1); }}
+        countFor={countFor}
+        onClose={() => setDrawerOpen(false)}
+      />
+      {gateOpen && <Suspense fallback={null}><ServiceTypeGate onClose={() => setGateOpen(false)} onChoose={chooseType} /></Suspense>}
 
       {formFor && (
-        <ServiceFormModal key={formKey} input={formFor} onClose={() => { setFormFor(null); reload(); }} onSubmit={submitForm} />
+        <Suspense fallback={null}>
+          <ServiceFormModal key={formKey} input={formFor} onClose={() => { setFormFor(null); reload(); }} onSubmit={submitForm} />
+        </Suspense>
       )}
 
       {mapFor && (
+        <Suspense fallback={null}>
         <ServiceSupplierModal
           code={mapFor.code}
           serviceName={mapFor.vals.name}
@@ -534,8 +495,9 @@ export default function ServiceManagement() {
           busy={mapBusy}
           bucket={bucketOf(mapFor)}
         />
+        </Suspense>
       )}
-    </div>
+    </MasterPage>
   );
 }
 
@@ -553,111 +515,79 @@ function renderCell(key: ColKey, r: ServiceRecord, index: number, act: Actions, 
   const sub = subOf(r);
   switch (key) {
     case 'sr':
-      return <span className="ord-srnum">{index + 1}</span>;
+      return <MkSr n={index + 1} />;
     case 'code':
-      return (
-        <div className="ord-idcell">
-          <span className="ord-idpill">{r.code}</span>
-          <span className="ord-idcell__date">{formatDmy(r.created)}</span>
-        </div>
-      );
+      return <MkCode code={r.code} date={dmy(r.created)} dateTitle="Service created on" />;
     case 'name':
       return (
-        <div className="svm-name">
-          <span className="svm-name-ico">{SVC_ICONS[(r.kind === 'other' ? sub : r.kind === 'soft' ? 'soft' : r.kind) as keyof typeof SVC_ICONS]}</span>
-          <span className="svm-name-txt">
-            <Tooltip label={v.name}><span className="svm-name-main">{v.name}</span></Tooltip>
-            <span className="svm-tax">
-              <span>GST {v.gstPct != null ? <em>{Number(v.gstPct)}%</em> : <em className="is-na">—</em>}</span>
-              <i aria-hidden="true" />
-              <span>TDS <em>0%</em></span>
-            </span>
+        <MkEntity icon={SVC_ICONS[(r.kind === 'other' ? sub : r.kind === 'soft' ? 'soft' : r.kind) as keyof typeof SVC_ICONS]}
+          title={v.name || '—'} maxChars={24}
+          extra={r.active ? undefined : <MkBadge tone="red" dot>Inactive</MkBadge>}>
+          <span className="svm-tax">
+            <span>GST {v.gstPct != null ? <em>{Number(v.gstPct)}%</em> : <em className="is-na">—</em>}</span>
+            <i aria-hidden="true" />
+            <span>TDS <em>0%</em></span>
           </span>
-        </div>
+        </MkEntity>
       );
     case 'desc':
-      return v.desc
-        ? <Tooltip label={v.desc}><span className="svm-desc">{v.desc}</span></Tooltip>
-        : <span className="ord-dash">—</span>;
-    case 'kind':
-    case 'otype': {
-      const tone = sub === 'trackable' || sub === 'professional' || sub === 'facility' || sub === 'outsourcing' ? 'cyan' : 'teal';
-      return (
-        <span className={`svm-kind svm-kind--${tone}`}>
-          {SVC_ICONS[sub as keyof typeof SVC_ICONS]} {subLabel(tab, sub)}
-        </span>
-      );
+      return clamp(v.desc, 'svl-desc');
+    case 'kind': {
+      const tone = sub === 'trackable' ? 'aqua' : 'teal';
+      return <MkPill tone={tone} icon={SVC_ICONS[sub as keyof typeof SVC_ICONS]}>{subLabel(tab, sub)}</MkPill>;
     }
     case 'category':
-      return clipBadge(v.category);
+      return tag(v.category);
     case 'ctype':
       return (
-        <div className="svm-ctype">
-          {clipBadge(v.category)}
-          <span className="svm-ctype__t">{subLabel(tab, sub) || '—'}</span>
-        </div>
+        <MkStack>
+          {tag(v.category)}
+          <MkLine>{subLabel(tab, sub) || '—'}</MkLine>
+        </MkStack>
       );
     case 'hsn':
-      return clipBadge(v.hsn, 'ord-idpill svm-hsn');
-    case 'provider':
-      return clip(tab === 'material' ? v.make : v.provider, 'svm-strong');
+      return isBlank(v.hsn) ? <MkDash /> : <MkCodeChip>{v.hsn}</MkCodeChip>;
+    case 'provider': {
+      const name = tab === 'material' ? v.make : v.provider;
+      return clamp(name, 'svl-b');
+    }
     case 'segment': {
-      if (isBlank(v.segment)) return <span className="ord-dash">—</span>;
+      if (isBlank(v.segment)) return <MkDash />;
       const info = segs[v.segment!.trim().toLowerCase()];
       return (
-        <div className="svm-segc">
-          {clipBadge(v.segment)}
-          {info?.code && <b className="svm-segc__id">{info.code}</b>}
-          {info && (
-            <span className={`svm-reg ${info.reg === 'High' ? 'is-hi' : 'is-lo'}`}><i />{info.reg} Regulatory</span>
-          )}
-        </div>
+        <MkStack>
+          <MkTag title={v.segment}>{v.segment}</MkTag>
+          {info?.code && <MkId>{info.code}</MkId>}
+          {info && <MkBadge tone={info.reg === 'High' ? 'crimson' : 'green'} dot>{info.reg} Regulatory</MkBadge>}
+        </MkStack>
       );
     }
     case 'delivery':
-      return clip(v.delivery, 'svm-plain');
+      return clamp(v.delivery, 'svl-b');
     case 'billing':
-      return clip(v.billing, 'svm-plain');
+      return clamp(v.billing, 'svl-b');
     case 'uom':
-      return clip(v.uom, 'svm-plain');
+      return clamp(v.uom, 'svl-b');
     case 'condition':
-      return v.condition
-        ? <span className={`svm-flag svm-flag--fit${v.condition === 'New' ? ' svm-flag--yes' : ''}`} title={v.condition}><i /><span className="svm-flag-t">{v.condition}</span></span>
-        : <span className="ord-dash">—</span>;
+      return v.condition ? <MkPill tone={v.condition === 'New' ? 'teal' : 'grey'} dot>{v.condition}</MkPill> : <MkDash />;
     case 'mapped': {
       const n = r.suppliersCount ?? r.suppliers.length;
       return (
-        <Tooltip label={n ? `Mapped Suppliers: ${n}` : "No suppliers mapped yet — click to map suppliers"}>
-          <button type="button" className={`svm-cnt${n ? '' : ' is-zero'}`} disabled={!r.active} onClick={() => act.map(r)} aria-label={`${n} mapped suppliers`}>
-            {n}
-          </button>
-        </Tooltip>
+        <MkCount value={n} disabled={!r.active} onClick={() => act.map(r)}
+          label={!r.active ? 'Activate this service to map suppliers' : n ? `Mapped Suppliers: ${n}` : 'No suppliers mapped yet — click to map suppliers'} />
       );
     }
-    case 'action':
+    case 'action': {
+      const on = r.status ? r.status === 'active' : r.active;
       return (
-        <span className="whm-acts">
-          <Tooltip label={r.active ? `Edit ${r.code}` : 'Activate this service to edit it'}>
-            <button type="button" className="whm-act whm-act--edit" aria-label={`Edit ${r.code}`} disabled={!r.active} onClick={() => act.edit(r)}>
-              {SVC_ICONS.edit}
-            </button>
-          </Tooltip>
-          <Tooltip label={r.active ? `Map suppliers to ${r.code}` : 'Activate this service to map suppliers'}>
-            <button type="button" className="whm-act" aria-label={`Map suppliers to ${r.code}`} disabled={!r.active} onClick={() => act.map(r)}>
-              {SVC_ICONS.mapUser}
-            </button>
-          </Tooltip>
-          <Tooltip label={r.status === 'draft'
-            ? 'Draft — map suppliers (Stage 2) to activate'
-            : r.active ? 'Active — click to deactivate' : 'Inactive — click to activate'}>
-            <button type="button" className={`whm-toggle${(r.status ? r.status === 'active' : r.active) ? ' is-on' : ''}`}
-              role="switch" aria-checked={r.status ? r.status === 'active' : r.active} aria-label={`Toggle status of ${r.code}`}
-              disabled={r.status === 'draft'} onClick={() => act.toggle(r)}>
-              <span />
-            </button>
-          </Tooltip>
-        </span>
+        <MkActions>
+          <MkAction icon={SVC_ICONS.edit} label={r.active ? `Edit ${r.code}` : 'Activate this service to edit it'} disabled={!r.active} onClick={() => act.edit(r)} />
+          <MkAction soft icon={SVC_ICONS.mapUser} label={r.active ? `Map suppliers to ${r.code}` : 'Activate this service to map suppliers'} disabled={!r.active} onClick={() => act.map(r)} />
+          <MkSwitch on={on} disabled={r.status === 'draft'} onClick={() => act.toggle(r)}
+            label={r.status === 'draft' ? 'Draft — map suppliers (Stage 2) to activate' : on ? 'Active — click to deactivate' : 'Inactive — click to activate'} />
+        </MkActions>
       );
+    }
     default:
       return null;
   }
