@@ -22,6 +22,13 @@ final class ConsigneeLinks
     /** @throws ValidationException */
     public static function map(Consignee $consignee, Customer $customer): void
     {
+        // A client admin sees every branch — a mapping must still stay inside one client + branch.
+        if ((string) $consignee->client_id !== (string) $customer->client_id || (string) $consignee->branch_id !== (string) $customer->branch_id) {
+            throw ValidationException::withMessages([
+                'customer_id' => ["“{$customer->company_name}” and “{$consignee->company_name}” belong to different branches and can't be mapped."],
+            ]);
+        }
+
         ConsigneeForm::assertCountryCompatible(optional($consignee->primaryAddress)->country, [(int) $customer->id]);
 
         if ($consignee->customers()->whereKey($customer->id)->exists()) {

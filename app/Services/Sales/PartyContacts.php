@@ -196,6 +196,11 @@ final class PartyContacts
         foreach ($contacts as $c) {
             $attrs = array_intersect_key($c, array_flip(self::FIELDS));
             $id = (int) ($c['id'] ?? 0);
+            if (!($id > 0 && $existing->has($id))) {
+                // No id (e.g. the old primary_address / locations payload): reuse the existing
+                // row with the same email, else the same phone, so ids and business cards survive.
+                $id = self::matchExisting($existing, $c, $contacts, $keep);
+            }
             if ($id > 0 && $existing->has($id)) {
                 $existing[$id]->update($attrs);
                 $keep[] = $id;
@@ -211,6 +216,25 @@ final class PartyContacts
         }
 
         self::refreshPrimary($addressClass, $fk, (int) $party->id);
+    }
+
+    /** Existing row (not claimed by an id in the payload, not already reused) with the same email, else phone. */
+    private static function matchExisting($existing, array $c, array $contacts, array $keep): int
+    {
+        $claimed = array_merge($keep, array_filter(array_map(fn ($r) => (int) ($r['id'] ?? 0), $contacts)));
+        $free = $existing->reject(fn ($row, $id) => in_array((int) $id, $claimed, true));
+
+        $email = strtolower(trim((string) ($c['cp_email'] ?? '')));
+        if ($email !== '') {
+            $hit = $free->first(fn ($row) => strtolower(trim((string) $row->cp_email)) === $email);
+            if ($hit) return (int) $hit->id;
+        }
+        $phone = preg_replace('/[\s-]/', '', (string) ($c['cp_contact'] ?? ''));
+        if ($phone !== '') {
+            $hit = $free->first(fn ($row) => preg_replace('/[\s-]/', '', (string) $row->cp_contact) === $phone);
+            if ($hit) return (int) $hit->id;
+        }
+        return 0;
     }
 
     public static function refreshPrimary(string $addressClass, string $fk, int $partyId): void

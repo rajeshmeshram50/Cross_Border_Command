@@ -229,6 +229,22 @@ class ConsigneeController extends Controller
         }
 
         $data = ConsigneeForm::validate($request->all(), (int) $consignee->id, $consignee->client_id, $consignee->branch_id);
+
+        // A Same-as-Customer consignee stays on its source customer (same rule as the unmap endpoint);
+        // reordering customer_ids must not switch which customer it mirrors.
+        if ($consignee->same_as_customer && ($data['same_as_customer'] ?? true)) {
+            $source = (int) $consignee->customer_id;
+            if (!in_array($source, array_map('intval', $data['customer_ids']), true)) {
+                $name = Customer::whereKey($source)->value('company_name') ?: ('#' . $source);
+                return response()->json([
+                    'message' => "This consignee is the Same-as-Customer copy of {$name} and can't be unmapped from it.",
+                    'errors'  => ['customer_ids' => ["{$name} is this consignee's Same-as-Customer source and must stay mapped."]],
+                ], 422);
+            }
+            $data['customer_ids'] = array_values(array_unique(array_merge([$source], array_map('intval', $data['customer_ids']))));
+            $data['customer_id']  = $source;
+        }
+
         ConsigneeForm::assertLinkage($user, $data, $consignee);
 
         // Customers dropped from customer_ids are unmapped — same guard as the unmap endpoint.

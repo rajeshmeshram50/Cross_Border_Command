@@ -18,6 +18,7 @@ class ServiceSupplierMapping
         'primaryAddress.state:id,name',
         'primaryAddress.country:id,name',
         'vendorType:id,name,kind,service_type,classification',
+        'vendorTypes:id,name,kind,service_type,classification',
     ];
 
     public const VENDOR_TYPE_BY_NAME = [
@@ -71,15 +72,20 @@ class ServiceSupplierMapping
 
     public function assertServes(Vendor $vendor, Service $service, string $field = 'service_id'): void
     {
-        $vendor->loadMissing('vendorType:id,name,kind,service_type,classification');
-        $type = $vendor->vendorType;
-        [$st, $cls] = $this->vendorServiceType($type);
-
-        if ($st === $service->service_type && ($cls ?: null) === ($service->classification ?: null)) {
-            return;
+        $vendor->loadMissing(['vendorType:id,name,kind,service_type,classification', 'vendorTypes:id,name,kind,service_type,classification']);
+        // A supplier can carry several Supplier Types — any one that serves the service is enough.
+        $types = $vendor->typeList();
+        $st = null;
+        foreach ($types as $t) {
+            [$tSt, $tCls] = $this->vendorServiceType($t);
+            if ($tSt === $service->service_type && ($tCls ?: null) === ($service->classification ?: null)) {
+                return;
+            }
+            $st = $st ?? $tSt;
         }
+        $type = $types->first();
 
-        $typeName = $type?->name ?: 'no supplier type';
+        $typeName = $types->isNotEmpty() ? $types->pluck('name')->implode(', ') : 'no supplier type';
         $wanted = $service->classification_label ?: $service->service_type_label ?: $service->service_type;
 
         $message = match (true) {
@@ -95,14 +101,21 @@ class ServiceSupplierMapping
     {
         $addr = $v->primaryAddress;
         $country = $addr?->country?->name;
-        [$st, $cls] = $this->vendorServiceType($v->vendorType);
+        $types = $v->typeList();
+        // The first service-providing type decides the card's service type.
+        [$st, $cls] = [null, null];
+        foreach ($types as $t) {
+            [$st, $cls] = $this->vendorServiceType($t);
+            if ($st !== null) break;
+        }
 
         return [
             'id' => $v->id,
             'vendor_code' => $v->vendor_code,
             'company_name' => $v->company_name,
             'status' => $v->status,
-            'supplier_type' => $v->vendorType?->name,
+            'supplier_type' => $types->first()?->name,   // primary type (screens compare on one name)
+            'supplier_types' => $types->pluck('name')->values()->all(),
             'supplier_service_type' => $st,
             'supplier_classification' => $cls,
             'origin' => SupplierPricing::originOf($country),

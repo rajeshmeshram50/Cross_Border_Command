@@ -12,6 +12,7 @@ use App\Support\MasterVisibility;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 
@@ -75,10 +76,14 @@ class PartyBankAccountController extends Controller
         $party = $this->party($request, $id, true);
         $data = $this->validated($request, $party, null);
 
-        $row = new $cfg['bank']();
-        $row->fill($data + [$cfg['fk'] => $party->id, 'created_by' => optional($request->user())->id, 'status' => $data['status'] ?? 'Active']);
-        $row->save();
-        $this->storeProof($request, $row, $cfg['dir'] . '/' . $party->id);
+        // Row + proof together: if storing the (required) proof fails, no row is left behind.
+        $row = DB::transaction(function () use ($cfg, $data, $party, $request) {
+            $row = new $cfg['bank']();
+            $row->fill($data + [$cfg['fk'] => $party->id, 'created_by' => optional($request->user())->id, 'status' => $data['status'] ?? 'Active']);
+            $row->save();
+            $this->storeProof($request, $row, $cfg['dir'] . '/' . $party->id);
+            return $row;
+        });
 
         return response()->json(['message' => 'Bank account added.', 'data' => self::shapeRow($row->fresh())], 201);
     }
@@ -90,11 +95,15 @@ class PartyBankAccountController extends Controller
         $row = $cfg['bank']::query()->where($cfg['fk'], $party->id)->findOrFail($bank);
         $data = $this->validated($request, $party, $row);
 
-        $row->update($data);
+        // The proof is required — it can be replaced (send `proof`) but not removed without a new one.
         if ($request->boolean('remove_proof') && !$request->hasFile('proof')) {
-            $this->deleteFile($row->proof_path);
-            $row->update(['proof_path' => null, 'proof_name' => null]);
+            return response()->json([
+                'message' => 'A bank proof document is required. Upload a new file to replace it.',
+                'errors'  => ['proof' => ['A bank proof document is required. Upload a new file to replace it.']],
+            ], 422);
         }
+
+        $row->update($data);
         $this->storeProof($request, $row, $cfg['dir'] . '/' . $party->id);
 
         return response()->json(['message' => 'Bank account updated.', 'data' => self::shapeRow($row->fresh())]);
@@ -118,7 +127,7 @@ class PartyBankAccountController extends Controller
         $label = $this->label($request);
 
         foreach (['ifsc_code', 'swift_code', 'account_number'] as $k) {
-            if ($request->filled($k)) $request->merge([$k => strtoupper(preg_replace('/\s+/', '', (string) $request->input($k)))]);
+            if ($request->filled($k) && is_scalar($request->input($k))) $request->merge([$k => strtoupper(preg_replace('/\s+/', '', (string) $request->input($k)))]);
         }
 
         $data = $request->validate([

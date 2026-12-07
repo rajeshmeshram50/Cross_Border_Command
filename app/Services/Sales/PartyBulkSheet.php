@@ -350,9 +350,14 @@ final class PartyBulkSheet
             $input['segment_ids'] = array_values(array_unique($segIds)) ?: null;
         } else {
             $codes = array_values(array_unique(array_filter(array_map(fn ($c) => strtoupper(trim($c)), explode(',', $co['customer_codes'] ?? '')))));
-            $found = $codes ? Customer::query()->forUser($this->user)->whereIn('customer_code', $codes)->pluck('id', 'customer_code')->all() : [];
-            foreach (array_diff($codes, array_keys($found)) as $miss) $m[] = "Customer \"{$miss}\" was not found.";
-            $input['customer_ids'] = array_values(array_map('intval', array_intersect_key($found, array_flip($codes))));
+            // Codes repeat across branches (C-001 in every branch): look only in the importing branch.
+            $found = $codes ? Customer::query()->forUser($this->user)
+                ->where(fn ($w) => $clientId === null ? $w->whereNull('client_id') : $w->where('client_id', $clientId))
+                ->where(fn ($w) => $branchId === null ? $w->whereNull('branch_id') : $w->where('branch_id', $branchId))
+                ->whereIn('customer_code', $codes)->pluck('id', 'customer_code')->all() : [];
+            foreach (array_diff($codes, array_keys($found)) as $miss) $m[] = "Customer \"{$miss}\" was not found in this branch.";
+            // Keep the order typed in the sheet — the first code is the consignee's own customer.
+            $input['customer_ids'] = array_values(array_map(fn ($c) => (int) $found[$c], array_filter($codes, fn ($c) => isset($found[$c]))));
             $input['same_as_customer'] = false;
         }
 
