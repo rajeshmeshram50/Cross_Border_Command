@@ -450,7 +450,9 @@ export default function AttendanceLogsView({ employee, month, onMonthChange, onR
                     Bootstrap's light-header vars would paint over it. */}
                 <thead>
                   <tr>
-                    <th scope="col" className="text-center" style={{ width: 48 }}>#</th>
+                    {/* "Sr No.", the heading every other table in the app uses
+                        for this column — DataTable's own serial column included. */}
+                    <th scope="col" className="text-center" style={{ width: 56 }}>Sr No.</th>
                     <th scope="col">Date</th>
                     <th scope="col" style={{ minWidth: 280 }}>Attendance Visual</th>
                     <th scope="col">Effective Hours</th>
