@@ -1213,10 +1213,7 @@ export default function AddCustomerModal({ open, onClose, customer, onSaved, ini
           next[map[key] ?? key] = msg;
         }
         showStage1Errors(next);
-        const known = new Set(['coName', 'coLegal', 'coType', 'coSeg', 'coClass', 'coRisk', ...ADDRESS_TAB_KEYS]);
-        if (!Object.keys(next).some(k => known.has(k))) {
-          toast.error('Save failed', err?.response?.data?.message ?? 'Please try again.');
-        }
+        toast.error('Save failed', Object.values(next)[0] ?? err?.response?.data?.message ?? 'Please try again.');
       } else {
         toast.error('Save failed', err?.response?.data?.message ?? 'Please try again.');
       }
@@ -1275,10 +1272,7 @@ export default function AddCustomerModal({ open, onClose, customer, onSaved, ini
           next[map[key] ?? key] = msg;
         }
         showStage1Errors(next);
-        const known = new Set(['coName', 'coLegal', 'coType', 'coSeg', 'coClass', 'coRisk', ...ADDRESS_TAB_KEYS]);
-        if (!Object.keys(next).some(k => known.has(k))) {
-          toast.error('Save failed', err?.response?.data?.message ?? 'Please try again.');
-        }
+        toast.error('Save failed', Object.values(next)[0] ?? err?.response?.data?.message ?? 'Please try again.');
       } else {
         toast.error('Save failed', err?.response?.data?.message ?? 'Please try again.');
       }

@@ -23,25 +23,13 @@ type Props = {
   onClose: () => void;
 };
 
-const ACTION_META: Record<string, { color: string; bg: string; label: string; icon: React.JSX.Element }> = {
-  generated: {
-    color: '#16a34a', bg: '#dcfce7', label: 'Generated',
-    icon: <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>,
-  },
-  assigned: {
-    color: '#2563eb', bg: '#dbeafe', label: 'Assigned',
-    icon: <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" /></svg>,
-  },
-  reassigned: {
-    color: '#d97706', bg: '#fef3c7', label: 'Reassigned',
-    icon: <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><polyline points="23 4 23 10 17 10" /><polyline points="1 20 1 14 7 14" /><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" /></svg>,
-  },
+const ACTION_META: Record<string, { color: string; bg: string; label: string }> = {
+  generated:  { color: '#16a34a', bg: '#dcfce7', label: 'Generated' },
+  assigned:   { color: '#2563eb', bg: '#dbeafe', label: 'Assigned' },
+  reassigned: { color: '#d97706', bg: '#fef3c7', label: 'Reassigned' },
 };
 
-const FALLBACK_META = {
-  color: '#475569', bg: '#f1f5f9', label: 'Update',
-  icon: <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"><circle cx="12" cy="12" r="10" /><line x1="12" y1="8" x2="12" y2="12" /><line x1="12" y1="16" x2="12.01" y2="16" /></svg>,
-};
+const FALLBACK_META = { color: '#475569', bg: '#f1f5f9', label: 'Update' };
 
 const FOOT_LABEL: Record<string, string> = {
   generated:  'Created by',
@@ -174,12 +162,6 @@ export default function LeadActivityModal({ open, leadId, oppCode, onClose }: Pr
                 const platform = strOrNull(r.platform);
                 return (
                   <div className="lat-item" key={r.id}>
-                    <div className="lat-rail">
-                      <span className="lat-dot" style={{ '--lat-c': meta.color, '--lat-bg': meta.bg } as React.CSSProperties}>
-                        {meta.icon}
-                      </span>
-                    </div>
-
                     <div className="lat-card">
                       <div className="lat-card-top">
                         <span className="lat-tag" style={{ '--lat-c': meta.color, '--lat-bg': meta.bg } as React.CSSProperties}>
@@ -313,26 +295,9 @@ const LAT_CSS = `
 .lat-empty-s { font-size: 11px; margin-top: 3px; }
 
 .lat-timeline { position: relative; padding: 2px 0; }
-.lat-item { display: flex; gap: 14px; position: relative; }
-.lat-rail { position: relative; display: flex; flex-direction: column; align-items: center; width: 30px; flex-shrink: 0; }
-.lat-item:not(:last-child) .lat-rail::after {
-  content: ''; position: absolute; top: 32px; bottom: -10px; left: 50%;
-  width: 2px; transform: translateX(-50%);
-  background: linear-gradient(to bottom, #cbd5e1, #e2e8f0);
-}
-.lat-dot {
-  width: 30px; height: 30px; border-radius: 50%;
-  display: flex; align-items: center; justify-content: center;
-  flex-shrink: 0; z-index: 1; margin-top: 2px;
-  background: var(--lat-bg); color: var(--lat-c); box-shadow: 0 0 0 4px var(--lat-bg);
-}
+.lat-item { display: flex; position: relative; }
 .lat-tag { background: var(--lat-bg); color: var(--lat-c); }
 .lat-tag-dot { background: var(--lat-c); }
-[data-bs-theme="dark"] .lat-dot {
-  background: color-mix(in srgb, var(--lat-c) 22%, #0b1226);
-  color: color-mix(in srgb, var(--lat-c) 55%, #fff);
-  box-shadow: 0 0 0 4px #0b1226, 0 0 0 5px color-mix(in srgb, var(--lat-c) 40%, transparent);
-}
 [data-bs-theme="dark"] .lat-tag {
   background: color-mix(in srgb, var(--lat-c) 18%, transparent);
   color: color-mix(in srgb, var(--lat-c) 55%, #fff);
@@ -369,21 +334,25 @@ const LAT_CSS = `
 .lat-owner-old { opacity: .72; text-decoration: line-through; text-decoration-color: #cbd5e1; }
 .lat-owner-new { background: #ecfeff; border-color: #a5f3fc; color: #0e7490; }
 .lat-arrow { color: #94a3b8; flex-shrink: 0; }
+/* Source / Platform / Opp ID share one pill geometry so the row lines up. */
+.lat-opp, .lat-meta-chip {
+  display: inline-flex; align-items: baseline; box-sizing: border-box;
+  height: 24px; padding: 0 10px; border-radius: 999px;
+  line-height: 22px; white-space: nowrap;
+}
 .lat-opp {
-  display: inline-block; padding: 3px 10px; border-radius: 999px;
   font-size: 10.5px; font-weight: 700; color: #0e7490;
   background: #ecfeff; border: 1px solid #a5f3fc;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 .lat-meta { gap: 6px; }
 .lat-meta-chip {
-  display: inline-flex; align-items: center; gap: 6px;
-  padding: 3px 10px 3px 7px; border-radius: 8px;
+  gap: 6px;
   font-size: 11px; font-weight: 700; color: #334155;
   background: #f8fafc; border: 1px solid #e2e8f0;
 }
 .lat-meta-k {
-  font-size: 8.5px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase;
+  font-size: 9px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase;
   color: #94a3b8;
 }
 
@@ -418,7 +387,6 @@ const LAT_CSS = `
 
 [data-bs-theme="dark"] .lat-modal { background: #0f172a; color: #e2e8f0; }
 [data-bs-theme="dark"] .lat-body { background: #0b1226; }
-[data-bs-theme="dark"] .lat-item:not(:last-child) .lat-rail::after { background: linear-gradient(to bottom, #334155, #1e293b); }
 [data-bs-theme="dark"] .lat-card { background: #0f1a30; border-color: #1e293b; box-shadow: 0 1px 3px rgba(0,0,0,.25); }
 [data-bs-theme="dark"] .lat-card:hover { border-color: #334155; box-shadow: 0 4px 14px rgba(0,0,0,.35); }
 [data-bs-theme="dark"] .lat-desc { color: #e2e8f0; }
