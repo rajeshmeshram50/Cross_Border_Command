@@ -781,11 +781,27 @@ class HrDocumentSignatureController extends Controller
         if (str_contains($source, 'exit')) {
             return 'exit';
         }
+        // The third trigger point in the master, and the doc_type two templates
+        // carry. It was missing here, so a promotion letter answered null and
+        // the vault's Type column showed a dash — while the UI already had a
+        // Promotion pill waiting for the word.
+        if (str_contains($source, 'promotion')) {
+            return 'promotion';
+        }
         if (str_contains($source, 'employee')) {
             return 'employee';
         }
 
-        return null;
+        /* Anything else reports ITSELF rather than nothing. A trigger point
+           added to the master tomorrow — appraisal, transfer, confirmation —
+           would otherwise read as a dash until someone edited this list. The
+           column renders an unknown keyword capitalised in a neutral pill, so
+           a new word arrives readable; the names above stay hard-coded only
+           because each carries its own colour. Trimmed to one short token so a
+           long module name cannot overflow the 130px column. */
+        $first = preg_split('/[^a-z]+/', $source, -1, PREG_SPLIT_NO_EMPTY)[0] ?? '';
+
+        return ($first !== '' && strlen($first) <= 20) ? $first : null;
     }
 
     public function downloadSignedPdf(Request $request, $id)
