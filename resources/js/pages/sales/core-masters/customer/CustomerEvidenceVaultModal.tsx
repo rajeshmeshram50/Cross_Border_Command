@@ -1234,8 +1234,14 @@ export function VaultUploadPopup({ doc, category, busy, onClose, onSubmit, overl
 
   const heading = category === 'dd' ? 'Due Diligence' : category === 'kyc' ? 'Owner KYC' : 'Trade License';
 
+  /* The calendar is portalled out of the dialog, so it can't pick up the
+     header's violet from the overlay — it gets its own class. Only the
+     Customer's own dialog takes it; a host that passes overlayClass recolours
+     the dialog (Add Consignee) and keeps the picker's default theme. */
+  const calClass = `cev-reup-cal${overlayClass ? '' : ' cev-reup-cal-violet'}`;
+
   return createPortal(
-    <div className={`cev-reup-ov${overlayClass ? ` ${overlayClass}` : ''}`} onMouseDown={e => { if (e.target === e.currentTarget && !busy) onClose(); }}>
+    <div className={`cev-reup-ov${overlayClass ? ` ${overlayClass}` : ' cev-reup-violet'}`} onMouseDown={e => { if (e.target === e.currentTarget && !busy) onClose(); }}>
       <div className="cev-reup-card" role="dialog" aria-modal="true">
         <div className="cev-reup-hd">
           <div className="cev-reup-hd-l">
@@ -1274,7 +1280,7 @@ export function VaultUploadPopup({ doc, category, busy, onClose, onSubmit, overl
                 onChange={setIssueDate}
                 placeholder="Select issued date"
                 maxDate={new Date().toISOString().slice(0, 10)}
-                popupClassName="cev-reup-cal"
+                popupClassName={calClass}
               />
             </div>
             <div className="cev-reup-fld cev-reup-fld-wide">
@@ -1295,7 +1301,7 @@ export function VaultUploadPopup({ doc, category, busy, onClose, onSubmit, overl
                       onChange={setExpiryDate}
                       placeholder="Select expiry date"
                       minDate={issueDate || new Date().toISOString().slice(0, 10)}
-                      popupClassName="cev-reup-cal"
+                      popupClassName={calClass}
                     />
                   </div>
                 )}
