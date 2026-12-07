@@ -542,7 +542,11 @@ export default function Settings() {
                     <ToggleRow icon="ri-notification-3-line" id="pushNotif"  label="Push Notifications"  desc="Browser push notifications"      color={currentTab.color} checked={data.notifications.pushNotif}  onChange={v => patch('notifications', { pushNotif: v })} />
                   </SubSection>
                   <SubSection icon="ri-alarm-line" title="Alerts" desc="What triggers a notification" color={currentTab.color}>
-                    <ToggleRow icon="ri-calendar-schedule-line" id="planExp"       label="Plan Expiry Alerts"      desc="Notify 7 days before plan expires"    color={currentTab.color} checked={data.notifications.planExp}       onChange={v => patch('notifications', { planExp: v })} />
+                    {/* ri-calendar-event-line, not ri-calendar-schedule-line:
+                        the latter is not in the Remix Icon build this app
+                        ships, so the row rendered with an empty square where
+                        every sibling has an icon. */}
+                    <ToggleRow icon="ri-calendar-event-line"    id="planExp"       label="Plan Expiry Alerts"      desc="Notify 7 days before plan expires"    color={currentTab.color} checked={data.notifications.planExp}       onChange={v => patch('notifications', { planExp: v })} />
                     <ToggleRow icon="ri-user-add-line"          id="newUser"       label="New User Registration"   desc="Notify admin on new user signup"      color={currentTab.color} checked={data.notifications.newUser}       onChange={v => patch('notifications', { newUser: v })} />
                     <ToggleRow icon="ri-bank-card-line"         id="payAlerts"     label="Payment Alerts"          desc="Notify on successful/failed payments" color={currentTab.color} checked={data.notifications.payAlerts}     onChange={v => patch('notifications', { payAlerts: v })} />
                     <ToggleRow icon="ri-bar-chart-box-line"     id="weeklyReports" label="Weekly Reports"          desc="Send weekly summary to admins"        color={currentTab.color} checked={data.notifications.weeklyReports} onChange={v => patch('notifications', { weeklyReports: v })} />
@@ -642,7 +646,9 @@ export default function Settings() {
                     <ToggleRow icon="ri-delete-bin-line"  id="retention" label="Data Retention (90 days)" desc="Auto-delete inactive data after 90 days" color={currentTab.color} checked={data.privacy.retention} onChange={v => patch('privacy', { retention: v })} />
                   </SubSection>
                   <SubSection icon="ri-file-shield-2-line" title="Compliance" desc="Consent and policy settings" color={currentTab.color}>
-                    <ToggleRow icon="ri-cookie-line" id="cookie" label="Cookie Consent Banner" desc="Show cookie consent to users" color={currentTab.color} checked={data.privacy.cookie} onChange={v => patch('privacy', { cookie: v })} />
+                    {/* ri-cookie-line is missing from this icon build too — same
+                        blank square as the Plan Expiry row had. */}
+                    <ToggleRow icon="ri-shield-check-line" id="cookie" label="Cookie Consent Banner" desc="Show cookie consent to users" color={currentTab.color} checked={data.privacy.cookie} onChange={v => patch('privacy', { cookie: v })} />
                     <FormGroup className="mt-3 mb-0">
                       <Label className="fw-semibold mb-1" style={{ fontSize: 12 }}><i className="ri-external-link-line me-1" style={{ color: currentTab.color }} />Privacy Policy URL</Label>
                       <Input value={data.privacy.privacy_policy_url} onChange={e => patch('privacy', { privacy_policy_url: e.target.value })} disabled={!isSuper} style={{ fontSize: 13 }} />

@@ -26,6 +26,11 @@ interface Props {
   /** Drop the staged file and fall back to whatever is saved. */
   onClear: () => void;
   fontSize?: number;
+  /** One button and nothing else: "Choose File" until something is picked,
+   *  then "Re-upload". For a field whose current value is already on screen —
+   *  a profile photo next to its avatar — where the file name and a Download
+   *  of the image you are looking at are noise. */
+  pickOnly?: boolean;
 }
 
 /**
@@ -39,7 +44,7 @@ interface Props {
  * buttons keep their width, and the full name is in the tooltip.
  */
 export default function StagedFileField({
-  accept, staged, saved, stagedName, onPick, onClear, fontSize = 11.5,
+  accept, staged, saved, stagedName, onPick, onClear, fontSize = 11.5, pickOnly = false,
 }: Props) {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const name = (staged ? (stagedName || staged.name) : saved?.name) || '';
@@ -58,7 +63,26 @@ export default function StagedFileField({
           el.value = '';
         }} />
 
-      {name ? (
+      {pickOnly ? (
+        /* 40px / 12.5px — the house control size, the same as every other
+           button on the page. The inline-row variant below is deliberately
+           small because it shares a line with a file name; on its own, that
+           left a 20px button beside 40px fields. */
+        <button
+          type="button"
+          className="btn d-inline-flex align-items-center sff-pick-btn"
+          style={{
+            height: 40, minHeight: 40,
+            padding: '0 16px',
+            fontSize: 12.5, fontWeight: 600,
+            borderRadius: 10,
+            whiteSpace: 'nowrap',
+          }}
+          onClick={() => inputRef.current?.click()}
+        >
+          <i className="ri-upload-2-line me-1" />{name ? 'Re-upload' : 'Choose File'}
+        </button>
+      ) : name ? (
         <div className="d-flex align-items-center gap-2" style={{ minWidth: 0 }}>
           <i className="ri-file-image-line flex-shrink-0" style={{ fontSize, color: 'var(--vz-secondary-color)' }} />
           <span className="text-truncate" title={name}

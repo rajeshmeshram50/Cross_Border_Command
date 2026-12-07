@@ -117,7 +117,9 @@ export default function VaultTab() {
     {
       id: 'document',
       header: 'Document',
-      accessorFn: (d: any) => prettyDocKey(d.document_key),
+      /* The API names a previous employer's papers after the company; a row
+         with no label falls back to prettifying the key itself. */
+      accessorFn: (d: any) => d.label || prettyDocKey(d.document_key),
       meta: { width: 180 },
       cell: info => <span className="fw-semibold">{String(info.getValue() ?? '')}</span>,
     },
@@ -621,7 +623,7 @@ export default function VaultTab() {
             <div className="vt-preview-backdrop" onClick={() => setPreviewDoc(null)}>
               <div className="vt-preview-bar" onClick={e => e.stopPropagation()}>
                 <span className="vt-preview-name" title={previewDoc.original_name || ''}>
-                  <i className="ri-file-text-line" /> {previewDoc.original_name || prettyDocKey(previewDoc.document_key)}
+                  <i className="ri-file-text-line" /> {previewDoc.original_name || previewDoc.label || prettyDocKey(previewDoc.document_key)}
                 </span>
                 <span className="d-inline-flex align-items-center gap-1">
                   <a href={previewUrl} target="_blank" rel="noopener noreferrer" className="vt-preview-btn" title="Open in new tab">

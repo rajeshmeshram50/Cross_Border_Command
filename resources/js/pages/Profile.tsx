@@ -675,8 +675,16 @@ export default function Profile() {
                   <i className="ri-user-line" />
                 </div>
               )}
+              {/* Label and the rules on the left, the control on the right —
+                  the picker used to sit under its own label in the middle of
+                  the row, out of line with every other action on the page. */}
               <div className="flex-grow-1 min-w-0">
                 <Label className="pf-label mb-1">Profile Photo</Label>
+                <small className="text-muted d-block" style={{ fontSize: 11 }}>
+                  JPG, PNG, WebP — Max 4MB · you'll be able to crop &amp; zoom after picking
+                </small>
+              </div>
+              <div className="pf-photo-pick ms-auto flex-shrink-0">
                 <StagedFileField
                   accept="image/jpeg,image/png,image/webp"
                   staged={profilePhotoFile}
@@ -685,10 +693,11 @@ export default function Profile() {
                   onPick={file => handleProfilePhotoChange(file)}
                   onClear={() => handleProfilePhotoChange(null)}
                   fontSize={12}
+                  /* One button, like the employee profile's photo card: the
+                     avatar beside it already shows the current photo, so the
+                     file name and a Download of that same image add nothing. */
+                  pickOnly
                 />
-                <small className="text-muted" style={{ fontSize: 11 }}>
-                  JPG, PNG, WebP — Max 4MB · you'll be able to crop &amp; zoom after picking
-                </small>
               </div>
             </div>
           <Row className="g-2">
@@ -1072,6 +1081,78 @@ export default function Profile() {
 
       {/* ── Shared form styles (Personal Information + Change Password) ── */}
       <style>{`
+        /* ── Fields: the HRMS recipe ────────────────────────────────────────
+           .pf-label carried no CSS at all, so the labels rendered as plain
+           Bootstrap ones and the inputs as stock .form-control — a different
+           field from the one the employee and supplier forms use on the very
+           next screen. These are .emp-label / .emp-input from recruitment.css,
+           repeated here rather than imported: that sheet is the HR bundle and
+           this page is in the admin one. */
+        .pf-label {
+          display: block;
+          font-size: 10.5px; font-weight: 700;
+          letter-spacing: 0.06em; text-transform: uppercase;
+          color: #5a3fd1;
+          margin-bottom: 5px;
+        }
+        [data-bs-theme="dark"] .pf-label { color: #c4b5fd; }
+        .pf-page .form-control,
+        .pf-page .form-select {
+          background: #fff;
+          border: 1px solid #e5e7eb;
+          border-radius: 8px;
+          padding: 9px 11px;
+          font-size: 13px;
+          /* The employee form's inputs are bare <input class="emp-input">, so
+             they take the browser's normal line-height. These are reactstrap
+             <Input>, i.e. .form-control, which forces 1.5 — same padding, a
+             taller box. Pinned so both pages render the same field. */
+          line-height: 1.2;
+          color: #1f2937;
+          transition: border-color .15s ease, box-shadow .15s ease;
+        }
+        .pf-page .form-control::placeholder { color: #9ca3af; }
+        .pf-page .form-control:focus,
+        .pf-page .form-select:focus {
+          outline: none;
+          border-color: #10b981;
+          box-shadow: 0 0 0 3px rgba(16,185,129,0.15);
+        }
+        .pf-page .form-control:disabled,
+        .pf-page .form-control[readonly] {
+          background: #f9fafb; color: #6b7280; cursor: not-allowed;
+        }
+        [data-bs-theme="dark"] .pf-page .form-control,
+        [data-bs-theme="dark"] .pf-page .form-select {
+          background: #1c2531;
+          border-color: var(--vz-border-color);
+          color: var(--vz-body-color);
+        }
+        [data-bs-theme="dark"] .pf-page .form-control::placeholder { color: var(--vz-secondary-color); }
+        /* The picker sits at the right end of the photo row. */
+        .pf-photo-pick { max-width: 320px; }
+        /* Re-upload is a SECONDARY action next to Save Changes, so it is the
+           page's primary colour outlined rather than filled — btn-soft-primary
+           washed out to a pale tint on the white card and read as disabled. */
+        .pf-page .sff-pick-btn {
+          background: #fff;
+          color: #405189;
+          border: 1px solid rgba(64, 81, 137, .35);
+          box-shadow: none;
+          transition: background .15s ease, border-color .15s ease;
+        }
+        .pf-page .sff-pick-btn:hover,
+        .pf-page .sff-pick-btn:focus-visible {
+          background: #f3f6fd;
+          border-color: #405189;
+          color: #405189;
+        }
+        [data-bs-theme="dark"] .pf-page .sff-pick-btn {
+          background: var(--vz-card-bg);
+          color: #9db4ea;
+          border-color: rgba(157, 180, 234, .35);
+        }
+
         /* ── One gap on this page: 8px ──────────────────────────────────────
            The page's own edge is 8px (.page-content), so every gap inside it is
            8px too and the whole thing reads on one grid. Before this, the side
