@@ -32,6 +32,21 @@ class SubscriptionController extends Controller
         return response()->json($plans);
     }
 
+    /* Every employee and branch user carries a client_id, so that alone
+       guards nothing: without this, any of them could buy, downgrade or
+       cancel the company plan and have activatePlan() hand them
+       client_admin permission rows. */
+    private function denyUnlessClientAdmin($user): ?\Illuminate\Http\JsonResponse
+    {
+        if (!$user?->client_id) {
+            return response()->json(['message' => 'Only client admins can subscribe'], 403);
+        }
+        if ($user->user_type !== 'client_admin') {
+            return response()->json(['message' => 'Only the client admin can change the plan.'], 403);
+        }
+        return null;
+    }
+
     public function status(Request $request)
     {
         $user = $request->user();
@@ -67,8 +82,8 @@ class SubscriptionController extends Controller
         ]);
 
         $user = $request->user();
-        if (!$user->client_id) {
-            return response()->json(['message' => 'Only client admins can subscribe'], 403);
+        if ($denied = $this->denyUnlessClientAdmin($user)) {
+            return $denied;
         }
 
         $plan = Plan::with('modules')->findOrFail($request->plan_id);
@@ -169,6 +184,9 @@ class SubscriptionController extends Controller
         }
 
         $user = $request->user();
+        if ($denied = $this->denyUnlessClientAdmin($user)) {
+            return $denied;
+        }
         if ($payment->client_id !== $user->client_id) {
             return response()->json(['message' => 'Forbidden'], 403);
         }
@@ -202,6 +220,9 @@ class SubscriptionController extends Controller
         }
 
         $user = $request->user();
+        if ($denied = $this->denyUnlessClientAdmin($user)) {
+            return $denied;
+        }
         if ($payment->client_id !== $user->client_id) {
             return response()->json(['message' => 'Forbidden'], 403);
         }
@@ -435,8 +456,11 @@ class SubscriptionController extends Controller
             ->values()
             ->all();
 
+        /* The auto-created Head Office is not a branch the client bought,
+           so it neither counts against the cap nor gets retired by it. */
         $activeBranches = Branch::where('client_id', $client->id)
             ->where('status', 'active')
+            ->excludingHeadOffice()
             ->orderBy('created_at')
             ->get(['id', 'status', 'created_at']);
 
@@ -482,8 +506,11 @@ class SubscriptionController extends Controller
             return [];
         }
 
+        /* Must match what GET /branches shows the user: the shrink prompt
+           asks them to choose from that list, Head Office excluded. */
         $clientBranches = Branch::where('client_id', $client->id)
             ->where('status', 'active')
+            ->excludingHeadOffice()
             ->get(['id']);
 
         $currentCount = $clientBranches->count();

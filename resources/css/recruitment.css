@@ -6874,6 +6874,12 @@
 .ev-skel--icon   { width: 28px; height: 28px; border-radius: 7px; flex-shrink: 0; }
 .ev-skel--pill   { width: 46px; height: 15px; border-radius: 999px; flex-shrink: 0; }
 .ev-skel--status { width: 74px; height: 20px; border-radius: 999px; flex-shrink: 0; }
+/* Stands in for the row's action buttons, which are 28px tall. */
+.ev-skel--btn    { width: 62px; height: 28px; border-radius: 6px; flex-shrink: 0; }
+.ev-skel--btn + .ev-skel--btn { margin-left: 6px; }
+/* Nothing here is clickable, so the placeholder must not light up under the
+   pointer the way a real row does — that reads as data that is already there. */
+.ev-loading { pointer-events: none; }
 @media (prefers-reduced-motion: reduce) {
   .ev-skel { animation: none; }
 }
@@ -11097,6 +11103,15 @@
 }
 
 .att-reg-keka-error { display: block; color: #b91c1c; font-weight: 600; font-size: 12px; margin-top: 4px; }
+/* The required mark on a label in this modal. */
+.att-reg-keka-req { color: #dc2626; font-weight: 700; }
+/* Bootstrap's .is-invalid brings its own border and a validation icon the
+   textarea has no room for; the modal's own red border is enough. */
+.att-reg-keka-note.is-invalid {
+  border-color: #dc2626 !important;
+  background-image: none !important;
+  padding-right: 12px !important;
+}
 
 .att-reg-keka-note {
   border-radius: 8px !important;
@@ -13525,3 +13540,67 @@
   cursor: pointer;
 }
 .pay-joiners-more:hover { text-decoration: none; }
+
+/* ── Create Recruitment: sections as cards, matching Add Employee ──────────
+   Scoped to .rec-form-modal-create on purpose — .rec-form-section and
+   .rec-form-label are shared by eight other recruitment forms. */
+
+/* .emp-section: white card, hairline border, soft shadow — not a flat block
+   separated by a rule. */
+.rec-form-modal-create .rec-form-section {
+  background: #fff;
+  border: 1px solid #eef0f4;
+  border-radius: 12px;
+  padding: 16px 18px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, .03);
+}
+
+[data-bs-theme="dark"] .rec-form-modal-create .rec-form-section {
+  background: var(--vz-card-bg);
+  border-color: var(--vz-border-color);
+}
+
+/* Keeps the divider the flat layout used, now between the cards. */
+.rec-form-modal-create .rec-form-section + .rec-form-section {
+  margin-top: 14px;
+  padding-top: 16px;
+  border-top: 1px solid #eef0f4;
+}
+
+[data-bs-theme="dark"] .rec-form-modal-create .rec-form-section + .rec-form-section {
+  border-top-color: var(--vz-border-color);
+}
+
+.rec-form-modal-create .rec-form-section-head {
+  margin-bottom: 14px;
+}
+
+/* Sentence case at 700, as .emp-section-title — not 800 uppercase. */
+.rec-form-modal-create .rec-form-section-title {
+  font-size: 13.5px;
+  font-weight: 700;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--vz-heading-color, var(--vz-body-color));
+}
+
+/* .emp-label: flat violet at 700. The shared label paints itself with a
+   gradient, which renders without antialiasing and reads far heavier. */
+.rec-form-modal-create .rec-form-label {
+  font-weight: 700;
+  letter-spacing: .06em;
+  background: none;
+  -webkit-background-clip: border-box;
+  background-clip: border-box;
+  -webkit-text-fill-color: currentColor;
+  color: #5a3fd1;
+}
+
+[data-bs-theme="dark"] .rec-form-modal-create .rec-form-label {
+  color: #c4b5fd;
+}
+
+/* The row indent belonged to the flat layout; the card has its own padding. */
+.rec-form-modal-create .rec-form-section > .row {
+  padding-left: 0;
+}

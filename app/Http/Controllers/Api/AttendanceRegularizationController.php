@@ -1225,7 +1225,7 @@ class AttendanceRegularizationController extends Controller
 
         if ($user->user_type === 'super_admin') return true;
 
-        $moduleId = \App\Models\Module::where('slug', 'hr.attendance')->value('id');
+        $moduleId = \App\Models\Module::idForSlug('hr.attendance');
         if (!$moduleId) return false;
 
         $row = \App\Models\Permission::where('user_id', $user->id)

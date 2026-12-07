@@ -437,11 +437,12 @@ class AuthController extends Controller
     public function updateProfile(Request $request)
     {
         $request->validate([
-            'name' => 'required|string|min:2|max:255',
+            'name' => ['required', 'string', 'min:2', 'max:255', 'regex:/[A-Za-z]/'],
             'phone' => ['nullable', 'string', 'max:20', 'regex:/^[+\d\s\-()]{7,20}$/'],
             'designation' => 'nullable|string|max:100',
             'profile_photo' => 'nullable|image|mimes:jpg,jpeg,png|max:2048',
         ], [
+            'name.regex' => 'Full name must contain letters, not only symbols.',
             'phone.regex' => 'Phone may only contain digits, spaces, +, -, ( and ) and must be 7–20 characters.',
         ]);
 
@@ -542,7 +543,9 @@ class AuthController extends Controller
         if ($client) {
             $expired = $client->plan_expires_at && $client->plan_expires_at->isPast();
             $planInfo = [
-                'suggested_plan_id' => $client?->plan_id,
+                /* Falls back to plan_id for rows written before the column
+                   existed, so the highlight on the plan page keeps working. */
+                'suggested_plan_id' => $client?->suggested_plan_id ?? $client?->plan_id,
                 'has_plan' => $client?->plan_id !== null && $client?->plan_type === 'paid',
                 'expired' => $expired,
                 'plan_name' => $client?->plan?->name,

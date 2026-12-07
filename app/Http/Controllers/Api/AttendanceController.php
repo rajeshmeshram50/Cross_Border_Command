@@ -329,7 +329,7 @@ class AttendanceController extends Controller
 
     private function hasAttendanceViewPermission($user): bool
     {
-        $moduleId = Module::where('slug', self::MODULE_SLUG)->value('id');
+        $moduleId = Module::idForSlug(self::MODULE_SLUG);
 
         return (bool) $moduleId && Permission::where('user_id', $user->id)
             ->where('module_id', $moduleId)
@@ -395,7 +395,10 @@ class AttendanceController extends Controller
         if ($eid    = $request->query('employee_id')) $q->where('employee_id', (int) $eid);
         if ($status = $request->query('status'))      $q->where('status', $status);
 
-        return response()->json($q->paginate((int) $request->query('per_page', 50)));
+        $page = $q->paginate((int) $request->query('per_page', 50));
+        // Employee photos for the whole page in one query instead of one per row.
+        \App\Models\Employee::primeAppends($page->getCollection()->pluck('employee')->filter());
+        return response()->json($page);
     }
 
     private static function displayShiftWindow($row, ?string $empStart, ?string $empEnd): array

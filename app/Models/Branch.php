@@ -145,6 +145,22 @@ class Branch extends Model
         return ['basis' => $basis, 'divisor' => $divisor];
     }
 
+    /**
+     * The branches a client made themselves — the Head Office is excluded.
+     *
+     * That row is created for them when the client is created, so counting it
+     * is what made a brand new Starter client (one branch allowed) hit the
+     * limit with an empty Branches list. The list and the plan limit must ask
+     * the same question, so both go through here.
+     */
+    public function scopeExcludingHeadOffice($query)
+    {
+        return $query->where(function ($q) {
+            $q->where('code', '!=', 'HO')
+              ->orWhere('name', 'not ilike', '% — Head Office');
+        });
+    }
+
     public function lopPolicy(): array
     {
         return self::normalizeLopPolicy($this->lop_policy);

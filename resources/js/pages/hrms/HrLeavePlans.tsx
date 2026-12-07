@@ -207,8 +207,14 @@ const defaultLeaveTypeConfig = (): LeaveTypeConfig => ({
   },
 });
 
-function mergeWithDefaultConfig(raw: Partial<LeaveTypeConfig> | undefined | null): LeaveTypeConfig {
+function mergeWithDefaultConfig(raw: Partial<LeaveTypeConfig> | string | undefined | null): LeaveTypeConfig {
   const def = defaultLeaveTypeConfig();
+  /* A pivot without casts sends config_json as a JSON string. Silently
+     returning the defaults here is what made a saved future year reappear
+     empty after a refresh, so parse it instead of discarding it. */
+  if (typeof raw === 'string') {
+    try { raw = JSON.parse(raw) as Partial<LeaveTypeConfig>; } catch { return def; }
+  }
   if (!raw || typeof raw !== 'object') return def;
   const accrual = { ...def.accrual, ...(raw.accrual ?? {}) };
   /* "Leave accrued periodically" and "Leave accrues based on attendance" were
@@ -751,13 +757,19 @@ export default function HrLeavePlans() {
     activeSetupKeyRef.current = setupTypeId && activePlan ? `${activePlan.id}::${setupTypeId}` : null;
   }, [setupTypeId, activePlan]);
 
-  const isPlanLocked = (p?: LeavePlan | null): boolean =>
-    !!p && !p.unlocked && p.leaveTypes.length > 0 && p.leaveTypes.every(t => t.configured);
-  // A plan that employees are mapped to stays EDITABLE even when fully set up:
-  // per-year quota has to be managed on live plans (add next year, adjust a
-  // future quota). The lock (clone-to-change) now only guards configured plans
-  // that nobody is on yet.
-  const activePlanLocked = isPlanLocked(activePlan) && (activePlan?.employees.length ?? 0) === 0;
+  /* Being fully set up no longer freezes a plan.
+   *
+   * The lock only ever caught a plan nobody was mapped to, because a live plan
+   * has to stay editable for per-year quota (add next year, set a future one).
+   * So a plan in use could be changed while an unused one — the harmless case —
+   * showed View and had to be cloned first. Real balances are protected by the
+   * per-year rule the setup modal already applies: current, past and raised
+   * rows are frozen and only future years change.
+   *
+   * The components still take `locked`, so a narrower rule (say, leave already
+   * taken on the plan) is this one line again. The API agrees — see
+   * LeavePlanController::assertPlanEditable(). */
+  const activePlanLocked = false;
 
   const onSavePlan = async (
     plan: Omit<LeavePlan, 'id' | 'employees' | 'leaveTypes'>,

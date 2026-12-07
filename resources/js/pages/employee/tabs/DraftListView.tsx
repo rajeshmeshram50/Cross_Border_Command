@@ -41,7 +41,9 @@ export default function DraftListView({
   const entries = isAdvance ? advanceEntries : expenseEntries;
   if (entries.length === 0) {
     return (
-      <div className="border rounded p-4 text-center dlv-card-bg">
+      /* Same panel as the claims table's own empty state, so switching to
+         Drafts doesn't collapse the page to a short box. (#269) */
+      <div className="border rounded dlv-card-bg dlv-empty">
         <i className="ri-draft-line dlv-empty-icon" />
         <div className="fw-semibold ep-fs-13">No saved drafts</div>
         <small className="text-muted ep-fs-115">

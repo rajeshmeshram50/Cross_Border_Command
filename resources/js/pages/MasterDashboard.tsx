@@ -2,7 +2,7 @@ import { useState, useMemo, useEffect } from 'react';
 import { Row, Col } from 'reactstrap';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
-import { MASTER_GROUPS, SUPER_ADMIN_MASTERS } from '../constants';
+import { MASTER_GROUPS, SUPER_ADMIN_MASTERS, BRANCH_ONLY_MASTERS } from '../constants';
 import type { MenuChild, MenuGroup } from '../types';
 import api from '../api';
 import { getMasterConfig, masterEndpoint } from './master/masterConfigs';
@@ -62,6 +62,10 @@ const MASTER_PERM_ALIAS: Record<string, string> = {
 type CountEntry = { active: number; inactive: number; total: number };
 
 const SUPER_ADMIN_ONLY_MASTERS = new Set<string>(['master.organization_types']);
+
+/* BRANCH_ONLY_MASTERS (constants.ts) are the masters a branch keeps for itself,
+   so the client tier does not manage them. The route still resolves for anyone
+   with the permission. */
 
 interface CategoryStyle { color: string; icon: string; gradient: string; }
 
@@ -173,6 +177,7 @@ export default function MasterDashboard() {
   const navigate = useNavigate();
   const { user } = useAuth();
   const isSuperAdmin = user?.user_type === 'super_admin';
+  const isClientTier = user?.user_type === 'client_admin' || user?.user_type === 'client_user';
   const perms = user?.permissions || {};
 
   const [closedGroups, setClosedGroups] = useState<Set<string>>(new Set());
@@ -186,9 +191,11 @@ export default function MasterDashboard() {
         .filter(g => g.children.length > 0);
     }
     return MASTER_GROUPS
-      .map(g => ({ ...g, children: g.children.filter(c => !SUPER_ADMIN_ONLY_MASTERS.has(c.id) && !!perms[MASTER_PERM_ALIAS[c.id] ?? c.id]?.can_view) }))
+      .map(g => ({ ...g, children: g.children.filter(c => !SUPER_ADMIN_ONLY_MASTERS.has(c.id)
+        && !(isClientTier && BRANCH_ONLY_MASTERS.has(c.id))
+        && !!perms[MASTER_PERM_ALIAS[c.id] ?? c.id]?.can_view) }))
       .filter(g => g.children.length > 0);
-  }, [isSuperAdmin, perms]);
+  }, [isSuperAdmin, isClientTier, perms]);
 
   const q = search.trim().toLowerCase();
   const hasSearch = q.length > 0;

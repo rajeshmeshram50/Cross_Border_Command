@@ -352,6 +352,47 @@ class HrDocumentSignatureController extends Controller
             $current['status']   = 'Done';
             $current['acted_at'] = now()->toIso8601String();
             $signers[$idx] = $current;
+
+            /* Two authorities, one visit. A template can name the same person
+               twice — reporting manager and CEO — and the document has to carry
+               both signatures, but they are one person signing once: their other
+               pending slots are filled from this action, each with its own
+               signature block, date and audit line, so the document shows both
+               authorities and nobody is asked for the same document twice. */
+            $alsoSignedAs = [];
+            foreach ($signers as $j => $other) {
+                if ($j === $idx) continue;
+                if (($other['status'] ?? '') !== 'Pending') continue;
+                if ((int) ($other['user_id'] ?? 0) !== (int) $user->id) continue;
+                // A slot that needs a signature cannot be closed by an approval.
+                if (($other['action'] ?? '') === 'Sign' && ($current['action'] ?? '') !== 'Sign') continue;
+
+                $other['status']     = 'Done';
+                $other['acted_at']   = $current['acted_at'];
+                $other['consent_at'] = $current['consent_at'];
+
+                if (($other['action'] ?? '') === 'Sign') {
+                    $other['signed_name'] = $current['signed_name'] ?? null;
+                    if (!empty($current['signature_url'])) $other['signature_url'] = $current['signature_url'];
+                    $m = $j + 1;
+                    $html = $row->content_html ?: '';
+                    $html = str_replace(
+                        "{{Signer{$m}Sign}}",
+                        $this->signatureMarkup($current['signature_url'] ?? null, (string) ($current['signed_name'] ?? $user->name)),
+                        $html,
+                    );
+                    $html = str_replace("{{Signer{$m}Date}}", now()->format('d M Y'), $html);
+                    $row->content_html = $html;
+                }
+
+                $role = (string) ($other['role_name'] ?? '') ?: ('Signer ' . ($j + 1));
+                $other['note'] = trim(((string) ($other['note'] ?? '')) . ' Signed in the same visit as '
+                    . ((string) ($current['role_name'] ?? '') ?: 'the other role') . '.');
+
+                $signers[$j]    = $other;
+                $alsoSignedAs[] = $role;
+            }
+
             $row->signers = $signers;
 
             if ($parallel) {
@@ -362,11 +403,14 @@ class HrDocumentSignatureController extends Controller
                 $row->current_index = $firstPending === false ? count($signers) : (int) $firstPending;
                 $row->status = $allActed ? 'Completed' : 'In Progress';
             } else {
-                $next = $idx + 1;
-                if ($next >= count($signers)) {
+                /* The next slot still waiting, not simply the next one along:
+                   slots this person also covered are already done. */
+                $next = collect($signers)->search(fn ($s) => ($s['status'] ?? '') === 'Pending');
+                if ($next === false) {
+                    $row->current_index = count($signers);
                     $row->status = 'Completed';
                 } else {
-                    $row->current_index = $next;
+                    $row->current_index = (int) $next;
                     $row->status = 'In Progress';
                     $this->notifySignersOfTurn($row, [$signers[$next]['user_id'] ?? null], $user?->name);
                 }
@@ -381,6 +425,10 @@ class HrDocumentSignatureController extends Controller
             }
             if (!empty($current['consent_at'])) {
                 $auditParts[] = 'consent confirmed';
+            }
+            $auditParts[] = 'as ' . ((string) ($current['role_name'] ?? '') ?: ('signer ' . ($idx + 1)));
+            if ($alsoSignedAs) {
+                $auditParts[] = 'and as ' . implode(', ', $alsoSignedAs);
             }
             $signSuffix = $auditParts ? ' (' . implode(' · ', $auditParts) . ')' : '';
             $row->audit_log = array_merge($row->audit_log ?? [], [
@@ -1120,6 +1168,10 @@ class HrDocumentSignatureController extends Controller
 
     private function fillSignerDesignations($rows)
     {
+        // Every list response passes through here: resolve the employees' photos
+        // in one query instead of one per row.
+        Employee::primeAppends(collect($rows)->pluck('employee')->filter());
+
         $missing = [];
         foreach ($rows as $row) {
             foreach ((array) $row->signers as $s) {

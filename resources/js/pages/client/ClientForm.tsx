@@ -43,7 +43,7 @@ const empty = {
   org_name: '', org_type: '', email: '', phone: '', website: '',
   status: 'active', sports: '', industry: '', address: '', city: '',
   district: '', taluka: '', pincode: '', state: '', country: '',
-  gst_number: '', pan_number: '', plan_id: '', plan_type: 'free',
+  gst_number: '', pan_number: '', suggested_plan_id: '', plan_type: 'free',
   plan_expires_at: '', primary_color: '#4F46E5', secondary_color: '#10B981',
   notes: '', admin_name: '', admin_email: '', admin_phone: '',
   admin_designation: '', admin_password: '', admin_password_confirmation: '',
@@ -58,6 +58,10 @@ const PW_RULES = [
   'One lowercase letter',
   'One number',
 ] as const;
+
+/* Nullable admin fields: an empty box must clear them, so they are sent as
+   empty rather than omitted. */
+const CLEARABLE_ADMIN_FIELDS = ['admin_phone', 'admin_designation'] as const;
 
 function validatePasswordRules(password: string): string[] {
   const errors: string[] = [];
@@ -109,8 +113,7 @@ function validateClientForm(form: FormState, isEdit: boolean): Record<string, st
       }
     }
   }
-  if (!form.plan_id) e.plan_id = 'Plan is required';
-  if (!form.plan_type) e.plan_type = 'Plan type is required';
+  if (!form.suggested_plan_id) e.suggested_plan_id = 'Plan is required';
   if (!isEdit) {
     if (!form.admin_name?.trim()) e.admin_name = 'Admin name is required';
     if (!form.admin_email?.trim()) e.admin_email = 'Email is required';
@@ -234,6 +237,9 @@ export default function ClientForm({ onBack, editId }: Props) {
   const touchedRef = useRef<Record<string, boolean>>({});
   const [orgTypes, setOrgTypes] = useState<OrgType[]>([]);
   const [plans, setPlans] = useState<PlanOption[]>([]);
+  /* The plan the client actually paid for. Display only — nothing in this
+     form writes it; SubscriptionController::activatePlan does. */
+  const [livePlanId, setLivePlanId] = useState<number | null>(null);
   // Geography lookups for the cascading Country -> State dropdowns. Both lists
   // come from the master tables seeded by GeographySeeder so every form picks
   // from the same canonical dataset.
@@ -339,14 +345,8 @@ export default function ClientForm({ onBack, editId }: Props) {
     return () => controller.abort();
   }, [form.country, countries]);
 
-  // Auto-sync plan_type (free/paid) when user picks a plan
-  useEffect(() => {
-    if (!form.plan_id || plans.length === 0) return;
-    const picked = plans.find(p => String(p.id) === form.plan_id);
-    if (!picked) return;
-    const expected = Number(picked.price) > 0 ? 'paid' : 'free';
-    setForm(f => f.plan_type === expected ? f : { ...f, plan_type: expected });
-  }, [form.plan_id, plans]);
+  /* No plan_type auto-sync any more. Free vs paid follows a successful
+     payment, not the plan picked here — the field below only reports it. */
 
   // ── one state per dropdown ──────────────────────────────────────────────────
   const [ddOrgType,     setDdOrgType]     = useState(false);
@@ -412,6 +412,9 @@ export default function ClientForm({ onBack, editId }: Props) {
       return current;
     });
   }, [isEdit]);
+
+  const isPaidClient = form.plan_type === 'paid';
+  const livePlanName = plans.find(p => p.id === livePlanId)?.name || 'Plan';
 
   const fieldError   = useCallback((key: string) => serverErrors[key]?.[0] || validationErrors[key], [serverErrors, validationErrors]);
   const fieldInvalid = (key: string) => !!fieldError(key);
@@ -490,6 +493,7 @@ export default function ClientForm({ onBack, editId }: Props) {
     setLoadingData(true);
     api.get(`/clients/${editId}`).then(res => {
       const c = res.data.client; const admin = res.data.admin_user;
+      setLivePlanId(c.plan_id ?? null);
       setForm({
         org_name: c.org_name||'', org_type: c.org_type||'', email: c.email||'',
         phone: c.phone||'', website: c.website||'', status: c.status||'inactive',
@@ -497,7 +501,7 @@ export default function ClientForm({ onBack, editId }: Props) {
         city: c.city||'', district: c.district||'', taluka: c.taluka||'',
         pincode: c.pincode||'', state: c.state||'', country: c.country||'',
         gst_number: c.gst_number||'', pan_number: c.pan_number||'',
-        plan_id: c.plan_id?.toString()||'', plan_type: c.plan_type||'free',
+        suggested_plan_id: (c.suggested_plan_id ?? c.plan_id)?.toString()||'', plan_type: c.plan_type||'free',
         plan_expires_at: c.plan_expires_at||'', primary_color: c.primary_color||'#4F46E5',
         secondary_color: c.secondary_color||'#10B981', notes: c.notes||'',
         admin_name: admin?.name||'', admin_email: admin?.email||'',
@@ -565,6 +569,9 @@ export default function ClientForm({ onBack, editId }: Props) {
         if (logoFile || faviconFile || profilePhotoFile) {
           const fd = new FormData();
           Object.keys(payload).forEach(k => { if (payload[k] !== null && payload[k] !== undefined) fd.append(k, payload[k]); });
+          /* A cleared phone/designation has to reach the server as empty — an
+             omitted key means "leave unchanged", so it would never clear. */
+          CLEARABLE_ADMIN_FIELDS.forEach(k => { if (payload[k] === null) fd.append(k, ''); });
           if (logoFile)         fd.append('logo', logoFile);
           if (faviconFile)      fd.append('favicon', faviconFile);
           if (profilePhotoFile) fd.append('profile_photo', profilePhotoFile);
@@ -1236,27 +1243,39 @@ export default function ClientForm({ onBack, editId }: Props) {
             <SectionHeader icon="ri-shield-check-line" title="Plan & Billing" badge="D" />
             <Row className="g-2 mb-3">
               <Col md={4}>
-                <Lbl>Assign Plan <span className="text-danger">*</span></Lbl>
+                <Lbl>Suggested Plan <span className="text-danger">*</span></Lbl>
                 <MasterSelect
-                  value={form.plan_id}
+                  value={form.suggested_plan_id}
                   placeholder={loadingLookups ? 'Loading…' : 'Select plan'}
                   options={plans.map(p => ({ label: formatPlanLabel(p), value: String(p.id) }))}
-                  invalid={fieldInvalid('plan_id')}
-                  onChange={val => { set('plan_id', val); touch('plan_id'); }}
+                  invalid={fieldInvalid('suggested_plan_id')}
+                  onChange={val => { set('suggested_plan_id', val); touch('suggested_plan_id'); }}
                 />
+                <div className="text-muted mt-1" style={{ fontSize: 11 }}>
+                  {isPaidClient
+                    ? 'Highlighted for the client on My Plan. Their live plan changes only when they pay.'
+                    : 'Shown as their plan until they purchase one.'}
+                </div>
               </Col>
               <Col md={4}>
-                <Lbl>Plan Type <span className="text-danger">*</span></Lbl>
-                <MasterSelect
-                  value={form.plan_type}
-                  placeholder="Select type"
-                  options={[
-                    { label: 'Free', value: 'free' },
-                    { label: 'Paid', value: 'paid' },
-                  ]}
-                  invalid={fieldInvalid('plan_type')}
-                  onChange={val => { set('plan_type', val); touch('plan_type'); }}
-                />
+                {/* Read-only on purpose: free vs paid follows a successful
+                    payment, so the form has nothing to decide here. */}
+                <Lbl>Plan Type</Lbl>
+                <div style={{ ...css.input, display: 'flex', alignItems: 'center', gap: 8, opacity: 0.85 }}>
+                  <span className={`badge rounded-pill ${isPaidClient ? 'bg-success-subtle text-success' : 'bg-warning-subtle text-warning'}`}>
+                    {isPaidClient ? 'Paid' : 'Free'}
+                  </span>
+                  <span className="text-muted" style={{ fontSize: 12 }}>
+                    {isPaidClient
+                      ? (form.plan_expires_at
+                          ? `${livePlanName} · till ${new Date(form.plan_expires_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}`
+                          : `${livePlanName} · no expiry set`)
+                      : 'No purchase yet'}
+                  </span>
+                </div>
+                <div className="text-muted mt-1" style={{ fontSize: 11 }}>
+                  Set by payment — see Payments for this client.
+                </div>
               </Col>
               {/* "Expires At" field removed per product call — expiry is
                   now driven server-side by the selected Plan's duration,
@@ -1304,7 +1323,9 @@ export default function ClientForm({ onBack, editId }: Props) {
                   placeholder="CEO / Director" />
               </Col>
               <Col md={4}>
-                <Lbl>{isEdit ? 'Password' : 'Password'} {!isEdit && <span className="text-danger">*</span>}</Lbl>
+                {/* Mandatory in both modes: on edit the field is pre-filled with
+                    the current password and cannot be left blank. */}
+                <Lbl>Password <span className="text-danger">*</span></Lbl>
                 <div style={{ position: 'relative' }}>
                   <Input
                     style={{ ...css.input, paddingRight: 64 }}

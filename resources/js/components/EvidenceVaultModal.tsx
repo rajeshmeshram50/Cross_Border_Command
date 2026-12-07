@@ -1228,13 +1228,12 @@ export default function EvidenceVaultModal({ employee, onClose, extraChips = [],
 
         <div className="ev-body" aria-busy={loading}>
           {loading ? (
-            /* #43 — the loader was a STATIC ri-loader-4-line. A loader icon
-               that does not turn is indistinguishable from an error glyph, and
-               it was the only thing on a blank panel, so the vault read as
-               broken rather than busy.
-               A turning spinner says the work is live; the skeleton beneath
-               traces the real group → rows layout, so the panel keeps its shape
-               and the documents land in place instead of pushing the view. */
+            /* The skeleton traces the table the documents actually land in —
+               same columns, same widths, real headers — so nothing moves when
+               the data arrives. It used to draw the flat ev-doc row list this
+               panel had before the table, which both shimmered in the wrong
+               shape and reused ev-doc's hover, so running the mouse over the
+               placeholder highlighted rows that were not there. (#266) */
             <div className="ev-loading" aria-busy="true" aria-label="Loading vault">
               {[0, 1].map(gi => (
                 <div className="ev-group" key={`ev-skel-${gi}`} aria-hidden="true">
@@ -1243,17 +1242,33 @@ export default function EvidenceVaultModal({ employee, onClose, extraChips = [],
                     <span className="ev-skel" style={{ height: 11, width: gi === 0 ? 132 : 94 }} />
                     <span className="ev-skel ev-skel--pill" />
                   </div>
-                  <div className="ev-doc-list">
-                    {[0, 1, 2].map(ri => (
-                      <div className="ev-doc" key={ri}>
-                        <span className="ev-skel ev-skel--icon" />
-                        <div className="ev-doc-info">
-                          <span className="ev-skel" style={{ height: 11, width: `${58 - ri * 9}%`, display: 'block' }} />
-                          <span className="ev-skel" style={{ height: 9, width: `${38 - ri * 5}%`, display: 'block', marginTop: 6 }} />
-                        </div>
-                        <span className="ev-skel ev-skel--status" />
-                      </div>
-                    ))}
+                  <div className="ev-table-wrap">
+                    <table className="ev-table">
+                      <thead>
+                        <tr>
+                          <th style={{ width: 56 }}>Sr No</th>
+                          <th>Document Name</th>
+                          <th style={{ width: 150 }}>Status</th>
+                          <th style={{ width: 190, textAlign: 'center' }}>Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {[0, 1, 2].map(ri => (
+                          <tr key={ri}>
+                            <td><span className="ev-skel" style={{ height: 10, width: 16 }} /></td>
+                            <td>
+                              <span className="ev-skel" style={{ height: 11, width: `${58 - ri * 9}%`, display: 'block' }} />
+                              <span className="ev-skel" style={{ height: 9, width: `${38 - ri * 5}%`, display: 'block', marginTop: 6 }} />
+                            </td>
+                            <td><span className="ev-skel ev-skel--status" /></td>
+                            <td style={{ textAlign: 'center' }}>
+                              <span className="ev-skel ev-skel--btn" />
+                              <span className="ev-skel ev-skel--btn" />
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
                   </div>
                 </div>
               ))}

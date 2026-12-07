@@ -9,6 +9,32 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Module extends Model
 {
+    /** Module ids by slug, remembered for the process (ids never change once seeded). */
+    private static array $idBySlug = [];
+
+    /**
+     * Same as Module::where('slug', $slug)->value('id'), without a query each
+     * time it is asked again. A missing slug is not remembered, so a module
+     * seeded later is still found.
+     */
+    public static function idForSlug(?string $slug): ?int
+    {
+        if ($slug === null || $slug === '') return null;
+        if (array_key_exists($slug, self::$idBySlug)) return self::$idBySlug[$slug];
+
+        $id = static::query()->where('slug', $slug)->value('id');
+        if ($id === null) return null;
+
+        return self::$idBySlug[$slug] = (int) $id;
+    }
+
+    protected static function booted(): void
+    {
+        // A renamed / deleted module must not leave a stale id behind.
+        static::saved(fn () => self::$idBySlug = []);
+        static::deleted(fn () => self::$idBySlug = []);
+    }
+
     protected $fillable = [
         'parent_id',
         'name',

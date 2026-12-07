@@ -398,7 +398,7 @@ class HolidayController extends Controller
         if (!$user) abort(401, 'Authentication required');
         if (method_exists($user, 'isSuperAdmin') && $user->isSuperAdmin()) return;
 
-        $moduleId = Module::where('slug', self::MODULE_SLUG)->value('id');
+        $moduleId = Module::idForSlug(self::MODULE_SLUG);
         if (!$moduleId) {
             if (in_array($user->user_type, ['client_admin', 'branch_user'], true)) return;
             abort(403, 'Holiday module not enabled.');

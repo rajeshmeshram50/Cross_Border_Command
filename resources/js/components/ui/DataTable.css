@@ -699,20 +699,10 @@
   padding-right: 16px;
 }
 
-/* A RIGHT-aligned sortable header puts its arrow BEFORE the label. (#139)
-   #171 fixed the centred case and explicitly left right-aligned headers alone,
-   reasoning that an arrow trailing the label reads correctly. For a right
-   column it does not: the flex row is [label][gap][arrow] pushed to flex-end,
-   so the ARROW takes the right edge and the label stops ~17px short of it —
-   while the figure in the cell below is flush right against the same 9px
-   padding. Every money column in Payroll Processing is right-aligned and
-   sortable, so a whole block of headers sat visibly inboard of their own
-   numbers, reading as the header strip being shifted sideways.
-   `order: -1` moves the arrow ahead of the label without touching the DOM, so
-   the LABEL takes the right edge and lands exactly above its column's values.
-   The arrow stays visible and still reads as the sort control.
-   Non-sortable right headers have no arrow and already lined up — unaffected. */
-.dt-table thead th[data-align="right"] .dt-sort { order: -1; }
+/* A RIGHT-aligned sortable header reads [label][arrow] like every other column;
+   zeroing the cell's own right padding is what lets the arrow sit there. (#22) */
+.dt-table thead th[data-align="right"].dt-sortable { padding-right: 0; }
+.dt-table thead th[data-align="right"].dt-sortable .dt-th-inner { column-gap: 2px; }
 
 /* The row's primary line — the name — at the Customers table's 600, which is
    what .smc-company uses. The markup already asks for it with Bootstrap's

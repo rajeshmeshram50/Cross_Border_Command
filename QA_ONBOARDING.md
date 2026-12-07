@@ -199,8 +199,7 @@ php artisan migrate:fresh --seed
 2. `ModuleSeeder` — platform modules
 3. `OrganizationTypeSeeder` — Business / Sports / Education etc.
 4. `GeographySeeder` — countries, states
-5. `MasterDataSeeder` — fills master tables
-6. `DatabaseSeeder` — Super Admin user
+5. `DatabaseSeeder` — Super Admin user
 
 `.env` keys to fill: `APP_KEY`, mail SMTP (`MAIL_*`), `GOOGLE_CLIENT_ID`, `RAZORPAY_KEY`, `RAZORPAY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`.
 

@@ -955,22 +955,20 @@ class LeavePlanController extends Controller
         return $total > 0 && $configured === $total;
     }
 
+    /**
+     * A configured plan is no longer frozen.
+     *
+     * The lock only ever caught a plan nobody was mapped to, because a live
+     * plan has to stay editable for per-year quota (add next year, set a future
+     * quota). So the plan in use could be changed while the unused one had to
+     * be cloned first — protection exactly where there was nothing to protect.
+     * What guards real balances is the per-year rule the UI already applies:
+     * current, past and raised rows are frozen, only future years change.
+     */
     private function assertPlanEditable(LeavePlans $plan): void
     {
-        if ($plan->unlocked || !$this->isPlanSetupComplete($plan->id)) {
-            return;
-        }
-        // A plan with employees mapped stays editable — per-year quota has to be
-        // managed on live plans (add next year, set a future quota). The lock
-        // (clone-to-change) only guards configured plans nobody is on yet. The
-        // UI freezes the current/past/raised rows; only future years change.
-        $hasEmployees = DB::table('leave_plan_employees')
-            ->where('leave_plan_id', $plan->id)
-            ->exists();
-        if ($hasEmployees) {
-            return;
-        }
-        abort(422, 'This leave plan is fully set up and locked. To change it, clone it into a new plan and edit that.');
+        // Intentionally no-op; kept so the call sites still read as a guard
+        // point if a narrower rule (e.g. leave already taken) is added later.
     }
 
     private function clearDefaultForBranch(?int $clientId, ?int $branchId, ?int $exceptId = null): void

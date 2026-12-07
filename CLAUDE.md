@@ -382,7 +382,7 @@ resources/js/
 - Multi-tenant scoping: most tables have `client_id` (FK to `clients`), many also have `branch_id` (FK to `branches`).
 - Soft deletes used on most business tables (`deleted_at`).
 - Document storage: file paths stored as `/storage/...` and resolved to absolute URLs on the frontend via `utils/resolveFileUrl.ts`. Azure Blob is configured as an alternative disk.
-- Seeders: `DatabaseSeeder`, `GeographySeeder`, `LeaveSeeder`, `MasterDataSeeder`, `ModuleSeeder`, `OrganizationTypeSeeder`, `PlanSeeder`. **No model factories** exist.
+- Seeders: `DatabaseSeeder`, `GeographySeeder`, `LeaveSeeder`, `ModuleSeeder`, `OrganizationTypeSeeder`, `PlanSeeder`. **No model factories** exist.
 
 ---
 

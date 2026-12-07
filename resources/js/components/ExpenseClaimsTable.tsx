@@ -1,4 +1,4 @@
-import { useRef, useState, useEffect, useMemo } from 'react';
+import { useRef, useState, useEffect, useMemo, type ReactNode } from 'react';
 import { useAnchoredPopover } from '../hooks/useAnchoredPopover';
 import { createPortal } from 'react-dom';
 import DataTable, { TruncCell, type DataTableColumn } from './ui/DataTable';
@@ -86,6 +86,14 @@ type Props = {
    *  renders one slice with paginate={false}), so the Sr No. column needs to be
    *  told where the page starts or it restarts at 1 each time. (CBC #11) */
   serialOffset?: number;
+  /** Stretch the table to the viewport so the footer sits at the bottom of
+   *  the panel, as on the Evidence Vault tab. Off by default: the Expense
+   *  Management page sizes its own card. */
+  fitToViewport?: boolean;
+  /** Replaces "No claims to show." — the Drafts tab shows this same table so
+   *  an empty draft list keeps the header, the row area and the footer, and
+   *  only the wording changes. */
+  emptyMessage?: ReactNode;
   /** Used as a fallback initials avatar tile when `employee_name` is null. */
   fallbackName?: string;
   fallbackInitials?: string;
@@ -569,6 +577,8 @@ export default function ExpenseClaimsTable({
   mode = 'mine', currentEmployeeId = null, canHrApprove = false,
   onAct, onRecordPayment, onViewPayments, onReview, onEmailReimbursement,
   serialOffset = 0,
+  emptyMessage,
+  fitToViewport = false,
 }: Props) {
   const columns = useMemo(
     () => expenseClaimColumns({ accent, fallbackName, fallbackInitials, mode, currentEmployeeId, canHrApprove, onAct, onRecordPayment, onViewPayments, onReview, onEmailReimbursement }),
@@ -593,11 +603,15 @@ export default function ExpenseClaimsTable({
         loading={!!loading}
         searchable={false}
         paginate={false}
+        fitToViewport={fitToViewport}
+        fillToFooter={fitToViewport}
         emptyMessage={
-          <>
-            <i className="ri-inbox-line d-block mb-2" style={{ fontSize: 32, opacity: 0.4 }} />
-            No claims to show.
-          </>
+          emptyMessage ?? (
+            <>
+              <i className="ri-inbox-line d-block mb-2" style={{ fontSize: 32, opacity: 0.4 }} />
+              No claims to show.
+            </>
+          )
         }
       />
     </>

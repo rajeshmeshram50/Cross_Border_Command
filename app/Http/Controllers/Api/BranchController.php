@@ -48,10 +48,7 @@ class BranchController extends Controller
             $query->where('client_id', $request->query('client_id'));
         }
         if (!$request->boolean('include_head_office')) {
-            $query->where(function ($q) {
-                $q->where('code', '!=', 'HO')
-                    ->orWhere('name', 'not ilike', '% — Head Office');
-            });
+            $query->excludingHeadOffice();
         }
 
         if ($search = $request->query('search')) {
@@ -98,7 +95,7 @@ class BranchController extends Controller
         $client = \App\Models\Client::with('plan')->find($clientId);
         $maxBranches = (int) ($client?->plan?->max_branches ?? 0);
         if ($maxBranches > 0) {
-            $currentCount = Branch::where('client_id', $clientId)->count();
+            $currentCount = Branch::where('client_id', $clientId)->excludingHeadOffice()->count();
             if ($currentCount >= $maxBranches) {
                 return response()->json([
                     'message' => "Branch limit reached. Your plan allows up to {$maxBranches} branches (currently {$currentCount}). Upgrade your plan to add more.",
@@ -631,25 +628,53 @@ class BranchController extends Controller
                     $branch->update(['signature_path' => $request->file('signature_path')->storeAs("branches/signatures/{$branch->id}", $this->uploadFileName($request->file('signature_path')), 'public')]);
                 }
 
+                /* Deactivating a branch soft-deletes its people; reactivating
+                   brings back ONLY the ones it took, flagged on the way out.
+                   Restoring every trashed row also revived logins that had been
+                   deleted deliberately beforehand (QA: deleted records return). */
                 if ($statusBecomingInactive) {
                     $this->revokeAllUserTokensForBranch($branch->id);
+                    if ($this->branchDeactivationFlagReady()) {
+                        User::where('branch_id', $branch->id)->update(['deactivated_with_branch' => 1]);
+                        Employee::where('branch_id', $branch->id)->update(['deactivated_with_branch' => 1]);
+                    }
                     User::where('branch_id', $branch->id)->delete();
                     Employee::where('branch_id', $branch->id)->delete();
                 }
 
                 if ($statusBecomingActive) {
-                    User::withTrashed()->where('branch_id', $branch->id)->restore();
-                    Employee::withTrashed()->where('branch_id', $branch->id)->restore();
+                    if ($this->branchDeactivationFlagReady()) {
+                        User::withTrashed()->where('branch_id', $branch->id)
+                            ->where('deactivated_with_branch', 1)->restore();
+                        Employee::withTrashed()->where('branch_id', $branch->id)
+                            ->where('deactivated_with_branch', 1)->restore();
+                        User::where('branch_id', $branch->id)->update(['deactivated_with_branch' => 0]);
+                        Employee::where('branch_id', $branch->id)->update(['deactivated_with_branch' => 0]);
+                    } else {
+                        // Column not migrated yet — keep the old behaviour.
+                        User::withTrashed()->where('branch_id', $branch->id)->restore();
+                        Employee::withTrashed()->where('branch_id', $branch->id)->restore();
+                    }
                 }
 
                 if ($branchUser && $request->user_name) {
                     $userData = array_filter([
                         'name' => $request->user_name,
                         'email' => $request->user_email,
-                        'phone' => $request->user_phone,
-                        'designation' => $request->user_designation,
                         'status' => $request->user_status,
                     ], fn($v) => $v !== null);
+
+                    /* Same as the client admin: phone and designation are
+                       nullable, so an empty value must clear them instead of
+                       being filtered out and leaving the old one in place. */
+                    foreach (['phone' => 'user_phone', 'designation' => 'user_designation'] as $col => $key) {
+                        if (! $request->has($key)) {
+                            continue;
+                        }
+                        $value = $request->input($key);
+                        $value = is_string($value) ? trim($value) : $value;
+                        $userData[$col] = ($value === '' || $value === null) ? null : $value;
+                    }
 
                     $passwordChanged = false;
                     if ($request->user_password) {
@@ -793,6 +818,19 @@ class BranchController extends Controller
         });
 
         return response()->json(['message' => 'Branch deactivated successfully']);
+    }
+
+    /** True once the deactivation marker exists on both tables. */
+    private function branchDeactivationFlagReady(): bool
+    {
+        static $ready = null;
+        if ($ready === null) {
+            $schema = \Illuminate\Support\Facades\Schema::class;
+            $ready = $schema::hasColumn('users', 'deactivated_with_branch')
+                && $schema::hasColumn('employees', 'deactivated_with_branch');
+        }
+
+        return $ready;
     }
 
     private function revokeAllUserTokensForBranch(int $branchId): int
