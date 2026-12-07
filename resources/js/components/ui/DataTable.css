@@ -673,7 +673,15 @@
    alignments scrolled half its header away and left the other half floating
    over the rows. `sticky` is itself a positioned value, so it already gives
    the arrow below its containing block; no extra `position` is needed. */
-.dt-table thead th[data-align="center"] .dt-sort {
+/* EVERY sortable header parks its arrow at the cell's right edge, whatever
+   the label's alignment. (#272)
+   It used to depend on alignment — parked right when centred, trailing the
+   label when left, and (after #139) ahead of the label when right — so a table
+   with mixed columns showed the control in three different places along the
+   same strip, which is what the ticket is about. One position for one control.
+   Left and right headers therefore reserve room for it below, the way the
+   centred ones already did. */
+.dt-table thead th.dt-sortable .dt-sort {
   position: absolute;
   right: 6px;
   top: 50%;
@@ -698,11 +706,24 @@
   padding-left: 16px;
   padding-right: 16px;
 }
+/* Left and right headers need the same clearance now that their arrow is
+   parked too — on the right side only, since nothing is parked on the left
+   and a symmetric inset would push a left label off its column. */
+.dt-table thead th[data-align="left"].dt-sortable .dt-th-inner,
+.dt-table thead th[data-align="right"].dt-sortable .dt-th-inner {
+  padding-right: 16px;
+}
 
-/* A RIGHT-aligned sortable header reads [label][arrow] like every other column;
-   zeroing the cell's own right padding is what lets the arrow sit there. (#22) */
-.dt-table thead th[data-align="right"].dt-sortable { padding-right: 0; }
-.dt-table thead th[data-align="right"].dt-sortable .dt-th-inner { column-gap: 2px; }
+/* #139, then 2d09ea72, then #22 all moved the arrow INSIDE a right-aligned
+   header — before the label, after it, then hard against a zeroed right
+   padding — each time to get it where the eye expects while keeping the label
+   over its own numbers. #272 takes the arrow out of the flex flow for every
+   alignment, so none of that applies: there is nothing left to re-order, and
+   the cell keeps its normal padding because the arrow no longer has to reach
+   the edge from inside the row.
+   The trade those tickets were managing is still real and is now paid
+   everywhere: a right-aligned label sits 16px inboard of its figures, which is
+   the room the parked arrow needs. */
 
 /* The row's primary line — the name — at the Customers table's 600, which is
    what .smc-company uses. The markup already asks for it with Bootstrap's
