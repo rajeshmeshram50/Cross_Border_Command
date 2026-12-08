@@ -78,7 +78,7 @@ class ClmSegmentController extends Controller
         }
 
         $perPage = $request->filled('per_page') ? min(200, max(1, (int) $request->input('per_page'))) : null;
-        $total   = $perPage ? (clone $q)->count() : null;
+        $total   = $perPage ? ($reg !== null && in_array($reg, ClmSegment::REG_VALUES, true) ? $counts[$reg === ClmSegment::REG_HIGHLY ? 'highly' : 'less'] : $counts['all']) : null;
         $rows    = $perPage ? $q->forPage(max(1, (int) $request->input('page', 1)), $perPage)->get() : $q->get();
 
         if (!$request->boolean('lite')) {
@@ -127,69 +127,94 @@ class ClmSegmentController extends Controller
             }
         };
 
-        if ($this->schemaHas('clm_segment_rules')) {
-            foreach (DB::table('clm_segment_rules')->whereIn('segment_id', $ids)->distinct()->pluck('segment_id') as $sid) {
-                $addById($sid, 'Segment Rules');
-            }
-        }
-        $referencedIds = function (string $table, bool $softDeletes) use ($ids): array {
-            $q = DB::table($table)->whereNotNull('segment_ids');
-            if ($softDeletes) $q->whereNull('deleted_at');
-            $seen = [];
-            foreach ($q->pluck('segment_ids') as $raw) {
-                $arr = is_array($raw) ? $raw : json_decode((string) $raw, true);
-                if (!is_array($arr)) continue;
-                foreach ($arr as $v) {
-                    if (!is_int($v)) continue;
-                    if (in_array($v, $ids, true)) $seen[$v] = true;
-                }
-            }
-            return array_keys($seen);
-        };
+        $g = DB::getQueryGrammar();
+        $sel = fn (string $src, string $v, ?string $c = null, ?string $br = null, ?string $t = null) => [
+            DB::raw("'" . $src . "' as src"),
+            DB::raw('CAST(' . $g->wrap($v) . ' AS TEXT) as v'),
+            DB::raw(($c === null ? 'NULL' : 'CAST(' . $g->wrap($c) . ' AS TEXT)') . ' as c'),
+            DB::raw(($br === null ? 'NULL' : 'CAST(' . $g->wrap($br) . ' AS TEXT)') . ' as b'),
+            DB::raw(($t === null ? 'NULL' : 'CAST(' . $g->wrap($t) . ' AS TEXT)') . ' as t'),
+        ];
+        $parts = [];
+        $meta = [];
 
+        if ($this->schemaHas('clm_segment_rules')) {
+            $parts[] = DB::table('clm_segment_rules')->whereIn('segment_id', $ids)->distinct()->select($sel('rules', 'segment_id'));
+        }
         foreach ([
             ['customers', 'Customers', true],
             ['consignees', 'Consignees', true],
             ['clm_tnc_library', 'T&C Library', false],
         ] as [$table, $label, $softDeletes]) {
             if (!$this->schemaHas($table) || !$this->schemaHas($table, 'segment_ids')) continue;
-            foreach ($referencedIds($table, $softDeletes) as $sid) $addById($sid, $label);
+            $q = DB::table($table)->whereNotNull('segment_ids');
+            if ($softDeletes) $q->whereNull('deleted_at');
+            $parts[] = $q->select($sel($table, 'segment_ids'));
+            $meta[$table] = $label;
         }
         foreach ([['vendors', 'Vendors'], ['products', 'Products']] as [$table, $label]) {
             if ($this->schemaHas($table) && $this->schemaHas($table, 'segment_id')) {
-                foreach (DB::table($table)->whereIn('segment_id', $ids)->distinct()->pluck('segment_id') as $sid) {
-                    $addById($sid, $label);
-                }
+                $parts[] = DB::table($table)->whereIn('segment_id', $ids)->distinct()->select($sel($table, 'segment_id'));
+                $meta[$table] = $label;
             }
         }
+        $strIds = array_map('strval', $ids);
+        $vdScoped = false;
         if ($this->schemaHas('master_vendor_directory') && $this->schemaHas('master_vendor_directory', 'segment_id')) {
-            $strIds = array_map('strval', $ids);
-            [$refCols, $refScoped] = $this->referenceStampColumns('master_vendor_directory');
-            $vals = DB::table('master_vendor_directory')
+            [$refCols, $vdScoped] = $this->referenceStampColumns('master_vendor_directory');
+            $parts[] = DB::table('master_vendor_directory')
                 ->where(function ($q) use ($strIds, $names) {
                     $q->whereIn('segment_id', $strIds)->orWhereIn('segment_id', $names);
                 })
-                ->select(array_merge(['segment_id'], $refCols))->distinct()->get();
-            foreach ($vals as $v) {
-                if (in_array((string) $v->segment_id, $strIds, true)) $addById((int) $v->segment_id, 'Vendor Directory');
-                else $addByName($v->segment_id, $v->client_id ?? null, $v->branch_id ?? null, 'Vendor Directory', $refScoped);
-            }
+                ->distinct()
+                ->select($sel('master_vendor_directory', 'segment_id',
+                    in_array('client_id', $refCols, true) ? 'client_id' : null,
+                    in_array('branch_id', $refCols, true) ? 'branch_id' : null));
+        }
+        $agScoped = false;
+        if ($this->schemaHas('clm_agreement_library') && $this->schemaHas('clm_agreement_library', 'segment')) {
+            [$refCols, $agScoped] = $this->referenceStampColumns('clm_agreement_library');
+            $parts[] = DB::table('clm_agreement_library')->whereIn('segment', $names)
+                ->distinct()
+                ->select($sel('clm_agreement_library', 'segment',
+                    in_array('client_id', $refCols, true) ? 'client_id' : null,
+                    in_array('branch_id', $refCols, true) ? 'branch_id' : null,
+                    $this->schemaHas('clm_agreement_library', 'regulatory') ? 'regulatory' : null));
         }
 
-        foreach (
-            [
-                ['clm_agreement_library', 'segment', 'Agreement Library'],
-            ] as [$table, $col, $label]
-        ) {
-            if ($this->schemaHas($table) && $this->schemaHas($table, $col)) {
-                [$refCols, $refScoped] = $this->referenceStampColumns($table);
-                $tierCol = $this->schemaHas($table, 'regulatory') ? ['regulatory'] : [];
-                $refs = DB::table($table)->whereIn($col, $names)
-                    ->select(array_merge([$col], $refCols, $tierCol))->distinct()->get();
-                foreach ($refs as $ref) {
-                    $addByName($ref->$col, $ref->client_id ?? null, $ref->branch_id ?? null, $label, $refScoped, isset($ref->regulatory) ? strtolower(trim((string) $ref->regulatory)) : null);
+        $bySrc = [];
+        if ($parts) {
+            $union = array_shift($parts);
+            foreach ($parts as $part) $union->unionAll($part);
+            foreach ($union->get() as $r) $bySrc[$r->src][] = $r;
+        }
+
+        foreach ($bySrc['rules'] ?? [] as $r) {
+            $addById($r->v, 'Segment Rules');
+        }
+        foreach (['customers', 'consignees', 'clm_tnc_library'] as $table) {
+            if (!isset($meta[$table])) continue;
+            $seen = [];
+            foreach ($bySrc[$table] ?? [] as $r) {
+                $arr = json_decode((string) $r->v, true);
+                if (!is_array($arr)) continue;
+                foreach ($arr as $v) {
+                    if (!is_int($v)) continue;
+                    if (in_array($v, $ids, true)) $seen[$v] = true;
                 }
             }
+            foreach (array_keys($seen) as $sid) $addById($sid, $meta[$table]);
+        }
+        foreach (['vendors', 'products'] as $table) {
+            if (!isset($meta[$table])) continue;
+            foreach ($bySrc[$table] ?? [] as $r) $addById($r->v, $meta[$table]);
+        }
+        foreach ($bySrc['master_vendor_directory'] ?? [] as $r) {
+            if (in_array((string) $r->v, $strIds, true)) $addById((int) $r->v, 'Vendor Directory');
+            else $addByName($r->v, $r->c, $r->b, 'Vendor Directory', $vdScoped);
+        }
+        foreach ($bySrc['clm_agreement_library'] ?? [] as $r) {
+            $addByName($r->v, $r->c, $r->b, 'Agreement Library', $agScoped, $r->t !== null ? strtolower(trim((string) $r->t)) : null);
         }
 
         return $map;

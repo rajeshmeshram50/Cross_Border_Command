@@ -2574,6 +2574,8 @@ export function usePagedList<T, M = Record<string, unknown>>(endpoint: string, r
   useEffect(() => { setPage(1); }, [debounced, rpp, paramsKey]);
 
   useEffect(() => {
+    let timer: number | undefined;
+    const run = () => {
     const token = ++reqRef.current;
     setLoading(true);
     api.get<{ status: boolean; data: T[]; total?: number; count?: number } & Partial<M>>(endpoint, {
@@ -2588,6 +2590,10 @@ export function usePagedList<T, M = Record<string, unknown>>(endpoint: string, r
       })
       .catch((e) => { if (token === reqRef.current) { loadFailed(toast, 'the list', e); setRows([]); setTotal(0); setApplied({ search: debounced, page, rpp, params: paramsKey }); } })
       .finally(() => { if (token === reqRef.current) { setLoading(false); setBooted(true); } });
+    };
+    if (booted) run();
+    else { setLoading(true); timer = window.setTimeout(run, 60); }
+    return () => { if (timer !== undefined) window.clearTimeout(timer); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [endpoint, page, rpp, debounced, paramsKey, reloadKey]);
 
