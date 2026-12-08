@@ -123,13 +123,33 @@ class Policy extends Model
     {
         if (!isset(self::$memo[$clientId])) {
             $row = static::where('client_id', $clientId)->first();
-            self::$memo[$clientId] = array_merge(
-                self::DEFAULTS,
-                array_intersect_key($row?->settings ?? [], self::DEFAULTS),
-                ['bin_branch_days' => array_map('intval', $row?->settings['bin_branch_days'] ?? [])]
-            );
+            self::$memo[$clientId] = self::resolve($row?->settings);
         }
         return self::$memo[$clientId];
+    }
+
+    /** Whether this request already holds the client's policy. */
+    public static function loaded(int $clientId): bool
+    {
+        return isset(self::$memo[$clientId]);
+    }
+
+    /**
+     * Hand in the policy row's settings when they were read together with other
+     * queries (null = the client has no row). Same result as for() would build.
+     */
+    public static function prime(int $clientId, ?array $settings): void
+    {
+        self::$memo[$clientId] ??= self::resolve($settings);
+    }
+
+    private static function resolve(?array $settings): array
+    {
+        return array_merge(
+            self::DEFAULTS,
+            array_intersect_key($settings ?? [], self::DEFAULTS),
+            ['bin_branch_days' => array_map('intval', $settings['bin_branch_days'] ?? [])]
+        );
     }
 
     public static function forget(int $clientId): void

@@ -14,6 +14,7 @@ use App\Models\CredVault\Policy;
 use App\Models\CredVault\Transfer;
 use App\Models\Employee;
 use App\Models\Masters\Departments;
+use App\Models\Masters\Designations;
 use App\Models\Module;
 use App\Models\Permission;
 use App\Models\User;
@@ -78,7 +79,7 @@ class CredVaultController extends Controller
 
     public function meta(Request $request)
     {
-        $u   = $this->tenantUser($request);
+        $u   = $this->tenantUser($request, ['policy', 'emp']);
         $pol = Policy::for($u->client_id);
 
         $types = array_map(fn ($k) => Credential::typeDef($k), array_keys(Credential::TYPES));
@@ -153,7 +154,7 @@ class CredVaultController extends Controller
 
     protected function listCredentials(Request $request, ?string $vault)
     {
-        $u = $this->tenantUser($request);
+        $u = $this->tenantUser($request, true);
         $f = $request->validate($this->listRules(['all', 'mine', 'team', 'shared', 'others']) + [
             'vault'              => ['nullable', Rule::in(Credential::VAULTS)],
             'risk'               => ['nullable', Rule::in(Credential::RISKS)],
@@ -203,10 +204,6 @@ class CredVaultController extends Controller
 
         $sharedIds = $this->sharedWithMeIds($u);
         $overseen = $this->overseenUserIds($u);
-        // Resolved once (ints) so the five tab counts collapse into a single
-        // round-trip in tabCounts(); the active-tab query below still uses the
-        // $sharedIds sub-builder unchanged.
-        $sharedIdArr = (clone $sharedIds)->pluck('credential_id')->map(fn ($i) => (int) $i)->all();
         $views = [
             'all'    => fn () => (clone $teamSide),
             'mine'   => fn () => (clone $base)->where('owner_id', $u->id),
@@ -223,7 +220,7 @@ class CredVaultController extends Controller
                 ->whereIn('credential_id', Credential::where('client_id', $u->client_id)->where('owner_id', $u->id)->select('id'));
             $this->shareSearch($sharedBy, $u, $f['q'] ?? null);
             // The Shared By Me badge rides along in the tab-count query (as a sub-select).
-            $tabs = $this->tabCounts($views, $teamSide, $base, $u, $member, $overseen, $sharedIdArr, !empty($f['department_id']), $sharedBy);
+            $tabs = $this->tabCounts($views, $teamSide, $base, $u, $member, $overseen, $sharedIds, !empty($f['department_id']), $sharedBy);
         }
 
         $q = $views[$tab]();
@@ -231,11 +228,12 @@ class CredVaultController extends Controller
         // With the badges loaded, the active tab's badge IS this page's total (same
         // view query), so the paginator does not count it a second time.
         $page = $q->select(self::LIGHT_COLUMNS)
-            ->with(['owner:id,name', 'department:id,name'])
             ->orderByDesc('updated_at')->orderByDesc('id')
             ->paginate($f['per_page'] ?? self::PAGE_SIZE, ['*'], 'page', $f['page'] ?? 1, $withCounts ? ($tabs[$tab] ?? null) : null);
 
         $items  = collect($page->items());
+        // Owner + department (the eager loads) and the page's share reads, in one round trip.
+        $this->prefetchPage($u, $items);
         $access = $this->accessMap($items, $u, true);
         $reqs   = $this->openRequestsFor($u, $items->filter(fn ($c) => $c->isProtected())->pluck('id')->all());
         $shares = $this->liveShareCounts($items->pluck('id')->all());
@@ -270,7 +268,7 @@ class CredVaultController extends Controller
      * so inlining them as an integer list is injection-safe and avoids threading
      * sub-query bindings through the FILTER clauses twice.
      */
-    protected function tabCounts(array $views, Builder $teamSide, Builder $base, User $u, ?User $member, array $overseen, array $sharedIds, bool $hasDept, ?Builder $sharedBy = null): array
+    protected function tabCounts(array $views, Builder $teamSide, Builder $base, User $u, ?User $member, array $overseen, Builder $sharedIds, bool $hasDept, ?Builder $sharedBy = null): array
     {
         if ($member) {
             $out = array_map(fn ($v) => $v()->count(), $views);
@@ -284,9 +282,12 @@ class CredVaultController extends Controller
             return implode(',', $ids);
         };
 
-        $shared      = $intList($sharedIds);
-        $inShared    = $shared !== '' ? "credvault_credentials.id in ($shared)"     : '1=0';
-        $notInShared = $shared !== '' ? "credvault_credentials.id not in ($shared)" : '1=1';
+        // "Shared with me" as the same sub-query the tab views use (credential_id is
+        // NOT NULL, so NOT IN behaves as it did over the id list read beforehand) —
+        // one round trip fewer than reading the ids first.
+        $sharedSub   = (clone $sharedIds)->toBase();
+        $inShared    = "credvault_credentials.id in ({$sharedSub->toSql()})";
+        $notInShared = "credvault_credentials.id not in ({$sharedSub->toSql()})";
         $overseenOr  = $overseen ? ' or owner_id in (' . $intList($overseen) . ')'  : '';
 
         $select = [
@@ -299,7 +300,8 @@ class CredVaultController extends Controller
             $select[] = "count(*) filter (where owner_id = $uid) as mine_c";
         }
 
-        $countQ = (clone $teamSide)->selectRaw(implode(', ', $select));
+        // Bindings in textual order: the sub-query appears in shared_c, then in team_c.
+        $countQ = (clone $teamSide)->selectRaw(implode(', ', $select), array_merge($sharedSub->getBindings(), $sharedSub->getBindings()));
         if ($sharedBy) $countQ->selectSub((clone $sharedBy)->selectRaw('count(*)'), 'sharedby_c');
         $row = $countQ->first();
 
@@ -369,7 +371,7 @@ class CredVaultController extends Controller
 
     public function show(Request $request, int $id)
     {
-        $u = $this->tenantUser($request);
+        $u = $this->tenantUser($request, ['sweep', 'policy', 'teamdept']);
         $this->sweepUnlocks($u->client_id);
         [$c, $acc] = $this->findCredential($u, $id);
         $d = $this->detail($c, $u, $acc, true);
@@ -1142,8 +1144,13 @@ class CredVaultController extends Controller
         return $this->memo("teamdept:{$u->id}", function () use ($u) {
             $dept = $this->deptOf($u);
             if (!$dept) return null;
-            return User::whereKey($u->id)->where(fn ($q) => $this->onboardedOrAdmin($q))->exists() ? $dept : null;
+            return $this->onboardedQuery($u)->exists() ? $dept : null;
         });
+    }
+
+    protected function onboardedQuery(User $u): Builder
+    {
+        return User::whereKey($u->id)->where(fn ($q) => $this->onboardedOrAdmin($q))->select('users.id')->limit(1);
     }
 
     protected function onTeam(Builder $q): Builder
@@ -1179,7 +1186,7 @@ class CredVaultController extends Controller
 
     public function health(Request $request)
     {
-        $u = $this->tenantUser($request);
+        $u = $this->tenantUser($request, true);
         if ($request->query('tab') === 'resolved') $request->merge(['tab' => 'fixed']);
         $f = $request->validate($this->listRules(['all', 'weak', 'reused', 'twofa', 'rotation', 'shared', 'fixed']));
         $pol = Policy::for($u->client_id);
@@ -1549,7 +1556,7 @@ class CredVaultController extends Controller
 
     public function auditLogs(Request $request)
     {
-        $u = $this->tenantUser($request);
+        $u = $this->tenantUser($request, ['emp', 'tree']);
         $f = $request->validate($this->auditRules(), $this->auditMessages());
         $f['tz'] ??= self::AUDIT_TZ;
         $ranged = $this->auditQuery($u, array_diff_key($f, array_flip(['tab', 'page', 'per_page'])));
@@ -2238,7 +2245,7 @@ class CredVaultController extends Controller
 
     public function backups(Request $request)
     {
-        $u = $this->tenantUser($request);
+        $u = $this->tenantUser($request, ['emp', 'tree', 'heads', 'overseen', 'teamdept']);
         $res = $this->transferHistory($request, 'backup')->getData(true);
         $res['scopes'] = collect(['mine', 'team', 'all'])->map(fn ($s) => ['scope' => $s, 'label' => Transfer::SCOPE_LABELS[$s], 'count' => $this->fileScope($u, $s, true)->count()])->values();
         $res['columns'] = ['with_passwords' => array_values(self::BACKUP_KEYS), 'without_passwords' => array_values(array_diff_key(self::BACKUP_KEYS, ['password' => 1]))];
@@ -2410,7 +2417,7 @@ class CredVaultController extends Controller
 
     public function recycleBin(Request $request)
     {
-        $u = $this->tenantUser($request);
+        $u = $this->tenantUser($request, ['policy']);
         if ($request->query('tab') === 'expiring') $request->merge(['tab' => 'soon']);
         $f = $request->validate($this->listRules(['all', 'mine', 'team', 'soon']) + ['vault' => ['nullable', Rule::in(Credential::VAULTS)]]);
         $pol    = Policy::for($u->client_id);
@@ -3681,12 +3688,70 @@ class CredVaultController extends Controller
     {
         if (!$ids) return [];
 
+        return $this->memo['pf.breakdown:' . implode(',', $ids)]
+            ?? $this->breakdownFrom($this->shareBreakdownQuery($ids)->get());
+    }
+
+    protected function shareBreakdownQuery(array $ids): Builder
+    {
+        return CredentialShare::live()->whereIn('credential_id', $ids)
+            ->selectRaw('credential_id, permission, count(*) as n')->groupBy('credential_id', 'permission');
+    }
+
+    protected function breakdownFrom(iterable $rows): array
+    {
         $out = [];
-        CredentialShare::live()->whereIn('credential_id', $ids)
-            ->selectRaw('credential_id, permission, count(*) as n')->groupBy('credential_id', 'permission')->get()
-            ->each(function ($r) use (&$out) { $out[$r->credential_id][$r->permission] = (int) $r->n; });
+        foreach ($rows as $r) $out[data_get($r, 'credential_id')][data_get($r, 'permission')] = (int) data_get($r, 'n');
 
         return $out;
+    }
+
+    /** Live shares of these credentials to me or my team (what accessMap ranks by). */
+    protected function mySharesQuery(array $ids, User $u, ?int $dept, bool $withSharer): Builder
+    {
+        return CredentialShare::live()->whereIn('credential_id', $ids)
+            ->where(function ($w) use ($u, $dept) {
+                $w->where(fn ($x) => $x->where('recipient_type', 'user')->where('recipient_user_id', $u->id));
+                if ($dept) $w->orWhere(fn ($x) => $x->where('recipient_type', 'team')->where('recipient_department_id', $dept));
+            })->select($withSharer ? ['id', 'client_id', 'credential_id', 'permission', 'shared_by'] : ['credential_id', 'permission']);
+    }
+
+    protected function mySharesKey(array $ids, ?int $dept, bool $withSharer): string
+    {
+        return 'pf.myshares:' . ($withSharer ? 1 : 0) . ':' . ($dept ?? '') . ':' . implode(',', $ids);
+    }
+
+    /**
+     * One round trip for what a list page reads about its rows: the owner and
+     * department (as the eager loads did, same columns), the live shares to me
+     * (accessMap) and the share counts (liveShareCounts). Each read keeps its own
+     * query; accessMap / shareBreakdown pick up the rows for exactly these ids.
+     */
+    protected function prefetchPage(User $u, Collection $items): void
+    {
+        if ($items->isEmpty()) return;
+
+        $ids      = $items->pluck('id')->all();
+        $ownerIds = $items->pluck('owner_id')->filter()->unique()->values()->all();
+        $deptIds  = $items->pluck('department_id')->filter()->unique()->values()->all();
+        $dept     = $this->teamShareDept($u);
+
+        $q = [
+            'shares'    => $this->mySharesQuery($ids, $u, $dept, true),
+            'breakdown' => $this->shareBreakdownQuery($ids),
+        ];
+        if ($ownerIds) $q['owners'] = User::whereIn('id', $ownerIds)->select(['id', 'name']);
+        if ($deptIds)  $q['depts']  = Departments::whereIn('id', $deptIds)->select(['id', 'name']);
+        $r = $this->fetchTogether($q);
+
+        $owners = User::hydrate($r['owners'] ?? [])->keyBy('id');
+        $depts  = Departments::hydrate($r['depts'] ?? [])->keyBy('id');
+        foreach ($items as $c) {
+            $c->setRelation('owner', $c->owner_id ? $owners->get($c->owner_id) : null);
+            $c->setRelation('department', $c->department_id ? $depts->get($c->department_id) : null);
+        }
+        $this->memo[$this->mySharesKey($ids, $dept, true)] = CredentialShare::hydrate($r['shares']);
+        $this->memo['pf.breakdown:' . implode(',', $ids)]   = $this->breakdownFrom($r['breakdown']);
     }
 
     protected function savePolicies(User $u, array $changes)
@@ -4590,8 +4655,33 @@ class CredVaultController extends Controller
     protected function reportingTree(int $clientId): array
     {
         return $this->memo("tree:{$clientId}", function () use ($clientId) {
-            $emps   = Employee::where('client_id', $clientId)->get(['id', 'user_id', 'emp_code', 'reporting_manager_id', 'reporting_manager_user_id']);
-            $byCode = User::where('client_id', $clientId)->whereNotNull('employee_code')->pluck('id', 'employee_code');
+            [$empQ, $codeQ] = $this->reportingTreeQueries($clientId);
+
+            return $this->treeFrom($empQ->get(), $codeQ->get());
+        });
+    }
+
+    /** The two reads the reporting tree is built from: every employee, and users by employee code. */
+    protected function reportingTreeQueries(int $clientId): array
+    {
+        return [
+            Employee::where('client_id', $clientId)->select(['id', 'user_id', 'emp_code', 'reporting_manager_id', 'reporting_manager_user_id']),
+            User::where('client_id', $clientId)->whereNotNull('employee_code')->select(['id', 'employee_code']),
+        ];
+    }
+
+    /**
+     * @param iterable<object|array> $emps    rows of the employee read
+     * @param iterable<object|array> $codeRows rows of the users-by-code read (a later duplicate code wins, as pluck() did)
+     */
+    protected function treeFrom(iterable $emps, iterable $codeRows): array
+    {
+            $emps   = collect($emps)->map(fn ($e) => (object) [
+                'id' => (int) data_get($e, 'id'), 'user_id' => data_get($e, 'user_id'), 'emp_code' => data_get($e, 'emp_code'),
+                'reporting_manager_id' => data_get($e, 'reporting_manager_id'), 'reporting_manager_user_id' => data_get($e, 'reporting_manager_user_id'),
+            ]);
+            $byCode = [];
+            foreach ($codeRows as $r) $byCode[data_get($r, 'employee_code')] = data_get($r, 'id');
             $userOf = [];
             foreach ($emps as $e) {
                 $uid = $e->user_id ?: ($e->emp_code ? ($byCode[$e->emp_code] ?? null) : null);
@@ -4603,7 +4693,6 @@ class CredVaultController extends Controller
                 elseif ($e->reporting_manager_user_id) $underUser[(int) $e->reporting_manager_user_id][] = $e->id;
             }
             return [$children, $userOf, $underUser];
-        });
     }
 
     protected function levelOfUser(?User $x): string
@@ -4690,11 +4779,9 @@ class CredVaultController extends Controller
         // one batch (4 queries total) instead of 4 queries per owner.
         if ($owners->isNotEmpty()) $this->userInfo($owners->keys()->map(fn ($i) => (int) $i)->all());
         $shareRank = [];
-        $myShares = CredentialShare::live()->whereIn('credential_id', $creds->pluck('id')->all())
-            ->where(function ($w) use ($u, $dept) {
-                $w->where(fn ($x) => $x->where('recipient_type', 'user')->where('recipient_user_id', $u->id));
-                if ($dept) $w->orWhere(fn ($x) => $x->where('recipient_type', 'team')->where('recipient_department_id', $dept));
-            })->get($primeSharers ? ['id', 'client_id', 'credential_id', 'permission', 'shared_by'] : ['credential_id', 'permission']);
+        $credIds  = $creds->pluck('id')->all();
+        $myShares = $this->memo[$this->mySharesKey($credIds, $dept, $primeSharers)]
+            ?? $this->mySharesQuery($credIds, $u, $dept, $primeSharers)->get();
         $myShares->each(function ($s) use (&$shareRank) {
             $shareRank[$s->credential_id] = max($shareRank[$s->credential_id] ?? -1, CredentialShare::rank($s->permission));
         });
@@ -4814,10 +4901,16 @@ class CredVaultController extends Controller
 
     protected function employeeOf(User $u): ?Employee
     {
-        return $this->memo("emp:{$u->id}", fn () => Employee::where('client_id', $u->client_id)
+        return $this->memo("emp:{$u->id}", fn () => $this->employeeOfQuery($u)->first());
+    }
+
+    protected function employeeOfQuery(User $u): Builder
+    {
+        return Employee::where('client_id', $u->client_id)
             ->where(fn ($w) => $w->where('user_id', $u->id)->when($u->employee_code, fn ($x) => $x->orWhere('emp_code', $u->employee_code)))
             ->orderByRaw('case when user_id = ? then 0 else 1 end', [$u->id])
-            ->first(['id', 'user_id', 'emp_code', 'client_id', 'department_id', 'reporting_manager_id', 'reporting_manager_user_id']));
+            ->select(['id', 'user_id', 'emp_code', 'client_id', 'department_id', 'reporting_manager_id', 'reporting_manager_user_id'])
+            ->limit(1);
     }
 
     protected function reportsSubtree(User $u): array
@@ -4849,13 +4942,12 @@ class CredVaultController extends Controller
     {
         return $this->memo("overseen:{$u->id}", function () use ($u) {
             if ($this->isAdmin($u)) {
-                return User::where('client_id', $u->client_id)->where('id', '!=', $u->id)
-                    ->pluck('id')->map(fn ($i) => (int) $i)->all();
+                return $this->memo("clientusers:{$u->id}", fn () => $this->clientUsersQuery($u)->pluck('id')->map(fn ($i) => (int) $i)->all());
             }
             $ids = $this->downlineIds($u);
             if ($branch = $this->adminBranchOf($u)) {
-                $ids = array_merge($ids, User::where('client_id', $u->client_id)->whereNotIn('user_type', self::ADMIN_TYPES)
-                    ->where('branch_id', $branch)->where('id', '!=', $u->id)->pluck('id')->map(fn ($i) => (int) $i)->all());
+                $ids = array_merge($ids, $this->memo("branchusers:{$u->id}:{$branch}",
+                    fn () => $this->branchUsersQuery($u, $branch)->pluck('id')->map(fn ($i) => (int) $i)->all()));
             }
             if ($heads = $this->headedDepts($u)) {
                 $ids = array_merge($ids, User::where('client_id', $u->client_id)->whereIn('department_id', $heads)
@@ -4866,29 +4958,56 @@ class CredVaultController extends Controller
         });
     }
 
+    /** Everyone else in the client — what a Vault Admin oversees. */
+    protected function clientUsersQuery(User $u): Builder
+    {
+        return User::where('client_id', $u->client_id)->where('id', '!=', $u->id)->select('id');
+    }
+
+    /** Non-admin users of the branch a Branch Admin runs. */
+    protected function branchUsersQuery(User $u, int $branch): Builder
+    {
+        return User::where('client_id', $u->client_id)->whereNotIn('user_type', self::ADMIN_TYPES)
+            ->where('branch_id', $branch)->where('id', '!=', $u->id)->select('id');
+    }
+
     /** The departments this user heads — they read their department's team credentials. */
     protected function headedDepts(User $u): array
     {
-        return $this->memo("heads:{$u->id}", function () use ($u) {
-            /* Derived from the user's own employee record, not from a name
-               typed into the department master: that column is shared across
-               branches, so a matching name granted access in every one. */
-            return $this->onTeam(Employee::where('employees.client_id', $u->client_id))
-                ->whereNotNull('employees.department_id')
-                /* The user's own branch, where they have one: emp_code is not
-                   unique across branches here, and without this a code shared
-                   with another branch's employee hands over that branch's
-                   department. The code match is only for employees no user row
-                   points at. */
-                ->when($u->branch_id, fn ($q) => $q->where('employees.branch_id', (int) $u->branch_id))
-                ->where(fn ($w) => $w->where('employees.user_id', $u->id)
-                    ->when($u->employee_code, fn ($x) => $x->orWhere(fn ($y) => $y
-                        ->whereNull('employees.user_id')->where('employees.emp_code', $u->employee_code))))
-                ->with('designation:id,name')
-                ->get(['id', 'user_id', 'emp_code', 'client_id', 'branch_id', 'department_id', 'designation_id'])
-                ->filter(fn ($e) => $this->levelOf($e->designation?->name) === 'hod')
-                ->pluck('department_id')->map(fn ($id) => (int) $id)->unique()->values()->all();
-        });
+        return $this->memo("heads:{$u->id}", fn () => $this->headsFrom($this->headedDeptsQuery($u)->get()));
+    }
+
+    /**
+     * The user's own employee rows that can head a department, each with its
+     * designation's name (read in the same query rather than a second eager load).
+     */
+    protected function headedDeptsQuery(User $u): Builder
+    {
+        /* Derived from the user's own employee record, not from a name
+           typed into the department master: that column is shared across
+           branches, so a matching name granted access in every one. */
+        return $this->onTeam(Employee::where('employees.client_id', $u->client_id))
+            ->whereNotNull('employees.department_id')
+            /* The user's own branch, where they have one: emp_code is not
+               unique across branches here, and without this a code shared
+               with another branch's employee hands over that branch's
+               department. The code match is only for employees no user row
+               points at. */
+            ->when($u->branch_id, fn ($q) => $q->where('employees.branch_id', (int) $u->branch_id))
+            ->where(fn ($w) => $w->where('employees.user_id', $u->id)
+                ->when($u->employee_code, fn ($x) => $x->orWhere(fn ($y) => $y
+                    ->whereNull('employees.user_id')->where('employees.emp_code', $u->employee_code))))
+            ->select(['id', 'user_id', 'emp_code', 'client_id', 'branch_id', 'department_id', 'designation_id'])
+            ->addSelect(['designation_name' => Designations::select('name')
+                ->whereColumn('master_designations.id', 'employees.designation_id')->limit(1)]);
+    }
+
+    /** @param iterable<object|array> $rows rows of headedDeptsQuery() */
+    protected function headsFrom(iterable $rows): array
+    {
+        return collect($rows)
+            ->filter(fn ($e) => $this->levelOf(data_get($e, 'designation_name')) === 'hod')
+            ->pluck('department_id')->map(fn ($id) => (int) $id)->unique()->values()->all();
     }
 
     /**
@@ -5122,23 +5241,131 @@ class CredVaultController extends Controller
 
     protected const MODULE_SLUG = 'credentials-vault';
 
-    protected function tenantUser(Request $request): User
+    /**
+     * The signed-in CredVault user, after the module permission check.
+     *
+     * $warm = true also reads the user's vault context (employee record,
+     * reporting tree, headed departments, overseen users, team-share standing,
+     * vault policy, whether any unlock window has run out) in the SAME round trip
+     * as the permission check, and hands each result to the memo its own helper
+     * reads. Nothing is cached beyond this request: the same queries run on every
+     * call, only together instead of one after another.
+     */
+    protected function tenantUser(Request $request, bool|array $warm = false): User
     {
         $u = $request->user();
         if (!$u?->client_id) $this->reject('CredVault needs a company account — this login has no tenant.', null, 403);
 
-        $this->memo("module:{$u->id}", function () use ($u) {
+        $rows = [];
+        if ($warm) {
+            $queries = $this->contextQueries($u, $warm === true ? null : $warm);
+            if (!array_key_exists("module:{$u->id}", $this->memo) && !$u->isClientAdmin()) {
+                $queries['module'] = $this->modulePermissionQuery($u);
+            }
+            $rows = $queries ? $this->fetchTogether($queries) : [];
+        }
+
+        $this->memo("module:{$u->id}", function () use ($u, $rows) {
             if ($u->isClientAdmin()) return true;
-            // One round trip: the module id is resolved inside the same query
-            // instead of a separate Module lookup first.
-            $allowed = Permission::where('user_id', $u->id)
-                ->where('module_id', Module::query()->select('id')->where('slug', self::MODULE_SLUG)->limit(1))
-                ->where('can_view', true)->exists();
+            $allowed = array_key_exists('module', $rows) ? $rows['module'] !== [] : $this->modulePermissionQuery($u)->exists();
             if (!$allowed) $this->reject('You do not have access to Credentials Vault. Ask your admin to grant it in Permissions.', null, 403);
             return true;
         });
 
+        if ($rows) $this->primeContext($u, $rows);
+
         return $u;
+    }
+
+    /** One round trip: the module id is resolved inside the same query. */
+    protected function modulePermissionQuery(User $u): Builder
+    {
+        return Permission::where('user_id', $u->id)
+            ->where('module_id', Module::query()->select('id')->where('slug', self::MODULE_SLUG)->limit(1))
+            ->where('can_view', true)->select('id')->limit(1);
+    }
+
+    /**
+     * The context reads tenantUser(warm) sends together — only those this request
+     * has not made yet. $only limits them to the parts an endpoint uses:
+     * sweep, emp, tree, heads, overseen, teamdept, policy (null = all).
+     */
+    protected function contextQueries(User $u, ?array $only = null): array
+    {
+        $c = (int) $u->client_id;
+        $q = [];
+        $want = fn (string $part) => $only === null || in_array($part, $only, true) || ($part === 'emp' && in_array('teamdept', $only, true));
+        if ($want('sweep') && !isset($this->memo["swept:{$c}"])) {
+            $q['ctx.sweep'] = AccessRequest::where('client_id', $c)->where('status', 'unlocked')->where('expires_at', '<=', now())->select('id')->limit(1);
+        }
+        if ($want('emp') && !array_key_exists("emp:{$u->id}", $this->memo))     $q['ctx.emp'] = $this->employeeOfQuery($u);
+        if ($want('tree') && !array_key_exists("tree:{$c}", $this->memo))        [$q['ctx.treeEmps'], $q['ctx.treeCodes']] = $this->reportingTreeQueries($c);
+        if ($want('heads') && !array_key_exists("heads:{$u->id}", $this->memo))  $q['ctx.heads'] = $this->headedDeptsQuery($u);
+        if ($want('overseen')) {
+            if ($this->isAdmin($u)) {
+                if (!array_key_exists("clientusers:{$u->id}", $this->memo)) $q['ctx.clientUsers'] = $this->clientUsersQuery($u);
+            } elseif (($b = $this->adminBranchOf($u)) && !array_key_exists("branchusers:{$u->id}:{$b}", $this->memo)) {
+                $q['ctx.branchUsers'] = $this->branchUsersQuery($u, $b);
+            }
+        }
+        if ($want('teamdept') && !array_key_exists("teamdept:{$u->id}", $this->memo)) $q['ctx.onboarded'] = $this->onboardedQuery($u);
+        if ($want('policy') && !Policy::loaded($c)) $q['ctx.policy'] = Policy::where('client_id', $c)->select('settings')->limit(1);
+
+        return $q;
+    }
+
+    /** Hand each context read to the memo its helper would otherwise fill by querying. */
+    protected function primeContext(User $u, array $rows): void
+    {
+        $c = (int) $u->client_id;
+        // No window has run out: sweepUnlocks() has nothing to lock. Otherwise it runs as before.
+        if (array_key_exists('ctx.sweep', $rows) && $rows['ctx.sweep'] === []) $this->memo["swept:{$c}"] = true;
+        if (array_key_exists('ctx.emp', $rows)) {
+            $this->memo["emp:{$u->id}"] = $rows['ctx.emp'] ? Employee::hydrate([$rows['ctx.emp'][0]])->first() : null;
+        }
+        if (array_key_exists('ctx.treeEmps', $rows)) $this->memo["tree:{$c}"] = $this->treeFrom($rows['ctx.treeEmps'], $rows['ctx.treeCodes']);
+        if (array_key_exists('ctx.heads', $rows))    $this->memo["heads:{$u->id}"] = $this->headsFrom($rows['ctx.heads']);
+        if (array_key_exists('ctx.clientUsers', $rows)) {
+            $this->memo["clientusers:{$u->id}"] = array_map(fn ($r) => (int) $r['id'], $rows['ctx.clientUsers']);
+        }
+        if (array_key_exists('ctx.branchUsers', $rows)) {
+            $this->memo["branchusers:{$u->id}:{$this->adminBranchOf($u)}"] = array_map(fn ($r) => (int) $r['id'], $rows['ctx.branchUsers']);
+        }
+        if (array_key_exists('ctx.onboarded', $rows)) {
+            $dept = $this->deptOf($u);   // reads the employee record primed above
+            $this->memo["teamdept:{$u->id}"] = $dept && $rows['ctx.onboarded'] !== [] ? $dept : null;
+        }
+        if (array_key_exists('ctx.policy', $rows)) {
+            $s = $rows['ctx.policy'][0]['settings'] ?? null;
+            Policy::prime($c, is_string($s) ? json_decode($s, true) : $s);
+        }
+    }
+
+    /**
+     * Run several independent SELECTs in ONE database round trip.
+     *
+     * Each query keeps its own SQL and bindings; it becomes a sub-select whose
+     * rows come back as a JSON array in the query's own order. Returns
+     * key => list of rows (associative arrays).
+     */
+    protected function fetchTogether(array $queries): array
+    {
+        $parts = []; $bindings = []; $keys = []; $i = 0;
+        foreach ($queries as $key => $q) {
+            $base  = $q instanceof Builder ? $q->toBase() : $q;
+            $alias = 'q' . $i++;
+            $keys[$alias] = $key;
+            $parts[] = "(select coalesce(json_agg(t.r order by t.n), '[]'::json) from "
+                . "(select row_to_json(x) as r, row_number() over () as n from ({$base->toSql()}) x) t) as {$alias}";
+            array_push($bindings, ...$base->getBindings());
+        }
+        if (!$parts) return [];
+
+        $row = DB::selectOne('select ' . implode(', ', $parts), $bindings);
+        $out = [];
+        foreach ($keys as $alias => $key) $out[$key] = json_decode($row->{$alias} ?? '[]', true) ?? [];
+
+        return $out;
     }
 
     protected function listRules(array $tabs): array

@@ -18,7 +18,7 @@ class AccessRequestController extends CredVaultController
 {
     public function accessRequests(Request $request)
     {
-        $u = $this->tenantUser($request);
+        $u = $this->tenantUser($request, ['sweep']);
         $f = $request->validate($this->listRules(['all', 'pending', 'approved', 'rejected', 'mine', 'to_me']));
         $this->sweepUnlocks($u->client_id);
 
@@ -75,12 +75,18 @@ class AccessRequestController extends CredVaultController
             'mine'     => fn ($q) => $q->where('requester_id', $u->id),
             'to_me'    => $toMe,
         ];
-        $tabs = ['all' => (clone $base)->count()];
-        foreach ($tabsFn as $k => $fn) $tabs[$k] = $fn(clone $base)->count();
+        // All six tab badges in one round trip: each variant is the same query
+        // the separate count() ran ($base narrowed by that tab's filter).
+        $variants = ['all' => fn () => clone $base];
+        foreach ($tabsFn as $k => $fn) $variants[$k] = fn () => $fn(clone $base);
+        $tabs = $this->countVariants($base, $variants);
         if (($tab = $f['tab'] ?? 'all') !== 'all') $tabsFn[$tab]($search);
 
+        // Without a search term the page query is that tab's badge query, so its
+        // total is already known; with one, the paginator counts as before.
+        $knownTotal = ($f['q'] ?? null) ? null : $tabs[$tab];
         $page = $search->with(self::REQUEST_RELATIONS)->orderByDesc('id')
-            ->paginate($f['per_page'] ?? self::PAGE_SIZE, ['*'], 'page', $f['page'] ?? 1);
+            ->paginate($f['per_page'] ?? self::PAGE_SIZE, ['*'], 'page', $f['page'] ?? 1, $knownTotal);
         $this->userInfo(collect($page->items())->pluck('requester_id')->unique()->all());
 
         return response()->json([
