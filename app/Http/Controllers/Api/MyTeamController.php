@@ -49,6 +49,10 @@ class MyTeamController extends Controller
         $user = $request->user();
         if (!$user) abort(401);
 
+        if ($request->query('view') === 'list') {
+            return $this->employeesList($request, $user);
+        }
+
         $q = Employee::query()
             ->select(self::EMP_COLUMNS)
             ->with(self::EMP_WITH);
@@ -88,6 +92,97 @@ class MyTeamController extends Controller
         ]);
     }
 
+    private function employeesIn(array $models): array
+    {
+        $found = [];
+        $walk = function ($m) use (&$walk, &$found) {
+            if ($m instanceof \Illuminate\Support\Collection) { $m->each($walk); return; }
+            if (!$m instanceof \Illuminate\Database\Eloquent\Model) return;
+            if ($m instanceof Employee) {
+                if (isset($found[spl_object_id($m)])) return;
+                $found[spl_object_id($m)] = $m;
+            }
+            foreach ($m->getRelations() as $rel) $walk($rel);
+        };
+        foreach ($models as $m) $walk($m);
+        return array_values($found);
+    }
+
+    private function employeesList(Request $request, $user)
+    {
+        $base = Employee::query()->select([
+            'id', 'emp_code', 'display_name', 'first_name', 'last_name', 'email', 'status',
+            'department_id', 'designation_id', 'branch_id', 'reporting_manager_id', 'reporting_manager_user_id',
+        ]);
+        $this->scopeForUser($base, $user);
+        if ($status = $request->query('status')) $base->where('status', $status);
+
+        $name = "COALESCE(NULLIF(e.display_name, ''), TRIM(COALESCE(e.first_name, '') || ' ' || COALESCE(e.last_name, '')))";
+        $mgr = "COALESCE(NULLIF(COALESCE(NULLIF(m.display_name, ''), TRIM(COALESCE(m.first_name, '') || ' ' || COALESCE(m.last_name, ''))), ''), NULLIF(mu.name, ''))";
+        $cols = [
+            'employee'    => "{$name} || ' ' || COALESCE(e.email, '')",
+            'code'        => "COALESCE(e.emp_code, '')",
+            'designation' => "COALESCE(ds.name, '')",
+            'department'  => "COALESCE(NULLIF(dp.name, ''), '—')",
+            'branch'      => "COALESCE(NULLIF(b.name, ''), '—')",
+            'reports_to'  => "COALESCE({$mgr}, '—')",
+            'status'      => "COALESCE(NULLIF(e.status, ''), 'Active')",
+        ];
+
+        $q = \DB::query()->fromSub($base, 'e')
+            ->leftJoin('master_departments as dp', 'dp.id', '=', 'e.department_id')
+            ->leftJoin('master_designations as ds', 'ds.id', '=', 'e.designation_id')
+            ->leftJoin('branches as b', fn ($j) => $j->on('b.id', '=', 'e.branch_id')->whereNull('b.deleted_at'))
+            ->leftJoin('employees as m', fn ($j) => $j->on('m.id', '=', 'e.reporting_manager_id')->whereNull('m.deleted_at'))
+            ->leftJoin('users as mu', fn ($j) => $j->on('mu.id', '=', 'e.reporting_manager_user_id')->whereNull('mu.deleted_at'));
+
+        $needle = mb_strtolower(trim((string) $request->query('search', '')));
+        if ($needle !== '') {
+            $like = '%' . addcslashes($needle, '%_\\') . '%';
+            $q->where(function ($w) use ($cols, $like) {
+                foreach ($cols as $expr) $w->orWhereRaw("LOWER({$expr}) LIKE ?", [$like]);
+            });
+        }
+
+        $sort = $cols[$request->query('sort')] ?? null;
+        if ($sort) {
+            $dir = strtolower((string) $request->query('dir')) === 'desc' ? 'desc' : 'asc';
+            $q->orderByRaw("LOWER({$sort}) COLLATE \"C\" {$dir}");
+        }
+        $q->orderBy('e.display_name')->orderBy('e.id');
+
+        $per = max(1, min(100, (int) $request->query('per_page', 10)));
+        $page = $q->select([
+            'e.id', 'e.emp_code', 'e.display_name', 'e.first_name', 'e.last_name', 'e.email', 'e.status',
+            'dp.id as dp_id', 'dp.name as dp_name',
+            'ds.id as ds_id', 'ds.name as ds_name', 'ds.level as ds_level',
+            'b.id as b_id', 'b.name as b_name',
+            \DB::raw("{$mgr} AS reports_to"),
+        ])->paginate($per);
+
+        $rows = collect($page->items())->map(fn ($r) => [
+            'id'           => $r->id,
+            'emp_code'     => $r->emp_code,
+            'display_name' => $r->display_name,
+            'first_name'   => $r->first_name,
+            'last_name'    => $r->last_name,
+            'email'        => $r->email,
+            'status'       => $r->status,
+            'department'   => $r->dp_id ? ['id' => $r->dp_id, 'name' => $r->dp_name] : null,
+            'designation'  => $r->ds_id ? ['id' => $r->ds_id, 'name' => $r->ds_name, 'level' => $r->ds_level] : null,
+            'branch'       => $r->b_id ? ['id' => $r->b_id, 'name' => $r->b_name] : null,
+            'reports_to'   => $r->reports_to,
+        ]);
+
+        return response()->json([
+            'scope'        => $this->describeScope($user),
+            'employees'    => $rows,
+            'total'        => $page->total(),
+            'current_page' => $page->currentPage(),
+            'per_page'     => $page->perPage(),
+        ]);
+    }
+
     private function subjectName($emp): string
     {
         if (!$emp) return '—';
@@ -115,7 +210,8 @@ class MyTeamController extends Controller
                 'employee.reportingManager:id,display_name,first_name,last_name',
                 'employee.reportingManagerUser:id,name',
             ])
-            ->whereIn('status', ['Pending', 'In Progress']);
+            ->whereIn('status', ['Pending', 'In Progress'])
+            ->whereRaw("((signers::jsonb -> current_index) ->> 'user_id') = ?", [(string) (int) $user->id]);
 
         if (in_array($user->user_type, ['client_admin', 'client_user'], true)) {
             $q->where(function ($w) use ($user) {
@@ -172,6 +268,8 @@ class MyTeamController extends Controller
         foreach ($this->pendingLeaveRequests($user) as $entry) {
             $items[] = $entry;
         }
+
+        Employee::primeAppends($this->employeesIn(array_column($items, 'raw')));
 
         return response()->json([
             'scope'      => $this->describeScope($user),

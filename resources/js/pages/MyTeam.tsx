@@ -1,14 +1,14 @@
-import { useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Card, CardBody, Col, Row, Input } from 'reactstrap';
 import api from '../api';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
 import { useConfirm } from '../contexts/ConfirmContext';
-import { ShimmerTableRows } from '../components/ui/Shimmer';
+import { Shimmer, ShimmerTableRows } from '../components/ui/Shimmer';
 import Tooltip from '../components/ui/Tooltip';
 import WorklistPager from '../components/ui/WorklistPager';
 import DataTable, { type DataTableColumn } from '../components/ui/DataTable';
-import ExpenseSettlementModal from '../components/ExpenseSettlementModal';
+import FullPageLoader from '../components/ui/FullPageLoader';
 import SignaturePad, { consentLabel } from '../components/ui/SignaturePad';
 import HeaderFooterPanel, {
   DEFAULT_HEADER, DEFAULT_FOOTER,
@@ -16,6 +16,8 @@ import HeaderFooterPanel, {
 } from './hrms/doc-templates/HeaderFooterPanel';
 import '../../css/recruitment.css';
 import SearchClear from '../components/ui/SearchClear';
+
+const ExpenseSettlementModal = lazy(() => import('../components/ExpenseSettlementModal'));
 
 // ── Types ────────────────────────────────────────────────────────────────────
 interface TeamScope { kind: 'all' | 'client' | 'branch' | 'reports' | 'none'; label: string }
@@ -78,6 +80,22 @@ export default function MyTeam() {
   const [empLoading, setEmpLoading] = useState(true);
   const [employees, setEmployees] = useState<TeamEmployee[]>([]);
   const [empSearch, setEmpSearch] = useState('');
+  const [empQuery, setEmpQuery] = useState('');
+  const [empPage, setEmpPage] = useState(0);
+  const [empPerPage, setEmpPerPageRaw] = useState<number>(() => {
+    try {
+      const saved = Number(localStorage.getItem('myTeam.perPage'));
+      return Number.isFinite(saved) && saved > 0 && saved <= 100 ? saved : 10;
+    } catch { return 10; }
+  });
+  const setEmpPerPage = (n: number) => {
+    const v = Math.max(1, Math.min(100, Math.floor(n) || 10));
+    setEmpPerPageRaw(v);
+    try { localStorage.setItem('myTeam.perPage', String(v)); } catch { }
+  };
+  const [empSort, setEmpSort] = useState<{ id: string; desc: boolean } | null>(null);
+  const [empTotal, setEmpTotal] = useState(0);
+  const empReq = useRef(0);
 
   // Approvals tab
   const [apprLoading, setApprLoading] = useState(true);
@@ -103,24 +121,45 @@ export default function MyTeam() {
 
   // ── Data loaders ───────────────────────────────────────────────────────────
   const loadEmployees = async () => {
+    const token = ++empReq.current;
     try {
       setEmpLoading(true);
-      const { data } = await api.get('/my-team/employees');
+      const { data } = await api.get('/my-team/employees', {
+        params: {
+          view: 'list',
+          page: empPage + 1,
+          per_page: empPerPage,
+          ...(empQuery ? { search: empQuery } : {}),
+          ...(empSort ? { sort: empSort.id, dir: empSort.desc ? 'desc' : 'asc' } : {}),
+        },
+      });
+      if (token !== empReq.current) return;
       setEmployees(Array.isArray(data?.employees) ? data.employees : []);
+      setEmpTotal(Number(data?.total) || 0);
       if (data?.scope) setScope(data.scope);
     } catch (err: any) {
+      if (token !== empReq.current) return;
       toast.error('Could not load team', err?.response?.data?.message || 'Please try again.');
       setEmployees([]);
+      setEmpTotal(0);
     } finally {
-      setEmpLoading(false);
+      if (token === empReq.current) setEmpLoading(false);
     }
   };
+
+  useEffect(() => {
+    const t = setTimeout(() => { setEmpQuery(empSearch.trim()); setEmpPage(0); }, 300);
+    return () => clearTimeout(t);
+  }, [empSearch]);
 
   const loadApprovals = async () => {
     try {
       setApprLoading(true);
       const { data } = await api.get<ApprovalsResponse>('/my-team/approvals');
       setApprovals(Array.isArray(data?.approvals) ? data.approvals : []);
+      if ((data?.approvals || []).some(a => a.module === 'expense' || a.module === 'advance')) {
+        window.setTimeout(() => { import('../components/ExpenseSettlementModal').catch(() => { }); }, 1500);
+      }
       setApprovalCounts(data?.counts || { total: 0, document_signature: 0, expense: 0, leave: 0 });
       if (data?.scope) setScope(data.scope);
     } catch (err: any) {
@@ -131,7 +170,8 @@ export default function MyTeam() {
     }
   };
 
-  useEffect(() => { loadEmployees(); loadApprovals(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
+  useEffect(() => { loadApprovals(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
+  useEffect(() => { loadEmployees(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [empPage, empPerPage, empQuery, empSort]);
 
   // ── Action handlers ───────────────────────────────────────────────────────
   // Expense / advance approvals open the FULL Review & Approve modal
@@ -426,6 +466,7 @@ export default function MyTeam() {
   // ── Column defs for the shared DataTable (one table, two tab views) ──────────
   const employeeColumns = useMemo<DataTableColumn<TeamEmployee>[]>(() => [
     {
+      id: 'employee',
       header: 'Employee',
       // Accessor feeds search + sort; includes email so the search box matches it.
       accessorFn: (r) => `${r.display_name || `${r.first_name || ''} ${r.last_name || ''}`.trim()} ${r.email || ''}`,
@@ -446,12 +487,13 @@ export default function MyTeam() {
         );
       },
     },
-    { header: 'Code', accessorFn: r => r.emp_code || '', meta: { width: '9%' }, cell: info => <code className="myteam-code-pill" style={{ fontSize: 11, padding: '2px 6px', borderRadius: 4 }}>{info.row.original.emp_code || '—'}</code> },
-    { header: 'Designation', accessorFn: r => r.designation?.name || '', cell: info => { const e = info.row.original; return <div><div style={{ fontWeight: 600 }}>{e.designation?.name || '—'}</div>{e.designation?.level && <div style={{ fontSize: 11.5, color: '#6b7280' }}>{e.designation.level}</div>}</div>; } },
-    { header: 'Department', accessorFn: r => r.department?.name || '—' },
+    { id: 'code', header: 'Code', accessorFn: r => r.emp_code || '', meta: { width: '9%' }, cell: info => <code className="myteam-code-pill" style={{ fontSize: 11, padding: '2px 6px', borderRadius: 4 }}>{info.row.original.emp_code || '—'}</code> },
+    { id: 'designation', header: 'Designation', accessorFn: r => r.designation?.name || '', cell: info => { const e = info.row.original; return <div><div style={{ fontWeight: 600 }}>{e.designation?.name || '—'}</div>{e.designation?.level && <div style={{ fontSize: 11.5, color: '#6b7280' }}>{e.designation.level}</div>}</div>; } },
+    { id: 'department', header: 'Department', accessorFn: r => r.department?.name || '—' },
     // Branch and Reports To both run past the column, so each needs a way to
     // read the rest — without one the full value was simply unreachable.
     {
+      id: 'branch',
       header: 'Branch',
       accessorFn: (r: any) => r.branch?.name || '—',
       cell: info => {
@@ -460,6 +502,7 @@ export default function MyTeam() {
       },
     },
     {
+      id: 'reports_to',
       header: 'Reports To',
       accessorFn: (r: any) => r.reports_to || r.reportingManager?.display_name || '—',
       cell: info => {
@@ -467,7 +510,7 @@ export default function MyTeam() {
         return <Tooltip label={v}><span className="d-block text-truncate">{v}</span></Tooltip>;
       },
     },
-    { header: 'Status', accessorFn: r => r.status || 'Active', meta: { align: 'center' }, cell: info => <span className="myteam-status-pill" style={{ padding: '2px 9px', borderRadius: 999, fontSize: 11.5, fontWeight: 700 }}>{info.row.original.status || 'Active'}</span> },
+    { id: 'status', header: 'Status', accessorFn: r => r.status || 'Active', meta: { align: 'center' }, cell: info => <span className="myteam-status-pill" style={{ padding: '2px 9px', borderRadius: 999, fontSize: 11.5, fontWeight: 700 }}>{info.row.original.status || 'Active'}</span> },
   ], []);
 
   const approvalColumns = useMemo<DataTableColumn<ApprovalItem>[]>(() => [
@@ -538,7 +581,7 @@ export default function MyTeam() {
                     <span className="rec-kpi-strip" style={{ background: k.gradient }} />
                     <div className="rec-kpi-text">
                       <span className="rec-kpi-label">{k.label}</span>
-                      <span className="rec-kpi-num" style={{ color: k.deep }}>{k.value}</span>
+                      <span className="rec-kpi-num" style={{ color: k.deep }}>{apprLoading ? <Shimmer width={32} height={22} radius={6} /> : k.value}</span>
                     </div>
                     <span className="rec-kpi-icon" style={{ background: k.gradient }}><i className={k.icon} /></span>
                   </div>
@@ -563,10 +606,20 @@ export default function MyTeam() {
                 autoFitRows
                 minAutoRows={8}
                 fillToFooter
-                tabs={TEAM_TABS(employees.length, approvalCounts.total)}
+                tabs={TEAM_TABS(empTotal, approvalCounts.total)}
                 activeTab="employees"
                 onTabChange={(k) => setTab(k as 'employees' | 'approvals')}
                 searchPlaceholder="Search by name, code, email…"
+                searchValue={empSearch}
+                onSearchChange={setEmpSearch}
+                initialSort={empSort ? [empSort] : []}
+                serverPagination={{
+                  total: empTotal,
+                  pageIndex: empPage,
+                  onPageChange: setEmpPage,
+                  onPageSizeChange: setEmpPerPage,
+                  onSortChange: s => { setEmpSort(s[0] ? { id: s[0].id, desc: s[0].desc } : null); setEmpPage(0); },
+                }}
                 loading={empLoading}
                 emptyMessage="No employees in your team yet."
               />
@@ -583,7 +636,7 @@ export default function MyTeam() {
                 autoFitRows
                 minAutoRows={8}
                 fillToFooter
-                tabs={TEAM_TABS(employees.length, approvalCounts.total)}
+                tabs={TEAM_TABS(empTotal, approvalCounts.total)}
                 activeTab="approvals"
                 onTabChange={(k) => setTab(k as 'employees' | 'approvals')}
                 searchPlaceholder="Search approvals…"
@@ -626,14 +679,16 @@ export default function MyTeam() {
       {/* Full Review & Approve modal for expense / advance approvals (same rich
           popup as the HR Expense page). review mode → Approve / Reject footer. */}
       {settleModal && (
-        <ExpenseSettlementModal
-          claimId={settleModal.id}
-          basePath={settleModal.basePath}
-          kind={settleModal.kind}
-          review
-          onClose={() => setSettleModal(null)}
-          onDone={() => { setSettleModal(null); loadApprovals(); }}
-        />
+        <Suspense fallback={<FullPageLoader />}>
+          <ExpenseSettlementModal
+            claimId={settleModal.id}
+            basePath={settleModal.basePath}
+            kind={settleModal.kind}
+            review
+            onClose={() => setSettleModal(null)}
+            onDone={() => { setSettleModal(null); loadApprovals(); }}
+          />
+        </Suspense>
       )}
     </>
   );
