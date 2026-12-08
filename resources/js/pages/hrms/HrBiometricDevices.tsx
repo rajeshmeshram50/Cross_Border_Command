@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
+import { useBranchSwitcher } from '../../contexts/BranchSwitcherContext';
 import {
   Col, Row, Button, Input, Label, Spinner,
   Badge, Modal, ModalBody, ModalFooter, Form, FormFeedback,
@@ -80,15 +81,23 @@ export default function HrBiometricDevices() {
     return () => clearTimeout(t);
   }, [search]);
 
-  // Branch options for the optional device→branch binding.
+  /* Branch options for the optional device-to-branch binding.
+     The switcher loaded this list when the app started, so take it from there
+     rather than asking again. It skips the read for super admins, who get no
+     switcher - they still fetch. */
+  const { branches: switcherBranches } = useBranchSwitcher();
   useEffect(() => {
+    if (switcherBranches?.length) {
+      setBranches(switcherBranches.map((b: any) => ({ id: b.id, name: b.name })));
+      return;
+    }
     api.get('/branches')
       .then(res => {
         const rows = Array.isArray(res.data?.data) ? res.data.data : (Array.isArray(res.data) ? res.data : []);
         setBranches(rows.map((b: any) => ({ id: b.id, name: b.name })));
       })
       .catch(() => { /* branch binding stays optional if this fails */ });
-  }, []);
+  }, [switcherBranches]);
 
   const openNew = () => {
     setEditId(null);
