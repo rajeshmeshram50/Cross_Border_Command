@@ -32,8 +32,14 @@ class ClientController extends Controller
 
     public function index(Request $request)
     {
-        $query = Client::with(['plan', 'createdBy'])
-            ->withCount(['branches as branches_count' => function ($q) {
+        $listView = $request->query('view') === 'list';
+        $query = $listView
+            ? Client::query()->select('clients.*')->addSelect([
+                '__plan_name'  => Plan::select('name')->whereColumn('plans.id', 'clients.plan_id')->limit(1),
+                '__plan_price' => Plan::select('price')->whereColumn('plans.id', 'clients.plan_id')->limit(1),
+            ])
+            : Client::with(['plan', 'createdBy']);
+        $query->withCount(['branches as branches_count' => function ($q) {
                 $q->where('code', '!=', 'HO');
             }])
             ->withCount('users');
@@ -73,6 +79,16 @@ class ClientController extends Controller
 
         $clients = $query->paginate($request->query('per_page', 15), ['*'], 'page', null, $known);
 
+        if ($listView) {
+            $clients->getCollection()->each(function (Client $c) {
+                $found = $c->plan_id !== null && ($c->__plan_name !== null || $c->__plan_price !== null);
+                $c->setRelation('plan', $found
+                    ? (new Plan)->setRawAttributes(['id' => $c->plan_id, 'name' => $c->__plan_name, 'price' => $c->__plan_price], true)
+                    : null);
+                unset($c->__plan_name, $c->__plan_price);
+            });
+        }
+
         if ($stats) {
             $payload = $clients->toArray();
             $payload['stats'] = $stats;
@@ -84,20 +100,24 @@ class ClientController extends Controller
 
     private function computeStats(): array
     {
-        $c = Client::query()->selectRaw(
-            "COUNT(*) AS total,
-             COUNT(*) FILTER (WHERE status = 'active') AS active,
-             COUNT(*) FILTER (WHERE status <> 'active') AS inactive"
-        )->toBase()->first();
-        $total    = (int) $c->total;
-        $active   = (int) $c->active;
-        $inactive = (int) $c->inactive;
-
         $planBreakdown = Client::leftJoin('plans', 'clients.plan_id', '=', 'plans.id')
-            ->select(DB::raw("COALESCE(plans.name, 'Free') as plan_name"), DB::raw('count(*) as count'))
+            ->select(
+                DB::raw("COALESCE(plans.name, 'Free') as plan_name"),
+                DB::raw('count(*) as count'),
+                DB::raw("COUNT(*) FILTER (WHERE clients.status = 'active') AS __active"),
+                DB::raw("COUNT(*) FILTER (WHERE clients.status <> 'active') AS __inactive")
+            )
             ->groupBy('plan_name')
             ->orderByDesc('count')
             ->get();
+
+        $total = $active = $inactive = 0;
+        foreach ($planBreakdown as $row) {
+            $total    += (int) $row->count;
+            $active   += (int) $row->__active;
+            $inactive += (int) $row->__inactive;
+            $row->setRawAttributes(['plan_name' => $row->plan_name, 'count' => $row->count]);
+        }
 
         return [
             'total'           => $total,
@@ -300,17 +320,19 @@ class ClientController extends Controller
 
     public function show(Client $client)
     {
-        $client->load(['plan', 'createdBy']);
-        $client->loadCount([
-            'branches as branches_count' => fn ($q) => $q->where('code', '!=', 'HO'),
-            'users',
-        ]);
+        $view = request()->query('view');
+        if ($view !== 'form') {
+            $client->load(['plan', 'createdBy']);
+            $client->loadCount([
+                'branches as branches_count' => fn ($q) => $q->where('code', '!=', 'HO'),
+                'users',
+            ]);
+        }
 
         $adminUser = User::where('client_id', $client->id)
             ->where('user_type', 'client_admin')
             ->first();
 
-        $view = request()->query('view');
         $isSuperAdmin = optional(request()->user())->user_type === 'super_admin';
         $adminPayload = null;
         $adminPermissions = [];
@@ -334,15 +356,13 @@ class ClientController extends Controller
         $states = [];
         try {
             if ($client->country && $view !== 'profile') {
-                $country = \App\Models\Masters\Countries::query()
-                    ->where('name', $client->country)
-                    ->first(['id']);
-                if ($country) {
-                    $states = \App\Models\Masters\States::query()
-                        ->where('country_id', $country->id)
-                        ->orderBy('name')
-                        ->get(['id', 'country_id', 'name', 'status']);
-                }
+                $states = \App\Models\Masters\States::query()
+                    ->where('country_id', \App\Models\Masters\Countries::query()
+                        ->selectRaw('CAST(id AS VARCHAR)')
+                        ->where('name', $client->country)
+                        ->limit(1))
+                    ->orderBy('name')
+                    ->get(['id', 'country_id', 'name', 'status']);
             }
         } catch (\Throwable $e) {
             \Log::warning('ClientController::show states bundle failed: ' . $e->getMessage());

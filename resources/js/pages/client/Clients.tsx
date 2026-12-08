@@ -10,7 +10,7 @@ import { useToast } from '../../contexts/ToastContext';
 import * as XLSX from 'xlsx';
 import { saveAs } from 'file-saver';
 import type { Client, PaginatedResponse } from '../../types';
-import { readClientFormBundle, writeClientFormBundle } from './clientFormBundleCache';
+import { readClientFormBundle, writeClientFormBundle, prefetchClientEdit } from './clientFormBundleCache';
 
 interface Props {
   onNavigate: (page: string, data?: any) => void;
@@ -52,6 +52,7 @@ function loadClientsPage<TRow, TStats>(key: string, params: Record<string, unkno
 
 function clientsParams(p: { search: string; page: number; perPage: number; sort: { id: string; desc: boolean } | null }, withStats: boolean) {
   return {
+    view: 'list',
     search: p.search || undefined,
     page: p.page + 1,
     per_page: p.perPage,
@@ -205,7 +206,7 @@ export default function Clients({ onNavigate }: Props) {
   const handleExport = async () => {
     setExporting(true);
     try {
-      const res = await api.get<PaginatedResponse<Client>>('/clients', { params: { per_page: 9999 } });
+      const res = await api.get<PaginatedResponse<Client>>('/clients', { params: { per_page: 9999, view: 'list' } });
       const allClients = res.data.data;
       const rows = allClients.map((c, i) => ({
         '#': i + 1, 'Organization Name': c.org_name, 'Unique ID': c.unique_number,
@@ -405,7 +406,11 @@ export default function Clients({ onNavigate }: Props) {
           {/* Edit leads and is the filled tile, matching the HRMS tables.
               `edit-svg`, not ri-pencil-line — ActionIcon maps it to the product's
               edit glyph; a bare pencil reads as "draw", not "edit this record". */}
-          <ActionCell title="Edit"        icon="edit-pencil"          hrTile solid onClick={() => onNavigate('client-form',        { editId:   info.row.original.id })} />
+          <ActionCell title="Edit"        icon="edit-pencil"          hrTile solid onClick={() => {
+            const id = info.row.original.id;
+            prefetchClientEdit(id, () => api.get(`/clients/${id}`, { params: { view: 'form' } }));
+            onNavigate('client-form', { editId: id });
+          }} />
           <ActionCell title="View"        icon="ri-eye-line"          hrTile onClick={() => onNavigate('client-view',        { clientId: info.row.original.id })} />
           <ActionCell title="Branches"    icon="ri-git-branch-line"   hrTile onClick={() => onNavigate('client-branches',    { clientId: info.row.original.id, clientName: info.row.original.org_name })} />
           <ActionCell title="Permissions" icon="ri-shield-check-line" hrTile onClick={() => onNavigate('client-permissions', { clientId: info.row.original.id, clientName: info.row.original.org_name })} />

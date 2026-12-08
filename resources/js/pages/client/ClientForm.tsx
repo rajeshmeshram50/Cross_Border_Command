@@ -8,7 +8,7 @@ import api from '../../api';
 import { useToast } from '../../contexts/ToastContext';
 import { MasterSelect, MasterFormStyles } from '../master/masterFormKit';
 import { Shimmer } from '../../components/ui/Shimmer';
-import { readClientFormBundle, writeClientFormBundle } from './clientFormBundleCache';
+import { readClientFormBundle, writeClientFormBundle, takeClientEdit } from './clientFormBundleCache';
 
 interface Props {
   onBack: () => void;
@@ -491,7 +491,7 @@ export default function ClientForm({ onBack, editId }: Props) {
   useEffect(() => {
     if (!editId) return;
     setLoadingData(true);
-    api.get(`/clients/${editId}`, { params: { view: 'form' } }).then(res => {
+    (takeClientEdit<any>(editId) ?? api.get(`/clients/${editId}`, { params: { view: 'form' } })).then((res: any) => {
       const c = res.data.client; const admin = res.data.admin_user;
       setLivePlanId(c.plan_id ?? null);
       setForm({

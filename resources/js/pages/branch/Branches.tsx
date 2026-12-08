@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Col, Row, Spinner } from 'reactstrap';
 import DataTable, { ActionIcon } from '../../components/ui/DataTable';
 import DeleteConfirmModal from '../../components/ui/DeleteConfirmModal';
@@ -24,32 +24,197 @@ const typeIconMap: Record<string, string> = {
 
 const AVATAR_COLORS = ['#405189', '#0ab39c', '#f7b84b', '#f06548', '#299cdb', '#9b72cf'];
 
+type BranchStats = { total: number; active: number; inactive: number; users: number };
+const BR_CACHE_TTL_MS = 60 * 1000;
+const brPages = new Map<string, { rows: Branch[]; total: number; ts: number }>();
+let brStatsCache: { ctx: string; stats: BranchStats; ts: number } | null = null;
+let brEpoch = 0;
+const BR_LOCAL_MAX = 25;
+let brProbe: { ctx: string; rows: Branch[]; total: number; ts: number } | null = null;
+
+api.interceptors.response.use(res => {
+  const m = (res.config?.method || 'get').toLowerCase();
+  if (m !== 'get' && m !== 'head' && m !== 'options') { brPages.clear(); brStatsCache = null; brProbe = null; brEpoch++; }
+  return res;
+});
+
+const brCtx = () => {
+  try {
+    const uid = JSON.parse(localStorage.getItem('cbc_user') || 'null')?.id ?? '';
+    return JSON.stringify([localStorage.getItem('cbc_token') || '', localStorage.getItem(`cbc_selected_branch_id_${uid}`) || '']);
+  } catch { return ''; }
+};
+const brKey = (ctx: string, page: number, perPage: number, search: string, sort: { id: string; desc: boolean } | null) =>
+  JSON.stringify([ctx, page, perPage, search, sort ? `${sort.id}:${sort.desc ? 'desc' : 'asc'}` : '']);
+const brFresh = (ts: number) => Date.now() - ts < BR_CACHE_TTL_MS;
+const savedBranchPerPage = () => {
+  try {
+    const saved = Number(localStorage.getItem('branches.perPage'));
+    return Number.isFinite(saved) && saved > 0 && saved <= 100 ? saved : 10;
+  } catch { return 10; }
+};
+
 export default function Branches({ onNavigate }: Props) {
   const toast = useToast();
 
-  const [branches, setBranches] = useState<Branch[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [seed] = useState(() => {
+    const ctx = brCtx();
+    const probe = brProbe && brProbe.ctx === ctx ? brProbe : null;
+    const st = brStatsCache && brStatsCache.ctx === ctx ? brStatsCache : null;
+    if (!probe || !st) return null;
+    if (probe.total <= BR_LOCAL_MAX) return { mode: 'local' as const, rows: probe.rows, total: probe.total, stats: st.stats };
+    const hit = brPages.get(brKey(ctx, 0, savedBranchPerPage(), '', null));
+    return hit ? { mode: 'server' as const, rows: hit.rows, total: hit.total, stats: st.stats } : null;
+  });
+  const [mode, setMode] = useState<'local' | 'server' | null>(() => seed?.mode ?? null);
+  const [branches, setBranches] = useState<Branch[]>(() => seed?.rows ?? []);
+  const [loading, setLoading] = useState(() => !seed);
   const [searchInput, setSearchInput] = useState('');
   const [deleting, setDeleting] = useState<number | null>(null);
   const [deleteModal, setDeleteModal] = useState<{ open: boolean; branch: Branch | null }>({ open: false, branch: null });
   const [exporting, setExporting] = useState(false);
 
-  // ── Fetch all branches once; TableContainer paginates client-side (matches Clients page) ──
-  const fetchBranches = useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await api.get<PaginatedResponse<Branch>>('/branches', {
-        params: { per_page: 9999 },
-      });
-      setBranches(res.data.data);
-    } catch {
-      setBranches([]);
-    } finally {
-      setLoading(false);
-    }
+  const [search, setSearch] = useState('');
+  const [page, setPage] = useState(0);
+  const [perPage, setPerPageRaw] = useState<number>(savedBranchPerPage);
+  const setPerPage = useCallback((n: number) => {
+    const v = Math.max(1, Math.min(100, Math.floor(n) || 10));
+    setPerPageRaw(v);
+    try { localStorage.setItem('branches.perPage', String(v)); } catch { }
   }, []);
+  const [sort, setSort] = useState<{ id: string; desc: boolean } | null>(null);
+  const [total, setTotal] = useState(() => seed?.total ?? 0);
+  const [stats, setStats] = useState<BranchStats>(() => seed?.stats ?? { total: 0, active: 0, inactive: 0, users: 0 });
+  const reqRef = useRef(0);
+  const statsStale = useRef(true);
 
-  useEffect(() => { fetchBranches(); }, [fetchBranches]);
+  useEffect(() => {
+    const t = setTimeout(() => { setSearch(searchInput.trim()); setPage(0); }, 300);
+    return () => clearTimeout(t);
+  }, [searchInput]);
+
+  const fetchBranches = useCallback(async () => {
+    const token = ++reqRef.current;
+    const ctx = brCtx();
+    const key = brKey(ctx, page, perPage, search, sort);
+    const hit = brPages.get(key);
+    const st = brStatsCache && brStatsCache.ctx === ctx ? brStatsCache : null;
+    if (hit) {
+      setBranches(hit.rows);
+      setTotal(hit.total);
+      if (st) { setStats(st.stats); statsStale.current = false; }
+      if (brFresh(hit.ts) && st && brFresh(st.ts)) { setLoading(false); return; }
+    }
+    const wantStats = statsStale.current || !st || !brFresh(st.ts);
+    const epoch = brEpoch;
+    if (!hit) setLoading(true);
+    try {
+      const res = await api.get<PaginatedResponse<Branch> & { stats?: { total: number; active: number; users: number } }>('/branches', {
+        params: {
+          page: page + 1,
+          per_page: perPage,
+          ...(search ? { search, search_scope: 'full' } : {}),
+          ...(sort ? { sort: sort.id, dir: sort.desc ? 'desc' : 'asc' } : {}),
+          ...(wantStats ? { include_stats: 1 } : {}),
+        },
+      });
+      if (token !== reqRef.current) return;
+      setBranches(res.data.data);
+      setTotal(Number(res.data.total) || 0);
+      const s = res.data.stats;
+      const next = s ? { total: s.total, active: s.active, inactive: s.total - s.active, users: s.users } : null;
+      if (next) {
+        setStats(next);
+        statsStale.current = false;
+      }
+      if (epoch === brEpoch) {
+        brPages.set(key, { rows: res.data.data, total: Number(res.data.total) || 0, ts: Date.now() });
+        if (next) brStatsCache = { ctx, stats: next, ts: Date.now() };
+      }
+    } catch {
+      if (token !== reqRef.current) return;
+      if (hit) return;
+      setBranches([]);
+      setTotal(0);
+    } finally {
+      if (token === reqRef.current) setLoading(false);
+    }
+  }, [page, perPage, search, sort]);
+
+  const applyProbe = useCallback((rows: Branch[], tot: number, s: BranchStats, ts: number) => {
+    setStats(s);
+    statsStale.current = false;
+    if (tot <= BR_LOCAL_MAX) {
+      setBranches(rows);
+      setTotal(tot);
+      setMode('local');
+      return;
+    }
+    setPage(0);
+    if (perPage <= BR_LOCAL_MAX && !search && !sort) {
+      const first = rows.slice(0, perPage);
+      setBranches(first);
+      setTotal(tot);
+      brPages.set(brKey(brCtx(), 0, perPage, '', null), { rows: first, total: tot, ts });
+    }
+    setMode('server');
+  }, [perPage, search, sort]);
+
+  const runProbe = useCallback(async () => {
+    const token = ++reqRef.current;
+    const ctx = brCtx();
+    const hit = brProbe && brProbe.ctx === ctx ? brProbe : null;
+    const st = brStatsCache && brStatsCache.ctx === ctx ? brStatsCache : null;
+    if (hit && st) {
+      applyProbe(hit.rows, hit.total, st.stats, hit.ts);
+      if (brFresh(hit.ts) && brFresh(st.ts)) { setLoading(false); return; }
+    } else {
+      setLoading(true);
+    }
+    const epoch = brEpoch;
+    try {
+      const res = await api.get<PaginatedResponse<Branch> & { stats?: { total: number; active: number; users: number } }>('/branches', {
+        params: { page: 1, per_page: BR_LOCAL_MAX, include_stats: 1 },
+      });
+      if (token !== reqRef.current) return;
+      const rows = res.data.data;
+      const tot = Number(res.data.total) || 0;
+      const s = res.data.stats;
+      const next = s
+        ? { total: s.total, active: s.active, inactive: s.total - s.active, users: s.users }
+        : { total: tot, active: 0, inactive: 0, users: 0 };
+      const now = Date.now();
+      if (epoch === brEpoch) {
+        brProbe = { ctx, rows, total: tot, ts: now };
+        brStatsCache = { ctx, stats: next, ts: now };
+      }
+      applyProbe(rows, tot, next, now);
+    } catch {
+      if (token !== reqRef.current) return;
+      if (hit) return;
+      setBranches([]);
+      setTotal(0);
+      setMode('local');
+    } finally {
+      if (token === reqRef.current) setLoading(false);
+    }
+  }, [applyProbe]);
+
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { runProbe(); }, []);
+
+  useEffect(() => { if (mode === 'server') fetchBranches(); }, [mode, fetchBranches]);
+
+  const filtered = useMemo(() => {
+    if (mode !== 'local') return branches;
+    const q = searchInput.trim().toLowerCase();
+    if (!q) return branches;
+    return branches.filter(b =>
+      [b.name, b.code, b.branch_type, b.industry, b.city, b.state, b.contact_person, b.email, b.phone]
+        .filter(Boolean)
+        .some(v => String(v).toLowerCase().includes(q))
+    );
+  }, [mode, branches, searchInput]);
 
   /* Warm the BranchForm master bundle in the background.
    *
@@ -87,25 +252,6 @@ export default function Branches({ onNavigate }: Props) {
     };
   }, []);
 
-  // ── Client-side search filter ──
-  const filtered = useMemo(() => {
-    const q = searchInput.trim().toLowerCase();
-    if (!q) return branches;
-    return branches.filter(b =>
-      [b.name, b.code, b.branch_type, b.industry, b.city, b.state, b.contact_person, b.email, b.phone]
-        .filter(Boolean)
-        .some(v => String(v).toLowerCase().includes(q))
-    );
-  }, [branches, searchInput]);
-
-  // ── Stats ──
-  const stats = useMemo(() => {
-    const total = branches.length;
-    const active = branches.filter(b => b.status === 'active').length;
-    const inactive = branches.filter(b => b.status !== 'active').length;
-    const users = branches.reduce((s, b) => s + (b.users_count ?? 0), 0);
-    return { total, active, inactive, users };
-  }, [branches]);
 
   const openDeleteModal = (branch: Branch) => {
     setDeleteModal({ open: true, branch });
@@ -119,7 +265,9 @@ export default function Branches({ onNavigate }: Props) {
       await api.delete(`/branches/${branch.id}`);
       toast.success('Branch Deleted', `"${branch.name}" has been deleted successfully`);
       setDeleteModal({ open: false, branch: null });
-      fetchBranches();
+      statsStale.current = true;
+      if (mode === 'server') fetchBranches();
+      else runProbe();
     } catch (err: any) {
       toast.error('Delete Failed', err.response?.data?.message || 'Failed to delete branch');
     } finally {
@@ -130,7 +278,8 @@ export default function Branches({ onNavigate }: Props) {
   const handleExport = async () => {
     setExporting(true);
     try {
-      const rows = branches.map((b, i) => ({
+      const all = (await api.get<PaginatedResponse<Branch>>('/branches', { params: { per_page: 9999 } })).data.data;
+      const rows = all.map((b, i) => ({
         '#': i + 1,
         'Branch': b.name,
         'Code': b.code || '',
@@ -161,7 +310,7 @@ export default function Branches({ onNavigate }: Props) {
       XLSX.utils.book_append_sheet(wb, ws, 'Branches');
       const buf = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
       saveAs(new Blob([buf]), `Branches_${new Date().toISOString().slice(0, 10)}.xlsx`);
-      toast.success('Exported', `${branches.length} branches exported to Excel`);
+      toast.success('Exported', `${all.length} branches exported to Excel`);
     } catch {
       toast.error('Export Failed', 'Could not export branches');
     } finally {
@@ -651,16 +800,24 @@ export default function Branches({ onNavigate }: Props) {
                 headers, search in the toolbar, the rows-per-page footer and the
                 fit-the-viewport row sizing. */}
             <DataTable<any>
+              key={mode === 'server' ? 'server' : 'local'}
               data={filtered}
               columns={columns}
               serial
+              serverPagination={mode === 'server' ? {
+                total,
+                pageIndex: page,
+                onPageChange: setPage,
+                onPageSizeChange: setPerPage,
+                onSortChange: s => { setSort(s[0] ? { id: s[0].id, desc: s[0].desc } : null); setPage(0); },
+              } : undefined}
               /* Names the list so the toolbar's left half isn't an empty band —
                  with no tabs, the search otherwise floats alone (QA #15). */
               title="Branch List"
               subtitle={
                 loading
                   ? 'Loading…'
-                  : `${branches.length} ${branches.length === 1 ? 'branch' : 'branches'}`
+                  : `${total} ${total === 1 ? 'branch' : 'branches'}`
               }
               /* Same pale skin as Clients and the HRMS lists — see the note there. */
               className="hr-dt"
@@ -675,7 +832,7 @@ export default function Branches({ onNavigate }: Props) {
               emptyMessage={
                 <>
                   <i className="ri-git-branch-line d-block mb-2" style={{ fontSize: 32, opacity: 0.4 }} />
-                  {branches.length === 0
+                  {stats.total === 0
                     ? 'No branches yet — click Add Branch to create one'
                     : 'No branches match your search'}
                 </>

@@ -36,6 +36,23 @@ const TEMP_HIDDEN_SLUGS = new Set<string>([
   'dev-tools',   // Dev Tools
 ]);
 
+const PERM_PAGE_TTL_MS = 60 * 1000;
+let permPageCache: { key: string; ts: number; modules: PermModule[]; users: ManagedUser[] } | null = null;
+let permPageEpoch = 0;
+
+api.interceptors.response.use(res => {
+  const m = (res.config?.method || 'get').toLowerCase();
+  if (m !== 'get' && m !== 'head' && m !== 'options') { permPageCache = null; permPageEpoch++; }
+  return res;
+});
+
+const permPageKey = () => {
+  try {
+    const uid = JSON.parse(localStorage.getItem('cbc_user') || 'null')?.id ?? '';
+    return JSON.stringify([localStorage.getItem('cbc_token') || '', localStorage.getItem(`cbc_selected_branch_id_${uid}`) || '']);
+  } catch { return ''; }
+};
+
 export default function Permissions() {
   const { user: authUser } = useAuth();
   const toast = useToast();
@@ -77,19 +94,37 @@ export default function Permissions() {
     : 'User';
 
   useEffect(() => {
+    const apply = (modData: PermModule[], usersData: ManagedUser[], first: boolean) => {
+      const all: PermModule[] = modData.filter(m => !HIDDEN_SLUGS.has(m.slug));
+      const mods = all.filter(m => !TEMP_HIDDEN_SLUGS.has(m.slug));
+      setHiddenModules(all.filter(m => TEMP_HIDDEN_SLUGS.has(m.slug)));
+      setModules(mods);
+      setUsers(usersData);
+      if (!first) return;
+      const pre = searchParams.get('user');
+      if (pre && usersData.some(u => String(u.id) === pre)) {
+        setSelectedUserId(pre);
+      }
+    };
+
+    const key = permPageKey();
+    const hit = permPageCache && permPageCache.key === key ? permPageCache : null;
+    if (hit) {
+      apply(hit.modules, hit.users, true);
+      setLoading(false);
+      if (Date.now() - hit.ts < PERM_PAGE_TTL_MS) return;
+    }
+
+    const epoch = permPageEpoch;
     Promise.all([
       api.get('/modules'),
       api.get('/permissions/users'),
     ]).then(([modRes, usersRes]) => {
-      const all: PermModule[] = (modRes.data as PermModule[]).filter(m => !HIDDEN_SLUGS.has(m.slug));
-      const mods = all.filter(m => !TEMP_HIDDEN_SLUGS.has(m.slug));
-      setHiddenModules(all.filter(m => TEMP_HIDDEN_SLUGS.has(m.slug)));
-      setModules(mods);
-      setUsers(usersRes.data);
-      const pre = searchParams.get('user');
-      if (pre && (usersRes.data as ManagedUser[]).some(u => String(u.id) === pre)) {
-        setSelectedUserId(pre);
-      }
+      const modData = modRes.data as PermModule[];
+      const usersData = usersRes.data as ManagedUser[];
+      if (epoch === permPageEpoch) permPageCache = { key, ts: Date.now(), modules: modData, users: usersData };
+      if (hit && JSON.stringify(hit.modules) === JSON.stringify(modData) && JSON.stringify(hit.users) === JSON.stringify(usersData)) return;
+      apply(modData, usersData, !hit);
     }).finally(() => setLoading(false));
 
   }, []);
@@ -134,7 +169,7 @@ export default function Permissions() {
     const freshHidden: Record<number, PermRow> = {};
     hiddenModules.forEach(mod => { freshHidden[mod.id] = emptyPerms(); });
 
-    api.get(`/permissions/user/${userId}`).then(res => {
+    api.get(`/permissions/user/${userId}`, { params: { view: 'slim' } }).then(res => {
       (res.data.permissions || []).forEach((p: any) => {
         const target = freshMatrix[p.module_id] ? freshMatrix : freshHidden[p.module_id] ? freshHidden : null;
         if (target) {

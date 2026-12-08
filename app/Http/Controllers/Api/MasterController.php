@@ -461,10 +461,40 @@ class MasterController extends Controller
         $key = 'master-controller:columns:' . $table;
         $cols = request()->attributes->get($key);
         if ($cols === null) {
-            $cols = \Illuminate\Support\Facades\Schema::getColumnListing($table);
+            $cols = $this->persistedColumns($table);
+            if ($cols === null) {
+                $cols = \Illuminate\Support\Facades\Schema::getColumnListing($table);
+                $this->persistColumns($table, $cols);
+            }
             request()->attributes->set($key, $cols);
         }
         return $cols;
+    }
+
+    private function columnsCacheKey(string $table): string
+    {
+        static $version = null;
+        $version ??= (string) (@filemtime(database_path('migrations')) ?: 0);
+        return 'master-columns:' . DB::connection()->getName() . ':' . $version . ':' . $table;
+    }
+
+    private function persistedColumns(string $table): ?array
+    {
+        try {
+            $cols = \Illuminate\Support\Facades\Cache::store('file')->get($this->columnsCacheKey($table));
+            return is_array($cols) && $cols !== [] ? $cols : null;
+        } catch (\Throwable $e) {
+            return null;
+        }
+    }
+
+    private function persistColumns(string $table, array $cols): void
+    {
+        if ($cols === []) return;
+        try {
+            \Illuminate\Support\Facades\Cache::store('file')->put($this->columnsCacheKey($table), $cols, now()->addHours(12));
+        } catch (\Throwable $e) {
+        }
     }
 
     private function primeTableColumns(array $tables): void
@@ -472,7 +502,13 @@ class MasterController extends Controller
         if (app()->runningInConsole() || DB::connection()->getDriverName() !== 'pgsql') return;
         $want = [];
         foreach (array_unique($tables) as $t) {
-            if (request()->attributes->get('master-controller:columns:' . $t) === null) $want[] = $t;
+            if (request()->attributes->get('master-controller:columns:' . $t) !== null) continue;
+            $hit = $this->persistedColumns($t);
+            if ($hit !== null) {
+                request()->attributes->set('master-controller:columns:' . $t, $hit);
+                continue;
+            }
+            $want[] = $t;
         }
         if (count($want) < 2) return;
         $found = [];
@@ -487,7 +523,10 @@ class MasterController extends Controller
         ) as $r) {
             $found[$r->table_name][] = $r->column_name;
         }
-        foreach ($found as $t => $cols) request()->attributes->set('master-controller:columns:' . $t, $cols);
+        foreach ($found as $t => $cols) {
+            request()->attributes->set('master-controller:columns:' . $t, $cols);
+            $this->persistColumns($t, $cols);
+        }
     }
 
     private function tableHasColumn(string $table, string $column): bool

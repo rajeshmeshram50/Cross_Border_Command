@@ -281,8 +281,14 @@ function MasterPageInner({
   const fullRefs = useRef<Set<string>>(new Set());
   const idsLoaded = useRef<Record<string, Set<string>>>({});
 
+  const selfRefFromRecords = !serverPaged && refSlugs.includes(cfg.slug);
+  const formRefData = useMemo(
+    () => (selfRefFromRecords ? { ...refData, [cfg.slug]: records } : refData),
+    [selfRefFromRecords, refData, records, cfg.slug]);
+
   const fetchRefs = useCallback(async (eagerOnly = false) => {
-    const slugs = eagerOnly ? refSlugs.filter(s => !deferredRefSlugs.includes(s)) : refSlugs;
+    const slugs = (eagerOnly ? refSlugs.filter(s => !deferredRefSlugs.includes(s)) : refSlugs)
+      .filter(s => !(selfRefFromRecords && s === cfg.slug));
     if (slugs.length === 0) return;
     if (!eagerOnly) for (const s of slugs) fullRefs.current.add(s);
     const pairs = await Promise.all(slugs.map(s => {
@@ -296,7 +302,7 @@ function MasterPageInner({
     const next: Record<string, any[]> = {};
     for (const [k, v] of pairs) next[k] = v;
     setRefData(prev => ({ ...prev, ...next }));
-  }, [refSlugs.join('|'), refFieldsFor, deferredRefSlugs]);
+  }, [refSlugs.join('|'), refFieldsFor, deferredRefSlugs, selfRefFromRecords, cfg.slug]);
 
   const fetchRefIds = useCallback(async (rows: any[]) => {
     const want: Record<string, string[]> = {};
@@ -1867,7 +1873,7 @@ function MasterPageInner({
                           : [String(f.showWhen.equals)];
                         return need.includes(cur);
                       })
-                      .map((f, i) => renderField(f, i, editing, viewOnly || (statusOnlyEdit && f.n !== 'status'), refData, labelFieldForRef, fieldErrors, clearFieldError, defaultFieldSpan, tenantScopedRecords, sublistValues, (field, next) => setSublistValues(prev => ({ ...prev, [field.n]: next })), apiAutogen, radioValues, (name, value) => setRadioValues((prev) => ({ ...prev, [name]: value })), apiOpts))}
+                      .map((f, i) => renderField(f, i, editing, viewOnly || (statusOnlyEdit && f.n !== 'status'), formRefData, labelFieldForRef, fieldErrors, clearFieldError, defaultFieldSpan, tenantScopedRecords, sublistValues, (field, next) => setSublistValues(prev => ({ ...prev, [field.n]: next })), apiAutogen, radioValues, (name, value) => setRadioValues((prev) => ({ ...prev, [name]: value })), apiOpts))}
                   </Row>
                 </div>
               );

@@ -61,6 +61,36 @@ const MASTER_PERM_ALIAS: Record<string, string> = {
 
 type CountEntry = { active: number; inactive: number; total: number };
 
+const MC_TTL_MS = 60 * 1000;
+let mcCache: { ctx: string; data: Record<string, CountEntry>; ts: number } | null = null;
+let mcInflight: { ctx: string; p: Promise<Record<string, CountEntry>> } | null = null;
+let mcEpoch = 0;
+
+api.interceptors.response.use(res => {
+  const m = (res.config?.method || 'get').toLowerCase();
+  if (m !== 'get' && m !== 'head' && m !== 'options') { mcCache = null; mcInflight = null; mcEpoch++; }
+  return res;
+});
+
+const mcCtx = () => {
+  try {
+    const uid = JSON.parse(localStorage.getItem('cbc_user') || 'null')?.id ?? '';
+    return JSON.stringify([localStorage.getItem('cbc_token') || '', localStorage.getItem(`cbc_selected_branch_id_${uid}`) || '']);
+  } catch { return ''; }
+};
+
+function loadMasterCounts(ctx: string): Promise<Record<string, CountEntry>> {
+  if (mcInflight && mcInflight.ctx === ctx) return mcInflight.p;
+  const epoch = mcEpoch;
+  const p = api.get('/master-counts').then(res => {
+    const data: Record<string, CountEntry> = res.data || {};
+    if (epoch === mcEpoch) mcCache = { ctx, data, ts: Date.now() };
+    return data;
+  }).finally(() => { if (mcInflight?.p === p) mcInflight = null; });
+  mcInflight = { ctx, p };
+  return p;
+}
+
 const SUPER_ADMIN_ONLY_MASTERS = new Set<string>(['master.organization_types']);
 
 
@@ -236,11 +266,7 @@ export default function MasterDashboard() {
       setPending(prev => { const next = new Set(prev); next.delete(leaf.id); return next; });
     }));
 
-    const runBatch = async () => {
-      try {
-        const res = await api.get('/master-counts');
-        if (cancelled) return true;
-        const map: Record<string, { active: number; inactive: number; total: number }> = res.data || {};
+    const applyMap = (map: Record<string, CountEntry>, withOwn: boolean) => {
         const next: Record<string, CountEntry> = {};
         const missingOwn: typeof allLeaves = [];
         for (const leaf of allLeaves) {
@@ -251,11 +277,25 @@ export default function MasterDashboard() {
           next[leaf.id] = { active: e.active, inactive: e.inactive, total: e.total };
         }
         setCounts(prev => ({ ...prev, ...next }));
+        if (!withOwn) return;
         setPending(prev => new Set([...prev].filter(id => missingOwn.some(l => l.id === id))));
         if (missingOwn.length > 0) void runOwnLists(missingOwn);
+    };
+
+    const runBatch = async () => {
+      const ctx = mcCtx();
+      const hit = mcCache && mcCache.ctx === ctx ? mcCache : null;
+      if (hit) {
+        applyMap(hit.data, true);
+        if (Date.now() - hit.ts < MC_TTL_MS) return true;
+      }
+      try {
+        const map = await loadMasterCounts(ctx);
+        if (cancelled) return true;
+        applyMap(map, !hit);
         return true;
       } catch {
-        return false;
+        return !!hit;
       }
     };
 

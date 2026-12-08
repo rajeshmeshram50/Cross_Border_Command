@@ -51,6 +51,15 @@ class BranchController extends Controller
             $query->excludingHeadOffice();
         }
 
+        if ($branchFilter = $request->integer('branch_id') ?: null) {
+            $belongsToClient = $clientId
+                ? Branch::where('id', $branchFilter)->where('client_id', $clientId)->exists()
+                : true;
+            if ($belongsToClient) {
+                $query->where('id', $branchFilter);
+            }
+        }
+
         $stats = null;
         if ($request->boolean('include_stats')) {
             $base = (clone $query)->toBase();
@@ -64,7 +73,14 @@ class BranchController extends Controller
             $stats = ['total' => (int) $s->total, 'active' => (int) $s->active, 'users' => (int) $s->users];
         }
 
-        if (($search = $request->query('search')) && $request->query('search_scope') === 'list') {
+        if (($search = $request->query('search')) && $request->query('search_scope') === 'full') {
+            $like = '%' . addcslashes(trim($search), '%_\\') . '%';
+            $query->where(function ($q) use ($like) {
+                foreach (['name', 'code', 'branch_type', 'industry', 'city', 'state', 'contact_person', 'email', 'phone'] as $col) {
+                    $q->orWhere($col, 'ilike', $like);
+                }
+            });
+        } elseif ($search && $request->query('search_scope') === 'list') {
             $like = '%' . addcslashes($search, '%_\\') . '%';
             $query->where(function ($q) use ($like) {
                 $q->where('name', 'ilike', $like)
@@ -88,31 +104,25 @@ class BranchController extends Controller
             $query->where('branch_type', $request->query('type'));
         }
 
-        if ($branchFilter = $request->integer('branch_id') ?: null) {
-            $belongsToClient = $clientId
-                ? Branch::where('id', $branchFilter)->where('client_id', $clientId)->exists()
-                : true;
-            if ($belongsToClient) {
-                $query->where('id', $branchFilter);
-            }
-        }
-
         $sortExpr = [
-            'name'        => "LOWER(COALESCE(branches.name, ''))",
-            'code'        => "LOWER(COALESCE(branches.code, ''))",
-            'branch_type' => "LOWER(COALESCE(branches.branch_type, ''))",
-            'city'        => "LOWER(COALESCE(branches.city, ''))",
-            'users_count' => 'users_count',
-            'status'      => "LOWER(COALESCE(branches.status, ''))",
+            'name'           => "LOWER(COALESCE(branches.name, ''))",
+            'code'           => "LOWER(COALESCE(branches.code, ''))",
+            'branch_type'    => "LOWER(COALESCE(branches.branch_type, ''))",
+            'city'           => "LOWER(COALESCE(branches.city, ''))",
+            'contact_person' => "LOWER(COALESCE(branches.contact_person, ''))",
+            'email'          => "LOWER(COALESCE(branches.email, ''))",
+            'phone'          => "LOWER(COALESCE(branches.phone, ''))",
+            'users_count'    => 'users_count',
+            'status'         => "LOWER(COALESCE(branches.status, ''))",
         ][$request->query('sort')] ?? null;
         if ($sortExpr) {
             $dir = strtolower((string) $request->query('dir')) === 'desc' ? 'desc' : 'asc';
             $query->orderByRaw("{$sortExpr} {$dir}");
         }
         $query->orderBy('name');
-        if ($sortExpr) $query->orderBy('branches.id');
+        if ($sortExpr || $stats) $query->orderBy('branches.id');
 
-        $filtered = $search || $status || $request->query('type') || $branchFilter;
+        $filtered = $search || $status || $request->query('type');
         $known = ($stats && !$filtered) ? $stats['total'] : null;
 
         $branches = $query->paginate($request->query('per_page', 15), ['*'], 'page', null, $known);
