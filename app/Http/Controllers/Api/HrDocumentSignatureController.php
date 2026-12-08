@@ -38,7 +38,6 @@ class HrDocumentSignatureController extends Controller
         ];
     }
 
-
     private function isParallel($row): bool
     {
         return strtolower((string) ($row->template?->signing_mode ?? 'sequential')) === 'parallel';
@@ -74,52 +73,68 @@ class HrDocumentSignatureController extends Controller
         $user = $request->user();
         if (!$user) abort(401);
 
-        $history = $request->boolean('history');
-
-        $q = HrDocumentSignature::query()->with(self::withRelations());
-        if (!$history) $q->whereIn('status', ['Pending', 'In Progress']);
-        $this->applyScope($q, $user);
-
-        if ($history) {
-            $settled = ['Rejected', 'Cancelled', 'Completed'];
-            $rows = $q->orderByDesc('id')->get()->filter(function ($row) use ($user, $settled) {
-                $signers = is_array($row->signers) ? $row->signers : [];
-                $isSigner = false;
-                foreach ($signers as $s) {
-                    if ((int) ($s['user_id'] ?? 0) !== (int) $user->id) continue;
-                    $isSigner = true;
-                    if (in_array($s['status'] ?? 'Pending', ['Done', 'Rejected'], true)) {
-                        return true;
-                    }
-                }
-                $isSettled = in_array((string) $row->status, $settled, true);
-                if ($isSettled && (int) $row->created_by === (int) $user->id) {
-                    return true;
-                }
-                return $isSigner && $isSettled;
-            })->values();
-            return response()->json($this->fillSignerDesignations($rows));
+        if ($request->boolean('include_history')) {
+            $all = $this->scopedInboxQuery($user)->orderByDesc('id')->get();
+            $pending = $all->filter(fn ($row) => in_array((string) $row->status, ['Pending', 'In Progress'], true)
+                && $this->isWaitingOn($row, $user))->values();
+            $history = $all->filter(fn ($row) => $this->isInHistoryOf($row, $user))->values();
+            $this->fillSignerDesignations($pending->concat($history)->unique('id')->values());
+            return response()->json(['rows' => $pending, 'history' => $history]);
         }
 
-        $rows = $q->orderByDesc('id')->get()->filter(function ($row) use ($user) {
-            $signers = is_array($row->signers) ? $row->signers : [];
-            if ($this->isParallel($row)) {
-                foreach ($signers as $s) {
-                    if ((int) ($s['user_id'] ?? 0) === (int) $user->id
-                        && !in_array($s['status'] ?? 'Pending', ['Done', 'Rejected', 'Skipped'], true)) {
-                        return true;
-                    }
-                }
-                return false;
-            }
-            $idx     = (int) $row->current_index;
-            $current = $signers[$idx] ?? null;
-            if (!$current) return false;
-            return (int) ($current['user_id'] ?? 0) === (int) $user->id
-                && ($current['status'] ?? 'Pending') !== 'Done';
-        })->values();
+        $history = $request->boolean('history');
+        $q = $this->scopedInboxQuery($user);
+        if (!$history) $q->whereIn('status', ['Pending', 'In Progress']);
+        $rows = $q->orderByDesc('id')->get()
+            ->filter(fn ($row) => $history ? $this->isInHistoryOf($row, $user) : $this->isWaitingOn($row, $user))
+            ->values();
 
         return response()->json($this->fillSignerDesignations($rows));
+    }
+
+    private function scopedInboxQuery($user)
+    {
+        $q = HrDocumentSignature::query()->with(self::withRelations());
+        $this->applyScope($q, $user);
+        return $q;
+    }
+
+    private function isInHistoryOf($row, $user): bool
+    {
+        $settled = ['Rejected', 'Cancelled', 'Completed'];
+        $signers = is_array($row->signers) ? $row->signers : [];
+        $isSigner = false;
+        foreach ($signers as $s) {
+            if ((int) ($s['user_id'] ?? 0) !== (int) $user->id) continue;
+            $isSigner = true;
+            if (in_array($s['status'] ?? 'Pending', ['Done', 'Rejected'], true)) {
+                return true;
+            }
+        }
+        $isSettled = in_array((string) $row->status, $settled, true);
+        if ($isSettled && (int) $row->created_by === (int) $user->id) {
+            return true;
+        }
+        return $isSigner && $isSettled;
+    }
+
+    private function isWaitingOn($row, $user): bool
+    {
+        $signers = is_array($row->signers) ? $row->signers : [];
+        if ($this->isParallel($row)) {
+            foreach ($signers as $s) {
+                if ((int) ($s['user_id'] ?? 0) === (int) $user->id
+                    && !in_array($s['status'] ?? 'Pending', ['Done', 'Rejected', 'Skipped'], true)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        $idx     = (int) $row->current_index;
+        $current = $signers[$idx] ?? null;
+        if (!$current) return false;
+        return (int) ($current['user_id'] ?? 0) === (int) $user->id
+            && ($current['status'] ?? 'Pending') !== 'Done';
     }
 
     public function show(Request $request, $id)
@@ -200,11 +215,6 @@ class HrDocumentSignatureController extends Controller
                 ->lockForUpdate()
                 ->first();
 
-            /* A round already out for signing is returned untouched. A REJECTED
-               one is reused rather than left behind: sending again used to miss
-               it - only Pending and In Progress were looked for - and create a
-               second record, so the signing tracker showed the same document
-               twice and the first one kept its rejected status for ever. */
             $resend = null;
             if ($existing) {
                 if ($existing->status !== 'Rejected') {
@@ -290,9 +300,6 @@ class HrDocumentSignatureController extends Controller
             ];
 
             if ($resend) {
-                /* Fresh signers and fresh content, so the round starts clean -
-                   but the audit log is kept and appended to, because the
-                   rejection and its reason are the history the tracker shows. */
                 $resend->fill($attrs);
                 $resend->audit_log = array_merge($resend->audit_log ?? [], [
                     $this->event($user, 'resent', "Document {$tpl->code} sent again after rejection"),
@@ -378,18 +385,11 @@ class HrDocumentSignatureController extends Controller
             $current['acted_at'] = now()->toIso8601String();
             $signers[$idx] = $current;
 
-            /* Two authorities, one visit. A template can name the same person
-               twice — reporting manager and CEO — and the document has to carry
-               both signatures, but they are one person signing once: their other
-               pending slots are filled from this action, each with its own
-               signature block, date and audit line, so the document shows both
-               authorities and nobody is asked for the same document twice. */
             $alsoSignedAs = [];
             foreach ($signers as $j => $other) {
                 if ($j === $idx) continue;
                 if (($other['status'] ?? '') !== 'Pending') continue;
                 if ((int) ($other['user_id'] ?? 0) !== (int) $user->id) continue;
-                // A slot that needs a signature cannot be closed by an approval.
                 if (($other['action'] ?? '') === 'Sign' && ($current['action'] ?? '') !== 'Sign') continue;
 
                 $other['status']     = 'Done';
@@ -428,8 +428,6 @@ class HrDocumentSignatureController extends Controller
                 $row->current_index = $firstPending === false ? count($signers) : (int) $firstPending;
                 $row->status = $allActed ? 'Completed' : 'In Progress';
             } else {
-                /* The next slot still waiting, not simply the next one along:
-                   slots this person also covered are already done. */
                 $next = collect($signers)->search(fn ($s) => ($s['status'] ?? '') === 'Pending');
                 if ($next === false) {
                     $row->current_index = count($signers);
@@ -806,10 +804,6 @@ class HrDocumentSignatureController extends Controller
         if (str_contains($source, 'exit')) {
             return 'exit';
         }
-        // The third trigger point in the master, and the doc_type two templates
-        // carry. It was missing here, so a promotion letter answered null and
-        // the vault's Type column showed a dash — while the UI already had a
-        // Promotion pill waiting for the word.
         if (str_contains($source, 'promotion')) {
             return 'promotion';
         }
@@ -817,13 +811,6 @@ class HrDocumentSignatureController extends Controller
             return 'employee';
         }
 
-        /* Anything else reports ITSELF rather than nothing. A trigger point
-           added to the master tomorrow — appraisal, transfer, confirmation —
-           would otherwise read as a dash until someone edited this list. The
-           column renders an unknown keyword capitalised in a neutral pill, so
-           a new word arrives readable; the names above stay hard-coded only
-           because each carries its own colour. Trimmed to one short token so a
-           long module name cannot overflow the 130px column. */
         $first = preg_split('/[^a-z]+/', $source, -1, PREG_SPLIT_NO_EMPTY)[0] ?? '';
 
         return ($first !== '' && strlen($first) <= 20) ? $first : null;
@@ -1092,8 +1079,6 @@ class HrDocumentSignatureController extends Controller
         $safeName = htmlspecialchars($name, ENT_QUOTES);
 
         if ($imageUrl !== null && $imageUrl !== '') {
-            // Image only. The visible name comes from the template's {{SignerNName}}
-            // placeholder, so printing it here too would double-print the name.
             return sprintf(
                 '<img src="%s" alt="Signature of %s" style="display:inline-block;max-height:48px;max-width:220px;vertical-align:middle;" />',
                 htmlspecialchars($imageUrl, ENT_QUOTES),
@@ -1209,8 +1194,6 @@ class HrDocumentSignatureController extends Controller
 
     private function fillSignerDesignations($rows)
     {
-        // Every list response passes through here: resolve the employees' photos
-        // in one query instead of one per row.
         Employee::primeAppends(collect($rows)->pluck('employee')->filter());
 
         $missing = [];

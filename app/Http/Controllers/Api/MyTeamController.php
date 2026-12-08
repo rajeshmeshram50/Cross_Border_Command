@@ -69,8 +69,6 @@ class MyTeamController extends Controller
         if ($status = $request->query('status')) $q->where('status', $status);
 
         $rows = $q->orderBy('display_name')->limit(500)->get();
-        // One query each for photos / assets / roles instead of one per employee —
-        // for the rows and for their reporting managers, which are serialised too.
         Employee::primeAppends($rows->merge($rows->pluck('reportingManager')->filter()));
         $employees = $rows->map(function ($e) {
             $name = null;
@@ -196,6 +194,19 @@ class MyTeamController extends Controller
     {
         $user = $request->user();
         if (!$user) abort(401);
+
+        if ($request->query('view') === 'inbox') {
+            $pending = array_merge($this->pendingExpenseClaims($user), $this->pendingAdvanceRequests($user));
+            Employee::primeAppends($this->employeesIn(array_column($pending, 'raw')));
+            $history = array_merge($this->actedExpenseClaims($user), $this->actedAdvanceRequests($user));
+            usort($history, fn ($a, $b) => strcmp((string) ($b['acted_at'] ?? ''), (string) ($a['acted_at'] ?? '')));
+            return response()->json([
+                'scope'     => $this->describeScope($user),
+                'approvals' => $pending,
+                'history'   => $history,
+                'updates'   => $this->myUpdates($request)->getData(true)['updates'] ?? [],
+            ]);
+        }
 
         $items = [];
 

@@ -415,17 +415,29 @@ class BranchController extends Controller
         }
 
         $shiftUsage = [];
-        foreach ((array) ($branch->shifts ?? []) as $shift) {
-            $name = trim((string) ($shift['name'] ?? ''));
-            if ($name === '') continue;
-            $shiftUsage[$name] = Employee::withTrashed()
+        $shiftNames = [];
+        if ($request->query('view') !== 'profile') {
+            foreach ((array) ($branch->shifts ?? []) as $shift) {
+                $name = trim((string) ($shift['name'] ?? ''));
+                if ($name !== '') $shiftNames[$name] = mb_strtolower($name);
+            }
+        }
+        if ($shiftNames) {
+            $lowered = array_values(array_unique($shiftNames));
+            $counts = Employee::withTrashed()
                 ->where('branch_id', $branch->id)
                 ->where(function ($w) {
                     $w->whereNull('status')
                         ->orWhereNotIn('status', ['Resigned', 'Terminated']);
                 })
-                ->whereRaw('LOWER(TRIM(shift)) = ?', [mb_strtolower($name)])
-                ->count();
+                ->whereRaw('LOWER(TRIM(shift)) IN (' . implode(',', array_fill(0, count($lowered), '?')) . ')', $lowered)
+                ->selectRaw('LOWER(TRIM(shift)) AS s, COUNT(*) AS c')
+                ->groupByRaw('LOWER(TRIM(shift))')
+                ->toBase()
+                ->pluck('c', 's');
+            foreach ($shiftNames as $name => $lower) {
+                $shiftUsage[$name] = (int) ($counts[$lower] ?? 0);
+            }
         }
 
         return response()->json([

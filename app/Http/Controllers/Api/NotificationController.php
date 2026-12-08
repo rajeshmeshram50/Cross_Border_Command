@@ -18,10 +18,10 @@ class NotificationController extends Controller
             ->latest()
             ->limit($limit)
             ->get(['id', 'type', 'data', 'read_at', 'created_at']);
-        return response()->json(['data' => $this->withLiveSignatureState($rows)]);
+        return response()->json(['data' => $this->withLiveSignatureState($rows, (int) $user->id)]);
     }
 
-    private function withLiveSignatureState($rows)
+    private function withLiveSignatureState($rows, int $uid)
     {
         $ids = $rows
             ->filter(fn ($n) => in_array(($n->data['kind'] ?? ''), ['hr_signature_request', 'hr_signature_reminder'], true))
@@ -29,9 +29,17 @@ class NotificationController extends Controller
             ->filter()->unique()->values();
         if ($ids->isEmpty()) return $rows;
 
-        $runs = HrDocumentSignature::whereIn('id', $ids)->get(['id', 'status', 'signers'])->keyBy('id');
+        $runs = HrDocumentSignature::query()
+            ->leftJoin('hr_document_templates as t', 't.id', '=', 'hr_document_signatures.template_id')
+            ->whereIn('hr_document_signatures.id', $ids)
+            ->get([
+                'hr_document_signatures.id', 'hr_document_signatures.status',
+                'hr_document_signatures.signers', 'hr_document_signatures.current_index',
+                't.signing_mode as __signing_mode',
+            ])
+            ->keyBy('id');
 
-        return $rows->map(function ($n) use ($runs) {
+        return $rows->map(function ($n) use ($runs, $uid) {
             $docId = $n->data['document_id'] ?? null;
             $run = $docId ? $runs->get((int) $docId) : null;
             if (!$run) return $n;
@@ -40,7 +48,20 @@ class NotificationController extends Controller
             $settled = fn ($x) => in_array($x['status'] ?? 'Pending', ['Done', 'Skipped', 'Rejected'], true);
             $waiting = $signers->first(fn ($x) => !$settled($x));
 
+            $mine = $signers->first(fn ($x) => (int) ($x['user_id'] ?? 0) === $uid);
+            $open = in_array((string) $run->status, ['Pending', 'In Progress'], true);
+            if (strtolower((string) ($run->__signing_mode ?? 'sequential')) === 'parallel') {
+                $myTurn = $open && $signers->contains(fn ($x) => (int) ($x['user_id'] ?? 0) === $uid && !$settled($x));
+            } else {
+                $current = $signers->get((int) $run->current_index);
+                $myTurn = $open && $current
+                    && (int) ($current['user_id'] ?? 0) === $uid
+                    && ($current['status'] ?? 'Pending') !== 'Done';
+            }
+
             $data = $n->data;
+            $data['my_turn']         = (bool) $myTurn;
+            $data['my_status']       = $mine['status'] ?? null;
             $data['run_status']      = $run->status;
             $data['signed_count']    = $signers->filter($settled)->count();
             $data['signers_total']   = $signers->count();
@@ -56,7 +77,6 @@ class NotificationController extends Controller
     {
         $user = $request->user();
         if (!$user) abort(401);
-        // Two counts in one cached query; the header middleware reads the same value.
         return response()->json(['data' => UnreadNotifications::counts($user)]);
     }
 

@@ -216,30 +216,18 @@ export default function Branches({ onNavigate }: Props) {
     );
   }, [mode, branches, searchInput]);
 
-  /* Warm the BranchForm master bundle in the background.
-   *
-   * BranchForm.tsx needs /branches/form-bundle (countries + states + a
-   * fresh next_code). By fetching the masters portion the moment the
-   * Branches list page mounts, country/state dropdowns hydrate
-   * synchronously when the user clicks "Add Branch" — next_code still
-   * gets refreshed on each modal open but the dropdowns are instant.
-   *
-   * Skips when a fresh cached copy is already present. Uses
-   * requestIdleCallback (with a setTimeout fallback) so the warm-up
-   * never competes with the visible list render. */
   useEffect(() => {
     if (readBranchFormBundle()) return;
     const warm = () => {
       api.get('/branches/form-bundle')
         .then(res => {
-          // Cache only the static masters portion — next_code is mutable
-          // per-tenant and must stay fresh per modal open.
           writeBranchFormBundle({
             countries: res.data?.countries ?? [],
             states: res.data?.states ?? [],
+            state_codes: res.data?.state_codes ?? [],
           });
         })
-        .catch(() => { /* silent — form will retry on open */ });
+        .catch(() => {  });
     };
     const w = window as Window & {
       requestIdleCallback?: (cb: () => void) => number;
@@ -251,7 +239,6 @@ export default function Branches({ onNavigate }: Props) {
       else window.clearTimeout(handle);
     };
   }, []);
-
 
   const openDeleteModal = (branch: Branch) => {
     setDeleteModal({ open: true, branch });
@@ -290,8 +277,6 @@ export default function Branches({ onNavigate }: Props) {
         'Phone': b.phone || '',
         'City': b.city || '',
         'State': b.state || '',
-        // Letterhead / export-house compliance — included so the export
-        // is a complete branch snapshot (audit, compliance teams need it).
         'GST Number': b.gst_number || '',
         'GST State Code': b.gst_state_code || '',
         'PAN Number': b.pan_number || '',
@@ -318,7 +303,6 @@ export default function Branches({ onNavigate }: Props) {
     }
   };
 
-  // ── Clients-page style compact action button ──
   const ActionBtn = ({
     title, icon, onClick, disabled, solid,
   }: { title: string; icon: string; color?: string; onClick: () => void; disabled?: boolean; solid?: boolean }) => (
@@ -335,9 +319,6 @@ export default function Branches({ onNavigate }: Props) {
     </Tooltip>
   );
 
-  // ── Table columns ──
-  // No Sr No column — DataTable's `serial` prop prepends one that numbers the
-  // row's VISIBLE position, so it stays 1..n once a column is sorted.
   const columns = useMemo(() => [
     {
       header: 'Branch',
@@ -492,14 +473,11 @@ export default function Branches({ onNavigate }: Props) {
     {
       header: () => <div className="text-center">Actions</div>,
       id: 'actions',
-      // Reserve width for the five 30px tiles + gaps so the whole group sits
-      // inside the horizontal scroll instead of clipping at the edge.
       meta: { width: 196, align: 'center' },
       cell: (info: any) => {
         const b: Branch = info.row.original;
         return (
           <div className="d-flex gap-1 justify-content-center">
-            {/* Edit leads and is the filled tile; Delete (destructive) sits last. */}
             <ActionBtn title="Edit" icon="edit-pencil" solid onClick={() => onNavigate('branch-form', { editId: b.id })} />
             <ActionBtn title="View" icon="ri-eye-line" onClick={() => onNavigate('branch-view', { branchId: b.id })} />
             <ActionBtn title="Employees" icon="ri-team-line" onClick={() => onNavigate('branch-users', { branchId: b.id, branchName: b.name })} />
@@ -512,7 +490,6 @@ export default function Branches({ onNavigate }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   ], [deleting]);
 
-  // ── KPI cards definition ──
   const KPI_CARDS = [
     { label: 'Total Branches', value: stats.total, icon: 'ri-git-branch-line', gradient: 'linear-gradient(135deg,#405189,#6691e7)' },
     { label: 'Active Branches', value: stats.active, icon: 'ri-checkbox-circle-fill', gradient: 'linear-gradient(135deg,#0ab39c,#02c8a7)' },
@@ -524,10 +501,6 @@ export default function Branches({ onNavigate }: Props) {
     <>
       <style>{`
         .branches-surface { background: #ffffff; }
-        /* .dt-root ships 0 8px 28px in the accent colour: offset 8 with a
-           28px blur still bleeds 20px UPWARD, so the violet haze covered the
-           entire 8px channel between the KPI strip and the table and the two
-           blocks read as one. Kept as a real lift, just shorter than the gap. */
         .branches-surface .dt-root {
           box-shadow:
             0 2px 0 rgba(255, 255, 255, .85) inset,
@@ -536,15 +509,11 @@ export default function Branches({ onNavigate }: Props) {
         }
         [data-bs-theme="dark"] .branches-surface { background: #1c2531; }
 
-        /* Header strip — same shape/parts as the Customers (.smc-cstrip)
-           header (rounded container, left accent strip, violet icon, gradient
-           Add button) but on a plain white surface (no violet wash). */
         .br-cstrip {
           position: relative; overflow: hidden;
           display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
           min-height: 58px; padding: 0 10px;
           background: #ffffff;
-          /* 1px violet border on all sides (the left accent strip stays). */
           border: 1px solid #c4b5fd;
           border-radius: 16px;
           box-shadow: 0 2px 12px rgba(0,0,0,0.05);
@@ -600,38 +569,19 @@ export default function Branches({ onNavigate }: Props) {
         [data-bs-theme="dark"] .br-cstrip-export { background: transparent; color: #c4b5fd; }
         [data-bs-theme="dark"] .br-cstrip-export:hover:not(:disabled) { background: rgba(124,58,237,.14); }
 
-        /* The .branches-list-frame wrapper (search row + table in one panel) is
-           gone — components/ui/DataTable is its own bordered card with the search
-           in its toolbar. */
-
-        /* Unify table typography — every cell + header reads at the same
-           13px size so the table looks like a single grid (matches the
-           Clients list). */
         .branches-surface .table thead th,
         .branches-surface .table tbody td {
           font-size: 11.5px; font-weight: 500;
           vertical-align: middle;
         }
         .branches-surface .table thead th {
-          /* The Customers header strip's type, used on every module's
-             header strip so the tables read as one product. */
           font-size: 9.5px;
           font-weight: 800;
           letter-spacing: .07em;
           text-transform: uppercase;
         }
 
-        /* KPI cards — haptic hover lift, identical feel to the Clients /
-           Payments / Branch-dashboard KPIs so every list page feels alive
-           on hover instead of sitting flat. Transform + layered shadow
-           only — no layout change so the row never reflows. */
         .branches-kpi {
-          /* Fills its column. Without this the tile is only as tall as its own
-             content while the column stretches to the tallest one, so the row's
-             bottom margin was measured from the COLUMN's edge — a few invisible
-             pixels below the tile people actually see. The gap under the KPI
-             strip then read wider than the 8px between the tiles even though
-             both numbers were 8. */
           height: 100%;
           transition:
             transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1),
@@ -665,10 +615,6 @@ export default function Branches({ onNavigate }: Props) {
           border-color: rgba(124, 92, 252, 0.50);
         }
 
-        /* Export button — outlined emerald style. Distinct from the
-           solid-purple Add button so the two never read as duplicates.
-           Uses transparent + theme-aware tints so dark mode doesn't
-           glow bright like a hard-coded #fff would. */
         .export-btn,
         .export-btn:focus,
         .export-btn:active {
@@ -709,9 +655,6 @@ export default function Branches({ onNavigate }: Props) {
 
       <Row>
         <Col xs={12}>
-          {/* Header strip — same shape as the Customers (smc-cstrip) header:
-              rounded container + left accent strip + violet icon + gradient
-              "Add" button — on a plain white surface (no violet wash). */}
           <div className="br-cstrip mb-2">
             <span className="br-cstrip-accent" />
             <div className="br-cstrip-left">
@@ -748,11 +691,7 @@ export default function Branches({ onNavigate }: Props) {
 
       <Row>
         <Col xs={12}>
-          {/* Whole-page card container removed — content sits flush on the
-              page background. The `branches-surface` class is kept (table /
-              KPI / dark-mode styles are scoped to it) with no card chrome. */}
           <div className="branches-surface" style={{ background: 'transparent' }}>
-            {/* ── KPI cards ── */}
             <Row className="g-2 mb-2 align-items-stretch">
               {KPI_CARDS.map(k => (
                 <Col key={k.label} md={3} sm={6} xs={12}>
@@ -761,10 +700,6 @@ export default function Branches({ onNavigate }: Props) {
                     style={{
                       borderRadius: 14,
                       border: '1px solid var(--vz-border-color)',
-                      // Blur stays under the 8px gutter above. A 10px blur in an
-                      // 8px channel means both neighbours' shadows meet in the
-                      // middle and the page colour never shows through, so the
-                      // tiles read as joined however exact the gap is.
                       boxShadow: '0 1px 5px rgba(0,0,0,0.05)',
                       padding: '16px 18px',
                       position: 'relative',
@@ -795,10 +730,6 @@ export default function Branches({ onNavigate }: Props) {
               ))}
             </Row>
 
-            {/* Shared list table (components/ui/DataTable) — the same component
-                the masters and My Workplace use: violet header band, sortable
-                headers, search in the toolbar, the rows-per-page footer and the
-                fit-the-viewport row sizing. */}
             <DataTable<any>
               key={mode === 'server' ? 'server' : 'local'}
               data={filtered}
@@ -811,15 +742,12 @@ export default function Branches({ onNavigate }: Props) {
                 onPageSizeChange: setPerPage,
                 onSortChange: s => { setSort(s[0] ? { id: s[0].id, desc: s[0].desc } : null); setPage(0); },
               } : undefined}
-              /* Names the list so the toolbar's left half isn't an empty band —
-                 with no tabs, the search otherwise floats alone (QA #15). */
               title="Branch List"
               subtitle={
                 loading
                   ? 'Loading…'
                   : `${total} ${total === 1 ? 'branch' : 'branches'}`
               }
-              /* Same pale skin as Clients and the HRMS lists — see the note there. */
               className="hr-dt"
               accent="violet"
               minWidth={1400}

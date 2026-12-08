@@ -21,7 +21,6 @@ import { poApprovalApi } from './p2p/purchase-management/order/api/po-api';
 import '../../css/recruitment.css';
 import './Inbox.css';
 
-// ── Types ────────────────────────────────────────────────────────────────────
 type SignerState = {
   index: number; role_name: string; action: string; days: number;
   user_id: number | null; name: string;
@@ -71,7 +70,6 @@ function hexA(hex: string, a: number): string {
   return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${a})`;
 }
 
-// ── Page ─────────────────────────────────────────────────────────────────────
 export default function Inbox() {
   const { user } = useAuth();
   const toast = useToast();
@@ -81,18 +79,10 @@ export default function Inbox() {
   const [rows, setRows] = useState<SignatureRun[]>([]);
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<'new' | 'updated'>('new');
-  // PO senior-approval counts, reported by their section (it pages on the server).
   const [poNewCount, setPoNewCount] = useState(0);
   const [poHistCount, setPoHistCount] = useState(0);
-  // PO approvals belong to the Purchase Order module, so the section (and its
-  // counts) only appear for users who can view it. An HRMS-only user no longer
-  // sees an empty PO table in their Inbox (QA #11). The legacy 'p2p.po' leaf
-  // was dropped with that screen; its grants were carried over to 'p2p.order'.
   const canSeePo = user?.user_type === 'super_admin'
     || !!user?.permissions?.['p2p.order']?.can_view;
-  // The history section mounts only on its tab; its count is needed for the tab badge now.
-  // One row is enough — meta.total is the count. A failure just leaves the badge at 0;
-  // the section itself shows the error when opened.
   useEffect(() => {
     if (!canSeePo) return;
     poApprovalApi.inbox({ history: true, per_page: 1 })
@@ -103,8 +93,6 @@ export default function Inbox() {
   const [leaveLoading, setLeaveLoading] = useState(true);
   const [leaveActing, setLeaveActing] = useState<{ id: number; verdict: 'approve' | 'reject' } | null>(null);
   const [leaveComment, setLeaveComment] = useState<Record<number, string>>({});
-  // Which leave row is open in the compact decision modal (null = closed), and
-  // which action the row button intended — so that button is focused first.
   const [leaveReviewId, setLeaveReviewId] = useState<number | null>(null);
   const [leaveReviewVerdict, setLeaveReviewVerdict] = useState<'approve' | 'reject' | null>(null);
   const openLeaveReview = (id: number, verdict: 'approve' | 'reject' | null = null) => {
@@ -112,9 +100,6 @@ export default function Inbox() {
     setLeaveReviewId(id);
   };
 
-  /* Shared by the history sections AND the decided-documents table below.
-     They used to live inside the history tab's IIFE, which put them out of
-     reach of a column definition declared at component scope. */
   const fmtD = (d: string | null) => d ? new Date(d).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—';
   const StatusPill = ({ ok, label }: { ok: boolean; label: string }) => (
     <span className={`ib-status-pill ${ok ? 'ib-status-pill--ok' : 'ib-status-pill--bad'}`}>
@@ -122,11 +107,6 @@ export default function Inbox() {
     </span>
   );
 
-  /* Columns for the DECIDED documents list on the History tab. The New tab's
-     table was converted to <DataTable> for QA #257 and this one was left as a
-     stack of rows, so the same documents were a table before you acted on them
-     and a list afterwards. Same component, columns adjusted for what a decided
-     row has to say: what YOU did, and when. */
   const histDocColumns = useMemo<DataTableColumn<SignatureRun>[]>(() => [
     {
       header: 'Document', id: 'document',
@@ -169,9 +149,6 @@ export default function Inbox() {
       },
     },
     {
-      /* What YOU did — not the run's status. On a parallel run the two differ:
-         the document can be Rejected by someone else while your own slot still
-         reads Pending, which is exactly the case that used to be invisible. */
       header: 'Your Action', id: 'my_action',
       accessorFn: (r) => r.signers.find(s => s.user_id === user?.id)?.status ?? '',
       meta: { width: '14%', align: 'center' },
@@ -199,8 +176,6 @@ export default function Inbox() {
       },
     },
     {
-      /* The run's own outcome, which is a different question from the column
-         before it. */
       header: 'Document Status', id: 'run_status', accessorFn: (r) => r.status,
       meta: { width: '12%', align: 'center' },
       cell: info => {
@@ -223,9 +198,6 @@ export default function Inbox() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   ], [user?.id]);
 
-  /* Columns for the Documents worklist. Same <DataTable> the Leave worklist
-     below uses, so the two sections on this page are one component with two
-     column sets rather than two tables that merely sit near each other. */
   const docColumns = useMemo<DataTableColumn<SignatureRun>[]>(() => [
     {
       header: 'Document', id: 'document',
@@ -247,10 +219,6 @@ export default function Inbox() {
       meta: { width: '22%' },
       cell: info => {
         const r = info.row.original;
-        /* A disabled subject used to leave BOTH lines as a dash, because the
-           API dropped the relation for a soft-deleted row. It is loaded
-           withTrashed now, so the code is the last resort rather than the
-           usual outcome. (QA #65) */
         const empName = r.employee?.display_name?.trim()
           || `${r.employee?.first_name || ''} ${r.employee?.last_name || ''}`.trim()
           || r.employee?.emp_code
@@ -321,8 +289,6 @@ export default function Inbox() {
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
   ], []);
-  // Columns for the shared <DataTable> rendering of the leave worklist — the
-  // same component the Leave Approvals page and the Employee list use.
   const fmtLeaveDate = (d: string | null) => d ? new Date(d).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—';
   const leaveColumns = useMemo<DataTableColumn<ApiLeaveRequest>[]>(() => [
     {
@@ -395,16 +361,12 @@ export default function Inbox() {
       department_name: string | null;
       manager_name: string | null;
       purpose?: string | null;
-      reason?: string | null;       // advance requests carry `reason` not `purpose`
+      reason?: string | null;
     };
   };
   const [expenseRows, setExpenseRows] = useState<ExpenseApprovalRow[]>([]);
   const [expenseLoading, setExpenseLoading] = useState(true);
-  // Expense/advance being reviewed in the deduction popup (Review & Approve).
   const [reviewItem, setReviewItem] = useState<{ id: number; module: 'expense' | 'advance' } | null>(null);
-  // Deep-link: a reporting manager who clicked "Review & Approve" on the Expense
-  // Management page is redirected here as /inbox?review=expense:29 — open that
-  // review popup straight away instead of making them find the row (QA #119).
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const review = params.get('review');
@@ -414,7 +376,6 @@ export default function Inbox() {
     if ((mod === 'expense' || mod === 'advance') && id > 0) {
       setReviewItem({ id, module: mod });
     }
-    // Strip the param so a refresh / back doesn't reopen it.
     params.delete('review');
     const clean = window.location.pathname + (params.toString() ? `?${params.toString()}` : '');
     window.history.replaceState({}, '', clean);
@@ -438,42 +399,18 @@ export default function Inbox() {
   const [myUpdates, setMyUpdates] = useState<MyUpdate[]>([]);
   const [myUpdatesLoading, setMyUpdatesLoading] = useState(true);
 
-  // Page cursors (4 entries per page). One cursor per section so a
-  // scroll-heavy inbox stays manageable without affecting the others.
   const PAGE_SIZE = 4;
   const [expensePage,  setExpensePage]  = useState(0);
   const [updatesPage,  setUpdatesPage]  = useState(0);
 
-  // ── Updated (History) tab data — the same Leave / Expense / Document
-  //    containers, but listing items this user has already acted on. ──
   type ActedExpenseRow = ExpenseApprovalRow & { verdict: 'approved' | 'rejected'; acted_at: string | null };
   const [histLeave, setHistLeave]     = useState<ApiLeaveRequest[]>([]);
   const [histExpense, setHistExpense] = useState<ActedExpenseRow[]>([]);
   const [histDocs, setHistDocs]       = useState<SignatureRun[]>([]);
-  const [histLoading, setHistLoading] = useState(true);
   const [histLeavePage,   setHistLeavePage]   = useState(0);
   const [histExpensePage, setHistExpensePage] = useState(0);
 
-  const loadHistory = async () => {
-    setHistLoading(true);
-    const [lv, ex, dc] = await Promise.allSettled([
-      leaveRequestsApi.approvals({ status: 'All' }),
-      api.get('/my-team/approvals', { params: { history: 1 } }),
-      api.get<SignatureRun[]>('/hr-document-signatures/inbox', { params: { history: 1 } }),
-    ]);
-    // History = leave THIS user actually decided (RM). Without the approved_by
-    // check, HR/admins would see every decided leave in the tenant here.
-    setHistLeave(lv.status === 'fulfilled' ? (Array.isArray(lv.value) ? lv.value : []).filter(r => (r.status === 'Approved' || r.status === 'Rejected') && r.approved_by === user?.id) : []);
-    setHistExpense(ex.status === 'fulfilled' ? ((ex.value.data?.approvals ?? []) as any[]).filter(a => a.module === 'expense' || a.module === 'advance') : []);
-    setHistDocs(dc.status === 'fulfilled' ? (Array.isArray(dc.value.data) ? dc.value.data : []) : []);
-    setHistLoading(false);
-  };
-  useEffect(() => { loadHistory(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
-
-  // View modal (read-only preview)
   const [viewRun, setViewRun] = useState<SignatureRun | null>(null);
-  // Download the final signed PDF for an already-completed run (preview modal
-  // shows Download instead of Review & Decide once everything is signed).
   const [dlRunId, setDlRunId] = useState<number | null>(null);
   const downloadSignedRun = async (run: SignatureRun) => {
     if (dlRunId !== null) return;
@@ -491,67 +428,51 @@ export default function Inbox() {
     } finally { setDlRunId(null); }
   };
 
-  // Decision modal — same shape as MyTeam: doc preview + remark + Reject /
-  // Approve|Sign|Acknowledge in the footer.
   const [actionRun, setActionRun] = useState<SignatureRun | null>(null);
   const [actionName, setActionName] = useState('');
   const [actionNote, setActionNote] = useState('');
-  // Single PNG data URL produced by the signature pad, regardless of which
-  // mode (Type/Draw/Upload) the user picked. Reset every time the action
-  // modal opens (see openAction).
   const [drawnSignature, setDrawnSignature] = useState<string | null>(null);
-  // Informed-consent tick for Sign steps. Deliberately NOT remembered between
-  // documents — it must be given per document, so openAction resets it.
   const [consent, setConsent] = useState(false);
-  /* Set when a submit is refused for missing consent. The toast alone lives in
-     the screen corner, far from the tick it is talking about — this marks the
-     box itself so the answer is where the question is. */
   const [consentError, setConsentError] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   const load = async () => {
     try {
       setLoading(true);
-      const { data } = await api.get<SignatureRun[]>('/hr-document-signatures/inbox');
-      setRows(Array.isArray(data) ? data : []);
+      const { data } = await api.get<{ rows: SignatureRun[]; history: SignatureRun[] }>('/hr-document-signatures/inbox', { params: { include_history: 1 } });
+      setRows(Array.isArray(data?.rows) ? data.rows : []);
+      setHistDocs(Array.isArray(data?.history) ? data.history : []);
     } catch (err: any) {
       toast.error('Could not load inbox', err?.response?.data?.message || 'Please try again.');
       setRows([]);
+      setHistDocs([]);
     } finally {
       setLoading(false);
     }
   };
   useEffect(() => { load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
 
-  // Pull pending leave approvals scoped to this user. Same endpoint
-  // HrLeaveApprovals uses, just rendered inline in the inbox so the
-  // user has one place to clear all pending decisions from.
   const loadLeaves = async () => {
     setLeaveLoading(true);
     try {
-      const list = await leaveRequestsApi.approvals({ status: 'Pending' });
-      // Leave is reporting-manager-only — the inbox is a personal action queue,
-      // so only surface leave the signed-in user can actually act on right now
-      // (the RM). HR/admins get can_act_now = false and are filtered out here,
-      // even though the endpoint returns them tenant-wide for the dedicated
-      // (view-only) Leave Approvals page.
-      setLeaveRows((Array.isArray(list) ? list : []).filter(r => r.can_act_now));
+      const list = await leaveRequestsApi.approvals({ status: 'All' });
+      const all = Array.isArray(list) ? list : [];
+      setLeaveRows(all.filter(r => r.status === 'Pending' && r.can_act_now));
+      setHistLeave(all.filter(r => (r.status === 'Approved' || r.status === 'Rejected') && r.approved_by === user?.id));
     } catch (err: any) {
       console.warn('[Inbox] leave approvals load failed', err);
       setLeaveRows([]);
+      setHistLeave([]);
     } finally {
       setLeaveLoading(false);
     }
   };
   useEffect(() => { loadLeaves(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
 
-  // Pull pending expense approvals scoped to this user. Hits the same
-  // unified endpoint MyTeam uses and filters for the expense module so
-  // both surfaces stay in sync without duplicating server-side logic.
   const loadExpenses = async () => {
     setExpenseLoading(true);
     try {
-      const { data } = await api.get('/my-team/approvals');
+      const { data } = await api.get('/my-team/approvals', { params: { view: 'inbox' } });
       const all = Array.isArray(data?.approvals) ? data.approvals : [];
       const expense: ExpenseApprovalRow[] = all
         .filter((a: any) => a.module === 'expense' || a.module === 'advance')
@@ -561,47 +482,25 @@ export default function Inbox() {
           created_at: a.created_at, raw: a.raw,
         }));
       setExpenseRows(expense);
+      setHistExpense(((data?.history ?? []) as any[]).filter(a => a.module === 'expense' || a.module === 'advance'));
+      setMyUpdates(Array.isArray(data?.updates) ? data.updates : []);
     } catch (err: any) {
       console.warn('[Inbox] expense approvals load failed', err);
       setExpenseRows([]);
+      setHistExpense([]);
+      setMyUpdates([]);
     } finally {
       setExpenseLoading(false);
+      setMyUpdatesLoading(false);
     }
   };
   useEffect(() => { loadExpenses(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
 
-  // Pull FYI notifications about THIS user's own claims (manager/HR has
-  // approved or rejected). Distinct from the approvals list — no action
-  // buttons, just a status line + actor + comment.
-  const loadMyUpdates = async () => {
-    setMyUpdatesLoading(true);
-    try {
-      const { data } = await api.get('/my-team/my-updates');
-      setMyUpdates(Array.isArray(data?.updates) ? data.updates : []);
-    } catch (err: any) {
-      console.warn('[Inbox] my-updates load failed', err);
-      setMyUpdates([]);
-    } finally {
-      setMyUpdatesLoading(false);
-    }
-  };
-  useEffect(() => { loadMyUpdates(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
+  const histLoading = loading || leaveLoading || expenseLoading;
 
-  // Helper: slice an array for the current page. PAGE_SIZE controls how
-  // many rows are shown per section before the user has to page forward.
   const paginate = <T,>(arr: T[], page: number): T[] => arr.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
-  // Tiny pager rendered at the bottom of each section when the list has
-  // more than PAGE_SIZE entries. Keeps the inbox compact without dropping
-  // any rows from view.
   const Pager = ({ total, page, onChange }: { total: number; page: number; onChange: (n: number) => void }) => {
     if (total <= PAGE_SIZE) return null;
-    /* The app's own pager, as every other list uses — a plain "Page 1 of 3"
-       with two text buttons matched nothing else in the product, and this is
-       the page QA reached from a notification. (QA #32)
-       The index is converted here rather than at the six call sites: the
-       Inbox counts pages from 0, WorklistPager from 1. No rows-per-page
-       chooser — the sections are fixed at four and a chooser whose only
-       setting is the one it has is a control with nothing to do. */
     return (
       <WorklistPager
         total={total}
@@ -627,8 +526,6 @@ export default function Inbox() {
         await leaveRequestsApi.reject(id, comment);
         toast.success('Leave rejected', 'The employee will see your remark.');
       }
-      // Clear the comment for this row and refetch so the row drops out
-      // of the pending list.
       setLeaveComment(prev => { const next = { ...prev }; delete next[id]; return next; });
       await loadLeaves();
       return true;
@@ -647,7 +544,7 @@ export default function Inbox() {
     setActionName(user?.name || current?.name || '');
     setActionNote('');
     setDrawnSignature(null);
-    setConsent(false);   // consent is per-document, never carried over
+    setConsent(false);
     setConsentError(false);
   };
 
@@ -665,12 +562,6 @@ export default function Inbox() {
         toast.error('Remark required', 'Add a remark explaining what should change.');
         return;
       }
-      /* Consent is required to reject too.
-         This branch returns before the shared check further down, so rejecting
-         was the one way to close a document without confirming you had read
-         it. A rejection is the decision most likely to be questioned later —
-         "why was my request turned down" — so the record that the decider had
-         actually read the document matters more here, not less. */
       if (!consent) {
         setConsentError(true);
         toast.error('Consent required', 'Tick the box confirming you have read and understood the document.');
@@ -718,7 +609,6 @@ export default function Inbox() {
         return;
       }
     }
-    // Consent applies to every action, not just Sign.
     if (!consent) {
       setConsentError(true);
       toast.error('Consent required', 'Tick the box confirming you have read and understood the document.');
@@ -729,9 +619,6 @@ export default function Inbox() {
       await api.post(`/hr-document-signatures/${actionRun.id}/action`, {
         action:          apiAction,
         signed_name:     apiAction === 'Sign' ? actionName.trim() : null,
-        // PNG data URL from the signature pad — produced regardless of which
-        // mode (Type/Draw/Upload) the user picked. Backend falls back to a
-        // cursive-rendered name when this is absent.
         signature_image: apiAction === 'Sign' ? drawnSignature : null,
         note:            actionNote.trim() || null,
         consent,
@@ -747,17 +634,12 @@ export default function Inbox() {
     } finally { setSubmitting(false); }
   };
 
-  // How many pending documents carry a reminder aimed at the current viewer —
-  // drives the header strip badge so "someone nudged you" is visible without
-  // opening the bell.
   const reminderCount = rows.filter(r => latestReminder(r) !== null).length;
 
   return (
     <Row>
       <Col xs={12}>
         <div className="rec-page inbox-page">
-          {/* Header strip — same shape as the Clients / Branches module
-              headers (violet border + left accent strip + violet icon). */}
           <div className="frm-cstrip mb-3">
             <span className="frm-cstrip-accent" />
             <div className="frm-cstrip-left">
@@ -781,7 +663,6 @@ export default function Inbox() {
                   ? '…'
                   : `${rows.length + leaveRows.length + expenseRows.length + poNewCount} pending${myUpdates.length ? ` · ${myUpdates.length} update${myUpdates.length === 1 ? '' : 's'}` : ''}`}
               </span>
-              {/* Back — history.back() with a /dashboard fallback. */}
               <button
                 type="button"
                 className="frm-cstrip-back"
@@ -796,8 +677,6 @@ export default function Inbox() {
             </div>
           </div>
 
-          {/* New / Updated tabs — segregate items waiting on your action from
-              the history of items you've already signed/approved. */}
           {(() => {
             const newCount = rows.length + leaveRows.length + expenseRows.length + poNewCount;
             const updatedCount = histLeave.length + histExpense.length + histDocs.length + myUpdates.length + poHistCount;
@@ -825,11 +704,6 @@ export default function Inbox() {
             );
           })()}
 
-          {/* Leave approval requests ─ shown above the documents section so
-              time-sensitive items (people waiting on a yes/no) bubble to the
-              top of the inbox. Same endpoint HrLeaveApprovals uses; either
-              the reporting manager OR a branch admin can act (first one to
-              click wins). */}
           {tab === 'new' && (
           <Card className="mb-3 ep-section-card-flat">
             <CardBody className="ib-cardbody-0">
@@ -858,8 +732,6 @@ export default function Inbox() {
                 accent="violet"
                 paginate
                 pageSize={PAGE_SIZE}
-                /* Without this the table is pinned to 100% and the action
-                   buttons overflow their cell with no way to scroll to them. */
                 minWidth={1180}
                 className="ib-leave-dt"
                 loading={leaveLoading}
@@ -876,10 +748,6 @@ export default function Inbox() {
           </Card>
           )}
 
-          {/* Expense claims ─ pending approvals where the current user is
-              either the assigned reporting manager (manager stage) or
-              someone with HR/Finance approval rights (hr stage). raw.stage
-              decides which controller endpoint each action call dispatches. */}
           {tab === 'new' && (
           <Card className="mb-3 ep-section-card-flat">
             <CardBody className="ib-cardbody-0">
@@ -988,17 +856,9 @@ export default function Inbox() {
                             )}
                           </div>
                           <div className="d-flex flex-column gap-2 ib-actions-col">
-                            {/* One action: open the deduction popup (Review &
-                                Approve). HR sets adjustments then approves; the
-                                same modal also carries Reject. No inline direct
-                                approve — an advance/claim must be reviewed. */}
                             <button
                               type="button"
                               onClick={() => setReviewItem({ id: r.id, module: r.module })}
-                              /* Green while the reporting manager still has to
-                                 act, faint blue once it is HR's turn — the same
-                                 stage rule the Expense and Advance tables use,
-                                 so one colour means one thing. (CBC #158) */
                               className={`ib-btn-approve${r.raw.stage === 'hr' ? ' ib-btn-approve--hr' : ''}`}
                             >
                               <i className="ri-checkbox-circle-line me-1" />Review &amp; Approve
@@ -1015,17 +875,12 @@ export default function Inbox() {
           </Card>
           )}
 
-          {/* PO senior approvals — overdue supplier GST; the review opens as a full page. */}
           {canSeePo && tab === 'new' && <PoApprovalInboxSection onCount={setPoNewCount} />}
           {canSeePo && tab === 'updated' && <PoApprovalInboxSection history onCount={setPoHistCount} />}
 
-          {/* ── Updated (History) tab: the same Leave / Expense / Document
-                 containers, listing items you've already acted on. ── */}
           {tab === 'updated' && (() => {
 
             const HistHead = ({ icon, bg, fg, darkFg, title, sub, count }: { icon: string; bg: string; fg: string; darkFg: string; title: string; sub: string; count: number }) => {
-              // Light values drive --ib-hist-bg/--ib-hist-fg directly; the dark
-              // override (in Inbox.css) reads the *-d custom properties below.
               const darkBg = hexA(darkFg, 0.18);
               const vars = {
                 ['--ib-hist-bg' as any]: bg, ['--ib-hist-fg' as any]: fg,
@@ -1043,7 +898,6 @@ export default function Inbox() {
             }
             return (
               <>
-                {/* Leave — decided */}
                 <Card className="mb-3 ep-section-card-flat">
                   <CardBody className="ib-cardbody-0">
                     <HistHead icon="ri-calendar-2-line" bg="#ede9fe" fg="#5a3fd1" darkFg="#c4b5fd" title="Leave Requests" sub="Requests you've approved or rejected." count={histLeave.length} />
@@ -1071,7 +925,6 @@ export default function Inbox() {
                   </CardBody>
                 </Card>
 
-                {/* Expense — decided */}
                 <Card className="mb-3 ep-section-card-flat">
                   <CardBody className="ib-cardbody-0">
                     <HistHead icon="ri-bill-line" bg="#fef3c7" fg="#a16207" darkFg="#fcd34d" title="Expense & Advance Requests" sub="Requests you've approved or rejected at your stage." count={histExpense.length} />
@@ -1100,7 +953,6 @@ export default function Inbox() {
                   </CardBody>
                 </Card>
 
-                {/* Documents — acted */}
                 <Card className="mb-3 ep-section-card-flat">
                   <CardBody className="ib-cardbody-0">
                     <HistHead icon="ri-file-text-line" bg="#e0e7ff" fg="#4338ca" darkFg="#a5b4fc" title="Documents" sub="Documents you've signed, approved or acknowledged." count={histDocs.length} />
@@ -1129,11 +981,6 @@ export default function Inbox() {
             );
           })()}
 
-          {/* Personal claim/advance updates ─ FYI notifications for the
-              current user about their own filings that a manager or HR
-              just acted on. Read-only — no approve / reject controls.
-              Source: /api/my-team/my-updates (last 30 days, max 50).
-              Lives under the "Updated (History)" tab. */}
           {tab === 'updated' && (
           <Card className="mb-3 ep-section-card-flat">
             <CardBody className="ib-cardbody-0">
@@ -1236,13 +1083,9 @@ export default function Inbox() {
           </Card>
           )}
 
-          {/* Document signatures (existing) */}
           {tab === 'new' && (
           <Card className="ep-section-card-flat">
             <CardBody className="ib-cardbody-0">
-              {/* Every other block on this page leads with a title + subtitle
-                  band; this table started cold on its header row, which is what
-                  made it read as a different component (QA #257). */}
               <div className="d-flex align-items-center justify-content-between ib-section-head">
                 <div className="d-flex align-items-center gap-2">
                   <span className="ib-head-chip ib-head-chip--doc"><i className="ri-file-text-line ib-head-icon ib-head-icon--doc" /></span>
@@ -1253,12 +1096,6 @@ export default function Inbox() {
                 </div>
                 <span className="ib-head-count ib-head-count--doc">{loading ? '…' : rows.length}</span>
               </div>
-              {/* The shared DataTable, exactly as the Leave worklist above uses
-                  it — serial pills, sortable headers, the same pager band. This
-                  was a hand-rolled <table> with its own header colour and a
-                  pager floating outside the card, which is what made the three
-                  sections on this page read as three different components
-                  (QA #257). */}
               <DataTable<SignatureRun>
                 data={rows}
                 columns={docColumns}
@@ -1267,8 +1104,6 @@ export default function Inbox() {
                 accent="violet"
                 paginate
                 pageSize={PAGE_SIZE}
-                /* Without this the table is pinned to 100% and the action
-                   buttons overflow their cell with no way to scroll to them. */
                 minWidth={1180}
                 className="ib-leave-dt"
                 loading={loading}
@@ -1286,7 +1121,6 @@ export default function Inbox() {
         </div>
       </Col>
 
-      {/* View modal — pure preview */}
       {viewRun && (
         <ModalShell onClose={() => setViewRun(null)} title="Document Preview"
           subtitle={`${viewRun.template?.name || ''} · ${viewRun.code || ''}`}
@@ -1310,7 +1144,6 @@ export default function Inbox() {
               Close
             </button>
             {(() => {
-              // Whole run signed → anyone can grab the final PDF.
               if (viewRun.status === 'Completed') {
                 return (
                   <button type="button" onClick={() => downloadSignedRun(viewRun)} disabled={dlRunId === viewRun.id}
@@ -1319,12 +1152,10 @@ export default function Inbox() {
                   </button>
                 );
               }
-              // Where does the current user sit in this signing workflow?
               const myIdx = viewRun.signers.findIndex(s => s.user_id != null && s.user_id === user?.id);
               const mine = myIdx >= 0 ? viewRun.signers[myIdx] : null;
               const isRunOpen = viewRun.status === 'Pending' || viewRun.status === 'In Progress';
               const myTurn = !!mine && mine.status === 'Pending' && myIdx === viewRun.current_index && isRunOpen;
-              // It's my turn → let me act.
               if (myTurn) {
                 return (
                   <button type="button" onClick={() => { const v = viewRun; setViewRun(null); openAction(v); }}
@@ -1333,7 +1164,6 @@ export default function Inbox() {
                   </button>
                 );
               }
-              // I already signed → no decision to make; awaiting the others.
               if (mine && mine.status === 'Done') {
                 return (
                   <span className="ib-btn-decide" style={{ cursor: 'default', background: '#ecfdf5', color: '#047857', border: '1px solid #a7f3d0' }}>
@@ -1341,7 +1171,6 @@ export default function Inbox() {
                   </span>
                 );
               }
-              // I declined it earlier.
               if (mine && mine.status === 'Rejected') {
                 return (
                   <span className="ib-btn-decide" style={{ cursor: 'default', background: '#fef2f2', color: '#b91c1c', border: '1px solid #fecaca' }}>
@@ -1349,7 +1178,6 @@ export default function Inbox() {
                   </span>
                 );
               }
-              // Not my turn yet (an earlier signer is pending) or I'm not a signer.
               return (
                 <span className="ib-btn-decide" style={{ cursor: 'default', background: '#f1f5f9', color: '#475569', border: '1px solid #e2e8f0' }}>
                   <i className="ri-time-line me-1" />Awaiting earlier signer
@@ -1360,7 +1188,6 @@ export default function Inbox() {
         </ModalShell>
       )}
 
-      {/* Decision modal */}
       {actionRun && (() => {
         const current = actionRun.signers[actionRun.current_index];
         const isSign = current?.action === 'Sign';
@@ -1401,10 +1228,6 @@ export default function Inbox() {
                     />
                   </>
                 )}
-                {/* Informed consent — mandatory for EVERY action (Sign,
-                    Approve, Acknowledge). The action button stays disabled
-                    until this is ticked, and the API rejects an unconsented
-                    action too. */}
                 <label className={`ib-consent${consentError ? ' is-invalid' : ''}`}>
                   <input
                     type="checkbox"
@@ -1431,9 +1254,6 @@ export default function Inbox() {
             </div>
             <div className="inbox-modal-footer ib-modal-footer ib-modal-footer--between">
               <button type="button" onClick={() => submitDecision('reject')}
-                /* Only hard-disable while submitting — when the remark is
-                   missing we keep it clickable (styled blocked) so the click
-                   toasts WHY (submitDecision already guards the empty remark). */
                 disabled={submitting}
                 aria-disabled={!actionNote.trim() || !consent}
                 title={!consent ? 'Tick the consent box first'
@@ -1447,13 +1267,6 @@ export default function Inbox() {
                   className="inbox-btn-ghost ib-btn-ghost">
                   Cancel
                 </button>
-                {/* Only the in-flight case disables this. Blocking it on consent
-                    made the button dead: a click did nothing at all, so the
-                    checks below — which already say exactly what is missing —
-                    never got to run. A disabled control cannot explain itself,
-                    and "nothing happened" is the worst answer a form can give.
-                    submitDecision() is the single gate for consent, name and
-                    signature, and it is also enforced server-side. */}
                 <button type="button" onClick={() => submitDecision('approve')}
                   disabled={submitting}
                   title={!consent ? `Tick the consent box to enable ${current?.action}` : undefined}
@@ -1467,10 +1280,6 @@ export default function Inbox() {
         );
       })()}
 
-      {/* Deduction / Review popup — the SAME modal the expense module uses.
-          `review` adapts to the row's stage: HR/Finance sees adjustments +
-          Approve/Reject; a manager-stage row sees plain Approve/Reject. On
-          done we refresh the inbox so the actioned row drops off. */}
       {reviewItem?.module === 'expense' && (
         <ExpenseSettlementModal
           claimId={reviewItem.id}
@@ -1491,8 +1300,6 @@ export default function Inbox() {
         />
       )}
 
-      {/* Leave Review — the compact table's Review action opens this. Shows the
-          request and takes the decision (remark required on reject). */}
       {leaveReviewId !== null && (() => {
         const r = leaveRows.find(x => x.id === leaveReviewId);
         if (!r) return null;
@@ -1537,9 +1344,6 @@ export default function Inbox() {
               </div>
             </div>
             <div className="inbox-modal-footer ib-modal-footer ib-modal-footer--end">
-              {/* The row's Approve / Reject button fixes the action, so the popup
-                  confirms just that one. A plain row click (no verdict) is a
-                  review and still offers both. */}
               {leaveReviewVerdict !== 'approve' && (
                 <button type="button" className="ib-btn-reject" autoFocus={leaveReviewVerdict === 'reject'} disabled={acting} onClick={() => decide('reject')}>
                   {isRejecting ? <><i className="ri-loader-4-line ri-spin me-1" />Rejecting…</> : <><i className="ri-close-line me-1" />Reject</>}
@@ -1558,9 +1362,6 @@ export default function Inbox() {
   );
 }
 
-/* ── Lightweight modal shell — local to this file to keep Inbox self-contained.
-    Provides the dark backdrop + click-outside-to-close + gradient header pattern
-    so the View and Decision modals share their chrome. */
 function ModalShell({
   onClose, title, subtitle, hint, gradient, children, icon = 'ri-checkbox-circle-line',
 }: {

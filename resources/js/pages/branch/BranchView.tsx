@@ -15,7 +15,7 @@ export default function BranchView({ branchId, onBack, onNavigate }: Props) {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    api.get(`/branches/${branchId}`)
+    api.get(`/branches/${branchId}`, { params: { view: 'profile' } })
       .then(res => {
         setBranch(res.data.branch);
         setBranchUser(res.data.branch_user);
@@ -31,7 +31,6 @@ export default function BranchView({ branchId, onBack, onNavigate }: Props) {
     </div>
   );
 
-  // Profile completeness
   const completionFields = [
     branch.name, branch.branch_type, branch.code, branch.industry,
     branch.contact_person, branch.email, branch.phone,
@@ -40,32 +39,18 @@ export default function BranchView({ branchId, onBack, onNavigate }: Props) {
   ];
   const filled = completionFields.filter(Boolean).length;
   const completionPct = Math.round((filled / completionFields.length) * 100);
-  /* The meter was fixed on danger, so a 93%-complete branch was painted the
-     same red as a 10% one — the colour said "something is wrong" about a
-     profile that is nearly finished. Tiered like the Profile % meter on the HR
-     Employees list, so the colour and the number agree. */
   const completionTone: 'success' | 'info' | 'warning' | 'danger' =
     completionPct >= 90 ? 'success'
       : completionPct >= 75 ? 'info'
         : completionPct >= 60 ? 'warning'
           : 'danger';
-  // Resolved after the GRAD_* constants below are declared — see completionGrad
-  // where the meter is rendered.
 
   const location = [branch.city, branch.state, branch.country].filter(Boolean).join(', ');
   const initials = `${branch.name.charAt(0)}${branch.name.split(' ')[1]?.charAt(0) || ''}`.toUpperCase();
 
-  // ── Shared style tokens (mirrors ClientView / Profile palette) ──
-  // Background uses var(--vz-card-bg) so the surface flips automatically
-  // when the user switches between light and dark themes.
   const cardStyle: React.CSSProperties = {
     borderRadius: 20,
     border: '1px solid var(--vz-border-color)',
-    // Blur must stay UNDER the 8px gutter. At the old `0 4px 24px` each card
-    // threw a 24px haze into an 8px channel, so both shadows covered the whole
-    // gap and met in the middle — the background never showed through and the
-    // cards read as one joined slab however exactly the 8px was measured.
-    // 6px of blur leaves clean page colour down the centre of every channel.
     boxShadow: '0 4px 14px rgba(64,81,137,0.10), 0 1px 3px rgba(64,81,137,0.06)',
     background: 'var(--vz-card-bg)',
     overflow: 'hidden',
@@ -82,8 +67,6 @@ export default function BranchView({ branchId, onBack, onNavigate }: Props) {
     el.style.boxShadow = '0 4px 14px rgba(64,81,137,0.10), 0 1px 3px rgba(64,81,137,0.06)';
   };
 
-  // Violet: the app's accent, and now the hero's. Navy here left the two
-  // largest surfaces on the page disagreeing about what colour this product is.
   const GRAD_PRIMARY = 'linear-gradient(135deg, #5a3fd1 0%, #7c5cfc 100%)';
   const GRAD_SUCCESS = 'linear-gradient(135deg, #0ab39c 0%, #30d5b5 100%)';
   const GRAD_DANGER  = 'linear-gradient(135deg, #f06548 0%, #ff9e7c 100%)';
@@ -112,8 +95,6 @@ export default function BranchView({ branchId, onBack, onNavigate }: Props) {
 
   return (
     <>
-      {/* Compact info-table — mirrors ClientView so card spacing & label/value
-          density stay consistent across both profile views. */}
       <style>{`
         .bv-info-table { font-size: 13px; line-height: 1.4; }
         .bv-info-table th,
@@ -144,34 +125,6 @@ export default function BranchView({ branchId, onBack, onNavigate }: Props) {
           color: rgba(255, 255, 255, 0.94) !important;
         }
 
-        /* ── Card grid ────────────────────────────────────────────────────
-           TWO things were fighting the gap here, which is why raising the
-           number from 8 to 12 to 20 changed nothing visible.
-
-           1. Three separate .row elements. The space between two rows is not a
-              gutter at all — Bootstrap gives a .row margin-top of -(gutter-y)
-              and each column +(gutter-y), so stacked rows cancel to ZERO.
-              All six cards are now columns of ONE wrapping row, so the gap
-              between the Profile/About line and the Info/Contact/Address line
-              is the same gutter that separates cards side by side.
-
-           2. app.css zeroes the gutters on any .row that is a DIRECT child of
-              .container-fluid, to let full-width list pages sit flush:
-                .page-content > .container-fluid > .row { margin: 0 !important }
-                .page-content > .container-fluid > .row > [class*=col]
-                                                   { padding: 0 !important }
-              This page's row IS such a direct child, so the column padding —
-              the thing that actually MAKES a horizontal gutter — was being
-              deleted, whatever --bs-gutter-x said. Those selectors are (0,3,0)
-              and (0,4,0) with !important, so a bare .bv-grid could never win.
-              Adding .bv-grid onto the same chain outranks them.
-
-           Row is pulled out by half the gutter and the padding put back on the
-           columns, so the OUTER card edges line up exactly with the header
-           strip and the hero above — Bootstrap's own arrangement, restored.
-           Change the 8px pair (and the two 4px halves, which must stay at
-           half the gutter) to move every gap on the page together; nothing
-           else here sets spacing. */
         .page-content > .container-fluid > .row.bv-grid {
           --bs-gutter-x: 8px;
           --bs-gutter-y: 8px;
@@ -183,8 +136,6 @@ export default function BranchView({ branchId, onBack, onNavigate }: Props) {
           margin-top: 8px !important;
         }
 
-        /* The three tiles inside the About card. Nested, so app.css's
-           direct-child rule never reached them and plain gutters work. */
         .bv-grid {
           --bs-gutter-x: 8px;
           --bs-gutter-y: 8px;
@@ -193,11 +144,6 @@ export default function BranchView({ branchId, onBack, onNavigate }: Props) {
         }
       `}</style>
 
-      {/* ── Page title + back + Edit ── */}
-      {/* The house header strip (.frm-cstrip, app.css) — the same opening the
-          Branches, Employees and Customers screens use. This page had a plain
-          page-title-box, which is why it read as a different product from the
-          list it is reached from. */}
       <div className="frm-cstrip mb-2">
         <span className="frm-cstrip-accent" />
         <div className="frm-cstrip-left">
@@ -222,14 +168,10 @@ export default function BranchView({ branchId, onBack, onNavigate }: Props) {
         </div>
       </div>
 
-      {/* ── Hero banner ── */}
       <Card className="overflow-hidden mb-0 border-0" style={{ borderRadius: 20 }}>
         <div
           className="position-relative overflow-hidden"
           style={{
-            // Violet, not navy — the app's accent runs through the topbar, the table
-            // headers and every primary button, and this banner was the one
-            // large surface still on the old blue.
             background: 'linear-gradient(135deg, #5a3fd1 0%, #7c5cfc 55%, #a78bfa 100%)',
             padding: '32px 32px 28px',
           }}
@@ -246,7 +188,6 @@ export default function BranchView({ branchId, onBack, onNavigate }: Props) {
           <Row className="g-4 align-items-center position-relative flex-nowrap">
             <Col xs="auto">
               {(() => {
-                // Profile photo > logo > initials, same priority as ClientView.
                 const heroSrc = (branch as any).profile_photo_url || (branch as any).profile_photo || (branch as any).logo;
                 return heroSrc ? (
                   <img
@@ -332,15 +273,12 @@ export default function BranchView({ branchId, onBack, onNavigate }: Props) {
                   <h3 className="text-white mb-0 fw-bold lh-1">{branch.users_count ?? 0}</h3>
                   <p className="fs-12 mb-0 mt-1 text-uppercase fw-semibold" style={{ color: 'rgba(255,255,255,0.8)', letterSpacing: '0.05em' }}>Users</p>
                 </div>
-                {/* Departments stat tile removed per request — the
-                    branch hero now shows only the Users count. */}
               </div>
             </Col>
           </Row>
         </div>
       </Card>
 
-      {/* ── ROW 1 — Complete Profile (narrow) + About (wide) ── */}
       <Row className="bv-grid align-items-stretch pb-2">
         <Col xxl={4} lg={5}>
           <Card className="mb-0 h-100" style={cardStyle} onMouseEnter={onCardEnter} onMouseLeave={onCardLeave}>
@@ -431,9 +369,6 @@ export default function BranchView({ branchId, onBack, onNavigate }: Props) {
           </Card>
         </Col>
 
-
-
-      {/* ── Info + Contact + Address ── */}
         <Col xxl={4} lg={4} md={6}>
           <Card className="mb-0 h-100" style={cardStyle} onMouseEnter={onCardEnter} onMouseLeave={onCardLeave}>
             <CardBody>
@@ -591,9 +526,6 @@ export default function BranchView({ branchId, onBack, onNavigate }: Props) {
           </Card>
         </Col>
 
-
-
-      {/* ── Branch User + Description ── */}
         <Col xxl={4} lg={5} md={12}>
           <Card className="mb-0 h-100" style={cardStyle} onMouseEnter={onCardEnter} onMouseLeave={onCardLeave}>
             <CardBody>
