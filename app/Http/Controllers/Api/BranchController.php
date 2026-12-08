@@ -51,7 +51,27 @@ class BranchController extends Controller
             $query->excludingHeadOffice();
         }
 
-        if ($search = $request->query('search')) {
+        $stats = null;
+        if ($request->boolean('include_stats')) {
+            $base = (clone $query)->toBase();
+            $base->columns = null;
+            $base->bindings['select'] = [];
+            $s = $base->selectRaw(
+                "COUNT(*) AS total,
+                 COUNT(*) FILTER (WHERE status = 'active') AS active,
+                 COALESCE(SUM((SELECT COUNT(*) FROM users u WHERE u.branch_id = branches.id AND u.deleted_at IS NULL)), 0) AS users"
+            )->first();
+            $stats = ['total' => (int) $s->total, 'active' => (int) $s->active, 'users' => (int) $s->users];
+        }
+
+        if (($search = $request->query('search')) && $request->query('search_scope') === 'list') {
+            $like = '%' . addcslashes($search, '%_\\') . '%';
+            $query->where(function ($q) use ($like) {
+                $q->where('name', 'ilike', $like)
+                    ->orWhere('code', 'ilike', $like)
+                    ->orWhere('city', 'ilike', $like);
+            });
+        } elseif ($search) {
             $query->where(function ($q) use ($search) {
                 $q->where('name', 'ilike', "%{$search}%")
                     ->orWhere('code', 'ilike', "%{$search}%")
@@ -77,8 +97,31 @@ class BranchController extends Controller
             }
         }
 
-        $branches = $query->orderBy('name')
-            ->paginate($request->query('per_page', 15));
+        $sortExpr = [
+            'name'        => "LOWER(COALESCE(branches.name, ''))",
+            'code'        => "LOWER(COALESCE(branches.code, ''))",
+            'branch_type' => "LOWER(COALESCE(branches.branch_type, ''))",
+            'city'        => "LOWER(COALESCE(branches.city, ''))",
+            'users_count' => 'users_count',
+            'status'      => "LOWER(COALESCE(branches.status, ''))",
+        ][$request->query('sort')] ?? null;
+        if ($sortExpr) {
+            $dir = strtolower((string) $request->query('dir')) === 'desc' ? 'desc' : 'asc';
+            $query->orderByRaw("{$sortExpr} {$dir}");
+        }
+        $query->orderBy('name');
+        if ($sortExpr) $query->orderBy('branches.id');
+
+        $filtered = $search || $status || $request->query('type') || $branchFilter;
+        $known = ($stats && !$filtered) ? $stats['total'] : null;
+
+        $branches = $query->paginate($request->query('per_page', 15), ['*'], 'page', null, $known);
+
+        if ($stats) {
+            $payload = $branches->toArray();
+            $payload['stats'] = $stats;
+            return response()->json($payload);
+        }
 
         return response()->json($branches);
     }
@@ -115,8 +158,6 @@ class BranchController extends Controller
                     ->whereNull('deleted_at'),
             ],
             'code' => 'nullable|string|max:50',
-            // The branch is new, so its address only has to be free of this organisation's
-            // organisation-level records (EmailGuard::NEW_BRANCH) — other branches don't matter.
             'email' => ['required', 'email', 'max:255', 'regex:' . self::EMAIL_REGEX, new \App\Rules\UniqueSystemEmail('person', $clientId, null, null, \App\Support\EmailGuard::NEW_BRANCH)],
 
             'phone' => ['required', 'string', 'max:20', 'regex:/^(?=(?:\D*\d){7,13}\D*$)[+\d\s\-()]+$/'],
@@ -409,8 +450,6 @@ class BranchController extends Controller
         $request->validate([
             'name' => $nameRules,
             'code' => 'nullable|string|max:50',
-            // Unique inside this branch. The branch's own login accounts (its branch
-            // user; on the Head Office, the client admin) may share the address.
             'email' => ['required', 'email', 'max:255', 'regex:' . self::EMAIL_REGEX, function (string $attribute, $value, $fail) use ($branch, $branchUser) {
                 $own = User::where('branch_id', $branch->id)
                     ->whereIn('user_type', ['client_admin', 'client_user'])
@@ -628,10 +667,6 @@ class BranchController extends Controller
                     $branch->update(['signature_path' => $request->file('signature_path')->storeAs("branches/signatures/{$branch->id}", $this->uploadFileName($request->file('signature_path')), 'public')]);
                 }
 
-                /* Deactivating a branch soft-deletes its people; reactivating
-                   brings back ONLY the ones it took, flagged on the way out.
-                   Restoring every trashed row also revived logins that had been
-                   deleted deliberately beforehand (QA: deleted records return). */
                 if ($statusBecomingInactive) {
                     $this->revokeAllUserTokensForBranch($branch->id);
                     if ($this->branchDeactivationFlagReady()) {
@@ -651,7 +686,6 @@ class BranchController extends Controller
                         User::where('branch_id', $branch->id)->update(['deactivated_with_branch' => 0]);
                         Employee::where('branch_id', $branch->id)->update(['deactivated_with_branch' => 0]);
                     } else {
-                        // Column not migrated yet — keep the old behaviour.
                         User::withTrashed()->where('branch_id', $branch->id)->restore();
                         Employee::withTrashed()->where('branch_id', $branch->id)->restore();
                     }
@@ -664,9 +698,6 @@ class BranchController extends Controller
                         'status' => $request->user_status,
                     ], fn($v) => $v !== null);
 
-                    /* Same as the client admin: phone and designation are
-                       nullable, so an empty value must clear them instead of
-                       being filtered out and leaving the old one in place. */
                     foreach (['phone' => 'user_phone', 'designation' => 'user_designation'] as $col => $key) {
                         if (! $request->has($key)) {
                             continue;
@@ -687,7 +718,6 @@ class BranchController extends Controller
 
                     if ($passwordChanged && Settings::shouldSendMail()) {
                         try {
-                            // queue, not send: keep SMTP latency off the branch-update request.
                             Mail::to($branchUser->email)->queue(new PasswordChangedMail(
                                 $branchUser->name,
                                 $branchUser->email,
@@ -820,7 +850,6 @@ class BranchController extends Controller
         return response()->json(['message' => 'Branch deactivated successfully']);
     }
 
-    /** True once the deactivation marker exists on both tables. */
     private function branchDeactivationFlagReady(): bool
     {
         static $ready = null;
@@ -910,8 +939,6 @@ class BranchController extends Controller
 
     private function recomputeBranchPayslips(Branch $branch): void
     {
-        // Heavy per-employee recompute runs off-request so a policy edit returns
-        // immediately; afterCommit so it only fires once the update is persisted.
         \App\Jobs\RecomputeBranchPayslips::dispatch($branch->id)->afterCommit();
     }
 

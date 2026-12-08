@@ -25,13 +25,8 @@ use App\Support\Settings;
 
 class ClientController extends Controller
 {
-    /* The column ships with its own migration. Until that is run the form
-       keeps the old single-column behaviour instead of 500-ing, so pulling
-       the code and migrating can happen in either order. */
     private function hasSuggestedPlanColumn(): bool
     {
-        /* Not cached on purpose: a stale false in a long-lived worker would
-           silently keep dropping the column after the migration ran. */
         return Schema::hasColumn('clients', 'suggested_plan_id');
     }
 
@@ -56,12 +51,12 @@ class ClientController extends Controller
         }
 
         $sortExpr = [
-            'org_name'       => 'LOWER(clients.org_name)',
-            'unique_number'  => 'LOWER(clients.unique_number)',
-            'email'          => 'LOWER(clients.email)',
-            'phone'          => 'LOWER(clients.phone)',
-            'org_type'       => 'LOWER(clients.org_type)',
-            'status'         => 'LOWER(clients.status)',
+            'org_name'       => "LOWER(COALESCE(clients.org_name, ''))",
+            'unique_number'  => "LOWER(COALESCE(clients.unique_number, ''))",
+            'email'          => "LOWER(COALESCE(clients.email, ''))",
+            'phone'          => "LOWER(COALESCE(clients.phone, ''))",
+            'org_type'       => "LOWER(COALESCE(clients.org_type, ''))",
+            'status'         => "LOWER(COALESCE(clients.status, ''))",
             'branches_count' => 'branches_count',
             'plan_name'      => "LOWER(COALESCE((SELECT p.name FROM plans p WHERE p.id = clients.plan_id), 'Free'))",
             'plan_price'     => 'COALESCE((SELECT p.price FROM plans p WHERE p.id = clients.plan_id), 0)',
@@ -211,10 +206,6 @@ class ClientController extends Controller
                 'industry' => $request->industry,
                 'gst_number' => $request->gst_number,
                 'pan_number' => $request->pan_number,
-                /* Both columns on create: plan_id keeps the lists and the
-                   dashboard showing a plan name, suggested_plan_id is what
-                   the form owns from here on. Entitlement still needs payment
-                   — plan_type stays 'free' whatever the form sent. */
                 'plan_id' => $request->suggested_plan_id ?? $request->plan_id,
                 'plan_type' => 'free',
                 'status' => $request->status ?? 'inactive',
@@ -379,7 +370,6 @@ class ClientController extends Controller
             'email' => [
                 'required', 'email', 'max:255',
                 Rule::unique('clients', 'email')->ignore($client->id)->whereNull('deleted_at'),
-                // Organisation contact address: free across this organisation; its own admin may share it.
                 new \App\Rules\UniqueSystemEmail('person', $client->id, 'users', $adminUser?->id),
             ],
             'phone' => [
@@ -418,8 +408,6 @@ class ClientController extends Controller
             'profile_photo' => 'nullable|image|mimes:jpg,jpeg,png|max:2048',
             'notes' => 'nullable|string',
             'admin_name' => 'nullable|string|max:255',
-            // The client admin is an organisation-level account (no branch), so its
-            // address must be free across this whole organisation — other organisations don't matter.
             'admin_email' => ['nullable', 'email', new \App\Rules\UniqueSystemEmail('login', $client->id, 'users', $adminUser?->id)],
             'admin_phone' => [
                 'nullable', 'string', 'max:20',
@@ -448,10 +436,6 @@ class ClientController extends Controller
                 'primary_color', 'secondary_color', 'notes',
             ]);
 
-            /* plan_id, plan_type and plan_expires_at are the paid subscription:
-               SubscriptionController::activatePlan owns all three. The form may
-               only move them for a client that has never paid, so a suggestion
-               still shows up as their plan until they buy one. */
             if ($client->plan_type !== 'paid' && array_key_exists('suggested_plan_id', $payload)) {
                 $payload['plan_id'] = $payload['suggested_plan_id'];
             }
@@ -500,10 +484,6 @@ class ClientController extends Controller
                     'status' => $request->admin_status,
                 ], fn($v) => $v !== null);
 
-                /* Phone and designation are nullable, so clearing one has to
-                   WRITE null. Dropping nulls kept the old value, and the edit
-                   looked as if it had been ignored. A key that is absent still
-                   means "leave unchanged"; a key sent empty means "clear it". */
                 foreach (['phone' => 'admin_phone', 'designation' => 'admin_designation'] as $col => $key) {
                     if (! $request->has($key)) {
                         continue;
@@ -621,8 +601,6 @@ class ClientController extends Controller
         $cacheKey = \App\Support\MasterBundleCache::key('client:form-bundle', $user?->id);
 
         $bundle = Cache::remember($cacheKey, now()->addMinutes(5), function () use ($user) {
-            // organization_types / plans / countries may be global tables without a
-            // client_id column — only tenant-scope the ones that have it.
             $scope = fn ($q) => \Illuminate\Support\Facades\Schema::hasColumn($q->getModel()->getTable(), 'client_id')
                 ? \App\Support\MasterVisibility::applyReadScope($q, $user)
                 : $q;
