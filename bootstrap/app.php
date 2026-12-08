@@ -22,9 +22,13 @@ return Application::configure(basePath: dirname(__DIR__))
             'tenant.document' => \App\Http\Middleware\SetTenantFromDocument::class,
         ]);
 
+        $middleware->appendToGroup('api', \App\Http\Middleware\PhaseTimings::class);
+
         $middleware->appendToGroup('api', \App\Http\Middleware\ProfileRequest::class);
 
         $middleware->appendToGroup('api', \App\Http\Middleware\CompressJsonResponse::class);
+
+        $middleware->appendToGroup('api', \App\Http\Middleware\AttachUnreadCount::class);
 
         $middleware->validateCsrfTokens(except: [
             'iclock/*',

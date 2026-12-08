@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\HrDocumentSignature;
 use Illuminate\Http\Request;
+use App\Support\UnreadNotifications;
 
 class NotificationController extends Controller
 {
@@ -55,10 +56,8 @@ class NotificationController extends Controller
     {
         $user = $request->user();
         if (!$user) abort(401);
-        return response()->json(['data' => [
-            'count' => $user->unreadNotifications()->count(),
-            'total' => $user->notifications()->count(),
-        ]]);
+        // Two counts in one cached query; the header middleware reads the same value.
+        return response()->json(['data' => UnreadNotifications::counts($user)]);
     }
 
     public function markRead(Request $request, string $id)
@@ -67,7 +66,11 @@ class NotificationController extends Controller
         if (!$user) abort(401);
         $n = $user->notifications()->where('id', $id)->first();
         if (!$n) abort(404);
-        if (!$n->read_at) $n->markAsRead();
+        if (!$n->read_at) {
+            $n->markAsRead();
+            UnreadNotifications::forget($user);
+        }
+
         return response()->json(['data' => $n]);
     }
 
@@ -76,6 +79,8 @@ class NotificationController extends Controller
         $user = $request->user();
         if (!$user) abort(401);
         $user->unreadNotifications->markAsRead();
+        UnreadNotifications::forget($user);
+
         return response()->json(['data' => ['marked' => true]]);
     }
 }

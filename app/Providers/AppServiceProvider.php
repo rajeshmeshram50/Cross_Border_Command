@@ -13,6 +13,9 @@ class AppServiceProvider extends ServiceProvider
     {
         if ($this->app->environment('local') && class_exists(\Laravel\Telescope\Telescope::class)) {
             $this->app->register(\Laravel\Telescope\TelescopeServiceProvider::class);
+            // The app's own provider was never registered, so its filter and its
+            // request tags (boot/db/php timings) never ran.
+            $this->app->register(\App\Providers\TelescopeServiceProvider::class);
         }
     }
 
