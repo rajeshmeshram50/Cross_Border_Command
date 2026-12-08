@@ -399,7 +399,9 @@ function MasterPageInner({
     setKpiRows(null);
     if (!serverPaged || !cfg.kpis?.length) return;
     let aborted = false;
-    api.get(masterEndpoint(cfg))
+    api.get(masterEndpoint(cfg), cfg.kpiFields?.length
+      ? { params: { fields: ['id', ...cfg.kpiFields].join(','), status_tab: 'inactive' } }
+      : undefined)
       .then(r => { if (!aborted) setKpiRows(Array.isArray(r.data) ? r.data : []); })
       .catch(() => {});
     return () => { aborted = true; };

@@ -45,9 +45,19 @@ class ClmKycController extends Controller
             ? min(200, max(1, (int) $request->input('per_page')))
             : null;
         $page  = max(1, (int) $request->input('page', 1));
-        $total = $perPage ? (clone $q)->reorder()->count() : null;
-
-        $rows = $perPage ? $q->forPage($page, $perPage)->get() : $q->get();
+        $total = null;
+        if ($perPage) {
+            $rows = (clone $q)->select('clm_kyc_documents.*')
+                ->selectRaw('COUNT(*) OVER() AS __total')
+                ->forPage($page, $perPage)
+                ->get();
+            $total = $rows->isNotEmpty()
+                ? (int) $rows->first()->__total
+                : ($page > 1 ? (clone $q)->reorder()->count() : 0);
+            $rows->each(fn ($r) => $r->offsetUnset('__total'));
+        } else {
+            $rows = $q->get();
+        }
 
         $map = ClmAuthority::idNameMap($user->client_id, ClmAuthority::idsReferencedIn($rows->pluck('authority')));
         $rows->each(fn ($r) => $r->authority_names = ClmAuthority::displayNames($r->authority, $map));
@@ -64,7 +74,9 @@ class ClmKycController extends Controller
             'data'   => $rows,
             'count'  => $rows->count(),
             'total'  => $total ?? $rows->count(),
-            'next_code' => ClmDocCode::preview('KYC', ClmKycDocument::class, (int) $user->client_id, $user->branch_id),
+            'next_code' => $request->query('next_code') === '0'
+                ? null
+                : ClmDocCode::preview('KYC', ClmKycDocument::class, (int) $user->client_id, $user->branch_id),
         ]);
     }
 

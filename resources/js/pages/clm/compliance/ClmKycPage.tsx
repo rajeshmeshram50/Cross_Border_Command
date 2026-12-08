@@ -54,7 +54,11 @@ export default function ClmKycPage() {
     setLoading(true);
     const token = ++reqRef.current;
     api.get<{ status: boolean; data: Kyc[]; count: number; total?: number; next_code?: string }>('/clm/kyc-documents', {
-      params: { page, per_page: rpp, ...(debouncedSearch ? { search: debouncedSearch } : {}) },
+      params: {
+        page, per_page: rpp,
+        ...(debouncedSearch ? { search: debouncedSearch } : {}),
+        ...(page > 1 || debouncedSearch ? { next_code: 0 } : {}),
+      },
     })
       .then(({ data }) => {
         if (token !== reqRef.current) return;
