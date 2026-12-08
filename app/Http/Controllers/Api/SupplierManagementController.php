@@ -444,7 +444,7 @@ class SupplierManagementController extends Controller
                     }
                 })
                 ->when($mapped, fn ($w) => $w->whereNotIn('id', $mapped))
-                ->with(['hsn:id,hsn_code', 'category:id,name'])
+                ->with(['hsn:id,hsn_code', 'category:id,name', 'segment:id,code,name,regulatory_status', 'uom:id,title,short_code'])
                 ->orderBy('name');
             if ($term = trim((string) $request->query('q'))) {
                 $q->where(fn ($w) => $w->where('name', 'ilike', "%{$term}%")->orWhere('code', 'ilike', "%{$term}%"));
@@ -459,6 +459,13 @@ class SupplierManagementController extends Controller
                 'classification'       => $s->classification,
                 'classification_label' => $s->classification_label,
                 'category'             => $s->category?->name,
+                // Same names and values as the service-mappings rows, so the Map Service
+                // dropdown needs no catalogue call to fill them in (any service type).
+                'segment'                   => $s->segment?->name,
+                'segment_code'              => $s->segment?->code,
+                'segment_regulatory_status' => $s->segment?->regulatory_status,
+                'uom'                       => $s->uom?->short_code ?: $s->uom?->title,
+                'tds_percentage'            => null,   // services have no TDS column yet
                 'gst_id'               => $s->gst_id,
                 'gst_percentage'       => $s->gst_id ? (float) $s->gst_percentage : null,
                 'status'               => $s->status,

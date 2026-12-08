@@ -48,6 +48,16 @@ The mapped-products table already reads these fields when they are present.
 - **New optional `?status=active`:** returns only live mappings. The `summary` still counts every row. Without the parameter, every row is returned as before.
 - **`category`:** this is `null` only for service types that have no category (self-consumable services). The catalogue returns the same.
 
+### `GET /vendors/{id}/mappable-services`
+- **New fields on each row:**
+  - `segment`
+  - `segment_code`
+  - `segment_regulatory_status`
+  - `uom`
+  - `tds_percentage`: always `null` until services get a TDS column.
+- **Same names and values as `service-mappings`,** for every service type the supplier serves. A supplier with several service types (for example S-033) gets the segment on all of them, so the Map Service dropdown needs no catalogue call (`catalogOf`).
+- **TDS:** adding it needs a new column on `p2p_services` and a field in the Service form. That is a schema change, so it needs Technical Lead approval first.
+
 ### `GET /clm/segment-rules/for-segments?segment_ids=2,20,47&document_type=domestic` (new)
 - Returns `data` keyed by segment id. Each value is exactly what `/for-segment/{id}` returns for that segment: `rule`, `kyc`, `dd`, `tl`, `qc`.
 - At most 50 ids per call. Ids that are not numbers are ignored. An unknown id returns `rule: null` and empty lists.
