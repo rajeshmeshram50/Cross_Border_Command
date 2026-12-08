@@ -35,9 +35,6 @@ class MasterController extends Controller
         'clm.clause_library'   => \App\Models\ClmClauseLibrary::class,
     ];
 
-    /* Cards on the Masters dashboard that are not generic masters. They are
-       counted here too so the screen opens with one count call instead of
-       also listing /holiday-groups and /sales/lead-ack-reasons in full. */
     private const EXTRA_COUNT_SLUGS = ['hr.holiday', 'sales.lead_ack_master'];
 
     private const INVENTORY_COUNT_PERM_ALIAS = [
@@ -109,9 +106,6 @@ class MasterController extends Controller
     private const SCHEMAS = [
         'company' => ['fields' => [['n' => 'company_name', 't' => 'text', 'r' => true], ['n' => 'short_code', 't' => 'text', 'r' => true], ['n' => 'gstin', 't' => 'text', 'r' => true, 'normalize' => 'upper'], ['n' => 'pan', 't' => 'text', 'r' => true, 'normalize' => 'upper'], ['n' => 'cin', 't' => 'text', 'normalize' => 'upper'], ['n' => 'iec', 't' => 'text'], ['n' => 'email', 't' => 'email'], ['n' => 'mobile', 't' => 'text'], ['n' => 'city', 't' => 'text'], ['n' => 'state', 't' => 'text'], ['n' => 'address', 't' => 'textarea'], ['n' => 'status', 't' => 'select', 'r' => true, 'opts' => ['Active', 'Inactive']]], 'uEach' => ['company_name', 'gstin', 'pan']],
         'bank_accounts' => ['fields' => [['n' => 'bank_name', 't' => 'text', 'r' => true, 'pattern' => "/^[A-Za-z][A-Za-z .,&'()\\-]*$/", 'patternMessage' => 'Bank Name may only contain letters (no numbers or special characters).'], ['n' => 'account_holder', 't' => 'text', 'r' => true, 'pattern' => "/^[A-Za-z][A-Za-z .,&'()\\-]*$/", 'patternMessage' => 'Account Holder may only contain letters.'], ['n' => 'account_number', 't' => 'text', 'r' => true, 'pattern' => '/^[0-9]{9,18}$/', 'patternMessage' => 'Account Number must be 9 to 18 digits.'], ['n' => 'ifsc_code', 't' => 'text', 'r' => true, 'normalize' => 'upper', 'pattern' => '/^[A-Za-z]{4}0[A-Za-z0-9]{6}$/', 'patternMessage' => 'Enter a valid 11-character IFSC code.'], ['n' => 'branch_name', 't' => 'text'], ['n' => 'city', 't' => 'text'], ['n' => 'swift_code', 't' => 'text', 'r' => true], ['n' => 'ad_code', 't' => 'text', 'r' => true, 'pattern' => '/^[0-9]{14}$/', 'patternMessage' => 'AD Code must be exactly 14 digits.'], ['n' => 'is_primary', 't' => 'select', 'opts' => ['No', 'Yes']], ['n' => 'status', 't' => 'select', 'r' => true, 'opts' => ['Active', 'Inactive']]], 'uFields' => ['account_number', 'ifsc_code']],
-        /* No head / email: the HOD comes from the employee mapped to the
-           department, not a name typed into this master. The columns stay for
-           the rows that already carry them (CredVault still reads `head`). */
         'departments' => ['fields' => [['n' => 'name', 't' => 'text', 'r' => true], ['n' => 'code', 't' => 'text', 'r' => true], ['n' => 'parent_id', 't' => 'select', 'ref' => 'departments'], ['n' => 'status', 't' => 'select', 'r' => true, 'opts' => ['Active', 'Inactive']]], 'uEach' => ['name', 'code'], 'tenantScoped' => true],
         'roles' => ['fields' => [['n' => 'name', 't' => 'text', 'r' => true], ['n' => 'code', 't' => 'text'], ['n' => 'role_type', 't' => 'select', 'r' => true, 'opts' => ['Primary', 'Ancillary']], ['n' => 'department_id', 't' => 'select', 'ref' => 'departments'], ['n' => 'role_category', 't' => 'select', 'opts' => ['Technical', 'Management', 'Operational', 'Support', 'Sales', 'Compliance', 'Finance', 'HR']], ['n' => 'description', 't' => 'textarea'], ['n' => 'status', 't' => 'select', 'r' => true, 'opts' => ['Active', 'Inactive']]], 'uFields' => ['name', 'role_type', 'department_id'], 'dupContext' => ['code']],
         'designations' => ['fields' => [['n' => 'name', 't' => 'text', 'r' => true], ['n' => 'code', 't' => 'text'], ['n' => 'department_id', 't' => 'select', 'ref' => 'departments'], ['n' => 'level', 't' => 'select', 'r' => true, 'opts' => ['Director / CEO', 'Head of Department (HOD)', 'Team Leader', 'Executive', 'Employee', 'Intern / Trainee']], ['n' => 'reports_to_id', 't' => 'select', 'ref' => 'designations'], ['n' => 'status', 't' => 'select', 'r' => true, 'opts' => ['Active', 'Inactive']]], 'uFields' => ['name']],
@@ -203,7 +197,6 @@ class MasterController extends Controller
         if (!$user) abort(401);
         $branchFilter = $request->integer('branch_id') ?: null;
 
-        // One permission lookup covers both the master.* and the clm.* cards.
         $allowedSlugs = null;
         $allowedClm   = null;
         if (!$user->isSuperAdmin()) {
@@ -229,7 +222,6 @@ class MasterController extends Controller
 
         $zero = ['active' => 0, 'inactive' => 0, 'total' => 0];
         $out = [];
-        /** @var array<string, \Illuminate\Database\Eloquent\Builder> $builders */
         $builders = [];
 
         foreach (self::MODELS as $slug => $modelClass) {
@@ -269,8 +261,6 @@ class MasterController extends Controller
             $builders[$slug] = $q;
         }
 
-        // Holiday Group card — same scope and permission as HolidayGroupController@index.
-        // Only `Active` counts as active, and the card shows no Inactive (bug #112).
         $activeExpr = [];
         if ($allowedClm === null || isset($allowedClm['hr.holiday'])) {
             $q = \App\Models\HolidayGroup::query();
@@ -282,8 +272,6 @@ class MasterController extends Controller
             $out['hr.holiday'] = $zero;
         }
 
-        // Lead Ack card — same scope as LeadAckReasonController@index (exact
-        // branch match, or branch-less rows when no branch is in play).
         if ($user->client_id && ($allowedClm === null || isset($allowedClm['sales.lead_ack_master']))) {
             $rawBranch = $request->input('branch_id');
             $ackBranch = ($rawBranch !== null && $rawBranch !== '')
@@ -306,15 +294,6 @@ class MasterController extends Controller
         return response()->json($out + $counts);
     }
 
-    /**
-     * Count every scoped builder in ONE round-trip (UNION ALL) instead of one
-     * query per master. If the combined query fails (e.g. one table lacks a
-     * `status` column), fall back to per-master queries so a single bad table
-     * only zeroes its own card, as before.
-     *
-     * @param  array<string, \Illuminate\Database\Eloquent\Builder>  $builders
-     * @return array<string, array{active:int, inactive:int, total:int}>
-     */
     private function runCountQueries(array $builders, array $activeExpr = []): array
     {
         $defaultActive = "LOWER(TRIM(CAST(status AS TEXT))) IN ('active','1','true','yes','enabled')";
@@ -329,9 +308,6 @@ class MasterController extends Controller
         $out = [];
         if ($builders === []) return $out;
 
-        // Slugs come from the class constants above, never from the request,
-        // so inlining them as literals is safe (and avoids untyped-parameter
-        // inference issues inside a pgsql UNION).
         $parts = [];
         foreach ($builders as $slug => $q) {
             $parts[] = (clone $q)->toBase()->selectRaw("'" . $slug . "' AS slug, " . $statFor($slug));
@@ -394,11 +370,6 @@ class MasterController extends Controller
         ]);
     }
 
-    /**
-     * A search term that reads as a date ("23-Nov-2026", "23/11/2026", "2026-11-23")
-     * or a month ("Nov-2026", "11/2026") becomes a created_at range for that day or
-     * month in the viewer's time zone, in the app's storage time zone.
-     */
     private function searchDateRange(string $term, string $tz): ?array
     {
         $term = preg_replace('/\s+/', ' ', trim($term));
@@ -425,23 +396,10 @@ class MasterController extends Controller
         return null;
     }
 
-    /** The designation level that makes an employee their department's head. */
     private const HOD_LEVEL = 'head of department (hod)';
 
-    /**
-     * Fills each department row's `hod` from the employees, not from the master.
-     *
-     * A department row is shared (often global), so it cannot carry a head of
-     * its own — one stored name showed up in every branch, which is the bug QA
-     * reported. The head is strictly per branch: the same department has a
-     * different HOD in each one, so this reads only the branch in view and
-     * never falls back to a client-wide match. No branch in view (a client or
-     * super admin looking across branches) → no single head → dash.
-     */
     private function attachDepartmentHeads(\Illuminate\Support\Collection $rows, ?int $branchId, ?int $clientId): void
     {
-        /* The rows reaching here have already been through withOwnership(),
-           so they are plain arrays, not models. */
         $byDept = collect();
         $ids = $rows->pluck('id')->filter()->values()->all();
 
@@ -469,11 +427,40 @@ class MasterController extends Controller
         });
     }
 
-    private function paginateMaster($q, Request $request, array $cols)
+    private function tableColumns(string $table): array
+    {
+        if (app()->runningInConsole()) {
+            return \Illuminate\Support\Facades\Schema::getColumnListing($table);
+        }
+        $key = 'master-controller:columns:' . $table;
+        $cols = request()->attributes->get($key);
+        if ($cols === null) {
+            $cols = \Illuminate\Support\Facades\Schema::getColumnListing($table);
+            request()->attributes->set($key, $cols);
+        }
+        return $cols;
+    }
+
+    private function tableHasColumn(string $table, string $column): bool
+    {
+        return in_array(strtolower($column), array_map('strtolower', $this->tableColumns($table)), true);
+    }
+
+    private function paginateMaster($q, Request $request, array $cols, ?int $knownTotal = null)
     {
         $requested = (int) $request->query('per_page', 24);
         $perPage = ($requested > 0 && $requested <= 200) ? $requested : 24;
-        return $q->paginate($perPage, $cols);
+        if ($knownTotal === null) {
+            return $q->paginate($perPage, $cols);
+        }
+        $page = \Illuminate\Pagination\Paginator::resolveCurrentPage('page');
+        $items = $knownTotal > 0
+            ? $q->forPage($page, $perPage)->get($cols)
+            : $q->getModel()->newCollection();
+        return new \Illuminate\Pagination\LengthAwarePaginator($items, $knownTotal, $perPage, $page, [
+            'path'     => \Illuminate\Pagination\Paginator::resolveCurrentPath(),
+            'pageName' => 'page',
+        ]);
     }
 
     public function list(Request $request, string $slug)
@@ -492,12 +479,6 @@ class MasterController extends Controller
             $q->with(self::OWNERSHIP_WITH);
         }
         if (in_array($slug, ['departments', 'designations'], true)) {
-            /* Departments / designations are shared across a client's branches,
-               so the Employees count depends on who is looking:
-               - client admin / client user → every branch of their client
-                 (2 branches × 5 employees = 10), whatever the switcher says;
-               - branch user / employee → only their own branch;
-               - super admin → everyone. */
             $countUser     = $request->user();
             $countType     = $countUser?->user_type;
             $countClientId = $countUser?->client_id ?? optional($countUser?->branch)->client_id;
@@ -505,9 +486,6 @@ class MasterController extends Controller
             $countBranch   = (!$clientWide && $countType !== 'super_admin' && $countUser?->branch_id)
                 ? (int) $countUser->branch_id
                 : null;
-            /* The HOD column is the one thing here that is never client-wide:
-               it is read for the branch in view — the user's own branch, else
-               the one the switcher sent. */
             $hodBranch     = $countUser?->branch_id
                 ? (int) $countUser->branch_id
                 : ($request->integer('branch_id') ?: null);
@@ -526,7 +504,7 @@ class MasterController extends Controller
         if ($search !== '') {
             $schema = self::SCHEMAS[$slug] ?? ['fields' => []];
             $model = new $modelClass;
-            $columns = \Illuminate\Support\Facades\Schema::getColumnListing($model->getTable());
+            $columns = $this->tableColumns($model->getTable());
             $textCols = collect($schema['fields'] ?? [])
                 ->filter(fn($f) => in_array($f['t'] ?? '', ['text', 'email', 'textarea', 'select'], true)
                     && empty($f['ref'])
@@ -538,7 +516,7 @@ class MasterController extends Controller
                 ->filter(fn($f) => !empty($f['ref']) && isset(self::MODELS[$f['ref']]) && in_array($f['n'], $columns, true))
                 ->mapWithKeys(function ($f) {
                     $refModel = self::MODELS[$f['ref']];
-                    $refTableCols = \Illuminate\Support\Facades\Schema::getColumnListing((new $refModel)->getTable());
+                    $refTableCols = $this->tableColumns((new $refModel)->getTable());
                     $label = in_array('name', $refTableCols, true) ? 'name'
                         : collect($refTableCols)->first(fn($c) => str_ends_with($c, '_name') || in_array($c, ['title', 'label'], true));
                     return $label ? [$f['n'] => [$refModel, $label]] : [];
@@ -580,18 +558,12 @@ class MasterController extends Controller
         }
 
         if ($slim) {
-            /* Slim (fields=…) is the dropdown projection — bulk() and the form
-               country/state/department lookups all use it. A disabled master row
-               must never be offered in a picker, so active-only here fixes every
-               slim consumer at once. The paginated branch below (the master
-               manager) is untouched and still shows Inactive. status_tab=inactive
-               stays an explicit opt-out. */
-            if (\Illuminate\Support\Facades\Schema::hasColumn((new $modelClass)->getTable(), 'status')
+            if ($this->tableHasColumn((new $modelClass)->getTable(), 'status')
                 && strtolower((string) $request->query('status_tab', '')) !== 'inactive') {
                 $q->where(fn($w) => $w->whereNull('status')
                     ->orWhereRaw('LOWER(TRIM(CAST(status AS CHAR(32)))) <> ?', ['inactive']));
             }
-            $columns = collect(\Illuminate\Support\Facades\Schema::getColumnListing((new $modelClass)->getTable()));
+            $columns = collect($this->tableColumns((new $modelClass)->getTable()));
             $safe = $requestedFields->intersect($columns)->values();
             if (!$safe->contains('id') && $columns->contains('id')) $safe->push('id');
             $select = $safe->all();
@@ -615,7 +587,8 @@ class MasterController extends Controller
 
         if ($request->has('per_page') || $request->has('page')) {
             $statusCounts = null;
-            if (\Illuminate\Support\Facades\Schema::hasColumn((new $modelClass)->getTable(), 'status')) {
+            $knownTotal   = null;
+            if ($this->tableHasColumn((new $modelClass)->getTable(), 'status')) {
                 $byStatus = (clone $q)->reorder()->toBase()
                     ->select(\Illuminate\Support\Facades\DB::raw('LOWER(CAST(status AS TEXT)) as s'), \Illuminate\Support\Facades\DB::raw('COUNT(*) as c'))
                     ->groupBy(\Illuminate\Support\Facades\DB::raw('LOWER(CAST(status AS TEXT))'))
@@ -623,10 +596,6 @@ class MasterController extends Controller
                 $total = (int) $byStatus->sum();
                 $tab = strtolower((string) $request->query('status_tab', ''));
                 if ($this->hasExtraStatuses($slug)) {
-                    /* Masters with statuses beyond Active / Inactive (Assets:
-                       Under Repair, Disposed) — Active means status = Active and
-                       every other status is Inactive, the same split the Master
-                       Control Center card shows (counts()). */
                     $active = (int) ($byStatus['active'] ?? 0);
                     $statusCounts = ['all' => $total, 'active' => $active, 'inactive' => $total - $active];
                     if ($tab === 'inactive') {
@@ -643,8 +612,26 @@ class MasterController extends Controller
                         $q->where(fn($w) => $w->whereNull('status')->orWhereRaw('LOWER(TRIM(CAST(status AS CHAR(32)))) <> ?', ['inactive']));
                     }
                 }
+
+                $norm = fn($s) => trim(substr((string) $s, 0, 32), ' ');
+                $tabSum = function (callable $keep) use ($byStatus, $norm): int {
+                    $n = 0;
+                    foreach ($byStatus as $s => $c) if ($keep($norm($s), $s)) $n += (int) $c;
+                    return $n;
+                };
+                if ($tab === 'active' || $tab === 'inactive') {
+                    $extra = $this->hasExtraStatuses($slug);
+                    $knownTotal = match (true) {
+                        $extra && $tab === 'active'    => $tabSum(fn($v) => $v === 'active'),
+                        $extra && $tab === 'inactive'  => $tabSum(fn($v) => $v !== 'active'),
+                        !$extra && $tab === 'inactive' => $tabSum(fn($v, $raw) => $raw !== '' && $v === 'inactive'),
+                        default                        => $tabSum(fn($v) => $v !== 'inactive'),
+                    };
+                } else {
+                    $knownTotal = $total;
+                }
             }
-            $page = $this->paginateMaster($q, $request, ['*']);
+            $page = $this->paginateMaster($q, $request, ['*'], $knownTotal);
             $page->getCollection()->transform(fn($r) => $this->withOwnership($r));
             if ($slug === 'roles') {
                 $page->setCollection($this->attachRoleCodes($page->getCollection()));
@@ -763,10 +750,6 @@ class MasterController extends Controller
 
         $data = $this->absorbUploads($request, $modelClass, $slug, $data, $row);
 
-        // When a master is stored BY VALUE (e.g. customers keep the customer type
-        // by name), renaming it must carry the new value onto the records already
-        // using the old one — otherwise the form shows both the old (stale) and
-        // new value as two entries. Cascade first, then save, in one transaction.
         DB::transaction(function () use ($slug, $row, $data) {
             $this->cascadeValueRename($slug, $row, $data);
             $row->update($data);
@@ -780,14 +763,6 @@ class MasterController extends Controller
         return response()->json($body);
     }
 
-    /**
-     * Propagate a renamed master value to the records that store it by value.
-     *
-     * Only the 'exact' value references are cascaded (the stored string equals
-     * the master field). Composite / csv references are left alone — their
-     * format isn't a plain value swap. Scoped to the master's own client so one
-     * tenant's rename never rewrites another tenant's records.
-     */
     private function cascadeValueRename(string $slug, $row, array $data): void
     {
         $clientId = $row->client_id ?? null;
@@ -827,10 +802,6 @@ class MasterController extends Controller
         $prefix = $cfg['prefix'];
         $pad    = $cfg['pad'];
 
-        /* Roles are numbered per branch, so the preview has to count the same
-           rows the model will: the read scope also returns the client's and
-           the platform's rows, which would preview a number that is never
-           allocated. */
         if ($slug === 'roles') {
             [$clientId, $branchId] = $this->resolveOwnership($request, $request->user());
             return response()->json([
@@ -962,9 +933,6 @@ class MasterController extends Controller
             ], 405);
         }
 
-        // Generic "in use" guard — a master value referenced anywhere cannot be
-        // deleted. Sources: declared DB foreign keys, config `ref` dropdown
-        // fields, and the explicit USAGE_MAP for plain (un-constrained) columns.
         $usage = $this->masterUsage($slug, $row);
         if ($usage) {
             $total = array_sum(array_column($usage, 1));
@@ -987,17 +955,7 @@ class MasterController extends Controller
         return response()->json(['message' => 'Deleted']);
     }
 
-    /*
-    | Explicit usage map for masters whose values are referenced by plain columns
-    | (no DB foreign key and no config `ref` field, so they can't be discovered
-    | automatically). slug => [[referencing_table, column], ...]. Built from a
-    | code audit; a column that does not exist is skipped safely.
-    */
     private const USAGE_MAP = [
-        // Masters referenced by plain id columns (no DB FK, no config ref).
-        // `assets` and `expense_category` are intentionally omitted — their
-        // specific guards above already cover them (assets incl. the JSON
-        // `other_master_asset_ids` column, which a scalar check can't match).
         'bank_accounts'      => [['quotations', 'bank_account_id'], ['proforma_invoices', 'bank_account_id']],
         'hsn_codes'          => [['products', 'hsn_id'], ['p2p_services', 'hsn_id']],
         'gst_percentage'     => [['products', 'gst_id'], ['p2p_services', 'gst_id'], ['p2p_service_suppliers', 'gst_id']],
@@ -1007,9 +965,6 @@ class MasterController extends Controller
         'incoterms'          => [['shipment_orders', 'inco_term_id']],
         'haz_class'          => [['products', 'haz_class_id'], ['p2p_services', 'haz_class_id']],
         'trigger_point'      => [['hr_document_templates', 'trigger_point_id']],
-        // HR masters are also referenced by HRMS records (employees, recruitment,
-        // users, …) via plain id columns — the config `ref` above only covered
-        // master-to-master links (roles/designations), not these.
         'departments'        => [
             ['employees', 'department_id'], ['users', 'department_id'],
             ['employee_onboarding_invites', 'department_id'], ['hiring_requests', 'department_id'],
@@ -1025,18 +980,7 @@ class MasterController extends Controller
         ],
     ];
 
-    /*
-    | Masters referenced by their VALUE (name/code string) instead of their id —
-    | e.g. the Sales customer & consignee forms store the picked master's name in
-    | a plain string column. slug => [[referencing_table, column, master_field], …]
-    | where master_field is the column on the master row whose value is stored.
-    | A missing table/column is skipped safely.
-    */
     private const VALUE_USAGE_MAP = [
-        // slug => [[table, column, master_field, mode?], ...]
-        //   mode: 'exact' (default) — column == master field value
-        //         'prefix'          — column == code  OR  starts with "code – " (sales composite "CODE – Name")
-        //         'csv'             — ", "-separated list that contains the value (e.g. customers.segment)
         'customer_classifications' => [['customers', 'classification', 'name'], ['consignees', 'classification', 'name']],
         'customer_types'           => [['customers', 'type', 'name'], ['consignees', 'type', 'name']],
         'risk_levels'              => [['customers', 'risk_level', 'name'], ['consignees', 'risk_level', 'name']],
@@ -1063,15 +1007,6 @@ class MasterController extends Controller
         ],
     ];
 
-    /**
-     * Every place a master row is referenced, with a non-zero count.
-     *
-     * Three sources, merged and de-duplicated: declared DB foreign keys,
-     * config `ref` dropdown fields, and the explicit USAGE_MAP. Counts across
-     * all tenants on purpose — a value used anywhere must not be deletable.
-     *
-     * @return array<int, array{0:string,1:int}>  [[table, count], ...]
-     */
     private function masterUsage(string $slug, $row): array
     {
         $table = $row->getTable();
@@ -1090,15 +1025,12 @@ class MasterController extends Controller
             $key = $srcTable . '.' . $srcCol;
             if (isset($seen[$key])) continue;
             $seen[$key] = true;
-            if ($srcTable === $table && $srcCol === $pk) continue;              // never the PK itself
+            if ($srcTable === $table && $srcCol === $pk) continue;
             if (!Schema::hasTable($srcTable) || !Schema::hasColumn($srcTable, $srcCol)) continue;
             $n = DB::table($srcTable)->where($srcCol, $id)->count();
             if ($n > 0) $hits[] = [$srcTable, $n];
         }
 
-        // Value references — the master's name/code stored as a plain string
-        // (e.g. the Sales customer form keeps the classification/type by name,
-        // and sales trade forms keep "CODE – Name" composite labels).
         $clientId = $row->client_id ?? null;
         foreach (self::VALUE_USAGE_MAP[$slug] ?? [] as $entry) {
             [$srcTable, $srcCol, $field] = $entry;
@@ -1111,9 +1043,6 @@ class MasterController extends Controller
             $col = 'lower(trim(' . $srcCol . '))';
             $q   = DB::table($srcTable);
 
-            // A name/code repeats across tenants, so scope value matches to the
-            // master's own client when both sides are tenant-aware (ids never
-            // collide this way, so id matches above need no scoping).
             if ($clientId !== null && Schema::hasColumn($srcTable, 'client_id')) {
                 $q->where('client_id', $clientId);
             }
@@ -1121,7 +1050,7 @@ class MasterController extends Controller
             if ($mode === 'prefix') {
                 $q->where(function ($w) use ($col, $v) {
                     $w->whereRaw("$col = ?", [$v])
-                      ->orWhereRaw("position(? in $col) = 1", [$v . " \u{2013} "]);   // "code – ..."
+                      ->orWhereRaw("position(? in $col) = 1", [$v . " \u{2013} "]);
                 });
             } elseif ($mode === 'csv') {
                 $q->whereRaw("position(? in (',' || replace($col, ', ', ',') || ',')) > 0", [',' . $v . ',']);
@@ -1136,7 +1065,6 @@ class MasterController extends Controller
         return $hits;
     }
 
-    /** Incoming DB foreign keys to $table: [[srcTable, srcCol], ...], cached per request. */
     private function incomingForeignKeys(string $table): array
     {
         static $cache = [];
@@ -1157,7 +1085,6 @@ class MasterController extends Controller
         return $cache[$table];
     }
 
-    /** Config `ref` dropdown fields that point at $slug: [[srcTable, srcCol], ...]. */
     private function configReverseRefs(string $slug): array
     {
         $out = [];
@@ -1174,13 +1101,11 @@ class MasterController extends Controller
         return $out;
     }
 
-    /** "master_vendor_directory" => "Vendor Directory", "leave_requests" => "Leave Requests". */
     private function humanTable(string $table): string
     {
         return ucwords(str_replace('_', ' ', preg_replace('/^master_/', '', $table)));
     }
 
-    /** "payment_terms" => "Payment Terms". */
     private function masterLabel(string $slug): string
     {
         return ucwords(str_replace('_', ' ', $slug));
@@ -1230,25 +1155,11 @@ class MasterController extends Controller
         return MasterVisibility::hierarchicalDenial($user, $row, $action);
     }
 
-    /**
-     * Role codes shown as each branch's own 1, 2, 3 …, worked out on read.
-     *
-     * Nothing is renumbered in the table: the position comes from the row's
-     * place among its branch's roles by id, so it is the same on every page and
-     * under any sort — which a number counted off the rows of one page would
-     * not be, since the list is paginated server-side.
-     *
-     * @param  \Illuminate\Support\Collection  $rows  rows as withOwnership() left them
-     */
     private function attachRoleCodes($rows)
     {
         $ids = $rows->pluck('id')->filter()->map(fn ($id) => (int) $id)->values();
         if ($ids->isEmpty()) return $rows;
 
-        /* The position is counted by the database and only the page's rows come
-           back, so a branch with 10,000 roles costs the same here as one with
-           ten. Counting it in PHP meant loading every id of the branch on every
-           page. master_roles has no deleted_at, so no row has to be excluded. */
         $table = (new \App\Models\Masters\Roles)->getTable();
         $slots = implode(',', array_fill(0, $ids->count(), '?'));
         $ranked = DB::select(
@@ -1351,14 +1262,6 @@ class MasterController extends Controller
         return $data;
     }
 
-    /**
-     * Scope an Inventory master count (warehouses, zones, racks, product flags)
-     * exactly like its own list page (BaseInventoryController::scopeTenant):
-     * the user's client, plus the user's branch (or the switcher's branch for a
-     * client admin) with branch-less rows. Product flags also include platform
-     * rows, as their list does. No client (super admin) → nothing to count,
-     * matching the inventory list's "No tenant context".
-     */
     private function applyInventoryScope($q, string $slug, $user, ?int $branchFilter): void
     {
         $table = $q->getModel()->getTable();
@@ -1376,8 +1279,6 @@ class MasterController extends Controller
         }
     }
 
-    /** True when the master's status select offers Active plus statuses beyond
-     *  Active / Inactive (e.g. Assets: Under Repair, Disposed). */
     private function hasExtraStatuses(string $slug): bool
     {
         foreach (self::SCHEMAS[$slug]['fields'] ?? [] as $f) {
@@ -1468,12 +1369,6 @@ class MasterController extends Controller
         } else {
             [$tenantClientId, $tenantBranchId] = $this->resolveOwnership($request, $request->user());
         }
-        /* A tenant's row also clashes with a GLOBAL one of the same name. The
-           check used to look only inside the tenant, so a client could add
-           "Laptop" next to the global "Laptop" — the duplicate QA reported.
-           Tenants read global rows (MasterVisibility), so repeating one is a
-           duplicate from the user's point of view. A super admin writing a
-           global row keeps the plain global check. */
         $applyTenantScope = function ($rule) use ($tenantClientId, $tenantBranchId) {
             return $rule->where(function ($q) use ($tenantClientId, $tenantBranchId) {
                 if ($tenantClientId === null) {

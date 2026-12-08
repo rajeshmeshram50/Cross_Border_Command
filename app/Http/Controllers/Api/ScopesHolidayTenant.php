@@ -59,10 +59,7 @@ trait ScopesHolidayTenant
     protected function applySwitcherBranchFilter($q, $user, ?int $branchFilter): void
     {
         if ($branchFilter === null) return;
-        // Same per-request memo as MasterVisibility, so master-counts does
-        // not repeat this lookup.
         $memoKey = 'master-visibility:branch-owned:' . $user->client_id . ':' . $branchFilter;
-        // HTTP only: a long-running queue worker shares one request() across jobs.
         $memo = app()->runningInConsole() ? null : request()->attributes;
         $belongsToClient = $memo?->get($memoKey);
         if ($belongsToClient === null) {

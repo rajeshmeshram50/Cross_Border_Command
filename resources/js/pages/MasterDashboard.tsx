@@ -63,9 +63,6 @@ type CountEntry = { active: number; inactive: number; total: number };
 
 const SUPER_ADMIN_ONLY_MASTERS = new Set<string>(['master.organization_types']);
 
-/* BRANCH_ONLY_MASTERS (constants.ts) are the masters a branch keeps for itself,
-   so the client tier does not manage them. The route still resolves for anyone
-   with the permission. */
 
 interface CategoryStyle { color: string; icon: string; gradient: string; }
 
@@ -210,9 +207,6 @@ export default function MasterDashboard() {
   const [counts, setCounts] = useState<Record<string, CountEntry>>({});
   const [pending, setPending] = useState<Set<string>>(new Set());
 
-  // Re-fetch only when the set of visible cards actually changes. `groups` gets
-  // a new identity whenever the user object refreshes (e.g. /me resolving after
-  // first paint), which used to fire every count request twice.
   const leafKey = useMemo(() => groups.flatMap(g => g.children.map(c => c.id)).join('|'), [groups]);
   const groupsRef = useRef(groups);
   groupsRef.current = groups;
@@ -229,16 +223,12 @@ export default function MasterDashboard() {
     setCounts({});
     setPending(new Set(allLeaves.map(l => l.id)));
 
-    // Fallback only: /master-counts already returns these cards' counts. The
-    // full list endpoints are called just when the batch call fails or
-    // leaves a card out.
     const runOwnLists = (ownLeaves: typeof allLeaves) => Promise.all(ownLeaves.map(async leaf => {
       const src = OWN_LIST_COUNTS[leaf.id];
       let entry: CountEntry = { active: 0, inactive: 0, total: 0 };
       try {
         const rows = src.rows((await api.get(src.url)).data);
         const active = rows.filter(r => String(r?.status ?? '').toLowerCase().trim() === 'active').length;
-        // Holiday Group Master has no Inactive state on the card — always show 0 (bug #112).
         entry = { active, inactive: leaf.id === 'hr.holiday' ? 0 : rows.length - active, total: rows.length };
       } catch {}
       if (cancelled) return;
@@ -330,9 +320,6 @@ export default function MasterDashboard() {
     for (const k in counts) {
       active   += counts[k].active;
       inactive += counts[k].inactive;
-      // Total Records = Active + Inactive as displayed, so the three KPI tiles
-      // always reconcile (bug #117). A card's own `total` can exceed what it
-      // shows — Holiday Group pins Inactive to 0 (bug #112).
       records  += counts[k].active + counts[k].inactive;
     }
     return { total, active, inactive, records };

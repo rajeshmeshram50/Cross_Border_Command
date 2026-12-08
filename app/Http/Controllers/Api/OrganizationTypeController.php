@@ -11,9 +11,6 @@ class OrganizationTypeController extends Controller
 {
     public function index(Request $request)
     {
-        /* The Masters page asks for a page (per_page / page) and reads the
-           same shape as the generic masters: Laravel paginator + status_counts.
-           Every other caller (Organization Types page) gets the full array. */
         if ($request->has('per_page') || $request->has('page')) {
             return $this->paginated($request);
         }
@@ -31,12 +28,6 @@ class OrganizationTypeController extends Controller
         return response()->json($query->get());
     }
 
-    /**
-     * One page of organization types for the Masters page: `q` / `search`
-     * filters, `status_tab` (active | inactive) narrows the page, and
-     * status_counts carries the tab badges. Two queries: the status GROUP BY
-     * (which also gives the total, so no separate COUNT) and the page itself.
-     */
     private function paginated(Request $request)
     {
         $perPage = (int) $request->query('per_page', 10);
@@ -55,7 +46,6 @@ class OrganizationTypeController extends Controller
                 ->orWhere('slug', 'ilike', $like));
         }
 
-        // Tab badges reflect the search, not the selected tab (same as the generic masters).
         $byStatus = (clone $base)->toBase()
             ->selectRaw('LOWER(status) AS s, COUNT(*) AS c')
             ->groupByRaw('LOWER(status)')
@@ -72,7 +62,6 @@ class OrganizationTypeController extends Controller
         }
         $total = $tab === 'active' ? $counts['active'] : ($tab === 'inactive' ? $counts['inactive'] : $all);
 
-        // `id` last so rows with the same sort_order and name never swap pages.
         $rows = $total > 0
             ? (clone $base)->orderBy('sort_order')->orderBy('name')->orderBy('id')
                 ->forPage($page, $perPage)->get()

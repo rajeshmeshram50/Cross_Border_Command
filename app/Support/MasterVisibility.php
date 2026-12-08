@@ -156,10 +156,7 @@ class MasterVisibility
     private static function applySwitcherBranchFilter(Builder $q, $user, ?int $branchFilter): void
     {
         if ($branchFilter === null) return;
-        // Memoised per request: master-counts scopes ~70 builders in one call
-        // and would otherwise repeat this identical lookup for every one.
         $memoKey = 'master-visibility:branch-owned:' . $user->client_id . ':' . $branchFilter;
-        // HTTP only: a long-running queue worker shares one request() across jobs.
         $memo = app()->runningInConsole() ? null : request()->attributes;
         $belongsToClient = $memo?->get($memoKey);
         if ($belongsToClient === null) {
