@@ -427,9 +427,10 @@ class ServiceController extends Controller
                 'department:id,name',
                 'primaryImage:id,service_id,file_path,original_name',
                 'activeSuppliers:id,service_id,vendor_id,status',
-                'activeSuppliers.vendor:id,vendor_code,company_name',
+                'activeSuppliers.vendor:id,vendor_code,company_name,deleted_at',
             ])
-            ->withCount(['activeSuppliers as suppliers_count']);
+            // A deleted supplier's mapping stays on file but is not counted or named in the list.
+            ->withCount(['activeSuppliers as suppliers_count' => fn ($q) => $q->whereHas('vendor', fn ($v) => $v->whereNull('vendors.deleted_at'))]);
 
         if ($type = $request->query('service_type')) {
             $query->where('service_type', $type);
@@ -557,7 +558,8 @@ class ServiceController extends Controller
             'primary_image' => $s->primaryImage?->file_path,
             'suppliers_count' => (int) $s->suppliers_count,
 
-            'supplier_names' => $s->activeSuppliers->map(fn ($m) => $m->vendor?->company_name)->filter()->values(),
+            'supplier_names' => $s->activeSuppliers->filter(fn ($m) => $m->vendor && !$m->vendor->trashed())
+                ->map(fn ($m) => $m->vendor->company_name)->filter()->values(),
         ];
     }
 

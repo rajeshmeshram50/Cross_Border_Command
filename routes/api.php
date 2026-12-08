@@ -774,6 +774,7 @@ Route::middleware(['auth:sanctum', 'user.active', 'tenant'])->group(function () 
 
     Route::get   ('/clm/segment-rules/bootstrap', [ClmSegmentRuleController::class, 'bootstrap']);
 
+    Route::get   ('/clm/segment-rules/for-segments',            [ClmSegmentRuleController::class, 'forSegments']);
     Route::get   ('/clm/segment-rules/for-segment/{segmentId}', [ClmSegmentRuleController::class, 'forSegment'])->whereNumber('segmentId');
     Route::get   ('/clm/segment-rules',           [ClmSegmentRuleController::class, 'index']);
     Route::post  ('/clm/segment-rules',           [ClmSegmentRuleController::class, 'store']);

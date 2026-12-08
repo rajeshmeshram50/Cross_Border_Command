@@ -317,7 +317,7 @@ class SupplierManagementController extends Controller
         $home = SupplierProductMapping::homeStateCode($request->user());
         $svc = $this->products($request);
         return VendorProductMapping::query()->where('vendor_id', $vendor->id)
-            ->with(['product:id,product_code,name,hsn_id,segment_id,status', 'product.hsn:id,hsn_code', 'product.segment:id,name,regulatory_status'])
+            ->with(SupplierProductMapping::ROW_WITH)
             ->orderBy('id')->get()
             ->map(fn ($m) => $svc->row($m, $home, $vendor->primaryAddress?->state_code))
             ->all();

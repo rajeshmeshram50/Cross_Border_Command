@@ -8,6 +8,7 @@ use App\Models\ProductVendorMap;
 use App\Models\Vendor;
 use App\Models\VendorProductMapping;
 use App\Support\Gst;
+use App\Support\ProductPriceVisibility;
 use App\Support\SupplierPricing;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -26,6 +27,15 @@ use Illuminate\Validation\ValidationException;
  */
 final class SupplierProductMapping
 {
+    /** Eager loads behind row(): every product detail the mapped-products table shows. */
+    public const ROW_WITH = [
+        'product:id,product_code,name,generic_name,primary_image,haz_type,haz_class_id,uom_id,hsn_id,segment_id,status',
+        'product.hsn:id,hsn_code',
+        'product.segment:id,code,name,regulatory_status',
+        'product.hazClass:id,name',
+        'product.uom:id,title,short_code',
+    ];
+
     public function __construct(private $user)
     {
     }
@@ -66,25 +76,39 @@ final class SupplierProductMapping
             ->where('client_id', $vendor->client_id)
             ->when($segIds, fn ($w) => $w->whereIn('segment_id', $segIds), fn ($w) => $w->whereRaw('1 = 0'))
             ->when($mapped, fn ($w) => $w->whereNotIn('id', $mapped))
-            ->with(['hsn:id,hsn_code', 'segment:id,name,regulatory_status'])
+            // GST % as an eager load (one query for the page) instead of a separate id read first.
+            ->with(['hsn:id,hsn_code', 'segment:id,name,regulatory_status', 'gstPercentage:id,percentage'])
             ->orderBy('name');
         if ($term = trim((string) $search)) {
             $q->where(fn ($w) => $w->where('name', 'ilike', "%{$term}%")->orWhere('product_code', 'ilike', "%{$term}%"));
         }
 
-        $gst = GstPercentage::query()->whereIn('id', (clone $q)->limit($limit)->pluck('gst_id')->filter()->unique())->pluck('percentage', 'id');
+        // The picker shows image, generic name, segment regulation and base price: they
+        // come with the rows so it no longer needs /products?lite=1 alongside. The selling
+        // price stays hidden from the Purchase department, as on /products.
+        $hidePrice = ProductPriceVisibility::hidesSellingPrice($this->user);
+        // A domestic mapping needs the product's GST rate (price() refuses it otherwise);
+        // such products stay in the list, flagged, so the picker can say why.
+        $intl = self::origin($vendor) === SupplierPricing::INTERNATIONAL;
 
-        return $q->limit($limit)->get(['id', 'product_code', 'name', 'hsn_id', 'segment_id', 'gst_id', 'status'])
+        return $q->limit($limit)->get(['id', 'product_code', 'name', 'generic_name', 'primary_image', 'base_price', 'hsn_id', 'segment_id', 'gst_id', 'status'])
             ->map(fn (Product $p) => [
-                'product_id'     => $p->id,
-                'product_code'   => $p->product_code,
-                'product_name'   => $p->name,
-                'hsn_sac_code'   => $p->hsn?->hsn_code,
-                'segment_id'     => $p->segment_id,
-                'segment'        => $p->segment?->name,
-                'gst_id'         => $p->gst_id,
-                'gst_percentage' => $p->gst_id ? (float) ($gst[$p->gst_id] ?? 0) : null,
-                'status'         => $p->status,
+                'product_id'                => $p->id,
+                'product_code'              => $p->product_code,
+                'product_name'              => $p->name,
+                'generic_name'              => $p->generic_name,
+                'primary_image'             => $p->primary_image,
+                'primary_image_url'         => $p->primary_image_url,
+                'hsn_sac_code'              => $p->hsn?->hsn_code,
+                'segment_id'                => $p->segment_id,
+                'segment'                   => $p->segment?->name,
+                'segment_regulatory_status' => $p->segment?->regulatory_status,
+                'base_price'                => $hidePrice || $p->base_price === null ? null : (float) $p->base_price,
+                'gst_id'                    => $p->gst_id,
+                'gst_percentage'            => $p->gst_id ? (float) ($p->gstPercentage?->percentage ?? 0) : null,
+                'status'                    => $p->status,
+                'can_map'                   => $intl || (bool) $p->gst_id,
+                'cannot_map_reason'         => $intl || $p->gst_id ? null : 'No GST rate on this product — set a GST % on the product first.',
             ])->values();
     }
 
@@ -247,9 +271,15 @@ final class SupplierProductMapping
             'product_id'                => $m->product_id,
             'product_code'              => $p?->product_code,
             'product_name'              => $p?->name,
+            'generic_name'              => $p?->generic_name,
+            'primary_image_url'         => $p?->primary_image_url,
             'hsn_sac_code'              => $p?->hsn?->hsn_code,
             'segment'                   => $p?->segment?->name,
+            'segment_code'              => $p?->segment?->code,
             'segment_regulatory_status' => $p?->segment?->regulatory_status,
+            'haz_type'                  => $p?->haz_type,
+            'hazardous_class'           => $p?->hazClass?->name,
+            'uom'                       => $p?->uom?->short_code ?: $p?->uom?->title,
             'product_status'            => $p?->status,
             'batch_serial_lot'          => $m->batch_serial_lot,
             'origin'                    => $m->origin ?: SupplierPricing::DOMESTIC,

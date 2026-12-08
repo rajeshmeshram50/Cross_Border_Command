@@ -234,6 +234,49 @@ class ClmSegmentRuleController extends Controller
             return response()->json(['status' => false, 'message' => 'No tenant context'], 403);
         }
 
+        return response()->json([
+            'status' => true,
+            'data'   => $this->segmentDocs($user, (int) $cid, $segmentId, $request->query('document_type'), ClmAuthority::idNameMap($cid)),
+        ]);
+    }
+
+    /**
+     * GET /clm/segment-rules/for-segments?segment_ids=2,20,47&document_type=domestic
+     *
+     * forSegment() for several segments in one call: data is keyed by segment id,
+     * each value exactly what /for-segment/{id} returns for that segment (the
+     * authority names are read once for all of them). Ids that are not numbers
+     * are ignored; at most 50 per call.
+     */
+    public function forSegments(Request $request)
+    {
+        $user = $request->user(); if (!$user) abort(401);
+        $cid  = $user->client_id;
+        if (!$cid) {
+            return response()->json(['status' => false, 'message' => 'No tenant context'], 403);
+        }
+
+        $ids = collect(explode(',', (string) $request->query('segment_ids', '')))
+            ->map(fn ($x) => trim($x))->filter(fn ($x) => ctype_digit($x))
+            ->map(fn ($x) => (int) $x)->unique()->values();
+        if ($ids->count() > 50) {
+            return response()->json(['status' => false, 'message' => 'Ask for at most 50 segments at a time.',
+                'errors' => ['segment_ids' => ['At most 50 segment ids.']]], 422);
+        }
+
+        $authMap = ClmAuthority::idNameMap($cid);
+        $reqType = $request->query('document_type');
+        $data = [];
+        foreach ($ids as $id) {
+            $data[(string) $id] = $this->segmentDocs($user, (int) $cid, $id, $reqType, $authMap);
+        }
+
+        return response()->json(['status' => true, 'data' => (object) $data]);
+    }
+
+    /** One segment's rule and its KYC / DD / TL / QC document rows (the body of /for-segment/{id}). */
+    private function segmentDocs($user, int $cid, $segmentId, $reqType, $authMap): array
+    {
         $segQuery = ClmSegment::whereKey($segmentId);
         MasterVisibility::applyReadScope($segQuery, $user, $user->branch_id ?: null);
         $segment = $segQuery->first();
@@ -244,13 +287,10 @@ class ClmSegmentRuleController extends Controller
             ? $ruleQuery->where('segment_code', $segment->code)
             : $ruleQuery->whereRaw('1 = 0');
 
-        $reqType = $request->query('document_type');
         if (in_array($reqType, ClmSegmentRule::DOC_TYPE_VALUES, true)) {
             $ruleQuery->where('document_type', $reqType);
         }
         $rule = $ruleQuery->first();
-
-        $authMap = ClmAuthority::idNameMap($cid);
 
         $docBranch = $rule?->branch_id ?? $segment?->branch_id;
         $resolveCat = function (string $cat, string $modelClass) use ($rule, $cid, $authMap, $docBranch) {
@@ -276,16 +316,13 @@ class ClmSegmentRuleController extends Controller
             })->values();
         };
 
-        return response()->json([
-            'status' => true,
-            'data'   => [
-                'rule' => $rule,
-                'kyc'  => $resolveCat('kyc', ClmKycDocument::class),
-                'dd'   => $resolveCat('dd',  ClmDdDocument::class),
-                'tl'   => $resolveCat('tl',  ClmTradeLicense::class),
-                'qc'   => $resolveCat('qc',  ClmQcDocument::class),
-            ],
-        ]);
+        return [
+            'rule' => $rule,
+            'kyc'  => $resolveCat('kyc', ClmKycDocument::class),
+            'dd'   => $resolveCat('dd',  ClmDdDocument::class),
+            'tl'   => $resolveCat('tl',  ClmTradeLicense::class),
+            'qc'   => $resolveCat('qc',  ClmQcDocument::class),
+        ];
     }
 
     private function validatePayload(Request $request): array

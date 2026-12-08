@@ -148,6 +148,24 @@ final class SupplierBulkSheet
         }
     }
 
+    /**
+     * The International template's State reference list: the states / provinces of
+     * every country except India, country by country (A-Z), each country's states
+     * A-Z, each name once. The upload still checks a state against the row's country.
+     */
+    private function foreignStateNames(): array
+    {
+        $out = [];
+        foreach ($this->maps['country'] as $country) {
+            if ((int) $country->id === (int) $this->maps['india_id']) continue;
+            $names = array_map(fn ($s) => $s->name, $this->maps['states'][(int) $country->id] ?? []);
+            sort($names, SORT_NATURAL | SORT_FLAG_CASE);
+            foreach ($names as $n) $out[$n] = true;
+        }
+
+        return array_keys($out);
+    }
+
     private function lists(): array
     {
         $this->loadMasters();
@@ -161,7 +179,8 @@ final class SupplierBulkSheet
             'behaviour' => $names('behaviour'),
             'category'  => array_values(SupplierListQuery::CATEGORIES),
             'country'   => $this->intl() ? array_values(array_filter($countries, fn ($c) => self::norm($c) !== 'india')) : ['India'],
-            'state'     => $this->maps['india_id'] ? array_values(array_map(fn ($s) => $s->name, $this->maps['states'][(int) $this->maps['india_id']] ?? [])) : [],
+            'state'     => $this->intl() ? $this->foreignStateNames()
+                : ($this->maps['india_id'] ? array_values(array_map(fn ($s) => $s->name, $this->maps['states'][(int) $this->maps['india_id']] ?? [])) : []),
             'yesno'     => ['Yes', 'No'],
         ];
     }
@@ -435,7 +454,7 @@ final class SupplierBulkSheet
                 'risk_level_id'       => $risk?->id,
                 'vendor_behaviour_id' => $behaviour?->id,
                 'supplier_category'   => $category,
-                'gst_applicable'      => $I ? null : 'Yes',
+                'gst_applicable'      => $I ? 'No' : 'Yes',
                 'gst_number'          => $taxNo ?: null,
                 'address'             => [
                     'address_line'    => $v['addr'],

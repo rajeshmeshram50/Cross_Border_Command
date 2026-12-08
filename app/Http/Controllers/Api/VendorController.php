@@ -74,8 +74,8 @@ class VendorController extends Controller
         'vendorTypes:id,name,kind,service_type,classification',
         'riskLevel:id,name',
         'vendorBehaviour:id,name',
-        'segment:id,name,regulatory_status',
-        'segments:id,name,regulatory_status',
+        'segment:id,code,name,regulatory_status',
+        'segments:id,code,name,regulatory_status',
         'complianceBehaviour:id,name',
         'classification:id,name',
         'client:id,org_name',
@@ -91,7 +91,7 @@ class VendorController extends Controller
         'vendorType:id,name',
         'vendorTypes:id,name,kind',
         'riskLevel:id,name',
-        'segments:id,name',
+        'segments:id,code,name',
         'segment',
     ];
 
@@ -163,19 +163,20 @@ class VendorController extends Controller
             $q->where('vendors.status', $status);
         }
 
-        $scopeCounts = [
-            'domestic'      => tap($L::bare($q), fn ($b) => $L::scope($b, 'domestic'))->count(),
-            'international' => tap($L::bare($q), fn ($b) => $L::scope($b, 'international'))->count(),
-        ];
+        // Both scope badges in one round trip (each the same query its count() ran).
+        $scopeCounts = $this->countVariantsOf($L::bare($q), [
+            'domestic'      => fn () => tap($L::bare($q), fn ($b) => $L::scope($b, 'domestic')),
+            'international' => fn () => tap($L::bare($q), fn ($b) => $L::scope($b, 'international')),
+        ]);
         $L::scope($q, $request->query('scope'));
 
         if ($request->query('tab') === 'recurring') {
             $q->whereRaw('1 = 0');
         }
 
-        $grandTotal = $L::bare($q)->count();
-
         $scopedIds = $L::bare($q)->pluck('vendors.id')->map(fn ($x) => (int) $x)->all();
+        // The same query as the ids just read: its count is their number.
+        $grandTotal = count($scopedIds);
         $complianceById = $L::compliance($scopedIds, $user);
 
         // Category / compliance chip counts: over the scoped list, before the drawer filters (as before).
@@ -192,13 +193,18 @@ class VendorController extends Controller
 
         // Type sub-tabs (All / Material / FFD / Service). A supplier with several types counts in each of its tabs.
         $kindCounts = ['all' => count($filteredIds), 'material' => 0, 'logistics' => 0, 'services' => 0];
+        $kindVariants = [];
         foreach (array_keys($L::KINDS) as $k) {
-            $kindCounts[$k] = tap($L::bare($q), fn ($b) => $L::kind($b, $k))->count();
+            $kindVariants[$k] = fn () => tap($L::bare($q), fn ($b) => $L::kind($b, $k));
         }
-        $L::kind($q, (string) $request->query('kind', ''));
+        $kindCounts = array_merge($kindCounts, $this->countVariantsOf($L::bare($q), $kindVariants));   // one round trip
+        $kind = (string) $request->query('kind', '');
+        $L::kind($q, $kind);
 
         $q->orderByDesc('vendors.id');
-        $page = $q->paginate(min(200, max(1, (int) $request->query('per_page', 24))));
+        // The page query is the filtered list narrowed by its type tab, so its total is that tab's count.
+        $page = $q->paginate(min(200, max(1, (int) $request->query('per_page', 24))), ['*'], 'page', null,
+            isset($L::KINDS[$kind]) ? $kindCounts[$kind] : count($filteredIds));
 
         $page->getCollection()->transform(function ($v) use ($complianceById, $L) {
             $mapped = (int) $v->product_mappings_count + (int) $v->service_mappings_count;
@@ -209,6 +215,11 @@ class VendorController extends Controller
             $regs = $v->segments->map(fn ($s) => $L::regKey($s->regulatory_status))->filter()->unique()->values()->all();
             $v->setAttribute('regulatory_levels', $regs);
             $v->setAttribute('contacts_count', $v->addresses->count());
+            // Leaner rows: what the list does not read. vendor_types repeats
+            // vendor_types_list, pivots repeat the ids, and these ids are not shown.
+            $v->segments->each->makeHidden('pivot');
+            $v->vendorTypes->each->makeHidden('pivot');
+            $v->makeHidden(['vendorTypes', 'client_id', 'branch_id', 'created_by', 'zoho_contact_id', 'risk_level_id', 'vendor_behaviour_id']);
             return $v;
         });
 
@@ -231,6 +242,28 @@ class VendorController extends Controller
         ]));
     }
 
+    /**
+     * Several counts in one round trip: each variant (a complete query, a subset of
+     * $outer) is counted as count(*) filter (where vendors.id in (<variant>)), which
+     * is exactly that variant's count().
+     */
+    private function countVariantsOf(\Illuminate\Database\Eloquent\Builder $outer, array $variants): array
+    {
+        $parts = []; $bindings = []; $aliases = []; $i = 0;
+        foreach ($variants as $name => $build) {
+            $sub = $build()->select('vendors.id')->toBase();
+            $alias = 'c' . $i++;
+            $aliases[$alias] = $name;
+            $parts[] = "count(*) filter (where vendors.id in ({$sub->toSql()})) as {$alias}";
+            array_push($bindings, ...$sub->getBindings());
+        }
+        $row = (clone $outer)->selectRaw(implode(', ', $parts), $bindings)->toBase()->first();
+        $out = [];
+        foreach ($aliases as $alias => $name) $out[$name] = (int) ($row->{$alias} ?? 0);
+
+        return $out;
+    }
+
     public function productMappings(Request $request, int $id): JsonResponse
     {
         $vendor = Vendor::query()->forUser($request->user())->with('primaryAddress.country:id,name')->findOrFail($id);
@@ -239,11 +272,7 @@ class VendorController extends Controller
 
         $rows = VendorProductMapping::query()
             ->where('vendor_id', $vendor->id)
-            ->with([
-                'product:id,product_code,name,hsn_id,segment_id,status',
-                'product.hsn:id,hsn_code',
-                'product.segment:id,name,regulatory_status',
-            ])
+            ->with(\App\Services\P2p\Supplier\SupplierProductMapping::ROW_WITH)
             ->orderBy('id')
             ->get()
             ->map(fn (VendorProductMapping $m) => $svc->row($m, $home, $vendor->primaryAddress?->state_code));
@@ -301,8 +330,21 @@ class VendorController extends Controller
             ->findOrFail($id);
 
         if ($lite) {
+            $data = $this->shapeLite($vendor);
+            // Opt-in extras for View Supplier (?include=po_count,vault_summary), so it needs
+            // no /p2p/orders or vault call of its own. Other ?lite=1 callers (Supplier Invoice)
+            // do not ask for them and keep the same, quick response.
+            $include = array_filter(array_map('trim', explode(',', (string) $request->query('include', ''))));
+            if (in_array('po_count', $include, true)) {
+                // What /p2p/orders?vendor_id= totals on its "All" tab (same tenant scope).
+                $data['po_count'] = \App\Models\P2p\PurchaseOrder::query()->where('vendor_id', $vendor->id)->count();
+            }
+            if (in_array('vault_summary', $include, true)) {
+                $data['vault_summary'] = $this->vaultSummary($request, (int) $vendor->id);
+            }
+
             return response()->json([
-                'data'            => $this->shapeLite($vendor),
+                'data'            => $data,
                 'segment_uploads' => ['data' => [], 'by_category' => [], 'count' => 0],
             ]);
         }
@@ -371,6 +413,34 @@ class VendorController extends Controller
             'data'            => $data,
             'segment_uploads' => $segmentUploads ?: ['data' => [], 'by_category' => [], 'count' => 0],
         ]);
+    }
+
+    /**
+     * The Evidence Vault's document counts, worked out as the Supplier View does
+     * (vaultCounts.ts vaultLegalCounts): Standard = KYC + DD + licences, done once a
+     * file is attached; Case to Case = every deal's documents and agreements, done
+     * once signed. Read from the vault endpoint itself; null if it cannot be read.
+     */
+    private function vaultSummary(Request $request, int $vendorId): ?array
+    {
+        $vault = $this->safeDelegate(fn () => (new \App\Http\Controllers\Api\SegmentDocUploadController())->vault($request, 'supplier', $vendorId));
+        $d = $vault['data'] ?? null;
+        if (!is_array($d)) return null;
+
+        $set = fn ($x) => $x !== null && $x !== '' && $x !== false && $x !== 0;   // JS truthiness
+        $uploaded = fn ($doc) => $set($doc['attachment_url'] ?? null) || ($set($doc['attachment'] ?? null) && ($doc['attachment'] ?? null) !== '—');
+        $signed = fn ($doc) => ($doc['status'] ?? null) === 'Signed' || mb_strtolower((string) ($doc['sig_state'] ?? '')) === 'completed';
+
+        $standard = array_merge($d['company_dd'] ?? [], $d['owner_kyc'] ?? [], $d['trade_licenses'] ?? []);
+        $caseDocs = [];
+        foreach (array_merge($d['vendor_with_shipment'] ?? [], $d['vendor_without_shipment'] ?? []) as $deal) {
+            $caseDocs = array_merge($caseDocs, $deal['docs'] ?? [], $deal['agreements'] ?? []);
+        }
+
+        return [
+            'standard'     => ['done' => count(array_filter($standard, $uploaded)), 'total' => count($standard)],
+            'case_to_case' => ['done' => count(array_filter($caseDocs, $signed)), 'total' => count($caseDocs)],
+        ];
     }
 
     private function safeDelegate(\Closure $call): ?array
@@ -538,8 +608,8 @@ class VendorController extends Controller
         }
 
         if ($isIntl) {
-            // International: no GST state code — the address keeps none.
-            $data['gst_applicable'] = null;
+            // International: GST does not apply (stored as "No"), and no GST state code.
+            $data['gst_applicable'] = 'No';
             if (is_array($address)) $address['state_code'] = null;
         } elseif (($data['gst_applicable'] ?? null) === 'Yes' && !empty($data['gst_number'])) {
             $gst = strtoupper(trim((string) $data['gst_number']));
@@ -1594,6 +1664,14 @@ class VendorController extends Controller
             'classification'       => $s?->classification,
             'classification_label' => $s?->classification_label,
             'category'             => $s?->category?->name,
+            // The service's catalogue details, as /p2p/services lists them, so the
+            // View / Map popups need not load the whole catalogue to fill them in.
+            'hsn_code'                  => $s?->hsn?->hsn_code,
+            'segment'                   => $s?->segment?->name,
+            'segment_code'              => $s?->segment?->code,
+            'segment_regulatory_status' => $s?->segment?->regulatory_status,
+            'uom'                       => $s?->uom?->short_code ?: $s?->uom?->title,
+            'tds_percentage'            => null,   // services have no TDS column yet (see ServiceController::filterOptions)
             'service_status'       => $s?->status,
             'vendor_id'            => $vendor->id,
             'origin'               => $m->origin ?: SupplierPricing::DOMESTIC,
@@ -1616,13 +1694,19 @@ class VendorController extends Controller
         $vendor->loadMissing(ServiceSupplierMapping::VENDOR_WITH);
         $card = $this->serviceMapping()->vendorCard($vendor);
         $maps = $this->vendorServiceMaps($request, $vendor)
-            ->with(['service', 'service.category:id,name'])
+            ->with(['service', 'service.category:id,name', 'service.hsn:id,hsn_code',
+                'service.segment:id,code,name,regulatory_status', 'service.uom:id,title,short_code'])
             ->orderBy('id')
             ->get();
         $active = $maps->where('status', 'active');
 
+        // ?status=active: only live mappings in data (unmapped rows stay out of the
+        // payload). Without it every row comes back, as before. The summary below
+        // always covers all rows.
+        $rows = $request->query('status') === 'active' ? $active : $maps;
+
         return [
-            'data'    => $maps->map(fn (ServiceSupplier $m) => $this->serviceMapRow($m, $vendor, $card, $request->user()))->values(),
+            'data'    => $rows->map(fn (ServiceSupplier $m) => $this->serviceMapRow($m, $vendor, $card, $request->user()))->values(),
             'summary' => [
                 'count'               => $active->count(),
                 'domestic_count'      => $active->where('origin', '!=', SupplierPricing::INTERNATIONAL)->count(),
@@ -1850,8 +1934,8 @@ class VendorController extends Controller
             'risk_level_name'   => optional($v->riskLevel)->name,
 
             'segments' => $v->segments->isNotEmpty()
-                ? $v->segments->map(fn($s) => ['id' => $s->id, 'name' => $s->name])->all()
-                : ($v->segment_id ? [['id' => $v->segment_id, 'name' => optional($v->segment)->title]] : []),
+                ? $v->segments->map(fn($s) => ['id' => $s->id, 'name' => $s->name, 'code' => $s->code])->all()
+                : ($v->segment_id ? [['id' => $v->segment_id, 'name' => optional($v->segment)->title, 'code' => optional($v->segment)->code]] : []),
 
             'primary_address' => $p ? [
                 'address_line' => $p->address_line,
@@ -1926,8 +2010,8 @@ class VendorController extends Controller
                 ? $v->segments->pluck('id')->all()
                 : array_values(array_filter([$v->segment_id])),
             'segments'                 => $v->segments->isNotEmpty()
-                ? $v->segments->map(fn($s) => ['id' => $s->id, 'name' => $s->name])->all()
-                : ($v->segment_id ? [['id' => $v->segment_id, 'name' => optional($v->segment)->title]] : []),
+                ? $v->segments->map(fn($s) => ['id' => $s->id, 'name' => $s->name, 'code' => $s->code])->all()
+                : ($v->segment_id ? [['id' => $v->segment_id, 'name' => optional($v->segment)->title, 'code' => optional($v->segment)->code]] : []),
             'compliance_behaviour_id'  => $v->compliance_behaviour_id,
             'supplier_category'        => $v->supplier_category,
             'compliance_behaviour_name' => optional($v->complianceBehaviour)->name,
