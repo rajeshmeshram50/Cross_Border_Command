@@ -129,8 +129,6 @@ function MasterPageInner({
   const [perPage, setPerPage] = useState(10);
   const [totalRows, setTotalRows] = useState(0);
   const [serverCounts, setServerCounts] = useState<{ all: number; active: number; inactive: number } | null>(null);
-  // KPI cards summarise the whole master, not the page on screen: a paged master loads its full
-  // set once for them (reloaded after every save / delete via kpiTick).
   const [kpiRows, setKpiRows] = useState<any[] | null>(null);
   const [kpiTick, setKpiTick] = useState(0);
   const [debouncedSearch, setDebouncedSearch] = useState('');
@@ -159,10 +157,6 @@ function MasterPageInner({
   };
   useEffect(() => () => window.clearTimeout(tabShimTimer.current), []);
   const hasStatus = cfg.slug !== 'roles' && cfg.fields.some(ff => ff.n === 'status');
-  /* Masters whose status offers Active plus more than Inactive (Assets:
-     Under Repair, Disposed) split the tabs as the server does
-     (MasterController::hasExtraStatuses): Active = status Active, Inactive =
-     every other status. Every other master keeps "only Inactive is inactive". */
   const statusOpts = ((cfg.fields.find(ff => ff.n === 'status') as any)?.opts ?? [])
     .map((o: any) => String(typeof o === 'object' ? o?.value : o).trim().toLowerCase());
   const extraStatuses = statusOpts.includes('active') && statusOpts.some((o: string) => o !== 'active' && o !== 'inactive');
@@ -246,27 +240,60 @@ function MasterPageInner({
   const resolveRefLabel = (refSlug: string, refLabel: string | undefined, value: any): string => {
     if (value == null || value === '') return '';
     const rows = refSlug === cfg.slug ? records : (refData[refSlug] || []);
-    const row = rows.find(r => String(r.id) === String(value));
+    const row = rows.find(r => String(r.id) === String(value))
+      ?? (rowRefData[refSlug] || []).find(r => String(r.id) === String(value));
     if (!row) return String(value ?? '');
     const lf = refLabel || labelFieldForRef(refSlug);
     return String(row[lf] ?? value);
   };
 
-  const fetchRefs = useCallback(async () => {
-    if (refSlugs.length === 0) return;
-    const pairs = await Promise.all(refSlugs.map(s => {
+  const refFieldsFor = useCallback((slug: string): string => {
+    const set = new Set<string>(['id', 'status', 'name']);
+    for (const f of cfg.fields) {
+      if (f.ref !== slug) continue;
+      if (f.refL) set.add(f.refL);
+      if (f.refLFmt) for (const m of f.refLFmt.matchAll(/\{(\w+)\}/g)) set.add(m[1]);
+      const cascade = (f as any).cascadeFrom as string | undefined;
+      if (cascade) set.add(cascade);
+    }
+    return [...set].join(',');
+  }, [cfg]);
+
+  const rowRefData = useMemo(() => {
+    const out: Record<string, any[]> = {};
+    for (const f of cfg.fields) {
+      if (!f.ref || !f.refRow) continue;
+      const seen = new Map<string, any>();
+      for (const r of out[f.ref] ?? []) seen.set(String(r.id), r);
+      for (const r of records) {
+        const o = r?.[f.refRow];
+        if (o && o.id != null) seen.set(String(o.id), o);
+      }
+      out[f.ref] = [...seen.values()];
+    }
+    return out;
+  }, [records, cfg]);
+
+  const deferredRefSlugs = useMemo(() => refSlugs.filter(s =>
+    cfg.fields.filter(f => f.ref === s).every(f => !!f.refRow)), [refSlugs.join('|'), cfg]);
+
+  const fetchRefs = useCallback(async (eagerOnly = false) => {
+    const slugs = eagerOnly ? refSlugs.filter(s => !deferredRefSlugs.includes(s)) : refSlugs;
+    if (slugs.length === 0) return;
+    const pairs = await Promise.all(slugs.map(s => {
       const refCfg = getMasterConfig(s);
       const url = refCfg ? masterEndpoint(refCfg) : `/master/${s}`;
-      return api.get(url)
+      const slim = url.startsWith('/master/');
+      return api.get(url, slim ? { params: { fields: refFieldsFor(s), status_tab: 'inactive' } } : undefined)
         .then(r => [s, Array.isArray(r.data) ? r.data : []] as const)
         .catch(() => [s, [] as any[]] as const);
     }));
     const next: Record<string, any[]> = {};
     for (const [k, v] of pairs) next[k] = v;
-    setRefData(next);
-  }, [refSlugs.join('|')]);
+    setRefData(prev => ({ ...prev, ...next }));
+  }, [refSlugs.join('|'), refFieldsFor, deferredRefSlugs]);
+  const refsLoadedFor = useRef<string | null>(null);
 
-  // Fields that source their select options from an API endpoint (e.g. live employees).
   const optsApiFields = useMemo(() => cfg.fields.filter(f => f.optsApi), [cfg]);
 
   const fetchApiOpts = useCallback(async () => {
@@ -307,7 +334,10 @@ function MasterPageInner({
           if (!aborted) setRecords(Array.isArray(r.data) ? r.data : []);
         }).catch(() => { if (!aborted) setRecords([]); });
 
-    const loadRefs = fetchRefs();
+    const refsKey = `${cfg.slug}|${refSlugs.join('|')}`;
+    const loadRefs = refsLoadedFor.current === refsKey
+      ? Promise.resolve()
+      : fetchRefs(true).then(() => { refsLoadedFor.current = refsKey; });
     const loadApiOpts = fetchApiOpts();
 
     Promise.all([loadRecords, loadRefs, loadApiOpts]).finally(() => { if (!aborted) setLoading(false); });
@@ -2705,8 +2735,6 @@ export function renderField(
     let refRows = (f.ref === undefined || editing == null)
       ? rows
       : rows.filter((r: any) => String(r.id) !== String(editing.id));
-    // Inactive master rows are not offered for new picks; the value already
-    // saved on the record stays listed so editing doesn't silently drop it.
     refRows = refRows.filter((r: any) =>
       mpStatusOf(r) === 'active' || (defaultVal != null && String(r.id) === String(defaultVal)));
     const cascadeKey = (f as any).cascadeFrom as string | undefined;
@@ -2734,7 +2762,6 @@ export function renderField(
     );
   } else if (f.t === 'select') {
     let options = f.optsApi ? normalizeOpts(apiOpts[f.n] || []) : normalizeOpts(f.opts);
-    // Keep an already-saved value listed even if it's no longer among the loaded options.
     if (f.optsApi && defaultVal != null && String(defaultVal) !== '' && !options.some(o => String(o.value) === String(defaultVal))) {
       options = [{ value: String(defaultVal), label: String(defaultVal) }, ...options];
     }

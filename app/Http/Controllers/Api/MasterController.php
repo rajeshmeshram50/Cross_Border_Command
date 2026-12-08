@@ -475,9 +475,6 @@ class MasterController extends Controller
         $slim = $requestedFields->isNotEmpty();
 
         $q = $modelClass::query()->orderByDesc('id');
-        if (!$slim) {
-            $q->with(self::OWNERSHIP_WITH);
-        }
         if (in_array($slug, ['departments', 'designations'], true)) {
             $countUser     = $request->user();
             $countType     = $countUser?->user_type;
@@ -588,11 +585,8 @@ class MasterController extends Controller
         if ($request->has('per_page') || $request->has('page')) {
             $statusCounts = null;
             $knownTotal   = null;
-            if ($this->tableHasColumn((new $modelClass)->getTable(), 'status')) {
-                $byStatus = (clone $q)->reorder()->toBase()
-                    ->select(\Illuminate\Support\Facades\DB::raw('LOWER(CAST(status AS TEXT)) as s'), \Illuminate\Support\Facades\DB::raw('COUNT(*) as c'))
-                    ->groupBy(\Illuminate\Support\Facades\DB::raw('LOWER(CAST(status AS TEXT))'))
-                    ->pluck('c', 's');
+            $byStatus = $this->statusGroups($q, (new $modelClass)->getTable());
+            if ($byStatus !== null) {
                 $total = (int) $byStatus->sum();
                 $tab = strtolower((string) $request->query('status_tab', ''));
                 if ($this->hasExtraStatuses($slug)) {
@@ -632,6 +626,7 @@ class MasterController extends Controller
                 }
             }
             $page = $this->paginateMaster($q, $request, ['*'], $knownTotal);
+            $this->loadOwnership($page->getCollection());
             $page->getCollection()->transform(fn($r) => $this->withOwnership($r));
             if ($slug === 'roles') {
                 $page->setCollection($this->attachRoleCodes($page->getCollection()));
@@ -642,7 +637,9 @@ class MasterController extends Controller
             return response()->json($page->toArray() + ['status_counts' => $statusCounts]);
         }
 
-        $rows = $q->get()->map(fn($r) => $this->withOwnership($r));
+        $rows = $q->get();
+        $this->loadOwnership($rows);
+        $rows = $rows->map(fn($r) => $this->withOwnership($r));
         if ($slug === 'roles') {
             $rows = $this->attachRoleCodes($rows);
         }
@@ -651,6 +648,72 @@ class MasterController extends Controller
         }
 
         return response()->json($rows);
+    }
+
+    private function statusGroups($q, string $table): ?\Illuminate\Support\Collection
+    {
+        $run = fn() => (clone $q)->reorder()->toBase()
+            ->select(\Illuminate\Support\Facades\DB::raw('LOWER(CAST(status AS TEXT)) as s'), \Illuminate\Support\Facades\DB::raw('COUNT(*) as c'))
+            ->groupBy(\Illuminate\Support\Facades\DB::raw('LOWER(CAST(status AS TEXT))'))
+            ->pluck('c', 's');
+
+        if ($q->getConnection()->transactionLevel() > 0) {
+            return $this->tableHasColumn($table, 'status') ? $run() : null;
+        }
+        try {
+            return $run();
+        } catch (\Illuminate\Database\QueryException $e) {
+            if (in_array((string) $e->getCode(), ['42703', '42S22'], true)
+                && !$this->tableHasColumn($table, 'status')) {
+                return null;
+            }
+            throw $e;
+        }
+    }
+
+    private function loadOwnership(\Illuminate\Database\Eloquent\Collection $rows): void
+    {
+        if ($rows->isEmpty()) return;
+        $first = $rows->first();
+
+        $plainBranch = function ($model): bool {
+            if (!method_exists($model, 'branch')) return false;
+            $rel = $model->branch();
+            return $rel instanceof \Illuminate\Database\Eloquent\Relations\BelongsTo
+                && get_class($rel->getRelated()) === \App\Models\Branch::class
+                && $rel->getForeignKeyName() === 'branch_id'
+                && $rel->getOwnerKeyName() === 'id';
+        };
+        $creatorModel = method_exists($first, 'creator') ? $first->creator()->getRelated() : null;
+
+        if (!$plainBranch($first) || !$creatorModel || !$plainBranch($creatorModel)) {
+            $rows->load(self::OWNERSHIP_WITH);
+            return;
+        }
+
+        $rows->load(['client:id,org_name', 'creator:id,name,user_type,branch_id']);
+
+        $ids = $rows->pluck('branch_id')
+            ->merge($rows->pluck('creator')->filter()->pluck('branch_id'))
+            ->filter(fn($id) => $id !== null && $id !== '')
+            ->unique()->values();
+        $branches = $ids->isEmpty()
+            ? collect()
+            : \App\Models\Branch::query()->whereIn('id', $ids->all())->get(['id', 'name'])->keyBy('id');
+
+        foreach ($rows->pluck('creator')->filter()->unique(fn($c) => spl_object_id($c)) as $creator) {
+            $creator->setRelation('branch', $creator->branch_id !== null ? ($branches[$creator->branch_id] ?? null) : null);
+        }
+        foreach ($rows as $row) {
+            $rels = $row->getRelations();
+            $ordered = [
+                'client'  => $rels['client'] ?? null,
+                'branch'  => $row->branch_id !== null ? ($branches[$row->branch_id] ?? null) : null,
+                'creator' => $rels['creator'] ?? null,
+            ];
+            foreach ($rels as $k => $v) if (!array_key_exists($k, $ordered)) $ordered[$k] = $v;
+            $row->setRelations($ordered);
+        }
     }
 
     public function show(Request $request, string $slug, $id)

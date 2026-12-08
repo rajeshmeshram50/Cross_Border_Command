@@ -8,12 +8,12 @@ export type FieldDef = {
   p?: string;
   full?: boolean;
   opts?: FieldOption[];
-  // Load select options from an API endpoint; optsApiBuild maps the raw rows to options.
   optsApi?: string;
   optsApiBuild?: (rows: any[]) => FieldOption[];
   ref?: string;
   refL?: string;
   refLFmt?: string;
+  refRow?: string;
   sec?: string;
   auto?: boolean;
   hint?: string;
@@ -64,8 +64,6 @@ export type MasterConfig = {
   desc: string;
   cat: string;
   endpoint?: string;
-  /** Permission module to check instead of `master.<slug>` (a master served by
-      another module's API, e.g. Holiday Groups under hr.holiday). */
   perm?: string;
   noDelete?: boolean;
   inUseStatusOnly?: boolean;
@@ -195,9 +193,6 @@ const C: Record<string, MasterConfig> = {
         } },
       { n: 'parent_id', l: 'Parent Department', t: 'select', ref: 'departments', refL: 'name',
         noneLabel: '— None (Root Department) —' },
-      /* Department Head and Email were dropped from this master: the HOD now
-         comes from the employee mapped to the department (department +
-         designation), not a name typed here. */
       { n: 'status', l: 'Status', t: 'select', r: true, opts: ['Active', 'Inactive'] },
     ],
     cols: ['code', 'name', 'parent_id', 'hod', 'status'],
@@ -211,8 +206,6 @@ const C: Record<string, MasterConfig> = {
       { label: 'Active', icon: 'ri-checkbox-circle-line',
         gradient: 'linear-gradient(135deg,#0ab39c,#02c8a7)',
         compute: rs => rs.filter(r => String(r.status).toLowerCase() === 'active').length },
-      /* `hod`, not the dropped `head` column: the API fills it from the
-         employee mapped to the department in the branch being viewed. */
       { label: 'HOD Assigned', icon: 'ri-user-star-line',
         gradient: 'linear-gradient(135deg,#405189,#6691e7)',
         compute: rs => rs.filter(r => r.hod && String(r.hod).trim() !== '').length },
@@ -393,7 +386,7 @@ const C: Record<string, MasterConfig> = {
     lockedReason: 'State Codes is a fixed master. Each state has one official 2-digit GST code, used to '
       + 'check GSTINs on the Customer and Supplier forms, so no new codes can be added. Existing codes can still be edited.',
     fields: [
-      { n: 'state_id', l: 'State', t: 'select', r: true, ref: 'states', refL: 'name' },
+      { n: 'state_id', l: 'State', t: 'select', r: true, ref: 'states', refL: 'name', refRow: 'state' },
       { n: 'state_code', l: 'State Code', t: 'text', r: true, p: 'e.g. 27 for Maharashtra', maxLen: 2, pattern: P_STATE_CODE, patternMessage: M_STATE_CODE },
       { n: 'status', l: 'Status', t: 'select', r: true, opts: ['Active', 'Inactive'] },
     ],
