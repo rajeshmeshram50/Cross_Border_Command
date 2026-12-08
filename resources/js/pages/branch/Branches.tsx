@@ -9,7 +9,7 @@ import { useToast } from '../../contexts/ToastContext';
 import * as XLSX from 'xlsx';
 import { saveAs } from 'file-saver';
 import type { Branch, PaginatedResponse } from '../../types';
-import { readBranchFormBundle, writeBranchFormBundle } from './branchFormBundleCache';
+import { readBranchFormBundle, writeBranchFormBundle, prefetchBranchEdit } from './branchFormBundleCache';
 
 interface Props {
   onNavigate: (page: string, data?: any) => void;
@@ -478,7 +478,10 @@ export default function Branches({ onNavigate }: Props) {
         const b: Branch = info.row.original;
         return (
           <div className="d-flex gap-1 justify-content-center">
-            <ActionBtn title="Edit" icon="edit-pencil" solid onClick={() => onNavigate('branch-form', { editId: b.id })} />
+            <ActionBtn title="Edit" icon="edit-pencil" solid onClick={() => {
+              prefetchBranchEdit(b.id, () => api.get(`/branches/${b.id}`));
+              onNavigate('branch-form', { editId: b.id });
+            }} />
             <ActionBtn title="View" icon="ri-eye-line" onClick={() => onNavigate('branch-view', { branchId: b.id })} />
             <ActionBtn title="Employees" icon="ri-team-line" onClick={() => onNavigate('branch-users', { branchId: b.id, branchName: b.name })} />
             <ActionBtn title="Permissions" icon="ri-shield-check-line" onClick={() => onNavigate('permissions', { branchId: b.id, branchName: b.name })} />

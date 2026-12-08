@@ -153,6 +153,7 @@ Route::middleware(['auth:sanctum', 'user.active', 'tenant'])->group(function () 
     Route::get('/clm/ctc-organisations', [BranchController::class, 'ctcOrganisationOptions']);
 
     Route::get('/branches/form-bundle', [BranchController::class, 'formBundle']);
+    Route::get('/branches/people', [BranchController::class, 'people']);
     Route::apiResource('branches', BranchController::class);
 
     Route::get('/products/stats',                [ProductController::class, 'stats']);

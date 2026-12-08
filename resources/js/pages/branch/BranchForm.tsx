@@ -16,7 +16,7 @@ import { validatePhone } from '../../utils/validatePhone';
 import StagedFileField, { storedFileName, type SavedUpload } from '../../components/ui/StagedFileField';
 import { Shimmer } from '../../components/ui/Shimmer';
 import DeleteConfirmModal from '../../components/ui/DeleteConfirmModal';
-import { readBranchFormBundle, writeBranchFormBundle } from './branchFormBundleCache';
+import { readBranchFormBundle, writeBranchFormBundle, takeBranchEdit } from './branchFormBundleCache';
 
 interface Props {
   onBack: () => void;
@@ -666,7 +666,7 @@ export default function BranchForm({ onBack, editId }: Props) {
   useEffect(() => {
     if (!editId) return;
     setLoadingData(true);
-    api.get(`/branches/${editId}`).then(res => {
+    (takeBranchEdit<any>(editId) ?? api.get(`/branches/${editId}`)).then((res: any) => {
       const b = res.data.branch;
       setShiftUsage(res.data.shift_usage || {});
       const u = res.data.branch_user;

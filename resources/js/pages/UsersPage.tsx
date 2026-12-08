@@ -17,10 +17,12 @@ interface Props {
   branchId?: number;
   branchName?: string;
   onBack?: () => void;
+  source?: 'branches';
 }
 
 
-export default function UsersPage({ branchId, branchName, onBack }: Props) {
+export default function UsersPage({ branchId, branchName, onBack, source }: Props) {
+  const fromBranches = source === 'branches';
   const [users, setUsers] = useState<UserRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -31,9 +33,13 @@ export default function UsersPage({ branchId, branchName, onBack }: Props) {
     setLoading(true);
     const params: Record<string, any> = {};
     if (branchId) params.branch_id = branchId;
-    api.get('/permissions/users', { params })
+    api.get(fromBranches ? '/branches/people' : '/permissions/users', { params })
       .then(({ data }) => {
         if (cancelled) return;
+        if (fromBranches) {
+          setUsers(Array.isArray(data) ? data : []);
+          return;
+        }
         // When opened from the Branches → Users action, "users" really
         // means "people working at this branch" → employees only.
         // The /permissions/users endpoint returns every user the admin
@@ -49,15 +55,15 @@ export default function UsersPage({ branchId, branchName, onBack }: Props) {
       .catch(() => { if (!cancelled) setUsers([]); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [branchId]);
+  }, [branchId, fromBranches]);
 
   // Fall back to fetching the branch name if the navigation state didn't
   // carry it (deep links / refresh).
   useEffect(() => {
     if (!branchId || branchName) { setResolvedBranchName(branchName || ''); return; }
     let cancelled = false;
-    api.get(`/branches/${branchId}`)
-      .then(({ data }) => { if (!cancelled) setResolvedBranchName(data?.name || ''); })
+    api.get(`/branches/${branchId}`, { params: { view: 'profile' } })
+      .then(({ data }) => { if (!cancelled) setResolvedBranchName(data?.branch?.name || data?.name || ''); })
       .catch(() => { if (!cancelled) setResolvedBranchName(''); });
     return () => { cancelled = true; };
   }, [branchId, branchName]);
@@ -103,7 +109,7 @@ export default function UsersPage({ branchId, branchName, onBack }: Props) {
         <div className="frm-cstrip-left">
           <div className="frm-cstrip-icon"><i className="ri-team-line" /></div>
           <div className="min-w-0">
-            <div className="frm-cstrip-title">{branchId ? 'Employees' : 'Users'}</div>
+            <div className="frm-cstrip-title">{branchId && !fromBranches ? 'Employees' : 'Users'}</div>
             <div className="frm-cstrip-sub">
               {displayBranchName
                 ? `People with a login at ${displayBranchName}`
@@ -128,7 +134,7 @@ export default function UsersPage({ branchId, branchName, onBack }: Props) {
         serial={{ header: 'Sr No' }}
         className="hr-dt"
         accent="violet"
-        title={branchId ? 'Employees' : 'Users'}
+        title={branchId && !fromBranches ? 'Employees' : 'Users'}
         subtitle={
           loading
             ? 'Loading…'

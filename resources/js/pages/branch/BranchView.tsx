@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { Card, CardBody, Col, Row, Button, Spinner, Progress } from 'reactstrap';
 import api from '../../api';
 import { ShimmerProfile } from '../../components/ui/Shimmer';
+import { prefetchBranchEdit } from './branchFormBundleCache';
 
 interface Props {
   branchId: number;
@@ -13,6 +14,10 @@ export default function BranchView({ branchId, onBack, onNavigate }: Props) {
   const [branch, setBranch] = useState<any>(null);
   const [branchUser, setBranchUser] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const goEdit = () => {
+    prefetchBranchEdit(branchId, () => api.get(`/branches/${branchId}`));
+    onNavigate('branch-form', { editId: branchId });
+  };
 
   useEffect(() => {
     api.get(`/branches/${branchId}`, { params: { view: 'profile' } })
@@ -156,7 +161,7 @@ export default function BranchView({ branchId, onBack, onNavigate }: Props) {
         <div className="d-flex align-items-center gap-2 flex-shrink-0">
           <Button
             className="rounded-pill px-3 d-inline-flex align-items-center"
-            onClick={() => onNavigate('branch-form', { editId: branchId })}
+            onClick={goEdit}
             style={{ color: '#fff', border: 'none', background: 'linear-gradient(135deg, #a78bfa 0%, #8b5cf6 38%, #7c3aed 70%, #6d28d9 100%)' }}
           >
             <i className="ri-pencil-line me-1" style={{ fontSize: 15 }}></i>
@@ -291,7 +296,7 @@ export default function BranchView({ branchId, onBack, onNavigate }: Props) {
                   <button
                     type="button"
                     className="btn btn-sm btn-soft-secondary rounded-circle"
-                    onClick={() => onNavigate('branch-form', { editId: branchId })}
+                    onClick={goEdit}
                   >
                     <i className="ri-edit-box-line align-bottom"></i>
                   </button>
@@ -430,7 +435,7 @@ export default function BranchView({ branchId, onBack, onNavigate }: Props) {
                   <button
                     type="button"
                     className="btn btn-sm btn-soft-primary rounded-pill"
-                    onClick={() => onNavigate('branch-form', { editId: branchId })}
+                    onClick={goEdit}
                   >
                     Manage
                   </button>

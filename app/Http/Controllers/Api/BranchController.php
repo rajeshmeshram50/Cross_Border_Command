@@ -384,6 +384,38 @@ class BranchController extends Controller
         }
     }
 
+    public function people(Request $request)
+    {
+        $user = $request->user();
+        if (!in_array($user->user_type, ['super_admin', 'client_admin', 'client_user', 'branch_user'], true)) {
+            return response()->json(['message' => 'Unauthorized'], 403);
+        }
+        $clientId = $user->client_id;
+        if (!$clientId && !$user->isSuperAdmin()) {
+            return response()->json([]);
+        }
+
+        $branches = Branch::query()->select('branches.id');
+        if ($clientId) {
+            $branches->where('client_id', $clientId);
+        }
+        if (!$request->boolean('include_head_office')) {
+            $branches->excludingHeadOffice();
+        }
+        if ($user->user_type === 'branch_user') {
+            $branches->where('id', (int) $user->branch_id);
+        }
+        if ($branchFilter = $request->integer('branch_id') ?: null) {
+            $branches->where('id', $branchFilter);
+        }
+
+        return response()->json(
+            User::whereIn('branch_id', $branches)
+                ->orderBy('id')
+                ->get(['id', 'name', 'email', 'user_type', 'client_id', 'branch_id', 'status'])
+        );
+    }
+
     public function show(Branch $branch, Request $request)
     {
         $user = $request->user();
