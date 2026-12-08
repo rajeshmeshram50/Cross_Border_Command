@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { setUnread } from './unreadStore';
 import type { InternalAxiosRequestConfig } from 'axios';
 
 /* ─────────────────────────────────────────────────────────────────────────
@@ -196,7 +197,20 @@ const release = (config?: unknown) => {
 const TOLERATED_401_URLS = ['/me'];
 
 api.interceptors.response.use(
-  (res) => { release(res.config); return res; },
+  (res) => {
+    release(res.config);
+    /* The bell rides along on every response (AttachUnreadCount), so the badge
+       follows the user's own actions without a poll of its own. */
+    const unread = res.headers['x-unread-count'];
+    if (unread !== undefined) {
+      setUnread({
+        count: Number(unread),
+        total: Number(res.headers['x-notif-total'] ?? unread),
+      });
+    }
+    return res;
+  },
+
   (err) => {
     release(err.config);
     const status = err.response?.status;

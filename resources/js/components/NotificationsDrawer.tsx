@@ -9,6 +9,7 @@
  * Reads /notifications (list), /notifications/unread-count (badge),
  * /notifications/{id}/read and /notifications/read-all. */
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { getUnread, setUnread, subscribeUnread } from '../unreadStore';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { Inbox, X } from 'lucide-react';
@@ -25,39 +26,80 @@ export interface InAppNotification {
   created_at: string;
 }
 
-/** Unread count for a bell badge, refreshed every 60s and on tab focus. */
+/**
+ * Unread count for a bell badge.
+ *
+ * Every authenticated response carries X-Unread-Count (AttachUnreadCount), and
+ * api.ts feeds those into unreadStore - so the badge follows the user's own
+ * actions with no request of its own. It used to poll every 60s plus on every
+ * window focus, which cost 7 queries and a DB write for 32 bytes each time.
+ *
+ * The fetch below runs once on mount (nothing has been seen yet) and then at a
+ * slow interval, to pick up notifications raised by other people while this tab
+ * sat idle making no requests.
+ */
+/* One timer and one request for the whole app, however many headers mount this
+   hook - Topbar, Header and IdimsHeader all do, and each used to run its own. */
+const BELL_SAFETY_NET_MS = 5 * 60_000;
+
+let bellSubscribers = 0;
+let bellTimer: number | null = null;
+let bellInFlight = false;
+
+function fetchBellCounts(): void {
+  if (document.hidden || bellInFlight) return;
+  bellInFlight = true;
+  bellLastFetchAt = Date.now();
+  api.get('/notifications/unread-count')
+    .then((r) => setUnread({
+      count: r.data?.data?.count ?? 0,
+      total: r.data?.data?.total ?? r.data?.data?.count ?? 0,
+    }))
+    .catch(() => { /* a badge is not worth a toast */ })
+    .finally(() => { bellInFlight = false; });
+}
+
+/* Returning to the window re-reads the count, but at most once a minute: every
+   alt-tab used to fire a request, and a debugging session spends its life
+   alt-tabbing. AuthContext throttles /me the same way and for the same reason. */
+const BELL_FOCUS_THROTTLE_MS = 60_000;
+let bellLastFetchAt = 0;
+
+const onBellVisible = () => {
+  if (document.hidden) return;
+  if (Date.now() - bellLastFetchAt < BELL_FOCUS_THROTTLE_MS) return;
+  fetchBellCounts();
+};
+
 export function useUnreadNotifications(): { count: number; total: number; refresh: () => void } {
-  const [count, setCount] = useState(0);
   /* The bell prints the TOTAL, so there is always a number to see, and colours
      it by the unread count. A badge that vanishes the moment everything is read
      left people unsure whether the bell was empty or simply not working. */
-  const [total, setTotal] = useState(0);
-  const refresh = useCallback(() => {
-    if (document.hidden) return;
-    api.get('/notifications/unread-count')
-      .then((r) => {
-        setCount(r.data?.data?.count ?? 0);
-        setTotal(r.data?.data?.total ?? r.data?.data?.count ?? 0);
-      })
-      .catch(() => { /* a badge is not worth a toast */ });
-  }, []);
+  const [counts, setCounts] = useState(getUnread);
+
+  useEffect(() => subscribeUnread(setCounts), []);
+
   useEffect(() => {
-    refresh();
-    /* Every minute, and on the way back to the window. 'focus' as well as
-       visibilitychange: alt-tabbing to another app leaves the tab visible, so
-       visibilitychange never fires and the bell sat a full minute behind. */
-    const t = window.setInterval(refresh, 60_000);
-    const onVis = () => { if (!document.hidden) refresh(); };
-    document.addEventListener('visibilitychange', onVis);
-    window.addEventListener('focus', onVis);
+    bellSubscribers += 1;
+    if (bellSubscribers === 1) {
+      if (getUnread().total === 0) fetchBellCounts();
+      bellTimer = window.setInterval(fetchBellCounts, BELL_SAFETY_NET_MS);
+      document.addEventListener('visibilitychange', onBellVisible);
+      window.addEventListener('focus', onBellVisible);
+    }
     return () => {
-      clearInterval(t);
-      document.removeEventListener('visibilitychange', onVis);
-      window.removeEventListener('focus', onVis);
+      bellSubscribers -= 1;
+      if (bellSubscribers === 0) {
+        if (bellTimer !== null) { clearInterval(bellTimer); bellTimer = null; }
+        document.removeEventListener('visibilitychange', onBellVisible);
+        window.removeEventListener('focus', onBellVisible);
+      }
     };
-  }, [refresh]);
-  return { count, total, refresh };
+  }, []);
+
+  return { count: counts.count, total: counts.total, refresh: fetchBellCounts };
 }
+
 
 export default function NotificationsDrawer({ open, onClose, onCountChange }: {
   open: boolean;
