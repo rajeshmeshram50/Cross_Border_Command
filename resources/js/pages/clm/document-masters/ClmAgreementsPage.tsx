@@ -48,22 +48,40 @@ export default function ClmAgreementsPage() {
   const [types, setTypes]   = useState<AgrType[]>([]);
   const [lib, setLib]       = useState<AgrLib[]>([]);
   const [segs, setSegs]     = useState<Seg[]>([]);
-  const [loading, setLoading] = useState(true); // start true so the shimmer shows from frame 1 (not the empty-state icon)
+  const [typesLoading, setTypesLoading] = useState(true); // start true so the shimmer shows from frame 1 (not the empty-state icon)
+  const [libLoading, setLibLoading]     = useState(true);
+  const libWanted = useRef(false);
 
-  const reload = () => {
-    setLoading(true);
+  const loadTypes = () => {
+    setTypesLoading(true);
+    api.get<{ status: boolean; data: AgrType[] }>('/clm/agreement-types')
+      .then(t => setTypes(t.data.data ?? []))
+      .catch(() => toast.error('Load failed', 'Could not load agreements'))
+      .finally(() => setTypesLoading(false));
+  };
+  const loadLib = () => {
+    setLibLoading(true);
     Promise.all([
-      api.get<{ status: boolean; data: AgrType[] }>('/clm/agreement-types'),
-      api.get<{ status: boolean; data: AgrLib[]  }>('/clm/agreement-library'),
+      api.get<{ status: boolean; data: AgrLib[]  }>('/clm/agreement-library', { params: { view: 'list' } }),
       /* lite=1 — see the note on ClmTncPage. These segments feed the agreement
          wizard's dropdown (name / code / regulatory_status); in_use on this
          page belongs to agreement types and library rows, not to segments. */
       api.get<{ status: boolean; data: Seg[]     }>('/clm/segments', { params: { lite: 1 } }),
-    ]).then(([t, l, s]) => { setTypes(t.data.data ?? []); setLib(l.data.data ?? []); setSegs(s.data.data ?? []); })
+    ]).then(([l, s]) => { setLib(l.data.data ?? []); setSegs(s.data.data ?? []); })
       .catch(() => toast.error('Load failed', 'Could not load agreements'))
-      .finally(() => setLoading(false));
+      .finally(() => setLibLoading(false));
   };
-  useEffect(() => { reload(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  /* The library (with its letterhead settings) and the segment list are only
+     shown on the Library tab, so they load the first time it is opened. */
+  const reload = () => {
+    loadTypes();
+    if (libWanted.current) loadLib();
+  };
+  useEffect(() => { loadTypes(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (tab === 'lib' && !libWanted.current) { libWanted.current = true; loadLib(); }
+  }, [tab]); // eslint-disable-line react-hooks/exhaustive-deps
+  const loading = tab === 'type' ? typesLoading : (typesLoading || libLoading);
 
   const pillSwitcher = (
     <div className="clm-pill-group">
@@ -252,6 +270,22 @@ function LibraryPane({ rows, types, segs, loading, reload }: { rows: AgrLib[]; t
   const [editing, setEditing] = useState<AgrLib | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<AgrLib | null>(null);
+  /* List rows leave out the document body and letterhead, so Edit loads the
+     full row first, the way the Trade Document library does. */
+  const [openingId, setOpeningId] = useState<number | null>(null);
+  const openEdit = async (r: AgrLib) => {
+    if (openingId) return;
+    setOpeningId(r.id);
+    try {
+      const { data } = await api.get<{ data: AgrLib }>(`/clm/agreement-library/${r.id}`);
+      setEditing({ ...r, ...data.data });
+      setModalOpen(true);
+    } catch (e: any) {
+      toast.error('Could not open the agreement', e?.response?.data?.message ?? 'Please try again.');
+    } finally {
+      setOpeningId(null);
+    }
+  };
   // All-segments popover — opened from the +N badge in the SEGMENT column.
   /* flipUp/maxH keep the popover inside the viewport: a +N badge on one of the
    * last rows has almost no room below it, and the panel used to open downwards
@@ -600,9 +634,9 @@ function LibraryPane({ rows, types, segs, loading, reload }: { rows: AgrLib[]; t
                               button still explains itself on hover. */}
                           <Tooltip label={r.in_use ? `${r.title} is in use by a live agreement, so it can no longer be edited.` : `Edit — ${r.title}`}>
                             <button className="clm-act clm-act-edit" aria-label="Edit"
-                              disabled={!!r.in_use}
+                              disabled={!!r.in_use || openingId === r.id}
                               style={r.in_use ? { opacity: .4, cursor: 'not-allowed' } : undefined}
-                              onClick={() => { if (r.in_use) return; setEditing(r); setModalOpen(true); }}><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20h9" /><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z" /></svg></button>
+                              onClick={() => { if (r.in_use) return; void openEdit(r); }}><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20h9" /><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z" /></svg></button>
                           </Tooltip>
                           <Tooltip label={r.in_use ? `${r.title} is in use by a live agreement, so it can no longer be deleted.` : `Delete — ${r.title}`}>
                             <button className="clm-act clm-act-del" aria-label="Delete"

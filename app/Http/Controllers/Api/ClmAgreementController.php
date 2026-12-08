@@ -202,10 +202,11 @@ class ClmAgreementController extends Controller
 
         $signedIds = ClmSignatureRequest::signedDraftIds($user->client_id, ClmSignatureRequest::DOC_AGREEMENT);
         $usedIds   = ClmSignatureRequest::usedDraftIds($user->client_id, ClmSignatureRequest::DOC_AGREEMENT);
-        $rows->each(function ($r) use ($signedIds, $usedIds) {
+        $hidden    = $request->input('view') === 'list' ? ['content', 'header_config', 'footer_config'] : ['content'];
+        $rows->each(function ($r) use ($signedIds, $usedIds, $hidden) {
             $r->setAttribute('is_signed', in_array((int) $r->id, $signedIds, true));
             $r->setAttribute('in_use', in_array((int) $r->id, $usedIds, true));
-            $r->makeHidden('content');
+            $r->makeHidden($hidden);
         });
 
         return response()->json(['status' => true, 'data' => $rows, 'count' => $rows->count()]);

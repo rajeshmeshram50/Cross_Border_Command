@@ -72,11 +72,14 @@ export default function ClmQcPage() {
 
   useEffect(() => { setPage(1); }, [debouncedSearch, rpp]);
 
-  useEffect(() => {
-    api.get<{ status: boolean; data: Authority[] }>('/clm/authorities', { params: { view: 'options' } })
-      .then(({ data }) => setAuths(data.data ?? []))
-      .catch(() => {});
-  }, []);
+  const authsReq = useRef<Promise<Authority[]> | null>(null);
+  const ensureAuths = () => {
+    authsReq.current ??= api.get<{ status: boolean; data: Authority[] }>('/clm/authorities', { params: { view: 'options' } })
+      .then(({ data }) => { const list = data.data ?? []; setAuths(list); return list; })
+      .catch(() => { authsReq.current = null; return [] as Authority[]; });
+    return authsReq.current;
+  };
+  const openModal = (row: typeof editing) => { void ensureAuths().then(() => { setEditing(row); setModalOpen(true); }); };
 
   const start = (page - 1) * rpp;
   /* booted, not !loading: during a search reload the last answer stays on screen (dimmed) instead of the table blanking and jumping. */ const isEmpty = booted && !loading && rows.length === 0;
@@ -116,7 +119,7 @@ export default function ClmQcPage() {
         title="Quality & Compliance Documents"
         sub="Manage QC certificates, testing documents, and compliance verification records."
         addLabel="Add QC Document"
-        onAdd={() => { setEditing(null); setModalOpen(true); }}
+        onAdd={() => openModal(null)}
       />
 
       <ClmBrefBox
@@ -173,7 +176,7 @@ export default function ClmQcPage() {
                       </td>
                       <td style={{ textAlign: 'center' }}>
                         <div className="clm-actions">
-                          <Tooltip label="Edit"><button type="button" aria-label="Edit" className="clm-act clm-act-edit" onClick={() => { setEditing(r); setModalOpen(true); }}><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20h9" /><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z" /></svg></button></Tooltip>
+                          <Tooltip label="Edit"><button type="button" aria-label="Edit" className="clm-act clm-act-edit" onClick={() => openModal(r)}><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20h9" /><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z" /></svg></button></Tooltip>
                           <Tooltip label={r.in_use ? `In use by ${(r.used_in || []).join(', ')} — can't delete` : 'Delete'}><button type="button" aria-label="Delete" className="clm-act clm-act-del" aria-disabled={r.in_use || undefined} onClick={() => { if (r.in_use) return; setPendingDelete(r); }} style={r.in_use ? { opacity: 0.4, cursor: 'not-allowed' } : undefined}><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg></button></Tooltip>
                         </div>
                       </td>
