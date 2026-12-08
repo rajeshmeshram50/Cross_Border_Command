@@ -55,10 +55,30 @@ class ClientController extends Controller
             $query->where('status', $status);
         }
 
-        $clients = $query->orderBy('created_at', 'desc')->paginate($request->query('per_page', 15));
+        $sortExpr = [
+            'org_name'       => 'LOWER(clients.org_name)',
+            'unique_number'  => 'LOWER(clients.unique_number)',
+            'email'          => 'LOWER(clients.email)',
+            'phone'          => 'LOWER(clients.phone)',
+            'org_type'       => 'LOWER(clients.org_type)',
+            'status'         => 'LOWER(clients.status)',
+            'branches_count' => 'branches_count',
+            'plan_name'      => "LOWER(COALESCE((SELECT p.name FROM plans p WHERE p.id = clients.plan_id), 'Free'))",
+            'plan_price'     => 'COALESCE((SELECT p.price FROM plans p WHERE p.id = clients.plan_id), 0)',
+        ][$request->query('sort')] ?? null;
+        if ($sortExpr) {
+            $dir = strtolower((string) $request->query('dir')) === 'desc' ? 'desc' : 'asc';
+            $query->orderByRaw("{$sortExpr} {$dir}");
+        }
+        $query->orderBy('created_at', 'desc');
+        if ($sortExpr) $query->orderBy('clients.id', 'desc');
 
-        if ($request->boolean('include_stats')) {
-            $stats = $this->computeStats();
+        $stats = $request->boolean('include_stats') ? $this->computeStats() : null;
+        $known = ($stats && !$search && !$status) ? $stats['total'] : null;
+
+        $clients = $query->paginate($request->query('per_page', 15), ['*'], 'page', null, $known);
+
+        if ($stats) {
             $payload = $clients->toArray();
             $payload['stats'] = $stats;
             return response()->json($payload);
@@ -69,9 +89,14 @@ class ClientController extends Controller
 
     private function computeStats(): array
     {
-        $total    = Client::count();
-        $active   = Client::where('status', 'active')->count();
-        $inactive = Client::where('status', '!=', 'active')->count();
+        $c = Client::query()->selectRaw(
+            "COUNT(*) AS total,
+             COUNT(*) FILTER (WHERE status = 'active') AS active,
+             COUNT(*) FILTER (WHERE status <> 'active') AS inactive"
+        )->toBase()->first();
+        $total    = (int) $c->total;
+        $active   = (int) $c->active;
+        $inactive = (int) $c->inactive;
 
         $planBreakdown = Client::leftJoin('plans', 'clients.plan_id', '=', 'plans.id')
             ->select(DB::raw("COALESCE(plans.name, 'Free') as plan_name"), DB::raw('count(*) as count'))
@@ -294,12 +319,13 @@ class ClientController extends Controller
             ->where('user_type', 'client_admin')
             ->first();
 
+        $view = request()->query('view');
         $isSuperAdmin = optional(request()->user())->user_type === 'super_admin';
         $adminPayload = null;
         $adminPermissions = [];
         if ($adminUser) {
             $adminPayload = $adminUser->only(['id', 'name', 'email', 'phone', 'designation', 'status']);
-            if ($isSuperAdmin && $adminUser->password_encrypted) {
+            if ($isSuperAdmin && $adminUser->password_encrypted && $view !== 'profile') {
                 try {
                     $adminPayload['password_plain'] = Crypt::decryptString($adminUser->password_encrypted);
                 } catch (\Throwable $e) {
@@ -307,14 +333,16 @@ class ClientController extends Controller
                 }
             }
 
-            $adminPermissions = \App\Models\Permission::where('user_id', $adminUser->id)
-                ->with('module:id,name,slug,icon')
-                ->get();
+            if ($view !== 'profile' && $view !== 'form') {
+                $adminPermissions = \App\Models\Permission::where('user_id', $adminUser->id)
+                    ->with('module:id,name,slug,icon')
+                    ->get();
+            }
         }
 
         $states = [];
         try {
-            if ($client->country) {
+            if ($client->country && $view !== 'profile') {
                 $country = \App\Models\Masters\Countries::query()
                     ->where('name', $client->country)
                     ->first(['id']);

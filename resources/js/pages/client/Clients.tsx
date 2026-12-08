@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { Col, Row, Spinner } from 'reactstrap';
 import { PieChart, Pie, Cell, ResponsiveContainer } from 'recharts';
 import DataTable, { ActionCell } from '../../components/ui/DataTable';
@@ -16,6 +16,77 @@ interface Props {
   onNavigate: (page: string, data?: any) => void;
 }
 
+const PER_PAGE_KEY = 'clients.perPage';
+const CACHE_TTL_MS = 60 * 1000;
+
+type ClientsPage<TRow, TStats> = { rows: TRow[]; total: number; stats: TStats | null; ts: number };
+
+const cachedPages = new Map<string, ClientsPage<unknown, unknown>>();
+const inflightPages = new Map<string, Promise<ClientsPage<unknown, unknown>>>();
+let cacheEpoch = 0;
+
+api.interceptors.response.use(res => {
+  const m = (res.config?.method || 'get').toLowerCase();
+  if (m !== 'get' && m !== 'head' && m !== 'options') {
+    cachedPages.clear();
+    inflightPages.clear();
+    cacheEpoch++;
+  }
+  return res;
+});
+
+function loadClientsPage<TRow, TStats>(key: string, params: Record<string, unknown>): Promise<ClientsPage<TRow, TStats>> {
+  const running = inflightPages.get(key);
+  if (running && !params.include_stats) return running as Promise<ClientsPage<TRow, TStats>>;
+  const epoch = cacheEpoch;
+  const p = api.get<PaginatedResponse<TRow> & { stats?: TStats }>('/clients', { params })
+    .then(res => {
+      const entry: ClientsPage<TRow, TStats> = { rows: res.data.data, total: res.data.total, stats: res.data.stats ?? null, ts: Date.now() };
+      if (epoch === cacheEpoch) cachedPages.set(key, entry as ClientsPage<unknown, unknown>);
+      return entry;
+    })
+    .finally(() => { if (inflightPages.get(key) === p) inflightPages.delete(key); });
+  inflightPages.set(key, p as Promise<ClientsPage<unknown, unknown>>);
+  return p;
+}
+
+function clientsParams(p: { search: string; page: number; perPage: number; sort: { id: string; desc: boolean } | null }, withStats: boolean) {
+  return {
+    search: p.search || undefined,
+    page: p.page + 1,
+    per_page: p.perPage,
+    ...(withStats ? { include_stats: 1 } : {}),
+    ...(p.sort ? { sort: p.sort.id, dir: p.sort.desc ? 'desc' : 'asc' } : {}),
+  };
+}
+
+const sortKey = (s: { id: string; desc: boolean } | null) => (s ? `${s.id}:${s.desc ? 'desc' : 'asc'}` : '');
+
+const authToken = () => { try { return localStorage.getItem('cbc_token') || ''; } catch { return ''; } };
+
+function clientsKey(p: { search: string; page: number; perPage: number; sort: string }): string {
+  return JSON.stringify([authToken(), p.search, p.page, p.perPage, p.sort]);
+}
+
+function readClientsPage<TRow, TStats>(key: string): (ClientsPage<TRow, TStats> & { fresh: boolean }) | null {
+  const e = cachedPages.get(key) as ClientsPage<TRow, TStats> | undefined;
+  return e ? { ...e, fresh: Date.now() - e.ts < CACHE_TTL_MS } : null;
+}
+
+function readClientsStats<TStats>(): TStats | null {
+  let best: ClientsPage<unknown, unknown> | null = null;
+  cachedPages.forEach(e => { if (e.stats && (!best || e.ts > best.ts)) best = e; });
+  const b = best as ClientsPage<unknown, unknown> | null;
+  return b && Date.now() - b.ts < CACHE_TTL_MS ? (b.stats as TStats) : null;
+}
+
+function savedPerPage(): number {
+  try {
+    const saved = Number(localStorage.getItem(PER_PAGE_KEY));
+    return Number.isFinite(saved) && saved > 0 && saved <= 100 ? saved : 10;
+  } catch { return 10; }
+}
+
 interface ClientStats {
   total: number;
   active: number;
@@ -27,18 +98,30 @@ interface ClientStats {
 
 export default function Clients({ onNavigate }: Props) {
   const toast = useToast();
-  const [clients, setClients] = useState<Client[]>([]);
+  const [seed] = useState(() => {
+    const hit = readClientsPage<Client, ClientStats>(clientsKey({ search: '', page: 0, perPage: savedPerPage(), sort: '' }));
+    return hit && hit.stats ? hit : null;
+  });
+  const [clients, setClients] = useState<Client[]>(() => seed?.rows ?? []);
   const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
-  const [loading, setLoading] = useState(true);
-  const [page, setPage] = useState(1);
-  const [, setTotalPages] = useState(1);
-  const [, setTotal] = useState(0);
+  const [loading, setLoading] = useState(() => !seed);
+  const [page, setPage] = useState(0);
+  const [perPage, setPerPageRaw] = useState<number>(savedPerPage);
+  const setPerPage = useCallback((n: number) => {
+    const v = Math.max(1, Math.min(100, Math.floor(n) || 10));
+    setPerPageRaw(v);
+    try { localStorage.setItem(PER_PAGE_KEY, String(v)); } catch { }
+  }, []);
+  const [sort, setSort] = useState<{ id: string; desc: boolean } | null>(null);
+  const [total, setTotal] = useState(() => seed?.total ?? 0);
+  const reqRef = useRef(0);
+  const statsStale = useRef(true);
   const [deleting, setDeleting] = useState<number | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [selectedClient, setSelectedClient] = useState<Client | null>(null);
   const [exporting, setExporting] = useState(false);
-  const [stats, setStats] = useState<ClientStats>({
+  const [stats, setStats] = useState<ClientStats>(() => seed?.stats ?? {
     total: 0, active: 0, inactive: 0, plans_count: 0, plan_breakdown: [],
   });
 
@@ -47,27 +130,44 @@ export default function Clients({ onNavigate }: Props) {
    * fired two separate calls (/clients and /clients/stats) sequentially,
    * doubling the round-trip cost. Now the list page paints in one trip. */
   const fetchClients = useCallback(async () => {
-    setLoading(true);
-    try {
-      // Pull all clients in one request and let TableContainer (react-table)
-      // paginate on the client. Avoids the double-pagination conflict where
-      // server pagination capped the dataset at 10 rows and react-table then
-      // disabled its own next/prev because it only saw one page.
-      const res = await api.get<PaginatedResponse<Client> & { stats?: ClientStats }>('/clients', {
-        params: { search: search || undefined, per_page: 9999, include_stats: 1 },
-      });
-      setClients(res.data.data);
-      setTotalPages(res.data.last_page);
-      setTotal(res.data.total);
-      if (res.data.stats) setStats(res.data.stats);
-    } catch {
-      setClients([]);
-    } finally {
-      setLoading(false);
+    const token = ++reqRef.current;
+    const key = clientsKey({ search, page, perPage, sort: sortKey(sort) });
+    const hit = readClientsPage<Client, ClientStats>(key);
+    const cachedStats = hit?.stats ?? readClientsStats<ClientStats>();
+    if (hit) {
+      setClients(hit.rows);
+      setTotal(hit.total);
+      if (cachedStats) { setStats(cachedStats); statsStale.current = false; }
+      if (hit.fresh && cachedStats) { setLoading(false); return; }
     }
-  }, [search, page]);
+    const wantStats = statsStale.current || !cachedStats;
+    if (!hit) setLoading(true);
+    try {
+      const res = await loadClientsPage<Client, ClientStats>(key, clientsParams({ search, page, perPage, sort }, wantStats));
+      if (token !== reqRef.current) return;
+      setClients(res.rows);
+      setTotal(res.total);
+      if (res.stats) { setStats(res.stats); statsStale.current = false; }
+    } catch {
+      if (token !== reqRef.current) return;
+      if (hit) return;
+      setClients([]);
+      setTotal(0);
+    } finally {
+      if (token === reqRef.current) setLoading(false);
+    }
+  }, [search, page, perPage, sort]);
 
   useEffect(() => { fetchClients(); }, [fetchClients]);
+
+  useEffect(() => {
+    if (loading || (page + 1) * perPage >= total) return;
+    const next = { search, page: page + 1, perPage, sort };
+    const key = clientsKey({ ...next, sort: sortKey(sort) });
+    if (readClientsPage(key)?.fresh || inflightPages.has(key)) return;
+    const handle = window.setTimeout(() => { loadClientsPage(key, clientsParams(next, false)).catch(() => { }); }, 300);
+    return () => window.clearTimeout(handle);
+  }, [loading, page, perPage, total, search, sort]);
 
   /* Warm the ClientForm master bundle in the background.
    *
@@ -98,7 +198,7 @@ export default function Clients({ onNavigate }: Props) {
   }, []);
 
   useEffect(() => {
-    const t = setTimeout(() => { setSearch(searchInput); setPage(1); }, 400);
+    const t = setTimeout(() => { setSearch(searchInput); setPage(0); }, 400);
     return () => clearTimeout(t);
   }, [searchInput]);
 
@@ -136,6 +236,7 @@ export default function Clients({ onNavigate }: Props) {
     try {
       await api.delete(`/clients/${selectedClient.id}`);
       toast.success('Deleted', `${selectedClient.org_name} deleted successfully`);
+      statsStale.current = true;
       fetchClients();
       setDeleteOpen(false);
       setSelectedClient(null);
@@ -773,8 +874,15 @@ export default function Clients({ onNavigate }: Props) {
               subtitle={
                 loading
                   ? 'Loading…'
-                  : `${clients.length} ${clients.length === 1 ? 'organization' : 'organizations'} on the platform`
+                  : `${total} ${total === 1 ? 'organization' : 'organizations'} on the platform`
               }
+              serverPagination={{
+                total,
+                pageIndex: page,
+                onPageChange: setPage,
+                onPageSizeChange: setPerPage,
+                onSortChange: s => { setSort(s[0] ? { id: s[0].id, desc: s[0].desc } : null); setPage(0); },
+              }}
               minWidth={1400}
               /* fillToFooter pins the card to 8px above the footer (no leftover
                  gap below the rows); minAutoRows floors the fit at 10. Same fix

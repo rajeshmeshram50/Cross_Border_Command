@@ -137,6 +137,7 @@ export interface DataTableProps<T> {
     pageIndex: number;
     onPageChange: (pageIndex: number) => void;
     onPageSizeChange?: (pageSize: number) => void;
+    onSortChange?: (sorting: SortingState) => void;
   };
   accent?: DataTableAccent;
   minWidth?: number;
@@ -357,6 +358,15 @@ export default function DataTable<T extends object>({
     onPageSizeChangeRef.current?.(pageSize);
   }, [pageSize, sizeIsDecided]);
 
+  const serverSort = serverMode && !!serverPagination?.onSortChange;
+  const onSortChangeRef = useRef(serverPagination?.onSortChange);
+  onSortChangeRef.current = serverPagination?.onSortChange;
+  const sortMounted = useRef(false);
+  useEffect(() => {
+    if (!sortMounted.current) { sortMounted.current = true; return; }
+    if (serverSort) onSortChangeRef.current?.(sorting);
+  }, [sorting, serverSort]);
+
   const table = useReactTable({
     data,
     columns: allColumns,
@@ -366,6 +376,7 @@ export default function DataTable<T extends object>({
       ...(paginate ? { pagination: { pageIndex, pageSize } } : {}),
     },
     onSortingChange: setSorting,
+    manualSorting: serverSort,
     onGlobalFilterChange: setGlobalFilter,
     onPaginationChange: updater => {
       const next = typeof updater === 'function'

@@ -15,7 +15,7 @@ export default function ClientView({ clientId, onBack, onNavigate }: Props) {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    api.get(`/clients/${clientId}`).then(res => {
+    api.get(`/clients/${clientId}`, { params: { view: 'profile' } }).then(res => {
       setClient(res.data.client);
       setAdminUser(res.data.admin_user);
     }).finally(() => setLoading(false));

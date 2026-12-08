@@ -491,7 +491,7 @@ export default function ClientForm({ onBack, editId }: Props) {
   useEffect(() => {
     if (!editId) return;
     setLoadingData(true);
-    api.get(`/clients/${editId}`).then(res => {
+    api.get(`/clients/${editId}`, { params: { view: 'form' } }).then(res => {
       const c = res.data.client; const admin = res.data.admin_user;
       setLivePlanId(c.plan_id ?? null);
       setForm({
