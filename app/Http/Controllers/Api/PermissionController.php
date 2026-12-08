@@ -138,6 +138,13 @@ class PermissionController extends Controller
             ->with('module:id,name,slug,icon')
             ->get();
 
+        if ($request->query('view') === 'slim') {
+            $keep = array_flip(['module_id', 'can_view', 'can_add', 'can_edit', 'can_delete', 'can_export', 'can_import', 'can_approve', 'is_auto']);
+            $permissions = $permissions->map(fn ($p) => array_intersect_key($p->toArray(), $keep) + [
+                'module' => $p->module ? ['id' => $p->module->id, 'slug' => $p->module->slug] : null,
+            ])->values();
+        }
+
         return response()->json([
             'user' => $targetUser->only(['id', 'name', 'email', 'user_type']),
             'permissions' => $permissions,

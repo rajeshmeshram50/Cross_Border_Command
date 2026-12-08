@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Card, CardBody, CardHeader, Col, Row, Badge, Button, Spinner, Alert } from 'reactstrap';
 import SearchableSelect from '../../components/ui/SearchableSelect';
@@ -92,8 +92,13 @@ export default function Permissions() {
       }
     }).finally(() => setLoading(false));
 
-    if (!isSuperAdmin && authUser) {
-      api.get(`/permissions/user/${authUser.id}`).then(res => {
+  }, []);
+
+  const myPermsReq = useRef<Promise<Record<string, Record<PermKey, boolean>> | null> | null>(null);
+  const ensureMyPerms = () => {
+    if (isSuperAdmin || !authUser) return Promise.resolve(null);
+    if (!myPermsReq.current) {
+      myPermsReq.current = api.get(`/permissions/user/${authUser.id}`, { params: { view: 'slim' } }).then(res => {
         const p: Record<string, Record<PermKey, boolean>> = {};
         res.data.permissions.forEach((perm: any) => {
           if (perm.module) {
@@ -105,19 +110,25 @@ export default function Permissions() {
           }
         });
         setMyPerms(p);
-      });
+        return p;
+      }).catch(err => { myPermsReq.current = null; throw err; });
     }
+    return myPermsReq.current;
+  };
 
-    if (isBranchUser || isClientAdmin) {
-      api.get('/master/departments')
-        .then(r => setDepartments((Array.isArray(r.data) ? r.data : []).map((d: any) => ({ id: d.id, name: d.name }))))
-        .catch(() => setDepartments([]));
-    }
-  }, []);
+  const deptsRequested = useRef(false);
+  useEffect(() => {
+    if (mode !== 'department' || deptsRequested.current || !(isBranchUser || isClientAdmin)) return;
+    deptsRequested.current = true;
+    api.get('/master/departments', { params: { fields: 'id,name' } })
+      .then(r => setDepartments((Array.isArray(r.data) ? r.data : []).map((d: any) => ({ id: d.id, name: d.name }))))
+      .catch(() => { deptsRequested.current = false; setDepartments([]); });
+  }, [mode]);
 
   const loadUserPermissions = (userId: string) => {
     if (!userId || modules.length === 0) { setMatrix({}); setHiddenMatrix({}); return; }
     setLoadingPerms(true);
+    ensureMyPerms().catch(() => { });
     const freshMatrix: Record<number, PermRow> = {};
     modules.forEach(mod => { freshMatrix[mod.id] = emptyPerms(); });
     const freshHidden: Record<number, PermRow> = {};
@@ -144,6 +155,7 @@ export default function Permissions() {
   const loadDepartmentPermissions = (deptId: string) => {
     if (!deptId || modules.length === 0) { setMatrix({}); return; }
     setLoadingPerms(true);
+    ensureMyPerms().catch(() => { });
     const freshMatrix: Record<number, PermRow> = {};
     modules.forEach(mod => { freshMatrix[mod.id] = emptyPerms(); });
 
@@ -189,11 +201,12 @@ export default function Permissions() {
       const saveModules = isDept ? modules : [...modules, ...hiddenModules];
       const raw = extractLeafPermissions(saveModules, isDept ? matrix : { ...hiddenMatrix, ...matrix });
       const moduleSlugById = new Map(saveModules.map(m => [m.id, m.slug]));
-      const permissions = myPerms === null
+      const mine = await ensureMyPerms();
+      const permissions = mine === null
         ? raw
         : raw.map(p => {
             const slug = moduleSlugById.get(p.module_id);
-            const grantable = (slug && myPerms[slug]) || ({} as Record<PermKey, boolean>);
+            const grantable = (slug && mine[slug]) || ({} as Record<PermKey, boolean>);
             return {
               module_id: p.module_id,
               can_view:    p.can_view    && !!grantable.can_view,
@@ -827,7 +840,7 @@ export default function Permissions() {
                   matrix={matrix}
                   onChange={setMatrix}
                   grantableBy={isSuperAdmin ? null : myPerms}
-                  loading={loadingPerms}
+                  loading={loadingPerms || (!isSuperAdmin && !!authUser && myPerms === null)}
                   autoExpandMasterCategories={false}
                 />
 
