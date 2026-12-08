@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useToast } from '../../../contexts/ToastContext';
-import { cvApi, CvApiError, type AuditEvent, type CredentialDetail, type DetailField, type PageMeta } from '../cvApi';
+import { cvApi, CvApiError, rowHints, type AuditEvent, type CredentialDetail, type DetailField, type PageMeta } from '../cvApi';
 import UnlockModal from '../critical/UnlockModal';
 import { bytes, cap, ConfirmModal, copyText, CvPortal, errMsg, fmtDay, fmtTime, IC, Svg, useCvMeta } from '../shared';
 import BinConfirm from './BinConfirm';
@@ -104,6 +104,12 @@ export default function ViewDrawer({ credentialId, onClose, onChanged, onEdit, o
   }, [credentialId, api]);
 
   const load = useCallback(async () => {
+    // The list row already says whether this credential has lock steps. Without any it can never
+    // open locked (the API's `locked` is only ever true for protected ones), so its activity is
+    // read alongside the detail instead of after it. Protected / unknown ones keep the old order.
+    const hint = rowHints.get(credentialId);
+    const early = api === cvApi && !!hint && !hint.protected;
+    if (early) loadActivity(1);
     try {
       const c = await api.show(credentialId);
       loadedAt.current = Date.now();
@@ -111,7 +117,7 @@ export default function ViewDrawer({ credentialId, onClose, onChanged, onEdit, o
       setFailed(null);
       if (!c.locked) {
         if (!viewed.current) { viewed.current = true; api.event(credentialId, 'view').catch(() => {}); }
-        loadActivity(1);
+        if (!early) loadActivity(1);
       }
     } catch (e) {
       setFailed(errMsg(e));
@@ -163,7 +169,7 @@ export default function ViewDrawer({ credentialId, onClose, onChanged, onEdit, o
     );
   }
   if (d.locked) {
-    return <UnlockModal credentialId={credentialId} onClose={onClose} onChanged={onChanged} onFullDetails={() => { setD(null); load(); }} />;
+    return <UnlockModal credentialId={credentialId} initialDetail={d} onClose={onClose} onChanged={onChanged} onFullDetails={() => { setD(null); load(); }} />;
   }
 
   const T = typeOf(d.type);

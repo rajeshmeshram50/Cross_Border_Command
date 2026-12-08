@@ -219,22 +219,24 @@ class CredVaultController extends Controller
         ];
         $tabs = [];
         if ($withCounts) {
-            $tabs = $this->tabCounts($views, $teamSide, $base, $u, $member, $overseen, $sharedIdArr, !empty($f['department_id']));
             $sharedBy = CredentialShare::live()->where('client_id', $u->client_id)
                 ->whereIn('credential_id', Credential::where('client_id', $u->client_id)->where('owner_id', $u->id)->select('id'));
             $this->shareSearch($sharedBy, $u, $f['q'] ?? null);
-            $tabs['sharedby'] = $sharedBy->count();
+            // The Shared By Me badge rides along in the tab-count query (as a sub-select).
+            $tabs = $this->tabCounts($views, $teamSide, $base, $u, $member, $overseen, $sharedIdArr, !empty($f['department_id']), $sharedBy);
         }
 
         $q = $views[$tab]();
 
+        // With the badges loaded, the active tab's badge IS this page's total (same
+        // view query), so the paginator does not count it a second time.
         $page = $q->select(self::LIGHT_COLUMNS)
             ->with(['owner:id,name', 'department:id,name'])
             ->orderByDesc('updated_at')->orderByDesc('id')
-            ->paginate($f['per_page'] ?? self::PAGE_SIZE, ['*'], 'page', $f['page'] ?? 1);
+            ->paginate($f['per_page'] ?? self::PAGE_SIZE, ['*'], 'page', $f['page'] ?? 1, $withCounts ? ($tabs[$tab] ?? null) : null);
 
         $items  = collect($page->items());
-        $access = $this->accessMap($items, $u);
+        $access = $this->accessMap($items, $u, true);
         $reqs   = $this->openRequestsFor($u, $items->filter(fn ($c) => $c->isProtected())->pluck('id')->all());
         $shares = $this->liveShareCounts($items->pluck('id')->all());
         $pol    = Policy::for($u->client_id);
@@ -268,10 +270,12 @@ class CredVaultController extends Controller
      * so inlining them as an integer list is injection-safe and avoids threading
      * sub-query bindings through the FILTER clauses twice.
      */
-    protected function tabCounts(array $views, Builder $teamSide, Builder $base, User $u, ?User $member, array $overseen, array $sharedIds, bool $hasDept): array
+    protected function tabCounts(array $views, Builder $teamSide, Builder $base, User $u, ?User $member, array $overseen, array $sharedIds, bool $hasDept, ?Builder $sharedBy = null): array
     {
         if ($member) {
-            return array_map(fn ($v) => $v()->count(), $views);
+            $out = array_map(fn ($v) => $v()->count(), $views);
+            if ($sharedBy) $out['sharedby'] = $sharedBy->count();
+            return $out;
         }
 
         $uid     = (int) $u->id;
@@ -295,15 +299,20 @@ class CredVaultController extends Controller
             $select[] = "count(*) filter (where owner_id = $uid) as mine_c";
         }
 
-        $row = (clone $teamSide)->selectRaw(implode(', ', $select))->first();
+        $countQ = (clone $teamSide)->selectRaw(implode(', ', $select));
+        if ($sharedBy) $countQ->selectSub((clone $sharedBy)->selectRaw('count(*)'), 'sharedby_c');
+        $row = $countQ->first();
 
-        return [
+        $out = [
             'all'    => (int) ($row->all_c ?? 0),
             'mine'   => $hasDept ? (clone $base)->where('owner_id', $u->id)->count() : (int) ($row->mine_c ?? 0),
             'team'   => (int) ($row->team_c ?? 0),
             'shared' => (int) ($row->shared_c ?? 0),
             'others' => (int) ($row->others_c ?? 0),
         ];
+        if ($sharedBy) $out['sharedby'] = (int) ($row->sharedby_c ?? 0);
+
+        return $out;
     }
 
     protected function memberFilter(User $u, array $f): ?User
@@ -1556,15 +1565,23 @@ class CredVaultController extends Controller
         )->first();
         $top = (clone $ranged)->whereNotNull('user_id')->selectRaw('user_id, count(*) as n')->groupBy('user_id')->orderByDesc('n')->first();
 
+        // The tab badges come from the summary row above instead of four more
+        // count queries over the same range (each a remote-DB round trip):
+        //   all    = every row in range                    = total
+        //   mine   = user_id = me                           = by_me
+        //   team   = user_id is null OR user_id <> me       = total - by_me
+        //   alerts = severity = 'critical'                  = alerts
         $tabs = [
-            'all'    => (clone $ranged)->count(),
-            'mine'   => (clone $ranged)->where('user_id', $u->id)->count(),
-            'team'   => (clone $ranged)->where(fn ($w) => $w->whereNull('user_id')->orWhere('user_id', '!=', $u->id))->count(),
-            'alerts' => (clone $ranged)->where('severity', 'critical')->count(),
+            'all'    => (int) $summary->total,
+            'mine'   => (int) $summary->by_me,
+            'team'   => (int) $summary->total - (int) $summary->by_me,
+            'alerts' => (int) $summary->alerts,
         ];
 
+        // The page query is $ranged plus the tab filter, so its total is that
+        // tab's badge — handed to the paginator rather than counted again.
         $page = $this->auditQuery($u, $f)->with('user:id,name,user_type')->orderByDesc('created_at')->orderByDesc('id')
-            ->paginate($f['per_page'] ?? 15, ['*'], 'page', $f['page'] ?? 1);
+            ->paginate($f['per_page'] ?? 15, ['*'], 'page', $f['page'] ?? 1, $tabs[$f['tab'] ?? 'all']);
         $topName = $top ? User::whereKey($top->user_id)->value('name') : null;
         $rows = $this->eventRows(collect($page->items()), $u, $f['tz']);
 
@@ -2341,14 +2358,38 @@ class CredVaultController extends Controller
         return $this->transferHistory($request, 'export');
     }
 
-    protected function binTabCounts(Builder $q, User $u, array $pol): array
+    /**
+     * Several counts in ONE database round trip.
+     *
+     * Each variant is a complete query (built with the same helpers the old
+     * per-count queries used) and must be a subset of $outer. It is counted as
+     * `count(*) filter (where id in (<variant>))` over the outer rows, which is
+     * exactly (variant)->count() — the variant's own conditions are reused
+     * verbatim, only the number of round trips changes.
+     *
+     * @param  array<string, callable(): Builder>  $variants
+     * @return array<string, int>
+     */
+    protected function countVariants(Builder $outer, array $variants): array
     {
-        return [
-            'all'  => (clone $q)->count(),
-            'mine' => (clone $q)->where('deleted_by', $u->id)->count(),
-            'team' => (clone $q)->where('scope', 'team')->count(),
-            'soon' => $this->wherePastRetention(clone $q, $pol, 7)->count(),
-        ];
+        $key = $outer->getModel()->getQualifiedKeyName();
+        $parts = [];
+        $bindings = [];
+        $aliases = [];
+        $i = 0;
+        foreach ($variants as $name => $build) {
+            $alias = 'c' . $i++;
+            $aliases[$alias] = $name;
+            $sub = $build()->select($key)->toBase();
+            $parts[] = "count(*) filter (where {$key} in ({$sub->toSql()})) as {$alias}";
+            array_push($bindings, ...$sub->getBindings());
+        }
+        $row = (clone $outer)->selectRaw(implode(', ', $parts), $bindings)->toBase()->first();
+
+        $out = [];
+        foreach ($aliases as $alias => $name) $out[$name] = (int) ($row->{$alias} ?? 0);
+
+        return $out;
     }
 
     protected function binSearch(Builder $q, User $u, ?string $term, ?string $tz = null): void
@@ -2379,11 +2420,32 @@ class CredVaultController extends Controller
         $term   = $f['q'] ?? null;
         $tz     = $f['tz'] ?? null;
 
-        $counts = [];
-        foreach (Credential::VAULTS as $v) {
+        // Every badge, every summary number and the page total in ONE query (was
+        // 13 separate counts). Each variant is the same query the old count ran;
+        // all are subsets of binQuery($u) — both vaults, no search.
+        $searched = function (string $v) use ($u, $term, $tz): Builder {
             $q = $this->binQuery($u, $v);
             $this->binSearch($q, $u, $term, $tz);
-            $counts[$v] = $this->binTabCounts($q, $u, $pol);
+            return $q;
+        };
+        $variants = [];
+        foreach (Credential::VAULTS as $v) {
+            $variants["{$v}.all"]  = fn () => $searched($v);
+            $variants["{$v}.mine"] = fn () => $searched($v)->where('deleted_by', $u->id);
+            $variants["{$v}.team"] = fn () => $searched($v)->where('scope', 'team');
+            $variants["{$v}.soon"] = fn () => $this->wherePastRetention($searched($v), $pol, 7);
+        }
+        $variants += [
+            'summary.items'    => fn () => $this->binQuery($u, $vault),
+            'summary.mine'     => fn () => $this->binQuery($u, $vault)->where('deleted_by', $u->id),
+            'summary.soon'     => fn () => $this->wherePastRetention($this->binQuery($u, $vault), $pol, 7),
+            'summary.critical' => fn () => $this->binQuery($u, $vault)->where('risk', 'critical'),
+        ];
+        $n = $this->countVariants($this->binQuery($u), $variants);
+
+        $counts = [];
+        foreach (Credential::VAULTS as $v) {
+            foreach (['all', 'mine', 'team', 'soon'] as $k) $counts[$v][$k] = $n["{$v}.{$k}"];
         }
         $counts['total'] = array_map(fn ($k) => $counts['normal'][$k] + $counts['critical'][$k], ['all' => 'all', 'mine' => 'mine', 'team' => 'team', 'soon' => 'soon']);
 
@@ -2404,10 +2466,10 @@ class CredVaultController extends Controller
             'is_bin_admin'         => $binAdmin,
             'can_empty'            => (bool) $pol['bin_purge'] && $binAdmin && ($vault === 'normal' || $branchAdmin),
             'critical_actions'     => $branchAdmin ? 'branch_admin' : 'none',
-            'items'                => (clone $base)->count(),
-            'deleted_by_me'        => (clone $base)->where('deleted_by', $u->id)->count(),
-            'expiring_soon'        => $this->wherePastRetention(clone $base, $pol, 7)->count(),
-            'critical'             => (clone $base)->where('risk', 'critical')->count(),
+            'items'                => $n['summary.items'],
+            'deleted_by_me'        => $n['summary.mine'],
+            'expiring_soon'        => $n['summary.soon'],
+            'critical'             => $n['summary.critical'],
             'next_deletion'        => $next ? [
                 'name' => $next->name, 'at' => $next->_purge->toIso8601String(),
                 'days' => max(1, (int) ceil(now()->diffInHours($next->_purge, false) / 24)),
@@ -2424,7 +2486,8 @@ class CredVaultController extends Controller
 
         $page = $base->select(array_merge(self::LIGHT_COLUMNS, ['deleted_at', 'deleted_by', 'branch_id']))->selectRaw(self::BIN_BRANCH_SQL . ' as bin_branch')
             ->with(['owner:id,name'])->orderBy('deleted_at')
-            ->paginate($f['per_page'] ?? self::PAGE_SIZE, ['*'], 'page', $f['page'] ?? 1);
+            // Same vault + tab + search as that badge, so its count is the page total.
+            ->paginate($f['per_page'] ?? self::PAGE_SIZE, ['*'], 'page', $f['page'] ?? 1, $counts[$vault][$f['tab'] ?? 'all']);
         $deleters = User::whereIn('id', collect($page->items())->pluck('deleted_by')->filter()->unique()->all())->pluck('name', 'id');
         $from = ($page->currentPage() - 1) * $page->perPage();
 
@@ -3768,9 +3831,15 @@ class CredVaultController extends Controller
 
     protected function fileScope(User $u, string $scope, bool $light = false): Collection
     {
-        $q   = $this->visibleQuery($u)->with(['owner:id,name', 'department:id,name'])->orderBy('code');
-        $all = $light ? $q->get(self::LIGHT_COLUMNS) : $q->get();
-        $acc = $this->accessMap($all, $u);
+        // The rows and their access are the same for every scope — only the filter
+        // below differs — so they are read once per request (Backups asks for the
+        // mine / team / all counts back to back: 3 x 3 queries before).
+        [$all, $acc] = $this->memo("filescope:{$u->id}:" . ($light ? 'light' : 'full'), function () use ($u, $light) {
+            $q   = $this->visibleQuery($u)->with(['owner:id,name', 'department:id,name'])->orderBy('code');
+            $all = $light ? $q->get(self::LIGHT_COLUMNS) : $q->get();
+
+            return [$all, $this->accessMap($all, $u)];
+        });
 
         return $all->filter(function ($c) use ($acc, $scope, $u) {
             $via = $acc[$c->id][1] ?? null;
@@ -4600,7 +4669,7 @@ class CredVaultController extends Controller
         })->select('credential_id');
     }
 
-    protected function accessMap(Collection $creds, User $u): array
+    protected function accessMap(Collection $creds, User $u, bool $primeSharers = false): array
     {
         if ($creds->isEmpty()) return [];
 
@@ -4621,14 +4690,14 @@ class CredVaultController extends Controller
         // one batch (4 queries total) instead of 4 queries per owner.
         if ($owners->isNotEmpty()) $this->userInfo($owners->keys()->map(fn ($i) => (int) $i)->all());
         $shareRank = [];
-        CredentialShare::live()->whereIn('credential_id', $creds->pluck('id')->all())
+        $myShares = CredentialShare::live()->whereIn('credential_id', $creds->pluck('id')->all())
             ->where(function ($w) use ($u, $dept) {
                 $w->where(fn ($x) => $x->where('recipient_type', 'user')->where('recipient_user_id', $u->id));
                 if ($dept) $w->orWhere(fn ($x) => $x->where('recipient_type', 'team')->where('recipient_department_id', $dept));
-            })->get(['credential_id', 'permission'])
-            ->each(function ($s) use (&$shareRank) {
-                $shareRank[$s->credential_id] = max($shareRank[$s->credential_id] ?? -1, CredentialShare::rank($s->permission));
-            });
+            })->get($primeSharers ? ['id', 'client_id', 'credential_id', 'permission', 'shared_by'] : ['credential_id', 'permission']);
+        $myShares->each(function ($s) use (&$shareRank) {
+            $shareRank[$s->credential_id] = max($shareRank[$s->credential_id] ?? -1, CredentialShare::rank($s->permission));
+        });
 
         $out = [];
         foreach ($creds as $c) {
@@ -4651,6 +4720,22 @@ class CredVaultController extends Controller
             }
             if (isset($shareRank[$c->id]) && (!$best || $shareRank[$c->id] > $best[0])) $best = [$shareRank[$c->id], 'share'];
             if ($best) $out[$c->id] = $best;
+        }
+
+        // Fill primeSharedToMeBy()'s memo from the rows just read: it asked the same
+        // question (live shares to me / my team for these ids) with client_id and
+        // shared_by filters, which are applied here in PHP. One query instead of two.
+        if ($primeSharers) {
+            $by = [];
+            foreach (array_keys($out) as $id) {
+                if (!array_key_exists("sharedby:{$u->id}:{$id}", $this->memo)) $by[$id] = [];
+            }
+            $rows = $myShares->filter(fn ($s) => array_key_exists($s->credential_id, $by)
+                && (int) $s->client_id === (int) $u->client_id
+                && $s->shared_by !== null && (int) $s->shared_by !== (int) $u->id)->sortBy('id');
+            if ($rows->isNotEmpty()) $rows->load('sharer:id,name');
+            foreach ($rows as $s) $by[$s->credential_id][(int) $s->shared_by] = $s->sharer?->name ?? 'Someone';
+            foreach ($by as $id => $map) $this->memo["sharedby:{$u->id}:{$id}"] = $map;
         }
 
         return $out;
@@ -5044,8 +5129,11 @@ class CredVaultController extends Controller
 
         $this->memo("module:{$u->id}", function () use ($u) {
             if ($u->isClientAdmin()) return true;
-            $moduleId = Module::idForSlug(self::MODULE_SLUG);
-            $allowed = $moduleId && Permission::where('user_id', $u->id)->where('module_id', $moduleId)->where('can_view', true)->exists();
+            // One round trip: the module id is resolved inside the same query
+            // instead of a separate Module lookup first.
+            $allowed = Permission::where('user_id', $u->id)
+                ->where('module_id', Module::query()->select('id')->where('slug', self::MODULE_SLUG)->limit(1))
+                ->where('can_view', true)->exists();
             if (!$allowed) $this->reject('You do not have access to Credentials Vault. Ask your admin to grant it in Permissions.', null, 403);
             return true;
         });
@@ -5113,15 +5201,21 @@ class CredVaultController extends Controller
         if ($byBranch) {
             $branchId === null ? $q->whereNull('branch_id') : $q->where('branch_id', $branchId);
         }
-        $n = $num($q->orderByDesc('id')->value('code'));
+        $q->orderByDesc('id')->limit(1)->select('code');
 
-        if ($table === 'credvault_credentials') {
-            $aq = AuditLog::where('client_id', $clientId)->where('action', 'purge')->where('credential_code', 'like', "{$prefix}-%");
-            $branchId === null ? $aq->whereNull('branch_id') : $aq->where('branch_id', $branchId);
-            $n = max($n, $num($aq->orderByDesc('credential_code')->value('credential_code')));
+        if ($table !== 'credvault_credentials') {
+            return $num($q->value('code'));
         }
 
-        return $n;
+        // Live codes and purged codes read in ONE round trip (two scalar
+        // sub-selects) instead of two queries — same rows, same ordering.
+        $aq = AuditLog::where('client_id', $clientId)->where('action', 'purge')->where('credential_code', 'like', "{$prefix}-%");
+        $branchId === null ? $aq->whereNull('branch_id') : $aq->where('branch_id', $branchId);
+        $aq->orderByDesc('credential_code')->limit(1)->select('credential_code');
+
+        $row = DB::query()->selectSub($q, 'live_code')->selectSub($aq, 'purged_code')->first();
+
+        return max($num($row?->live_code), $num($row?->purged_code));
     }
 
     protected function host(?string $url): ?string

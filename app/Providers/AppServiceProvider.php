@@ -20,6 +20,8 @@ class AppServiceProvider extends ServiceProvider
     {
         $this->loadMigrationsFrom(database_path('migrations/credvault'));
 
+        \Laravel\Sanctum\Sanctum::usePersonalAccessTokenModel(\App\Models\PersonalAccessToken::class);
+
         $byUser = fn (string $bucket) => fn (\Illuminate\Http\Request $r) => $bucket . ':' . ($r->user()?->id ?: $r->ip());
         \Illuminate\Support\Facades\RateLimiter::for('credvault', fn ($r) => \Illuminate\Cache\RateLimiting\Limit::perMinute(240)->by($byUser('cv')($r)));
         \Illuminate\Support\Facades\RateLimiter::for('credvault-otp', fn ($r) => \Illuminate\Cache\RateLimiting\Limit::perMinute(10)->by($byUser('cv-otp')($r)));
