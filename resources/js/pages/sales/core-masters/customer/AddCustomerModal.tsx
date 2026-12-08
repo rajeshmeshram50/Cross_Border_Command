@@ -1143,15 +1143,19 @@ export default function AddCustomerModal({ open, onClose, customer, onSaved, ini
     return null;
   };
 
-  /* Stage 1 errors: open the tab that holds the first failing field (Country, State, Address and
-     contact fields live on Address & Contact, the rest on Identification), mark the fields red
-     and scroll to the first one, so a warning toast is never left without a highlighted field. */
-  const ADDRESS_TAB_KEYS = new Set(['addrType', 'addr', 'country', 'state', 'city', 'pin', 'cpName', 'cpDesig', 'cpTel', 'cpEmail', 'cpWa']);
+  /* Stage 1 errors: open the tab that holds the failing field, mark the fields red and scroll to
+     the first one, so a warning toast is never left without a highlighted field. The company
+     fields AND the primary address / contact person (incl. a taken cp_email) are edited on
+     Customer Identification; Address & Contact only lists them read-only, so any error there keeps
+     the user on Identification until it is fixed. Only additional-location errors
+     (locations.N.*) belong to the Address & Contact tab. */
   const showStage1Errors = (next: Record<string, string>) => {
     setErrors(next);
     setStage(1);
-    const firstKey = Object.keys(next)[0];
-    setTab(firstKey && ADDRESS_TAB_KEYS.has(firstKey) ? 'address-contact' : 'identification');
+    const keys = Object.keys(next);
+    const identKey = keys.find(k => !k.startsWith('locations.'));
+    const firstKey = identKey ?? keys[0];
+    setTab(identKey || !firstKey ? 'identification' : 'address-contact');
     window.setTimeout(() => {
       document.querySelector<HTMLElement>(`[data-field="${firstKey}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }, 80);
@@ -1394,7 +1398,18 @@ export default function AddCustomerModal({ open, onClose, customer, onSaved, ini
         {stage === 1 && !showShimmer && (
           <div className="acm-tabs">
             <button type="button" className={`acm-tab ${tab === 'identification' ? 'acm-tab-on' : 'acm-tab-off'}`} onClick={() => setTab('identification')}>Customer Identification</button>
-            <button type="button" className={`acm-tab ${tab === 'address-contact' ? 'acm-tab-on' : 'acm-tab-off'}`} onClick={() => { if (tab === 'address-contact' || validateStage1()) setTab('address-contact'); }}>Address &amp; Contact Details</button>
+            <button type="button" className={`acm-tab ${tab === 'address-contact' ? 'acm-tab-on' : 'acm-tab-off'}`} onClick={() => {
+              if (tab === 'address-contact') return;
+              /* A server error still open on Identification (e.g. primary email already taken) must
+                 be fixed first; editing the field clears its error and unlocks the tab. */
+              const openKey = Object.keys(errors).find(k => !k.startsWith('locations.'));
+              if (openKey) {
+                toast.error('Fix this first', errors[openKey]);
+                document.querySelector<HTMLElement>(`[data-field="${openKey}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                return;
+              }
+              if (validateStage1()) setTab('address-contact');
+            }}>Address &amp; Contact Details</button>
           </div>
         )}
 
