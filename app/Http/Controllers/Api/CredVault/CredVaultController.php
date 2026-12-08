@@ -434,7 +434,8 @@ class CredVaultController extends Controller
 
     protected function binCredential(Request $request, int $id, string $vault)
     {
-        $u = $this->tenantUser($request);
+        // The bin's retention policy is read with the permission check (one round trip).
+        $u = $this->tenantUser($request, ['policy']);
         [$c, $acc] = $this->findInVault($u, $id, $vault);
 
         if ($acc[1] === 'share') {
@@ -3471,7 +3472,7 @@ class CredVaultController extends Controller
         return response()->json([
             'status'  => true,
             'message' => $approve ? 'Approved.' : 'Rejected.',
-            'data'    => $this->requestRow($r->fresh(self::REQUEST_RELATIONS), $u),
+            'data'    => $this->requestRow($this->freshRequest($r), $u),
         ], 200);
     }
 
@@ -3543,11 +3544,30 @@ class CredVaultController extends Controller
         }
     }
 
+    /** A request reloaded with REQUEST_RELATIONS, its four people in one read. */
+    protected function freshRequest(AccessRequest $r): ?AccessRequest
+    {
+        $f = $r->fresh($this->requestRelationsWithoutPeople());
+        if ($f) $this->loadRequestPeople([$f]);
+
+        return $f;
+    }
+
+    /** $r->load(REQUEST_RELATIONS), its four people in one read. */
+    protected function loadRequestRelations(AccessRequest $r): AccessRequest
+    {
+        $r->load($this->requestRelationsWithoutPeople());
+        $this->loadRequestPeople([$r]);
+
+        return $r;
+    }
+
     protected function findRequest(User $u, int $id, bool $lock = false): AccessRequest
     {
-        $q = AccessRequest::where('client_id', $u->client_id)->with(self::REQUEST_RELATIONS);
+        $q = AccessRequest::where('client_id', $u->client_id)->with($this->requestRelationsWithoutPeople());
         if ($lock) $q->lockForUpdate();
         $r = $q->find($id) ?? $this->reject('Access request not found.', null, 404);
+        $this->loadRequestPeople([$r]);
 
         $visible = $this->isAdmin($u) || in_array($u->id, [$r->requester_id, $r->admin_user_id, $r->manager_user_id], true)
             || $this->canApproveAdmin($u, $r);
@@ -4220,7 +4240,8 @@ class CredVaultController extends Controller
         if ($steps) {
             $out['unlock_plan'] = $this->unlockPlan($c, $u, $steps);
             $last = AccessRequest::where('credential_id', $c->id)->where('requester_id', $u->id)
-                ->with(self::REQUEST_RELATIONS)->orderByDesc('id')->first();
+                ->with($this->requestRelationsWithoutPeople())->orderByDesc('id')->first();
+            if ($last) $this->loadRequestPeople([$last]);
             $out['last_request'] = $last ? $this->requestRow($last, $u) : null;
         }
 
@@ -4905,6 +4926,8 @@ class CredVaultController extends Controller
         // owned row too. Short-circuit it so opening your OWN credential skips the
         // full access-map build (reporting tree, downline, share lookups): several
         // remote round-trips saved on the common edit/open path.
+        // A non-owner's access depends on the team context: read what is missing in one round trip.
+        if ($c->owner_id !== $u->id) $this->warmContext($u, ['emp', 'tree', 'heads', 'overseen', 'teamdept']);
         $acc = $c->owner_id === $u->id
             ? [self::RANK_FULL, 'owner']
             : ($this->accessMap(collect([$c]), $u)[$c->id] ?? $this->reject('Credential not found.', null, 404));
@@ -5385,6 +5408,17 @@ class CredVaultController extends Controller
         if ($want('policy') && !Policy::loaded($c)) $q['ctx.policy'] = Policy::where('client_id', $c)->select('settings')->limit(1);
 
         return $q;
+    }
+
+    /**
+     * Read the context parts this request still lacks in ONE round trip (for code
+     * paths that learn what they need after tenantUser(), e.g. a non-owner opening
+     * a credential). Parts already read are skipped; nothing is cached.
+     */
+    protected function warmContext(User $u, array $parts): void
+    {
+        $q = $this->contextQueries($u, $parts);
+        if ($q) $this->primeContext($u, $this->fetchTogether($q));
     }
 
     /** Hand each context read to the memo its helper would otherwise fill by querying. */

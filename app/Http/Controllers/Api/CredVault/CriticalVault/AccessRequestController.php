@@ -109,7 +109,8 @@ class AccessRequestController extends CredVaultController
 
     public function requestAccess(Request $request, int $id)
     {
-        $u = $this->tenantUser($request);
+        // The requester's whole vault context with the permission check (one round trip).
+        $u = $this->tenantUser($request, true);
         $d = $request->validate([
             'reason'           => ['nullable', 'string', 'max:300'],
             'duration_minutes' => ['nullable', 'integer', Rule::in(AccessRequest::DURATIONS)],
@@ -167,7 +168,7 @@ class AccessRequestController extends CredVaultController
             return response()->json([
                 'status'  => false,
                 'message' => "You already have an open request ({$open->code}) for this credential.",
-                'data'    => $this->requestRow($open->load(self::REQUEST_RELATIONS), $u),
+                'data'    => $this->requestRow($this->loadRequestRelations($open), $u),
             ], 409);
         }
 
@@ -201,14 +202,14 @@ class AccessRequestController extends CredVaultController
             return $req;
         });
 
-        $req->load(self::REQUEST_RELATIONS);
+        $this->loadRequestRelations($req);
 
         return response()->json(['status' => true, 'message' => "Request {$req->code} raised.", 'data' => $this->requestRow($req, $u)], 201);
     }
 
     public function approveRequest(Request $request, int $id)
     {
-        $u = $this->tenantUser($request);
+        $u = $this->tenantUser($request, ['sweep', 'policy']);
         $d = $request->validate(['note' => ['nullable', 'string', 'max:300']]);
 
         return $this->decide($u, $id, true, $d['note'] ?? null);
@@ -216,7 +217,7 @@ class AccessRequestController extends CredVaultController
 
     public function rejectRequest(Request $request, int $id)
     {
-        $u = $this->tenantUser($request);
+        $u = $this->tenantUser($request, ['sweep', 'policy']);
         $d = $request->validate(['note' => ['nullable', 'string', 'max:300']]);
 
         return $this->decide($u, $id, false, filled($d['note'] ?? null) ? trim($d['note']) : 'Not approved at this time');
@@ -224,7 +225,7 @@ class AccessRequestController extends CredVaultController
 
     public function raiseManager(Request $request, int $id)
     {
-        $u = $this->tenantUser($request);
+        $u = $this->tenantUser($request, ['sweep', 'policy']);
 
         $r = $this->inTransaction('forward to the reporting manager', function () use ($u, $id) {
             $r = $this->findRequest($u, $id, true);
@@ -245,13 +246,13 @@ class AccessRequestController extends CredVaultController
         return response()->json([
             'status'  => true,
             'message' => 'Forwarded to the reporting manager.',
-            'data'    => $this->requestRow($r->fresh(self::REQUEST_RELATIONS), $u),
+            'data'    => $this->requestRow($this->freshRequest($r), $u),
         ], 200);
     }
 
     public function cancelRequest(Request $request, int $id)
     {
-        $u = $this->tenantUser($request);
+        $u = $this->tenantUser($request, ['sweep', 'policy']);
 
         $r = $this->inTransaction('cancel the request', function () use ($u, $id) {
             $r = $this->findRequest($u, $id, true);
@@ -265,12 +266,12 @@ class AccessRequestController extends CredVaultController
             return $r;
         });
 
-        return response()->json(['status' => true, 'message' => 'Request cancelled.', 'data' => $this->requestRow($r->fresh(self::REQUEST_RELATIONS), $u)], 200);
+        return response()->json(['status' => true, 'message' => 'Request cancelled.', 'data' => $this->requestRow($this->freshRequest($r), $u)], 200);
     }
 
     public function sendOtp(Request $request, int $id)
     {
-        $u = $this->tenantUser($request);
+        $u = $this->tenantUser($request, ['sweep', 'policy']);
         $r = $this->findRequest($u, $id);
         if ($r->requester_id !== $u->id) $this->reject('Only the person who raised the request can ask for its code.', null, 403);
         if ($r->status !== 'approved' || $r->currentStage() !== 'otp') $this->reject('This request is not waiting for a 2-step code.', null, 409);
@@ -287,7 +288,7 @@ class AccessRequestController extends CredVaultController
 
     public function verifyOtp(Request $request, int $id)
     {
-        $u = $this->tenantUser($request);
+        $u = $this->tenantUser($request, ['sweep', 'policy']);
         $d = $request->validate(['code' => ['required', 'regex:/^\d{6}$/']], ['code.regex' => 'Enter the 6-digit code.']);
 
         [$r, $ok] = $this->inTransaction('verify the code', function () use ($u, $id, $d) {
@@ -343,13 +344,13 @@ class AccessRequestController extends CredVaultController
         return response()->json([
             'status'  => true,
             'message' => "Unlocked for {$r->duration_minutes} min.",
-            'data'    => $this->requestRow($r->fresh(self::REQUEST_RELATIONS), $u),
+            'data'    => $this->requestRow($this->freshRequest($r), $u),
         ], 200);
     }
 
     public function lockRequest(Request $request, int $id)
     {
-        $u = $this->tenantUser($request);
+        $u = $this->tenantUser($request, ['sweep', 'policy']);
 
         $r = $this->inTransaction('lock the credential', function () use ($u, $id) {
             $r = $this->findRequest($u, $id, true);
@@ -362,6 +363,6 @@ class AccessRequestController extends CredVaultController
             return $r;
         });
 
-        return response()->json(['status' => true, 'message' => 'Locked.', 'data' => $this->requestRow($r->fresh(self::REQUEST_RELATIONS), $u)], 200);
+        return response()->json(['status' => true, 'message' => 'Locked.', 'data' => $this->requestRow($this->freshRequest($r), $u)], 200);
     }
 }
