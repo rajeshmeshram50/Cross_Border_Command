@@ -441,6 +441,29 @@ class MasterController extends Controller
         return $cols;
     }
 
+    private function primeTableColumns(array $tables): void
+    {
+        if (app()->runningInConsole() || DB::connection()->getDriverName() !== 'pgsql') return;
+        $want = [];
+        foreach (array_unique($tables) as $t) {
+            if (request()->attributes->get('master-controller:columns:' . $t) === null) $want[] = $t;
+        }
+        if (count($want) < 2) return;
+        $found = [];
+        $marks = implode(',', array_fill(0, count($want), '?'));
+        foreach (DB::select(
+            'select c.relname as table_name, a.attname as column_name from pg_attribute a'
+            . ' join pg_class c on c.oid = a.attrelid join pg_namespace n on n.oid = c.relnamespace'
+            . ' where n.nspname = current_schema() and c.relname in (' . $marks . ')'
+            . " and c.relkind in ('r', 'p', 'v', 'm', 'f') and a.attnum > 0 and not a.attisdropped"
+            . ' order by c.relname, a.attnum',
+            $want
+        ) as $r) {
+            $found[$r->table_name][] = $r->column_name;
+        }
+        foreach ($found as $t => $cols) request()->attributes->set('master-controller:columns:' . $t, $cols);
+    }
+
     private function tableHasColumn(string $table, string $column): bool
     {
         return in_array(strtolower($column), array_map('strtolower', $this->tableColumns($table)), true);
@@ -501,6 +524,9 @@ class MasterController extends Controller
         if ($search !== '') {
             $schema = self::SCHEMAS[$slug] ?? ['fields' => []];
             $model = new $modelClass;
+            $this->primeTableColumns(array_merge([$model->getTable()], collect($schema['fields'] ?? [])
+                ->filter(fn($f) => !empty($f['ref']) && isset(self::MODELS[$f['ref']]))
+                ->map(fn($f) => (new (self::MODELS[$f['ref']]))->getTable())->values()->all()));
             $columns = $this->tableColumns($model->getTable());
             $textCols = collect($schema['fields'] ?? [])
                 ->filter(fn($f) => in_array($f['t'] ?? '', ['text', 'email', 'textarea', 'select'], true)
@@ -529,6 +555,12 @@ class MasterController extends Controller
                     $w->orWhereRaw('LOWER(' . $expr . ') LIKE ?', [$like]);
                 }
                 foreach ($refCols as $col => [$refModel, $label]) {
+                    if ($pg) {
+                        $w->orWhereIn(DB::raw('CAST(' . $grammar->wrap($col) . ' AS TEXT)'), $refModel::query()
+                            ->select(DB::raw('CAST(' . $grammar->wrap('id') . ' AS TEXT)'))
+                            ->whereRaw('LOWER(' . $grammar->wrap($label) . ') LIKE ?', [$like])->limit(500));
+                        continue;
+                    }
                     $ids = $refModel::query()->whereRaw('LOWER(' . $grammar->wrap($label) . ') LIKE ?', [$like])->limit(500)->pluck('id')->map(fn($id) => (string) $id)->all();
                     if ($ids) $w->orWhereIn($col, $ids);
                 }
@@ -689,6 +721,9 @@ class MasterController extends Controller
         'assets' => [
             ['asset_category', 'asset_type_id', 'asset_categories', 'name'],
             ['vendor', 'vendor_id', 'vendor_directory', 'vendor_company_name'],
+        ],
+        'port_of_discharge' => [
+            ['country', 'country_id', 'countries', 'name'],
         ],
     ];
 

@@ -457,7 +457,7 @@ const C: Record<string, MasterConfig> = {
     fields: [
       { n: 'name', l: 'Port Name', t: 'text', r: true, p: 'e.g. Port Jebel Ali' },
       { n: 'code', l: 'Port Code', t: 'text', r: true, p: 'e.g. AEJEA' },
-      { n: 'country_id', l: 'Country', t: 'select', r: true, ref: 'countries', refL: 'name' },
+      { n: 'country_id', l: 'Country', t: 'select', r: true, ref: 'countries', refL: 'name', refRow: 'country' },
       { n: 'city', l: 'City', t: 'text', p: 'Port city' },
       { n: 'status', l: 'Status', t: 'select', r: true, opts: ['Active', 'Inactive'] },
     ],
