@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect, useRef } from 'react';
 import { Row, Col } from 'reactstrap';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
@@ -210,8 +210,15 @@ export default function MasterDashboard() {
   const [counts, setCounts] = useState<Record<string, CountEntry>>({});
   const [pending, setPending] = useState<Set<string>>(new Set());
 
+  // Re-fetch only when the set of visible cards actually changes. `groups` gets
+  // a new identity whenever the user object refreshes (e.g. /me resolving after
+  // first paint), which used to fire every count request twice.
+  const leafKey = useMemo(() => groups.flatMap(g => g.children.map(c => c.id)).join('|'), [groups]);
+  const groupsRef = useRef(groups);
+  groupsRef.current = groups;
+
   useEffect(() => {
-    const allLeaves = groups.flatMap(g => g.children);
+    const allLeaves = groupsRef.current.flatMap(g => g.children);
     if (allLeaves.length === 0) {
       setCounts({});
       setPending(new Set());
@@ -222,8 +229,10 @@ export default function MasterDashboard() {
     setCounts({});
     setPending(new Set(allLeaves.map(l => l.id)));
 
-    const ownLeaves = allLeaves.filter(l => OWN_LIST_COUNTS[l.id]);
-    const runOwnLists = () => Promise.all(ownLeaves.map(async leaf => {
+    // Fallback only: /master-counts already returns these cards' counts. The
+    // full list endpoints are called just when the batch call fails or
+    // leaves a card out.
+    const runOwnLists = (ownLeaves: typeof allLeaves) => Promise.all(ownLeaves.map(async leaf => {
       const src = OWN_LIST_COUNTS[leaf.id];
       let entry: CountEntry = { active: 0, inactive: 0, total: 0 };
       try {
@@ -243,14 +252,17 @@ export default function MasterDashboard() {
         if (cancelled) return true;
         const map: Record<string, { active: number; inactive: number; total: number }> = res.data || {};
         const next: Record<string, CountEntry> = {};
+        const missingOwn: typeof allLeaves = [];
         for (const leaf of allLeaves) {
-          if (OWN_LIST_COUNTS[leaf.id]) continue;
           const slug = leaf.id.replace('master.', '');
-          const c = map[slug] || { active: 0, inactive: 0, total: 0 };
-          next[leaf.id] = { active: c.active, inactive: c.inactive, total: c.total };
+          const c = map[slug];
+          if (!c && OWN_LIST_COUNTS[leaf.id]) { missingOwn.push(leaf); continue; }
+          const e = c || { active: 0, inactive: 0, total: 0 };
+          next[leaf.id] = { active: e.active, inactive: e.inactive, total: e.total };
         }
         setCounts(prev => ({ ...prev, ...next }));
-        setPending(prev => new Set([...prev].filter(id => OWN_LIST_COUNTS[id])));
+        setPending(prev => new Set([...prev].filter(id => missingOwn.some(l => l.id === id))));
+        if (missingOwn.length > 0) void runOwnLists(missingOwn);
         return true;
       } catch {
         return false;
@@ -299,14 +311,16 @@ export default function MasterDashboard() {
       await Promise.all(workers);
     };
 
-    void runOwnLists();
     (async () => {
       const ok = await runBatch();
-      if (!ok && !cancelled) await runPerCardFallback();
+      if (!ok && !cancelled) {
+        void runOwnLists(allLeaves.filter(l => OWN_LIST_COUNTS[l.id]));
+        await runPerCardFallback();
+      }
     })();
 
     return () => { cancelled = true; };
-  }, [groups]);
+  }, [leafKey]);
 
   const isLoadingCounts = pending.size > 0;
 

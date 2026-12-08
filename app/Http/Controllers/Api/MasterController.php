@@ -35,6 +35,11 @@ class MasterController extends Controller
         'clm.clause_library'   => \App\Models\ClmClauseLibrary::class,
     ];
 
+    /* Cards on the Masters dashboard that are not generic masters. They are
+       counted here too so the screen opens with one count call instead of
+       also listing /holiday-groups and /sales/lead-ack-reasons in full. */
+    private const EXTRA_COUNT_SLUGS = ['hr.holiday', 'sales.lead_ack_master'];
+
     private const INVENTORY_COUNT_PERM_ALIAS = [
         'product_flags' => 'warehouse_master',
     ];
@@ -198,100 +203,160 @@ class MasterController extends Controller
         if (!$user) abort(401);
         $branchFilter = $request->integer('branch_id') ?: null;
 
+        // One permission lookup covers both the master.* and the clm.* cards.
         $allowedSlugs = null;
+        $allowedClm   = null;
         if (!$user->isSuperAdmin()) {
             $rows = \DB::table('permissions')
                 ->join('modules', 'permissions.module_id', '=', 'modules.id')
                 ->where('permissions.user_id', $user->id)
                 ->where('permissions.can_view', true)
-                ->where('modules.slug', 'like', 'master.%')
+                ->where(fn($w) => $w->where('modules.slug', 'like', 'master.%')
+                    ->orWhereIn('modules.slug', array_keys(self::CLM_COUNT_MODELS))
+                    ->orWhereIn('modules.slug', self::EXTRA_COUNT_SLUGS))
                 ->pluck('modules.slug')
                 ->all();
             $allowedSlugs = [];
+            $allowedClm   = [];
             foreach ($rows as $moduleSlug) {
-                $allowedSlugs[substr($moduleSlug, strlen('master.'))] = true;
+                if (str_starts_with($moduleSlug, 'master.')) {
+                    $allowedSlugs[substr($moduleSlug, strlen('master.'))] = true;
+                } else {
+                    $allowedClm[$moduleSlug] = true;
+                }
             }
         }
 
+        $zero = ['active' => 0, 'inactive' => 0, 'total' => 0];
         $out = [];
+        /** @var array<string, \Illuminate\Database\Eloquent\Builder> $builders */
+        $builders = [];
+
         foreach (self::MODELS as $slug => $modelClass) {
             if ($allowedSlugs !== null && !isset($allowedSlugs[$slug])) {
-                $out[$slug] = ['active' => 0, 'inactive' => 0, 'total' => 0];
+                $out[$slug] = $zero;
                 continue;
             }
-            try {
-                $inventoryModel = self::INVENTORY_COUNT_MODELS[$slug] ?? null;
-                $q = ($inventoryModel ?? $modelClass)::query();
-                if ($inventoryModel === null) {
-                    $this->applyScope($q, $user, $branchFilter);
-                } else {
-                    $this->applyInventoryScope($q, $slug, $user, $branchFilter);
-                }
-                $stat = $q->selectRaw(
-                    "COUNT(*) AS total, "
-                    . "SUM(CASE WHEN LOWER(TRIM(CAST(status AS TEXT))) IN ('active','1','true','yes','enabled') THEN 1 ELSE 0 END) AS active"
-                )->first();
-                $total  = (int) ($stat->total ?? 0);
-                $active = (int) ($stat->active ?? 0);
-                $out[$slug] = [
-                    'active'   => $active,
-                    'inactive' => max(0, $total - $active),
-                    'total'    => $total,
-                ];
-            } catch (\Throwable $e) {
-                $out[$slug] = ['active' => 0, 'inactive' => 0, 'total' => 0];
+            $inventoryModel = self::INVENTORY_COUNT_MODELS[$slug] ?? null;
+            $q = ($inventoryModel ?? $modelClass)::query();
+            if ($inventoryModel === null) {
+                $this->applyScope($q, $user, $branchFilter);
+            } else {
+                $this->applyInventoryScope($q, $slug, $user, $branchFilter);
             }
+            $builders[$slug] = $q;
         }
 
         foreach (self::INVENTORY_COUNT_MODELS as $slug => $modelClass) {
-            if (isset($out[$slug])) continue;
+            if (isset($out[$slug]) || isset($builders[$slug])) continue;
             $permSlug = self::INVENTORY_COUNT_PERM_ALIAS[$slug] ?? $slug;
             if ($allowedSlugs !== null && !isset($allowedSlugs[$permSlug])) {
-                $out[$slug] = ['active' => 0, 'inactive' => 0, 'total' => 0];
+                $out[$slug] = $zero;
                 continue;
             }
-            try {
-                $base = $modelClass::query();
-                $this->applyInventoryScope($base, $slug, $user, $branchFilter);
-                $total  = (int) (clone $base)->count();
-                $active = (int) (clone $base)->where('status', 1)->count();
-                $out[$slug] = ['active' => $active, 'inactive' => max(0, $total - $active), 'total' => $total];
-            } catch (\Throwable $e) {
-                $out[$slug] = ['active' => 0, 'inactive' => 0, 'total' => 0];
-            }
+            $q = $modelClass::query();
+            $this->applyInventoryScope($q, $slug, $user, $branchFilter);
+            $builders[$slug] = $q;
         }
 
-        $allowedClm = null;
-        if (!$user->isSuperAdmin()) {
-            $allowedClm = array_flip(\DB::table('permissions')
-                ->join('modules', 'permissions.module_id', '=', 'modules.id')
-                ->where('permissions.user_id', $user->id)
-                ->where('permissions.can_view', true)
-                ->whereIn('modules.slug', array_keys(self::CLM_COUNT_MODELS))
-                ->pluck('modules.slug')
-                ->all());
-        }
         foreach (self::CLM_COUNT_MODELS as $slug => $modelClass) {
             if ($allowedClm !== null && !isset($allowedClm[$slug])) {
-                $out[$slug] = ['active' => 0, 'inactive' => 0, 'total' => 0];
+                $out[$slug] = $zero;
                 continue;
             }
-            try {
-                $q = $modelClass::query();
-                $this->applyScope($q, $user, $branchFilter);
-                $stat = $q->selectRaw(
-                    "COUNT(*) AS total, "
-                        . "SUM(CASE WHEN LOWER(TRIM(CAST(status AS TEXT))) IN ('active','1','true','yes','enabled') THEN 1 ELSE 0 END) AS active"
-                )->first();
-                $total  = (int) ($stat->total ?? 0);
-                $active = (int) ($stat->active ?? 0);
-                $out[$slug] = ['active' => $active, 'inactive' => max(0, $total - $active), 'total' => $total];
-            } catch (\Throwable $e) {
-                $out[$slug] = ['active' => 0, 'inactive' => 0, 'total' => 0];
-            }
+            $q = $modelClass::query();
+            $this->applyScope($q, $user, $branchFilter);
+            $builders[$slug] = $q;
         }
 
-        return response()->json($out);
+        // Holiday Group card — same scope and permission as HolidayGroupController@index.
+        // Only `Active` counts as active, and the card shows no Inactive (bug #112).
+        $activeExpr = [];
+        if ($allowedClm === null || isset($allowedClm['hr.holiday'])) {
+            $q = \App\Models\HolidayGroup::query();
+            (new class { use ScopesHolidayTenant; public function scope($q, $u, $b): void { $this->applyScope($q, $u, $b); } })
+                ->scope($q, $user, $branchFilter);
+            $builders['hr.holiday'] = $q;
+            $activeExpr['hr.holiday'] = "LOWER(TRIM(CAST(status AS TEXT))) = 'active'";
+        } else {
+            $out['hr.holiday'] = $zero;
+        }
+
+        // Lead Ack card — same scope as LeadAckReasonController@index (exact
+        // branch match, or branch-less rows when no branch is in play).
+        if ($user->client_id && ($allowedClm === null || isset($allowedClm['sales.lead_ack_master']))) {
+            $rawBranch = $request->input('branch_id');
+            $ackBranch = ($rawBranch !== null && $rawBranch !== '')
+                ? (int) $rawBranch
+                : ($user->branch_id !== null ? (int) $user->branch_id : null);
+            $builders['sales.lead_ack_master'] = \App\Models\LeadAckReason::query()
+                ->where('client_id', $user->client_id)
+                ->where(fn($w) => $ackBranch === null ? $w->whereNull('branch_id') : $w->where('branch_id', $ackBranch))
+                ->whereIn('opportunity_type', \App\Models\LeadAckReason::TYPES);
+            $activeExpr['sales.lead_ack_master'] = "LOWER(TRIM(CAST(status AS TEXT))) = 'active'";
+        } else {
+            $out['sales.lead_ack_master'] = $zero;
+        }
+
+        $counts = $this->runCountQueries($builders, $activeExpr);
+        if (isset($counts['hr.holiday'])) {
+            $counts['hr.holiday']['inactive'] = 0;
+        }
+
+        return response()->json($out + $counts);
+    }
+
+    /**
+     * Count every scoped builder in ONE round-trip (UNION ALL) instead of one
+     * query per master. If the combined query fails (e.g. one table lacks a
+     * `status` column), fall back to per-master queries so a single bad table
+     * only zeroes its own card, as before.
+     *
+     * @param  array<string, \Illuminate\Database\Eloquent\Builder>  $builders
+     * @return array<string, array{active:int, inactive:int, total:int}>
+     */
+    private function runCountQueries(array $builders, array $activeExpr = []): array
+    {
+        $defaultActive = "LOWER(TRIM(CAST(status AS TEXT))) IN ('active','1','true','yes','enabled')";
+        $statFor = fn(string $slug) => "COUNT(*) AS total, SUM(CASE WHEN "
+            . ($activeExpr[$slug] ?? $defaultActive) . " THEN 1 ELSE 0 END) AS active";
+        $toEntry = function ($stat): array {
+            $total  = (int) ($stat->total ?? 0);
+            $active = (int) ($stat->active ?? 0);
+            return ['active' => $active, 'inactive' => max(0, $total - $active), 'total' => $total];
+        };
+
+        $out = [];
+        if ($builders === []) return $out;
+
+        // Slugs come from the class constants above, never from the request,
+        // so inlining them as literals is safe (and avoids untyped-parameter
+        // inference issues inside a pgsql UNION).
+        $parts = [];
+        foreach ($builders as $slug => $q) {
+            $parts[] = (clone $q)->toBase()->selectRaw("'" . $slug . "' AS slug, " . $statFor($slug));
+        }
+
+        try {
+            $union = array_shift($parts);
+            foreach ($parts as $p) $union->unionAll($p);
+            foreach ($union->get() as $row) {
+                $out[$row->slug] = $toEntry($row);
+            }
+            foreach ($builders as $slug => $_) $out[$slug] ??= $toEntry(null);
+            return $out;
+        } catch (\Throwable $e) {
+            report($e);
+        }
+
+        foreach ($builders as $slug => $q) {
+            try {
+                $out[$slug] = $toEntry((clone $q)->selectRaw($statFor($slug))->toBase()->first());
+            } catch (\Throwable $e) {
+                $out[$slug] = $toEntry(null);
+            }
+        }
+        return $out;
     }
 
     public function bulk(Request $request)
