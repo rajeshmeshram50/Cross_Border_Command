@@ -3,10 +3,14 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\Branch;
+use App\Models\Client;
 use App\Models\Employee;
 use App\Models\HolidayGroup;
 use App\Models\Module;
 use App\Models\Permission;
+use App\Models\User;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -30,7 +34,7 @@ class HolidayGroupController extends Controller
     {
         $this->authorizeAction($request, 'can_view');
 
-        $q = HolidayGroup::query()->withCount(['holidays', 'employees'])->with(self::OWNERSHIP_WITH);
+        $q = HolidayGroup::query()->withCount(['holidays', 'employees']);
         $this->applyScope($q, $request->user(), $request->integer('branch_id') ?: null);
 
         // `search` (HR pages) or `q` (the generic Masters page).
@@ -55,13 +59,60 @@ class HolidayGroupController extends Controller
             $perPage = (int) $request->query('per_page', 10);
             $perPage = ($perPage > 0 && $perPage <= 200) ? $perPage : 10;
             $page = max(1, (int) $request->query('page', 1));
-            return response()->json(
-                $q->paginate($perPage, ['*'], 'page', $page)
-                    ->through(fn ($row) => $this->withOwnership($row))
-            );
+            $paginator = $q->paginate($perPage, ['*'], 'page', $page);
+            $this->loadOwnership($paginator->getCollection());
+            return response()->json($paginator->through(fn ($row) => $this->withOwnership($row)));
         }
 
-        return response()->json($q->get()->map(fn ($row) => $this->withOwnership($row)));
+        $rows = $q->get();
+        $this->loadOwnership($rows);
+        return response()->json($rows->map(fn ($row) => $this->withOwnership($row)));
+    }
+
+    private function loadOwnership(EloquentCollection $rows): void
+    {
+        if ($rows->isEmpty()) return;
+
+        $present = fn ($c) => $c->filter(fn ($id) => $id !== null && $id !== '')->unique()->values();
+        $clientIds  = $present($rows->pluck('client_id'));
+        $branchIds  = $present($rows->pluck('branch_id'));
+        $creatorIds = $present($rows->pluck('created_by'));
+
+        $parts = [];
+        if ($creatorIds->isNotEmpty()) {
+            $parts[] = User::query()->whereIn('id', $creatorIds->all())
+                ->select([DB::raw("'u' as k"), 'id', 'name as label', 'user_type', 'branch_id'])->toBase();
+        }
+        if ($clientIds->isNotEmpty()) {
+            $parts[] = Client::query()->whereIn('id', $clientIds->all())
+                ->select([DB::raw("'c' as k"), 'id', 'org_name as label', DB::raw('NULL as user_type'), DB::raw('NULL as branch_id')])->toBase();
+        }
+        if ($branchIds->isNotEmpty()) {
+            $parts[] = Branch::query()->whereIn('id', $branchIds->all())
+                ->select([DB::raw("'b' as k"), 'id', 'name as label', DB::raw('NULL as user_type'), DB::raw('NULL as branch_id')])->toBase();
+        }
+
+        $users = []; $clients = []; $branches = [];
+        if ($parts) {
+            $union = array_shift($parts);
+            foreach ($parts as $part) $union->unionAll($part);
+            foreach ($union->get() as $r) {
+                if ($r->k === 'u') {
+                    $users[(string) $r->id] = (new User)->newFromBuilder(['id' => $r->id, 'name' => $r->label, 'user_type' => $r->user_type, 'branch_id' => $r->branch_id]);
+                } elseif ($r->k === 'c') {
+                    $clients[(string) $r->id] = (new Client)->newFromBuilder(['id' => $r->id, 'org_name' => $r->label]);
+                } else {
+                    $branches[(string) $r->id] = (new Branch)->newFromBuilder(['id' => $r->id, 'name' => $r->label]);
+                }
+            }
+        }
+
+        $pick = fn (array $map, $id) => ($id === null || $id === '') ? null : ($map[(string) $id] ?? null);
+        foreach ($rows as $row) {
+            $row->setRelation('client', $pick($clients, $row->client_id));
+            $row->setRelation('branch', $pick($branches, $row->branch_id));
+            $row->setRelation('creator', $pick($users, $row->created_by));
+        }
     }
 
     public function show(Request $request, $id)

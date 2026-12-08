@@ -946,9 +946,9 @@ const C: Record<string, MasterConfig> = {
           }, 0);
           return `AST-${String(max + 1).padStart(4, '0')}`;
         } },
-      { n: 'asset_type_id', l: 'Asset Category', t: 'select', r: true, ref: 'asset_categories', refL: 'name', p: '— Select —' },
+      { n: 'asset_type_id', l: 'Asset Category', t: 'select', r: true, ref: 'asset_categories', refL: 'name', refRow: 'asset_category', p: '— Select —' },
       { n: 'description', l: 'Asset Description', t: 'textarea', full: true, p: 'Describe the asset — model, specs, condition…' },
-      { n: 'vendor_id', l: 'Supplier', t: 'select', ref: 'vendor_directory', refL: 'vendor_company_name', p: '— Select —' },
+      { n: 'vendor_id', l: 'Supplier', t: 'select', ref: 'vendor_directory', refL: 'vendor_company_name', refRow: 'vendor', p: '— Select —' },
       { n: 'purchase_date', l: 'Purchase Date', t: 'date' },
       { n: 'warranty_expiry_date', l: 'Warranty Expiry Date', t: 'date', futureOnly: true, afterField: 'purchase_date' },
       { sec: 'Documents & Attachments', n: '', l: '', t: 'text' },

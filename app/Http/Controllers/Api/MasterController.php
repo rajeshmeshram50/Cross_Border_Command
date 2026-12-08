@@ -523,8 +523,10 @@ class MasterController extends Controller
             $like = '%' . addcslashes(mb_strtolower($search), '%_\\') . '%';
             $q->where(function ($w) use ($textCols, $refCols, $like, $date, $columns, $model) {
                 $grammar = $w->getGrammar();
+                $pg = $w->getConnection()->getDriverName() === 'pgsql';
                 foreach ($textCols as $col) {
-                    $w->orWhereRaw('LOWER(' . $grammar->wrap($col) . ') LIKE ?', [$like]);
+                    $expr = $pg ? 'CAST(' . $grammar->wrap($col) . ' AS TEXT)' : $grammar->wrap($col);
+                    $w->orWhereRaw('LOWER(' . $expr . ') LIKE ?', [$like]);
                 }
                 foreach ($refCols as $col => [$refModel, $label]) {
                     $ids = $refModel::query()->whereRaw('LOWER(' . $grammar->wrap($label) . ') LIKE ?', [$like])->limit(500)->pluck('id')->map(fn($id) => (string) $id)->all();
@@ -635,6 +637,7 @@ class MasterController extends Controller
             }
             $page = $this->paginateMaster($q, $request, ['*'], $knownTotal);
             $this->loadOwnership($page->getCollection());
+            $this->loadRowRefs($slug, $page->getCollection(), $request);
             $usage = $this->usageFor($page->getCollection());
             $page->getCollection()->transform(fn($r) => $this->withOwnership($r, $usage));
             if ($slug === 'roles') {
@@ -648,6 +651,7 @@ class MasterController extends Controller
 
         $rows = $q->get();
         $this->loadOwnership($rows);
+        $this->loadRowRefs($slug, $rows, $request);
         $usage = $this->usageFor($rows);
         $rows = $rows->map(fn($r) => $this->withOwnership($r, $usage));
         if ($slug === 'roles') {
@@ -678,6 +682,55 @@ class MasterController extends Controller
                 return null;
             }
             throw $e;
+        }
+    }
+
+    private const ROW_REFS = [
+        'assets' => [
+            ['asset_category', 'asset_type_id', 'asset_categories', 'name'],
+            ['vendor', 'vendor_id', 'vendor_directory', 'vendor_company_name'],
+        ],
+    ];
+
+    private function loadRowRefs(string $slug, \Illuminate\Database\Eloquent\Collection $rows, Request $request): void
+    {
+        $defs = self::ROW_REFS[$slug] ?? null;
+        if (!$defs || $rows->isEmpty()) return;
+
+        $parts = [];
+        foreach ($defs as $i => [$rel, $fk, $refSlug, $label]) {
+            $ids = $rows->pluck($fk)->filter(fn($v) => $v !== null && $v !== '' && ctype_digit((string) $v))->map(fn($v) => (int) $v)->unique()->values()->all();
+            if (!$ids) continue;
+            $refClass = self::MODELS[$refSlug];
+            $rq = $refClass::query();
+            $user = $request->user();
+            if (!$user || !$user->isSuperAdmin()) {
+                $moduleId = $user ? Module::idForSlug("master.{$refSlug}") : null;
+                if (!$moduleId) continue;
+                $rq->whereExists(fn($e) => $e->selectRaw('1')->from('permissions')
+                    ->where('permissions.user_id', $user->id)
+                    ->where('permissions.module_id', $moduleId)
+                    ->where('permissions.can_view', true));
+            }
+            $this->applyScope($rq, $user, $request->integer('branch_id') ?: null);
+            $parts[] = $rq->whereIn((new $refClass)->getQualifiedKeyName(), $ids)
+                ->select([DB::raw((int) $i . ' as k'), 'id', $label . ' as label'])->toBase();
+        }
+        $found = [];
+        if ($parts) {
+            $union = array_shift($parts);
+            foreach ($parts as $part) $union->unionAll($part);
+            foreach ($union->get() as $r) {
+                [, , $refSlug, $label] = $defs[(int) $r->k];
+                $refClass = self::MODELS[$refSlug];
+                $found[(int) $r->k][(string) $r->id] = (new $refClass)->newFromBuilder(['id' => $r->id, $label => $r->label]);
+            }
+        }
+        foreach ($rows as $row) {
+            foreach ($defs as $i => [$rel, $fk]) {
+                $v = $row->getAttribute($fk);
+                $row->setRelation($rel, ($v === null || $v === '') ? null : ($found[$i][(string) $v] ?? null));
+            }
         }
     }
 
