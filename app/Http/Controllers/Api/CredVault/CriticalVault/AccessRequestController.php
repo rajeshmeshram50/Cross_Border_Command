@@ -85,8 +85,9 @@ class AccessRequestController extends CredVaultController
         // Without a search term the page query is that tab's badge query, so its
         // total is already known; with one, the paginator counts as before.
         $knownTotal = ($f['q'] ?? null) ? null : $tabs[$tab];
-        $page = $search->with(self::REQUEST_RELATIONS)->orderByDesc('id')
+        $page = $search->with($this->requestRelationsWithoutPeople())->orderByDesc('id')
             ->paginate($f['per_page'] ?? self::PAGE_SIZE, ['*'], 'page', $f['page'] ?? 1, $knownTotal);
+        $this->loadRequestPeople($page->items());
         $this->userInfo(collect($page->items())->pluck('requester_id')->unique()->all());
 
         return response()->json([

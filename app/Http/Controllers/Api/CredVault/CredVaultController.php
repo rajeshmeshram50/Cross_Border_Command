@@ -3511,6 +3511,35 @@ class CredVaultController extends Controller
             ->where('status', 'unlocked')->where('expires_at', '>', now())->first();
     }
 
+    /** The four approver / decider relations of an access request, by foreign key. */
+    protected const REQUEST_PEOPLE = [
+        'adminUser' => 'admin_user_id', 'managerUser' => 'manager_user_id',
+        'adminDecider' => 'admin_decided_by', 'managerDecider' => 'manager_decided_by',
+    ];
+
+    /** REQUEST_RELATIONS without the four people (loadRequestPeople() fills those). */
+    protected function requestRelationsWithoutPeople(): array
+    {
+        return array_values(array_filter(self::REQUEST_RELATIONS,
+            fn ($r) => !in_array(strstr($r, ':', true) ?: $r, array_keys(self::REQUEST_PEOPLE), true)));
+    }
+
+    /**
+     * The approver and decider of each request in ONE read of users (were four eager
+     * loads of the same columns), set on each request exactly as the eager loads did.
+     */
+    protected function loadRequestPeople(iterable $requests): void
+    {
+        $ids = [];
+        foreach ($requests as $r) {
+            foreach (self::REQUEST_PEOPLE as $fk) if ($r->{$fk}) $ids[(int) $r->{$fk}] = true;
+        }
+        $users = $ids ? User::whereIn('id', array_keys($ids))->get(['id', 'name', 'designation'])->keyBy('id') : collect();
+        foreach ($requests as $r) {
+            foreach (self::REQUEST_PEOPLE as $rel => $fk) $r->setRelation($rel, $r->{$fk} ? $users->get((int) $r->{$fk}) : null);
+        }
+    }
+
     protected function findRequest(User $u, int $id, bool $lock = false): AccessRequest
     {
         $q = AccessRequest::where('client_id', $u->client_id)->with(self::REQUEST_RELATIONS);
@@ -4551,18 +4580,29 @@ class CredVaultController extends Controller
         $this->memo['userInfo'] ??= [];
         $missing = array_values(array_diff(array_filter($ids), array_keys($this->memo['userInfo'])));
         if ($missing) {
-            $users = User::whereIn('id', $missing)->get(['id', 'name', 'designation', 'department_id', 'employee_code', 'client_id', 'user_type']);
-            $emps  = Employee::whereIn('user_id', $missing)->with('designation:id,name')->get(['id', 'user_id', 'department_id', 'designation_id'])->keyBy('user_id');
-            $deps  = Departments::whereIn('id', $users->pluck('department_id')->merge($emps->pluck('department_id'))->filter()->unique()->all())->pluck('name', 'id');
-            foreach ($users as $x) {
-                $e = $emps->get($x->id);
-                $designation = $e?->designation?->name ?: $x->designation;
-                $department  = $deps[$x->department_id ?: $e?->department_id] ?? null;
-                $role = $x->user_type === 'client_admin' ? 'Vault Administrator'
+            // Users, their employee rows (designation name read in the same query) and the
+            // departments of either, in ONE round trip instead of four reads in a row.
+            $r = $this->fetchTogether([
+                'users' => User::whereIn('id', $missing)->select(['id', 'name', 'designation', 'department_id', 'employee_code', 'client_id', 'user_type']),
+                'emps'  => Employee::whereIn('user_id', $missing)->select(['id', 'user_id', 'department_id', 'designation_id'])
+                    ->addSelect(['designation_name' => Designations::select('name')
+                        ->whereColumn('master_designations.id', 'employees.designation_id')->limit(1)]),
+                'deps'  => Departments::where(fn ($w) => $w
+                    ->whereIn('id', User::whereIn('id', $missing)->whereNotNull('department_id')->select('department_id'))
+                    ->orWhereIn('id', Employee::whereIn('user_id', $missing)->whereNotNull('department_id')->select('department_id')))
+                    ->select(['id', 'name']),
+            ]);
+            $emps = collect($r['emps'])->keyBy('user_id');   // a later row for the same user wins, as before
+            $deps = collect($r['deps'])->pluck('name', 'id');
+            foreach ($r['users'] as $x) {
+                $e = $emps->get($x['id']);
+                $designation = ($e['designation_name'] ?? null) ?: $x['designation'];
+                $department  = $deps[$x['department_id'] ?: ($e['department_id'] ?? null)] ?? null;
+                $role = $x['user_type'] === 'client_admin' ? 'Vault Administrator'
                     : (trim(($designation ?: '') . ($department ? ' · ' . $department : ''), ' ·') ?: 'Team member');
-                $this->memo['userInfo'][$x->id] = ['designation' => $designation, 'department' => $department, 'role_line' => $role];
+                $this->memo['userInfo'][$x['id']] = ['designation' => $designation, 'department' => $department, 'role_line' => $role];
             }
-            foreach (array_diff($missing, $users->pluck('id')->all()) as $gone) $this->memo['userInfo'][$gone] = [];
+            foreach (array_diff($missing, array_column($r['users'], 'id')) as $gone) $this->memo['userInfo'][$gone] = [];
         }
 
         return array_intersect_key($this->memo['userInfo'], array_flip($ids));
