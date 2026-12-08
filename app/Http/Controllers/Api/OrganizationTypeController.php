@@ -11,6 +11,10 @@ class OrganizationTypeController extends Controller
 {
     public function index(Request $request)
     {
+        if ($request->has('per_page') || $request->has('page')) {
+            return $this->paginated($request);
+        }
+
         $query = OrganizationType::query()->orderBy('sort_order')->orderBy('name');
 
         if ($request->boolean('active_only')) {
@@ -22,6 +26,53 @@ class OrganizationTypeController extends Controller
         }
 
         return response()->json($query->get());
+    }
+
+    private function paginated(Request $request)
+    {
+        $perPage = (int) $request->query('per_page', 10);
+        $perPage = ($perPage > 0 && $perPage <= 200) ? $perPage : 10;
+        $page    = max(1, (int) $request->query('page', 1));
+
+        $base = OrganizationType::query();
+        if ($request->boolean('active_only')) {
+            $base->where('status', 'active');
+        }
+        $search = trim((string) ($request->query('q') ?? $request->query('search') ?? ''));
+        if ($search !== '') {
+            $like = '%' . addcslashes($search, '%_\\') . '%';
+            $base->where(fn ($w) => $w->where('name', 'ilike', $like)
+                ->orWhere('description', 'ilike', $like)
+                ->orWhere('slug', 'ilike', $like));
+        }
+
+        $byStatus = (clone $base)->toBase()
+            ->selectRaw('LOWER(status) AS s, COUNT(*) AS c')
+            ->groupByRaw('LOWER(status)')
+            ->pluck('c', 's');
+        $all      = (int) $byStatus->sum();
+        $inactive = (int) ($byStatus['inactive'] ?? 0);
+        $counts   = ['all' => $all, 'active' => $all - $inactive, 'inactive' => $inactive];
+
+        $tab = strtolower((string) $request->query('status_tab', ''));
+        if ($tab === 'active') {
+            $base->where(fn ($w) => $w->whereNull('status')->orWhereRaw('LOWER(status) <> ?', ['inactive']));
+        } elseif ($tab === 'inactive') {
+            $base->whereRaw('LOWER(status) = ?', ['inactive']);
+        }
+        $total = $tab === 'active' ? $counts['active'] : ($tab === 'inactive' ? $counts['inactive'] : $all);
+
+        $rows = $total > 0
+            ? (clone $base)->orderBy('sort_order')->orderBy('name')->orderBy('id')
+                ->forPage($page, $perPage)->get()
+            : collect();
+
+        $paginator = new \Illuminate\Pagination\LengthAwarePaginator(
+            $rows, $total, $perPage, $page,
+            ['path' => $request->url(), 'query' => $request->query()]
+        );
+
+        return response()->json($paginator->toArray() + ['status_counts' => $counts]);
     }
 
     public function store(Request $request)

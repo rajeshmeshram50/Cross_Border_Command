@@ -257,19 +257,18 @@ export default function VaultTab() {
       header: 'Type',
       accessorFn: (d: any) => String(d.trigger_keyword || '').toLowerCase(),
       meta: { width: 130 },
+      /* The colours live in EmployeeProfile.css, not inline: a hard-coded
+         pastel cannot answer the dark theme, so Promotion and its siblings
+         kept their light fill on a dark table. (#274) */
       cell: info => {
         const key = String(info.row.original.trigger_keyword || '').toLowerCase();
-        const tone =
-          key === 'exit'      ? { bg: '#dcfce7', fg: '#15803d', label: 'Exit' }
-          : key === 'promotion' ? { bg: '#fef3c7', fg: '#92400e', label: 'Promotion' }
-          : key === 'onboarding' ? { bg: '#ede9fe', fg: '#5b21b6', label: 'Onboarding' }
-          : { bg: 'var(--vz-secondary-bg)', fg: 'var(--vz-secondary-color)', label: key ? key : '—' };
+        const known = ['exit', 'promotion', 'onboarding'].includes(key);
+        const label = known
+          ? key.charAt(0).toUpperCase() + key.slice(1)
+          : (key || '—');
         return (
-          <span
-            className="rec-pill text-capitalize"
-            style={{ background: tone.bg, color: tone.fg, fontSize: 11 }}
-          >
-            {tone.label}
+          <span className={`rec-pill text-capitalize epv-type${known ? ` epv-type--${key}` : ''}`}>
+            {label}
           </span>
         );
       },

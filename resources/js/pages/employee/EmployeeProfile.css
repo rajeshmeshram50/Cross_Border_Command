@@ -4353,3 +4353,22 @@
   padding-bottom: 0;
   border-bottom: 0;
 }
+
+/* Evidence Vault → Type tag (Onboarding / Promotion / Exit). (#274)
+   These were inline pastels, so the dark theme kept the light fill while every
+   neighbouring pill flipped. Same light values, plus a dark answer — both dark
+   selectors, as .rec-pill does in recruitment.css. */
+.epv-type { font-size: 11px; }
+.epv-type--exit        { background: #dcfce7; color: #15803d; }
+.epv-type--promotion   { background: #fef3c7; color: #92400e; }
+.epv-type--onboarding  { background: #ede9fe; color: #5b21b6; }
+/* No class means an unmapped trigger point: the neutral vars already follow
+   the theme, so it is left to them. */
+.epv-type:not([class*="epv-type--"]) {
+  background: var(--vz-secondary-bg);
+  color: var(--vz-secondary-color);
+}
+:is([data-bs-theme="dark"],[data-layout-mode="dark"]) .epv-type--exit       { background: rgba(21,128,61,0.22);  color: #6ee7b7; }
+:is([data-bs-theme="dark"],[data-layout-mode="dark"]) .epv-type--promotion  { background: rgba(146,64,14,0.24);  color: #fcd34d; }
+:is([data-bs-theme="dark"],[data-layout-mode="dark"]) .epv-type--onboarding { background: rgba(91,33,182,0.26);  color: #c4b5fd; }
+:is([data-bs-theme="dark"],[data-layout-mode="dark"]) .epv-type { box-shadow: none; }
