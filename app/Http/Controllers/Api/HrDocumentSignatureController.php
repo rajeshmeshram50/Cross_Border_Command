@@ -196,12 +196,22 @@ class HrDocumentSignatureController extends Controller
 
             $existing = HrDocumentSignature::where('template_id', $tpl->id)
                 ->where('employee_id', $emp->id)
-                ->whereIn('status', ['Pending', 'In Progress'])
+                ->whereIn('status', ['Pending', 'In Progress', 'Rejected'])
                 ->lockForUpdate()
                 ->first();
+
+            /* A round already out for signing is returned untouched. A REJECTED
+               one is reused rather than left behind: sending again used to miss
+               it - only Pending and In Progress were looked for - and create a
+               second record, so the signing tracker showed the same document
+               twice and the first one kept its rejected status for ever. */
+            $resend = null;
             if ($existing) {
-                $existing->load(self::withRelations());
-                return response()->json($this->fillSignerDesignations(collect([$existing]))->first(), 200);
+                if ($existing->status !== 'Rejected') {
+                    $existing->load(self::withRelations());
+                    return response()->json($this->fillSignerDesignations(collect([$existing]))->first(), 200);
+                }
+                $resend = $existing;
             }
 
             $signersTpl = is_array($tpl->signers) ? $tpl->signers : [];
@@ -264,28 +274,43 @@ class HrDocumentSignatureController extends Controller
             ));
             $frozenHtml = $resolve->invoke($hrTplController, (string) $tpl->content_html, $ctx, true, $rawHtmlNames);
 
-            $row = HrDocumentSignature::create([
-                'client_id'      => $emp->client_id,
-                'branch_id'      => $emp->branch_id,
-                'template_id'    => $tpl->id,
+            $attrs = [
+                'client_id'        => $emp->client_id,
+                'branch_id'        => $emp->branch_id,
+                'template_id'      => $tpl->id,
                 'template_version' => $tpl->version,
-                'employee_id'    => $emp->id,
-                'code'           => $tpl->code,
-                'content_html'   => $frozenHtml,
-                'header_config'  => $tpl->header_config,
-                'footer_config'  => $tpl->footer_config,
-                'signers'        => $resolved,
-                'current_index'  => 0,
-                'status'         => 'Pending',
-                'audit_log'      => [$this->event($user, 'sent', "Document {$tpl->code} sent for signing")],
-                'created_by'     => $user?->id,
-            ]);
+                'employee_id'      => $emp->id,
+                'code'             => $tpl->code,
+                'content_html'     => $frozenHtml,
+                'header_config'    => $tpl->header_config,
+                'footer_config'    => $tpl->footer_config,
+                'signers'          => $resolved,
+                'current_index'    => 0,
+                'status'           => 'Pending',
+            ];
+
+            if ($resend) {
+                /* Fresh signers and fresh content, so the round starts clean -
+                   but the audit log is kept and appended to, because the
+                   rejection and its reason are the history the tracker shows. */
+                $resend->fill($attrs);
+                $resend->audit_log = array_merge($resend->audit_log ?? [], [
+                    $this->event($user, 'resent', "Document {$tpl->code} sent again after rejection"),
+                ]);
+                $resend->save();
+                $row = $resend;
+            } else {
+                $row = HrDocumentSignature::create($attrs + [
+                    'audit_log'  => [$this->event($user, 'sent', "Document {$tpl->code} sent for signing")],
+                    'created_by' => $user?->id,
+                ]);
+            }
             $row->load(self::withRelations());
 
             $askNow = $this->isParallel($row) ? $resolved : array_slice($resolved, 0, 1);
             $this->notifySignersOfTurn($row, array_column($askNow, 'user_id'), $user?->name);
 
-            return response()->json($this->fillSignerDesignations(collect([$row]))->first(), 201);
+            return response()->json($this->fillSignerDesignations(collect([$row]))->first(), $resend ? 200 : 201);
         });
     }
 

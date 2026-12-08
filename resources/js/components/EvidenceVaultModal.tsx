@@ -822,12 +822,20 @@ export default function EvidenceVaultModal({ employee, onClose, extraChips = [],
     /* Anything the log holds that the steps above don't already tell — recall,
        cancel, a re-send — so nothing is hidden from the trail. */
     audit.filter(e => !['sent', 'sign', 'signed'].includes(act(e)) && !act(e).includes('remind'))
-      .forEach(e => steps.push({
-        icon: 'ri-information-fill',
-        title: (e.action || 'Event').replace(/^./, c => c.toUpperCase()),
-        desc: `${e.message || ''}${e.actor_name ? ` · ${e.actor_name}` : ''}`.trim() || undefined,
-        at: e.at, state: 'Done',
-      }));
+      .forEach(e => {
+        /* A rejection is not an accomplishment. It used to render with the same
+           green tick as every other log entry, so a rejected-then-resent
+           document read as six happy steps. Recall and cancel are the same kind
+           of event and get the same treatment. */
+        const a = act(e);
+        const bad = a.includes('reject') || a.includes('cancel') || a.includes('recall');
+        steps.push({
+          icon: bad ? 'ri-close-circle-fill' : 'ri-information-fill',
+          title: (e.action || 'Event').replace(/^./, c => c.toUpperCase()),
+          desc: `${e.message || ''}${e.actor_name ? ` · ${e.actor_name}` : ''}`.trim() || undefined,
+          at: e.at, state: bad ? 'Rejected' : 'Done',
+        });
+      });
 
     steps.push({
       icon: 'ri-check-double-fill',
