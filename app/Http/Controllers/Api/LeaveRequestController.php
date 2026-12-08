@@ -1038,6 +1038,22 @@ class LeaveRequestController extends Controller
         return count($chain) + 1;
     }
 
+    /**
+     * The row's employee, taken from the eager load when it is there.
+     *
+     * canActOnLevel() runs once per row of the approvals list and used to call
+     * Employee::find() each time - 18 rows, 18 full employee reads - while the
+     * list query had already loaded the relation. Only reporting_manager_id is
+     * read here, and that column is in the eager-loaded select.
+     */
+    private function rowEmployeeOf(?LeaveRequest $request): ?Employee
+    {
+        if (!$request) return null;
+        if ($request->relationLoaded('employee')) return $request->getRelation('employee');
+
+        return Employee::find($request->employee_id);
+    }
+
     public function canActOnLevel($user, array $chain, int $idx, ?LeaveRequest $request = null): bool
     {
         if (!isset($chain[$idx])) return false;
@@ -1060,7 +1076,7 @@ class LeaveRequestController extends Controller
                 return true;
             }
             if ($role === 'reporting_manager' && $request) {
-                $emp = Employee::find($request->employee_id);
+                $emp = $this->rowEmployeeOf($request);
                 if ($emp && $emp->reporting_manager_id) {
                     $myEmpId = $user->employee_id;
                     if ($myEmpId && (int)$emp->reporting_manager_id === (int)$myEmpId) return true;
@@ -1068,7 +1084,7 @@ class LeaveRequestController extends Controller
             }
         }
         if (($entry['approver_kind'] ?? '') === 'reporting_manager' && $request) {
-            $emp = Employee::find($request->employee_id);
+            $emp = $this->rowEmployeeOf($request);
             if ($emp && $emp->reporting_manager_id) {
                 $myEmpId = $user->employee_id;
                 if ($myEmpId && (int)$emp->reporting_manager_id === (int)$myEmpId) return true;
