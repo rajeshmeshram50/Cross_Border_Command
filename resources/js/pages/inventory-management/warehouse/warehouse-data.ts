@@ -12,7 +12,6 @@ export interface Warehouse {
   cardName?: string;
   cardUrl?: string;
   zones?: number;
-  /** Sq. Ft the zones already claim — the floor an edit may not go below. */
   zonesArea?: number;
   racks?: number;
   id: string;
@@ -53,7 +52,6 @@ export interface WarehousePayload {
   contact_mobile: string;
   contact_email: string;
   card?: File | null;
-  /** Create only: the switcher's branch, which a client admin files the warehouse under. */
   branch_id?: number | null;
 }
 
@@ -167,11 +165,15 @@ export const warehouseApi = {
     call(() => api.get('/inventory/warehouses', {
       params: {
         wh_type: q.tab && q.tab !== 'all' ? q.tab : undefined,
-        q: q.search || undefined, page: q.page, per_page: q.per_page,
+        q: q.search || undefined, page: q.page, per_page: q.per_page, type_counts: 1,
       },
     }), (b) => {
-      const body = b as { data?: WarehouseRow[]; meta?: ServerPageMeta } | null;
-      return { rows: (body?.data ?? []).map(toWarehouse), meta: body?.meta ?? null };
+      const body = b as { data?: WarehouseRow[]; meta?: ServerPageMeta; type_counts?: { own?: number; tpl?: number } } | null;
+      const tc = body?.type_counts;
+      const typeCounts: WarehouseCounts | null = tc
+        ? { all: Number(tc.own ?? 0) + Number(tc.tpl ?? 0), own: Number(tc.own ?? 0), tpl: Number(tc.tpl ?? 0) }
+        : null;
+      return { rows: (body?.data ?? []).map(toWarehouse), meta: body?.meta ?? null, typeCounts };
     }),
 
   counts: async (): Promise<WarehouseCounts> => {
@@ -198,8 +200,6 @@ export const warehouseApi = {
 
   show: (apiId: number) => call(() => api.get(`/inventory/warehouses/${apiId}`), one),
 
-  /* Streamed by the API: the stored card can sit on Azure, where the browser
-     can neither blob-fetch it nor honour <a download>. */
   card: (apiId: number) =>
     call(() => api.get(`/inventory/warehouses/${apiId}/card`, { responseType: 'blob' }), (b) => b as Blob),
 

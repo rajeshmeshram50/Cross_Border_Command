@@ -43,7 +43,6 @@ export interface ZoneWarehouse {
   name: string;
   type: 'own' | 'tpl';
   area: number;
-  /** Sq. ft already claimed by its zones — the form shows area minus this. */
   used: number;
   city: string;
   state: string;
@@ -216,10 +215,14 @@ const listParams = (tab: ZoneTab | undefined) => (tab && tab !== 'all' ? { rack_
 export const zoneApi = {
   list: (q: { tab?: ZoneTab; search?: string; page?: number; per_page?: number }) =>
     call(() => api.get('/inventory/zones', {
-      params: { ...listParams(q.tab), q: q.search || undefined, page: q.page, per_page: q.per_page },
+      params: { ...listParams(q.tab), q: q.search || undefined, page: q.page, per_page: q.per_page, mode_counts: 1 },
     }), (b) => {
-      const body = b as { data?: ZoneRow[]; meta?: ServerPageMeta } | null;
-      return { rows: (body?.data ?? []).map(toZone), meta: body?.meta ?? null };
+      const body = b as { data?: ZoneRow[]; meta?: ServerPageMeta; mode_counts?: { rack?: number; norack?: number } } | null;
+      const mc = body?.mode_counts;
+      const modeCounts: ZoneCounts | null = mc
+        ? { all: Number(mc.rack ?? 0) + Number(mc.norack ?? 0), rack: Number(mc.rack ?? 0), norack: Number(mc.norack ?? 0) }
+        : null;
+      return { rows: (body?.data ?? []).map(toZone), meta: body?.meta ?? null, modeCounts };
     }),
 
   counts: async (): Promise<ZoneCounts> => {

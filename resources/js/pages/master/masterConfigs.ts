@@ -14,6 +14,7 @@ export type FieldDef = {
   refL?: string;
   refLFmt?: string;
   refRow?: string;
+  refIds?: boolean;
   sec?: string;
   auto?: boolean;
   hint?: string;
@@ -1254,7 +1255,7 @@ const C: Record<string, MasterConfig> = {
       { n: 'segment_id', l: 'Segment', t: 'select', r: true, ref: 'segments', refL: 'title' },
       { n: 'address', l: 'Address', t: 'text', r: true, p: 'e.g. 101, Business Park, MG Road' },
       { n: 'country', l: 'Country', t: 'select', r: true, opts: ['India', 'USA', 'UAE', 'UK', 'Germany', 'Australia', 'Singapore', 'Other'] },
-      { n: 'state', l: 'State', t: 'select', r: true, ref: 'states', refL: 'name' },
+      { n: 'state', l: 'State', t: 'select', r: true, ref: 'states', refL: 'name', refIds: true },
       { n: 'city', l: 'City', t: 'text', r: true, p: 'City name' },
       { n: 'mapping_mode', l: 'Mapping Mode', t: 'select', r: true, opts: ['Map from Supplier Master', 'Map New Supplier'] },
       { n: 'status', l: 'Status', t: 'select', r: true, opts: ['Active', 'Inactive'] },

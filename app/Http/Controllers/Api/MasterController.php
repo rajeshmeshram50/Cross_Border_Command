@@ -560,6 +560,14 @@ class MasterController extends Controller
                 $q->where(fn($w) => $w->whereNull('status')
                     ->orWhereRaw('LOWER(TRIM(CAST(status AS CHAR(32)))) <> ?', ['inactive']));
             }
+            if ($request->has('ids')) {
+                $ids = collect(explode(',', (string) $request->query('ids', '')))
+                    ->map(fn($v) => trim($v))
+                    ->filter(fn($v) => ctype_digit($v))
+                    ->map(fn($v) => (int) $v)
+                    ->unique()->take(500)->values()->all();
+                $q->whereIn((new $modelClass)->getQualifiedKeyName(), $ids);
+            }
             $columns = collect($this->tableColumns((new $modelClass)->getTable()));
             $safe = $requestedFields->intersect($columns)->values();
             if (!$safe->contains('id') && $columns->contains('id')) $safe->push('id');
@@ -627,7 +635,8 @@ class MasterController extends Controller
             }
             $page = $this->paginateMaster($q, $request, ['*'], $knownTotal);
             $this->loadOwnership($page->getCollection());
-            $page->getCollection()->transform(fn($r) => $this->withOwnership($r));
+            $usage = $this->usageFor($page->getCollection());
+            $page->getCollection()->transform(fn($r) => $this->withOwnership($r, $usage));
             if ($slug === 'roles') {
                 $page->setCollection($this->attachRoleCodes($page->getCollection()));
             }
@@ -639,7 +648,8 @@ class MasterController extends Controller
 
         $rows = $q->get();
         $this->loadOwnership($rows);
-        $rows = $rows->map(fn($r) => $this->withOwnership($r));
+        $usage = $this->usageFor($rows);
+        $rows = $rows->map(fn($r) => $this->withOwnership($r, $usage));
         if ($slug === 'roles') {
             $rows = $this->attachRoleCodes($rows);
         }
@@ -676,38 +686,79 @@ class MasterController extends Controller
         if ($rows->isEmpty()) return;
         $first = $rows->first();
 
-        $plainBranch = function ($model): bool {
-            if (!method_exists($model, 'branch')) return false;
-            $rel = $model->branch();
-            return $rel instanceof \Illuminate\Database\Eloquent\Relations\BelongsTo
-                && get_class($rel->getRelated()) === \App\Models\Branch::class
-                && $rel->getForeignKeyName() === 'branch_id'
-                && $rel->getOwnerKeyName() === 'id';
+        $plainBelongsTo = function ($model, string $rel, string $class, string $fk): bool {
+            if (!method_exists($model, $rel)) return false;
+            $r = $model->{$rel}();
+            return $r instanceof \Illuminate\Database\Eloquent\Relations\BelongsTo
+                && get_class($r->getRelated()) === $class
+                && $r->getForeignKeyName() === $fk
+                && $r->getOwnerKeyName() === 'id';
         };
         $creatorModel = method_exists($first, 'creator') ? $first->creator()->getRelated() : null;
 
-        if (!$plainBranch($first) || !$creatorModel || !$plainBranch($creatorModel)) {
+        if (!$plainBelongsTo($first, 'branch', \App\Models\Branch::class, 'branch_id')
+            || !$plainBelongsTo($first, 'client', \App\Models\Client::class, 'client_id')
+            || !$creatorModel
+            || !$plainBelongsTo($creatorModel, 'branch', \App\Models\Branch::class, 'branch_id')) {
             $rows->load(self::OWNERSHIP_WITH);
             return;
         }
 
-        $rows->load(['client:id,org_name', 'creator:id,name,user_type,branch_id']);
+        $creatorRel = $first->creator();
+        if (!$creatorRel instanceof \Illuminate\Database\Eloquent\Relations\BelongsTo || $creatorRel->getOwnerKeyName() !== 'id') {
+            $rows->load(self::OWNERSHIP_WITH);
+            return;
+        }
+        $creatorFk = $creatorRel->getForeignKeyName();
 
-        $ids = $rows->pluck('branch_id')
-            ->merge($rows->pluck('creator')->filter()->pluck('branch_id'))
-            ->filter(fn($id) => $id !== null && $id !== '')
-            ->unique()->values();
-        $branches = $ids->isEmpty()
-            ? collect()
-            : \App\Models\Branch::query()->whereIn('id', $ids->all())->get(['id', 'name'])->keyBy('id');
+        $present = fn($c) => $c->filter(fn($id) => $id !== null && $id !== '')->unique()->values();
+        $creatorIds = $present($rows->pluck($creatorFk));
+        $clientIds = $present($rows->pluck('client_id'));
+        $rowBranchIds = $present($rows->pluck('branch_id'));
 
-        foreach ($rows->pluck('creator')->filter()->unique(fn($c) => spl_object_id($c)) as $creator) {
+        $null = \Illuminate\Support\Facades\DB::raw('NULL');
+        $parts = [];
+        if ($creatorIds->isNotEmpty()) {
+            $parts[] = $creatorModel->newQuery()->whereIn('id', $creatorIds->all())
+                ->select([\Illuminate\Support\Facades\DB::raw("'u' as k"), 'id', 'name as label', 'user_type', 'branch_id'])->toBase();
+        }
+        if ($clientIds->isNotEmpty()) {
+            $parts[] = \App\Models\Client::query()->whereIn('id', $clientIds->all())
+                ->select([\Illuminate\Support\Facades\DB::raw("'c' as k"), 'id', 'org_name as label', \Illuminate\Support\Facades\DB::raw('NULL as user_type'), \Illuminate\Support\Facades\DB::raw('NULL as branch_id')])->toBase();
+        }
+        if ($rowBranchIds->isNotEmpty() || $creatorIds->isNotEmpty()) {
+            $bq = \App\Models\Branch::query()->where(function ($w) use ($rowBranchIds, $creatorIds, $creatorModel) {
+                if ($rowBranchIds->isNotEmpty()) $w->orWhereIn('id', $rowBranchIds->all());
+                if ($creatorIds->isNotEmpty()) $w->orWhereIn('id', $creatorModel->newQuery()->whereIn('id', $creatorIds->all())->select('branch_id'));
+            });
+            $parts[] = $bq->select([\Illuminate\Support\Facades\DB::raw("'b' as k"), 'id', 'name as label', \Illuminate\Support\Facades\DB::raw('NULL as user_type'), \Illuminate\Support\Facades\DB::raw('NULL as branch_id')])->toBase();
+        }
+        $users = []; $clients = []; $branches = [];
+        if ($parts) {
+            $union = array_shift($parts);
+            foreach ($parts as $part) $union->unionAll($part);
+            foreach ($union->get() as $r) {
+                if ($r->k === 'u') {
+                    $users[(string) $r->id] = $creatorModel->newFromBuilder(['id' => $r->id, 'name' => $r->label, 'user_type' => $r->user_type, 'branch_id' => $r->branch_id]);
+                } elseif ($r->k === 'c') {
+                    $clients[$r->id] = (new \App\Models\Client)->newFromBuilder(['id' => $r->id, 'org_name' => $r->label]);
+                } else {
+                    $branches[$r->id] = (new \App\Models\Branch)->newFromBuilder(['id' => $r->id, 'name' => $r->label]);
+                }
+            }
+        }
+
+        foreach ($users as $creator) {
             $creator->setRelation('branch', $creator->branch_id !== null ? ($branches[$creator->branch_id] ?? null) : null);
+        }
+        foreach ($rows as $row) {
+            $fk = $row->getAttribute($creatorFk);
+            $row->setRelation('creator', ($fk !== null && $fk !== '') ? ($users[(string) $fk] ?? null) : null);
         }
         foreach ($rows as $row) {
             $rels = $row->getRelations();
             $ordered = [
-                'client'  => $rels['client'] ?? null,
+                'client'  => $row->client_id !== null ? ($clients[$row->client_id] ?? null) : null,
                 'branch'  => $row->branch_id !== null ? ($branches[$row->branch_id] ?? null) : null,
                 'creator' => $rels['creator'] ?? null,
             ];
@@ -1245,7 +1296,24 @@ class MasterController extends Controller
         });
     }
 
-    private function withOwnership($row): array
+    private function usageFor(\Illuminate\Support\Collection $rows): array
+    {
+        $first = $rows->first();
+        $ids = $rows->pluck('id')->filter()->unique()->values()->all();
+        if (!$ids) return [];
+        if ($first instanceof \App\Models\Masters\GstPercentage) {
+            return ['gst' => array_fill_keys(
+                \App\Models\Product::query()->whereIn('gst_id', $ids)->distinct()->pluck('gst_id')->all(), true)];
+        }
+        if ($first instanceof \App\Models\Masters\ServiceCategory) {
+            return ['svc' => \App\Models\P2p\Service::withTrashed()->whereIn('category_id', $ids)
+                ->groupBy('category_id')->selectRaw('category_id, COUNT(*) AS c')
+                ->pluck('c', 'category_id')->all()];
+        }
+        return [];
+    }
+
+    private function withOwnership($row, ?array $usage = null): array
     {
         $arr = $row->toArray();
         $arr['client_name']       = $row->client?->org_name;
@@ -1261,11 +1329,15 @@ class MasterController extends Controller
         }
 
         if ($row instanceof \App\Models\Masters\GstPercentage) {
-            $arr['in_use'] = \App\Models\Product::where('gst_id', $row->id)->exists();
+            $arr['in_use'] = isset($usage['gst'])
+                ? isset($usage['gst'][$row->id])
+                : \App\Models\Product::where('gst_id', $row->id)->exists();
         }
 
         if ($row instanceof \App\Models\Masters\ServiceCategory) {
-            $arr['used_count'] = $row->usageCount();
+            $arr['used_count'] = isset($usage['svc'])
+                ? (int) ($usage['svc'][$row->id] ?? 0)
+                : $row->usageCount();
             $arr['in_use']     = $arr['used_count'] > 0;
         }
 
@@ -1521,7 +1593,7 @@ class MasterController extends Controller
             if ($value === null || $value === '') continue;
 
             $query = $modelClass::query()
-                ->whereRaw('LOWER(' . $colName . ') = LOWER(?)', [(string) $value]);
+                ->whereRaw('LOWER(' . DB::getQueryGrammar()->wrap($colName) . ') = LOWER(?)', [(string) $value]);
 
             if ($id) $query->where('id', '!=', $id);
 
@@ -1569,7 +1641,7 @@ class MasterController extends Controller
                     ->whereNull('client_id')
                     ->whereNull('branch_id')
                     ->where('is_system', true)
-                    ->whereRaw('LOWER(' . $colName . ') = LOWER(?)', [(string) $value]);
+                    ->whereRaw('LOWER(' . DB::getQueryGrammar()->wrap($colName) . ') = LOWER(?)', [(string) $value]);
                 if ($id) $sysQuery->where('id', '!=', $id);
                 if ($sysQuery->exists()) {
                     $label = $labels[$colName] ?? ucfirst(str_replace('_', ' ', $colName));
@@ -1588,7 +1660,7 @@ class MasterController extends Controller
                 if ($val === null) {
                     $query->whereNull($col);
                 } elseif ($isTextField($col)) {
-                    $query->whereRaw('LOWER(' . $col . ') = LOWER(?)', [(string) $val]);
+                    $query->whereRaw('LOWER(' . DB::getQueryGrammar()->wrap($col) . ') = LOWER(?)', [(string) $val]);
                 } else {
                     $query->where($col, $val);
                 }

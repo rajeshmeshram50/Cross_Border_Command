@@ -130,7 +130,6 @@ export default function ZoneMaster() {
   const [query, setQuery] = useState('');
   const [searchArmed, setSearchArmed] = useState(false);
   const [briefOpen, setBriefOpen] = useState(false);
-  // CS-939 #17: the card reaches the bottom of the window even with no rows
   const cardRef = useRef<HTMLDivElement>(null);
   useCardFloor(cardRef, [briefOpen]);
 
@@ -147,31 +146,25 @@ export default function ZoneMaster() {
   const warehouseById = useMemo(() => new Map(warehouses.map(w => [w.apiId, w])), [warehouses]);
 
   const [counts, setCounts] = useState<ZoneCounts>({ all: 0, rack: 0, norack: 0 });
-  /* The counts open at zeros and are replaced when the request lands, so
-     entering the module showed real-looking zeros and then the truth. Zero is
-     a legitimate count, so nothing told a loading rail from an empty one. */
   const [countsReady, setCountsReady] = useState(false);
-  const loadCounts = useCallback(() => {
-    zoneApi.counts().then(setCounts).catch(() => {}).finally(() => setCountsReady(true));
-  }, []);
-  useEffect(() => { loadCounts(); }, [loadCounts]);
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const [pageSize, choosePageSize, refitPageSize] = useFitPageSize(scrollRef);
 
   const list = useServerList(
-    (q) => zoneApi.list({ tab: (q.tab as Tab) ?? 'all', search: q.search, page: q.page, per_page: q.per_page }),
+    async (q) => {
+      const res = await zoneApi.list({ tab: (q.tab as Tab) ?? 'all', search: q.search, page: q.page, per_page: q.per_page });
+      if (res.modeCounts) { setCounts(res.modeCounts); setCountsReady(true); }
+      return res;
+    },
     { perPage: pageSize, search: debouncedQuery, tab },
-    (e) => toast.error('Could not load zones', e instanceof ZoneApiError ? e.message : 'Please refresh the page.'),
+    (e) => { setCountsReady(true); toast.error('Could not load zones', e instanceof ZoneApiError ? e.message : 'Please refresh the page.'); },
   );
   const reload = list.reload;
 
   const rowCount = list.rows.length;
   useEffect(() => { if (rowCount) refitPageSize(); }, [rowCount, refitPageSize]);
 
-  /* Optimistic, like the warehouse switch (CS-940 #12): flip now, save
-     behind it, take the server's row when it lands, flip back if refused —
-     no full reload through the skeleton. Busy is per row. */
   const patchRows = list.patch;
   const [busyIds, setBusyIds] = useState<ReadonlySet<number>>(new Set());
   const busyRef = useRef(busyIds);
@@ -183,8 +176,6 @@ export default function ZoneMaster() {
     const put = (row: Zone) => patchRows(rs => rs.map(r => (r.apiId === apiId ? row : r)));
     setBusyIds(s => new Set(s).add(apiId));
     put({ ...z, status: activate ? 'active' : 'inactive' });
-    /* Toast with the switch, not after the PUT (2–3 s on live). A refused
-       save flips it back and the error toast follows. */
     if (activate) toast.success(`${z.id} marked Active`);
     else toast.warning(`${z.id} marked Inactive`, 'It stays in the list, dimmed.');
     try {
@@ -213,15 +204,10 @@ export default function ZoneMaster() {
     }
   }, [openingId, toast]);
 
-  /* The warehouses carry the area their zones already use, which the form's
-     "still free" hint reads. Loaded once, it stayed at the first figure no
-     matter how many zones were added (CS-940 #11) — so refresh on every save
-     and every time the form opens (another user may have added a zone). */
   const onSaved = useCallback(() => {
     reload();
-    loadCounts();
     loadWarehouses();
-  }, [reload, loadCounts, loadWarehouses]);
+  }, [reload, loadWarehouses]);
   const formOpen = formFor !== null;
   useEffect(() => { if (formOpen) loadWarehouses(); }, [formOpen, loadWarehouses]);
 
@@ -320,13 +306,6 @@ export default function ZoneMaster() {
           </div>
         </div>
 
-        {/* The shimmer goes INSIDE the real table: the same <thead> stays
-            on screen and only the rows are stand-ins, so nothing moves
-            between loading and result. Shown for any REPLACING load -
-            first paint, search, tab switch, page change - not only when
-            the rows happen to be empty: a tab switch keeps the previous
-            rows until the response lands, so `rows.length === 0` was false
-            and the table sat holding the old tab's rows (CS-939 #7/#8). */}
         {loading ? (
           <div className="ord-table-scroll">
             <table className="ord-table">

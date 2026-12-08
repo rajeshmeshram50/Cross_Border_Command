@@ -66,6 +66,13 @@ class WarehouseController extends BaseInventoryController
             ]);
 
             $body = $this->listBody($q, $request, $tabs, fn (Warehouse $w) => $this->row($w));
+            if ($request->boolean('type_counts')) {
+                $types = $this->scopeTenant(Warehouse::query(), $user, $branch)->toBase()
+                    ->selectRaw('COUNT(*) FILTER (WHERE wh_type = ?) AS own_count', [Warehouse::TYPE_OWN])
+                    ->selectRaw('COUNT(*) FILTER (WHERE wh_type = ?) AS tpl_count', [Warehouse::TYPE_TPL])
+                    ->first();
+                $body['type_counts'] = ['own' => (int) ($types->own_count ?? 0), 'tpl' => (int) ($types->tpl_count ?? 0)];
+            }
 
             DB::commit();
 
@@ -452,8 +459,6 @@ class WarehouseController extends BaseInventoryController
             [$kind, $table, $cols, $name] = $src;
             $parent = $src[4] ?? null;
 
-            // Emails are unique per branch (App\Support\EmailGuard): compare only with
-            // records of the warehouse's branch and the organisation-level ones.
             $q = DB::table($table);
             $owner = $table;
             if ($parent) {

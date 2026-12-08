@@ -60,6 +60,13 @@ class ZoneController extends BaseInventoryController
             });
 
             $body = $this->listBody($q, $request, $tabs, fn (Zone $z) => $this->row($z));
+            if ($request->boolean('mode_counts')) {
+                $modes = $this->scopeTenant(Zone::query(), $user, $branch)->toBase()
+                    ->selectRaw('COUNT(*) FILTER (WHERE rack_mode = ?) AS rack_count', [Zone::MODE_RACK])
+                    ->selectRaw('COUNT(*) FILTER (WHERE rack_mode = ?) AS norack_count', [Zone::MODE_NORACK])
+                    ->first();
+                $body['mode_counts'] = ['rack' => (int) ($modes->rack_count ?? 0), 'norack' => (int) ($modes->norack_count ?? 0)];
+            }
 
             DB::commit();
 

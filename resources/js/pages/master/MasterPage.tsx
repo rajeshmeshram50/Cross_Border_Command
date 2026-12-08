@@ -94,7 +94,7 @@ function MasterPageInner({
   const backTo    = cfg.parent?.path ?? '/master';
   const backLabel = cfg.parent ? 'Back' : 'Back to Master list';
   useEffect(() => {
-    refresh();
+    refresh({ maxAgeMs: 10000 });
   }, [cfg.slug]);
   const toast = useToast();
   const [records, setRecords] = useState<any[]>([]);
@@ -275,11 +275,16 @@ function MasterPageInner({
   }, [records, cfg]);
 
   const deferredRefSlugs = useMemo(() => refSlugs.filter(s =>
-    cfg.fields.filter(f => f.ref === s).every(f => !!f.refRow)), [refSlugs.join('|'), cfg]);
+    cfg.fields.filter(f => f.ref === s).every(f => !!f.refRow || !!f.refIds || !cfg.cols.includes(f.n))), [refSlugs.join('|'), cfg]);
+  const idsRefFields = useMemo(() => cfg.fields.filter(f =>
+    f.ref && f.refIds && cfg.cols.includes(f.n) && deferredRefSlugs.includes(f.ref)), [cfg, deferredRefSlugs]);
+  const fullRefs = useRef<Set<string>>(new Set());
+  const idsLoaded = useRef<Record<string, Set<string>>>({});
 
   const fetchRefs = useCallback(async (eagerOnly = false) => {
     const slugs = eagerOnly ? refSlugs.filter(s => !deferredRefSlugs.includes(s)) : refSlugs;
     if (slugs.length === 0) return;
+    if (!eagerOnly) for (const s of slugs) fullRefs.current.add(s);
     const pairs = await Promise.all(slugs.map(s => {
       const refCfg = getMasterConfig(s);
       const url = refCfg ? masterEndpoint(refCfg) : `/master/${s}`;
@@ -292,6 +297,39 @@ function MasterPageInner({
     for (const [k, v] of pairs) next[k] = v;
     setRefData(prev => ({ ...prev, ...next }));
   }, [refSlugs.join('|'), refFieldsFor, deferredRefSlugs]);
+
+  const fetchRefIds = useCallback(async (rows: any[]) => {
+    const want: Record<string, string[]> = {};
+    for (const f of idsRefFields) {
+      const s = f.ref!;
+      if (fullRefs.current.has(s)) continue;
+      const have = idsLoaded.current[s] ?? (idsLoaded.current[s] = new Set());
+      for (const r of rows) {
+        const v = r?.[f.n];
+        if (v == null || v === '' || !/^\d+$/.test(String(v)) || have.has(String(v))) continue;
+        (want[s] ??= []).includes(String(v)) || want[s].push(String(v));
+      }
+    }
+    const slugs = Object.keys(want);
+    if (slugs.length === 0) return;
+    const pairs = await Promise.all(slugs.map(s => {
+      const refCfg = getMasterConfig(s);
+      const url = refCfg ? masterEndpoint(refCfg) : `/master/${s}`;
+      return api.get(url, { params: { fields: refFieldsFor(s), status_tab: 'inactive', ids: want[s].join(',') } })
+        .then(r => { for (const id of want[s]) idsLoaded.current[s].add(id); return [s, Array.isArray(r.data) ? r.data : []] as const; })
+        .catch(() => [s, [] as any[]] as const);
+    }));
+    setRefData(prev => {
+      const out = { ...prev };
+      for (const [s, rows2] of pairs) {
+        if (fullRefs.current.has(s)) continue;
+        const byId = new Map<string, any>((prev[s] ?? []).map(r => [String(r.id), r]));
+        for (const r of rows2) if (!byId.has(String(r.id))) byId.set(String(r.id), r);
+        out[s] = [...byId.values()];
+      }
+      return out;
+    });
+  }, [idsRefFields, refFieldsFor]);
   const refsLoadedFor = useRef<string | null>(null);
 
   const optsApiFields = useMemo(() => cfg.fields.filter(f => f.optsApi), [cfg]);
@@ -326,15 +364,21 @@ function MasterPageInner({
         }).then(r => {
           if (aborted) return;
           const body: any = r.data ?? {};
-          setRecords(Array.isArray(body) ? body : (Array.isArray(body.data) ? body.data : []));
+          const rows = Array.isArray(body) ? body : (Array.isArray(body.data) ? body.data : []);
+          setRecords(rows);
           setTotalRows(Number(body.total ?? (Array.isArray(body) ? body.length : 0)) || 0);
           setServerCounts(body.status_counts ?? null);
+          return fetchRefIds(rows);
         }).catch(() => { if (!aborted) { setRecords([]); setTotalRows(0); } })
       : api.get(masterEndpoint(cfg)).then(r => {
-          if (!aborted) setRecords(Array.isArray(r.data) ? r.data : []);
+          if (aborted) return;
+          const rows = Array.isArray(r.data) ? r.data : [];
+          setRecords(rows);
+          return fetchRefIds(rows);
         }).catch(() => { if (!aborted) setRecords([]); });
 
     const refsKey = `${cfg.slug}|${refSlugs.join('|')}`;
+    if (refsLoadedFor.current !== refsKey) { fullRefs.current = new Set(); idsLoaded.current = {}; }
     const loadRefs = refsLoadedFor.current === refsKey
       ? Promise.resolve()
       : fetchRefs(true).then(() => { refsLoadedFor.current = refsKey; });
@@ -351,7 +395,7 @@ function MasterPageInner({
     let aborted = false;
     api.get(masterEndpoint(cfg))
       .then(r => { if (!aborted) setKpiRows(Array.isArray(r.data) ? r.data : []); })
-      .catch(() => { /* fall back to the page's rows */ });
+      .catch(() => {});
     return () => { aborted = true; };
   }, [cfg.slug, serverPaged, kpiTick]);
 
