@@ -19,13 +19,7 @@ class CriticalVaultController extends CredVaultController
 
     public function nextCredentialCode(Request $request)
     {
-        $u = $this->tenantUser($request);
-
-        return response()->json(['status' => true, 'data' => [
-            'vault'     => self::VAULT,
-            'next_code' => $this->peekCode('credvault_credentials', Credential::VAULT_PREFIX[self::VAULT], $u->client_id, $u->branch_id),
-            'preview'   => true,
-        ]], 200);
+        return $this->nextCodeResponse($request, self::VAULT);
     }
 
     public function store(Request $request)

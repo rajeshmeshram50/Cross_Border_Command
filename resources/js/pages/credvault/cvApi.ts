@@ -300,7 +300,27 @@ function ensureSessionCaches(): void {
   metaReady = null;
   rowHints.clear();
   recentDetails.clear();
+  nextCodes.clear();
 }
+
+/* The next-code preview for the Add form. It is asked for as soon as the form
+   opens on its type picker, so it is usually in hand by the time a type is
+   picked. One request per vault is shared for 20 s; any create or import moves
+   the series on, so those drop it, as does a change of login or branch. The
+   code is a preview either way: the saved credential gets its number at save. */
+const nextCodes = new Map<string, { p: Promise<string>; at: number }>();
+const NEXT_CODE_REUSE_MS = 20_000;
+function fetchNextCode(critical: boolean): Promise<string> {
+  ensureSessionCaches();
+  const key = critical ? 'critical' : 'normal';
+  const hit = nextCodes.get(key);
+  if (hit && Date.now() - hit.at < NEXT_CODE_REUSE_MS) return hit.p;
+  const p = get<{ data: { next_code: string } }>(`${vaultPath(critical)}/credentials/next-code`).then(r => r.data.next_code);
+  nextCodes.set(key, { p, at: Date.now() });
+  p.catch(() => { if (nextCodes.get(key)?.p === p) nextCodes.delete(key); });
+  return p;
+}
+const forgetNextCodes = <R,>(p: Promise<R>): Promise<R> => { nextCodes.clear(); return p.finally(() => nextCodes.clear()); };
 
 /* The last list row seen for each credential id. The edit form uses it while
    the full detail loads, so its header already shows the right type icon,
@@ -350,11 +370,13 @@ export const cvApi = {
 
   list: (q: Q) => get<ListResponse<CredentialRow> & { member: Loose | null }>('/credentials', { ...q, tz: viewerTz() }).then(rememberRows),
   vaultList: (critical: boolean, q: Q) => get<ListResponse<CredentialRow> & { member: Loose | null }>(`${vaultPath(critical)}/credentials`, { ...q, tz: viewerTz() }).then(rememberRows),
-  nextCode: (critical = false) => get<{ data: { next_code: string } }>(`${vaultPath(critical)}/credentials/next-code`).then(r => r.data.next_code),
+  nextCode: (critical = false) => fetchNextCode(critical),
+  /** Start the Add form's next-code read early (no result needed; nextCode() then reuses it). */
+  prefetchNextCode: (critical = false) => { fetchNextCode(critical).catch(() => {}); },
   show: (id: number) => get<{ data: CredentialDetail }>(`/credentials/${id}`).then(r => { recentDetails.set(id, { d: r.data, at: Date.now() }); return r.data; }),
   // `light`: the server answers with just id / code / name / vault / type / scope / risk / updated_at
   // (+ health on update) instead of rebuilding the full detail — for callers that reload their list anyway.
-  create: (body: Loose | FormData, critical = false, light = false) => send<{ data: CredentialDetail; message: string }>('post', `${vaultPath(critical)}/credentials${light ? '?light=1' : ''}`, body),
+  create: (body: Loose | FormData, critical = false, light = false) => forgetNextCodes(send<{ data: CredentialDetail; message: string }>('post', `${vaultPath(critical)}/credentials${light ? '?light=1' : ''}`, body)),
   update: (id: number, body: Loose | FormData, critical = false, light = false) => forgetDetail(id, body instanceof FormData
     ? send<{ data: CredentialDetail; message: string }>('post', `${vaultPath(critical)}/credentials/${id}${light ? '?light=1' : ''}`, body)
     : send<{ data: CredentialDetail; message: string }>('put', `${vaultPath(critical)}/credentials/${id}${light ? '?light=1' : ''}`, body)),
@@ -399,7 +421,7 @@ export const cvApi = {
     const fd = new FormData(); fd.append('file', file);
     return send<{ data: ImportPreview }>('post', '/imports/preview', fd).then(r => r.data);
   },
-  importRun: (body: { token: string; rows: number[]; duplicates: 'skip' | 'copy'; scope?: string; department_id?: number }) => send<{ data: TransferRow; message: string }>('post', '/imports', body),
+  importRun: (body: { token: string; rows: number[]; duplicates: 'skip' | 'copy'; scope?: string; department_id?: number }) => forgetNextCodes(send<{ data: TransferRow; message: string }>('post', '/imports', body)),
   imports: (page = 1, perPage?: number, q?: string) => get<{ data: TransferRow[]; meta: PageMeta }>('/imports', { page, per_page: perPage, q: q || undefined }),
   backup: (body: Loose) => download('post', '/backups', body),
   backups: (mine = false, page = 1, perPage?: number, q?: string) => get<{ data: TransferRow[]; meta: PageMeta; scopes: Loose[]; columns: Loose; lock_note: string }>('/backups', { mine: mine ? 1 : undefined, page, per_page: perPage, q: q || undefined }),

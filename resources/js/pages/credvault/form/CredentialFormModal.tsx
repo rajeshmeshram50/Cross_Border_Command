@@ -130,6 +130,10 @@ export default function CredentialFormModal({ credentialId, initialType, critica
     return () => { on = false; };
   }, [credentialId]);
 
+  // A new credential: ask for its next code while the type picker is still open,
+  // so the form already has it when a type is picked (the form's own request reuses this one).
+  useEffect(() => { if (!credentialId) cvApi.prefetchNextCode(!!critical); }, [credentialId, critical]);
+
   const T = typeOf(typeKey);
   const title = credentialId ? 'Edit Credential' : 'Add Credential';
 

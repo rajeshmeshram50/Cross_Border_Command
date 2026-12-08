@@ -227,9 +227,10 @@ class CredVaultController extends Controller
 
         // With the badges loaded, the active tab's badge IS this page's total (same
         // view query), so the paginator does not count it a second time.
-        $page = $q->select(self::LIGHT_COLUMNS)
-            ->orderByDesc('updated_at')->orderByDesc('id')
-            ->paginate($f['per_page'] ?? self::PAGE_SIZE, ['*'], 'page', $f['page'] ?? 1, $withCounts ? ($tabs[$tab] ?? null) : null);
+        $q->select(self::LIGHT_COLUMNS)->orderByDesc('updated_at')->orderByDesc('id');
+        $page = $withCounts
+            ? $q->paginate($f['per_page'] ?? self::PAGE_SIZE, ['*'], 'page', $f['page'] ?? 1, $tabs[$tab] ?? null)
+            : $this->paginateWithTotal($q, (int) ($f['per_page'] ?? self::PAGE_SIZE), (int) ($f['page'] ?? 1));
 
         $items  = collect($page->items());
         // Owner + department (the eager loads) and the page's share reads, in one round trip.
@@ -842,9 +843,17 @@ class CredVaultController extends Controller
             'soon'    => fn ($q) => $q->whereNull('revoked_at')->where('expires_at', '>', now())->where('expires_at', '<', $soon),
             'active'  => fn ($q) => $q->whereNull('revoked_at')->where(fn ($w) => $w->whereNull('expires_at')->orWhere('expires_at', '>=', $soon)),
         ];
-        $tabs = ['all' => (clone $base)->count()];
-        foreach ($states as $k => $fn) $tabs[$k] = $fn(clone $base)->count();
+        // The five tab badges in one round trip (each the same query its count() ran).
+        $variants = ['all' => fn () => clone $base];
+        foreach ($states as $k => $fn) $variants[$k] = fn () => $fn(clone $base);
+        $tabs = $this->countVariants($base, $variants);
         $tabs['live'] = $tabs['active'] + $tabs['soon'];
+
+        // Whether anything below narrows the page beyond the tab: if not, the page
+        // total is that tab's badge and the paginator need not count again.
+        $narrowed = trim((string) ($f['q'] ?? '')) !== '' || !empty($f['permission']) || !empty($f['recipient_type'])
+            || array_filter(['vault' => $f['vault'] ?? null, 'risk' => $f['risk'] ?? null, 'type' => $f['type'] ?? null, 'category_group' => $f['group'] ?? null])
+            || !empty($f['shared_from']) || !empty($f['shared_to']) || !empty($f['expires_from']) || !empty($f['expires_to']);
 
         $this->shareSearch($base, $u, $f['q'] ?? null);
         if (($tab = $f['tab'] ?? 'all') !== 'all') $states[$tab]($base);
@@ -872,7 +881,7 @@ class CredVaultController extends Controller
         $base->orderByDesc('created_at')->orderByDesc('id');
 
         $page = $base->with(['credential:id,code,vault,name,type,risk,url,username,category_group,created_at,updated_at', 'recipientUser:id,name,designation,branch_id', 'recipientUser.branch:id,name', 'recipientDepartment:id,name'])
-            ->paginate($f['per_page'] ?? self::PAGE_SIZE, ['*'], 'page', $f['page'] ?? 1);
+            ->paginate($f['per_page'] ?? self::PAGE_SIZE, ['*'], 'page', $f['page'] ?? 1, $narrowed ? null : $tabs[$tab]);
         $from = ($page->currentPage() - 1) * $page->perPage();
 
         return response()->json([
@@ -3722,6 +3731,23 @@ class CredVaultController extends Controller
     }
 
     /**
+     * paginate() without its separate count query: the page rows carry the
+     * total as `count(*) over ()` (window functions run before LIMIT, so it is
+     * the count paginate() would have run). A page past the end returns no rows
+     * and so no total; only then is the count read as before.
+     */
+    protected function paginateWithTotal(Builder $q, int $perPage, int $page): \Illuminate\Pagination\LengthAwarePaginator
+    {
+        $rows = (clone $q)->selectRaw('count(*) over () as cv_page_total')->forPage($page, $perPage)->get();
+        $total = $rows->isNotEmpty() ? (int) $rows->first()->cv_page_total : ($page > 1 ? (clone $q)->count() : 0);
+        $rows->each(fn ($c) => $c->offsetUnset('cv_page_total'));
+
+        return new \Illuminate\Pagination\LengthAwarePaginator($rows, $total, $perPage, $page, [
+            'path' => \Illuminate\Pagination\Paginator::resolveCurrentPath(), 'pageName' => 'page',
+        ]);
+    }
+
+    /**
      * One round trip for what a list page reads about its rows: the owner and
      * department (as the eager loads did, same columns), the live shares to me
      * (accessMap) and the share counts (liveShareCounts). Each read keeps its own
@@ -5251,14 +5277,17 @@ class CredVaultController extends Controller
      * reads. Nothing is cached beyond this request: the same queries run on every
      * call, only together instead of one after another.
      */
-    protected function tenantUser(Request $request, bool|array $warm = false): User
+    protected function tenantUser(Request $request, bool|array $warm = false, array $also = []): User
     {
         $u = $request->user();
         if (!$u?->client_id) $this->reject('CredVault needs a company account — this login has no tenant.', null, 403);
 
         $rows = [];
-        if ($warm) {
-            $queries = $this->contextQueries($u, $warm === true ? null : $warm);
+        if ($warm || $also) {
+            $queries = $warm ? $this->contextQueries($u, $warm === true ? null : $warm) : [];
+            // Endpoint reads that only need the user ($also: key => fn (User) => query)
+            // ride the same round trip; their rows land in $this->memo["also:key"].
+            foreach ($also as $k => $make) $queries["also:{$k}"] = $make($u);
             if (!array_key_exists("module:{$u->id}", $this->memo) && !$u->isClientAdmin()) {
                 $queries['module'] = $this->modulePermissionQuery($u);
             }
@@ -5272,7 +5301,8 @@ class CredVaultController extends Controller
             return true;
         });
 
-        if ($rows) $this->primeContext($u, $rows);
+        foreach ($also as $k => $_) $this->memo["also:{$k}"] = $rows["also:{$k}"] ?? [];
+        if ($rows && $warm) $this->primeContext($u, $rows);
 
         return $u;
     }
@@ -5434,15 +5464,50 @@ class CredVaultController extends Controller
             return $num($q->value('code'));
         }
 
-        // Live codes and purged codes read in ONE round trip (two scalar
-        // sub-selects) instead of two queries — same rows, same ordering.
+        return $this->codeNumberFrom($this->credentialCodeQuery($prefix, $clientId, $branchId)->first(), $prefix);
+    }
+
+    /**
+     * Highest credential code in use for this prefix and branch: live codes and
+     * purged codes, read in ONE round trip (two scalar sub-selects).
+     */
+    protected function credentialCodeQuery(string $prefix, int $clientId, ?int $branchId): \Illuminate\Database\Query\Builder
+    {
+        $q = DB::table('credvault_credentials')->where('client_id', $clientId)->where('code', 'like', "{$prefix}-%");
+        $branchId === null ? $q->whereNull('branch_id') : $q->where('branch_id', $branchId);
+        $q->orderByDesc('id')->limit(1)->select('code');
+
         $aq = AuditLog::where('client_id', $clientId)->where('action', 'purge')->where('credential_code', 'like', "{$prefix}-%");
         $branchId === null ? $aq->whereNull('branch_id') : $aq->where('branch_id', $branchId);
         $aq->orderByDesc('credential_code')->limit(1)->select('credential_code');
 
-        $row = DB::query()->selectSub($q, 'live_code')->selectSub($aq, 'purged_code')->first();
+        return DB::query()->selectSub($q, 'live_code')->selectSub($aq, 'purged_code');
+    }
 
-        return max($num($row?->live_code), $num($row?->purged_code));
+    /** @param object|array|null $row a row of credentialCodeQuery() */
+    protected function codeNumberFrom(object|array|null $row, string $prefix): int
+    {
+        $num = fn (?string $code) => $code ? (int) substr($code, strlen($prefix) + 1) : 0;
+
+        return max($num(data_get($row, 'live_code')), $num(data_get($row, 'purged_code')));
+    }
+
+    /**
+     * The next-code preview for a vault's Add form: the permission check and the
+     * code read go to the database together. Same code as peekCode() returns.
+     */
+    protected function nextCodeResponse(Request $request, string $vault)
+    {
+        $prefix = Credential::VAULT_PREFIX[$vault];
+        $this->tenantUser($request, false, [
+            'code' => fn (User $x) => $this->credentialCodeQuery($prefix, (int) $x->client_id, $x->branch_id === null ? null : (int) $x->branch_id),
+        ]);
+
+        return response()->json(['status' => true, 'data' => [
+            'vault'     => $vault,
+            'next_code' => sprintf('%s-%04d', $prefix, $this->codeNumberFrom($this->memo['also:code'][0] ?? null, $prefix) + 1),
+            'preview'   => true,
+        ]], 200);
     }
 
     protected function host(?string $url): ?string

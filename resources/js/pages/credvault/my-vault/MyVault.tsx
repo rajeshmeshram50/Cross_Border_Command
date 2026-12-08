@@ -110,12 +110,15 @@ export default function MyVault() {
     (async () => {
       try {
         if (tab === 'sharedby') {
+          // The shares page and the tab badges do not depend on each other: ask for both at once.
+          const countsReq = wantCounts ? cvApi.vaultList(false, { tab: 'all', page: 1, per_page: 1 }) : null;
+          countsReq?.catch(() => {});   // its failure is handled where it is awaited below
           const r = await cvApi.sharedByMe({ q: dq, page, per_page: perPage, ...(shareCred ? { credential_id: shareCred } : {}) });
           if (n !== seq.current) return;
           if (!r.data.length && page > 1 && r.meta.last_page < page) { setPage(Math.max(1, r.meta.last_page)); return; }
           setShares(r.data); setPm(r.meta);
-          if (wantCounts) {
-            const c = await cvApi.vaultList(false, { tab: 'all', page: 1, per_page: 1 });
+          if (countsReq) {
+            const c = await countsReq;
             if (n !== seq.current) return;
             setCounts(c.tabs); countsKey.current = key;
           }
