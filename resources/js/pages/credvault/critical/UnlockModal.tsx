@@ -26,6 +26,9 @@ export interface UnlockModalProps {
   /** The request was accepted: the list shows the row as Pending at once, before its refresh lands
    *  (on the server that refresh takes a moment, and the lock stayed clickable meanwhile). */
   onPending?: (u: UnlockState) => void;
+  /** The detail the caller has just loaded for this credential (e.g. the View drawer that found it
+   *  locked). Used as the first state instead of fetching the same credential again. */
+  initialDetail?: CredentialDetail | null;
 }
 
 type Stage = LockStep | 'done';
@@ -121,10 +124,11 @@ function UnlockSkeleton() {
   );
 }
 
-export default function UnlockModal({ credentialId, onClose, onChanged, onFullDetails, onPending }: UnlockModalProps) {
+export default function UnlockModal({ credentialId, onClose, onChanged, onFullDetails, onPending, initialDetail }: UnlockModalProps) {
   const toast = useToast();
   const { typeOf } = useCvMeta();
-  const [d, setD] = useState<CredentialDetail | null>(null);
+  const seeded = useRef(initialDetail && initialDetail.id === credentialId ? initialDetail : null);
+  const [d, setD] = useState<CredentialDetail | null>(seeded.current);
   const [loadErr, setLoadErr] = useState<string | null>(null);
   const [shown, setShown] = useState(false);
   const [viewSel, setViewSel] = useState<Stage | null>(null);
@@ -141,9 +145,13 @@ export default function UnlockModal({ credentialId, onClose, onChanged, onFullDe
   const hideTimers = useRef<Record<string, number>>({});
   const relocked = useRef(false);
   const loadSeq = useRef(0);
+  // Loads still on the wire: the background poll skips its turn while one runs, so an
+  // action's own reload is not followed by a second, identical one.
+  const inFlight = useRef(0);
 
   const load = useCallback(async (silent = false): Promise<CredentialDetail | null> => {
     const seq = ++loadSeq.current;
+    inFlight.current++;
     try {
       const x = await cvData.show(credentialId);
       if (seq !== loadSeq.current) return null;   // a newer load (or poll) owns the state
@@ -153,10 +161,17 @@ export default function UnlockModal({ credentialId, onClose, onChanged, onFullDe
     } catch (e) {
       if (!silent && seq === loadSeq.current) setLoadErr(errMsg(e));
       return null;
+    } finally {
+      inFlight.current--;
     }
   }, [credentialId]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    // Seeded by the caller for this id: that copy is moments old, so skip the duplicate first fetch.
+    if (seeded.current && seeded.current.id === credentialId) { seeded.current = null; return; }
+    seeded.current = null;
+    load();
+  }, [load, credentialId]);
   useEffect(() => { const r = requestAnimationFrame(() => setShown(true)); return () => cancelAnimationFrame(r); }, []);
   useEffect(() => {
     const t = hideTimers.current;
@@ -283,10 +298,11 @@ export default function UnlockModal({ credentialId, onClose, onChanged, onFullDe
   /* ── a pending approval is decided elsewhere: look again every 15 s ── */
   const waiting = unlock.state === 'pending';
   useEffect(() => {
-    if (!waiting) return;
-    const t = setInterval(() => { load(true); }, 15000);
+    // Paused while an action runs (busy); the 15 s count restarts once it is done.
+    if (!waiting || busy) return;
+    const t = setInterval(() => { if (!inFlight.current) load(true); }, 15000);
     return () => clearInterval(t);
-  }, [waiting, load]);
+  }, [waiting, busy, load]);
   // Tell the list when the request moved on — after our own actions too (they reload `d`), so those
   // do not call onChanged themselves.
   const stateKey = `${unlock.state}:${unlock.stage ?? ''}`;
