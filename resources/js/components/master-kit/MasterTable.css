@@ -128,6 +128,8 @@ button.mk-badge--teal:hover { background: #d8f4fc; transform: translateY(-1px); 
    .mk-person = title + lines, no icon (Contact cell) */
 :is(.mk-entity, .mk-place, .mk-person) { display: flex; min-width: 0; text-align: left; }
 .mk-entity { align-items: flex-start; gap: 10px; }
+/* A name with no lines under it sits on the icon's middle, not its top edge. */
+.mk-entity:has(> .mk-body > .mk-title:only-child) { align-items: center; }
 .mk-place { align-items: center; gap: 10px; }
 .mk-person { flex-direction: column; align-items: flex-start; gap: 2px; }
 .mk-entity__ico {
@@ -201,7 +203,7 @@ button.mk-badge--teal:hover { background: #d8f4fc; transform: translateY(-1px); 
 .mk-title { display: flex; align-items: center; gap: 6px; max-width: 100%; }
 /* A cut name stays on one line. */
 .mk-clip { white-space: nowrap; }
-.mk-title > b { min-width: 0; font-size: 12px; font-weight: 800; line-height: 1.3; color: #0c2c3a; overflow-wrap: anywhere; }
+.mk-title > b { min-width: 0; font-size: 12px; font-weight: 800; line-height: 1.3; color: #0c2c3a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mk-person .mk-title > b { font-weight: 700; line-height: 1.35; }
 
 /* One line of secondary text with an icon: phone, mail, city / ZIP, location. */

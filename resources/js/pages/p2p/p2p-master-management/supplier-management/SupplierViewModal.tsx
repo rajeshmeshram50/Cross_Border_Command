@@ -7,7 +7,7 @@ import api from '../../../../api';
 import { lazyPage } from '../../../../utils/lazyPage';
 import { ShimmerTable } from '../../../../components/ui/Shimmer';
 import { mapBooksOf } from './serviceMapping';
-import { supplierTypeRows } from './supplierTypes';
+import { supplierTypeRows, supplierSegmentRows, segmentCodeOf } from './supplierTypes';
 import '../product-management/product-list.css';   // .prd-scope-tabs - the pill tabs
 import type { Vendor } from './Vendors';
 import { CategoryChip, supplierCategory } from './supplierCategory';
@@ -28,6 +28,7 @@ type LiteDetail = {
   legal_name?: string | null;
   gst_number?: string | null;
   vendor_type_name?: string | null;
+  vendor_types?: { name?: string | null }[] | null;
   primary_address?: {
     address_line?: string | null;
     state_name?: string | null;
@@ -65,7 +66,8 @@ const MappedServicesCard = lazyPage(() => import('./AddVendorModal').then(m => (
 const PurchaseHistory = lazyPage(() => import('./SupplierPurchaseHistory'));
 const SupplierInfoPopup = lazyPage(() => import('./AddVendorModal').then(m => ({ default: m.SupplierInfoPopup })));
 /* Supplier types shown in the header; the rest open in the Supplier Types popup (as in the list). */
-const TYPES_SHOWN = 2;
+/* Supplier Type and Supplier Segment show two chips, then "+N more" (opens the full list). */
+const CHIPS_SHOWN = 2;
 
 /** The tab card while its code loads: header bar (icon, title, search, button) and table rows. */
 function CardShimmer() {
@@ -270,6 +272,7 @@ export default function SupplierViewModal(props: { supplier: Vendor; onClose: ()
   const toast = useToast();
   const [exporting, setExporting] = useState(false);
   const [typesOpen, setTypesOpen] = useState(false);
+  const [segmentsOpen, setSegmentsOpen] = useState(false);
   /* A supplier maps products, services or both, by its types (the list's own rule). */
   const books = mapBooksOf(s.type);
   const bucket = books.bucket;
@@ -280,7 +283,6 @@ export default function SupplierViewModal(props: { supplier: Vendor; onClose: ()
   const mappedCount = (books.goods && counts.p === null) || (bucket && counts.s === null)
     ? null
     : (books.goods ? counts.p ?? 0 : 0) + (bucket ? counts.s ?? 0 : 0);
-  const segmentIds = (s.segmentItems ?? []).map(g => g.id).filter((id): id is number => typeof id === 'number');
 
   useEffect(() => {
     let live = true;
@@ -291,14 +293,16 @@ export default function SupplierViewModal(props: { supplier: Vendor; onClose: ()
     return () => { live = false; };
   }, [s.id]);
 
-  /* The supplier's PO count for the Purchase History tab, before the tab is opened (one row asked). */
+  /* The supplier's PO count for the Purchase History tab, before the tab is opened (one row asked).
+     A secondary figure: asked once the main details have landed, so it never competes with them. */
   useEffect(() => {
+    if (!detailDone) return;
     let live = true;
     api.get<{ meta?: { total?: number } }>('/p2p/orders', { params: { vendor_id: s.id, per_page: 1 } })
       .then(r => { if (live && typeof r.data?.meta?.total === 'number') setPoCount(r.data.meta.total); })
       .catch(() => { /* the tab shows the count once it loads */ });
     return () => { live = false; };
-  }, [s.id]);
+  }, [s.id, detailDone]);
 
   /* The Evidence Vault's documents, for the Legal Status panel. */
   useEffect(() => {
@@ -315,7 +319,9 @@ export default function SupplierViewModal(props: { supplier: Vendor; onClose: ()
   const country = dash(pa?.country_name) || dash(s.country);
   const intl = !!country && country.toLowerCase() !== 'india';
   const legalName = dash(detail?.legal_name) || dash(s.legalName);
-  const types = (dash(detail?.vendor_type_name) || dash(s.type)).split(',').map(t => t.trim()).filter(Boolean);
+  /* Every saved type: the detail's list, else the list row's (vendor_type_name is only the main type). */
+  const detailTypes = (detail?.vendor_types ?? []).map(t => t.name ?? '').filter(Boolean).join(', ');
+  const types = (detailTypes || dash(s.type) || dash(detail?.vendor_type_name)).split(',').map(t => t.trim()).filter(Boolean);
   const segments = s.segmentItems ?? [];
   const address = dash(pa?.address_line);
   /* "Maharashtra · India" under the address line (Figma; the state code is no longer shown). */
@@ -334,7 +340,7 @@ export default function SupplierViewModal(props: { supplier: Vendor; onClose: ()
         ['Supplier Name', s.companyName],
         ['Legal Name', legalName || '—'],
         ['Supplier Type', types.join(', ') || '—'],
-        ['Supplier Segment', segments.map(g => (g.code ? `${g.name} (${g.code})` : g.name)).join(', ') || '—'],
+        ['Supplier Segment', segments.map(g => { const c = segmentCodeOf(g); return c ? `${g.name} (${c})` : g.name; }).join(', ') || '—'],
         ['Category', supplierCategory(s.category)?.label ?? '—'],
         ['Risk Level', risk || '—'],
         ['Registered Office', address || '—'],
@@ -376,15 +382,20 @@ export default function SupplierViewModal(props: { supplier: Vendor; onClose: ()
               {types.length
                 ? (
                   <MasterViewChips>
-                    {types.slice(0, TYPES_SHOWN).map(t => <MasterViewChip key={t} type>{t}</MasterViewChip>)}
-                    {types.length > TYPES_SHOWN && <MasterViewMore count={types.length - TYPES_SHOWN} onClick={() => setTypesOpen(true)} />}
+                    {types.slice(0, CHIPS_SHOWN).map(t => <MasterViewChip key={t} type>{t}</MasterViewChip>)}
+                    {types.length > CHIPS_SHOWN && <MasterViewMore count={types.length - CHIPS_SHOWN} onClick={() => setTypesOpen(true)} />}
                   </MasterViewChips>
                 )
                 : <b>—</b>}
             </MasterViewItem>
             <MasterViewItem icon={SPV_ICO.layers} label="Supplier Segment">
               {segments.length
-                ? <MasterViewChips>{segments.map(g => <MasterViewChip key={g.id} code={g.code ?? undefined}>{g.name}</MasterViewChip>)}</MasterViewChips>
+                ? (
+                  <MasterViewChips>
+                    {segments.slice(0, CHIPS_SHOWN).map(g => <MasterViewChip key={g.id} code={segmentCodeOf(g) ?? undefined}>{g.name}</MasterViewChip>)}
+                    {segments.length > CHIPS_SHOWN && <MasterViewMore count={segments.length - CHIPS_SHOWN} onClick={() => setSegmentsOpen(true)} />}
+                  </MasterViewChips>
+                )
                 : <b>—</b>}
             </MasterViewItem>
             <MasterViewItem icon={SPV_ICO.pin} label="Registered Office">
@@ -422,7 +433,7 @@ export default function SupplierViewModal(props: { supplier: Vendor; onClose: ()
               <div className="sup-map-both">
                 {books.goods && (
                   <MappedProductsCard inline vendorId={s.id} code={s.code} name={s.companyName}
-                    segments={s.segments} segmentIds={segmentIds} onCount={onProductCount} onChanged={props.onChanged} />
+                    segments={s.segments} onCount={onProductCount} onChanged={props.onChanged} />
                 )}
                 {bucket && (
                   <MappedServicesCard inline vendorId={s.id} bucket={bucket} international={intl}
@@ -449,6 +460,20 @@ export default function SupplierViewModal(props: { supplier: Vendor; onClose: ()
             rows={supplierTypeRows(types)}
             alignLeft
             onClose={() => setTypesOpen(false)}
+          />
+        </Suspense>
+      )}
+      {segmentsOpen && (
+        <Suspense fallback={null}>
+          <SupplierInfoPopup
+            title={`Supplier Segments · ${s.code}`}
+            sub={`${s.companyName} — ${segments.length} segment${segments.length === 1 ? '' : 's'} mapped`}
+            icon="layers"
+            cardTitle="Mapped Segments"
+            head={['Sr. No', 'Segment ID', 'Segment Name', 'Regulatory Type']}
+            rows={supplierSegmentRows(segments)}
+            alignLeft
+            onClose={() => setSegmentsOpen(false)}
           />
         </Suspense>
       )}

@@ -597,7 +597,9 @@ whose font-icon glyph is redrawn as the same chevron. */
 }
 :is(body:has(.smc-root.sup-list), body:has(.sct-page), body:has(.svm-page), body.apm-supplier-wizard-open) :is(.avm-grid-2, .avm-grid-3, .avm-grid-4):has(input.mk-input) .avm-doc-upload { padding: 0 12px 0 7px; gap: 10px; }
 :is(body:has(.smc-root.sup-list), body:has(.sct-page), body:has(.svm-page), body.apm-supplier-wizard-open) :is(.avm-grid-2, .avm-grid-3, .avm-grid-4):has(input.mk-input) .avm-doc-upload-ico { flex-basis: 28px; width: 28px; height: 28px; border-radius: 8px; font-size: 14px; }
-:is(body:has(.smc-root.sup-list), body:has(.sct-page), body:has(.svm-page), body.apm-supplier-wizard-open) :is(.avm-grid-2, .avm-grid-3, .avm-grid-4):has(input.mk-input) .svw-card--field .prd-lact { width: 32px; height: 32px; border-radius: 9px; }
+:is(body:has(.smc-root.sup-list), body:has(.sct-page), body:has(.svm-page), body.apm-supplier-wizard-open) :is(.avm-grid-2, .avm-grid-3, .avm-grid-4):has(input.mk-input) .svw-card--field .prd-lacts { gap: 4px; }
+:is(body:has(.smc-root.sup-list), body:has(.sct-page), body:has(.svm-page), body.apm-supplier-wizard-open) :is(.avm-grid-2, .avm-grid-3, .avm-grid-4):has(input.mk-input) .svw-card--field .prd-lact { width: 28px; min-width: 28px; height: 28px; border-radius: 8px; }
+:is(body:has(.smc-root.sup-list), body:has(.sct-page), body:has(.svm-page), body.apm-supplier-wizard-open) :is(.avm-grid-2, .avm-grid-3, .avm-grid-4):has(input.mk-input) .svw-card--field .prd-lact svg { width: 14px; height: 14px; }
 
 /* ── Attached file in a form field — same as the Customer / Consignee form (.acm-drop.has-file):
       a solid teal clip tile (no border), name + "PNG · Attached", a dashed divider, then View · Download ·
@@ -628,3 +630,11 @@ whose font-icon glyph is redrawn as the same chevron. */
 /* Kit header and footer (MasterPopupHeader / MasterPopupFooter) in the wizard's column: fixed bands, only
    the body scrolls between them. */
 .avm-modal > :is(.mk-pop-hd, .mk-pop-ft) { flex: 0 0 auto; }
+
+/* Smooth scrolling in the Add / Edit Supplier wizard (Supplier pages only - add-vendor-modal.css is shared):
+   no live blur behind it (redrawn on every scroll frame, twice when a Map popup opens on top); a darker tint
+   instead, and the body scrolls without repainting. */
+:is(body:has(.smc-root.sup-list), body:has(.sct-page), body:has(.svm-page), body.apm-supplier-wizard-open) .avm-backdrop {
+  background: rgba(15, 33, 41, .58); backdrop-filter: none; -webkit-backdrop-filter: none;
+}
+:is(body:has(.smc-root.sup-list), body:has(.sct-page), body:has(.svm-page), body.apm-supplier-wizard-open) .avm-body { will-change: scroll-position; overflow-anchor: none; }

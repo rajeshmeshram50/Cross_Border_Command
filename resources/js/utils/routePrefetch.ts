@@ -140,21 +140,27 @@ function networkIsCheap(): boolean {
   }
 }
 
-export function prefetchRoute(path?: string | null): void {
-  if (!path) return;
+/** Starts loading a page's code; resolves when it has loaded (or failed), at once when there is nothing to do. */
+export function prefetchRoute(path?: string | null): Promise<void> {
+  if (!path) return Promise.resolve();
   const clean = path.split('?')[0].split('#')[0].replace(/\/+$/, '') || '/';
 
   let key = clean;
   let load = ROUTES[clean];
   if (!load) {
     const hit = PATTERNS.find(([re]) => re.test(clean));
-    if (!hit) return;
+    if (!hit) return Promise.resolve();
     key = 'pattern:' + hit[1];
     load = hit[2];
   }
-  if (done.has(key)) return;
+  if (done.has(key)) return Promise.resolve();
   done.add(key);
-  try { void load().catch(() => { done.delete(key); }); } catch { done.delete(key); }
+  try {
+    return load().then(() => undefined, () => { done.delete(key); });
+  } catch {
+    done.delete(key);
+    return Promise.resolve();
+  }
 }
 
 const whenIdle: (fn: () => void) => void =
@@ -162,19 +168,27 @@ const whenIdle: (fn: () => void) => void =
     ? (fn) => (window as any).requestIdleCallback(fn, { timeout: 4000 })
     : (fn) => window.setTimeout(fn, 1200);
 
+/* Background prefetch must never compete with the page the user opened: it starts once that page has
+   loaded and had a moment to fetch its own data, and fetches ONE page at a time - the next starts only
+   when the previous has finished. (Waiting for idle alone fired every page at once: the browser is idle
+   again within milliseconds, and on a real server the flood queued the open page's API calls by seconds.) */
+const PREFETCH_START_DELAY_MS = 3000;
+
 export function startIdlePrefetch(paths?: string[]): void {
   if (typeof window === 'undefined' || !networkIsCheap()) return;
   const queue = (paths?.length ? paths : Object.keys(ROUTES))
     .map((p) => p.split('?')[0].replace(/\/+$/, '') || '/')
     .filter((p) => ROUTES[p] && !done.has(p));
+  if (!queue.length) return;
 
   const step = () => {
     const next = queue.shift();
     if (!next) return;
-    prefetchRoute(next);
-    if (queue.length) whenIdle(step);
+    void prefetchRoute(next).finally(() => { if (queue.length) whenIdle(step); });
   };
-  whenIdle(step);
+  const begin = () => window.setTimeout(() => whenIdle(step), PREFETCH_START_DELAY_MS);
+  if (document.readyState === 'complete') begin();
+  else window.addEventListener('load', begin, { once: true });
 }
 
 export function prefetchGroup(items?: { link?: string | null }[] | null): void {

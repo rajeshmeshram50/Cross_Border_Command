@@ -206,3 +206,11 @@
 [data-bs-theme="dark"] .spv-lc__st { border-color: rgba(16, 185, 129, .3); background: rgba(16, 185, 129, .14); color: #6ee7b7; }
 [data-bs-theme="dark"] .spv-lc--warn .spv-lc__st { border-color: rgba(245, 158, 11, .3); background: rgba(245, 158, 11, .14); color: #fcd34d; }
 [data-bs-theme="dark"] .spv-lc--bad .spv-lc__st { border-color: rgba(239, 68, 68, .3); background: rgba(239, 68, 68, .14); color: #fca5a5; }
+/* No white pills on the teal header: dark glass with a coloured edge. */
+[data-bs-theme="dark"] :is(.spv-legal--warn, .spv-legal--bad) .spv-chip3 { border-color: rgba(251, 146, 60, .45); background: rgba(124, 45, 18, .55); color: #fdba74; }
+[data-bs-theme="dark"] .spv-gst > .spv-gst__pill--ok { border-color: rgba(52, 211, 153, .4); background: rgba(6, 78, 59, .55); color: #6ee7b7; }
+[data-bs-theme="dark"] .spv-gst > .spv-gst__pill--bad { border-color: rgba(248, 113, 113, .4); background: rgba(127, 29, 29, .5); color: #fca5a5; }
+[data-bs-theme="dark"] .spv-gst > .spv-gst__pill--na { border-color: rgba(165, 243, 252, .28); background: rgba(4, 30, 42, .45); color: #cbe4ec; }
+/* Hover lights the edge cyan, never white. */
+[data-bs-theme="dark"] .spv-vault-btn { border-color: rgba(165, 243, 252, .35); background: rgba(4, 30, 42, .35); }
+[data-bs-theme="dark"] .spv-vault-btn:hover { border-color: rgba(103, 232, 249, .65); background: rgba(34, 211, 238, .16); }

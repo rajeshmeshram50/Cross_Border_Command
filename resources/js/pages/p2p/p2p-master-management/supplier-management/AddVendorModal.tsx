@@ -2,7 +2,7 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type Compo
 import {
   MasterPopup, MasterPopupButton, MasterPopupNote, MasterPopupCard, MasterPopupTable,
   MasterPopupHeader, MasterPopupHeadButton, MasterPopupFooter, MasterRequiredMark,
-  MasterField, MasterSelectField, MasterInput, MasterDateField, MasterFile,
+  MasterField, MasterSelectField, MasterInput, MasterDateField, MasterFile, MasterFieldNote,
   MasterPopupTableBox, MasterPopupEmpty, MasterTable,
   MkSr, MkEntity, MkClip, MkDash, MkLine, MkPill, MkTag, MkCodeChip, MkActions, MkAction, MkRow, MkStack, MkBadge,
   MasterPopupSearch, MasterPopupAction, MasterPager,
@@ -32,6 +32,7 @@ import {
   readVendorMasterBundle,
   writeVendorMasterBundle,
   bustVendorMasterBundle,
+  takeVendorDetail,
 } from './vendorBundleCache';
 import './add-vendor-modal.css';
 /* Map Product / Map Service popups reuse the Product module's "Map Product Suppliers" popup
@@ -209,10 +210,18 @@ export type BankRow = {
   existingUrl?: string;
 };
 
+/* GST Status: the Figma's four values (the API takes all four). */
+export type GstStatus = 'Active' | 'Inactive' | 'Suspended' | 'Cancelled';
+const GST_STATUSES: GstStatus[] = ['Active', 'Inactive', 'Suspended', 'Cancelled'];
+const toGstStatus = (v?: string | null): GstStatus => GST_STATUSES.find(x => x.toLowerCase() === String(v ?? '').trim().toLowerCase()) ?? 'Active';
+const GST_STATUS_TONE: Record<GstStatus, 'green' | 'grey' | 'amber' | 'red'> = { Active: 'green', Inactive: 'grey', Suspended: 'amber', Cancelled: 'red' };
+/* GET /vendors/{id}/gst-scrutiny meta: is the latest scrutiny inside the 3-month window? */
+type GstScrutinyMeta = { is_fresh?: boolean; freshness_note?: string | null; count?: number };
+
 export type GstScrutinyRow = {
   id: string;
   gstNumber: string;
-  status: 'Active' | 'Inactive';
+  status: GstStatus;
   scrutinyDate?: string;   
   lastFilingDate: string;
   prevNonGst2aInvoice: string;
@@ -256,6 +265,9 @@ export type ProductMappingRow = {
   hazardClass?: string;
   uom?: string;
   segmentCode?: string;
+  /* The mapping's currency (an international supplier's, else INR) and its INR equivalent. */
+  currency?: string;
+  inr?: number;
 };
 
 export type ProductMappingDraft = {
@@ -295,42 +307,53 @@ const productPickExtras = (r: ProductPickFields) => ({
   active: r.status == null ? undefined : String(r.status).toLowerCase() === 'active',
 });
 
-async function loadMappableProducts(): Promise<ProductMappingOpt[]> {
-  type Row = {
-    id: number; product_code?: string; name?: string;
-    base_price?: number | string | null; segment_id?: number | null;
-    hsn?: { hsn_code?: string } | null;
-    segment?: { id?: number; title?: string; regulatory_status?: string } | null;
-    gst_percentage?: { percentage?: number | string } | null;
-  } & ProductPickFields;
-  const res = await api.get<{ data?: Row[] } | Row[]>('/products?per_page=500&lite=1');
-  const rows = Array.isArray(res.data) ? res.data : (res.data?.data ?? []);
-  return rows
-    .filter(r => r.segment_id != null || r.segment?.id != null)
-    .map(r => ({
-      value:     String(r.id),
-      label:     `${formatProductCode(r.product_code) || (r.product_code ?? '')} — ${r.name ?? ''}`.replace(/^ — /, ''),
-      code:      r.product_code ?? '',
-      name:      r.name ?? '',
-      hsn:       r.hsn?.hsn_code ?? '',
-      segment:   segmentLabel(r.segment?.title, r.segment?.regulatory_status),
-      segmentName: r.segment?.title ?? '',
-      segmentReg:  r.segment?.regulatory_status ?? null,
-      segmentId: r.segment_id ?? r.segment?.id ?? null,
-      basePrice:     r.base_price != null ? String(r.base_price) : '',
-      gstPercentage: r.gst_percentage?.percentage != null ? String(r.gst_percentage.percentage) : '',
-      ...productPickExtras(r),
-    }));
-}
+/** The Map Product picker: the products this supplier may map (GET /vendors/{id}/mappable-products - in its
+    saved segments, not mapped yet; the server decides). Thumbnail, generic name and the segment's regulatory
+    level are not in that list, so they come from the product list (lite). */
+/** An international supplier's pricing (GET mappable-products meta): its currency and default INR rate. The
+    server prices the mapping in that currency with no GST, so the Map form shows the same. */
+type MappingPricing = { currency: string; rate: number | null };
 
-const mappingsPayload = (list: ProductMappingRow[]) => list.map(m => ({
-  product_id: m.productId,
-  batch_serial_lot: m.batchSerialLot || null,
-  purchase_price: m.purchasePrice,
-  gst_percentage: m.gstPercentage,
-  gst_amount: m.gstAmount,
-  total_amount: m.totalAmount,
-}));
+async function loadMappableProducts(vendorId: number): Promise<{ opts: ProductMappingOpt[]; pricing: MappingPricing | null }> {
+  type Mappable = {
+    product_id: number; product_code?: string | null; product_name?: string | null; hsn_sac_code?: string | null;
+    segment_id?: number | null; segment?: string | null; gst_percentage?: number | string | null; status?: string | null;
+  };
+  type Lite = {
+    id: number; base_price?: number | string | null;
+    segment?: { regulatory_status?: string } | null;
+  } & ProductPickFields;
+  const [mappable, lite] = await Promise.all([
+    api.get<{ data?: Mappable[]; meta?: { origin?: string | null; currency?: string | null; default_exchange_rate?: number | string | null } }>(`/vendors/${vendorId}/mappable-products`, { params: { limit: 200 } }),
+    api.get<{ data?: Lite[] } | Lite[]>('/products?per_page=500&lite=1').catch(() => null),
+  ]);
+  const liteRows = lite ? (Array.isArray(lite.data) ? lite.data : (lite.data?.data ?? [])) : [];
+  const liteById = new Map(liteRows.map(r => [r.id, r]));
+  const meta = mappable.data?.meta;
+  const rate = Number(meta?.default_exchange_rate);
+  const pricing: MappingPricing | null = meta?.origin === 'international' && meta.currency && meta.currency !== 'INR'
+    ? { currency: meta.currency, rate: Number.isFinite(rate) && rate > 0 ? rate : null }
+    : null;
+  const opts = (mappable.data?.data ?? []).map(r => {
+    const extra = liteById.get(r.product_id);
+    const reg = extra?.segment?.regulatory_status ?? null;
+    return {
+      value:     String(r.product_id),
+      label:     `${formatProductCode(r.product_code ?? '') || (r.product_code ?? '')} — ${r.product_name ?? ''}`.replace(/^ — /, ''),
+      code:      r.product_code ?? '',
+      name:      r.product_name ?? '',
+      hsn:       r.hsn_sac_code ?? '',
+      segment:   segmentLabel(r.segment ?? '', reg ?? undefined),
+      segmentName: r.segment ?? '',
+      segmentReg:  reg,
+      segmentId: r.segment_id ?? null,
+      basePrice:     extra?.base_price != null ? String(extra.base_price) : '',
+      gstPercentage: r.gst_percentage != null ? String(r.gst_percentage) : '',
+      ...productPickExtras({ ...(extra ?? {}), status: r.status ?? extra?.status }),
+    };
+  });
+  return { opts, pricing };
+}
 
 type StepKey = 1 | 2 | 3;
 type IdTab = 'identification' | 'address';
@@ -344,10 +367,12 @@ const SEED_DD: DueDiligenceRow[] = [];
 
 const SEED_TRADE_LICENSE: TradeLicenseRow[] = [];
 
-type SupplierTypeNode = { value: string; label: string } | { group: string; items: { value: string; label: string }[] };
+/** `off`: shown but not selectable yet (a supplier that already has it can still untick it). */
+type SupplierTypeOpt = { value: string; label: string; off?: boolean };
+type SupplierTypeNode = SupplierTypeOpt | { group: string; items: SupplierTypeOpt[] };
 const SUPPLIER_TYPE_TREE: SupplierTypeNode[] = [
   { value: 'Material/ Goods',       label: 'Material/ Goods' },
-  { value: 'FFD/ Transporter',      label: 'FFD/ Transporter' },
+  { value: 'FFD/ Transporter',      label: 'FFD/ Transporter', off: true },
   { value: 'Soft Service Provider', label: 'Soft Service Provider' },
   { group: 'Self Consumable Service Provider', items: [
     { value: 'Trackable Services',  label: 'Trackable Services' },
@@ -368,6 +393,41 @@ const squashType = (s: string) => s.replace(/\s+/g, '').toLowerCase();
 
 const canonicalSupplierType = (name: string) =>
   SUPPLIER_TYPE_OPTS.find(o => o.value === name || squashType(o.value) === squashType(name))?.value ?? name;
+/** A form's field errors, by the form's own field keys. */
+type FieldErrs = Record<string, string>;
+/** A 422's field errors renamed to a form's keys (API field -> form key; "x.0" counts as "x"). Fields the form
+    does not show are left out - the toast still carries the server's message. */
+const apiFieldErrors = (err: unknown, keys: Record<string, string>): FieldErrs => {
+  const errors = (err as { response?: { data?: { errors?: Record<string, string[]> } } })?.response?.data?.errors ?? {};
+  const out: FieldErrs = {};
+  for (const [field, msgs] of Object.entries(errors)) {
+    const key = keys[field] ?? keys[field.replace(/\.\d+$/, '')];
+    if (key && msgs?.[0] && !out[key]) out[key] = msgs[0];
+  }
+  return out;
+};
+/* API field -> form field, per form. */
+const IDENTITY_ERR_KEYS: Record<string, string> = {
+  company_name: 'companyName', legal_name: 'legalName', website: 'website',
+  vendor_type: 'vendorType', vendor_type_id: 'vendorType', vendor_type_ids: 'vendorType',
+  segment_id: 'segment', segment_ids: 'segment', risk_level_id: 'riskLevel',
+  vendor_behaviour: 'vendorBehaviour', vendor_behaviour_id: 'vendorBehaviour',
+  gst_number: 'gstNumber', 'address.state_code': 'gstNumber', 'address.address_line': 'registeredOffice',
+  'address.country_id': 'country', 'address.state_id': 'state', 'address.city': 'city', 'address.google_location': 'googleLocation',
+};
+const BANK_ERR_KEYS: Record<string, string> = {
+  bank_name: 'bankName', branch_name: 'branchName', account_number: 'accountNumber',
+  ifsc: 'ifsc', swift_code: 'ifsc', branch_address: 'branchAddress', cheque: 'cheque',
+};
+const GST_ERR_KEYS: Record<string, string> = {
+  gst_number: 'gstNumber', last_filing_date: 'lastFilingDate', prev_non_gst_2a_invoice: 'prevNonGst2aInvoice', red_flags: 'redFlags',
+};
+const CONTACT_ERR_KEYS: Record<string, string> = {
+  contact_name: 'name', designation: 'designation', contact_no: 'phone', email: 'email',
+  'primary_address.contact_name': 'name', 'primary_address.designation': 'designation',
+  'primary_address.contact_no': 'phone', 'primary_address.email': 'email',
+};
+
 const supplierTypeId = (name: string, opts: { value: string; label: string }[]) => {
   const hit = opts.find(o => o.label === name) ?? opts.find(o => squashType(o.label) === squashType(name));
   const id = hit ? Number(hit.value) : NaN;
@@ -415,6 +475,8 @@ export default function AddVendorModal(props: {
   initialKycTab?: KycTab;
   scope?: 'domestic' | 'international';
   vendorCodeHint?: string | null;
+  /** The list row's active service-mapping count, shown on the Map button until the form's own list lands. */
+  mappedServicesHint?: number;
   canMapProducts?: boolean;
   prefill?: SupplierPrefill | null;
   convertSupplierId?: number | null;
@@ -545,22 +607,25 @@ export default function AddVendorModal(props: {
   const [companyName, setCompanyName] = useState('');
   const [legalName,   setLegalName]   = useState('');
   const [vendorType,  setVendorType]  = useState(() => (!props.vendorId && props.initialSupplierType) || '');
-  /* Supplier Type is multi-select in the Figma, but the API saves ONE type (vendor_type_id): the first pick is
-     vendorType (saved, drives mapping / documents / tabs); the others stay on screen until the API takes a list. */
+  /* Supplier Type is multi-select (Figma): vendorType is the first pick, extraVendorTypes the rest. Every pick
+     is saved (vendor_type_ids[]); savedVendorTypes is what the API holds, so mapping follows the saved types. */
   const [extraVendorTypes, setExtraVendorTypes] = useState<string[]>([]);
-  const [savedVendorType, setSavedVendorType] = useState('');
-  const typeUnsaved = squashType(vendorType) !== squashType(savedVendorType);
-  const isGoodsSupplier = squashType(savedVendorType) === squashType('Material/ Goods');
-  const serviceBucket = serviceBucketOf(savedVendorType);
+  const [savedVendorTypes, setSavedVendorTypes] = useState<string[]>([]);
+  const pickedTypes = vendorType ? [vendorType, ...extraVendorTypes] : extraVendorTypes;
+  const typeKey = (list: string[]) => list.map(squashType).sort().join('|');
+  const typeUnsaved = typeKey(pickedTypes) !== typeKey(savedVendorTypes);
+  const isGoodsSupplier = savedVendorTypes.some(t => squashType(t) === squashType('Material/ Goods'));
+  /* The services bucket of the first saved service type (a supplier maps one bucket of services). */
+  const serviceBucket = savedVendorTypes.map(serviceBucketOf).find(b => b !== null) ?? null;
   const canMapAnything = isGoodsSupplier || serviceBucket !== null;
   /* Header button label from the types picked right now (Figma sfSyncMapBtn): Material/ Goods maps
      products, a service type maps services, both = "Product / Service"; FFD / none hides the button. */
-  const pickedTypes = vendorType ? [vendorType, ...extraVendorTypes] : extraVendorTypes;
   const picksGoods = pickedTypes.some(t => squashType(t) === squashType('Material/ Goods'));
   const picksService = pickedTypes.some(t => serviceBucketOf(t) !== null);
   const mapLabel = picksGoods && picksService ? 'Product / Service' : picksGoods ? 'Product' : 'Service';
   /* The supplier's mapped services for the previous-stages summary (the wizard holds products only). */
   const [mappedServices, setMappedServices] = useState<{ code: string; name: string }[]>([]);
+  const [mappedServicesReady, setMappedServicesReady] = useState(false);
   const [website,     setWebsite]     = useState('');
   const [supplierCategory, setSupplierCategory] = useState('general');
   const [gstApplicable, setGstApplicable] = useState<'Yes' | 'No'>('No');
@@ -868,6 +933,12 @@ export default function AddVendorModal(props: {
   const [licDraft,   setLicDraft]   = useState<LicDraft>(EMPTY_LIC_DRAFT);
   const [bankDraft,  setBankDraft]  = useState<BankDraft>(EMPTY_BANK_DRAFT);
   const [gstDraft,   setGstDraft]   = useState<GstDraft>(EMPTY_GST_DRAFT);
+  /* The saved scrutiny row being edited (PUT), else null (a new one, POST). */
+  const [editingGstId, setEditingGstId] = useState<string | null>(null);
+  /* The server's view of the scrutiny (is the latest one inside 3 months?), read on the GST tab and
+     again after each add / edit / delete. */
+  const [gstMeta, setGstMeta] = useState<GstScrutinyMeta | null>(null);
+  const [gstTick, setGstTick] = useState(0);
 
   const [licenseTypeOpts, setLicenseTypeOpts] = useState<Opt[]>([]);
 
@@ -906,13 +977,21 @@ export default function AddVendorModal(props: {
   const [, setGstPctOpts] = useState<Opt[]>([]);
   const [productMappings, setProductMappings] = useState<ProductMappingRow[]>([]);
   /* Header "Map Product / Service (N)": products and services together (Figma). */
-  const mappedTotal = (picksGoods ? productMappings.length : 0) + (picksService ? mappedServices.length : 0);
+  /* The header button's count = exactly what its popup lists: products when the saved types map products,
+     services when they map services (the same rule the button uses to pick the popup). */
+  const mapsServices = serviceBucket !== null;
+  const mappedServicesCount = mappedServicesReady ? mappedServices.length : (props.mappedServicesHint ?? 0);
+  const mappedTotal = (isGoodsSupplier ? productMappings.length : 0) + (mapsServices ? mappedServicesCount : 0);
   const [mapPopupOpen,   setMapPopupOpen]   = useState(false);
   const [newProductOpen, setNewProductOpen] = useState(false);
   const [newProductId,   setNewProductId]   = useState<number | null>(null);
   const [newProductBusy, setNewProductBusy] = useState(false);
   const [mappedListOpen, setMappedListOpen] = useState(false);
   const [mappedServicesOpen, setMappedServicesOpen] = useState(false);
+  /* A goods + service supplier: one popup with both lists (as from the Supplier list). */
+  const [mappedBothOpen, setMappedBothOpen] = useState(false);
+  /* Bumped when a services popup closes, so the mapped-services count is read again. */
+  const [servicesTick, setServicesTick] = useState(0);
 
   type MapDraft = {
     productId: string;         
@@ -1011,10 +1090,13 @@ export default function AddVendorModal(props: {
       );
     };
 
+    /* A fresh cached bundle (the list preloads it; every quick-add busts it) is used as is - no second
+       download on open. */
     const cached = readVendorMasterBundle<Bundle>();
     if (cached) {
       hydrate(cached);
       setMastersLoading(false);
+      return;
     }
 
     (async () => {
@@ -1212,13 +1294,14 @@ export default function AddVendorModal(props: {
   }, [sigStatusByDoc]);
 
   useEffect(() => {
-    if (!vendorId || !picksService) { setMappedServices([]); return; }
+    if (!vendorId || !mapsServices) { setMappedServices([]); return; }
     let live = true;
     api.get<{ data?: { service_code?: string | null; service_name?: string | null; status?: string | null }[] }>(`/vendors/${vendorId}/service-mappings`)
       .then(r => { if (live) setMappedServices((r.data?.data ?? []).filter(m => (m.status ?? 'active') === 'active').map(m => ({ code: m.service_code ?? '', name: m.service_name ?? '' }))); })
-      .catch(() => { if (live) setMappedServices([]); });
+      .catch(() => { if (live) setMappedServices([]); })
+      .finally(() => { if (live) setMappedServicesReady(true); });
     return () => { live = false; };
-  }, [vendorId, picksService]);
+  }, [vendorId, mapsServices, servicesTick]);
 
   useEffect(() => {
     if (!initialVendorId) return;
@@ -1248,6 +1331,7 @@ export default function AddVendorModal(props: {
       company_name?: string | null; legal_name?: string | null; website?: string | null;
       gst_applicable?: string | null; gst_number?: string | null;
       vendor_type_id?: number | null; vendor_type_name?: string | null; risk_level_id?: number | null;
+      vendor_types?: Array<{ id: number; name?: string | null }> | null;
       vendor_behaviour_id?: number | null; vendor_behaviour_name?: string | null; segment_id?: number | null;
       segment_ids?: Array<number | string> | string | null;
       compliance_behaviour_id?: number | null;
@@ -1271,15 +1355,13 @@ export default function AddVendorModal(props: {
     const numStr = (n?: number | null): string => (n ?? '') === '' || n == null ? '' : String(n);
 
     (async () => {
-      const minShimmerMs = 350; 
-      const t0 = performance.now();
       try {
-        const res = await api.get<{ data: ApiVendor; segment_uploads?: { data?: any[] } }>(`/vendors/${initialVendorId}`);
-        const root = res.data ?? ({} as { data?: ApiVendor; segment_uploads?: { data?: any[] } });
+        type Detail = { data?: ApiVendor; segment_uploads?: { data?: any[] } };
+        // The list starts this request on the Edit click; opened from elsewhere, fetch it here.
+        const root = (await (takeVendorDetail<Detail>(initialVendorId)
+          ?? api.get<Detail>(`/vendors/${initialVendorId}`).then(r => r.data))) ?? ({} as Detail);
         const v = root.data;
         if (!v) return;
-        if ((v.product_mappings ?? []).length > 0) await fetchProductOptsIfNeeded();
-
         const refs: any[] = Array.isArray(root.segment_uploads?.data) ? root.segment_uploads!.data! : [];
         setBundledSegUploads(refs);
 
@@ -1290,10 +1372,11 @@ export default function AddVendorModal(props: {
         setGstApplicable(v.gst_applicable === 'Yes' ? 'Yes' : 'No');
         setGstNumber(v.gst_number ?? '');
         {
-          // One type today; several (comma-separated) once the API sends every picked type.
-          const types = (v.vendor_type_name ?? '').split(',').map(t => canonicalSupplierType(t.trim())).filter(Boolean);
+          // Every saved type (vendor_types[]); an older payload only has the one vendor_type_name.
+          const names = (v.vendor_types?.length ? v.vendor_types.map(t => t.name ?? '') : (v.vendor_type_name ?? '').split(','));
+          const types = names.map(t => canonicalSupplierType(t.trim())).filter(Boolean);
           setVendorType(types[0] ?? '');
-          setSavedVendorType(types[0] ?? '');
+          setSavedVendorTypes(types);
           setExtraVendorTypes(types.slice(1));
         }
         setRiskLevel(numStr(v.risk_level_id));
@@ -1415,7 +1498,7 @@ export default function AddVendorModal(props: {
         setGstRows((v.gst_scrutiny ?? []).map(r => ({
           id: String(r.id),
           gstNumber: r.gst_number ?? '',
-          status: (r.status === 'Active' ? 'Active' : 'Inactive') as GstScrutinyRow['status'],
+          status: toGstStatus(r.status),
           scrutinyDate: r.scrutiny_date ?? '',
           lastFilingDate: r.last_filing_date ?? '',
           prevNonGst2aInvoice: r.prev_non_gst_2a_invoice ?? '',
@@ -1439,9 +1522,6 @@ export default function AddVendorModal(props: {
         toast.error('Load failed', 'Could not load the supplier — closing the form.');
         onClose();
       } finally {
-        const elapsed = performance.now() - t0;
-        const wait = Math.max(0, minShimmerMs - elapsed);
-        if (wait > 0) await new Promise(r => setTimeout(r, wait));
         setLoadingEdit(false);
       }
     })();
@@ -1541,8 +1621,12 @@ export default function AddVendorModal(props: {
         gst_applicable: gstApplicable,
         gst_number: (isInternational || gstApplicable === 'Yes') ? (gstNumber.trim() || null) : null,
         ...(() => {
-          const typeId = vendorType ? supplierTypeId(vendorType, vendorTypeOpts) : null;
-          return typeId ? { vendor_type_id: typeId, vendor_type: null } : { vendor_type: vendorType || null };
+          /* Every picked type as vendor_type_ids[]; the first also as vendor_type_id (the API's primary type).
+             A name missing from the master list falls back to vendor_type, as before. */
+          const typeIds = pickedTypes.map(t => supplierTypeId(t, vendorTypeOpts)).filter((id): id is number => id !== null);
+          return typeIds.length
+            ? { vendor_type_ids: typeIds, vendor_type_id: typeIds[0], vendor_type: null }
+            : { vendor_type: vendorType || null };
         })(),
         risk_level_id: riskLevel ? Number(riskLevel) : null,
         vendor_behaviour: vendorBehaviour || null,
@@ -1567,7 +1651,7 @@ export default function AddVendorModal(props: {
         if (typeof returnedCode === 'string' && returnedCode) setVendorCode(returnedCode);
         setFieldErrors({});
         savedSegmentRef.current = segment;
-        setSavedVendorType(vendorType);
+        setSavedVendorTypes(pickedTypes);
         toast.success('Identity saved', 'Supplier identity details captured');
         return true;
       };
@@ -1591,9 +1675,9 @@ export default function AddVendorModal(props: {
     } catch (err: unknown) {
       const res = (err as { response?: { data?: { message?: string; errors?: Record<string, string[]> } } })?.response?.data;
       const msg = res?.message || 'Could not save supplier identity';
-      const apiErrs = res?.errors ?? {};
-      const mapped: Record<string, string> = {};
-      if (apiErrs.gst_number?.[0]) mapped.gstNumber = apiErrs.gst_number[0];
+      /* Each server error goes on its field (e.g. "GST Number must start with the state code 27", a Supplier
+         Type that is on a PO and can't be removed); the toast carries the message too. */
+      const mapped = apiFieldErrors(err, IDENTITY_ERR_KEYS);
       if (Object.keys(mapped).length) {
         setFieldErrors(prev => ({ ...prev, ...mapped }));
         setTimeout(() => {
@@ -1609,7 +1693,7 @@ export default function AddVendorModal(props: {
 
   /** Saves the address and the primary contact. The primary contact comes from the Add Contact Person
       popup (`primary`) or, on Save & Next, from the last saved values. */
-  const saveContacts = async (opts?: { outerSpinner?: boolean; primary?: PrimaryContactInput }): Promise<boolean> => {
+  const saveContacts = async (opts?: { outerSpinner?: boolean; primary?: PrimaryContactInput; onError?: (err: unknown) => void }): Promise<boolean> => {
     const useOuter = opts?.outerSpinner !== false;
     if (!vendorId) { toast.error('Step blocked', 'Save Identity information first.'); return false; }
     const p: PrimaryContactInput = opts?.primary ?? {
@@ -1689,6 +1773,7 @@ export default function AddVendorModal(props: {
     } catch (err: unknown) {
       const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message || 'Could not save contacts';
       toast.error('Save failed', msg);
+      opts?.onError?.(err);
       return false;
     } finally {
       if (useOuter) setSaving(false);
@@ -1986,7 +2071,7 @@ export default function AddVendorModal(props: {
     });
     setBankPopupOpen(true);
   };
-  const saveBankDraft = async () => {
+  const saveBankDraft = async (): Promise<FieldErrs | void> => {
     if (!bankDraft.bankName.trim())      { toast.error('Missing field', 'Bank Name is required'); return; }
     if (!bankDraft.branchName.trim())    { toast.error('Missing field', 'Branch is required'); return; }
     if (!bankDraft.accountNumber.trim()) { toast.error('Missing field', 'Account Number is required'); return; }
@@ -2046,6 +2131,7 @@ export default function AddVendorModal(props: {
     } catch (err: unknown) {
       const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message || 'Could not save bank';
       toast.error('Save failed', msg);
+      return apiFieldErrors(err, BANK_ERR_KEYS);
     }
   };
   const removeBankRow = async (id: string) => {
@@ -2088,6 +2174,7 @@ export default function AddVendorModal(props: {
     try {
       await api.delete(`/vendors/${vendorId}/gst-scrutiny/${id}`);
       setGstRows(prev => prev.filter(r => r.id !== id));
+      setGstTick(n => n + 1);
       toast.success('GST scrutiny deleted', 'GST scrutiny record removed');
     } catch (err: unknown) {
       const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message || 'Could not delete GST scrutiny';
@@ -2097,44 +2184,68 @@ export default function AddVendorModal(props: {
     }
   };
 
+  useEffect(() => {
+    if (!vendorId || kycTab !== 'gst' || gstApplicable !== 'Yes') return;
+    let live = true;
+    api.get<{ meta?: GstScrutinyMeta }>(`/vendors/${vendorId}/gst-scrutiny`)
+      .then(r => { if (live) setGstMeta(r.data?.meta ?? null); })
+      .catch(() => { if (live) setGstMeta(null); });
+    return () => { live = false; };
+  }, [vendorId, kycTab, gstApplicable, gstTick]);
+
   const openGstPopup = () => {
     if (gstApplicable !== 'Yes' || !gstNumber.trim()) {
       toast.error('GST Number missing', 'Set GST Applicable to “Yes” and enter the GST Number on Supplier Identification (Stage 1) first.');
       return;
     }
+    setEditingGstId(null);
     setGstDraft({ ...EMPTY_GST_DRAFT, gstNumber: gstNumber.trim().toUpperCase() });
     setGstPopupOpen(true);
   };
-  const saveGstDraft = async () => {
+  const openGstEdit = (row: GstScrutinyRow) => {
+    setEditingGstId(row.id);
+    setGstDraft({ gstNumber: row.gstNumber, status: row.status, lastFilingDate: row.lastFilingDate,
+      prevNonGst2aInvoice: row.prevNonGst2aInvoice, redFlags: row.redFlags, scrutinyDate: row.scrutinyDate });
+    setGstPopupOpen(true);
+  };
+  const saveGstDraft = async (): Promise<FieldErrs | void> => {
     if (!gstDraft.gstNumber.trim())     { toast.error('Missing field', 'GST Number is required'); return; }
     if (!gstDraft.lastFilingDate)       { toast.error('Missing field', 'GST Last Filing Date is required'); return; }
     const gstErr = validateGstin(gstDraft.gstNumber); if (gstErr) { toast.error('Invalid GST Number', gstErr); return; }
     if (!vendorId) { toast.error('Step blocked', 'Save Identity information first.'); return; }
 
     try {
-      const { data } = await api.post<{ data: ApiGstRow }>(`/vendors/${vendorId}/gst-scrutiny`, {
+      const body = {
         gst_number: gstDraft.gstNumber,
         status: gstDraft.status,
         last_filing_date: gstDraft.lastFilingDate || null,
         prev_non_gst_2a_invoice: gstDraft.prevNonGst2aInvoice || null,
         red_flags: gstDraft.redFlags || null,
-      });
+      };
+      const { data } = editingGstId
+        ? await api.put<{ data: ApiGstRow }>(`/vendors/${vendorId}/gst-scrutiny/${editingGstId}`, body)
+        : await api.post<{ data: ApiGstRow }>(`/vendors/${vendorId}/gst-scrutiny`, body);
       const g = data.data;
       const gstNo = g.gst_number ?? '';
-      setGstRows(prev => [{
+      const saved: GstScrutinyRow = {
         id: String(g.id),
         gstNumber: gstNo,
-        status: (g.status === 'Active' ? 'Active' : 'Inactive') as GstScrutinyRow['status'],
+        status: toGstStatus(g.status),
         scrutinyDate: g.scrutiny_date ?? new Date().toISOString().slice(0, 10),
         lastFilingDate: g.last_filing_date ?? '',
         prevNonGst2aInvoice: g.prev_non_gst_2a_invoice ?? '',
         redFlags: g.red_flags ?? '',
-      }, ...prev].map(r => ({ ...r, gstNumber: gstNo })));
+      };
+      setGstRows(prev => (editingGstId ? prev.map(r => (r.id === editingGstId ? saved : r)) : [saved, ...prev])
+        .map(r => ({ ...r, gstNumber: gstNo })));
       setGstPopupOpen(false);
-      toast.success('GST scrutiny saved', g.gst_number ?? '');
+      setEditingGstId(null);
+      setGstTick(n => n + 1);
+      toast.success(editingGstId ? 'GST scrutiny updated' : 'GST scrutiny saved', g.gst_number ?? '');
     } catch (err: unknown) {
       const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message || 'Could not save GST scrutiny';
       toast.error('Save failed', msg);
+      return apiFieldErrors(err, GST_ERR_KEYS);
     }
   };
 
@@ -2403,6 +2514,12 @@ export default function AddVendorModal(props: {
     }
   };
 
+  /* The product list (~65 KB) only adds HSN / segment to the step-3 mapped-products table, so it is
+     fetched when that step shows - not on every Edit open (the merge below fills the rows when it lands). */
+  useEffect(() => {
+    if (step === 3 && productMappings.length > 0) void fetchProductOptsIfNeeded();
+  }, [step, productMappings.length]); // eslint-disable-line react-hooks/exhaustive-deps
+
   useEffect(() => {
     if (productOpts.length === 0 || productMappings.length === 0) return;
     let dirty = false;
@@ -2503,17 +2620,17 @@ export default function AddVendorModal(props: {
 
   // Ignore repeat clicks while a contact save is in flight (double-click used to create duplicate contacts).
   const contactSavingRef = useRef(false);
-  const saveContactDraft = async () => {
+  const saveContactDraft = async (): Promise<FieldErrs | void> => {
     if (contactSavingRef.current) return;
     contactSavingRef.current = true;
     try {
-      await saveContactDraftOnce();
+      return await saveContactDraftOnce();
     } finally {
       contactSavingRef.current = false;
     }
   };
 
-  const saveContactDraftOnce = async () => {
+  const saveContactDraftOnce = async (): Promise<FieldErrs | void> => {
     const missing: string[] = [];
     if (!contactDraft.name.trim())        missing.push('Contact Person Name');
     if (!contactDraft.designation.trim()) missing.push('Designation');
@@ -2539,8 +2656,10 @@ export default function AddVendorModal(props: {
     if (!vendorId) { toast.error('Step blocked', 'Save Identity information first.'); return; }
 
     if (editingPrimary) {
+      let primaryErrs: FieldErrs = {};
       const ok = await saveContacts({
         outerSpinner: false,
+        onError: e => { primaryErrs = apiFieldErrors(e, CONTACT_ERR_KEYS); },
         primary: {
           name: contactDraft.name.trim(),
           designation: contactDraft.designation.trim(),
@@ -2552,7 +2671,7 @@ export default function AddVendorModal(props: {
         },
       });
       if (ok) { setContactPopupOpen(false); setEditingPrimary(false); }
-      return;
+      return ok ? undefined : primaryErrs;
     }
 
     const fd = new FormData();
@@ -2583,6 +2702,7 @@ export default function AddVendorModal(props: {
     } catch (err: unknown) {
       const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message || 'Could not save contact';
       toast.error('Save failed', msg);
+      return apiFieldErrors(err, CONTACT_ERR_KEYS);
     }
   };
 
@@ -2629,10 +2749,15 @@ export default function AddVendorModal(props: {
           sub={isEdit ? 'Review, update, and modify this supplier profile, compliance, and product details.' : 'Capture, verify, and onboard suppliers with complete compliance and product readiness.'}
           actions={canMapProducts && (picksGoods || picksService) ? (
             <MasterPopupHeadButton
-              onClick={() => { if (isGoodsSupplier) setMappedListOpen(true); else if (serviceBucket) setMappedServicesOpen(true); }}
+              onClick={() => {
+                if (isGoodsSupplier && serviceBucket) setMappedBothOpen(true);
+                else if (isGoodsSupplier) setMappedListOpen(true);
+                else if (serviceBucket) setMappedServicesOpen(true);
+              }}
               disabled={!vendorId || typeUnsaved || !canMapAnything}
               title={!vendorId ? 'Save the Supplier Legal Identity step first to map products or services'
                 : typeUnsaved ? 'Supplier Type changed — click Update & Next to save it, then map products or services'
+                : isGoodsSupplier && serviceBucket ? 'Map products and services to this supplier'
                 : isGoodsSupplier ? 'Map products to this supplier'
                 : serviceBucket ? 'Map services to this supplier'
                 : 'Products or services can’t be mapped to this Supplier Type'}
@@ -3262,7 +3387,13 @@ export default function AddVendorModal(props: {
                 />
               )}
               {kycTab === 'gst' && (
-                <GstScrutinyTable rows={gstRows} onRemove={removeGstRow} lockLast={isEdit && gstApplicable === 'Yes'} />
+                <>
+                  {/* The server's 3-month rule: the latest scrutiny is too old to raise a PO on. */}
+                  {gstMeta && gstMeta.is_fresh === false && gstMeta.freshness_note && (
+                    <MasterFieldNote tone="error" icon={MAP_ROW_ICO.warn}>{gstMeta.freshness_note}</MasterFieldNote>
+                  )}
+                  <GstScrutinyTable rows={gstRows} onRemove={removeGstRow} onEdit={openGstEdit} lockLast={isEdit && gstApplicable === 'Yes'} />
+                </>
               )}
             </SectionCard>
           </>)}
@@ -3301,6 +3432,7 @@ export default function AddVendorModal(props: {
           setDraft={setContactDraft}
           onClose={() => setContactPopupOpen(false)}
           onSave={saveContactDraft}
+          isEdit={contactEditingId !== null || (editingPrimary && !!savedPrimary)}
           isIndia={supplierDocType === 'domestic'}
           supplierName={companyName.trim() || undefined}
         />
@@ -3349,8 +3481,9 @@ export default function AddVendorModal(props: {
         <GstScrutinyAddPopup
           draft={gstDraft}
           setDraft={setGstDraft}
-          onClose={() => setGstPopupOpen(false)}
+          onClose={() => { setGstPopupOpen(false); setEditingGstId(null); }}
           onSave={saveGstDraft}
+          isEdit={editingGstId !== null}
           supplierName={companyName.trim() || undefined}
         />
       )}
@@ -3360,7 +3493,6 @@ export default function AddVendorModal(props: {
           vendorId={Number(vendorId)}
           code={vendorCode}
           name={companyName.trim() || vendorCode}
-          segmentIds={segment.map(Number).filter(n => Number.isFinite(n) && n > 0)}
           onRowsChange={setProductMappings}
           onClose={() => setMappedListOpen(false)}
         />
@@ -3372,7 +3504,18 @@ export default function AddVendorModal(props: {
           international={isInternational}
           code={vendorCode}
           name={companyName.trim() || undefined}
-          onClose={() => setMappedServicesOpen(false)}
+          onClose={() => { setMappedServicesOpen(false); setServicesTick(n => n + 1); }}
+        />
+      )}
+      {mappedBothOpen && vendorId && serviceBucket && (
+        <MappedProductsServicesPopup
+          vendorId={Number(vendorId)}
+          code={vendorCode}
+          name={companyName.trim() || vendorCode}
+          bucket={serviceBucket}
+          international={isInternational}
+          onProductRowsChange={setProductMappings}
+          onClose={() => { setMappedBothOpen(false); setServicesTick(n => n + 1); }}
         />
       )}
       {newProductOpen && (
@@ -3567,11 +3710,14 @@ function ContactAddPopup(props: {
   draft: ContactDraft;
   setDraft: (next: ContactDraft) => void;
   onClose: () => void;
-  onSave: () => void | Promise<void>;
+  /** Resolves with the server's field errors when it refused the save. */
+  onSave: () => void | Promise<void | FieldErrs>;
+  /** Editing a saved contact: "Edit Contact Person" / "Update Contact". */
+  isEdit?: boolean;
   isIndia?: boolean;
   supplierName?: string;
 }) {
-  const { draft, setDraft, onClose, onSave, isIndia = false } = props;
+  const { draft, setDraft, onClose, onSave, isEdit, isIndia = false } = props;
   const confirm = useConfirm();
   const set = <K extends keyof ContactDraft>(k: K, v: ContactDraft[K]) => setDraft({ ...draft, [k]: v });
   const [errors, setErrors] = useState<{ name?: string; designation?: string; phone?: string; email?: string }>({});
@@ -3594,7 +3740,8 @@ function ContactAddPopup(props: {
     errs.email       = draft.email.trim()       ? undefined        : 'Email is required';
     setErrors(errs);
     if (Object.values(errs).some(Boolean)) return;
-    await onSave();
+    const serverErrs = await onSave();
+    if (serverErrs && Object.keys(serverErrs).length) setErrors(prev => ({ ...prev, ...serverErrs }));
   };
   const pickCard = async (f: File | null) => {
     if (!f && (draft.attachmentFile || draft.attachmentPath)) {
@@ -3614,10 +3761,10 @@ function ContactAddPopup(props: {
   return (
     <MapFormFrame
       wide
-      title="Add Contact Person"
-      sub={`Add a point of contact for ${props.supplierName ?? 'this supplier'}`}
+      title={isEdit ? 'Edit Contact Person' : 'Add Contact Person'}
+      sub={`${isEdit ? 'Update this' : 'Add a'} point of contact for ${props.supplierName ?? 'this supplier'}`}
       icon={SVW_ICO.addUser}
-      saveLabel="Save Contact"
+      saveLabel={isEdit ? 'Update Contact' : 'Save Contact'}
       note={FORM_NOTE.required}
       onClose={onClose}
       onSave={save}
@@ -3876,11 +4023,13 @@ function SupplierTypeSelect(props: { value: string[]; onChange: (v: string[]) =>
   const labelOf = (v: string) => SUPPLIER_TYPE_OPTS.find(o => o.value === v)?.label ?? v;
   const toggleOpt = (v: string) => onChange(picked.has(v) ? value.filter(x => x !== v) : [...value, v]);
 
-  const opt = (o: { value: string; label: string }, sub: boolean) => {
+  const opt = (o: SupplierTypeOpt, sub: boolean) => {
     const on = picked.has(o.value);
+    const off = !!o.off && !on;
     return (
-      <button key={o.value} type="button" role="option" aria-selected={on}
-        className={`sup-seg-opt${sub ? ' is-sub' : ''}${on ? ' is-on' : ''}`} onClick={() => toggleOpt(o.value)}>
+      <button key={o.value} type="button" role="option" aria-selected={on} aria-disabled={off || undefined}
+        title={off ? 'Not available yet' : undefined}
+        className={`sup-seg-opt${sub ? ' is-sub' : ''}${on ? ' is-on' : ''}${off ? ' is-off' : ''}`} onClick={() => { if (!off) toggleOpt(o.value); }}>
         <span className="sup-seg-box">{MAP_ICO.check}</span>
         <span className="sup-seg-opt__t">{o.label}</span>
       </button>
@@ -4532,7 +4681,7 @@ function BankTable(props: { rows: BankRow[]; international?: boolean; onRemove?:
 }
 
 /* GST Scrutiny table (Figma sfGstPanel). */
-function GstScrutinyTable(props: { rows: GstScrutinyRow[]; onRemove?: (id: string) => void; lockLast?: boolean }) {
+function GstScrutinyTable(props: { rows: GstScrutinyRow[]; onRemove?: (id: string) => void; onEdit?: (row: GstScrutinyRow) => void; lockLast?: boolean }) {
   /* Editing a GST-applicable supplier: it keeps one GST record, so the last one cannot be removed. */
   const lastLocked = !!props.lockLast && props.rows.length <= 1;
   return (
@@ -4542,15 +4691,16 @@ function GstScrutinyTable(props: { rows: GstScrutinyRow[]; onRemove?: (id: strin
         srCol(),
         { key: 'date', label: 'Scrutiny Date', width: 110, render: r => dateCell(r.scrutinyDate) },
         codeCol(r => r.gstNumber, 'GST Number'),
-        { key: 'status', label: 'GST Status', width: 110, render: r => <MkPill tone={r.status === 'Active' ? 'green' : 'red'} dot>{r.status}</MkPill> },
+        { key: 'status', label: 'GST Status', width: 110, render: r => <MkPill tone={GST_STATUS_TONE[r.status]} dot>{r.status}</MkPill> },
         { key: 'filing', label: 'Last Filing', width: 110, render: r => dateCell(r.lastFilingDate) },
         { key: 'inv', label: 'Invoice Ref', width: 150, render: r => textCell(r.prevNonGst2aInvoice) },
         { key: 'flags', label: 'Red Flags', width: 190, render: r => textCell(r.redFlags, 24) },
-        !!props.onRemove && { key: 'act', label: 'Action', width: 80, render: r => (
+        (!!props.onRemove || !!props.onEdit) && { key: 'act', label: 'Action', width: 100, render: r => (
           <MkActions>
-            <RowRemove label="Remove" locked={lastLocked}
+            {props.onEdit && <MkAction label="Edit" icon={MAP_ROW_ICO.edit} onClick={() => props.onEdit?.(r)} />}
+            {props.onRemove && <RowRemove label="Remove" locked={lastLocked}
               lockedTip="A GST-registered supplier needs at least one GST scrutiny record - add another one before removing this"
-              onClick={() => props.onRemove?.(r.id)} />
+              onClick={() => props.onRemove?.(r.id)} />}
           </MkActions>
         ) },
       ]} />
@@ -4700,13 +4850,6 @@ type MappedServiceRow = {
   /* Segment code + regulatory status and TDS % (Figma row), when the API sends them. */
   segmentCode: string; segmentReg: string | null; tds: number | null;
 };
-const servicePayload = (r: Pick<MappedServiceRow, 'serviceId' | 'origin' | 'price' | 'currency' | 'exchangeRate' | 'remarks'>) => ({
-  service_id: r.serviceId,
-  origin: r.origin,
-  price: r.price,
-  ...(r.origin === 'international' ? { currency: r.currency, exchange_rate: r.exchangeRate } : {}),
-  remarks: r.remarks.trim() || null,
-});
 type CurrencyOpt = { code: string; name?: string; exchange_rate?: string | number | null };
 
 const SERVICE_BUCKET_LABEL: Record<ServiceBucket['serviceType'], string> = {
@@ -4716,6 +4859,7 @@ const SERVICE_BUCKET_LABEL: Record<ServiceBucket['serviceType'], string> = {
 };
 const money = (n: number, cur = 'INR') =>
   cur === 'INR' ? inrAmt(n) : `${cur} ${INR_FMT.format(Number.isFinite(n) ? n : 0)}`;
+const isForeign = (cur?: string) => !!cur && cur !== 'INR';
 const svcApiError = (e: unknown, fallback: string) => {
   const d = (e as { response?: { data?: { message?: string; errors?: Record<string, string[]> } } })?.response?.data;
   const first = d?.errors ? Object.values(d.errors).flat()[0] : undefined;
@@ -4744,6 +4888,9 @@ export function MappedServicesPopup(props: {
   const international = serverKind ? serverKind.international : props.international;
   const servesNone = serverKind !== null && serverKind.bucket === null;
   const [services, setServices] = useState<ServiceListRow[] | null>(null);
+  /* Map Service picker: GET /vendors/{id}/mappable-services - every type of the supplier, unmapped only
+     (the server decides). Read each time the form opens; null while loading. */
+  const [mappable, setMappable] = useState<ServiceListRow[] | null>(null);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [busyId, setBusyId] = useState<number | null>(null);
   const [rows, setRows] = useState<MappedServiceRow[] | null>(null);
@@ -4856,9 +5003,8 @@ export function MappedServicesPopup(props: {
 
   const mapped = useMemo(() => new Set((rows ?? []).map(r => r.serviceId)), [rows]);
   const editRow = editingId != null ? (rows ?? []).find(r => r.mapId === editingId) ?? null : null;
-  const picked = (services ?? []).find(s => String(s.id) === serviceId) ?? null;
-  /* The services Map Service can pick: active and not mapped to this supplier yet. */
-  const pickable = useMemo(() => (services ?? []).filter(s => !mapped.has(s.id) && s.status !== 'inactive'), [services, mapped]);
+  const pickable = useMemo(() => (mappable ?? []).filter(s => !mapped.has(s.id)), [mappable, mapped]);
+  const picked = pickable.find(s => String(s.id) === serviceId) ?? (services ?? []).find(s => String(s.id) === serviceId) ?? null;
 
   const p = Number(price) || 0;
   const gstPct = Number(picked?.gst_percentage ?? editRow?.gstPercentage ?? 0);
@@ -4875,11 +5021,39 @@ export function MappedServicesPopup(props: {
   };
   const err = (k: keyof typeof errs) => (tried ? errs[k] || undefined : undefined);
 
+  const loadMappable = async () => {
+    setMappable(null);
+    type Row = {
+      service_id: number; service_code?: string | null; service_name?: string | null; hsn_sac_code?: string | null;
+      service_type?: ServiceBucket['serviceType'] | null; category?: string | null;
+      gst_percentage?: number | string | null; status?: string | null;
+    };
+    try {
+      const res = await api.get<{ data?: Row[] }>(`/vendors/${vendorId}/mappable-services`, { params: { limit: 200 } });
+      const byId = new Map((services ?? []).map(sv => [Number(sv.id), sv]));
+      setMappable((res.data?.data ?? []).map((r): ServiceListRow => {
+        const cat = byId.get(Number(r.service_id));
+        return {
+          id: Number(r.service_id), code: r.service_code ?? '', name: r.service_name ?? '',
+          category: r.category ?? cat?.category ?? null, hsn_code: r.hsn_sac_code ?? cat?.hsn_code ?? null,
+          gst_percentage: r.gst_percentage != null ? Number(r.gst_percentage) : null, status: r.status ?? undefined,
+          service_type: r.service_type ?? cat?.service_type ?? null,
+          segment: cat?.segment ?? null, uom: cat?.uom ?? null, segment_code: cat?.segment_code ?? null,
+          segment_regulatory_status: cat?.segment_regulatory_status ?? null, tds_percentage: cat?.tds_percentage ?? null,
+        };
+      }));
+    } catch {
+      setMappable([]);
+      toast.error('Load failed', 'Could not load the services this supplier can map.');
+    }
+  };
+
   const openForm = () => {
     setEditingId(null);
     setServiceId(''); setPrice(''); setRemarks(''); setTried(false);
     setCurrency(''); setRate('');
     setFormOpen(true);
+    void loadMappable();
   };
   const openEdit = (r: MappedServiceRow) => {
     setEditingId(r.mapId);
@@ -4931,15 +5105,12 @@ export function MappedServicesPopup(props: {
         });
         toast.success('Service updated', `${editRow.name} has been updated for this supplier.`);
       } else {
-        if (rows === null) return;
-        await api.post(`/vendors/${vendorId}/step/services`, {
-          mappings: [
-            ...rows.map(servicePayload),
-            servicePayload({
-              serviceId: Number(serviceId), origin: international ? 'international' : 'domestic',
-              price: p, currency, exchangeRate: international ? fx : null, remarks,
-            }),
-          ],
+        /* One row: GST comes from the service on the server; international sends currency + rate. */
+        await api.post(`/vendors/${vendorId}/service-mappings`, {
+          service_id: Number(serviceId),
+          price: p,
+          ...(international ? { currency, exchange_rate: fx } : {}),
+          remarks: remarks.trim() || null,
         });
         toast.success('Service mapped', `${picked?.name ?? 'The service'} is now mapped to this supplier.`);
       }
@@ -5070,8 +5241,8 @@ export function MappedServicesPopup(props: {
                   ) : (
                     <ServicePicker value={serviceId} onChange={setServiceId}
                       services={pickable} typeName={bucketLabel}
-                      placeholder={services === null ? 'Loading services…' : 'Select Service Name'}
-                      disabled={services === null}
+                      placeholder={mappable === null ? 'Loading services…' : 'Select Service Name'}
+                      disabled={mappable === null}
                       emptyText={`No unmapped service in ${bucketLabel}${bucket.classification ? ` (${bucket.classification})` : ''} — add one in Service Management.`} />
                   )}
                 </Field>
@@ -5189,9 +5360,11 @@ function MappedProductsListCard(props: {
               ? <MkPill tone="amber" icon={MAP_ROW_ICO.warn}>{`Hazardous${r.hazardClass ? `: ${r.hazardClass}` : ''}`}</MkPill>
               : <MkPill tone="green" icon={MAP_ROW_ICO.ok}>Non Hazardous</MkPill>) },
           { key: 'uom', label: 'UOM', width: 70, render: r => r.uom || <MkDash /> },
-          { key: 'price', label: 'Price', width: 100, render: r => <span className="sup-map-amt">{inrAmt(r.purchasePrice)}</span> },
-          { key: 'gst', label: 'GST (%)', width: 95, render: r => mapGstCell(r.gstPercentage, r.gstAmount) },
-          { key: 'tot', label: 'Total Cost', width: 110, render: r => <b className="sup-map-tot">{inrAmt(r.totalAmount)}</b> },
+          { key: 'price', label: 'Price', width: 100, render: r => <span className="sup-map-amt">{money(r.purchasePrice, r.currency)}</span> },
+          { key: 'gst', label: 'GST (%)', width: 95, render: r => (isForeign(r.currency) ? <MkPill tone="grey">No GST</MkPill> : mapGstCell(r.gstPercentage, r.gstAmount)) },
+          { key: 'tot', label: 'Total Cost', width: 110, render: r => (isForeign(r.currency)
+            ? <><b className="sup-map-tot">{money(r.totalAmount, r.currency)}</b><small className="sup-map-gv">≈ {inrAmt(r.inr ?? 0)}</small></>
+            : <b className="sup-map-tot">{inrAmt(r.totalAmount)}</b>) },
           { key: 'act', label: 'Action', width: 96, render: r => mapActions(!!props.busy, () => props.onEdit(r.id), () => props.onUnmap(r), 'product') },
         ]} />
       </MasterPopupTableBox>
@@ -5385,7 +5558,6 @@ export function MappedProductsViewPopup(props: {
   code: string;
   name: string;
   segments?: string[];
-  segmentIds?: number[];
   /** Popup close; not used when `inline`. */
   onClose?: () => void;
   onChanged?: () => void;
@@ -5412,6 +5584,7 @@ export function MappedProductsViewPopup(props: {
   const [newProductOpen, setNewProductOpen] = useState(false);
   const [newProductId,   setNewProductId]   = useState<number | null>(null);
   const [newProductBusy, setNewProductBusy] = useState(false);
+  const [pricing, setPricing] = useState<MappingPricing | null>(null);
 
   const loadMappings = async (): Promise<ProductMappingRow[]> => {
     type ApiRow = {
@@ -5420,6 +5593,7 @@ export function MappedProductsViewPopup(props: {
       hsn_sac_code?: string | null; segment?: string | null; segment_regulatory_status?: string | null; batch_serial_lot?: string | null;
       purchase_price?: number | string | null; gst_percentage?: number | string | null;
       gst_amount?: number | string | null; total_amount?: number | string | null;
+      currency?: string | null; inr_amount?: number | string | null;
       /* Not sent yet (VendorController::productMappings) - shown as soon as they are. */
       generic_name?: string | null; primary_image_url?: string | null; haz_type?: string | null;
       hazardous_class?: string | null; uom?: string | null; segment_code?: string | null;
@@ -5446,6 +5620,8 @@ export function MappedProductsViewPopup(props: {
         hazardClass: m.hazardous_class ?? '',
         uom: m.uom ?? '',
         segmentCode: m.segment_code ?? '',
+        currency: m.currency || 'INR',
+        inr: Number(m.inr_amount ?? m.total_amount ?? 0),
       }));
       setRows(mapped);
       setFailed(false);
@@ -5467,20 +5643,24 @@ export function MappedProductsViewPopup(props: {
   const { onCount, onRowsChange } = props;
   useEffect(() => { if (rows) { onCount?.(rows.length); onRowsChange?.(rows); } }, [rows, onCount, onRowsChange]);
 
+  /* The server already limits the list to this supplier's segments and leaves out mapped products. Editing a
+     row (its product is locked) adds that row's product, which the list no longer has. */
   const mappableOpts = useMemo(() => {
-    const segIds = new Set(props.segmentIds ?? []);
-    const already  = new Set((rows ?? []).map(r => String(r.productId ?? '')));
-    return productOpts
-      .filter(o => {
-        if (o.value === mapDraft.productId) return true;
-        if (already.has(String(o.value))) return false;
-        return segIds.size === 0 || (o.segmentId != null && segIds.has(o.segmentId));
-      });
-  }, [productOpts, rows, props.segmentIds, mapDraft.productId]);
+    if (!mapEditingId || productOpts.some(o => o.value === mapDraft.productId)) return productOpts;
+    const row = (rows ?? []).find(r => r.id === mapEditingId);
+    if (!row) return productOpts;
+    const code = formatProductCode(row.productCode) || row.productCode;
+    return [{
+      value: mapDraft.productId, label: `${code} — ${row.productName}`.replace(/^ — /, ''), code: row.productCode,
+      name: row.productName, hsn: row.hsnSacCode, segment: row.segment, segmentId: null,
+      basePrice: '', gstPercentage: String(row.gstPercentage ?? ''), genericName: row.genericName, imageUrl: row.imageUrl,
+    }, ...productOpts];
+  }, [productOpts, rows, mapEditingId, mapDraft.productId]);
 
+  /* Read again after every map / unmap: the server's list changes with them. */
   const ensureProductOpts = async () => {
     if (productOpts.length) return;
-    try { setProductOpts(await loadMappableProducts()); }
+    try { const r = await loadMappableProducts(props.vendorId); setProductOpts(r.opts); setPricing(r.pricing); }
     catch { toast.error('Load failed', 'Could not load the product list.'); }
   };
 
@@ -5514,17 +5694,12 @@ export function MappedProductsViewPopup(props: {
   const reloadProductOpts = async (newId: number) => {
     setNewProductBusy(true);
     try {
-      const opts = await loadMappableProducts();
+      const { opts, pricing: p } = await loadMappableProducts(props.vendorId);
       setProductOpts(opts);
+      setPricing(p);
       const fresh = opts.find(o => o.value === String(newId));
-
       if (!fresh) {
-        toast.info('Not in the list yet', 'The product was saved, but it needs a segment before it can be mapped.');
-        return;
-      }
-      const segIds = new Set(props.segmentIds ?? []);
-      if (segIds.size > 0 && (fresh.segmentId == null || !segIds.has(fresh.segmentId))) {
-        toast.info('Not in the list yet', `${fresh.name || 'The product'} is in a segment ${props.code} isn't onboarded for.`);
+        toast.info('Not in the list yet', `The product was saved, but it isn't in one of ${props.code}'s segments, so it can't be mapped here.`);
         return;
       }
       toast.success('Product created', `Select ${fresh.name || 'it'} in Product Name to map it.`);
@@ -5542,7 +5717,8 @@ export function MappedProductsViewPopup(props: {
       productName:   picked?.name ?? '',
       hsnSacCode:    picked?.hsn  ?? '',
       segment:       picked?.segment ?? '',
-      gstPercentage: picked?.gstPercentage ?? d.gstPercentage,
+      // An overseas supplier charges no GST (the server saves 0).
+      gstPercentage: pricing ? '0' : picked?.gstPercentage ?? d.gstPercentage,
     }));
   };
 
@@ -5551,24 +5727,12 @@ export function MappedProductsViewPopup(props: {
     if (!mapDraft.purchasePrice)  { toast.error('Missing field', 'Enter a Purchase Price'); return; }
     setSaving(true);
     try {
-      const current = rows ?? [];
-      const edited: ProductMappingRow = {
-        id: mapEditingId ?? `new-${Date.now()}`,
-        productId: Number(mapDraft.productId),
-        productCode: mapDraft.productCode,
-        productName: mapDraft.productName,
-        hsnSacCode: mapDraft.hsnSacCode,
-        segment: mapDraft.segment,
-        batchSerialLot: mapDraft.batchSerialLot,
-        purchasePrice: Number(mapDraft.purchasePrice || 0),
-        gstPercentage: Number(mapDraft.gstPercentage || 0),
-        gstAmount: Number(mapDraft.gstAmount || 0),
-        totalAmount: Number(mapDraft.totalAmount || 0),
-      };
-      const next: ProductMappingRow[] = mapEditingId
-        ? current.map(r => (r.id === mapEditingId ? edited : r))
-        : [...current, edited];
-      await api.post(`/vendors/${props.vendorId}/step/products`, { mappings: mappingsPayload(next) });
+      /* One row at a time: add = POST, edit = PATCH (the product is locked; price / batch change). The server
+         takes GST from the product and, for an international supplier, the currency and rate from its masters. */
+      const body = { purchase_price: Number(mapDraft.purchasePrice || 0), batch_serial_lot: mapDraft.batchSerialLot || null };
+      if (mapEditingId) await api.patch(`/vendors/${props.vendorId}/product-mappings/${mapEditingId}`, body);
+      else await api.post(`/vendors/${props.vendorId}/product-mappings`, { product_id: Number(mapDraft.productId), ...body });
+      setProductOpts([]);
       setMapOpen(false);
       const wasEditing = mapEditingId !== null;
       setMapEditingId(null);
@@ -5586,8 +5750,8 @@ export function MappedProductsViewPopup(props: {
     } finally { setSaving(false); }
   };
 
-  /* Unmap (the Figma's Delete): the same save call with the row left out - storeProducts
-     replaces the supplier's whole mapping list. */
+  /* Unmap (the Figma's Delete): DELETE this one row. The server refuses (422, its message is shown) when the
+     product is on one of this supplier's Purchase Orders. */
   const unmapProduct = async (row: ProductMappingRow) => {
     const ok = await confirm({
       title: 'Unmap this product?',
@@ -5600,7 +5764,8 @@ export function MappedProductsViewPopup(props: {
     if (!ok) return;
     setSaving(true);
     try {
-      await api.post(`/vendors/${props.vendorId}/step/products`, { mappings: mappingsPayload((rows ?? []).filter(r => r.id !== row.id)) });
+      await api.delete(`/vendors/${props.vendorId}/product-mappings/${row.id}`);
+      setProductOpts([]);
       await loadMappings();
       props.onChanged?.();
       toast.success('Product unmapped', `${row.productName} is no longer linked to ${props.code}.`);
@@ -5676,6 +5841,7 @@ export function MappedProductsViewPopup(props: {
         draft={mapDraft}
         setDraft={setMapDraft}
         productOpts={mappableOpts}
+        pricing={pricing}
         onProductChange={onMapProductChange}
         recompute={recomputeMappingTotals}
         editing={mapEditingId !== null}
@@ -5696,11 +5862,12 @@ export function MappedProductsServicesPopup(props: {
   code: string;
   name: string;
   segments?: string[];
-  segmentIds?: number[];
   bucket: ServiceBucket;
   international: boolean;
   onClose: () => void;
   onChanged?: () => void;
+  /** The mapped products after every change (the wizard keeps its copy in step). */
+  onProductRowsChange?: (rows: ProductMappingRow[]) => void;
 }) {
   return (
     <MapPopupFrame
@@ -5712,7 +5879,7 @@ export function MappedProductsServicesPopup(props: {
     >
       <div className="sup-map-both">
         <MappedProductsViewPopup inline vendorId={props.vendorId} code={props.code} name={props.name}
-          segments={props.segments} segmentIds={props.segmentIds} onChanged={props.onChanged} />
+          segments={props.segments} onChanged={props.onChanged} onRowsChange={props.onProductRowsChange} />
         <MappedServicesPopup inline vendorId={props.vendorId} bucket={props.bucket} international={props.international}
           code={props.code} name={props.name} onChanged={props.onChanged} />
       </div>
@@ -6118,7 +6285,8 @@ function BankAddPopup(props: {
   draft: BankAddPopupDraft;
   setDraft: Setter<BankAddPopupDraft>;
   onClose: () => void;
-  onSave: () => void | Promise<void>;
+  /** Resolves with the server's field errors when it refused the save. */
+  onSave: () => void | Promise<void | FieldErrs>;
   existingAccounts: string[];
   international?: boolean;
   isEdit?: boolean;
@@ -6146,7 +6314,8 @@ function BankAddPopup(props: {
       e.accountNumber = 'This account number is already added for this supplier.';
     }
     if (Object.keys(e).length) { setErrors(prev => ({ ...prev, ...e })); return; }
-    await onSave();
+    const serverErrs = await onSave();
+    if (serverErrs && Object.keys(serverErrs).length) setErrors(prev => ({ ...prev, ...serverErrs }));
   };
   const handleBankNameChange = (raw: string) => {
     const { cleaned, error } = sanitizeKycName(raw, 80);
@@ -6239,13 +6408,16 @@ function BankAddPopup(props: {
   );
 }
 
-type GstScrutinyAddPopupDraft = { gstNumber: string; status: 'Active' | 'Inactive'; lastFilingDate: string; prevNonGst2aInvoice: string; redFlags: string };
+type GstScrutinyAddPopupDraft = { gstNumber: string; status: GstStatus; lastFilingDate: string; prevNonGst2aInvoice: string; redFlags: string };
 function GstScrutinyAddPopup(props: {
   draft: GstScrutinyAddPopupDraft;
   setDraft: Setter<GstScrutinyAddPopupDraft>;
   onClose: () => void;
-  onSave: () => void | Promise<void>;
+  /** Resolves with the server's field errors when it refused the save. */
+  onSave: () => void | Promise<void | FieldErrs>;
   supplierName?: string;
+  /** Editing a saved scrutiny row. */
+  isEdit?: boolean;
 }) {
   const { draft, setDraft, onClose, onSave } = props;
   const set = <K extends keyof typeof draft>(k: K, v: typeof draft[K]) => setDraft({ ...draft, [k]: v });
@@ -6270,15 +6442,16 @@ function GstScrutinyAddPopup(props: {
     }
     if (!draft.lastFilingDate)    e.lastFilingDate = 'GST Last Filing Date is required';
     if (Object.keys(e).length) { setErrors(prev => ({ ...prev, ...e })); return; }
-    await onSave();
+    const serverErrs = await onSave();
+    if (serverErrs && Object.keys(serverErrs).length) setErrors(prev => ({ ...prev, ...serverErrs }));
   };
   /* Figma sfOpenGst: GST Scrutiny Details, then Remarks & Red Flags. The GSTIN comes from Stage 1. */
   return (
     <PopupShell
-      title="Add GST Scrutiny"
+      title={props.isEdit ? 'Edit GST Scrutiny' : 'Add GST Scrutiny'}
       icon={SVW_ICO.docSearch}
-      subtitle={<>Record the GST check for {props.supplierName ? <b>{props.supplierName}</b> : 'this supplier'}</>}
-      saveLabel="Save GST Scrutiny"
+      subtitle={<>{props.isEdit ? 'Update' : 'Record'} the GST check for {props.supplierName ? <b>{props.supplierName}</b> : 'this supplier'}</>}
+      saveLabel={props.isEdit ? 'Update GST Scrutiny' : 'Save GST Scrutiny'}
       onClose={onClose}
       onSave={handleSave}
     >
@@ -6288,7 +6461,7 @@ function GstScrutinyAddPopup(props: {
             {auto(draft.gstNumber, '—', "Comes from the supplier's GST Number on Stage 1 — change it there")}
           </Field>
           <Field label="GST Status" required>
-            <SelectInput value={draft.status} onChange={v => set('status', v as 'Active' | 'Inactive')} placeholder="Select GST status" options={['Active', 'Inactive']} />
+            <SelectInput value={draft.status} onChange={v => set('status', toGstStatus(v))} placeholder="Select GST status" options={GST_STATUSES} />
           </Field>
           <Field label="GST Last Filing Date" required error={errors.lastFilingDate}>
             <MasterDateField
@@ -6322,7 +6495,8 @@ const PICK_MAX_H = 380;
 const pickCode = (o: ProductMappingOpt) => formatProductCode(o.code) || o.code;
 
 /** A picker's portalled panel: placed below the trigger (above when there is no room), kept in place on
-    scroll / resize, closed by an outside click or Escape. Shared by ProductPicker and SegmentPicker. */
+    resize, closed by scrolling the form, an outside click or Escape. Shared by ProductPicker, SegmentPicker
+    and SupplierTypeSelect. */
 function usePickerPanel(maxH: number, minWidth = 0) {
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState<{ left: number; width: number; top?: number; bottom?: number } | null>(null);
@@ -6345,11 +6519,20 @@ function usePickerPanel(maxH: number, minWidth = 0) {
   useEffect(() => {
     if (!open) return;
     let frame = 0;
-    // At most one measure per frame, and none while the panel's own list scrolls.
-    const follow = (e?: Event) => {
-      if (e?.target instanceof Node && panelRef.current?.contains(e.target)) return;
+    // Resize: at most one measure per frame.
+    const follow = () => {
       if (frame) return;
       frame = requestAnimationFrame(() => { frame = 0; place(); });
+    };
+    // Scrolling the form closes the panel, as MasterSelect does: not the panel's own list, not in the
+    // first 250ms (opening can scroll the field into view), and only once the field has really moved.
+    const openedAt = Date.now();
+    const anchorTop = trigRef.current?.getBoundingClientRect().top ?? 0;
+    const onScroll = (e: Event) => {
+      if (e.target instanceof Node && panelRef.current?.contains(e.target)) return;
+      if (Date.now() - openedAt < 250) return;
+      const now = trigRef.current?.getBoundingClientRect().top ?? anchorTop;
+      if (Math.abs(now - anchorTop) >= 4) setOpen(false);
     };
     const onDown = (e: globalThis.MouseEvent) => {
       const t = e.target as Node;
@@ -6360,13 +6543,13 @@ function usePickerPanel(maxH: number, minWidth = 0) {
     document.addEventListener('mousedown', onDown, true);
     document.addEventListener('keydown', onKey, true);
     window.addEventListener('resize', follow);
-    window.addEventListener('scroll', follow, { capture: true, passive: true });
+    window.addEventListener('scroll', onScroll, { capture: true, passive: true });
     return () => {
       cancelAnimationFrame(frame);
       document.removeEventListener('mousedown', onDown, true);
       document.removeEventListener('keydown', onKey, true);
       window.removeEventListener('resize', follow);
-      window.removeEventListener('scroll', follow, true);
+      window.removeEventListener('scroll', onScroll, true);
     };
   }, [open, place]);
 
@@ -6495,9 +6678,14 @@ function ProductPicker(props: {
           <div className="sup-pick-panel__list" role="listbox">
             {list.length === 0 ? (
               <div className="sup-pick-panel__empty">{q.trim() ? `No product matches "${q.trim()}"` : props.emptyText}</div>
-            ) : list.map(o => (
-              <button key={o.value} type="button" role="option" aria-selected={o.value === props.value}
-                className={`sup-pick-opt${o.value === props.value ? ' is-on' : ''}`} onClick={() => pick(o.value)}>
+            ) : list.map(o => {
+              /* The server refuses to map a product without a GST rate (422), so it can't be picked here. */
+              const noGst = o.gstPercentage === '' && o.value !== props.value;
+              return (
+              <button key={o.value} type="button" role="option" aria-selected={o.value === props.value} aria-disabled={noGst || undefined}
+                title={noGst ? `${o.name} has no GST rate - set a GST % on the product first` : undefined}
+                className={`sup-pick-opt${o.value === props.value ? ' is-on' : ''}${noGst ? ' is-off' : ''}`}
+                onClick={() => { if (!noGst) pick(o.value); }}>
                 <span className="sup-pick-opt__th">{o.imageUrl ? <img src={o.imageUrl} alt="" loading="lazy" decoding="async" /> : MAP_ROW_ICO.box}</span>
                 <span className="sup-pick-opt__tx">
                   <b>{o.name}</b>
@@ -6505,13 +6693,16 @@ function ProductPicker(props: {
                   <span className="sup-pick-opt__meta">
                     <span className="sup-pick-opt__code">{pickCode(o)}</span>
                     <span>HSN <em>{o.hsn || '—'}</em></span><i />
-                    <span>GST <em>{o.gstPercentage || 0}%</em></span>
+                    <span>GST <em>{o.gstPercentage === '' ? '—' : `${o.gstPercentage}%`}</em></span>
                     {(o.segmentName || o.segment) && <><i /><span>{o.segmentName || o.segment}</span></>}
                   </span>
                 </span>
-                {o.active !== undefined && <span className={`sup-pick-opt__st${o.active ? '' : ' is-off'}`}><i />{o.active ? 'Active' : 'Inactive'}</span>}
+                {noGst
+                  ? <span className="sup-pick-opt__st is-off"><i />No GST rate</span>
+                  : o.active !== undefined && <span className={`sup-pick-opt__st${o.active ? '' : ' is-off'}`}><i />{o.active ? 'Active' : 'Inactive'}</span>}
               </button>
-            ))}
+              );
+            })}
           </div>
         </div>
       ), document.body)}
@@ -6628,8 +6819,13 @@ function AddProductMappingPopup(props: {
   editing?: boolean;
   /** Shown in the subtitle ("…for <supplier>"). */
   supplierName?: string;
+  /** An international supplier: priced in its currency, no GST (as the server saves it). */
+  pricing?: MappingPricing | null;
 }) {
-  const { draft, setDraft, productOpts, onProductChange, recompute, onClose, onSave } = props;
+  const { draft, setDraft, productOpts, onProductChange, recompute, onClose, onSave, pricing } = props;
+  const cur = pricing ? pricing.currency : '₹';
+  const totalNum = parseFloat(draft.totalAmount);
+  const inrNote = pricing?.rate && Number.isFinite(totalNum) ? ` · ≈ ${inrAmt(totalNum * pricing.rate)}` : '';
   /* Figma sfOpenProductForm: Product Details (name, then code / HSN / segment) and Pricing & GST (4 across). */
   return (
     <MapFormFrame
@@ -6659,19 +6855,23 @@ function AddProductMappingPopup(props: {
           <Field label="Segment">{auto(draft.segment, 'Auto-fills from product')}</Field>
         </div>
       </MapSection>
-      <MapSection icon={MAP_ICO.rupee} title="Pricing & GST" note="Enter the purchase price — GST amount and total are calculated">
+      <MapSection icon={MAP_ICO.rupee} title="Pricing & GST" note={pricing
+        ? `Price in ${pricing.currency} — no GST from an overseas supplier${pricing.rate ? ` · 1 ${pricing.currency} = ${inrAmt(pricing.rate)}` : ''}${inrNote}`
+        : 'Enter the purchase price — GST amount and total are calculated'}>
         <div className="avm-grid-4">
-          <Field label="Purchase Price (₹)" required>
-            <div className="avm-rs">
-              <span className="avm-rs-sym" aria-hidden>₹</span>
+          <Field label={`Purchase Price (${cur})`} required>
+            <div className={`avm-rs${cur.length > 1 ? ' is-code' : ''}`}>
+              <span className="avm-rs-sym" aria-hidden>{cur}</span>
               <MasterInput type="number" min="0" step="0.01" placeholder="Enter purchase price" value={draft.purchasePrice} onChange={e => setDraft(recompute({ ...draft, purchasePrice: e.target.value }))} />
             </div>
           </Field>
           <Field label="GST %">
-            {auto(draft.gstPercentage ? `${draft.gstPercentage}%` : '', 'From product', "GST % comes from the product's Sales Config — not editable here")}
+            {pricing
+              ? auto('Not charged', '', 'An overseas supplier charges no GST')
+              : auto(draft.gstPercentage ? `${draft.gstPercentage}%` : '', 'From product', "GST % comes from the product's Sales Config — not editable here")}
           </Field>
-          <Field label="GST Amount (₹)">{auto(draft.gstAmount, 'Auto-computed')}</Field>
-          <Field label="Total Amount (₹)">{auto(draft.totalAmount, 'Auto-computed')}</Field>
+          <Field label={`GST Amount (${cur})`}>{auto(draft.gstAmount, 'Auto-computed')}</Field>
+          <Field label={`Total Amount (${cur})`}>{auto(draft.totalAmount, 'Auto-computed')}</Field>
         </div>
       </MapSection>
     </MapFormFrame>

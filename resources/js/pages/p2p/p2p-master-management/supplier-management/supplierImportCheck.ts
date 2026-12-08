@@ -86,6 +86,10 @@ export function checkSupplierRows(
     } else {
       v.gst = v.gst.toUpperCase().replace(/\s/g, '');
       if (v.gst && !GSTIN.test(v.gst)) E.push('GST Number must be a valid 15-character GSTIN');
+      // State Code: 2 digits, the GSTIN's first two (the server also checks it belongs to the State).
+      v.scode = (v.scode ?? '').replace(/\.0+$/, '').padStart(v.scode ? 2 : 0, '0');
+      if (v.scode && !/^\d{2}$/.test(v.scode)) E.push('State Code must be 2 digits');
+      else if (v.scode && v.gst && GSTIN.test(v.gst) && v.gst.slice(0, 2) !== v.scode) E.push(`GST Number must start with the State Code ${v.scode}`);
     }
     const tax = I ? v.tin : v.gst;
     if (tax) {

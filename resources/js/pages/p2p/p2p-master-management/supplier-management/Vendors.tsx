@@ -1,4 +1,4 @@
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type ComponentType, type ReactNode } from 'react';
 import { segmentLabel } from '../../../../components/ui/SegmentBadge';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Card, CardBody, Col, Row } from 'reactstrap';
@@ -13,7 +13,7 @@ import Tooltip from '../../../../components/ui/Tooltip';
 import {
   MasterPage, MasterHeader, MasterHeaderButton, MasterPanel, MasterToolbar, MasterTabs, MasterSubTabs, MasterSearch,
   MasterFilterButton, MasterFilterDrawer, type MasterFilterGroup, type MasterFilterOption, type MasterFilterValue, type MasterQuickFilter,
-  MasterTable, MasterListEmpty, MasterListEmptyAction, MasterPager,
+  MasterTable, MasterListEmpty, MasterPager,
   MasterPopup, MasterPopupButton, MasterPopupNote, MasterPopupCard, MasterPopupTable, MkTwoLine,
   MkSr, MkCode, MkEntity, MkStack, MkTag, MkId, MkPill, MkDash, MkPerson, MkCount, MkActions, MkAction,
   MkClip, MkPlace, MkLoc, MkLine, MkLineSep, MkBadge, type MasterColumn,
@@ -21,6 +21,7 @@ import {
 import {
   readVendorMasterBundle,
   writeVendorMasterBundle,
+  prefetchVendorDetail,
 } from './vendorBundleCache';
 import './supplier-management.css';
 import './supplier-scope-gate-teal.css';
@@ -31,15 +32,33 @@ import './supplier-tabs.css';   // the supplier type tab strip (shared with the 
 import { lazyPage } from '../../../../utils/lazyPage';
 import { serviceBucketOf, mapBooksOf, supplierTypesOf } from './serviceMapping';
 import { supplierCategory, CategoryChip } from './supplierCategory';
-import { typeTone, supplierTypeRows } from './supplierTypes';
+import { typeTone, supplierTypeRows, supplierSegmentRows } from './supplierTypes';
 
-const AddVendorModal = lazyPage(() => import('./AddVendorModal'));
-const SupplierViewModal = lazyPage(() => import('./SupplierViewModal'));
-const MappedProductsViewPopup = lazyPage(() =>
+/* A lazy popup that can be preloaded. React.lazy suspends on its first render even when the chunk is
+   already downloaded, and React holds a newly suspended popup back ~300 ms - so the first Edit / View
+   waited that long before even asking for its data. Once preloaded, the loaded component is rendered
+   directly; it is picked once per mount, so a popup opened before the preload finished stays on the lazy. */
+// ComponentType<any> mirrors React.lazy's own declaration (see utils/lazyPage).
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function preloadable<T extends ComponentType<any>>(load: () => Promise<{ default: T }>) {
+  let loaded: T | null = null;
+  const Lazy = lazyPage(load);
+  const preload = () => { if (!loaded) void load().then(m => { loaded = m.default; }).catch(() => {}); };
+  function Popup(props: ComponentProps<T>) {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const [Comp] = useState<ComponentType<any>>(() => loaded ?? Lazy);
+    return <Comp {...props} />;
+  }
+  return Object.assign(Popup, { preload });
+}
+
+const AddVendorModal = preloadable(() => import('./AddVendorModal'));
+const SupplierViewModal = preloadable(() => import('./SupplierViewModal'));
+const MappedProductsViewPopup = preloadable(() =>
   import('./AddVendorModal').then(m => ({ default: m.MappedProductsViewPopup })));
 /* Mapped Services (a service-provider supplier's Map Product / Service), loaded with the modal's
    chunk; the bucket is resolved from the type name there (serviceBucketOf). */
-const MappedServicesViewPopup = lazyPage(() =>
+const MappedServicesViewPopup = preloadable(() =>
   import('./AddVendorModal').then(m => ({
     default: (p: { vendorId: number; typeName: string; international: boolean; code?: string; name?: string; onClose: () => void; onChanged?: () => void }) => {
       const bucket = serviceBucketOf(p.typeName);
@@ -49,15 +68,15 @@ const MappedServicesViewPopup = lazyPage(() =>
   })));
 const SupplierInfoPopup = lazyPage(() =>
   import('./AddVendorModal').then(m => ({ default: m.SupplierInfoPopup })));
-const MappedProductsServicesPopup = lazyPage(() =>
+const MappedProductsServicesPopup = preloadable(() =>
   import('./AddVendorModal').then(m => ({ default: m.MappedProductsServicesPopup })));
 /** Supplier Types mapped to SERVICES, not products (./serviceMapping, shared with the form). */
-const isServiceType = (t: string) => serviceBucketOf(t) !== null;
-const SupplierScopeGate = lazyPage(() => import('./SupplierScopeGate'));
+const SupplierScopeGate = preloadable(() => import('./SupplierScopeGate'));
 const SupplierEvidenceVaultModal = lazyPage(() => import('./SupplierEvidenceVaultModal'));
-const ImportBulkSuppliers = lazyPage(() => import('./ImportBulkSuppliers'));
+const ImportBulkSuppliers = preloadable(() => import('./ImportBulkSuppliers'));
 
-const warmVendorWizard = () => { void import('./AddVendorModal'); };
+const warmVendorWizard = () => { SupplierScopeGate.preload(); AddVendorModal.preload(); };
+const warmImport = () => ImportBulkSuppliers.preload();
 
 export type Vendor = {
   id: number;
@@ -81,6 +100,7 @@ export type Vendor = {
   compliance?: string;
   category?: string;
   mappedProducts: number;
+  mappedServices: number;
   website?: string;
   address?: string;
   country?: string;
@@ -120,6 +140,8 @@ export type ApiVendor = {
   created_at?: string | null;
   primary_email: string | null;
   vendor_type?: { id: number; name: string | null } | null;
+  /* Every saved Supplier Type (multi-select); vendor_type is only the main one. */
+  vendor_types_list?: { id: number; name: string | null; kind?: string | null }[] | null;
   segment?: { id: number; name: string | null; code?: string | null; regulatory_status?: string | null } | null;
   /* `code` (SEG-xxx) is shown under the name once the list API sends it; it does not yet
      (VendorController::index loads segments:id,name,regulatory_status). */
@@ -129,6 +151,8 @@ export type ApiVendor = {
   compliance_status?: string | null;
   supplier_category?: string | null;
   product_mappings_count?: number | string | null;
+  /* Active service mappings (VendorController::index withCount). */
+  service_mappings_count?: number | string | null;
   /* Correlated-subquery count from VendorController::index — drives the
      Fresh / Recurring split. May arrive as a number or a numeric string
      depending on the driver, so it's coerced on map. */
@@ -252,43 +276,50 @@ const COMP_OPTS: Array<{ key: string; label: string; dot: string }> = [
   { key: 'non_compliant', label: 'Non Compliant', dot: '#ef4444' },
 ];
 
-/* Filters drawn from the Figma that the supplier API does not take yet (VendorController::index
-   filters by category and compliance only). They can be picked and show as chips; they reach the
-   list when the API supports them. */
-type ExtraKey = 'type' | 'segment' | 'reg' | 'country' | 'state' | 'mapped' | 'since';
-type ExtraFilters = Record<ExtraKey, string[]>;
-const NO_EXTRAS: ExtraFilters = { type: [], segment: [], reg: [], country: [], state: [], mapped: [], since: [] };
-const EXTRA_LABEL: Record<ExtraKey, string> = {
+/* Every Filter Suppliers field and the /vendors param it sends (the list, the count and filter-options take
+   the same params). Values inside one field are OR, across fields AND (server side). */
+type FilterKey = 'cat' | 'comp' | 'type' | 'segment' | 'reg' | 'country' | 'state' | 'mapped' | 'since';
+type SupplierFilters = Record<FilterKey, string[]>;
+const FILTER_KEYS: FilterKey[] = ['cat', 'comp', 'type', 'segment', 'reg', 'country', 'state', 'mapped', 'since'];
+const NO_FILTERS: SupplierFilters = { cat: [], comp: [], type: [], segment: [], reg: [], country: [], state: [], mapped: [], since: [] };
+const FILTER_PARAM: Record<FilterKey, string> = {
+  cat: 'categories', comp: 'compliance', type: 'type_ids', segment: 'segment_ids', reg: 'regulatory',
+  country: 'country_ids', state: 'state_ids', mapped: 'mapped', since: 'since',
+};
+const filterParams = (f: SupplierFilters): Record<string, string> =>
+  Object.fromEntries(FILTER_KEYS.filter(k => f[k].length).map(k => [FILTER_PARAM[k], f[k].join(',')]));
+const countFilters = (f: SupplierFilters) => FILTER_KEYS.reduce((n, k) => n + f[k].length, 0);
+
+const FILTER_LABEL: Record<Exclude<FilterKey, 'cat' | 'comp'>, string> = {
   type: 'Supplier Type', segment: 'Supplier Segment', reg: 'Regulatory Level', country: 'Country',
   state: 'State / Region', mapped: 'Mapped Products / Services', since: 'Supplier Since',
 };
-const REG_OPTS = [
-  { value: 'high', label: 'High Regulatory', dot: '#ef4444' },
-  { value: 'low', label: 'Low Regulatory', dot: '#10b981' },
-];
+const REG_DOT: Record<string, string> = { high: '#ef4444', low: '#10b981' };
+/* The API's fixed buckets, shown until GET /vendors/filter-options answers (it sends the same keys + counts). */
+const REG_OPTS = [{ key: 'high', label: 'High Regulatory' }, { key: 'low', label: 'Low Regulatory' }];
 const MAPPED_OPTS = [
-  { value: 'mapped', label: 'Has mapped products / services' },
-  { value: 'none', label: 'Nothing mapped yet' },
+  { key: 'none', label: 'Not mapped' }, { key: '1-3', label: '1 – 3 mapped' },
+  { key: '4-6', label: '4 – 6 mapped' }, { key: '7+', label: '7+ mapped' },
 ];
 const SINCE_OPTS = [
-  { value: 'last_7', label: 'Last 7 days' },
-  { value: 'last_30', label: 'Last 30 days' },
-  { value: 'last_90', label: 'Last 90 days' },
-  { value: 'this_year', label: 'This year' },
-  { value: 'older', label: 'More than a year ago' },
+  { key: '0-3', label: 'Last 3 months' }, { key: '3-6', label: '3 – 6 months' },
+  { key: '6-12', label: '6 – 12 months' }, { key: '12+', label: 'Over 12 months' },
 ];
-/* The supplier masters the options come from (GET /vendors/master-bundle, cached by vendorBundleCache). */
-type SupplierMasters = {
-  vendor_types?: { id: number; name: string }[];
-  segments?: { id: number; name?: string | null; title?: string | null; code?: string | null; regulatory_status?: string | null }[];
-  countries?: { id: number; name: string }[];
-  states?: { id: number; name: string; country_id?: number | null }[];
+
+/* GET /vendors/filter-options: the drawer's options, each counted with every OTHER picked filter applied. */
+type FacetOpt = { key: string; label: string; count: number };
+type SupplierFilterOptions = {
+  total?: number;
+  types?: { id: number; name: string; kind?: string | null; count: number }[];
+  segments?: { id: number; code?: string | null; name: string; regulatory?: string | null; count: number }[];
+  regulatory?: FacetOpt[]; categories?: FacetOpt[]; compliance?: FacetOpt[]; mapped?: FacetOpt[]; since?: FacetOpt[];
+  countries?: { id: number; name: string; count: number }[];
+  states?: { id: number; name: string; country_id?: number | null; count: number }[];
 };
 
 /* Filter Suppliers = the kit's MasterFilterDrawer (same drawer as Customer / Service). This wrapper only
-   says which fields Supplier has and where their options come from. Category and Compliant Status reach
-   the list; the other Figma fields are not filtered by the API yet (VendorController::index) - they can be
-   picked and stay picked between opens, and reach the list when the API takes them. */
+   says which fields Supplier has; options and counts come from GET /vendors/filter-options, and every field
+   reaches the list. */
 const FX = {
   star: <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />,
   alert: <><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" /><line x1="12" y1="9" x2="12" y2="13" /><line x1="12" y1="17" x2="12.01" y2="17" /></>,
@@ -309,98 +340,102 @@ const FX = {
 function RefineSuppliers(props: {
   open: boolean;
   onOpenChange: (v: boolean) => void;
-  facets: SupplierFacets | null;
+  /** The list's own params (search, scope, tab, type tab): the options are counted inside them. */
+  baseParams: Record<string, string>;
   /** Rows the current filters return: the N of "N of M suppliers match". */
   shown: number;
-  active: number;
-  scopeLabel: string;
+  /** Every supplier in the scope: the M. */
+  total: number;
   /** The filters the LIST uses now (applied). */
-  applied: { cat: string[]; comp: string[] };
+  applied: SupplierFilters;
+  scopeLabel: string;
   /** Show Results: hand the draft to the list. Resolves once the filtered list has loaded. */
-  onApply: (cat: string[], comp: string[]) => Promise<void> | void;
+  onApply: (f: SupplierFilters) => Promise<void> | void;
   /** How many suppliers a draft would return (count only; the list is not touched). */
-  countFor: (cat: string[], comp: string[]) => Promise<number>;
+  countFor: (f: SupplierFilters) => Promise<number>;
   /** The type tab: Supplier Type shows only where a tab holds more than one type (All, Service). */
   kindTab: SupplierKind;
 }) {
-  const { open, onOpenChange, facets, applied, onApply, countFor } = props;
+  const { open, onOpenChange, applied, onApply, countFor, baseParams } = props;
 
-  /* Options for the Figma fields the API does not filter by yet, from the cached supplier masters. */
-  const [masters, setMasters] = useState<SupplierMasters | null>(() => readVendorMasterBundle<SupplierMasters>());
+  /* Options + counts for the applied filters, read when the drawer opens (and again after Show Results). */
+  const [opts, setOpts] = useState<SupplierFilterOptions | null>(null);
+  const optsKey = JSON.stringify({ ...baseParams, ...filterParams(applied) });
   useEffect(() => {
-    if (!open || masters) return;
+    if (!open) return;
     let live = true;
-    api.get<SupplierMasters>('/vendors/master-bundle')
-      .then(r => { if (!live) return; writeVendorMasterBundle(r.data); setMasters(r.data); })
-      .catch(() => { if (live) setMasters({}); });
+    setOpts(null);
+    api.get<{ data?: SupplierFilterOptions }>('/vendors/filter-options', { params: JSON.parse(optsKey) })
+      .then(r => { if (live) setOpts(r.data?.data ?? {}); })
+      .catch(() => { if (live) setOpts({}); });
     return () => { live = false; };
-  }, [open, masters]);
-  const [extras, setExtras] = useState<ExtraFilters>(NO_EXTRAS);
-  const showType = props.kindTab === 'all' || props.kindTab === 'services';
-  const mastersLoading = open && !masters;
+  }, [open, optsKey]);
 
-  const catCount = (k: string) => facets?.category[k as keyof SupplierFacets['category']];
-  const compCount = (k: string) => facets?.compliance[k as keyof SupplierFacets['compliance']];
+  const showType = props.kindTab === 'all' || props.kindTab === 'services';
+  const loading = open && !opts;
+  /* A facet's count for one key (undefined while loading). */
+  const countOf = (list: FacetOpt[] | undefined, k: string) => list?.find(o => o.key === k)?.count ?? (opts ? 0 : undefined);
+  /* The API's own list when it has one, else the fixed buckets (labels stay ours). The dropdown fields show no
+     counts; only Supplier Category, Compliant Status and the quick tiles do. */
+  const facetOptions = (list: FacetOpt[] | undefined, fixed: { key: string; label: string }[], dot?: Record<string, string>): MasterFilterOption[] =>
+    fixed.map(o => ({ value: o.key, label: list?.find(x => x.key === o.key)?.label ?? o.label, dot: dot?.[o.key] }));
 
   const groups = useMemo<MasterFilterGroup[]>(() => {
-    const m = masters ?? {};
-    const types = (m.vendor_types ?? []).filter(t => props.kindTab !== 'services' || isServiceType(t.name));
-    const extra = (k: ExtraKey, icon: ReactNode, options: MasterFilterOption[], o?: { wide?: boolean; noSearch?: boolean; menuMinWidth?: number; fixed?: boolean }) => ({
-      key: k, label: EXTRA_LABEL[k], icon, options, wide: o?.wide, noSearch: o?.noSearch, menuMinWidth: o?.menuMinWidth,
-      loading: !o?.fixed && mastersLoading,
+    const o = opts ?? {};
+    const field = (k: Exclude<FilterKey, 'cat' | 'comp'>, icon: ReactNode, options: MasterFilterOption[], x?: { wide?: boolean; noSearch?: boolean; menuMinWidth?: number }) => ({
+      key: k, label: FILTER_LABEL[k], icon, options, wide: x?.wide, noSearch: x?.noSearch, menuMinWidth: x?.menuMinWidth, loading,
     });
+    const types = (o.types ?? []).filter(t => props.kindTab !== 'services' || t.kind === 'services');
     const classification = [
-      ...(showType ? [extra('type', FX.tag, types.map(t => ({ value: String(t.id), label: t.name })))] : []),
-      extra('segment', FX.layers, (m.segments ?? []).map(g => ({
-        value: String(g.id), label: String(g.title ?? g.name ?? ''),
-        seg: { code: g.code ?? undefined, reg: g.regulatory_status ? (isHighReg(g.regulatory_status) ? 'hi' as const : 'lo' as const) : undefined },
-      })).filter(o => o.label), { menuMinWidth: 380 }),
-      extra('reg', FX.shield, REG_OPTS, { noSearch: true, fixed: true }),
-      /* The last field of an odd row spans it (Figma). */
-      { key: 'cat', label: 'Supplier Category', icon: FX.star, noSearch: true, wide: !showType, loading: !facets,
-        options: CAT_OPTS.map(o => ({ value: o.key, label: o.label, count: catCount(o.key) })) },
+      ...(showType ? [field('type', FX.tag, types.map(t => ({ value: String(t.id), label: t.name })))] : []),
+      field('segment', FX.layers, (o.segments ?? []).map(g => ({
+        value: String(g.id), label: g.name,
+        seg: { code: g.code ?? undefined, reg: g.regulatory ? (isHighReg(g.regulatory) ? 'hi' as const : 'lo' as const) : undefined },
+      })), { menuMinWidth: 380 }),
+      field('reg', FX.shield, facetOptions(o.regulatory, REG_OPTS, REG_DOT), { noSearch: true }),
+      /* The last field of an odd row spans it (Figma). Category keeps our labels (Figma "General Supplier"). */
+      { key: 'cat', label: 'Supplier Category', icon: FX.star, noSearch: true, wide: !showType, loading,
+        options: CAT_OPTS.map(c => ({ value: c.key, label: c.label, count: countOf(o.categories, c.key) })) },
     ];
     return [
       { key: 'cls', title: 'Classification', sub: 'Type, segment, regulation and category', icon: FX.grid, fields: classification },
       { key: 'loc', title: 'Location', sub: 'Where the supplier is registered', icon: FX.pin, fields: [
-        extra('country', FX.globe, (m.countries ?? []).map(c => ({ value: String(c.id), label: c.name }))),
-        extra('state', FX.pin, (m.states ?? []).map(st => ({ value: String(st.id), label: st.name }))),
+        field('country', FX.globe, (o.countries ?? []).map(c => ({ value: String(c.id), label: c.name }))),
+        field('state', FX.pin, (o.states ?? []).map(st => ({ value: String(st.id), label: st.name }))),
       ] },
       { key: 'ready', title: 'Compliance & Readiness', sub: 'Documents, mapping and onboarding', icon: FX.shieldCheck, fields: [
-        { key: 'comp', label: 'Compliant Status', icon: FX.checkCircle, noSearch: true, loading: !facets,
-          options: COMP_OPTS.map(o => ({ value: o.key, label: o.label, count: compCount(o.key), dot: o.dot })) },
-        extra('mapped', FX.tagDot, MAPPED_OPTS, { noSearch: true, fixed: true }),
-        extra('since', FX.cal, SINCE_OPTS, { wide: true, noSearch: true, fixed: true }),
+        { key: 'comp', label: 'Compliant Status', icon: FX.checkCircle, noSearch: true, loading,
+          options: COMP_OPTS.map(c => ({ value: c.key, label: c.label, count: countOf(o.compliance, c.key), dot: c.dot })) },
+        field('mapped', FX.tagDot, facetOptions(o.mapped, MAPPED_OPTS), { noSearch: true }),
+        field('since', FX.cal, facetOptions(o.since, SINCE_OPTS), { wide: true, noSearch: true }),
       ] },
     ];
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [masters, mastersLoading, props.kindTab, showType, facets]);
+  }, [opts, loading, props.kindTab, showType]);
 
   const quick: MasterQuickFilter[] = [
-    { key: 'q-star', title: 'Star suppliers', sub: 'Top-rated, high-volume', icon: FX.star, field: 'cat', value: 'star', count: catCount('star') ?? null },
-    { key: 'q-risk', title: 'High risk only', sub: 'Flagged for closer review', icon: FX.alert, field: 'cat', value: 'high_risk', count: catCount('high_risk') ?? null },
-    { key: 'q-nc', title: 'Non compliant', sub: 'KYC pending or failed', icon: FX.xCircle, field: 'comp', value: 'non_compliant', count: compCount('non_compliant') ?? null },
-    { key: 'q-reg', title: 'High regulatory', sub: 'Deals in high-regulatory segments', icon: FX.shieldAlert, field: 'reg', value: 'high' },
+    { key: 'q-star', title: 'Star suppliers', sub: 'Top-rated, high-volume', icon: FX.star, field: 'cat', value: 'star', count: countOf(opts?.categories, 'star') ?? null },
+    { key: 'q-risk', title: 'High risk only', sub: 'Flagged for closer review', icon: FX.alert, field: 'cat', value: 'high_risk', count: countOf(opts?.categories, 'high_risk') ?? null },
+    { key: 'q-nc', title: 'Non compliant', sub: 'KYC pending or failed', icon: FX.xCircle, field: 'comp', value: 'non_compliant', count: countOf(opts?.compliance, 'non_compliant') ?? null },
+    { key: 'q-reg', title: 'High regulatory', sub: 'Deals in high-regulatory segments', icon: FX.shieldAlert, field: 'reg', value: 'high', count: countOf(opts?.regulatory, 'high') ?? null },
   ];
 
-  const appliedValue: MasterFilterValue = { cat: applied.cat, comp: applied.comp, ...extras };
+  const toFilters = (draft: MasterFilterValue): SupplierFilters =>
+    Object.fromEntries(FILTER_KEYS.map(k => [k, draft[k] ?? []])) as SupplierFilters;
 
   return (
     <>
-      <MasterFilterButton count={props.active} onClick={() => onOpenChange(true)} title="Filter suppliers" />
+      <MasterFilterButton count={countFilters(applied)} onClick={() => onOpenChange(true)} title="Filter suppliers" />
       <MasterFilterDrawer
         open={open}
         onClose={() => onOpenChange(false)}
         title="Filter Suppliers"
         scopeLabel={props.scopeLabel}
-        total={facets?.grand_total ?? 0}
-        applied={appliedValue}
+        total={props.total}
+        applied={applied}
         resultCount={props.shown}
-        onApply={async draft => {
-          setExtras({ ...NO_EXTRAS, ...Object.fromEntries((Object.keys(NO_EXTRAS) as ExtraKey[]).map(k => [k, draft[k] ?? []])) });
-          await onApply(draft.cat ?? [], draft.comp ?? []);
-        }}
-        countFor={draft => countFor(draft.cat ?? [], draft.comp ?? [])}
+        onApply={draft => onApply(toFilters(draft))}
+        countFor={draft => countFor(toFilters(draft))}
         quick={quick}
         groups={groups}
         emptyText="Pick options below, then click Show Results to apply them."
@@ -497,12 +532,12 @@ export default function Vendors() {
      the rows on screen: the list is ONE PAGE, so counting it would report "3
      General" when the branch has thirty. */
   const [filterOpen, setFilterOpen] = useState(false);
-  const [catSel,  setCatSel]  = useState<string[]>([]);
-  const [compSel, setCompSel] = useState<string[]>([]);
+  /* The applied Filter Suppliers picks (every field reaches /vendors). */
+  const [filters, setFilters] = useState<SupplierFilters>(NO_FILTERS);
   const [facets,  setFacets]  = useState<SupplierFacets | null>(null);
-  const catParam  = catSel.join(',');
-  const compParam = compSel.join(',');
-  const activeFilters = catSel.length + compSel.length;
+  const filterQuery = useMemo(() => filterParams(filters), [filters]);
+  const filterKey = JSON.stringify(filterQuery);
+  const activeFilters = countFilters(filters);
   /* Scope tabs on the "What We Are Doing Here" strip. Same split the Add
      Supplier gate asks about, applied to the list: a supplier is domestic
      when its country is India and international otherwise — the same rule the
@@ -576,7 +611,7 @@ export default function Vendors() {
     // the supplier list with a raw "No query results for model Vendor" error
     // instead of the edit form (Bulk Sourcing → Mapped Suppliers → Edit bug).
     let cancelled = false;
-    api.get(`/vendors/${id}`)
+    prefetchVendorDetail(id)
       .then(() => {
         if (cancelled) return;
         returnToRef.current = returnPath;
@@ -615,22 +650,6 @@ export default function Vendors() {
     else if (books.bucket) setServicesTarget(v);
     else setMappedTarget(v);
   };
-  const [serviceCounts, setServiceCounts] = useState<Map<string, number>>(new Map());
-  const loadServiceCounts = useCallback(() => {
-    api.get<{ data?: { supplier_names?: string[] }[] }>('/p2p/services', { params: { per_page: 200 } })
-      .then(r => {
-        const m = new Map<string, number>();
-        for (const s of r.data?.data ?? []) {
-          for (const n of s.supplier_names ?? []) { const k = n.trim().toLowerCase(); m.set(k, (m.get(k) ?? 0) + 1); }
-        }
-        setServiceCounts(m);
-      })
-      .catch(() => {});
-  }, []);
-  // Only while service mapping is switched on: off, the list makes no extra call.
-  /* Only when a service-provider supplier is on screen (the Material tab never needs the catalog). */
-  const hasServiceRows = vendors.some(v => mapBooksOf(v.type).bucket !== null);
-  useEffect(() => { if (hasServiceRows) loadServiceCounts(); }, [hasServiceRows, loadServiceCounts]);
   /* The Supplier Types / Supplier Segments popup a "+N" opens (Figma slListModal). */
   const [infoPop, setInfoPop] = useState<{ kind: 'type' | 'seg'; v: Vendor } | null>(null);
 
@@ -696,7 +715,7 @@ export default function Vendors() {
       code:        row.vendor_code ?? `S-${String(row.id).padStart(3, '0')}`,
       companyName: row.company_name ?? 'Untitled Supplier',
       legalName:   row.legal_name ?? row.company_name ?? '—',
-      type:        row.vendor_type?.name ?? 'Pending',
+      type:        (row.vendor_types_list ?? []).map(t => t.name).filter(Boolean).join(', ') || row.vendor_type?.name || 'Pending',
       state:       row.primary_address?.state?.name
                      || row.primary_address?.state_code
                      || '—',
@@ -724,6 +743,7 @@ export default function Vendors() {
       compliance:  row.compliance_status ?? undefined,
       category:    row.supplier_category ?? undefined,
       mappedProducts: Number(row.product_mappings_count ?? 0) || 0,
+      mappedServices: Number(row.service_mappings_count ?? 0) || 0,
       contacts,
     };
   };
@@ -732,23 +752,24 @@ export default function Vendors() {
   useEffect(() => {
     const next = search.trim();
     if (!next) { setDebouncedSearch(''); return; }
-    const t = window.setTimeout(() => setDebouncedSearch(next), 500);
+    const t = window.setTimeout(() => setDebouncedSearch(next), 300);
     return () => window.clearTimeout(t);
   }, [search]);
 
   /* Filter Suppliers works on a draft: these are the filters the list uses (applied), and the
      count a draft would return — same search / scope / tab as the list, one row, total only. */
-  const appliedFilters = useMemo(() => ({ cat: catSel, comp: compSel }), [catSel, compSel]);
-  const countSuppliersFor = useCallback(async (cat: string[], comp: string[]) => {
-    const params = {
-      ...(debouncedSearch ? { q: debouncedSearch } : {}),
-      ...(cat.length ? { categories: cat.join(',') } : {}),
-      ...(comp.length ? { compliance: comp.join(',') } : {}),
-      scope: scopeTab, tab, page: 1, per_page: 1,
-    };
+  /* The list's own params without the filters: the drawer counts its options inside them. */
+  const listParams = useMemo<Record<string, string>>(() => ({
+    ...(debouncedSearch ? { q: debouncedSearch } : {}),
+    scope: scopeTab,
+    tab,
+    ...(kindTab !== 'all' ? { kind: kindTab } : {}),
+  }), [debouncedSearch, scopeTab, tab, kindTab]);
+  const countSuppliersFor = useCallback(async (f: SupplierFilters) => {
+    const params = { ...listParams, ...filterParams(f), page: 1, per_page: 1 };
     const b: any = (await api.get<any>('/vendors', { params })).data ?? {};
     return Number(b.total ?? b.meta?.total ?? (Array.isArray(b) ? b.length : 0)) || 0;
-  }, [debouncedSearch, scopeTab, tab]);
+  }, [listParams]);
 
   /* One request per view: the page of rows plus every count (scope, category, compliance and the
      type tabs in facets.kind). A type tab sends `kind` and is paged by the API like All. */
@@ -760,14 +781,7 @@ export default function Vendors() {
     const token = ++reqRef.current;
     // An Apply Filters waiting for its list follows the newest request (a page reset can start a second).
     if (applyWaitRef.current) applyWaitRef.current.token = token;
-    const base = {
-      ...(debouncedSearch ? { q: debouncedSearch } : {}),
-      ...(catParam  ? { categories: catParam }  : {}),
-      ...(compParam ? { compliance: compParam } : {}),
-      scope: scopeTab,
-      tab,
-      ...(kindTab !== 'all' ? { kind: kindTab } : {}),
-    };
+    const base = { ...listParams, ...filterQuery };
     try {
       const params = { ...base, page, per_page: rpp };
       const body: any = (await api.get<any>('/vendors', { params })).data ?? {};
@@ -789,7 +803,7 @@ export default function Vendors() {
       }
       if (applyWaitRef.current?.token === token) { const done = applyWaitRef.current.resolve; applyWaitRef.current = null; done(); }
     }
-  }, [page, rpp, debouncedSearch, scopeTab, kindTab, tab, catParam, compParam]);
+  }, [page, rpp, listParams, filterQuery]);
  const allowed = user?.user_type === 'branch_user' || user?.user_type === 'employee';
 
   /* Domestic <-> International (CS-2321): the type-tab counts belong to the scope they were
@@ -802,7 +816,7 @@ export default function Vendors() {
     setPage(1);   // same render as the scope: one request for page 1, not a stale page first
   };
   useEffect(() => { void refresh(); }, [refresh]);
-  useEffect(() => { setPage(1); }, [tab, debouncedSearch, scopeTab, kindTab, catParam, compParam]);
+  useEffect(() => { setPage(1); }, [tab, debouncedSearch, scopeTab, kindTab, filterKey]);
 
   /* The table area's real height (rows + pager) from the last rendered list, read when a swap
      starts, so the swap shimmer holds the same height and the page does not jump. */
@@ -812,10 +826,11 @@ export default function Vendors() {
     if (!bootedRef.current) return;
     if (wrapRef.current && wrapRef.current.querySelector('.wl-pager')) wrapHRef.current = wrapRef.current.offsetHeight;
     setSwapping(true);
-  }, [scopeTab, kindTab, catParam, compParam, debouncedSearch, page, tab, rpp]);
+  }, [scopeTab, kindTab, filterKey, debouncedSearch, page, tab, rpp]);
 
 useEffect(() => {
-  if (!allowed) return;
+  /* After the list has shown, so the preload never competes with the list request. */
+  if (!allowed || loading) return;
 
   const preloadVendorBundle = async () => {
     if (readVendorMasterBundle()) return;
@@ -850,7 +865,7 @@ useEffect(() => {
       window.clearTimeout(timerId);
     }
   };
-}, [allowed]);
+}, [allowed, loading]);
 
   /* QA #49: the Add / Edit form's code (~370 KB JS + CSS) used to download only on the first open
      (Add warmed it on hover, row Edit never did), so that open waited for it. Once the list has
@@ -859,7 +874,10 @@ useEffect(() => {
   useEffect(() => {
     if (!allowed || loading) return;
     const w = window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number; cancelIdleCallback?: (id: number) => void };
-    const warm = () => { warmVendorWizard(); void import('./SupplierScopeGate'); };
+    const warm = () => {
+      [SupplierScopeGate, AddVendorModal, SupplierViewModal, MappedProductsViewPopup, MappedServicesViewPopup,
+        MappedProductsServicesPopup, ImportBulkSuppliers].forEach(p => p.preload());
+    };
     if (typeof w.requestIdleCallback === 'function') {
       const id = w.requestIdleCallback(warm, { timeout: 2000 });
       return () => w.cancelIdleCallback?.(id);
@@ -992,8 +1010,7 @@ useEffect(() => {
       render: v => {
         /* A service-provider supplier counts and opens its SERVICES; every other type keeps its products. */
         const books = mapBooksOf(v.type);
-        const svcN = serviceCounts.get(v.companyName.trim().toLowerCase()) ?? 0;
-        const n = (books.goods ? v.mappedProducts : 0) + (books.bucket ? svcN : 0);
+        const n = (books.goods ? v.mappedProducts : 0) + (books.bucket ? v.mappedServices : 0);
         const what = books.goods && books.bucket ? 'products and services' : books.bucket ? 'services' : 'products';
         /* Zero opens the same popup too: its empty state offers Map Product / Map Service. */
         return <MkCount value={n} label={n > 0 ? `View mapped ${what}` : `No ${what} mapped yet — click to map`} onClick={() => openMapped(v)} />;
@@ -1004,7 +1021,7 @@ useEffect(() => {
       render: v => (
         /* Figma action set: Edit | Map | View + Evidence Vault. */
         <MkActions>
-          <MkAction icon={IcoEdit} label="Edit Supplier" onClick={() => { setEditingId(v.id); setEditingStep(null); setAddOpen(true); }} />
+          <MkAction icon={IcoEdit} label="Edit Supplier" onClick={() => { void prefetchVendorDetail(v.id); setEditingId(v.id); setEditingStep(null); setAddOpen(true); }} />
           <MkAction soft icon={IcoTag} label="Map Product / Service" onClick={() => openMapped(v)} />
           <MkAction soft icon={IcoEye} label="View Supplier Details" onClick={() => setViewTarget(v)} />
           <MkAction showLabel icon={IcoShield} label="Evidence Vault" onClick={() => setVaultTarget(vaultTargetOf(v))} />
@@ -1023,7 +1040,7 @@ useEffect(() => {
           title="Supplier Management"
           subtitle="Manage supplier onboarding, compliance verification, and product mapping for procurement readiness."
           actions={<>
-            <MasterHeaderButton ghost onClick={() => setImportOpen(true)}>{SUP_ICO.upload}Import Bulk Suppliers</MasterHeaderButton>
+            <MasterHeaderButton ghost onPointerEnter={warmImport} onFocus={warmImport} onClick={() => setImportOpen(true)}>{SUP_ICO.upload}Import Bulk Suppliers</MasterHeaderButton>
             <MasterHeaderButton onPointerEnter={warmVendorWizard} onFocus={warmVendorWizard} onClick={openAdd}>{SUP_ICO.plus}Add Supplier</MasterHeaderButton>
           </>}
           brief={{
@@ -1048,16 +1065,16 @@ useEffect(() => {
             <RefineSuppliers
               open={filterOpen}
               onOpenChange={setFilterOpen}
-              facets={facets}
+              baseParams={listParams}
               kindTab={kindTab}
               shown={total}
-              active={activeFilters}
-              applied={appliedFilters}
-              onApply={(cat, comp) => new Promise<void>(resolve => {
+              total={facets?.grand_total ?? 0}
+              applied={filters}
+              onApply={f => new Promise<void>(resolve => {
                 // Nothing changed: nothing to load.
-                if (cat.join() === catSel.join() && comp.join() === compSel.join()) { resolve(); return; }
+                if (JSON.stringify(filterParams(f)) === filterKey) { resolve(); return; }
                 applyWaitRef.current = { resolve, token: null };
-                setCatSel(cat); setCompSel(comp);
+                setFilters(f);
                 // Never leave the modal stuck if the request does not come back.
                 window.setTimeout(() => { if (applyWaitRef.current?.resolve === resolve) { applyWaitRef.current = null; resolve(); } }, 15000);
               })}
@@ -1095,10 +1112,10 @@ useEffect(() => {
               <>
                 {pageRows.length === 0 ? (
                   <MasterListEmpty icon={<svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">{KIND_ICON[kindTab]}</svg>}
-                    title={debouncedSearch || catParam || compParam ? 'No suppliers match' : EMPTY_COPY[kindTab].title}>
-                    {debouncedSearch || catParam || compParam
+                    title={debouncedSearch || activeFilters ? 'No suppliers match' : EMPTY_COPY[kindTab].title}>
+                    {debouncedSearch || activeFilters
                       ? <>Try another name, code, contact or place, or clear the search and filters.</>
-                      : <>{EMPTY_COPY[kindTab].lead} Use <MasterListEmptyAction onClick={openAdd}>Add Supplier</MasterListEmptyAction>{EMPTY_COPY[kindTab].tail}</>}
+                      : <>{EMPTY_COPY[kindTab].lead} Use <b>Add Supplier</b>{EMPTY_COPY[kindTab].tail}</>}
                   </MasterListEmpty>
                 ) : (
                   /* The scroll handler marks this wrapper's parent while the page scrolls (no hover restyles). */
@@ -1126,7 +1143,7 @@ useEffect(() => {
 
       {importOpen && (
         <Suspense fallback={null}>
-          <ImportBulkSuppliers initialScope={scopeTab} onClose={closeImport} />
+          <ImportBulkSuppliers initialScope={scopeTab} onClose={closeImport} onImported={() => { void refresh(); }} />
         </Suspense>
       )}
 
@@ -1135,6 +1152,7 @@ useEffect(() => {
         <AddVendorModal
           vendorId={editingId}
           vendorCodeHint={editingId ? (vendors.find(x => x.id === editingId)?.code ?? null) : null}
+          mappedServicesHint={editingId ? vendors.find(x => x.id === editingId)?.mappedServices : undefined}
           initialStep={editingStep ?? undefined}
           scope={addScope ?? undefined}
           onClose={() => { setAddOpen(false); setEditingId(null); setEditingStep(null); setAddScope(null); returnToRef.current = null; void refresh({ silent: true }); }}
@@ -1148,12 +1166,7 @@ useEffect(() => {
 
         const rows = kind === 'type'
           ? supplierTypeRows(supplierTypesOf(v.type))
-          : (v.segmentItems ?? []).map((g, i) => [
-            <span className="prd-sr">{i + 1}</span>,
-            <span className="svw-code">{g.code ?? '—'}</span>,
-            <span className="prd-lseg-b">{g.name}</span>,
-            g.reg ? <span className={`prd-lreg ${isHighReg(g.reg) ? 'is-hi' : 'is-lo'}`}><i />{isHighReg(g.reg) ? 'High' : 'Low'} Regulatory</span> : '—',
-          ]);
+          : supplierSegmentRows(v.segmentItems ?? []);
         const what = kind === 'type' ? 'type' : 'segment';
         return (
           <Suspense fallback={null}>
@@ -1202,7 +1215,6 @@ useEffect(() => {
           code={mappedTarget.code}
           name={mappedTarget.companyName}
           segments={mappedTarget.segments}
-          segmentIds={(mappedTarget.segmentItems ?? []).map(s => s.id).filter((id): id is number => typeof id === 'number')}
           onClose={() => setMappedTarget(null)}
           onChanged={() => void refresh({ silent: true })}
         />
@@ -1217,7 +1229,7 @@ useEffect(() => {
             typeName={mapBooksOf(servicesTarget.type).serviceType ?? servicesTarget.type}
             international={!!servicesTarget.country && servicesTarget.country.trim().toLowerCase() !== 'india'}
             onClose={() => setServicesTarget(null)}
-            onChanged={loadServiceCounts}
+            onChanged={() => { void refresh({ silent: true }); }}
           />
         </Suspense>
       )}
@@ -1230,11 +1242,10 @@ useEffect(() => {
               code={bothTarget.code}
               name={bothTarget.companyName}
               segments={bothTarget.segments}
-              segmentIds={(bothTarget.segmentItems ?? []).map(s => s.id).filter((id): id is number => typeof id === 'number')}
               bucket={bucket}
               international={!!bothTarget.country && bothTarget.country.trim().toLowerCase() !== 'india'}
               onClose={() => setBothTarget(null)}
-              onChanged={() => { void refresh({ silent: true }); loadServiceCounts(); }}
+              onChanged={() => { void refresh({ silent: true }); }}
             />
           </Suspense>
         );
@@ -1253,7 +1264,7 @@ useEffect(() => {
       {viewTarget && (
         <Suspense fallback={null}>
           <SupplierViewModal supplier={viewTarget} onClose={() => setViewTarget(null)} onOpenVault={() => setVaultTarget(vaultTargetOf(viewTarget))}
-            onChanged={() => { void refresh({ silent: true }); loadServiceCounts(); }} />
+            onChanged={() => { void refresh({ silent: true }); }} />
         </Suspense>
       )}
     </>

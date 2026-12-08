@@ -17,6 +17,8 @@
  * 5-min TTL as the compromise between freshness and roundtrip savings).
  */
 
+import api from '../../../../api';
+
 // v2 bump — discards any pre-tenant-scope cache entries written before
 // MasterVisibility::applyReadScope was added to the server bundle.
 // Without bumping, browsers would keep serving the older potentially-
@@ -75,4 +77,26 @@ export function bustVendorMasterBundle(): void {
   const storage = safeStorage();
   if (!storage) return;
   try { storage.removeItem(KEY); } catch { /* ignore */ }
+}
+
+/* The Edit form's detail request (GET /vendors/{id}), started on the Edit click - before the form has
+   mounted - and handed to the form once, so its main request never waits for the mount. Not a cache:
+   the form takes it on open, so the next open reads fresh data. */
+const detailInFlight = new Map<number, Promise<unknown>>();
+
+export function prefetchVendorDetail<T = unknown>(id: number): Promise<T> {
+  let p = detailInFlight.get(id);
+  if (!p) {
+    p = api.get(`/vendors/${id}`).then(r => r.data);
+    detailInFlight.set(id, p);
+    p.catch(() => detailInFlight.delete(id));
+  }
+  return p as Promise<T>;
+}
+
+/** The started request for this supplier (removed from the map), else null. */
+export function takeVendorDetail<T = unknown>(id: number): Promise<T> | null {
+  const p = detailInFlight.get(id) ?? null;
+  detailInFlight.delete(id);
+  return p as Promise<T> | null;
 }

@@ -32,7 +32,7 @@ export function supplierCols(scope: SupplierImportScope): SupplierCol[] {
     { k: 'type', h: 'Supplier Type', req: true, l: 'type', w: 22, s: 'Core', multi: true, n: 'Pick from the list. For more than one type, type them comma-separated, e.g. Material/ Goods, Professional Services.' },
     { k: 'web', h: 'Company Website', req: false, t: 'url', w: 26, s: 'Core', n: 'Optional. Must start with http:// or https://' },
     { k: 'segment', h: 'Supplier Segment', req: true, l: 'segment', w: 24, s: 'Core', multi: true, n: 'Pick from the list (must suit the Supplier Type: Material/ Goods → product segments, services → service segments, FFD → transport). For more than one, type them comma-separated.' },
-    { k: 'risk', h: 'Risk Level', req: true, l: 'risk', w: 12, s: 'Core', n: 'Low, Medium or High.' },
+    { k: 'risk', h: 'Risk Level', req: true, l: 'risk', w: 12, s: 'Core', n: 'Pick from the list.' },
     { k: 'behaviour', h: 'Supplier Behaviour', req: true, l: 'behaviour', w: 26, s: 'Core', n: 'Pick from the list.' },
     { k: 'category', h: 'Supplier Category', req: false, l: 'category', w: 20, s: 'Core', n: 'Optional. Defaults to Regular Supplier.' },
     I
@@ -41,6 +41,8 @@ export function supplierCols(scope: SupplierImportScope): SupplierCol[] {
     { k: 'addr', h: 'Registered Office Address', req: true, t: 'text', w: 40, s: 'Address', n: `Building / street / area / landmark, with ${I ? 'postal' : 'PIN'} code.` },
     { k: 'country', h: 'Country', req: true, l: 'country', w: 16, s: 'Address', n: I ? 'Supplier country (not India).' : 'Always India for domestic suppliers.' },
     { k: 'state', h: I ? 'State / Province' : 'State', req: true, t: 'text', w: 18, s: 'Address', n: I ? 'State, province or emirate.' : 'Indian state name.' },
+    /* Domestic only, as in the server template: the GST state code (= first 2 digits of the GSTIN). */
+    !I && { k: 'scode', h: 'State Code', req: true, t: 'code', w: 12, s: 'Address', fmt: '2 digits, e.g. 27', n: 'GST state code of the State — the first 2 digits of the GST Number.' },
     { k: 'city', h: 'City', req: true, t: 'text', w: 16, s: 'Address', n: 'City / town.' },
     { k: 'map', h: 'Google Location Link', req: false, t: 'url', w: 30, s: 'Address', n: 'Optional Google Maps share link.' },
     { k: 'cname', h: 'Contact Person Name', req: true, t: 'text', w: 22, s: 'Contact', n: 'Primary point of contact.' },
@@ -64,15 +66,16 @@ const TYPES = ['Material/ Goods', 'FFD/ Transporter', 'Soft Service Provider', '
 const SEGMENTS = ['Rice', 'Wheat', 'Corn', 'Pulses', 'Millets', 'Oilseeds', 'Spices', 'Oil', 'Sweeteners', 'Pharma', 'Devices', 'Surgical', 'Consumables', 'Equipment'];
 const COUNTRIES = ['UAE', 'Singapore', 'USA', 'United Kingdom', 'Germany', 'China', 'Japan', 'Netherlands', 'Saudi Arabia', 'Australia', 'Canada', 'France'];
 
-export type SupplierMasterNames = { segments?: string[]; countries?: string[] };
+/* The user's masters (GET /vendors/master-bundle): the lists the server checks an import against. */
+export type SupplierMasterNames = { segments?: string[]; countries?: string[]; types?: string[]; risks?: string[]; behaviours?: string[] };
 
 export function supplierLists(scope: SupplierImportScope, m: SupplierMasterNames = {}): Record<string, string[]> {
   const foreign = (m.countries ?? []).filter(c => c.trim().toLowerCase() !== 'india');
   return {
-    type: TYPES,
+    type: m.types?.length ? m.types : TYPES,
     segment: m.segments?.length ? m.segments : SEGMENTS,
-    risk: ['Low', 'Medium', 'High'],
-    behaviour: ['Genuine', 'Cooperative & Responsive', 'Fraud Alert', 'Non Responsive & Inconsistent'],
+    risk: m.risks?.length ? m.risks : ['Low', 'High'],
+    behaviour: m.behaviours?.length ? m.behaviours : ['Excellent', 'Good', 'Fraud Alert'],
     category: ['Star Supplier', 'Regular Supplier', 'High Risk Supplier', 'Blacklisted Supplier'],
     country: scope === 'international' ? (foreign.length ? foreign : COUNTRIES) : ['India'],
     yesno: ['Yes', 'No'],
@@ -83,7 +86,7 @@ export function supplierLists(scope: SupplierImportScope, m: SupplierMasterNames
 export const SUPPLIER_SAMPLE: Record<SupplierImportScope, Record<string, string>> = {
   domestic: {
     name: 'Shakti Agro Traders', legal: 'Shakti Agro Traders Pvt Ltd', type: 'Material/ Goods', web: 'https://shaktiagro.in', segment: 'Rice', risk: 'Low', behaviour: 'Genuine', category: 'Regular Supplier', gst: '27AAKCS4821M1Z5',
-    addr: 'Plot 14, MIDC Industrial Area, Nashik 422010', country: 'India', state: 'Maharashtra', city: 'Nashik', map: 'https://maps.google.com/?q=Nashik',
+    addr: 'Plot 14, MIDC Industrial Area, Nashik 422010', country: 'India', state: 'Maharashtra', scode: '27', city: 'Nashik', map: 'https://maps.google.com/?q=Nashik',
     cname: 'Rahul Sharma', desig: 'Sales Manager', phone: '9876543210', email: 'rahul@shaktiagro.in', wa: 'Yes',
     bank: 'HDFC Bank', branch: 'Nashik Road', acc: '50200012345678', ifsc: 'HDFC0001234', baddr: 'Nashik Road, Nashik 422101',
   },

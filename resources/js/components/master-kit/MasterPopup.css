@@ -6,13 +6,14 @@
  * popup render the same.
  */
 
-/* ── Overlay ── */
+/* ── Overlay ──
+   No live blur behind the popup: a full-screen backdrop-filter is redrawn on every scroll frame, which made
+   long popups (Map Products & Services) stutter. The tint is a touch darker instead (as the filter drawer). */
 .mk-pop-ov {
   position: fixed; inset: 0; z-index: 1095;
   display: flex; align-items: center; justify-content: center;
   padding: 20px; overflow-y: auto;
-  background: radial-gradient(1200px 600px at 50% 0%, rgba(8, 145, 178, .35), rgba(8, 47, 73, .55));
-  backdrop-filter: blur(8px) saturate(1.05);
+  background: radial-gradient(1200px 600px at 50% 0%, rgba(8, 145, 178, .42), rgba(8, 47, 73, .64));
   font-family: var(--mk-font);
 }
 .mk-pop-ov.is-form { z-index: 1110; }
@@ -92,14 +93,18 @@
 .mk-pop-hd.is-form .mk-pop-hd__x:hover:not(:disabled) { background: rgba(255, 255, 255, .26); }
 .mk-pop-hd.is-form .mk-pop-hd__x svg { width: 14px; height: 14px; }
 
-/* ── Body ── */
+/* ── Body ──
+   will-change: scroll-position lets the browser scroll the body without repainting it. (Not contain /
+   will-change: transform - those would make a dropdown inside the form open in the wrong place.) */
 .mk-pop-bd {
   position: relative; padding: 8px;
   max-height: calc(100vh - 220px); overflow-y: auto;
   background: linear-gradient(#f6fdfe, #fff 18%);
+  will-change: scroll-position; overflow-anchor: none;
 }
 :is(.mk-pop--form, .mk-pop--wide) .mk-pop-bd { display: flex; flex-direction: column; gap: 8px; }
-.mk-pop-veil { position: absolute; inset: 0; z-index: 20; cursor: progress; border-radius: inherit; background: rgba(247, 253, 254, .5); }
+/* While saving, an invisible layer stops edits in the body; the only loader is the Save button's spinner. */
+.mk-pop-veil { position: absolute; inset: 0; z-index: 20; border-radius: inherit; }
 
 /* ── Footer ── */
 .mk-pop-ft {
@@ -134,10 +139,19 @@
 [data-bs-theme="dark"] .mk-pop { background: #0c1a22; border-color: rgba(34, 211, 238, .3); box-shadow: 0 30px 80px rgba(0, 0, 0, .6), 0 0 0 1px rgba(34, 211, 238, .2); }
 [data-bs-theme="dark"] .mk-pop-hd__sub { color: rgba(255, 255, 255, .88); }
 [data-bs-theme="dark"] .mk-pop-bd { background: #0c1a22; }
-[data-bs-theme="dark"] .mk-pop-veil { background: rgba(6, 18, 24, .35); }
 [data-bs-theme="dark"] .mk-pop-ft { background: rgba(255, 255, 255, .03); border-top-color: rgba(34, 211, 238, .14); }
 [data-bs-theme="dark"] .mk-pop-btn--ghost { color: #cbd5e1; background: rgba(255, 255, 255, .04); border-color: rgba(255, 255, 255, .14); box-shadow: none; }
-[data-bs-theme="dark"] .mk-pop-btn--ghost:hover:not(:disabled) { color: #fff; background: rgba(255, 255, 255, .06); border-color: #94a3b8; }
+[data-bs-theme="dark"] .mk-pop-btn--ghost:hover:not(:disabled) { color: #e2f3f7; background: rgba(34, 211, 238, .08); border-color: rgba(103, 232, 249, .45); }
+/* The header icon tile is dark glass in dark mode, not a white block. */
+[data-bs-theme="dark"] .mk-pop-hd__ico,
+[data-bs-theme="dark"] .mk-pop-hd.is-form .mk-pop-hd__ico {
+  border: 1px solid rgba(165, 243, 252, .3);
+  background: rgba(4, 30, 42, .45);
+  color: #a5f3fc;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .08), 0 8px 20px -10px rgba(0, 0, 0, .5);
+}
+[data-bs-theme="dark"] .mk-pop-hd__x,
+[data-bs-theme="dark"] .mk-pop-hd.is-form .mk-pop-hd__x { border: 1px solid rgba(165, 243, 252, .25); background: rgba(4, 30, 42, .35); }
 
 /* ── Read-only lists inside a popup (Supplier SupplierInfoPopup: .apm-sup-card /
    .apm-sup-tablewrap / .sup-info-tbl / .apm-sup-foot-note), measured side by side. ── */

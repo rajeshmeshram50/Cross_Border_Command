@@ -40,18 +40,20 @@ export const supplierTypeForBucket = (serviceType: string | null | undefined, cl
     return b.serviceType === serviceType && (b.classification ?? null) === (classification ?? null);
   }) ?? null;
 
-/** A supplier's types from its type name: one today, several (comma-separated) once the API sends
-    every picked type. */
+/** A supplier's types from its type text: every saved type, comma-separated. */
 export const supplierTypesOf = (typeName: string | null | undefined): string[] =>
   (typeName ?? '').split(',').map(t => t.trim()).filter(Boolean);
 
-/** What a supplier maps: products for any non-service type (or none yet), services for its first
-    service type - a goods + service supplier maps both. */
+const isGoodsType = (t: string) => t.replace(/\s+/g, '').toLowerCase() === 'material/goods';
+
+/** What a supplier maps - the server's rule (can_map_products / can_map_services): products when it has the
+    Material/ Goods type, services for its first service type; both for a goods + service supplier, none for
+    FFD / Transporter only or no type yet. */
 export function mapBooksOf(typeName: string | null | undefined): { goods: boolean; serviceType: string | null; bucket: ServiceBucket | null } {
   const types = supplierTypesOf(typeName);
   const serviceType = types.find(t => serviceBucketOf(t)) ?? null;
   return {
-    goods: types.length === 0 || types.some(t => !serviceBucketOf(t)),
+    goods: types.some(isGoodsType),
     serviceType,
     bucket: serviceBucketOf(serviceType),
   };

@@ -248,6 +248,23 @@
 [data-bs-theme="dark"] .mk-vw { background: linear-gradient(180deg, #0f1d25, #0b161c); box-shadow: -30px 0 70px -20px rgba(0, 0, 0, .7); }
 [data-bs-theme="dark"] .mk-vw-ft { border-top-color: rgba(103, 232, 249, .14); background: #0c1a22; box-shadow: none; }
 [data-bs-theme="dark"] .mk-vw-ft__ico { border-color: rgba(34, 211, 238, .3); background: rgba(34, 211, 238, .1); color: #67e8f9; }
+/* Dark: the header keeps its teal, but nothing on it is white - icon tiles, chips and status pills
+   become dark glass with a cyan edge (light text on a translucent navy). */
+[data-bs-theme="dark"] :is(.mk-vw-hd__ico, .mk-vw-hd__id em, .mk-vw-pi__i, .mk-vw-av) {
+  border: 1px solid rgba(165, 243, 252, .3);
+  background: rgba(4, 30, 42, .45);
+  color: #a5f3fc;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .08);
+}
+[data-bs-theme="dark"] .mk-vw-hd__id em { border-width: 0 1px 0 0; }
+[data-bs-theme="dark"] :is(.mk-vw-chip, .mk-vw-pi__t b.mk-vw-mono) { border-color: rgba(165, 243, 252, .3); background: rgba(4, 30, 42, .45); color: #cffafe; }
+[data-bs-theme="dark"] .mk-vw-chip em { border-color: rgba(165, 243, 252, .28); background: rgba(165, 243, 252, .1); color: #a5f3fc; }
+[data-bs-theme="dark"] .mk-vw-chip--type i { background: #67e8f9; }
+[data-bs-theme="dark"] .mk-vw-st--ok { border-color: rgba(52, 211, 153, .4); background: rgba(6, 78, 59, .55); color: #6ee7b7; }
+[data-bs-theme="dark"] .mk-vw-st--warn { border-color: rgba(251, 191, 36, .4); background: rgba(120, 53, 15, .5); color: #fcd34d; }
+[data-bs-theme="dark"] .mk-vw-st--bad { border-color: rgba(248, 113, 113, .4); background: rgba(127, 29, 29, .5); color: #fca5a5; }
+[data-bs-theme="dark"] .mk-vw-x { border-color: rgba(165, 243, 252, .25); background: rgba(4, 30, 42, .35); }
+[data-bs-theme="dark"] .mk-vw-tabs .mk-tab__cnt { border-color: rgba(103, 232, 249, .45); background: rgba(34, 211, 238, .14); color: #a5f3fc; }
 [data-bs-theme="dark"] .mk-vw-ft__i b { color: #e2f3f7; }
 [data-bs-theme="dark"] .mk-vw-ft__i small { color: #94b4bf; }
 [data-bs-theme="dark"] .mk-vw-ft .mk-vw-btn--ghost { border-color: rgba(103, 232, 249, .35); background: rgba(34, 211, 238, .08); color: #67e8f9; }

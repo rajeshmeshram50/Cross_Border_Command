@@ -116,10 +116,11 @@ export function MkClip({ text, max = 20 }: { text: string; max?: number }) {
   return <Tooltip label={text}><span className="mk-clip">{text.slice(0, max).trimEnd()}…</span></Tooltip>;
 }
 
-function Title({ title, extra, maxChars }: { title: string; extra?: ReactNode; maxChars?: number }) {
+/** A name is always one line: cut after `maxChars` (20 unless the table asks for more), full name in a tooltip. */
+function Title({ title, extra, maxChars = 20 }: { title: string; extra?: ReactNode; maxChars?: number }) {
   return (
     <span className="mk-title">
-      <b title={maxChars ? undefined : title}>{maxChars ? <MkClip text={title} max={maxChars} /> : title}</b>
+      <b><MkClip text={title} max={maxChars} /></b>
       {extra}
     </span>
   );
@@ -130,7 +131,7 @@ export function MkEntity({ icon, title, extra, kicker, maxChars, children }: {
   icon: ReactNode; title: string; extra?: ReactNode;
   /** Small teal uppercase line above the title, e.g. "Registered Office". */
   kicker?: ReactNode;
-  /** Cut the name after this many characters (full name in a tooltip). */
+  /** Cut the name after this many characters (default 20; full name in a tooltip). */
   maxChars?: number;
   children?: ReactNode;
 }) {

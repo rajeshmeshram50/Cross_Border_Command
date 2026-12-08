@@ -89,6 +89,10 @@ textarea.mk-input { height: auto; min-height: 74px; padding: 10px 13px; line-hei
 .mk-input.mk-input--ro { background: #f6fafb; color: #475569; caret-color: transparent; user-select: none; cursor: not-allowed; }
 .mk-input.mk-input--ro:focus { border-color: #cfe3ea; box-shadow: none; outline: 0; }
 .mk-input:disabled { background: #eef2f6; color: #94a3b8; opacity: 1; box-shadow: none; cursor: not-allowed; }
+/* A value Chrome autofills keeps the kit look: its own light-blue fill and text colour are painted over. */
+.mk-input:-webkit-autofill { -webkit-text-fill-color: #0f172a; caret-color: #0f172a; box-shadow: inset 0 0 0 100px #fbfdfe; transition: background-color 99999s; }
+.mk-input:-webkit-autofill:hover:not(:focus) { box-shadow: inset 0 0 0 100px #fff, 0 2px 6px rgba(8, 145, 178, .08); }
+.mk-input:-webkit-autofill:focus { box-shadow: inset 0 0 0 100px #fff, var(--mk-field-focus-ring); }
 
 /* Input with a fixed prefix ("+91") */
 .mk-input-pre { display: flex; align-items: stretch; width: 100%; }
@@ -188,6 +192,9 @@ textarea.mk-input { height: auto; min-height: 74px; padding: 10px 13px; line-hei
 [data-bs-theme="dark"] .mk-select .master-select-wrap .master-select-toggle { border-color: rgba(34, 211, 238, .22); background: #0f1b24; color: #e2e8f0; box-shadow: none; }
 [data-bs-theme="dark"] :is(.mk-input:hover:not(:disabled):not([readonly]):not(:focus), .mk-select .master-select-toggle:hover:not(:disabled)) { border-color: rgba(34, 211, 238, .4); background: #13232d; }
 [data-bs-theme="dark"] .mk-input:focus { border-color: #22d3ee; background: #0f1b24; box-shadow: 0 0 0 4px rgba(34, 211, 238, .16); }
+[data-bs-theme="dark"] .mk-input:-webkit-autofill { -webkit-text-fill-color: #e2e8f0; caret-color: #e2e8f0; box-shadow: inset 0 0 0 100px #0f1b24; }
+[data-bs-theme="dark"] .mk-input:-webkit-autofill:hover:not(:focus) { box-shadow: inset 0 0 0 100px #13232d; }
+[data-bs-theme="dark"] .mk-input:-webkit-autofill:focus { box-shadow: inset 0 0 0 100px #0f1b24, 0 0 0 4px rgba(34, 211, 238, .16); }
 [data-bs-theme="dark"] .mk-input-pre__t { border-color: rgba(34, 211, 238, .22); background: rgba(34, 211, 238, .08); color: #67e8f9; }
 [data-bs-theme="dark"] .mk-input.is-ok { border-color: rgba(16, 185, 129, .55); background: rgba(16, 185, 129, .1); }
 [data-bs-theme="dark"] .mk-input.is-error { border-color: #ef4444; background: rgba(239, 68, 68, .1); }
