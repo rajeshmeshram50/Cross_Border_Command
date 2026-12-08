@@ -16,7 +16,6 @@ import { resolveFileUrl } from '../../../../utils/resolveFileUrl';
 import { useToast } from '../../../../contexts/ToastContext';
 import { useConfirm } from '../../../../contexts/ConfirmContext';
 import Tooltip from '../../../../components/ui/Tooltip';
-import SearchClear from '../../../../components/ui/SearchClear';
 import { Shimmer, ShimmerForm, ShimmerTable } from '../../../../components/ui/Shimmer';
 import { useRuledSegments, type SegDocType } from '../../../../hooks/useRuledSegments';
 import AttachPicker from '../../procurement-management/sourcing-tracker/AttachPicker';
@@ -49,7 +48,6 @@ import { lazyPage } from '../../../../utils/lazyPage';
 /* QA #49: Send for Signature pulls in the PDF viewer (pdfjs) and the CLM rich-text editor kit -
    over a megabyte the form never needs to open. Loaded on the first Send for Signature click
    instead, and kept mounted from then on exactly as before. */
-const SalesCustomerSendForSignatureModal = lazyPage(() => import('../../../sales/core-masters/customer/SalesCustomerSendForSignatureModal'));
 
 /* The "+" quick-add popups (a master record, a CLM segment) bring the Master page kit and the CLM
    page styles - ~300 KB used only on that click. Loaded on demand; the segment kit is warmed in
@@ -297,6 +295,9 @@ export type ProductMappingOpt = {
   basePrice: string; gstPercentage: string;
   /* Shown in the Map Product picker rows (Figma sfPmItem). */
   genericName?: string; imageUrl?: string; active?: boolean;
+  /* GET mappable-products: false when the server would refuse the mapping (a domestic supplier and a
+     product with no GST rate), with the reason to show. */
+  canMap?: boolean; cannotMapReason?: string;
 };
 
 /** The product-list (lite) fields the Map Product picker shows; both product fetches use this. */
@@ -307,36 +308,29 @@ const productPickExtras = (r: ProductPickFields) => ({
   active: r.status == null ? undefined : String(r.status).toLowerCase() === 'active',
 });
 
-/** The Map Product picker: the products this supplier may map (GET /vendors/{id}/mappable-products - in its
-    saved segments, not mapped yet; the server decides). Thumbnail, generic name and the segment's regulatory
-    level are not in that list, so they come from the product list (lite). */
 /** An international supplier's pricing (GET mappable-products meta): its currency and default INR rate. The
     server prices the mapping in that currency with no GST, so the Map form shows the same. */
 type MappingPricing = { currency: string; rate: number | null };
 
+/** The Map Product picker: the products this supplier may map (GET /vendors/{id}/mappable-products - in its
+    saved segments, not mapped yet; the server decides). One call: each row carries its thumbnail, generic
+    name, base price, the segment's regulatory level and whether it can be mapped. */
 async function loadMappableProducts(vendorId: number): Promise<{ opts: ProductMappingOpt[]; pricing: MappingPricing | null }> {
   type Mappable = {
     product_id: number; product_code?: string | null; product_name?: string | null; hsn_sac_code?: string | null;
-    segment_id?: number | null; segment?: string | null; gst_percentage?: number | string | null; status?: string | null;
-  };
-  type Lite = {
-    id: number; base_price?: number | string | null;
-    segment?: { regulatory_status?: string } | null;
+    segment_id?: number | null; segment?: string | null; segment_regulatory_status?: string | null;
+    gst_percentage?: number | string | null; base_price?: number | string | null;
+    can_map?: boolean; cannot_map_reason?: string | null;
   } & ProductPickFields;
-  const [mappable, lite] = await Promise.all([
-    api.get<{ data?: Mappable[]; meta?: { origin?: string | null; currency?: string | null; default_exchange_rate?: number | string | null } }>(`/vendors/${vendorId}/mappable-products`, { params: { limit: 200 } }),
-    api.get<{ data?: Lite[] } | Lite[]>('/products?per_page=500&lite=1').catch(() => null),
-  ]);
-  const liteRows = lite ? (Array.isArray(lite.data) ? lite.data : (lite.data?.data ?? [])) : [];
-  const liteById = new Map(liteRows.map(r => [r.id, r]));
+  const mappable = await api.get<{ data?: Mappable[]; meta?: { origin?: string | null; currency?: string | null; default_exchange_rate?: number | string | null } }>(
+    `/vendors/${vendorId}/mappable-products`, { params: { limit: 200 } });
   const meta = mappable.data?.meta;
   const rate = Number(meta?.default_exchange_rate);
   const pricing: MappingPricing | null = meta?.origin === 'international' && meta.currency && meta.currency !== 'INR'
     ? { currency: meta.currency, rate: Number.isFinite(rate) && rate > 0 ? rate : null }
     : null;
   const opts = (mappable.data?.data ?? []).map(r => {
-    const extra = liteById.get(r.product_id);
-    const reg = extra?.segment?.regulatory_status ?? null;
+    const reg = r.segment_regulatory_status ?? null;
     return {
       value:     String(r.product_id),
       label:     `${formatProductCode(r.product_code ?? '') || (r.product_code ?? '')} — ${r.product_name ?? ''}`.replace(/^ — /, ''),
@@ -347,9 +341,11 @@ async function loadMappableProducts(vendorId: number): Promise<{ opts: ProductMa
       segmentName: r.segment ?? '',
       segmentReg:  reg,
       segmentId: r.segment_id ?? null,
-      basePrice:     extra?.base_price != null ? String(extra.base_price) : '',
+      basePrice:     r.base_price != null ? String(r.base_price) : '',
       gstPercentage: r.gst_percentage != null ? String(r.gst_percentage) : '',
-      ...productPickExtras({ ...(extra ?? {}), status: r.status ?? extra?.status }),
+      ...productPickExtras(r),
+      canMap: r.can_map,
+      cannotMapReason: r.cannot_map_reason ?? undefined,
     };
   });
   return { opts, pricing };
@@ -361,7 +357,6 @@ export type KycTab = 'company' | 'owner' | 'license' | 'bank' | 'gst';
 
 const KYC_TAB_ORDER: KycTab[] = ['company', 'owner', 'license', 'bank', 'gst'];
 
-type TradeTab = 'kyc' | 'trade';
 
 const SEED_DD: DueDiligenceRow[] = [];
 
@@ -495,7 +490,6 @@ export default function AddVendorModal(props: {
   const [idTab,    setIdTab]    = useState<IdTab>('identification');
   const [kycTab,   setKycTab]   = useState<KycTab>(initialKycTab && initialKycTab !== 'gst' ? initialKycTab : 'company');
   const pendingGstTab = useRef(initialKycTab === 'gst');
-  const [tradeTab, setTradeTab] = useState<TradeTab>('kyc');
   const [prevOpen, setPrevOpen] = useState(false);
 
   type Opt = { value: string; label: string; reg?: string; code?: string };
@@ -943,33 +937,6 @@ export default function AddVendorModal(props: {
   const [licenseTypeOpts, setLicenseTypeOpts] = useState<Opt[]>([]);
 
   const [tradeDocRows, setTradeDocRows] = useState<TradeDocRow[]>([]);
-  const [sendForSignature, setSendForSignature] = useState<number[] | null>(null);
-  // Mounted from the first Send for Signature on (its code is lazy - see the import above).
-  const sigMountedRef = useRef(false);
-  if (Array.isArray(sendForSignature)) sigMountedRef.current = true;
-  const [sigStatusByDoc, setSigStatusByDoc] = useState<Record<number, { status: TradeDocRow['status']; signatureRequestId: number; signedUrl?: string; certificateUrl?: string; reminderCount?: number; lastReminderAt?: string | null }>>({});
-
-  const [recentReminds, setRecentReminds] = useState<Record<number, number>>({});
-  useEffect(() => {
-    const expiries = Object.values(recentReminds);
-    if (expiries.length === 0) return;
-    const earliest = Math.min(...expiries);
-    const wait = Math.max(50, earliest - Date.now() + 50);
-    const id = window.setTimeout(() => {
-      setRecentReminds(prev => {
-        const now = Date.now();
-        const fresh: Record<number, number> = {};
-        for (const k in prev) if (prev[k] > now) fresh[+k] = prev[k];
-        return fresh;
-      });
-    }, wait);
-    return () => window.clearTimeout(id);
-  }, [recentReminds]);
-  const isReminderCooldown = (reqId?: number | null): boolean => !!reqId && (recentReminds[reqId] ?? 0) > Date.now();
-  const reminderCooldownSeconds = (reqId?: number | null): number => {
-    if (!reqId) return 0;
-    return Math.max(0, Math.ceil(((recentReminds[reqId] ?? 0) - Date.now()) / 1000));
-  };
 
   type ProductOpt = ProductMappingOpt;
   const [productOpts,    setProductOpts]    = useState<ProductOpt[]>([]);
@@ -1148,14 +1115,23 @@ export default function AddVendorModal(props: {
       segDocsCacheRef.current.set(key, p);
       return p;
     };
+    /* Every segment's rules in one call (GET for-segments, at most 50 ids a call): only the segments not
+       fetched yet are asked, and each answer is cached per segment like before. */
+    type SegRules = Partial<Record<'kyc' | 'dd' | 'tl' | 'td' | 'qc', SegDocRow[]>>;
+    const rulesKey = (id: number) => `rules:${id}:${supplierDocType}`;
+    const segmentRules = () => {
+      const missing = ids.filter(id => !segDocsCacheRef.current.has(rulesKey(id)));
+      for (let i = 0; i < missing.length; i += 50) {
+        const chunk = missing.slice(i, i + 50);
+        const batch = api.get<{ data?: Record<string, SegRules> }>('/clm/segment-rules/for-segments', {
+          params: { segment_ids: chunk.join(','), document_type: supplierDocType },
+        }).then(r => r.data?.data ?? {});
+        chunk.forEach(id => { cached(rulesKey(id), () => batch.then(d => d[String(id)] ?? {})).catch(() => {}); });
+      }
+      return Promise.all(ids.map(id => cached<SegRules>(rulesKey(id), () => Promise.resolve({})).catch((): SegRules => ({}))));
+    };
     const timer = window.setTimeout(() => Promise.all([
-      Promise.all(
-        ids.map(id =>
-          cached(`rules:${id}:${supplierDocType}`, () =>
-            api.get(`/clm/segment-rules/for-segment/${id}`, { params: { document_type: supplierDocType } }).then(r => r.data?.data ?? {}))
-            .catch(() => ({}))
-        )
-      ),
+      segmentRules(),
       cached(`party:${vendorType ?? ''}`, () =>
         api.get('/clm/trade-doc-library/for-party/supplier', { params: { view: 'list', ...(vendorType ? { vendor_type: vendorType } : {}) } })
           .then(r => Array.isArray(r.data?.data) ? r.data.data : []))
@@ -1221,82 +1197,9 @@ export default function AddVendorModal(props: {
   }, [bundledSegUploads]);
 
   useEffect(() => {
-    if (!vendorId || tradeTab !== 'trade') return;
-    let cancelled = false;
-    const fetchAndUpdate = async (withSync: boolean) => {
-      try {
-        const r = await api.get('/clm/signature-requests', {
-          params: { party_id: vendorId, model_name: 'Vendor', sync: withSync ? 1 : 0 },
-        });
-        if (cancelled) return;
-        const rows: Array<{
-          id: number;
-          status: TradeDocRow['status'];
-          trade_doc_ids: number[];
-          signed_document_paths?: Array<{ url?: string; path?: string; file_url?: string }> | string[] | null;
-          signed_document_path?: string | null;
-          signed_document_url?: string | null;
-          certificate_path?: string | null;
-          certificate_url?: string | null;
-          file_url?: string | null;
-          reminder_count?: number;
-          last_reminder_sent_at?: string | null;
-        }> = Array.isArray(r.data?.data) ? r.data.data : [];
-        const map: Record<number, { status: TradeDocRow['status']; signatureRequestId: number; signedUrl?: string; certificateUrl?: string; reminderCount?: number; lastReminderAt?: string | null }> = {};
-        for (const row of rows) {
-          const ids = Array.isArray(row.trade_doc_ids) ? row.trade_doc_ids : [];
-          for (let i = 0; i < ids.length; i++) {
-            const docId = Number(ids[i]);
-            if (!docId || map[docId]) continue;
-            const signedArr = row.signed_document_paths;
-            let rawSignedUrl: string | null = null;
-            if (Array.isArray(signedArr)) {
-              const entry = signedArr[i] as { url?: string; path?: string; file_url?: string } | string | undefined;
-              if (typeof entry === 'string') rawSignedUrl = entry;
-              else if (entry && typeof entry === 'object') rawSignedUrl = entry.url || entry.file_url || entry.path || null;
-            }
-            if (!rawSignedUrl) rawSignedUrl = row.signed_document_url || null;
-            if (!rawSignedUrl) rawSignedUrl = row.signed_document_path || null;
-            const rawCertUrl = row.certificate_url || row.certificate_path || null;
-            map[docId] = {
-              status: row.status,
-              signatureRequestId: row.id,
-              signedUrl:      rawSignedUrl ? resolveFileUrl(rawSignedUrl) : undefined,
-              certificateUrl: rawCertUrl   ? resolveFileUrl(rawCertUrl)   : undefined,
-              reminderCount:  typeof row.reminder_count === 'number' ? row.reminder_count : undefined,
-              lastReminderAt: row.last_reminder_sent_at ?? null,
-            };
-          }
-        }
-        setSigStatusByDoc(map);
-      } catch { }
-    };
-    fetchAndUpdate(false);
-    const iv = window.setInterval(() => fetchAndUpdate(true), 15000);
-    return () => { cancelled = true; window.clearInterval(iv); };
-  }, [vendorId, step, tradeTab]);
-
-  useEffect(() => {
-    setTradeDocRows(prev => prev.map(r => {
-      if (!r.db_id) return r;
-      const info = sigStatusByDoc[r.db_id];
-      if (!info) return r;
-      return {
-        ...r,
-        status: info.status,
-        signatureRequestId: info.signatureRequestId,
-        signedUrl:      info.signedUrl      ?? r.signedUrl,
-        certificateUrl: info.certificateUrl ?? r.certificateUrl,
-        reminder_count:        info.reminderCount  ?? r.reminder_count        ?? 0,
-        last_reminder_sent_at: info.lastReminderAt ?? r.last_reminder_sent_at ?? null,
-      };
-    }));
-  }, [sigStatusByDoc]);
-
-  useEffect(() => {
     if (!vendorId || !mapsServices) { setMappedServices([]); return; }
     let live = true;
-    api.get<{ data?: { service_code?: string | null; service_name?: string | null; status?: string | null }[] }>(`/vendors/${vendorId}/service-mappings`)
+    api.get<{ data?: { service_code?: string | null; service_name?: string | null; status?: string | null }[] }>(`/vendors/${vendorId}/service-mappings`, { params: { status: 'active' } })
       .then(r => { if (live) setMappedServices((r.data?.data ?? []).filter(m => (m.status ?? 'active') === 'active').map(m => ({ code: m.service_code ?? '', name: m.service_name ?? '' }))); })
       .catch(() => { if (live) setMappedServices([]); })
       .finally(() => { if (live) setMappedServicesReady(true); });
@@ -2255,74 +2158,6 @@ export default function AddVendorModal(props: {
     license: { label: 'Add Trade License',      onClick: openLicPopup },
     bank:    { label: 'Add More Bank',          onClick: openBankPopup },
     gst:     { label: 'Add GST Scrutiny',       onClick: openGstPopup },
-  };
-
-  const toggleTradeDocSign = (code: string) => {
-    setTradeDocRows(prev => prev.map(r => r.code === code ? { ...r, sendForSignature: !r.sendForSignature } : r));
-  };
-  const toggleAllTradeDocSign = () => {
-    const isSignedRow = (s: string) => s === 'completed' || s === 'Signed';
-    setTradeDocRows(prev => {
-      const selectable = prev.filter(r => !isSignedRow(r.status));
-      const allOn = selectable.length > 0 && selectable.every(r => r.sendForSignature);
-      return prev.map(r => isSignedRow(r.status) ? r : { ...r, sendForSignature: !allOn });
-    });
-  };
-  const sendTradeDoc = (code: string) => {
-    const row = tradeDocRows.find(r => r.code === code);
-    if (!row?.db_id) {
-      toast.info('Not a library document', 'This row is a legacy placeholder. Pick a segment with mapped trade documents to enable signature sending.');
-      return;
-    }
-    if (!vendorId) {
-      toast.info('Save supplier first', 'Save the supplier before sending documents for signature.');
-      return;
-    }
-    const reqId = row.signatureRequestId;
-    if (reqId && row.status === 'inprogress') {
-      if (isReminderCooldown(reqId)) {
-        toast.info('Already reminded', `One reminder covers every document in this bundle. Try again in ${reminderCooldownSeconds(reqId)}s.`);
-        return;
-      }
-      const bundleCount = tradeDocRows.filter(r => r.signatureRequestId === reqId).length;
-      api.post(`/clm/signature-requests/${reqId}/remind`)
-        .then((res) => {
-          setRecentReminds(prev => ({ ...prev, [reqId]: Date.now() + 60_000 }));
-          toast.success('Reminder sent',
-            bundleCount > 1
-              ? `The signer was notified about all ${bundleCount} documents in this signature request.`
-              : 'The signer has been notified.',
-          );
-          const serverCount = Number(res?.data?.data?.reminder_count ?? NaN);
-          const serverLastAt = (res?.data?.data?.last_reminder_sent_at ?? null) as string | null;
-          setTradeDocRows(prev => prev.map(r => (
-            r.signatureRequestId === reqId
-              ? {
-                  ...r,
-                  reminder_count: Number.isFinite(serverCount) ? serverCount : (r.reminder_count ?? 0) + 1,
-                  last_reminder_sent_at: serverLastAt ?? new Date().toISOString(),
-                }
-              : r
-          )));
-        })
-        .catch(err => toast.error('Reminder failed', err?.response?.data?.message ?? 'Could not send the reminder. Try again later.'));
-      return;
-    }
-    setSendForSignature([row.db_id]);
-  };
-  const sendSelectedTradeDocs = () => {
-    const ids = tradeDocRows
-      .filter(r => r.sendForSignature && r.db_id && r.status !== 'completed' && r.status !== 'Signed')
-      .map(r => r.db_id!);
-    if (ids.length === 0) {
-      toast.info('Nothing selected', 'Tick one or more unsigned documents under "Send for Signature" first.');
-      return;
-    }
-    if (!vendorId) {
-      toast.info('Save supplier first', 'Save the supplier before sending documents for signature.');
-      return;
-    }
-    setSendForSignature(ids.slice(0, 10));
   };
 
   const fetchProductOptsIfNeeded = async (force = false): Promise<ProductOpt[]> => {
@@ -3653,31 +3488,6 @@ export default function AddVendorModal(props: {
         /></Suspense>
       )}
 
-      {sigMountedRef.current && <Suspense fallback={null}><SalesCustomerSendForSignatureModal
-        open={Array.isArray(sendForSignature)}
-        boxSize={{ width: 240, height: 55 }}
-        multiBox
-        modelName="Vendor"
-        customer={(() => {
-          if (!vendorId) return null;
-          return {
-            id:      `v-${vendorId}`,
-            db_id:   vendorId,
-            company: companyName || '',
-            contact: contactName || '',
-            email:   email || '',
-          };
-        })()}
-        preselectedDocIds={sendForSignature ?? undefined}
-        onClose={() => setSendForSignature(null)}
-        onSent={(sentDocIds) => {
-          const sentSet = new Set(sentDocIds);
-          setTradeDocRows(prev => prev.map(r => (r.db_id && sentSet.has(r.db_id))
-            ? { ...r, sendForSignature: false, status: 'inprogress' as const }
-            : r));
-          setSendForSignature(null);
-        }}
-      /></Suspense>}
     </div>
   ), document.body);
 }
@@ -4747,22 +4557,6 @@ function useMappedProductsPaging(rows: ProductMappingRow[] | null, pageSize: num
   };
 }
 
-function MappedProductsSearch(props: { value: string; onChange: (v: string) => void; placeholder?: string; label?: string }) {
-  return (
-    <div className="avm-mapped-search">
-      <i className="ri-search-line" aria-hidden />
-      <input
-        type="text"
-        placeholder={props.placeholder ?? 'Search product, code, HSN/SAC, segment…'}
-        value={props.value}
-        onChange={e => props.onChange(e.target.value)}
-        aria-label={props.label ?? 'Search mapped products'}
-      />
-      <SearchClear show={props.value} onClear={() => props.onChange('')} />
-    </div>
-  );
-}
-
 /** Products step table (wizard step 3, kept for the product-mapping integration): price, GST and total per product. */
 function ProductMappingTable(props: { rows: ProductMappingRow[]; onRemove: (id: string) => void; onEdit?: (id: string) => void; busy?: boolean; readOnly?: boolean; allowRemove?: boolean; srOffset?: number }) {
   const money = (n: number) => <span className="avm-num">₹{n.toFixed(2)}</span>;
@@ -4834,8 +4628,8 @@ type ServiceMappingApiRow = {
   category?: string | null; origin?: 'domestic' | 'international' | null; currency?: string | null;
   price: number | string; exchange_rate?: number | string | null; gst_percentage?: number | string | null;
   gst_amount?: number | string | null; total_amount?: number | string | null; inr_amount?: number | string | null;
-  remarks?: string | null; status?: string | null;
-  /* The service's own SAC / segment / UOM, used when the service is not in the loaded catalog. */
+  remarks?: string | null; status?: string | null; service_type?: ServiceBucket['serviceType'] | null;
+  /* The service's own SAC / segment / UOM (the service catalogue's fields). */
   hsn_code?: string | null; segment?: string | null; uom?: string | null;
   segment_code?: string | null; segment_regulatory_status?: string | null; tds_percentage?: number | string | null;
 };
@@ -4887,7 +4681,6 @@ export function MappedServicesPopup(props: {
   const bucket: ServiceBucket = serverKind?.bucket ?? props.bucket;
   const international = serverKind ? serverKind.international : props.international;
   const servesNone = serverKind !== null && serverKind.bucket === null;
-  const [services, setServices] = useState<ServiceListRow[] | null>(null);
   /* Map Service picker: GET /vendors/{id}/mappable-services - every type of the supplier, unmapped only
      (the server decides). Read each time the form opens; null while loading. */
   const [mappable, setMappable] = useState<ServiceListRow[] | null>(null);
@@ -4906,27 +4699,13 @@ export function MappedServicesPopup(props: {
   const [tried, setTried] = useState(false);
   const [currencies, setCurrencies] = useState<CurrencyOpt[]>([]);
 
-  const catalogs = useRef(new Map<string, Promise<ServiceListRow[]>>());
-  const catalogOf = (b: ServiceBucket) => {
-    const key = `${b.serviceType}|${b.classification ?? ''}`;
-    let p = catalogs.current.get(key);
-    if (!p) {
-      p = api.get<{ data?: ServiceListRow[] }>('/p2p/services', {
-        params: { service_type: b.serviceType, ...(b.classification ? { classification: b.classification } : {}), per_page: 200, sort: 'name' },
-      }).then(r => r.data?.data ?? []);
-      p.catch(() => catalogs.current.delete(key));
-      catalogs.current.set(key, p);
-    }
-    return p;
-  };
-
+  /* One call: each live mapping carries its service's SAC, segment, UOM and regulatory level (?status=active). */
   const load = useCallback(async () => {
     try {
-      const guess = catalogOf(props.bucket);
       const mapRes = await api.get<{
         data?: ServiceMappingApiRow[];
         meta?: { supplier_service_type?: ServiceBucket['serviceType'] | null; supplier_classification?: string | null; origin?: string | null };
-      }>(`/vendors/${vendorId}/service-mappings`);
+      }>(`/vendors/${vendorId}/service-mappings`, { params: { status: 'active' } });
       const meta = mapRes.data?.meta;
       const kind = {
         bucket: meta?.supplier_service_type
@@ -4935,37 +4714,27 @@ export function MappedServicesPopup(props: {
         international: meta?.origin === 'international',
       };
       setServerKind(kind);
-      const sameType = !!kind.bucket && kind.bucket.serviceType === props.bucket.serviceType
-        && (kind.bucket.classification ?? null) === (props.bucket.classification ?? null);
-      if (!sameType) guess.catch(() => {});
-      const list = !kind.bucket ? [] : await (sameType ? guess : catalogOf(kind.bucket));
-      const byId = new Map(list.map(s => [Number(s.id), s]));
       const num = (v: unknown) => (Number.isFinite(Number(v)) ? Number(v) : 0);
-      setServices(list);
       setRows((mapRes.data?.data ?? [])
         .filter(m => (m.status ?? 'active') === 'active')
-        .map((m): MappedServiceRow => {
-          const svc = byId.get(Number(m.service_id));
-          return {
-            mapId: Number(m.id), serviceId: Number(m.service_id),
-            code: m.service_code || svc?.code || '—', name: m.service_name || svc?.name || '—',
-            hsn: svc?.hsn_code || m.hsn_code || '—',
-            origin: m.origin === 'international' ? 'international' : 'domestic',
-            currency: m.currency || 'INR', price: num(m.price),
-            exchangeRate: m.exchange_rate != null ? num(m.exchange_rate) : null,
-            gstPercentage: num(m.gst_percentage), gstAmount: num(m.gst_amount),
-            total: num(m.total_amount), inr: num(m.inr_amount ?? m.total_amount), remarks: m.remarks ?? '',
-            category: svc?.category || m.category || '', segment: svc?.segment || m.segment || '', uom: svc?.uom || m.uom || '',
-            segmentCode: svc?.segment_code || m.segment_code || '',
-            segmentReg: svc?.segment_regulatory_status ?? m.segment_regulatory_status ?? null,
-            tds: (() => { const t = svc?.tds_percentage ?? m.tds_percentage; return t == null || t === '' ? null : num(t); })(),
-            serviceType: svc?.service_type ?? kind.bucket?.serviceType ?? null,
-          };
-        }));
+        .map((m): MappedServiceRow => ({
+          mapId: Number(m.id), serviceId: Number(m.service_id),
+          code: m.service_code || '—', name: m.service_name || '—',
+          hsn: m.hsn_code || '—',
+          origin: m.origin === 'international' ? 'international' : 'domestic',
+          currency: m.currency || 'INR', price: num(m.price),
+          exchangeRate: m.exchange_rate != null ? num(m.exchange_rate) : null,
+          gstPercentage: num(m.gst_percentage), gstAmount: num(m.gst_amount),
+          total: num(m.total_amount), inr: num(m.inr_amount ?? m.total_amount), remarks: m.remarks ?? '',
+          category: m.category || '', segment: m.segment || '', uom: m.uom || '',
+          segmentCode: m.segment_code || '',
+          segmentReg: m.segment_regulatory_status ?? null,
+          tds: m.tds_percentage == null || m.tds_percentage === '' ? null : num(m.tds_percentage),
+          serviceType: m.service_type ?? kind.bucket?.serviceType ?? null,
+        })));
       setFailed(false);
     } catch {
       setFailed(true);
-      setServices([]);
       setRows([]);
       toast.error('Load failed', 'Could not load the services for this supplier.');
     }
@@ -5004,7 +4773,7 @@ export function MappedServicesPopup(props: {
   const mapped = useMemo(() => new Set((rows ?? []).map(r => r.serviceId)), [rows]);
   const editRow = editingId != null ? (rows ?? []).find(r => r.mapId === editingId) ?? null : null;
   const pickable = useMemo(() => (mappable ?? []).filter(s => !mapped.has(s.id)), [mappable, mapped]);
-  const picked = pickable.find(s => String(s.id) === serviceId) ?? (services ?? []).find(s => String(s.id) === serviceId) ?? null;
+  const picked = pickable.find(s => String(s.id) === serviceId) ?? null;
 
   const p = Number(price) || 0;
   const gstPct = Number(picked?.gst_percentage ?? editRow?.gstPercentage ?? 0);
@@ -5027,21 +4796,20 @@ export function MappedServicesPopup(props: {
       service_id: number; service_code?: string | null; service_name?: string | null; hsn_sac_code?: string | null;
       service_type?: ServiceBucket['serviceType'] | null; category?: string | null;
       gst_percentage?: number | string | null; status?: string | null;
+      segment?: string | null; segment_code?: string | null; segment_regulatory_status?: string | null;
+      uom?: string | null; tds_percentage?: number | string | null;
     };
     try {
+      /* One call: each row carries its own SAC, GST, segment, UOM and TDS, for every service type. */
       const res = await api.get<{ data?: Row[] }>(`/vendors/${vendorId}/mappable-services`, { params: { limit: 200 } });
-      const byId = new Map((services ?? []).map(sv => [Number(sv.id), sv]));
-      setMappable((res.data?.data ?? []).map((r): ServiceListRow => {
-        const cat = byId.get(Number(r.service_id));
-        return {
-          id: Number(r.service_id), code: r.service_code ?? '', name: r.service_name ?? '',
-          category: r.category ?? cat?.category ?? null, hsn_code: r.hsn_sac_code ?? cat?.hsn_code ?? null,
-          gst_percentage: r.gst_percentage != null ? Number(r.gst_percentage) : null, status: r.status ?? undefined,
-          service_type: r.service_type ?? cat?.service_type ?? null,
-          segment: cat?.segment ?? null, uom: cat?.uom ?? null, segment_code: cat?.segment_code ?? null,
-          segment_regulatory_status: cat?.segment_regulatory_status ?? null, tds_percentage: cat?.tds_percentage ?? null,
-        };
-      }));
+      setMappable((res.data?.data ?? []).map((r): ServiceListRow => ({
+        id: Number(r.service_id), code: r.service_code ?? '', name: r.service_name ?? '',
+        category: r.category ?? null, hsn_code: r.hsn_sac_code ?? null,
+        gst_percentage: r.gst_percentage != null ? Number(r.gst_percentage) : null, status: r.status ?? undefined,
+        service_type: r.service_type ?? null,
+        segment: r.segment ?? null, uom: r.uom ?? null, segment_code: r.segment_code ?? null,
+        segment_regulatory_status: r.segment_regulatory_status ?? null, tds_percentage: r.tds_percentage ?? null,
+      })));
     } catch {
       setMappable([]);
       toast.error('Load failed', 'Could not load the services this supplier can map.');
@@ -5136,7 +4904,7 @@ export function MappedServicesPopup(props: {
       onSearch={setSearch}
       placeholder="Search service, code, SAC or segment…"
       action={(
-        <MasterPopupAction onClick={openForm} disabled={services === null || rows === null || servesNone}
+        <MasterPopupAction onClick={openForm} disabled={rows === null || servesNone}
           title={servesNone ? 'This supplier’s type does not supply services' : undefined}>
           {MAP_ICO.plus}Map Service
         </MasterPopupAction>
@@ -6679,11 +6447,12 @@ function ProductPicker(props: {
             {list.length === 0 ? (
               <div className="sup-pick-panel__empty">{q.trim() ? `No product matches "${q.trim()}"` : props.emptyText}</div>
             ) : list.map(o => {
-              /* The server refuses to map a product without a GST rate (422), so it can't be picked here. */
-              const noGst = o.gstPercentage === '' && o.value !== props.value;
+              /* The server says which products it would refuse (can_map, e.g. a domestic supplier and no GST
+                 rate); lists without that flag fall back to the no-GST-rate rule. */
+              const noGst = (o.canMap === undefined ? o.gstPercentage === '' : !o.canMap) && o.value !== props.value;
               return (
               <button key={o.value} type="button" role="option" aria-selected={o.value === props.value} aria-disabled={noGst || undefined}
-                title={noGst ? `${o.name} has no GST rate - set a GST % on the product first` : undefined}
+                title={noGst ? (o.cannotMapReason || `${o.name} has no GST rate - set a GST % on the product first`) : undefined}
                 className={`sup-pick-opt${o.value === props.value ? ' is-on' : ''}${noGst ? ' is-off' : ''}`}
                 onClick={() => { if (!noGst) pick(o.value); }}>
                 <span className="sup-pick-opt__th">{o.imageUrl ? <img src={o.imageUrl} alt="" loading="lazy" decoding="async" /> : MAP_ROW_ICO.box}</span>

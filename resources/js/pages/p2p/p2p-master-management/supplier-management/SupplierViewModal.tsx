@@ -11,8 +11,7 @@ import { supplierTypeRows, supplierSegmentRows, segmentCodeOf } from './supplier
 import '../product-management/product-list.css';   // .prd-scope-tabs - the pill tabs
 import type { Vendor } from './Vendors';
 import { CategoryChip, supplierCategory } from './supplierCategory';
-import type { VaultData } from './SupplierEvidenceVaultModal';
-import { vaultLegalCounts, type VaultTally } from './vaultCounts';
+import type { VaultTally } from './vaultCounts';
 import { Shimmer } from '../../../../components/ui/Shimmer';
 import { useToast } from '../../../../contexts/ToastContext';
 import './supplier-list.css';   // .sup-flag category chip
@@ -36,7 +35,12 @@ type LiteDetail = {
     designation?: string | null;
   } | null;
   gst_scrutiny?: { status?: string | null; scrutiny_date?: string | null; last_filing_date?: string | null }[] | null;
+  /* ?include=po_count,vault_summary: the PO total (the Purchase History "All" tab) and the Evidence Vault
+     tallies, counted on the server exactly like vaultLegalCounts. */
+  po_count?: number | null;
+  vault_summary?: { standard?: VaultTally | null; case_to_case?: VaultTally | null } | null;
 };
+type LegalCounts = { standard: VaultTally; caseToCase: VaultTally };
 
 const ico = (d: ReactNode, size = 13) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>{d}</svg>
@@ -97,7 +101,7 @@ type ExportRows = { details: [string, string][]; mapped: { sheet: string; head: 
 async function loadMappedForExport(vendorId: number, services: boolean): Promise<ExportRows['mapped']> {
   if (services) {
     type Row = { service_code?: string | null; service_name?: string | null; price?: number | string | null; currency?: string | null; gst_percentage?: number | string | null; gst_amount?: number | string | null; total_amount?: number | string | null; status?: string | null };
-    const r = await api.get<{ data?: Row[] }>(`/vendors/${vendorId}/service-mappings`);
+    const r = await api.get<{ data?: Row[] }>(`/vendors/${vendorId}/service-mappings`, { params: { status: 'active' } });
     const list = (r.data?.data ?? []).filter(m => (m.status ?? 'active') === 'active');
     return {
       sheet: 'Mapped Services',
@@ -187,8 +191,8 @@ function LegalCardShimmer() {
 
 const NO_TALLY: VaultTally = { done: 0, total: 0 };
 
-function LegalStatusPanel(props: { vault: VaultData | null; loading: boolean; intl: boolean; gst: LiteDetail['gst_scrutiny']; gstLoading: boolean; onOpenVault: () => void }) {
-  const counts = props.vault ? vaultLegalCounts(props.vault) : null;
+function LegalStatusPanel(props: { counts: LegalCounts | null; loading: boolean; intl: boolean; gst: LiteDetail['gst_scrutiny']; gstLoading: boolean; onOpenVault: () => void }) {
+  const counts = props.counts;
   const waiting = props.loading && !counts;
   const all: VaultTally = counts
     ? { done: counts.standard.done + counts.caseToCase.done, total: counts.standard.total + counts.caseToCase.total }
@@ -264,8 +268,6 @@ export default function SupplierViewModal(props: { supplier: Vendor; onClose: ()
   const [detail, setDetail] = useState<LiteDetail | null>(null);
   /* The lite detail has answered (or failed): until then its fields shimmer. */
   const [detailDone, setDetailDone] = useState(false);
-  const [vault, setVault] = useState<VaultData | null>(null);
-  const [vaultLoading, setVaultLoading] = useState(true);
   const [tab, setTab] = useState<ViewTab>('map');
   const [poCount, setPoCount] = useState<number | null>(null);
   const onPoCount = useCallback((n: number) => setPoCount(n), []);
@@ -284,36 +286,25 @@ export default function SupplierViewModal(props: { supplier: Vendor; onClose: ()
     ? null
     : (books.goods ? counts.p ?? 0 : 0) + (bucket ? counts.s ?? 0 : 0);
 
+  /* One call for the header, the Legal Status panel and the Purchase History count:
+     the lite detail with the PO total and the vault tallies (include=po_count,vault_summary). */
   useEffect(() => {
     let live = true;
-    api.get<{ data: LiteDetail }>(`/vendors/${s.id}`, { params: { lite: 1 } })
-      .then(r => { if (live) setDetail(r.data?.data ?? null); })
+    api.get<{ data: LiteDetail }>(`/vendors/${s.id}`, { params: { lite: 1, include: 'po_count,vault_summary' } })
+      .then(r => {
+        if (!live) return;
+        const d = r.data?.data ?? null;
+        setDetail(d);
+        if (typeof d?.po_count === 'number') setPoCount(d.po_count);
+      })
       .catch(() => { /* the header still shows what the list row has */ })
       .finally(() => { if (live) setDetailDone(true); });
     return () => { live = false; };
   }, [s.id]);
-
-  /* The supplier's PO count for the Purchase History tab, before the tab is opened (one row asked).
-     A secondary figure: asked once the main details have landed, so it never competes with them. */
-  useEffect(() => {
-    if (!detailDone) return;
-    let live = true;
-    api.get<{ meta?: { total?: number } }>('/p2p/orders', { params: { vendor_id: s.id, per_page: 1 } })
-      .then(r => { if (live && typeof r.data?.meta?.total === 'number') setPoCount(r.data.meta.total); })
-      .catch(() => { /* the tab shows the count once it loads */ });
-    return () => { live = false; };
-  }, [s.id, detailDone]);
-
-  /* The Evidence Vault's documents, for the Legal Status panel. */
-  useEffect(() => {
-    let live = true;
-    setVaultLoading(true);
-    api.get<{ data: VaultData | null }>(`/segment-uploads/supplier/${s.id}/vault`)
-      .then(r => { if (live) setVault(r.data?.data ?? null); })
-      .catch(() => { if (live) setVault(null); })
-      .finally(() => { if (live) setVaultLoading(false); });
-    return () => { live = false; };
-  }, [s.id]);
+  const vs = detail?.vault_summary;
+  const legalCounts: LegalCounts | null = vs
+    ? { standard: vs.standard ?? NO_TALLY, caseToCase: vs.case_to_case ?? NO_TALLY }
+    : null;
 
   const pa = detail?.primary_address;
   const country = dash(pa?.country_name) || dash(s.country);
@@ -408,7 +399,7 @@ export default function SupplierViewModal(props: { supplier: Vendor; onClose: ()
             </MasterViewItem>
             <MasterViewContact name={contact || undefined} designation={designation || undefined} phone={dash(s.phone) || undefined} email={dash(s.email) || undefined} />
           </MasterViewPanel>
-          <LegalStatusPanel vault={vault} loading={vaultLoading} intl={intl} gst={detail?.gst_scrutiny} gstLoading={!detailDone} onOpenVault={props.onOpenVault} />
+          <LegalStatusPanel counts={legalCounts} loading={!detailDone} intl={intl} gst={detail?.gst_scrutiny} gstLoading={!detailDone} onOpenVault={props.onOpenVault} />
         </>}
         tabs={[
           { key: 'map', label: 'Mapped Products & Services', icon: TAB_ICO.map, count: mappedCount },
