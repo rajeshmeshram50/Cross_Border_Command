@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Support\RequestMemo;
+
 use App\Http\Controllers\Controller;
 use App\Models\Branch;
 use App\Models\Employee;
@@ -181,7 +183,7 @@ class RecruitmentController extends Controller
                 'status'     => $data['status'] ?? 'In Progress',
             ]);
             $row = Recruitment::create($payload);
-            $row->load(self::WITH);
+            // No relations: see update(). 10 queries for a body nobody reads.
 
             return response()->json($row, 201);
         });
@@ -200,7 +202,8 @@ class RecruitmentController extends Controller
 
         $row->update($data);
 
-        $row->load(self::WITH);
+        // No relations: the three callers read only code/id, and loading the
+        // eight cost 10 queries, two of them employee_documents.
         return response()->json($row);
     }
 
@@ -316,7 +319,8 @@ class RecruitmentController extends Controller
         if ($user->isSuperAdmin())     return;
         if ($user->isClientAdmin())    return;
 
-        $isReportingManager = \App\Models\Employee::query()
+        // Resolved once a request: the overview bundle asked this three times, 22 ms the first.
+        $isReportingManager = RequestMemo::once("is-reporting-manager:{$user->id}", fn () => \App\Models\Employee::query()
             ->where(function ($q) use ($user) {
                 $q->where('reporting_manager_user_id', $user->id)
                   ->orWhereIn('reporting_manager_id', function ($sub) use ($user) {
@@ -325,7 +329,7 @@ class RecruitmentController extends Controller
                           ->where('user_id', $user->id);
                   });
             })
-            ->exists();
+            ->exists());
         if ($isReportingManager) return;
 
         $moduleId = Module::idForSlug(self::MODULE_SLUG);
@@ -410,12 +414,17 @@ class RecruitmentController extends Controller
 
     private function expireOverdue($user, ?int $branchFilter = null): void
     {
-        $q = Recruitment::query();
-        $this->applyScope($q, $user, $branchFilter);
-        $q->where('status', 'In Progress')
-          ->whereNotNull('deadline')
-          ->whereDate('deadline', '<', today())
-          ->update(['status' => 'Expired']);
+        // Once a request: index() and stats() both call this, so the overview
+        // bundle ran the same UPDATE twice on every load and every tab switch.
+        RequestMemo::once('rec-expire:' . ($user->id ?? 0) . ':' . ($branchFilter ?? 'all'), function () use ($user, $branchFilter) {
+            $q = Recruitment::query();
+            $this->applyScope($q, $user, $branchFilter);
+
+            return $q->where('status', 'In Progress')
+              ->whereNotNull('deadline')
+              ->whereDate('deadline', '<', today())
+              ->update(['status' => 'Expired']);
+        });
     }
 
     private function maybeExpire(Recruitment $row): Recruitment

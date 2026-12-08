@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Support\RequestMemo;
+
 use App\Http\Controllers\Controller;
 use App\Mail\HiringRequestCreatedMail;
 use App\Models\Branch;
@@ -228,7 +230,8 @@ class HiringRequestController extends Controller
         if ($user->isSuperAdmin())     return;
         if ($user->isClientAdmin())    return;
 
-        $isReportingManager = \App\Models\Employee::query()
+        // Resolved once a request: the overview bundle asked this three times, 22 ms the first.
+        $isReportingManager = RequestMemo::once("is-reporting-manager:{$user->id}", fn () => \App\Models\Employee::query()
             ->where(function ($q) use ($user) {
                 $q->where('reporting_manager_user_id', $user->id)
                   ->orWhereIn('reporting_manager_id', function ($sub) use ($user) {
@@ -237,7 +240,7 @@ class HiringRequestController extends Controller
                           ->where('user_id', $user->id);
                   });
             })
-            ->exists();
+            ->exists());
         if ($isReportingManager) return;
 
         $moduleId = Module::idForSlug(self::MODULE_SLUG);
