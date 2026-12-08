@@ -1,7 +1,7 @@
 import axios from 'axios';
 import api from '../../../api';
 import type { ServerPageMeta } from '../../../hooks/useServerList';
-import { zoneApi, type Zone, type ZoneWarehouse } from '../zone/zone-data';
+import { warehouseStub, zoneApi, zoneStub, type Zone, type ZoneWarehouse } from '../zone/zone-data';
 
 export interface RackDims {
   unit: 'm' | 'cm';
@@ -84,6 +84,8 @@ type RackRow = {
   created_at: string | null;
   free_height_cm?: number;
   next_level_no?: number;
+  warehouse?: ({ id: number } & Record<string, unknown>) | null;
+  zone?: { id: number; zone_code?: string | null; zone_name?: string | null } | null;
 };
 
 export class InventoryApiError extends Error {
@@ -143,11 +145,14 @@ const one = (b: unknown) => toRack((b as { data: RackRow }).data);
 export const rackApi = {
   list: (q: { tab?: RackTab; search?: string; page?: number; per_page?: number }) =>
     call(() => api.get('/inventory/racks', {
-      params: { tab: q.tab ?? 'all', q: q.search || undefined, page: q.page, per_page: q.per_page },
+      params: { tab: q.tab ?? 'all', q: q.search || undefined, page: q.page, per_page: q.per_page, with_refs: 1 },
     }), (b) => {
       const body = b as { data?: RackRow[]; tabs?: RackTabs; meta?: ServerPageMeta } | null;
+      const data = body?.data ?? [];
       return {
-        rows: (body?.data ?? []).map(toRack),
+        warehouses: data.flatMap(r => (r.warehouse ? [warehouseStub(r.warehouse as Parameters<typeof warehouseStub>[0])] : [])),
+        zones: data.flatMap(r => (r.zone ? [zoneStub(r.zone, r.warehouse_id)] : [])),
+        rows: data.map(toRack),
         meta: body?.meta && body.tabs ? { ...body.meta, tabs: body.tabs } : null,
       };
     }),

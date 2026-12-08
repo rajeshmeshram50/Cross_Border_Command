@@ -176,15 +176,6 @@ export const warehouseApi = {
       return { rows: (body?.data ?? []).map(toWarehouse), meta: body?.meta ?? null, typeCounts };
     }),
 
-  counts: async (): Promise<WarehouseCounts> => {
-    const total = (t: WarehouseType) => call(
-      () => api.get('/inventory/warehouses', { params: { wh_type: t, per_page: 1 } }),
-      (b) => Number((b as { meta?: ServerPageMeta } | null)?.meta?.total ?? 0),
-    );
-    const [own, tpl] = await Promise.all([total('own'), total('tpl')]);
-    return { all: own + tpl, own, tpl };
-  },
-
   countries: () => call(() => api.get('/master/countries', { params: { fields: 'id,name' } }), lookupRows),
 
   states: (countryId: number) =>

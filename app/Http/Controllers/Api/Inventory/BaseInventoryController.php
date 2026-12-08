@@ -157,6 +157,15 @@ abstract class BaseInventoryController extends Controller
         return ['all' => $all, 'active' => $active, 'inactive' => $all - $active];
     }
 
+    protected function tabTotal(array $tabs, ?string $tab): int
+    {
+        return match ($tab) {
+            'active'   => $tabs['active'],
+            'inactive' => $tabs['inactive'],
+            default    => $tabs['all'],
+        };
+    }
+
     protected function applyTab(Builder $q, ?string $tab): void
     {
         match ($tab) {
@@ -187,9 +196,9 @@ abstract class BaseInventoryController extends Controller
         ];
     }
 
-    protected function listBody(Builder $q, Request $request, array $tabs, callable $row): array
+    protected function listBody(Builder $q, Request $request, array $tabs, callable $row, ?int $knownTotal = null): array
     {
-        $page = $q->paginate(min((int) $request->input('per_page', 10), 100));
+        $page = $q->paginate(min((int) $request->input('per_page', 10), 100), ['*'], 'page', null, $knownTotal);
 
         return [
             'status' => true,

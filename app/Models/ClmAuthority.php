@@ -45,8 +45,9 @@ class ClmAuthority extends Model
 
     public static function scopeStoredIdsIn($query, string $column, array $ids)
     {
-        foreach ($ids as $id) {
-            $query->orWhere($column, '~', '(^|,[[:space:]]*)' . (int) $id . '([[:space:]]*,|$)');
+        $ids = array_values(array_unique(array_map('intval', $ids)));
+        foreach (array_chunk($ids, 500) as $chunk) {
+            $query->orWhere($column, '~', '(^|,[[:space:]]*)(' . implode('|', $chunk) . ')([[:space:]]*,|$)');
         }
         return $query;
     }

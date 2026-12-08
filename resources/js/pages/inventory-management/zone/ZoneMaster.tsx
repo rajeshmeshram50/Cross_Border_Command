@@ -142,8 +142,12 @@ export default function ZoneMaster() {
       toast.error('Could not load warehouses', 'Warehouse names and locations may be missing.');
     });
   }, [toast]);
-  useEffect(() => { loadWarehouses(); }, [loadWarehouses]);
-  const warehouseById = useMemo(() => new Map(warehouses.map(w => [w.apiId, w])), [warehouses]);
+  const [rowWarehouses, setRowWarehouses] = useState<ReadonlyMap<number, ZoneWarehouse>>(new Map());
+  const warehouseById = useMemo(() => {
+    const m = new Map(rowWarehouses);
+    for (const w of warehouses) m.set(w.apiId, w);
+    return m;
+  }, [rowWarehouses, warehouses]);
 
   const [counts, setCounts] = useState<ZoneCounts>({ all: 0, rack: 0, norack: 0 });
   const [countsReady, setCountsReady] = useState(false);
@@ -155,6 +159,11 @@ export default function ZoneMaster() {
     async (q) => {
       const res = await zoneApi.list({ tab: (q.tab as Tab) ?? 'all', search: q.search, page: q.page, per_page: q.per_page });
       if (res.modeCounts) { setCounts(res.modeCounts); setCountsReady(true); }
+      if (res.warehouses.length) setRowWarehouses(prev => {
+        const m = new Map(prev);
+        for (const w of res.warehouses) m.set(w.apiId, w);
+        return m;
+      });
       return res;
     },
     { perPage: pageSize, search: debouncedQuery, tab },

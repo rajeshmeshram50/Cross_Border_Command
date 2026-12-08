@@ -121,6 +121,7 @@ type ZoneRow = {
   usable_volume: number | null;
   status: number;
   created_at: string | null;
+  warehouse?: (Partial<WarehouseRow> & { id: number }) | null;
 };
 
 type WarehouseRow = {
@@ -194,6 +195,16 @@ const toZone = (r: ZoneRow): Zone => {
   };
 };
 
+export const warehouseStub = (r: Partial<WarehouseRow> & { id: number }): ZoneWarehouse => toWarehouse({
+  wh_code: null, wh_name: null, wh_type: 'own', area_sqft: null, city: null, state: null, pincode: null, map_url: null, status: 1, ...r,
+});
+
+export const zoneStub = (r: { id: number; zone_code?: string | null; zone_name?: string | null }, warehouseId: number | null): Zone => ({
+  apiId: r.id, warehouseId, whName: '', id: r.zone_code || `ZN-${String(r.id).padStart(3, '0')}`, date: '', type: 'rack',
+  name: r.zone_name ?? '', wh: '', area: 0, purpose: '', cold: false, tempRange: null, haz: false, storage: '', litres: null, dims: null,
+  status: 'active',
+});
+
 const toWarehouse = (r: WarehouseRow): ZoneWarehouse => ({
   apiId: r.id,
   id: r.wh_code || `WH-${String(r.id).padStart(3, '0')}`,
@@ -215,24 +226,16 @@ const listParams = (tab: ZoneTab | undefined) => (tab && tab !== 'all' ? { rack_
 export const zoneApi = {
   list: (q: { tab?: ZoneTab; search?: string; page?: number; per_page?: number }) =>
     call(() => api.get('/inventory/zones', {
-      params: { ...listParams(q.tab), q: q.search || undefined, page: q.page, per_page: q.per_page, mode_counts: 1 },
+      params: { ...listParams(q.tab), q: q.search || undefined, page: q.page, per_page: q.per_page, mode_counts: 1, with_warehouse: 1 },
     }), (b) => {
       const body = b as { data?: ZoneRow[]; meta?: ServerPageMeta; mode_counts?: { rack?: number; norack?: number } } | null;
+      const warehouses = (body?.data ?? []).flatMap(r => (r.warehouse ? [warehouseStub(r.warehouse)] : []));
       const mc = body?.mode_counts;
       const modeCounts: ZoneCounts | null = mc
         ? { all: Number(mc.rack ?? 0) + Number(mc.norack ?? 0), rack: Number(mc.rack ?? 0), norack: Number(mc.norack ?? 0) }
         : null;
-      return { rows: (body?.data ?? []).map(toZone), meta: body?.meta ?? null, modeCounts };
+      return { rows: (body?.data ?? []).map(toZone), meta: body?.meta ?? null, modeCounts, warehouses };
     }),
-
-  counts: async (): Promise<ZoneCounts> => {
-    const total = (tab: ZoneType) => call(
-      () => api.get('/inventory/zones', { params: { rack_mode: tab, per_page: 1 } }),
-      (b) => Number((b as { meta?: ServerPageMeta } | null)?.meta?.total ?? 0),
-    );
-    const [rack, norack] = await Promise.all([total('rack'), total('norack')]);
-    return { all: rack + norack, rack, norack };
-  },
 
   warehouses: async (): Promise<ZoneWarehouse[]> => {
     const out: ZoneWarehouse[] = [];

@@ -48,8 +48,11 @@ class RackController extends BaseInventoryController
 
             $tabs = $this->tabCounts(clone $base);
 
+            $withRefs = $request->boolean('with_refs');
             $q = $base
-                ->with(['warehouse:id,wh_name', 'zone:id,zone_name,temp_min_c,temp_max_c'])
+                ->with($withRefs
+                    ? ['warehouse:id,wh_name,wh_type,code,city,state_id,state_name,pincode,map_url', 'warehouse.state:id,name', 'zone:id,zone_name,code,temp_min_c,temp_max_c']
+                    : ['warehouse:id,wh_name', 'zone:id,zone_name,temp_min_c,temp_max_c'])
                 ->withCount('shelves')
                 ->withSum(['shelves as capacity_kg' => fn ($s) => $s->where('status', 1)], 'max_weight_kg')
                 ->withSum(['shelves as used_kg' => fn ($s) => $s->where('status', 1)], 'used_weight_kg')
@@ -62,7 +65,24 @@ class RackController extends BaseInventoryController
                   ->orWhereHas('warehouse', fn ($h) => $h->where('wh_name', 'ilike', $like));
             });
 
-            $body = $this->listBody($q, $request, $tabs, fn (Rack $r) => $this->row($r));
+            $known = trim((string) ($f['q'] ?? '')) === '' ? $this->tabTotal($tabs, $f['tab'] ?? null) : null;
+            $body = $this->listBody($q, $request, $tabs, fn (Rack $r) => $withRefs ? $this->row($r) + [
+                'warehouse' => $r->warehouse ? [
+                    'id'      => $r->warehouse->id,
+                    'wh_code' => $r->warehouse->wh_code,
+                    'wh_name' => $r->warehouse->wh_name,
+                    'wh_type' => $r->warehouse->wh_type,
+                    'city'    => $r->warehouse->city,
+                    'state'   => $r->warehouse->stateLabel(),
+                    'pincode' => $r->warehouse->pincode,
+                    'map_url' => $r->warehouse->map_url,
+                ] : null,
+                'zone' => $r->zone ? [
+                    'id'        => $r->zone->id,
+                    'zone_code' => $r->zone->zone_code,
+                    'zone_name' => $r->zone->zone_name,
+                ] : null,
+            ] : $this->row($r), $known);
 
             DB::commit();
 

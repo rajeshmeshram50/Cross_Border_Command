@@ -21,7 +21,6 @@ class ProductFlagController extends BaseInventoryController
             $f      = $request->validate($this->listRules());
 
             $base = $this->scopeTenant(ProductFlag::query(), $user, $branch, true);
-            $tabs = $this->tabCounts(clone $base);
 
             if ($this->wantsOptions($request)) {
                 $body = $this->optionsBody($base, 'flag_name', fn (ProductFlag $p) => $this->optionRow($p));
@@ -31,11 +30,14 @@ class ProductFlagController extends BaseInventoryController
                 return response()->json($body, 200);
             }
 
+            $tabs = $this->tabCounts(clone $base);
+
             $q = $base->orderByDesc('id');
             $this->applyTab($q, $f['tab'] ?? null);
             $this->applySearch($q, $f['q'] ?? null, ['code', 'flag_name', 'purpose']);
 
-            $body = $this->listBody($q, $request, $tabs, fn(ProductFlag $p) => $this->row($p));
+            $known = trim((string) ($f['q'] ?? '')) === '' ? $this->tabTotal($tabs, $f['tab'] ?? null) : null;
+            $body = $this->listBody($q, $request, $tabs, fn(ProductFlag $p) => $this->row($p), $known);
 
             DB::commit();
 
