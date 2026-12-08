@@ -87,7 +87,19 @@ export default function EmployeePermissions({ employeeId, employee, onBack }: Pr
     setLoading(true);
     (async () => {
       try {
-        const modRes = await api.get('/modules');
+        /* All three in one round trip's worth of time, not three.
+           None depends on another's result, and they used to run as three
+           sequential awaits - about 6 s on the server, 2 s of it useful. */
+        const [modRes, permRes, meRes] = await Promise.all([
+          api.get('/modules'),
+          numericId > 0
+            ? api.get(`/permissions/user/${numericId}`).catch(() => null)
+            : Promise.resolve(null),
+          authUser && !isSuperAdmin
+            ? api.get(`/permissions/user/${authUser.id}`).catch(() => null)
+            : Promise.resolve(null),
+        ]);
+
         const all: PermModule[] = (modRes.data as PermModule[]).filter(m => !HIDDEN_SLUGS.has(m.slug));
         const mods = all.filter(mod => !TEMP_HIDDEN_SLUGS.has(mod.slug));
         const hidMods = all.filter(mod => TEMP_HIDDEN_SLUGS.has(mod.slug));
@@ -96,9 +108,8 @@ export default function EmployeePermissions({ employeeId, employee, onBack }: Pr
         const hm: Record<number, PermRow> = {};
         hidMods.forEach(mod => { hm[mod.id] = emptyPerms(); });
 
-        if (numericId > 0) {
-          try {
-            const permRes = await api.get(`/permissions/user/${numericId}`);
+        if (permRes) {
+          {
             const perms = permRes.data?.permissions || [];
             perms.forEach((p: any) => {
               const target = m[p.module_id] ? m : hm[p.module_id] ? hm : null;
@@ -111,14 +122,13 @@ export default function EmployeePermissions({ employeeId, employee, onBack }: Pr
                 };
               }
             });
-          } catch { /* employee may not yet be a real backend user */ }
+          } /* a null permRes means the employee is not yet a backend user */
         }
 
         // Load granter's own perms for client-side masking. Super_admin
         // bypasses (grantableBy stays null → all checkboxes enabled).
-        if (authUser && !isSuperAdmin) {
-          try {
-            const meRes = await api.get(`/permissions/user/${authUser.id}`);
+        if (meRes) {
+          {
             const grants: Record<string, Record<PermKey, boolean>> = {};
             (meRes.data?.permissions || []).forEach((p: any) => {
               if (p.module) {
@@ -130,7 +140,7 @@ export default function EmployeePermissions({ employeeId, employee, onBack }: Pr
               }
             });
             if (!cancelled) setMyPerms(grants);
-          } catch { /* fall through — backend still validates */ }
+          } /* a null meRes means super admin, or the read failed - the backend still validates */
         }
 
         if (!cancelled) {

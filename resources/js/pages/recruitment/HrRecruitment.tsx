@@ -2026,6 +2026,14 @@ let recMastersCache: RecMastersCache | null = null;
    the refetch landed. A mismatch skips the instant paint; the fetch below
    still runs either way. */
 let recMastersCacheBranch: number | null | undefined;
+/* When the cache was filled. Opening the modal used to refetch both masters
+   every time, however recently they had been read - the cache only made the
+   first paint instant. Departments, designations, roles and the employee list
+   change rarely, so within this window the modal opens with no request at all;
+   past it, the old behaviour returns (paint from cache, revalidate behind). */
+const REC_MASTERS_TTL_MS = 5 * 60_000;
+let recMastersCacheAt = 0;
+
 
 function buildRecMasters(deptData: any, desigData: any, roleData: any, empData: any): RecMastersCache {
   const asRows = (d: any): any[] => Array.isArray(d) ? d : (Array.isArray(d?.data) ? d.data : []);
@@ -2218,9 +2226,11 @@ function CreateRecruitmentModal({ isOpen, mode, editingId, recruitments, prefill
       setHiringManagerOptions(c.hiringManagerOptions);
     };
 
-    if (recMastersCache && recMastersCacheBranch === selectedBranchId) {
-      hydrate(recMastersCache);
+    const cached = recMastersCache && recMastersCacheBranch === selectedBranchId;
+    if (cached) {
+      hydrate(recMastersCache!);
       setMastersLoading(false);
+      if (Date.now() - recMastersCacheAt < REC_MASTERS_TTL_MS) return;
     } else {
       setMastersLoading(true);
     }
@@ -2231,9 +2241,9 @@ function CreateRecruitmentModal({ isOpen, mode, editingId, recruitments, prefill
            exactly this. Separately they were three ~1.5s round trips for a few
            hundred bytes each. */
         const [bulkRes, empRes] = await Promise.all([
-          api.get('/master/bulk', { params: { keys: 'departments,designations,roles' } })
+          api.get('/master/bulk', { params: { keys: 'departments,designations,roles', fields: 'id,name,status,department_id,role_type' } })
             .catch(() => ({ data: {} })),
-          api.get('/employees', { params: { view: 'list', onboarded_only: 1 } }).catch(() => ({ data: [] })),
+          api.get('/employees', { params: { view: 'lite', onboarded_only: 1 } }).catch(() => ({ data: [] })),
         ]);
         if (cancelled) return;
         /* bulk answers { status, data: { <slug>: rows }, skipped } — the slugs
@@ -2244,6 +2254,7 @@ function CreateRecruitmentModal({ isOpen, mode, editingId, recruitments, prefill
         const cache = buildRecMasters(pick('departments'), pick('designations'), pick('roles'), empRes.data);
         recMastersCache = cache;
         recMastersCacheBranch = selectedBranchId;
+        recMastersCacheAt = Date.now();
         hydrate(cache);
       } catch {
         if (!cancelled && !recMastersCache) {

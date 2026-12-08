@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { getEmployeeEditBundle, forgetEmployeeEditBundle } from '../../utils/employeeEditBundle';
+import { getEmployeeFormBundle } from '../../utils/employeeFormBundle';
 import { createPortal } from 'react-dom';
 import { Card, Col, Row, Button, Input, Modal, ModalBody } from 'reactstrap';
 import Tooltip from '../../components/ui/Tooltip';
@@ -573,6 +575,7 @@ export default function HrEmployees({ embedEditCode, onEmbedClose }: {
      the result set, so the slow early query is exactly the one most likely to
      land last — and it would put back the rows the user has already typed past. */
   const employeesReqRef = useRef(0);
+  const employeesAbortRef = useRef<AbortController | null>(null);
 
   const reloadEmployees = useCallback(async () => {
     // No table on screen in embed mode — see the note on the component.
@@ -584,8 +587,20 @@ export default function HrEmployees({ embedEditCode, onEmbedClose }: {
        looking like the click did nothing until new ones replace them. */
     setLoadingEmployees(true);
     try {
+      /* Abort rather than only ignore: a keystroke abandoned mid-flight used to
+         run to completion on the server - boot, 12 queries - and hold one of
+         the browser's six connections while a newer search queued behind it. */
+      employeesAbortRef.current?.abort();
+      const controller = new AbortController();
+      employeesAbortRef.current = controller;
+
       const r = await api.get('/employees', {
+        signal: controller.signal,
         params: {
+          /* The tab counts ride back with the rows; they change with exactly
+             the same filters, and fetching them apart was a second request on
+             every tab switch and every search. */
+          with_stats: 1,
           // Trims the row to the eleven columns this table renders — see
           // EmployeeController::LIST_COLUMNS. The wizard fetches its own full
           // record, so nothing here needs the rest.
@@ -610,7 +625,18 @@ export default function HrEmployees({ embedEditCode, onEmbedClose }: {
          guard stops a loop: only correct when it genuinely differs. */
       const served = Number(body.per_page);
       if (Number.isFinite(served) && served > 0 && served !== perPage) setPerPage(served);
-    } catch {
+
+      if (body.stats) {
+        setCounts({
+          total: Number(body.stats.total) || 0,
+          active: Number(body.stats.active) || 0,
+          disabled: Number(body.stats.disabled) || 0,
+          onboarding_completed: Number(body.stats.onboarding_completed) || 0,
+          new_joiners: Number(body.stats.new_joiners) || 0,
+        });
+      }
+    } catch (err: any) {
+      if (err?.name === 'CanceledError' || err?.code === 'ERR_CANCELED') return;
       if (token !== employeesReqRef.current) return;
       setApiEmployees([]);
       setTotalEmployees(0);
@@ -661,13 +687,8 @@ export default function HrEmployees({ embedEditCode, onEmbedClose }: {
          Per-key rather than all-or-nothing: bulk() omits a master the user may
          not view rather than failing the call, so one missing grant cannot blank
          the other four. Each key keeps the shape its own endpoint returned. */
-      api.get('/master/bulk', {
-        params: {
-          keys: 'departments,designations,roles,overtime_rates,countries',
-          fields: 'id,name,status',
-        },
-      }).then(r => {
-        const d = r.data?.data ?? {};
+      getEmployeeFormBundle().then(b => {
+        const d = b.masters?.data ?? {};
         const rows = (k: string): any[] => {
           const v = d[k];
           return Array.isArray(v) ? v : Array.isArray(v?.data) ? v.data : [];
@@ -687,10 +708,12 @@ export default function HrEmployees({ embedEditCode, onEmbedClose }: {
          GST/PAN/CIN and bank accounts). /branch-legal-entities is a permission-
          free form lookup — HR staff who can add an employee often can't manage
          branches, so /branches would 403 for them. */
-      api.get('/branch-legal-entities')
-        .then(r => setMLegalEntities(Array.isArray(r.data?.legal_entities) ? r.data.legal_entities : []))
+      getEmployeeFormBundle()
+        .then(b => setMLegalEntities(Array.isArray(b.legal_entities?.legal_entities) ? b.legal_entities!.legal_entities! : []))
         .catch(() => setMLegalEntities([])),
-      api.get('/holiday-groups').then(r => setMHolidayGroups(Array.isArray(r.data) ? r.data : [])).catch(() => setMHolidayGroups([])),
+      getEmployeeFormBundle()
+        .then(b => setMHolidayGroups(Array.isArray(b.holiday_groups) ? b.holiday_groups! : []))
+        .catch(() => setMHolidayGroups([])),
       /* /master/states is deliberately absent — it returns every subdivision on
          earth (773 KB, ~1 s) and this form shows one country's at a time. See
          ensureStates() above, which fetches them per country. */
@@ -727,7 +750,9 @@ export default function HrEmployees({ embedEditCode, onEmbedClose }: {
   }, []);
 
   useEffect(() => { reloadEmployees(); }, [reloadEmployees]);
-  useEffect(() => { reloadCounts(); }, [reloadCounts]);
+  /* reloadCounts() is no longer called on every tab/search - the rows bring the
+     counts with them. It stays for the paths that change counts without
+     reloading the table (enable, disable, delete). */
   useEffect(() => { if (mastersWanted) reloadMasters(); }, [mastersWanted, reloadMasters]);
 
   /* After anything that changes WHO is on the roster — a save, a delete, an
@@ -1103,7 +1128,8 @@ export default function HrEmployees({ embedEditCode, onEmbedClose }: {
     if (!mastersWanted) return;
 
     setLeavePlansLoaded(false);
-    leavePlansApi.list()
+    getEmployeeFormBundle()
+      .then(b => (b.leave_plans?.data ?? []) as Array<{ id: number; plan_name: string; setup_complete?: boolean; is_default?: boolean }>)
       .then(plans => {
         // Only configured plans (quota setup complete) may be assigned to an
         // employee — hide draft / unconfigured plans from the dropdown.
@@ -1152,9 +1178,9 @@ export default function HrEmployees({ embedEditCode, onEmbedClose }: {
   useEffect(() => {
     // Wizard Step 3 only — deferred with the rest, see mastersWanted above.
     if (!mastersWanted) return;
-    api.get('/branch-shifts')
-      .then(r => {
-        const list = Array.isArray(r.data?.shifts) ? r.data.shifts : [];
+    getEmployeeFormBundle()
+      .then(b => {
+        const list = Array.isArray(b.branch_shifts?.shifts) ? b.branch_shifts!.shifts! : [];
         setBranchShiftOptions(list
           .filter((s: any) => s?.name)
           .map((s: any) => ({
@@ -1329,6 +1355,7 @@ export default function HrEmployees({ embedEditCode, onEmbedClose }: {
       return Number.isFinite(n) ? n : null;
     };
     try {
+      forgetEmployeeEditBundle(dbId);
       await api.put(`/employees/${dbId}`, {
         laptop_master_asset_id: aLaptopAssigned === 'Yes' ? intOrNull(aLaptopMasterAssetId) : null,
         mobile_master_asset_id: aMobileAssigned === 'Yes' ? intOrNull(aMobileMasterAssetId) : null,
@@ -1450,7 +1477,7 @@ export default function HrEmployees({ embedEditCode, onEmbedClose }: {
             await reloadAfterMutation();
             // Re-enabled employee becomes an eligible manager again — refresh
             // the pool so the dropdown reflects it without a page reload.
-            reloadManagers().catch(() => { /* swallow */ });
+            reloadManagers(true).catch(() => { /* swallow */ });
           } catch (err: any) {
             toast.error('Could not enable employee', err?.response?.data?.message || err?.message || 'Try again');
             setTogglePending(null);
@@ -1649,9 +1676,9 @@ export default function HrEmployees({ embedEditCode, onEmbedClose }: {
 
     if (typeof target === 'number') {
       setEBreakupLoading(true);
-      api.get('/salary-structures', { params: { employee_id: target, active_only: 1 } })
-        .then(res => {
-          const rows = res.data?.data ?? [];
+      getEmployeeEditBundle(target)
+        .then(b => {
+          const rows = (b.salary as any)?.data ?? [];
           const active = Array.isArray(rows) && rows.length ? rows[0] : null;
           if (active && Array.isArray(active.earnings) && active.earnings.length) {
             const earn: SalBreakComp[] = active.earnings.map((c: any) => ({ code: c.code, label: c.label, amount: Number(c.amount) || 0 }));
@@ -2255,11 +2282,13 @@ export default function HrEmployees({ embedEditCode, onEmbedClose }: {
     if (!empOpen) return;
     if (!editingDbId) { setEExistingDocs({}); return; }
     let cancelled = false;
-    api.get(`/employees/${editingDbId}/documents`)
-      .then(r => {
+    /* Shared with the record and the salary structure - one request for all
+       three, deduped while in flight. */
+    getEmployeeEditBundle(editingDbId)
+      .then(b => {
         if (cancelled) return;
         const map: Record<string, ServerDoc> = {};
-        for (const d of (r.data ?? [])) map[d.document_key] = d;
+        for (const d of ((b.documents ?? []) as ServerDoc[])) map[d.document_key] = d;
         setEExistingDocs(map);
       })
       .catch(() => { if (!cancelled) setEExistingDocs({}); });
@@ -2473,8 +2502,9 @@ export default function HrEmployees({ embedEditCode, onEmbedClose }: {
     if (dbId && !preloaded) {
       setEmpLoading(true);
       try {
-        const r = await api.get(`/employees/${dbId}`);
-        raw = (r.data?.employee ?? r.data ?? raw) as ApiEmployee | undefined;
+        const b = await getEmployeeEditBundle(dbId);
+        const emp: any = b.employee;
+        raw = (emp?.employee ?? emp ?? raw) as ApiEmployee | undefined;
       } catch {
         toast.warning('Opened with partial details', 'Could not load the full record — check the fields before saving.');
       } finally {
@@ -3216,6 +3246,8 @@ const STEP_SAFE_FIELDS = new Set([
           } catch (err: any) {
             if (err?.response?.status === 422 && err?.response?.data?.fallback) {
               await api.put(`/employees/${currentId}`, body);
+          forgetEmployeeEditBundle(currentId);
+              forgetEmployeeEditBundle(currentId);
             } else {
               throw err;
             }
@@ -3425,6 +3457,7 @@ const STEP_SAFE_FIELDS = new Set([
           return;   // finally{} still clears `saving`
         }
         await api.put(`/employees/${currentId}`, payload);
+        forgetEmployeeEditBundle(currentId);
         successBody = `${eFirstName} ${eLastName}`.trim() + ' · marked complete.';
       } else {
         const r = await api.post('/employees', payload);
@@ -3465,7 +3498,7 @@ const STEP_SAFE_FIELDS = new Set([
       toast.success('Employee saved', successBody);
       // closeEmp() refreshes the list, so no reloadAfterMutation() here — it
       // would fetch the same two endpoints twice on finish.
-      reloadManagers().catch(() => { /* swallow */ });
+      reloadManagers(true).catch(() => { /* swallow */ });
       closeEmp();
     } catch (err: any) {
       const fieldErrors = err?.response?.data?.errors;
@@ -3493,7 +3526,7 @@ const STEP_SAFE_FIELDS = new Set([
       await reloadAfterMutation();
       // A disabled employee is no longer a valid manager — refresh the pool so
       // the Reporting Manager dropdown drops them without a page reload.
-      reloadManagers().catch(() => { /* swallow */ });
+      reloadManagers(true).catch(() => { /* swallow */ });
     } catch (err: any) {
       const apiMsg = err?.response?.data?.message || err?.message || 'Delete failed';
       toast.error('Could not delete employee', String(apiMsg));
@@ -3554,12 +3587,13 @@ const STEP_SAFE_FIELDS = new Set([
      anywhere, so they are not part of the endpoint. */
 
   const [managerCandidates, setManagerCandidates] = useState<{ id: number; kind: string; label: string; department_id?: number | null; is_hod?: boolean; rank?: number | null }[]>([]);
-  const reloadManagers = useCallback(async () => {
+  const reloadManagers = useCallback(async (force = false) => {
     try {
-      const r = await api.get('/employees/managers');
+      /* force: callers after a save / enable / disable need the fresh pool. */
+      const b = await getEmployeeFormBundle(force);
       const merged = [
-        ...((r?.data?.employees ?? []) as { id: number; kind: string; label: string; department_id?: number | null; is_hod?: boolean; rank?: number | null }[]),
-        ...((r?.data?.login_users ?? []) as { id: number; kind: string; label: string; rank?: number | null }[]),
+        ...((b.managers?.employees ?? []) as { id: number; kind: string; label: string; department_id?: number | null; is_hod?: boolean; rank?: number | null }[]),
+        ...((b.managers?.login_users ?? []) as { id: number; kind: string; label: string; rank?: number | null }[]),
       ];
       setManagerCandidates(merged);
     } catch {
