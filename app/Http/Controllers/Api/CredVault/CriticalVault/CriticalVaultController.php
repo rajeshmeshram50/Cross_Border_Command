@@ -24,14 +24,15 @@ class CriticalVaultController extends CredVaultController
 
     public function store(Request $request)
     {
-        $u = $this->tenantUser($request);
+        // The vault policy is read together with the permission check (one round trip).
+        $u = $this->tenantUser($request, ['policy']);
 
         return $this->persistCredential($request, $u, null, self::VAULT);
     }
 
     public function update(Request $request, int $id)
     {
-        $u = $this->tenantUser($request);
+        $u = $this->tenantUser($request, ['policy']);
         [$c, $acc] = $this->findInVault($u, $id, self::VAULT, self::RANK_FULL,
             'Only the owner, a Vault Admin or someone with Full Access can edit this credential.');
 

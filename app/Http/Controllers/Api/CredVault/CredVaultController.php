@@ -563,8 +563,9 @@ class CredVaultController extends Controller
 
         $page = AuditLog::where('client_id', $u->client_id)->where('credential_id', $c->id)
             ->whereNot(fn ($w) => $w->where('action', 'reveal')->where('detail', 'All stored values returned by the detail API'))
-            ->with('user:id,name,user_type,designation')->orderByDesc('id')
-            ->paginate($f['per_page'] ?? 50, ['*'], 'page', $f['page'] ?? 1);
+            ->with('user:id,name,user_type,designation')->orderByDesc('id')->select('credvault_audit_logs.*');
+        // Rows and their total in one query (count(*) over ()), not a separate count first.
+        $page = $this->paginateWithTotal($page, (int) ($f['per_page'] ?? 50), (int) ($f['page'] ?? 1));
 
         return response()->json([
             'status' => true,
@@ -3163,7 +3164,9 @@ class CredVaultController extends Controller
                 $c->twofa_email = null;
             }
             if (!$method) $c->twofa_linked_at = null;
-            $noFiles = $creating && $this->importBatch && !$request->allFiles();
+            // A new credential sent without files has no attachments: set that before the
+            // insert instead of a second write after it (with files, they need the new id).
+            $noFiles = $creating && !$request->allFiles();
             if ($noFiles) $c->attachments = [];
             $c->save();
 
