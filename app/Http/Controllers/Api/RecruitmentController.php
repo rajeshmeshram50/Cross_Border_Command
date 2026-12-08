@@ -192,7 +192,7 @@ class RecruitmentController extends Controller
     public function update(Request $request, $id)
     {
         $this->authorize($request, 'can_edit');
-        $row = $this->resolveRow($request, (int) $id);
+        $row = $this->resolveRow($request, (int) $id, false);
 
         $data = $this->validatePayload($request, $row->id);
         $this->guardDuplicate($data, $row->client_id, $row->branch_id, $row->id, $row);
@@ -305,7 +305,7 @@ class RecruitmentController extends Controller
     public function destroy(Request $request, $id)
     {
         $this->authorize($request, 'can_delete');
-        $row = $this->resolveRow($request, (int) $id);
+        $row = $this->resolveRow($request, (int) $id, false);
         $this->guardHierarchicalAction($request->user(), $row, 'delete');
 
         $row->delete();
@@ -404,9 +404,11 @@ class RecruitmentController extends Controller
         $q->where('branch_id', $branchFilter);
     }
 
-    private function resolveRow(Request $request, int $id): Recruitment
+    /** $withRelations: only show() prints them; a write just needs the row. */
+    private function resolveRow(Request $request, int $id, bool $withRelations = true): Recruitment
     {
-        $q = Recruitment::query()->with(self::WITH);
+        $q = Recruitment::query();
+        if ($withRelations) $q->with(self::WITH);
         $this->applyScope($q, $request->user());
         $row = $q->findOrFail($id);
         return $this->maybeExpire($row);

@@ -363,6 +363,32 @@ class MasterController extends Controller
             }
         }
 
+        /* ?fields=id,name,... narrows every row to those keys. A dropdown needs
+           an id and a label; shipping all 13 columns of 522 roles made this call
+           503 KB. Without the parameter nothing changes. */
+        $fields = collect(explode(',', (string) $request->query('fields')))
+            ->map(fn ($k) => trim($k))
+            ->filter()
+            ->unique()
+            ->values()
+            ->all();
+
+        if ($fields) {
+            $wanted = array_flip($fields);
+            $narrow = fn (array $rows) => array_values(array_map(
+                fn ($row) => is_array($row) ? array_intersect_key($row, $wanted) : $row,
+                $rows
+            ));
+
+            foreach ($out as $slug => $payload) {
+                if (is_array($payload) && isset($payload['data']) && is_array($payload['data'])) {
+                    $out[$slug]['data'] = $narrow($payload['data']);
+                } elseif (is_array($payload)) {
+                    $out[$slug] = $narrow($payload);
+                }
+            }
+        }
+
         return response()->json([
             'status'  => true,
             'data'    => $out,

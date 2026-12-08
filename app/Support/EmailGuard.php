@@ -3,6 +3,7 @@
 namespace App\Support;
 
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Schema;
 
 /**
@@ -50,11 +51,18 @@ final class EmailGuard
     private static array $columns = [];
     private static array $branchClient = [];
 
+    /** A table's columns only change when a migration runs. */
+    private const COLUMNS_TTL_SECONDS = 86400;
+
     private static function columnsOf(string $table): array
     {
         if (!array_key_exists($table, self::$columns)) {
             try {
-                self::$columns[$table] = array_flip(Schema::getColumnListing($table));
+                self::$columns[$table] = Cache::remember(
+                    'schema:cols:' . $table,
+                    self::COLUMNS_TTL_SECONDS,
+                    fn () => array_flip(Schema::getColumnListing($table)),
+                );
             } catch (\Throwable $e) {
                 self::$columns[$table] = [];
             }

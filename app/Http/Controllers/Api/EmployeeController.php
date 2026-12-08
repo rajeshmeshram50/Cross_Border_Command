@@ -36,6 +36,38 @@ class EmployeeController extends Controller
 
     private const MAX_PER_PAGE = 200;
 
+    /**
+     * Dropdown shape. The list view ships every column plus six appended
+     * attributes per row - one of them an encrypt() call - which made a picker
+     * of 488 employees cost 311 KB. This carries only what a label and the
+     * trainee / HR filters read, and is mapped to plain arrays so none of the
+     * appends run.
+     */
+    private const LITE_WITH = [
+        'department:id,name',
+        'designation:id,name,level',
+        'primaryRole:id,name',
+    ];
+
+    private const LITE_COLUMNS = [
+        'id',
+        'client_id',
+        'branch_id',
+        'deleted_at',
+        'emp_code',
+        'first_name',
+        'middle_name',
+        'last_name',
+        'display_name',
+        'employee_type',
+        'work_type',
+        'status',
+        'onboarding_stage_completed',
+        'department_id',
+        'designation_id',
+        'primary_role_id',
+    ];
+
     private const LIST_WITH = [
         'department:id,name',
         'designation:id,name,level',
@@ -260,14 +292,18 @@ class EmployeeController extends Controller
         $listView = $view === 'list';
         $exitView = $view === 'exit';
         $onbView  = $view === 'onboarding';
+        $liteView = $view === 'lite';
 
         $q = Employee::query()->withTrashed()->with(match (true) {
+            $liteView => self::LITE_WITH,
             $listView => self::LIST_WITH,
             $exitView => self::EXIT_WITH,
             $onbView  => self::ONBOARDING_WITH,
             default   => self::fullWith(),
         });
-        if ($listView) {
+        if ($liteView) {
+            $q->select(self::LITE_COLUMNS);
+        } elseif ($listView) {
             $q->select(self::LIST_COLUMNS);
         } elseif ($exitView) {
             $q->select(self::EXIT_COLUMNS);
@@ -346,6 +382,22 @@ class EmployeeController extends Controller
 
         $q->orderByDesc('id');
 
+        if ($liteView) {
+            return response()->json($q->get()->map(fn ($e) => [
+                'id'            => (int) $e->id,
+                'emp_code'      => $e->emp_code,
+                'display_name'  => $e->display_name,
+                'first_name'    => $e->first_name,
+                'middle_name'   => $e->middle_name,
+                'last_name'     => $e->last_name,
+                'employee_type' => $e->employee_type,
+                'work_type'     => $e->work_type,
+                'department'    => $e->department  ? ['id' => $e->department->id,  'name' => $e->department->name] : null,
+                'designation'   => $e->designation ? ['id' => $e->designation->id, 'name' => $e->designation->name, 'level' => $e->designation->level] : null,
+                'primary_role'  => $e->primaryRole ? ['id' => $e->primaryRole->id, 'name' => $e->primaryRole->name] : null,
+            ])->values());
+        }
+
         $trimAppends = function ($rows) use ($listView, $exitView, $onbView) {
             $items = $rows instanceof \Illuminate\Pagination\AbstractPaginator
                 ? $rows->items()
@@ -420,7 +472,16 @@ class EmployeeController extends Controller
                 ? min(self::MAX_PER_PAGE, (int) $requested)
                 : self::DEFAULT_PER_PAGE;
 
-            return response()->json($stampDocCategory($stampExitFreeze($trimAppends($q->paginate($perPage)))));
+            $page = $stampDocCategory($stampExitFreeze($trimAppends($q->paginate($perPage))));
+
+            /* The tab counts ride along: they change with exactly the same
+               filters as the rows, so fetching them separately was a second
+               request per tab switch and per search. */
+            if ($request->boolean('with_stats')) {
+                return response()->json($page->toArray() + ['stats' => $this->countsFor($request)]);
+            }
+
+            return response()->json($page);
         }
 
         return response()->json($stampDocCategory($stampExitFreeze($trimAppends($q->get()))));
@@ -754,6 +815,17 @@ class EmployeeController extends Controller
     {
         $this->authorize($request, 'can_view');
 
+        return response()->json($this->countsFor($request));
+    }
+
+    /**
+     * The five tab counts, in one query.
+     *
+     * index() returns these beside the rows when ?with_stats=1, so a tab switch
+     * or a search costs one request instead of two - they always move together.
+     */
+    private function countsFor(Request $request): array
+    {
         $q = Employee::query()->withTrashed();
         $this->applyScope($q, $request->user(), $request->integer('branch_id') ?: null);
         $this->applySearch($q, $request->query('search'));
@@ -771,13 +843,13 @@ class EmployeeController extends Controller
                      THEN 1 ELSE 0 END)                                           AS new_joiners
         ")->first();
 
-        return response()->json([
+        return [
             'total'                => (int) ($row->total ?? 0),
             'active'               => (int) ($row->active ?? 0),
             'disabled'             => (int) ($row->disabled ?? 0),
             'onboarding_completed' => (int) ($row->onboarding_completed ?? 0),
             'new_joiners'          => (int) ($row->new_joiners ?? 0),
-        ]);
+        ];
     }
 
     public function show(Request $request, $id)

@@ -152,6 +152,24 @@ class CandidateController extends Controller
         ]);
     }
 
+    /**
+     * Summary + stats in one trip.
+     *
+     * Opening a recruitment fired three requests - summary, the candidate list
+     * and stats - against a cap of two. Summary and stats both depend only on
+     * the recruitment id, so they travel together; the list stays separate
+     * because it refetches on every tab, page and search change.
+     */
+    public function recruitmentOverview(Request $request, $recruitmentId)
+    {
+        $request->query->set('recruitment_id', $recruitmentId);
+
+        return response()->json([
+            'recruitment' => $this->recruitmentSummary($request, $recruitmentId)->getData(true)['recruitment'] ?? null,
+            'stats'       => $this->stats($request)->getData(true),
+        ]);
+    }
+
     public function recruitmentSummary(Request $request, $recruitmentId)
     {
         $this->authorize($request, 'can_view');

@@ -944,6 +944,7 @@ Route::middleware(['auth:sanctum', 'user.active', 'tenant'])->group(function () 
     Route::apiResource('hiring-requests', HiringRequestController::class);
 
     Route::get  ('/recruitments/{recruitment}/candidates/summary', [CandidateController::class, 'recruitmentSummary']);
+    Route::get  ('/recruitments/{recruitment}/candidates/overview', [CandidateController::class, 'recruitmentOverview']);
     Route::patch('/candidates/{candidate}/status',                 [CandidateController::class, 'updateStatus']);
 
     Route::get ('/candidates/stats',  [CandidateController::class, 'stats']);
@@ -1117,6 +1118,8 @@ Route::middleware(['auth:sanctum', 'user.active', 'tenant'])->group(function () 
     Route::put   ('/master/{slug}/{id}',    [MasterController::class, 'update']);
     Route::delete('/master/{slug}/{id}',    [MasterController::class, 'destroy']);
 
+    Route::get   ('/hr/employee-form-bundle',                     [\App\Http\Controllers\Api\HrEmployeeFormBundleController::class, 'show']);
+    Route::get   ('/hr/employee-edit-bundle/{id}',                [\App\Http\Controllers\Api\HrEmployeeEditBundleController::class, 'show']);
     Route::get   ('/leave-plans',                                [LeavePlanController::class, 'index']);
     Route::post  ('/leave-plans',                                [LeavePlanController::class, 'store']);
     Route::get   ('/leave-plans/{id}',                           [LeavePlanController::class, 'show']);
