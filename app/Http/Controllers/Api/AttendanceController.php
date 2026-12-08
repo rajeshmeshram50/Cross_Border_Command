@@ -698,6 +698,16 @@ class AttendanceController extends Controller
             }
 
             $mRows = $monthRows->get($emp->id, collect());
+            /* The employee these rows belong to is already in hand, with its
+               branch. Without this, Attendance::shiftWindow() - reached from the
+               appended total_worked_seconds - looked up the employee and then its
+               branch for EVERY month row: 4,200 employee and 3,781 branch queries
+               on a day with real data, 11.7 s for one page. buildHistoryLogs()
+               already primes its rows the same way. */
+            foreach ($mRows as $r) {
+                if (!$r->relationLoaded('employee')) $r->setRelation('employee', $emp);
+            }
+
             $presentDays = 0; $lateMarks = 0; $missingPunch = 0;
             $mByIso = [];
             foreach ($mRows as $r) {
