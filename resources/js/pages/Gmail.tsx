@@ -111,6 +111,82 @@ const fmtListDate = (d: string | null) => {
 const empName = (e: EmailRow['employee']) =>
   e ? (e.display_name?.trim() || `${e.first_name ?? ''} ${e.last_name ?? ''}`.trim() || '—') : null;
 
+const MAIL_FRESH_MS = 30_000;
+const mailPages = new Map<string, { ts: number; data: any }>();
+const mailInflight = new Map<string, Promise<any>>();
+const mailDetails = new Map<number, { ts: number; data: any }>();
+const detailInflight = new Map<number, Promise<any>>();
+let mailStats: { ctx: string; stats: any } | null = null;
+let mailEpoch = 0;
+
+api.interceptors.response.use(res => {
+  const m = (res.config?.method || 'get').toLowerCase();
+  if (m !== 'get' && m !== 'head' && m !== 'options') { mailPages.clear(); mailDetails.clear(); mailStats = null; mailEpoch++; }
+  return res;
+});
+
+type MailQuery = { folder: string; search: string; unreadOnly: boolean; page: number; perPage: number };
+const mailKey = (ctx: string, q: MailQuery) => JSON.stringify([ctx, q.folder, q.search, q.unreadOnly, q.page, q.perPage]);
+
+function fetchMailPage(ctx: string, q: MailQuery, withStats: boolean): Promise<any> {
+  const key = mailKey(ctx, q);
+  const running = mailInflight.get(key);
+  if (running) return running;
+  const epoch = mailEpoch;
+  const p = api.get('/emails', {
+    params: { folder: q.folder, search: q.search || undefined, unread: q.unreadOnly ? 1 : undefined, page: q.page, per_page: q.perPage, include_stats: withStats ? 1 : undefined },
+  }).then(({ data }) => {
+    const { stats, ...listData } = data || {};
+    if (epoch === mailEpoch) {
+      if (mailPages.size >= 30) mailPages.delete(mailPages.keys().next().value as string);
+      mailPages.set(key, { ts: Date.now(), data: listData });
+      if (stats) mailStats = { ctx, stats };
+    }
+    return { listData, stats };
+  }).finally(() => { if (mailInflight.get(key) === p) mailInflight.delete(key); });
+  mailInflight.set(key, p);
+  return p;
+}
+
+function prefetchMailPage(q: MailQuery): void {
+  const ctx = mailCtx();
+  const hit = mailPages.get(mailKey(ctx, q));
+  if (hit && Date.now() - hit.ts < MAIL_FRESH_MS) return;
+  void fetchMailPage(ctx, q, false).catch(() => {});
+}
+
+function peekMail(id: number): Promise<any> {
+  const running = detailInflight.get(id);
+  if (running) return running;
+  const epoch = mailEpoch;
+  const p = api.get(`/emails/${id}`, { params: { peek: 1 } }).then(({ data }) => {
+    const d = data?.data ?? null;
+    if (d && epoch === mailEpoch) {
+      if (mailDetails.size >= 40) mailDetails.delete(mailDetails.keys().next().value as number);
+      mailDetails.set(id, { ts: Date.now(), data: d });
+    }
+    return d;
+  }).finally(() => { if (detailInflight.get(id) === p) detailInflight.delete(id); });
+  detailInflight.set(id, p);
+  return p;
+}
+
+let hoverTimer: number | null = null;
+function prefetchMail(id: number | null): void {
+  if (hoverTimer !== null) { clearTimeout(hoverTimer); hoverTimer = null; }
+  if (id === null) return;
+  const hit = mailDetails.get(id);
+  if (hit && Date.now() - hit.ts < 60_000) return;
+  hoverTimer = window.setTimeout(() => { hoverTimer = null; void peekMail(id).catch(() => {}); }, 150);
+}
+
+const mailCtx = () => {
+  try {
+    const uid = JSON.parse(localStorage.getItem('cbc_user') || 'null')?.id ?? '';
+    return JSON.stringify([localStorage.getItem('cbc_token') || '', localStorage.getItem(`cbc_selected_branch_id_${uid}`) || '']);
+  } catch { return ''; }
+};
+
 // ── Page ─────────────────────────────────────────────────────────────────────
 export default function Gmail() {
   const toast = useToast();
@@ -146,24 +222,44 @@ export default function Gmail() {
     catch { setStats(null); }
   }, []);
 
+  const statsWithList = useRef(true);
   const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      const { data } = await api.get('/emails', {
-        params: { folder, search: debounced || undefined, unread: unreadOnly ? 1 : undefined, page, per_page: perPage },
-      });
+    const withStats = statsWithList.current;
+    statsWithList.current = false;
+    const ctx = mailCtx();
+    const q: MailQuery = { folder, search: debounced, unreadOnly, page, perPage };
+    const key = mailKey(ctx, q);
+    const apply = (data: any) => {
       setRows(Array.isArray(data?.data) ? data.data : []);
       setLastPage(data?.meta?.last_page ?? 1);
       setTotal(data?.meta?.total ?? 0);
       setSelected(new Set());
+    };
+    const hit = mailPages.get(key)?.data;
+    if (hit) {
+      apply(hit);
+      if (withStats && mailStats?.ctx === ctx) setStats(mailStats.stats);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
+    try {
+      const { listData, stats: freshStats } = await fetchMailPage(ctx, q, withStats);
+      if (withStats) {
+        if (freshStats) setStats(freshStats);
+        else loadStats();
+      }
+      if (!hit || JSON.stringify(hit) !== JSON.stringify(listData)) apply(listData);
     } catch (err: any) {
-      toast.error('Could not load emails', err?.response?.data?.message || 'Please try again.');
-      setRows([]);
+      if (withStats) loadStats();
+      if (!hit) {
+        toast.error('Could not load emails', err?.response?.data?.message || 'Please try again.');
+        setRows([]);
+      }
     } finally { setLoading(false); }
-  }, [folder, debounced, unreadOnly, page, perPage, toast]);
+  }, [folder, debounced, unreadOnly, page, perPage, toast, loadStats]);
 
   useEffect(() => { load(); }, [load]);
-  useEffect(() => { loadStats(); }, [loadStats]);
 
   // Picking a folder clears the "Unread only" modifier so the rail never shows
   // two highlighted items at once (a folder + Unread). One active nav at a time.
@@ -171,11 +267,22 @@ export default function Gmail() {
 
   const openEmail = async (id: number) => {
     setOpenId(id);
-    setDetailLoading(true);
-    setDetail(null);
     // optimistic: mark the row read locally + adjust unread count
     setRows((prev) => prev.map((r) => (r.id === id ? { ...r, is_read: true } : r)));
     setStats((s) => (s ? { ...s, unread: Math.max(0, s.unread - (rows.find((r) => r.id === id && !r.is_read) ? 1 : 0)) } : s));
+    const showPeeked = (d: any) => {
+      setDetail({ ...d, is_read: true });
+      setDetailLoading(false);
+      if (!d.is_read) api.post('/emails/bulk', { ids: [id], action: 'read' }).catch(() => {});
+    };
+    const cached = mailDetails.get(id);
+    if (cached && Date.now() - cached.ts < 60_000) { showPeeked(cached.data); return; }
+    setDetailLoading(true);
+    setDetail(null);
+    const running = detailInflight.get(id);
+    if (running) {
+      try { const d = await running; if (d) { showPeeked(d); return; } } catch { }
+    }
     try {
       const { data } = await api.get(`/emails/${id}`);
       setDetail(data?.data ?? null);
@@ -278,7 +385,8 @@ export default function Gmail() {
           {FOLDERS.map((f) => {
             const active = folder === f.id;
             return (
-              <button key={f.id} type="button" className={`gm-folder ${active ? 'active' : ''}`} onClick={() => switchFolder(f.id)}>
+              <button key={f.id} type="button" className={`gm-folder ${active ? 'active' : ''}`} onClick={() => switchFolder(f.id)}
+                onMouseEnter={() => { if (!active) prefetchMailPage({ folder: f.id, search: debounced, unreadOnly: false, page: 1, perPage }); }}>
                 <i className={f.icon} />
                 <span className="gm-folder-label">{f.label}</span>
                 {typeof f.count === 'number' && f.count > 0 && <span className="gm-folder-count">{f.count}</span>}
@@ -392,6 +500,8 @@ export default function Gmail() {
                       key={r.id}
                       className={`gm-row ${r.is_read ? 'read' : 'unread'} ${isSel ? 'selected' : ''}`}
                       onClick={() => openEmail(r.id)}
+                      onMouseEnter={() => prefetchMail(r.id)}
+                      onMouseLeave={() => prefetchMail(null)}
                     >
                       <label className="gm-check" onClick={(e) => e.stopPropagation()}>
                         <input type="checkbox" checked={isSel} onChange={() => toggleSelect(r.id)} />
