@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type JSX } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useDispatch } from 'react-redux';
 import { changeLayoutMode } from '../slices/thunks';
+import type { AppDispatch } from '../store';
 import { useAuth } from '../../contexts/AuthContext';
 import { moduleVisible } from '../../utils/menuAccess';
 import { useTheme } from '../../contexts/ThemeContext';
@@ -234,7 +235,7 @@ export default function IdimsHeader() {
   const { user, logout, tenantThemeEnabled } = useAuth();
   const { theme, toggle: toggleTheme } = useTheme();
   const { selectedBranch } = useBranchSwitcher();
-  const dispatch = useDispatch();
+  const dispatch = useDispatch<AppDispatch>();
 
   const toggleThemeSynced = () => {
     const next = theme === 'light' ? 'dark' : 'light';
