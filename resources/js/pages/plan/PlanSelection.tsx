@@ -36,6 +36,27 @@ api.interceptors.response.use(res => {
 });
 
 const plansKey = () => localStorage.getItem('cbc_token') || '';
+
+let plansInflight: { key: string; epoch: number; p: Promise<any[]> } | null = null;
+
+const fetchPlans = (key: string): Promise<any[]> => {
+  if (plansInflight && plansInflight.key === key && plansInflight.epoch === plansEpoch) return plansInflight.p;
+  const epoch = plansEpoch;
+  const p: Promise<any[]> = api.get('/subscription/plans', { params: { view: 'card' } }).then(res => {
+    const data = res.data || [];
+    if (epoch === plansEpoch) plansCache = { key, ts: Date.now(), data };
+    return data;
+  }).finally(() => { if (plansInflight?.p === p) plansInflight = null; });
+  plansInflight = { key, epoch, p };
+  return p;
+};
+
+export function prefetchPlans(): void {
+  const key = plansKey();
+  if (!key) return;
+  if (plansCache && plansCache.key === key && Date.now() - plansCache.ts < PLANS_TTL_MS) return;
+  void fetchPlans(key).catch(() => {});
+}
 function loadRazorpayCheckout(): Promise<void> {
   if ((window as any).Razorpay) return Promise.resolve();
   if (razorpayLoader) return razorpayLoader;
@@ -105,10 +126,7 @@ export default function PlanSelection({ onSuccess }: { onSuccess: () => void }) 
       setLoading(false);
       if (Date.now() - hit.ts < PLANS_TTL_MS) return;
     }
-    const epoch = plansEpoch;
-    api.get('/subscription/plans', { params: { view: 'card' } }).then(res => {
-      const data = res.data || [];
-      if (epoch === plansEpoch) plansCache = { key, ts: Date.now(), data };
+    fetchPlans(key).then(data => {
       if (hit && JSON.stringify(hit.data) === JSON.stringify(data)) return;
       setPlans(data);
     }).catch(() => {}).finally(() => setLoading(false));

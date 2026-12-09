@@ -136,6 +136,8 @@ function warmTop(id: string): void {
   prefetchRoute(topPath(id));
   if (id === 'permissions') {
     import('../../pages/permission/Permissions').then(m => m.prefetchPermissionsPage()).catch(() => {});
+  } else if (id === 'my-plan') {
+    import('../../pages/plan/PlanSelection').then(m => m.prefetchPlans()).catch(() => {});
   }
 }
 

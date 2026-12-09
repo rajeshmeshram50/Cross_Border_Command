@@ -94,6 +94,7 @@ const ROUTES: Record<string, () => Promise<unknown>> = {
   '/p2p/payment-request':                   () => import('../pages/p2p/payment-management/payment-request/PaymentRequestManagement'),
   '/p2p/supplier-purchase-invoice':         () => import('../pages/p2p/purchase-management/invoice/InvoiceList'),
   '/permissions':                           () => import('../pages/permission/Permissions'),
+  '/my-plan':                               () => import('../pages/plan/PlanSelection'),
   '/products':                              () => import('../pages/p2p/p2p-master-management/product-management/Products'),
   '/project-navigator':                     () => import('../pages/ModuleStubPage'),
   '/putaway-scan':                          () => import('../pages/p2p/putaway/PutawayScan'),
