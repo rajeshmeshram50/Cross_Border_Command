@@ -132,6 +132,13 @@ function topPath(id: string): string {
   }
 }
 
+function warmTop(id: string): void {
+  prefetchRoute(topPath(id));
+  if (id === 'permissions') {
+    import('../../pages/permission/Permissions').then(m => m.prefetchPermissionsPage()).catch(() => {});
+  }
+}
+
 function salesLeafPath(id: string): string {
   switch (id) {
     case 'sales.customers':            return '/sales/customers';
@@ -964,7 +971,9 @@ export default function IdimsHeader() {
                   <button type="button" key={item.id}
                     className={`idims-nav-btn ${currentTopId === item.id ? 'is-current' : ''}`}
                     aria-current={currentTopId === item.id ? 'page' : undefined}
-                    onClick={() => go(topPath(item.id))}>
+                    onClick={() => go(topPath(item.id))}
+                    onMouseEnter={() => warmTop(item.id)}
+                    onFocus={() => warmTop(item.id)}>
                     <span className="idims-ico">{item.icon}</span>{item.label}
                   </button>
                 )
@@ -1010,7 +1019,9 @@ export default function IdimsHeader() {
                           </div>
                         ) : (
                           <button type="button" key={item.id} className="idims-more-item"
-                            onClick={() => go(topPath(item.id))}>
+                            onClick={() => go(topPath(item.id))}
+                            onMouseEnter={() => warmTop(item.id)}
+                            onFocus={() => warmTop(item.id)}>
                             <span className="idims-ico">{item.icon}</span><span className="idims-more-label">{item.label}</span>
                           </button>
                         )
@@ -1064,7 +1075,8 @@ export default function IdimsHeader() {
                 </div>
               ) : (
                 <button type="button" key={item.id} className="idims-mob-item"
-                  onClick={() => go(topPath(item.id))}>
+                  onClick={() => go(topPath(item.id))}
+                  onTouchStart={() => warmTop(item.id)}>
                   <span className="idims-ico">{item.icon}</span><span className="idims-mob-label">{item.label}</span>
                 </button>
               )

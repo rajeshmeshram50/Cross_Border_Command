@@ -1,4 +1,6 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+
+const HIDDEN_MENU: React.CSSProperties = { position: 'fixed', top: 0, left: 0, visibility: 'hidden' };
 import { createPortal } from 'react-dom';
 
 export interface SearchableSelectOption<T = any> {
@@ -56,7 +58,8 @@ export default function SearchableSelect<T = any>({
   const triggerRef = useRef<HTMLButtonElement>(null);
 const menuRef = useRef<HTMLDivElement>(null);
 
-const [menuStyle, setMenuStyle] = useState<React.CSSProperties>({});
+const [menuStyle, setMenuStyle] = useState<React.CSSProperties>(HIDDEN_MENU);
+const keyNav = useRef(false);
 
   const rootRef   = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -87,18 +90,24 @@ const [menuStyle, setMenuStyle] = useState<React.CSSProperties>({});
 
   // Autofocus the search field when opening
   useEffect(() => {
-    if (open) setTimeout(() => searchRef.current?.focus(), 0);
+    if (open) setTimeout(() => searchRef.current?.focus({ preventScroll: true }), 0);
   }, [open]);
 
-  // Keep the active option scrolled into view during keyboard nav
+  // Keep the active option visible during keyboard nav; scrolls only the list, never the page
   useEffect(() => {
-    if (!open || !listRef.current) return;
-    const el = listRef.current.querySelector<HTMLElement>(`[data-idx="${activeIndex}"]`);
-    if (el) el.scrollIntoView({ block: 'nearest' });
+    if (!open || !keyNav.current || !listRef.current) return;
+    keyNav.current = false;
+    const list = listRef.current;
+    const el = list.querySelector<HTMLElement>(`[data-idx="${activeIndex}"]`);
+    if (!el) return;
+    const top = el.offsetTop;
+    const bottom = top + el.offsetHeight;
+    if (top < list.scrollTop) list.scrollTop = top - 6;
+    else if (bottom > list.scrollTop + list.clientHeight) list.scrollTop = bottom - list.clientHeight + 6;
   }, [activeIndex, open]);
 
-  useEffect(() => {
-  if (!open) return;
+  useLayoutEffect(() => {
+  if (!open) { setMenuStyle(HIDDEN_MENU); return; }
 
   const updatePosition = () => {
     const rect = triggerRef.current?.getBoundingClientRect();
@@ -145,12 +154,17 @@ const [menuStyle, setMenuStyle] = useState<React.CSSProperties>({});
 
   updatePosition();
 
+  const onScroll = (e: Event) => {
+    if (menuRef.current && e.target instanceof Node && menuRef.current.contains(e.target)) return;
+    updatePosition();
+  };
+
   window.addEventListener('resize', updatePosition);
-  window.addEventListener('scroll', updatePosition, true);
+  window.addEventListener('scroll', onScroll, true);
 
   return () => {
     window.removeEventListener('resize', updatePosition);
-    window.removeEventListener('scroll', updatePosition, true);
+    window.removeEventListener('scroll', onScroll, true);
   };
 }, [open, menuMaxHeight]);
 
@@ -163,9 +177,11 @@ const [menuStyle, setMenuStyle] = useState<React.CSSProperties>({});
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'ArrowDown') {
       e.preventDefault();
+      keyNav.current = true;
       setActiveIndex(i => Math.min(filtered.length - 1, i + 1));
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
+      keyNav.current = true;
       setActiveIndex(i => Math.max(0, i - 1));
     } else if (e.key === 'Enter') {
       e.preventDefault();
@@ -309,6 +325,8 @@ const [menuStyle, setMenuStyle] = useState<React.CSSProperties>({});
             Number(menuStyle.maxHeight ?? 300) - 58,
           ),
           overflowY: 'auto',
+          overscrollBehavior: 'contain',
+          position: 'relative',
           padding: 6,
         }}
       >

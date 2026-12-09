@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\Branch;
 use App\Models\Employee;
 use App\Models\Module;
 use App\Models\Permission;
@@ -19,37 +20,30 @@ class PermissionController extends Controller
     {
         $granterEmpId = $granter->employee_id;
 
-        $frontier = Employee::query()
-            ->where('client_id', $granter->client_id)
-            ->where(function ($q) use ($granterEmpId, $granter) {
-                if ($granterEmpId) $q->where('reporting_manager_id', $granterEmpId);
-                $q->orWhere('reporting_manager_user_id', $granter->id);
-            })
-            ->pluck('id')
-            ->all();
+        $seedCond = $granterEmpId
+            ? '(e.reporting_manager_id = ? OR e.reporting_manager_user_id = ?)'
+            : 'e.reporting_manager_user_id = ?';
+        $seedBindings = $granterEmpId ? [$granterEmpId, $granter->id] : [$granter->id];
 
-        $seen = [];
-        for ($depth = 0; $depth < 20 && $frontier !== []; $depth++) {
-            $frontier = array_values(array_diff($frontier, $seen));
-            if ($frontier === []) break;
+        $rows = DB::select(
+            "WITH RECURSIVE tree(id, lvl) AS (
+                SELECT e.id, 0 FROM employees e
+                 WHERE e.client_id = ? AND e.deleted_at IS NULL AND {$seedCond}
+                UNION ALL
+                SELECT e.id, t.lvl + 1 FROM employees e
+                  JOIN tree t ON e.reporting_manager_id = t.id
+                 WHERE t.lvl < 19 AND e.client_id = ? AND e.deleted_at IS NULL
+            )
+            SELECT u.id FROM users u
+             WHERE u.id IN (SELECT e.user_id FROM employees e
+                             WHERE e.id IN (SELECT id FROM tree)
+                               AND e.user_id IS NOT NULL AND e.deleted_at IS NULL)
+               AND u.client_id = ? AND u.user_type = 'employee' AND u.status = 'active'
+               AND u.deleted_at IS NULL",
+            [$granter->client_id, ...$seedBindings, $granter->client_id, $granter->client_id]
+        );
 
-            foreach ($frontier as $id) $seen[] = $id;
-
-            $frontier = Employee::query()
-                ->where('client_id', $granter->client_id)
-                ->whereIn('reporting_manager_id', $frontier)
-                ->pluck('id')
-                ->all();
-        }
-
-        if ($seen === []) return [];
-
-        return User::whereIn('id', Employee::whereIn('id', $seen)->whereNotNull('user_id')->pluck('user_id'))
-            ->where('client_id', $granter->client_id)
-            ->where('user_type', 'employee')
-            ->where('status', 'active')
-            ->pluck('id')
-            ->all();
+        return array_map(fn ($r) => (int) $r->id, $rows);
     }
 
     private function delegationDenial(User $granter, array $payload)
@@ -106,6 +100,45 @@ class PermissionController extends Controller
         return response()->json($modules);
     }
 
+    private function slimPermissions(int $userId)
+    {
+        return Permission::query()
+            ->leftJoin('modules as __m', '__m.id', '=', 'permissions.module_id')
+            ->where('permissions.user_id', $userId)
+            ->get([
+                'permissions.module_id', 'permissions.can_view', 'permissions.can_add', 'permissions.can_edit',
+                'permissions.can_delete', 'permissions.can_export', 'permissions.can_import', 'permissions.can_approve',
+                'permissions.is_auto', '__m.id as __mid', '__m.slug as __mslug',
+            ])
+            ->map(function ($p) {
+                $mid = $p->getAttribute('__mid');
+                $slug = $p->getAttribute('__mslug');
+                $p->offsetUnset('__mid');
+                $p->offsetUnset('__mslug');
+                return $p->toArray() + ['module' => $mid === null ? null : ['id' => (int) $mid, 'slug' => $slug]];
+            })
+            ->values();
+    }
+
+    private function selectWithBranch($query)
+    {
+        return $query->select(['id', 'name', 'email', 'user_type', 'client_id', 'branch_id', 'status'])
+            ->selectSub(
+                Branch::query()->selectRaw("json_build_object('id', id, 'name', name, 'status', status)::text")
+                    ->whereColumn('branches.id', 'users.branch_id')->limit(1),
+                '__branch'
+            );
+    }
+
+    private function attachBranch($users)
+    {
+        return $users->each(function ($u) {
+            $raw = $u->getAttribute('__branch');
+            $u->offsetUnset('__branch');
+            $u->setRelation('branch', $raw === null ? null : (new Branch)->setRawAttributes(json_decode($raw, true), true));
+        });
+    }
+
     public function getUserPermissions(Request $request, $userId)
     {
         $authUser = $request->user();
@@ -134,16 +167,21 @@ class PermissionController extends Controller
             return response()->json(['message' => 'Unauthorized'], 403);
         }
 
+        if ($request->query('view') === 'slim') {
+            $permissions = $this->slimPermissions((int) $targetUser->id);
+            $out = [
+                'user' => $targetUser->only(['id', 'name', 'email', 'user_type']),
+                'permissions' => $permissions,
+            ];
+            if ($request->boolean('include_mine')) {
+                $out['mine'] = $authUser->id === $targetUser->id ? $permissions : $this->slimPermissions((int) $authUser->id);
+            }
+            return response()->json($out);
+        }
+
         $permissions = Permission::where('user_id', $targetUser->id)
             ->with('module:id,name,slug,icon')
             ->get();
-
-        if ($request->query('view') === 'slim') {
-            $keep = array_flip(['module_id', 'can_view', 'can_add', 'can_edit', 'can_delete', 'can_export', 'can_import', 'can_approve', 'is_auto']);
-            $permissions = $permissions->map(fn ($p) => array_intersect_key($p->toArray(), $keep) + [
-                'module' => $p->module ? ['id' => $p->module->id, 'slug' => $p->module->slug] : null,
-            ])->values();
-        }
 
         return response()->json([
             'user' => $targetUser->only(['id', 'name', 'email', 'user_type']),
@@ -173,8 +211,8 @@ class PermissionController extends Controller
                             $qq->where('user_type', 'branch_user')
                                 ->whereHas('branch', fn($qb) => $qb->where('status', 'active'));
                         });
-                })
-                ->with('branch:id,name,status');
+                });
+            $this->selectWithBranch($query);
 
             if ($branchFilter !== null) {
                 $belongsToClient = \App\Models\Branch::where('id', $branchFilter)
@@ -185,24 +223,21 @@ class PermissionController extends Controller
                 }
             }
 
-            $users = $query->get(['id', 'name', 'email', 'user_type', 'client_id', 'branch_id', 'status']);
+            $users = $this->attachBranch($query->get());
         } elseif ($authUser->isBranchUser()) {
-            $users = User::where('client_id', $authUser->client_id)
+            $users = $this->attachBranch($this->selectWithBranch(User::where('client_id', $authUser->client_id)
                 ->where('branch_id', $authUser->branch_id)
                 ->where('id', '!=', $authUser->id)
                 ->where('user_type', 'employee')
-                ->where('status', 'active')
-                ->with('branch:id,name,status')
-                ->get(['id', 'name', 'email', 'user_type', 'client_id', 'branch_id', 'status']);
+                ->where('status', 'active'))
+                ->get());
             $users = $this->withDepartments($users);
         } elseif ($authUser->isEmployee()) {
             $subordinateIds = $this->subordinateUserIds($authUser);
             $users = $subordinateIds === []
                 ? collect()
                 : $this->withDepartments(
-                    User::whereIn('id', $subordinateIds)
-                        ->with('branch:id,name,status')
-                        ->get(['id', 'name', 'email', 'user_type', 'client_id', 'branch_id', 'status'])
+                    $this->attachBranch($this->selectWithBranch(User::whereIn('id', $subordinateIds))->get())
                 );
         } else {
             $users = collect();

@@ -53,6 +53,31 @@ const permPageKey = () => {
   } catch { return ''; }
 };
 
+type PermPageData = { modules: PermModule[]; users: ManagedUser[] };
+let permPageInflight: { key: string; epoch: number; p: Promise<PermPageData> } | null = null;
+
+const fetchPermPage = (key: string): Promise<PermPageData> => {
+  if (permPageInflight && permPageInflight.key === key && permPageInflight.epoch === permPageEpoch) return permPageInflight.p;
+  const epoch = permPageEpoch;
+  const p: Promise<PermPageData> = Promise.all([
+    api.get('/modules'),
+    api.get('/permissions/users'),
+  ]).then(([modRes, usersRes]) => {
+    const data = { modules: modRes.data as PermModule[], users: usersRes.data as ManagedUser[] };
+    if (epoch === permPageEpoch) permPageCache = { key, ts: Date.now(), ...data };
+    return data;
+  }).finally(() => { if (permPageInflight?.p === p) permPageInflight = null; });
+  permPageInflight = { key, epoch, p };
+  return p;
+};
+
+export function prefetchPermissionsPage(): void {
+  const key = permPageKey();
+  if (!key || !localStorage.getItem('cbc_token')) return;
+  if (permPageCache && permPageCache.key === key && Date.now() - permPageCache.ts < PERM_PAGE_TTL_MS) return;
+  void fetchPermPage(key).catch(() => {});
+}
+
 export default function Permissions() {
   const { user: authUser } = useAuth();
   const toast = useToast();
@@ -115,14 +140,7 @@ export default function Permissions() {
       if (Date.now() - hit.ts < PERM_PAGE_TTL_MS) return;
     }
 
-    const epoch = permPageEpoch;
-    Promise.all([
-      api.get('/modules'),
-      api.get('/permissions/users'),
-    ]).then(([modRes, usersRes]) => {
-      const modData = modRes.data as PermModule[];
-      const usersData = usersRes.data as ManagedUser[];
-      if (epoch === permPageEpoch) permPageCache = { key, ts: Date.now(), modules: modData, users: usersData };
+    fetchPermPage(key).then(({ modules: modData, users: usersData }) => {
       if (hit && JSON.stringify(hit.modules) === JSON.stringify(modData) && JSON.stringify(hit.users) === JSON.stringify(usersData)) return;
       apply(modData, usersData, !hit);
     }).finally(() => setLoading(false));
@@ -130,23 +148,26 @@ export default function Permissions() {
   }, []);
 
   const myPermsReq = useRef<Promise<Record<string, Record<PermKey, boolean>> | null> | null>(null);
+  const applyMyPerms = (list: any[]) => {
+    const p: Record<string, Record<PermKey, boolean>> = {};
+    list.forEach((perm: any) => {
+      if (perm.module) {
+        p[perm.module.slug] = {
+          can_view: perm.can_view, can_add: perm.can_add, can_edit: perm.can_edit,
+          can_delete: perm.can_delete, can_export: perm.can_export,
+          can_import: perm.can_import, can_approve: perm.can_approve,
+        };
+      }
+    });
+    setMyPerms(p);
+    return p;
+  };
   const ensureMyPerms = () => {
     if (isSuperAdmin || !authUser) return Promise.resolve(null);
     if (!myPermsReq.current) {
-      myPermsReq.current = api.get(`/permissions/user/${authUser.id}`, { params: { view: 'slim' } }).then(res => {
-        const p: Record<string, Record<PermKey, boolean>> = {};
-        res.data.permissions.forEach((perm: any) => {
-          if (perm.module) {
-            p[perm.module.slug] = {
-              can_view: perm.can_view, can_add: perm.can_add, can_edit: perm.can_edit,
-              can_delete: perm.can_delete, can_export: perm.can_export,
-              can_import: perm.can_import, can_approve: perm.can_approve,
-            };
-          }
-        });
-        setMyPerms(p);
-        return p;
-      }).catch(err => { myPermsReq.current = null; throw err; });
+      myPermsReq.current = api.get(`/permissions/user/${authUser.id}`, { params: { view: 'slim' } })
+        .then(res => applyMyPerms(res.data.permissions))
+        .catch(err => { myPermsReq.current = null; throw err; });
     }
     return myPermsReq.current;
   };
@@ -163,13 +184,22 @@ export default function Permissions() {
   const loadUserPermissions = (userId: string) => {
     if (!userId || modules.length === 0) { setMatrix({}); setHiddenMatrix({}); return; }
     setLoadingPerms(true);
-    ensureMyPerms().catch(() => { });
+    const withMine = !isSuperAdmin && !!authUser && !myPermsReq.current;
+    const req = api.get(`/permissions/user/${userId}`, { params: withMine ? { view: 'slim', include_mine: 1 } : { view: 'slim' } });
+    if (withMine) {
+      myPermsReq.current = req
+        .then(res => applyMyPerms(res.data.mine || []))
+        .catch(() => { myPermsReq.current = null; return ensureMyPerms(); });
+      myPermsReq.current.catch(() => { });
+    } else {
+      ensureMyPerms().catch(() => { });
+    }
     const freshMatrix: Record<number, PermRow> = {};
     modules.forEach(mod => { freshMatrix[mod.id] = emptyPerms(); });
     const freshHidden: Record<number, PermRow> = {};
     hiddenModules.forEach(mod => { freshHidden[mod.id] = emptyPerms(); });
 
-    api.get(`/permissions/user/${userId}`, { params: { view: 'slim' } }).then(res => {
+    req.then(res => {
       (res.data.permissions || []).forEach((p: any) => {
         const target = freshMatrix[p.module_id] ? freshMatrix : freshHidden[p.module_id] ? freshHidden : null;
         if (target) {
