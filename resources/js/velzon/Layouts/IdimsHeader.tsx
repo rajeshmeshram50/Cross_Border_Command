@@ -138,6 +138,8 @@ function warmTop(id: string): void {
     import('../../pages/permission/Permissions').then(m => m.prefetchPermissionsPage()).catch(() => {});
   } else if (id === 'my-plan') {
     import('../../pages/plan/PlanSelection').then(m => m.prefetchPlans()).catch(() => {});
+  } else if (id === 'branches') {
+    import('../../pages/branch/Branches').then(m => m.prefetchBranchesList()).catch(() => {});
   } else if (id === 'master') {
     import('../../pages/MasterDashboard').then(m => m.prefetchMasterCounts()).catch(() => {});
   }

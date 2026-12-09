@@ -55,6 +55,40 @@ const savedBranchPerPage = () => {
   } catch { return 10; }
 };
 
+let brProbeInflight: { ctx: string; epoch: number; p: Promise<{ rows: Branch[]; total: number; stats: BranchStats; ts: number }> } | null = null;
+
+const fetchBranchProbe = (ctx: string) => {
+  if (brProbeInflight && brProbeInflight.ctx === ctx && brProbeInflight.epoch === brEpoch) return brProbeInflight.p;
+  const epoch = brEpoch;
+  const p = api.get<PaginatedResponse<Branch> & { stats?: { total: number; active: number; users: number } }>('/branches', {
+    params: { page: 1, per_page: BR_LOCAL_MAX, include_stats: 1 },
+  }).then(res => {
+    const rows = res.data.data;
+    const total = Number(res.data.total) || 0;
+    const s = res.data.stats;
+    const stats: BranchStats = s
+      ? { total: s.total, active: s.active, inactive: s.total - s.active, users: s.users }
+      : { total, active: 0, inactive: 0, users: 0 };
+    const ts = Date.now();
+    if (epoch === brEpoch) {
+      brProbe = { ctx, rows, total, ts };
+      brStatsCache = { ctx, stats, ts };
+    }
+    return { rows, total, stats, ts };
+  }).finally(() => { if (brProbeInflight?.p === p) brProbeInflight = null; });
+  brProbeInflight = { ctx, epoch, p };
+  return p;
+};
+
+export function prefetchBranchesList(): void {
+  if (!localStorage.getItem('cbc_token')) return;
+  const ctx = brCtx();
+  const hit = brProbe && brProbe.ctx === ctx ? brProbe : null;
+  const st = brStatsCache && brStatsCache.ctx === ctx ? brStatsCache : null;
+  if (hit && st && brFresh(hit.ts) && brFresh(st.ts)) return;
+  fetchBranchProbe(ctx).catch(() => {});
+}
+
 export default function Branches({ onNavigate }: Props) {
   const toast = useToast();
 
@@ -172,23 +206,9 @@ export default function Branches({ onNavigate }: Props) {
     } else {
       setLoading(true);
     }
-    const epoch = brEpoch;
     try {
-      const res = await api.get<PaginatedResponse<Branch> & { stats?: { total: number; active: number; users: number } }>('/branches', {
-        params: { page: 1, per_page: BR_LOCAL_MAX, include_stats: 1 },
-      });
+      const { rows, total: tot, stats: next, ts: now } = await fetchBranchProbe(ctx);
       if (token !== reqRef.current) return;
-      const rows = res.data.data;
-      const tot = Number(res.data.total) || 0;
-      const s = res.data.stats;
-      const next = s
-        ? { total: s.total, active: s.active, inactive: s.total - s.active, users: s.users }
-        : { total: tot, active: 0, inactive: 0, users: 0 };
-      const now = Date.now();
-      if (epoch === brEpoch) {
-        brProbe = { ctx, rows, total: tot, ts: now };
-        brStatsCache = { ctx, stats: next, ts: now };
-      }
       applyProbe(rows, tot, next, now);
     } catch {
       if (token !== reqRef.current) return;
@@ -218,7 +238,7 @@ export default function Branches({ onNavigate }: Props) {
   }, [mode, branches, searchInput]);
 
   useEffect(() => {
-    if (readBranchFormBundle()) return;
+    if (loading || readBranchFormBundle()) return;
     const warm = () => {
       api.get('/branches/form-bundle')
         .then(res => {
@@ -239,7 +259,7 @@ export default function Branches({ onNavigate }: Props) {
       if (w.requestIdleCallback) w.cancelIdleCallback?.(handle);
       else window.clearTimeout(handle);
     };
-  }, []);
+  }, [loading]);
 
   const openDeleteModal = (branch: Branch) => {
     setDeleteModal({ open: true, branch });
