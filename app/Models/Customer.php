@@ -23,7 +23,7 @@ class Customer extends Model
         'client_id', 'branch_id', 'created_by',
         'customer_code',
         'company_name', 'legal_name', 'type', 'segment', 'segment_ids', 'classification', 'risk_level',
-        'gst_applicable', 'gst_number',
+        'gst_applicable', 'gst_number', 'tin',
         'website', 'primary_email', 'status', 'zoho_contact_id',
         'is_map_lead',
     ];

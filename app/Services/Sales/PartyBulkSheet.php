@@ -47,6 +47,7 @@ final class PartyBulkSheet
             'risk_level'     => ['Risk Level', true, 'risk_level', 12, 'Pick from the list (Risk Level master).'],
             'website'        => ['Company Website', false, null, 26, 'Optional, e.g. https://www.example.com'],
             'gst_number'     => ['GST Number', false, null, 20, 'Required when Country = India (15-character GSTIN). Leave blank for international.'],
+            'tin'            => ['Tax Identification Number (TIN)', false, null, 24, 'Required when Country is outside India: 3 to 32 letters / digits, spaces, "/" and "-". Leave blank for India.'],
         ],
         'consignee' => [
             'customer_codes' => ['Customer Codes', true, null, 20, 'Customer code(s) this consignee receives goods for, e.g. C-001 or C-001, C-004. All must be on the same side of the India border as the consignee.'],
@@ -56,6 +57,7 @@ final class PartyBulkSheet
             'risk_level'     => ['Risk Level', true, 'risk_level', 12, 'Pick from the list (Risk Level master).'],
             'website'        => ['Company Website', false, null, 26, 'Optional, e.g. https://www.example.com'],
             'gst_number'     => ['GST Number', false, null, 20, 'Required when Country = India (15-character GSTIN). Leave blank for international.'],
+            'tin'            => ['Tax Identification Number (TIN)', false, null, 24, 'Required when Country is outside India: 3 to 32 letters / digits, spaces, "/" and "-". Leave blank for India.'],
         ],
     ];
 
@@ -200,13 +202,13 @@ final class PartyBulkSheet
         $instructions[] = ['General', '', "One row per address & contact person, from row 2 of the \"{$this->sheetName()}\" sheet. Up to " . self::MAX_ROWS . ' rows and ' . (self::MAX_KB / 1024) . ' MB per file (.xlsx or .csv).'];
         $instructions[] = ['General', '', "Rows with the same Company Legal Name are one {$label}: the first row's company details are used, the next rows add more contacts."];
         $instructions[] = ['General', '', ucfirst($label) . ' codes are generated automatically. Legal name, GST number and the first contact\'s email / phone must be unique in your branch.'];
-        $instructions[] = ['General', '', 'Domestic vs International comes from the Country (India = domestic). GST Number is required for India only.'];
+        $instructions[] = ['General', '', 'Domestic vs International comes from the Country (India = domestic). GST Number is required for India only; Tax Identification Number (TIN) for other countries only.'];
         if ($this->party === 'consignee') {
             $instructions[] = ['General', '', 'Segments are taken from the mapped customers. Same-as-Customer consignees are not imported — create them from Add Consignee.'];
         }
         $instructions[] = ['General', '', 'Documents, bank details, GST scrutiny and business cards are not imported — add them from Edit after the import.'];
 
-        $textCols = array_values(array_filter(array_map(fn ($k) => array_search($k, $keys, true), ['cp.pin', 'cp.cp_contact', 'co.gst_number']), fn ($i) => $i !== false));
+        $textCols = array_values(array_filter(array_map(fn ($k) => array_search($k, $keys, true), ['cp.pin', 'cp.cp_contact', 'co.gst_number', 'co.tin']), fn ($i) => $i !== false));
 
         return VaultFile::xlsx([
             ['name' => $this->sheetName(), 'rows' => [$headers], 'head' => true, 'freeze' => true, 'widths' => $widths, 'validations' => $validations, 'text_cols' => $textCols],
@@ -337,6 +339,7 @@ final class PartyBulkSheet
             'classification' => $this->lookup('classification', $co['classification'] ?? '', 'Classification & Flags', $m),
             'website'      => ($co['website'] ?? '') ?: null,
             'gst_number'   => ($co['gst_number'] ?? '') ?: null,
+            'tin'          => ($co['tin'] ?? '') ?: null,
             'status'       => 'Active',
         ];
 
@@ -447,8 +450,8 @@ final class PartyBulkSheet
 
             foreach ($contacts as $a) {
                 $co = $this->party === 'customer'
-                    ? [$r->customer_code, $r->company_name, $r->legal_name, $r->type, $r->segment, $r->classification, $r->risk_level, $r->website, $r->gst_number]
-                    : [$r->consignee_code, $r->customers->pluck('customer_code')->filter()->implode(', '), $r->company_name, $r->legal_name, $r->classification, $r->risk_level, $r->website, $r->gst_number];
+                    ? [$r->customer_code, $r->company_name, $r->legal_name, $r->type, $r->segment, $r->classification, $r->risk_level, $r->website, $r->gst_number, $r->tin]
+                    : [$r->consignee_code, $r->customers->pluck('customer_code')->filter()->implode(', '), $r->company_name, $r->legal_name, $r->classification, $r->risk_level, $r->website, $r->gst_number, $r->tin];
                 $cp = [
                     $a?->type, $a?->address_line, $a?->country, $a?->state, $a?->city, $a?->pin,
                     $a?->cp_name, $a?->cp_designation, $a?->cp_contact, $a?->cp_email,

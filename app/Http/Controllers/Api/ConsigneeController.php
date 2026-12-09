@@ -508,6 +508,7 @@ class ConsigneeController extends Controller
             'riskLevel'       => $c->risk_level,
             'gstApplicable'   => $c->gst_applicable,
             'gstNumber'       => $c->gst_number,
+            'tin'             => $c->tin,
             'website'         => $c->website,
             'status'          => $c->status,
             'country'         => $primary?->country,

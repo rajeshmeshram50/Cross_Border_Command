@@ -110,6 +110,7 @@ final class PartyListQuery
                 ->orWhere('type', 'ilike', "%{$search}%")
                 ->orWhere('classification', 'ilike', "%{$search}%")
                 ->orWhere('gst_number', 'ilike', "%{$search}%")
+                ->orWhere('tin', 'ilike', "%{$search}%")
                 ->orWhereHas('addresses', function ($a) use ($search) {
                     $a->where(function ($x) use ($search) {
                         $x->where('country', 'ilike', "%{$search}%")
@@ -133,6 +134,7 @@ final class PartyListQuery
                 ->orWhere('segment', 'ilike', "%{$search}%")
                 ->orWhere('classification', 'ilike', "%{$search}%")
                 ->orWhere('gst_number', 'ilike', "%{$search}%")
+                ->orWhere('tin', 'ilike', "%{$search}%")
                 ->orWhereHas('customers', fn ($c) => $c->where('company_name', 'ilike', "%{$search}%")->orWhere('customer_code', 'ilike', "%{$search}%"))
                 ->orWhereHas('addresses', function ($a) use ($search) {
                     $a->where(function ($x) use ($search) {

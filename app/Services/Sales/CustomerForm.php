@@ -18,6 +18,36 @@ final class CustomerForm
 {
     public const GSTIN_RE = '/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/';
     public const GSTIN_MSG = 'Invalid GST format. Expected 15 characters: 2 digits, 5 letters, 4 digits, 1 letter, 1 digit/letter, Z, 1 digit/letter (e.g. 27AADCI6120M1ZH).';
+    /** International: Tax Identification Number — same rule as the Add / Edit form (3–32 characters). */
+    public const TIN_RE  = '#^[A-Z0-9][A-Z0-9 /-]{2,31}$#';
+    public const TIN_MSG = 'TIN may contain only letters, digits, spaces, "/" and "-" (3–32 characters).';
+
+    /** Upper-case and single-space the TIN when it is sent. */
+    public static function normalizeTin(array $input): array
+    {
+        if (isset($input['tin']) && is_string($input['tin'])) {
+            $input['tin'] = strtoupper(preg_replace('/\s+/', ' ', trim($input['tin'])));
+        }
+        return $input;
+    }
+
+    /**
+     * TIN rules. International: required when `$required` (a create, or the key is sent on an
+     * edit — an edit that leaves `tin` out keeps the saved value). Domestic: ignored (saved as null).
+     */
+    public static function tinRules(bool $international, bool $required): array
+    {
+        return $international
+            ? [$required ? 'required' : 'nullable', 'string', 'max:32', 'regex:' . self::TIN_RE]
+            : ['nullable'];
+    }
+
+    /** Domestic → TIN null; international edit without the key → TIN left out (kept). */
+    public static function finishTin(array $data, bool $international): array
+    {
+        if (!$international) $data['tin'] = null;
+        return $data;
+    }
 
     /**
      * @return array validated data + `contacts` (prepared rows), `main` (index of the
@@ -39,6 +69,8 @@ final class CustomerForm
             $input['gst_number'] = strtoupper(trim($input['gst_number']));
         }
         $input['gst_applicable'] = Gst::applicableFor($mainCountry);
+        $input = self::normalizeTin($input);
+        $international = $input['gst_applicable'] !== 'Yes';
 
         $sameScope = function ($q) use ($clientId, $branchId) {
             $q->whereNull('deleted_at');
@@ -78,6 +110,7 @@ final class CustomerForm
                     if ($exists) $fail('This GST Number is already used by another customer in this branch.');
                 },
             ],
+            'tin'            => self::tinRules($international, $customerId === null || array_key_exists('tin', $input)),
             'website'        => 'nullable|string|max:500',
             'status'         => 'nullable|in:Active,Inactive',
         ] + PartyContacts::rules($input);
@@ -106,6 +139,8 @@ final class CustomerForm
             $data = Validator::make($input, $rules, [
                 'gst_number.required_if' => 'GST Number is required for an India (domestic) customer.',
                 'gst_number.regex'       => self::GSTIN_MSG,
+                'tin.required'           => 'Tax Identification Number (TIN) is required for an international customer.',
+                'tin.regex'              => self::TIN_MSG,
                 "contacts.{$main}.cp_email.unique" => 'This email is already used by another customer in this branch.',
             ], PartyContacts::attributes())->validate();
 
@@ -117,6 +152,7 @@ final class CustomerForm
         }
 
         if (($data['gst_applicable'] ?? null) !== 'Yes') $data['gst_number'] = null;
+        $data = self::finishTin($data, $international);
 
         $data['contacts']        = PartyContacts::prepare($data['contacts']);
         $data['main']            = $main;
@@ -141,7 +177,7 @@ final class CustomerForm
             'gst_number'     => $data['gst_number']     ?? null,
             'website'        => $data['website']        ?? null,
             'primary_email'  => $data['primary_address']['cp_email'] ?? null,
-        ];
+        ] + (array_key_exists('tin', $data) ? ['tin' => $data['tin']] : []);
     }
 
     /** Create the customer + its contacts (code generated under a client lock). */

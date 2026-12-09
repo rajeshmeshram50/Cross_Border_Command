@@ -324,11 +324,11 @@ class CustomerController extends Controller
             \Illuminate\Support\Facades\Log::warning('Consignee core mirror failed: ' . $e->getMessage());
         }
 
-        // Same-as-Customer consignees carry the customer's GST number.
+        // Same-as-Customer consignees carry the customer's GST number / TIN.
         \App\Models\Consignee::query()
             ->where('customer_id', $row->id)
             ->where('same_as_customer', true)
-            ->update(['gst_applicable' => $row->gst_applicable, 'gst_number' => $row->gst_number]);
+            ->update(['gst_applicable' => $row->gst_applicable, 'gst_number' => $row->gst_number, 'tin' => $row->tin]);
 
         return response()->json(['data' => $this->shape($row->load(['primaryAddress', 'addresses'])->loadCount(['consignees', 'bankAccounts', 'gstScrutiny']))]);
     }
@@ -644,6 +644,7 @@ class CustomerController extends Controller
             'riskLevel'       => $c->risk_level,
             'gstApplicable'   => $c->gst_applicable,
             'gstNumber'       => $c->gst_number,
+            'tin'             => $c->tin,
             'website'         => $c->website,
             'status'          => $c->status,
             'isMapLead'       => $c->is_map_lead ?: 'No',

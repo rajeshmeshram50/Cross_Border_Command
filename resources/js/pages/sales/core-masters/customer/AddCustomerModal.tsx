@@ -159,6 +159,7 @@ export interface EditCustomer {
   whatsapp: 'Yes' | 'No';
   gstApplicable?: 'Yes' | 'No';
   gstNumber?: string;
+  tin?: string | null;
 }
 
 type GstRow = {
@@ -814,7 +815,7 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
       coClass:  '',
       coRisk:   '',
       coGstApplicable: (customer?.gstApplicable as 'Yes'|'No'|undefined) ?? 'No',
-      coGstNumber: (customer?.gstNumber as string|undefined) ?? '', coTin: '',
+      coGstNumber: (customer?.gstNumber as string|undefined) ?? '', coTin: (customer?.tin as string|undefined) ?? '',
       addrType: DEFAULT_ADDRESS_TYPE,
       addr:     '',
       country:  customer?.country ?? (initialOrigin === 'domestic' ? DOMESTIC_COUNTRY : ''),
@@ -890,7 +891,7 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
           coClass:  d.classification ?? '',
           coRisk:   d.riskLevel     ?? '',
           coGstApplicable: (d.gstApplicable as 'Yes'|'No'|undefined) ?? 'No',
-          coGstNumber: (d.gstNumber as string|undefined) ?? '', coTin: '',
+          coGstNumber: (d.gstNumber as string|undefined) ?? '', coTin: (d.tin as string|undefined) ?? '',
           addrType: pa.type || DEFAULT_ADDRESS_TYPE,
           addr:     pa.address_line ?? d.addr    ?? '',
           country:  pa.country      ?? d.country ?? '',
@@ -1136,8 +1137,8 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
       case 'coTin': {
         if (domesticOrigin) return null;
         const t = (f.coTin ?? '').trim();
-        // TIN has no API field yet, so an existing customer is never blocked on it.
-        if (!t) return isEdit ? null : 'Tax Identification Number (TIN) is required';
+        // A Same-as-Customer consignee takes its customer's TIN, so it is never blocked on it.
+        if (!t) return (C && sameAs) ? null : 'Tax Identification Number (TIN) is required';
         return TIN_RE.test(t) ? null : 'TIN may contain only letters, digits, spaces, "/" and "-" (3–32 characters)';
       }
       case 'coWeb':
@@ -1287,6 +1288,7 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
       classification:   base.classification || null,
       risk_level:       base.risk_level || null,
       website:          base.website || null,
+      tin:              base.tin,
       status:           'Active' as const,
       same_as_customer: sameAs,
       primary_address:  base.primary_address,
@@ -1303,6 +1305,7 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
     risk_level:     form.coRisk,
     gst_applicable: domesticOrigin ? 'Yes' : 'No',
     gst_number:     domesticOrigin ? ((form.coGstNumber ?? '').trim().toUpperCase() || null) : null,
+    tin:            domesticOrigin ? null : ((form.coTin ?? '').trim().toUpperCase() || null),
     website:        form.coWeb,
     status:         'Active' as const,
     primary_address: {
@@ -1609,7 +1612,7 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
         ...prev,
         coName: d.company ?? '', coLegal: d.legalName ?? d.company ?? '', coWeb: d.website ?? '', coType: d.type ?? '',
         coClass: d.classification ?? '', coRisk: d.riskLevel ?? '',
-        coGstNumber: domesticOrigin ? (d.gstNumber ?? '') : '', coTin: domesticOrigin ? '' : prev.coTin,
+        coGstNumber: domesticOrigin ? (d.gstNumber ?? '') : '', coTin: domesticOrigin ? '' : (d.tin ?? prev.coTin),
         addrType: pa.type || DEFAULT_ADDRESS_TYPE, addr: pa.address_line ?? '', country: pa.country ?? prev.country, state: pa.state ?? '',
         stateCode: pa.state_code ?? '', city: pa.city ?? '', pin: pa.pin ?? '',
         cpName: pa.cp_name ?? '', cpDesig: pa.cp_designation ?? '', cpTel: pa.cp_contact ?? '', cpEmail: pa.cp_email ?? '',
@@ -1706,7 +1709,7 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
           </div>
           {stage === 1 && showShimmer && <Stage1FormShimmer />}
           {stage === 1 && !showShimmer && (<>
-            <Stage1Identification domestic={domesticOrigin} isEdit={isEdit} form={form} setF={setF} masters={masters} errors={errors} currentCustomerId={savedDbId ?? rec?.db_id ?? null} unruledSegments={segRulesLoaded ? masters.segments.filter(s => !ruledSegCodes.has(s.code ?? '')).map(s => String(s.id)) : []} clearErr={(k) => setErrors(e => { if (!e[k]) return e; const n = { ...e }; delete n[k]; return n; })} validateField={validateField} segTypesById={segTypesById} onGstGate={reportGstGate} guardSegmentRemove={(prev, vs) => {
+            <Stage1Identification domestic={domesticOrigin} isEdit={isEdit} tinOptional={C && sameAs} form={form} setF={setF} masters={masters} errors={errors} currentCustomerId={savedDbId ?? rec?.db_id ?? null} unruledSegments={segRulesLoaded ? masters.segments.filter(s => !ruledSegCodes.has(s.code ?? '')).map(s => String(s.id)) : []} clearErr={(k) => setErrors(e => { if (!e[k]) return e; const n = { ...e }; delete n[k]; return n; })} validateField={validateField} segTypesById={segTypesById} onGstGate={reportGstGate} guardSegmentRemove={(prev, vs) => {
               const removed = prev.filter(s => !vs.includes(s));
               if (!removed.length) return vs;
               const lockedRemoved = removed.filter(s => lockedSegments.some(l => l.toLowerCase() === segNameOf(s).toLowerCase()));
@@ -2792,8 +2795,8 @@ function SegmentMultiSelect({ value, options, invalid, onChange, disabled = fals
   );
 }
 
-function Stage1Identification({ domestic, isEdit, form, setF, masters, errors, clearErr, validateField, guardSegmentRemove, currentCustomerId, unruledSegments = [], segTypesById, onGstGate }:
-  { domestic: boolean; isEdit: boolean;
+function Stage1Identification({ domestic, isEdit, form, setF, masters, errors, clearErr, validateField, guardSegmentRemove, currentCustomerId, unruledSegments = [], segTypesById, onGstGate, tinOptional = false }:
+  { domestic: boolean; isEdit: boolean; tinOptional?: boolean;
     form: any; setF: (k: any, v: any) => void; masters: MasterLists; errors: Record<string, string>; clearErr: (k: string) => void; validateField: (k: string, nextForm: any) => void; guardSegmentRemove: (prev: string[], next: string[]) => string[];
     currentCustomerId?: number | null;
     unruledSegments?: string[];
@@ -2899,7 +2902,7 @@ function Stage1Identification({ domestic, isEdit, form, setF, masters, errors, c
               )}
             </MasterField>
           ) : (
-            <MasterField label="Tax Identification Number (TIN)" required={!isEdit} error={errors.coTin} fieldKey="coTin">
+            <MasterField label="Tax Identification Number (TIN)" required={!tinOptional} error={errors.coTin} fieldKey="coTin">
               <MasterInput
                 placeholder="e.g. GB123456789"
                 maxLength={32}

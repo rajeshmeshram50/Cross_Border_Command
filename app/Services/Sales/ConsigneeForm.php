@@ -49,6 +49,13 @@ final class ConsigneeForm
             $first = is_array($input['customer_ids'] ?? null) ? (int) reset($input['customer_ids']) : 0;
             $input['gst_number'] = $first ? Customer::whereKey($first)->value('gst_number') : null;
         }
+        $input = CustomerForm::normalizeTin($input);
+        $international = $input['gst_applicable'] !== 'Yes';
+        // ...and its customer's TIN (international) the same way.
+        if ($mirror && $international && empty($input['tin'])) {
+            $first = is_array($input['customer_ids'] ?? null) ? (int) reset($input['customer_ids']) : 0;
+            $input['tin'] = $first ? Customer::whereKey($first)->value('tin') : null;
+        }
 
         $sameScope = function ($q) use ($clientId, $branchId) {
             $q->whereNull('deleted_at');
@@ -79,6 +86,8 @@ final class ConsigneeForm
                     if ($exists) $fail('This GST Number is already used by another consignee in this branch.');
                 },
             ],
+            // A Same-as-Customer copy follows its customer's TIN, so it is never blocked on it.
+            'tin'              => CustomerForm::tinRules($international, !$mirror && ($consigneeId === null || array_key_exists('tin', $input))),
         ] + PartyContacts::rules($input);
 
         if (!$mirror) {
@@ -115,6 +124,8 @@ final class ConsigneeForm
             $data = Validator::make($input, $rules, [
                 'gst_number.required_if' => 'GST Number is required for an India (domestic) consignee.',
                 'gst_number.regex'       => CustomerForm::GSTIN_MSG,
+                'tin.required'           => 'Tax Identification Number (TIN) is required for an international consignee.',
+                'tin.regex'              => CustomerForm::TIN_MSG,
                 "contacts.{$main}.cp_email.unique" => 'This email is already used by another consignee in this branch.',
             ], PartyContacts::attributes())->validate();
 
@@ -126,6 +137,7 @@ final class ConsigneeForm
         }
 
         if (($data['gst_applicable'] ?? null) !== 'Yes') $data['gst_number'] = null;
+        $data = CustomerForm::finishTin($data, $international);
 
         // customer_ids[0] is the consignee's OWN customer (the one a Same-as-Customer consignee mirrors).
         $data['customer_ids']    = array_values(array_unique(array_map('intval', $data['customer_ids'])));
@@ -238,7 +250,7 @@ final class ConsigneeForm
             'gst_number'     => $data['gst_number']     ?? null,
             'website'        => $data['website']        ?? null,
             'primary_email'  => $data['primary_address']['cp_email'] ?? null,
-        ];
+        ] + (array_key_exists('tin', $data) ? ['tin' => $data['tin']] : []);
     }
 
     public static function create(array $data, $user, $clientId, $branchId): Consignee
