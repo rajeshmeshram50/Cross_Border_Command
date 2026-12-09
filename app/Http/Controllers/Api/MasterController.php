@@ -1466,10 +1466,9 @@ class MasterController extends Controller
             abort(403, "No module registered for {$moduleSlug}");
         }
 
-        $hasPerm = Permission::where('user_id', $user->id)
-            ->where('module_id', $moduleId)
-            ->where($perm, true)
-            ->exists();
+        // One read of this user's grants per request — bulk() checks five
+        // master modules in a row and each ran its own EXISTS.
+        $hasPerm = \App\Support\UserPermissions::allows($user->id, $moduleId, $perm);
 
         if (!$hasPerm) {
             abort(403, "You do not have permission to perform this action ({$perm}).");

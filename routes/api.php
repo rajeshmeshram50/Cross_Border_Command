@@ -904,6 +904,7 @@ Route::middleware(['auth:sanctum', 'user.active', 'tenant'])->group(function () 
     Route::post  ('/employees/{id}/set-password', [EmployeeController::class, 'setPassword']);
     Route::put   ('/employees/{id}/bank-details', [EmployeeController::class, 'updateBankDetails']);
     Route::patch ('/employees/{id}/step',         [EmployeeController::class, 'updateStep']);
+    Route::get   ('/employees/{id}/onboarding-progress', [EmployeeController::class, 'onboardingProgress']);
     Route::patch ('/employees/{id}/onboarding-progress', [EmployeeController::class, 'updateOnboardingProgress']);
     Route::apiResource('employees', EmployeeController::class);
 

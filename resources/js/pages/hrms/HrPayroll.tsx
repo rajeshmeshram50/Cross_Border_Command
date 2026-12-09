@@ -352,6 +352,9 @@ export default function HrPayroll() {
 
   const [roster, setRoster] = useState<SalaryEmployeeLite[]>([]);
   const [rosterLoading, setRosterLoading] = useState(false);
+  /* Raised once /payroll has answered — the roster waits on it so its 80 kB
+     does not queue ahead of the table the user is actually looking at. */
+  const [payrollLanded, setPayrollLanded] = useState(false);
   const [salaryEmp, setSalaryEmp] = useState<SalaryEmployeeLite | null>(null);
   /* Separate state from salaryEmp: History is read-only and Revise is not, so
      opening one must never be mistaken for opening the other. */
@@ -400,11 +403,15 @@ export default function HrPayroll() {
      — so a walk from January to June queued six of them behind the six payroll
      requests, and the page stayed busy long after the clicking stopped. Only
      the month the user settles on is fetched now. */
+  /* Still on mount, NOT on first visit to the tab — the badge reasoning above
+     stands. It just waits for /payroll first, so the visible table is not
+     stuck behind this request on a server that handles one at a time. (#61) */
   useEffect(() => {
+    if (!payrollLanded) return;
     const t = setTimeout(() => loadRoster(), CYCLE_SWITCH_DEBOUNCE_MS);
     return () => clearTimeout(t);
     /* eslint-disable-next-line */
-  }, [cycleKey]);
+  }, [cycleKey, payrollLanded]);
   const [q, setQ] = useState('');
   /* Lists, not single values: both filters take more than one option. (QA 49) */
   const [facets, setFacets] = useState<Record<string, string[]>>({
@@ -418,16 +425,22 @@ export default function HrPayroll() {
   const [departments, setDepartments]   = useState<string[]>([]);
 
   useEffect(() => {
-    api.get('/master/departments')
+    /* Behind /payroll like the roster: this feeds the filter dropdown, which
+       nobody can open before the table is on screen. Keeps screen-open to the
+       two calls the SOP allows. */
+    if (!payrollLanded) return;
+    /* Narrowed to the two fields this dropdown reads: the plain master call
+       returned 22 columns a row, 4.2 kB for seven names. (#61) */
+    api.get('/master/bulk', { params: { keys: 'departments', fields: 'id,name,status' } })
       .then((res: any) => {
-        const arr = Array.isArray(res?.data) ? res.data : [];
+        const arr = Array.isArray(res?.data?.data?.departments) ? res.data.data.departments : [];
         setDepartments(arr
           .filter((d: any) => (d.status ?? 'Active') === 'Active')
           .map((d: any) => String(d.name ?? '').trim())
           .filter(Boolean));
       })
       .catch(() => setDepartments([]));
-  }, []);
+  }, [payrollLanded]);
 
   const deptOptions = useMemo(() => {
     const set = new Set<string>();
@@ -1016,6 +1029,9 @@ export default function HrPayroll() {
         // Only the newest request owns the loader; an older one finishing must
         // not stop the shimmer over data still being fetched.
         if (seq === loadSeq.current) setLoading(false);
+        // Raised even on failure, so a failed cycle load cannot strand the
+        // roster (and the Salary Setup badge) behind it forever.
+        setPayrollLanded(true);
       });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cycleKey, cycleMonths]);

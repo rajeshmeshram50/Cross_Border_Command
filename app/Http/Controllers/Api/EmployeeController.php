@@ -319,6 +319,13 @@ class EmployeeController extends Controller
         if ($dept = $request->query('department_id')) {
             $q->where('department_id', $dept);
         }
+        /* The Stage 4 PAN duplicate check passes ?pan=. Unfiltered, it was
+           ignored and the whole roster came back — 223 kB and 810 ms to learn
+           whether one PAN is taken. Matching is case-insensitive because the
+           caller upper-cases what the user typed. (QA #115) */
+        if ($pan = trim((string) $request->query('pan', ''))) {
+            $q->whereRaw('UPPER(pan_number) = ?', [strtoupper($pan)]);
+        }
 
         $wantCat   = trim((string) $request->query('document_category', ''));
         $wantLevel = trim((string) $request->query('designation_level', ''));
@@ -1283,13 +1290,18 @@ class EmployeeController extends Controller
             abort(422, 'category must be one of laptop, mobile, other');
         }
 
-        $catRows = \App\Models\Masters\AssetCategories::query()
-            ->whereRaw('LOWER(name) IN (?, ?)', ['laptop', 'mobile'])
-            ->when($request->user() && !$request->user()->isSuperAdmin(), function ($q) use ($request) {
-                $cid = $request->user()->client_id;
-                $q->where(fn($w) => $w->whereNull('client_id')->orWhere('client_id', $cid));
-            })
-            ->get(['id', 'name']);
+        /* Category-independent, and the onboarding bootstrap calls this action
+           three times (laptop/mobile/other) in one request. (#106-#132) */
+        $catRows = \App\Support\RequestMemo::once(
+            'assets:cats:' . ($request->user()?->client_id ?? 0),
+            fn () => \App\Models\Masters\AssetCategories::query()
+                ->whereRaw('LOWER(name) IN (?, ?)', ['laptop', 'mobile'])
+                ->when($request->user() && !$request->user()->isSuperAdmin(), function ($q) use ($request) {
+                    $cid = $request->user()->client_id;
+                    $q->where(fn($w) => $w->whereNull('client_id')->orWhere('client_id', $cid));
+                })
+                ->get(['id', 'name']),
+        );
         $laptopCatIds = [];
         $mobileCatIds = [];
         foreach ($catRows as $row) {
@@ -1308,13 +1320,17 @@ class EmployeeController extends Controller
 
         $branchId = null;
         if ($excludeEmployeeId) {
-            $branchId = Employee::query()
-                ->when(
-                    $u && !$u->isSuperAdmin() && $u->client_id,
-                    fn($q) => $q->where('client_id', $u->client_id)
-                )
-                ->whereKey((int) $excludeEmployeeId)
-                ->value('branch_id');
+            // Same answer for all three categories — see the note above.
+            $branchId = \App\Support\RequestMemo::once(
+                'assets:branch:' . ($u?->client_id ?? 0) . ':' . (int) $excludeEmployeeId,
+                fn () => Employee::query()
+                    ->when(
+                        $u && !$u->isSuperAdmin() && $u->client_id,
+                        fn($q) => $q->where('client_id', $u->client_id)
+                    )
+                    ->whereKey((int) $excludeEmployeeId)
+                    ->value('branch_id'),
+            );
         }
         if (!$branchId) {
             $branchId = $request->integer('branch_id') ?: ($u?->branch_id ?: null);
@@ -1357,7 +1373,12 @@ class EmployeeController extends Controller
                     $u && !$u->isSuperAdmin() && $u->client_id,
                     fn($q) => $q->where('client_id', $u->client_id)
                 );
-            $rows = $bookingQ->select(['id', 'laptop_master_asset_id', 'mobile_master_asset_id', 'other_master_asset_ids'])->get();
+            // Every employee's bookings, and the same set for all three
+            // categories — this scan ran three times per bootstrap.
+            $rows = \App\Support\RequestMemo::once(
+                'assets:booked:' . ($u?->client_id ?? 0),
+                fn () => $bookingQ->select(['id', 'laptop_master_asset_id', 'mobile_master_asset_id', 'other_master_asset_ids'])->get(),
+            );
             foreach ($rows as $r) {
                 if ($r->laptop_master_asset_id) $bookedIds->push((int) $r->laptop_master_asset_id);
                 if ($r->mobile_master_asset_id) $bookedIds->push((int) $r->mobile_master_asset_id);
@@ -2050,10 +2071,10 @@ class EmployeeController extends Controller
             abort(403, 'Employees module not enabled.');
         }
 
-        $allowed = Permission::where('user_id', $user->id)
-            ->where('module_id', $moduleId)
-            ->where($perm, true)
-            ->exists();
+        /* One read of this user's grants per request. The onboarding bootstrap
+           fans out to eleven sub-handlers, each re-running its own EXISTS, and
+           the form bundle checks seven different modules. (#56, #106-#132) */
+        $allowed = \App\Support\UserPermissions::allows($user->id, $moduleId, $perm);
         if (!$allowed) abort(403, $this->permissionDeniedMessage($perm, $user->id, $moduleId));
     }
 
@@ -2214,6 +2235,34 @@ class EmployeeController extends Controller
             ],
         ]);
     }
+    /**
+     * The two progress integers, and nothing else.
+     *
+     * The Evidence Vault needed one of them and had no way to ask for it, so
+     * it read the whole employee: show() resolves the shift window, password
+     * status, exit state, leave history and KYC tiles — 27 queries to learn
+     * whether onboarding_stage_completed is 6. Same response shape as the
+     * PATCH below, so callers read it identically. (QA #133-#135)
+     */
+    public function onboardingProgress(Request $request, $id)
+    {
+        $this->authorize($request, 'can_view');
+
+        $q = Employee::query()->withTrashed()->select([
+            'id', 'client_id', 'branch_id',
+            'wizard_step_completed', 'onboarding_stage_completed',
+        ]);
+        $this->applyScope($q, $request->user());
+        $row = $q->findOrFail($this->resolveIdParam($id));
+
+        return response()->json([
+            'data' => [
+                'wizard_step_completed'      => (int) ($row->wizard_step_completed ?? 0),
+                'onboarding_stage_completed' => (int) ($row->onboarding_stage_completed ?? 0),
+            ],
+        ]);
+    }
+
     public function updateOnboardingProgress(Request $request, $id)
     {
         $this->authorize($request, 'can_edit');

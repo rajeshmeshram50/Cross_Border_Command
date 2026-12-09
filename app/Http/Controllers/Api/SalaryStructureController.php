@@ -110,9 +110,19 @@ class SalaryStructureController extends Controller
         return response()->json(['data' => $rows]);
     }
 
+    /** Schema shape is a deploy-time fact, so it is not re-read per request.
+     *  The two hasTable/hasColumn pairs cost 5 pg_catalog queries of the 16. */
+    private const SCHEMA_TTL_SECONDS = 86400;
+
     private function masterNames(string $table): array
     {
-        if (!\Illuminate\Support\Facades\Schema::hasTable($table) || !\Illuminate\Support\Facades\Schema::hasColumn($table, 'name')) {
+        $usable = \Illuminate\Support\Facades\Cache::remember(
+            'schema:namecol:' . $table,
+            self::SCHEMA_TTL_SECONDS,
+            fn () => \Illuminate\Support\Facades\Schema::hasTable($table)
+                && \Illuminate\Support\Facades\Schema::hasColumn($table, 'name'),
+        );
+        if (!$usable) {
             return [];
         }
         return DB::table($table)->pluck('name', 'id')->all();

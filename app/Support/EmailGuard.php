@@ -168,6 +168,21 @@ final class EmailGuard
         $clientId = self::clientOfBranch($clientId, $branchId);
         $ignores  = isset($ignore['table']) ? [$ignore] : $ignore;
 
+        /* Same question, same answer, within one request. official_email
+           mirrors email on an employee save, so both fields asked this with
+           an identical value and each source was queried twice. (#127-#130) */
+        $memoKey = 'emailguard:' . md5(json_encode([
+            $scope, $needle, $mode, $clientId, $branchId, $ignores,
+        ]));
+
+        return RequestMemo::once($memoKey, function () use ($cfg, $needle, $mode, $clientId, $branchId, $ignores) {
+            return self::findConflict($cfg, $needle, $mode, $clientId, $branchId, $ignores);
+        });
+    }
+
+    /** The uncached body of conflict(). */
+    private static function findConflict(array $cfg, string $needle, $mode, ?int $clientId, ?int $branchId, array $ignores): ?array
+    {
         foreach ($cfg['sources'] as $src) {
             $q = self::sourceQuery($src, $needle, $mode, $clientId, $branchId, $ignores);
             if (!$q) continue;

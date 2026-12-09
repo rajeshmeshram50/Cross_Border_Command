@@ -12,6 +12,9 @@ class Module extends Model
     /** Module ids by slug, remembered for the process (ids never change once seeded). */
     private static array $idBySlug = [];
 
+    private const SLUG_MAP_CACHE_KEY  = 'modules:slug_id_map';
+    private const SLUG_MAP_TTL_SECONDS = 86400;
+
     /**
      * Same as Module::where('slug', $slug)->value('id'), without a query each
      * time it is asked again. A missing slug is not remembered, so a module
@@ -22,17 +25,35 @@ class Module extends Model
         if ($slug === null || $slug === '') return null;
         if (array_key_exists($slug, self::$idBySlug)) return self::$idBySlug[$slug];
 
-        $id = static::query()->where('slug', $slug)->value('id');
+        /* The whole map in one cached read. The static memo above is empty on
+           every request (a fresh PHP process), so a bundle touching seven
+           modules paid seven queries for a table that changes on deploy.
+           Busted by booted() below, so a newly seeded module still appears. */
+        $map = \Illuminate\Support\Facades\Cache::remember(
+            self::SLUG_MAP_CACHE_KEY,
+            self::SLUG_MAP_TTL_SECONDS,
+            fn () => static::query()->pluck('id', 'slug')->all(),
+        );
+
+        $id = $map[$slug] ?? null;
         if ($id === null) return null;
 
         return self::$idBySlug[$slug] = (int) $id;
     }
 
+    /** Drops both the per-process memo and the shared cached map. */
+    public static function forgetSlugMap(): void
+    {
+        self::$idBySlug = [];
+        \Illuminate\Support\Facades\Cache::forget(self::SLUG_MAP_CACHE_KEY);
+    }
+
     protected static function booted(): void
     {
-        // A renamed / deleted module must not leave a stale id behind.
-        static::saved(fn () => self::$idBySlug = []);
-        static::deleted(fn () => self::$idBySlug = []);
+        // A renamed / deleted module must not leave a stale id behind —
+        // in this process or in the cached map the other processes read.
+        static::saved(fn () => self::forgetSlugMap());
+        static::deleted(fn () => self::forgetSlugMap());
     }
 
     protected $fillable = [

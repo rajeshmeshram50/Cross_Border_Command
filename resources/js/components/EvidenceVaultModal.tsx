@@ -224,7 +224,10 @@ export default function EvidenceVaultModal({ employee, onClose, extraChips = [],
         params: { employee_id: employee.id, trigger_keywords: 'onboarding,exit,promotion' },
       }),
       api.get('/hr-document-signatures', { params: { employee_id: employee.id } }),
-      api.get(`/employees/${employee.id}`),
+      /* Only onboarding_stage_completed is read below, and the full employee
+         endpoint spends 27 queries building a profile to deliver it. Same
+         response shape, so the reader underneath is unchanged. (QA #133-#135) */
+      api.get(`/employees/${employee.id}/onboarding-progress`),
     ]).then(results => {
       if (cancelled) return;
       const [docsR, matchR, runsR, empR] = results;

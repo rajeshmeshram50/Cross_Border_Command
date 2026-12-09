@@ -1647,6 +1647,15 @@ class PayrollController extends Controller
         $holidayMemo = [];
         $out = [];
 
+        /* The window's days, built once instead of a fresh Carbon cursor per
+           employee, and isOff cached per (pattern, day) — it reads nothing
+           else, so 197 x 31 calls were resolving 4 x 31 distinct answers. */
+        $days = [];
+        for ($d = $start->copy(); $d->lte($end); $d->addDay()) {
+            $days[] = [$d->toDateString(), $d->copy()];
+        }
+        $offMemo = [];
+
         foreach ($employees as $e) {
             $key = ($e->holiday_group_id ?? 'none') . '|' . ($e->weekly_off ?? '');
             $holidays = $holidayMemo[$key] ??= array_flip(
@@ -1662,15 +1671,16 @@ class PayrollController extends Controller
 
             $absent = 0;
             $holidayWorked = 0;
-            for ($d = $start->copy(); $d->lte($end); $d->addDay()) {
-                $ds  = $d->toDateString();
+            foreach ($days as [$ds, $carbon]) {
                 $row = $rows[$ds] ?? null;
                 if (!$row && $joined !== null && $ds < $joined) continue;
 
                 $isHoliday = isset($holidays[$ds]);
+                $isOff = $offMemo[$weeklyOffLabel][$ds]
+                    ??= \App\Support\WeekOff::isOff($weeklyOffLabel, $carbon);
                 $status = \App\Support\AttendanceDayStatus::resolve(
                     $row,
-                    \App\Support\WeekOff::isOff($weeklyOffLabel, $d),
+                    $isOff,
                     $shiftStart,
                     $ds,
                     $isHoliday,
@@ -1699,17 +1709,37 @@ class PayrollController extends Controller
         $start = Carbon::create((int) $period->year, (int) $period->month, 1)->startOfDay();
         $end   = (clone $start)->endOfMonth()->startOfDay();
 
+        /* The month's days, built once. This used to walk a fresh Carbon
+           cursor per employee: 197 x 31 iterations for a 31-day answer. */
+        $days = [];
+        for ($d = $start->copy(); $d->lte($end); $d->addDay()) {
+            $days[] = [$d->toDateString(), $d->copy()];
+        }
+
+        /* Off-days per DISTINCT weekly_off pattern. isOff() reads only the
+           pattern and the date, and four patterns cover every employee. */
+        $offByPattern = [];
+        foreach ($employees as $e) {
+            $pattern = (string) ($e->weekly_off ?? '');
+            if (isset($offByPattern[$pattern])) continue;
+            $offs = [];
+            foreach ($days as [$ds, $carbon]) {
+                if (\App\Support\WeekOff::isOff($pattern, $carbon)) $offs[] = $ds;
+            }
+            $offByPattern[$pattern] = $offs;
+        }
+
         $out = [];
         foreach ($employees as $e) {
             $joined = $e->date_of_joining
                 ? Carbon::parse($e->date_of_joining)->startOfDay()->toDateString()
                 : null;
 
+            $offs = $offByPattern[(string) ($e->weekly_off ?? '')] ?? [];
             $n = 0;
-            for ($d = $start->copy(); $d->lte($end); $d->addDay()) {
-                $ds = $d->toDateString();
+            foreach ($offs as $ds) {
                 if ($joined !== null && $ds < $joined) continue;
-                if (\App\Support\WeekOff::isOff((string) ($e->weekly_off ?? ''), $d)) $n++;
+                $n++;
             }
             $out[$e->id] = $n;
         }

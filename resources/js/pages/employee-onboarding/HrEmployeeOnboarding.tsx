@@ -188,6 +188,9 @@ const DOC_ACCEPTED_MIMES = ['application/pdf', 'image/jpeg', 'image/jpg', 'image
 const DOC_ACCEPTED_EXTS  = ['pdf', 'jpg', 'jpeg', 'png', 'webp'] as const;
 const DOC_ACCEPT_ATTR    = DOC_ACCEPTED_MIMES.join(',');
 
+/** How long a signature-list read stays fresh for the focus/visibility path. */
+const RUNS_WAKE_THROTTLE_MS = 15_000;
+
 const MAX_DOC_NAME_CHARS = 90;
 const truncateDocName = (name: string): string =>
   name.length > MAX_DOC_NAME_CHARS ? `${name.slice(0, MAX_DOC_NAME_CHARS)}…` : name;
@@ -1735,6 +1738,23 @@ function InitiateOnboardingModal({
   const stage2Ref = useRef<Stage2DocumentsHandle | null>(null);
   const [stage2Prev, setStage2Prev] = useState<{ required: number; uploaded: number } | null>(null);
   useEffect(() => { if (isOpen) setActiveStage(1); }, [isOpen, emp?.id]);
+
+  /* The first paint is the shell and the skeleton; the stage body mounts on the
+     next frame. Building it in the same render blocked the browser from
+     painting at all, so a click sat on the old screen while its request was
+     already in flight — the modal then appeared all at once, looking as though
+     it had waited for the API. (QA #106) */
+  const [bodyReady, setBodyReady] = useState(false);
+  useEffect(() => {
+    if (!isOpen) { setBodyReady(false); return; }
+    // Two frames: the first ends in the paint that shows the shell, the second
+    // schedules the body. One frame can flush before that paint.
+    let inner = 0;
+    const outer = requestAnimationFrame(() => {
+      inner = requestAnimationFrame(() => setBodyReady(true));
+    });
+    return () => { cancelAnimationFrame(outer); cancelAnimationFrame(inner); };
+  }, [isOpen]);
 
 
   const [mCountries, setMCountries]       = useState<{ id: number; name: string }[]>([]);
@@ -3425,6 +3445,11 @@ const saveStage1 = async (markComplete: boolean, skipValidate = false, silent = 
       backdrop="static"
       keyboard={false}
       scrollable
+      /* No fade. reactstrap's default is a 300ms transition, and the stage
+         bootstrap answers in about the same time — so the wizard finished
+         appearing exactly as the data arrived, which read as "it waited for
+         the API". It now snaps open on the shimmer. (QA #106) */
+      fade={false}
     >
 
       <ModalBody className="p-0" style={{ background: 'var(--vz-card-bg)' }}>
@@ -3585,8 +3610,8 @@ const saveStage1 = async (markComplete: boolean, skipValidate = false, silent = 
             )}
             {activeStage === 6 && <Stage6Verify emp={emp} stagesView={stagesView} profilePct={profilePct} onActivated={onSaved} />}
 
-            {activeStage === 1 && mastersLoading && <OnboardFormSkeleton />}
-            {activeStage === 1 && !mastersLoading && (
+            {activeStage === 1 && (mastersLoading || !bodyReady) && <OnboardFormSkeleton />}
+            {activeStage === 1 && !mastersLoading && bodyReady && (
             <>
             <div className="onb-init-section">
               <div className="onb-init-section-head">
@@ -4679,7 +4704,9 @@ const saveStage1 = async (markComplete: boolean, skipValidate = false, silent = 
                 await api.patch(`/employees/${emp.dbId}/onboarding-progress`, {
                   onboarding_stage_completed: 6,
                 });
-                onSaved?.();
+                /* No onSaved() here. It read the single employee back (28
+                   queries) one line before onClose() reloads the whole list,
+                   so the row it refreshed was replaced immediately. (QA #132) */
                 await new Promise(r => setTimeout(r, 350));
                 toast.success('Onboarding completed', 'All stages signed off. You can now activate the employee.');
                 setShowCompleteConfirm(false);
@@ -5230,7 +5257,20 @@ const Stage2Documents = forwardRef<Stage2DocumentsHandle, {
       if (deleteTarget.kind === 'doc') {
         try {
           await api.delete(`/documents/${deleteTarget.id}`);
-          await reloadDocs();
+          /* The 2xx is the server's confirmation, so drop the row from the map
+             we already hold rather than re-reading every document to learn one
+             is gone — the same trade the upload path makes above. Refetch stays
+             as the fallback when the row is not in the map. (QA #110) */
+          const goneKey = Object.keys(docsByKey)
+            .find(k => Number(docsByKey[k]?.id) === Number(deleteTarget.id));
+          if (goneKey) {
+            const next = { ...docsByKey };
+            delete next[goneKey];
+            setDocsByKey(next);
+            onDocsChanged?.(Object.values(next));
+          } else {
+            await reloadDocs();
+          }
           toast.success(`${deleteTarget.name} removed`, 'You can upload a fresh copy whenever you’re ready.');
         } catch (err: any) {
           const msg = err?.response?.data?.message || err?.message || 'Delete failed';
@@ -6487,6 +6527,8 @@ function Stage5Policies({ emp, onProgress }: {
     status: 'Active' | 'Draft' | 'Deprecated';
     version?: string | null;
     signers?: any;
+    /** /match already returns this, so the body needs no second fetch. */
+    content_html?: string | null;
   };
 
   const toast = useToast();
@@ -6554,18 +6596,33 @@ function Stage5Policies({ emp, onProgress }: {
         const tok = await api.get('/hr-custom-fields/known-tokens');
         customNames = new Set((tok.data?.custom_fields ?? []).map((c: any) => c.name));
       } catch {}
+      /* Read the body we already hold. /hr-document-templates/match returns
+         content_html for every template it matches, so re-requesting each one
+         was a round trip per template — five of them here, serialised behind
+         the browser's connection limit. The fetch stays only for a template
+         that somehow came back without a body. (QA #115) */
+      const scanHtml = (html: string) => {
+        const found = new Set<string>();
+        const re = /\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/g;
+        let m: RegExpExecArray | null;
+        while ((m = re.exec(html)) !== null) found.add(m[1]);
+        return [...found].some(n => customNames.has(n));
+      };
+      const mark = (id: number, has: boolean) => {
+        setTplHasFields(prev => ({ ...prev, [id]: has }));
+        setReadyTpls(prev => { const next = new Set(prev); next.add(id); return next; });
+      };
+
       templates.forEach(t => {
+        if (typeof t.content_html === 'string') {
+          if (cancelled) return;
+          mark(t.id, scanHtml(t.content_html));
+          return;
+        }
         api.get(`/hr-document-templates/${t.id}`)
           .then(res => {
             if (cancelled) return;
-            const html = String(res.data?.content_html ?? '');
-            const found = new Set<string>();
-            const re = /\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/g;
-            let m: RegExpExecArray | null;
-            while ((m = re.exec(html)) !== null) found.add(m[1]);
-            const has = [...found].some(n => customNames.has(n));
-            setTplHasFields(prev => ({ ...prev, [t.id]: has }));
-            setReadyTpls(prev => { const next = new Set(prev); next.add(t.id); return next; });
+            mark(t.id, scanHtml(String(res.data?.content_html ?? '')));
           })
           .catch(() => {});
       });
@@ -6619,16 +6676,32 @@ function Stage5Policies({ emp, onProgress }: {
     catch { return ''; }
   };
 
-  const fetchRuns = useCallback(async () => {
-    if (!emp?.dbId) { setRuns([]); return; }
-    try {
-      const { data } = await api.get('/hr-document-signatures', { params: { employee_id: emp.dbId } });
-      setRuns(Array.isArray(data) ? data : []);
-    } catch {
-      setRuns([]);
-    }
+  /* One signature list in flight at a time. focus and visibilitychange both
+     fire on re-entering the tab, the 20s poll can land on top, and a send
+     refreshes too — so the same list was fetched three or four times around a
+     single action. `force` is for the refresh that must see a write that has
+     just happened; everything else shares the request already running. */
+  const runsPending  = useRef<Promise<void> | null>(null);
+  const runsFetchedAt = useRef(0);
+  const fetchRuns = useCallback((force = false): Promise<void> => {
+    if (!emp?.dbId) { setRuns([]); return Promise.resolve(); }
+    if (!force && runsPending.current) return runsPending.current;
+
+    const p = (async () => {
+      try {
+        const { data } = await api.get('/hr-document-signatures', { params: { employee_id: emp.dbId } });
+        setRuns(Array.isArray(data) ? data : []);
+      } catch {
+        setRuns([]);
+      } finally {
+        runsFetchedAt.current = Date.now();
+      }
+    })().finally(() => { runsPending.current = null; });
+
+    runsPending.current = p;
+    return p;
   }, [emp?.dbId]);
-  useEffect(() => { fetchRuns(); }, [fetchRuns]);
+  useEffect(() => { void fetchRuns(); }, [fetchRuns]);
 
   /* Policies & Agreements document SET — the ticked documents and the finalise
      lock (#24). HR ticks which documents this hire needs, finalises the set to
@@ -6701,14 +6774,20 @@ function Stage5Policies({ emp, onProgress }: {
     () => runs.some(r => r.status === 'Pending' || r.status === 'In Progress'),
     [runs],
   );
+  /* Returning to the tab fires visibilitychange AND focus, so the wake path is
+     throttled as well as deduped — a list this slow is not worth re-reading
+     twice for one glance back at the window. */
   useEffect(() => {
-    const onVisible = () => { if (document.visibilityState === 'visible') void fetchRuns(); };
-    const onFocus = () => { void fetchRuns(); };
-    document.addEventListener('visibilitychange', onVisible);
-    window.addEventListener('focus', onFocus);
+    const onWake = () => {
+      if (document.visibilityState !== 'visible') return;
+      if (Date.now() - runsFetchedAt.current < RUNS_WAKE_THROTTLE_MS) return;
+      void fetchRuns();
+    };
+    document.addEventListener('visibilitychange', onWake);
+    window.addEventListener('focus', onWake);
     return () => {
-      document.removeEventListener('visibilitychange', onVisible);
-      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onWake);
+      window.removeEventListener('focus', onWake);
     };
   }, [fetchRuns]);
   useEffect(() => {
@@ -6794,7 +6873,7 @@ function Stage5Policies({ emp, onProgress }: {
          template_id keeping the highest id — so dropping it in is the
          same result fetchRuns() would have cost a round trip for. */
       if (data?.id) setRuns(prev => [data, ...prev.filter(r => Number(r.id) !== Number(data.id))]);
-      else await fetchRuns();
+      else await fetchRuns(true);
     } catch (err: any) {
       toast.error('Could not send', err?.response?.data?.message || 'Please try again.');
     } finally {
@@ -7358,7 +7437,7 @@ function Stage5Policies({ emp, onProgress }: {
         templateCode={genTpl?.code}
         employeeId={emp?.dbId ?? null}
         employeeName={emp?.name}
-        onSent={fetchRuns}
+        onSent={() => { void fetchRuns(true); }}
       />
 
       <Modal isOpen={!!sendForTpl} toggle={() => setSendForTpl(null)} size="md" centered contentClassName="border-0" modalClassName="send-sign-modal" backdrop="static">

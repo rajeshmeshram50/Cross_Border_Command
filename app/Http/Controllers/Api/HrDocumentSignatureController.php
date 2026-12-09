@@ -383,6 +383,12 @@ class HrDocumentSignatureController extends Controller
             $askNow = $this->isParallel($row) ? $resolved : array_slice($resolved, 0, 1);
             $this->notifySignersOfTurn($row, array_column($askNow, 'user_id'), $user?->name);
 
+            /* Render the PDF now, in the worker, so the first person to open
+               this document reads a file instead of waiting on dompdf — that
+               first view cost 28s. Same job the Completed path already uses;
+               if it fails the download still renders on demand. (QA #124) */
+            StoreSignedDocumentPdf::dispatch($row->id)->afterCommit();
+
             return response()->json($this->fillSignerDesignations(collect([$row]))->first(), $resend ? 200 : 201);
         });
     }
@@ -903,9 +909,10 @@ class HrDocumentSignatureController extends Controller
 
         $bytes = $this->renderSignedPdfBytes($row);
 
-        if (strtolower((string) $row->status) === 'completed') {
-            $this->storeSignedPdf($row, $bytes);
-        }
+        /* Stored for any status, so the next view of this same unchanged row
+           is a file read instead of another dompdf pass. storeSignedPdf saves
+           withoutTimestamps, so caching cannot invalidate itself. (QA #124) */
+        $this->storeSignedPdf($row, $bytes);
 
         return response()->streamDownload(
             fn () => print($bytes),
@@ -917,7 +924,12 @@ class HrDocumentSignatureController extends Controller
     private function storedSignedPdfPath(HrDocumentSignature $row): ?string
     {
         $path = ltrim((string) ($row->signed_pdf_path ?? ''), '/');
-        if ($path === '' || strtolower((string) $row->status) !== 'completed') return null;
+        if ($path === '') return null;
+        /* Any status, not just Completed. A pending document was re-rendered
+           through dompdf on every view - 24s locally against 0.086s from the
+           stored copy. The freshness test below is what makes this safe: every
+           signature, rejection or recall touches the row, so updated_at moves
+           past signed_pdf_at and the next read re-renders. (QA #124) */
         if ($row->signed_pdf_at && $row->updated_at && $row->signed_pdf_at->lt($row->updated_at)) return null;
         return $path;
     }
