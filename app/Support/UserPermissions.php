@@ -30,12 +30,35 @@ class UserPermissions
         return $row ? (bool) ($row->{$perm} ?? false) : false;
     }
 
-    /** The user's permission rows, keyed by module id. */
+    /** The user's permission rows, keyed by module id. Each row carries its
+     *  module's slug as __module_slug (a subselect in the same query), so a
+     *  check by slug needs no separate module lookup; see forSlug(). */
     public static function forUser(int $userId): array
     {
         return RequestMemo::once(
             "perms:user:{$userId}",
-            fn () => Permission::where('user_id', $userId)->get()->keyBy('module_id')->all(),
+            fn () => Permission::where('user_id', $userId)
+                ->select('permissions.*')
+                ->addSelect(['__module_slug' => \App\Models\Module::select('slug')
+                    ->whereColumn('modules.id', 'permissions.module_id')
+                    ->limit(1)])
+                ->get()->keyBy('module_id')->all(),
         );
+    }
+
+    /** The user's permission row for the module with this slug, or null when
+     *  they hold none (or the module doesn't exist). */
+    public static function forSlug(int $userId, string $slug): ?Permission
+    {
+        $bySlug = RequestMemo::once("perms:user:{$userId}:by-slug", function () use ($userId) {
+            $out = [];
+            foreach (self::forUser($userId) as $row) {
+                $s = $row->getAttribute('__module_slug');
+                if ($s !== null && !isset($out[$s])) $out[$s] = $row;
+            }
+            return $out;
+        });
+
+        return $bySlug[$slug] ?? null;
     }
 }

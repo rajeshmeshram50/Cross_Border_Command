@@ -1489,18 +1489,24 @@ class MasterController extends Controller
         }
 
         $moduleSlug = "master.{$slug}";
-        $moduleId = Module::idForSlug($moduleSlug);
-        if (!$moduleId) {
+
+        // One read of this user's grants per request, each row carrying its
+        // module slug — bulk() checks five master modules in a row, and a
+        // check by slug no longer needs the module map read first.
+        $grant = \App\Support\UserPermissions::forSlug($user->id, $moduleSlug);
+        if ($grant !== null) {
+            if (!$grant->{$perm}) {
+                abort(403, "You do not have permission to perform this action ({$perm}).");
+            }
+            return;
+        }
+
+        // No grant for this slug: denied either way; the module map only
+        // decides which message, as before.
+        if (!Module::idForSlug($moduleSlug)) {
             abort(403, "No module registered for {$moduleSlug}");
         }
-
-        // One read of this user's grants per request — bulk() checks five
-        // master modules in a row and each ran its own EXISTS.
-        $hasPerm = \App\Support\UserPermissions::allows($user->id, $moduleId, $perm);
-
-        if (!$hasPerm) {
-            abort(403, "You do not have permission to perform this action ({$perm}).");
-        }
+        abort(403, "You do not have permission to perform this action ({$perm}).");
     }
 
     private function resolveModel(string $slug): string
