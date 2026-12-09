@@ -66,9 +66,14 @@ let mcCache: { ctx: string; data: Record<string, CountEntry>; ts: number } | nul
 let mcInflight: { ctx: string; p: Promise<Record<string, CountEntry>> } | null = null;
 let mcEpoch = 0;
 
+const MC_STORE_KEY = 'cbc_master_counts';
+
 api.interceptors.response.use(res => {
   const m = (res.config?.method || 'get').toLowerCase();
-  if (m !== 'get' && m !== 'head' && m !== 'options') { mcCache = null; mcInflight = null; mcEpoch++; }
+  if (m !== 'get' && m !== 'head' && m !== 'options') {
+    mcCache = null; mcInflight = null; mcEpoch++;
+    try { sessionStorage.removeItem(MC_STORE_KEY); } catch { /* ignore */ }
+  }
   return res;
 });
 
@@ -79,12 +84,20 @@ const mcCtx = () => {
   } catch { return ''; }
 };
 
+try {
+  const saved = JSON.parse(sessionStorage.getItem(MC_STORE_KEY) || 'null');
+  if (saved && typeof saved.ctx === 'string' && saved.data && saved.ctx === mcCtx()) mcCache = { ctx: saved.ctx, data: saved.data, ts: 0 };
+} catch { /* ignore */ }
+
 function loadMasterCounts(ctx: string): Promise<Record<string, CountEntry>> {
   if (mcInflight && mcInflight.ctx === ctx) return mcInflight.p;
   const epoch = mcEpoch;
   const p = api.get('/master-counts').then(res => {
     const data: Record<string, CountEntry> = res.data || {};
-    if (epoch === mcEpoch) mcCache = { ctx, data, ts: Date.now() };
+    if (epoch === mcEpoch) {
+      mcCache = { ctx, data, ts: Date.now() };
+      try { sessionStorage.setItem(MC_STORE_KEY, JSON.stringify({ ctx, data })); } catch { /* ignore */ }
+    }
     return data;
   }).finally(() => { if (mcInflight?.p === p) mcInflight = null; });
   mcInflight = { ctx, p };

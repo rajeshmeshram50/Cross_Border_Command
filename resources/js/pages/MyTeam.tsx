@@ -67,6 +67,41 @@ const TEAM_TABS = (empCount: number, apprCount: number) => [
   { key: 'approvals', label: 'Approval List', icon: 'ri-checkbox-circle-line', count: apprCount },
 ];
 
+const MT_HANDOFF_MS = 10 * 1000;
+const mtCtx = () => {
+  try {
+    const uid = JSON.parse(localStorage.getItem('cbc_user') || 'null')?.id ?? '';
+    return JSON.stringify([localStorage.getItem('cbc_token') || '', localStorage.getItem(`cbc_selected_branch_id_${uid}`) || '']);
+  } catch { return ''; }
+};
+const mtSavedPerPage = () => {
+  try {
+    const saved = Number(localStorage.getItem('myTeam.perPage'));
+    return Number.isFinite(saved) && saved > 0 && saved <= 100 ? saved : 10;
+  } catch { return 10; }
+};
+let mtWarm: { ctx: string; ts: number; perPage: number; emp: Promise<any> | null; appr: Promise<any> | null } | null = null;
+
+export function prefetchMyTeam(): void {
+  if (!localStorage.getItem('cbc_token')) return;
+  const ctx = mtCtx();
+  if (mtWarm && mtWarm.ctx === ctx && Date.now() - mtWarm.ts < MT_HANDOFF_MS) return;
+  const perPage = mtSavedPerPage();
+  const emp = api.get('/my-team/employees', { params: { view: 'list', page: 1, per_page: perPage } }).then(r => r.data);
+  const appr = api.get<ApprovalsResponse>('/my-team/approvals').then(r => r.data);
+  emp.catch(() => {}); appr.catch(() => {});
+  mtWarm = { ctx, ts: Date.now(), perPage, emp, appr };
+}
+
+function takeMyTeam(part: 'emp' | 'appr', perPage?: number): Promise<any> | null {
+  const w = mtWarm;
+  if (!w || w.ctx !== mtCtx() || Date.now() - w.ts > MT_HANDOFF_MS) return null;
+  if (part === 'emp' && w.perPage !== perPage) return null;
+  const p = w[part];
+  w[part] = null;
+  return p;
+}
+
 // ── Page ─────────────────────────────────────────────────────────────────────
 export default function MyTeam() {
   const { user } = useAuth();
@@ -124,7 +159,8 @@ export default function MyTeam() {
     const token = ++empReq.current;
     try {
       setEmpLoading(true);
-      const { data } = await api.get('/my-team/employees', {
+      const warm = empPage === 0 && !empQuery && !empSort ? takeMyTeam('emp', empPerPage) : null;
+      const data: any = warm ? await warm : (await api.get('/my-team/employees', {
         params: {
           view: 'list',
           page: empPage + 1,
@@ -132,7 +168,7 @@ export default function MyTeam() {
           ...(empQuery ? { search: empQuery } : {}),
           ...(empSort ? { sort: empSort.id, dir: empSort.desc ? 'desc' : 'asc' } : {}),
         },
-      });
+      })).data;
       if (token !== empReq.current) return;
       setEmployees(Array.isArray(data?.employees) ? data.employees : []);
       setEmpTotal(Number(data?.total) || 0);
@@ -155,7 +191,8 @@ export default function MyTeam() {
   const loadApprovals = async () => {
     try {
       setApprLoading(true);
-      const { data } = await api.get<ApprovalsResponse>('/my-team/approvals');
+      const warm = takeMyTeam('appr');
+      const data: ApprovalsResponse = warm ? await warm : (await api.get<ApprovalsResponse>('/my-team/approvals')).data;
       setApprovals(Array.isArray(data?.approvals) ? data.approvals : []);
       if ((data?.approvals || []).some(a => a.module === 'expense' || a.module === 'advance')) {
         window.setTimeout(() => { import('../components/ExpenseSettlementModal').catch(() => { }); }, 1500);

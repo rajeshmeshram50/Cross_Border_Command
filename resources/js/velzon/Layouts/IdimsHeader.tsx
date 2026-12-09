@@ -892,7 +892,8 @@ export default function IdimsHeader() {
                       <span className="idims-profile-item-ico" style={{ background: 'linear-gradient(135deg,#A78BFA,#7C3AED)' }}>{IC.user}</span>
                       <span className="idims-profile-item-label">Profile</span>{IC.chevR}
                     </button>
-                    <button type="button" className="idims-profile-item" onClick={() => { setProfileOpen(false); go('/my-team'); }}>
+                    <button type="button" className="idims-profile-item" onClick={() => { setProfileOpen(false); go('/my-team'); }}
+                      onMouseEnter={() => { prefetchRoute('/my-team'); import('../../pages/MyTeam').then(m => m.prefetchMyTeam()).catch(() => {}); }}>
                       <span className="idims-profile-item-ico" style={{ background: 'linear-gradient(135deg,#34D399,#059669)' }}>{IC.users}</span>
                       <span className="idims-profile-item-label">My Team</span>{IC.chevR}
                     </button>

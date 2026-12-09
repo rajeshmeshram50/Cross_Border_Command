@@ -2489,6 +2489,41 @@ body:has(:is(.clm-modal-bd, .clm-conf-bd, .tnw-overlay, .tdw-overlay, .dr-overla
 
 export const PER_PAGE = 10;
 
+const CLM_LIST_TTL_MS = 60 * 1000;
+const clmListCache = new Map<string, { data: any; ts: number }>();
+const clmListInflight = new Map<string, Promise<any>>();
+let clmListEpoch = 0;
+
+api.interceptors.response.use(res => {
+  const m = (res.config?.method || 'get').toLowerCase();
+  if (m !== 'get' && m !== 'head' && m !== 'options') { clmListCache.clear(); clmListInflight.clear(); clmListEpoch++; }
+  return res;
+});
+
+const clmListKey = (url: string, params: Record<string, unknown>) => {
+  if (!window.location.pathname.startsWith('/master/')) return '';
+  try {
+    const uid = JSON.parse(localStorage.getItem('cbc_user') || 'null')?.id ?? '';
+    return JSON.stringify([localStorage.getItem('cbc_token') || '', localStorage.getItem(`cbc_selected_branch_id_${uid}`) || '', url, params]);
+  } catch { return ''; }
+};
+
+export function clmListLoad<T>(url: string, params: Record<string, unknown>): { hit: T | undefined; fresh: Promise<T> | null } {
+  const key = clmListKey(url, params);
+  const cached = key ? clmListCache.get(key) : undefined;
+  if (cached && Date.now() - cached.ts < CLM_LIST_TTL_MS) return { hit: cached.data as T, fresh: null };
+  let p = key ? clmListInflight.get(key) : undefined;
+  if (!p) {
+    const epoch = clmListEpoch;
+    p = api.get<T>(url, { params }).then(r => {
+      if (key && epoch === clmListEpoch) clmListCache.set(key, { data: r.data, ts: Date.now() });
+      return r.data;
+    }).finally(() => { if (clmListInflight.get(key) === p) clmListInflight.delete(key); });
+    if (key) clmListInflight.set(key, p);
+  }
+  return { hit: cached?.data as T | undefined, fresh: p as Promise<T> };
+}
+
 export function paginate<T>(rows: T[], page: number, perPage: number = PER_PAGE): { slice: T[]; start: number; pageCount: number; safePage: number; perPage: number } {
   const pp = Math.max(1, perPage);
   const pageCount = Math.max(1, Math.ceil(rows.length / pp));

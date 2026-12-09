@@ -9,7 +9,8 @@ import { useToast } from '../../contexts/ToastContext';
 import * as XLSX from 'xlsx';
 import { saveAs } from 'file-saver';
 import type { Branch, PaginatedResponse } from '../../types';
-import { readBranchFormBundle, writeBranchFormBundle, prefetchBranchEdit } from './branchFormBundleCache';
+import { readBranchFormBundle, writeBranchFormBundle, prefetchBranchEdit, prefetchBranchView } from './branchFormBundleCache';
+import { prefetchRoute } from '../../utils/routePrefetch';
 
 interface Props {
   onNavigate: (page: string, data?: any) => void;
@@ -303,9 +304,12 @@ export default function Branches({ onNavigate }: Props) {
     }
   };
 
+  const warmBranchView = (id: number) => { prefetchRoute(`/branches/${id}`); prefetchBranchView(id, () => api.get(`/branches/${id}`, { params: { view: 'profile' } })); };
+
   const ActionBtn = ({
     title, icon, onClick, disabled, solid,
-  }: { title: string; icon: string; color?: string; onClick: () => void; disabled?: boolean; solid?: boolean }) => (
+    onHover,
+  }: { title: string; icon: string; color?: string; onClick: () => void; disabled?: boolean; solid?: boolean; onHover?: () => void }) => (
     <Tooltip label={title}>
       <button
         type="button"
@@ -313,6 +317,8 @@ export default function Branches({ onNavigate }: Props) {
         disabled={disabled}
         className={`hr-act${solid ? ' hr-act--edit' : ''}`}
         onClick={onClick}
+        onMouseEnter={onHover}
+        onFocus={onHover}
       >
         <ActionIcon icon={icon} />
       </button>
@@ -482,7 +488,7 @@ export default function Branches({ onNavigate }: Props) {
               prefetchBranchEdit(b.id, () => api.get(`/branches/${b.id}`));
               onNavigate('branch-form', { editId: b.id });
             }} />
-            <ActionBtn title="View" icon="ri-eye-line" onClick={() => onNavigate('branch-view', { branchId: b.id })} />
+            <ActionBtn title="View" icon="ri-eye-line" onHover={() => warmBranchView(b.id)} onClick={() => { warmBranchView(b.id); onNavigate('branch-view', { branchId: b.id }); }} />
             <ActionBtn title="Employees" icon="ri-team-line" onClick={() => onNavigate('branch-users', { branchId: b.id, branchName: b.name })} />
             <ActionBtn title="Permissions" icon="ri-shield-check-line" onClick={() => onNavigate('permissions', { branchId: b.id, branchName: b.name })} />
             <ActionBtn title="Delete" icon="ri-delete-bin-line" disabled={deleting === b.id} onClick={() => openDeleteModal(b)} />

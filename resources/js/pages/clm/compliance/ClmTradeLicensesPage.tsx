@@ -6,7 +6,7 @@ import api from '../../../api';
 import ClmDocImportExport from '../shared/ClmDocImportExport';
 import { ShimmerClmMaster } from '../../../components/ui/Shimmer';
 import { useToast } from '../../../contexts/ToastContext';
-import { CLM_CSS, PER_PAGE, useAutoFitRows } from '../shared/clmShared';
+import { CLM_CSS, PER_PAGE, clmListLoad, useAutoFitRows } from '../shared/clmShared';
 import { ClmPageHeader, ClmBrefBox, ClmSubHead, ICO } from '../shared/ClmPageShell';
 import Tooltip from '../../../components/ui/Tooltip';
 import DeleteConfirmModal from '../../../components/ui/DeleteConfirmModal';
@@ -52,19 +52,20 @@ export default function ClmTradeLicensesPage() {
   const [deleting, setDeleting] = useState(false);
 
   const reload = () => {
-    setLoading(true);
     const token = ++reqRef.current;
-    api.get<{ status: boolean; data: Tl[]; count: number; total?: number; next_code?: string }>('/clm/trade-licenses', {
-      params: { page, per_page: rpp, ...(debouncedSearch ? { search: debouncedSearch } : {}) },
-    })
-      .then(({ data }) => {
-        if (token !== reqRef.current) return;
-        setRows(data.data ?? []);
-        setCount(Number(data.total ?? data.count ?? 0));
-        if (data.next_code) setNextCode(data.next_code);
-      })
-      .catch(() => toast.error('Load failed', 'Could not load trade licences'))
-      .finally(() => setLoading(false));
+    const apply = (data: { status: boolean; data: Tl[]; count: number; total?: number; next_code?: string }) => {
+      if (token !== reqRef.current) return;
+      setRows(data.data ?? []);
+      setCount(Number(data.total ?? data.count ?? 0));
+      if (data.next_code) setNextCode(data.next_code);
+    };
+    const { hit, fresh } = clmListLoad<{ status: boolean; data: Tl[]; count: number; total?: number; next_code?: string }>('/clm/trade-licenses', { page, per_page: rpp, ...(debouncedSearch ? { search: debouncedSearch } : {}) });
+    if (hit) apply(hit);
+    if (!fresh) { setLoading(false); return; }
+    setLoading(!hit);
+    fresh.then(apply)
+      .catch(() => { if (token === reqRef.current && !hit) toast.error('Load failed', 'Could not load trade licences'); })
+      .finally(() => { if (token === reqRef.current) setLoading(false); });
   };
   useEffect(() => {
     const t = setTimeout(() => { reload(); }, 60);

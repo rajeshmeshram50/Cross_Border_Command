@@ -545,12 +545,13 @@ class AuthController extends Controller
         $permissions = [];
         if (!$user->isSuperAdmin()) {
             $perms = Permission::where('user_id', $user->id)
-                ->with('module:id,slug')
+                ->select('permissions.*')
+                ->selectRaw('(SELECT m.slug FROM modules m WHERE m.id = permissions.module_id) AS __module_slug')
                 ->get();
 
             foreach ($perms as $p) {
-                if ($p->module) {
-                    $permissions[$p->module->slug] = [
+                if ($p->__module_slug !== null) {
+                    $permissions[$p->__module_slug] = [
                         'can_view' => $p->can_view,
                         'can_add' => $p->can_add,
                         'can_edit' => $p->can_edit,

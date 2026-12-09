@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { Card, CardBody, Col, Row, Button, Spinner, Progress } from 'reactstrap';
 import api from '../../api';
 import { ShimmerProfile } from '../../components/ui/Shimmer';
-import { prefetchBranchEdit } from './branchFormBundleCache';
+import { prefetchBranchEdit, takeBranchView } from './branchFormBundleCache';
 
 interface Props {
   branchId: number;
@@ -20,8 +20,8 @@ export default function BranchView({ branchId, onBack, onNavigate }: Props) {
   };
 
   useEffect(() => {
-    api.get(`/branches/${branchId}`, { params: { view: 'profile' } })
-      .then(res => {
+    (takeBranchView<any>(branchId) ?? api.get(`/branches/${branchId}`, { params: { view: 'profile' } }))
+      .then((res: any) => {
         setBranch(res.data.branch);
         setBranchUser(res.data.branch_user);
       })
