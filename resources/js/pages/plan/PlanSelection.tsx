@@ -24,6 +24,18 @@ import '../../../css/plans-card.css';
 // fails to load. The promise is memoised so concurrent/repeat clicks reuse the
 // same in-flight load.
 let razorpayLoader: Promise<void> | null = null;
+
+const PLANS_TTL_MS = 60 * 1000;
+let plansCache: { key: string; ts: number; data: any[] } | null = null;
+let plansEpoch = 0;
+
+api.interceptors.response.use(res => {
+  const m = (res.config?.method || 'get').toLowerCase();
+  if (m !== 'get' && m !== 'head' && m !== 'options') { plansCache = null; plansEpoch++; }
+  return res;
+});
+
+const plansKey = () => localStorage.getItem('cbc_token') || '';
 function loadRazorpayCheckout(): Promise<void> {
   if ((window as any).Razorpay) return Promise.resolve();
   if (razorpayLoader) return razorpayLoader;
@@ -86,8 +98,20 @@ export default function PlanSelection({ onSuccess }: { onSuccess: () => void }) 
   const activeBranches = branches.filter(b => b.status === 'active');
 
   useEffect(() => {
-    api.get('/subscription/plans').then(res => setPlans(res.data || []))
-      .catch(() => {}).finally(() => setLoading(false));
+    const key = plansKey();
+    const hit = plansCache && plansCache.key === key ? plansCache : null;
+    if (hit) {
+      setPlans(hit.data);
+      setLoading(false);
+      if (Date.now() - hit.ts < PLANS_TTL_MS) return;
+    }
+    const epoch = plansEpoch;
+    api.get('/subscription/plans', { params: { view: 'card' } }).then(res => {
+      const data = res.data || [];
+      if (epoch === plansEpoch) plansCache = { key, ts: Date.now(), data };
+      if (hit && JSON.stringify(hit.data) === JSON.stringify(data)) return;
+      setPlans(data);
+    }).catch(() => {}).finally(() => setLoading(false));
   }, []);
 
   // Swiper's loop mode needs noticeably more physical slides than fit on

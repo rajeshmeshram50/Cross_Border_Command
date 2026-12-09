@@ -22,8 +22,28 @@ class SubscriptionController extends Controller
 {
     public function __construct(private InvoiceMailer $invoiceMailer) {}
 
-    public function plans()
+    public function plans(Request $request)
     {
+        if ($request->query('view') === 'card') {
+            $plans = Plan::where('status', 'active')
+                ->orderBy('sort_order')
+                ->select('plans.*')
+                ->selectSub(
+                    "SELECT COALESCE(json_agg(json_build_object('id', m.id, 'name', m.name, 'pivot', json_build_object('access_level', pm.access_level)) ORDER BY pm.id), '[]'::json)::text
+                       FROM plan_modules pm JOIN modules m ON m.id = pm.module_id
+                      WHERE pm.plan_id = plans.id",
+                    '__modules'
+                )
+                ->get()
+                ->map(function ($p) {
+                    $mods = json_decode($p->getAttribute('__modules') ?? '[]', true);
+                    $p->offsetUnset('__modules');
+                    return $p->toArray() + ['modules' => $mods];
+                });
+
+            return response()->json($plans);
+        }
+
         $plans = Plan::where('status', 'active')
             ->with('modules:id,name,slug,icon')
             ->orderBy('sort_order')
