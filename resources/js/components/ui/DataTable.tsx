@@ -1211,6 +1211,7 @@ export function ActionCell({
   muted = false,
   solid = false,
   hrTile = false,
+  onHover,
 }: {
   title: string;
   icon: string;
@@ -1227,6 +1228,8 @@ export function ActionCell({
    *  the toned `.dt-act`. Lets the admin/billing lists match the HRMS tables
    *  without changing every other caller. `tone` is ignored when set. */
   hrTile?: boolean;
+  /** Optional: called on pointer hover / keyboard focus, e.g. to preload what the click opens. */
+  onHover?: () => void;
 }) {
   const className = hrTile
     ? `hr-act${solid ? ' hr-act--edit' : ''}`
@@ -1239,6 +1242,8 @@ export function ActionCell({
       className={className}
       style={muted ? { opacity: 0.45, cursor: 'not-allowed' } : undefined}
       onClick={e => { e.stopPropagation(); onClick(); }}
+      onMouseEnter={onHover && !disabled ? onHover : undefined}
+      onFocus={onHover && !disabled ? onHover : undefined}
     >
       <ActionIcon icon={icon} />
     </button>

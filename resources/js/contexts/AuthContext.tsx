@@ -225,6 +225,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       localStorage.setItem('cbc_token', token);
       writeCachedUser(userData);
       setUser(userData);
+      meFetchedAt.current = { token, at: Date.now() };
+      lastFocusRefreshAt.current = Date.now();
       return { success: true };
     } catch (err: any) {
       const org = orgSelectionResult(err);
@@ -246,6 +248,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       localStorage.setItem('cbc_token', token);
       writeCachedUser(userData);
       setUser(userData);
+      meFetchedAt.current = { token, at: Date.now() };
+      lastFocusRefreshAt.current = Date.now();
       return { success: true };
     } catch (err: any) {
       const org = orgSelectionResult(err);
@@ -267,6 +271,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       localStorage.setItem('cbc_token', token);
       writeCachedUser(userData);
       setUser(userData);
+      meFetchedAt.current = { token, at: Date.now() };
+      lastFocusRefreshAt.current = Date.now();
       return { success: true };
     } catch (err: any) {
       const org = orgSelectionResult(err);

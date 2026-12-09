@@ -192,6 +192,8 @@ const statusColor: Record<string, string> = {
   free: '#6B7280',   paid: '#4F46E5',    pending: '#F59E0B',
 };
 
+const warmClientsBack = () => { import('./Clients').then(m => m.warmClientsList()).catch(() => { }); };
+
 export default function ClientForm({ onBack, editId }: Props) {
   const isEdit = !!editId;
   const [form, setForm] = useState<FormState>(empty);
@@ -587,6 +589,7 @@ export default function ClientForm({ onBack, editId }: Props) {
         await api.post('/clients', fd, { headers: { 'Content-Type': 'multipart/form-data' } });
         toast.success('Created', 'Client registered successfully');
       }
+      warmClientsBack();
       setTimeout(() => onBack(), 1200);
     } catch (err: any) {
       if (err.response?.status === 422) {
@@ -1034,7 +1037,7 @@ export default function ClientForm({ onBack, editId }: Props) {
                 <div className="frm-cstrip-sub">{isEdit ? 'Update client organization details' : 'Onboard a new client organization'}</div>
               </div>
             </div>
-            <button type="button" className="frm-cstrip-back" onClick={onBack}>
+            <button type="button" className="frm-cstrip-back" onClick={onBack} onMouseEnter={warmClientsBack} onFocus={warmClientsBack}>
               <i className="ri-arrow-left-line" />
               Back
             </button>
@@ -1550,6 +1553,7 @@ export default function ClientForm({ onBack, editId }: Props) {
                 <button
                   type="button"
                   onClick={onBack}
+                  onFocus={warmClientsBack}
                   className="btn d-inline-flex align-items-center justify-content-center gap-1 rounded-pill fw-semibold"
                   style={{
                     height: 40,
@@ -1560,7 +1564,7 @@ export default function ClientForm({ onBack, editId }: Props) {
                     border: '1px solid var(--vz-border-color)',
                     transition: 'all .18s ease',
                   }}
-                  onMouseEnter={e => { (e.currentTarget as HTMLButtonElement).style.borderColor = 'var(--vz-secondary-color)'; }}
+                  onMouseEnter={e => { warmClientsBack(); (e.currentTarget as HTMLButtonElement).style.borderColor = 'var(--vz-secondary-color)'; }}
                   onMouseLeave={e => { (e.currentTarget as HTMLButtonElement).style.borderColor = 'var(--vz-border-color)'; }}
                 >
                   <i className="ri-arrow-left-line" />Cancel

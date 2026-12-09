@@ -24,6 +24,14 @@ return [
      */
     'notifications' => env('CACHE_NOTIFICATIONS_STORE', 'file'),
 
+    /*
+     | Store for the platform settings snapshot (AppSupportSettings), read by
+     | login and many requests. Same 60 s lifetime and bust-on-save as before;
+     | on the local file store a hit costs no DB round trip. Set to redis when
+     | there is more than one web server.
+     */
+    'settings' => env('CACHE_SETTINGS_STORE', 'file'),
+
     'stores' => [
         'array' => [
             'driver' => 'array',

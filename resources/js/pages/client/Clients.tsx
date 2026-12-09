@@ -6,6 +6,7 @@ import DeleteConfirmModal from '../../components/ui/DeleteConfirmModal';
 import Tooltip from '../../components/ui/Tooltip';
 import { Shimmer } from '../../components/ui/Shimmer';
 import api from '../../api';
+import { prefetchRoute } from '../../utils/routePrefetch';
 import { useToast } from '../../contexts/ToastContext';
 import { saveAs } from 'file-saver';
 import type { Client, PaginatedResponse } from '../../types';
@@ -23,12 +24,13 @@ type ClientsPage<TRow, TStats> = { rows: TRow[]; total: number; stats: TStats | 
 
 const cachedPages = new Map<string, ClientsPage<unknown, unknown>>();
 const inflightPages = new Map<string, Promise<ClientsPage<unknown, unknown>>>();
+const inflightWithStats = new Set<Promise<unknown>>();
 let cacheEpoch = 0;
 
 api.interceptors.response.use(res => {
   const m = (res.config?.method || 'get').toLowerCase();
   if (m !== 'get' && m !== 'head' && m !== 'options') {
-    cachedPages.clear();
+    cachedPages.forEach(e => { e.ts = 0; });
     inflightPages.clear();
     cacheEpoch++;
     exportData = null;
@@ -55,7 +57,7 @@ function prefetchExport(): void {
 
 function loadClientsPage<TRow, TStats>(key: string, params: Record<string, unknown>): Promise<ClientsPage<TRow, TStats>> {
   const running = inflightPages.get(key);
-  if (running && !params.include_stats) return running as Promise<ClientsPage<TRow, TStats>>;
+  if (running && (!params.include_stats || inflightWithStats.has(running))) return running as Promise<ClientsPage<TRow, TStats>>;
   const epoch = cacheEpoch;
   const p = api.get<PaginatedResponse<TRow> & { stats?: TStats }>('/clients', { params })
     .then(res => {
@@ -63,7 +65,8 @@ function loadClientsPage<TRow, TStats>(key: string, params: Record<string, unkno
       if (epoch === cacheEpoch) cachedPages.set(key, entry as ClientsPage<unknown, unknown>);
       return entry;
     })
-    .finally(() => { if (inflightPages.get(key) === p) inflightPages.delete(key); });
+    .finally(() => { inflightWithStats.delete(p); if (inflightPages.get(key) === p) inflightPages.delete(key); });
+  if (params.include_stats) inflightWithStats.add(p);
   inflightPages.set(key, p as Promise<ClientsPage<unknown, unknown>>);
   return p;
 }
@@ -104,6 +107,13 @@ function savedPerPage(): number {
     const saved = Number(localStorage.getItem(PER_PAGE_KEY));
     return Number.isFinite(saved) && saved > 0 && saved <= 100 ? saved : 10;
   } catch { return 10; }
+}
+
+export function warmClientsList(): void {
+  const p = { search: '', page: 0, perPage: savedPerPage(), sort: null };
+  const key = clientsKey({ ...p, sort: '' });
+  if (readClientsPage(key)?.fresh || inflightPages.has(key)) return;
+  loadClientsPage(key, clientsParams(p, true)).catch(() => { });
 }
 
 interface ClientStats {
@@ -254,6 +264,9 @@ export default function Clients({ onNavigate }: Props) {
     try {
       await api.delete(`/clients/${selectedClient.id}`);
       toast.success('Deleted', `${selectedClient.org_name} deleted successfully`);
+      const goneId = selectedClient.id;
+      cachedPages.forEach(e => { e.rows = (e.rows as Client[]).filter(c => c.id !== goneId); });
+      setClients(prev => prev.filter(c => c.id !== goneId));
       statsStale.current = true;
       fetchClients();
       setDeleteOpen(false);
@@ -432,6 +445,10 @@ export default function Clients({ onNavigate }: Props) {
             const id = info.row.original.id;
             prefetchClientView(id, () => loadClientProfile(id));
             onNavigate('client-view', { clientId: id });
+          }} onHover={() => {
+            const id = info.row.original.id;
+            prefetchRoute(`/clients/${id}`);
+            prefetchClientView(id, () => loadClientProfile(id));
           }} />
           <ActionCell title="Branches"    icon="ri-git-branch-line"   hrTile onClick={() => onNavigate('client-branches',    { clientId: info.row.original.id, clientName: info.row.original.org_name })} />
           <ActionCell title="Permissions" icon="ri-shield-check-line" hrTile onClick={() => onNavigate('client-permissions', { clientId: info.row.original.id, clientName: info.row.original.org_name })} />

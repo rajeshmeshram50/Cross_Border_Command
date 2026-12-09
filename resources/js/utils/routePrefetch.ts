@@ -120,6 +120,7 @@ const ROUTES: Record<string, () => Promise<unknown>> = {
 const PATTERNS: [RegExp, string, () => Promise<unknown>][] = [
   [/^\/master\/[^/]+$/,                      'master',        () => import('../pages/master/MasterPage')],
   [/^\/clm\/[^/]+$/,                         'clm',           () => import('../pages/clm/shared/ClmStubPage')],
+  [/^\/clients\/\d+$/,                       'clientView',    () => import('../pages/client/ClientView')],
   [/^\/products\/[^/]+$/,                    'productView',   () => import('../pages/p2p/p2p-master-management/product-management/ProductView')],
   [/^\/hr\/recruitment\/[^/]+\/candidates$/, 'candidates',    () => import('../pages/recruitment/HrCandidates')],
   [/^\/hr\/doc-templates\/[^/]+\/edit$/,     'tplEdit',       () => import('../pages/hrms/doc-templates/TemplateForm')],

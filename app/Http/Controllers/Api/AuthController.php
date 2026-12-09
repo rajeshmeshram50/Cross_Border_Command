@@ -46,17 +46,46 @@ class AuthController extends Controller
         return 'login_attempts:' . strtolower(trim((string) $email));
     }
 
+    private ?int $bruteForceSeen = null;
+
+    private function bruteForceStore()
+    {
+        return Cache::store(config('cache.limiter') ?: null);
+    }
+
     private function bruteForceIsLocked(string $lockKey): bool
     {
         if (!Settings::is('security', 'bruteForce', true)) return false;
-        return (int) Cache::get($lockKey, 0) >= self::BF_MAX_ATTEMPTS;
+        $this->bruteForceSeen = (int) $this->bruteForceStore()->get($lockKey, 0);
+        return $this->bruteForceSeen >= self::BF_MAX_ATTEMPTS;
     }
 
     private function bruteForceRecordFailure(string $lockKey): void
     {
         if (!Settings::is('security', 'bruteForce', true)) return;
-        Cache::add($lockKey, 0, now()->addMinutes(self::BF_WINDOW_MIN));
-        Cache::increment($lockKey);
+        $this->bruteForceStore()->add($lockKey, 0, now()->addMinutes(self::BF_WINDOW_MIN));
+        $this->bruteForceStore()->increment($lockKey);
+    }
+
+    private function withBranchClient($users)
+    {
+        $missing = [];
+        foreach ($users as $u) {
+            if (!$u->branch) continue;
+            if ($u->client && (int) $u->branch->client_id === (int) $u->client->id) {
+                $u->branch->setRelation('client', $u->client);
+            } else {
+                $missing[] = $u->branch;
+            }
+        }
+        if ($missing) (new \Illuminate\Database\Eloquent\Collection($missing))->load('client');
+        return $users;
+    }
+
+    private function bruteForceClear(string $lockKey): void
+    {
+        if ($this->bruteForceSeen === 0) return;
+        $this->bruteForceStore()->forget($lockKey);
     }
 
     public function login(Request $request)
@@ -76,7 +105,7 @@ class AuthController extends Controller
             ]);
         }
 
-        $candidates = User::with(['client', 'branch.client'])->where('email', $request->email)->get();
+        $candidates = $this->withBranchClient(User::with(['client', 'branch'])->where('email', $request->email)->get());
         $matches = $candidates->filter(fn ($u) => Hash::check($request->password, $u->password))->values();
 
         // Same email may hold accounts in several organisations / branches.
@@ -90,13 +119,13 @@ class AuthController extends Controller
         }
 
         if ($matches->count() > 1) {
-            Cache::forget($lockKey);
+            $this->bruteForceClear($lockKey);
             return response()->json(LoginAccounts::selectionResponse($matches), 409);
         }
 
         $user = $matches->first();
 
-        Cache::forget($lockKey);
+        $this->bruteForceClear($lockKey);
 
         if ($user->status !== 'active') {
             throw ValidationException::withMessages([
@@ -200,7 +229,7 @@ class AuthController extends Controller
         if (count($usable) > 1) {
             $faceAccounts = collect($usable)->map(fn ($m) => $m['user']);
             if (LoginAccounts::distinctCount($faceAccounts) > 1) {
-                Cache::forget($lockKey);
+                $this->bruteForceClear($lockKey);
                 return response()->json(LoginAccounts::selectionResponse($faceAccounts), 409);
             }
         }
@@ -228,7 +257,7 @@ class AuthController extends Controller
         $employee = $bestEmployee;
         $distance = $bestDistance;
 
-        Cache::forget($lockKey);
+        $this->bruteForceClear($lockKey);
 
         if ($user->status !== 'active') {
             throw ValidationException::withMessages([
@@ -356,7 +385,7 @@ class AuthController extends Controller
             ], 403);
         }
 
-        Cache::forget($lockKey);
+        $this->bruteForceClear($lockKey);
 
         $updates = [
             'last_login_at' => now(),
@@ -600,15 +629,16 @@ class AuthController extends Controller
                         });
                     }
                 })
-                ->get(['id', 'signers', 'current_index']);
-            foreach ($candidates as $row) {
-                $signers = is_array($row->signers) ? $row->signers : [];
-                $current = $signers[(int) $row->current_index] ?? null;
-                if (!$current) continue;
-                if ((int) ($current['user_id'] ?? 0) !== (int) $user->id) continue;
-                if (($current['status'] ?? '') === 'Done') continue;
-                $inboxCount++;
-            }
+                ->whereRaw("jsonb_typeof(signers::jsonb) = 'array'")
+                ->whereRaw("CASE WHEN jsonb_typeof(signers::jsonb) = 'array'
+                    THEN COALESCE(current_index, 0) >= 0
+                     AND (signers::jsonb -> COALESCE(current_index, 0)) IS NOT NULL
+                     AND COALESCE(signers::jsonb -> COALESCE(current_index, 0) ->> 'user_id', '') ~ '^[0-9]+$'
+                     AND (signers::jsonb -> COALESCE(current_index, 0) ->> 'user_id')::bigint = ?
+                     AND COALESCE(signers::jsonb -> COALESCE(current_index, 0) ->> 'status', '') <> 'Done'
+                    ELSE false END", [(int) $user->id])
+                ->count();
+            $inboxCount = (int) $candidates;
         } catch (\Throwable $e) {
             $inboxCount = 0;
         }
