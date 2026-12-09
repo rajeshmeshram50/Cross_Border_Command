@@ -44,6 +44,24 @@ const firstPlus = (s: string) => {
   );
 };
 
+/* Review table: every template column, as in the Step 1 preview (and the Customer import). */
+type Col = ReturnType<typeof supplierCols>[number];
+const LEFT = new Set(['name', 'legal', 'web', 'addr', 'state', 'city', 'map', 'cname', 'desig', 'email', 'bank', 'branch', 'baddr']);
+const TAGGED = new Set(['gst', 'tin', 'phone', 'acc', 'ifsc', 'swift']);
+const colPx = (c: Col) => Math.max(110, Math.round(c.w * 7), Math.round(c.h.length * 7.6 + (c.req ? 12 : 0) + 30));
+const SR_W = 64, STATUS_W = 320;
+
+function reviewCell(k: string, val: string | undefined) {
+  const s = String(val ?? '').trim();
+  if (!s) return '—';
+  if (k === 'type' || k === 'segment') return firstPlus(s);
+  if (k === 'risk') return <span className={`ibp-tag${/high|critical/i.test(s) ? ' ibp-tag--w' : ''}`}>{s}</span>;
+  if (k === 'category') return <span className={`ibp-tag${/high|black/i.test(s) ? ' ibp-tag--w' : ''}`}>{s}</span>;
+  if (k === 'wa') return /^y/i.test(s) ? <span className="ibp-tag ibp-tag--c">Yes</span> : <span className="ibp-tag">No</span>;
+  if (TAGGED.has(k)) return <span className="ibp-tag">{s}</span>;
+  return k === 'name' ? <b className="ibp-cell" title={s}>{s}</b> : <span className="ibp-cell" title={s}>{s}</span>;
+}
+
 type Named = { name?: string | null };
 type Bundle = {
   segments?: (Named & { title?: string | null })[]; countries?: { name: string }[];
@@ -92,7 +110,11 @@ export default function ImportBulkSuppliers({ initialScope = 'domestic', onClose
   }, [masters]);
 
   const cols = useMemo(() => supplierCols(scope), [scope]);
+  /* Review table: the template's columns less State Code (the template and the import still use it). */
+  const reviewCols = useMemo(() => cols.filter(c => c.k !== 'scode'), [cols]);
   const lists = useMemo(() => supplierLists(scope, masterNames(masters)), [scope, masters]);
+  /* The example record shows the user's first segment, as the server's template does. */
+  const sample = useMemo(() => ({ ...SUPPLIER_SAMPLE[scope], segment: lists.segment[0] ?? '' }), [scope, lists]);
 
   const clear = () => { reqRef.current++; setFile(null); setFileErr(''); setRows(null); setChecking(false); setServerChecking(false); };
   // A file filled for one scope does not fit the other: switching starts Step 2 again.
@@ -229,7 +251,7 @@ export default function ImportBulkSuppliers({ initialScope = 'domestic', onClose
       downloaded={downloaded}
       downloading={downloading}
       onDownload={download}
-      preview={<TemplatePreview key={scope} cols={cols} lists={lists} sample={SUPPLIER_SAMPLE[scope]} sections={SUPPLIER_SECTIONS} sheet="Suppliers" />}
+      preview={<TemplatePreview key={scope} cols={cols} lists={lists} sample={sample} sections={SUPPLIER_SECTIONS} sheet="Suppliers" />}
       step2Sub="Upload the filled template · every row is checked with the same rules as the Add Supplier form and rows with errors are skipped"
       dropWhat={`the filled ${LABEL[scope]} template`}
       file={file}
@@ -244,37 +266,29 @@ export default function ImportBulkSuppliers({ initialScope = 'domestic', onClose
       onClear={clear}
       onErrorReport={errorReport}
       table={rows && rows.length > 0 ? (
-        <div className="ibp-tw">
-          <table className="ibp-rtbl">
+        <div className="ibp-tw ibp-tw--wide">
+          <table className="ibp-rtbl ibp-rtbl--wide" style={{ width: SR_W + reviewCols.reduce((t, c) => t + colPx(c), 0) + STATUS_W }}>
             <colgroup>
-              <col style={{ width: 64 }} /><col /><col style={{ width: 150 }} /><col style={{ width: 150 }} /><col style={{ width: 140 }} />
-              <col style={{ width: 150 }} /><col /><col style={{ width: 140 }} /><col style={{ width: 300 }} />
+              <col style={{ width: SR_W }} />
+              {reviewCols.map(c => <col key={c.k} style={{ width: colPx(c) }} />)}
+              <col style={{ width: STATUS_W }} />
             </colgroup>
             <thead>
               <tr>
-                <th className="c">Sr. No</th><th>Supplier</th><th className="c">Supplier Type</th><th className="c">Segment</th><th className="c">Location</th>
-                <th className="c">{scope === 'international' ? 'TIN' : 'GST Number'}</th><th>Contact Person</th><th className="c">Category</th><th>Status</th>
+                <th className="c">Sr. No</th>
+                {reviewCols.map(c => <th key={c.k} className={LEFT.has(c.k) ? undefined : 'c'}>{c.h}{c.req && <i className="ibp-star">*</i>}</th>)}
+                <th>Status</th>
               </tr>
             </thead>
             <tbody>
-              {rows.map((r, idx) => {
-                const v = r.v;
-                const tax = scope === 'international' ? v.tin : v.gst;
-                return (
-                  <tr key={r.line} className={r.issues.length ? 'is-bad' : undefined}>
-                    {/* 1, 2, 3… on screen; the Excel row stays in the hint and the error report */}
-                    <td className="c"><span className="ibp-sr" title={`Excel row ${r.line}`}>{idx + 1}</span></td>
-                    <td><b title={v.name}>{v.name || '—'}</b><small title={v.legal}>{v.legal}</small></td>
-                    <td className="c">{firstPlus(v.type)}</td>
-                    <td className="c">{firstPlus(v.segment)}</td>
-                    <td className="c"><b>{v.city || v.state || '—'}</b><small>{[v.city ? v.state : '', v.country].filter(Boolean).join(', ')}</small></td>
-                    <td className="c">{tax ? <span className="ibp-tag">{tax}</span> : '—'}</td>
-                    <td><b>{v.cname || '—'}</b><small>{[v.phone, v.email].filter(Boolean).join(' · ')}</small></td>
-                    <td className="c">{v.category ? <span className={`ibp-tag${/high|black/i.test(v.category) ? ' ibp-tag--w' : ''}`}>{v.category}</span> : '—'}</td>
-                    <td><ImportIssues issues={r.issues} /></td>
-                  </tr>
-                );
-              })}
+              {rows.map((r, idx) => (
+                <tr key={r.line} className={r.issues.length ? 'is-bad' : undefined}>
+                  {/* 1, 2, 3… on screen; the Excel row stays in the hint and the error report */}
+                  <td className="c"><span className="ibp-sr" title={`Excel row ${r.line}`}>{idx + 1}</span></td>
+                  {reviewCols.map(c => <td key={c.k} className={LEFT.has(c.k) ? undefined : 'c'}>{reviewCell(c.k, r.v[c.k])}</td>)}
+                  <td><ImportIssues issues={r.issues} row={idx + 1} /></td>
+                </tr>
+              ))}
             </tbody>
           </table>
         </div>

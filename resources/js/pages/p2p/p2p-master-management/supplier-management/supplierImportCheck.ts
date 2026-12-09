@@ -62,16 +62,17 @@ export function checkSupplierRows(
     const E: string[] = [];
     cols.forEach(c => { if (c.req && !v[c.k]) E.push(`${c.h} is required`); });
 
-    // Multi-select lists: comma (or ;) separated, each value from the list.
+    // Multi-select lists: comma (or ;) separated, each value from the list. A list not loaded yet is
+    // skipped here; the server's dry run checks it against the masters.
     (['type', 'segment'] as const).forEach(k => {
-      if (!v[k]) return;
+      if (!v[k] || !lists[k]?.length) return;
       const out: string[] = [], bad: string[] = [];
       v[k].split(/\s*[,;]\s*/).filter(Boolean).forEach(x => { const m = match(lists[k] ?? [], x); if (!m) bad.push(x); else if (!out.includes(m)) out.push(m); });
       if (bad.length) E.push(`${hdr(k)} "${bad.join(', ')}" not in the list`);
       v[k] = out.join(', ');
     });
     (['risk', 'behaviour', 'category', 'country'] as const).forEach(k => {
-      if (!v[k] || (k === 'country' && /^india$/i.test(v[k]))) return;
+      if (!v[k] || !lists[k]?.length || (k === 'country' && /^india$/i.test(v[k]))) return;
       const m = match(lists[k] ?? [], v[k]);
       if (m) v[k] = m; else E.push(`${hdr(k)} "${v[k]}" is not in the list`);
     });

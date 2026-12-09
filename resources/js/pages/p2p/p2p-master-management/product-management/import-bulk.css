@@ -372,8 +372,27 @@
 .ibp-iss ul { display: flex; flex-direction: column; gap: 3px; margin: 0; padding: 0; list-style: none; }
 .ibp-iss li { position: relative; padding-left: 12px; color: #7f1d1d; font-size: 11px; font-weight: 500; line-height: 1.35; }
 .ibp-iss li::before { content: ""; position: absolute; left: 2px; top: 6px; width: 5px; height: 5px; border-radius: 50%; background: #f87171; }
-.ibp-iss li.more { color: #0e7490; font-weight: 600; cursor: help; }
 .ibp-iss li.more::before { background: #22d3ee; }
+.ibp-iss li.more button { padding: 0; border: 0; background: none; color: #0e7490; font: inherit; font-weight: 600; cursor: pointer; }
+.ibp-iss li.more button:is(:hover, .is-open) { color: #0891b2; text-decoration: underline; text-underline-offset: 2px; }
+
+/* "+N more" card: every issue of the row, portalled to body above the import popup (z 3000). */
+.ibp-isspop {
+  position: fixed; z-index: 3010;
+  display: flex; flex-direction: column;
+  max-height: min(360px, calc(100vh - 24px));
+  border: 1px solid #fecaca; border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 16px 40px -12px rgba(15, 43, 61, .28), 0 2px 8px rgba(15, 43, 61, .08);
+  font-family: var(--font-sans);
+}
+.ibp-isspop__hd { flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; border-bottom: 1px solid #fde2e2; border-radius: 12px 12px 0 0; background: linear-gradient(#fff5f5, #fff1f1); }
+.ibp-isspop__hd b { color: #7f1d1d; font-size: 11.5px; font-weight: 700; }
+.ibp-isspop__list { flex: 1 1 auto; display: flex; flex-direction: column; gap: 6px; min-height: 0; margin: 0; padding: 10px 12px; list-style: none; overflow-y: auto; }
+/* Same red dot as the issue lines in the Status cell. */
+.ibp-isspop__list li { position: relative; padding-left: 14px; color: #7f1d1d; font-size: 11.5px; font-weight: 500; line-height: 1.4; }
+.ibp-isspop__list li::before { content: ""; position: absolute; left: 2px; top: 6px; width: 6px; height: 6px; border-radius: 50%; background: #f87171; box-shadow: 0 0 0 2px rgba(248, 113, 113, .18); }
+.ibp-isspop__ft { flex: 0 0 auto; margin: 0; padding: 8px 12px; border-top: 1px solid #fde2e2; color: #6a869c; font-size: 10.5px; font-weight: 500; }
 
 /* ── footer ── */
 .ibp-ft {
@@ -614,7 +633,12 @@
 [data-bs-theme="dark"] .ibp-pill--bad { border-color: rgba(248, 113, 113, .4); background: rgba(239, 68, 68, .14); color: #fca5a5; }
 [data-bs-theme="dark"] .ibp-iss { border-color: rgba(248, 113, 113, .3); background: rgba(255, 255, 255, .02); }
 [data-bs-theme="dark"] .ibp-iss li { color: #fecaca; }
-[data-bs-theme="dark"] .ibp-iss li.more { color: #67e8f9; }
+[data-bs-theme="dark"] .ibp-iss li.more button { color: #67e8f9; }
+[data-bs-theme="dark"] .ibp-isspop { border-color: rgba(248, 113, 113, .3); background: #1c2531; box-shadow: 0 16px 40px -12px rgba(0, 0, 0, .6); }
+[data-bs-theme="dark"] :is(.ibp-isspop__hd, .ibp-isspop__ft) { border-color: rgba(248, 113, 113, .2); }
+[data-bs-theme="dark"] .ibp-isspop__hd { background: rgba(248, 113, 113, .08); }
+[data-bs-theme="dark"] :is(.ibp-isspop__hd b, .ibp-isspop__list li) { color: #fecaca; }
+[data-bs-theme="dark"] .ibp-isspop__ft { color: #94a3b8; }
 
 /* drop zone + chosen file */
 [data-bs-theme="dark"] .ibp-drop { border-color: rgba(34, 211, 238, .3); background: rgba(8, 145, 178, .06); }

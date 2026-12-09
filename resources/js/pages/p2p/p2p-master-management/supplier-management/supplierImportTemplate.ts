@@ -61,37 +61,34 @@ export function supplierCols(scope: SupplierImportScope): SupplierCol[] {
   return cols.filter((c): c is SupplierCol => !!c);
 }
 
-/* Dropdown lists (design build: Figma values; Segment and Country take the user's masters when loaded). */
-const TYPES = ['Material/ Goods', 'FFD/ Transporter', 'Soft Service Provider', 'Trackable Services', 'Consumable Services', 'Professional Services', 'Utility Services', 'Facility Services', 'Maintenance Services', 'Outsourcing Services'];
-const SEGMENTS = ['Rice', 'Wheat', 'Corn', 'Pulses', 'Millets', 'Oilseeds', 'Spices', 'Oil', 'Sweeteners', 'Pharma', 'Devices', 'Surgical', 'Consumables', 'Equipment'];
-const COUNTRIES = ['UAE', 'Singapore', 'USA', 'United Kingdom', 'Germany', 'China', 'Japan', 'Netherlands', 'Saudi Arabia', 'Australia', 'Canada', 'France'];
-
 /* The user's masters (GET /vendors/master-bundle): the lists the server checks an import against. */
 export type SupplierMasterNames = { segments?: string[]; countries?: string[]; types?: string[]; risks?: string[]; behaviours?: string[] };
 
+/** Dropdown lists: the user's masters only - the same lists the server's template and import use (no
+    made-up fallback values). A list is empty until the masters load; the row check then skips it. */
 export function supplierLists(scope: SupplierImportScope, m: SupplierMasterNames = {}): Record<string, string[]> {
-  const foreign = (m.countries ?? []).filter(c => c.trim().toLowerCase() !== 'india');
   return {
-    type: m.types?.length ? m.types : TYPES,
-    segment: m.segments?.length ? m.segments : SEGMENTS,
-    risk: m.risks?.length ? m.risks : ['Low', 'High'],
-    behaviour: m.behaviours?.length ? m.behaviours : ['Excellent', 'Good', 'Fraud Alert'],
+    type: m.types ?? [],
+    segment: m.segments ?? [],
+    risk: m.risks ?? [],
+    behaviour: m.behaviours ?? [],
     category: ['Star Supplier', 'Regular Supplier', 'High Risk Supplier', 'Blacklisted Supplier'],
-    country: scope === 'international' ? (foreign.length ? foreign : COUNTRIES) : ['India'],
+    country: scope === 'international' ? (m.countries ?? []).filter(c => c.trim().toLowerCase() !== 'india') : ['India'],
     yesno: ['Yes', 'No'],
   };
 }
 
-/** The preview's one example record per scope (Figma). */
+/** The preview's one example record per scope (Figma). Segment is left blank here: the preview fills in
+    the first of the user's segments, as the server's template does. */
 export const SUPPLIER_SAMPLE: Record<SupplierImportScope, Record<string, string>> = {
   domestic: {
-    name: 'Shakti Agro Traders', legal: 'Shakti Agro Traders Pvt Ltd', type: 'Material/ Goods', web: 'https://shaktiagro.in', segment: 'Rice', risk: 'Low', behaviour: 'Genuine', category: 'Regular Supplier', gst: '27AAKCS4821M1Z5',
+    name: 'Shakti Agro Traders', legal: 'Shakti Agro Traders Pvt Ltd', type: 'Material/ Goods', web: 'https://shaktiagro.in', segment: '', risk: 'Low', behaviour: 'Genuine', category: 'Regular Supplier', gst: '27AAKCS4821M1Z5',
     addr: 'Plot 14, MIDC Industrial Area, Nashik 422010', country: 'India', state: 'Maharashtra', scode: '27', city: 'Nashik', map: 'https://maps.google.com/?q=Nashik',
     cname: 'Rahul Sharma', desig: 'Sales Manager', phone: '9876543210', email: 'rahul@shaktiagro.in', wa: 'Yes',
     bank: 'HDFC Bank', branch: 'Nashik Road', acc: '50200012345678', ifsc: 'HDFC0001234', baddr: 'Nashik Road, Nashik 422101',
   },
   international: {
-    name: 'Rhine Valley Polymers', legal: 'Rhine Valley Polymers GmbH', type: 'Material/ Goods', web: 'https://rhinepoly.de', segment: 'Consumables', risk: 'Medium', behaviour: 'Cooperative & Responsive', category: 'Regular Supplier', tin: 'DE123456789',
+    name: 'Rhine Valley Polymers', legal: 'Rhine Valley Polymers GmbH', type: 'Material/ Goods', web: 'https://rhinepoly.de', segment: '', risk: 'Medium', behaviour: 'Cooperative & Responsive', category: 'Regular Supplier', tin: 'DE123456789',
     addr: 'Industriestraße 12, 60311 Frankfurt', country: 'Germany', state: 'Hesse', city: 'Frankfurt', map: 'https://maps.google.com/?q=Frankfurt',
     cname: 'Lukas Becker', desig: 'Export Manager', phone: '+4969123456789', email: 'lukas@rhinepoly.de', wa: 'No',
     bank: 'Deutsche Bank', branch: 'Frankfurt Main', acc: 'DE89370400440532013000', swift: 'DEUTDEFF', baddr: 'Taunusanlage 12, Frankfurt',

@@ -14,8 +14,45 @@ export const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : '
 const SHOWN_ISSUES = 3;
 const MAX_BYTES = 5 * 1024 * 1024;
 
-/** Status cell of a review row: "N issues" with the first three messages, or "Valid". */
-export function ImportIssues({ issues }: { issues: string[] }) {
+const POP_W = 340;
+
+/** Status cell of a review row: "N issues" with the first three messages, or "Valid". "+N more" opens a
+    card listing every issue of the row; it closes on an outside click, any scroll, resize or Escape. */
+export function ImportIssues({ issues, row }: { issues: string[]; row?: number }) {
+  const moreRef = useRef<HTMLButtonElement>(null);
+  const popRef = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState<{ left: number; top?: number; bottom?: number } | null>(null);
+
+  const toggle = () => {
+    if (pos) { setPos(null); return; }
+    const r = moreRef.current?.getBoundingClientRect();
+    if (!r) return;
+    const left = Math.max(12, Math.min(r.right - POP_W, window.innerWidth - POP_W - 12));
+    setPos(window.innerHeight - r.bottom > 260 ? { left, top: r.bottom + 6 } : { left, bottom: window.innerHeight - r.top + 6 });
+  };
+
+  useEffect(() => {
+    if (!pos) return;
+    const close = () => setPos(null);
+    const onDown = (e: MouseEvent) => {
+      const t = e.target as Node;
+      if (!popRef.current?.contains(t) && !moreRef.current?.contains(t)) close();
+    };
+    const onScroll = (e: Event) => { if (!popRef.current?.contains(e.target as Node)) close(); };
+    // Capture on window runs before the import popup's own Escape handler, so Escape closes only this card.
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
+    document.addEventListener('mousedown', onDown);
+    window.addEventListener('scroll', onScroll, true);
+    window.addEventListener('resize', close);
+    window.addEventListener('keydown', onKey, true);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      window.removeEventListener('scroll', onScroll, true);
+      window.removeEventListener('resize', close);
+      window.removeEventListener('keydown', onKey, true);
+    };
+  }, [pos]);
+
   if (!issues.length) return <span className="ibp-pill ibp-pill--ok"><i />Valid</span>;
   return (
     <div className="ibp-iss">
@@ -23,9 +60,26 @@ export function ImportIssues({ issues }: { issues: string[] }) {
       <ul>
         {issues.slice(0, SHOWN_ISSUES).map((m, i) => <li key={i}>{m}</li>)}
         {issues.length > SHOWN_ISSUES && (
-          <li className="more" title={issues.slice(SHOWN_ISSUES).join(' · ')}>+{issues.length - SHOWN_ISSUES} more — see error report</li>
+          <li className="more">
+            <button ref={moreRef} type="button" className={pos ? 'is-open' : undefined} aria-expanded={!!pos} onClick={toggle}>
+              +{issues.length - SHOWN_ISSUES} more — view all
+            </button>
+          </li>
         )}
       </ul>
+      {pos && createPortal(
+        <div ref={popRef} className="ibp-isspop" role="dialog" aria-label="All issues" style={{ left: pos.left, top: pos.top, bottom: pos.bottom, width: POP_W }}>
+          <div className="ibp-isspop__hd">
+            <span className="ibp-pill ibp-pill--bad"><i />{plural(issues.length, 'issue')}</span>
+            {row != null && <b>Row {row}</b>}
+          </div>
+          <ul className="ibp-isspop__list">
+            {issues.map((m, i) => <li key={i}>{m}</li>)}
+          </ul>
+          <p className="ibp-isspop__ft">Fix these in the file and upload again — or download the error report.</p>
+        </div>,
+        document.body,
+      )}
     </div>
   );
 }

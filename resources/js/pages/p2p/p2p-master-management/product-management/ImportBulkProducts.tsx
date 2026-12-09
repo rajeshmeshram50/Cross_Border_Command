@@ -5,6 +5,7 @@ import { useToast } from '../../../../contexts/ToastContext';
 import Tooltip from '../../../../components/ui/Tooltip';
 import { COLS, SECTION_NAME, saveBlob, type Col, type ImportCol, type Lists, type Section } from './importTemplate';
 import { ICO, Svg, TemplatePreview } from './importPreview';
+import { ImportIssues } from './ImportBulkPopup';
 import './import-bulk.css';
 
 /* Import Bulk Products (Figma "pbi" popup).
@@ -117,7 +118,6 @@ type CheckResult = {
   preview?: Array<{ row: number; name: string | null }>;
 };
 type ImportFail = { message?: string; errors?: { file?: string[] } | RowError[]; summary?: CheckResult['summary'] };
-const SHOWN_ISSUES = 3;
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 /** File-level problem from a 422 (errors.file) or a readable fallback. */
 const fileProblem = (e: unknown) => {
@@ -367,19 +367,7 @@ export default function ImportBulkProducts({ onClose, onImported }: Props) {
                         {/* 1, 2, 3… on screen; the Excel row (header is row 1) stays in the hint and the error report */}
                         <td className="c"><span className="ibp-sr" title={`Excel row ${r.row}`}>{idx + 1}</span></td>
                         {REVIEW_COLS.map(c => <td key={c.k} className={TEXT_COLS.has(c.k) ? undefined : 'c'}>{reviewCell(c.k, c.k === 'name' ? (r.name || v.name) : v[c.k], v)}</td>)}
-                        <td>
-                          {r.issues.length ? (
-                            <div className="ibp-iss">
-                              <span className="ibp-pill ibp-pill--bad"><i />{plural(r.issues.length, 'issue')}</span>
-                              <ul>
-                                {r.issues.slice(0, SHOWN_ISSUES).map((m, i) => <li key={i}>{m}</li>)}
-                                {r.issues.length > SHOWN_ISSUES && (
-                                  <li className="more" title={r.issues.slice(SHOWN_ISSUES).join(' · ')}>+{r.issues.length - SHOWN_ISSUES} more — see error report</li>
-                                )}
-                              </ul>
-                            </div>
-                          ) : <span className="ibp-pill ibp-pill--ok"><i />Valid</span>}
-                        </td>
+                        <td><ImportIssues issues={r.issues} row={idx + 1} /></td>
                       </tr>
                       );
                     })}
