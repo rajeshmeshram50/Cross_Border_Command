@@ -5,7 +5,7 @@ import WorklistPager from "../../../components/ui/WorklistPager";
 import api from '../../../api';
 import { ShimmerClmMaster } from '../../../components/ui/Shimmer';
 import { useToast } from '../../../contexts/ToastContext';
-import { CLM_CSS, PER_PAGE, clmListLoad, useAutoFitRows } from '../shared/clmShared';
+import { CLM_CSS, PER_PAGE, clmFittedRpp, clmListLoad, useAutoFitRows } from '../shared/clmShared';
 import { ClmPageHeader, ClmBrefBox, ClmSubHead, ICO } from '../shared/ClmPageShell';
 import Tooltip from '../../../components/ui/Tooltip';
 import AuthorityBadges from './AuthorityBadges';
@@ -33,7 +33,7 @@ export default function ClmQcPage() {
   useEffect(() => { if (!loading) setBooted(true); }, [loading]);
   const [search, setSearch]     = useState('');
   const [page, setPage]         = useState(1);
-  const [rpp, setRpp]           = useState(PER_PAGE);
+  const [rpp, setRpp]           = useState(() => clmFittedRpp('/clm/qc-documents'));
   const autoFitRef              = useRef(true);
 
   const [debouncedSearch, setDebouncedSearch] = useState('');
@@ -85,7 +85,7 @@ export default function ClmQcPage() {
   const start = (page - 1) * rpp;
   /* booted, not !loading: during a search reload the last answer stays on screen (dimmed) instead of the table blanking and jumping. */ const isEmpty = booted && !loading && rows.length === 0;
 
-  const fillH = useAutoFitRows(scrollRef, autoFitRef, setRpp, [count]);
+  const fillH = useAutoFitRows(scrollRef, autoFitRef, setRpp, [count], '/clm/qc-documents');
 
   const onSave = async (form: Omit<Qc, 'id'|'code'|'status'>, id?: number) => {
     try {

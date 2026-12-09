@@ -5,7 +5,7 @@ import * as XLSX from 'xlsx';
 import api from '../../../api';
 import { ShimmerClmMaster } from '../../../components/ui/Shimmer';
 import { useToast } from '../../../contexts/ToastContext';
-import { CLM_CSS, PER_PAGE, clmListLoad, useAutoFitRows } from '../shared/clmShared';
+import { CLM_CSS, PER_PAGE, clmFittedRpp, clmListLoad, useAutoFitRows } from '../shared/clmShared';
 import { ClmPageHeader, ClmBrefBox, ClmSubHead, ICO } from '../shared/ClmPageShell';
 import Tooltip from '../../../components/ui/Tooltip';
 import DeleteConfirmModal from '../../../components/ui/DeleteConfirmModal';
@@ -50,7 +50,7 @@ export default function ClmAuthorityPage() {
   // Dynamic pagination: rows-per-page auto-fits the visible table height and
   // the Rows-per-page dropdown lets the user override it (matches the other
   // CLM masters — KYC/DD/QC/Segment/TradeLicense).
-  const [rpp, setRpp]         = useState(PER_PAGE);
+  const [rpp, setRpp]         = useState(() => clmFittedRpp('/clm/authorities'));
   const autoFitRef            = useRef(true);
   const scrollRef             = useRef<HTMLDivElement | null>(null);
   const rootRef               = useRef<HTMLDivElement | null>(null);
@@ -131,7 +131,7 @@ export default function ClmAuthorityPage() {
      uses the room it has, a short one still gets a full standard page.
      It is also debounced against settled resizes, which matters more now that
      a size change is a refetch rather than a re-slice of rows already held. */
-  const fillH = useAutoFitRows(scrollRef, autoFitRef, setRpp, [count]);
+  const fillH = useAutoFitRows(scrollRef, autoFitRef, setRpp, [count], '/clm/authorities');
 
   const onSave = async (form: { name: string; description: string }, id?: number) => {
     try {

@@ -29,6 +29,14 @@ const INVENTORY_MASTER_PAGES: Record<string, string> = {
   'clm.terms_conditions':  '/master/clm/terms-conditions',
   'clm.clause_library':    '/master/clm/clause-library',
 };
+/* CLM compliance lists whose first page a card hover can warm (clmListLoad cache). */
+const CLM_MASTER_LISTS: Record<string, string> = {
+  'clm.authority':      '/clm/authorities',
+  'clm.kyc':            '/clm/kyc-documents',
+  'clm.due_diligence':  '/clm/dd-documents',
+  'clm.trade_licenses': '/clm/trade-licenses',
+  'clm.quality_docs':   '/clm/qc-documents',
+};
 const INVENTORY_MASTER_LISTS: Record<string, string> = {
   'master.warehouse_master': '/inventory/warehouses',
   'master.zone_master':      '/inventory/zones',
@@ -391,6 +399,11 @@ export default function MasterDashboard() {
     return next;
   });
   const warmLeaf = (leaf: MenuChild) => {
+    const clmList = CLM_MASTER_LISTS[leaf.id];
+    if (clmList) {
+      import('./clm/shared/clmShared').then(m => m.prefetchClmList(clmList)).catch(() => {});
+      return;
+    }
     if (INVENTORY_MASTER_PAGES[leaf.id] || !leaf.id.startsWith('master.')) return;
     const slug = leaf.id.replace('master.', '');
     import('./master/MasterPage').then(m => m.prefetchMasterPage(slug)).catch(() => {});

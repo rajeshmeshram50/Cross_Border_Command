@@ -2501,7 +2501,9 @@ api.interceptors.response.use(res => {
 });
 
 const clmListKey = (url: string, params: Record<string, unknown>) => {
-  if (!window.location.pathname.startsWith('/master/')) return '';
+  // '/master' itself too: the Master dashboard warms these lists on card hover.
+  const path = window.location.pathname;
+  if (path !== '/master' && !path.startsWith('/master/')) return '';
   try {
     const uid = JSON.parse(localStorage.getItem('cbc_user') || 'null')?.id ?? '';
     return JSON.stringify([localStorage.getItem('cbc_token') || '', localStorage.getItem(`cbc_selected_branch_id_${uid}`) || '', url, params]);
@@ -2565,6 +2567,17 @@ export function paginate<T>(rows: T[], page: number, perPage: number = PER_PAGE)
  * lasts the session and not a page navigation.
  */
 const fittedPageSize = new Map<string, number>();
+
+/** Rows-per-page a CLM list should start at: the size it last fitted to, so a
+ *  revisit asks for the page it will show instead of 10 and then the fit. */
+export const clmFittedRpp = (endpoint: string): number => fittedPageSize.get(endpoint) ?? PER_PAGE;
+
+/** Warm a CLM compliance list's first page (Master dashboard card hover).
+ *  Same params the page sends on open, so the page finds it in clmListLoad's cache. */
+export function prefetchClmList(endpoint: string): void {
+  if (!localStorage.getItem('cbc_token')) return;
+  clmListLoad(endpoint, { page: 1, per_page: clmFittedRpp(endpoint) }).fresh?.catch(() => {});
+}
 
 export function usePagedList<T, M = Record<string, unknown>>(endpoint: string, reloadKey: number, extraParams: Record<string, string | number> = {}) {
   const toast = useToast();

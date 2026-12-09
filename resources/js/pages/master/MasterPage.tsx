@@ -28,10 +28,10 @@ const MP_STORE_MAX = 40;
 /* Masters loaded whole and searched in the browser: few rows, so one request on
    open and none per keystroke. Geography (countries 249 rows, state_codes 39,
    address_types 3),
-   Shipment & Export (~100 rows each, 2-4 KB gzipped) and organization_types
+   Shipment & Export and conditions (~100 rows each, 2-4 KB gzipped), organization_types
    (38 rows; it has no server search schema, so the server ignored q). States
    (5k+ rows) stays server-paged. */
-const MP_BROWSER_SEARCH = ['countries', 'state_codes', 'port_of_loading', 'port_of_discharge', 'incoterms', 'organization_types', 'address_types'];
+const MP_BROWSER_SEARCH = ['countries', 'state_codes', 'port_of_loading', 'port_of_discharge', 'incoterms', 'organization_types', 'address_types', 'conditions'];
 const MP_CLIENT_MASTERS = ['designations', 'roles', 'kpis', 'departments', ...MP_BROWSER_SEARCH];
 const mpPages = new Map<string, { body: any; ts: number }>();
 const mpInflight = new Map<string, Promise<any>>();

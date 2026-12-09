@@ -7,7 +7,7 @@ import ClmDocImportExport from '../shared/ClmDocImportExport';
 import { ShimmerClmMaster } from '../../../components/ui/Shimmer';
 import AuthorityBadges from './AuthorityBadges';
 import { useToast } from '../../../contexts/ToastContext';
-import { CLM_CSS, PER_PAGE, clmListLoad, useAutoFitRows } from '../shared/clmShared';
+import { CLM_CSS, PER_PAGE, clmFittedRpp, clmListLoad, useAutoFitRows } from '../shared/clmShared';
 import { ClmPageHeader, ClmBrefBox, ClmSubHead, ICO } from '../shared/ClmPageShell';
 import Tooltip from '../../../components/ui/Tooltip';
 import DeleteConfirmModal from '../../../components/ui/DeleteConfirmModal';
@@ -33,7 +33,7 @@ export default function ClmKycPage() {
      button with a guided popup. The CLM menu keeps the three toolbar buttons. */
   const inMasterCenter = useLocation().pathname.startsWith('/master/');
   const [page, setPage]         = useState(1);
-  const [rpp, setRpp]           = useState(PER_PAGE);
+  const [rpp, setRpp]           = useState(() => clmFittedRpp('/clm/kyc-documents'));
   const autoFitRef              = useRef(true);
 
   const [debouncedSearch, setDebouncedSearch] = useState('');
@@ -89,7 +89,7 @@ export default function ClmKycPage() {
   const start = (page - 1) * rpp;
   /* booted, not !loading: during a search reload the last answer stays on screen (dimmed) instead of the table blanking and jumping. */ const isEmpty = booted && !loading && rows.length === 0;
 
-  const fillH = useAutoFitRows(scrollRef, autoFitRef, setRpp, [count]);
+  const fillH = useAutoFitRows(scrollRef, autoFitRef, setRpp, [count], '/clm/kyc-documents');
 
   const onSave = async (form: { name: string; authority: string }, id?: number) => {
     try {
