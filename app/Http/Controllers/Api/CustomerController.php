@@ -576,6 +576,7 @@ class CustomerController extends Controller
             'last_filing_date'         => optional($g->last_filing_date)->toDateString(),
             'prev_non_gst_2a_invoice'  => $g->prev_non_gst_2a_invoice,
             'red_flags'                => $g->red_flags,
+            'created_at'               => optional($g->created_at)->toIso8601String(),
         ];
     }
 
