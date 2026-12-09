@@ -403,7 +403,11 @@ class CandidateController extends Controller
                 ? new \App\Mail\CandidateSelectedMail($candidate, $orgName, $jobTitle, $notes)
                 : new \App\Mail\CandidateRejectedMail($candidate, $orgName, $jobTitle, $reason, $notes);
 
-            \Illuminate\Support\Facades\Mail::to($email)->send($mailable);
+            /* Queued, not sent. Measured on this endpoint: the status change
+               itself is 81ms, and the SMTP round trip took it to 690ms — the
+               decision is recorded either way and the catch below only logs,
+               so nobody was waiting on it for a reason. (#145/#146) */
+            \Illuminate\Support\Facades\Mail::to($email)->queue($mailable);
         } catch (\Throwable $e) {
             \Illuminate\Support\Facades\Log::warning('Candidate decision mail failed', [
                 'candidate_id' => $candidate->id,
@@ -498,6 +502,20 @@ class CandidateController extends Controller
             ->where('recruitment_id', $parent->id)
             ->whereIn('status', ['Selected', 'Offered'])
             ->count();
+
+        /* Resolve every address in the file in one pass per source.
+           Candidate uses EnforcesUniqueEmail, so saving a row asks
+           EmailGuard::conflict() — one query per source, per row. A 152-row
+           file was 456 queries and 49s on the server. The same client_id and
+           branch_id go on each row below, so these are the exact lookups the
+           saving hook is about to make. (#145/#146 import) */
+        \App\Support\EmailGuard::warm(
+            'candidate',
+            array_map(fn ($row) => $this->mapImportRow($row, $colIdx)['email'] ?? null, $dataRows),
+            $parent->client_id,
+            [],
+            $parent->branch_id,
+        );
 
         $existingEmails = Candidate::query()
             ->where('recruitment_id', $parent->id)

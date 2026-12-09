@@ -419,6 +419,13 @@ class RecruitmentController extends Controller
         // Once a request: index() and stats() both call this, so the overview
         // bundle ran the same UPDATE twice on every load and every tab switch.
         RequestMemo::once('rec-expire:' . ($user->id ?? 0) . ':' . ($branchFilter ?? 'all'), function () use ($user, $branchFilter) {
+            /* A deadline passing is a clock event, not a user action, so this
+               runs at most once a minute per tenant instead of writing on
+               every list load, tab switch, page change and keystroke.
+               Cache::add is atomic, so concurrent requests sweep once. */
+            $gate = 'rec-expire-gate:' . ($user->client_id ?? 0) . ':' . ($branchFilter ?? 'all');
+            if (!\Illuminate\Support\Facades\Cache::add($gate, 1, 60)) return 0;
+
             $q = Recruitment::query();
             $this->applyScope($q, $user, $branchFilter);
 

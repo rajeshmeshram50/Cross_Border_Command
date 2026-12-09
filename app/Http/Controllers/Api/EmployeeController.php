@@ -680,10 +680,17 @@ class EmployeeController extends Controller
                 ->show($sub([]), $employeeId));
         }
 
-        $take('masters', fn() => app(\App\Http\Controllers\Api\MasterController::class)->bulk($sub([
-            'keys'   => 'departments,designations,roles,overtime_rates,countries',
-            'fields' => 'id,name,status',
-        ])));
+        /* The same five lists the employee form bundle reads, cached the same
+           way — a master edit bumps the version inside this key. (#106-#132) */
+        $mastersKey = \App\Support\MasterBundleCache::key('hr:onboarding-bootstrap:masters', $request->user()?->id);
+        $take('masters', fn() => \Illuminate\Support\Facades\Cache::remember(
+            $mastersKey,
+            now()->addMinutes(5),
+            fn () => app(\App\Http\Controllers\Api\MasterController::class)->bulk($sub([
+                'keys'   => 'departments,designations,roles,overtime_rates,countries',
+                'fields' => 'id,name,status',
+            ])),
+        ));
 
         return response()->json(['data' => $out, 'skipped' => $skipped]);
     }

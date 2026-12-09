@@ -348,6 +348,19 @@ class MasterController extends Controller
             return response()->json(['status' => false, 'message' => 'Pass ?keys=a,b,c'], 422);
         }
 
+        /* Dropdown data, cached per user and per key/field set. Only 4 queries,
+           but ~500 rows of roles, designations and countries to hydrate and
+           serialise cost 102ms of a 100ms budget. The key carries the version
+           MasterBundleCache::bump() raises on every master write, and the user
+           id, because bulk() omits a master the caller may not view. */
+        $cacheKey = MasterBundleCache::key(
+            'master:bulk:' . md5($keys->implode(',') . '|' . (string) $request->query('fields')),
+            $request->user()?->id,
+        );
+        if ($cached = \Illuminate\Support\Facades\Cache::get($cacheKey)) {
+            return response()->json($cached);
+        }
+
         $out = [];
         $skipped = [];
         foreach ($keys as $slug) {
@@ -389,11 +402,18 @@ class MasterController extends Controller
             }
         }
 
-        return response()->json([
+        $payload = [
             'status'  => true,
             'data'    => $out,
             'skipped' => $skipped,
-        ]);
+        ];
+        // Only a complete answer is cached — a partially skipped one would
+        // pin a permission hiccup in place for five minutes.
+        if (empty($skipped)) {
+            \Illuminate\Support\Facades\Cache::put($cacheKey, $payload, now()->addMinutes(5));
+        }
+
+        return response()->json($payload);
     }
 
     private function searchDateRange(string $term, string $tz): ?array

@@ -41,11 +41,22 @@ class HrEmployeeFormBundleController extends Controller
             }
         };
 
+        /* Five master lists — 464 roles, 249 countries and the rest — were
+           read on every open at 154ms of the bundle's 150-250ms. They change
+           on a master edit, which already bumps the version in this key, so
+           the Branch, Client, Customer, Product, Vendor and Service bundles
+           all cache them the same way. (#56 / local <100ms) */
+        $mastersKey = \App\Support\MasterBundleCache::key('hr:employee-form-bundle:masters', $request->user()?->id);
+
         return response()->json([
-            'masters' => $safe(fn () => $json((new MasterController())->bulk($sub([
-                'keys'   => 'departments,designations,roles,overtime_rates,countries',
-                'fields' => 'id,name,status',
-            ]))), null),
+            'masters' => \Illuminate\Support\Facades\Cache::remember(
+                $mastersKey,
+                now()->addMinutes(5),
+                fn () => $safe(fn () => $json((new MasterController())->bulk($sub([
+                    'keys'   => 'departments,designations,roles,overtime_rates,countries',
+                    'fields' => 'id,name,status',
+                ]))), null),
+            ),
             'legal_entities' => $safe(fn () => $json((new BranchController())->legalEntityOptions($sub([]))), null),
             'holiday_groups' => $safe(fn () => $json((new HolidayGroupController())->index($sub([]))), []),
             'branch_shifts'  => $safe(fn () => $json((new BranchController())->shiftOptions($sub([]))), null),

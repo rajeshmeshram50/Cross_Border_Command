@@ -171,13 +171,113 @@ final class EmailGuard
         /* Same question, same answer, within one request. official_email
            mirrors email on an employee save, so both fields asked this with
            an identical value and each source was queried twice. (#127-#130) */
-        $memoKey = 'emailguard:' . md5(json_encode([
-            $scope, $needle, $mode, $clientId, $branchId, $ignores,
-        ]));
+        return RequestMemo::once(
+            self::memoKey($scope, $needle, $mode, $clientId, $branchId, $ignores),
+            fn () => self::findConflict($cfg, $needle, $mode, $clientId, $branchId, $ignores),
+        );
+    }
 
-        return RequestMemo::once($memoKey, function () use ($cfg, $needle, $mode, $clientId, $branchId, $ignores) {
-            return self::findConflict($cfg, $needle, $mode, $clientId, $branchId, $ignores);
-        });
+    /** The per-request cache key. Shared so warm() and conflict() cannot drift. */
+    private static function memoKey(string $scope, string $needle, string $mode, ?int $clientId, ?int $branchId, array $ignores): string
+    {
+        return 'emailguard:' . md5(json_encode([$scope, $needle, $mode, $clientId, $branchId, $ignores]));
+    }
+
+    /**
+     * Answer conflict() for many addresses in one pass.
+     *
+     * A bulk import saves a row at a time, and the model's saving hook asks
+     * conflict() per row — one query per source, per row. Importing 152
+     * candidates cost 456 queries and 49s on a server where a round trip is
+     * ~107ms. This asks each source once for every address and seeds the same
+     * per-request cache conflict() reads, so the hook finds its answer in
+     * memory and the result is identical either way.
+     *
+     * Seeding a MISS is as important as seeding a hit: without it the absent
+     * keys would fall through and query again, one row at a time.
+     */
+    public static function warm(string $scope, array $emails, ?int $clientId = null, array $ignore = [], ?int $branchId = null): void
+    {
+        $cfg = config("email_uniqueness.scopes.$scope");
+        if (!is_array($cfg) || empty($cfg['sources'])) return;
+
+        $mode     = self::mode($cfg);
+        $clientId = self::clientOfBranch($clientId, $branchId);
+        $ignores  = isset($ignore['table']) ? [$ignore] : $ignore;
+
+        $needles = [];
+        foreach ($emails as $e) {
+            $n = self::normalise($e);
+            if ($n !== '') $needles[$n] = true;
+        }
+        $needles = array_keys($needles);
+        if (!$needles) return;
+
+        /* First source with a hit wins, exactly as findConflict() iterates —
+           so later sources must not overwrite an earlier one's answer. */
+        $found = [];
+        foreach ($cfg['sources'] as $src) {
+            $remaining = array_values(array_diff($needles, array_keys($found)));
+            if (!$remaining) break;
+
+            $q = self::sourceQueryMany($src, $remaining, $mode, $clientId, $branchId, $ignores);
+            if (!$q) continue;
+
+            $table  = $src['table'];
+            $column = $src['column'];
+            foreach ($q->get([DB::raw("lower(trim($table.$column)) as eg_needle"), DB::raw("$table.id as eg_id")]) as $hit) {
+                $k = (string) $hit->eg_needle;
+                if (isset($found[$k])) continue;
+                $found[$k] = [
+                    'label' => $cfg['label'] ?? 'another record',
+                    'table' => $table,
+                    'id'    => $hit->eg_id,
+                    'where' => self::whereText($mode, $clientId, $branchId),
+                ];
+            }
+        }
+
+        foreach ($needles as $n) {
+            $key = self::memoKey($scope, $n, $mode, $clientId, $branchId, $ignores);
+            RequestMemo::once($key, fn () => $found[$n] ?? null);
+        }
+    }
+
+    /** sourceQuery() for a set of addresses rather than one. */
+    private static function sourceQueryMany(array $src, array $needles, string $mode, ?int $clientId, ?int $branchId, array $ignores): ?\Illuminate\Database\Query\Builder
+    {
+        $table  = $src['table'];
+        $column = $src['column'];
+
+        if (!self::hasColumn($table, $column)) return null;
+
+        $q = DB::table($table)->whereIn(DB::raw("lower(trim($table.$column))"), $needles);
+
+        if (!empty($src['soft_deletes']) && self::hasColumn($table, 'deleted_at')) {
+            $q->whereNull("$table.deleted_at");
+        }
+        foreach (($src['where'] ?? []) as $col => $val) {
+            if (self::hasColumn($table, $col)) $q->where("$table.$col", $val);
+        }
+
+        $clientColumn = array_key_exists('tenant_column', $src) ? $src['tenant_column'] : 'client_id';
+        $branchColumn = array_key_exists('branch_column', $src) ? $src['branch_column'] : 'branch_id';
+
+        if ($mode === 'branch') {
+            self::applyBucket($q, $table, $clientId, $branchId, $clientColumn, $branchColumn);
+        } elseif ($mode === 'client' && $clientId !== null && $clientColumn && self::hasColumn($table, $clientColumn)) {
+            $q->where(function ($w) use ($clientId, $table, $clientColumn) {
+                $w->where("$table.$clientColumn", $clientId)->orWhereNull("$table.$clientColumn");
+            });
+        }
+
+        foreach ($ignores as $ig) {
+            if (($ig['table'] ?? null) === $table && !empty($ig['id'])) {
+                $q->where("$table.id", '!=', $ig['id']);
+            }
+        }
+
+        return $q;
     }
 
     /** The uncached body of conflict(). */

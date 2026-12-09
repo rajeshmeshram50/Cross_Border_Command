@@ -317,6 +317,12 @@ class HiringRequestController extends Controller
 
     private function autoRejectOverdue($user, ?int $branchFilter = null): void
     {
+        /* A target date passing is a clock event, so this sweeps at most once
+           a minute per tenant rather than writing on every list read — the
+           recruitment overview calls this on every load and tab switch. */
+        $gate = 'hr-autoreject-gate:' . ($user->client_id ?? 0) . ':' . ($branchFilter ?? 'all');
+        if (!\Illuminate\Support\Facades\Cache::add($gate, 1, 60)) return;
+
         $q = HiringRequest::query();
         $this->applyScope($q, $user, $branchFilter);
         $q->whereNotNull('target_join_date')
