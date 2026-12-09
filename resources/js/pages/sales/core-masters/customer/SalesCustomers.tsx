@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import './SalesCustomers.css';
 import { useToast } from '../../../../contexts/ToastContext';
 import { useAuth } from '../../../../contexts/AuthContext';
@@ -9,17 +9,17 @@ import { ShimmerTable } from '../../../../components/ui/Shimmer';
 import AddCustomerModalShimmer from './AddCustomerModalShimmer';
 import CustomerOriginPicker, { type CustomerOrigin } from './CustomerOriginPicker';
 import api from '../../../../api';
-import { readCustomerMasterBundle, writeCustomerMasterBundle } from './customerBundleCache';
 import { isDomesticParty } from '../partyOrigin';
 import {
-  P, sv, WA_GLYPH, OPT_DOT, FLAG_ICON, flagKind, KEY_ACCOUNTS, compliantOf, riskOf, isHighReg, dmy, dummyCreated, parseDate,
+  P, sv, WA_GLYPH, FLAG_ICON, flagKind, KEY_ACCOUNTS, compliantOf, riskOf, isHighReg, dmy, parseDate,
   sinceBucket, SINCE_OPTS, CATEGORY_OPTS, FLAG_OPTS, passAll, filtCount, PartyInfoPopup, contactsOf, type PartyContact, type Sec, type FlagKind,
+  sinceDates, waParam, plainOpt, withSeed, segOptions, loadPartyBundle, statesOf, type Facet, type SegFacet,
 } from '../PartyListKit';
 import {
   MasterPage, MasterHeader, MasterHeaderButton, MasterToolbar, MasterTabs, MasterFilterButton, MasterSearch,
   MasterPanel, MasterTable, MasterListEmpty, MasterListEmptyAction, MasterPager, MasterFilterDrawer,
   MkSr, MkCode, MkTag, MkStack, MkId, MkPill, MkBadge, MkEntity, MkPlace, MkPerson, MkClip, MkLoc, MkDash, MkLine, MkLineSep, MkCount, MkActions, MkAction,
-  type MasterColumn, type MasterFilterValue, type MkTone,
+  type MasterColumn, type MasterFilterValue, type MasterFilterOption, type MkTone,
 } from '../../../../components/master-kit';
 import { lazyPage } from '../../../../utils/lazyPage';
 
@@ -30,9 +30,10 @@ const ImportBulkCustomers = lazyPage(() => import('./ImportBulkCustomers'));
 
 /* ══ Customer list — port of the Kryptone_V2 prototype (customerListView):
    International / Domestic scope tabs, Filters drawer + search with a match
-   chip, an 11-column stacked-cell table and a 10-a-page pager. Data comes
-   from GET /customers as it is today (no backend changes): fields the API does
-   not return yet (created date, compliant status) use what is available. */
+   chip, an 11-column stacked-cell table and a 10-a-page pager. GET /customers
+   searches, filters and pages on the server (origin = the scope tab, origin_counts
+   = the tab counts); GET /customers/filter-options feeds the drawer. Compliant
+   status has no API field: it is our flag + risk rule (compliantOf). */
 
 type Address = { cp_name?: string | null; cp_contact?: string | null; cp_email?: string | null; cp_designation?: string | null; type?: string | null };
 type Customer = {
@@ -43,7 +44,8 @@ type Customer = {
   country: string | null; country_iso?: string | null; state?: string | null; stateCode?: string | null; pin?: string | null; city?: string | null;
   contact: string | null; cpDesig?: string | null; phone: string | null; email: string | null;
   whatsapp: 'Yes' | 'No' | null; consignees: number;
-  locations?: Address[];
+  locations?: Address[]; contacts?: Address[];
+  origin?: 'domestic' | 'international' | null;
   created_at?: string | null; createdAt?: string | null;
 };
 
@@ -70,12 +72,12 @@ const toRow = (c: Customer): Row => {
   return {
     c,
     code: c.id, name: c.company || '—', category: c.type ?? '', flag, risk,
-    intl: !isDomesticParty(c), state: c.state ?? '', country: c.country ?? '', iso: c.country_iso ?? '',
+    intl: c.origin ? c.origin === 'international' : !isDomesticParty(c), state: c.state ?? '', country: c.country ?? '', iso: c.country_iso ?? '',
     gst: c.stateCode ?? '', zip: c.pin ?? '',
     contact: c.contact ?? '', phone: c.phone ?? '', email: c.email ?? '', wa: c.whatsapp === 'Yes', contacts,
     segs,
     compliant: compliantOf(flag, risk),
-    created: parseDate(c.created_at ?? c.createdAt) ?? dummyCreated(c.id),
+    created: parseDate(c.created_at ?? c.createdAt),
     consignees: Number(c.consignees ?? 0),
   };
 };
@@ -107,6 +109,32 @@ const PRESETS: { key: SecKey; vals: string[]; title: string; sub: string; ico: R
 type Filt = Record<SecKey, string[]>;
 const EMPTY_FILT = (): Filt => ({ category: [], segment: [], flag: [], risk: [], country: [], state: [], compliant: [], wa: [], since: [] });
 
+/* GET /customers/filter-options: each facet's values with a count (segments carry id, code, regulatory). */
+type FilterOptions = Partial<Record<'type' | 'classification' | 'risk_level' | 'country' | 'origin', Facet[]>> & { segment?: SegFacet[] };
+
+/* The API filters on every drawer field except State / Region (no API filter) and Compliant Status
+   (our own flag + risk rule). When one of those, or a split "Customer Since" pick, is set, the list is
+   read unpaged with the server filters and these sections are applied here. */
+const CLIENT_SECS = SECS.filter(s => s.key === 'state' || s.key === 'compliant' || s.key === 'since');
+const needsClient = (f: Filt) => f.state.length > 0 || f.compliant.length > 0 || sinceDates(f.since) === null;
+/** The /customers params for the drawer filters. Risk labels ("High Risk") go out as the stored values. */
+const serverParams = (f: Filt, riskValues: string[]): Record<string, string | string[]> => {
+  const risks = f.risk.flatMap(label => {
+    const hit = riskValues.filter(v => `${riskOf(v)} Risk` === label);
+    return hit.length ? hit : [label.replace(/ Risk$/, '')];
+  });
+  const wa = waParam(f.wa);
+  return {
+    ...(f.category.length ? { type: f.category } : {}),
+    ...(f.segment.length ? { segment_ids: f.segment } : {}),
+    ...(f.flag.length ? { classification: f.flag } : {}),
+    ...(risks.length ? { risk_level: risks } : {}),
+    ...(f.country.length ? { country: f.country } : {}),
+    ...(wa ? { whatsapp: wa } : {}),
+    ...(sinceDates(f.since) ?? {}),
+  };
+};
+
 /* Flag kind -> kit pill tone (Figma sl-flag colours). */
 const FLAG_TONE: Record<FlagKind, MkTone> = { gold: 'gold', star: 'teal', highrisk: 'amber', blacklisted: 'crimson' };
 const RISK_TONE: Record<string, MkTone> = { High: 'red', Medium: 'amber', Low: 'green' };
@@ -122,6 +150,8 @@ export default function SalesCustomers() {
 
   const [scope, setScope] = useState<Scope>('international');
   const [q, setQ] = useState('');
+  /* The search the list uses: typed text after a 300 ms pause (cleared at once), back on page 1. */
+  const [needle, setNeedle] = useState('');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(SIZE);
   const [filt, setFilt] = useState<Filt>(EMPTY_FILT);
@@ -139,26 +169,85 @@ export default function SalesCustomers() {
   const [importOpen, setImportOpen] = useState(false);
   /* The filter drawer and the "+N more" popup lock the page behind them themselves. */
 
-  const [customers, setCustomers] = useState<Customer[]>([]);
+  useEffect(() => {
+    const next = q.trim();
+    if (next === needle) return;
+    const t = window.setTimeout(() => { setNeedle(next); setPage(1); }, next ? 300 : 0);
+    return () => window.clearTimeout(t);
+  }, [q, needle]);
+
+  /* Drawer options (GET /customers/filter-options, read when the drawer opens) and the stored
+     risk-level values the risk labels are sent as. */
+  const [opts, setOpts] = useState<FilterOptions | null>(null);
+  const [stateOpts, setStateOpts] = useState<string[]>([]);
+  const riskValuesRef = useRef<string[]>([]);
+
+  const [rows, setRows] = useState<Row[]>([]);
+  const [total, setTotal] = useState(0);
+  const [originCounts, setOriginCounts] = useState<Partial<Record<Scope, number>>>({});
   const [loading, setLoading] = useState(true);
   const reqIdRef = useRef(0);
-  const fetchCustomers = () => {
+
+  /* One page of the list for the filters f (a count only with size 1). */
+  const query = useCallback(async (f: Filt, pg: number, size: number) => {
+    const params = { tab: 'all', origin: scope, ...(needle ? { q: needle } : {}), ...serverParams(f, riskValuesRef.current) };
+    if (!needsClient(f)) {
+      const b = (await api.get('/customers', { params: { ...params, page: pg, per_page: size } })).data ?? {};
+      return { rows: (Array.isArray(b.data) ? b.data : []).map(toRow), total: Number(b.count ?? 0), counts: b.origin_counts };
+    }
+    const b = (await api.get('/customers', { params })).data ?? {};
+    const all = (Array.isArray(b.data) ? b.data as Customer[] : []).map(toRow).filter(r => passAll(CLIENT_SECS, r, f));
+    return { rows: all.slice((pg - 1) * size, pg * size), total: all.length, counts: b.origin_counts };
+  }, [scope, needle]);
+
+  const fetchCustomers = useCallback(() => {
     const reqId = ++reqIdRef.current;
     setLoading(true);
-    api.get('/customers', { params: { tab: 'all' } })
-      .then(r => { if (reqId === reqIdRef.current) setCustomers(Array.isArray(r.data?.data) ? r.data.data : []); })
-      .catch(() => { if (reqId === reqIdRef.current) setCustomers([]); })
+    query(filt, page, pageSize)
+      .then(r => {
+        if (reqId !== reqIdRef.current) return;
+        setRows(r.rows); setTotal(r.total);
+        if (r.counts) setOriginCounts(r.counts);
+      })
+      .catch((e: { response?: { data?: { message?: string } } }) => {
+        if (reqId !== reqIdRef.current) return;
+        toast.error('Failed to load customers', e?.response?.data?.message ?? 'Please try again.');
+        setRows([]); setTotal(0);
+      })
       .finally(() => { if (reqId === reqIdRef.current) setLoading(false); });
-  };
-  useEffect(() => { fetchCustomers(); }, []);
+    // toast is left out on purpose, as in the Consignee list: a new toast object must not refetch the list.
+  }, [query, filt, page, pageSize]);
+  useEffect(() => { fetchCustomers(); }, [fetchCustomers]);
+
+  /* A delete or a narrower filter can leave the page past the end: go to the last page. */
+  useEffect(() => {
+    const last = Math.max(1, Math.ceil(total / pageSize));
+    if (!loading && page > last) setPage(last);
+  }, [loading, total, page, pageSize]);
+
+  useEffect(() => {
+    if (!drawerOpen) return;
+    let live = true;
+    setOpts(null);
+    (async () => {
+      const [o, bundle] = await Promise.all([
+        api.get('/customers/filter-options', { params: { origin: scope } }).then(r => (r.data?.data ?? {}) as FilterOptions).catch(() => ({} as FilterOptions)),
+        loadPartyBundle(),
+      ]);
+      if (!live) return;
+      riskValuesRef.current = (o.risk_level ?? []).map(x => String(x.value));
+      setStateOpts(statesOf(bundle, o.country));
+      setOpts(o);
+    })();
+    return () => { live = false; };
+  }, [drawerOpen, scope]);
 
   useEffect(() => {
     const warm = () => {
       // Fetch the form's code ahead of the first click so Add Customer opens
       // straight into the form, not the loading shell (same module as the lazy import).
       import('./AddCustomerModal').catch(() => { });
-      if (readCustomerMasterBundle()) return;
-      api.get('/customers/master-bundle').then(res => writeCustomerMasterBundle(res.data)).catch(() => { });
+      void loadPartyBundle();
     };
     if ('requestIdleCallback' in window) {
       const h = window.requestIdleCallback(warm);
@@ -168,51 +257,23 @@ export default function SalesCustomers() {
     return () => clearTimeout(t);
   }, []);
 
-  const rows = useMemo(() => customers.map(toRow), [customers]);
-  /* Segment names for the bulk-import template / checks, from the loaded customers. */
-  const importSegments = useMemo(() => Array.from(new Set(customers.flatMap(c => (c.segments?.length
-    ? c.segments.map(s => s.name)
-    : String(c.segment ?? '').split(',')).map(s => s.trim()).filter(Boolean)))), [customers]);
-  const inScope = useMemo(() => ({
-    international: rows.filter(r => r.intl),
-    domestic: rows.filter(r => !r.intl),
-  }), [rows]);
-  const base = inScope[scope];
   const nFilt = filtCount(SECS, filt);
-  const needle = q.trim().toLowerCase();
-  const list = useMemo(() => {
-    const src = base.filter(r => passAll(SECS, r, filt));
-    if (!needle) return src;
-    /* Every word must match somewhere in the row, in any order — "pune agro" finds Agro Foods in Pune. */
-    const words = needle.split(/\s+/).filter(Boolean);
-    return src.filter(r => {
-      const hay = [r.code, r.name, r.category, r.flag, r.risk, r.compliant, r.state, r.country, r.iso, r.gst, r.zip,
-        r.contact, r.phone, r.email, ...r.segs.flatMap(sg => [sg.name, sg.code])].join(' ').toLowerCase();
-      return words.every(w => hay.includes(w));
-    });
-  }, [base, filt, needle]);
-  const pages = Math.max(1, Math.ceil(list.length / pageSize));
-  const cur = Math.min(page, pages);
-  const st = (cur - 1) * pageSize;
-  const pageRows = list.slice(st, st + pageSize);
-  useEffect(() => { setPage(1); }, [scope, needle, filt]);
+  const st = (page - 1) * pageSize;
 
-  /* Filter drawer: options and counts per section (same rule as before: counts follow the other
-     sections' applied filters); Show Results applies the draft. */
-  const optsOf = (sec: Sec<SecKey, Row>): string[] => {
-    if (sec.opts) return sec.opts;
-    const set = new Set<string>(sec.seed ?? []);
-    (sec.multi ? rows : base).forEach(r => { const v = sec.val(r); (Array.isArray(v) ? v : [v]).forEach(x => { if (x) set.add(x); }); });
-    const seed = sec.seed ?? [];
-    return [...seed, ...Array.from(set).filter(x => !seed.includes(x)).sort((a, b) => a.localeCompare(b))];
+  /* Filter drawer: options from filter-options (no counts in the dropdowns, on request); the match
+     count of a draft is one count-only request; Show Results applies the draft on page 1. */
+  const optionsFor = (k: SecKey): MasterFilterOption[] => {
+    const o = opts ?? {};
+    switch (k) {
+      case 'category': return withSeed(CATEGORY_OPTS, o.type).map(plainOpt);
+      case 'flag':     return withSeed(FLAG_OPTS, o.classification).map(plainOpt);
+      case 'country':  return withSeed([], o.country).map(plainOpt);
+      case 'state':    return stateOpts.map(plainOpt);
+      case 'segment':  return segOptions(o.segment);
+      default:         return (SECS.find(s => s.key === k)?.opts ?? []).map(plainOpt);
+    }
   };
-  /* Segment rows show the SEG code and the regulatory badge, as in the Figma. */
-  const segInfo = useMemo(() => {
-    const m = new Map<string, { code?: string; reg?: 'hi' | 'lo' }>();
-    rows.forEach(r => r.segs.forEach(sg => { if (!m.has(sg.name)) m.set(sg.name, { code: sg.code || undefined, reg: sg.reg ?? undefined }); }));
-    return m;
-  }, [rows]);
-  /* No option counts in the dropdowns (on request). */
+  const optsLoading = drawerOpen && !opts;
   const filterGroups = GRPS.map(g => ({
     key: g.title, title: g.title, sub: g.sub, icon: g.ico,
     fields: g.keys.map((k, i) => {
@@ -220,24 +281,19 @@ export default function SalesCustomers() {
       return {
         key: k, label: sec.title, icon: sec.ico, wide: g.keys.length % 2 === 1 && i === g.keys.length - 1,
         menuMinWidth: k === 'segment' ? 380 : undefined,
-        options: optsOf(sec).map(o => ({ value: o, label: o, dot: OPT_DOT[o], seg: k === 'segment' ? segInfo.get(o) : undefined })),
+        loading: optsLoading && !sec.opts,
+        options: optionsFor(k),
       };
     }),
   }));
   const quickFilters = PRESETS.map(p => ({ key: p.title, title: p.title, sub: p.sub, icon: p.ico, field: p.key, values: p.vals }));
-  const countFor = (draft: MasterFilterValue) => base.filter(r => passAll(SECS, r, { ...EMPTY_FILT(), ...draft } as Filt)).length;
+  const countFor = (draft: MasterFilterValue) => query({ ...EMPTY_FILT(), ...draft } as Filt, 1, 1).then(r => r.total);
+  /* The drawer's "of M": every customer in this tab (filter-options counts the tab). */
+  const scopeTotal = (opts?.origin ?? []).reduce((n, o) => n + Number(o.count || 0), 0) || (originCounts[scope] ?? total);
 
-  /* Tab switch: the rows are already loaded, so the new list could show at once; a short shimmer
-     (like the Supplier list's swap shimmer) makes the change readable instead of a sudden jump. */
-  const [swapping, setSwapping] = useState(false);
-  const swapTimer = useRef<number | undefined>(undefined);
-  useEffect(() => () => window.clearTimeout(swapTimer.current), []);
   const switchScope = (s: Scope) => {
     if (s === scope) return;
-    setScope(s); setQ('');
-    setSwapping(true);
-    window.clearTimeout(swapTimer.current);
-    swapTimer.current = window.setTimeout(() => setSwapping(false), 250);
+    setScope(s); setQ(''); setNeedle(''); setPage(1);
   };
 
   /* Edit opens the form straight away — the "Linked Consignee Alert" confirm was removed on request. */
@@ -268,7 +324,7 @@ export default function SalesCustomers() {
 
   const columns: MasterColumn<Row>[] = [
     { key: 'sr', label: 'Sr. No', width: 46, render: (_, i) => <MkSr n={st + i + 1} /> },
-    { key: 'code', label: 'Customer Code', width: 88, render: r => <MkCode code={r.code} date={dmy(r.created ?? dummyCreated(r.code))} dateTitle="Customer created on" /> },
+    { key: 'code', label: 'Customer Code', width: 88, render: r => <MkCode code={r.code} date={dmy(r.created)} dateTitle="Customer created on" /> },
     {
       key: 'name', label: 'Customer', width: 205, align: 'left', indent: true,
       render: r => (
@@ -374,8 +430,8 @@ export default function SalesCustomers() {
               value={scope}
               onChange={switchScope}
               tabs={[
-                { key: 'international', label: 'International Customer', icon: sv(P.globe, 15), count: inScope.international.length },
-                { key: 'domestic', label: 'Domestic Customer', icon: sv(P.home, 15), count: inScope.domestic.length },
+                { key: 'international', label: 'International Customer', icon: sv(P.globe, 15), count: originCounts.international },
+                { key: 'domestic', label: 'Domestic Customer', icon: sv(P.home, 15), count: originCounts.domestic },
               ]}
             />
           )}
@@ -386,16 +442,14 @@ export default function SalesCustomers() {
             value={q}
             onChange={setQ}
             placeholder="Search by customer code, name, category, segment, state, country, contact, phone or email..."
-            result={`${list.length} result${list.length === 1 ? '' : 's'}`}
+            result={`${total} result${total === 1 ? '' : 's'}`}
           />
         </MasterToolbar>
 
-        {loading && customers.length === 0 ? (
-          <ShimmerTable rows={pageSize} cols={11} />
-        ) : swapping ? (
-          /* As many shimmer rows as the new tab will show, so the page height does not jump. */
-          <ShimmerTable rows={Math.max(1, Math.min(pageSize, list.length))} cols={11} />
-        ) : pageRows.length === 0 ? (
+        {loading ? (
+          /* As many shimmer rows as the list shows now (a full page at first), so the page height does not jump. */
+          <ShimmerTable rows={rows.length ? Math.min(pageSize, rows.length) : pageSize} cols={11} />
+        ) : rows.length === 0 ? (
           /* Nothing to list: the Supplier list's empty card (search / filters, or no customers yet). */
           <MasterListEmpty icon={sv(scope === 'international' ? P.globe : P.home, 30)}
             title={needle || nFilt ? 'No customers match' : `No ${scope} customers set up yet`}>
@@ -406,13 +460,13 @@ export default function SalesCustomers() {
         ) : (
           <MasterTable
             columns={columns}
-            rows={pageRows}
+            rows={rows}
             rowKey={(r, i) => r.code + i}
             empty={nFilt ? 'No customers match the selected filters.' : 'No customers match your search.'}
           />
         )}
 
-        <MasterPager total={list.length} page={cur} pageSize={pageSize} onPage={setPage} onPageSize={n => { setPageSize(n); setPage(1); }} loading={loading && customers.length === 0} />
+        <MasterPager total={total} page={page} pageSize={pageSize} onPage={setPage} onPageSize={n => { setPageSize(n); setPage(1); }} loading={loading && rows.length === 0} />
       </MasterPanel>
 
       <MasterFilterDrawer
@@ -420,10 +474,10 @@ export default function SalesCustomers() {
         onClose={() => setDrawerOpen(false)}
         title="Filter Customers"
         scopeLabel={scope === 'international' ? 'International Customers' : 'Domestic Customers'}
-        total={base.length}
+        total={scopeTotal}
         applied={filt}
-        resultCount={list.length}
-        onApply={draft => setFilt({ ...EMPTY_FILT(), ...draft } as Filt)}
+        resultCount={total}
+        onApply={draft => { setFilt({ ...EMPTY_FILT(), ...draft } as Filt); setPage(1); }}
         countFor={countFor}
         quick={quickFilters}
         groups={filterGroups}
@@ -474,8 +528,6 @@ export default function SalesCustomers() {
             open={importOpen}
             onClose={() => setImportOpen(false)}
             initialScope={scope}
-            existingNames={customers.map(c => c.company)}
-            segments={importSegments}
             onImported={fetchCustomers}
           />
         </Suspense>

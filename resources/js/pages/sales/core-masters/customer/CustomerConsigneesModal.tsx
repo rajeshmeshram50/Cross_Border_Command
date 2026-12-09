@@ -2,8 +2,9 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useToast } from '../../../../contexts/ToastContext';
 import api from '../../../../api';
 import AddConsigneeModal, { type ConsigneeRow } from '../consignee/AddConsigneeModal';
-import { FLAG_ICON, flagKind, compliantOf, riskOf, isHighReg, PartyInfoPopup, dmy, parseDate, dummyCreated, type FlagKind, WA_GLYPH } from '../PartyListKit';
+import { FLAG_ICON, flagKind, compliantOf, riskOf, isHighReg, PartyInfoPopup, dmy, parseDate, type FlagKind, WA_GLYPH } from '../PartyListKit';
 import { ShimmerTable } from '../../../../components/ui/Shimmer';
+import DeleteConfirmModal from '../../../../components/ui/DeleteConfirmModal';
 import {
   MasterPopup, MasterPopupButton, MasterPopupNote, MasterPopupCard, MasterPopupSearch, MasterPopupAction, MasterPopupTableBox, MasterChoices, MasterChoice, MasterPopupEmpty,
   MasterTable, MasterPager, MkSr, MkCode, MkTag, MkStack, MkId, MkRow, MkPill, MkBadge, MkEntity, MkPerson, MkLine, MkLineSep,
@@ -64,6 +65,14 @@ const segsOf = (r: CRow): SegRow[] => r.segments.length
 const initials = (n: string) => String(n || '?').split(/\s+/).filter(w => /\w/.test(w)).map(w => w[0]).join('').slice(0, 2).toUpperCase() || '?';
 const statusOf = (r: CRow) => compliantOf(r.classification || '', riskOf(r.risk));
 
+/* Map / unmap 422s carry the reason in errors.customer_id (last customer, Same-as source, used on a
+   Lead / Quotation / PI); anything else falls back to the message. Shared with ConsigneeCustomersModal. */
+export const mapErrorOf = (e: unknown): string => {
+  const d = (e as { response?: { data?: { message?: string; errors?: Record<string, string[] | string> } } })?.response?.data;
+  const errs = d?.errors ? Object.values(d.errors).flat().filter(Boolean) : [];
+  return errs.length ? errs.join(' ') : d?.message ?? 'Please try again.';
+};
+
 /* ── icons ── */
 export const ic = (d: React.ReactNode, w = 14, sw = 2.2) => (
   <svg width={w} height={w} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round">{d}</svg>
@@ -105,6 +114,8 @@ export default function CustomerConsigneesModal({ open, customer, onClose, title
   const [allLoading, setAllLoading] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const [editing, setEditing] = useState<ConsigneeRow | null>(null);
+  const [unmap, setUnmap] = useState<CRow | null>(null);
+  const [unmapBusy, setUnmapBusy] = useState(false);
 
   const intl = !isIndia(customer?.country);
   const origin = intl ? 'international' : 'domestic';
@@ -127,8 +138,13 @@ export default function CustomerConsigneesModal({ open, customer, onClose, title
     try {
       const r = await api.get('/consignees');
       setAll((Array.isArray(r.data?.data) ? r.data.data : []).map(toRow));
-    } catch { setAll([]); }
+    } catch (e) {
+      const msg = (e as { response?: { data?: { message?: string } } })?.response?.data?.message;
+      toast.error('Could not load consignees to link', msg ?? 'Please close and reopen this popup.');
+      setAll([]);
+    }
     finally { setAllLoading(false); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -165,7 +181,7 @@ export default function CustomerConsigneesModal({ open, customer, onClose, title
 
   const mapCols: MasterColumn<CRow>[] = [
     { key: 'sr', label: 'Sr. No', width: 42, render: (_, i) => <MkSr n={(pg - 1) * PAGE + i + 1} /> },
-    { key: 'code', label: 'Consignee Code', width: 86, render: r => <MkCode code={r.id} date={dmy(parseDate(r.raw?.created_at ?? r.raw?.createdAt) ?? dummyCreated(r.id))} dateTitle="Consignee created on" /> },
+    { key: 'code', label: 'Consignee Code', width: 86, render: r => <MkCode code={r.id} date={dmy(parseDate(r.raw?.created_at ?? r.raw?.createdAt))} dateTitle="Consignee created on" /> },
     {
       key: 'name', label: 'Consignee', width: 175, align: 'left', indent: true,
       render: r => (
@@ -235,7 +251,7 @@ export default function CustomerConsigneesModal({ open, customer, onClose, title
             extra={r.iso ? <MkBadge title="Country code">{r.iso}</MkBadge> : undefined}>
             <MkLine icon={ic(I.pin, 11)}>
               <MkClip text={r.state || r.city || '—'} max={10} />
-              {r.pin && <><MkLineSep /><em>ZIP</em>{r.pin}</>}
+              {r.pin && <><MkLineSep /><em>ZIP</em><MkClip text={r.pin} max={10} /></>}
             </MkLine>
           </MkPerson>
         )),
@@ -257,11 +273,18 @@ export default function CustomerConsigneesModal({ open, customer, onClose, title
     { key: 'comp', label: 'Compliant Status', width: 120, render: r => (statusOf(r) === 'Compliant' ? <MkPill tone="green" dot>Compliant</MkPill> : <MkPill tone="red" dot>Non Compliant</MkPill>) },
     {
       key: 'act', label: 'Action', width: 60,
-      render: () => (
-        <MkActions>
-          <MkAction soft icon={ic(I.unlink, 15)} label="Unmap Consignee" onClick={() => toast.info('Unmap Consignee', 'Coming soon.')} />
-        </MkActions>
-      ),
+      render: r => {
+        /* The Same-as copy of this customer can't leave it (the API answers 422) — locked, says why. */
+        const source = r.sameAs && r.primaryCustomerId === customer.db_id;
+        return (
+          <MkActions>
+            <MkAction soft locked={source} icon={ic(I.unlink, 15)} label="Unmap Consignee"
+              onClick={() => source
+                ? toast.info('Cannot unmap', `${r.company} copies its profile from ${customer.company} (Same as Customer).`)
+                : setUnmap(r)} />
+          </MkActions>
+        );
+      },
     },
   ];
 
@@ -366,6 +389,30 @@ export default function CustomerConsigneesModal({ open, customer, onClose, title
         onClose={() => { setAddOpen(false); setEditing(null); }}
         onSaved={() => { fetchRows(); fetchAll(); }}
       />
+      <DeleteConfirmModal
+        open={!!unmap}
+        title="Unmap Consignee"
+        actionVerb="Unmap"
+        itemName={unmap?.company}
+        subMessage={`${unmap?.company ?? 'This consignee'} will no longer receive goods for ${customer.company}. The consignee itself is not deleted.`}
+        confirmLabel="Unmap"
+        confirmingLabel="Unmapping..."
+        confirmIcon="ri-link-unlink"
+        loading={unmapBusy}
+        onClose={() => { if (!unmapBusy) setUnmap(null); }}
+        onConfirm={async () => {
+          if (!unmap || unmapBusy) return;
+          setUnmapBusy(true);
+          try {
+            await api.delete(`/customers/${customer.db_id}/consignees/${unmap.db_id}`);
+            toast.success(`${unmap.company} unmapped from ${customer.company}`);
+            setUnmap(null);
+            fetchRows(); fetchAll();
+          } catch (e) {
+            toast.error(`Could not unmap ${unmap.company}`, mapErrorOf(e));
+          } finally { setUnmapBusy(false); }
+        }}
+      />
       {segPop && <PartyInfoPopup kind="seg" who="Consignee" code={segPop.code} name={segPop.name} domestic={!intl} segs={segPop.segs} contacts={[]} onClose={() => setSegPop(null)} />}
     </>
   );
@@ -402,15 +449,14 @@ function LinkExisting({ customer, origin, available, loading, onBack, onMapped }
   const doMap = async () => {
     if (!sel.length) { setErr(true); return; }
     setBusy(true);
-    const ok: CRow[] = []; const failed: string[] = [];
-    for (const c of picked) {
-      try { await api.post(`/consignees/${c.db_id}/map-customer`, { customer_id: customer.db_id }); ok.push(c); }
-      catch (e: any) { failed.push(`${c.company}: ${e?.response?.data?.message ?? 'failed'}`); }
-    }
-    setBusy(false);
-    if (ok.length) toast.success(ok.length > 1 ? `${ok.length} consignees mapped to ${customer.company}` : `${ok[0].company} mapped to ${customer.company}`);
-    if (failed.length) toast.error(`Could not map ${failed.length} consignee${failed.length === 1 ? '' : 's'}`, failed.join(' · '));
-    if (ok.length) onMapped();
+    try {
+      /* One call for the whole pick — the API maps all or none (same client / branch / origin). */
+      await api.post(`/customers/${customer.db_id}/map-consignees`, { consignee_ids: picked.map(c => c.db_id) });
+      toast.success(picked.length > 1 ? `${picked.length} consignees mapped to ${customer.company}` : `${picked[0].company} mapped to ${customer.company}`);
+      onMapped();
+    } catch (e) {
+      toast.error(`Could not map ${picked.length > 1 ? 'the consignees' : picked[0]?.company ?? 'the consignee'}`, mapErrorOf(e));
+    } finally { setBusy(false); }
   };
 
   return (

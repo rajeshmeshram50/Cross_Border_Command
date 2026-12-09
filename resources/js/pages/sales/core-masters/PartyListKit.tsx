@@ -1,8 +1,10 @@
 import type { ReactNode } from 'react';
 import './partyList.css';
+import api from '../../../api';
+import { readCustomerMasterBundle, writeCustomerMasterBundle } from './customer/customerBundleCache';
 import {
   MasterPopup, MasterPopupButton, MasterPopupNote, MasterPopupCard, MasterPopupTable,
-  MkSr, MkCodeChip, MkTwoLine, MkTag, MkPill, MkBadge, MkDash, MkClip,
+  MkSr, MkCodeChip, MkTwoLine, MkTag, MkPill, MkBadge, MkDash, MkClip, type MasterFilterOption,
 } from '../../../components/master-kit';
 
 /* Shared pieces of the Customer and Consignee lists (Kryptone_V2 prototype port): icons,
@@ -89,14 +91,6 @@ export const riskOf = (r?: string | null) => {
 };
 export const isHighReg = (s?: string | null) => String(s ?? '').toLowerCase().startsWith('high');
 export const dmy = (d: Date | null) => d ? `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}` : '';
-/* TEMPORARY placeholder for the "created on" date under the code: the list APIs do not send
-   created_at yet. Stable per record (derived from the code), so a row keeps the same date across
-   reloads. Remove once the API returns the real date (rows then use it automatically). */
-export const dummyCreated = (code: string): Date => {
-  let h = 0;
-  for (let i = 0; i < code.length; i++) h = (h * 31 + code.charCodeAt(i)) >>> 0;
-  return new Date(2025, h % 12, 1 + (h % 28));
-};
 export const parseDate = (s?: string | null): Date | null => {
   if (!s) return null;
   const d = new Date(s);
@@ -127,9 +121,66 @@ export const passAll = <K extends string, R>(secs: Sec<K, R>[], r: R, f: Record<
 export const filtCount = <K extends string, R>(secs: Sec<K, R>[], f: Record<K, string[]>) =>
   secs.reduce((n, s) => n + f[s.key].length, 0);
 
+/* ── Server-side list filters (GET /customers and GET /consignees share them) ── */
+/** One value of a {customers|consignees}/filter-options facet. */
+export type Facet = { value: string | number; label: string; count: number; code?: string | null; iso?: string | null };
+export type SegFacet = Facet & { id?: number; name?: string; regulatory_status?: string | null };
+
+/* "… Since" buckets (sinceBucket) as months ago in (lo, hi]. */
+const SINCE_RANGE: [number | null, number | null][] = [[null, 3], [3, 6], [6, 12], [12, null]];
+const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+/** created_from / created_to for the picked buckets; null when they are not one unbroken range. */
+export const sinceDates = (picked: string[]): Record<string, string> | null => {
+  const idx = picked.map(p => SINCE_OPTS.indexOf(p)).filter(i => i >= 0).sort((a, b) => a - b);
+  if (!idx.length) return {};
+  if (idx.some((v, i) => i > 0 && v !== idx[i - 1] + 1)) return null;
+  const lo = SINCE_RANGE[idx[0]][0];
+  const hi = SINCE_RANGE[idx[idx.length - 1]][1];
+  const now = new Date();
+  return {
+    ...(hi !== null ? { created_from: ymd(new Date(now.getFullYear(), now.getMonth() - hi, 1)) } : {}),
+    ...(lo !== null ? { created_to: ymd(new Date(now.getFullYear(), now.getMonth() - lo, 0)) } : {}),
+  };
+};
+export const waParam = (picked: string[]) => picked.length === 1 ? (picked[0] === 'WhatsApp Enabled' ? 'yes' : 'no') : '';
+
+/* Drawer options. */
+export const plainOpt = (v: string): MasterFilterOption => ({ value: v, label: v, dot: OPT_DOT[v] });
+/** The seed values first (in their order), then the facet's other values A–Z. */
+export const withSeed = (seed: string[], list?: Facet[]) => {
+  const vals = (list ?? []).map(x => String(x.value)).filter(v => !seed.includes(v)).sort((a, b) => a.localeCompare(b));
+  return [...seed, ...vals];
+};
+/** Segment rows carry the SEG code and the regulatory badge (Figma); the value is the segment id. */
+export const segOptions = (list?: SegFacet[]): MasterFilterOption[] => (list ?? []).map(g => ({
+  value: String(g.id ?? g.value), label: g.name ?? g.label,
+  seg: { code: g.code ?? undefined, reg: g.regulatory_status ? (isHighReg(g.regulatory_status) ? 'hi' as const : 'lo' as const) : undefined },
+}));
+
+/** The customer master bundle (countries, states, segments …), from the session cache or the API. */
+type Named = { id?: number; name: string };
+export type PartyBundle = {
+  countries?: { id: number; name: string }[]; states?: { id: number; name: string; country_id: number | string }[]; segments?: { name: string }[];
+  customer_types?: Named[]; customer_classifications?: Named[]; risk_levels?: Named[]; address_types?: Named[];
+};
+export const loadPartyBundle = (): Promise<PartyBundle> => {
+  const cached = readCustomerMasterBundle<PartyBundle>();
+  if (cached) return Promise.resolve(cached);
+  return api.get('/customers/master-bundle')
+    .then(r => { writeCustomerMasterBundle(r.data); return r.data as PartyBundle; })
+    .catch(() => ({}));
+};
+/** State / Region options: the master's states of the countries in a country facet. The API has no state filter. */
+export const statesOf = (bundle: PartyBundle, countries?: Facet[]) => {
+  // The API sends states' country_id as a string and countries' id as a number: compare as strings.
+  const ids = new Set((bundle.countries ?? []).filter(c => (countries ?? []).some(x => String(x.value) === c.name)).map(c => String(c.id)));
+  return Array.from(new Set((bundle.states ?? []).filter(s => ids.has(String(s.country_id))).map(s => s.name))).sort((a, b) => a.localeCompare(b));
+};
 
 
-/* ── Contact persons of a customer / consignee: the primary address's contact, then every other
+
+/* ── Contact persons of a customer / consignee: the row's flat contacts[] list (oldest first, as the
+   API sends it); older rows without it fall back to the primary address's contact plus every other
    address that has a contact person (GET /customers and /consignees rows). ── */
 export type PartyContact = {
   name: string; desig: string; atype: string;
@@ -139,18 +190,19 @@ export type PartyContact = {
 /* eslint-disable-next-line @typescript-eslint/no-explicit-any */
 export const contactsOf = (d: any): PartyContact[] => {
   const s = (v: unknown) => String(v ?? '').trim();
+  /* eslint-disable-next-line @typescript-eslint/no-explicit-any */
+  const fromAddress = (a: any): PartyContact => ({
+    name: s(a.cp_name), desig: s(a.cp_designation), atype: s(a.type),
+    city: s(a.city), state: s(a.state), country: s(a.country), zip: s(a.pin),
+    phone: s(a.cp_contact), email: s(a.cp_email), wa: s(a.cp_whatsapp).toLowerCase() === 'yes',
+  });
+  if (Array.isArray(d.contacts) && d.contacts.length) return d.contacts.map(fromAddress).filter((c: PartyContact) => c.name);
   const primary: PartyContact = {
     name: s(d.contact), desig: s(d.cpDesig), atype: s(d.addrType),
     city: s(d.city), state: s(d.state), country: s(d.country), zip: s(d.pin),
     phone: s(d.phone), email: s(d.email), wa: d.whatsapp === 'Yes',
   };
-  /* eslint-disable-next-line @typescript-eslint/no-explicit-any */
-  const others: PartyContact[] = (Array.isArray(d.locations) ? d.locations : []).map((a: any) => ({
-    name: s(a.cp_name), desig: s(a.cp_designation), atype: s(a.type),
-    city: s(a.city), state: s(a.state), country: s(a.country), zip: s(a.pin),
-    phone: s(a.cp_contact), email: s(a.cp_email), wa: s(a.cp_whatsapp).toLowerCase() === 'yes',
-  }));
-  return [primary, ...others].filter(c => c.name);
+  return [primary, ...(Array.isArray(d.locations) ? d.locations : []).map(fromAddress)].filter(c => c.name);
 };
 
 

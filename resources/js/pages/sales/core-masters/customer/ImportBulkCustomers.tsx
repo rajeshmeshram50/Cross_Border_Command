@@ -1,19 +1,23 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import api from '../../../../api';
 import { useToast } from '../../../../contexts/ToastContext';
 import Tooltip from '../../../../components/ui/Tooltip';
 import { colL, saveBlob } from '../../../p2p/p2p-master-management/product-management/importTemplate';
 import {
-  SAMPLE, SECN, buildCols, buildLists, buildTemplate, readCustomerSheet, scopeName, templateFileName, validateRows,
-  type CCol, type CSection, type CheckedRow, type CustomerScope,
+  COLS, SAMPLE, SECN, TEMPLATE_FILE, buildLists, readCustomerSheet, withServerErrors,
+  type CCol, type CLists, type CSection, type CheckedRow, type CustomerScope,
 } from './customerImportTemplate';
+import { loadPartyBundle } from '../PartyListKit';
 import ImportBulkPopup, { ImportIssues, importFileProblem, plural } from '../../../p2p/p2p-master-management/product-management/ImportBulkPopup';
 import './ImportBulkCustomers.css';
 
-/* Import Bulk Customers (prototype "cbi") — the shared Import Bulk popup (ImportBulkPopup, the same as
+/* Import Bulk Customers (prototype "cbi"): the shared Import Bulk popup (ImportBulkPopup, the same as
    Products and Suppliers); only the scope choice, the template preview and the review cells are its own.
-   Domestic / International switch → Step 1: template preview (Customers / Instructions) + Download
-   Template (built in the browser) → Step 2: upload, every row checked in the browser with the Add
-   Customer rules, review table + error report → Import. There is no import API yet: see saveImport(). */
+   Step 1: preview of the server's template + Download (GET /customers/import/template). One sheet holds
+   every customer: Country decides Domestic / International, so the scope cards only pick the example.
+   Step 2: upload -> the rows are read here for the review table and checked by the server
+   (POST /customers/import, dry_run) -> review table + error report.
+   Import: POST /customers/import - the valid customers only when some rows have errors (skip_invalid). */
 
 const Svg = ({ d, size = 14, w = 2.2 }: { d: string; size?: number; w?: number }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={w}
@@ -30,15 +34,29 @@ const SEC_ICO: Record<CSection, string> = {
   Core: '<path d="M3 21h18"/><path d="M5 21V7l8-4v18"/><path d="M19 21V11l-6-4"/>',
   Address: '<path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/>',
   Contact: '<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
-  Bank: '<line x1="3" y1="22" x2="21" y2="22"/><line x1="6" y1="18" x2="6" y2="11"/><line x1="10" y1="18" x2="10" y2="11"/><line x1="14" y1="18" x2="14" y2="11"/><line x1="18" y1="18" x2="18" y2="11"/><polygon points="12 2 20 7 4 7"/>',
 };
 const SCOPES: Array<[CustomerScope, string, string, string]> = [
-  ['domestic', 'Domestic Customer', HOME, 'GST · PIN Code · IFSC'],
-  ['international', 'International Customer', GLOBE, 'TIN · Country · ZIP · SWIFT'],
+  ['domestic', 'Domestic Customer', HOME, 'Country India · GST · PIN Code'],
+  ['international', 'International Customer', GLOBE, 'Other country · ZIP Code'],
 ];
 
 /** Left-aligned (free text) columns; the rest are centred (prototype LEFT). */
-const LEFT = new Set(['name', 'legal', 'addr', 'baddr', 'web', 'email', 'cname', 'desig', 'bank', 'branch', 'city', 'state']);
+const LEFT = new Set(['company_name', 'legal_name', 'address_line', 'website', 'cp_email', 'cp_name', 'cp_designation', 'city', 'state']);
+/** List values shown per column in the Instructions tab (Country is long: the template has them all). */
+const LIST_SHOWN = 14;
+/* The api client's default JSON header turns a FormData into JSON and drops the file: every import post is multipart. */
+const MULTIPART = { headers: { 'Content-Type': 'multipart/form-data' } };
+
+/* POST /customers/import answer: dry run, import, or 422 with the row errors (a list) or a file error. */
+type RowError = { row: number; name?: string; messages?: string[] };
+type ImportAnswer = {
+  message?: string;
+  summary?: { rows?: number; valid_records?: number; invalid_records?: number; invalid_rows?: number; imported?: number };
+  errors?: RowError[] | { file?: string[] };
+};
+const importAnswer = (e: unknown): ImportAnswer | undefined => (e as { response?: { data?: ImportAnswer } })?.response?.data;
+const rowErrors = (a?: ImportAnswer): RowError[] => (Array.isArray(a?.errors) ? a.errors : []);
+const fileError = (a?: ImportAnswer): string => (a?.errors && !Array.isArray(a.errors) ? a.errors.file?.[0] ?? '' : '');
 
 function colType(c: CCol): [string, 't' | 'l' | 'c'] {
   if (c.l) return ['List', 'l'];
@@ -64,19 +82,19 @@ function reviewCell(k: string, val: string | undefined) {
   const s = String(val ?? '').trim();
   if (!s) return '—';
   switch (k) {
-    case 'name': return textTip(s, true);
-    case 'category': return tags([s]);
+    case 'company_name': return textTip(s, true);
+    case 'type': return tags([s]);
     case 'segment': return tags(s.split(/\s*,\s*/).filter(Boolean));
-    case 'flags': return <span className={`ibp-tag${/watch|black|hold/i.test(s) ? ' ibp-tag--w' : ''}`}>{s}</span>;
-    case 'risk': return <span className={`ibp-tag${/high/i.test(s) ? ' ibp-tag--w' : ''}`}>{s}</span>;
-    case 'gst': case 'tin': case 'zip': case 'ifsc': case 'swift': return <span className="ibp-tag">{s}</span>;
-    case 'wa': return /^y/i.test(s) ? <span className="ibp-tag ibp-tag--c">Yes</span> : <span className="ibp-tag">No</span>;
+    case 'classification': return <span className={`ibp-tag${/watch|black|hold/i.test(s) ? ' ibp-tag--w' : ''}`}>{s}</span>;
+    case 'risk_level': return <span className={`ibp-tag${/high|critical/i.test(s) ? ' ibp-tag--w' : ''}`}>{s}</span>;
+    case 'gst_number': case 'pin': return <span className="ibp-tag">{s}</span>;
+    case 'cp_whatsapp': return /^y/i.test(s) ? <span className="ibp-tag ibp-tag--c">Yes</span> : <span className="ibp-tag">No</span>;
     default: return textTip(s);
   }
 }
 
 /** Step 1 preview: the Customers sheet (section bands, header, one example row) and the Instructions sheet. */
-function TemplatePreview({ scope, cols, lists }: { scope: CustomerScope; cols: CCol[]; lists: ReturnType<typeof buildLists> }) {
+function TemplatePreview({ scope, cols, lists }: { scope: CustomerScope; cols: CCol[]; lists: CLists }) {
   const [tab, setTab] = useState<'customers' | 'ins'>('customers');
   const row = SAMPLE[scope];
   const hint = tab === 'customers'
@@ -155,7 +173,8 @@ function TemplatePreview({ scope, cols, lists }: { scope: CustomerScope; cols: C
                         <div className="ibp-vals">
                           {c.l
                             ? <>
-                                {lists[c.l].map(v => <span key={v} className="ibp-chip2" title={v}>{v}</span>)}
+                                {lists[c.l].slice(0, LIST_SHOWN).map(v => <span key={v} className="ibp-chip2" title={v}>{v}</span>)}
+                                {lists[c.l].length > LIST_SHOWN && <span className="ibp-fmt">+{lists[c.l].length - LIST_SHOWN} more in the template</span>}
                                 {c.multi && <span className="ibp-fmt">· comma-separated for more than one</span>}
                               </>
                             : <span className="ibp-fmt">{c.fmt || 'Free text'}</span>}
@@ -174,36 +193,30 @@ function TemplatePreview({ scope, cols, lists }: { scope: CustomerScope; cols: C
   );
 }
 
-/* ══ Import call site ══
-   There is no customer import endpoint yet, so nothing is saved. When the API exists, post the valid
-   rows here (e.g. api.post('/customers/import', { scope, rows: valid.map(r => r.v) })), return the
-   number saved, and let importNow() call onImported(). Returning null means "not connected". */
-async function saveImport(_scope: CustomerScope, _valid: CheckedRow[]): Promise<number | null> {
-  return null;
-}
-
 type Props = {
   open: boolean;
   onClose: () => void;
-  /** Company names already in Customer Management (duplicate check). */
-  existingNames?: string[];
-  /** Segment names for the template list / validation; the prototype's list when empty. */
-  segments?: string[];
-  /** Scope the popup opens on (the page's current Domestic / International tab). */
+  /** Scope the popup opens on (the page's current Domestic / International tab): picks the example row. */
   initialScope?: CustomerScope;
   onImported?: () => void;
 };
 
-export default function ImportBulkCustomers({ open, onClose, existingNames, segments, initialScope = 'domestic', onImported }: Props) {
+export default function ImportBulkCustomers({ open, onClose, initialScope = 'domestic', onImported }: Props) {
   if (!open) return null;
-  return <ImportBulkCustomersPopup onClose={onClose} existingNames={existingNames} segments={segments} initialScope={initialScope} onImported={onImported} />;
+  return <ImportBulkCustomersPopup onClose={onClose} initialScope={initialScope} onImported={onImported} />;
 }
 
-function ImportBulkCustomersPopup({ onClose, existingNames, segments, initialScope, onImported }: Omit<Props, 'open'> & { initialScope: CustomerScope }) {
+function ImportBulkCustomersPopup({ onClose, initialScope, onImported }: Omit<Props, 'open'> & { initialScope: CustomerScope }) {
   const toast = useToast();
   const [scope, setScope] = useState<CustomerScope>(initialScope);
-  const cols = useMemo(() => buildCols(scope), [scope]);
-  const lists = useMemo(() => buildLists(scope, segments), [scope, segments]);
+  const cols = COLS;
+  // The template's lists come from the customer masters (the shared 5-min bundle cache).
+  const [lists, setLists] = useState<CLists>(() => buildLists({}));
+  useEffect(() => {
+    let live = true;
+    loadPartyBundle().then(b => { if (live) setLists(buildLists(b)); });
+    return () => { live = false; };
+  }, []);
 
   const [downloaded, setDownloaded] = useState(false);
   const [downloading, setDownloading] = useState(false);
@@ -218,20 +231,20 @@ function ImportBulkCustomersPopup({ onClose, existingNames, segments, initialSco
 
   const clear = () => { reqRef.current++; setFile(null); setFileErr(''); setRows(null); setPhase('idle'); };
 
-  // Switching Domestic / International changes the columns: the chosen file is dropped (prototype).
+  // The template is the same for both: switching only changes the example row, the file stays.
   const switchScope = (sc: CustomerScope) => {
     if (sc === scope || locked) return;
-    clear();
     setScope(sc);
   };
 
   const download = async () => {
     setDownloading(true);
     try {
-      await new Promise(r => setTimeout(r, 0)); // let the button state paint first
-      saveBlob(buildTemplate(scope, cols, lists), templateFileName(scope));
+      /* The server's own template (its columns, dropdowns and instructions): the one its import reads. */
+      const r = await api.get<Blob>('/customers/import/template', { responseType: 'blob' });
+      saveBlob(r.data, TEMPLATE_FILE);
       setDownloaded(true);
-      toast.success('Template downloaded', `${scopeName(scope)} customer template · ${cols.length} columns`);
+      toast.success('Template downloaded', `Customer template · ${cols.length} columns`);
     } catch {
       toast.error('Template not downloaded', 'Please try again.');
     } finally {
@@ -239,20 +252,37 @@ function ImportBulkCustomersPopup({ onClose, existingNames, segments, initialSco
     }
   };
 
-  /** Reads the file and checks every row in the browser; nothing is saved. */
+  /* The file as the server takes it: multipart file (+ dry_run / skip_invalid). */
+  const importForm = (f: File, extra: Record<string, string>) => {
+    const fd = new FormData();
+    fd.append('file', f);
+    Object.entries(extra).forEach(([k, val]) => fd.append(k, val));
+    return fd;
+  };
+
+  /** Reads the rows for the review table, then the server checks them (dry run); nothing is saved.
+      A newer pick or Remove cancels it. */
   const check = async (f: File) => {
     const req = ++reqRef.current;
     setPhase('checking'); setRows(null); setFileErr('');
+    let read: CheckedRow[];
     try {
-      const data = await readCustomerSheet(f);
-      if (req !== reqRef.current) return;
-      const res = validateRows(data, scope, cols, lists, existingNames);
-      if (res.errs.length) { setFileErr(res.errs.join(' ')); setPhase('idle'); return; }
-      setRows(res.rows);
-      setPhase('checked');
+      read = await readCustomerSheet(f);
     } catch (e) {
       if (req !== reqRef.current) return;
       setFileErr(e instanceof Error && e.message ? e.message : 'The file could not be read.');
+      setPhase('idle');
+      return;
+    }
+    try {
+      const r = await api.post<ImportAnswer>('/customers/import', importForm(f, { dry_run: '1' }), MULTIPART);
+      if (req !== reqRef.current) return;
+      setRows(withServerErrors(read, rowErrors(r.data)));
+      setPhase('checked');
+    } catch (e) {
+      if (req !== reqRef.current) return;
+      const a = importAnswer(e);
+      setFileErr(fileError(a) || a?.message || 'The server could not check this file. Please try again.');
       setPhase('idle');
     }
   };
@@ -288,37 +318,35 @@ function ImportBulkCustomersPopup({ onClose, existingNames, segments, initialSco
     }
   };
 
+  /** Imports the file: every customer, or only the valid ones when some rows have errors (skip_invalid). */
   const importNow = async () => {
-    if (!rows || !valid) return;
+    if (!file || !rows || !valid) return;
     setPhase('importing');
-    const ok = rows.filter(r => !r.issues.length);
     try {
-      const saved = await saveImport(scope, ok);
-      if (saved == null) {
-        toast.success('Import Bulk Customers', `${plural(ok.length, 'customer')} validated — saving will be enabled once the import API is available.`);
-      } else {
-        toast.success(`${plural(saved, `${scope} customer`)} imported`, 'Complete KYC from Edit Customer.');
-        onImported?.();
-      }
+      const r = await api.post<ImportAnswer>('/customers/import', importForm(file, invalid ? { skip_invalid: '1' } : {}), MULTIPART);
+      const n = r.data?.summary?.imported ?? 0;
+      toast.success(`${plural(n, 'customer')} imported`, r.data?.message ?? 'Complete KYC from Edit Customer.');
+      onImported?.();
       onClose();
-    } catch {
+    } catch (e) {
+      const a = importAnswer(e);
+      if (rowErrors(a).length) setRows(prev => (prev ? withServerErrors(prev, rowErrors(a)) : prev));
       setPhase('checked');
-      toast.error('Nothing imported', 'Please try again.');
+      toast.error('Nothing imported', fileError(a) || a?.message || 'Please try again.');
     }
   };
 
-  const status = phase === 'checking' ? { cls: ' ibp-st--cur', txt: 'Reading file…' }
+  const status = phase === 'checking' ? { cls: ' ibp-st--cur', txt: 'Checking with the server…' }
     : phase === 'importing' ? { cls: ' ibp-st--cur', txt: 'Importing…' }
     : fileErr ? { cls: ' ibp-st--bad', txt: 'File not accepted' }
     : rows ? { cls: !valid ? ' ibp-st--bad' : invalid ? ' ibp-st--warn' : ' ibp-st--ok', txt: `${valid} ready${invalid ? ` · ${invalid} skipped` : ''}` }
     : { cls: '', txt: 'Awaiting file' };
-  const fileLine = phase === 'checking' ? 'reading…'
+  const fileLine = phase === 'checking' ? 'checking every row…'
     : fileErr ? fileErr
     : rows ? `${plural(rows.length, 'customer row')} read`
     : '';
   const busy = phase === 'checking' || phase === 'importing';
   const reviewWidth = 64 + cols.reduce((t, c) => t + colPx(c), 0) + 320;
-  const S = scopeName(scope);
 
   return (
     <ImportBulkPopup
@@ -340,14 +368,14 @@ function ImportBulkCustomersPopup({ onClose, existingNames, segments, initialSco
           ))}
         </div>
       )}
-      step1Title={`Step 1 · Download ${S} Template`}
+      step1Title="Step 1 · Download Customer Template"
       step1Sub="Download the template, fill one customer per row following the columns below, then upload it in Step 2"
       downloaded={downloaded}
       downloading={downloading}
       onDownload={download}
       preview={<TemplatePreview key={scope} scope={scope} cols={cols} lists={lists} />}
       step2Sub="Upload the filled template · every row is checked with the same rules as the Add Customer form and rows with errors are skipped"
-      dropWhat={`the filled ${S} template`}
+      dropWhat="the filled Customer template"
       file={file}
       fileErr={fileErr}
       busy={busy}
@@ -378,7 +406,7 @@ function ImportBulkCustomersPopup({ onClose, existingNames, segments, initialSco
             <tbody>
               {rows.map((r, idx) => (
                 <tr key={r.line} className={r.issues.length ? 'is-bad' : undefined}>
-                  <td className="c"><span className="ibp-sr" title={`Excel row ${r.line}`}>{idx + 1}</span></td>
+                  <td className="c"><span className="ibp-sr" title={`Row ${r.line} of the file (blank rows not counted)`}>{idx + 1}</span></td>
                   {cols.map(c => <td key={c.k} className={LEFT.has(c.k) ? undefined : 'c'}>{reviewCell(c.k, r.v[c.k])}</td>)}
                   <td><ImportIssues issues={r.issues} /></td>
                 </tr>

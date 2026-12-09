@@ -30,7 +30,7 @@ import {
 } from '../../../../components/master-kit';
 import { ICON_ADD_PARTY, ICON_CONSIGNEE } from './AddCustomerModalShimmer';
 import AttachPicker from '../../../p2p/procurement-management/sourcing-tracker/AttachPicker';
-import { FLAG_ICON, flagKind, compliantOf, riskOf, isHighReg, PartyInfoPopup, WA_GLYPH, dmy, parseDate, dummyCreated, contactsOf, type PartyContact, type FlagKind } from '../PartyListKit';
+import { FLAG_ICON, flagKind, compliantOf, riskOf, isHighReg, PartyInfoPopup, WA_GLYPH, dmy, parseDate, contactsOf, type PartyContact, type FlagKind } from '../PartyListKit';
 import { ic as cic, I as CI } from './CustomerConsigneesModal';
 import { readCustomerMasterBundle,writeCustomerMasterBundle, bustCustomerMasterBundle,} from './customerBundleCache';
 import '../../../p2p/p2p-master-management/supplier-management/add-vendor-modal.css';
@@ -48,9 +48,58 @@ interface LocationRow {
   id: string;
   type: string; line: string; country: string; state: string; city: string; pin: string;
   cpName: string; cpDesignation: string; cpContact: string; cpEmail: string; cpWhatsapp: 'yes' | 'no' | '';
-  /* Business card — kept in the form only (no API field yet). */
+  /* Business card: cardName / cardUrl are what the row shows (a blob: preview for a newly picked file). */
   cardName?: string; cardUrl?: string;
 }
+/* A contact row's link to the server: its contact id, a picked card waiting for upload, and the stored
+   card url (a stored card cleared in the form is removed on save). */
+type ContactMeta = { dbId?: number; cardFile?: File; cardSaved?: string };
+type ContactRow = LocationRow & ContactMeta;
+/* eslint-disable-next-line @typescript-eslint/no-explicit-any */
+const contactRowOf = (a: any, id: string): ContactRow => ({
+  id, dbId: typeof a.id === 'number' ? a.id : undefined,
+  type: a.type ?? '', line: a.address_line ?? '', country: a.country ?? '', state: a.state ?? '', city: a.city ?? '', pin: a.pin ?? '',
+  cpName: a.cp_name ?? '', cpDesignation: a.cp_designation ?? '', cpContact: a.cp_contact ?? '', cpEmail: a.cp_email ?? '',
+  cpWhatsapp: a.cp_whatsapp === 'no' ? 'no' : 'yes',
+  cardName: a.business_card_name ?? '', cardUrl: resolveFileUrl(a.business_card_url), cardSaved: a.business_card_url ?? undefined,
+});
+/* contacts[] in the save payload: an existing row sends its id so the server updates it (rows left out are removed). */
+const contactOut = (r: ContactRow) => ({
+  ...(r.dbId ? { id: r.dbId } : {}),
+  type: r.type, address_line: r.line, country: r.country, state: r.state, city: r.city,
+  pin: cleanPinFor(r.pin, r.country),
+  cp_name: r.cpName, cp_designation: r.cpDesignation, cp_contact: r.cpContact, cp_email: r.cpEmail, cp_whatsapp: r.cpWhatsapp,
+});
+/* 422 keys of the customer / consignee save -> form fields. contacts.N.* point at row N of the Address &
+   Contact Person list (row 1 = the primary fields, the rest = locations). */
+const API_FIELD: Record<string, string> = {
+  company_name: 'coName', legal_name: 'coLegal', type: 'coType', segment: 'coSeg', segment_ids: 'coSeg',
+  classification: 'coClass', risk_level: 'coRisk', website: 'coWeb', gst_number: 'coGstNumber', primary_email: 'cpEmail',
+  'primary_address.type': 'addrType', 'primary_address.address_line': 'addr',
+  'primary_address.country': 'country', 'primary_address.state': 'state',
+  'primary_address.city': 'city', 'primary_address.pin': 'pin',
+  'primary_address.cp_name': 'cpName', 'primary_address.cp_designation': 'cpDesig',
+  'primary_address.cp_contact': 'cpTel', 'primary_address.cp_email': 'cpEmail',
+  'primary_address.cp_whatsapp': 'cpWa',
+};
+const CONTACT_FIELD: Record<string, string> = {
+  type: 'addrType', address_line: 'addr', country: 'country', state: 'state', city: 'city', pin: 'pin',
+  cp_name: 'cpName', cp_designation: 'cpDesig', cp_contact: 'cpTel', cp_email: 'cpEmail', cp_whatsapp: 'cpWa',
+};
+const formErrorsOf = (apiErrors: Record<string, unknown>, hasPrimary: boolean): Record<string, string> => {
+  const next: Record<string, string> = {};
+  for (const [key, msgs] of Object.entries(apiErrors)) {
+    const msg = Array.isArray(msgs) ? String(msgs[0]) : String(msgs);
+    const c = /^contacts\.(\d+)\.(\w+)/.exec(key);
+    if (c) {
+      const n = Number(c[1]);
+      if (hasPrimary && n === 0) next[CONTACT_FIELD[c[2]] ?? 'addresses'] = msg;
+      else next[`locations.${hasPrimary ? n - 1 : n}.${c[2]}`] = msg;
+    } else if (key === 'contacts') next.addresses = msg;
+    else next[API_FIELD[key] ?? API_FIELD[key.replace(/\.\d+$/, '')] ?? key] = msg;
+  }
+  return next;
+};
 const DEFAULT_ADDRESS_TYPE = 'Registered Office';
 const PRIMARY_ID = '__primary__';
 
@@ -62,11 +111,25 @@ const STAGE2_TAB_LABEL: Record<KycSubTab, string> = {
   'bank': 'Bank Details', 'gst': 'GST Scrutiny',
 };
 
-/* Bank Details — UI only for now (no API yet), held in the form state. */
+/* Bank Details — one row of {customers|consignees}/{id}/bank-accounts. proofFile = a newly picked proof
+   waiting to be sent; account holder and status are kept as the API has them (not on this form). */
 interface BankRow {
   id: string; bankName: string; branch: string; account: string; code: string; address: string;
   proofName: string; proofUrl: string;
+  holder?: string | null; status?: string; proofFile?: File;
 }
+/* eslint-disable-next-line @typescript-eslint/no-explicit-any */
+const bankRowOf = (b: any): BankRow => ({
+  id: String(b.id), bankName: b.bank_name ?? '', branch: b.branch_name ?? '', account: b.account_number ?? '',
+  code: b.ifsc_code || b.swift_code || '', address: b.bank_address ?? '',
+  proofName: b.proof_name ?? '', proofUrl: resolveFileUrl(b.proof_url),
+  holder: b.account_holder_name ?? null, status: b.status ?? 'Active',
+});
+/* 422 keys of the bank-accounts API -> Bank Details form fields. */
+const BANK_FIELD: Record<string, string> = {
+  bank_name: 'bankName', branch_name: 'branch', account_number: 'account', ifsc_code: 'code', swift_code: 'code',
+  bank_address: 'address', proof: 'proof',
+};
 
 const TIN_RE = /^[A-Za-z0-9][A-Za-z0-9 \/-]{2,31}$/;
 
@@ -159,7 +222,6 @@ export interface EditCustomer {
   whatsapp: 'Yes' | 'No';
   gstApplicable?: 'Yes' | 'No';
   gstNumber?: string;
-  tin?: string | null;
 }
 
 type GstRow = {
@@ -169,19 +231,8 @@ type GstRow = {
   last_filing_date: string | null;
   prev_non_gst_2a_invoice: string | null;
   red_flags: string | null;
+  created_at?: string | null;
   _local?: boolean;
-};
-/* Consignee GST scrutiny — the API has no consignee GST scrutiny endpoint yet, so the rows are kept in this
-   browser per consignee (saved with the consignee, read back when it is edited). */
-const consGstKey = (id: number) => `acm-consignee-gst:${id}`;
-const readConsGst = (id: number): GstRow[] => {
-  try { const v = JSON.parse(localStorage.getItem(consGstKey(id)) || '[]'); return Array.isArray(v) ? v : []; } catch { return []; }
-};
-const writeConsGst = (id: number, rows: GstRow[]) => {
-  try {
-    if (rows.length) localStorage.setItem(consGstKey(id), JSON.stringify(rows.map(r => ({ ...r, _local: true }))));
-    else localStorage.removeItem(consGstKey(id));
-  } catch { /* storage full / blocked — rows stay for this session only */ }
 };
 type GstDraft = {
   gstNumber: string;
@@ -472,7 +523,9 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
   }, [open, C, isEdit, linkCusts, preselectedCustomerId, preselectedCustomerDbId]);
   const setF = <K extends keyof typeof form>(k: K, v: (typeof form)[K]) => setForm(prev => ({ ...prev, [k]: v }));
 
-  const [locations, setLocations] = useState<LocationRow[]>([]);
+  const [locations, setLocations] = useState<ContactRow[]>([]);
+  /* Row 1 (the primary fields in form): its server contact id and business card. */
+  const [primaryMeta, setPrimaryMeta] = useState<ContactMeta>({});
 
   const [errors, setErrors] = useState<Record<string, string>>({});
 
@@ -530,8 +583,10 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
     red_flags:               r.red_flags || null,
   });
 
+  /* GST Scrutiny: customers and consignees each have their own endpoint (BASE). Before the record
+     exists the rows wait in the form and are sent right after it is created (flushLocalGst). */
   const addGstRow = async (draft: GstDraft): Promise<boolean> => {
-    const id = C ? null : (rec?.db_id ?? savedDbId);
+    const id = rec?.db_id ?? savedDbId;
     const row = {
       gst_number: draft.gstNumber,
       status: draft.status,
@@ -541,7 +596,7 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
     };
     if (id) {
       try {
-        const { data } = await api.post(`/customers/${id}/gst-scrutiny`, gstBody(row));
+        const { data } = await api.post(`${BASE}/${id}/gst-scrutiny`, gstBody(row));
         setGstRows(prev => [data.data, ...prev]);
         toast.success('GST scrutiny saved', row.gst_number);
       } catch (err: any) {
@@ -555,10 +610,10 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
   };
 
   const deleteGstRow = async (row: GstRow): Promise<boolean> => {
-    const id = C ? null : (rec?.db_id ?? savedDbId);
+    const id = rec?.db_id ?? savedDbId;
     if (row._local || !id) { setGstRows(prev => prev.filter(r => r.id !== row.id)); return true; }
     try {
-      await api.delete(`/customers/${id}/gst-scrutiny/${row.id}`);
+      await api.delete(`${BASE}/${id}/gst-scrutiny/${row.id}`);
       setGstRows(prev => prev.filter(r => r.id !== row.id));
       return true;
     } catch (err: any) {
@@ -568,14 +623,15 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
   };
 
   const flushLocalGst = async (newId: number) => {
-    if (C) { writeConsGst(newId, gstRowsRef.current); return; }
     const locals = gstRowsRef.current.filter(r => r._local);
     if (!locals.length) return;
+    let failed = 0;
     for (const r of locals) {
-      try { await api.post(`/customers/${newId}/gst-scrutiny`, gstBody(r)); } catch {  }
+      try { await api.post(`${BASE}/${newId}/gst-scrutiny`, gstBody(r)); } catch { failed++; }
     }
+    if (failed) toast.warning('GST scrutiny not saved', `${failed} GST scrutiny ${failed === 1 ? 'entry was' : 'entries were'} not saved. Edit the ${W.noun} to add ${failed === 1 ? 'it' : 'them'} again.`);
     try {
-      const { data } = await api.get(`/customers/${newId}/gst-scrutiny`);
+      const { data } = await api.get(`${BASE}/${newId}/gst-scrutiny`);
       setGstRows(data.data ?? []);
     } catch {  }
   };
@@ -704,6 +760,17 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
   type SegRefUpload = SegRefUploadEntry;
   const [segmentRefUploads, setSegmentRefUploads] = useState<Record<string, SegRefUpload>>({});
 
+  /* A Same-as consignee's documents are its linked customer's (the server serves them and refuses uploads).
+     Load them when Stage 2 opens, so a consignee just saved with Same as Customer shows them too. */
+  useEffect(() => {
+    if (!C || !sameAs || stage !== 2 || !savedDbId) return;
+    let cancelled = false;
+    api.get(`/segment-uploads/consignee/${savedDbId}`)
+      .then(r => { if (!cancelled) setSegmentRefUploads(segRefUploadsOf(r.data)); })
+      .catch(() => { /* the tables keep their current state */ });
+    return () => { cancelled = true; };
+  }, [C, sameAs, stage, savedDbId]);
+
   const SUB_TO_CAT_C: Record<string, 'kyc' | 'dd' | 'tl'> = {
     'company-dd':    'dd',
     'owner-kyc':     'kyc',
@@ -815,7 +882,7 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
       coClass:  '',
       coRisk:   '',
       coGstApplicable: (customer?.gstApplicable as 'Yes'|'No'|undefined) ?? 'No',
-      coGstNumber: (customer?.gstNumber as string|undefined) ?? '', coTin: (customer?.tin as string|undefined) ?? '',
+      coGstNumber: (customer?.gstNumber as string|undefined) ?? '', coTin: '',
       addrType: DEFAULT_ADDRESS_TYPE,
       addr:     '',
       country:  customer?.country ?? (initialOrigin === 'domestic' ? DOMESTIC_COUNTRY : ''),
@@ -829,7 +896,7 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
       cpEmail:  customer?.email ?? '',
       cpWa:     customer?.whatsapp === 'No' ? 'no' : 'yes', cpCardName: '', cpCardUrl: '',
     });
-    setLocations([]); setBanks([]); setOriginPick(rec ? null : (initialOrigin ?? null));
+    setLocations([]); setPrimaryMeta({}); setBanks([]); setOriginPick(rec ? null : (initialOrigin ?? null));
     /* Map Consignee passes the customer's db id: it is the primary straight away (no wait for the list). */
     setPrimaryCustId(C && !rec && preselectedCustomerDbId ? preselectedCustomerDbId : null);
     setExtraCustIds([]); setSameAs(false); setSameAsOwn(null); setConsPop(null);
@@ -868,7 +935,9 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
       .then(r => {
         if (cancelled) return;
         const d = r.data?.data ?? r.data ?? {};
-        const pa = d.primary_address ?? {};
+        /* contacts[] is the flat list, oldest first: row 1 fills the primary fields. Older payloads: primary_address + locations. */
+        const contacts: any[] = Array.isArray(d.contacts) ? d.contacts : [];
+        const pa = contacts[0] ?? d.primary_address ?? {};
         setMapLeadLocked(d.isMapLead === 'Yes');
         setLockedSegments(Array.isArray(d.locked_segments) ? d.locked_segments : []);
         setLockedSegmentReasons(d.locked_segment_reasons && typeof d.locked_segment_reasons === 'object' ? d.locked_segment_reasons : {});
@@ -891,7 +960,7 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
           coClass:  d.classification ?? '',
           coRisk:   d.riskLevel     ?? '',
           coGstApplicable: (d.gstApplicable as 'Yes'|'No'|undefined) ?? 'No',
-          coGstNumber: (d.gstNumber as string|undefined) ?? '', coTin: (d.tin as string|undefined) ?? '',
+          coGstNumber: (d.gstNumber as string|undefined) ?? '', coTin: '',
           addrType: pa.type || DEFAULT_ADDRESS_TYPE,
           addr:     pa.address_line ?? d.addr    ?? '',
           country:  pa.country      ?? d.country ?? '',
@@ -903,46 +972,25 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
           cpDesig:  pa.cp_designation ?? d.cpDesig ?? '',
           cpTel:    pa.cp_contact     ?? d.phone   ?? '',
           cpEmail:  pa.cp_email       ?? d.email   ?? '',
-          cpWa:     (pa.cp_whatsapp === 'no' || d.whatsapp === 'No') ? 'no' : 'yes', cpCardName: '', cpCardUrl: '',
+          cpWa:     (pa.cp_whatsapp === 'no' || d.whatsapp === 'No') ? 'no' : 'yes',
+          cpCardName: pa.business_card_name ?? '', cpCardUrl: resolveFileUrl(pa.business_card_url),
         });
-        const extra = Array.isArray(d.locations) ? d.locations : [];
-        setLocations(extra.map((a: any) => ({
-          id:             'loc_' + String(a.id),
-          type:           a.type           ?? '',
-          line:           a.address_line   ?? '',
-          country:        a.country        ?? '',
-          state:          a.state          ?? '',
-          city:           a.city           ?? '',
-          pin:            a.pin            ?? '',
-          cpName:         a.cp_name        ?? '',
-          cpDesignation:  a.cp_designation ?? '',
-          cpContact:      a.cp_contact     ?? '',
-          cpEmail:        a.cp_email       ?? '',
-          cpWhatsapp:     a.cp_whatsapp === 'no' ? 'no' : 'yes',
-        })));
+        setPrimaryMeta({ dbId: typeof pa.id === 'number' ? pa.id : undefined, cardSaved: pa.business_card_url ?? undefined });
+        const extra: any[] = contacts.length ? contacts.slice(1) : (Array.isArray(d.locations) ? d.locations : []);
+        setLocations(extra.map(a => contactRowOf(a, 'loc_' + String(a.id))));
 
         const root = r.data ?? {};
         setKycDocs(Array.isArray(root.documents) ? root.documents : []);
         setKycOwners(Array.isArray(root.owners) ? root.owners : []);
-        setGstRows(Array.isArray(root.gst_scrutiny) ? root.gst_scrutiny : (C && rec?.db_id ? readConsGst(rec.db_id) : []));
+        setGstRows(Array.isArray(root.gst_scrutiny) ? root.gst_scrutiny : []);
+        setBanks(Array.isArray(root.bank_accounts) ? root.bank_accounts.map(bankRowOf) : []);
 
-        const refs = Array.isArray(root.segment_uploads?.data) ? root.segment_uploads.data : [];
-        const CAT_TO_SUB: Record<string, string> = { dd: 'company-dd', kyc: 'owner-kyc', tl: 'trade-licence' };
-        const hydrated: Record<string, SegRefUpload> = {};
-        for (const ref of refs) {
-          const sub = CAT_TO_SUB[ref.category];
-          if (!sub || !ref.doc_code) continue;
-          hydrated[`${sub}::${ref.doc_code}`] = {
-            file: null as unknown as File,
-            url:  ref.attachment_url || '',
-            name: ref.attachment_name || '',
-            issueDate:  ref.issue_date ?? null,
-            expiryDate: ref.expiry_date ?? null,
-          };
-        }
+        const hydrated = segRefUploadsOf(root.segment_uploads);
         if (Object.keys(hydrated).length > 0) setSegmentRefUploads(hydrated);
       })
-      .catch(() => {  })
+      .catch(err => {
+        if (!cancelled) toast.error(`Could not load the ${W.noun}`, err?.response?.data?.message ?? 'Some details are missing. Close and reopen the form before saving.');
+      })
       .finally(() => { if (!cancelled) setHydrating(false); });
 
     return () => { cancelled = true; };
@@ -960,6 +1008,7 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
     if (segRows.length === 0) { setSegmentDocs(EMPTY_SEG_DOCS); setTdDocs([]); setSegmentDocsLoading(false); return; }
 
     let cancelled = false;
+    let rulesFailed = false;
     setSegmentDocsLoading(true);
     const custDocType: SegDocType = isDomesticCountry(form.country) ? 'domestic' : 'international';
     Promise.all([
@@ -967,7 +1016,7 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
         segRows.map(s =>
           api.get(`/clm/segment-rules/for-segment/${s.id}`, { params: { document_type: custDocType } })
             .then(r => r.data?.data ?? {})
-            .catch(() => ({}))
+            .catch(() => { rulesFailed = true; return {}; })
         )
       ),
       // view=list: only `code` is read from these rows, and the full version
@@ -978,6 +1027,7 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
         .catch(() => [] as Array<{ code: string }>),
     ]).then(([results, partyDocs]) => {
       if (cancelled) return;
+      if (rulesFailed) toast.error('Required documents not loaded', 'Could not load the document rules for the selected segments, so the required document list may be incomplete. Reopen the form to try again.');
       const mergeCat = (cat: 'kyc'|'dd'|'tl'|'td'|'qc') => {
         const map = new Map<string, SegDocRow>();
         for (const r of results) {
@@ -1136,9 +1186,9 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
         return gstNumberError((f.coGstNumber ?? '').trim(), f.stateCode) ?? null;
       case 'coTin': {
         if (domesticOrigin) return null;
+        // Required for every international customer / consignee, in Add and Edit.
         const t = (f.coTin ?? '').trim();
-        // A Same-as-Customer consignee takes its customer's TIN, so it is never blocked on it.
-        if (!t) return (C && sameAs) ? null : 'Tax Identification Number (TIN) is required';
+        if (!t) return 'Tax Identification Number (TIN) is required';
         return TIN_RE.test(t) ? null : 'TIN may contain only letters, digits, spaces, "/" and "-" (3–32 characters)';
       }
       case 'coWeb':
@@ -1230,7 +1280,7 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
       if (gate.status === 'taken') {
         next.coGstNumber = gate.takenBy
           ? `This GST Number is already registered to ${gate.takenBy}. Enter a different one.`
-          : 'This GST Number is already registered to another customer. Enter a different one.';
+          : `This GST Number is already registered to another ${C ? 'consignee' : 'customer'}. Enter a different one.`;
       } else if (gate.status === 'checking') {
         next.coGstNumber = 'Still checking whether this GST Number is already registered — one moment.';
       }
@@ -1284,15 +1334,17 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
       customer_ids:     linkedIds,
       company_name:     base.company_name,
       legal_name:       base.legal_name || null,
+      /* Consignee Category (the design's consignee filter has it). The API does not store it yet - it drops
+         keys it has no rule for - so this starts saving as soon as the backend adds consignees.type. */
+      type:             base.type || null,
       segment:          base.segment || null,
       classification:   base.classification || null,
       risk_level:       base.risk_level || null,
       website:          base.website || null,
-      tin:              base.tin,
       status:           'Active' as const,
       same_as_customer: sameAs,
-      primary_address:  base.primary_address,
-      locations:        base.locations,
+      gst_number:       base.gst_number,
+      contacts:         base.contacts,
     };
   };
   const buildCustomerPayload = () => ({
@@ -1305,37 +1357,56 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
     risk_level:     form.coRisk,
     gst_applicable: domesticOrigin ? 'Yes' : 'No',
     gst_number:     domesticOrigin ? ((form.coGstNumber ?? '').trim().toUpperCase() || null) : null,
-    tin:            domesticOrigin ? null : ((form.coTin ?? '').trim().toUpperCase() || null),
     website:        form.coWeb,
     status:         'Active' as const,
-    primary_address: {
-      type:           form.addrType,
-      address_line:   form.addr,
-      country:        form.country,
-      state:          form.state,
-      state_code:     form.stateCode || null,
-      city:           form.city,
-      pin:            cleanPinFor(form.pin, form.country),
-      cp_name:        form.cpName,
-      cp_designation: form.cpDesig,
-      cp_contact:     form.cpTel,
-      cp_email:       form.cpEmail,
-      cp_whatsapp:    form.cpWa,
-    },
-    locations: locations.map(l => ({
-      type:           l.type,
-      address_line:   l.line,
-      country:        l.country,
-      state:          l.state,
-      city:           l.city,
-      pin:            cleanPinFor(l.pin, l.country),
-      cp_name:        l.cpName,
-      cp_designation: l.cpDesignation,
-      cp_contact:     l.cpContact,
-      cp_email:       l.cpEmail,
-      cp_whatsapp:    l.cpWhatsapp,
-    })),
+    /* One flat list, in the order of the Address & Contact Person table (row 1 = the main contact). */
+    contacts:       addressRows.map(contactOut),
   });
+
+  /* After a save: give each row its server contact id (by id, else the same email, else the same phone),
+     then upload newly picked business cards and remove cleared ones (the card has its own endpoint).
+     A Same-as-Customer consignee's cards come from its customer, so they are not sent. */
+  const syncContacts = async (dbId: number, saved: unknown) => {
+    if (!Array.isArray(saved)) return;
+    const key = (s?: string | null) => (s ?? '').trim().toLowerCase();
+    const used = new Set<number>();
+    /* eslint-disable-next-line @typescript-eslint/no-explicit-any */
+    const pick = (r: ContactRow): any => {
+      const hit = saved.find(c => r.dbId && c.id === r.dbId)
+        ?? saved.find(c => !used.has(c.id) && key(r.cpEmail) && key(c.cp_email) === key(r.cpEmail))
+        ?? saved.find(c => !used.has(c.id) && key(r.cpContact) && key(c.cp_contact) === key(r.cpContact));
+      if (hit) used.add(hit.id);
+      return hit;
+    };
+    const rows = addressRows.map(r => ({ r, c: pick(r) }));
+    let cardFailed = false;
+    const synced = await Promise.all(rows.map(async ({ r, c }) => {
+      if (!c) return r;
+      let card = { name: c.business_card_name ?? '', url: c.business_card_url ?? '' };
+      if (!(C && sameAs)) {
+        const url = `${BASE}/${dbId}/contacts/${c.id}/business-card`;
+        try {
+          if (r.cardFile) {
+            const fd = new FormData(); fd.append('file', r.cardFile);
+            const { data } = await api.post(url, fd, { headers: { 'Content-Type': 'multipart/form-data' } });
+            card = { name: data?.data?.business_card_name ?? r.cardName ?? '', url: data?.data?.business_card_url ?? '' };
+          } else if (r.cardSaved && !r.cardUrl) {
+            await api.delete(url);
+            card = { name: '', url: '' };
+          }
+        } catch { cardFailed = true; }
+      }
+      if (r.cardUrl?.startsWith('blob:') && card.url) { try { URL.revokeObjectURL(r.cardUrl); } catch { /* already gone */ } }
+      return { ...r, dbId: c.id as number, cardFile: undefined, cardName: card.name, cardUrl: resolveFileUrl(card.url), cardSaved: card.url || undefined };
+    }));
+    if (cardFailed) toast.warning('Business card not saved', 'The details were saved, but a business card upload failed. Edit the contact to try again.');
+    const [first, ...rest] = hasPrimary ? synced : [undefined, ...synced];
+    if (first) {
+      setPrimaryMeta({ dbId: first.dbId, cardSaved: first.cardSaved });
+      setForm(prev => ({ ...prev, cpCardName: first.cardName ?? '', cpCardUrl: first.cardUrl ?? '' }));
+    }
+    setLocations(prev => prev.map(l => rest.find(x => x?.id === l.id) ?? l));
+  };
 
   /* GST Scrutiny is a Stage 2 tab now (domestic only); at least one entry is still needed before submit. */
   const gstScrutinyComplete = C || !domesticOrigin || gstRows.length > 0;
@@ -1398,12 +1469,13 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
         const payload = { ...buildPayload(), ...(confirmDocRemoval ? { confirm_segment_doc_removal: true } : {}) };
         try {
           if (persistedDbId) {
-            await api.put(`${BASE}/${persistedDbId}`, payload);
+            const r = await api.put(`${BASE}/${persistedDbId}`, payload);
+            await syncContacts(persistedDbId, r.data?.data?.contacts);
           } else {
             const r = await api.post(BASE, payload);
             const newId = r.data?.data?.db_id ?? null;
-        finalDbId = newId;
-            if (newId) { setSavedDbId(newId); await flushLocalGst(newId); }
+            finalDbId = newId;
+            if (newId) { setSavedDbId(newId); await flushLocalGst(newId); await syncContacts(newId, r.data?.data?.contacts); }
           }
         } catch (e: any) {
           if (!confirmDocRemoval && await confirmOrphanDocs(e)) return attempt(true);
@@ -1411,42 +1483,30 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
         }
       };
       await attempt(false);
-      if (C && finalDbId) writeConsGst(finalDbId, gstRowsRef.current);
       if (persistedDbId) stageMemory.delete(memKeyOf(persistedDbId)!);
       dirtySavedRef.current = false;
       onSaved?.(finalDbId);
       onClose();
     } catch (err: any) {
-      const apiErrors = err?.response?.data?.errors ?? null;
-      if (apiErrors && typeof apiErrors === 'object') {
-        const next: Record<string, string> = {};
-        for (const [key, msgs] of Object.entries(apiErrors)) {
-          const msg = Array.isArray(msgs) ? String((msgs as any[])[0]) : String(msgs);
-          const map: Record<string, string> = {
-            'company_name': 'coName', 'legal_name': 'coLegal',
-            'type': 'coType', 'segment': 'coSeg',
-            'classification': 'coClass', 'risk_level': 'coRisk',
-            'primary_address.type': 'addrType', 'primary_address.address_line': 'addr',
-            'primary_address.country': 'country', 'primary_address.state': 'state',
-            'primary_address.city': 'city', 'primary_address.pin': 'pin',
-            'primary_address.cp_name': 'cpName', 'primary_address.cp_designation': 'cpDesig',
-            'primary_address.cp_contact': 'cpTel', 'primary_address.cp_email': 'cpEmail',
-            'primary_email': 'cpEmail',
-            'primary_address.cp_whatsapp': 'cpWa',
-          };
-          next[map[key] ?? key] = msg;
-        }
-        showStage1Errors(next);
-        const known = new Set(['coName', 'coLegal', 'coType', 'coSeg', 'coClass', 'coRisk', ...ADDRESS_TAB_KEYS]);
-        if (!Object.keys(next).some(k => known.has(k))) {
-          toast.error('Save failed', err?.response?.data?.message ?? 'Please try again.');
-        }
-      } else {
-        toast.error('Save failed', err?.response?.data?.message ?? 'Please try again.');
-      }
+      showSaveError(err);
     } finally {
       setSaving(false);
       inFlightRef.current = false;
+    }
+  };
+
+  /* A failed save: 422 field errors go onto the fields (Stage 1); anything else is a toast. */
+  const showSaveError = (err: any) => {
+    const apiErrors = err?.response?.data?.errors ?? null;
+    if (apiErrors && typeof apiErrors === 'object') {
+      const next = formErrorsOf(apiErrors, hasPrimary);
+      showStage1Errors(next);
+      const known = new Set(['coName', 'coLegal', 'coType', 'coSeg', 'coClass', 'coRisk', 'coWeb', 'coGstNumber', ...ADDRESS_TAB_KEYS]);
+      if (!Object.keys(next).some(k => known.has(k) || k.startsWith('locations.') || k === 'addresses')) {
+        toast.error('Save failed', err?.response?.data?.message ?? 'Please try again.');
+      }
+    } else {
+      toast.error('Save failed', err?.response?.data?.message ?? 'Please try again.');
     }
   };
 
@@ -1463,13 +1523,14 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
         const persistedDbId = (isEdit && rec?.db_id) || savedDbId;
         try {
           if (persistedDbId) {
-            await api.put(`${BASE}/${persistedDbId}`, payload);
+            const r = await api.put(`${BASE}/${persistedDbId}`, payload);
+            await syncContacts(persistedDbId, r.data?.data?.contacts);
             dirtySavedRef.current = true;
             return persistedDbId;
           }
           const r = await api.post(BASE, payload);
           const newId = r.data?.data?.db_id ?? null;
-          if (newId) { setSavedDbId(newId); await flushLocalGst(newId); }
+          if (newId) { setSavedDbId(newId); await flushLocalGst(newId); await syncContacts(newId, r.data?.data?.contacts); }
           dirtySavedRef.current = true;
           return newId;
         } catch (e: any) {
@@ -1479,33 +1540,7 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
       };
       return await attempt(false);
     } catch (err: any) {
-      const apiErrors = err?.response?.data?.errors ?? null;
-      if (apiErrors && typeof apiErrors === 'object') {
-        const next: Record<string, string> = {};
-        const map: Record<string, string> = {
-          'company_name': 'coName', 'legal_name': 'coLegal',
-          'type': 'coType', 'segment': 'coSeg',
-          'classification': 'coClass', 'risk_level': 'coRisk',
-          'primary_address.type': 'addrType', 'primary_address.address_line': 'addr',
-          'primary_address.country': 'country', 'primary_address.state': 'state',
-          'primary_address.city': 'city', 'primary_address.pin': 'pin',
-          'primary_address.cp_name': 'cpName', 'primary_address.cp_designation': 'cpDesig',
-          'primary_address.cp_contact': 'cpTel', 'primary_address.cp_email': 'cpEmail',
-          'primary_email': 'cpEmail',
-          'primary_address.cp_whatsapp': 'cpWa',
-        };
-        for (const [key, msgs] of Object.entries(apiErrors)) {
-          const msg = Array.isArray(msgs) ? String((msgs as any[])[0]) : String(msgs);
-          next[map[key] ?? key] = msg;
-        }
-        showStage1Errors(next);
-        const known = new Set(['coName', 'coLegal', 'coType', 'coSeg', 'coClass', 'coRisk', ...ADDRESS_TAB_KEYS]);
-        if (!Object.keys(next).some(k => known.has(k))) {
-          toast.error('Save failed', err?.response?.data?.message ?? 'Please try again.');
-        }
-      } else {
-        toast.error('Save failed', err?.response?.data?.message ?? 'Please try again.');
-      }
+      showSaveError(err);
       return null;
     } finally {
       const elapsed = Date.now() - _saveStart;
@@ -1601,29 +1636,32 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
 
   const effSub: KycSubTab = kycTabs.includes(kycSub) ? kycSub : 'company-dd';
 
-  /* Same as Customer — copy the chosen linked customer's details, addresses and contacts (not attachments). */
+  /* Same as Customer — copy the chosen linked customer's details, segments, addresses and contacts. Documents and
+     cards are not copied: the server serves the customer's own files for a Same-as consignee. */
   const applySameAs = async (custId: number) => {
     setSameAsBusy(true);
     try {
       const r = await api.get(`/customers/${custId}`);
       const d = r.data?.data ?? {};
-      const pa = d.primary_address ?? {};
+      const contacts: any[] = Array.isArray(d.contacts) ? d.contacts : [];
+      const pa = contacts[0] ?? d.primary_address ?? {};
       setForm(prev => ({
         ...prev,
         coName: d.company ?? '', coLegal: d.legalName ?? d.company ?? '', coWeb: d.website ?? '', coType: d.type ?? '',
+        coSeg: Array.isArray(d.segment_ids) ? d.segment_ids.map(String) : prev.coSeg,
         coClass: d.classification ?? '', coRisk: d.riskLevel ?? '',
-        coGstNumber: domesticOrigin ? (d.gstNumber ?? '') : '', coTin: domesticOrigin ? '' : (d.tin ?? prev.coTin),
+        coGstNumber: domesticOrigin ? (d.gstNumber ?? '') : '', coTin: domesticOrigin ? '' : prev.coTin,
         addrType: pa.type || DEFAULT_ADDRESS_TYPE, addr: pa.address_line ?? '', country: pa.country ?? prev.country, state: pa.state ?? '',
         stateCode: pa.state_code ?? '', city: pa.city ?? '', pin: pa.pin ?? '',
         cpName: pa.cp_name ?? '', cpDesig: pa.cp_designation ?? '', cpTel: pa.cp_contact ?? '', cpEmail: pa.cp_email ?? '',
-        cpWa: pa.cp_whatsapp === 'no' ? 'no' : 'yes', cpCardName: '', cpCardUrl: '',
+        cpWa: pa.cp_whatsapp === 'no' ? 'no' : 'yes',
+        cpCardName: pa.business_card_name ?? '', cpCardUrl: resolveFileUrl(pa.business_card_url),
       }));
-      const extra: any[] = Array.isArray(d.locations) ? d.locations : [];
-      setLocations(extra.map((a: any) => ({
-        id: newId('loc'), type: a.type ?? '', line: a.address_line ?? '', country: a.country ?? '', state: a.state ?? '', city: a.city ?? '', pin: a.pin ?? '',
-        cpName: a.cp_name ?? '', cpDesignation: a.cp_designation ?? '', cpContact: a.cp_contact ?? '', cpEmail: a.cp_email ?? '',
-        cpWhatsapp: a.cp_whatsapp === 'no' ? 'no' : 'yes',
-      })));
+      /* The customer's contacts become new rows of this consignee: no ids. Their cards are shown read-only
+         (not saved by this form: the server copies them on save), so cardSaved stays unset. */
+      const extra: any[] = contacts.length ? contacts.slice(1) : (Array.isArray(d.locations) ? d.locations : []);
+      setPrimaryMeta({});
+      setLocations(extra.map(a => ({ ...contactRowOf(a, newId('loc')), dbId: undefined, cardSaved: undefined })));
       // the source becomes the primary customer (the server keys the Same-as rule on it)
       const others = linkedIds.filter(x => x !== custId);
       setPrimaryCustId(custId); setExtraCustIds(others);
@@ -1634,21 +1672,24 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
     } finally { setSameAsBusy(false); }
   };
 
-  /* Address & Contact Person list — row 1 is the primary address (sent as primary_address). */
-  const primaryRow: LocationRow = {
+  /* Address & Contact Person list — row 1 is the primary address (the first entry of contacts[]). */
+  const primaryRow: ContactRow = {
     id: PRIMARY_ID, type: form.addrType, line: form.addr, country: form.country, state: form.state, city: form.city, pin: form.pin,
     cpName: form.cpName, cpDesignation: form.cpDesig, cpContact: form.cpTel, cpEmail: form.cpEmail, cpWhatsapp: form.cpWa,
-    cardName: form.cpCardName, cardUrl: form.cpCardUrl,
+    cardName: form.cpCardName, cardUrl: form.cpCardUrl, ...primaryMeta,
   };
-  const addressRows: LocationRow[] = hasPrimary ? [primaryRow, ...locations] : [...locations];
-  const writePrimary = (rec: Omit<LocationRow, 'id'>) => setForm(prev => ({
-    ...prev,
-    addrType: rec.type, addr: rec.line, country: rec.country, state: rec.state,
-    stateCode: isDomesticCountry(rec.country) ? (masters.stateCodes.find(sc => sc.stateName === rec.state)?.code ?? '') : '',
-    city: rec.city, pin: rec.pin,
-    cpName: rec.cpName, cpDesig: rec.cpDesignation, cpTel: rec.cpContact, cpEmail: rec.cpEmail, cpWa: rec.cpWhatsapp,
-    cpCardName: rec.cardName ?? '', cpCardUrl: rec.cardUrl ?? '',
-  }));
+  const addressRows: ContactRow[] = hasPrimary ? [primaryRow, ...locations] : [...locations];
+  const writePrimary = (rec: Omit<ContactRow, 'id'>) => {
+    setPrimaryMeta({ dbId: rec.dbId, cardFile: rec.cardFile, cardSaved: rec.cardSaved });
+    setForm(prev => ({
+      ...prev,
+      addrType: rec.type, addr: rec.line, country: rec.country, state: rec.state,
+      stateCode: isDomesticCountry(rec.country) ? (masters.stateCodes.find(sc => sc.stateName === rec.state)?.code ?? '') : '',
+      city: rec.city, pin: rec.pin,
+      cpName: rec.cpName, cpDesig: rec.cpDesignation, cpTel: rec.cpContact, cpEmail: rec.cpEmail, cpWa: rec.cpWhatsapp,
+      cpCardName: rec.cardName ?? '', cpCardUrl: rec.cardUrl ?? '',
+    }));
+  };
   const clearAddrError = () => setErrors(e => { if (!e.addresses) return e; const n = { ...e }; delete n.addresses; return n; });
 
   return createPortal((
@@ -1709,7 +1750,7 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
           </div>
           {stage === 1 && showShimmer && <Stage1FormShimmer />}
           {stage === 1 && !showShimmer && (<>
-            <Stage1Identification domestic={domesticOrigin} isEdit={isEdit} tinOptional={C && sameAs} form={form} setF={setF} masters={masters} errors={errors} currentCustomerId={savedDbId ?? rec?.db_id ?? null} unruledSegments={segRulesLoaded ? masters.segments.filter(s => !ruledSegCodes.has(s.code ?? '')).map(s => String(s.id)) : []} clearErr={(k) => setErrors(e => { if (!e[k]) return e; const n = { ...e }; delete n[k]; return n; })} validateField={validateField} segTypesById={segTypesById} onGstGate={reportGstGate} guardSegmentRemove={(prev, vs) => {
+            <Stage1Identification domestic={domesticOrigin} isEdit={isEdit} form={form} setF={setF} masters={masters} errors={errors} currentCustomerId={savedDbId ?? rec?.db_id ?? null} mirror={C && sameAs} unruledSegments={segRulesLoaded ? masters.segments.filter(s => !ruledSegCodes.has(s.code ?? '')).map(s => String(s.id)) : []} clearErr={(k) => setErrors(e => { if (!e[k]) return e; const n = { ...e }; delete n[k]; return n; })} validateField={validateField} segTypesById={segTypesById} onGstGate={reportGstGate} guardSegmentRemove={(prev, vs) => {
               const removed = prev.filter(s => !vs.includes(s));
               if (!removed.length) return vs;
               const lockedRemoved = removed.filter(s => lockedSegments.some(l => l.toLowerCase() === segNameOf(s).toLowerCase()));
@@ -1749,7 +1790,8 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
           {stage === 2 && !showShimmer && (effSub === 'bank' || effSub === 'gst') && (
             <div className="acm-kyc-stage acm-s2">
               {effSub === 'bank'
-                ? <BankDetailsPanel domestic={domesticOrigin} customerName={form.coName || `this ${W.noun}`} rows={banks} setRows={setBanks} />
+                ? <BankDetailsPanel domestic={domesticOrigin} customerName={form.coName || `this ${W.noun}`} rows={banks} setRows={setBanks}
+                    endpoint={(rec?.db_id ?? savedDbId) ? `${BASE}/${rec?.db_id ?? savedDbId}/bank-accounts` : null} />
                 : <GstScrutinyPanel rows={gstRows} onAdd={addGstRow} onDelete={deleteGstRow} defaultGstNumber={form.coGstNumber} customerName={form.coName || `this ${W.noun}`} />}
             </div>
           )}
@@ -1846,6 +1888,7 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
             countryLocked={isPrimary && mapLeadLocked}
             onCountryLocked={() => toast.warning('Country is locked', 'This customer is already mapped to a lead. Opportunities, quotations and proforma invoices were raised against its current country, so it can no longer be changed.')}
             customerName={form.coName || (isEdit ? customer?.company : '') || 'this customer'}
+            cardReadOnly={C && sameAs}
             onClose={() => setLocModal({ open:false, editing:null })}
             onSave={(rec) => {
               if (isPrimary) writePrimary(rec);
@@ -2022,7 +2065,12 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
           ownSourceId={sameAsOwn}
           busy={sameAsBusy}
           onApply={applySameAs}
-          onTurnOff={() => { setSameAs(false); setConsPop(null); toast.info('Same as Customer turned off', 'The copied details stay in the form and can be edited.'); }}
+          onTurnOff={() => {
+            setSameAs(false); setConsPop(null);
+            /* Cards shown only because they were the customer's (never saved on this consignee) go away. */
+            if (!primaryMeta.cardSaved) setForm(prev => ({ ...prev, cpCardName: '', cpCardUrl: '' }));
+            setLocations(prev => prev.map(l => (l.cardSaved ? l : { ...l, cardName: '', cardUrl: '' })));
+            toast.info('Same as Customer turned off', 'The copied details stay in the form and can be edited.'); }}
           onManage={() => setConsPop('linked')}
           onClose={() => setConsPop(null)}
         />
@@ -2085,10 +2133,10 @@ function GstScrutinyPanel({ rows, onAdd, onDelete, defaultGstNumber, customerNam
         <MasterPopupAction onClick={open}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>Add GST Scrutiny</MasterPopupAction>
       </>}>
       <MasterPopupTableBox>
-        {/* GST rows carry no scrutiny date, so that column shows "—" (prototype). */}
+        {/* Scrutiny Date = when the row was recorded (created_at); rows without it show "—". */}
         <MasterTable<GstRow> rows={pageRows} rowKey={r => r.id} empty='No GST scrutiny records. Click "Add GST Scrutiny" to begin.' columns={[
           { key: 'sr', label: 'Sr No', width: 56, render: (_r, i) => <MkSr pad n={(safePage - 1) * PER + i + 1} /> },
-          { key: 'sd', label: 'Scrutiny Date', width: 120, render: () => <MkDash /> },
+          { key: 'sd', label: 'Scrutiny Date', width: 120, render: r => <S2IssueDate value={r.created_at?.slice(0, 10)} /> },
           { key: 'gst', label: 'GST Number', width: 170, render: r => <span className="acm-s2mono">{r.gst_number}</span> },
           { key: 'st', label: 'GST Status', width: 120, render: r => <span className={`acm-gst-status acm-gst-status-${String(r.status).toLowerCase()}`}>{r.status}</span> },
           { key: 'lf', label: 'Last Filing', width: 120, render: r => <S2IssueDate value={r.last_filing_date} /> },
@@ -2155,27 +2203,32 @@ function GstScrutinyPanel({ rows, onAdd, onDelete, defaultGstNumber, customerNam
 
 const EMPTY_BANK: Omit<BankRow, 'id'> = { bankName: '', branch: '', account: '', code: '', address: '', proofName: '', proofUrl: '' };
 
-/* Stage 2 › Bank Details — account used for receipts from this customer.
-   Held in the form only for now: there is no bank-details API yet, so rows are not saved with the customer. */
-function BankDetailsPanel({ domestic, customerName, rows, setRows }: {
+/* Stage 2 › Bank Details — accounts used for receipts from this customer / consignee. Every add, edit and
+   delete goes straight to {customers|consignees}/{id}/bank-accounts (multipart; the proof is required, a new
+   file replaces it). Domestic uses IFSC, international SWIFT / BIC. */
+function BankDetailsPanel({ domestic, customerName, rows, setRows, endpoint }: {
   domestic: boolean; customerName: string; rows: BankRow[]; setRows: React.Dispatch<React.SetStateAction<BankRow[]>>;
+  /** The record's bank-accounts URL; null until the record is saved. */
+  endpoint: string | null;
 }) {
   const W = usePartyWords();
   const toast = useToast();
   const [edit, setEdit] = useState<{ id: string | null; d: Omit<BankRow, 'id'> } | null>(null);
   const [errs, setErrs] = useState<Record<string, string>>({});
   const [del, setDel] = useState<BankRow | null>(null);
+  const [busy, setBusy] = useState(false);
   const intl = !domestic;
   const proofLabel = intl ? 'Bank Letter / Account Confirmation' : 'Cancelled Cheque';
   const rule = (k: string, d: Omit<BankRow, 'id'>): string | null => {
     switch (k) {
       case 'bankName': return d.bankName.trim() ? null : 'Enter bank name';
       case 'branch':   return d.branch.trim() ? null : 'Enter branch';
+      case 'address':  return d.address.trim() ? null : 'Enter branch address';
       case 'account':
         if (!d.account.trim()) return intl ? 'Enter account no / IBAN' : 'Enter account number';
         return intl
           ? (/^[A-Z0-9 ]{5,34}$/.test(d.account) ? null : 'Account No / IBAN may contain only letters, digits and spaces (5–34)')
-          : (/^[0-9]{6,18}$/.test(d.account) ? null : 'Account Number must be 6–18 digits');
+          : (/^[0-9]{9,18}$/.test(d.account) ? null : 'Account Number must be 9–18 digits');
       case 'code':
         if (!d.code.trim()) return intl ? 'Enter SWIFT / BIC code' : 'Enter IFSC code';
         return intl
@@ -2194,19 +2247,55 @@ function BankDetailsPanel({ domestic, customerName, rows, setRows }: {
   const pickProof = (f: File) => {
     const ext = (f.name.split('.').pop() || '').toLowerCase();
     if (!['pdf', 'jpg', 'jpeg', 'png'].includes(ext)) { toast.error('Unsupported file', 'Proof must be a PDF, JPG or PNG file.'); return; }
-    if (f.size > 10 * 1024 * 1024) { toast.error('File too large', 'Proof must not exceed 10 MB.'); return; }
-    setEdit(prev => prev ? { ...prev, d: { ...prev.d, proofName: f.name, proofUrl: URL.createObjectURL(f) } } : prev);
+    if (f.size > 2 * 1024 * 1024) { toast.error('File too large', 'Proof must not exceed 2 MB.'); return; }
+    setEdit(prev => prev ? { ...prev, d: { ...prev.d, proofName: f.name, proofUrl: URL.createObjectURL(f), proofFile: f } } : prev);
     setErrs(e => { const n = { ...e }; delete n.proof; return n; });
   };
-  const save = () => {
-    if (!edit) return;
+  const save = async () => {
+    if (!edit || busy) return;
     const next: Record<string, string> = {};
-    for (const k of ['bankName', 'branch', 'account', 'code', 'proof']) { const m = rule(k, edit.d); if (m) next[k] = m; }
+    for (const k of ['bankName', 'branch', 'account', 'code', 'address', 'proof']) { const m = rule(k, edit.d); if (m) next[k] = m; }
     setErrs(next);
     if (Object.keys(next).length) return;
-    if (edit.id) setRows(prev => prev.map(r => r.id === edit.id ? { ...edit.d, id: r.id } : r));
-    else setRows(prev => [...prev, { ...edit.d, id: newId('bank') }]);
-    setEdit(null);
+    if (!endpoint) { toast.warning('Save the details first', `Bank accounts are added once the ${W.noun} is saved.`); return; }
+    const d = edit.d;
+    const fd = new FormData();
+    fd.append('bank_name', d.bankName.trim());
+    fd.append('branch_name', d.branch.trim());
+    if (d.holder) fd.append('account_holder_name', d.holder);
+    fd.append('account_number', d.account.trim());
+    fd.append(intl ? 'swift_code' : 'ifsc_code', d.code.trim());
+    fd.append('bank_address', d.address.trim());
+    fd.append('status', d.status || 'Active');
+    if (d.proofFile) fd.append('proof', d.proofFile);
+    setBusy(true);
+    try {
+      const { data } = await api.post(edit.id ? `${endpoint}/${edit.id}` : endpoint, fd, { headers: { 'Content-Type': 'multipart/form-data' } });
+      const saved = bankRowOf(data?.data ?? {});
+      if (d.proofUrl.startsWith('blob:')) { try { URL.revokeObjectURL(d.proofUrl); } catch { /* already gone */ } }
+      setRows(prev => edit.id ? prev.map(r => r.id === edit.id ? saved : r) : [...prev, saved]);
+      toast.success(edit.id ? 'Bank details updated' : 'Bank details added', `${saved.bankName} · ${saved.account}`);
+      setEdit(null);
+    } catch (err: any) {
+      const apiErrors = err?.response?.data?.errors;
+      if (apiErrors && typeof apiErrors === 'object') {
+        const fieldErrs: Record<string, string> = {};
+        for (const [k, msgs] of Object.entries(apiErrors)) fieldErrs[BANK_FIELD[k] ?? k] = Array.isArray(msgs) ? String(msgs[0]) : String(msgs);
+        setErrs(fieldErrs);
+        if (!Object.keys(fieldErrs).some(k => Object.values(BANK_FIELD).includes(k))) toast.error('Could not save bank details', err?.response?.data?.message ?? 'Please try again.');
+      } else toast.error('Could not save bank details', err?.response?.data?.message ?? 'Please try again.');
+    } finally { setBusy(false); }
+  };
+  const remove = async () => {
+    if (!del || busy) return;
+    setBusy(true);
+    try {
+      if (endpoint) await api.delete(`${endpoint}/${del.id}`);
+      setRows(prev => prev.filter(r => r.id !== del.id));
+      setDel(null);
+    } catch (err: any) {
+      toast.error('Could not delete bank details', err?.response?.data?.message ?? 'Please try again.');
+    } finally { setBusy(false); }
   };
   return (
     <>
@@ -2238,13 +2327,13 @@ function BankDetailsPanel({ domestic, customerName, rows, setRows }: {
     </MasterPopupCard>
 
       {edit && (
-        <MasterPopup size="wide" width={980} zIndex={10001} icon={IC_BANK(20)} title={edit.id ? 'Edit Bank Details' : 'Add Bank Details'}
+        <MasterPopup size="wide" width={980} zIndex={10001} busy={busy} icon={IC_BANK(20)} title={edit.id ? 'Edit Bank Details' : 'Add Bank Details'}
           sub={`Bank account used for receipts from ${customerName} · ${intl ? 'international (SWIFT)' : 'domestic (IFSC)'}`}
-          onClose={() => setEdit(null)}
+          onClose={() => { if (!busy) setEdit(null); }}
           footerStart={<MasterPopupNote icon={IC_INFO}>Fields marked * are required</MasterPopupNote>}
           footer={<>
-            <MasterPopupButton onClick={() => setEdit(null)}>Cancel</MasterPopupButton>
-            <MasterPopupButton primary onClick={save}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12"/></svg>{edit.id ? 'Update Bank Details' : 'Save Bank Details'}</MasterPopupButton>
+            <MasterPopupButton onClick={() => setEdit(null)} disabled={busy}>Cancel</MasterPopupButton>
+            <MasterPopupButton primary onClick={save} disabled={busy}>{busy ? <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" className="acm-loading-spinner"><path d="M21 12a9 9 0 1 1-6.219-8.56" /></svg> : <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12"/></svg>}{busy ? 'Saving…' : edit.id ? 'Update Bank Details' : 'Save Bank Details'}</MasterPopupButton>
           </>}>
           <MasterPopupCard icon={IC_BANK()} title="Bank Account Details" sub={intl ? 'Bank, branch, account number / IBAN and SWIFT / BIC' : 'Bank, branch, account number and IFSC'}>
             <MasterFormGrid cols={4}>
@@ -2260,15 +2349,15 @@ function BankDetailsPanel({ domestic, customerName, rows, setRows }: {
           </MasterPopupCard>
           <MasterPopupCard icon={IC_PIN} title="Branch Address & Proof" sub={intl ? 'Branch address and a bank letter / account confirmation as proof' : 'Branch address and a cancelled cheque as proof of account'}>
             <MasterFormGrid cols={2}>
-              <MasterField label="Branch Address" hint="Optional">
-                <MasterInput value={edit.d.address} maxLength={255} onChange={e => set('address', e.target.value)} placeholder="Enter branch address" />
+              <MasterField label="Branch Address" required error={errs.address}>
+                <MasterInput value={edit.d.address} maxLength={500} onChange={e => set('address', e.target.value)} placeholder="Enter branch address" />
               </MasterField>
               <MasterField label={proofLabel} required error={errs.proof}>
                 <DropBox
                   name={edit.d.proofName}
                   url={edit.d.proofUrl}
                   camera={{ title: intl ? 'Take bank letter photo' : 'Take cancelled cheque photo', subject: intl ? 'Bank letter' : 'Cancelled cheque', namePrefix: intl ? 'bank-letter' : 'cancelled-cheque' }}
-                  onClear={() => setEdit(prev => prev ? { ...prev, d: { ...prev.d, proofName: '', proofUrl: '' } } : prev)}
+                  onClear={() => setEdit(prev => prev ? { ...prev, d: { ...prev.d, proofName: '', proofUrl: '', proofFile: undefined } } : prev)}
                   hint="PDF, JPG or PNG"
                   placeholder={intl ? 'Upload bank letter' : 'Upload cancelled cheque'}
                   accept=".pdf,.jpg,.jpeg,.png"
@@ -2285,9 +2374,10 @@ function BankDetailsPanel({ domestic, customerName, rows, setRows }: {
         open={!!del}
         title="Delete Bank Details"
         itemName={del ? `${del.bankName} · ${del.account}` : undefined}
-        subMessage={`This removes the bank account from this ${W.noun}.`}
-        onClose={() => setDel(null)}
-        onConfirm={() => { if (del) setRows(prev => prev.filter(r => r.id !== del.id)); setDel(null); }}
+        subMessage={`This removes the bank account and its proof from this ${W.noun}.`}
+        loading={busy}
+        onClose={() => { if (!busy) setDel(null); }}
+        onConfirm={remove}
       />
     </>
   );
@@ -2406,7 +2496,7 @@ function LinkedCustomersPop({ origin, linked, all, sameAsId, consigneeCode, onLi
 
   const cols: MasterColumn<LinkCust>[] = [
     { key: 'sr', label: 'Sr. No', width: 60, render: (_, i) => <MkSr n={(pg - 1) * LC_PAGE + i + 1} /> },
-    { key: 'code', label: 'Customer Code', width: 110, render: c => <MkCode code={c.id} date={dmy(parseDate(c.raw?.created_at ?? c.raw?.createdAt) ?? dummyCreated(c.id))} dateTitle="Customer created on" /> },
+    { key: 'code', label: 'Customer Code', width: 110, render: c => <MkCode code={c.id} date={dmy(parseDate(c.raw?.created_at ?? c.raw?.createdAt))} dateTitle="Customer created on" /> },
     {
       key: 'name', label: 'Customer', width: 255, align: 'left', indent: true,
       render: c => (
@@ -2610,7 +2700,7 @@ function SameAsPop({ linked, sameAsId, ownSourceId, busy, onApply, onTurnOff, on
         )}
         <MasterPopupInfo title="What will be copied" icon={IC_INFO} note="Existing consignee values will be replaced and stay editable.">
           <MasterPopupInfoItem tone="ok" label="Copied">All text fields, addresses &amp; contact persons.</MasterPopupInfoItem>
-          <MasterPopupInfoItem tone="no" label="Not copied">Attachments — re-upload them for this consignee.</MasterPopupInfoItem>
+          <MasterPopupInfoItem tone="ok" label="Shared">Documents &amp; business cards — they come from the customer; manage them there.</MasterPopupInfoItem>
         </MasterPopupInfo>
       </MasterPopupCard>
     </MasterPopup>
@@ -2795,10 +2885,12 @@ function SegmentMultiSelect({ value, options, invalid, onChange, disabled = fals
   );
 }
 
-function Stage1Identification({ domestic, isEdit, form, setF, masters, errors, clearErr, validateField, guardSegmentRemove, currentCustomerId, unruledSegments = [], segTypesById, onGstGate, tinOptional = false }:
-  { domestic: boolean; isEdit: boolean; tinOptional?: boolean;
+function Stage1Identification({ domestic, isEdit, form, setF, masters, errors, clearErr, validateField, guardSegmentRemove, currentCustomerId, mirror = false, unruledSegments = [], segTypesById, onGstGate }:
+  { domestic: boolean; isEdit: boolean;
     form: any; setF: (k: any, v: any) => void; masters: MasterLists; errors: Record<string, string>; clearErr: (k: string) => void; validateField: (k: string, nextForm: any) => void; guardSegmentRemove: (prev: string[], next: string[]) => string[];
     currentCustomerId?: number | null;
+    /** A Same-as-Customer consignee: it carries its customer's GST, which is never a clash. */
+    mirror?: boolean;
     unruledSegments?: string[];
     segTypesById: Map<string, Set<SegDocType>>;
     onGstGate?: (g: { status: string; takenBy: string | null }) => void }) {
@@ -2820,8 +2912,8 @@ function Stage1Identification({ domestic, isEdit, form, setF, masters, errors, c
     const t = window.setTimeout(() => {
       validateField('coGstNumber', { ...form, coGstNumber: gstRaw });
       if (gstNumberError(gstRaw, form.stateCode)) { setGstStatus('invalid'); return; }
-      if (W.isCons) { setGstStatus('valid'); return; } // GST uniqueness is a customer rule
-      api.get('/customers/gst-available', {
+      if (mirror) { setGstStatus('valid'); return; }
+      api.get(W.isCons ? '/consignees/gst-available' : '/customers/gst-available', {
         params: { gst_number: gstRaw, ignore_id: currentCustomerId ?? undefined },
       })
         .then(r => {
@@ -2834,7 +2926,7 @@ function Stage1Identification({ domestic, isEdit, form, setF, masters, errors, c
     }, 500);
     return () => { cancelled = true; window.clearTimeout(t); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [gstRaw, gstApplicable, form.stateCode]);
+  }, [gstRaw, gstApplicable, form.stateCode, mirror]);
 
   const gstStateMismatch = useMemo(
     () => (gstApplicable && GSTIN_RE.test(gstRaw))
@@ -2902,7 +2994,7 @@ function Stage1Identification({ domestic, isEdit, form, setF, masters, errors, c
               )}
             </MasterField>
           ) : (
-            <MasterField label="Tax Identification Number (TIN)" required={!tinOptional} error={errors.coTin} fieldKey="coTin">
+            <MasterField label="Tax Identification Number (TIN)" required error={errors.coTin} fieldKey="coTin">
               <MasterInput
                 placeholder="e.g. GB123456789"
                 maxLength={32}
@@ -2994,6 +3086,22 @@ type SegRefUploadEntry = {
   file: File | null; url: string; name: string;
   issueDate?: string | null; expiryDate?: string | null;
 };
+
+/* The segment-uploads payload ({ data: [...] }) keyed the way the Stage 2 tables read it: "<tab>::<doc code>". */
+const SEG_CAT_TO_SUB: Record<string, string> = { dd: 'company-dd', kyc: 'owner-kyc', tl: 'trade-licence' };
+/* eslint-disable-next-line @typescript-eslint/no-explicit-any */
+function segRefUploadsOf(payload: any): Record<string, SegRefUploadEntry> {
+  const out: Record<string, SegRefUploadEntry> = {};
+  for (const ref of Array.isArray(payload?.data) ? payload.data : []) {
+    const sub = SEG_CAT_TO_SUB[ref.category];
+    if (!sub || !ref.doc_code) continue;
+    out[`${sub}::${ref.doc_code}`] = {
+      file: null, url: ref.attachment_url || '', name: ref.attachment_name || '',
+      issueDate: ref.issue_date ?? null, expiryDate: ref.expiry_date ?? null,
+    };
+  }
+  return out;
+}
 
 /* ═════ Stage 2 document tables — prototype sf-doc-table cells ═════ */
 /* dd/mm/yyyy for an ISO date; anything else is shown as stored. */
@@ -3118,6 +3226,9 @@ function S2ViewBtn({ url, path, label = 'View attachment' }: { url?: string | nu
   );
 }
 
+/* Longer document names are cut in the popup header; the full name shows in a tooltip. */
+const DOC_TITLE_MAX = 25;
+
 /* Upload / Re-upload a segment document — prototype sfDocOpen form (Document Details AUTO fields,
    Validity & Attachment). Same checks and the same onSubmit(file, {issueDate, expiryDate}) as before. */
 function S2UploadPopup({ doc, category, onClose, onSubmit }: {
@@ -3128,6 +3239,7 @@ function S2UploadPopup({ doc, category, onClose, onSubmit }: {
 }) {
   const partyName = useContext(PartyNameCtx);
   const toast = useToast();
+  const docTitle = doc.name || doc.code;
   const noExpiry = (v?: string | null) => !v || /^(lifetime|n\/a|—|-|varies|)$/i.test(v.trim());
   const toISO = (v?: string | null) => {
     if (!v) return '';
@@ -3186,7 +3298,12 @@ function S2UploadPopup({ doc, category, onClose, onSubmit }: {
           <div className="acm-s2up-hd-ico">{s2Ic(S2_I.up, 22)}</div>
           <div className="acm-s2up-hd-mid">
             <div className="acm-s2up-hd-t">{(reup ? 'Re-upload ' : 'Upload ') + kind + ' Document'}</div>
-            <div className="acm-s2up-hd-s">{doc.name || doc.code}{partyName ? ` — ${partyName}` : ''}</div>
+            <div className="acm-s2up-hd-s">
+              {docTitle.length > DOC_TITLE_MAX
+                ? <Tooltip label={docTitle}><span>{docTitle.slice(0, DOC_TITLE_MAX).trimEnd()}…</span></Tooltip>
+                : docTitle}
+              {partyName ? ` — ${partyName}` : ''}
+            </div>
           </div>
           <button type="button" className="acm-s2up-x" onClick={onClose} aria-label="Close">{s2Ic(S2_I.x)}</button>
         </div>
@@ -4263,7 +4380,7 @@ function OwnerDDSubModal({ masters, customerId, editing, onClose, onSaved, base 
 }
 
 const CARD_EXTS = ['pdf', 'jpg', 'jpeg', 'png', 'webp'];
-const CARD_MAX_MB = 10;
+const CARD_MAX_MB = 2;   // same as the server (PartyContactCardController: max 2048 KB)
 
 /* Prototype toggle (WhatsApp Enabled?) — same height as the inputs. */
 function WaToggle({ value, onChange }: { value: 'yes' | 'no' | ''; onChange: (v: 'yes' | 'no') => void }) {
@@ -4291,10 +4408,14 @@ const DROP_I = {
   clip:    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" /></svg>,
 };
 const DROP_VIEWABLE = ['pdf', 'png', 'jpg', 'jpeg', 'webp', 'gif'];
-function DropBox({ name, url, size, hint, placeholder, accept, invalid, onPick, onClear, camera }: {
+function DropBox({ name, url, size, hint, placeholder, accept, invalid, onPick, onClear, camera, readOnly = false, emptyText }: {
   name?: string; url?: string; size?: number; hint: string; placeholder: string; accept: string; invalid?: boolean;
   onPick: (f: File) => void; onClear?: () => void;
   camera?: { title: string; subject: string; namePrefix: string };
+  /** View / Download only — no upload, replace or remove (e.g. a Same-as consignee's card). */
+  readOnly?: boolean;
+  /** What the empty read-only box says. */
+  emptyText?: string;
 }) {
   const boxRef = useRef<HTMLButtonElement>(null);
   const repRef = useRef<HTMLButtonElement>(null);
@@ -4311,6 +4432,15 @@ function DropBox({ name, url, size, hint, placeholder, accept, invalid, onPick, 
     <AttachPicker anchorRef={menu === 'replace' ? repRef : boxRef} open={!!menu} onClose={() => setMenu(null)} accept={accept}
       onFile={f => { setMenu(null); onPick(f); }} camera={cam} />
   );
+  if (!name && readOnly) {
+    return (
+      <div className="acm-drop is-readonly">
+        <span className="acm-drop__ico">{DROP_I.clip}</span>
+        <span className="acm-drop__t">{emptyText ?? 'No file attached'}</span>
+        <span className="acm-drop__s">{hint}</span>
+      </div>
+    );
+  }
   if (!name) {
     return (
       <>
@@ -4339,11 +4469,13 @@ function DropBox({ name, url, size, hint, placeholder, accept, invalid, onPick, 
         {url && (
           <Tooltip label="Download file"><button type="button" className="acm-attact" aria-label={`Download ${name}`} onClick={() => open('download')}>{DROP_I.dl}</button></Tooltip>
         )}
-        <Tooltip label="Replace file">
-          <button type="button" ref={repRef} className="acm-attact" aria-label="Replace file" aria-haspopup="menu" aria-expanded={menu === 'replace'}
-            onClick={() => setMenu(m => (m ? null : 'replace'))}>{DROP_I.replace}</button>
-        </Tooltip>
-        {onClear && (
+        {!readOnly && (
+          <Tooltip label="Replace file">
+            <button type="button" ref={repRef} className="acm-attact" aria-label="Replace file" aria-haspopup="menu" aria-expanded={menu === 'replace'}
+              onClick={() => setMenu(m => (m ? null : 'replace'))}>{DROP_I.replace}</button>
+          </Tooltip>
+        )}
+        {onClear && !readOnly && (
           <Tooltip label="Remove file"><button type="button" className="acm-attact acm-attact--del" aria-label={`Remove ${name}`} onClick={onClear}>{DROP_I.trash}</button></Tooltip>
         )}
       </span>
@@ -4352,21 +4484,23 @@ function DropBox({ name, url, size, hint, placeholder, accept, invalid, onPick, 
   );
 }
 
-function LocationSubModal({ editing, masters, disallowedTypes, existingEmails = [], existingPhones = [], origin, countryLocked = false, onCountryLocked, customerName, onClose, onSave }:
-  { editing: LocationRow | null; masters: MasterLists; disallowedTypes?: string[];
+function LocationSubModal({ editing, masters, disallowedTypes, existingEmails = [], existingPhones = [], origin, countryLocked = false, onCountryLocked, customerName, cardReadOnly = false, onClose, onSave }:
+  { editing: ContactRow | null; masters: MasterLists; disallowedTypes?: string[];
+    /** Same-as-Customer consignee: the card belongs to the customer (the API refuses changes here). */
+    cardReadOnly?: boolean;
     existingEmails?: string[];
     existingPhones?: string[];
     origin: Origin;
     countryLocked?: boolean;
     onCountryLocked?: () => void;
     customerName: string;
-    onClose: () => void; onSave: (rec: Omit<LocationRow, 'id'>) => void }) {
+    onClose: () => void; onSave: (rec: Omit<ContactRow, 'id'>) => void }) {
   const toast = useToast();
   const domestic = origin === 'domestic';
   const initialType = editing
     ? editing.type
     : (disallowedTypes?.includes(DEFAULT_ADDRESS_TYPE) ? '' : DEFAULT_ADDRESS_TYPE);
-  const [d, setD] = useState<Omit<LocationRow, 'id'>>(() => editing ? { ...editing } : {
+  const [d, setD] = useState<Omit<ContactRow, 'id'>>(() => editing ? { ...editing } : {
     type: initialType, line: '', country: domestic ? DOMESTIC_COUNTRY : '', state: '', city: '', pin: '',
     cpName: '', cpDesignation: '', cpContact: '', cpEmail: '', cpWhatsapp: 'yes' as 'yes' | 'no' | '',
     cardName: '', cardUrl: '',
@@ -4454,7 +4588,7 @@ function LocationSubModal({ editing, masters, disallowedTypes, existingEmails = 
     if (!CARD_EXTS.includes(ext)) { toast.error('Unsupported file', 'Business card must be a PDF, JPG, PNG or WEBP file.'); return; }
     if (f.size > CARD_MAX_MB * 1024 * 1024) { toast.error('File too large', `Business card must not exceed ${CARD_MAX_MB} MB.`); return; }
     if (d.cardUrl && d.cardUrl.startsWith('blob:')) { try { URL.revokeObjectURL(d.cardUrl); } catch {} }
-    setD(prev => ({ ...prev, cardName: f.name, cardUrl: URL.createObjectURL(f) }));
+    setD(prev => ({ ...prev, cardName: f.name, cardUrl: URL.createObjectURL(f), cardFile: f }));
   };
   const submit = () => {
     const next: Record<string, string> = {};
@@ -4539,17 +4673,23 @@ function LocationSubModal({ editing, masters, disallowedTypes, existingEmails = 
               <MasterField label="WhatsApp Enabled?" required>
                 <WaToggle value={d.cpWhatsapp} onChange={v => set('cpWhatsapp', v)} />
               </MasterField>
-              <MasterField className="mk-span-3" label="Attachment (Business Card)" hint="Optional">
+              <MasterField className="mk-span-3" label="Attachment (Business Card)" hint={cardReadOnly ? 'From the customer · change it on the customer' : 'Optional'}>
+                {cardReadOnly ? (
+                  <DropBox readOnly name={d.cardName} url={d.cardUrl} hint="Managed on the customer"
+                    emptyText="The customer has no business card for this contact"
+                    placeholder="" accept="" onPick={() => {}} />
+                ) : (
                   <DropBox
                     name={d.cardName}
                     url={d.cardUrl}
                     camera={{ title: 'Take business card photo', subject: 'Business card', namePrefix: 'business-card' }}
-                    hint="PDF, JPG or PNG · up to 10 MB"
+                    hint={`PDF, JPG, PNG or WEBP · up to ${CARD_MAX_MB} MB`}
                     placeholder="Click to upload business card"
                     accept=".pdf,.jpg,.jpeg,.png,.webp"
                     onPick={pickCard}
-                    onClear={() => setD(prev => ({ ...prev, cardName: '', cardUrl: '' }))}
+                    onClear={() => setD(prev => ({ ...prev, cardName: '', cardUrl: '', cardFile: undefined }))}
                   />
+                )}
               </MasterField>
             </MasterFormGrid>
           </MasterPopupCard>
@@ -4714,6 +4854,8 @@ body.po-supplier-teal .master-select-item.active { background: linear-gradient(1
 body.po-supplier-teal .master-select-item.active::after { content: ''; margin-left: auto; flex: 0 0 18px; width: 18px; height: 18px; border-radius: 50%; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='3.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='20 6 9 17 4 12'/%3E%3C/svg%3E") center/10px 10px no-repeat, linear-gradient(135deg, #22d3ee, #0891b2); }
 body.po-supplier-teal .master-select-empty { padding: 16px; text-align: center; font-size: 11.5px; font-weight: 600; color: #94a3b8; }
 [data-bs-theme="dark"] body.po-supplier-teal .master-select-menu.dropdown-menu { border-color: rgba(34,211,238,.22) !important; }
+/* The open field stays dark (the light rule above paints it white); popups portal outside .acm-root. */
+[data-bs-theme="dark"] body.po-supplier-teal .master-select-wrap.show .master-select-toggle { background: #13232d; color: #e2e8f0; box-shadow: 0 0 0 3px rgba(34,211,238,.2) !important; }
 [data-bs-theme="dark"] body.po-supplier-teal .master-select-search-input { background: rgba(34,211,238,.06); border-color: rgba(34,211,238,.2); color: #e2f4f7; }
 [data-bs-theme="dark"] body.po-supplier-teal .master-select-item { color: #e2f4f7 !important; }
 [data-bs-theme="dark"] body.po-supplier-teal .master-select-item:hover, [data-bs-theme="dark"] body.po-supplier-teal .master-select-item:focus, [data-bs-theme="dark"] body.po-supplier-teal .master-select-item.active { background: rgba(34,211,238,.14) !important; color: #fff !important; }
@@ -4818,6 +4960,11 @@ button.acm-drop { width: 100%; font: inherit; text-align: left; }
 .acm-drop__info b { font: 800 12.5px/1.2 'DM Sans', sans-serif; color: #0e7490; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .acm-drop__info span { font: 600 10.5px/1.2 'DM Sans', sans-serif; color: #64748b; white-space: nowrap; }
 .acm-drop.has-file { cursor: default; padding-right: 6px; }
+/* Read-only and empty (a Same-as consignee's card the customer does not have): solid, muted, not clickable. */
+.acm-drop.is-readonly { cursor: default; border-style: solid; border-color: #e2e8f0; background: #f8fafc; }
+.acm-drop.is-readonly:hover { border-color: #e2e8f0; background: #f8fafc; }
+.acm-drop.is-readonly .acm-drop__ico { background: #e2e8f0; color: #64748b; }
+.acm-drop.is-readonly .acm-drop__t { color: #64748b; font-weight: 700; max-width: 70%; }
 .acm-attacts { flex: 0 0 auto; display: flex; align-items: center; gap: 6px; padding-left: 10px; border-left: 1px dashed #bfe6ef; }
 .acm-attact { width: 30px; height: 30px; border-radius: 9px; border: 0; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; color: #0e7490;
   background: linear-gradient(150deg, #ffffff 0%, #e6fafd 100%); box-shadow: 0 2px 6px -2px rgba(8,145,178,.35), inset 0 1px 0 #fff;
@@ -4826,11 +4973,18 @@ button.acm-drop { width: 100%; font: inherit; text-align: left; }
 [data-bs-theme="dark"] .acm-attacts { border-left-color: rgba(34,211,238,.3); }
 [data-bs-theme="dark"] .acm-attact { color: #67e8f9; background: rgba(34,211,238,.08); box-shadow: inset 0 0 0 1px rgba(34,211,238,.25); }
 [data-bs-theme="dark"] .acm-drop__info b { color: #67e8f9; }
-/* the shared "Add attachment" menu sits at z-index 3200 — lift it over this form's pop-ups (10001) */
 /* Lift the shared "Add attachment" menu and its live camera above every pop-up of this form —
    the Upload Document pop-up sits at z-index 100000 (address / bank pop-ups at 10001). */
 body.po-supplier-teal .sta-att { z-index: 100100 !important; }
 body.po-supplier-teal .spi-mdl-backdrop.cam-layer { z-index: 100200 !important; }
+/* The camera's backdrop takes its full-screen layout from p2p-common.css, which this page does not
+   load: without this it rendered as a plain block at the bottom of the page, behind the pop-ups. */
+body.po-supplier-teal .spi-mdl-backdrop.cam-layer {
+  position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+  padding: 16px; background: rgba(8,47,73,.45); backdrop-filter: blur(4px); overflow-y: auto;
+}
+[data-bs-theme="dark"] body.po-supplier-teal .spi-mdl-backdrop.cam-layer { background: rgba(0,6,16,.7); }
+@media (max-width: 640px) { body.po-supplier-teal .spi-mdl-backdrop.cam-layer { padding: 0; } }
 
 /* Summary groups */
 [data-bs-theme="dark"] .acm-wa-tg { border-color: rgba(34,211,238,.22); background: rgba(34,211,238,.04); }
@@ -4838,6 +4992,9 @@ body.po-supplier-teal .spi-mdl-backdrop.cam-layer { z-index: 100200 !important; 
 [data-bs-theme="dark"] .acm-wa-tg.is-on .acm-wa-tg__st, [data-bs-theme="dark"] .acm-drop__t { color: #67e8f9; }
 [data-bs-theme="dark"] .acm-drop { background: rgba(34,211,238,.06); border-color: rgba(34,211,238,.35); }
 [data-bs-theme="dark"] .acm-drop__t { color: #bfeaf2; }
+[data-bs-theme="dark"] .acm-drop.is-readonly, [data-bs-theme="dark"] .acm-drop.is-readonly:hover { background: rgba(148,163,184,.06); border-color: rgba(148,163,184,.22); }
+[data-bs-theme="dark"] .acm-drop.is-readonly .acm-drop__ico { background: rgba(148,163,184,.16); color: #94a3b8; }
+[data-bs-theme="dark"] .acm-drop.is-readonly .acm-drop__t { color: #94a3b8; }
 [data-bs-theme="dark"] .acm-addr-err { background: rgba(239,68,68,.12); border-color: rgba(239,68,68,.35); color: #fca5a5; }
 /* ═════ end Customer form v2 ═════ */
 
@@ -5727,4 +5884,30 @@ a.acm-s2link:hover { background: #0891b2; color: #fff; }
   [data-bs-theme="dark"] :is(.acm-card, .acm-sub-card, .acm-s2up-modal) { border-color: rgba(148,163,184,.22) !important; box-shadow: 0 50px 120px -30px rgba(0,0,0,.8), 0 0 0 6px rgba(255,255,255,.05) !important; }
 }
 /* Pop-ups (Same as Customer, Linked Customers, address & contact…): header + footer stay put, only the body scrolls. */
+
+/* Dark mode: the same teal family as the shared popups and CLM Segment Master. A teal base with a soft glow
+   behind see-through panels, translucent teal fills, no navy, slate or indigo. */
+[data-bs-theme="dark"] .acm-root .acm-card {
+  background:
+    radial-gradient(900px 380px at 100% 0%, rgba(34,211,238,.10), transparent 62%),
+    radial-gradient(700px 320px at 0% 100%, rgba(8,145,178,.08), transparent 60%),
+    #0a171f;
+  border-color: rgba(34,211,238,.28);
+}
+[data-bs-theme="dark"] .acm-root :is(.acm-body, .acm-stepper, .acm-tabs) { background: transparent; }
+[data-bs-theme="dark"] .acm-root .acm-body.is-scrolled :is(.acm-pin.is-pinned, .acm-pin:not(.is-pinned) > .mk-stabs) { background: #0a171f; }
+[data-bs-theme="dark"] .acm-root .acm-card > .mk-pop-ft { background: rgba(34,211,238,.04); border-top-color: rgba(34,211,238,.18); }
+[data-bs-theme="dark"] .acm-root :is(.acm-section, .acm-kyc-stage > .mk-pop-card) {
+  background: rgba(16,34,43,.72);
+  border-color: rgba(34,211,238,.22);
+  box-shadow: 0 4px 18px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.04);
+}
+[data-bs-theme="dark"] .acm-root .acm-section-head {
+  background: linear-gradient(110deg, rgba(8,145,178,.18) 0%, rgba(34,211,238,.04) 100%);
+  border-bottom-color: rgba(34,211,238,.2);
+}
+[data-bs-theme="dark"] .acm-root :is(.acm-step-incomplete, .acm-step-pending) { background: rgba(34,211,238,.05); border-color: rgba(34,211,238,.2); }
+[data-bs-theme="dark"] .acm-root :is(.acm-step-incomplete, .acm-step-pending) .acm-step-badge { background: rgba(34,211,238,.10); border-color: rgba(34,211,238,.3); color: #a5f3fc; }
+[data-bs-theme="dark"] .acm-root .acm-step-pending .acm-step-num { background: #0e2a35; color: #a5f3fc; border-color: #0a171f; }
+[data-bs-theme="dark"] .acm-root .acm-connector-line { background: rgba(34,211,238,.14); }
 `;

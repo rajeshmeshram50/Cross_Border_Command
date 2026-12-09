@@ -1,4 +1,4 @@
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useSegmentStatusByName } from '../../../../components/ui/SegmentBadge';
 import './SalesConsignee.css';
 import { useToast } from '../../../../contexts/ToastContext';
@@ -9,14 +9,15 @@ import { ShimmerTable } from '../../../../components/ui/Shimmer';
 import api from '../../../../api';
 import { isDomesticParty } from '../partyOrigin';
 import {
-  P, sv, WA_GLYPH, OPT_DOT, FLAG_ICON, flagKind, compliantOf, riskOf, isHighReg, dmy, dummyCreated, parseDate,
+  P, sv, WA_GLYPH, FLAG_ICON, flagKind, compliantOf, riskOf, isHighReg, dmy, parseDate,
   sinceBucket, SINCE_OPTS, CATEGORY_OPTS, FLAG_OPTS, passAll, filtCount, PartyInfoPopup, contactsOf, type PartyContact, type Sec, type FlagKind,
+  sinceDates, waParam, plainOpt, withSeed, segOptions, loadPartyBundle, statesOf, type Facet, type SegFacet,
 } from '../PartyListKit';
 import {
   MasterPage, MasterHeader, MasterHeaderButton, MasterToolbar, MasterTabs, MasterFilterButton, MasterSearch,
   MasterPanel, MasterTable, MasterListEmpty, MasterListEmptyAction, MasterPager, MasterFilterDrawer,
   MkSr, MkCode, MkTag, MkStack, MkId, MkRow, MkTwoLine, MkPill, MkBadge, MkEntity, MkPlace, MkPerson, MkClip, MkLoc, MkDash, MkLine, MkLineSep, MkCount, MkActions, MkAction,
-  type MasterColumn, type MasterFilterValue, type MkTone,
+  type MasterColumn, type MasterFilterValue, type MasterFilterOption, type MkTone,
 } from '../../../../components/master-kit';
 
 // The two heavy consignee modals are code-split — their chunks download only
@@ -24,12 +25,12 @@ import {
 const AddConsigneeModal = lazyPage(() => import('./AddConsigneeModal'));
 const ConsigneeEvidenceVaultModal = lazyPage(() => import('./ConsigneeEvidenceVaultModal'));
 const ConsigneeCustomersModal = lazyPage(() => import('./ConsigneeCustomersModal'));
-import { readCustomerMasterBundle, writeCustomerMasterBundle } from '../customer/customerBundleCache';
 import { lazyPage } from '../../../../utils/lazyPage';
 
 /* ══ Consignee list — Kryptone_V2 prototype (consigneeListView) on the Master Kit, same build as the
    Customer list: header + brief, International / Domestic tabs, Filters drawer + search, an 11-column
-   table, the kit pager and empty card. Data comes from GET /consignees as it is today (no backend changes). */
+   table, the kit pager and empty card. GET /consignees searches, filters and pages on the server
+   (origin = the scope tab, origin_counts = the tab counts); GET /consignees/filter-options feeds the drawer. */
 
 type Linked = NonNullable<ConsigneeRow['customers']>[number];
 
@@ -39,19 +40,37 @@ type Row = {
   code: string; name: string; category: string; flag: string; risk: string;
   intl: boolean; state: string; country: string; iso: string; gst: string; zip: string;
   contact: string; phone: string; email: string; wa: boolean; contacts: PartyContact[];
-  segs: { name: string; code: string; reg: 'hi' | 'lo' | null }[];
+  segs: { id: string; name: string; code: string; reg: 'hi' | 'lo' | null }[];
   compliant: 'Compliant' | 'Non Compliant';
   created: Date | null;
   same: boolean; mirror: Linked | null; linked: Linked[];
 };
 /* eslint-disable @typescript-eslint/no-explicit-any */
-const toRow = (d: any, c: ConsigneeRow): Row => {
+const toRow = (d: any): Row => {
+  const c: ConsigneeRow = {
+    id:             String(d.id ?? ''),
+    db_id:          typeof d.db_id === 'number' ? d.db_id : undefined,
+    customerId:     String(d.customer_code ?? d.customer_id ?? ''),
+    customer_db_id: typeof d.customer_id === 'number' ? d.customer_id : undefined,
+    customers:      Array.isArray(d.customers) ? d.customers : [],
+    company:        d.company ?? '',
+    segment:        d.segment ?? '',
+    risk:           d.riskLevel ?? '',
+    contact:        d.contact ?? '',
+    email:          d.email ?? '',
+    phone:          d.phone ?? '',
+    country:        d.country ?? '',
+    country_iso:    d.country_iso ?? null,
+    countryDetail:  d.countryDetail ?? d.city ?? '',
+    whatsapp:       d.whatsapp ?? null,
+    same_as_customer: !!d.same_as_customer,
+  };
   const flag = String(d.classification ?? '').trim();
   const risk = riskOf(d.riskLevel ?? d.risk);
-  const segRows: { name: string; code?: string | null; regulatory_status?: string | null }[] = Array.isArray(d.segments) ? d.segments : [];
+  const segRows: { id?: number; name: string; code?: string | null; regulatory_status?: string | null }[] = Array.isArray(d.segments) ? d.segments : [];
   const segs = segRows.length
-    ? segRows.map(s => ({ name: s.name, code: s.code ?? '', reg: s.regulatory_status ? (isHighReg(s.regulatory_status) ? 'hi' as const : 'lo' as const) : null }))
-    : String(d.segment ?? '').split(',').map((s: string) => s.trim()).filter(Boolean).map((name: string) => ({ name, code: '', reg: null }));
+    ? segRows.map(s => ({ id: String(s.id ?? ''), name: s.name, code: s.code ?? '', reg: s.regulatory_status ? (isHighReg(s.regulatory_status) ? 'hi' as const : 'lo' as const) : null }))
+    : String(d.segment ?? '').split(',').map((s: string) => s.trim()).filter(Boolean).map((name: string) => ({ id: '', name, code: '', reg: null }));
   const linked: Linked[] = c.customers ?? [];
   const same = !!c.same_as_customer;
   const mirror = same ? (linked.find(m => Number(m.id) === Number(c.customer_db_id)) ?? linked[0] ?? null) : null;
@@ -64,7 +83,7 @@ const toRow = (d: any, c: ConsigneeRow): Row => {
     contact: c.contact ?? '', phone: c.phone ?? '', email: c.email ?? '', wa: d.whatsapp === 'Yes', contacts,
     segs,
     compliant: compliantOf(flag, risk),
-    created: parseDate(d.created_at ?? d.createdAt) ?? dummyCreated(c.id),
+    created: parseDate(d.created_at ?? d.createdAt),
     same, mirror, linked,
   };
 };
@@ -75,9 +94,9 @@ const linksOf = (r: Row) => r.linked.length === 0 ? 'Not linked' : r.linked.leng
 const SECS: Sec<SecKey, Row>[] = [
   { key: 'origin', title: 'Consignee Origin', ico: P.copy, val: r => r.same ? 'Same as Customer' : 'Independent', opts: ['Same as Customer', 'Independent'] },
   { key: 'category', title: 'Consignee Category', ico: P.cat, val: r => r.category, seed: CATEGORY_OPTS },
-  { key: 'segment', title: 'Consignee Segment', ico: P.grid, multi: true, val: r => r.segs.map(s => s.name) },
+  { key: 'segment', title: 'Consignee Segment', ico: P.grid, multi: true, val: r => r.segs.map(s => s.id) },
   { key: 'flag', title: 'Classification & Flags', ico: P.flag, val: r => r.flag, seed: FLAG_OPTS },
-  { key: 'customer', title: 'Linked Customer', ico: P.users, multi: true, val: r => r.linked.map(m => m.name ?? m.code ?? '').filter(Boolean) },
+  { key: 'customer', title: 'Linked Customer', ico: P.users, multi: true, val: r => r.linked.map(m => String(m.id)) },
   { key: 'links', title: 'Linked Customers Count', ico: P.link, val: linksOf, opts: ['Single customer', 'Multiple customers', 'Not linked'] },
   { key: 'country', title: 'Country', ico: P.globe, val: r => r.country },
   { key: 'state', title: 'State / Region', ico: P.pin, val: r => r.state },
@@ -100,6 +119,30 @@ const PRESETS: { key: SecKey; vals: string[]; title: string; sub: string; ico: R
 type Filt = Record<SecKey, string[]>;
 const EMPTY_FILT = (): Filt => ({ origin: [], category: [], segment: [], flag: [], customer: [], links: [], country: [], state: [], compliant: [], wa: [], since: [] });
 
+/* GET /consignees/filter-options facets (customer = the mapped customers: value is the customer id). */
+type FilterOptions = Partial<Record<'classification' | 'country' | 'origin' | 'customer', Facet[]>> & { segment?: SegFacet[] };
+
+/* The API filters on Consignee Origin (same_as_customer), segment, classification, linked customer,
+   country, WhatsApp and a "since" date range. Category (the source customer's type), the linked-customer
+   count, State / Region and Compliant Status have no API filter: when one of those, or a split
+   "Consignee Since" pick, is set, the list is read unpaged with the server filters and these are applied here. */
+const CLIENT_KEYS: SecKey[] = ['category', 'links', 'state', 'compliant', 'since'];
+const CLIENT_SECS = SECS.filter(s => CLIENT_KEYS.includes(s.key));
+const needsClient = (f: Filt) => ['category', 'links', 'state', 'compliant'].some(k => f[k as SecKey].length > 0) || sinceDates(f.since) === null;
+const serverParams = (f: Filt): Record<string, string | string[]> => {
+  const same = f.origin.length === 1 ? (f.origin[0] === 'Same as Customer' ? 'yes' : 'no') : '';
+  const wa = waParam(f.wa);
+  return {
+    ...(same ? { same_as_customer: same } : {}),
+    ...(f.segment.length ? { segment_ids: f.segment } : {}),
+    ...(f.flag.length ? { classification: f.flag } : {}),
+    ...(f.customer.length ? { customer_ids: f.customer } : {}),
+    ...(f.country.length ? { country: f.country } : {}),
+    ...(wa ? { whatsapp: wa } : {}),
+    ...(sinceDates(f.since) ?? {}),
+  };
+};
+
 /* Flag kind -> kit pill tone (Figma sl-flag colours), same as the Customer list. */
 const FLAG_TONE: Record<FlagKind, MkTone> = { gold: 'gold', star: 'teal', highrisk: 'amber', blacklisted: 'crimson' };
 type Scope = 'international' | 'domestic';
@@ -118,6 +161,8 @@ export default function SalesConsignee() {
 
   const [scope, setScope] = useState<Scope>('international');
   const [q, setQ] = useState('');
+  /* The search the list uses: typed text after a 300 ms pause (cleared at once), back on page 1. */
+  const [needle, setNeedle] = useState('');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(SIZE);
   const [filt, setFilt] = useState<Filt>(EMPTY_FILT);
@@ -127,56 +172,86 @@ export default function SalesConsignee() {
   const [addOpen, setAddOpen] = useState(false);
   const [editing, setEditing] = useState<ConsigneeRow | null>(null);
   const [rows, setRows] = useState<Row[]>([]);
+  const [total, setTotal] = useState(0);
+  const [originCounts, setOriginCounts] = useState<Partial<Record<Scope, number>>>({});
   const [loading, setLoading] = useState(true);
+  const reqIdRef = useRef(0);
   const [vaultTarget, setVaultTarget] = useState<ConsigneeVaultTarget | null>(null);
   // Consignee whose "Linked Customers" popup is open.
   const [mappedTarget, setMappedTarget] = useState<ConsigneeRow | null>(null);
+  /* Drawer options (GET /consignees/filter-options, read when the drawer opens). */
+  const [opts, setOpts] = useState<FilterOptions | null>(null);
+  const [stateOpts, setStateOpts] = useState<string[]>([]);
 
   /* Every popup and the filter drawer on this page are kit pieces: they lock the page themselves. */
 
-  const fetchRows = useCallback(async () => {
-    if (!canView) return;
-    setLoading(true);
-    try {
-      const r = await api.get('/consignees');
-      const data: any[] = Array.isArray(r.data?.data) ? r.data.data : [];
-      setRows(data.map((d: any) => {
-        const c: ConsigneeRow = {
-          id:             String(d.id ?? ''),
-          db_id:          typeof d.db_id === 'number' ? d.db_id : undefined,
-          customerId:     String(d.customer_code ?? d.customer_id ?? ''),
-          customer_db_id: typeof d.customer_id === 'number' ? d.customer_id : undefined,
-          customers:      Array.isArray(d.customers) ? d.customers : [],
-          company:        d.company ?? '',
-          segment:        d.segment ?? '',
-          risk:           d.riskLevel ?? '',
-          contact:        d.contact ?? '',
-          email:          d.email ?? '',
-          phone:          d.phone ?? '',
-          country:        d.country ?? '',
-          country_iso:    d.country_iso ?? null,
-          countryDetail:  d.countryDetail ?? d.city ?? '',
-          whatsapp:       d.whatsapp ?? null,
-          same_as_customer: !!d.same_as_customer,
-        };
-        return toRow(d, c);
-      }));
-    } catch (e: any) {
-      toast.error('Failed to load consignees', e?.response?.data?.message ?? 'Please try again.');
-      setRows([]);
-    } finally {
-      setLoading(false);
-    }
-  }, [canView]);
+  useEffect(() => {
+    const next = q.trim();
+    if (next === needle) return;
+    const t = window.setTimeout(() => { setNeedle(next); setPage(1); }, next ? 300 : 0);
+    return () => window.clearTimeout(t);
+  }, [q, needle]);
 
+  /* One page of the list for the filters f (a count only with size 1). */
+  const query = useCallback(async (f: Filt, pg: number, size: number) => {
+    const params = { origin: scope, ...(needle ? { q: needle } : {}), ...serverParams(f) };
+    if (!needsClient(f)) {
+      const b = (await api.get('/consignees', { params: { ...params, page: pg, per_page: size } })).data ?? {};
+      return { rows: (Array.isArray(b.data) ? b.data : []).map(toRow), total: Number(b.count ?? 0), counts: b.origin_counts };
+    }
+    const b = (await api.get('/consignees', { params })).data ?? {};
+    const all = (Array.isArray(b.data) ? b.data : []).map(toRow).filter((r: Row) => passAll(CLIENT_SECS, r, f));
+    return { rows: all.slice((pg - 1) * size, pg * size), total: all.length, counts: b.origin_counts };
+  }, [scope, needle]);
+
+  const fetchRows = useCallback(() => {
+    if (!canView) return;
+    const reqId = ++reqIdRef.current;
+    setLoading(true);
+    query(filt, page, pageSize)
+      .then(r => {
+        if (reqId !== reqIdRef.current) return;
+        setRows(r.rows); setTotal(r.total);
+        if (r.counts) setOriginCounts(r.counts);
+      })
+      .catch((e: any) => {
+        if (reqId !== reqIdRef.current) return;
+        toast.error('Failed to load consignees', e?.response?.data?.message ?? 'Please try again.');
+        setRows([]); setTotal(0);
+      })
+      .finally(() => { if (reqId === reqIdRef.current) setLoading(false); });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canView, query, filt, page, pageSize]);
   useEffect(() => { fetchRows(); }, [fetchRows]);
+
+  /* A narrower filter or an unmap can leave the page past the end: go to the last page. */
+  useEffect(() => {
+    const last = Math.max(1, Math.ceil(total / pageSize));
+    if (!loading && page > last) setPage(last);
+  }, [loading, total, page, pageSize]);
+
+  useEffect(() => {
+    if (!drawerOpen) return;
+    let live = true;
+    setOpts(null);
+    (async () => {
+      const [o, bundle] = await Promise.all([
+        api.get('/consignees/filter-options', { params: { origin: scope } }).then(r => (r.data?.data ?? {}) as FilterOptions).catch(() => ({} as FilterOptions)),
+        loadPartyBundle(),
+      ]);
+      if (!live) return;
+      setStateOpts(statesOf(bundle, o.country));
+      setOpts(o);
+    })();
+    return () => { live = false; };
+  }, [drawerOpen, scope]);
+
   useEffect(() => {
     const warm = () => {
       // Fetch the form's code ahead of the first click (as the Customer list does), so Add / Edit
       // Consignee opens straight into the form instead of waiting for its download.
       import('./AddConsigneeModal').catch(() => { });
-      if (readCustomerMasterBundle()) return;
-      api.get('/customers/master-bundle').then(res => writeCustomerMasterBundle(res.data)).catch(() => { });
+      void loadPartyBundle();
     };
     if ('requestIdleCallback' in window) {
       const h = window.requestIdleCallback(warm);
@@ -186,43 +261,27 @@ export default function SalesConsignee() {
     return () => clearTimeout(t);
   }, []);
 
-  const inScope = useMemo(() => ({
-    international: rows.filter(r => r.intl),
-    domestic: rows.filter(r => !r.intl),
-  }), [rows]);
-  const base = inScope[scope];
   const nFilt = filtCount(SECS, filt);
-  const needle = q.trim().toLowerCase();
-  const list = useMemo(() => {
-    const src = base.filter(r => passAll(SECS, r, filt));
-    if (!needle) return src;
-    /* Every word must match somewhere in the row, in any order (same as the Customer list). */
-    const words = needle.split(/\s+/).filter(Boolean);
-    return src.filter(r => {
-      const hay = [r.code, r.name, r.category, r.flag, r.compliant, r.state, r.country, r.iso, r.zip, r.contact, r.phone, r.email,
-        ...r.segs.flatMap(sg => [sg.name, sg.code]), ...r.linked.map(m => `${m.name ?? ''} ${m.code ?? ''}`)].join(' ').toLowerCase();
-      return words.every(w => hay.includes(w));
-    });
-  }, [base, filt, needle]);
-  const pages = Math.max(1, Math.ceil(list.length / pageSize));
-  const cur = Math.min(page, pages);
-  const st = (cur - 1) * pageSize;
-  const pageRows = list.slice(st, st + pageSize);
-  useEffect(() => { setPage(1); }, [scope, needle, filt]);
+  const st = (page - 1) * pageSize;
 
-  /* Filter drawer: same build as the Customer list (no option counts; segment rows show code + regulatory). */
-  const optsOf = (sec: Sec<SecKey, Row>): string[] => {
-    if (sec.opts) return sec.opts;
-    const set = new Set<string>(sec.seed ?? []);
-    (sec.multi ? rows : base).forEach(r => { const v = sec.val(r); (Array.isArray(v) ? v : [v]).forEach(x => { if (x) set.add(x); }); });
-    const seed = sec.seed ?? [];
-    return [...seed, ...Array.from(set).filter(x => !seed.includes(x)).sort((a, b) => a.localeCompare(b))];
+  /* Filter drawer: options from filter-options (no counts in the dropdowns, as on the Customer list); the
+     match count of a draft is one count-only request; Show Results applies the draft on page 1. */
+  const optionsFor = (k: SecKey): MasterFilterOption[] => {
+    const o = opts ?? {};
+    switch (k) {
+      /* No facet for the category (it is the source customer's type): the standard list. */
+      case 'category': return CATEGORY_OPTS.map(plainOpt);
+      case 'flag':     return withSeed(FLAG_OPTS, o.classification).map(plainOpt);
+      case 'country':  return withSeed([], o.country).map(plainOpt);
+      case 'state':    return stateOpts.map(plainOpt);
+      case 'segment':  return segOptions(o.segment);
+      case 'customer': return (o.customer ?? [])
+        .map(c => ({ value: String(c.value), label: c.code ? `${c.label} (${c.code})` : c.label }))
+        .sort((a, b) => a.label.localeCompare(b.label));
+      default:         return (SECS.find(s => s.key === k)?.opts ?? []).map(plainOpt);
+    }
   };
-  const segInfo = useMemo(() => {
-    const m = new Map<string, { code?: string; reg?: 'hi' | 'lo' }>();
-    rows.forEach(r => r.segs.forEach(sg => { if (!m.has(sg.name)) m.set(sg.name, { code: sg.code || undefined, reg: sg.reg ?? undefined }); }));
-    return m;
-  }, [rows]);
+  const optsLoading = drawerOpen && !opts;
   const filterGroups = GRPS.map(g => ({
     key: g.title, title: g.title, sub: g.sub, icon: g.ico,
     fields: g.keys.map((k, i) => {
@@ -230,23 +289,19 @@ export default function SalesConsignee() {
       return {
         key: k, label: sec.title, icon: sec.ico, wide: g.keys.length % 2 === 1 && i === g.keys.length - 1,
         menuMinWidth: k === 'segment' ? 380 : undefined,
-        options: optsOf(sec).map(o => ({ value: o, label: o, dot: OPT_DOT[o], seg: k === 'segment' ? segInfo.get(o) : undefined })),
+        loading: optsLoading && !sec.opts,
+        options: optionsFor(k),
       };
     }),
   }));
   const quickFilters = PRESETS.map(p => ({ key: p.title, title: p.title, sub: p.sub, icon: p.ico, field: p.key, values: p.vals }));
-  const countFor = (draft: MasterFilterValue) => base.filter(r => passAll(SECS, r, { ...EMPTY_FILT(), ...draft } as Filt)).length;
+  const countFor = (draft: MasterFilterValue) => query({ ...EMPTY_FILT(), ...draft } as Filt, 1, 1).then(r => r.total);
+  /* The drawer's "of M": every consignee in this tab (filter-options counts the tab). */
+  const scopeTotal = (opts?.origin ?? []).reduce((n, o) => n + Number(o.count || 0), 0) || (originCounts[scope] ?? total);
 
-  /* Tab switch: a short shimmer like the Customer / Supplier list's swap shimmer. */
-  const [swapping, setSwapping] = useState(false);
-  const swapTimer = useRef<number | undefined>(undefined);
-  useEffect(() => () => window.clearTimeout(swapTimer.current), []);
   const switchScope = (s: Scope) => {
     if (s === scope) return;
-    setScope(s); setQ('');
-    setSwapping(true);
-    window.clearTimeout(swapTimer.current);
-    swapTimer.current = window.setTimeout(() => setSwapping(false), 250);
+    setScope(s); setQ(''); setNeedle(''); setPage(1);
   };
 
   const openAdd = () => { setEditing(null); setAddOpen(true); };
@@ -288,7 +343,7 @@ export default function SalesConsignee() {
 
   const columns: MasterColumn<Row>[] = [
     { key: 'sr', label: 'Sr. No', width: 46, render: (_, i) => <MkSr n={st + i + 1} /> },
-    { key: 'code', label: 'Consignee Code', width: 88, render: r => <MkCode code={r.code} date={dmy(r.created ?? dummyCreated(r.code))} dateTitle="Consignee created on" /> },
+    { key: 'code', label: 'Consignee Code', width: 88, render: r => <MkCode code={r.code} date={dmy(r.created)} dateTitle="Consignee created on" /> },
     {
       key: 'name', label: 'Consignee', width: 205, align: 'left', indent: true,
       render: r => (
@@ -410,8 +465,8 @@ export default function SalesConsignee() {
               value={scope}
               onChange={switchScope}
               tabs={[
-                { key: 'international', label: 'International Consignee', icon: sv(P.globe, 15), count: inScope.international.length },
-                { key: 'domestic', label: 'Domestic Consignee', icon: sv(P.home, 15), count: inScope.domestic.length },
+                { key: 'international', label: 'International Consignee', icon: sv(P.globe, 15), count: originCounts.international },
+                { key: 'domestic', label: 'Domestic Consignee', icon: sv(P.home, 15), count: originCounts.domestic },
               ]}
             />
           )}
@@ -422,15 +477,14 @@ export default function SalesConsignee() {
             value={q}
             onChange={setQ}
             placeholder="Search by consignee code, name, linked customer, category, segment, state, country, contact, phone or email..."
-            result={`${list.length} result${list.length === 1 ? '' : 's'}`}
+            result={`${total} result${total === 1 ? '' : 's'}`}
           />
         </MasterToolbar>
 
-        {loading && rows.length === 0 ? (
-          <ShimmerTable rows={pageSize} cols={11} />
-        ) : swapping ? (
-          <ShimmerTable rows={Math.max(1, Math.min(pageSize, list.length))} cols={11} />
-        ) : pageRows.length === 0 ? (
+        {loading ? (
+          /* As many shimmer rows as the list shows now (a full page at first), so the page height does not jump. */
+          <ShimmerTable rows={rows.length ? Math.min(pageSize, rows.length) : pageSize} cols={11} />
+        ) : rows.length === 0 ? (
           <MasterListEmpty icon={sv(scope === 'international' ? P.globe : P.home, 30)}
             title={needle || nFilt ? 'No consignees match' : `No ${scope} consignees set up yet`}>
             {needle || nFilt
@@ -438,10 +492,10 @@ export default function SalesConsignee() {
               : <>{scope === 'international' ? 'Consignees based outside India' : 'Consignees based in India'} will appear here once they are onboarded.{canAdd && <> Use <MasterListEmptyAction onClick={openAdd}>Add Consignee</MasterListEmptyAction> to create the first one.</>}</>}
           </MasterListEmpty>
         ) : (
-          <MasterTable columns={columns} rows={pageRows} rowKey={(r, i) => r.code + i} empty="No consignees match your search." />
+          <MasterTable columns={columns} rows={rows} rowKey={(r, i) => r.code + i} empty="No consignees match your search." />
         )}
 
-        <MasterPager total={list.length} page={cur} pageSize={pageSize} onPage={setPage} onPageSize={n => { setPageSize(n); setPage(1); }} loading={loading && rows.length === 0} />
+        <MasterPager total={total} page={page} pageSize={pageSize} onPage={setPage} onPageSize={n => { setPageSize(n); setPage(1); }} loading={loading && rows.length === 0} />
       </MasterPanel>
 
       <MasterFilterDrawer
@@ -449,10 +503,10 @@ export default function SalesConsignee() {
         onClose={() => setDrawerOpen(false)}
         title="Filter Consignees"
         scopeLabel={scope === 'international' ? 'International Consignees' : 'Domestic Consignees'}
-        total={base.length}
+        total={scopeTotal}
         applied={filt}
-        resultCount={list.length}
-        onApply={draft => setFilt({ ...EMPTY_FILT(), ...draft } as Filt)}
+        resultCount={total}
+        onApply={draft => { setFilt({ ...EMPTY_FILT(), ...draft } as Filt); setPage(1); }}
         countFor={countFor}
         quick={quickFilters}
         groups={filterGroups}
