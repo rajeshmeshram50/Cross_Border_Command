@@ -274,13 +274,15 @@ export default function TemplateFormPage() {
     let cancelled = false;
     (async () => {
       try {
-        const [tpRes, rolesRes] = await Promise.all([
-          api.get('/master/trigger_point').catch(() => ({ data: [] })),
-          api.get('/master/roles').catch(() => ({ data: [] })),
-        ]);
+        /* One call, narrowed to the fields these two dropdowns read:
+           /master/roles alone shipped 508 kB of unused columns. (#90) */
+        const res = await api
+          .get('/master/bulk', { params: { keys: 'trigger_point,roles', fields: 'id,name,module_name,status' } })
+          .catch(() => ({ data: { data: {} } }));
         if (cancelled) return;
-        const tps: any[]  = Array.isArray(tpRes.data) ? tpRes.data : [];
-        const rls: any[]  = Array.isArray(rolesRes.data) ? rolesRes.data : [];
+        const masters     = (res.data as any)?.data ?? {};
+        const tps: any[]  = Array.isArray(masters.trigger_point) ? masters.trigger_point : [];
+        const rls: any[]  = Array.isArray(masters.roles)         ? masters.roles         : [];
         const isActive = (r: any) => !r.status || String(r.status).toLowerCase() === 'active';
         setTriggerPoints(tps.filter(isActive).map(r => ({ id: r.id, module_name: r.module_name, status: r.status })));
         setRoles(rls.filter(isActive).map(r => ({ id: r.id, name: r.name })));

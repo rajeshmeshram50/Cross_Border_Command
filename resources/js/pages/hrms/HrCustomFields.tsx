@@ -36,7 +36,6 @@ interface CustomFieldRow {
 }
 
 interface Stats { total: number; text: number; date: number; number: number; textarea: number; other: number; }
-const ZERO_STATS: Stats = { total: 0, text: 0, date: 0, number: 0, textarea: 0, other: 0 };
 
 // ── Type tones (matches the chip colours from the spec) ──────────────────────
 const TYPE_TONES: Record<FieldType, { bg: string; fg: string; border: string; label: string; icon: string }> = {
@@ -52,7 +51,22 @@ export default function HrCustomFields() {
   const [searchParams, setSearchParams] = useSearchParams();
 
   const [rows, setRows]   = useState<CustomFieldRow[]>([]);
-  const [stats, setStats] = useState<Stats>(ZERO_STATS);
+  /* Derived from `rows`, not fetched. The list arrives unpaginated and
+     unfiltered — search and the type filter both run in the browser — so these
+     are the same numbers /hr-custom-fields/stats returned, one request fewer. */
+  const stats = useMemo<Stats>(() => {
+    const by = (t: string) => rows.filter(r => r.type === t).length;
+    const number = by('number');
+    const textarea = by('textarea');
+    return {
+      total: rows.length,
+      text: by('text'),
+      date: by('date'),
+      number,
+      textarea,
+      other: number + textarea,
+    };
+  }, [rows]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState<string>('');
@@ -70,16 +84,11 @@ export default function HrCustomFields() {
   const fetchAll = async () => {
     try {
       setLoading(true);
-      const [listRes, statsRes] = await Promise.all([
-        api.get('/hr-custom-fields'),
-        api.get('/hr-custom-fields/stats').catch(() => ({ data: ZERO_STATS })),
-      ]);
+      const listRes = await api.get('/hr-custom-fields');
       setRows(Array.isArray(listRes.data) ? listRes.data : []);
-      setStats({ ...ZERO_STATS, ...(statsRes.data || {}) });
     } catch (err: any) {
       toast.error('Could not load custom fields', err?.response?.data?.message || 'Please try again.');
       setRows([]);
-      setStats(ZERO_STATS);
     } finally {
       setLoading(false);
     }

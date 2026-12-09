@@ -43,6 +43,11 @@ type DateFilter = 'all' | 'today' | 'week' | 'month' | 'year';
 /** Rows-per-page the viewport settled on, remembered per browser. */
 const CLAIMS_PER_PAGE_KEY = 'hrexp.claims.perPage';
 
+/* Floor for the auto-fit row count AND for what a remembered value may be.
+   One source, because a stored size below the floor used to cost a second
+   request: the page opened at the stored 8, then the fit reported 10. */
+const CLAIMS_MIN_ROWS = 10;
+
 /* Figures the SERVER computes across every matching claim: the five KPI
    tiles, the status-tab badges and the Spend-by-Category rollup. They used
    to be reduced in the browser over the full list — which is the one thing
@@ -186,17 +191,6 @@ export default function HrExpenseManagement() {
   const [search, setSearch] = useState('');
   const [analyticsOpen, setAnalyticsOpen] = useState(false);
   const [dateFilter, setDateFilter] = useState<DateFilter>('all');
-  const [categories, setCategories] = useState<{ id: number; name: string }[]>([]);
-  useEffect(() => {
-    api.get('/master/expense_category').then((res: any) => {
-      const arr = Array.isArray(res?.data) ? res.data : [];
-      setCategories(arr.map((c: any) => ({
-        id: Number(c.id),
-        name: String(c.name ?? ''),
-      })));
-    }).catch(() => setCategories([]));
-  }, []);
-
   const canHrApprove = useMemo(() => {
     if (!user) return false;
     if (user.user_type === 'super_admin') return true;
@@ -223,9 +217,9 @@ export default function HrExpenseManagement() {
   const [perPage, setPerPage] = useState<number>(() => {
     try {
       const saved = Number(localStorage.getItem(CLAIMS_PER_PAGE_KEY));
-      return Number.isFinite(saved) && saved >= 1 && saved <= 200 ? saved : 10;
+      return Number.isFinite(saved) && saved >= CLAIMS_MIN_ROWS && saved <= 200 ? saved : CLAIMS_MIN_ROWS;
     } catch {
-      return 10;   // private mode / storage disabled
+      return CLAIMS_MIN_ROWS;   // private mode / storage disabled
     }
   });
   useEffect(() => {
@@ -253,6 +247,8 @@ export default function HrExpenseManagement() {
   /* Only the newest response is allowed to land — a slow page 1 must not
      overwrite the page 2 the user has already moved to. */
   const claimsReqRef = useRef(0);
+  // Raised by the first claims response — gates the off-path fetches below.
+  const [claimsLanded, setClaimsLanded] = useState(false);
 
   const refresh = async () => {
     const token = ++claimsReqRef.current;
@@ -286,7 +282,12 @@ export default function HrExpenseManagement() {
       setTotal(0);
       setSummary(EMPTY_SUMMARY);
     } finally {
-      if (token === claimsReqRef.current) setLoading(false);
+      if (token === claimsReqRef.current) {
+        setLoading(false);
+        // Raised even on failure, or a failed first load would strand the
+        // off-path fetches that wait on it.
+        setClaimsLanded(true);
+      }
     }
   };
 
@@ -304,17 +305,26 @@ export default function HrExpenseManagement() {
     }
   };
 
+  /* Fetched once, but NOT in the page-open burst. Its table is off screen and
+     its chip count can land a beat later, so it waits for the claims list. */
+  const advancesOnce = useRef(false);
   useEffect(() => {
-    refreshAdvances();
+    if (module !== 'advance' && !claimsLanded) return;
+    if (advancesOnce.current) return;
+    advancesOnce.current = true;
+    void refreshAdvances();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [module, claimsLanded]);
 
   /* The claims list is a server query now, so it re-runs whenever any part of
      that query changes — page, size, status tab, search or date window. */
   useEffect(() => {
+    /* Skipped while Advance Requests is open: `filter` is shared by both
+       tables, so a status click there used to buy a request nobody sees. */
+    if (module !== 'expense') return;
     refresh();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [page, perPage, filter, debouncedSearch, dateFilter]);
+  }, [module, page, perPage, filter, debouncedSearch, dateFilter]);
 
   /* Re-read when an approval happened SOMEWHERE ELSE. (#185)
    *
@@ -1252,7 +1262,8 @@ export default function HrExpenseManagement() {
             serial
             accent="violet"
             /* autoFitRows picks the rows-per-page from the space available;
-               minAutoRows floors it at 8 so a tall header (hero + 5 KPI cards +
+               minAutoRows floors it at 10 (the SOP page size, and what nearly
+               every other list passes) so a tall header (hero + 5 KPI cards +
                Spend Analytics + tabs) cannot squeeze the card down to ~2 rows.
 
                fitToViewport is back on (#162). Without it the card took its
@@ -1264,7 +1275,7 @@ export default function HrExpenseManagement() {
                filling the space it was given. */
             autoFitRows
             fitToViewport
-            minAutoRows={8}
+            minAutoRows={CLAIMS_MIN_ROWS}
             /* From the column definitions, not restated here — the total moves
                with both the Company/Self toggle and the mode (#177). */
             minWidth={advanceRequestsMinWidth('hr', advUsedFor)}
@@ -1291,7 +1302,7 @@ export default function HrExpenseManagement() {
             // Same pairing as the Advances table above — see the note there. (#162)
             autoFitRows
             fitToViewport
-            minAutoRows={8}
+            minAutoRows={CLAIMS_MIN_ROWS}
             /* Taken from the column definitions rather than restated here —
                the two used to be maintained separately and drifted (#176). */
             minWidth={expenseClaimsMinWidth('hr')}
@@ -1311,7 +1322,9 @@ export default function HrExpenseManagement() {
             searchPlaceholder="Search employee, claim no, category, vendor…"
             tabs={statusTabs}
             activeTab={filter}
-            onTabChange={k => { if (filter !== k) flashSwitch(); setFilter(k as StatusFilter); }}
+            /* No flashSwitch: this tab change is a server query and `loading`
+               already shimmers for it, so the 500ms floor was pure delay. */
+            onTabChange={k => { if (filter !== k) setFilter(k as StatusFilter); }}
             toolbarActions={expenseToolbarActions}
             emptyMessage={
               <>

@@ -447,6 +447,36 @@ class LeaveRequestController extends Controller
         ]);
     }
 
+    /**
+     * A date typed into the search box, as 'Y-m-d', or null when the term is
+     * not a date. Accepts what the Date Range column shows (08-Dec-2026) as
+     * well as the forms people type by hand. (#145)
+     */
+    private function searchAsDate(string $term): ?string
+    {
+        $term = trim($term);
+        if ($term === '') return null;
+
+        foreach (['Y-m-d', 'Y/m/d', 'd-m-Y', 'd/m/Y', 'd-M-Y', 'd M Y', 'd-F-Y', 'd F Y'] as $format) {
+            // '!' zeroes the unparsed fields, so today's clock cannot leak in.
+            $parsed = \DateTime::createFromFormat('!' . $format, $term);
+            $errors = \DateTime::getLastErrors() ?: ['warning_count' => 0, 'error_count' => 0];
+            if ($parsed !== false && !$errors['warning_count'] && !$errors['error_count']) {
+                return $parsed->format('Y-m-d');
+            }
+        }
+        return null;
+    }
+
+    /** "1", "1.5", "1 day", "2 days" or "half day" as a day count, else null. */
+    private function searchAsDays(string $term): ?float
+    {
+        $term = strtolower(trim($term));
+        if (preg_match('/^half(?:\s+day)?$/', $term)) return 0.5;
+        if (preg_match('/^(\d+(?:\.\d+)?)\s*(?:days?)?$/', $term, $m)) return (float) $m[1];
+        return null;
+    }
+
     public function approvals(Request $request)
     {
         $user = $request->user();
@@ -512,15 +542,39 @@ class LeaveRequestController extends Controller
             $q->where('branch_id', $branchId);
         }
         if ($search = trim((string) $request->input('search', ''))) {
-            $like = '%' . $search . '%';
-            $q->whereIn('employee_id', function ($sub) use ($like) {
-                $sub->select('id')->from('employees')
-                    ->where(function ($w) use ($like) {
-                        $w->where('first_name', 'ilike', $like)
-                          ->orWhere('last_name', 'ilike', $like)
-                          ->orWhere('display_name', 'ilike', $like)
-                          ->orWhere('emp_code', 'ilike', $like);
+            // Wildcards are literal: a typed '%' used to match every row.
+            $like    = '%' . str_replace(['\\', '%', '_'], ['\\\\', '\%', '\_'], $search) . '%';
+            $onDate  = $this->searchAsDate($search);
+            $forDays = $this->searchAsDays($search);
+
+            $q->where(function ($w) use ($like, $onDate, $forDays) {
+                $w->whereIn('employee_id', function ($sub) use ($like) {
+                    $sub->select('id')->from('employees')
+                        ->where(function ($x) use ($like) {
+                            $x->where('first_name', 'ilike', $like)
+                              ->orWhere('last_name', 'ilike', $like)
+                              ->orWhere('display_name', 'ilike', $like)
+                              ->orWhere('emp_code', 'ilike', $like);
+                        });
+                });
+                // The box has always promised "type"; now it delivers it. (#145)
+                $w->orWhereIn('leave_type_id', function ($sub) use ($like) {
+                    $sub->select('id')->from('master_leave_types')
+                        ->where('name', 'ilike', $like);
+                });
+                /* A typed date finds whoever was away ON it, not only a row
+                   whose from_date equals it - the Date Range column is a
+                   span, so that is what the user is pointing at. (#145) */
+                if ($onDate !== null) {
+                    $w->orWhere(function ($d) use ($onDate) {
+                        $d->whereDate('from_date', '<=', $onDate)
+                          ->whereDate('to_date', '>=', $onDate);
                     });
+                }
+                // "1 day" / "2 days" / "0.5" - the Duration column's wording. (#145)
+                if ($forDays !== null) {
+                    $w->orWhere('days', $forDays);
+                }
             });
         }
 

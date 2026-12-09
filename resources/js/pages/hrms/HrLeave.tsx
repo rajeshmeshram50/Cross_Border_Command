@@ -1114,7 +1114,7 @@ export default function HrLeave() {
               loading={requestsLoading}
               searchValue={search}
               onSearchChange={setSearch}
-              searchPlaceholder="Search name, ID, type…"
+              searchPlaceholder="Search name, ID, type, date, days…"
               tabs={[
                 { key: 'All',       label: 'All Leaves', icon: 'ri-stack-line',           count: counts.tabs.All },
                 { key: 'Pending',   label: 'Pending',    icon: 'ri-time-line',            count: counts.tabs.Pending },
