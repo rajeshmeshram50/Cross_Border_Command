@@ -1572,16 +1572,28 @@ class CredVaultController extends Controller
         $f['tz'] ??= self::AUDIT_TZ;
         $ranged = $this->auditQuery($u, array_diff_key($f, array_flip(['tab', 'page', 'per_page'])));
 
-        $summary = (clone $ranged)->selectRaw(
-            "count(*) as total,
-             sum(case when user_id = ? then 1 else 0 end) as by_me,
-             sum(case when action in ('view','reveal') then 1 else 0 end) as views,
-             sum(case when action in ('copy','export') then 1 else 0 end) as copies,
-             sum(case when action in ('share','revoke','request','approve','reject') then 1 else 0 end) as access_changes,
-             sum(case when severity = 'critical' then 1 else 0 end) as alerts,
-             count(distinct case when user_id <> ? then user_id end) as team_members", [$u->id, $u->id]
-        )->first();
-        $top = (clone $ranged)->whereNotNull('user_id')->selectRaw('user_id, count(*) as n')->groupBy('user_id')->orderByDesc('n')->first();
+        // Summary, most active user (with the name) and the tab's events per day are
+        // independent of the page, so they come back in ONE round trip (were 4 queries:
+        // summary, top, top's name, and the day groups after the page).
+        $day = "to_char((credvault_audit_logs.created_at AT TIME ZONE 'UTC') AT TIME ZONE ?, 'YYYY-MM-DD')";
+        $pre = $this->fetchTogether([
+            'summary' => (clone $ranged)->selectRaw(
+                "count(*) as total,
+                 sum(case when user_id = ? then 1 else 0 end) as by_me,
+                 sum(case when action in ('view','reveal') then 1 else 0 end) as views,
+                 sum(case when action in ('copy','export') then 1 else 0 end) as copies,
+                 sum(case when action in ('share','revoke','request','approve','reject') then 1 else 0 end) as access_changes,
+                 sum(case when severity = 'critical' then 1 else 0 end) as alerts,
+                 count(distinct case when user_id <> ? then user_id end) as team_members", [$u->id, $u->id]
+            ),
+            'top' => (clone $ranged)->whereNotNull('user_id')
+                ->selectRaw('user_id, count(*) as n, (select name from users where users.id = credvault_audit_logs.user_id and users.deleted_at is null) as name')
+                ->groupBy('user_id')->orderByDesc('n')->limit(1),
+            'days' => $this->auditQuery($u, $f)->selectRaw("{$day} as d, count(*) as n", [$f['tz']])->groupBy('d'),
+        ]);
+        $summary = (object) ($pre['summary'][0] ?? []);
+        $top = isset($pre['top'][0]) ? (object) $pre['top'][0] : null;
+        $dayCounts = array_column($pre['days'], 'n', 'd');
 
         // The tab badges come from the summary row above instead of four more
         // count queries over the same range (each a remote-DB round trip):
@@ -1598,10 +1610,11 @@ class CredVaultController extends Controller
 
         // The page query is $ranged plus the tab filter, so its total is that
         // tab's badge — handed to the paginator rather than counted again.
-        $page = $this->auditQuery($u, $f)->with('user:id,name,user_type')->orderByDesc('created_at')->orderByDesc('id')
+        $page = $this->auditQuery($u, $f)->orderByDesc('created_at')->orderByDesc('id')
             ->paginate($f['per_page'] ?? 15, ['*'], 'page', $f['page'] ?? 1, $tabs[$f['tab'] ?? 'all']);
-        $topName = $top ? User::whereKey($top->user_id)->value('name') : null;
-        $rows = $this->eventRows(collect($page->items()), $u, $f['tz']);
+        $topName = $top?->name;
+        $events = collect($page->items());
+        $rows = $this->eventRows($events, $u, $f['tz'], $this->prefetchEvents($events));
 
         return response()->json([
             'status'  => true,
@@ -1618,20 +1631,20 @@ class CredVaultController extends Controller
                 'range'           => ['range' => $f['range'] ?? '30d', 'from' => $f['from'] ?? null, 'to' => $f['to'] ?? null, 'tz' => $f['tz']],
             ],
             'data'    => $rows,
-            'groups'  => $this->auditDayGroups($u, $f, $rows->pluck('date')->unique()->values()->all()),
+            'groups'  => $this->auditDayGroups($u, $f, $rows->pluck('date')->unique()->values()->all(), $dayCounts),
             'tabs'    => $tabs,
             'meta'    => $this->pageMeta($page),
         ], 200);
     }
 
-    protected function auditDayGroups(User $u, array $f, array $dates): array
+    protected function auditDayGroups(User $u, array $f, array $dates, ?array $counts = null): array
     {
         if (!$dates) return [];
         $tz = $f['tz'];
         $day = "to_char((credvault_audit_logs.created_at AT TIME ZONE 'UTC') AT TIME ZONE ?, 'YYYY-MM-DD')";
-        $counts = $this->auditQuery($u, $f)->selectRaw("{$day} as d, count(*) as n", [$tz])
+        $counts ??= $this->auditQuery($u, $f)->selectRaw("{$day} as d, count(*) as n", [$tz])
             ->whereRaw("{$day} in (" . implode(',', array_fill(0, count($dates), '?')) . ')', array_merge([$tz], $dates))
-            ->groupBy('d')->pluck('n', 'd');
+            ->groupBy('d')->pluck('n', 'd')->all();
         $today = now($tz)->toDateString();
         $yday  = now($tz)->subDay()->toDateString();
 
@@ -3578,7 +3591,8 @@ class CredVaultController extends Controller
 
     protected function healthScope(User $u): Collection
     {
-        $all = $this->visibleQuery($u)->select(self::LIGHT_COLUMNS)->with('owner:id,name')->get();
+        $all = $this->visibleQuery($u)->select(self::LIGHT_COLUMNS)->get();
+        $this->prefetchSet($u, $all, ['owner'], true);
         $acc = $this->accessMap($all, $u);
 
         return $all->filter(fn ($c) => in_array($acc[$c->id][1] ?? null, ['owner', 'admin', 'branch', 'manager', 'hod', 'team'], true))
@@ -3734,9 +3748,12 @@ class CredVaultController extends Controller
         $since = $creds->mapWithKeys(fn ($c) => [$c->id => $c->password_changed_at ?? $c->created_at]);
 
         $out = [];
-        CredentialShare::whereIn('credential_id', $ids)
-            ->get(['credential_id', 'recipient_type', 'recipient_user_id', 'recipient_department_id', 'revoked_at', 'expires_at'])
-            ->each(function ($s) use (&$out, $since) {
+        $set  = array_flip($ids);
+        $rows = isset($this->memo['pf.exposureRows'])
+            ? $this->memo['pf.exposureRows']->filter(fn ($s) => isset($set[$s->credential_id]))
+            : CredentialShare::whereIn('credential_id', $ids)
+                ->get(['credential_id', 'recipient_type', 'recipient_user_id', 'recipient_department_id', 'revoked_at', 'expires_at']);
+        $rows->each(function ($s) use (&$out, $since) {
                 $from = $since[$s->credential_id] ?? null;
                 if ($from && (($s->revoked_at && $s->revoked_at->lte($from)) || ($s->expires_at && $s->expires_at->lte($from)))) return;
                 $out[$s->credential_id][$s->recipient_type . ':' . ($s->recipient_user_id ?? $s->recipient_department_id)] = true;
@@ -3749,8 +3766,13 @@ class CredVaultController extends Controller
     {
         if (!$ids) return [];
 
-        return $this->memo['pf.breakdown:' . implode(',', $ids)]
-            ?? $this->breakdownFrom($this->shareBreakdownQuery($ids)->get());
+        if (isset($this->memo['pf.breakdown:' . implode(',', $ids)])) return $this->memo['pf.breakdown:' . implode(',', $ids)];
+        if (isset($this->memo['pf.breakdownRows'])) {
+            $set = array_flip($ids);
+            return $this->breakdownFrom(array_filter($this->memo['pf.breakdownRows'], fn ($r) => isset($set[$r['credential_id']])));
+        }
+
+        return $this->breakdownFrom($this->shareBreakdownQuery($ids)->get());
     }
 
     protected function shareBreakdownQuery(array $ids): Builder
@@ -3805,6 +3827,45 @@ class CredVaultController extends Controller
      * (accessMap) and the share counts (liveShareCounts). Each read keeps its own
      * query; accessMap / shareBreakdown pick up the rows for exactly these ids.
      */
+    /**
+     * One round trip for what a whole credential set needs next — the owner / department
+     * relations (as with('owner:id,name', 'department:id,name') would load them), my live
+     * shares (what accessMap() ranks by) and, for Password Health, the share breakdown and
+     * the share rows exposureSinceReset() reads. Was 3–5 queries one after another.
+     */
+    protected function prefetchSet(User $u, Collection $creds, array $relations, bool $health = false): void
+    {
+        if ($creds->isEmpty()) return;
+
+        $ids  = $creds->pluck('id')->all();
+        $dept = $this->teamShareDept($u);
+        $q = ['shares' => $this->mySharesQuery($ids, $u, $dept, false)];
+        $ownerIds = in_array('owner', $relations, true) ? $creds->pluck('owner_id')->filter()->unique()->values()->all() : [];
+        $deptIds  = in_array('department', $relations, true) ? $creds->pluck('department_id')->filter()->unique()->values()->all() : [];
+        if ($ownerIds) $q['owners'] = User::whereIn('id', $ownerIds)->select(['id', 'name']);
+        if ($deptIds)  $q['depts']  = Departments::whereIn('id', $deptIds)->select(['id', 'name']);
+        if ($health) {
+            $q['breakdown'] = $this->shareBreakdownQuery($ids);
+            $q['exposure']  = CredentialShare::whereIn('credential_id', $ids)
+                ->select(['credential_id', 'recipient_type', 'recipient_user_id', 'recipient_department_id', 'revoked_at', 'expires_at']);
+        }
+        $r = $this->fetchTogether($q);
+
+        if (in_array('owner', $relations, true)) {
+            $owners = User::hydrate($r['owners'] ?? [])->keyBy('id');
+            foreach ($creds as $c) $c->setRelation('owner', $c->owner_id ? $owners->get($c->owner_id) : null);
+        }
+        if (in_array('department', $relations, true)) {
+            $depts = Departments::hydrate($r['depts'] ?? [])->keyBy('id');
+            foreach ($creds as $c) $c->setRelation('department', $c->department_id ? $depts->get($c->department_id) : null);
+        }
+        $this->memo[$this->mySharesKey($ids, $dept, false)] = CredentialShare::hydrate($r['shares']);
+        if ($health) {
+            $this->memo['pf.breakdownRows'] = $r['breakdown'];
+            $this->memo['pf.exposureRows']  = CredentialShare::hydrate($r['exposure']);
+        }
+    }
+
     protected function prefetchPage(User $u, Collection $items): void
     {
         if ($items->isEmpty()) return;
@@ -3978,8 +4039,9 @@ class CredVaultController extends Controller
         // below differs — so they are read once per request (Backups asks for the
         // mine / team / all counts back to back: 3 x 3 queries before).
         [$all, $acc] = $this->memo("filescope:{$u->id}:" . ($light ? 'light' : 'full'), function () use ($u, $light) {
-            $q   = $this->visibleQuery($u)->with(['owner:id,name', 'department:id,name'])->orderBy('code');
+            $q   = $this->visibleQuery($u)->orderBy('code');
             $all = $light ? $q->get(self::LIGHT_COLUMNS) : $q->get();
+            $this->prefetchSet($u, $all, ['owner', 'department']);
 
             return [$all, $this->accessMap($all, $u)];
         });
@@ -4502,9 +4564,28 @@ class CredVaultController extends Controller
         ];
     }
 
-    protected function eventRows(Collection $events, User $u, ?string $tz = null): Collection
+    /**
+     * The page's people (as with('user:id,name,user_type')) and credentials in ONE round
+     * trip; returns the credentials for eventRows(). Was 2 queries one after the other.
+     */
+    protected function prefetchEvents(Collection $events): Collection
     {
-        $creds = Credential::withTrashed()->whereIn('id', $events->pluck('credential_id')->filter()->unique()->all())
+        $userIds = $events->pluck('user_id')->filter()->unique()->values()->all();
+        $credIds = $events->pluck('credential_id')->filter()->unique()->values()->all();
+        $q = [];
+        if ($userIds) $q['users'] = User::whereIn('id', $userIds)->select(['id', 'name', 'user_type']);
+        if ($credIds) $q['creds'] = Credential::withTrashed()->whereIn('id', $credIds)->select(['id', 'risk', 'type', 'vault']);
+        $r = $q ? $this->fetchTogether($q) : [];
+
+        $users = User::hydrate($r['users'] ?? [])->keyBy('id');
+        foreach ($events as $e) $e->setRelation('user', $e->user_id ? $users->get($e->user_id) : null);
+
+        return Credential::hydrate($r['creds'] ?? [])->keyBy('id');
+    }
+
+    protected function eventRows(Collection $events, User $u, ?string $tz = null, ?Collection $creds = null): Collection
+    {
+        $creds ??= Credential::withTrashed()->whereIn('id', $events->pluck('credential_id')->filter()->unique()->all())
             ->get(['id', 'risk', 'type', 'vault'])->keyBy('id');
         $this->userInfo($events->pluck('user_id')->filter()->unique()->all());
 
