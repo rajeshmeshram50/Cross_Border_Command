@@ -1,4 +1,5 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type ComponentType, type ReactNode } from 'react';
+import ScrollShield from '../../../../components/ScrollShield';
 import { segmentLabel } from '../../../../components/ui/SegmentBadge';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Card, CardBody, Col, Row } from 'reactstrap';
@@ -30,6 +31,8 @@ import '../product-management/product-list.css';   // .prd-toolbar / .prd-scope-
 import './supplier-list.css';   // only what the Supplier list does differently from the Product list
 import './supplier-tabs.css';   // the supplier type tab strip (shared with the Supplier wizard)
 import { lazyPage } from '../../../../utils/lazyPage';
+import { saveBlob } from '../../../../utils/downloadFile';
+import { useBodyClass } from '../../../../utils/useBodyClass';
 import { serviceBucketOf, mapBooksOf, supplierTypesOf } from './serviceMapping';
 import { supplierCategory, CategoryChip } from './supplierCategory';
 import { typeTone, supplierTypeRows, supplierSegmentRows } from './supplierTypes';
@@ -119,6 +122,10 @@ export type SupplierFacets = {
   /** Rows per supplier-type tab (backend pending: the tabs show 0 until counts arrive). */
   kind?: { all: number; material: number; logistics: number; services: number };
 };
+
+/** GET /vendors: one page of rows with its total and the tab / filter counts. An older API sent a bare array. */
+type VendorListPage = { data?: ApiVendor[]; total?: number; meta?: { total?: number }; facets?: SupplierFacets };
+type VendorListBody = VendorListPage | ApiVendor[];
 
 export type SupplierContact = {
   name: string;
@@ -220,6 +227,21 @@ const IcoShield = <svg {...svgProps}><path d="M12 2l8 4v6c0 5-3.5 8-8 10-4.5-2-8
 
 /** A real value, or nothing ('—' is the mapper's placeholder). */
 const real = (v?: string | null) => (v && v !== '—' ? v : '');
+/* Clicking a contact's email starts a new message to it, with no setup on the user's side:
+   - phone / tablet: mailto: opens the device's mail app (the Gmail app), as WhatsApp does;
+   - desktop: Gmail's compose page in a new tab. Most desktops have no mail app set for mailto:
+     links (Windows then only says "You'll need a new app"), so mailto: is not used there. */
+const IS_TOUCH_DEVICE = typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
+function MailLink({ email, max }: { email: string; max: number }) {
+  const href = IS_TOUCH_DEVICE
+    ? `mailto:${email}`
+    : `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(email)}`;
+  return (
+    <a href={href} target={IS_TOUCH_DEVICE ? undefined : '_blank'} rel="noopener noreferrer">
+      <MkClip text={email} max={max} />
+    </a>
+  );
+}
 const isHighReg = (reg?: string | null) => (reg ?? '').trim().toLowerCase().startsWith('high');
 
 /* ── Supplier Flag ────────────────────────────────────────────────────────
@@ -471,6 +493,7 @@ const SUP_ICO = {
   users: SUP_SVG(17, 2.2, USERS_PATH),
   usersSm: SUP_SVG(13, 2.4, USERS_PATH),
   upload: SUP_SVG(14, 2.4, <><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="17 8 12 3 7 8" /><line x1="12" y1="3" x2="12" y2="15" /></>),
+  download: SUP_SVG(14, 2.4, <><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></>),
   plus: SUP_SVG(13, 2.8, <><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></>),
   contacts: SUP_SVG(20, 2.2, <><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M23 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" /></>),
   contactsSm: SUP_SVG(14, 2.2, <><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M23 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" /></>),
@@ -516,6 +539,7 @@ const vaultTargetOf = (v: Vendor): SupplierVaultTarget => ({
 });
 
 export default function Vendors() {
+  useBodyClass('sup-list-on');   // page scope for this page's CSS (see utils/useBodyClass)
   const { user } = useAuth();
   const toast = useToast();
 
@@ -619,8 +643,9 @@ export default function Vendors() {
         setEditingStep(null);
         setAddOpen(true);
       })
-      .catch((e: any) => {
+      .catch((err: unknown) => {
         if (cancelled) return;
+        const e = err as { response?: { status?: number; data?: { message?: string } } };
         const msg = e?.response?.status === 404
           ? 'This supplier isn’t available to edit from here — it may belong to another branch or has been removed from the Supplier master.'
           : (e?.response?.data?.message || 'Could not open this supplier for editing.');
@@ -669,7 +694,6 @@ export default function Vendors() {
   const applyWaitRef = useRef<{ resolve: () => void; token: number | null } | null>(null);
   const [swapping, setSwapping] = useState(false);
   const bootedRef = useRef(false);
-  /** "What We Are Doing Here": closed by default (the table gets the room); a click opens it. */
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
   const reqRef = useRef(0);
@@ -677,23 +701,6 @@ export default function Vendors() {
   /* Rows per page, as on the Product list: 10 by default and the panel is as tall as its rows
      (pager right under the last row, the page scrolls) - no fitting to the screen height. */
   const [rpp, setRpp] = useState(10);
-  const scrollRef = useRef<HTMLDivElement | null>(null);
-  /* While the page (or the table) scrolls, rows sliding under a still mouse must not fire their
-     hovers (button lift / scale, row tint, tooltips): each one restyles the page, which is what
-     made scrolling stutter. The table ignores the mouse until 150ms after the last scroll, as on
-     the Sourcing Tracker. A class on one element and refs, no re-render. */
-  useEffect(() => {
-    let timer: number | undefined;
-    const onScroll = () => {
-      const wrap = scrollRef.current?.parentElement;
-      if (!wrap) return;
-      if (!wrap.classList.contains('is-scrolling')) wrap.classList.add('is-scrolling');
-      window.clearTimeout(timer);
-      timer = window.setTimeout(() => wrap.classList.remove('is-scrolling'), 150);
-    };
-    window.addEventListener('scroll', onScroll, { capture: true, passive: true });
-    return () => { window.removeEventListener('scroll', onScroll, { capture: true }); window.clearTimeout(timer); };
-  }, []);
 
   const apiToVendor = (row: ApiVendor): Vendor => {
     const addrs = Array.isArray(row.addresses) ? row.addresses : [];
@@ -765,10 +772,30 @@ export default function Vendors() {
     tab,
     ...(kindTab !== 'all' ? { kind: kindTab } : {}),
   }), [debouncedSearch, scopeTab, tab, kindTab]);
+  /* Export: GET /vendors/export with the list's own params and filters (scope, type tab, search) - the
+     server builds the Excel file of every matching supplier, not just the page on screen. */
+  const [exporting, setExporting] = useState(false);
+  const exportList = async () => {
+    if (exporting) return;
+    setExporting(true);
+    try {
+      const res = await api.get<Blob>('/vendors/export', { responseType: 'blob', params: { ...listParams, ...filterQuery, format: 'xlsx' } });
+      const cd = String(res.headers?.['content-disposition'] ?? '');
+      const m = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(cd);
+      const name = m ? decodeURIComponent(m[1]) : `Suppliers_${new Date().toISOString().slice(0, 10)}.xlsx`;
+      saveBlob(res.data, name);
+      toast.success('Export ready', `${name} has been downloaded.`);
+    } catch {
+      toast.error('Export failed', 'Could not export the suppliers. Please try again.');
+    } finally {
+      setExporting(false);
+    }
+  };
   const countSuppliersFor = useCallback(async (f: SupplierFilters) => {
     const params = { ...listParams, ...filterParams(f), page: 1, per_page: 1 };
-    const b: any = (await api.get<any>('/vendors', { params })).data ?? {};
-    return Number(b.total ?? b.meta?.total ?? (Array.isArray(b) ? b.length : 0)) || 0;
+    const raw = (await api.get<VendorListBody>('/vendors', { params })).data ?? {};
+    const b: VendorListPage = Array.isArray(raw) ? { total: raw.length } : raw;
+    return Number(b.total ?? b.meta?.total ?? 0) || 0;
   }, [listParams]);
 
   /* One request per view: the page of rows plus every count (scope, category, compliance and the
@@ -784,9 +811,10 @@ export default function Vendors() {
     const base = { ...listParams, ...filterQuery };
     try {
       const params = { ...base, page, per_page: rpp };
-      const body: any = (await api.get<any>('/vendors', { params })).data ?? {};
+      const raw = (await api.get<VendorListBody>('/vendors', { params })).data ?? {};
       if (token !== reqRef.current) return;
-      const rows: Vendor[] = (Array.isArray(body) ? body : (body.data ?? [])).map(apiToVendor);
+      const body: VendorListPage = Array.isArray(raw) ? { data: raw } : raw;
+      const rows: Vendor[] = (body.data ?? []).map(apiToVendor);
       setVendors(rows);
       setTotal(Number(body.total ?? rows.length) || 0);
       setFacets(body.facets ?? null);
@@ -804,7 +832,7 @@ export default function Vendors() {
       if (applyWaitRef.current?.token === token) { const done = applyWaitRef.current.resolve; applyWaitRef.current = null; done(); }
     }
   }, [page, rpp, listParams, filterQuery]);
- const allowed = user?.user_type === 'branch_user' || user?.user_type === 'employee';
+  const allowed = user?.user_type === 'branch_user' || user?.user_type === 'employee';
 
   /* Domestic <-> International (CS-2321): the type-tab counts belong to the scope they were
      taken in, so they read 0 until the new scope's counts arrive, never the old scope's numbers. */
@@ -828,44 +856,78 @@ export default function Vendors() {
     setSwapping(true);
   }, [scopeTab, kindTab, filterKey, debouncedSearch, page, tab, rpp]);
 
-useEffect(() => {
-  /* After the list has shown, so the preload never competes with the list request. */
-  if (!allowed || loading) return;
+  /* The page never scrolls: the table area is capped at the height left on screen (below it sit only
+     the card's and page's bottom padding), and its rows - pager after the last one - scroll inside it.
+     Few rows: the area is only as tall as its rows. Re-fitted when the screen or anything above
+     changes size (e.g. the "What We Are Doing Here" steps open or close). The cap never depends on
+     the area's own height, so re-fitting after the rows change settles at once. */
+  useEffect(() => {
+    const wrap = wrapRef.current;
+    const main = wrap?.closest<HTMLElement>('.main-content');
+    const page = wrap?.closest<HTMLElement>('.mk-page');
+    if (!wrap || !main || !page) return;
+    const content = main.lastElementChild as HTMLElement | null;   // .page-content
+    const fit = () => {
+      const w = wrap.getBoundingClientRect();
+      const top = w.top - main.getBoundingClientRect().top + main.scrollTop;
+      // What sits under the table area: card + page padding down to the end of the page content.
+      // (Not main.scrollHeight: that never drops below the visible height, so it hides a shrink.)
+      const below = content
+        ? content.getBoundingClientRect().bottom + parseFloat(getComputedStyle(content).marginBottom) + parseFloat(getComputedStyle(main).paddingBottom) - w.bottom
+        : 0;
+      wrap.style.maxHeight = `${Math.max(240, Math.floor(main.clientHeight - top - below))}px`;
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(main);
+    // The page's blocks (header, steps, list card): the page box itself may keep its size.
+    for (const el of Array.from(page.children)) ro.observe(el);
+    return () => { ro.disconnect(); wrap.style.maxHeight = ''; };
+  }, []);
+  /* The scrollbar starts under the column header: its height as --sup-hd once the table shows. */
+  useEffect(() => {
+    const wrap = wrapRef.current, head = wrap?.querySelector('thead');
+    if (wrap && head) wrap.style.setProperty('--sup-hd', `${head.offsetHeight}px`);
+  }, [loading, swapping]);
 
-  const preloadVendorBundle = async () => {
-    if (readVendorMasterBundle()) return;
+  useEffect(() => {
+    /* After the list has shown, so the preload never competes with the list request. */
+    if (!allowed || loading) return;
 
-    try {
-      const res = await api.get('/vendors/master-bundle');
-      writeVendorMasterBundle(res.data);
-    } catch {
-      // Silent preload failure — AddVendorModal will fetch normally if needed.
+    const preloadVendorBundle = async () => {
+      if (readVendorMasterBundle()) return;
+
+      try {
+        const res = await api.get('/vendors/master-bundle');
+        writeVendorMasterBundle(res.data);
+      } catch {
+        // Silent preload failure — AddVendorModal will fetch normally if needed.
+      }
+    };
+
+    const w = window as Window & {
+      requestIdleCallback?: (cb: () => void) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+
+    let idleId: number | null = null;
+    let timerId: number | null = null;
+
+    if (typeof w.requestIdleCallback === 'function') {
+      idleId = w.requestIdleCallback(() => void preloadVendorBundle());
+    } else {
+      timerId = window.setTimeout(() => void preloadVendorBundle(), 500);
     }
-  };
 
-  const w = window as Window & {
-    requestIdleCallback?: (cb: () => void) => number;
-    cancelIdleCallback?: (id: number) => void;
-  };
-
-  let idleId: number | null = null;
-  let timerId: number | null = null;
-
-  if (typeof w.requestIdleCallback === 'function') {
-    idleId = w.requestIdleCallback(() => void preloadVendorBundle());
-  } else {
-    timerId = window.setTimeout(() => void preloadVendorBundle(), 500);
-  }
-
-  return () => {
-    if (idleId !== null && typeof w.cancelIdleCallback === 'function') {
-      w.cancelIdleCallback(idleId);
-    }
-    if (timerId !== null) {
-      window.clearTimeout(timerId);
-    }
-  };
-}, [allowed, loading]);
+    return () => {
+      if (idleId !== null && typeof w.cancelIdleCallback === 'function') {
+        w.cancelIdleCallback(idleId);
+      }
+      if (timerId !== null) {
+        window.clearTimeout(timerId);
+      }
+    };
+  }, [allowed, loading]);
 
   /* QA #49: the Add / Edit form's code (~370 KB JS + CSS) used to download only on the first open
      (Add warmed it on hover, row Edit never did), so that open waited for it. Once the list has
@@ -885,7 +947,7 @@ useEffect(() => {
     const t = window.setTimeout(warm, 600);
     return () => window.clearTimeout(t);
   }, [allowed, loading]);
- 
+
 
   const pages = Math.max(1, Math.ceil(total / rpp));
   const curPage = Math.min(page, pages);
@@ -1001,12 +1063,12 @@ useEffect(() => {
         <MkPerson title={v.contactName} maxChars={20}
           extra={v.contacts.length > 1 ? <MkBadge tone="teal" title={`View all ${v.contacts.length} contacts`} onClick={() => setContactsTarget(v)}>+{v.contacts.length - 1}</MkBadge> : undefined}>
           {real(v.phone) && <MkLine icon={IcoPhone}>{v.phone}</MkLine>}
-          {real(v.email) && <MkLine icon={IcoMail}><a href={`mailto:${v.email}`}><MkClip text={v.email} max={20} /></a></MkLine>}
+          {real(v.email) && <MkLine icon={IcoMail}><MailLink email={v.email} max={20} /></MkLine>}
         </MkPerson>
       ) : <MkDash />),
     },
     {
-      key: 'mapped', label: 'Mapped Products / Services', width: 130,
+      key: 'mapped', label: 'Mapped Products / Services', width: 160,
       render: v => {
         /* A service-provider supplier counts and opens its SERVICES; every other type keeps its products. */
         const books = mapBooksOf(v.type);
@@ -1033,7 +1095,7 @@ useEffect(() => {
   return (
     <>
       {/* Master Kit page. The root keeps smc-root / sup-list / sup-fig: the Supplier wizard and popups are
-          styled from body:has(.smc-root.sup-list), and the filter drawer and chips under .sup-fig. */}
+          styled from body.sup-list-on (set by useBodyClass above), and the filter drawer and chips under .sup-fig. */}
       <MasterPage className="smc-root sup-list sup-fig">
         <MasterHeader
           icon={SUP_ICO.users}
@@ -1041,6 +1103,12 @@ useEffect(() => {
           subtitle="Manage supplier onboarding, compliance verification, and product mapping for procurement readiness."
           actions={<>
             <MasterHeaderButton ghost onPointerEnter={warmImport} onFocus={warmImport} onClick={() => setImportOpen(true)}>{SUP_ICO.upload}Import Bulk Suppliers</MasterHeaderButton>
+            <Tooltip label={total ? `Download the ${total} supplier${total === 1 ? '' : 's'} in this list as Excel` : 'No suppliers to export'}>
+              <MasterHeaderButton onClick={exportList} disabled={exporting || !total} aria-busy={exporting || undefined}>
+                {exporting ? <span className="prd-btn-spinner" /> : SUP_ICO.download}
+                {exporting ? 'Exporting…' : 'Export All Suppliers'}
+              </MasterHeaderButton>
+            </Tooltip>
             <MasterHeaderButton onPointerEnter={warmVendorWizard} onFocus={warmVendorWizard} onClick={openAdd}>{SUP_ICO.plus}Add Supplier</MasterHeaderButton>
           </>}
           brief={{
@@ -1048,6 +1116,7 @@ useEffect(() => {
             subtitle: 'Creating suppliers, verifying compliance, and mapping products for procurement.',
             icon: SUP_ICO.usersSm,
             steps: SUP_STEPS,
+            defaultOpen: false,
           }}
         />
 
@@ -1103,6 +1172,7 @@ useEffect(() => {
           />
 
           <div className="sup-table-wrap" ref={wrapRef}>
+            <ScrollShield scrollerRef={wrapRef} />
             {loading || swapping ? (
               /* Held to the list's own height while a tab / filter / page swaps, so the page does not jump. */
               <div key="swap-shimmer" style={wrapHRef.current ? { height: wrapHRef.current, overflow: 'hidden' } : undefined}>
@@ -1118,8 +1188,7 @@ useEffect(() => {
                       : <>{EMPTY_COPY[kindTab].lead} Use <b>Add Supplier</b>{EMPTY_COPY[kindTab].tail}</>}
                   </MasterListEmpty>
                 ) : (
-                  /* The scroll handler marks this wrapper's parent while the page scrolls (no hover restyles). */
-                  <div ref={scrollRef}>
+                  <div>
                     <MasterTable columns={columns} rows={pageRows} rowKey={v => v.id} refetching={refetching} empty="" />
                   </div>
                 )}
@@ -1200,7 +1269,7 @@ useEffect(() => {
                 c.role ? <MkPill key="r" tone={c.isPrimary ? 'teal' : 'grey'} dot={c.isPrimary}><MkClip text={c.role} max={18} /></MkPill> : <MkDash key="r" />,
                 <MkStack key="cd">
                   {c.phone ? <MkLine strong icon={IcoPhone}>{c.phone}</MkLine> : null}
-                  {c.email ? <MkLine strong icon={IcoMail}><a href={`mailto:${c.email}`}><MkClip text={c.email} max={28} /></a></MkLine> : null}
+                  {c.email ? <MkLine strong icon={IcoMail}><MailLink email={c.email} max={28} /></MkLine> : null}
                   {!c.phone && !c.email && <MkDash />}
                 </MkStack>,
               ])} />

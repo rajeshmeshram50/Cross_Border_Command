@@ -214,3 +214,6 @@
 /* Hover lights the edge cyan, never white. */
 [data-bs-theme="dark"] .spv-vault-btn { border-color: rgba(165, 243, 252, .35); background: rgba(4, 30, 42, .35); }
 [data-bs-theme="dark"] .spv-vault-btn:hover { border-color: rgba(103, 232, 249, .65); background: rgba(34, 211, 238, .16); }
+/* Segment chip name: the code already cuts it at 10 characters; this caps the width too, so a name
+   can never push the code badge out of the card. */
+.spv-seg-name { max-width: 12ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

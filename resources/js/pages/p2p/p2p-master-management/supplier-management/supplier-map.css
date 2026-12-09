@@ -347,6 +347,8 @@
 [data-bs-theme="dark"] .sup-map .sup-map-tbl .prd-lpi b { color: #e2e8f0; }
 [data-bs-theme="dark"] .sup-map .sup-map-tbl .prd-lpi-meta { color: #94a8bb; }
 [data-bs-theme="dark"] .sup-map .sup-map-tbl .prd-lpi-meta em { color: #cbd5e1; }
+/* Dark mode: the code badge keeps its fill but drops the outline (transparent keeps the 20px box). */
+[data-bs-theme="dark"] .sup-map .sup-map-tbl .prd-lpi-code { border-color: transparent; }
 /* The rows scroll under the sticky header, so the scrollbar starts BELOW the header (track margin =
    the header row's height) - the Product list's thin teal bar. scrollbar-width / -color are reset
    because Product's map table (and app.css) set them, which makes Chrome ignore ::-webkit-scrollbar. */
@@ -432,12 +434,6 @@
 :is(.sup-map, .sup-pick-panel) .sup-map-svc-sub { color: #64748b; font: 600 11.5px/1.2 var(--font-sans); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 [data-bs-theme="dark"] :is(.sup-map, .sup-pick-panel) .sup-map-svc-sub { color: #94a3b8; }
 
-
-/* Edit Mapped Service: the mapped service shown read-only in the Service Name box (Figma sfMapSvcForm). */
-.sup-pick.sup-pick--svc { min-height: 54px; gap: 12px; padding: 6px 12px; cursor: default; }
-.sup-pick--svc .sup-pick-opt__th { width: 36px; height: 36px; }
-.sup-pick--svc .sup-pick-opt__th svg { width: 18px; height: 18px; }
-.sup-pick--svc .sup-map-svctype { flex-shrink: 0; }
 
 /* Map cards are paged (5 rows, Figma upx), so the table shows its page in full - no inner scroll. */
 .sup-map .apm-sup-tablewrap,

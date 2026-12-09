@@ -11,9 +11,21 @@
 /* Icons inside the tab and Filters tiles: 15.5px. */
 .sup-list :is(.prd-scope-tab__ico, .prd-filter-btn__ico) svg { width: 15.5px; height: 15.5px; }
 
-/* The row-fit logic (Vendors.tsx) sizes the scroller inside this wrapper. */
-.sup-list .sup-table-wrap { display: flex; flex-direction: column; min-height: 0; }
-.sup-list .sup-table-wrap.is-scrolling .mk-tblwrap { pointer-events: none; }   /* no hover restyles while the page scrolls */
+/* The page itself never scrolls: Vendors.tsx caps this wrapper at the height left on screen
+   (max-height), and the rows - with the pager after the last one - scroll inside it. With few rows
+   the wrapper is only as tall as its rows. The column header stays on top while the rows scroll. */
+/* scrollbar-width / -color are reset so the thin teal bar below applies (as in the popups); it
+   starts under the column header (--sup-hd, set by Vendors.tsx). */
+/* will-change: scroll-position makes Chrome scroll it as a ready-made layer; without it the rows
+   were repainted on every scroll step (~36 dropped frames per test scroll, 0 with it). */
+.sup-list .sup-table-wrap { display: flex; flex-direction: column; min-height: 0; overflow: auto; will-change: scroll-position; scrollbar-width: auto; scrollbar-color: auto; }
+.sup-list .sup-table-wrap > * { flex-shrink: 0; }
+.sup-list .sup-table-wrap .mk-tblwrap { overflow: visible; }
+.sup-list .sup-table-wrap .mk-tbl thead th { position: sticky; top: 0; z-index: 2; }
+.sup-list .sup-table-wrap::-webkit-scrollbar { width: 6px; height: 6px; }
+.sup-list .sup-table-wrap::-webkit-scrollbar-track { margin-top: var(--sup-hd, 44px); background: transparent; }
+.sup-list .sup-table-wrap::-webkit-scrollbar-thumb { border-radius: 99px; background: #b6e3ec; }
+[data-bs-theme="dark"] .sup-list .sup-table-wrap::-webkit-scrollbar-thumb { background: rgba(103, 232, 249, .3); }
 .sup-list .is-refetching { opacity: .5; pointer-events: none; transition: opacity .14s ease; }
 
 /* ── Row cells (Figma supplierRows). Reused from the Product list as they are: .prd-sr (Sr. No),

@@ -26,6 +26,7 @@ import {
 import { SVC_ICONS } from './serviceIcons';
 import type { ServiceFormInput } from './ServiceFormModal';
 import { lazyPage } from '../../../../utils/lazyPage';
+import { useBodyClass } from '../../../../utils/useBodyClass';
 import ServiceFilterDrawer, { defsFor, filterCount, type FilterKey, type ServiceFilters } from './ServiceFilterDrawer';
 
 /* The popups load on first open (like the Customer form), not with the list: the Add Service form
@@ -118,6 +119,7 @@ const dmy = (iso?: string) => {
 const tag = (v: string | undefined) => (isBlank(v) ? <MkDash /> : <MkTag title={v}>{v}</MkTag>);
 
 export default function ServiceManagement() {
+  useBodyClass('svm-page-on');   // page scope for this page's CSS (see utils/useBodyClass)
   const toast = useToast();
   const confirm = useConfirm();
 

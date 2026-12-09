@@ -150,9 +150,9 @@
       The page prefix keeps it on the Supplier / Sourcing / Service pages; the wizard opened from other
       modules keeps the base field style. ══ */
 /* Every Supplier form: 8px between fields, across and down. */
-:is(body:has(.smc-root.sup-list), body:has(.sct-page), body:has(.svm-page), body.apm-supplier-wizard-open) :is(.avm-grid-1, .avm-grid-2, .avm-grid-3, .avm-grid-4) { gap: 8px; }
-:is(body:has(.smc-root.sup-list), body:has(.sct-page), body:has(.svm-page), body.apm-supplier-wizard-open) .avm-field { gap: 5px; }
-:is(body:has(.smc-root.sup-list), body:has(.sct-page), body:has(.svm-page), body.apm-supplier-wizard-open) .avm-field-label {
+:is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) :is(.avm-grid-1, .avm-grid-2, .avm-grid-3, .avm-grid-4) { gap: 8px; }
+:is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .avm-field { gap: 5px; }
+:is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .avm-field-label {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -165,8 +165,8 @@
   text-transform: uppercase;
 }
 /* In a popup form the labels are teal (Figma .sfdoc-ov .cpo-f > label). */
-:is(body:has(.smc-root.sup-list), body:has(.sct-page), body:has(.svm-page), body.apm-supplier-wizard-open) .sup-map--form :is(.avm-field-label, .mk-f__label) { color: #0e7490; }
-:is(body:has(.smc-root.sup-list), body:has(.sct-page), body:has(.svm-page), body.apm-supplier-wizard-open) .avm-req { margin-left: 0; color: #e11d48; }
+:is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .sup-map--form :is(.avm-field-label, .mk-f__label) { color: #0e7490; }
+:is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .avm-req { margin-left: 0; color: #e11d48; }
 
 /* On / off switch in a field box - WhatsApp Enabled?, Expiry (Figma .sfdoc-tg + .whm-toggle). */
 .avm-wa-switch {
@@ -262,8 +262,8 @@
 [data-bs-theme="dark"] .avm-doc-upload-txt small { color: #94a3b8; }
 
 /* Inputs, the phone prefix and the dropdown box share one 42px box. */
-:is(body:has(.smc-root.sup-list), body:has(.sct-page), body:has(.svm-page), body.apm-supplier-wizard-open) .avm-input,
-:is(body:has(.smc-root.sup-list), body:has(.sct-page), body:has(.svm-page), body.apm-supplier-wizard-open) .avm-master-select .master-select-wrap .master-select-toggle {
+:is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .avm-input,
+:is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .avm-master-select .master-select-wrap .master-select-toggle {
   height: 42px;
   min-height: 42px;
   border: 1.5px solid #dfeaf0;
@@ -273,16 +273,16 @@
   font: 600 12.5px var(--font-sans);
   box-shadow: inset 0 1px 2px rgba(15, 23, 42, .04);
 }
-:is(body:has(.smc-root.sup-list), body:has(.sct-page), body:has(.svm-page), body.apm-supplier-wizard-open) .avm-input { padding: 0 13px; }
-:is(body:has(.smc-root.sup-list), body:has(.sct-page), body:has(.svm-page), body.apm-supplier-wizard-open) .avm-master-select .master-select-wrap .master-select-toggle { padding: 0 8px 0 13px; }
-:is(body:has(.smc-root.sup-list), body:has(.sct-page), body:has(.svm-page), body.apm-supplier-wizard-open) textarea.avm-input { height: auto; min-height: 74px; padding: 10px 13px; line-height: 1.5; resize: vertical; }
-:is(body:has(.smc-root.sup-list), body:has(.sct-page), body:has(.svm-page), body.apm-supplier-wizard-open) :is(.avm-input, .avm-modal input, .avm-modal textarea)::placeholder,
-:is(body:has(.smc-root.sup-list), body:has(.sct-page), body:has(.svm-page), body.apm-supplier-wizard-open) .master-select-placeholder { color: #9fb0bf; font-size: 12.5px; font-weight: 600; opacity: 1; }
-:is(body:has(.smc-root.sup-list), body:has(.sct-page), body:has(.svm-page), body.apm-supplier-wizard-open) .avm-input:hover:not(:disabled):not([readonly]):not(:focus),
-:is(body:has(.smc-root.sup-list), body:has(.sct-page), body:has(.svm-page), body.apm-supplier-wizard-open) .avm-master-select .master-select-toggle:hover:not(:disabled) { border-color: var(--mk-field-hover); background: #fff; }
-:is(body:has(.smc-root.sup-list), body:has(.sct-page), body:has(.svm-page), body.apm-supplier-wizard-open) .avm-input:focus { border-color: var(--mk-field-focus); background: #fff; box-shadow: var(--mk-field-focus-ring); }
+:is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .avm-input { padding: 0 13px; }
+:is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .avm-master-select .master-select-wrap .master-select-toggle { padding: 0 8px 0 13px; }
+:is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) textarea.avm-input { height: auto; min-height: 74px; padding: 10px 13px; line-height: 1.5; resize: vertical; }
+:is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) :is(.avm-input, .avm-modal input, .avm-modal textarea)::placeholder,
+:is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .master-select-placeholder { color: #9fb0bf; font-size: 12.5px; font-weight: 600; opacity: 1; }
+:is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .avm-input:hover:not(:disabled):not([readonly]):not(:focus),
+:is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .avm-master-select .master-select-toggle:hover:not(:disabled) { border-color: var(--mk-field-hover); background: #fff; }
+:is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .avm-input:focus { border-color: var(--mk-field-focus); background: #fff; box-shadow: var(--mk-field-focus-ring); }
 /* A locked field (e.g. Country once a PO exists): greyed, no hover. */
-:is(body:has(.smc-root.sup-list), body:has(.sct-page), body:has(.svm-page), body.apm-supplier-wizard-open) :is(.avm-input:disabled, .avm-master-select .master-select-toggle:disabled, .avm-master-select .master-select-wrap.disabled .master-select-toggle) {
+:is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) :is(.avm-input:disabled, .avm-master-select .master-select-toggle:disabled, .avm-master-select .master-select-wrap.disabled .master-select-toggle) {
   background: #eef2f6;
   color: #94a3b8;
   opacity: 1;
@@ -296,7 +296,7 @@ turned up while open. Used by the pickers (.sup-pick__chev),
 Supplier Type (.avm-tsel-chev) and MasterSelect,
 whose font-icon glyph is redrawn as the same chevron. */
 .sup-pick__chev,
-:is(body:has(.smc-root.sup-list), body:has(.sct-page), body:has(.svm-page), body.apm-supplier-wizard-open) .avm-master-select .master-select-chev {
+:is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .avm-master-select .master-select-chev {
   width: 26px;
   height: 26px;
   flex-shrink: 0;
@@ -310,8 +310,8 @@ whose font-icon glyph is redrawn as the same chevron. */
   transition: transform .2s ease, background-color .2s ease;
 }
 .sup-pick__chev svg { width: 12px; height: 12px; }
-:is(body:has(.smc-root.sup-list), body:has(.sct-page), body:has(.svm-page), body.apm-supplier-wizard-open) .avm-master-select .master-select-chev { font-size: 0; }
-:is(body:has(.smc-root.sup-list), body:has(.sct-page), body:has(.svm-page), body.apm-supplier-wizard-open) .avm-master-select .master-select-chev::before {
+:is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .avm-master-select .master-select-chev { font-size: 0; }
+:is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .avm-master-select .master-select-chev::before {
   content: '';
   width: 12px;
   height: 12px;
@@ -320,50 +320,50 @@ whose font-icon glyph is redrawn as the same chevron. */
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E") center / 12px no-repeat;
 }
 .sup-pick:hover:not(:disabled) .sup-pick__chev,
-:is(body:has(.smc-root.sup-list), body:has(.sct-page), body:has(.svm-page), body.apm-supplier-wizard-open) .avm-master-select .master-select-toggle:hover:not(:disabled) .master-select-chev { background: #cffafe; }
+:is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .avm-master-select .master-select-toggle:hover:not(:disabled) .master-select-chev { background: #cffafe; }
 /* MasterSelect turns its own arrow while open. */
 .sup-pick.is-open .sup-pick__chev { transform: rotate(180deg); }
 
 /* AUTO field: no lock icon; grey while empty, light teal once filled; the AUTO pill sits inside. */
-:is(body:has(.smc-root.sup-list), body:has(.sct-page), body:has(.svm-page), body.apm-supplier-wizard-open) .avm-auto-lock { display: none; }
-:is(body:has(.smc-root.sup-list), body:has(.sct-page), body:has(.svm-page), body.apm-supplier-wizard-open) .avm-auto .avm-input.avm-auto-input {
+:is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .avm-auto-lock { display: none; }
+:is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .avm-auto .avm-input.avm-auto-input {
   padding: 0 64px 0 13px;
   border-color: #bfe9f1;
   background: linear-gradient(135deg, #ecfeff, #f0fdfa);
   color: #0c4a5e;
   font: 700 12.5px/1.2 var(--font-sans);
 }
-:is(body:has(.smc-root.sup-list), body:has(.sct-page), body:has(.svm-page), body.apm-supplier-wizard-open) .avm-auto .avm-input.avm-auto-input:placeholder-shown { border-color: #dfeaf0; background: #f6fafb; }
-:is(body:has(.smc-root.sup-list), body:has(.sct-page), body:has(.svm-page), body.apm-supplier-wizard-open) .avm-auto .avm-input.avm-auto-input::placeholder { color: #94a3b8; }
-:is(body:has(.smc-root.sup-list), body:has(.sct-page), body:has(.svm-page), body.apm-supplier-wizard-open) .avm-auto-pill {
+:is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .avm-auto .avm-input.avm-auto-input:placeholder-shown { border-color: #dfeaf0; background: #f6fafb; }
+:is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .avm-auto .avm-input.avm-auto-input::placeholder { color: #94a3b8; }
+:is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .avm-auto-pill {
   padding: 3px 7px;
   background: linear-gradient(135deg, #22d3ee, #0891b2);
   font-size: 8.5px;
   letter-spacing: .1em;
 }
-:is(body:has(.smc-root.sup-list), body:has(.sct-page), body:has(.svm-page), body.apm-supplier-wizard-open) .avm-auto:has(.avm-auto-input:placeholder-shown) .avm-auto-pill { background: #cbd5e1; }
+:is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .avm-auto:has(.avm-auto-input:placeholder-shown) .avm-auto-pill { background: #cbd5e1; }
 
 /* Dark */
-[data-bs-theme="dark"] :is(body:has(.smc-root.sup-list), body:has(.sct-page), body:has(.svm-page), body.apm-supplier-wizard-open) .avm-field-label { color: #8fb1bf; }
-[data-bs-theme="dark"] :is(body:has(.smc-root.sup-list), body:has(.sct-page), body:has(.svm-page), body.apm-supplier-wizard-open) .sup-map--form :is(.avm-field-label, .mk-f__label) { color: #67e8f9; }
-[data-bs-theme="dark"] :is(body:has(.smc-root.sup-list), body:has(.sct-page), body:has(.svm-page), body.apm-supplier-wizard-open) .avm-input,
-[data-bs-theme="dark"] :is(body:has(.smc-root.sup-list), body:has(.sct-page), body:has(.svm-page), body.apm-supplier-wizard-open) .avm-master-select .master-select-wrap .master-select-toggle { border-color: rgba(34, 211, 238, .22); background: #0f1b24; color: #e2e8f0; box-shadow: none; }
+[data-bs-theme="dark"] :is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .avm-field-label { color: #8fb1bf; }
+[data-bs-theme="dark"] :is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .sup-map--form :is(.avm-field-label, .mk-f__label) { color: #67e8f9; }
+[data-bs-theme="dark"] :is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .avm-input,
+[data-bs-theme="dark"] :is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .avm-master-select .master-select-wrap .master-select-toggle { border-color: rgba(34, 211, 238, .22); background: #0f1b24; color: #e2e8f0; box-shadow: none; }
 /* Hover, focus and read-only in dark: stay dark (the light rules turn the box white). */
-[data-bs-theme="dark"] :is(body:has(.smc-root.sup-list), body:has(.sct-page), body:has(.svm-page), body.apm-supplier-wizard-open) .avm-input:hover:not(:disabled):not([readonly]):not(:focus),
-[data-bs-theme="dark"] :is(body:has(.smc-root.sup-list), body:has(.sct-page), body:has(.svm-page), body.apm-supplier-wizard-open) .avm-master-select .master-select-toggle:hover:not(:disabled) { border-color: rgba(34, 211, 238, .4); background: #13232d; }
-[data-bs-theme="dark"] :is(body:has(.smc-root.sup-list), body:has(.sct-page), body:has(.svm-page), body.apm-supplier-wizard-open) .avm-input:focus { border-color: #22d3ee; background: #0f1b24; box-shadow: 0 0 0 4px rgba(34, 211, 238, .16); }
-[data-bs-theme="dark"] :is(body:has(.smc-root.sup-list), body:has(.sct-page), body:has(.svm-page), body.apm-supplier-wizard-open) :is(.avm-input:disabled, .avm-master-select .master-select-toggle:disabled, .avm-master-select .master-select-wrap.disabled .master-select-toggle) {
+[data-bs-theme="dark"] :is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .avm-input:hover:not(:disabled):not([readonly]):not(:focus),
+[data-bs-theme="dark"] :is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .avm-master-select .master-select-toggle:hover:not(:disabled) { border-color: rgba(34, 211, 238, .4); background: #13232d; }
+[data-bs-theme="dark"] :is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .avm-input:focus { border-color: #22d3ee; background: #0f1b24; box-shadow: 0 0 0 4px rgba(34, 211, 238, .16); }
+[data-bs-theme="dark"] :is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) :is(.avm-input:disabled, .avm-master-select .master-select-toggle:disabled, .avm-master-select .master-select-wrap.disabled .master-select-toggle) {
   border-color: rgba(34, 211, 238, .12);
   background: rgba(255, 255, 255, .03);
   color: #64748b;
 }
 [data-bs-theme="dark"] .sup-pick__chev,
-[data-bs-theme="dark"] :is(body:has(.smc-root.sup-list), body:has(.sct-page), body:has(.svm-page), body.apm-supplier-wizard-open) .avm-master-select .master-select-chev { background: rgba(34, 211, 238, .12); color: #67e8f9; }
+[data-bs-theme="dark"] :is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .avm-master-select .master-select-chev { background: rgba(34, 211, 238, .12); color: #67e8f9; }
 [data-bs-theme="dark"] .sup-pick:hover:not(:disabled) .sup-pick__chev,
-[data-bs-theme="dark"] :is(body:has(.smc-root.sup-list), body:has(.sct-page), body:has(.svm-page), body.apm-supplier-wizard-open) .avm-master-select .master-select-toggle:hover:not(:disabled) .master-select-chev { background: rgba(34, 211, 238, .2); }
-[data-bs-theme="dark"] :is(body:has(.smc-root.sup-list), body:has(.sct-page), body:has(.svm-page), body.apm-supplier-wizard-open) .avm-auto .avm-input.avm-auto-input { border-color: rgba(34, 211, 238, .3); background: rgba(34, 211, 238, .08); color: #a5f3fc; }
-[data-bs-theme="dark"] :is(body:has(.smc-root.sup-list), body:has(.sct-page), body:has(.svm-page), body.apm-supplier-wizard-open) .avm-auto .avm-input.avm-auto-input:placeholder-shown { border-color: rgba(34, 211, 238, .16); background: rgba(255, 255, 255, .03); }
-[data-bs-theme="dark"] :is(body:has(.smc-root.sup-list), body:has(.sct-page), body:has(.svm-page), body.apm-supplier-wizard-open) .avm-auto:has(.avm-auto-input:placeholder-shown) .avm-auto-pill { background: rgba(255, 255, 255, .14); }
+[data-bs-theme="dark"] :is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .avm-master-select .master-select-toggle:hover:not(:disabled) .master-select-chev { background: rgba(34, 211, 238, .2); }
+[data-bs-theme="dark"] :is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .avm-auto .avm-input.avm-auto-input { border-color: rgba(34, 211, 238, .3); background: rgba(34, 211, 238, .08); color: #a5f3fc; }
+[data-bs-theme="dark"] :is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .avm-auto .avm-input.avm-auto-input:placeholder-shown { border-color: rgba(34, 211, 238, .16); background: rgba(255, 255, 255, .03); }
+[data-bs-theme="dark"] :is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .avm-auto:has(.avm-auto-input:placeholder-shown) .avm-auto-pill { background: rgba(255, 255, 255, .14); }
 
 /* The next code a new document will get (read-only box in the DD / KYC document forms). */
 .mk-input.svw-code-input { color: #d97706; font-family: var(--font-mono, monospace); }
@@ -591,15 +591,19 @@ whose font-icon glyph is redrawn as the same chevron. */
 /* An upload field in a row with text fields (Bank: Branch Address | Cancelled Cheque) is one compact line
    at the input's 42px height, as in the Figma: a 28px icon tile, and 32px file buttons once a file is on.
    A full-width upload (Business Card) keeps the large strip. */
-:is(body:has(.smc-root.sup-list), body:has(.sct-page), body:has(.svm-page), body.apm-supplier-wizard-open) :is(.avm-grid-2, .avm-grid-3, .avm-grid-4):has(input.mk-input) :is(.avm-doc-upload, .svw-card.svw-card--field) {
+:is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) :is(.avm-grid-2, .avm-grid-3, .avm-grid-4):has(input.mk-input) :is(.avm-doc-upload, .svw-card.svw-card--field) {
   height: 42px;
   min-height: 42px;
 }
-:is(body:has(.smc-root.sup-list), body:has(.sct-page), body:has(.svm-page), body.apm-supplier-wizard-open) :is(.avm-grid-2, .avm-grid-3, .avm-grid-4):has(input.mk-input) .avm-doc-upload { padding: 0 12px 0 7px; gap: 10px; }
-:is(body:has(.smc-root.sup-list), body:has(.sct-page), body:has(.svm-page), body.apm-supplier-wizard-open) :is(.avm-grid-2, .avm-grid-3, .avm-grid-4):has(input.mk-input) .avm-doc-upload-ico { flex-basis: 28px; width: 28px; height: 28px; border-radius: 8px; font-size: 14px; }
-:is(body:has(.smc-root.sup-list), body:has(.sct-page), body:has(.svm-page), body.apm-supplier-wizard-open) :is(.avm-grid-2, .avm-grid-3, .avm-grid-4):has(input.mk-input) .svw-card--field .prd-lacts { gap: 4px; }
-:is(body:has(.smc-root.sup-list), body:has(.sct-page), body:has(.svm-page), body.apm-supplier-wizard-open) :is(.avm-grid-2, .avm-grid-3, .avm-grid-4):has(input.mk-input) .svw-card--field .prd-lact { width: 28px; min-width: 28px; height: 28px; border-radius: 8px; }
-:is(body:has(.smc-root.sup-list), body:has(.sct-page), body:has(.svm-page), body.apm-supplier-wizard-open) :is(.avm-grid-2, .avm-grid-3, .avm-grid-4):has(input.mk-input) .svw-card--field .prd-lact svg { width: 14px; height: 14px; }
+:is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) :is(.avm-grid-2, .avm-grid-3, .avm-grid-4):has(input.mk-input) .avm-doc-upload { padding: 0 12px 0 7px; gap: 10px; }
+:is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) :is(.avm-grid-2, .avm-grid-3, .avm-grid-4):has(input.mk-input) .avm-doc-upload-ico { flex-basis: 28px; width: 28px; height: 28px; border-radius: 8px; font-size: 14px; }
+/* Once a file is on, its clip tile matches the upload tile above: 28px, 14px glyph, same 7px left inset. */
+:is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) :is(.avm-grid-2, .avm-grid-3, .avm-grid-4):has(input.mk-input) .svw-card--field { padding-left: 7px; }
+:is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) :is(.avm-grid-2, .avm-grid-3, .avm-grid-4):has(input.mk-input) .svw-card--field .svw-card__ico { flex-basis: 28px; width: 28px; height: 28px; border-radius: 8px; }
+:is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) :is(.avm-grid-2, .avm-grid-3, .avm-grid-4):has(input.mk-input) .svw-card--field .svw-card__ico svg { width: 14px; height: 14px; }
+:is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) :is(.avm-grid-2, .avm-grid-3, .avm-grid-4):has(input.mk-input) .svw-card--field .prd-lacts { gap: 4px; }
+:is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) :is(.avm-grid-2, .avm-grid-3, .avm-grid-4):has(input.mk-input) .svw-card--field .prd-lact { width: 28px; min-width: 28px; height: 28px; border-radius: 8px; }
+:is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) :is(.avm-grid-2, .avm-grid-3, .avm-grid-4):has(input.mk-input) .svw-card--field .prd-lact svg { width: 14px; height: 14px; }
 
 /* ── Attached file in a form field — same as the Customer / Consignee form (.acm-drop.has-file):
       a solid teal clip tile (no border), name + "PNG · Attached", a dashed divider, then View · Download ·
@@ -621,7 +625,7 @@ whose font-icon glyph is redrawn as the same chevron. */
    padding, so no row peeks out above the tabs; the background is the body's top colour. */
 .avm-body > .svw-tabs.sup-kinds,
 .avm-body > .svw-pin.is-free > .svw-tabs.sup-kinds,
-.avm-body > .svw-pin.is-pinned { position: sticky; top: -8px; z-index: 6; margin-top: -8px; padding-top: 8px; background: #f6fdfe; }
+.avm-body > .svw-pin.is-pinned { position: sticky; top: -8px; z-index: 6; margin-top: -8px; padding-top: 8px; background: #fff; }
 [data-bs-theme="dark"] :is(.avm-body > .svw-tabs.sup-kinds, .avm-body > .svw-pin.is-free > .svw-tabs.sup-kinds, .avm-body > .svw-pin.is-pinned) { background: #0c1a22; }
 /* Stage 2: the summary bar and the tabs stick together. Opened, the summary is too tall to pin, so the
    wrapper steps aside (display: contents) and only the tabs stick, as in Stage 1. */
@@ -634,7 +638,7 @@ whose font-icon glyph is redrawn as the same chevron. */
 /* Smooth scrolling in the Add / Edit Supplier wizard (Supplier pages only - add-vendor-modal.css is shared):
    no live blur behind it (redrawn on every scroll frame, twice when a Map popup opens on top); a darker tint
    instead, and the body scrolls without repainting. */
-:is(body:has(.smc-root.sup-list), body:has(.sct-page), body:has(.svm-page), body.apm-supplier-wizard-open) .avm-backdrop {
+:is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .avm-backdrop {
   background: rgba(15, 33, 41, .58); backdrop-filter: none; -webkit-backdrop-filter: none;
 }
-:is(body:has(.smc-root.sup-list), body:has(.sct-page), body:has(.svm-page), body.apm-supplier-wizard-open) .avm-body { will-change: scroll-position; overflow-anchor: none; }
+:is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .avm-body { will-change: scroll-position; overflow-anchor: none; }

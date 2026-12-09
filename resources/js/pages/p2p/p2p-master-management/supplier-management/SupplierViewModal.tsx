@@ -72,6 +72,9 @@ const SupplierInfoPopup = lazyPage(() => import('./AddVendorModal').then(m => ({
 /* Supplier types shown in the header; the rest open in the Supplier Types popup (as in the list). */
 /* Supplier Type and Supplier Segment show two chips, then "+N more" (opens the full list). */
 const CHIPS_SHOWN = 2;
+/* A segment chip shows at most 10 characters of the name ("…" after); the full name is on hover. */
+const SEG_CHIP_MAX = 10;
+const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s);
 
 /** The tab card while its code loads: header bar (icon, title, search, button) and table rows. */
 function CardShimmer() {
@@ -383,7 +386,7 @@ export default function SupplierViewModal(props: { supplier: Vendor; onClose: ()
               {segments.length
                 ? (
                   <MasterViewChips>
-                    {segments.slice(0, CHIPS_SHOWN).map(g => <MasterViewChip key={g.id} code={segmentCodeOf(g) ?? undefined}>{g.name}</MasterViewChip>)}
+                    {segments.slice(0, CHIPS_SHOWN).map(g => <MasterViewChip key={g.id} code={segmentCodeOf(g) ?? undefined}><span className="spv-seg-name" title={g.name}>{clip(g.name, SEG_CHIP_MAX)}</span></MasterViewChip>)}
                     {segments.length > CHIPS_SHOWN && <MasterViewMore count={segments.length - CHIPS_SHOWN} onClick={() => setSegmentsOpen(true)} />}
                   </MasterViewChips>
                 )
