@@ -25,7 +25,14 @@ import MasterBackButton from '../../components/ui/MasterBackButton';
 const MP_TTL_MS = 60 * 1000;
 const MP_STORE_KEY = 'cbc_mp_pages';
 const MP_STORE_MAX = 40;
-const MP_CLIENT_MASTERS = ['designations', 'roles', 'kpis', 'departments'];
+/* Masters loaded whole and searched in the browser: few rows, so one request on
+   open and none per keystroke. Geography (countries 249 rows, state_codes 39,
+   address_types 3),
+   Shipment & Export (~100 rows each, 2-4 KB gzipped) and organization_types
+   (38 rows; it has no server search schema, so the server ignored q). States
+   (5k+ rows) stays server-paged. */
+const MP_BROWSER_SEARCH = ['countries', 'state_codes', 'port_of_loading', 'port_of_discharge', 'incoterms', 'organization_types', 'address_types'];
+const MP_CLIENT_MASTERS = ['designations', 'roles', 'kpis', 'departments', ...MP_BROWSER_SEARCH];
 const mpPages = new Map<string, { body: any; ts: number }>();
 const mpInflight = new Map<string, Promise<any>>();
 let mpEpoch = 0;
@@ -89,8 +96,10 @@ const mpFetchPage = (key: string, url: string, params: Record<string, any>): Pro
 
 export function prefetchMasterPage(slug: string): void {
   const cfg = getMasterConfig(slug);
-  if (!cfg || MP_CLIENT_MASTERS.includes(cfg.slug) || !localStorage.getItem('cbc_token')) return;
-  const params = { per_page: 10, page: 1, status_tab: undefined, q: undefined, tz: undefined };
+  if (!cfg || !localStorage.getItem('cbc_token')) return;
+  const params = MP_CLIENT_MASTERS.includes(cfg.slug)
+    ? {}
+    : { per_page: 10, page: 1, status_tab: undefined, q: undefined, tz: undefined };
   const key = JSON.stringify([mpCtx(), masterEndpoint(cfg), params]);
   const hit = mpPages.get(key);
   if (hit && Date.now() - hit.ts < MP_TTL_MS) return;
@@ -435,8 +444,8 @@ function MasterPageInner({
     const pagedParams = serverPaged
       ? { per_page: perPage, page: page + 1, status_tab: hasStatus && statusTab !== 'all' ? statusTab : undefined, q: debouncedSearch || undefined, tz: debouncedSearch ? Intl.DateTimeFormat().resolvedOptions().timeZone : undefined }
       : null;
-    const cacheKey = pagedParams ? JSON.stringify([mpCtx(), masterEndpoint(cfg), pagedParams]) : '';
-    const hit = cacheKey ? mpPages.get(cacheKey) : undefined;
+    const cacheKey = JSON.stringify([mpCtx(), masterEndpoint(cfg), pagedParams ?? {}]);
+    const hit = mpPages.get(cacheKey);
     const rowsOf = (body: any): any[] => (Array.isArray(body) ? body : (Array.isArray(body?.data) ? body.data : []));
     const applyBody = (body: any): any[] => {
       const rows = rowsOf(body);
@@ -453,19 +462,12 @@ function MasterPageInner({
     if (hit) applyBody(hit.body); else setRecords([]);
     setApiAutogen({});
 
-    const loadRecords = serverPaged
-      ? (hit && Date.now() - hit.ts < MP_TTL_MS
-        ? fetchRefIds(rowsOf(hit.body))
-        : mpFetchPage(cacheKey, masterEndpoint(cfg), pagedParams!).then(body => {
+    const loadRecords = hit && Date.now() - hit.ts < MP_TTL_MS
+      ? fetchRefIds(rowsOf(hit.body))
+      : mpFetchPage(cacheKey, masterEndpoint(cfg), pagedParams ?? {}).then(body => {
           if (aborted) return;
           return fetchRefIds(applyBody(body));
-        }).catch(() => { if (!aborted && !hit) { setRecords([]); setTotalRows(0); } }))
-      : api.get(masterEndpoint(cfg)).then(r => {
-          if (aborted) return;
-          const rows = Array.isArray(r.data) ? r.data : [];
-          setRecords(rows);
-          return fetchRefIds(rows);
-        }).catch(() => { if (!aborted) setRecords([]); });
+        }).catch(() => { if (!aborted && !hit) { setRecords([]); setTotalRows(0); } });
 
     const refsKey = `${cfg.slug}|${refSlugs.join('|')}`;
     if (refsLoadedFor.current !== refsKey) { fullRefs.current = new Set(); idsLoaded.current = {}; }
@@ -515,6 +517,9 @@ function MasterPageInner({
     const searchableKeys = [
       ...cfg.cols,
       'client_name', 'branch_name', 'creator_name',
+      ...(MP_BROWSER_SEARCH.includes(cfg.slug)
+        ? cfg.fields.filter(ff => ['text', 'textarea', 'email'].includes(ff.t) && !cfg.cols.includes(ff.n)).map(ff => ff.n)
+        : []),
     ];
     return records.filter(row => {
       if (isRole) {

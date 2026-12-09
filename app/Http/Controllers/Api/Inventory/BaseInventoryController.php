@@ -12,12 +12,18 @@ use Barryvdh\DomPDF\Facade\Pdf;
 use chillerlan\QRCode\QRCode;
 use chillerlan\QRCode\QROptions;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
+use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Pagination\Paginator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 abstract class BaseInventoryController extends Controller
 {
+    /** belongsTo relations read inside the list's page query; see inlineBelongsTo(). */
+    private array $inlined = [];
+
     protected function tenantUser(Request $request)
     {
         $user = $request->user();
@@ -196,9 +202,101 @@ abstract class BaseInventoryController extends Controller
         ];
     }
 
+    /**
+     * Read a belongsTo relation inside the page query, as a JSON subselect,
+     * instead of a separate eager-load query per relation. The subselect is
+     * built from the related model's own query, so its global scopes (the
+     * tenant scope) still apply; listBody() turns the JSON back into the
+     * related model, so accessors such as wh_code and stateLabel() still work.
+     *
+     * $cols: columns to read; 'col:text' reads a numeric as text, the way PDO
+     * hands it over from an eager load. $nested: one more belongsTo level on
+     * the related model, relation => columns.
+     */
+    protected function inlineBelongsTo(Builder $q, string $relation, array $cols, array $nested = []): void
+    {
+        $parent = $q->getModel();
+        $rel = $parent->{$relation}();
+        $related = $rel->getRelated();
+        $sub = $this->jsonRowQuery($related, $cols, $nested, true)
+            ->whereColumn($related->qualifyColumn($rel->getOwnerKeyName()), $parent->qualifyColumn($rel->getForeignKeyName()));
+        if ($q->getQuery()->columns === null) $q->select($parent->getTable() . '.*');
+        $q->selectSub($sub->toBase(), '__rel_' . $relation);
+        $this->inlined[$relation] = [$related, $nested];
+    }
+
+    private function jsonRowQuery(Model $related, array $cols, array $nested, bool $asText): Builder
+    {
+        $parts = [];
+        $bindings = [];
+        foreach ($cols as $c) {
+            [$name, $cast] = array_pad(explode(':', $c, 2), 2, null);
+            $parts[] = "'" . $name . "', " . $related->qualifyColumn($name) . ($cast ? '::' . $cast : '');
+        }
+        foreach ($nested as $nRel => $nCols) {
+            $r = $related->{$nRel}();
+            $nr = $r->getRelated();
+            $ns = $this->jsonRowQuery($nr, $nCols, [], false)
+                ->whereColumn($nr->qualifyColumn($r->getOwnerKeyName()), $related->qualifyColumn($r->getForeignKeyName()))
+                ->toBase();
+            $parts[] = "'" . $nRel . "', (" . $ns->toSql() . ')';
+            $bindings = array_merge($bindings, $ns->getBindings());
+        }
+
+        return $related->newQuery()
+            ->selectRaw('json_build_object(' . implode(', ', $parts) . ')' . ($asText ? '::text' : ''), $bindings)
+            ->limit(1);
+    }
+
+    private function hydrateInlined(iterable $items): void
+    {
+        if (!$this->inlined) return;
+        foreach ($items as $m) {
+            $attrs = $m->getAttributes();
+            foreach ($this->inlined as $name => [$related, $nested]) {
+                $raw = $attrs['__rel_' . $name] ?? null;
+                unset($attrs['__rel_' . $name]);
+                $data = $raw === null ? null : json_decode($raw, true);
+                if ($data === null) { $m->setRelation($name, null); continue; }
+                $model = $related->newFromBuilder(array_diff_key($data, $nested));
+                foreach ($nested as $nRel => $_) {
+                    $nd = $data[$nRel] ?? null;
+                    $model->setRelation($nRel, $nd === null ? null : $related->{$nRel}()->getRelated()->newFromBuilder($nd));
+                }
+                $m->setRelation($name, $model);
+            }
+            $m->setRawAttributes($attrs, true);
+        }
+    }
+
     protected function listBody(Builder $q, Request $request, array $tabs, callable $row, ?int $knownTotal = null): array
     {
-        $page = $q->paginate(min((int) $request->input('per_page', 10), 100), ['*'], 'page', null, $knownTotal);
+        $perPage = min((int) $request->input('per_page', 10), 100);
+        if ($knownTotal === null) {
+            /* Total from a window count on the page query itself, instead of a
+               second COUNT query (a search has no tab total to reuse). Only a
+               page past the end, which has no row to carry the count, falls
+               back to counting. */
+            $perPage = $perPage ?: $q->getModel()->getPerPage();
+            $pageNo = Paginator::resolveCurrentPage('page');
+            $win = clone $q;
+            if ($win->getQuery()->columns === null) $win->select($win->getModel()->getTable() . '.*');
+            $items = $win->selectRaw('COUNT(*) OVER() AS __list_total')->forPage($pageNo, $perPage)->get();
+            $total = $items->isNotEmpty()
+                ? (int) $items->first()->getAttribute('__list_total')
+                : ($pageNo > 1 ? (clone $q)->count() : 0);
+            foreach ($items as $m) {
+                $attrs = $m->getAttributes();
+                unset($attrs['__list_total']);
+                $m->setRawAttributes($attrs, true);
+            }
+            $page = new LengthAwarePaginator($items, $total, $perPage, $pageNo, [
+                'path' => Paginator::resolveCurrentPath(), 'pageName' => 'page',
+            ]);
+        } else {
+            $page = $q->paginate($perPage, ['*'], 'page', null, $knownTotal);
+        }
+        $this->hydrateInlined($page->items());
 
         return [
             'status' => true,

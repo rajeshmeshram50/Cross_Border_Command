@@ -19,78 +19,71 @@ class RackController extends BaseInventoryController
 
     public function index(Request $request)
     {
-        try {
-            DB::beginTransaction();
+        $user   = $this->tenantUser($request);
+        $branch = $this->branchScope($request, $user);
 
-            $user   = $this->tenantUser($request);
-            $branch = $this->branchScope($request, $user);
+        $f = $request->validate($this->listRules() + [
+            'warehouse_id' => ['nullable', 'integer'],
+            'zone_id'      => ['nullable', 'integer'],
+            'cold_chain'   => ['nullable', 'integer', 'in:0,1'],
+            'hazardous'    => ['nullable', 'integer', 'in:0,1'],
+        ]);
 
-            $f = $request->validate($this->listRules() + [
-                'warehouse_id' => ['nullable', 'integer'],
-                'zone_id'      => ['nullable', 'integer'],
-                'cold_chain'   => ['nullable', 'integer', 'in:0,1'],
-                'hazardous'    => ['nullable', 'integer', 'in:0,1'],
-            ]);
+        $base = $this->scopeTenant(Rack::query(), $user, $branch);
+        if (!empty($f['warehouse_id'])) $base->where('warehouse_id', $f['warehouse_id']);
+        if (!empty($f['zone_id']))      $base->where('zone_id', $f['zone_id']);
+        if (isset($f['cold_chain']))    $base->where('cold_chain', $f['cold_chain']);
+        if (isset($f['hazardous']))     $base->where('hazardous', $f['hazardous']);
 
-            $base = $this->scopeTenant(Rack::query(), $user, $branch);
-            if (!empty($f['warehouse_id'])) $base->where('warehouse_id', $f['warehouse_id']);
-            if (!empty($f['zone_id']))      $base->where('zone_id', $f['zone_id']);
-            if (isset($f['cold_chain']))    $base->where('cold_chain', $f['cold_chain']);
-            if (isset($f['hazardous']))     $base->where('hazardous', $f['hazardous']);
-
-            if ($this->wantsOptions($request)) {
-                $body = $this->optionsBody($base, 'rack_name', fn (Rack $r) => $this->optionRow($r));
-
-                DB::commit();
-
-                return response()->json($body, 200);
-            }
-
-            $tabs = $this->tabCounts(clone $base);
-
-            $withRefs = $request->boolean('with_refs');
-            $q = $base
-                ->with($withRefs
-                    ? ['warehouse:id,wh_name,wh_type,code,city,state_id,state_name,pincode,map_url', 'warehouse.state:id,name', 'zone:id,zone_name,code,temp_min_c,temp_max_c']
-                    : ['warehouse:id,wh_name', 'zone:id,zone_name,temp_min_c,temp_max_c'])
-                ->withCount('shelves')
-                ->withSum(['shelves as capacity_kg' => fn ($s) => $s->where('status', 1)], 'max_weight_kg')
-                ->withSum(['shelves as used_kg' => fn ($s) => $s->where('status', 1)], 'used_weight_kg')
-                ->orderByDesc('id');
-
-            $this->applyTab($q, $f['tab'] ?? null);
-            $this->applySearch($q, $f['q'] ?? null, ['code', 'rack_name'], function ($w, $term) {
-                $like = '%' . $term . '%';
-                $w->orWhereHas('zone', fn ($h) => $h->where('zone_name', 'ilike', $like))
-                  ->orWhereHas('warehouse', fn ($h) => $h->where('wh_name', 'ilike', $like));
-            });
-
-            $known = trim((string) ($f['q'] ?? '')) === '' ? $this->tabTotal($tabs, $f['tab'] ?? null) : null;
-            $body = $this->listBody($q, $request, $tabs, fn (Rack $r) => $withRefs ? $this->row($r) + [
-                'warehouse' => $r->warehouse ? [
-                    'id'      => $r->warehouse->id,
-                    'wh_code' => $r->warehouse->wh_code,
-                    'wh_name' => $r->warehouse->wh_name,
-                    'wh_type' => $r->warehouse->wh_type,
-                    'city'    => $r->warehouse->city,
-                    'state'   => $r->warehouse->stateLabel(),
-                    'pincode' => $r->warehouse->pincode,
-                    'map_url' => $r->warehouse->map_url,
-                ] : null,
-                'zone' => $r->zone ? [
-                    'id'        => $r->zone->id,
-                    'zone_code' => $r->zone->zone_code,
-                    'zone_name' => $r->zone->zone_name,
-                ] : null,
-            ] : $this->row($r), $known);
-
-            DB::commit();
+        if ($this->wantsOptions($request)) {
+            $body = $this->optionsBody($base, 'rack_name', fn (Rack $r) => $this->optionRow($r));
 
             return response()->json($body, 200);
-        } catch (\Throwable $e) {
-            DB::rollBack();
-            throw $e;
         }
+
+        $tabs = $this->tabCounts(clone $base);
+
+        $withRefs = $request->boolean('with_refs');
+        $q = $base
+            ->withCount('shelves')
+            ->withSum(['shelves as capacity_kg' => fn ($s) => $s->where('status', 1)], 'max_weight_kg')
+            ->withSum(['shelves as used_kg' => fn ($s) => $s->where('status', 1)], 'used_weight_kg')
+            ->orderByDesc('id');
+        if ($withRefs) {
+            $this->inlineBelongsTo($q, 'warehouse', ['id', 'wh_name', 'wh_type', 'code', 'city', 'state_id', 'state_name', 'pincode', 'map_url'], ['state' => ['id', 'name']]);
+            $this->inlineBelongsTo($q, 'zone', ['id', 'zone_name', 'code', 'temp_min_c:text', 'temp_max_c:text']);
+        } else {
+            $this->inlineBelongsTo($q, 'warehouse', ['id', 'wh_name']);
+            $this->inlineBelongsTo($q, 'zone', ['id', 'zone_name', 'temp_min_c:text', 'temp_max_c:text']);
+        }
+
+        $this->applyTab($q, $f['tab'] ?? null);
+        $this->applySearch($q, $f['q'] ?? null, ['code', 'rack_name'], function ($w, $term) {
+            $like = '%' . $term . '%';
+            $w->orWhereHas('zone', fn ($h) => $h->where('zone_name', 'ilike', $like))
+              ->orWhereHas('warehouse', fn ($h) => $h->where('wh_name', 'ilike', $like));
+        });
+
+        $known = trim((string) ($f['q'] ?? '')) === '' ? $this->tabTotal($tabs, $f['tab'] ?? null) : null;
+        $body = $this->listBody($q, $request, $tabs, fn (Rack $r) => $withRefs ? $this->row($r) + [
+            'warehouse' => $r->warehouse ? [
+                'id'      => $r->warehouse->id,
+                'wh_code' => $r->warehouse->wh_code,
+                'wh_name' => $r->warehouse->wh_name,
+                'wh_type' => $r->warehouse->wh_type,
+                'city'    => $r->warehouse->city,
+                'state'   => $r->warehouse->stateLabel(),
+                'pincode' => $r->warehouse->pincode,
+                'map_url' => $r->warehouse->map_url,
+            ] : null,
+            'zone' => $r->zone ? [
+                'id'        => $r->zone->id,
+                'zone_code' => $r->zone->zone_code,
+                'zone_name' => $r->zone->zone_name,
+            ] : null,
+        ] : $this->row($r), $known);
+
+        return response()->json($body, 200);
     }
 
     public function options(Request $request)

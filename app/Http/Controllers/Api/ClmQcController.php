@@ -28,10 +28,10 @@ class ClmQcController extends Controller
 
         if ($search = trim((string) $request->input('search', ''))) {
             $like = '%' . $search . '%';
-            $authIds = ClmAuthority::idsMatchingName((int) $user->client_id, $search);
-            $q->where(function ($w) use ($like, $authIds) {
+            $clientId = (int) $user->client_id;
+            $q->where(function ($w) use ($like, $search, $clientId) {
                 $w->where('name', 'ilike', $like)->orWhere('code', 'ilike', $like)->orWhere('purpose', 'ilike', $like);
-                ClmAuthority::scopeStoredIdsIn($w, 'issued_by', $authIds);
+                ClmAuthority::orWhereStoredNameMatches($w, 'issued_by', $clientId, $search);
             });
         }
 

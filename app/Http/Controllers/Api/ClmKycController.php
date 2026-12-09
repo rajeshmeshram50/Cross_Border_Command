@@ -33,11 +33,10 @@ class ClmKycController extends Controller
 
         if ($search = trim((string) $request->input('search', ''))) {
             $like = '%' . $search . '%';
-
-            $authIds = ClmAuthority::idsMatchingName((int) $user->client_id, $search);
-            $q->where(function ($w) use ($like, $authIds) {
+            $clientId = (int) $user->client_id;
+            $q->where(function ($w) use ($like, $search, $clientId) {
                 $w->where('name', 'ilike', $like)->orWhere('code', 'ilike', $like);
-                ClmAuthority::scopeStoredIdsIn($w, 'authority', $authIds);
+                ClmAuthority::orWhereStoredNameMatches($w, 'authority', $clientId, $search);
             });
         }
 

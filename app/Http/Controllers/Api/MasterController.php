@@ -191,6 +191,14 @@ class MasterController extends Controller
         'creator.branch:id,name',
     ];
 
+    /** OWNERSHIP_WITH minus the relations a model doesn't define: organization_types has
+     *  no client, branch or creator, and eager-loading a missing relation throws. */
+    private function ownershipWith(\Illuminate\Database\Eloquent\Model $model): array
+    {
+        return array_values(array_filter(self::OWNERSHIP_WITH,
+            fn (string $w) => method_exists($model, explode('.', explode(':', $w)[0])[0])));
+    }
+
     public function counts(Request $request)
     {
         $user = $request->user();
@@ -940,13 +948,13 @@ class MasterController extends Controller
             || !$plainBelongsTo($first, 'client', \App\Models\Client::class, 'client_id')
             || !$creatorModel
             || !$plainBelongsTo($creatorModel, 'branch', \App\Models\Branch::class, 'branch_id')) {
-            $rows->load(self::OWNERSHIP_WITH);
+            $rows->load($this->ownershipWith($first));
             return;
         }
 
         $creatorRel = $first->creator();
         if (!$creatorRel instanceof \Illuminate\Database\Eloquent\Relations\BelongsTo || $creatorRel->getOwnerKeyName() !== 'id') {
-            $rows->load(self::OWNERSHIP_WITH);
+            $rows->load($this->ownershipWith($first));
             return;
         }
         $creatorFk = $creatorRel->getForeignKeyName();
@@ -1011,7 +1019,7 @@ class MasterController extends Controller
     {
         $this->authorizeMaster($request, $slug, 'can_view');
         $modelClass = $this->resolveModel($slug);
-        $q = $modelClass::query()->with(self::OWNERSHIP_WITH);
+        $q = $modelClass::query()->with($this->ownershipWith(new $modelClass));
         $this->applyScope($q, $request->user());
         $row = $q->findOrFail($id);
         $data = $this->withOwnership($row);
@@ -1053,7 +1061,7 @@ class MasterController extends Controller
 
         MasterBundleCache::bump();
 
-        $row->load(self::OWNERSHIP_WITH);
+        $row->load($this->ownershipWith($row));
         $body = $this->withOwnership($row);
         if ($slug === 'roles') {
             $body = $this->attachRoleCodes(collect([$body]))->first();
@@ -1065,7 +1073,7 @@ class MasterController extends Controller
     {
         $this->authorizeMaster($request, $slug, 'can_edit');
         $modelClass = $this->resolveModel($slug);
-        $q = $modelClass::query()->with(self::OWNERSHIP_WITH);
+        $q = $modelClass::query()->with($this->ownershipWith(new $modelClass));
         $this->applyScope($q, $request->user());
         $row = $q->findOrFail($id);
 
@@ -1086,7 +1094,7 @@ class MasterController extends Controller
             }
             $row->update(['status' => $status]);
             MasterBundleCache::bump();
-            $row->load(self::OWNERSHIP_WITH);
+            $row->load($this->ownershipWith($row));
             $body = $this->withOwnership($row);
             if ($slug === 'roles') $body = $this->attachRoleCodes(collect([$body]))->first();
             return response()->json($body);
@@ -1111,7 +1119,7 @@ class MasterController extends Controller
 
         MasterBundleCache::bump();
 
-        $row->load(self::OWNERSHIP_WITH);
+        $row->load($this->ownershipWith($row));
         $body = $this->withOwnership($row);
         if ($slug === 'roles') $body = $this->attachRoleCodes(collect([$body]))->first();
         return response()->json($body);

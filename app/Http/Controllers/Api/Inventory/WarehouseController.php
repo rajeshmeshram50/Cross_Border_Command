@@ -22,81 +22,71 @@ class WarehouseController extends BaseInventoryController
 
     public function index(Request $request)
     {
-        try {
-            DB::beginTransaction();
+        $user   = $this->tenantUser($request);
+        $branch = $this->branchScope($request, $user);
 
-            $user   = $this->tenantUser($request);
-            $branch = $this->branchScope($request, $user);
+        $f = $request->validate($this->listRules() + [
+            'wh_type'    => ['nullable', Rule::in(Warehouse::TYPES)],
+            'city'       => ['nullable', 'string', 'max:100'],
+            'state_id'   => ['nullable', 'integer'],
+            'country_id' => ['nullable', 'integer'],
+        ]);
 
-            $f = $request->validate($this->listRules() + [
-                'wh_type'    => ['nullable', Rule::in(Warehouse::TYPES)],
-                'city'       => ['nullable', 'string', 'max:100'],
-                'state_id'   => ['nullable', 'integer'],
-                'country_id' => ['nullable', 'integer'],
-            ]);
+        $base = $this->scopeTenant(Warehouse::query(), $user, $branch);
+        if (!empty($f['wh_type']))    $base->where('wh_type', $f['wh_type']);
+        if (!empty($f['city']))       $base->where('city', $f['city']);
+        if (!empty($f['state_id']))   $base->where('state_id', $f['state_id']);
+        if (!empty($f['country_id'])) $base->where('country_id', $f['country_id']);
 
-            $base = $this->scopeTenant(Warehouse::query(), $user, $branch);
-            if (!empty($f['wh_type']))    $base->where('wh_type', $f['wh_type']);
-            if (!empty($f['city']))       $base->where('city', $f['city']);
-            if (!empty($f['state_id']))   $base->where('state_id', $f['state_id']);
-            if (!empty($f['country_id'])) $base->where('country_id', $f['country_id']);
-
-            if ($this->wantsOptions($request)) {
-                $body = $this->optionsBody(
-                    $base->with('state:id,name'),
-                    'wh_name',
-                    fn (Warehouse $w) => $this->optionRow($w)
-                );
-
-                DB::commit();
-
-                return response()->json($body, 200);
-            }
-
-            $types = null;
-            $unfiltered = empty($f['wh_type']) && empty($f['city']) && empty($f['state_id']) && empty($f['country_id']);
-            if ($request->boolean('type_counts') && $unfiltered) {
-                $c = (clone $base)->toBase()
-                    ->selectRaw('COUNT(*) AS all_count')
-                    ->selectRaw('COUNT(*) FILTER (WHERE status = 1) AS active_count')
-                    ->selectRaw('COUNT(*) FILTER (WHERE wh_type = ?) AS own_count', [Warehouse::TYPE_OWN])
-                    ->selectRaw('COUNT(*) FILTER (WHERE wh_type = ?) AS tpl_count', [Warehouse::TYPE_TPL])
-                    ->first();
-                $all = (int) ($c->all_count ?? 0);
-                $active = (int) ($c->active_count ?? 0);
-                $tabs = ['all' => $all, 'active' => $active, 'inactive' => $all - $active];
-                $types = $c;
-            } else {
-                $tabs = $this->tabCounts(clone $base);
-            }
-
-            $q = $base->with(['country:id,name', 'state:id,name'])
-                ->withCount(['zones', 'racks'])
-                ->withSum('zones', 'area_sqft')
-                ->orderByDesc('id');
-
-            $this->applyTab($q, $f['tab'] ?? null);
-            $this->applySearch($q, $f['q'] ?? null, [
-                'code', 'wh_name', 'city', 'state_name', 'contact_person', 'contact_mobile',
-            ]);
-
-            $known = trim((string) ($f['q'] ?? '')) === '' ? $this->tabTotal($tabs, $f['tab'] ?? null) : null;
-            $body = $this->listBody($q, $request, $tabs, fn (Warehouse $w) => $this->row($w), $known);
-            if ($request->boolean('type_counts')) {
-                $types ??= $this->scopeTenant(Warehouse::query(), $user, $branch)->toBase()
-                    ->selectRaw('COUNT(*) FILTER (WHERE wh_type = ?) AS own_count', [Warehouse::TYPE_OWN])
-                    ->selectRaw('COUNT(*) FILTER (WHERE wh_type = ?) AS tpl_count', [Warehouse::TYPE_TPL])
-                    ->first();
-                $body['type_counts'] = ['own' => (int) ($types->own_count ?? 0), 'tpl' => (int) ($types->tpl_count ?? 0)];
-            }
-
-            DB::commit();
+        if ($this->wantsOptions($request)) {
+            $body = $this->optionsBody(
+                $base->with('state:id,name'),
+                'wh_name',
+                fn (Warehouse $w) => $this->optionRow($w)
+            );
 
             return response()->json($body, 200);
-        } catch (\Throwable $e) {
-            DB::rollBack();
-            throw $e;
         }
+
+        $types = null;
+        $unfiltered = empty($f['wh_type']) && empty($f['city']) && empty($f['state_id']) && empty($f['country_id']);
+        if ($request->boolean('type_counts') && $unfiltered) {
+            $c = (clone $base)->toBase()
+                ->selectRaw('COUNT(*) AS all_count')
+                ->selectRaw('COUNT(*) FILTER (WHERE status = 1) AS active_count')
+                ->selectRaw('COUNT(*) FILTER (WHERE wh_type = ?) AS own_count', [Warehouse::TYPE_OWN])
+                ->selectRaw('COUNT(*) FILTER (WHERE wh_type = ?) AS tpl_count', [Warehouse::TYPE_TPL])
+                ->first();
+            $all = (int) ($c->all_count ?? 0);
+            $active = (int) ($c->active_count ?? 0);
+            $tabs = ['all' => $all, 'active' => $active, 'inactive' => $all - $active];
+            $types = $c;
+        } else {
+            $tabs = $this->tabCounts(clone $base);
+        }
+
+        $q = $base->withCount(['zones', 'racks'])
+            ->withSum('zones', 'area_sqft')
+            ->orderByDesc('id');
+        $this->inlineBelongsTo($q, 'country', ['id', 'name']);
+        $this->inlineBelongsTo($q, 'state', ['id', 'name']);
+
+        $this->applyTab($q, $f['tab'] ?? null);
+        $this->applySearch($q, $f['q'] ?? null, [
+            'code', 'wh_name', 'city', 'state_name', 'contact_person', 'contact_mobile',
+        ]);
+
+        $known = trim((string) ($f['q'] ?? '')) === '' ? $this->tabTotal($tabs, $f['tab'] ?? null) : null;
+        $body = $this->listBody($q, $request, $tabs, fn (Warehouse $w) => $this->row($w), $known);
+        if ($request->boolean('type_counts')) {
+            $types ??= $this->scopeTenant(Warehouse::query(), $user, $branch)->toBase()
+                ->selectRaw('COUNT(*) FILTER (WHERE wh_type = ?) AS own_count', [Warehouse::TYPE_OWN])
+                ->selectRaw('COUNT(*) FILTER (WHERE wh_type = ?) AS tpl_count', [Warehouse::TYPE_TPL])
+                ->first();
+            $body['type_counts'] = ['own' => (int) ($types->own_count ?? 0), 'tpl' => (int) ($types->tpl_count ?? 0)];
+        }
+
+        return response()->json($body, 200);
     }
 
     public function options(Request $request)

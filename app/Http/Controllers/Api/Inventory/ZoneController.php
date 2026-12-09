@@ -23,87 +23,76 @@ class ZoneController extends BaseInventoryController
 
     public function index(Request $request)
     {
-        try {
-            DB::beginTransaction();
+        $user   = $this->tenantUser($request);
+        $branch = $this->branchScope($request, $user);
 
-            $user   = $this->tenantUser($request);
-            $branch = $this->branchScope($request, $user);
+        $f = $request->validate($this->listRules() + [
+            'warehouse_id' => ['nullable', 'integer'],
+            'rack_mode'    => ['nullable', Rule::in(Zone::MODES)],
+            'cold_chain'   => ['nullable', 'integer', 'in:0,1'],
+            'hazardous'    => ['nullable', 'integer', 'in:0,1'],
+        ]);
 
-            $f = $request->validate($this->listRules() + [
-                'warehouse_id' => ['nullable', 'integer'],
-                'rack_mode'    => ['nullable', Rule::in(Zone::MODES)],
-                'cold_chain'   => ['nullable', 'integer', 'in:0,1'],
-                'hazardous'    => ['nullable', 'integer', 'in:0,1'],
-            ]);
+        $base = $this->scopeTenant(Zone::query(), $user, $branch);
+        if (!empty($f['warehouse_id'])) $base->where('warehouse_id', $f['warehouse_id']);
+        if (!empty($f['rack_mode']))    $base->where('rack_mode', $f['rack_mode']);
+        if (isset($f['cold_chain']))    $base->where('cold_chain', $f['cold_chain']);
+        if (isset($f['hazardous']))     $base->where('hazardous', $f['hazardous']);
 
-            $base = $this->scopeTenant(Zone::query(), $user, $branch);
-            if (!empty($f['warehouse_id'])) $base->where('warehouse_id', $f['warehouse_id']);
-            if (!empty($f['rack_mode']))    $base->where('rack_mode', $f['rack_mode']);
-            if (isset($f['cold_chain']))    $base->where('cold_chain', $f['cold_chain']);
-            if (isset($f['hazardous']))     $base->where('hazardous', $f['hazardous']);
-
-            if ($this->wantsOptions($request)) {
-                $body = $this->optionsBody($base, 'zone_name', fn (Zone $z) => $this->optionRow($z));
-
-                DB::commit();
-
-                return response()->json($body, 200);
-            }
-
-            $modes = null;
-            $unfiltered = empty($f['warehouse_id']) && empty($f['rack_mode']) && !isset($f['cold_chain']) && !isset($f['hazardous']);
-            if ($request->boolean('mode_counts') && $unfiltered) {
-                $c = (clone $base)->toBase()
-                    ->selectRaw('COUNT(*) AS all_count')
-                    ->selectRaw('COUNT(*) FILTER (WHERE status = 1) AS active_count')
-                    ->selectRaw('COUNT(*) FILTER (WHERE rack_mode = ?) AS rack_count', [Zone::MODE_RACK])
-                    ->selectRaw('COUNT(*) FILTER (WHERE rack_mode = ?) AS norack_count', [Zone::MODE_NORACK])
-                    ->first();
-                $all = (int) ($c->all_count ?? 0);
-                $active = (int) ($c->active_count ?? 0);
-                $tabs = ['all' => $all, 'active' => $active, 'inactive' => $all - $active];
-                $modes = $c;
-            } else {
-                $tabs = $this->tabCounts(clone $base);
-            }
-
-            $withWh = $request->boolean('with_warehouse');
-            $q = $base->with($withWh
-                    ? ['warehouse:id,wh_name,wh_type,code,city,state_id,state_name,pincode,map_url', 'warehouse.state:id,name']
-                    : 'warehouse:id,wh_name,wh_type')
-                ->withCount('racks')->orderByDesc('id');
-
-            $this->applyTab($q, $f['tab'] ?? null);
-            $this->applySearch($q, $f['q'] ?? null, ['code', 'zone_name', 'purpose'], function ($w, $term) {
-                $w->orWhereHas('warehouse', fn ($h) => $h->where('wh_name', 'ilike', '%' . $term . '%'));
-            });
-
-            $known = trim((string) ($f['q'] ?? '')) === '' ? $this->tabTotal($tabs, $f['tab'] ?? null) : null;
-            $body = $this->listBody($q, $request, $tabs, fn (Zone $z) => $withWh ? $this->row($z) + ['warehouse' => $z->warehouse ? [
-                'id'       => $z->warehouse->id,
-                'wh_code'  => $z->warehouse->wh_code,
-                'wh_name'  => $z->warehouse->wh_name,
-                'wh_type'  => $z->warehouse->wh_type,
-                'city'     => $z->warehouse->city,
-                'state'    => $z->warehouse->stateLabel(),
-                'pincode'  => $z->warehouse->pincode,
-                'map_url'  => $z->warehouse->map_url,
-            ] : null] : $this->row($z), $known);
-            if ($request->boolean('mode_counts')) {
-                $modes ??= $this->scopeTenant(Zone::query(), $user, $branch)->toBase()
-                    ->selectRaw('COUNT(*) FILTER (WHERE rack_mode = ?) AS rack_count', [Zone::MODE_RACK])
-                    ->selectRaw('COUNT(*) FILTER (WHERE rack_mode = ?) AS norack_count', [Zone::MODE_NORACK])
-                    ->first();
-                $body['mode_counts'] = ['rack' => (int) ($modes->rack_count ?? 0), 'norack' => (int) ($modes->norack_count ?? 0)];
-            }
-
-            DB::commit();
+        if ($this->wantsOptions($request)) {
+            $body = $this->optionsBody($base, 'zone_name', fn (Zone $z) => $this->optionRow($z));
 
             return response()->json($body, 200);
-        } catch (\Throwable $e) {
-            DB::rollBack();
-            throw $e;
         }
+
+        $modes = null;
+        $unfiltered = empty($f['warehouse_id']) && empty($f['rack_mode']) && !isset($f['cold_chain']) && !isset($f['hazardous']);
+        if ($request->boolean('mode_counts') && $unfiltered) {
+            $c = (clone $base)->toBase()
+                ->selectRaw('COUNT(*) AS all_count')
+                ->selectRaw('COUNT(*) FILTER (WHERE status = 1) AS active_count')
+                ->selectRaw('COUNT(*) FILTER (WHERE rack_mode = ?) AS rack_count', [Zone::MODE_RACK])
+                ->selectRaw('COUNT(*) FILTER (WHERE rack_mode = ?) AS norack_count', [Zone::MODE_NORACK])
+                ->first();
+            $all = (int) ($c->all_count ?? 0);
+            $active = (int) ($c->active_count ?? 0);
+            $tabs = ['all' => $all, 'active' => $active, 'inactive' => $all - $active];
+            $modes = $c;
+        } else {
+            $tabs = $this->tabCounts(clone $base);
+        }
+
+        $withWh = $request->boolean('with_warehouse');
+        $q = $base->withCount('racks')->orderByDesc('id');
+        $withWh
+            ? $this->inlineBelongsTo($q, 'warehouse', ['id', 'wh_name', 'wh_type', 'code', 'city', 'state_id', 'state_name', 'pincode', 'map_url'], ['state' => ['id', 'name']])
+            : $this->inlineBelongsTo($q, 'warehouse', ['id', 'wh_name', 'wh_type']);
+
+        $this->applyTab($q, $f['tab'] ?? null);
+        $this->applySearch($q, $f['q'] ?? null, ['code', 'zone_name', 'purpose'], function ($w, $term) {
+            $w->orWhereHas('warehouse', fn ($h) => $h->where('wh_name', 'ilike', '%' . $term . '%'));
+        });
+
+        $known = trim((string) ($f['q'] ?? '')) === '' ? $this->tabTotal($tabs, $f['tab'] ?? null) : null;
+        $body = $this->listBody($q, $request, $tabs, fn (Zone $z) => $withWh ? $this->row($z) + ['warehouse' => $z->warehouse ? [
+            'id'       => $z->warehouse->id,
+            'wh_code'  => $z->warehouse->wh_code,
+            'wh_name'  => $z->warehouse->wh_name,
+            'wh_type'  => $z->warehouse->wh_type,
+            'city'     => $z->warehouse->city,
+            'state'    => $z->warehouse->stateLabel(),
+            'pincode'  => $z->warehouse->pincode,
+            'map_url'  => $z->warehouse->map_url,
+        ] : null] : $this->row($z), $known);
+        if ($request->boolean('mode_counts')) {
+            $modes ??= $this->scopeTenant(Zone::query(), $user, $branch)->toBase()
+                ->selectRaw('COUNT(*) FILTER (WHERE rack_mode = ?) AS rack_count', [Zone::MODE_RACK])
+                ->selectRaw('COUNT(*) FILTER (WHERE rack_mode = ?) AS norack_count', [Zone::MODE_NORACK])
+                ->first();
+            $body['mode_counts'] = ['rack' => (int) ($modes->rack_count ?? 0), 'norack' => (int) ($modes->norack_count ?? 0)];
+        }
+
+        return response()->json($body, 200);
     }
 
     public function options(Request $request)
