@@ -78,6 +78,7 @@ export type MasterConfig = {
   parent?: { path: string; label: string };
   data: any[];
   kpis?: KpiDef[];
+  kpiFields?: string[];
 };
 
 export function normalizeOpts(opts: FieldOption[] | undefined): { value: string; label: string }[] {
@@ -684,6 +685,7 @@ const C: Record<string, MasterConfig> = {
     cols: ['name', 'credit_limit', 'payment_terms', 'status'],
     colL: ['Classification', 'Credit Limit', 'Payment Terms', 'Status'],
     uFields: ['name'],
+    kpiFields: ['status', 'credit_limit', 'is_system'],
     kpis: [
       { label: 'Total Tiers',  icon: 'ri-award-line',           gradient: 'linear-gradient(135deg,#405189 0%,#6691e7 100%)', compute: r => r.length },
       { label: 'Active',       icon: 'ri-checkbox-circle-line', gradient: 'linear-gradient(135deg,#0ab39c 0%,#22c8a9 100%)', compute: r => r.filter((x:any) => String(x.status).toLowerCase() === 'active').length },

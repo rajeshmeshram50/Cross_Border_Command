@@ -22,7 +22,24 @@ import '../p2p/purchase-management/order/po-list/order.css';
 import '../inventory-management/warehouse/warehouse-master.css';
 import MasterBackButton from '../../components/ui/MasterBackButton';
 
-const MP_TEAL_TONE = { bg: '#ecfeff', fg: '#0e7490', border: '#22d3ee', star: '#0891b2' };
+const MP_TTL_MS = 60 * 1000;
+const mpPages = new Map<string, { body: any; ts: number }>();
+let mpEpoch = 0;
+
+api.interceptors.response.use(res => {
+  const m = (res.config?.method || 'get').toLowerCase();
+  if (m !== 'get' && m !== 'head' && m !== 'options') { mpPages.clear(); mpEpoch++; }
+  return res;
+});
+
+const mpCtx = () => {
+  try {
+    const uid = JSON.parse(localStorage.getItem('cbc_user') || 'null')?.id ?? '';
+    return JSON.stringify([localStorage.getItem('cbc_token') || '', localStorage.getItem(`cbc_selected_branch_id_${uid}`) || '']);
+  } catch { return ''; }
+};
+
+const MP_TEAL_TONE ={ bg: '#ecfeff', fg: '#0e7490', border: '#22d3ee', star: '#0891b2' };
 
 const MP_KC_TONES = ['teal', 'sky', 'amber', 'rose', 'green', 'violet'] as const;
 type MpKpi = { key: string; label: string; icon: string; value: ReactNode; sub?: string; tone?: typeof MP_KC_TONES[number] | "slate" };
@@ -357,25 +374,37 @@ function MasterPageInner({
 
   useEffect(() => {
     let aborted = false;
-    setLoading(true);
+    const pagedParams = serverPaged
+      ? { per_page: perPage, page: page + 1, status_tab: hasStatus && statusTab !== 'all' ? statusTab : undefined, q: debouncedSearch || undefined, tz: debouncedSearch ? Intl.DateTimeFormat().resolvedOptions().timeZone : undefined }
+      : null;
+    const cacheKey = pagedParams ? JSON.stringify([mpCtx(), masterEndpoint(cfg), pagedParams]) : '';
+    const hit = cacheKey ? mpPages.get(cacheKey) : undefined;
+    const rowsOf = (body: any): any[] => (Array.isArray(body) ? body : (Array.isArray(body?.data) ? body.data : []));
+    const applyBody = (body: any): any[] => {
+      const rows = rowsOf(body);
+      setRecords(rows);
+      setTotalRows(Number(body?.total ?? (Array.isArray(body) ? body.length : 0)) || 0);
+      setServerCounts(body?.status_counts ?? null);
+      return rows;
+    };
+
+    setLoading(!(hit && refSlugs.length === 0 && optsApiFields.length === 0));
     setEditingId(null);
     setViewOnly(false);
     setModalOpen(false);
-    setRecords([]);
+    if (hit) applyBody(hit.body); else setRecords([]);
     setApiAutogen({});
 
+    const epoch = mpEpoch;
     const loadRecords = serverPaged
-      ? api.get(masterEndpoint(cfg), {
-          params: { per_page: perPage, page: page + 1, status_tab: hasStatus && statusTab !== 'all' ? statusTab : undefined, q: debouncedSearch || undefined, tz: debouncedSearch ? Intl.DateTimeFormat().resolvedOptions().timeZone : undefined },
-        }).then(r => {
+      ? (hit && Date.now() - hit.ts < MP_TTL_MS
+        ? fetchRefIds(rowsOf(hit.body))
+        : api.get(masterEndpoint(cfg), { params: pagedParams }).then(r => {
           if (aborted) return;
           const body: any = r.data ?? {};
-          const rows = Array.isArray(body) ? body : (Array.isArray(body.data) ? body.data : []);
-          setRecords(rows);
-          setTotalRows(Number(body.total ?? (Array.isArray(body) ? body.length : 0)) || 0);
-          setServerCounts(body.status_counts ?? null);
-          return fetchRefIds(rows);
-        }).catch(() => { if (!aborted) { setRecords([]); setTotalRows(0); } })
+          if (epoch === mpEpoch) mpPages.set(cacheKey, { body, ts: Date.now() });
+          return fetchRefIds(applyBody(body));
+        }).catch(() => { if (!aborted && !hit) { setRecords([]); setTotalRows(0); } }))
       : api.get(masterEndpoint(cfg)).then(r => {
           if (aborted) return;
           const rows = Array.isArray(r.data) ? r.data : [];
@@ -399,7 +428,9 @@ function MasterPageInner({
     setKpiRows(null);
     if (!serverPaged || !cfg.kpis?.length) return;
     let aborted = false;
-    api.get(masterEndpoint(cfg))
+    api.get(masterEndpoint(cfg), cfg.kpiFields?.length
+      ? { params: { fields: ['id', ...cfg.kpiFields].join(','), status_tab: 'inactive' } }
+      : undefined)
       .then(r => { if (!aborted) setKpiRows(Array.isArray(r.data) ? r.data : []); })
       .catch(() => {});
     return () => { aborted = true; };
