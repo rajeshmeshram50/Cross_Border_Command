@@ -39,7 +39,7 @@ class BackupController extends Controller
     {
         $raw = $override !== ''
             ? $override
-            : (string) env('BACKUP_EMAIL_RECIPIENTS', (string) config('mail.from.address', ''));
+            : (string) (config('backup.email_recipients') ?: config('mail.from.address', ''));
 
         return collect(explode(',', $raw))
             ->map(fn ($e) => strtolower(trim($e)))

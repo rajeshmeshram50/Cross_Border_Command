@@ -26,7 +26,7 @@ class DatabaseBackupService
         $dbName = (string) ($cfg['database'] ?? '');
         $dbPass = (string) ($cfg['password'] ?? '');
 
-        $pgDump = env('PG_DUMP_PATH', 'pg_dump');
+        $pgDump = (string) config('backup.pg_dump_path', 'pg_dump');
 
         if (str_contains($pgDump, DIRECTORY_SEPARATOR) && ! is_file($pgDump)) {
             throw new RuntimeException('pg_dump was not found at the configured PG_DUMP_PATH.');
