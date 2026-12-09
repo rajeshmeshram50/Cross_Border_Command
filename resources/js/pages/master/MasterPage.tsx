@@ -477,7 +477,7 @@ function MasterPageInner({
     Promise.all([loadRecords, loadRefs, loadApiOpts]).finally(() => { if (!aborted) setLoading(false); });
 
     return () => { aborted = true; };
-  }, [cfg.slug, refSlugs.join('|'), serverPaged, page, perPage, debouncedSearch, serverPaged ? statusTab : '']);
+  }, [cfg.slug, refSlugs.join('|'), serverPaged, serverPaged ? page : 0, serverPaged ? perPage : 0, serverPaged ? debouncedSearch : '', serverPaged ? statusTab : '']);
 
   useEffect(() => {
     setKpiRows(null);

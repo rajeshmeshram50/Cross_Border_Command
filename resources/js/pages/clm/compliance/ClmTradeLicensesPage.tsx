@@ -59,7 +59,7 @@ export default function ClmTradeLicensesPage() {
       setCount(Number(data.total ?? data.count ?? 0));
       if (data.next_code) setNextCode(data.next_code);
     };
-    const { hit, fresh } = clmListLoad<{ status: boolean; data: Tl[]; count: number; total?: number; next_code?: string }>('/clm/trade-licenses', { page, per_page: rpp, ...(debouncedSearch ? { search: debouncedSearch } : {}) });
+    const { hit, fresh } = clmListLoad<{ status: boolean; data: Tl[]; count: number; total?: number; next_code?: string }>('/clm/trade-licenses', { page, per_page: rpp, ...(debouncedSearch ? { search: debouncedSearch } : {}), ...(page > 1 || debouncedSearch ? { next_code: 0 } : {}) });
     if (hit) apply(hit);
     if (!fresh) { setLoading(false); return; }
     setLoading(!hit);

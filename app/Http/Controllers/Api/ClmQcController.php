@@ -69,7 +69,7 @@ class ClmQcController extends Controller
                 'cert' => (int) ($counts->cert_c ?? 0),
                 'comp' => (int) ($counts->comp_c ?? 0),
             ],
-            'next_code' => ClmDocCode::preview('QC', ClmQcDocument::class, (int) $user->client_id, $user->branch_id),
+            'next_code' => $request->query('next_code') === '0' ? null : ClmDocCode::preview('QC', ClmQcDocument::class, (int) $user->client_id, $user->branch_id),
         ]);
     }
 
