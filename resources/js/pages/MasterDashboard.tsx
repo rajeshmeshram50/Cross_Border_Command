@@ -91,6 +91,13 @@ function loadMasterCounts(ctx: string): Promise<Record<string, CountEntry>> {
   return p;
 }
 
+export function prefetchMasterCounts(): void {
+  if (!localStorage.getItem('cbc_token')) return;
+  const ctx = mcCtx();
+  if (mcCache && mcCache.ctx === ctx && Date.now() - mcCache.ts < MC_TTL_MS) return;
+  loadMasterCounts(ctx).catch(() => {});
+}
+
 const SUPER_ADMIN_ONLY_MASTERS = new Set<string>(['master.organization_types']);
 
 
