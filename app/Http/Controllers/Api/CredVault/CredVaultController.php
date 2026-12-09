@@ -1217,7 +1217,7 @@ class CredVaultController extends Controller
         $tabs = ['all' => $matched->count()];
         foreach (self::HEALTH_TYPES as $t) $tabs[$t] = $matched->where('type', $t)->count();
         $resolved = AuditLog::where('client_id', $u->client_id)->where('action', 'health_fixed')
-            ->where(fn ($w) => $w->where('user_id', $u->id)->orWhereIn('credential_id', $creds->pluck('id')->all()));
+            ->where(fn ($w) => $this->whereIds($w->where('user_id', $u->id), 'credential_id', $creds->pluck('id')->all(), 'or'));
         if ($term !== '') {
             $like = $this->likeTerm($term);
             $resolved->where(fn ($w) => $w->whereRaw('lower(coalesce(credential_name, \'\')) like ?', [$like])
@@ -2873,7 +2873,7 @@ class CredVaultController extends Controller
         $pending  = (clone $reqQ)->where('status', 'pending')->get(['id', 'admin_required', 'admin_status', 'created_at']);
         $reqTotal = (clone $reqQ)->count();
 
-        $myShares = CredentialShare::live()->whereIn('credential_id', $all->where('owner_id', $u->id)->pluck('id')->all())->get(['credential_id', 'expires_at']);
+        $myShares = $this->whereIds(CredentialShare::live(), 'credential_id', $all->where('owner_id', $u->id)->pluck('id')->all())->get(['credential_id', 'expires_at']);
         $endWeek  = $myShares->filter(fn ($s) => $s->expires_at && $s->expires_at->lte(now()->addDays(7)))->count();
         $bin      = $this->binQuery($u)->select(['id', 'deleted_at', 'deleted_by'])->selectRaw(self::BIN_BRANCH_SQL . ' as bin_branch')->get();
         $binSoon  = $bin->filter(fn ($b) => $b->deleted_at->copy()->addDays(Policy::binDays($pol, $b->bin_branch))->lte(now()->addDays(7)))->count();
@@ -3751,7 +3751,7 @@ class CredVaultController extends Controller
         $set  = array_flip($ids);
         $rows = isset($this->memo['pf.exposureRows'])
             ? $this->memo['pf.exposureRows']->filter(fn ($s) => isset($set[$s->credential_id]))
-            : CredentialShare::whereIn('credential_id', $ids)
+            : $this->whereIds(CredentialShare::query(), 'credential_id', $ids)
                 ->get(['credential_id', 'recipient_type', 'recipient_user_id', 'recipient_department_id', 'revoked_at', 'expires_at']);
         $rows->each(function ($s) use (&$out, $since) {
                 $from = $since[$s->credential_id] ?? null;
@@ -3777,7 +3777,7 @@ class CredVaultController extends Controller
 
     protected function shareBreakdownQuery(array $ids): Builder
     {
-        return CredentialShare::live()->whereIn('credential_id', $ids)
+        return $this->whereIds(CredentialShare::live(), 'credential_id', $ids)
             ->selectRaw('credential_id, permission, count(*) as n')->groupBy('credential_id', 'permission');
     }
 
@@ -3792,7 +3792,7 @@ class CredVaultController extends Controller
     /** Live shares of these credentials to me or my team (what accessMap ranks by). */
     protected function mySharesQuery(array $ids, User $u, ?int $dept, bool $withSharer): Builder
     {
-        return CredentialShare::live()->whereIn('credential_id', $ids)
+        return $this->whereIds(CredentialShare::live(), 'credential_id', $ids)
             ->where(function ($w) use ($u, $dept) {
                 $w->where(fn ($x) => $x->where('recipient_type', 'user')->where('recipient_user_id', $u->id));
                 if ($dept) $w->orWhere(fn ($x) => $x->where('recipient_type', 'team')->where('recipient_department_id', $dept));
@@ -3846,7 +3846,7 @@ class CredVaultController extends Controller
         if ($deptIds)  $q['depts']  = Departments::whereIn('id', $deptIds)->select(['id', 'name']);
         if ($health) {
             $q['breakdown'] = $this->shareBreakdownQuery($ids);
-            $q['exposure']  = CredentialShare::whereIn('credential_id', $ids)
+            $q['exposure']  = $this->whereIds(CredentialShare::query(), 'credential_id', $ids)
                 ->select(['credential_id', 'recipient_type', 'recipient_user_id', 'recipient_department_id', 'revoked_at', 'expires_at']);
         }
         $r = $this->fetchTogether($q);
@@ -4907,7 +4907,7 @@ class CredVaultController extends Controller
         $dept = $this->teamShareDept($u);
 
         $by = array_fill_keys($ids, []);
-        CredentialShare::live()->where('client_id', $u->client_id)->whereIn('credential_id', $ids)
+        $this->whereIds(CredentialShare::live()->where('client_id', $u->client_id), 'credential_id', $ids)
             ->where(function ($w) use ($u, $dept) {
                 $w->where(fn ($x) => $x->where('recipient_type', 'user')->where('recipient_user_id', $u->id));
                 if ($dept) $w->orWhere(fn ($x) => $x->where('recipient_type', 'team')->where('recipient_department_id', $dept));
@@ -5032,7 +5032,7 @@ class CredVaultController extends Controller
     {
         if (!$ids) return [];
 
-        return AccessRequest::where('requester_id', $u->id)->whereIn('credential_id', $ids)->whereIn('status', AccessRequest::OPEN)
+        return $this->whereIds(AccessRequest::where('requester_id', $u->id), 'credential_id', $ids)->whereIn('status', AccessRequest::OPEN)
             ->with(['adminUser:id,name', 'managerUser:id,name'])
             ->orderByRaw("case when status = 'unlocked' then 0 else 1 end")->get()
             ->unique('credential_id')->keyBy('credential_id')->all();
@@ -5536,6 +5536,23 @@ class CredVaultController extends Controller
      * rows come back as a JSON array in the query's own order. Returns
      * key => list of rows (associative arrays).
      */
+    /** Up to this many ids go inline as `in (?, ?, …)`; a longer list goes as one array parameter. */
+    private const ID_LIST_INLINE = 500;
+
+    /**
+     * whereIn() for an id list. Laravel / PDO slow down sharply with thousands of
+     * bindings in one statement (20,000 ids ≈ 3 s of PHP, one array ≈ 20 ms), and a
+     * large vault (7,000 credentials) reaches that easily — so a long list is sent as a
+     * single PostgreSQL array: `col = any(?::bigint[])`, the same rows as `col in (…)`.
+     */
+    protected function whereIds($q, string $col, array $ids, string $boolean = 'and')
+    {
+        if (count($ids) <= self::ID_LIST_INLINE) return $q->whereIn($col, $ids, $boolean);
+        $ids = array_values(array_unique(array_map('intval', $ids)));
+
+        return $q->whereRaw(DB::getQueryGrammar()->wrap($col) . ' = any(?::bigint[])', ['{' . implode(',', $ids) . '}'], $boolean);
+    }
+
     protected function fetchTogether(array $queries): array
     {
         $parts = []; $bindings = []; $keys = []; $i = 0;
