@@ -169,7 +169,7 @@ function MasterPageInner({
   const backTo    = cfg.parent?.path ?? '/master';
   const backLabel = cfg.parent ? 'Back' : 'Back to Master list';
   useEffect(() => {
-    refresh({ maxAgeMs: 10000 });
+    refresh({ maxAgeMs: 60000 });
   }, [cfg.slug]);
   const toast = useToast();
   const [records, setRecords] = useState<any[]>([]);

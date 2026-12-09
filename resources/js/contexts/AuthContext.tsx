@@ -122,7 +122,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const token = localStorage.getItem('cbc_token');
     if (!token) return;
     lastFocusRefreshAt.current = Date.now();
-    refresh();
+    refresh({ maxAgeMs: 0 });
   }, []);
 
   const lastFocusRefreshAt = useRef(0);
