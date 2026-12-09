@@ -727,7 +727,8 @@ export default function Profile() {
               disabled={savingProfile}
               className="btn d-inline-flex align-items-center gap-1 rounded-pill fw-semibold"
               style={{
-                padding: '7px 20px',
+                padding: '0 20px',
+                height: 40,
                 fontSize: 13,
                 background: GRAD_PRIMARY,
                 color: '#fff',
@@ -862,7 +863,8 @@ export default function Profile() {
               disabled={changingPw}
               className="btn d-inline-flex align-items-center gap-1 rounded-pill fw-semibold"
               style={{
-                padding: '7px 20px',
+                padding: '0 20px',
+                height: 40,
                 fontSize: 13,
                 background: GRAD_DANGER,
                 color: '#fff',
@@ -1219,8 +1221,10 @@ export default function Profile() {
           .pf-page > .row > [class*="col"] + [class*="col"] { margin-top: 8px; }
         }
 
+        /* 10.5px, matching .pf-label above — this rule is more specific, so it
+           was the one on screen and the two had drifted apart. (#214) */
         .pf-wrap .pf-label {
-          font-size: 11.5px;
+          font-size: 10.5px;
           font-weight: 600;
           letter-spacing: 0.01em;
           margin-bottom: 5px;
@@ -1401,7 +1405,7 @@ export default function Profile() {
                 <div className="d-flex justify-content-end mt-3">
                   <button type="button" onClick={handleSaveBranding} disabled={savingBrand}
                     className="btn btn-primary d-inline-flex align-items-center gap-2"
-                    style={{ background: GRAD_INFO, border: 'none', borderRadius: 10, padding: '8px 18px', fontWeight: 600, fontSize: 13, boxShadow: '0 4px 12px rgba(41,156,219,0.28)' }}>
+                    style={{ background: GRAD_INFO, border: 'none', borderRadius: 10, padding: '0 18px', height: 40, fontWeight: 600, fontSize: 13, boxShadow: '0 4px 12px rgba(41,156,219,0.28)' }}>
                     {savingBrand ? <><Spinner size="sm" /> Saving…</> : <><i className="ri-save-line" /> Save Branding</>}
                   </button>
                 </div>
