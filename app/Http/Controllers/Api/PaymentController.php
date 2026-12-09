@@ -4,10 +4,15 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Mail\PlanReminderMail;
+use App\Models\Client;
 use App\Models\Payment;
+use App\Models\Plan;
+use App\Models\User;
 use App\Services\InvoiceMailer;
 use App\Support\Settings;
 use Illuminate\Http\Request;
+use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Pagination\Paginator;
 use Illuminate\Support\Facades\Mail;
 
 class PaymentController extends Controller
@@ -52,10 +57,86 @@ class PaymentController extends Controller
             $query->whereDate('created_at', '<=', $to);
         }
 
+        if ($request->query('view') === 'list') {
+            return $this->listView($request, $query, $user);
+        }
+
         $payments = $query->orderBy('created_at', 'desc')
             ->paginate($request->query('per_page', 15));
 
         return response()->json($payments);
+    }
+
+    private function listView(Request $request, $query, $user)
+    {
+        $query->setEagerLoads([]);
+        $perPage = $request->query('per_page', 15) ?: 15;
+        $page = Paginator::resolveCurrentPage('page');
+
+        $rows = (clone $query)->orderBy('created_at', 'desc')
+            ->select('payments.*')
+            ->selectRaw('COUNT(*) OVER() AS __total')
+            ->selectSub(Client::query()->selectRaw("json_build_object('id', id, 'org_name', org_name)::text")
+                ->whereColumn('clients.id', 'payments.client_id')->limit(1), '__client')
+            ->selectSub(Plan::query()->selectRaw("json_build_object('id', id, 'name', name, 'price', price::text)::text")
+                ->whereColumn('plans.id', 'payments.plan_id')->limit(1), '__plan')
+            ->selectSub(User::query()->selectRaw("json_build_object('id', id, 'name', name)::text")
+                ->whereColumn('users.id', 'payments.processed_by')->limit(1), '__processed_by')
+            ->forPage($page, $perPage)
+            ->get();
+
+        $total = $rows->isNotEmpty()
+            ? (int) $rows->first()->__total
+            : ($page > 1 ? (clone $query)->count() : 0);
+
+        $rows->each(function ($r) {
+            $rel = [];
+            foreach (['client' => Client::class, 'plan' => Plan::class, 'processedBy' => User::class] as $name => $cls) {
+                $col = $name === 'processedBy' ? '__processed_by' : "__{$name}";
+                $raw = $r->getAttribute($col);
+                $rel[$name] = $raw === null ? null : (new $cls)->setRawAttributes(json_decode($raw, true), true);
+                $r->offsetUnset($col);
+            }
+            $r->offsetUnset('__total');
+            foreach ($rel as $name => $model) $r->setRelation($name, $model);
+        });
+
+        $paginator = new LengthAwarePaginator($rows, $total, $perPage, $page, [
+            'path' => Paginator::resolveCurrentPath(),
+            'pageName' => 'page',
+        ]);
+
+        $out = $paginator->toArray();
+        if ($request->boolean('include_stats')) {
+            $scope = Payment::query()->whereHas('client');
+            if ($user->isClientAdmin()) $scope->where('client_id', $user->client_id);
+            $out['stats'] = $this->computeStats($scope);
+        }
+
+        return response()->json($out);
+    }
+
+    private function computeStats($query): array
+    {
+        $row = $query->toBase()->selectRaw("
+            SUM(total) FILTER (WHERE status = 'success') AS total_revenue,
+            COUNT(*) AS total_transactions,
+            COUNT(*) FILTER (WHERE status = 'success') AS successful,
+            COUNT(*) FILTER (WHERE status = 'pending') AS pending,
+            COUNT(*) FILTER (WHERE status = 'failed') AS failed,
+            COUNT(*) FILTER (WHERE status = 'refunded') AS refunded,
+            SUM(refund_amount) FILTER (WHERE status = 'refunded') AS refund_amount
+        ")->first();
+
+        return [
+            'total_revenue' => (float) ($row->total_revenue ?? 0),
+            'total_transactions' => (int) $row->total_transactions,
+            'successful' => (int) $row->successful,
+            'pending' => (int) $row->pending,
+            'failed' => (int) $row->failed,
+            'refunded' => (int) $row->refunded,
+            'refund_amount' => (float) ($row->refund_amount ?? 0),
+        ];
     }
 
     public function stats(Request $request)
@@ -72,17 +153,7 @@ class PaymentController extends Controller
             return response()->json([]);
         }
 
-        $stats = [
-            'total_revenue' => (float) (clone $query)->where('status', 'success')->sum('total'),
-            'total_transactions' => (clone $query)->count(),
-            'successful' => (clone $query)->where('status', 'success')->count(),
-            'pending' => (clone $query)->where('status', 'pending')->count(),
-            'failed' => (clone $query)->where('status', 'failed')->count(),
-            'refunded' => (clone $query)->where('status', 'refunded')->count(),
-            'refund_amount' => (float) (clone $query)->where('status', 'refunded')->sum('refund_amount'),
-        ];
-
-        return response()->json($stats);
+        return response()->json($this->computeStats($query));
     }
 
     public function store(Request $request)

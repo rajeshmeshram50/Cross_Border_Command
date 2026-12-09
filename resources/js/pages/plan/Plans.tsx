@@ -43,7 +43,7 @@ export default function Plans({ onNavigate }: { onNavigate?: (page: string, data
 
   const fetchPlans = () => {
     setLoading(true);
-    api.get('/plans').then(res => {
+    api.get('/plans', { params: { view: 'card' } }).then(res => {
       // Sort alphabetically by name, case-insensitive.
       const sorted = ([...(res.data || [])] as Plan[]).sort(
         (a, b) => (a.name || '').localeCompare(b.name || '', undefined, { sensitivity: 'base' }),

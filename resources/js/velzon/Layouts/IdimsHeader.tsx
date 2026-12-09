@@ -11,7 +11,7 @@ import { resolveFileUrl } from '../../utils/resolveFileUrl';
 import { onNetworkChange, stopAll, resumeAll, pendingRequests } from '../../api';
 import { useToast } from '../../contexts/ToastContext';
 import logoFallback from '../assets/images/igc-logo.png';
-import NotificationsDrawer, { useUnreadNotifications } from '../../components/NotificationsDrawer';
+import NotificationsDrawer, { useUnreadNotifications, prefetchNotifications } from '../../components/NotificationsDrawer';
 import { getMenuIcon as getLucide } from '../../layouts/menuIcons';
 import { prefetchRoute, startIdlePrefetch } from '../../utils/routePrefetch';
 
@@ -844,7 +844,9 @@ export default function IdimsHeader() {
                   </button>
                 )}
                 <button type="button" className="idims-action-btn" title="Notifications"
-                  onClick={() => { closeMenus(); setNotifOpen(true); }}>
+                  onClick={() => { closeMenus(); setNotifOpen(true); }}
+                  onMouseEnter={prefetchNotifications}
+                  onFocus={prefetchNotifications}>
                   {IC.bell}
                   {notifCount.count > 0 && (
                     <span className="idims-action-count"

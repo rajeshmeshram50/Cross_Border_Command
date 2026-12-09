@@ -19,6 +19,27 @@ class PlanController extends Controller
 
     public function index(Request $request)
     {
+        if ($request->query('view') === 'card') {
+            $query = Plan::withCount('clients')
+                ->selectSub(
+                    "SELECT COALESCE(json_agg(json_build_object('id', m.id, 'name', m.name, 'pivot', json_build_object('access_level', pm.access_level)) ORDER BY pm.id), '[]'::json)::text
+                       FROM plan_modules pm JOIN modules m ON m.id = pm.module_id
+                      WHERE pm.plan_id = plans.id",
+                    '__modules'
+                )
+                ->orderBy('sort_order');
+
+            if ($search = $request->query('search')) {
+                $query->where('name', 'ilike', "%{$search}%");
+            }
+
+            return response()->json($query->get()->map(function ($p) {
+                $mods = json_decode($p->getAttribute('__modules') ?? '[]', true);
+                $p->offsetUnset('__modules');
+                return $p->toArray() + ['modules' => $mods];
+            }));
+        }
+
         $query = Plan::withCount('clients')
             ->with(['modules:id,name,slug,icon'])
             ->orderBy('sort_order');

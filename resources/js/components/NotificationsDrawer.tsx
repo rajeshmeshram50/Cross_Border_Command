@@ -17,6 +17,31 @@ export interface InAppNotification {
 
 const BELL_SAFETY_NET_MS = 5 * 60_000;
 
+const NOTIF_FRESH_MS = 15_000;
+let notifCache: { key: string; ts: number; items: InAppNotification[] } | null = null;
+let notifInflight: { key: string; p: Promise<InAppNotification[]> } | null = null;
+const notifKey = () => localStorage.getItem('cbc_token') || '';
+
+function fetchNotifList(key: string): Promise<InAppNotification[]> {
+  if (notifInflight && notifInflight.key === key) return notifInflight.p;
+  const p: Promise<InAppNotification[]> = api.get('/notifications', { params: { limit: 30 } })
+    .then((r) => {
+      const items: InAppNotification[] = r.data?.data ?? [];
+      if (notifKey() === key) notifCache = { key, ts: Date.now(), items };
+      return items;
+    })
+    .finally(() => { if (notifInflight?.p === p) notifInflight = null; });
+  notifInflight = { key, p };
+  return p;
+}
+
+export function prefetchNotifications(): void {
+  const key = notifKey();
+  if (!key) return;
+  if (notifCache && notifCache.key === key && Date.now() - notifCache.ts < NOTIF_FRESH_MS) return;
+  void fetchNotifList(key).catch(() => {});
+}
+
 let bellSubscribers = 0;
 let bellTimer: number | null = null;
 let bellInFlight = false;
@@ -26,10 +51,15 @@ function fetchBellCounts(): void {
   bellInFlight = true;
   bellLastFetchAt = Date.now();
   api.get('/notifications/unread-count')
-    .then((r) => setUnread({
-      count: r.data?.data?.count ?? 0,
-      total: r.data?.data?.total ?? r.data?.data?.count ?? 0,
-    }))
+    .then((r) => {
+      const next = {
+        count: r.data?.data?.count ?? 0,
+        total: r.data?.data?.total ?? r.data?.data?.count ?? 0,
+      };
+      const prev = getUnread();
+      if (notifCache && (prev.count !== next.count || prev.total !== next.total)) notifCache = { ...notifCache, ts: 0 };
+      setUnread(next);
+    })
     .catch(() => {  })
     .finally(() => { bellInFlight = false; });
 }
@@ -83,12 +113,27 @@ export default function NotificationsDrawer({ open, onClose, onCountChange }: {
 
   useEffect(() => {
     if (!open) return;
-    setLoading(true);
-    api.get('/notifications', { params: { limit: 30 } })
-      .then((r) => setItems(r.data?.data ?? []))
-      .catch(() => setItems([]))
-      .finally(() => setLoading(false));
+    const key = notifKey();
+    const hit = notifCache && notifCache.key === key ? notifCache : null;
+    if (hit) {
+      setItems(hit.items);
+      setLoading(false);
+      if (Date.now() - hit.ts < NOTIF_FRESH_MS) return;
+    } else {
+      setLoading(true);
+    }
+    let alive = true;
+    fetchNotifList(key)
+      .then((list) => { if (alive) setItems(list); })
+      .catch(() => { if (alive && !hit) setItems([]); })
+      .finally(() => { if (alive) setLoading(false); });
+    return () => { alive = false; };
   }, [open]);
+
+  useEffect(() => {
+    const key = notifKey();
+    if (notifCache && notifCache.key === key && notifCache.items !== items && items.length) notifCache = { ...notifCache, items };
+  }, [items]);
 
   useEffect(() => {
     if (!open) return;
