@@ -15,6 +15,15 @@ return [
      */
     'limiter' => env('CACHE_LIMITER_STORE'),
 
+    /*
+     | Store for the bell's unread counts, read on every authenticated JSON
+     | response (AttachUnreadCount). On the database store even a hit is one DB
+     | round trip and a miss is three; the local file store makes a hit free.
+     | The counts live 30 s and "mark as read" clears them, so a second server
+     | would at most show a count up to 30 s old. Set to redis when there is one.
+     */
+    'notifications' => env('CACHE_NOTIFICATIONS_STORE', 'file'),
+
     'stores' => [
         'array' => [
             'driver' => 'array',

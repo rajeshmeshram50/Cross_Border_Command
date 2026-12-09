@@ -2,22 +2,33 @@
 
 namespace App\Models;
 
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Laravel\Sanctum\PersonalAccessToken as SanctumPersonalAccessToken;
 
 /**
- * Sanctum writes last_used_at on EVERY authenticated request — one extra
- * UPDATE round trip per API call (~100 ms against the remote DB). Nothing in
- * the app reads last_used_at (token expiry uses created_at / expires_at), so
- * the stamp is written at most once a minute instead.
+ * Two savings on every authenticated API call (each round trip is ~100 ms against
+ * the remote DB):
  *
- * Only a save whose sole change is last_used_at is skipped; any other change
- * to the token saves normally.
+ * 1. Sanctum writes last_used_at on EVERY request. Nothing in the app reads it
+ *    (expiry uses created_at / expires_at), so it is written at most once a minute.
+ *    Only a save whose sole change is last_used_at is skipped.
+ *
+ * 2. findToken() reads the token, its user, the user's client, branch and the
+ *    branch's client in ONE query (was 4–5: Sanctum's token + user, then
+ *    EnsureUserActive's client / branch checks). Each row is hydrated exactly as
+ *    Eloquent would (same PDO types, same soft-delete rules), and set as the loaded
+ *    relation, so $user->client / ->branch / ->branch->client need no extra query.
+ *    Anything unusual (token without an id, a non-User token) uses Sanctum's own lookup.
  */
 class PersonalAccessToken extends SanctumPersonalAccessToken
 {
     protected $table = 'personal_access_tokens';
 
     public const TOUCH_EVERY_SECONDS = 60;
+
+    /** Table alias => table. */
+    private const PARTS = ['u' => 'users', 'c' => 'clients', 'b' => 'branches', 'bc' => 'clients'];
 
     public function save(array $options = [])
     {
@@ -33,5 +44,96 @@ class PersonalAccessToken extends SanctumPersonalAccessToken
         }
 
         return parent::save($options);
+    }
+
+    public static function findToken($token)
+    {
+        if (!is_string($token) || !str_contains($token, '|')) {
+            return parent::findToken($token);
+        }
+        [$id, $plain] = explode('|', $token, 2);
+        if (!ctype_digit($id)) {
+            return parent::findToken($token);
+        }
+
+        try {
+            $cols = self::columns();
+        } catch (\Throwable $e) {
+            return parent::findToken($token);
+        }
+
+        $morph = (new User)->getMorphClass();
+        $select = ['t.*'];
+        foreach (self::PARTS as $a => $table) {
+            foreach ($cols[$table] as $c) $select[] = "{$a}.\"{$c}\" as \"{$a}__{$c}\"";
+        }
+        $sql = 'select ' . implode(', ', $select) . ' from personal_access_tokens t'
+            . ' left join users u on u.id = t.tokenable_id and t.tokenable_type = ? and u.deleted_at is null'
+            . ' left join clients c on c.id = u.client_id and c.deleted_at is null'
+            . ' left join branches b on b.id = u.branch_id and b.deleted_at is null'
+            . ' left join clients bc on bc.id = b.client_id and bc.deleted_at is null'
+            . ' where t.id = ? limit 1';
+
+        $instance = new static;
+        $row = (array) ($instance->getConnection()->selectOne($sql, [$morph, (int) $id]) ?? []);
+        if (!$row) return null;
+
+        $parts = ['t' => []];
+        foreach ($row as $k => $v) {
+            $p = strpos($k, '__');
+            if ($p === false) { $parts['t'][$k] = $v; continue; }
+            $parts[substr($k, 0, $p)][substr($k, $p + 2)] = $v;
+        }
+
+        $accessToken = $instance->newFromBuilder($parts['t']);
+        if (!hash_equals((string) $accessToken->token, hash('sha256', $plain))) return null;
+
+        // A token for another model type: let Sanctum load it the usual way.
+        if ($accessToken->tokenable_type !== $morph) return $accessToken;
+
+        $hydrate = fn (string $a, string $class) => ($parts[$a]['id'] ?? null) === null
+            ? null
+            : (new $class)->setConnection($instance->getConnectionName())->newFromBuilder($parts[$a]);
+
+        // Set exactly the relations EnsureUserActive reads (client when client_id is set,
+        // branch when branch_id is set, the branch's client only without a client_id),
+        // so the user serialises the same as before.
+        $user = $hydrate('u', User::class);
+        if ($user) {
+            if ($user->client_id) $user->setRelation('client', $hydrate('c', Client::class));
+            if ($user->branch_id) {
+                $branch = $hydrate('b', Branch::class);
+                if ($branch && !$user->client_id) $branch->setRelation('client', $hydrate('bc', Client::class));
+                $user->setRelation('branch', $branch);
+            }
+        }
+        $accessToken->setRelation('tokenable', $user);
+
+        return $accessToken;
+    }
+
+    /**
+     * Column names of the joined tables (one information_schema read, then cached on
+     * disk). The key changes whenever a migration file is added, so a new column is
+     * picked up on the next request after a deploy.
+     */
+    private static function columns(): array
+    {
+        $tables = array_values(array_unique(array_merge(['personal_access_tokens'], self::PARTS)));
+        $conn = (new static)->getConnection();
+        $key = 'pat-join-cols:' . md5($conn->getDatabaseName() . '|' . @filemtime(database_path('migrations')) . '|' . implode(',', $tables));
+
+        return Cache::store('file')->rememberForever($key, function () use ($conn, $tables) {
+            $out = array_fill_keys($tables, []);
+            $rows = $conn->select(
+                'select table_name, column_name from information_schema.columns where table_schema = current_schema() and table_name in ('
+                . implode(',', array_fill(0, count($tables), '?')) . ') order by table_name, ordinal_position',
+                $tables
+            );
+            foreach ($rows as $r) $out[$r->table_name][] = $r->column_name;
+            foreach ($tables as $t) if (!$out[$t]) throw new \RuntimeException("No columns for {$t}");
+
+            return $out;
+        });
     }
 }

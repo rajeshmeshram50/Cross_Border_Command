@@ -23,7 +23,7 @@ class UnreadNotifications
     /** @return array{count:int,total:int} */
     public static function counts($user): array
     {
-        return Cache::remember(self::key($user), self::TTL_SECONDS, function () use ($user) {
+        return self::store()->remember(self::key($user), self::TTL_SECONDS, function () use ($user) {
             $row = $user->notifications()->toBase()->reorder()
                 ->selectRaw('count(*) as total, count(*) filter (where read_at is null) as unread')
                 ->first();
@@ -37,6 +37,12 @@ class UnreadNotifications
 
     public static function forget($user): void
     {
-        Cache::forget(self::key($user));
+        self::store()->forget(self::key($user));
+    }
+
+    /** See config/cache.php 'notifications' — a local store so a cache hit costs no DB round trip. */
+    private static function store(): \Illuminate\Contracts\Cache\Repository
+    {
+        return Cache::store(config('cache.notifications') ?: null);
     }
 }
