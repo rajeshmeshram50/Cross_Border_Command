@@ -18,7 +18,7 @@ use Illuminate\Http\Request;
  *           segment_ids[], country[], whatsapp (yes|no), status (Active|Inactive),
  *           created_from / created_to (Y-m-d), sort, ids[]
  * Customer: type[] (Customer Category), has_consignees (yes|no)
- * Consignee: same_as_customer (yes|no), customer_id, customer_ids[]
+ * Consignee: type[] (Consignee Category), same_as_customer (yes|no), customer_id, customer_ids[]
  */
 final class PartyListQuery
 {
@@ -130,6 +130,7 @@ final class PartyListQuery
             $w->where('company_name', 'ilike', "%{$search}%")
                 ->orWhere('legal_name', 'ilike', "%{$search}%")
                 ->orWhere('consignee_code', 'ilike', "%{$search}%")
+                ->orWhere('type', 'ilike', "%{$search}%")
                 ->orWhere('primary_email', 'ilike', "%{$search}%")
                 ->orWhere('segment', 'ilike', "%{$search}%")
                 ->orWhere('classification', 'ilike', "%{$search}%")
@@ -165,6 +166,7 @@ final class PartyListQuery
     {
         if ($s = self::str($r, 'q')) self::consigneeSearch($q, $s);
         self::common($q, $r, 'consignee_code');
+        if ($v = self::arr($r, 'type')) $q->whereIn('type', $v);
         if ($same = self::yesNo($r, 'same_as_customer')) $q->where('same_as_customer', $same === 'yes');
 
         $cust = array_filter(array_map('intval', array_merge(self::arr($r, 'customer_ids'), self::arr($r, 'customer_id'))));
@@ -249,9 +251,10 @@ final class PartyListQuery
             ->with(['primaryAddress:id,consignee_id,is_primary,country,cp_whatsapp', 'customers:id,customer_code,company_name']);
         self::origin($q, $r->query('origin'));
 
-        $f = ['classification' => [], 'risk_level' => [], 'status' => [], 'country' => [], 'whatsapp' => [], 'segment' => [], 'origin' => [], 'same_as_customer' => []];
+        $f = ['type' => [], 'classification' => [], 'risk_level' => [], 'status' => [], 'country' => [], 'whatsapp' => [], 'segment' => [], 'origin' => [], 'same_as_customer' => []];
         $customers = [];
-        foreach ($q->get(['id', 'classification', 'risk_level', 'status', 'segment', 'segment_ids', 'same_as_customer', 'client_id', 'branch_id']) as $c) {
+        foreach ($q->get(['id', 'type', 'classification', 'risk_level', 'status', 'segment', 'segment_ids', 'same_as_customer', 'client_id', 'branch_id']) as $c) {
+            self::bucket($f['type'], $c->type);
             self::bucket($f['classification'], $c->classification);
             self::bucket($f['risk_level'], $c->risk_level);
             self::bucket($f['status'], $c->status);
@@ -268,6 +271,7 @@ final class PartyListQuery
         usort($customers, fn ($x, $y) => strnatcasecmp((string) $x['label'], (string) $y['label']));
 
         return [
+            'type'             => self::facet($f['type']),
             'classification'   => self::facet($f['classification']),
             'risk_level'       => self::facet($f['risk_level']),
             'status'           => self::facet($f['status']),

@@ -52,6 +52,7 @@ class ConsigneeKycMirror
         $core = [
             'company_name'   => $customer->company_name,
             'legal_name'     => $customer->legal_name,
+            'type'           => $customer->type,
             'classification' => $customer->classification,
             'risk_level'     => $customer->risk_level,
             'website'        => $customer->website,

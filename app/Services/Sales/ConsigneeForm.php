@@ -52,6 +52,14 @@ final class ConsigneeForm
         $input = CustomerForm::normalizeTin($input);
         $international = $input['gst_applicable'] !== 'Yes';
         // ...and its customer's TIN (international) the same way.
+        // Consignee Category: trimmed, empty = none; a Same-as-Customer copy takes its customer's.
+        if (array_key_exists('type', $input)) {
+            $input['type'] = is_string($input['type']) && trim($input['type']) !== '' ? trim($input['type']) : null;
+        }
+        if ($mirror && empty($input['type'])) {
+            $first = is_array($input['customer_ids'] ?? null) ? (int) reset($input['customer_ids']) : 0;
+            if ($first) $input['type'] = Customer::whereKey($first)->value('type');
+        }
         if ($mirror && $international && empty($input['tin'])) {
             $first = is_array($input['customer_ids'] ?? null) ? (int) reset($input['customer_ids']) : 0;
             $input['tin'] = $first ? Customer::whereKey($first)->value('tin') : null;
@@ -68,6 +76,7 @@ final class ConsigneeForm
             'customer_ids.*'   => 'integer|exists:customers,id',
             'company_name'     => 'required|string|max:255',
             'legal_name'       => 'required|string|max:255',
+            'type'             => 'nullable|string|max:64',
             'classification'   => 'nullable|string|max:64',
             'risk_level'       => 'required|string|max:32',
             'website'          => 'nullable|string|max:500',
@@ -250,7 +259,9 @@ final class ConsigneeForm
             'gst_number'     => $data['gst_number']     ?? null,
             'website'        => $data['website']        ?? null,
             'primary_email'  => $data['primary_address']['cp_email'] ?? null,
-        ] + (array_key_exists('tin', $data) ? ['tin' => $data['tin']] : []);
+        ] + (array_key_exists('tin', $data) ? ['tin' => $data['tin']] : [])
+          // An edit that leaves `type` out keeps the saved category.
+          + (array_key_exists('type', $data) ? ['type' => $data['type']] : []);
     }
 
     public static function create(array $data, $user, $clientId, $branchId): Consignee

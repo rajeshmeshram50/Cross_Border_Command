@@ -22,7 +22,7 @@ class Consignee extends Model
         'client_id', 'branch_id', 'created_by',
         'customer_id',
         'consignee_code',
-        'company_name', 'legal_name', 'segment', 'segment_ids', 'classification', 'risk_level',
+        'company_name', 'legal_name', 'type', 'segment', 'segment_ids', 'classification', 'risk_level',
         'gst_applicable', 'gst_number', 'tin',
         'website', 'primary_email', 'status',
         'same_as_customer',

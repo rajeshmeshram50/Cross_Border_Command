@@ -501,6 +501,7 @@ class ConsigneeController extends Controller
             'customers'       => $mapped,
             'company'         => $c->company_name,
             'legalName'       => $c->legal_name,
+            'type'            => $c->type,
             'segment'         => $c->segment,
             'segment_ids'     => SegmentGuard::idsOf($c),
             'segments'        => SegmentGuard::rowsFor(SegmentGuard::idsOf($c)),

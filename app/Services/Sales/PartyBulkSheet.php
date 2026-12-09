@@ -53,6 +53,7 @@ final class PartyBulkSheet
             'customer_codes' => ['Customer Codes', true, null, 20, 'Customer code(s) this consignee receives goods for, e.g. C-001 or C-001, C-004. All must be on the same side of the India border as the consignee.'],
             'company_name'   => ['Company Name', true, null, 30, 'Display name of the consignee (max 255).'],
             'legal_name'     => ['Company Legal Name', true, null, 34, 'Registered legal name — unique in your branch. Repeat it on the next rows to add more contacts to the same consignee.'],
+            'type'           => ['Consignee Category', false, 'type', 22, 'Optional. Pick from the list (Customer Category master).'],
             'classification' => ['Classification & Flags', false, 'classification', 22, 'Optional. Pick from the list.'],
             'risk_level'     => ['Risk Level', true, 'risk_level', 12, 'Pick from the list (Risk Level master).'],
             'website'        => ['Company Website', false, null, 26, 'Optional, e.g. https://www.example.com'],
@@ -362,6 +363,7 @@ final class PartyBulkSheet
             // Keep the order typed in the sheet — the first code is the consignee's own customer.
             $input['customer_ids'] = array_values(array_map(fn ($c) => (int) $found[$c], array_filter($codes, fn ($c) => isset($found[$c]))));
             $input['same_as_customer'] = false;
+            if (($co['type'] ?? '') !== '') $input['type'] = $this->lookup('type', $co['type'], 'Consignee Category', $m);
         }
 
         $input['contacts'] = [];
@@ -451,7 +453,7 @@ final class PartyBulkSheet
             foreach ($contacts as $a) {
                 $co = $this->party === 'customer'
                     ? [$r->customer_code, $r->company_name, $r->legal_name, $r->type, $r->segment, $r->classification, $r->risk_level, $r->website, $r->gst_number, $r->tin]
-                    : [$r->consignee_code, $r->customers->pluck('customer_code')->filter()->implode(', '), $r->company_name, $r->legal_name, $r->classification, $r->risk_level, $r->website, $r->gst_number, $r->tin];
+                    : [$r->consignee_code, $r->customers->pluck('customer_code')->filter()->implode(', '), $r->company_name, $r->legal_name, $r->type, $r->classification, $r->risk_level, $r->website, $r->gst_number, $r->tin];
                 $cp = [
                     $a?->type, $a?->address_line, $a?->country, $a?->state, $a?->city, $a?->pin,
                     $a?->cp_name, $a?->cp_designation, $a?->cp_contact, $a?->cp_email,

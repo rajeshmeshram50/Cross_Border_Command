@@ -1334,8 +1334,6 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
       customer_ids:     linkedIds,
       company_name:     base.company_name,
       legal_name:       base.legal_name || null,
-      /* Consignee Category (the design's consignee filter has it). The API does not store it yet - it drops
-         keys it has no rule for - so this starts saving as soon as the backend adds consignees.type. */
       type:             base.type || null,
       segment:          base.segment || null,
       classification:   base.classification || null,
