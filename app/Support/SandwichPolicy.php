@@ -13,13 +13,27 @@ final class SandwichPolicy
 
     private static array $branchSwitchCache = [];
 
+    /* Schema shape cannot change mid-request, but each Schema::hasColumn is a
+       full column introspection on Postgres. appliesTo() runs once per employee,
+       so payroll paid 196 of them per request. (QA #161) */
+    private static array $schemaCache = [];
+
+    private static function schemaHas(string $table, ?string $column = null): bool
+    {
+        $key = $table . '|' . ($column ?? '');
+
+        return self::$schemaCache[$key] ??= $column === null
+            ? Schema::hasTable($table)
+            : Schema::hasColumn($table, $column);
+    }
+
     public static function appliesTo(?Employee $employee): bool
     {
         $branchId = $employee?->branch_id ? (int) $employee->branch_id : null;
         if (!$branchId) {
             return false;
         }
-        if (!Schema::hasColumn('branches', 'sandwich_policy')) {
+        if (!self::schemaHas('branches', 'sandwich_policy')) {
             return false;
         }
         if (!array_key_exists($branchId, self::$branchSwitchCache)) {
@@ -41,7 +55,7 @@ final class SandwichPolicy
         Carbon $to,
         ?int $ignoreRequestId = null,
     ): array {
-        if (!Schema::hasTable('leave_requests')) {
+        if (!self::schemaHas('leave_requests')) {
             return [];
         }
 

@@ -70,6 +70,16 @@ class AttendanceRegularizationController extends Controller
         if ($status = $request->input('status')) {
             $q->where('status', $status);
         }
+        /* The regularize modal only needs the requests that clash with the one
+           day it is filing for, not the employee's whole history. Optional, so
+           callers that do want the history (profile Attendance tab) are
+           unaffected. (QA #153) */
+        if ($date = $request->input('date')) {
+            $q->whereDate('regularization_date', $date);
+        }
+        if ($mode = $request->input('mode')) {
+            $q->where('mode', $mode);
+        }
 
         return response()->json(['data' => $q->get()]);
     }
@@ -291,7 +301,16 @@ class AttendanceRegularizationController extends Controller
             }
         }
 
-        $payload = $row->load('approver:id,name')->toArray();
+        /* Return a row shaped exactly like one from index(), so the caller can
+           drop it straight into its list instead of refetching the whole
+           history — a second request costs a full boot plus ~8 queries, which
+           is over a second on a remote database. refresh() picks up the columns
+           create() never loaded (approved_by, original_*). (QA #148) */
+        $row->refresh()->load('approver:id,name');
+        $this->attachOriginalPunches(collect([$row]));
+
+        $payload = $row->toArray();
+        $payload['original_display']      = $row->original_display;
         $payload['auto_approved']         = $autoApproved;
         $payload['pending_approver_label'] = $pendingApprover;
         $payload['shift_notice']          = $shiftNotice;

@@ -20,6 +20,173 @@ class PayrollService
 
     private array $masterCache = [];
 
+    /** employee_id => every salary structure for that employee, prefetched. */
+    private array $structureCache = [];
+
+    /** "periodId" => employee_id => approved adjustment rows for that period. */
+    private array $adjustmentCache = [];
+
+    /** "table|start|end" => employee_id => rows, prefetched for a whole run. */
+    private array $windowCache = [];
+
+    /**
+     * Attendance and leave rows for a whole run in one query each, instead of
+     * one per employee. Neither source query carried an ORDER BY, so ordering
+     * was already unspecified; the prefetch orders by id, which is at least as
+     * deterministic. (QA #161)
+     */
+    public function warmWindow(array $employeeIds, string $start, string $end): void
+    {
+        $ids = array_map('intval', $employeeIds) ?: [0];
+
+        $attKey = "att|$start|$end";
+        if (!isset($this->windowCache[$attKey])) {
+            $this->windowCache[$attKey] = $this->groupByEmployee(
+                DB::table('attendances')
+                    ->whereIn('employee_id', $ids)
+                    ->whereNull('deleted_at')
+                    ->whereBetween('attendance_date', [$start, $end])
+                    ->orderBy('id')
+                    ->get(['employee_id', 'id', 'attendance_date', 'status', 'check_in_at', 'check_out_at', 'shift_start'])
+            );
+        }
+
+        $lvKey = "lv|$start|$end";
+        if (!isset($this->windowCache[$lvKey])) {
+            $this->windowCache[$lvKey] = $this->groupByEmployee(
+                DB::table('leave_requests')
+                    ->whereIn('employee_id', $ids)
+                    ->where('status', 'Approved')
+                    ->whereDate('from_date', '<=', $end)
+                    ->whereDate('to_date', '>=', $start)
+                    ->orderBy('id')
+                    ->get(['employee_id', 'leave_type_id', 'from_date', 'to_date', 'days', 'day_type', 'sandwich_waived'])
+            );
+        }
+    }
+
+    private function groupByEmployee($rows): array
+    {
+        $out = [];
+        foreach ($rows as $r) {
+            $out[(int) $r->employee_id][] = $r;
+        }
+
+        return $out;
+    }
+
+    /**
+     * Prefetched rows for one employee, narrowed to ITS window, or null when
+     * nothing covering that window was warmed. Each employee's window is the
+     * period clipped to joining / last-working-day, so it is always a subset of
+     * the warmed period — the date filter here reproduces the per-employee
+     * WHERE exactly.
+     */
+    private function windowRows(string $prefix, int $employeeId, string $start, string $end): ?\Illuminate\Support\Collection
+    {
+        foreach ($this->windowCache as $key => $byEmployee) {
+            [$p, $wStart, $wEnd] = explode('|', $key);
+            if ($p !== $prefix || $start < $wStart || $end > $wEnd) {
+                continue;
+            }
+            $rows = collect($byEmployee[$employeeId] ?? []);
+
+            return $prefix === 'att'
+                ? $rows->filter(fn ($r) => ($d = substr((string) $r->attendance_date, 0, 10)) >= $start && $d <= $end)->values()
+                : $rows->filter(fn ($r) => substr((string) $r->from_date, 0, 10) <= $end
+                    && substr((string) $r->to_date, 0, 10) >= $start)->values();
+        }
+
+        return null;
+    }
+
+    /**
+     * The four adjustment readers below share one filter and differ only by
+     * `type`, so a run fetched the same rows four times per employee. Prefetch
+     * the period once; each reader still picks its own types. (QA #161)
+     */
+    public function warmAdjustments(PayrollPeriod $period, array $employeeIds): void
+    {
+        $key = (string) $period->id;
+        if (isset($this->adjustmentCache[$key]) || !$this->hasTable('payroll_adjustments')) {
+            return;
+        }
+        $byEmployee = [];
+        foreach ($this->approvedAdjustmentQuery($period, array_map('intval', $employeeIds))->get() as $r) {
+            $byEmployee[(int) $r->employee_id][] = $r;
+        }
+        $this->adjustmentCache[$key] = $byEmployee;
+    }
+
+    /** The filter every adjustment reader shares. */
+    private function approvedAdjustmentQuery(PayrollPeriod $period, array $employeeIds)
+    {
+        return DB::table('payroll_adjustments')
+            ->whereIn('employee_id', $employeeIds ?: [0])
+            ->when($period->client_id, fn ($q) => $q->where('client_id', $period->client_id))
+            ->when($period->branch_id, fn ($q) => $q->where(fn ($w) => $w->whereNull('branch_id')->orWhere('branch_id', $period->branch_id)))
+            ->where('month', (int) $period->month)
+            ->where('year', (int) $period->year)
+            ->where('status', 'approved')
+            ->whereNull('deleted_at')
+            ->orderBy('id');
+    }
+
+    /**
+     * Approved adjustments for one employee. Reads the prefetch when the period
+     * is warmed; otherwise queries just this employee WITHOUT populating the
+     * period cache, which would otherwise read as "warmed" and starve everyone
+     * else in the run.
+     */
+    private function adjustmentsFor(int $employeeId, PayrollPeriod $period): array
+    {
+        $key = (string) $period->id;
+        if (isset($this->adjustmentCache[$key])) {
+            return $this->adjustmentCache[$key][$employeeId] ?? [];
+        }
+        if (!$this->hasTable('payroll_adjustments')) {
+            return [];
+        }
+
+        return $this->approvedAdjustmentQuery($period, [$employeeId])->get()->all();
+    }
+
+    /**
+     * One query for a whole run instead of four per employee. Each reader below
+     * still applies its OWN filter and ordering to this set, so the row chosen
+     * is the row the per-employee query chose. (QA #161)
+     */
+    public function warmStructures(array $employeeIds): void
+    {
+        $missing = array_values(array_diff(
+            array_map('intval', $employeeIds),
+            array_keys($this->structureCache),
+        ));
+        if (!$missing) {
+            return;
+        }
+        $grouped = SalaryStructure::whereIn('employee_id', $missing)->get()->groupBy('employee_id');
+        foreach ($missing as $id) {
+            $this->structureCache[$id] = $grouped->get($id, collect())->values();
+        }
+    }
+
+    /** Prefetched structures for one employee; falls back to a query when cold. */
+    private function structuresFor(int $employeeId): \Illuminate\Support\Collection
+    {
+        if (!array_key_exists($employeeId, $this->structureCache)) {
+            $this->structureCache[$employeeId] = SalaryStructure::where('employee_id', $employeeId)->get()->values();
+        }
+
+        return $this->structureCache[$employeeId];
+    }
+
+    /** `effective_from` as Y-m-d — the column is a NOT NULL date. */
+    private static function effDate($structure): string
+    {
+        return Carbon::parse($structure->effective_from)->toDateString();
+    }
+
     private function hasTable(string $table): bool
     {
         return $this->schemaCache["t:{$table}"] ??= Schema::hasTable($table);
@@ -112,7 +279,14 @@ class PayrollService
 
     public function recomputeEmployeePayslips(int $employeeId, $effectiveFrom = null): int
     {
+        /* Every prefetch, not just the masters. Callers reach here right AFTER
+           writing a structure, an adjustment, attendance or leave, so anything
+           read earlier on this instance is stale by definition. Clearing keeps
+           this path reading exactly what it read before the prefetches existed. */
         $this->masterCache = [];
+        $this->structureCache = [];
+        $this->adjustmentCache = [];
+        $this->windowCache = [];
 
         $employee = Employee::find($employeeId);
         if (!$employee) {
@@ -758,6 +932,17 @@ class PayrollService
             }
 
             $employees = $this->eligibleEmployees($period);
+            // One structures query for the whole run, not four per employee.
+            $this->warmStructures($employees->pluck('id')->all());
+            $this->warmAdjustments($period, $employees->pluck('id')->all());
+            /* Attendance and leave for the whole period. Each employee's window
+               is this range clipped to joining / last working day, so it always
+               falls inside what is warmed here. */
+            $this->warmWindow(
+                $employees->pluck('id')->all(),
+                $period->period_start->toDateString(),
+                $period->period_end->toDateString(),
+            );
 
             $siblingPeriodIds = PayrollPeriod::where('client_id', $period->client_id)
                 ->where('month', $period->month)
@@ -911,10 +1096,11 @@ class PayrollService
         }
 
         if ($structure) {
-            $pending = SalaryStructure::where('employee_id', $employee->id)
-                ->where('status', 'active')
-                ->whereDate('effective_from', '>', $winEnd)
-                ->orderByDesc('effective_from')
+            $winEndDate = Carbon::parse($winEnd)->toDateString();
+            // effective_from DESC; id DESC only as a deterministic tie-break.
+            $pending = $this->structuresFor((int) $employee->id)
+                ->filter(fn ($s) => $s->status === 'active' && self::effDate($s) > $winEndDate)
+                ->sort(fn ($a, $b) => [self::effDate($b), $b->id] <=> [self::effDate($a), $a->id])
                 ->first();
             if ($pending) {
                 $exceptions = $this->withException(
@@ -941,9 +1127,11 @@ class PayrollService
         );
 
         if ($gross <= 0) {
-            $anyStructure = SalaryStructure::where('employee_id', $employee->id)
-                ->orderByDesc('effective_from')->orderByDesc('version')
-                ->first(['status', 'effective_from', 'monthly_gross']);
+            // effective_from DESC, version DESC; id DESC only as a tie-break.
+            $anyStructure = $this->structuresFor((int) $employee->id)
+                ->sort(fn ($a, $b) => [self::effDate($b), $b->version, $b->id]
+                    <=> [self::effDate($a), $a->version, $a->id])
+                ->first();
 
             [$holdReason, $detail] = match (true) {
                 $anyStructure === null => [
@@ -1593,13 +1781,16 @@ class PayrollService
 
     public function activeStructure(Employee $employee, $asOf): ?SalaryStructure
     {
-        return SalaryStructure::where('employee_id', $employee->id)
-            ->whereIn('status', ['active', 'superseded'])
-            ->whereDate('effective_from', '<=', Carbon::parse($asOf))
-            ->orderByDesc('effective_from')
-            ->orderByDesc('version')
-            ->orderByRaw("CASE WHEN status = 'active' THEN 0 ELSE 1 END")
-            ->orderByDesc('id')
+        $cut = Carbon::parse($asOf)->toDateString();
+
+        // effective_from DESC, version DESC, active-first, id DESC — as the SQL.
+        return $this->structuresFor((int) $employee->id)
+            ->filter(fn ($s) => in_array($s->status, ['active', 'superseded'], true)
+                && self::effDate($s) <= $cut)
+            ->sort(function ($a, $b) {
+                return [self::effDate($b), $b->version, $a->status === 'active' ? 0 : 1, $b->id]
+                    <=> [self::effDate($a), $a->version, $b->status === 'active' ? 0 : 1, $a->id];
+            })
             ->first();
     }
 
@@ -1612,14 +1803,16 @@ class PayrollService
         array $earnings,
         array $exceptions,
     ): array {
-        $versions = SalaryStructure::where('employee_id', $employee->id)
-            ->whereIn('status', ['active', 'superseded'])
-            ->whereDate('effective_from', '<=', $winEnd)
-            ->orderBy('effective_from')
-            ->orderBy('version')
-            ->orderByRaw("CASE WHEN status = 'active' THEN 1 ELSE 0 END")
-            ->orderBy('id')
-            ->get();
+        $winEndDate = Carbon::parse($winEnd)->toDateString();
+
+        // effective_from ASC, version ASC, active LAST, id ASC — as the SQL.
+        $versions = $this->structuresFor((int) $employee->id)
+            ->filter(fn ($s) => in_array($s->status, ['active', 'superseded'], true)
+                && self::effDate($s) <= $winEndDate)
+            ->sort(fn ($a, $b) =>
+                [self::effDate($a), $a->version, $a->status === 'active' ? 1 : 0, $a->id]
+                <=> [self::effDate($b), $b->version, $b->status === 'active' ? 1 : 0, $b->id])
+            ->values();
 
         $cuts = $versions->filter(fn($s) => Carbon::parse($s->effective_from)->gt($winStart));
         if ($versions->count() < 2 || $cuts->isEmpty()) {
@@ -1884,11 +2077,12 @@ class PayrollService
                 'short_days' => []
             ];
         }
-        $rows = DB::table('attendances')
-            ->where('employee_id', $employeeId)
-            ->whereNull('deleted_at')
-            ->whereBetween('attendance_date', [$start->toDateString(), $end->toDateString()])
-            ->get(['id', 'attendance_date', 'status', 'check_in_at', 'check_out_at', 'shift_start']);
+        $rows = $this->windowRows('att', (int) $employeeId, $start->toDateString(), $end->toDateString())
+            ?? DB::table('attendances')
+                ->where('employee_id', $employeeId)
+                ->whereNull('deleted_at')
+                ->whereBetween('attendance_date', [$start->toDateString(), $end->toDateString()])
+                ->get(['id', 'attendance_date', 'status', 'check_in_at', 'check_out_at', 'shift_start']);
 
         $shortPolicy   = \App\Models\Branch::normalizeShortHoursPolicy($shortHours ?: null);
         $workedMinutes = $shortPolicy['enabled']
@@ -2098,12 +2292,13 @@ class PayrollService
         $employeeId = $employee->id;
         $weeklyOffLabel = (string) ($employee->weekly_off ?? '');
 
-        $rows = DB::table('leave_requests')
-            ->where('employee_id', $employeeId)
-            ->where('status', 'Approved')
-            ->whereDate('from_date', '<=', $end->toDateString())
-            ->whereDate('to_date', '>=', $start->toDateString())
-            ->get(['leave_type_id', 'from_date', 'to_date', 'days', 'day_type', 'sandwich_waived']);
+        $rows = $this->windowRows('lv', (int) $employeeId, $start->toDateString(), $end->toDateString())
+            ?? DB::table('leave_requests')
+                ->where('employee_id', $employeeId)
+                ->where('status', 'Approved')
+                ->whereDate('from_date', '<=', $end->toDateString())
+                ->whereDate('to_date', '>=', $start->toDateString())
+                ->get(['leave_type_id', 'from_date', 'to_date', 'days', 'day_type', 'sandwich_waived']);
 
         if ($rows->isEmpty()) {
             return ['paid' => 0, 'unpaid' => 0, 'sandwich_lop' => 0, 'paid_dates' => [], 'unpaid_dates' => []];
@@ -2376,7 +2571,9 @@ class PayrollService
         }
 
         if ($employee->state_id && $this->hasTable('master_states')) {
-            $name = DB::table('master_states')->where('id', $employee->state_id)->value('name');
+            // Same handful of states across a whole run; 188 lookups became 1 each.
+            $name = $this->masterCache['state:' . $employee->state_id]
+                ??= DB::table('master_states')->where('id', $employee->state_id)->value('name');
             if (is_string($name) && trim($name) !== '') {
                 return trim($name);
             }
@@ -2624,14 +2821,18 @@ class PayrollService
             return $none;
         }
 
-        $row = DB::table('master_overtime_rates')
-            ->whereRaw('LOWER(rate_name) = ?', [mb_strtolower($name)])
-            ->where(fn($q) => $q->whereNull('client_id')->orWhere('client_id', $employee->client_id))
-            ->where(fn($q) => $q->whereNull('branch_id')->orWhere('branch_id', $employee->branch_id))
-            ->whereRaw('LOWER(status) = ?', ['active'])
-            ->orderByRaw('client_id IS NULL')
-            ->orderByRaw('branch_id IS NULL')
-            ->first(['rate_name', 'multiplier']);
+        // Keyed by everything the query filters on, so the row is the same row.
+        $rateKey = 'otrate:' . mb_strtolower($name) . ':' . $employee->client_id . ':' . $employee->branch_id;
+        $row = array_key_exists($rateKey, $this->masterCache)
+            ? $this->masterCache[$rateKey]
+            : $this->masterCache[$rateKey] = DB::table('master_overtime_rates')
+                ->whereRaw('LOWER(rate_name) = ?', [mb_strtolower($name)])
+                ->where(fn($q) => $q->whereNull('client_id')->orWhere('client_id', $employee->client_id))
+                ->where(fn($q) => $q->whereNull('branch_id')->orWhere('branch_id', $employee->branch_id))
+                ->whereRaw('LOWER(status) = ?', ['active'])
+                ->orderByRaw('client_id IS NULL')
+                ->orderByRaw('branch_id IS NULL')
+                ->first(['rate_name', 'multiplier']);
 
         if (!$row || (float) $row->multiplier <= 0) {
             return $none;
@@ -2903,18 +3104,10 @@ class PayrollService
         if (!$this->hasTable('payroll_adjustments')) {
             return [];
         }
-        return DB::table('payroll_adjustments')
-            ->where('employee_id', $employeeId)
-            ->when($period->client_id, fn($q) => $q->where('client_id', $period->client_id))
-            ->when($period->branch_id, fn($q) => $q->where(fn($w) => $w->whereNull('branch_id')->orWhere('branch_id', $period->branch_id)))
-            ->where('month', (int) $period->month)
-            ->where('year', (int) $period->year)
-            ->where('status', 'approved')
-            ->where('type', 'overtime')
-            ->whereNull('deleted_at')
-            ->orderBy('id')
-            ->get(['id', 'label', 'amount', 'hours', 'rate'])
-            ->all();
+        return array_values(array_map(
+            fn ($r) => (object) ['id' => $r->id, 'label' => $r->label, 'amount' => $r->amount, 'hours' => $r->hours, 'rate' => $r->rate],
+            array_filter($this->adjustmentsFor($employeeId, $period), fn ($r) => $r->type === 'overtime'),
+        ));
     }
 
     private function approvedBonusAmount(int $employeeId, PayrollPeriod $period): float
@@ -2932,16 +3125,14 @@ class PayrollService
         if (!$this->hasTable('payroll_adjustments')) {
             return 0;
         }
-        return (float) DB::table('payroll_adjustments')
-            ->where('employee_id', $employeeId)
-            ->when($period->client_id, fn($q) => $q->where('client_id', $period->client_id))
-            ->when($period->branch_id, fn($q) => $q->where(fn($w) => $w->whereNull('branch_id')->orWhere('branch_id', $period->branch_id)))
-            ->where('month', (int) $period->month)
-            ->where('year', (int) $period->year)
-            ->where('status', 'approved')
-            ->whereIn('type', $types)
-            ->whereNull('deleted_at')
-            ->sum('amount');
+        $sum = 0.0;
+        foreach ($this->adjustmentsFor($employeeId, $period) as $r) {
+            if (in_array($r->type, $types, true)) {
+                $sum += (float) $r->amount;
+            }
+        }
+
+        return $sum;
     }
 
     private function adjustmentLines(int $employeeId, PayrollPeriod $period, array $types): array
@@ -2949,21 +3140,14 @@ class PayrollService
         if (!$this->hasTable('payroll_adjustments')) {
             return [];
         }
-        return DB::table('payroll_adjustments')
-            ->where('employee_id', $employeeId)
-            ->when($period->client_id, fn($q) => $q->where('client_id', $period->client_id))
-            ->when($period->branch_id, fn($q) => $q->where(fn($w) => $w->whereNull('branch_id')->orWhere('branch_id', $period->branch_id)))
-            ->where('month', (int) $period->month)
-            ->where('year', (int) $period->year)
-            ->where('status', 'approved')
-            ->whereIn('type', $types)
-            ->whereNull('deleted_at')
-            ->get(['type', 'label', 'amount'])
-            ->map(fn($r) => [
+        return array_values(array_map(
+            fn ($r) => [
                 'code'   => $r->type,
                 'label'  => $r->label ?: ucfirst($r->type),
                 'amount' => round((float) $r->amount, 2),
-            ])->all();
+            ],
+            array_filter($this->adjustmentsFor($employeeId, $period), fn ($r) => in_array($r->type, $types, true)),
+        ));
     }
 
     private function masterNameCaches(): array

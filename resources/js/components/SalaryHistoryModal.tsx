@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Modal } from 'reactstrap';
 import api from '../api';
 import { SalaryModalStyles, type SalaryEmployeeLite } from './SalaryStructureModal';
-import FullPageLoader from './ui/FullPageLoader';
+import { Shimmer } from './ui/Shimmer';
 
 /* ─────────────────────────────────────────────────────────────────────────
  * Salary revision history — every version an employee has had, with the
@@ -163,9 +163,10 @@ export default function SalaryHistoryModal({ open, onClose, employee }: Props) {
 
   return (
     <>
-    {/* Sits ABOVE the popup (z-index 20000 clears the modal layer), so the
-        shell is on screen behind the veil and fills in as it lifts. */}
-    {open && loading && <FullPageLoader label="Loading history…" />}
+    {/* No full-page veil. This modal only READS, so nothing here can act on
+        half-loaded data — the veil just hid a shell that was already drawn and
+        made a 3-query fetch feel like a stall. The header shows at once and the
+        body shimmers in its place. (QA #158) */}
     <Modal isOpen={open} toggle={onClose} centered className="shm-modal" contentClassName="ssm-card">
       <SalaryModalStyles />
       <HistoryStyles />
@@ -201,6 +202,28 @@ export default function SalaryHistoryModal({ open, onClose, employee }: Props) {
             open current version plus the next card, so the list reads as "there
             is more below" instead of running off the bottom of the screen. */}
         <div className="ssm-body shm-body">
+        {loading && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }} aria-busy="true">
+            {[0, 1, 2].map(i => (
+              <div
+                key={i}
+                style={{
+                  border: '1px solid var(--vz-border-color, #e5e7eb)',
+                  borderRadius: 14, padding: 14,
+                  display: 'flex', flexDirection: 'column', gap: 10,
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <Shimmer width={92} height={20} radius={999} />
+                  <Shimmer width={120} height={12} />
+                  <div style={{ marginLeft: 'auto' }}><Shimmer width={70} height={12} /></div>
+                </div>
+                {i === 0 && <Shimmer width="100%" height={44} radius={10} />}
+              </div>
+            ))}
+          </div>
+        )}
+
         {!loading && error && (
           <div className="text-center py-5 text-danger" style={{ fontSize: 12.5 }}>{error}</div>
         )}

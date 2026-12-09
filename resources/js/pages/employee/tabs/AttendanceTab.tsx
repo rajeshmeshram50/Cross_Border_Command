@@ -526,8 +526,20 @@ export default function AttendanceTab({ employeeId }: { employeeId: string }) {
           shiftName={data?.shift ?? null}
           initialPunches={regPunches}
           onClose={() => setRegOpen(false)}
-          // Jump back to page 1 — the new request lands at the top of the list.
-          onSubmitted={() => { setRegPage(1); loadRegs(); }}
+          /* Merge the created row instead of refetching the whole history.
+             The POST returns a row shaped exactly like one from the list, and
+             a second request costs a full boot plus ~8 queries — over a second
+             against a remote database. Re-sorted with the server's own rule
+             (regularization_date desc, then id desc) so a request filed for an
+             OLDER day lands where the server would have put it. (QA #148) */
+          onSubmitted={(row) => {
+            setRegPage(1);
+            setMyRegs(prev => [row, ...prev.filter(r => r.id !== row.id)].sort((a, b) => {
+              const d = String(b.regularization_date).slice(0, 10)
+                .localeCompare(String(a.regularization_date).slice(0, 10));
+              return d !== 0 ? d : b.id - a.id;
+            }));
+          }}
         />
       )}
     </div>

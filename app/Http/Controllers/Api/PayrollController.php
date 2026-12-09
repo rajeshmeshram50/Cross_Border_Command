@@ -225,10 +225,23 @@ class PayrollController extends Controller
         if ($user && $user->user_type === 'employee') {
             $slipQ->where('employee_id', (int) ($user->employee_id ?? 0));
         }
+        /* Only the columns the export below actually reads. `earnings` and
+           `deductions` are JSON arrays cast on every model, and neither is used
+           here — hydrating them for 1000+ slips was most of this request.
+           (QA #160) */
         $slips = $slipQ->orderByDesc('payroll_period_id')->orderBy('employee_name')
             ->limit(8000)
-            ->with('run')
-            ->get();
+            ->with('run:id,status')
+            ->get([
+                'id', 'payroll_run_id', 'payroll_period_id', 'employee_id',
+                'employee_code', 'employee_name', 'department', 'designation',
+                'working_days', 'present_days', 'paid_days', 'lop_days',
+                'paid_leave_days', 'unpaid_leave_days', 'late_marks',
+                'missing_punches', 'att_source', 'gross_earnings', 'basic',
+                'pf_employee', 'esi', 'pt', 'tds', 'lop_amount',
+                'advance_recovery', 'total_deductions', 'net_pay', 'status',
+                'bank_account_number', 'ifsc_code', 'exceptions',
+            ]);
 
         $empIds = $slips->pluck('employee_id')->filter()->unique()->values();
         $pfEligible = \App\Models\Employee::whereIn('id', $empIds)
@@ -450,20 +463,30 @@ class PayrollController extends Controller
 
         $items = [];
         $selfOnly = $this->selfOnlyEmployeeId($request);
-        foreach ($this->payroll->eligibleEmployees($period) as $employee) {
-            if ($selfOnly !== null && (int) $employee->id !== $selfOnly) continue;
-            if (!\App\Support\SandwichPolicy::appliesTo($employee)) continue;
 
-            $leaves = \App\Models\LeaveRequest::query()
-                ->with('leaveType:id,paid_unpaid')
-                ->where('employee_id', $employee->id)
-                ->where('status', 'Approved')
-                ->whereDate('from_date', '<=', $end->toDateString())
-                ->whereDate('to_date', '>=', $start->toDateString())
-                ->orderBy('from_date')
-                ->get();
+        /* Narrow to the employees the policy actually covers, then fetch every
+           overlapping leave in ONE query grouped by employee. Was one query per
+           eligible employee — 196 employees, 202 queries, usually to return an
+           empty list. (QA #161) */
+        $subjects = $this->payroll->eligibleEmployees($period)
+            ->filter(fn ($e) => ($selfOnly === null || (int) $e->id === $selfOnly)
+                && \App\Support\SandwichPolicy::appliesTo($e))
+            ->values();
+        // Each emitted row reads $employee->department?->name.
+        $subjects->loadMissing('department:id,name');
 
-            foreach ($leaves as $leave) {
+        $leavesByEmployee = $subjects->isEmpty() ? collect() : \App\Models\LeaveRequest::query()
+            ->with('leaveType:id,paid_unpaid')
+            ->whereIn('employee_id', $subjects->pluck('id'))
+            ->where('status', 'Approved')
+            ->whereDate('from_date', '<=', $end->toDateString())
+            ->whereDate('to_date', '>=', $start->toDateString())
+            ->orderBy('from_date')
+            ->get()
+            ->groupBy('employee_id');
+
+        foreach ($subjects as $employee) {
+            foreach ($leavesByEmployee->get($employee->id, collect()) as $leave) {
                 $bd    = $this->payroll->sandwichBreakdown($employee, $leave);
                 $extra = $bd['sandwich'];
 
@@ -1331,6 +1354,7 @@ class PayrollController extends Controller
         }
 
         @set_time_limit(max(120, $slips->count() * 3));
+        $this->pdf->warm($slips);
 
         $tmp = tempnam(sys_get_temp_dir(), 'pslip');
         $zip = new \ZipArchive();
@@ -1405,6 +1429,7 @@ class PayrollController extends Controller
         }
 
         @set_time_limit(max(120, $slips->count() * 4));
+        $this->pdf->warm($slips);
 
         $sent = 0; $skipped = []; $failed = [];
         foreach ($slips as $slip) {
@@ -1427,7 +1452,11 @@ class PayrollController extends Controller
 
     private function sendPayslipMail(Payslip $slip): array
     {
-        $employee = \App\Models\Employee::find($slip->employee_id);
+        // Same key the PDF service warms, so a bulk send reads each employee once.
+        $employee = \App\Support\RequestMemo::once(
+            'payslip-pdf:emp:' . $slip->employee_id,
+            fn () => \App\Models\Employee::find($slip->employee_id),
+        );
         $to = $employee?->official_email ?: ($employee?->email ?: null);
         if (!$to || !filter_var($to, FILTER_VALIDATE_EMAIL)) {
             return ['ok' => false, 'message' => 'Employee has no email on file.'];

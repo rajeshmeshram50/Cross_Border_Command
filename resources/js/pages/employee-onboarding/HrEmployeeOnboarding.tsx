@@ -2872,6 +2872,21 @@ const saveStage1 = async (markComplete: boolean, skipValidate = false, silent = 
   }, [isOpen, emp?.dbId, coreReady]);
 
   const [s4Saving, setS4Saving] = useState(false);
+  /* Stage 2 draft save. flush() is the same write Next Stage performs, so a
+     draft here and a stage change persist identically. */
+  const [s2Saving, setS2Saving] = useState(false);
+  const saveStage2Draft = async () => {
+    if (s2Saving) return;
+    setS2Saving(true);
+    try {
+      await stage2Ref.current?.flush();
+      toast.success('Draft saved', 'Previous employment details have been saved.');
+    } catch (e: any) {
+      toast.error('Could not save draft', e?.response?.data?.message || e?.message || 'Please try again.');
+    } finally {
+      setS2Saving(false);
+    }
+  };
   const [s4ShowErrors, setS4ShowErrors] = useState(false);
   const [s4, setS4] = useState({
     salary_payment_mode: 'bank' as 'bank' | 'cheque',
@@ -4417,25 +4432,32 @@ const saveStage1 = async (markComplete: boolean, skipValidate = false, silent = 
     title={
       readOnly
         ? empPerm.lockedTitle('edit') ?? 'You have view-only access to employee records.'
-        : (activeStage !== 1 && activeStage !== 3 && activeStage !== 4)
+        : (activeStage !== 1 && activeStage !== 2 && activeStage !== 3 && activeStage !== 4)
           ? 'Nothing to save as a draft on this stage — use the actions above, then Next Stage / Complete Onboarding.'
           : 'Save your progress so far without marking the stage complete.'
     }
+    /* Stage 2 was excluded back when it was uploads only, where each file
+       saves itself. It now also carries the previous-employment companies,
+       which were persisted only on leaving the stage — so a typed company name
+       was lost if the wizard was closed from here. Same flush() either way. */
     disabled={
       readOnly ||
       formLocked || !coreReady ||
       (activeStage === 1 && s1Saving) ||
+      (activeStage === 2 && s2Saving) ||
       (activeStage === 3 && s1Saving) ||
       (activeStage === 4 && s4Saving) ||
-      (activeStage !== 1 && activeStage !== 3 && activeStage !== 4)
+      (activeStage !== 1 && activeStage !== 2 && activeStage !== 3 && activeStage !== 4)
     }
     onClick={() => {
       if (activeStage === 1) return saveStage1(false, true);
+      if (activeStage === 2) return void saveStage2Draft();
       if (activeStage === 3) return saveStage1(false, true);
       if (activeStage === 4) return saveStage4(stage4Pass === stage4Total4);
     }}
   >
     {activeStage === 1 ? (s1Saving ? 'Saving…' : 'Save Draft')
+      : activeStage === 2 ? (s2Saving ? 'Saving…' : 'Save Draft')
       : activeStage === 3 ? (s1Saving ? 'Saving…' : 'Save Draft')
       : activeStage === 4 ? (s4Saving ? 'Saving…' : 'Save Draft')
       : 'Save Draft'}

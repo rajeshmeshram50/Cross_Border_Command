@@ -80,7 +80,13 @@ export interface ApiRegularizationApprover {
 }
 
 export const regularizationApi = {
-  list: (params: { employee_id?: number; status?: RegularizationStatus } = {}) =>
+  /* `date` and `mode` are optional narrowing: the regularize modal wants only
+     the requests clashing with the day it is filing for, while the profile
+     Attendance tab still asks for the employee's whole history. */
+  list: (params: {
+    employee_id?: number; status?: RegularizationStatus;
+    date?: string; mode?: RegularizationMode;
+  } = {}) =>
     api.get<{ data: ApiRegularization[] }>('/regularizations', { params }).then(r => r.data.data),
 
   show: (id: number) =>

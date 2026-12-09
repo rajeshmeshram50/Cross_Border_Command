@@ -1041,10 +1041,19 @@ export default function HrPayroll() {
      moving along the Cycle History strip. The loadSeq guard inside already
      discards a superseded response, so this is about not SENDING the requests
      rather than about correctness. */
+  /* Keyed on the SELECTED cycle, not on reloadCycle's identity. reloadCycle is
+     memoised on [cycleKey, cycleMonths], so every loadCycles() handed it a new
+     identity and re-fired this effect: a run issued three /payroll calls for
+     the same month — one on mount, one from runPayroll, one from the refreshed
+     cycle strip. Mutations still reload directly, so nothing is lost. */
+  const activeCycle = cycleMonths.find(m => m.key === cycleKey);
+  const activeCycleMonth = activeCycle?.month;
+  const activeCycleYear  = activeCycle?.year;
   useEffect(() => {
-    const t = setTimeout(() => { reloadCycle(); }, CYCLE_SWITCH_DEBOUNCE_MS);
+    const t = setTimeout(() => { reloadCycleRef.current?.(); }, CYCLE_SWITCH_DEBOUNCE_MS);
     return () => clearTimeout(t);
-  }, [reloadCycle]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cycleKey, activeCycleMonth, activeCycleYear]);
 
   /* reloadCycle is declared below the sandwich handlers that need it, and a
      `const` cannot be named in a dependency array before its own declaration.
