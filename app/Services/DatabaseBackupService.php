@@ -59,6 +59,12 @@ class DatabaseBackupService
             '--restrict-key', $restrictKey,
             '-f', $path,
         ];
+        // Structure only for log / cache / session / queue tables (see config/backup.php).
+        foreach ((array) config('backup.exclude_table_data', []) as $table) {
+            if (is_string($table) && preg_match('/^[A-Za-z0-9_.]+$/', $table)) {
+                array_splice($command, -2, 0, ['--exclude-table-data', $table]);
+            }
+        }
 
         $systemRoot = getenv('SystemRoot') ?: 'C:\\Windows';
         $pathParts  = array_filter([
