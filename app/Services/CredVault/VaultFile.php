@@ -95,18 +95,34 @@ class VaultFile
         if ($wb === false) return [];
 
         $targets = [];
-        if ($rels !== false) {
-            foreach (simplexml_load_string($rels)->Relationship as $r) $targets[(string) $r['Id']] = ltrim(str_replace('/xl/', '', (string) $r['Target']), '/');
+        if ($rels !== false && ($rx = self::parseXml($rels))) {
+            foreach ($rx->Relationship ?? [] as $r) $targets[(string) $r['Id']] = ltrim(str_replace('/xl/', '', (string) $r['Target']), '/');
         }
-        $sx = simplexml_load_string($wb);
+        $sx = self::parseXml($wb);
+        if (!$sx || !isset($sx->sheets->sheet)) throw new RuntimeException('The Excel file could not be read. Open it in Excel or Google Sheets and save / download it again as .xlsx, then upload.');
         $out = [];
         $i = 0;
         foreach ($sx->sheets->sheet as $s) {
             $i++;
-            $rid = (string) $s->attributes('http://schemas.openxmlformats.org/officeDocument/2006/relationships')['id'];
+            // r:id — Transitional and Strict files use different namespace URIs for it.
+            $rid = '';
+            foreach ($sx->getDocNamespaces(true, true) as $ns) {
+                if ($ns !== '' && isset($s->attributes($ns)['id'])) { $rid = (string) $s->attributes($ns)['id']; break; }
+            }
             $out[(string) $s['name']] = 'xl/' . ($targets[$rid] ?? "worksheets/sheet{$i}.xml");
         }
         return $out;
+    }
+
+    /**
+     * Parse a part of an .xlsx. Some writers (the .NET Open XML SDK, several converters)
+     * prefix every tag (<x:sheet>, <x:row>); SimpleXML then finds no ->sheets / ->row.
+     * Element prefixes are dropped so both forms read the same; attributes are untouched.
+     */
+    private static function parseXml(string $raw): \SimpleXMLElement|false
+    {
+        $raw = preg_replace('/<(\/?)[A-Za-z_][\w.\-]*:(?=[A-Za-z_])/', '<$1', $raw);
+        return @simplexml_load_string($raw);
     }
 
     public static function readXlsxSheet(string $path, ?callable $match = null): array
@@ -128,9 +144,8 @@ class VaultFile
         if ($zip->open($path) !== true) throw new RuntimeException('The Excel file could not be opened.');
 
         $shared = [];
-        if (($xml = $zip->getFromName('xl/sharedStrings.xml')) !== false) {
-            $sx = simplexml_load_string($xml);
-            foreach ($sx->si as $si) {
+        if (($xml = $zip->getFromName('xl/sharedStrings.xml')) !== false && ($sx = self::parseXml($xml))) {
+            foreach ($sx->si ?? [] as $si) {
                 $text = (string) $si->t;
                 foreach ($si->r as $run) $text .= (string) $run->t;
                 $shared[] = $text;
@@ -141,9 +156,10 @@ class VaultFile
         $zip->close();
         if ($sheet === false) throw new RuntimeException('The Excel file has no first sheet.');
 
-        $sx   = simplexml_load_string($sheet);
+        $sx = self::parseXml($sheet);
+        if (!$sx) throw new RuntimeException('The Excel sheet could not be read. Save it again as .xlsx and upload.');
         $grid = [];
-        foreach ($sx->sheetData->row as $row) {
+        foreach ($sx->sheetData->row ?? [] as $row) {
             $any = false;
             foreach ($row->c as $c) if (trim((string) $c->v . (string) $c->is->t) !== '') { $any = true; break; }
             if (!$any) continue;
@@ -267,12 +283,15 @@ class VaultFile
                     $s['widths'], array_keys($s['widths']))) . '</cols>'
                 : '';
             $view = !empty($s['freeze']) ? '<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>' : '';
-            // Optional in-cell dropdowns: [['sqref' => 'C2:C501', 'formula' => 'Lists!$A$2:$A$20', 'prompt' => '...'], ...]
+            // Optional in-cell dropdowns: [['sqref' => 'C2:C501', 'formula' => 'Lists!$A$2:$A$20', 'prompt' => '...', 'strict' => true], ...]
+            // 'strict' => false keeps the dropdown but lets a typed value through (e.g. "A, B" in a
+            // multi-value column); the upload checks every value against the list instead.
             $dv = '';
             if (!empty($s['validations'])) {
                 $dv = '<dataValidations count="' . count($s['validations']) . '">';
                 foreach ($s['validations'] as $v) {
-                    $dv .= '<dataValidation type="list" allowBlank="1" showInputMessage="1" showErrorMessage="1"'
+                    $strict = $v['strict'] ?? true;
+                    $dv .= '<dataValidation type="list" allowBlank="1" showInputMessage="1" showErrorMessage="' . ($strict ? '1' : '0') . '"'
                         . ' errorTitle="Invalid value" error="' . $esc($v['error'] ?? 'Pick a value from the list.') . '"'
                         . (!empty($v['prompt']) ? ' prompt="' . $esc(mb_substr($v['prompt'], 0, 255)) . '"' : '')
                         . ' sqref="' . $esc($v['sqref']) . '"><formula1>' . $esc($v['formula']) . '</formula1></dataValidation>';

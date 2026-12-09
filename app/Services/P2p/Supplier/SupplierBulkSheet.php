@@ -65,9 +65,9 @@ final class SupplierBulkSheet
         $c = [
             'name'      => ['Company Name', true, null, 30, 'Trading name of the supplier — must not already exist in Supplier Management.', 'Basic Company Details'],
             'legal'     => ['Company Legal Name', true, null, 32, 'Registered legal name as on ' . ($I ? 'the tax registration.' : 'the GST certificate.'), 'Basic Company Details'],
-            'type'      => ['Supplier Type', true, 'type', 22, 'Pick from the list. For more than one type, type them comma-separated, e.g. Material/ Goods, Professional Services.', 'Basic Company Details'],
+            'type'      => ['Supplier Type', true, 'type', 22, 'Pick from the list. For more than one, add them comma-separated, e.g. Material/ Goods, Professional Services.', 'Basic Company Details'],
             'web'       => ['Company Website', false, null, 26, 'Optional. Must start with http:// or https://', 'Basic Company Details'],
-            'segment'   => ['Supplier Segment', true, 'segment', 24, 'Pick from the list. For more than one, type them comma-separated.', 'Basic Company Details'],
+            'segment'   => ['Supplier Segment', true, 'segment', 24, 'Pick from the list. For more than one, add them comma-separated.', 'Basic Company Details'],
             'risk'      => ['Risk Level', true, 'risk', 12, 'Low, Medium or High.', 'Basic Company Details'],
             'behaviour' => ['Supplier Behaviour', true, 'behaviour', 26, 'Pick from the list.', 'Basic Company Details'],
             'category'  => ['Supplier Category', false, 'category', 20, 'Optional. Defaults to Regular Supplier.', 'Basic Company Details'],
@@ -78,7 +78,7 @@ final class SupplierBulkSheet
         $c += [
             'addr'    => ['Registered Office Address', true, null, 40, 'Building / street / area / landmark' . ($I ? ', with postal code.' : ', with PIN code.'), 'Supplier Address Details'],
             'country' => ['Country', true, 'country', 16, $I ? 'Supplier country (not India).' : 'Always India for domestic suppliers.', 'Supplier Address Details'],
-            'state'   => [$I ? 'State / Province' : 'State', true, $I ? null : 'state', 18, $I ? 'State, province or emirate (as in the State master of that country).' : 'Indian state name.', 'Supplier Address Details'],
+            'state'   => [$I ? 'State / Province' : 'State', true, 'state', 18, $I ? 'Pick the state, province or emirate of the supplier country.' : 'Pick the Indian state from the list.', 'Supplier Address Details'],
         ];
         if (!$I) {
             $c['stateCode'] = ['State Code', true, null, 12, '2-digit GST state code, e.g. 27 — must match the first 2 digits of the GST Number.', 'Supplier Address Details'];
@@ -209,22 +209,18 @@ final class SupplierBulkSheet
             if (!$list || !($lists[$list] ?? [])) continue;
             $li = array_search($list, $listKeys, true);
             $col = $letter($ci);
+            // Supplier Type / Segment are multi-value: the dropdown picks one, more are added
+            // comma-separated (or with Google Sheets' "Allow multiple selections"), so the cell
+            // must not reject "A, B". The upload still checks each value against the list.
             $multi = in_array($k, ['type', 'segment'], true);
             $validations[] = [
                 'sqref'   => "{$col}2:{$col}" . (self::MAX_ROWS + 1),
                 'formula' => 'Lists!$' . $letter($li) . '$2:$' . $letter($li) . '$' . (count($lists[$list]) + 1),
                 'prompt'  => $cols[$k][4],
                 'error'   => $multi ? 'Comma-separated values are allowed — each must be from the list.' : 'Pick a value from the list.',
+                'strict'  => !$multi,
             ];
         }
-        // Multi-select columns accept "A, B" — Excel list validation would reject it, so drop those rules.
-        $validations = array_values(array_filter($validations, function ($v) use ($keys, $letter) {
-            foreach (['type', 'segment'] as $k) {
-                $i = array_search($k, $keys, true);
-                if ($i !== false && str_starts_with($v['sqref'], $letter($i) . '2:')) return false;
-            }
-            return true;
-        }));
 
         $max = max(array_map('count', $lists) ?: [0]);
         $listRows = [$listKeys];
@@ -234,7 +230,7 @@ final class SupplierBulkSheet
         $instructions = [
             ['Column', 'Form Section', 'Required', 'Allowed values / format', 'Notes'],
             ["{$label} Supplier Bulk Import", '', '', '', 'Fill the "' . self::SHEET . '" sheet, one supplier per row (row 2 onwards). Do not rename or reorder the header row. Columns marked * are required. Up to ' . self::MAX_ROWS . ' rows per file (.xlsx or .csv).'],
-            ['', '', '', '', 'Multiple Supplier Types / Segments can be entered comma-separated.'],
+            ['', '', '', '', 'Supplier Type and Supplier Segment take more than one value: pick one from the dropdown, then add more comma-separated (e.g. Material/ Goods, Professional Services). In Google Sheets you can instead turn on "Allow multiple selections" for those two columns (Data → Data validation).'],
             ['', '', '', '', 'KYC / Due Diligence documents, GST scrutiny, additional contacts and product / service mapping are added after import from Edit Supplier. Imported suppliers start as Non Compliant until KYC is completed.'],
         ];
         foreach ($cols as $k => $c) {
