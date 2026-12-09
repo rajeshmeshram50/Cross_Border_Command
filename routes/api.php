@@ -121,6 +121,13 @@ Route::get('/announcements/{id}/attachment',     [AnnouncementController::class,
     ->whereNumber('id')
     ->name('announcements.attachment');
 
+// Large DB backup emailed as a link: no login (opened from the mailbox), only with a
+// valid, unexpired signature; the file itself is deleted when the link lifetime ends.
+Route::get('/backup/download/{token}', [BackupController::class, 'download'])
+    ->middleware(['signed:relative', 'throttle:20,1'])
+    ->where('token', '[a-f0-9]{40}')
+    ->name('backup.download');
+
 Route::get('/dev/mail-preview/{template}', [\App\Http\Controllers\Api\DevToolsController::class, 'mailPreview']);
 
 Route::get('/p2p/spi/sticker-preview', [SpiBoxController::class, 'stickerPreview']);

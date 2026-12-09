@@ -101,33 +101,64 @@ class BackupController extends Controller
         $dbName     = (string) config("database.connections.$connection.database");
 
         try {
+            $out = $service->deliver($gz);
+        } catch (RuntimeException $e) {
+            File::delete($gz['path']);
+            Log::error('[DB Backup] API send — could not keep the file for download', ['error' => $e->getMessage()]);
+            return response()->json(['message' => $e->getMessage()], 500);
+        }
+
+        try {
             Mail::to($recipients)->send(new DatabaseBackupMail(
                 databaseName: $dbName,
                 generatedAt: now('Asia/Kolkata')->format('d M Y, H:i'),
                 senderName: (string) ($request->user()?->name ?? 'Admin'),
-                gzPath: $gz['path'],
+                gzPath: $out['path'],
                 gzFilename: $gz['filename'],
                 gzSize: $gz['size'],
+                downloadUrl: $out['url'],
+                linkExpires: $out['expires']?->copy()->setTimezone('Asia/Kolkata')->format('d M Y, H:i') . ($out['expires'] ? ' IST' : ''),
             ));
         } catch (\Throwable $e) {
-            File::delete($gz['path']);
+            File::delete($out['path']);
             Log::error('[DB Backup] API send failed', ['error' => $e->getMessage()]);
             return response()->json(['message' => 'Backup email failed: ' . $e->getMessage()], 500);
         }
 
-        File::delete($gz['path']);
+        // An attached file is done with; a linked one stays until its link expires.
+        if ($out['mode'] === 'attach') File::delete($out['path']);
 
         File::put($this->markerPath(), now()->toIso8601String());
 
         $sizeKb = (int) round($gz['size'] / 1024);
-        Log::info('[DB Backup] API send OK', ['recipients' => $recipients, 'size_kb' => $sizeKb]);
+        Log::info('[DB Backup] API send OK', ['recipients' => $recipients, 'size_kb' => $sizeKb, 'mode' => $out['mode']]);
 
         return response()->json([
-            'message'    => 'Backup emailed successfully.',
+            'message'    => $out['mode'] === 'link'
+                ? 'Backup emailed as a download link (too large to attach).'
+                : 'Backup emailed successfully.',
             'recipients' => $recipients,
             'size_kb'    => $sizeKb,
+            'delivery'   => $out['mode'],
+            'link_expires_at' => $out['expires']?->toIso8601String(),
             'sent_at'    => now()->toIso8601String(),
         ]);
+    }
+
+    /**
+     * GET /backup/download/{token} — the link in a large backup's email. No login (it is
+     * opened from the mailbox); the 'signed:relative' middleware rejects a link that was
+     * changed or has expired, and the file is gone once the link lifetime is over.
+     */
+    public function download(string $token, DatabaseBackupService $service)
+    {
+        $path = $service->linkPath($token);
+        if (! $path || ! is_file($path)) {
+            abort(410, 'This backup link has expired or the file was removed.');
+        }
+        Log::info('[DB Backup] download', ['file' => basename($path), 'ip' => request()->ip()]);
+
+        return response()->download($path, substr(basename($path), 42), ['Content-Type' => 'application/gzip']);
     }
 
     private function authorizeAdmin(Request $request): void

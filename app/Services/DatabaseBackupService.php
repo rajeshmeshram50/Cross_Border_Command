@@ -5,6 +5,7 @@ namespace App\Services;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Process;
+use Illuminate\Support\Facades\URL;
 use RuntimeException;
 
 class DatabaseBackupService
@@ -97,6 +98,55 @@ class DatabaseBackupService
         }
 
         return ['path' => $path, 'filename' => $filename];
+    }
+
+    /**
+     * How the compressed backup reaches the recipients: attached when it is small
+     * enough, otherwise kept in a private folder behind a signed, expiring link.
+     *
+     * @return array{mode: string, url: ?string, expires: ?\Illuminate\Support\Carbon, path: string}
+     */
+    public function deliver(array $gz): array
+    {
+        $this->pruneLinks();
+
+        if ($gz['size'] <= (float) config('backup.attach_max_mb', 10) * 1048576) {
+            return ['mode' => 'attach', 'url' => null, 'expires' => null, 'path' => $gz['path']];
+        }
+
+        $dir = storage_path('app/backups/links');
+        File::ensureDirectoryExists($dir);
+        $token = bin2hex(random_bytes(20));
+        $path  = $dir . DIRECTORY_SEPARATOR . $token . '--' . $gz['filename'];
+        if (! @rename($gz['path'], $path)) {
+            throw new RuntimeException('Could not keep the backup for download.');
+        }
+
+        $expires = now()->addDays(max(1, (int) config('backup.link_days', 3)));
+        // Relative signature (checked with 'signed:relative'), so the http the app sees
+        // behind the proxy and the https link the user clicks still match; url() adds
+        // this request's host, or APP_URL when run from the scheduler.
+        $url = url(URL::temporarySignedRoute('backup.download', $expires, ['token' => $token], false));
+
+        return ['mode' => 'link', 'url' => $url, 'expires' => $expires, 'path' => $path];
+    }
+
+    /** The kept backup for a download token, or null when it is gone / expired. */
+    public function linkPath(string $token): ?string
+    {
+        if (! preg_match('/^[a-f0-9]{40}$/', $token)) return null;
+        $hit = File::glob(storage_path('app/backups/links') . DIRECTORY_SEPARATOR . $token . '--*.sql.gz');
+
+        return $hit[0] ?? null;
+    }
+
+    /** Delete kept backups older than the link lifetime. */
+    public function pruneLinks(): void
+    {
+        $limit = now()->subDays(max(1, (int) config('backup.link_days', 3)))->timestamp;
+        foreach (File::glob(storage_path('app/backups/links') . DIRECTORY_SEPARATOR . '*.sql.gz') as $f) {
+            if (File::lastModified($f) < $limit) File::delete($f);
+        }
     }
 
     public function compress(string $sqlPath, string $sqlFilename): array

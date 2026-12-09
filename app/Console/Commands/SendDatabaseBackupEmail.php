@@ -66,28 +66,40 @@ class SendDatabaseBackupEmail extends Command
         $dbName     = (string) config("database.connections.$connection.database");
 
         try {
+            $out = $service->deliver($gz);
+        } catch (RuntimeException $e) {
+            File::delete($gz['path']);
+            $this->error($e->getMessage());
+            return self::FAILURE;
+        }
+
+        try {
             Mail::to($recipients)->send(new DatabaseBackupMail(
                 databaseName: $dbName,
                 generatedAt: now('Asia/Kolkata')->format('d M Y, H:i'),
                 senderName: 'Scheduled backup',
-                gzPath: $gz['path'],
+                gzPath: $out['path'],
                 gzFilename: $gz['filename'],
                 gzSize: $gz['size'],
+                downloadUrl: $out['url'],
+                linkExpires: $out['expires']?->copy()->setTimezone('Asia/Kolkata')->format('d M Y, H:i') . ($out['expires'] ? ' IST' : ''),
             ));
         } catch (\Throwable $e) {
-            File::delete($gz['path']);
+            File::delete($out['path']);
             $this->error('Backup email failed: ' . $e->getMessage());
             Log::error('[DB Backup] auto-email send failed', ['error' => $e->getMessage()]);
             return self::FAILURE;
         }
 
-        File::delete($gz['path']);
+        // An attached file is done with; a linked one stays until its link expires.
+        if ($out['mode'] === 'attach') File::delete($out['path']);
 
         File::put($marker, now()->toIso8601String());
 
         $sizeKb = number_format($gz['size'] / 1024, 0);
-        $this->info("✓ Backup emailed ({$sizeKb} KB) to: " . implode(', ', $recipients));
-        Log::info('[DB Backup] auto-email sent', ['recipients' => $recipients, 'size_kb' => $sizeKb]);
+        $how = $out['mode'] === 'link' ? 'as a download link (valid until ' . $out['expires']->toDateTimeString() . ')' : 'attached';
+        $this->info("✓ Backup emailed {$how} ({$sizeKb} KB) to: " . implode(', ', $recipients));
+        Log::info('[DB Backup] auto-email sent', ['recipients' => $recipients, 'size_kb' => $sizeKb, 'mode' => $out['mode']]);
         return self::SUCCESS;
     }
 
