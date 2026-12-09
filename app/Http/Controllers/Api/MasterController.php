@@ -692,7 +692,15 @@ class MasterController extends Controller
         if ($request->has('per_page') || $request->has('page')) {
             $statusCounts = null;
             $knownTotal   = null;
-            $byStatus = $this->statusGroups($q, (new $modelClass)->getTable());
+            $table = (new $modelClass)->getTable();
+            $prefetched = null;
+            $byStatus = null;
+            if ($this->tableHasColumn($table, 'status')) {
+                [$prefetched, $byStatus] = $this->pageWithStatusGroups($q, $request, $slug, $table);
+            }
+            if ($byStatus === null && $prefetched === null) {
+                $byStatus = $this->statusGroups($q, $table);
+            }
             if ($byStatus !== null) {
                 $total = (int) $byStatus->sum();
                 $tab = strtolower((string) $request->query('status_tab', ''));
@@ -732,7 +740,9 @@ class MasterController extends Controller
                     $knownTotal = $total;
                 }
             }
-            $page = $this->paginateMaster($q, $request, ['*'], $knownTotal);
+            $page = $prefetched !== null && $knownTotal !== null
+                ? $this->pagerFor($prefetched, $knownTotal, $request)
+                : $this->paginateMaster($q, $request, ['*'], $knownTotal);
             $this->loadOwnership($page->getCollection());
             $this->loadRowRefs($slug, $page->getCollection(), $request);
             $usage = $this->usageFor($page->getCollection());
@@ -759,6 +769,63 @@ class MasterController extends Controller
         }
 
         return response()->json($rows);
+    }
+
+    private function pageWithStatusGroups($q, Request $request, string $slug, string $table): array
+    {
+        $groups = (clone $q)->reorder()->toBase()
+            ->select(\Illuminate\Support\Facades\DB::raw('LOWER(CAST(status AS TEXT)) as s'), \Illuminate\Support\Facades\DB::raw('COUNT(*) as c'))
+            ->groupBy(\Illuminate\Support\Facades\DB::raw('LOWER(CAST(status AS TEXT))'));
+
+        $pageQ = clone $q;
+        $tab = strtolower((string) $request->query('status_tab', ''));
+        $extra = $this->hasExtraStatuses($slug);
+        if ($tab === 'inactive') {
+            $extra
+                ? $pageQ->where(fn($w) => $w->whereNull('status')->orWhereRaw('LOWER(TRIM(CAST(status AS CHAR(32)))) <> ?', ['active']))
+                : $pageQ->whereRaw('LOWER(TRIM(CAST(status AS CHAR(32)))) = ?', ['inactive']);
+        } elseif ($tab === 'active') {
+            $extra
+                ? $pageQ->whereRaw('LOWER(TRIM(CAST(status AS CHAR(32)))) = ?', ['active'])
+                : $pageQ->where(fn($w) => $w->whereNull('status')->orWhereRaw('LOWER(TRIM(CAST(status AS CHAR(32)))) <> ?', ['inactive']));
+        }
+
+        if ($pageQ->getQuery()->columns === null) {
+            $pageQ->select($table . '.*');
+        }
+        $pageQ->selectRaw(
+            "(SELECT json_agg(json_build_array(g.s, g.c))::text FROM (" . $groups->toSql() . ") g) AS __status_groups",
+            $groups->getBindings()
+        );
+
+        $requested = (int) $request->query('per_page', 24);
+        $perPage = ($requested > 0 && $requested <= 200) ? $requested : 24;
+        $pageNo = \Illuminate\Pagination\Paginator::resolveCurrentPage('page');
+        $rows = $pageQ->forPage($pageNo, $perPage)->get();
+        if ($rows->isEmpty()) {
+            return [null, null];
+        }
+
+        $byStatus = collect();
+        foreach ((array) json_decode((string) $rows->first()->getAttributes()['__status_groups'], true) as [$s, $c]) {
+            $byStatus[$s ?? ''] = (int) $c;
+        }
+        foreach ($rows as $row) {
+            $attrs = $row->getAttributes();
+            unset($attrs['__status_groups']);
+            $row->setRawAttributes($attrs, true);
+        }
+        return [$rows, $byStatus];
+    }
+
+    private function pagerFor($rows, int $total, Request $request)
+    {
+        $requested = (int) $request->query('per_page', 24);
+        $perPage = ($requested > 0 && $requested <= 200) ? $requested : 24;
+        return new \Illuminate\Pagination\LengthAwarePaginator($rows, $total, $perPage, \Illuminate\Pagination\Paginator::resolveCurrentPage('page'), [
+            'path'     => \Illuminate\Pagination\Paginator::resolveCurrentPath(),
+            'pageName' => 'page',
+        ]);
     }
 
     private function statusGroups($q, string $table): ?\Illuminate\Support\Collection
