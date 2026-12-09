@@ -74,7 +74,7 @@ class HrDocumentSignatureController extends Controller
         if (!$user) abort(401);
 
         if ($request->boolean('include_history')) {
-            $all = $this->scopedInboxQuery($user)->orderByDesc('id')->get();
+            $all = $this->inboxRows($this->scopedInboxQuery($user)->orderByDesc('id'));
             $pending = $all->filter(fn ($row) => in_array((string) $row->status, ['Pending', 'In Progress'], true)
                 && $this->isWaitingOn($row, $user))->values();
             $history = $all->filter(fn ($row) => $this->isInHistoryOf($row, $user))->values();
@@ -85,7 +85,7 @@ class HrDocumentSignatureController extends Controller
         $history = $request->boolean('history');
         $q = $this->scopedInboxQuery($user);
         if (!$history) $q->whereIn('status', ['Pending', 'In Progress']);
-        $rows = $q->orderByDesc('id')->get()
+        $rows = $this->inboxRows($q->orderByDesc('id'))
             ->filter(fn ($row) => $history ? $this->isInHistoryOf($row, $user) : $this->isWaitingOn($row, $user))
             ->values();
 
@@ -94,7 +94,27 @@ class HrDocumentSignatureController extends Controller
 
     private function scopedInboxQuery($user)
     {
-        $q = HrDocumentSignature::query()->with(self::withRelations());
+        $q = HrDocumentSignature::query()
+            ->select('hr_document_signatures.*')
+            ->selectRaw("(SELECT json_build_object(
+                    'id', t.id, 'code', t.code, 'name', t.name, 'doc_type', t.doc_type,
+                    'signing_mode', t.signing_mode, 'trigger_point_id', t.trigger_point_id, 'version', t.version,
+                    '__tp', (SELECT json_build_object('id', tp.id, 'module_name', tp.module_name) FROM master_trigger_points tp WHERE tp.id = t.trigger_point_id)
+                )::text FROM hr_document_templates t WHERE t.id = hr_document_signatures.template_id AND t.deleted_at IS NULL) AS __tpl")
+            ->selectRaw("(SELECT json_build_object(
+                    'id', e.id, 'first_name', e.first_name, 'last_name', e.last_name, 'display_name', e.display_name,
+                    'emp_code', e.emp_code, 'department_id', e.department_id, 'designation_id', e.designation_id,
+                    'reporting_manager_id', e.reporting_manager_id, 'reporting_manager_user_id', e.reporting_manager_user_id,
+                    'user_id', e.user_id, 'deleted_at', e.deleted_at::text,
+                    '__dept', (SELECT json_build_object('id', d.id, 'name', d.name) FROM master_departments d WHERE d.id = e.department_id),
+                    '__desg', (SELECT json_build_object('id', g.id, 'name', g.name, 'level', g.level) FROM master_designations g WHERE g.id = e.designation_id)
+                )::text FROM employees e WHERE e.id = hr_document_signatures.employee_id) AS __emp")
+            ->selectRaw("(SELECT json_build_object('id', u.id, 'name', u.name)::text FROM users u
+                WHERE u.id = hr_document_signatures.created_by AND u.deleted_at IS NULL) AS __creator")
+            ->selectRaw("(SELECT json_build_object('id', b.id, 'name', b.name, 'logo', b.logo)::text FROM branches b
+                WHERE b.id = hr_document_signatures.branch_id AND b.deleted_at IS NULL) AS __branch")
+            ->selectRaw("(SELECT json_build_object('id', c.id, 'org_name', c.org_name, 'logo', c.logo)::text FROM clients c
+                WHERE c.id = hr_document_signatures.client_id AND c.deleted_at IS NULL) AS __client");
         $this->applyScope($q, $user);
         $q->where(function ($w) use ($user) {
             $w->where('created_by', $user->id)
@@ -104,6 +124,45 @@ class HrDocumentSignatureController extends Controller
                 ) ELSE false END", [(int) $user->id]);
         });
         return $q;
+    }
+
+    private function inboxRows($q)
+    {
+        $make = function (string $class, ?array $attrs) {
+            if (!$attrs) return null;
+            $m = (new $class)->setRawAttributes($attrs, true);
+            $m->exists = true;
+            return $m;
+        };
+        return $q->get()->each(function ($row) use ($make) {
+            $attrs = $row->getAttributes();
+            $dec = fn ($k) => isset($attrs[$k]) ? json_decode($attrs[$k], true) : null;
+            $tpl = $dec('__tpl'); $emp = $dec('__emp');
+            $creator = $dec('__creator'); $branch = $dec('__branch'); $client = $dec('__client');
+            unset($attrs['__tpl'], $attrs['__emp'], $attrs['__creator'], $attrs['__branch'], $attrs['__client']);
+            $row->setRawAttributes($attrs, true);
+
+            $template = null;
+            if ($tpl) {
+                $tp = $tpl['__tp'] ?? null;
+                unset($tpl['__tp']);
+                $template = $make(HrDocumentTemplate::class, $tpl);
+                $template->setRelation('triggerPoint', $make(\App\Models\Masters\TriggerPoints::class, $tp));
+            }
+            $employee = null;
+            if ($emp) {
+                $dept = $emp['__dept'] ?? null; $desg = $emp['__desg'] ?? null;
+                unset($emp['__dept'], $emp['__desg']);
+                $employee = $make(Employee::class, $emp);
+                $employee->setRelation('department', $make(\App\Models\Masters\Departments::class, $dept));
+                $employee->setRelation('designation', $make(\App\Models\Masters\Designations::class, $desg));
+            }
+            $row->setRelation('template', $template);
+            $row->setRelation('employee', $employee);
+            $row->setRelation('creator', $make(User::class, $creator));
+            $row->setRelation('branch', $make(\App\Models\Branch::class, $branch));
+            $row->setRelation('client', $make(\App\Models\Client::class, $client));
+        });
     }
 
     private function isInHistoryOf($row, $user): bool

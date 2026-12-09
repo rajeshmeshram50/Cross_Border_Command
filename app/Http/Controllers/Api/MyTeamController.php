@@ -150,15 +150,19 @@ class MyTeamController extends Controller
         $q->orderBy('e.display_name')->orderBy('e.id');
 
         $per = max(1, min(100, (int) $request->query('per_page', 10)));
-        $page = $q->select([
+        $pageNo = \Illuminate\Pagination\Paginator::resolveCurrentPage();
+        $q->select([
             'e.id', 'e.emp_code', 'e.display_name', 'e.first_name', 'e.last_name', 'e.email', 'e.status',
             'dp.id as dp_id', 'dp.name as dp_name',
             'ds.id as ds_id', 'ds.name as ds_name', 'ds.level as ds_level',
             'b.id as b_id', 'b.name as b_name',
             \DB::raw("{$mgr} AS reports_to"),
-        ])->paginate($per);
+            \DB::raw('COUNT(*) OVER() AS __total'),
+        ]);
+        $items = (clone $q)->forPage($pageNo, $per)->get();
+        $total = $items->isNotEmpty() ? (int) $items->first()->__total : ($pageNo > 1 ? $q->getCountForPagination() : 0);
 
-        $rows = collect($page->items())->map(fn ($r) => [
+        $rows = $items->map(fn ($r) => [
             'id'           => $r->id,
             'emp_code'     => $r->emp_code,
             'display_name' => $r->display_name,
@@ -175,9 +179,9 @@ class MyTeamController extends Controller
         return response()->json([
             'scope'        => $this->describeScope($user),
             'employees'    => $rows,
-            'total'        => $page->total(),
-            'current_page' => $page->currentPage(),
-            'per_page'     => $page->perPage(),
+            'total'        => $total,
+            'current_page' => $pageNo,
+            'per_page'     => $per,
         ]);
     }
 
@@ -211,16 +215,19 @@ class MyTeamController extends Controller
         $items = [];
 
         $q = HrDocumentSignature::query()
-            ->with([
-                'template:id,code,name,doc_type',
-                'employee' => fn ($r) => $r->withTrashed()->select(
-                    'id', 'display_name', 'first_name', 'last_name', 'emp_code',
-                    'department_id', 'reporting_manager_id', 'reporting_manager_user_id',
-                ),
-                'employee.department:id,name',
-                'employee.reportingManager:id,display_name,first_name,last_name',
-                'employee.reportingManagerUser:id,name',
-            ])
+            ->select('hr_document_signatures.*')
+            ->selectRaw("(SELECT json_build_object('id', t.id, 'code', t.code, 'name', t.name, 'doc_type', t.doc_type)::text
+                FROM hr_document_templates t WHERE t.id = hr_document_signatures.template_id AND t.deleted_at IS NULL) AS __tpl")
+            ->selectRaw("(SELECT json_build_object(
+                    'id', e.id, 'display_name', e.display_name, 'first_name', e.first_name, 'last_name', e.last_name,
+                    'emp_code', e.emp_code, 'department_id', e.department_id,
+                    'reporting_manager_id', e.reporting_manager_id, 'reporting_manager_user_id', e.reporting_manager_user_id,
+                    '__dept', (SELECT json_build_object('id', d.id, 'name', d.name) FROM master_departments d WHERE d.id = e.department_id),
+                    '__mgr', (SELECT json_build_object('id', m.id, 'display_name', m.display_name, 'first_name', m.first_name, 'last_name', m.last_name)
+                        FROM employees m WHERE m.id = e.reporting_manager_id AND m.deleted_at IS NULL),
+                    '__mu', (SELECT json_build_object('id', u.id, 'name', u.name)
+                        FROM users u WHERE u.id = e.reporting_manager_user_id AND u.deleted_at IS NULL)
+                )::text FROM employees e WHERE e.id = hr_document_signatures.employee_id) AS __emp")
             ->whereIn('status', ['Pending', 'In Progress'])
             ->whereRaw("((signers::jsonb -> current_index) ->> 'user_id') = ?", [(string) (int) $user->id]);
 
@@ -236,6 +243,7 @@ class MyTeamController extends Controller
         }
 
         foreach ($q->orderByDesc('id')->get() as $row) {
+            $this->attachSignatureRelations($row);
             $signers = is_array($row->signers) ? $row->signers : [];
             $current = $signers[(int) $row->current_index] ?? null;
             if (!$current) continue;
@@ -293,6 +301,31 @@ class MyTeamController extends Controller
                 'leave'              => count(array_filter($items, fn ($i) => $i['module'] === 'leave')),
             ],
         ]);
+    }
+
+    private function attachSignatureRelations(HrDocumentSignature $row): void
+    {
+        $attrs = $row->getAttributes();
+        $tpl = isset($attrs['__tpl']) ? json_decode($attrs['__tpl'], true) : null;
+        $emp = isset($attrs['__emp']) ? json_decode($attrs['__emp'], true) : null;
+        unset($attrs['__tpl'], $attrs['__emp']);
+        $row->setRawAttributes($attrs, true);
+
+        $row->setRelation('template', $tpl ? tap((new \App\Models\HrDocumentTemplate)->setRawAttributes($tpl, true), fn ($t) => $t->exists = true) : null);
+
+        $employee = null;
+        if ($emp) {
+            $dept = $emp['__dept'] ?? null;
+            $mgr  = $emp['__mgr'] ?? null;
+            $mu   = $emp['__mu'] ?? null;
+            unset($emp['__dept'], $emp['__mgr'], $emp['__mu']);
+            $employee = (new Employee)->setRawAttributes($emp, true);
+            $employee->exists = true;
+            $employee->setRelation('department', $dept ? (new \App\Models\Masters\Departments)->setRawAttributes($dept, true) : null);
+            $employee->setRelation('reportingManager', $mgr ? tap((new Employee)->setRawAttributes($mgr, true), fn ($m) => $m->exists = true) : null);
+            $employee->setRelation('reportingManagerUser', $mu ? tap((new \App\Models\User)->setRawAttributes($mu, true), fn ($u) => $u->exists = true) : null);
+        }
+        $row->setRelation('employee', $employee);
     }
 
     private function pendingLeaveRequests($user): array

@@ -23,12 +23,47 @@ import '../inventory-management/warehouse/warehouse-master.css';
 import MasterBackButton from '../../components/ui/MasterBackButton';
 
 const MP_TTL_MS = 60 * 1000;
+const MP_STORE_KEY = 'cbc_mp_pages';
+const MP_STORE_MAX = 40;
+const MP_CLIENT_MASTERS = ['designations', 'roles', 'kpis', 'departments'];
 const mpPages = new Map<string, { body: any; ts: number }>();
+const mpInflight = new Map<string, Promise<any>>();
 let mpEpoch = 0;
+
+try {
+  const saved = JSON.parse(sessionStorage.getItem(MP_STORE_KEY) || '[]');
+  const tok = localStorage.getItem('cbc_token') || '';
+  if (tok && Array.isArray(saved)) {
+    for (const [k, body] of saved) {
+      try { if (JSON.parse(JSON.parse(k)[0])[0] === tok) mpPages.set(k, { body, ts: 0 }); } catch { /* skip */ }
+    }
+  }
+} catch { /* ignore */ }
+
+let mpSaveTimer: number | undefined;
+const mpPersist = () => {
+  window.clearTimeout(mpSaveTimer);
+  mpSaveTimer = window.setTimeout(() => {
+    try {
+      const entries = [...mpPages.entries()].slice(-MP_STORE_MAX).map(([k, v]) => [k, v.body]);
+      sessionStorage.setItem(MP_STORE_KEY, JSON.stringify(entries));
+    } catch { try { sessionStorage.removeItem(MP_STORE_KEY); } catch { /* ignore */ } }
+  }, 300);
+};
+const mpStore = (key: string, body: any) => {
+  mpPages.delete(key);
+  mpPages.set(key, { body, ts: Date.now() });
+  while (mpPages.size > MP_STORE_MAX) mpPages.delete(mpPages.keys().next().value as string);
+  mpPersist();
+};
 
 api.interceptors.response.use(res => {
   const m = (res.config?.method || 'get').toLowerCase();
-  if (m !== 'get' && m !== 'head' && m !== 'options') { mpPages.clear(); mpEpoch++; }
+  if (m !== 'get' && m !== 'head' && m !== 'options') {
+    mpPages.clear(); mpInflight.clear(); mpEpoch++;
+    window.clearTimeout(mpSaveTimer);
+    try { sessionStorage.removeItem(MP_STORE_KEY); } catch { /* ignore */ }
+  }
   return res;
 });
 
@@ -38,6 +73,29 @@ const mpCtx = () => {
     return JSON.stringify([localStorage.getItem('cbc_token') || '', localStorage.getItem(`cbc_selected_branch_id_${uid}`) || '']);
   } catch { return ''; }
 };
+
+const mpFetchPage = (key: string, url: string, params: Record<string, any>): Promise<any> => {
+  const running = mpInflight.get(key);
+  if (running) return running;
+  const epoch = mpEpoch;
+  const p = api.get(url, { params }).then(r => {
+    const body: any = r.data ?? {};
+    if (epoch === mpEpoch) mpStore(key, body);
+    return body;
+  }).finally(() => { if (mpInflight.get(key) === p) mpInflight.delete(key); });
+  mpInflight.set(key, p);
+  return p;
+};
+
+export function prefetchMasterPage(slug: string): void {
+  const cfg = getMasterConfig(slug);
+  if (!cfg || MP_CLIENT_MASTERS.includes(cfg.slug) || !localStorage.getItem('cbc_token')) return;
+  const params = { per_page: 10, page: 1, status_tab: undefined, q: undefined, tz: undefined };
+  const key = JSON.stringify([mpCtx(), masterEndpoint(cfg), params]);
+  const hit = mpPages.get(key);
+  if (hit && Date.now() - hit.ts < MP_TTL_MS) return;
+  mpFetchPage(key, masterEndpoint(cfg), params).catch(() => {});
+}
 
 const MP_TEAL_TONE ={ bg: '#ecfeff', fg: '#0e7490', border: '#22d3ee', star: '#0891b2' };
 
@@ -140,7 +198,7 @@ function MasterPageInner({
   const savingRef = useRef(false);
   const [apiAutogen, setApiAutogen] = useState<Record<string, string>>({});
   const [searchInput, setSearchInput] = useState('');
-  const CLIENT_MASTERS = ['designations', 'roles', 'kpis', 'departments'];
+  const CLIENT_MASTERS = MP_CLIENT_MASTERS;
   const serverPaged = !CLIENT_MASTERS.includes(cfg.slug);
   const [page, setPage] = useState(0);
   const [perPage, setPerPage] = useState(10);
@@ -395,14 +453,11 @@ function MasterPageInner({
     if (hit) applyBody(hit.body); else setRecords([]);
     setApiAutogen({});
 
-    const epoch = mpEpoch;
     const loadRecords = serverPaged
       ? (hit && Date.now() - hit.ts < MP_TTL_MS
         ? fetchRefIds(rowsOf(hit.body))
-        : api.get(masterEndpoint(cfg), { params: pagedParams }).then(r => {
+        : mpFetchPage(cacheKey, masterEndpoint(cfg), pagedParams!).then(body => {
           if (aborted) return;
-          const body: any = r.data ?? {};
-          if (epoch === mpEpoch) mpPages.set(cacheKey, { body, ts: Date.now() });
           return fetchRefIds(applyBody(body));
         }).catch(() => { if (!aborted && !hit) { setRecords([]); setTotalRows(0); } }))
       : api.get(masterEndpoint(cfg)).then(r => {

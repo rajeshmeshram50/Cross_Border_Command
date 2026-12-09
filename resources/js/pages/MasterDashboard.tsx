@@ -377,6 +377,11 @@ export default function MasterDashboard() {
     if (next.has(id)) next.delete(id); else next.add(id);
     return next;
   });
+  const warmLeaf = (leaf: MenuChild) => {
+    if (INVENTORY_MASTER_PAGES[leaf.id] || !leaf.id.startsWith('master.')) return;
+    const slug = leaf.id.replace('master.', '');
+    import('./master/MasterPage').then(m => m.prefetchMasterPage(slug)).catch(() => {});
+  };
   const goTo   = (leaf: MenuChild) => navigate(INVENTORY_MASTER_PAGES[leaf.id] ?? `/master/${leaf.id.replace('master.', '')}`);
 
   if (groups.length === 0) {
@@ -699,6 +704,7 @@ export default function MasterDashboard() {
                       leaf={leaf}
                       s={s}
                       onClick={() => goTo(leaf)}
+                      onHover={() => warmLeaf(leaf)}
                       count={counts[leaf.id]}
                       loading={pending.has(leaf.id)}
                     />
@@ -714,7 +720,7 @@ export default function MasterDashboard() {
   );
 }
 
-function MasterCard({ leaf, s, onClick, count, loading }: { leaf: MenuChild; s: CategoryStyle; onClick: () => void; count?: CountEntry; loading?: boolean }) {
+function MasterCard({ leaf, s, onClick, onHover, count, loading }: { leaf: MenuChild; s: CategoryStyle; onClick: () => void; onHover?: () => void; count?: CountEntry; loading?: boolean }) {
   const activeCount = count?.active ?? 0;
   const inactiveCount = count?.inactive ?? 0;
   const totalCount = count?.total ?? 0;
@@ -729,6 +735,7 @@ function MasterCard({ leaf, s, onClick, count, loading }: { leaf: MenuChild; s: 
       className="master-surface"
       style={{ borderRadius: 12, border: '1px solid var(--vz-border-color)', boxShadow: '0 1px 4px rgba(0,0,0,0.05)', cursor: 'pointer', transition: 'box-shadow .18s ease, transform .18s ease, border-color .18s ease', display: 'flex', flexDirection: 'column', height: '100%', padding: '15px 15px 13px', position: 'relative', overflow: 'hidden' }}
       onMouseEnter={e => {
+        onHover?.();
         const el = e.currentTarget as HTMLDivElement;
         el.style.boxShadow = `0 8px 24px ${s.color}22`;
         el.style.transform = 'translateY(-2px)';

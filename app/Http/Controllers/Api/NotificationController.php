@@ -42,7 +42,14 @@ class NotificationController extends Controller
         return $rows->map(function ($n) use ($runs, $uid) {
             $docId = $n->data['document_id'] ?? null;
             $run = $docId ? $runs->get((int) $docId) : null;
-            if (!$run) return $n;
+            if (!$run) {
+                if (!$docId) return $n;
+                $data = $n->data;
+                $data['my_turn'] = false;
+                $data['run_status'] = null;
+                $n->data = $data;
+                return $n;
+            }
 
             $signers = collect(is_array($run->signers) ? $run->signers : []);
             $settled = fn ($x) => in_array($x['status'] ?? 'Pending', ['Done', 'Skipped', 'Rejected'], true);
