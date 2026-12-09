@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { Card, CardBody, Col, Row, Button, Spinner, Progress } from 'reactstrap';
 import api from '../../api';
 import { ShimmerProfile } from '../../components/ui/Shimmer';
+import { takeClientView } from './clientFormBundleCache';
 
 interface Props {
   clientId: number;
@@ -15,7 +16,7 @@ export default function ClientView({ clientId, onBack, onNavigate }: Props) {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    api.get(`/clients/${clientId}`, { params: { view: 'profile' } }).then(res => {
+    (takeClientView<any>(clientId) ?? api.get(`/clients/${clientId}`, { params: { view: 'profile' } })).then((res: any) => {
       setClient(res.data.client);
       setAdminUser(res.data.admin_user);
     }).finally(() => setLoading(false));

@@ -7,10 +7,10 @@ import Tooltip from '../../components/ui/Tooltip';
 import { Shimmer } from '../../components/ui/Shimmer';
 import api from '../../api';
 import { useToast } from '../../contexts/ToastContext';
-import * as XLSX from 'xlsx';
 import { saveAs } from 'file-saver';
 import type { Client, PaginatedResponse } from '../../types';
-import { readClientFormBundle, writeClientFormBundle, prefetchClientEdit } from './clientFormBundleCache';
+import { readClientFormBundle, writeClientFormBundle, prefetchClientEdit, prefetchClientView } from './clientFormBundleCache';
+const loadClientProfile = (id: number) => api.get(`/clients/${id}`, { params: { view: 'profile' } });
 
 interface Props {
   onNavigate: (page: string, data?: any) => void;
@@ -31,9 +31,27 @@ api.interceptors.response.use(res => {
     cachedPages.clear();
     inflightPages.clear();
     cacheEpoch++;
+    exportData = null;
   }
   return res;
 });
+
+let exportData: { epoch: number; at: number; p: Promise<Client[]> } | null = null;
+const loadXlsx = () => import('xlsx');
+
+function getExportRows(): Promise<Client[]> {
+  if (exportData && exportData.epoch === cacheEpoch && Date.now() - exportData.at < 30_000) return exportData.p;
+  const p = api.get<{ data: Client[] }>('/clients', { params: { view: 'export' } }).then(r => r.data.data);
+  const entry = { epoch: cacheEpoch, at: Date.now(), p };
+  exportData = entry;
+  p.catch(() => { if (exportData === entry) exportData = null; });
+  return p;
+}
+
+function prefetchExport(): void {
+  void loadXlsx().catch(() => {});
+  void getExportRows().catch(() => {});
+}
 
 function loadClientsPage<TRow, TStats>(key: string, params: Record<string, unknown>): Promise<ClientsPage<TRow, TStats>> {
   const running = inflightPages.get(key);
@@ -206,8 +224,7 @@ export default function Clients({ onNavigate }: Props) {
   const handleExport = async () => {
     setExporting(true);
     try {
-      const res = await api.get<PaginatedResponse<Client>>('/clients', { params: { per_page: 9999, view: 'list' } });
-      const allClients = res.data.data;
+      const [allClients, XLSX] = await Promise.all([getExportRows(), loadXlsx()]);
       const rows = allClients.map((c, i) => ({
         '#': i + 1, 'Organization Name': c.org_name, 'Unique ID': c.unique_number,
         'Email': c.email, 'Phone': c.phone || '', 'Type': c.org_type,
@@ -411,7 +428,11 @@ export default function Clients({ onNavigate }: Props) {
             prefetchClientEdit(id, () => api.get(`/clients/${id}`, { params: { view: 'form' } }));
             onNavigate('client-form', { editId: id });
           }} />
-          <ActionCell title="View"        icon="ri-eye-line"          hrTile onClick={() => onNavigate('client-view',        { clientId: info.row.original.id })} />
+          <ActionCell title="View"        icon="ri-eye-line"          hrTile onClick={() => {
+            const id = info.row.original.id;
+            prefetchClientView(id, () => loadClientProfile(id));
+            onNavigate('client-view', { clientId: id });
+          }} />
           <ActionCell title="Branches"    icon="ri-git-branch-line"   hrTile onClick={() => onNavigate('client-branches',    { clientId: info.row.original.id, clientName: info.row.original.org_name })} />
           <ActionCell title="Permissions" icon="ri-shield-check-line" hrTile onClick={() => onNavigate('client-permissions', { clientId: info.row.original.id, clientName: info.row.original.org_name })} />
           <ActionCell title="Payments"    icon="ri-bank-card-line"    hrTile onClick={() => onNavigate('client-payments',    { clientId: info.row.original.id, clientName: info.row.original.org_name })} />
@@ -662,6 +683,8 @@ export default function Clients({ onNavigate }: Props) {
                 type="button"
                 className="cl-cstrip-export"
                 onClick={handleExport}
+                onMouseEnter={prefetchExport}
+                onFocus={prefetchExport}
                 disabled={exporting}
               >
                 {exporting ? <Spinner size="sm" /> : <i className="ri-download-2-line" />}

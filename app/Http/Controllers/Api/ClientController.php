@@ -33,12 +33,18 @@ class ClientController extends Controller
     public function index(Request $request)
     {
         $listView = $request->query('view') === 'list';
-        $query = $listView
+        $exportView = $request->query('view') === 'export';
+        $exportCols = ['id', 'org_name', 'unique_number', 'email', 'phone', 'org_type', 'city', 'state', 'status', 'created_at'];
+        $query = $exportView
+            ? Client::query()->select(array_map(fn ($c) => "clients.{$c}", $exportCols))->addSelect([
+                '__plan_name' => Plan::select('name')->whereColumn('plans.id', 'clients.plan_id')->limit(1),
+            ])
+            : ($listView
             ? Client::query()->select('clients.*')->addSelect([
                 '__plan_name'  => Plan::select('name')->whereColumn('plans.id', 'clients.plan_id')->limit(1),
                 '__plan_price' => Plan::select('price')->whereColumn('plans.id', 'clients.plan_id')->limit(1),
             ])
-            : Client::with(['plan', 'createdBy']);
+            : Client::with(['plan', 'createdBy']));
         $query->withCount(['branches as branches_count' => function ($q) {
                 $q->where('code', '!=', 'HO');
             }])
@@ -73,6 +79,17 @@ class ClientController extends Controller
         }
         $query->orderBy('created_at', 'desc');
         if ($sortExpr) $query->orderBy('clients.id', 'desc');
+
+        if ($exportView) {
+            $rows = $query->get()->map(function (Client $c) use ($exportCols) {
+                $row = $c->only($exportCols);
+                $row['plan'] = $c->__plan_name === null ? null : ['name' => $c->__plan_name];
+                $row['branches_count'] = (int) $c->branches_count;
+                $row['users_count'] = (int) $c->users_count;
+                return $row;
+            });
+            return response()->json(['data' => $rows]);
+        }
 
         $stats = $request->boolean('include_stats') ? $this->computeStats() : null;
         $known = ($stats && !$search && !$status) ? $stats['total'] : null;
@@ -321,6 +338,9 @@ class ClientController extends Controller
     public function show(Client $client)
     {
         $view = request()->query('view');
+        if ($view === 'profile') {
+            return response()->json($this->profilePayload($client));
+        }
         if ($view !== 'form') {
             $client->load(['plan', 'createdBy']);
             $client->loadCount([
@@ -374,6 +394,32 @@ class ClientController extends Controller
             'admin_permissions' => $adminPermissions,
             'states' => $states,
         ]);
+    }
+
+    private function profilePayload(Client $client): array
+    {
+        $x = DB::table('clients as c')->where('c.id', $client->id)->selectRaw("
+            (SELECT json_build_object('id', p.id, 'name', p.name, 'price', p.price::text)::text
+               FROM plans p WHERE p.id = c.plan_id LIMIT 1) AS plan,
+            (SELECT COUNT(*) FROM branches b
+              WHERE b.client_id = c.id AND b.code != 'HO' AND b.deleted_at IS NULL) AS branches_count,
+            (SELECT COUNT(*) FROM users u WHERE u.client_id = c.id AND u.deleted_at IS NULL) AS users_count,
+            (SELECT json_build_object('id', u.id, 'name', u.name, 'email', u.email, 'phone', u.phone,
+                    'designation', u.designation, 'status', u.status)::text
+               FROM users u WHERE u.client_id = c.id AND u.user_type = 'client_admin' AND u.deleted_at IS NULL
+              LIMIT 1) AS admin
+        ")->first();
+
+        $client->branches_count = (int) $x->branches_count;
+        $client->users_count = (int) $x->users_count;
+        $client->setRelation('plan', $x->plan === null ? null : (new Plan)->setRawAttributes(json_decode($x->plan, true), true));
+
+        return [
+            'client' => $client,
+            'admin_user' => $x->admin === null ? null : json_decode($x->admin, true),
+            'admin_permissions' => [],
+            'states' => [],
+        ];
     }
 
     public function update(Request $request, Client $client)
