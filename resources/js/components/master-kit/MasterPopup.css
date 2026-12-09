@@ -13,10 +13,20 @@
   position: fixed; inset: 0; z-index: 1095;
   display: flex; align-items: center; justify-content: center;
   padding: 20px; overflow-y: auto;
-  background: radial-gradient(1200px 600px at 50% 0%, rgba(8, 145, 178, .42), rgba(8, 47, 73, .64));
+  /* Figma popBgTheme: teal tint + a blur, so the page behind reads as a soft wash. */
+  background: radial-gradient(ellipse 80% 70% at 50% 45%, rgba(14, 116, 144, .34) 0%, rgba(8, 47, 73, .58) 60%, rgba(4, 30, 46, .72) 100%);
+  -webkit-backdrop-filter: blur(8px) saturate(1.1);
+  backdrop-filter: blur(8px) saturate(1.1);
   font-family: var(--mk-font);
 }
 .mk-pop-ov.is-form { z-index: 1110; }
+/* A popup opened over another one: the layer below already tints and blurs the page, so this one only
+   dims lightly - stacked full tints turned the screen nearly black. */
+.mk-pop-ov ~ .mk-pop-ov {
+  background: rgba(4, 30, 46, .26);
+  -webkit-backdrop-filter: blur(5px);
+  backdrop-filter: blur(5px);
+}
 
 /* ── Box: list 1240 / form 860 / wide 1040 / narrow 560 ── */
 .mk-pop {
@@ -103,6 +113,10 @@
   will-change: scroll-position; overflow-anchor: none;
 }
 :is(.mk-pop--form, .mk-pop--wide) .mk-pop-bd { display: flex; flex-direction: column; gap: 8px; }
+/* Cards keep their full height and the capped body scrolls. Flex items shrink by default, and a card is
+   overflow: hidden, so on a short screen (DevTools open, laptop at 125%) the cards were squeezed down to
+   their title bars with no scrollbar and the fields could not be reached. */
+:is(.mk-pop--form, .mk-pop--wide) .mk-pop-bd > * { flex-shrink: 0; }
 /* While saving, an invisible layer stops edits in the body; the only loader is the Save button's spinner. */
 .mk-pop-veil { position: absolute; inset: 0; z-index: 20; border-radius: inherit; }
 

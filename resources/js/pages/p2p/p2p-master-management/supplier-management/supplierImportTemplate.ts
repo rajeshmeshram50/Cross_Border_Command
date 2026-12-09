@@ -16,7 +16,7 @@ const SEC_ICO: Record<SupplierSection, string> = {
 const SEC_NAME: Record<SupplierSection, string> = {
   Core: 'Basic Company Details',
   Address: 'Supplier Address Details',
-  Contact: 'Primary Contact Person',
+  Contact: 'Contact Person',
   Bank: 'Supplier Bank Details',
 };
 export const SUPPLIER_SECTIONS = Object.fromEntries(

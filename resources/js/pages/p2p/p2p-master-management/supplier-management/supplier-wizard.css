@@ -635,10 +635,17 @@ whose font-icon glyph is redrawn as the same chevron. */
    the body scrolls between them. */
 .avm-modal > :is(.mk-pop-hd, .mk-pop-ft) { flex: 0 0 auto; }
 
-/* Smooth scrolling in the Add / Edit Supplier wizard (Supplier pages only - add-vendor-modal.css is shared):
-   no live blur behind it (redrawn on every scroll frame, twice when a Map popup opens on top); a darker tint
-   instead, and the body scrolls without repainting. */
+/* Add / Edit Supplier wizard backdrop (Supplier pages only - add-vendor-modal.css is shared): the Figma
+   popBgTheme teal tint + blur, same as the master-kit popups. The body still scrolls on its own layer. */
 :is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .avm-backdrop {
-  background: rgba(15, 33, 41, .58); backdrop-filter: none; -webkit-backdrop-filter: none;
+  background: radial-gradient(ellipse 80% 70% at 50% 45%, rgba(14, 116, 144, .34) 0%, rgba(8, 47, 73, .58) 60%, rgba(4, 30, 46, .72) 100%);
+  backdrop-filter: blur(8px) saturate(1.1); -webkit-backdrop-filter: blur(8px) saturate(1.1);
+}
+/* A master-kit popup (Map Product etc.) opened over the wizard: the wizard backdrop already tints and
+   blurs, so the popup only dims lightly (same as one master-kit popup over another). */
+.avm-backdrop ~ .mk-pop-ov {
+  background: rgba(4, 30, 46, .26);
+  -webkit-backdrop-filter: blur(5px);
+  backdrop-filter: blur(5px);
 }
 :is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .avm-body { will-change: scroll-position; overflow-anchor: none; }
