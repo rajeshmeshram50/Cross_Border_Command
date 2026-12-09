@@ -81,8 +81,8 @@ export default function Inbox() {
   const [tab, setTab] = useState<'new' | 'updated'>('new');
   const [poNewCount, setPoNewCount] = useState(0);
   const [poHistCount, setPoHistCount] = useState(0);
-  const canSeePo = user?.user_type === 'super_admin'
-    || !!user?.permissions?.['p2p.order']?.can_view;
+  const canSeePo = !!user?.client_id && (user?.user_type === 'super_admin'
+    || !!user?.permissions?.['p2p.order']?.can_view);
   useEffect(() => {
     if (!canSeePo) return;
     poApprovalApi.inbox({ history: true, per_page: 1 })

@@ -96,6 +96,13 @@ class HrDocumentSignatureController extends Controller
     {
         $q = HrDocumentSignature::query()->with(self::withRelations());
         $this->applyScope($q, $user);
+        $q->where(function ($w) use ($user) {
+            $w->where('created_by', $user->id)
+              ->orWhereRaw("CASE WHEN jsonb_typeof(signers::jsonb) = 'array' THEN EXISTS (
+                    SELECT 1 FROM jsonb_array_elements(signers::jsonb) e
+                     WHERE (e->>'user_id') ~ '^[0-9]+$' AND (e->>'user_id')::bigint = ?
+                ) ELSE false END", [(int) $user->id]);
+        });
         return $q;
     }
 
