@@ -31,6 +31,20 @@
 .mk-tblwrap.is-capped::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
 .mk-tblwrap.is-capped::-webkit-scrollbar-corner { background: transparent; }
 [data-bs-theme="dark"] .mk-tblwrap.is-capped::-webkit-scrollbar-thumb { background: rgba(34, 211, 238, .3); }
+/* The header colour (and its bottom line) also runs over the scrollbar's lane, so the header reads as one
+   band to the right edge instead of leaving a white notch above the bar. A scroll box's own background
+   stays put while its content scrolls, so the band always sits behind the sticky header. */
+.mk-tblwrap.is-capped {
+  background:
+    linear-gradient(#c9ebf2, #c9ebf2) 0 calc(var(--mk-hd, 44px) - 1px) / 100% 1px no-repeat,
+    linear-gradient(#f0fdff, #e3f7fb) 0 0 / 100% var(--mk-hd, 44px) no-repeat;
+}
+[data-bs-theme="dark"] .mk-tblwrap.is-capped {
+  background:
+    linear-gradient(rgba(34, 211, 238, .22), rgba(34, 211, 238, .22)) 0 calc(var(--mk-hd, 44px) - 1px) / 100% 1px no-repeat,
+    linear-gradient(rgba(8, 145, 178, .18), rgba(8, 145, 178, .18)) 0 0 / 100% var(--mk-hd, 44px) no-repeat,
+    linear-gradient(#10222b, #10222b) 0 0 / 100% var(--mk-hd, 44px) no-repeat;
+}
 
 .mk-tbl {
   width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 0;
