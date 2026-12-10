@@ -2563,6 +2563,21 @@ export default function AddVendorModal(props: {
               name: string;
               groups: PrevGroup[];
             };
+            /* The summary grid draws its lines as 1px gaps over the line colour, so a row that ends early
+               would show a grey hole: the cell before the hole (a wide cell wraps to the next row, or the
+               last row is short) stretches to the end of its row. */
+            const fillLastRow = (fields: PrevField[]): PrevField[] => {
+              const out = fields.map(f => ({ ...f }));
+              const widen = (f: PrevField, by: number) => { f.span = Math.min(4, (f.span ?? 1) + by) as PrevField['span']; };
+              let col = 0;
+              out.forEach((f, i) => {
+                const w = f.span ?? 1;
+                if (col > 0 && col + w > 4) { widen(out[i - 1], 4 - col); col = 0; }
+                col = (col + w) % 4;
+              });
+              if (col > 0 && out.length) widen(out[out.length - 1], 4 - col);
+              return out;
+            };
             const prevStages: PrevStage[] = [];
             if (step > 1) {
               /* Figma sfPrevSummary, stage 01: Basic Company Details, Address, Contact Persons, Product &
@@ -2592,7 +2607,6 @@ export default function AddVendorModal(props: {
                     { label: 'Registered Office Address', value: registeredOffice || '—', span: 4 },
                     { label: 'Country',    value: labelFor(country, countryOpts) || '—' },
                     { label: 'State',      value: labelFor(state, stateOpts) || '—' },
-                    ...(supplierDocType === 'domestic' ? [{ label: 'State Code', value: stateCode || '—' }] : []),
                     { label: 'City',       value: city || '—' },
                     { label: pinLabel,     value: pincode || '—' },
                     { label: 'Google Location Link', value: googleLocation || '—', href: googleLocation || undefined, span: 3 },
@@ -2703,10 +2717,10 @@ export default function AddVendorModal(props: {
                             <div key={g.label} className="apm-prev-grp">
                               <div className="apm-prev-grp-t">{g.label}</div>
                               <div className="apm-prev-sumgrid">
-                                {g.kind === 'grid' ? g.fields.map((f, j) => {
+                                {g.kind === 'grid' ? fillLastRow(g.fields).map((f, j) => {
                                   const empty = !f.node && (!f.value || f.value === '—');
                                   return (
-                                    <div key={`${f.label}-${j}`} className={`apm-prev-sumcell${f.span === 4 ? ' is-full' : f.span ? ` is-span${f.span}` : ''}`}>
+                                    <div key={`${f.label}-${j}`} className={`apm-prev-sumcell${f.span === 4 ? ' is-full' : f.span && f.span > 1 ? ` is-span${f.span}` : ''}`}>
                                       <span className="apm-prev-sumk">{f.label}</span>
                                       {empty ? <span className="apm-prev-sumv is-empty">— Not provided</span>
                                         : f.href ? <Tooltip label={f.value}><a href={f.href} target="_blank" rel="noopener noreferrer" className="apm-prev-sumv svw-prev-link">{f.value}</a></Tooltip>

@@ -586,6 +586,18 @@ whose font-icon glyph is redrawn as the same chevron. */
 [data-bs-theme="dark"] .svw-prev-link { color: #67e8f9; }
 [data-bs-theme="dark"] .svw-prev-suffix { color: #94a8bb; }
 
+/* Every summary value is one line (Figma sfPrevSummary): a long one (a segment list, all contact
+   persons) ends in "…" and its cell tooltip has the whole text, so no row grows taller than the others. */
+.svw-prev .apm-prev-sumv { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; overflow-wrap: normal; line-height: 1.35; }
+
+/* The Customer form's summary grid (AddCustomerModal.css .acm-sum-grid): cell lines are a 1px gap over
+   the line colour, so every cell is boxed (the cell borders did not show here) and rows are as compact. */
+.svw-prev .apm-prev-sumgrid { gap: 1px; border-color: #e8eff3; background: #e8eff3; }
+.svw-prev .apm-prev-sumcell { margin: 0; padding: 9px 12px; border: 0; background: #fcfdff; }
+.svw-prev .apm-prev-sumk { line-height: 1.2; }
+[data-bs-theme="dark"] .svw-prev .apm-prev-sumgrid { background: rgba(34, 211, 238, .12); border-color: rgba(34, 211, 238, .12); }
+[data-bs-theme="dark"] .svw-prev .apm-prev-sumcell { background: #0f1d26; }
+
 /* Previous-stages summary: a cell can span 2 or 3 of the 4 columns (Google Location Link). */
 .svw-prev .apm-prev-sumcell.is-span2 { grid-column: span 2; }
 .svw-prev .apm-prev-sumcell.is-span3 { grid-column: span 3; }
