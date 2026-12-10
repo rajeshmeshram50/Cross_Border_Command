@@ -915,14 +915,20 @@ class MyTeamController extends Controller
             return false;
         }
 
-        $moduleId = Module::idForSlug('hr.expense');
-        if (!$moduleId) {
-            return $user->user_type === 'branch_user';
-        }
-        return Permission::where('user_id', $user->id)
-            ->where('module_id', $moduleId)
-            ->where('can_approve', true)
-            ->exists();
+        /* Asked twice per approvals request (expense claims, then advances),
+           and each time it read the module map and ran its own EXISTS. Now
+           once per request, from the user's grants (one query, each row
+           carrying its module slug; permissions is unique on user + module).
+           The module map is read only when the user holds no hr.expense
+           grant, to keep the old fallback: no such module -> branch users
+           approve. */
+        return \App\Support\RequestMemo::once("myteam:hr-approve-expense:{$user->id}", function () use ($user) {
+            $grant = \App\Support\UserPermissions::forSlug((int) $user->id, 'hr.expense');
+            if ($grant !== null) {
+                return (bool) $grant->can_approve;
+            }
+            return Module::idForSlug('hr.expense') ? false : $user->user_type === 'branch_user';
+        });
     }
 
     private function scopeForUser($q, $user): void

@@ -59,7 +59,26 @@ class HolidayGroupController extends Controller
             $perPage = (int) $request->query('per_page', 10);
             $perPage = ($perPage > 0 && $perPage <= 200) ? $perPage : 10;
             $page = max(1, (int) $request->query('page', 1));
-            $paginator = $q->paginate($perPage, ['*'], 'page', $page);
+            /* Paged only: id breaks ties. Branches reuse the same code
+               (HGRP-0001), and tied rows came back in no fixed order, so a
+               page boundary could repeat or skip one. The unpaged list other
+               modules read keeps its query exactly as it was. */
+            $q->orderBy('id');
+            /* Total from a window count on the page query, not a separate
+               COUNT. Only a page past the end, which has no row to carry the
+               count, falls back to counting. */
+            $items = (clone $q)->selectRaw('COUNT(*) OVER() AS __total')->forPage($page, $perPage)->get();
+            $total = $items->isNotEmpty()
+                ? (int) $items->first()->getAttribute('__total')
+                : ($page > 1 ? (clone $q)->count() : 0);
+            foreach ($items as $m) {
+                $attrs = $m->getAttributes();
+                unset($attrs['__total']);
+                $m->setRawAttributes($attrs, true);
+            }
+            $paginator = new \Illuminate\Pagination\LengthAwarePaginator($items, $total, $perPage, $page, [
+                'path' => \Illuminate\Pagination\Paginator::resolveCurrentPath(), 'pageName' => 'page',
+            ]);
             $this->loadOwnership($paginator->getCollection());
             return response()->json($paginator->through(fn ($row) => $this->withOwnership($row)));
         }
@@ -245,16 +264,20 @@ class HolidayGroupController extends Controller
         if (!$user) abort(401, 'Authentication required');
         if (method_exists($user, 'isSuperAdmin') && $user->isSuperAdmin()) return;
 
-        $moduleId = Module::idForSlug(self::MODULE_SLUG);
-        if (!$moduleId) {
+        /* From the user's grants, read once per request with each row's module
+           slug, instead of the module map read plus an EXISTS (two round
+           trips). The module map is consulted only when the user holds no
+           grant for this module, to keep the old outcomes for that case. */
+        $grant = \App\Support\UserPermissions::forSlug((int) $user->id, self::MODULE_SLUG);
+        if ($grant !== null) {
+            if (!$grant->{$perm}) abort(403, "Missing {$perm} on " . self::MODULE_SLUG);
+            return;
+        }
+
+        if (!Module::idForSlug(self::MODULE_SLUG)) {
             if (in_array($user->user_type, ['client_admin', 'branch_user'], true)) return;
             abort(403, 'Holiday module not enabled.');
         }
-
-        $allowed = Permission::where('user_id', $user->id)
-            ->where('module_id', $moduleId)
-            ->where($perm, true)
-            ->exists();
-        if (!$allowed) abort(403, "Missing {$perm} on " . self::MODULE_SLUG);
+        abort(403, "Missing {$perm} on " . self::MODULE_SLUG);
     }
 }
