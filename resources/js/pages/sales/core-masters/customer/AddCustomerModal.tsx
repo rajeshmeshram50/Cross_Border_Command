@@ -1217,6 +1217,9 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
       if (!validateStage1()) return;
       const id = await persistStage1();
       if (!id) return;
+      /* First arrival on Stage 2: show the table skeleton from the very first frame (the rules effect
+         only starts after this render), so an empty table never flashes before it. */
+      if (!reachedStage2 && (form.coSeg ?? []).some(Boolean)) setSegmentDocsLoading(true);
       setStage(2); setMaxStage(m => Math.max(m, 2) as Stage);
       setKycSub('company-dd');
     } else {
