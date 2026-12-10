@@ -99,6 +99,29 @@ class ServiceSupplierMapping
         throw ValidationException::withMessages([$field => [$message]]);
     }
 
+    /**
+     * Supplier Types that serve one of the supplier's active mapped services:
+     * type id => ['name' => type name, 'services' => [service codes]]. Such a type
+     * cannot be removed from the supplier until those services are unmapped.
+     */
+    public function typesServingMapped(Vendor $vendor, iterable $types): array
+    {
+        $serviceIds = ServiceSupplier::where('vendor_id', $vendor->id)->where('status', 'active')->pluck('service_id');
+        if ($serviceIds->isEmpty()) return [];
+        $services = Service::query()->withoutGlobalScopes()->whereIn('id', $serviceIds)->whereNull('deleted_at')
+            ->orderBy('code')->get(['id', 'code', 'service_type', 'classification']);
+
+        $out = [];
+        foreach ($types as $t) {
+            [$st, $cls] = $this->vendorServiceType($t);
+            if (!$st) continue;
+            $codes = $services->filter(fn ($s) => $s->service_type === $st && ($cls ?: null) === ($s->classification ?: null))
+                ->pluck('code')->values()->all();
+            if ($codes) $out[(int) $t->id] = ['name' => $t->name, 'services' => $codes];
+        }
+        return $out;
+    }
+
     /** The supplier's segments: its primary segment plus every segment on vendor_segments (same rule as products). */
     public function vendorSegmentIds(Vendor $vendor): array
     {

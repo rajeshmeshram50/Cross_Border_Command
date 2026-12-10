@@ -396,6 +396,12 @@ class VendorController extends Controller
         $data['state_locked'] = \App\Models\P2p\PurchaseOrder::withoutGlobalScope('tenant')
             ->where('client_id', $vendor->client_id)->where('vendor_id', $vendor->id)->exists();
 
+        // Supplier Types the form must not untick: they serve a mapped service (type id => name + service codes).
+        $data['locked_type_ids'] = (object) (new ServiceSupplierMapping())->typesServingMapped(
+            $vendor,
+            VendorTypes::query()->whereIn('id', $vendor->typeList()->pluck('id'))->get(['id', 'name', 'kind', 'service_type', 'classification']),
+        );
+
         $data['vendor_type_lock'] = \App\Support\SegmentGuard::vendorCommittedDocument(
             (int) $vendor->id,
             (int) $vendor->client_id,
@@ -533,9 +539,24 @@ class VendorController extends Controller
         }
 
         if (!empty($data['id']) && $typesGiven) {
-            $existing = Vendor::query()->forUser($user)->with('vendorTypes:id')->find($data['id']);
+            $existing = Vendor::query()->forUser($user)
+                ->with(['vendorType:id,name,kind,service_type,classification', 'vendorTypes:id,name,kind,service_type,classification'])
+                ->find($data['id']);
             $oldTypeIds = $existing ? $existing->typeList()->pluck('id')->map(fn ($x) => (int) $x)->all() : [];
             $removed = array_diff($oldTypeIds, $typeIds);
+            if ($existing && $removed) {
+                // A type that serves a mapped service stays until those services are unmapped.
+                $held = (new ServiceSupplierMapping())->typesServingMapped(
+                    $existing,
+                    $existing->typeList()->filter(fn ($t) => in_array((int) $t->id, $removed, true)),
+                );
+                if ($held) {
+                    $parts = array_map(fn ($h) => $h['name'] . ' (' . implode(', ', $h['services']) . ')', $held);
+                    throw ValidationException::withMessages([
+                        'vendor_type' => ['Supplier Type ' . implode(', ', $parts) . ' has services mapped to this supplier. Unmap those services first, then remove the type.'],
+                    ]);
+                }
+            }
             if ($existing && $removed) {
                 $held = \App\Support\SegmentGuard::vendorCommittedDocument(
                     (int) $existing->id,
