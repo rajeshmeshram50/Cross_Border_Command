@@ -356,14 +356,14 @@ export default function ConsigneeEvidenceVaultModal({ open, consignee, onClose, 
     setLoading(true);
     return api.get(`/segment-uploads/consignee/${consignee.db_id}/vault`)
       .then(r => { setVaultLive((r.data?.data ?? null) as VaultData | null); })
-      .catch(() => { /* swallow transient errors — previous state stays */ })
+      .catch((e: any) => toast.error('Could not refresh the vault', e?.response?.data?.message ?? 'Please reopen the vault.'))
       .finally(() => setLoading(false));
-  }, [consignee?.db_id]);
+  }, [consignee?.db_id, toast]);
 
   /* Fetch the vault payload when the modal opens. Skips when (a) the
    * parent passed an override via `data` or (b) consignee has no
-   * db_id. Failure leaves vaultLive at null, and the vault then renders
-   * as EMPTY_VAULT rather than inventing rows. */
+   * db_id. Failure leaves vaultLive at null (the vault renders as
+   * EMPTY_VAULT rather than inventing rows) and says so in a toast. */
   /* The caller already told us this consignee is mirrored AND named the
      customer, so the hand-off card can render on what we have. Fetching the
      vault here would be a round trip whose entire result the card discards —
@@ -379,10 +379,14 @@ export default function ConsigneeEvidenceVaultModal({ open, consignee, onClose, 
     setLoading(true);
     api.get(`/segment-uploads/consignee/${consignee.db_id}/vault`)
       .then(r => { if (!cancelled) setVaultLive((r.data?.data ?? null) as VaultData | null); })
-      .catch(() => { if (!cancelled) setVaultLive(null); })
+      .catch((e: any) => {
+        if (cancelled) return;
+        setVaultLive(null);
+        toast.error('Could not load the vault', e?.response?.data?.message ?? 'Please close it and try again.');
+      })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [open, consignee?.db_id, data, skipFetch]);
+  }, [open, consignee?.db_id, data, skipFetch, toast]);
 
   /* Re-fetch signature requests — used by the open-effect and after a
    * Send so the Trade Documents tab flips to "Pending"/"Signed" without

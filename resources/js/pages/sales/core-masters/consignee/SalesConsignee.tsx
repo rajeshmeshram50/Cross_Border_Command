@@ -1,5 +1,4 @@
 import { Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { useSegmentStatusByName } from '../../../../components/ui/SegmentBadge';
 import './SalesConsignee.css';
 import { useToast } from '../../../../contexts/ToastContext';
 import { useAuth } from '../../../../contexts/AuthContext';
@@ -11,7 +10,7 @@ import { isDomesticParty } from '../partyOrigin';
 import {
   P, sv, WA_GLYPH, FLAG_ICON, flagKind, compliantOf, riskOf, isHighReg, dmy, parseDate,
   sinceBucket, SINCE_OPTS, CATEGORY_OPTS, FLAG_OPTS, passAll, filtCount, PartyInfoPopup, contactsOf, type PartyContact, type Sec, type FlagKind,
-  sinceDates, waParam, plainOpt, withSeed, segOptions, loadPartyBundle, statesOf, type Facet, type SegFacet,
+  sinceDates, waParam, plainOpt, withSeed, segOptions, loadPartyBundle, statesOf, PartyExportButton, type Facet, type SegFacet,
 } from '../PartyListKit';
 import {
   MasterPage, MasterHeader, MasterHeaderButton, MasterToolbar, MasterTabs, MasterFilterButton, MasterSearch,
@@ -25,6 +24,7 @@ import {
 const AddConsigneeModal = lazyPage(() => import('./AddConsigneeModal'));
 const ConsigneeEvidenceVaultModal = lazyPage(() => import('./ConsigneeEvidenceVaultModal'));
 const ConsigneeCustomersModal = lazyPage(() => import('./ConsigneeCustomersModal'));
+const ImportBulkConsignees = lazyPage(() => import('../customer/ImportBulkCustomers'));
 import { lazyPage } from '../../../../utils/lazyPage';
 
 /* ══ Consignee list — Kryptone_V2 prototype (consigneeListView) on the Master Kit, same build as the
@@ -77,7 +77,7 @@ const toRow = (d: any): Row => {
   const contacts = contactsOf(d);
   return {
     c,
-    code: c.id, name: c.company || '—', category: mirror?.type ?? '', flag, risk,
+    code: c.id, name: c.company || '—', category: d.type ?? '', flag, risk,
     intl: !isDomesticParty(c), state: d.state ?? '', country: c.country ?? '', iso: c.country_iso ?? '',
     gst: d.stateCode ?? d.state_code ?? d.primary_address?.state_code ?? '', zip: d.pin ?? '',
     contact: c.contact ?? '', phone: c.phone ?? '', email: c.email ?? '', wa: d.whatsapp === 'Yes', contacts,
@@ -120,20 +120,21 @@ type Filt = Record<SecKey, string[]>;
 const EMPTY_FILT = (): Filt => ({ origin: [], category: [], segment: [], flag: [], customer: [], links: [], country: [], state: [], compliant: [], wa: [], since: [] });
 
 /* GET /consignees/filter-options facets (customer = the mapped customers: value is the customer id). */
-type FilterOptions = Partial<Record<'classification' | 'country' | 'origin' | 'customer', Facet[]>> & { segment?: SegFacet[] };
+type FilterOptions = Partial<Record<'type' | 'classification' | 'country' | 'origin' | 'customer', Facet[]>> & { segment?: SegFacet[] };
 
-/* The API filters on Consignee Origin (same_as_customer), segment, classification, linked customer,
-   country, WhatsApp and a "since" date range. Category (the source customer's type), the linked-customer
-   count, State / Region and Compliant Status have no API filter: when one of those, or a split
-   "Consignee Since" pick, is set, the list is read unpaged with the server filters and these are applied here. */
-const CLIENT_KEYS: SecKey[] = ['category', 'links', 'state', 'compliant', 'since'];
+/* The API filters on Consignee Origin (same_as_customer), Consignee Category (type), segment, classification,
+   linked customer, country, WhatsApp and a "since" date range. The linked-customer count, State / Region and
+   Compliant Status have no API filter: when one of those, or a split "Consignee Since" pick, is set, the list
+   is read unpaged with the server filters and these are applied here. */
+const CLIENT_KEYS: SecKey[] = ['links', 'state', 'compliant', 'since'];
 const CLIENT_SECS = SECS.filter(s => CLIENT_KEYS.includes(s.key));
-const needsClient = (f: Filt) => ['category', 'links', 'state', 'compliant'].some(k => f[k as SecKey].length > 0) || sinceDates(f.since) === null;
+const needsClient = (f: Filt) => ['links', 'state', 'compliant'].some(k => f[k as SecKey].length > 0) || sinceDates(f.since) === null;
 const serverParams = (f: Filt): Record<string, string | string[]> => {
   const same = f.origin.length === 1 ? (f.origin[0] === 'Same as Customer' ? 'yes' : 'no') : '';
   const wa = waParam(f.wa);
   return {
     ...(same ? { same_as_customer: same } : {}),
+    ...(f.category.length ? { type: f.category } : {}),
     ...(f.segment.length ? { segment_ids: f.segment } : {}),
     ...(f.flag.length ? { classification: f.flag } : {}),
     ...(f.customer.length ? { customer_ids: f.customer } : {}),
@@ -149,8 +150,6 @@ type Scope = 'international' | 'domestic';
 const SIZE = 10;
 
 export default function SalesConsignee() {
-  /* Start the regulatory-badge lookup with the page, not with the rows (QA #14). */
-  useSegmentStatusByName();
   const toast = useToast();
   const { user } = useAuth();
   const isSuperAdmin = user?.user_type === 'super_admin';
@@ -170,6 +169,7 @@ export default function SalesConsignee() {
   const [listPop, setListPop] = useState<{ row: Row; kind: 'seg' | 'contact' } | null>(null);
 
   const [addOpen, setAddOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const [editing, setEditing] = useState<ConsigneeRow | null>(null);
   const [rows, setRows] = useState<Row[]>([]);
   const [total, setTotal] = useState(0);
@@ -192,9 +192,14 @@ export default function SalesConsignee() {
     return () => window.clearTimeout(t);
   }, [q, needle]);
 
+  /* The /consignees params for the filters f - shared by the list and its export. */
+  const listParams = useCallback((f: Filt) => (
+    { origin: scope, ...(needle ? { q: needle } : {}), ...serverParams(f) }
+  ), [scope, needle]);
+
   /* One page of the list for the filters f (a count only with size 1). */
   const query = useCallback(async (f: Filt, pg: number, size: number) => {
-    const params = { origin: scope, ...(needle ? { q: needle } : {}), ...serverParams(f) };
+    const params = listParams(f);
     if (!needsClient(f)) {
       const b = (await api.get('/consignees', { params: { ...params, page: pg, per_page: size } })).data ?? {};
       return { rows: (Array.isArray(b.data) ? b.data : []).map(toRow), total: Number(b.count ?? 0), counts: b.origin_counts };
@@ -202,7 +207,12 @@ export default function SalesConsignee() {
     const b = (await api.get('/consignees', { params })).data ?? {};
     const all = (Array.isArray(b.data) ? b.data : []).map(toRow).filter((r: Row) => passAll(CLIENT_SECS, r, f));
     return { rows: all.slice((pg - 1) * size, pg * size), total: all.length, counts: b.origin_counts };
-  }, [scope, needle]);
+  }, [listParams]);
+
+  /* Export exactly the list on screen: filters applied in the browser go to the server as the matching rows' ids. */
+  const exportParams = async (): Promise<Record<string, unknown>> => needsClient(filt)
+    ? { ...listParams(filt), ids: (await query(filt, 1, Number.MAX_SAFE_INTEGER)).rows.map((r: Row) => r.c.db_id).filter(Boolean) }
+    : listParams(filt);
 
   const fetchRows = useCallback(() => {
     if (!canView) return;
@@ -269,8 +279,7 @@ export default function SalesConsignee() {
   const optionsFor = (k: SecKey): MasterFilterOption[] => {
     const o = opts ?? {};
     switch (k) {
-      /* No facet for the category (it is the source customer's type): the standard list. */
-      case 'category': return CATEGORY_OPTS.map(plainOpt);
+      case 'category': return withSeed(CATEGORY_OPTS, o.type).map(plainOpt);
       case 'flag':     return withSeed(FLAG_OPTS, o.classification).map(plainOpt);
       case 'country':  return withSeed([], o.country).map(plainOpt);
       case 'state':    return stateOpts.map(plainOpt);
@@ -299,9 +308,11 @@ export default function SalesConsignee() {
   /* The drawer's "of M": every consignee in this tab (filter-options counts the tab). */
   const scopeTotal = (opts?.origin ?? []).reduce((n, o) => n + Number(o.count || 0), 0) || (originCounts[scope] ?? total);
 
+  /* Domestic and International have different countries, states and filter values, so a tab switch
+     starts the other list clean - search, page and drawer filters alike. */
   const switchScope = (s: Scope) => {
     if (s === scope) return;
-    setScope(s); setQ(''); setNeedle(''); setPage(1);
+    setScope(s); setQ(''); setNeedle(''); setPage(1); setFilt(EMPTY_FILT());
   };
 
   const openAdd = () => { setEditing(null); setAddOpen(true); };
@@ -448,7 +459,13 @@ export default function SalesConsignee() {
         icon={sv(P.truck, 17)}
         title="Consignee Management"
         subtitle="Create and manage consignees with delivery addresses, customer linkage, compliance verification, and shipping readiness for dispatch."
-        actions={canAdd ? <MasterHeaderButton onClick={openAdd}>{sv(P.plus, 13, 2.8)}Add Consignee</MasterHeaderButton> : undefined}
+        actions={
+          <>
+            {canAdd && <MasterHeaderButton ghost onClick={() => setImportOpen(true)}>{sv(P.upload, 14, 2.4)}Import Bulk Consignees</MasterHeaderButton>}
+            {canView && <PartyExportButton base="/consignees" noun="Consignee" total={total} getParams={exportParams} />}
+            {canAdd && <MasterHeaderButton onClick={openAdd}>{sv(P.plus, 13, 2.8)}Add Consignee</MasterHeaderButton>}
+          </>
+        }
         brief={{
           label: 'Consignee Management',
           subtitle: 'Manage consignee master records, link them to customers, verify delivery addresses and compliance, and set shipping preferences to ensure dispatch and delivery readiness.',
@@ -549,6 +566,18 @@ export default function SalesConsignee() {
             consignee={mappedTarget}
             onClose={() => setMappedTarget(null)}
             onChanged={() => fetchRows()}
+          />
+        </Suspense>
+      )}
+
+      {importOpen && (
+        <Suspense fallback={null}>
+          <ImportBulkConsignees
+            open={importOpen}
+            party="consignee"
+            onClose={() => setImportOpen(false)}
+            initialScope={scope}
+            onImported={fetchRows}
           />
         </Suspense>
       )}

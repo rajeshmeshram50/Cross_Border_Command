@@ -1,25 +1,21 @@
-
+/* Consignee list. The list itself is styled by the shared master-kit; this
+   file only draws the "No access" card shown when the user lacks can_view. */
 
 .smcg-root {
   font-family: var(--font-sans);
   background: transparent;
   padding: 0;
   margin: 0;
-  /* The header is the Supplier list's (.sup-fig .cstrip), not the HRMS strip,
-     so app.css's 8px margin-bottom for pages with .frm-cstrip.hr-cstrip no
-     longer applies — the 8px between the header block and the table is this gap. */
   display: flex; flex-direction: column; gap: 8px;
   color: var(--vz-body-color);
 }
 .smcg-root *, .smcg-root *::before, .smcg-root *::after { box-sizing: border-box; }
 
 .smcg-cstrip {
-
   position: relative;
   overflow: hidden;
   display: flex; align-items: center; justify-content: space-between;
   gap: 16px;
-  /* Matches the Supplier list's .cstrip — see the Customer list. */
   min-height: 58px;
   padding: 0 20px;
   border: 1px solid transparent;
@@ -41,7 +37,6 @@
     radial-gradient(ellipse at 12% 50%, rgba(255,255,255,0.40) 0%, transparent 55%),
     radial-gradient(ellipse at 88% 50%, rgba(94,234,212,0.20) 0%, transparent 55%);
 }
-
 .smcg-cstrip::after {
   content: '';
   position: absolute;
@@ -57,9 +52,6 @@
     rgba(16,185,129,0.95)   86%,
     rgba(5,150,105,0.92)   100%);
   opacity: 0.9;
-  /* No `filter: blur(0.4px)`. A filter promotes the element to its own
-     compositing layer and makes the header band repaint as the page moves,
-     and at 0.4px on a 1.5px strip it was doing nothing you can see. */
 }
 .smcg-cstrip-left {
   display: flex; align-items: center; gap: 16px;
@@ -68,8 +60,12 @@
   flex: 1;
 }
 
+[data-bs-theme="dark"] .smcg-root {
+  background:
+    radial-gradient(ellipse 120% 60% at 15% 0%, rgba(16,185,129,.15), transparent 60%),
+    radial-gradient(ellipse 100% 60% at 100% 100%, rgba(5,150,105,.11), transparent 65%);
+}
 [data-bs-theme="dark"] .smcg-cstrip {
-
   border: 1px solid rgba(94,234,212,0.22);
   background:
     radial-gradient(ellipse at top right, rgba(94,234,212,0.12), transparent 60%),
@@ -80,316 +76,16 @@
 [data-bs-theme="dark"] .smcg-cstrip::before { background-image: none; }
 [data-bs-theme="dark"] .smcg-cstrip::after  { background: none; }
 
-/* Collapsed height matches the Supplier list's .bref-box__header (~48px):
-   this strip is closed almost all the time, so its height is pure overhead
-   above the table. */
-
-/* Filter button — replaced the old "Same as Customer" MasterSelect, which is
-   now the filter modal's Same as Customer facet. Keeps the dark-green gradient
-   that dropdown had, so the toolbar looks unchanged at rest. */
-/* Active state matches the Add Consignee button's dark-green gradient — a
-   filtered table must be obvious at a glance, or it reads as missing data. */
-/* Inline "clear filters" action in the empty state — a link, not button
-   chrome, so it doesn't compete with the toolbar. */
-
-/* Header colours, type and hairlines come from the shared Employee table header
-   (.dt-root.hr-dt .dt-table thead th, emerald accent); only geometry is set here. */
-
-/* Fixed widths for Sr No (64px), Risk Level (96px) and Same as Customer (150px)
-   used to live here, pinned by position. Inserting the Consignee Type column at
-   6 shifted every column after it, so those rules landed on the wrong ones —
-   including the "SAME AS CUSTOMER never wraps" fix, which ended up on Risk
-   Level. They also outranked the content-width rule below on specificity.
-   Removed rather than re-numbered: the blanket rule sizes every column to its
-   content and sets nowrap on all of them, which is what each of these was
-   reaching for, and it can't be broken by reordering again. */
-
-/* No background transition on rows — it animated the background on every theme
-   flip, contributing to the white flicker when switching Dark/Light. Instant. */
-
-/* Responsive compression — copied from the Supplier list (supplier-management
- * .sup-fig media queries). Rather than letting a 13-column table push into a
- * horizontal scroll, the cells give up font size and padding as the viewport
- * narrows. Combined with the fixed percentage widths above, the table keeps
- * fitting its container instead of overflowing it. */
-/* No font/padding crush on smaller screens — the table now keeps its natural
-   column widths (min-width) and the wrapper scrolls horizontally instead, so
-   text/badges/icons stay readable and uncut. */
-/* Column widths — proportional, not content-driven. See the long note on the
- * Customer list for why `auto` layout can't be tuned into a responsive table.
- * These percentages ARE the widths and always total 100, so there is no leftover
- * width to pool anywhere and the layout is identical at every screen size.
- *   1 Sr No 4 · 2 Consignee ID 7 · 3 Customer ID 7 · 4 Company Name 10
- *   5 Segment 9 · 6 Consignee Type 8 · 7 Risk Level 7 · 8 Same as Customer 8
- *   9 Contact Person 9 · 10 Email 11 · 11 Contact No 8 · 12 Country 5
- *   13 Actions 7
- * They MUST keep summing to 100.
- */
-
-/* Fixed layout can't grow a column to fit its content, so anything too long is
-   cut here rather than pushing the table wider. */
-/* Headers WRAP to a second line instead of clipping. Ellipsis on a th cut
-   labels down to "CUST CATEG" / "CONTACT PERSO" / "VHATSAP", which is worse than
-   a two-line header — you couldn't tell what the column was. Body cells still
-   ellipsis (values can be arbitrarily long; headers are fixed and short). */
-
-/* Worklist footer: TableContainerReactTable renders `.tc-wl-pag`, whose base
-   rule uses `margin: 10px -16px -16px` to bleed into a 16px-padded wrap. The
-   flush layout (QA #35) removed that padding, so reset the side/bottom bleed
-   to keep the footer inside the rounded card. */
-
-/* Footer treatment matched to the Customer list: soft pastel pagination pills
-   (no bold gradient / coloured shadow) + a white count chip. Only the HUE
-   differs from the customer footer (green here vs the customer's violet) — the
-   consignee footer previously used a bold green gradient active pill + green
-   count chip, which read as a different footer style rather than just a colour. */
-
-/* Centred on the table BODY — the strip between the header and the pager —
-   not on the whole wrap, which includes the pager and pushed the message
-   onto/below it when the card was short. Both heights are published by fit(). */
-/* "+N more" mapped-customers badge — follows the same convention as
-   .smcg-seg-more (gradient pill, white bold text, shadow) but tinted purple
-   to match the customer chips it sits beside. */
-
-/* Pill that carries the Reg badge inside it: flex, so only the NAME truncates. */
-
-/* Consignee Type (Domestic / International) — same pill shape as the Risk pill,
-   with the same slate/amber pair the Customer list uses for this column, so the
-   two lists read identically. Deliberately NOT green: green is this page's own
-   chrome, and a green pill would blend into it instead of reading as a value. */
-
-[data-bs-theme="dark"] .smcg-root {
-
-  background:
-    radial-gradient(ellipse 120% 60% at 15% 0%, rgba(16,185,129,.15), transparent 60%),
-    radial-gradient(ellipse 100% 60% at 100% 100%, rgba(5,150,105,.11), transparent 65%);
-  color: var(--vz-body-color);
-}
-
-/* Filter button in dark — it had no dark rules, so it kept the light green
-   gradient and sat as a bright block on the dark toolbar. Same treatment the
-   Customer list's Filter gets (and the Supplier tabs): tinted-transparent when
-   idle, and the active gradient kept when filters ARE applied, because that
-   state must stay obvious in either theme. */
-
 @media (max-width: 1280px) {
-
   .smcg-root { padding: 12px 14px; }
 }
 @media (max-width: 1024px) {
-
   .smcg-cstrip { padding: 14px 16px; }
 }
 @media (max-width: 768px) {
-
   .smcg-cstrip { flex-direction: column; align-items: stretch; gap: 14px; padding: 14px; }
-  /* Keep the heading + chevron on ONE row on mobile — the heading flexes and
-     its title wraps, while the dropdown chevron stays pinned on the right
-     (was wrapping to the bottom-centre). */
-
-  /* Keep the search box and the Filter button SIDE BY SIDE on mobile — search
-     flexes to fill, the button stays its intrinsic width. */
 }
 @media (max-width: 480px) {
   .smcg-root { padding: 0; }
   .smcg-cstrip { border-radius: 12px; }
 }
-
-/* ── Worklist pagination footer — CONSIGNEE GREEN ──────────────────────
-   The shared TableContainer footer (.tc-wl-*, app.css) defaults to violet
-   (the Customer theme). Consignee is emerald-themed, so we recolour ONLY
-   this table's footer by setting the themeable `--tcwl-*` variables on the
-   table wrapper — they cascade down to the footer inside it. This keeps the
-   Consignee and Customer tables identical in structure, differing only in
-   colour (QA #13). Change these six values to re-theme the footer. */
-
-/* ── Active-filter chips bar (above the table) — applied filters shown outside
-   the modal with per-chip remove (×) + Clear all. Emerald palette. ── */
-
-/* ── Mapped Customers popup footer ──────────────────────────────────────────
-   The pager shares the row with Close, so it gives up everything that made it
-   a band of its own -- the tint, the top border, the padding and the margin --
-   and becomes the row's stretching left half. The footer's own border and
-   background are the ones on screen. */
-
-
-/* ── Unpinned: no room to fit the card to the viewport ──────────────────────
-   Set by the fit() effect when the hero and an open banner have used the
-   space. The card takes its natural height and the PAGE scrolls instead.
-
-   Both overrides are required. .smcg-table-wrap is `flex: 1; min-height: 0`,
-   which is right inside a card of a known height but collapses to nothing
-   when the card has none -- the first attempt at this left one row visible.
-   And the inner scroller must stop scrolling, or the rows would hide inside a
-   box that is no longer capped. */
-
-
-/* ── The vertical scrollbar belongs to the ROWS, not the whole table ────────
-   The header used to be `position: sticky` inside .table-responsive, which is
-   also the vertical scroller -- so the browser drew that box's scrollbar down
-   its full height, including the strip beside the header. (QA #35)
-
-   A scrollbar cannot be inset: `margin` on ::-webkit-scrollbar-track was tried
-   and does nothing. The only way to start it under the header is to take the
-   header out of the scrolling box, which is what this does WITHOUT touching
-   the shared table component:
-
-     .table-responsive  keeps the HORIZONTAL scroll, so the header and the rows
-                        still slide sideways together.
-     thead              becomes its own `display: table` band, outside anything
-                        that scrolls vertically. It no longer needs to be
-                        sticky -- nothing scrolls past it any more.
-     tbody              becomes the vertical scroller, so its scrollbar starts
-                        exactly at the first row.
-
-   Columns stay aligned because thead and every tbody row are `table-layout:
-   fixed` at the same width, and the per-column percentages below already
-   apply to `thead th:nth-child(n)` and `tbody td:nth-child(n)` equally.
-
-   When the card is unpinned (see the fit() effect) .table-responsive has no
-   definite height, so the calc() resolves against auto, tbody is uncapped and
-   the PAGE scrolls instead -- which is the intended behaviour there. */
-/* Not sticky any more: it sits outside the scroller, so pinning it would only
-   add a stacking context and the 1px seam that comes with it. */
-
-
-/* ── How tall the "what we are doing here" banner may get ───────────────────
-   The viewport, less what has to stay visible beneath it: the app header
-   (150), this page's hero strip and gaps (~85), and the table card's own 240px
-   floor plus its bottom reserve. Whatever is left is the banner's.
-
-   It used to be a flat 600px, which on a short window -- or at 150% zoom,
-   where the viewport is barely 540 CSS px -- was more height than existed. The
-   table went below the fold, the page had to scroll, and every strip on it
-   moved when you dragged. Capped, the banner scrolls inside itself instead and
-   the page keeps still.
-
-   clamp, so it never collapses to nothing on a very short screen and never
-   exceeds the 600 it was designed around on a tall one. */
-
-/* ── Applied filters · the overflow lives in a popover ──────────────────────
- * The bar keeps a couple of chips and hands the rest to "+N more", so it is a
- * summary again rather than a wall. No cap and no scrolling: nothing wraps.
- * ──────────────────────────────────────────────────────────────────────────*/
-/* Same as Customers: 2px of bottom padding left the chips on the table's
-   header row, and the bar no longer wraps, so it centres with a real gap. */
-
-/* The popover reuses the Segment column's own overflow card, so "there are
-   more of these than fit" looks the same wherever it happens. */
-
-/* ── Same layout as the Customers list ───────────────────────────────────────── */
-/* Left edges: header icon, banner icon and the toolbar's first control start 19px in
-   (1px border + 18px); right edges all end 15px in (1 border + 14 padding). */
-.smcg-root:not(.cul-page) .sup-fig .cstrip { padding-left: 18px; padding-right: 14px; }
-.smcg-root:not(.cul-page) .sup-fig .cstrip__left { padding-left: 0; }
-.smcg-root:not(.cul-page) .sup-fig .bref-box__header { padding-left: 18px; padding-right: 14px; }
-/* Tabs 40px / 12.5px; the search bar and Filter button stand the same 40px (as on Customers). */
-.smcg-root .dt-tabrail .dt-tab { height: 40px; font-size: 12.5px; }
-/* Search and Filter stretch to the tab rail's full height (40px tabs + the rail's padding and
-   border) so every control in the row is the same height; 40px floor for a wrapped row. */
-/* Filter = the tab rail / search track: 48px outer track (1px border, 3px
-   padding, tint) with the 40px button face drawn inside it by ::before. */
-/* Filters applied: the inner face takes the selected-tab fill. */
-/* type="search" is kept (it keeps Chrome's autofill off); hide the browser's
-   own clear so dt-search-clear is the only one. */
-
-/* Add Consignee = the Supplier header's own Add button (.sup-fig .cstrip__action-btn),
-   held at 40px to match the search bar / Filter / tabs, in the page's emerald. */
-.smcg-root:not(.cul-page) .sup-fig .cstrip__action-btn {
-  height: 40px; padding-top: 0; padding-bottom: 0;
-  background: linear-gradient(135deg, #10b981 0%, #059669 50%, #047857 100%);
-  box-shadow: 0 4px 16px rgba(5, 150, 105, .5), 0 1px 3px rgba(4, 120, 87, .3), 0 1px 0 rgba(255, 255, 255, .2) inset;
-}
-.smcg-root:not(.cul-page) .sup-fig .cstrip__action-btn:hover {
-  background: linear-gradient(135deg, #059669 0%, #047857 50%, #065f46 100%);
-  box-shadow: 0 8px 24px rgba(5, 150, 105, .6), 0 2px 6px rgba(4, 120, 87, .35), 0 1px 0 rgba(255, 255, 255, .2) inset;
-}
-
-/* Supplier step-card banner, recoloured from violet to the page's emerald. */
-.smcg-root:not(.cul-page) .sup-fig .bref-box { border-color: #a7f3d0; box-shadow: 0 2px 0 rgba(255,255,255,.9) inset, 0 8px 28px rgba(5,150,105,.16), 0 2px 8px rgba(0,0,0,.06); }
-.smcg-root:not(.cul-page) .sup-fig .bref-box::before { background: linear-gradient(180deg, #34d399, #059669, #065f46); }
-.smcg-root:not(.cul-page) .sup-fig .bref-box__header { background: linear-gradient(110deg, #f0fdf9 0%, #e7fbf3 25%, #d1fae5 55%, #bdf0da 85%, #a7f3d0 100%); border-bottom-color: #a7f3d0; }
-.smcg-root:not(.cul-page) .sup-fig .bref-box__header::before { background-image: radial-gradient(ellipse at 10% 50%, rgba(167,243,208,.45) 0%, transparent 50%), radial-gradient(ellipse at 90% 50%, rgba(52,211,153,.22) 0%, transparent 55%); }
-.smcg-root:not(.cul-page) .sup-fig .bref-box__header-ico { background: linear-gradient(135deg, #10b981 0%, #059669 55%, #065f46 100%); box-shadow: 0 0 0 3px rgba(16,185,129,.25), 0 4px 14px rgba(5,150,105,.40); }
-.smcg-root:not(.cul-page) .sup-fig .bref-box__header-label { color: #059669; }
-.smcg-root:not(.cul-page) .sup-fig .bref-box__header-sep { background: #a7f3d0; }
-.smcg-root:not(.cul-page) .sup-fig .bref-box__header-title { color: #064e3b; }
-.smcg-root:not(.cul-page) .sup-fig .bref-box__header-sub { color: #047857; }
-.smcg-root:not(.cul-page) .sup-fig .bref-box__toggle { border-color: rgba(5,150,105,.25); color: #059669; box-shadow: 0 1px 4px rgba(5,150,105,.10), inset 0 1px 0 rgba(255,255,255,.9); }
-.smcg-root:not(.cul-page) .sup-fig .bref-box__body { background: linear-gradient(180deg, #f0fdf9 0%, #f8fafc 100%); }
-.smcg-root:not(.cul-page) .sup-fig .bref-item { border-color: #d1fae5; }
-.smcg-root:not(.cul-page) .sup-fig .bref-item:hover { border-color: #a7f3d0; box-shadow: 0 6px 18px rgba(5,150,105,.14), 0 1px 4px rgba(15,23,42,.04); }
-.smcg-root:not(.cul-page) .sup-fig .bref-item::before { background: linear-gradient(90deg, #10b981, #059669); }
-.smcg-root:not(.cul-page) .sup-fig .bref-item__ico { color: #059669; }
-[data-bs-theme="dark"] .smcg-root:not(.cul-page) .sup-fig .bref-box { background: #0f2420; border-color: rgba(52,211,153,.22); box-shadow: 0 8px 28px rgba(0,0,0,.35); }
-[data-bs-theme="dark"] .smcg-root:not(.cul-page) .sup-fig .bref-box__header { background: #123029; border-bottom-color: rgba(52,211,153,.20); }
-[data-bs-theme="dark"] .smcg-root:not(.cul-page) .sup-fig .bref-box__header-title { color: #d1fae5; }
-[data-bs-theme="dark"] .smcg-root:not(.cul-page) .sup-fig .bref-box__header-sub,
-[data-bs-theme="dark"] .smcg-root:not(.cul-page) .sup-fig .bref-box__header-label { color: #6ee7b7; }
-[data-bs-theme="dark"] .smcg-root:not(.cul-page) .sup-fig .bref-box__body { background: #0b1d19; }
-[data-bs-theme="dark"] .smcg-root:not(.cul-page) .sup-fig .bref-item { background: #12302a; border-color: rgba(52,211,153,.16); }
-[data-bs-theme="dark"] .smcg-root:not(.cul-page) .sup-fig .bref-item__title { color: #d1fae5; }
-[data-bs-theme="dark"] .smcg-root:not(.cul-page) .sup-fig .bref-box__toggle { color: #6ee7b7; border-color: rgba(52,211,153,.25); }
-
-/* One type size and weight for every data cell (HRMS body text: 11.5 / 500).
-   Badges with a fixed design keep their own sizing. */
-
-/* Segment / customer "+N" popover (portalled to <body>): the table's type. */
-/* Filter Consignees popup (PartyFilterModal, className smcg-filter-modal): the
-   list view's type, and Apply Filter = the Add Consignee button. Prefixed with
-   .lfm-backdrop because the shared LFM sheet is injected after this file. */
-/* Header strip (Supplier .cstrip) in the same emerald as the banner, toolbar and table. */
-.smcg-root:not(.cul-page) .sup-fig .cstrip {
-  border-color: #a7f3d0;
-  background: linear-gradient(110deg, #f0fdf9 0%, #e7fbf3 25%, #d1fae5 55%, #bdf0da 85%, #a7f3d0 100%);
-  box-shadow: 0 2px 0 rgba(255, 255, 255, .85) inset, 0 8px 28px rgba(5, 150, 105, .16), 0 2px 8px rgba(0, 0, 0, .06);
-}
-.smcg-root:not(.cul-page) .sup-fig .cstrip__accent { background: linear-gradient(180deg, #34d399, #059669, #065f46); }
-.smcg-root:not(.cul-page) .sup-fig .cstrip__glow { background-image: radial-gradient(ellipse at 10% 50%, rgba(167, 243, 208, .45) 0%, transparent 50%), radial-gradient(ellipse at 90% 50%, rgba(52, 211, 153, .22) 0%, transparent 55%); }
-.smcg-root:not(.cul-page) .sup-fig .cstrip__avatar {
-  background: linear-gradient(135deg, #10b981 0%, #059669 55%, #065f46 100%);
-  box-shadow: 0 0 0 3px rgba(16, 185, 129, .25), 0 4px 14px rgba(5, 150, 105, .40);
-}
-.smcg-root:not(.cul-page) .sup-fig .cstrip__online-dot { border-color: #ecfdf5; }
-.smcg-root:not(.cul-page) .sup-fig .cstrip__title { color: #064e3b; }
-.smcg-root:not(.cul-page) .sup-fig .cstrip__sub { color: #047857; }
-[data-bs-theme="dark"] .smcg-root:not(.cul-page) .sup-fig .cstrip {
-  border-color: rgba(52, 211, 153, .30);
-  background:
-    radial-gradient(130% 130% at 0% 50%, rgba(5, 150, 105, .20), transparent 55%),
-    linear-gradient(165deg, rgba(255, 255, 255, .045), rgba(255, 255, 255, 0) 60%),
-    var(--vz-card-bg);
-  box-shadow: 0 8px 28px rgba(0, 0, 0, .35);
-}
-[data-bs-theme="dark"] .smcg-root:not(.cul-page) .sup-fig .cstrip__glow { background-image: radial-gradient(ellipse at 10% 50%, rgba(52, 211, 153, .16) 0%, transparent 55%), radial-gradient(ellipse at 90% 50%, rgba(16, 185, 129, .12) 0%, transparent 60%); }
-[data-bs-theme="dark"] .smcg-root:not(.cul-page) .sup-fig .cstrip__sheen { background: none; }
-[data-bs-theme="dark"] .smcg-root:not(.cul-page) .sup-fig .cstrip__title { color: #ecfdf5; }
-[data-bs-theme="dark"] .smcg-root:not(.cul-page) .sup-fig .cstrip__sub { color: #6ee7b7; }
-/* Mapped Customers popup toolbar — same layout as the Consignees popup on the
-   Customers page: a 40px search that takes the free width, the count pill and
-   the action button on the right. Violet, because the rows are customers. */
-/* = the Add Customer button (Add Supplier style), 40px. */
-
-/* Mapped Customers popup — header = the Customer form header; table + pager =
-   the Consignees popup on the Customers page (.ccm-tablecard / .ccm-pag), violet. */
-/* Same size/weight as the page header title (.cstrip__title: Supplier Management sizes). */
-/* The table is the Customers list's: dt-root.hr-dt (violet) + dt-table give the
-   header band, serial badge and ID chip. The wrapper only drops dt-root's own
-   card chrome, since .smcg-mapped-card already draws it. */
-/* Cell type = the Customers list (.smc-table-wrap): 11.5 / 500, badges keep their own. */
-/* Segment pill + "+N" — the Customers list's .smc-seg rules (SalesCustomers.css
-   is not loaded on this page). */
-
-/* Mapped Customers "+N" segment popover = the Customers list's (.smc-seg-pop),
-   portalled to <body>, so its pill rules are restated here. */
-
-/* Map Customer popup — Customer form header (shares .smcg-mapped-head), form
-   field label, and the Customer form's footer buttons (Previous / Next). */
-
-/* Search = the tab rail's track: the same 1px border, 3px padding and tint as
-   .dt-tabs (so both stand 48px), with the 40px field drawn inside it by ::before
-   — the icon, input and clear button all sit inside that field. */
-
-/* Consignee row actions follow the Team Vault table, in this page's green:
-   Edit is the solid tile with a white icon; Archive / Evidence Vault are soft
-   white-to-mint tiles with a green icon that fill solid green on hover. */

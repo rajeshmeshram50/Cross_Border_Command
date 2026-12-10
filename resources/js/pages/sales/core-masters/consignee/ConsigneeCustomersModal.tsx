@@ -1,11 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { useToast } from '../../../../contexts/ToastContext';
 import api from '../../../../api';
 import { ShimmerTable } from '../../../../components/ui/Shimmer';
 import { ic, I, mapErrorOf } from '../customer/CustomerConsigneesModal';
 import DeleteConfirmModal from '../../../../components/ui/DeleteConfirmModal';
 import { FLAG_ICON, flagKind, compliantOf, riskOf, isHighReg, PartyInfoPopup, dmy, parseDate, contactsOf, WA_GLYPH, type PartyContact, type FlagKind } from '../PartyListKit';
-import AddCustomerModal from '../customer/AddCustomerModal';
+import { isDomesticCountry as isIndia } from '../partyOrigin';
+import AddCustomerModalShimmer from '../customer/AddCustomerModalShimmer';
 import {
   MasterPopup, MasterPopupButton, MasterPopupNote, MasterPopupCard, MasterPopupSearch, MasterPopupAction, MasterPopupTableBox, MasterChoices, MasterChoice, MasterPopupEmpty,
   MasterTable, MasterPager, MasterField, MasterPicker, MkSr, MkCode, MkTag, MkStack, MkId, MkPill, MkBadge, MkEntity, MkPerson, MkLine, MkLineSep,
@@ -41,8 +42,12 @@ interface CuRow {
   raw: any;
 }
 
+/* The Add Customer form downloads only when it is needed - warmed when the "How do you want to link?"
+   step opens, so Continue shows it at once. */
+const loadAddCustomer = () => import('../customer/AddCustomerModal');
+const AddCustomerModal = lazy(loadAddCustomer);
+
 const PAGE = 5;
-const isIndia = (c?: string | null) => (c ?? '').trim().toLowerCase() === 'india';
 /* eslint-disable-next-line @typescript-eslint/no-explicit-any */
 const toRow = (d: any): CuRow => ({
   id: String(d.id ?? ''), db_id: Number(d.db_id ?? 0),
@@ -83,9 +88,10 @@ export default function ConsigneeCustomersModal({ open, consignee, onClose, onCh
   const intl = !isIndia(consignee?.country);
   const origin = intl ? 'international' : 'domestic';
 
+  /* This consignee's side only (origin): its linked customers and the ones it can link are all on it. */
   const loadAll = () => {
     setLoading(true);
-    return api.get('/customers', { params: { tab: 'all' } })
+    return api.get('/customers', { params: { tab: 'all', origin } })
       .then(r => setAll((Array.isArray(r.data?.data) ? r.data.data : []).map(toRow)))
       .catch(e => { setAll([]); toast.error('Failed to load customers', e?.response?.data?.message ?? 'Please try again.'); })
       .finally(() => setLoading(false));
@@ -113,6 +119,10 @@ export default function ConsigneeCustomersModal({ open, consignee, onClose, onCh
     loadAll();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, consignee?.db_id]);
+
+  useEffect(() => {
+    if (open && step === 'choose') loadAddCustomer().catch(() => { /* the form loads again when Continue opens it */ });
+  }, [open, step]);
 
   const rows = useMemo(() => all.filter(c => linkedIds.includes(c.db_id)), [all, linkedIds]);
   /* Same-origin customers not linked to this consignee yet. */
@@ -304,12 +314,14 @@ export default function ConsigneeCustomersModal({ open, consignee, onClose, onCh
       )}
 
       {addOpen && (
-        <AddCustomerModal
-          open
-          initialOrigin={origin}
-          onClose={() => setAddOpen(false)}
-          onSaved={id => { void mapNewCustomer(id); }}
-        />
+        <Suspense fallback={<AddCustomerModalShimmer title="Add Customer" />}>
+          <AddCustomerModal
+            open
+            initialOrigin={origin}
+            onClose={() => setAddOpen(false)}
+            onSaved={id => { void mapNewCustomer(id); }}
+          />
+        </Suspense>
       )}
 
       {step === 'link' && consignee.db_id && (
