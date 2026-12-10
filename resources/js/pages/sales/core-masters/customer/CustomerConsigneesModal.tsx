@@ -251,7 +251,7 @@ export default function CustomerConsigneesModal({ open, customer, onClose, title
       key: 'flag', label: 'Classification & Flags', width: 115,
       render: r => {
         const fk = r.classification ? flagKind(r.classification) : null;
-        return fk ? <MkPill tone={FLAG_TONE[fk]} icon={ic(FLAG_ICON[fk], 11)} title={r.classification}>{r.classification}</MkPill> : <MkDash />;
+        return fk ? <MkPill tone={FLAG_TONE[fk]} icon={ic(FLAG_ICON[fk], 11)}><MkClip text={r.classification} max={10} /></MkPill> : <MkDash />;
       },
     },
     {

@@ -160,7 +160,7 @@ export function LinkedCustomersPop({ origin, linked, all, sameAsId, consigneeCod
       key: 'flag', label: 'Classification & Flags', width: 165,
       render: c => {
         const fk = c.classification ? flagKind(c.classification) : null;
-        return fk ? <MkPill tone={LC_FLAG_TONE[fk]} icon={lcIc(FLAG_ICON[fk], 11)} title={c.classification}>{c.classification}</MkPill> : <MkDash />;
+        return fk ? <MkPill tone={LC_FLAG_TONE[fk]} icon={lcIc(FLAG_ICON[fk], 11)}><MkClip text={c.classification} max={10} /></MkPill> : <MkDash />;
       },
     },
     {

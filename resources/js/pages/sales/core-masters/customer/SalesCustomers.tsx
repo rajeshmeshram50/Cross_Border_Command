@@ -366,12 +366,12 @@ export default function SalesCustomers() {
       key: 'flag', label: 'Classification & Flags', width: 160,
       render: r => {
         const fk = r.flag ? flagKind(r.flag) : null;
-        return fk ? <MkPill tone={FLAG_TONE[fk]} icon={sv(FLAG_ICON[fk], 11)} title={r.flag}>{r.flag}</MkPill> : <MkDash />;
+        return fk ? <MkPill tone={FLAG_TONE[fk]} icon={sv(FLAG_ICON[fk], 11)}><MkClip text={r.flag} max={10} /></MkPill> : <MkDash />;
       },
     },
     { key: 'risk', label: 'Risk Level', width: 105, render: r => (r.risk ? <MkPill tone={RISK_TONE[r.risk] ?? 'green'} dot>{r.risk} Risk</MkPill> : <MkDash />) },
     {
-      key: 'loc', label: 'Location', width: 245, align: 'left',
+      key: 'loc', label: 'Location', width: 245,
       render: r => (r.intl ? (
         <MkPlace icon={sv(P.globe, 15)} title={r.country || '—'} maxChars={15} extra={r.iso ? <MkBadge title="Country code">{r.iso}</MkBadge> : undefined}>
           <MkLine icon={sv(P.pin, 11)}>{r.state ? <MkClip text={r.state} max={14} /> : '—'}<MkLineSep /><em>ZIP</em>{r.zip ? <MkClip text={r.zip} max={10} /> : '—'}</MkLine>

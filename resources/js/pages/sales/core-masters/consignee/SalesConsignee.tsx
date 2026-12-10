@@ -405,11 +405,11 @@ export default function SalesConsignee() {
       key: 'flag', label: 'Classification & Flags', width: 140,
       render: r => {
         const fk = r.flag ? flagKind(r.flag) : null;
-        return fk ? <MkPill tone={FLAG_TONE[fk]} icon={sv(FLAG_ICON[fk], 11)} title={r.flag}>{r.flag}</MkPill> : <MkDash />;
+        return fk ? <MkPill tone={FLAG_TONE[fk]} icon={sv(FLAG_ICON[fk], 11)}><MkClip text={r.flag} max={10} /></MkPill> : <MkDash />;
       },
     },
     {
-      key: 'loc', label: 'Location', width: 210, align: 'left',
+      key: 'loc', label: 'Location', width: 210,
       render: r => (r.intl ? (
         <MkPlace icon={sv(P.globe, 15)} title={r.country || '—'} maxChars={15} extra={r.iso ? <MkBadge title="Country code">{r.iso}</MkBadge> : undefined}>
           <MkLine icon={sv(P.pin, 11)}>{r.state ? <MkClip text={r.state} max={14} /> : '—'}<MkLineSep /><em>ZIP</em>{r.zip ? <MkClip text={r.zip} max={10} /> : '—'}</MkLine>

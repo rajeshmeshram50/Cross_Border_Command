@@ -134,6 +134,8 @@ button.mk-badge--teal:hover { background: #d8f4fc; transform: translateY(-1px); 
 /* A name with no lines under it sits on the icon's middle, not its top edge. */
 .mk-entity:has(> .mk-body > .mk-title:only-child) { align-items: center; }
 .mk-place { align-items: center; gap: 10px; }
+/* In a centered column the location block shrinks to its content and sits in the middle (text stays left). */
+.mk-tbl td:not(.is-left) > :is(.mk-place, .mk-loc) { display: inline-flex; max-width: 100%; vertical-align: middle; }
 .mk-person { flex-direction: column; align-items: flex-start; gap: 2px; }
 .mk-entity__ico {
   flex: 0 0 32px; width: 32px; height: 32px; border-radius: 10px;
