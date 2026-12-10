@@ -773,7 +773,7 @@ body.po-supplier-teal .spi-mdl-backdrop.cam-layer {
 .acm-sumf { padding: 9px 12px; background: #fcfdff; min-width: 0; }
 .acm-sumf.is-full { grid-column: 1 / -1; }
 .acm-sumf__l { margin-bottom: 3px; font: 800 8.5px/1.2 'DM Sans', sans-serif; letter-spacing: .05em; text-transform: uppercase; color: #7c97a8; }
-.acm-sumf__v { font: 700 12px/1.35 'DM Sans', sans-serif; color: #0f2a38; word-break: break-word; }
+.acm-sumf__v { font: 700 12px/1.35 'DM Sans', sans-serif; color: #0f2a38; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .acm-sumf__v.is-empty { color: #b6c2cc; font-weight: 600; font-style: italic; }
 [data-bs-theme="dark"] .acm-sum { background: #0e1b24; border-color: rgba(34,211,238,.2); }
 [data-bs-theme="dark"] .acm-sum__hd { background: linear-gradient(110deg, #0c2630, #103642 60%, #0c2c38); }

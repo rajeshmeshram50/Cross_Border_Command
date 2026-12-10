@@ -544,7 +544,10 @@ function SumField({ label, value, span, full }: { label: string; value?: React.R
   return (
     <div className={`acm-sumf${full ? ' is-full' : ''}`} style={span ? { gridColumn: `span ${span}` } : undefined}>
       <div className="acm-sumf__l">{label}</div>
-      <div className={`acm-sumf__v${empty ? ' is-empty' : ''}`}>{empty ? '— Not provided' : value}</div>
+      {/* One line (Figma sfPrevSummary): a long text value ends in "…" with the whole text in a tooltip. */}
+      {empty ? <div className="acm-sumf__v is-empty">— Not provided</div>
+        : typeof value === 'string' ? <Tooltip label={value}><div className="acm-sumf__v">{value}</div></Tooltip>
+        : <div className="acm-sumf__v">{value}</div>}
     </div>
   );
 }
