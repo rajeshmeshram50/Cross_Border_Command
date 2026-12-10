@@ -18,6 +18,9 @@
 /* ── Table ── */
 .mk-tblwrap { overflow: auto; border-top: 1px solid #e3f2f6; transition: opacity .14s ease; }
 .mk-tblwrap.is-refetching { opacity: .5; pointer-events: none; }
+/* maxRows: the extra rows scroll inside the table; the column header stays put. */
+.mk-tblwrap.is-capped { overflow-y: auto; overscroll-behavior: contain; }
+.mk-tblwrap.is-capped .mk-tbl thead th { position: sticky; top: 0; z-index: 2; }
 
 .mk-tbl {
   width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 0;

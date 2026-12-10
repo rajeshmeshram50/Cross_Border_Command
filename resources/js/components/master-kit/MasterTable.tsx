@@ -40,7 +40,7 @@ export type MasterColumn<R> = {
   render: (row: R, index: number) => ReactNode;
 };
 
-export function MasterTable<R>({ columns, rows, rowKey, rowClassName, empty, refetching, onRowClick, className }: {
+export function MasterTable<R>({ columns, rows, rowKey, rowClassName, empty, refetching, onRowClick, className, maxRows }: {
   columns: MasterColumn<R>[];
   rows: R[];
   rowKey: (row: R, index: number) => string | number;
@@ -52,6 +52,8 @@ export function MasterTable<R>({ columns, rows, rowKey, rowClassName, empty, ref
   refetching?: boolean;
   onRowClick?: (row: R) => void;
   className?: string;
+  /** Show at most this many rows; the rest scroll inside the table under a fixed column header. */
+  maxRows?: number;
 }) {
   const minWidth = columns.reduce((sum, c) => sum + c.width, 0);
 
@@ -68,8 +70,24 @@ export function MasterTable<R>({ columns, rows, rowKey, rowClassName, empty, ref
     return () => ro.disconnect();
   }, []);
 
+  // maxRows: the box ends where row maxRows + 1 starts (rows differ in height, so it is measured, and
+  // re-measured when the rows resize). Fewer rows: no cap.
+  const capped = !!maxRows && rows.length > maxRows;
+  useLayoutEffect(() => {
+    const wrap = wrapRef.current, body = wrap?.querySelector('tbody');
+    if (!wrap || !body || !capped) { wrap?.style.removeProperty('max-height'); return; }
+    const set = () => {
+      const next = body.rows[maxRows!] as HTMLTableRowElement | undefined;
+      if (next) wrap.style.maxHeight = `${next.offsetTop}px`;
+    };
+    set();
+    const ro = new ResizeObserver(set);
+    ro.observe(body);
+    return () => ro.disconnect();
+  }, [capped, maxRows, rows.length]);
+
   return (
-    <div ref={wrapRef} className={cx('mk-tblwrap', refetching && 'is-refetching', className)}>
+    <div ref={wrapRef} className={cx('mk-tblwrap', refetching && 'is-refetching', capped && 'is-capped', className)}>
       <table className="mk-tbl" style={{ minWidth }}>
         <colgroup>
           {columns.map(c => <col key={c.key} style={{ width: c.width }} />)}
