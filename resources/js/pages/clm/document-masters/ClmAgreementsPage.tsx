@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom';
 import api from '../../../api';
 import { ShimmerClmMaster } from '../../../components/ui/Shimmer';
 import { useToast } from '../../../contexts/ToastContext';
-import { CLM_CSS, PER_PAGE, paginate, clmFillHeight } from '../shared/clmShared';
+import { CLM_CSS, PER_PAGE, paginate, clmFillHeight, clmListLoad } from '../shared/clmShared';
 import { ClmPageHeader, ClmBrefBox, ClmSubHead, ICO } from '../shared/ClmPageShell';
 import { ClmSkeletonRows, DeleteConf, SimpleDescModal, TruncCell, PopName } from '../shared/clmCommon';
 import Tooltip from '../../../components/ui/Tooltip';
@@ -53,10 +53,16 @@ export default function ClmAgreementsPage() {
   const libWanted = useRef(false);
 
   const loadTypes = () => {
-    setTypesLoading(true);
-    api.get<{ status: boolean; data: AgrType[] }>('/clm/agreement-types')
-      .then(t => setTypes(t.data.data ?? []))
-      .catch(() => toast.error('Load failed', 'Could not load agreements'))
+    /* Through the CLM list cache: opened from the Master dashboard (which
+       warms it on card hover) or revisited within a minute, the types are
+       shown at once; a stale copy is shown while it refreshes; any save or
+       delete clears it, so reload() after a write always refetches. */
+    const { hit, fresh } = clmListLoad<{ status: boolean; data: AgrType[] }>('/clm/agreement-types', {});
+    if (hit) setTypes(hit.data ?? []);
+    if (!fresh) { setTypesLoading(false); return; }
+    setTypesLoading(!hit);
+    fresh.then(t => setTypes(t.data ?? []))
+      .catch(() => { if (!hit) toast.error('Load failed', 'Could not load agreements'); })
       .finally(() => setTypesLoading(false));
   };
   const loadLib = () => {

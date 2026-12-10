@@ -33,6 +33,16 @@ const MP_STORE_MAX = 40;
    (5k+ rows) stays server-paged. */
 const MP_BROWSER_SEARCH = ['countries', 'state_codes', 'port_of_loading', 'port_of_discharge', 'incoterms', 'organization_types', 'address_types', 'conditions'];
 const MP_CLIENT_MASTERS = ['designations', 'roles', 'kpis', 'departments', ...MP_BROWSER_SEARCH];
+/* Any other generic master turns into a browser-searched one by itself, the
+   first time someone types in its search box, if its first page reported no
+   more than this many rows in all: the whole list is fetched once (about
+   2-4 KB gzipped at 100 rows) and every keystroke after that is local. A
+   master that has grown past it (HSN codes, a vendor directory, the exchange
+   rate log) simply stays on server search. Remembered per login + branch for
+   the session, so the next visit opens straight in browser mode. */
+const MP_SMALL_MAX = 150;
+const mpSmall = new Set<string>();
+const mpSmallKey = (slug: string) => `${mpCtx()}|${slug}`;
 const mpPages = new Map<string, { body: any; ts: number }>();
 const mpInflight = new Map<string, Promise<any>>();
 let mpEpoch = 0;
@@ -97,7 +107,7 @@ const mpFetchPage = (key: string, url: string, params: Record<string, any>): Pro
 export function prefetchMasterPage(slug: string): void {
   const cfg = getMasterConfig(slug);
   if (!cfg || !localStorage.getItem('cbc_token')) return;
-  const params = MP_CLIENT_MASTERS.includes(cfg.slug)
+  const params = MP_CLIENT_MASTERS.includes(cfg.slug) || mpSmall.has(mpSmallKey(cfg.slug))
     ? {}
     : { per_page: 10, page: 1, status_tab: undefined, q: undefined, tz: undefined };
   const key = JSON.stringify([mpCtx(), masterEndpoint(cfg), params]);
@@ -208,7 +218,13 @@ function MasterPageInner({
   const [apiAutogen, setApiAutogen] = useState<Record<string, string>>({});
   const [searchInput, setSearchInput] = useState('');
   const CLIENT_MASTERS = MP_CLIENT_MASTERS;
-  const serverPaged = !CLIENT_MASTERS.includes(cfg.slug);
+  // Bumped when this master is found small enough to search in the browser; see MP_SMALL_MAX.
+  const [, setSmallTick] = useState(0);
+  const autoSmall = mpSmall.has(mpSmallKey(cfg.slug));
+  const serverPaged = !CLIENT_MASTERS.includes(cfg.slug) && !autoSmall;
+  /** Slug whose page the totals below were last read from, so a stale total
+   *  from the previous master can't qualify the next one. */
+  const totalsFor = useRef<string | null>(null);
   const [page, setPage] = useState(0);
   const [perPage, setPerPage] = useState(10);
   const [totalRows, setTotalRows] = useState(0);
@@ -240,7 +256,21 @@ function MasterPageInner({
     flashTabShimmer();
   };
   useEffect(() => () => window.clearTimeout(tabShimTimer.current), []);
-  const hasStatus = cfg.slug !== 'roles' && cfg.fields.some(ff => ff.n === 'status');
+
+  /* First keystroke on a small, generic master: switch it to browser search.
+     Only from an unfiltered, finished load of THIS master, where the total is
+     the whole list (the all-tabs count when the master has status tabs). A
+     master with its own endpoint is left alone: only /master/{slug} is known
+     to return the whole list when asked without paging. */
+  useEffect(() => {
+    if (!serverPaged || cfg.endpoint || loading || debouncedSearch || !searchInput.trim()) return;
+    if (totalsFor.current !== cfg.slug) return;
+    const all = serverCounts?.all ?? (statusTab === 'all' ? totalRows : null);
+    if (all === null || all > MP_SMALL_MAX) return;
+    mpSmall.add(mpSmallKey(cfg.slug));
+    setSmallTick(t => t + 1);
+  }, [searchInput, serverPaged, loading, debouncedSearch, serverCounts, totalRows, statusTab, cfg.slug, cfg.endpoint]);
+  const hasStatus =cfg.slug !== 'roles' && cfg.fields.some(ff => ff.n === 'status');
   const statusOpts = ((cfg.fields.find(ff => ff.n === 'status') as any)?.opts ?? [])
     .map((o: any) => String(typeof o === 'object' ? o?.value : o).trim().toLowerCase());
   const extraStatuses = statusOpts.includes('active') && statusOpts.some((o: string) => o !== 'active' && o !== 'inactive');
@@ -452,6 +482,8 @@ function MasterPageInner({
       setRecords(rows);
       setTotalRows(Number(body?.total ?? (Array.isArray(body) ? body.length : 0)) || 0);
       setServerCounts(body?.status_counts ?? null);
+      // Totals count the whole master only when this page was not a search result.
+      totalsFor.current = pagedParams && !pagedParams.q ? cfg.slug : null;
       return rows;
     };
 
@@ -517,8 +549,10 @@ function MasterPageInner({
     const searchableKeys = [
       ...cfg.cols,
       'client_name', 'branch_name', 'creator_name',
-      ...(MP_BROWSER_SEARCH.includes(cfg.slug)
-        ? cfg.fields.filter(ff => ['text', 'textarea', 'email'].includes(ff.t) && !cfg.cols.includes(ff.n)).map(ff => ff.n)
+      // Masters moved off server search also match the fields the server
+      // matched but the list doesn't show (a port's address, a hidden select).
+      ...(MP_BROWSER_SEARCH.includes(cfg.slug) || autoSmall
+        ? cfg.fields.filter(ff => ['text', 'textarea', 'email', 'select'].includes(ff.t) && !ff.ref && !cfg.cols.includes(ff.n)).map(ff => ff.n)
         : []),
     ];
     return records.filter(row => {
@@ -547,7 +581,7 @@ function MasterPageInner({
       }
       return false;
     });
-  }, [records, searchInput, cfg, refData, roleTab, kpiRoleFilter, kpiTargetFilter, kpiPriorityFilter]);
+  }, [records, searchInput, cfg, autoSmall, refData, roleTab, kpiRoleFilter, kpiTargetFilter, kpiPriorityFilter]);
 
   const filteredRecords = useMemo(() => searchMatched.filter(matchesStatusTab), [searchMatched, statusTab, hasStatus]);
 

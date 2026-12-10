@@ -2574,9 +2574,10 @@ export const clmFittedRpp = (endpoint: string): number => fittedPageSize.get(end
 
 /** Warm a CLM compliance list's first page (Master dashboard card hover).
  *  Same params the page sends on open, so the page finds it in clmListLoad's cache. */
-export function prefetchClmList(endpoint: string): void {
+export function prefetchClmList(endpoint: string, paged = true): void {
   if (!localStorage.getItem('cbc_token')) return;
-  clmListLoad(endpoint, { page: 1, per_page: clmFittedRpp(endpoint) }).fresh?.catch(() => {});
+  // paged=false: a list the page asks for whole, with no params (agreement types, T&C categories).
+  clmListLoad(endpoint, paged ? { page: 1, per_page: clmFittedRpp(endpoint) } : {}).fresh?.catch(() => {});
 }
 
 export function usePagedList<T, M = Record<string, unknown>>(endpoint: string, reloadKey: number, extraParams: Record<string, string | number> = {}) {
@@ -2625,18 +2626,26 @@ export function usePagedList<T, M = Record<string, unknown>>(endpoint: string, r
     let timer: number | undefined;
     const run = () => {
     const token = ++reqRef.current;
+    type Body = { status: boolean; data: T[]; total?: number; count?: number } & Partial<M>;
+    const apply = (d: Body) => {
+      if (token !== reqRef.current) return;
+      setRows(d.data ?? []);
+      setTotal(Number(d.total ?? d.count ?? 0));
+      setMeta(d);
+      setApplied({ search: debounced, page, rpp, params: paramsKey });
+    };
+    /* Through clmListLoad, like the compliance lists: under /master a page
+       fetched in the last minute (or warmed by a Master dashboard card hover)
+       is shown at once, a stale one is shown while it refreshes, and any
+       write clears it. Outside /master the cache key is empty, so this is the
+       plain request it always was. */
+    const { hit, fresh } = clmListLoad<Body>(endpoint, { ...JSON.parse(paramsKey), page, per_page: rpp, ...(debounced ? { search: debounced } : {}) });
+    if (hit) apply(hit);
+    if (!fresh) { setLoading(false); setBooted(true); return; }
     setLoading(true);
-    api.get<{ status: boolean; data: T[]; total?: number; count?: number } & Partial<M>>(endpoint, {
-      params: { ...JSON.parse(paramsKey), page, per_page: rpp, ...(debounced ? { search: debounced } : {}) },
-    })
-      .then(r => {
-        if (token !== reqRef.current) return;
-        setRows(r.data.data ?? []);
-        setTotal(Number(r.data.total ?? r.data.count ?? 0));
-        setMeta(r.data);
-        setApplied({ search: debounced, page, rpp, params: paramsKey });
-      })
-      .catch((e) => { if (token === reqRef.current) { loadFailed(toast, 'the list', e); setRows([]); setTotal(0); setApplied({ search: debounced, page, rpp, params: paramsKey }); } })
+    if (hit) setBooted(true);
+    fresh.then(apply)
+      .catch((e) => { if (token === reqRef.current && !hit) { loadFailed(toast, 'the list', e); setRows([]); setTotal(0); setApplied({ search: debounced, page, rpp, params: paramsKey }); } })
       .finally(() => { if (token === reqRef.current) { setLoading(false); setBooted(true); } });
     };
     if (booted) run();

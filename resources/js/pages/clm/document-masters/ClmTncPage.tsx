@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom';
 import api from '../../../api';
 import { ShimmerClmMaster } from '../../../components/ui/Shimmer';
 import { useToast } from '../../../contexts/ToastContext';
-import { CLM_CSS, loadFailed, PER_PAGE, paginate, clmFillHeight } from '../shared/clmShared';
+import { CLM_CSS, loadFailed, PER_PAGE, paginate, clmFillHeight, clmListLoad } from '../shared/clmShared';
 import { ClmPageHeader, ClmBrefBox, ClmSubHead as SubHead, ICO } from '../shared/ClmPageShell';
 import { ClmSkeletonRows, DeleteConf, TruncCell } from '../shared/clmCommon';
 import ClmTncWizardModal from './ClmTncWizardModal';
@@ -75,10 +75,15 @@ export default function ClmTncPage() {
   const wanted = useRef({ lib: false, glob: false });
 
   const loadCats = () => {
-    setCatsLoading(true);
-    api.get<{ status: boolean; data: Cat[] }>('/clm/tnc-categories')
-      .then(c => setCats(c.data.data ?? []))
-      .catch((e) => loadFailed(toast, 'the Terms and Conditions data', e))
+    /* Through the CLM list cache, as the Agreements types are: shown at once
+       when warmed by the Master dashboard card or revisited within a minute,
+       refreshed behind a stale copy, cleared by any write. */
+    const { hit, fresh } = clmListLoad<{ status: boolean; data: Cat[] }>('/clm/tnc-categories', {});
+    if (hit) setCats(hit.data ?? []);
+    if (!fresh) { setCatsLoading(false); return; }
+    setCatsLoading(!hit);
+    fresh.then(c => setCats(c.data ?? []))
+      .catch((e) => { if (!hit) loadFailed(toast, 'the Terms and Conditions data', e); })
       .finally(() => setCatsLoading(false));
   };
   const loadGlob = () => {

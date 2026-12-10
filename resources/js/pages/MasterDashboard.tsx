@@ -6,6 +6,7 @@ import { MASTER_GROUPS, SUPER_ADMIN_MASTERS, BRANCH_ONLY_MASTERS } from '../cons
 import type { MenuChild, MenuGroup } from '../types';
 import api from '../api';
 import { getMasterConfig, masterEndpoint } from './master/masterConfigs';
+import { prefetchRoute } from '../utils/routePrefetch';
 import './MasterDashboard.css';
 import '../../css/master.css';
 import './p2p/p2p-common.css';
@@ -29,13 +30,20 @@ const INVENTORY_MASTER_PAGES: Record<string, string> = {
   'clm.terms_conditions':  '/master/clm/terms-conditions',
   'clm.clause_library':    '/master/clm/clause-library',
 };
-/* CLM compliance lists whose first page a card hover can warm (clmListLoad cache). */
-const CLM_MASTER_LISTS: Record<string, string> = {
-  'clm.authority':      '/clm/authorities',
-  'clm.kyc':            '/clm/kyc-documents',
-  'clm.due_diligence':  '/clm/dd-documents',
-  'clm.trade_licenses': '/clm/trade-licenses',
-  'clm.quality_docs':   '/clm/qc-documents',
+/* CLM lists a card hover can warm (clmListLoad cache): the request each page
+   makes first when it opens. paged: page 1 at the list's fitted size; not
+   paged: the whole list, which is how Agreements and T&C ask for their first
+   tab (agreement types, T&C categories). */
+const CLM_MASTER_LISTS: Record<string, { url: string; paged: boolean }> = {
+  'clm.authority':        { url: '/clm/authorities',     paged: true },
+  'clm.kyc':              { url: '/clm/kyc-documents',   paged: true },
+  'clm.due_diligence':    { url: '/clm/dd-documents',    paged: true },
+  'clm.trade_licenses':   { url: '/clm/trade-licenses',  paged: true },
+  'clm.quality_docs':     { url: '/clm/qc-documents',    paged: true },
+  'clm.trade_documents':  { url: '/clm/trade-doc-names', paged: true },
+  'clm.clause_library':   { url: '/clm/clause-types',    paged: true },
+  'clm.agreements':       { url: '/clm/agreement-types', paged: false },
+  'clm.terms_conditions': { url: '/clm/tnc-categories',  paged: false },
 };
 const INVENTORY_MASTER_LISTS: Record<string, string> = {
   'master.warehouse_master': '/inventory/warehouses',
@@ -401,7 +409,9 @@ export default function MasterDashboard() {
   const warmLeaf = (leaf: MenuChild) => {
     const clmList = CLM_MASTER_LISTS[leaf.id];
     if (clmList) {
-      import('./clm/shared/clmShared').then(m => m.prefetchClmList(clmList)).catch(() => {});
+      // The page's code and its first list, so the click finds both ready.
+      prefetchRoute(INVENTORY_MASTER_PAGES[leaf.id]);
+      import('./clm/shared/clmShared').then(m => m.prefetchClmList(clmList.url, clmList.paged)).catch(() => {});
       return;
     }
     if (INVENTORY_MASTER_PAGES[leaf.id] || !leaf.id.startsWith('master.')) return;
