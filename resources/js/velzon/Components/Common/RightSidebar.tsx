@@ -115,19 +115,14 @@ const RightSidebar = (props: any) => {
                                 <p className="text-muted">Choose your layout</p>
 
                                 <div className="row gy-3">
-                                    <div className="col-4">
-                                        <div className="form-check card-radio">
+                                    <div className="col-4" title="Vertical layout is not available" style={{ opacity: 0.5, cursor: 'not-allowed' }}>
+                                        <div className="form-check card-radio" style={{ pointerEvents: 'none' }}>
                                             <input
                                                 id="customizer-layout01"
                                                 name="data-layout"
                                                 type="radio"
                                                 value={LAYOUT_TYPES.VERTICAL}
-                                                checked={layoutType === LAYOUT_TYPES.VERTICAL}
-                                                onChange={e => {
-                                                    if (e.target.checked) {
-                                                        dispatch(changeLayout(e.target.value));
-                                                    }
-                                                }}
+                                                disabled
                                                 className="form-check-input"
                                             />
                                             <label className="form-check-label p-0 avatar-md w-100" htmlFor="customizer-layout01">
