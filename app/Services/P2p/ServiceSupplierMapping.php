@@ -9,6 +9,7 @@ use App\Support\Gst;
 use App\Support\MasterVisibility;
 use App\Support\SupplierPricing;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 class ServiceSupplierMapping
@@ -79,6 +80,7 @@ class ServiceSupplierMapping
         foreach ($types as $t) {
             [$tSt, $tCls] = $this->vendorServiceType($t);
             if ($tSt === $service->service_type && ($tCls ?: null) === ($service->classification ?: null)) {
+                $this->assertSegment($vendor, $service, $field);
                 return;
             }
             $st = $st ?? $tSt;
@@ -95,6 +97,27 @@ class ServiceSupplierMapping
         };
 
         throw ValidationException::withMessages([$field => [$message]]);
+    }
+
+    /** The supplier's segments: its primary segment plus every segment on vendor_segments (same rule as products). */
+    public function vendorSegmentIds(Vendor $vendor): array
+    {
+        return array_values(array_unique(array_filter(array_merge(
+            [$vendor->segment_id ? (int) $vendor->segment_id : null],
+            DB::table('vendor_segments')->where('vendor_id', $vendor->id)->pluck('segment_id')->map(fn ($x) => (int) $x)->all(),
+        ))));
+    }
+
+    /** A service with a segment can only go to a supplier that carries that segment (as products do). */
+    public function assertSegment(Vendor $vendor, Service $service, string $field = 'service_id'): void
+    {
+        if (!$service->segment_id) return;
+        if (in_array((int) $service->segment_id, $this->vendorSegmentIds($vendor), true)) return;
+
+        $seg = $service->segment()->value('name') ?: 'its segment';
+        throw ValidationException::withMessages([$field => [
+            "{$service->code} is in the segment \"{$seg}\", which is not one of this supplier's segments. Add the segment to the supplier first.",
+        ]]);
     }
 
     public function vendorCard(Vendor $v): array

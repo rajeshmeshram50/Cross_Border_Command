@@ -436,7 +436,10 @@ class SupplierManagementController extends Controller
         $rows = collect();
         if ($pairs) {
             $mapped = ServiceSupplier::where('vendor_id', $vendor->id)->where('status', 'active')->pluck('service_id')->all();
+            $segIds = $map->vendorSegmentIds($vendor);
             $q = $map->services($user)
+                // Same segment rule as assertServes(): a service without a segment, or one in the supplier's segments.
+                ->where(fn ($w) => $w->whereNull('segment_id')->when($segIds, fn ($x) => $x->orWhereIn('segment_id', $segIds)))
                 ->where(function ($w) use ($pairs) {
                     foreach ($pairs as [$st, $cls]) {
                         $w->orWhere(fn ($x) => $x->where('service_type', $st)
