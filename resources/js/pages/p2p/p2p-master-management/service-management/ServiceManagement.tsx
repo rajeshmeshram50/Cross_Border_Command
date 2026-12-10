@@ -57,38 +57,40 @@ const TABS: Array<{ key: ServiceTab; label: string; icon: ReactNode }> = [
   { key: 'other', label: SVC_TYPES.other.l, icon: SVC_ICONS.other },
 ];
 
-/* Table columns per service tab (Figma svmListHtml). Width in px; name / description read left. */
+/* Table columns per service tab (Figma svmListHtml). Width in px; name / description read left.
+   Every tab adds up to about 1480px, so the list fits a 1536px screen (1920 at 125%) with no side scroll;
+   long headers wrap to two lines (svm-tbl). */
 type ColKey =
   | 'sr' | 'code' | 'name' | 'desc' | 'kind' | 'category' | 'ctype' | 'hsn' | 'provider'
   | 'segment' | 'delivery' | 'billing' | 'uom' | 'condition' | 'mapped' | 'action';
 type Col = { key: ColKey; label: string; width: number };
 
 const C = {
-  sr: { key: 'sr', label: 'Sr. No', width: 58 },
-  code: { key: 'code', label: 'Service Code', width: 104 },
-  name: { key: 'name', label: 'Service Name', width: 220 },
-  desc: { key: 'desc', label: 'Service Description', width: 230 },
-  hsn: { key: 'hsn', label: 'HSN / SAC Code', width: 120 },
-  provider: { key: 'provider', label: 'Service Provider / Brand', width: 170 },
-  segment: { key: 'segment', label: 'Service Segment', width: 150 },
-  uom: { key: 'uom', label: 'UOM', width: 96 },
-  mapped: { key: 'mapped', label: 'Mapped Suppliers', width: 130 },
+  sr: { key: 'sr', label: 'Sr. No', width: 50 },
+  code: { key: 'code', label: 'Service Code', width: 96 },
+  name: { key: 'name', label: 'Service Name', width: 210 },
+  desc: { key: 'desc', label: 'Service Description', width: 190 },
+  hsn: { key: 'hsn', label: 'HSN / SAC Code', width: 104 },
+  provider: { key: 'provider', label: 'Service Provider / Brand', width: 130 },
+  segment: { key: 'segment', label: 'Service Segment', width: 130 },
+  uom: { key: 'uom', label: 'UOM', width: 64 },
+  mapped: { key: 'mapped', label: 'Mapped Suppliers', width: 92 },
   action: { key: 'action', label: 'Action', width: 160 },
 } satisfies Record<string, Col>;
 
 const COLUMNS: Record<ServiceTab, Col[]> = {
   material: [
-    C.sr, C.code, C.name, C.desc, { key: 'kind', label: 'Service Category', width: 140 }, C.hsn,
-    C.provider, C.segment, C.uom, { key: 'condition', label: 'Condition', width: 130 }, C.mapped, C.action,
+    C.sr, C.code, C.name, C.desc, { key: 'kind', label: 'Service Category', width: 130 }, C.hsn,
+    C.provider, C.segment, C.uom, { key: 'condition', label: 'Condition', width: 124 }, C.mapped, C.action,
   ],
   soft: [
-    C.sr, C.code, C.name, C.desc, { key: 'category', label: 'Service Category', width: 170 }, C.hsn,
-    C.provider, C.segment, { key: 'delivery', label: 'Service Delivery Type', width: 140 }, C.uom, C.mapped, C.action,
+    C.sr, C.code, C.name, C.desc, { key: 'category', label: 'Service Category', width: 140 }, C.hsn,
+    C.provider, C.segment, { key: 'delivery', label: 'Service Delivery Type', width: 120 }, C.uom, C.mapped, C.action,
   ],
   other: [
-    C.sr, C.code, C.name, C.desc, { key: 'ctype', label: 'Service Category / Type', width: 180 }, C.hsn,
-    { key: 'provider', label: 'Service Provider / Vendor', width: 170 }, C.segment,
-    { key: 'billing', label: 'Billing Frequency', width: 120 }, C.uom, C.mapped, C.action,
+    C.sr, C.code, C.name, C.desc, { key: 'ctype', label: 'Service Category / Type', width: 150 }, C.hsn,
+    { key: 'provider', label: 'Service Provider / Vendor', width: 130 }, C.segment,
+    { key: 'billing', label: 'Billing Frequency', width: 104 }, C.uom, C.mapped, C.action,
   ],
 };
 const LEFT: ColKey[] = ['name', 'desc'];
@@ -450,6 +452,7 @@ export default function ServiceManagement() {
             rows={rows}
             rowKey={r => r.id ?? r.code}
             rowClassName={r => (r.active ? undefined : 'is-off')}
+            className="svm-tbl"
             empty=""
           />
         )}
@@ -523,7 +526,7 @@ function renderCell(key: ColKey, r: ServiceRecord, index: number, act: Actions, 
     case 'name':
       return (
         <MkEntity icon={SVC_ICONS[(r.kind === 'other' ? sub : r.kind === 'soft' ? 'soft' : r.kind) as keyof typeof SVC_ICONS]}
-          title={v.name || '—'} maxChars={24}
+          title={v.name || '—'} maxChars={20}
           extra={r.active ? undefined : <MkBadge tone="red" dot>Inactive</MkBadge>}>
           <span className="svm-tax">
             <span>GST {v.gstPct != null ? <em>{Number(v.gstPct)}%</em> : <em className="is-na">—</em>}</span>

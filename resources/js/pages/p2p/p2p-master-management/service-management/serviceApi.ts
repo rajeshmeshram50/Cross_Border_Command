@@ -281,6 +281,8 @@ export const segmentReg = (v?: string | null): 'highly' | 'less' | null => {
 export type Opt = {
   value: string; label: string;
   code?: string;
+  /** The whole name, when `label` is cut short (shown in the option tooltip). */
+  fullLabel?: string;
   badges?: Array<{ text: string; reg?: string | null; tone?: 'green' | 'red' | 'gray' | 'violet' }>;
 };
 

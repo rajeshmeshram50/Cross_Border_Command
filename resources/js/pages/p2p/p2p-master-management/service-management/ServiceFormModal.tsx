@@ -20,7 +20,7 @@ import ServiceGstModal from './ServiceGstModal';
 import ServiceTdsModal from './ServiceTdsModal';
 import { SVC_ICONS } from './serviceIcons';
 import { MasterQuickAddForm } from '../../../master/MasterPage';
-import { SegmentModal, type SegmentForm } from '../../../clm/compliance/ClmSegmentPage';
+import { SegmentModal, nextSegmentCode, type SegmentForm } from '../../../clm/compliance/ClmSegmentPage';
 import { CLM_CSS } from '../../../clm/shared/clmShared';
 import { bustAllMasterBundles } from '../../../../utils/bustMasterBundles';
 import api from '../../../../api';
@@ -32,6 +32,9 @@ import '../../../inventory-management/warehouse/warehouse-master.css';
 import './service-form.css';
 import '../../p2p-detail.css';
 import { IcoCheck, IcoChevron, IcoHistory } from '../../icons';
+
+/** Segment names are cut after this many characters in the dropdown; the whole name is in the tooltip. */
+const SEG_NAME_MAX = 20;
 
 export interface ServiceFormInput {
   kind: ServiceKind;
@@ -93,8 +96,10 @@ const buildOpts = (b: ServiceBundle | null, kind: ServiceKind, otype?: OtherType
     segments: (b?.segments ?? []).map(r => {
       const reg = segmentReg(r.regulatory_status);
       const code = segCodes[String(r.id)] || undefined;
+      const cut = r.name.length > SEG_NAME_MAX;
       return {
-        value: String(r.id), label: r.name, code,
+        value: String(r.id), label: cut ? `${r.name.slice(0, SEG_NAME_MAX).trimEnd()}…` : r.name, code,
+        ...(cut ? { fullLabel: r.name } : {}),
         ...(reg ? { badges: [{ text: reg === 'highly' ? 'High Regulatory' : 'Low Regulatory', pillText: reg === 'highly' ? 'High' : 'Low', tone: reg === 'highly' ? 'red' as const : 'green' as const }] } : {}),
       };
     }),
@@ -517,10 +522,10 @@ export default function ServiceFormModal({
       {quickAdd?.slug === 'segments' && (
         <>
           <style>{CLM_CSS}</style>
+          {/* Same popup and next code (SG-0xx, from every segment's code) as the Supplier form's segment "+". */}
           <SegmentModal
-            masterLook
             existing={null}
-            nextCode={`S-${String((bundle?.segments.length ?? 0) + 1).padStart(3, '0')}`}
+            nextCode={nextSegmentCode(Object.values(segCodes).map(code => ({ code })))}
             existingSegments={(bundle?.segments ?? []).map(sg => ({ name: sg.name, regulatory_status: sg.regulatory_status ?? undefined }))}
             onClose={() => setQuickAdd(null)}
             onSave={async (form: SegmentForm) => {
@@ -924,7 +929,7 @@ function Select({ value, options, label, onChange, invalid, disabled, placeholde
   const opts = useMemo(() => options.map(o => (typeof o === 'string' ? { value: o, label: o } : o)), [options]);
   return (
     <MasterSelectField value={value ?? ''} options={opts} placeholder={placeholder ?? `Select ${label}`}
-      searchable={opts.length > 7 || opts.some(o => o.code)}
+      searchable={opts.length > 7 || opts.some(o => o.code)} fitWidth
       searchPlaceholder={opts.some(o => o.code) ? `Search ${label.toLowerCase()} ID or name` : undefined}
       invalid={invalid} disabled={disabled} onChange={onChange} />
   );

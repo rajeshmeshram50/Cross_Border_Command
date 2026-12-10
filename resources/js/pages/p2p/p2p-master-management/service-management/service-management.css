@@ -282,3 +282,6 @@
 .svm-page .svl-b { font: 700 12px/1.3 var(--mk-font); color: #0f172a; }
 [data-bs-theme="dark"] .svm-page .svl-desc { color: #94a3b8; }
 [data-bs-theme="dark"] .svm-page .svl-b { color: #e2e8f0; }
+
+/* Long headers (Service Provider / Brand, Mapped Suppliers...) wrap to two lines so the columns stay narrow enough to fit without a side scroll. */
+.svm-tbl .mk-tbl thead th { white-space: normal; line-height: 1.35; }

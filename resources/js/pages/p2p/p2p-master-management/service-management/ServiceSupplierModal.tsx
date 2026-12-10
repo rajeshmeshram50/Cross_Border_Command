@@ -429,13 +429,13 @@ export function SupplierMapPanel({
 
       {/* Step 1: Domestic or International: the Supplier "Add Supplier" origin cards (kit MasterOriginCards). */}
       {step === 'choose' && (
-        <MasterPopup size="form" width={820} icon={SVC_ICONS.mapUser} title="Map Supplier"
+        <MasterPopup size="form" width={820} className="mk-pop--plainhd" icon={SVC_ICONS.mapUser} title="Map Supplier"
           sub={<>Choose the supplier type for <b>{svc}</b></>} onClose={() => { if (isTopLayer(false)) close(); }}
           footer={<>
             <MasterPopupButton onClick={close}>Cancel</MasterPopupButton>
             <MasterPopupButton primary disabled={!chosen} onClick={() => { if (chosen) pickOrigin(chosen); }}>Continue{O.arrow}</MasterPopupButton>
           </>}>
-          <MasterOriginCards>
+          <MasterOriginCards toneTags>
             {ORIGIN_CARDS.map(({ o, ...c }) => {
               const n = o === 'domestic' ? domPool.length : intlPool.length;
               return (
