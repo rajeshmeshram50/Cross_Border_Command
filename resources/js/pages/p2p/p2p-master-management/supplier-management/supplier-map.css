@@ -502,3 +502,7 @@
 .sup-pick-panel__search:focus-within { border-color: var(--mk-field-focus); background: #fff; box-shadow: var(--mk-field-open-ring); }
 [data-bs-theme="dark"] .sup-seg-ft__clr:hover:not(:disabled) { border-color: rgba(34, 211, 238, .5); background: rgba(34, 211, 238, .12); }
 [data-bs-theme="dark"] .sup-pick-panel__search:focus-within { border-color: #22d3ee; background: rgba(255, 255, 255, .06); }
+
+/* Map Products / Services UOM cell (supplier-map-kit mapUomCell) = Figma pll-txt. */
+.sup-map-uom { font: 600 11.5px/1.3 'DM Sans', sans-serif; color: #334155; }
+[data-bs-theme="dark"] .sup-map-uom { color: #cbd5e1; }

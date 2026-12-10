@@ -4,12 +4,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   MasterPopup, MasterPopupButton, MasterPopupCard, MasterField, MasterSelectField, MasterPopupTableBox,
-  MasterPopupEmpty, MasterTable, MasterPager, MkSr, MkDash, MkPill, MkTag, MkCodeChip, MkActions, MkAction,
+  MasterPopupEmpty, MasterTable, MasterPager, MkSr, MkDash, MkPill, MkTag, MkId, MkActions, MkAction,
   MkStack, MkBadge,
 } from '../../../../components/master-kit';
 import { segmentLabel } from '../../../../components/ui/SegmentBadge';
 import { createPortal } from 'react-dom';
 import api from '../../../../api';
+import './supplier-map.css'; // the map cells' own classes (UOM, service type)
 import { resolveFileUrl } from '../../../../utils/resolveFileUrl';
 import { formatProductCode } from '../../../../utils/formatProductCode';
 import type { ServiceBucket } from './serviceMapping';
@@ -288,6 +289,8 @@ export const SVC_ROW_ICON: Record<string, ReactNode> = {
   [squashType('Maintenance Services')]: SVC_ICONS.maintenance, [squashType('Outsourcing Services')]: SVC_ICONS.outsourcing,
 };
 export const svcIconOf = (type: string) => SVC_ROW_ICON[squashType(type)] ?? SVC_ICONS.wrench;
+/** The Mapped Services table's row icon: the Figma's barcode-scan tile on every row. */
+export const MAP_SVC_ROW_ICON = SVC_ICONS.trackable;
 
 /* Map Services table (Figma sfMapSvcCard): same table as Map Products, plus the service-type badge. */
 export const SVC_TYPE_BADGE: Record<ServiceBucket['serviceType'], { label: string; tone: 'soft' | 'self' | 'ops' }> = {
@@ -333,7 +336,7 @@ export function MappedProductsListCard(props: {
             : r.hazardous
               ? <MkPill tone="amber" icon={MAP_ROW_ICO.warn}>{`Hazardous${r.hazardClass ? `: ${r.hazardClass}` : ''}`}</MkPill>
               : <MkPill tone="green" icon={MAP_ROW_ICO.ok}>Non Hazardous</MkPill>) },
-          { key: 'uom', label: 'UOM', width: 70, render: r => r.uom || <MkDash /> },
+          { key: 'uom', label: 'UOM', width: 70, render: r => mapUomCell(r.uom) },
           { key: 'price', label: 'Price', width: 100, render: r => <span className="sup-map-amt">{money(r.purchasePrice, r.currency)}</span> },
           { key: 'gst', label: 'GST (%)', width: 95, render: r => (isForeign(r.currency) ? <MkPill tone="grey">No GST</MkPill> : mapGstCell(r.gstPercentage, r.gstAmount)) },
           { key: 'tot', label: 'Total Cost', width: 110, render: r => (isForeign(r.currency)
@@ -479,18 +482,21 @@ export function MapPager(props: { total: number; page: number; onPage: (n: numbe
   return <MasterPager plain unit={props.unit} total={props.total} page={props.page} pageSize={MAP_PAGE_SIZE} onPage={props.onPage} />;
 }
 
-/* Map table cells the products and services tables share. */
+/* Map table cells the products and services tables share. Segment = Figma pll-segc: name tag, the code
+   as plain bold text (no box, as in the Supplier list), regulatory badge. */
 export const mapSegCell = (name: string, code?: string | null, reg?: string | null) => {
   if (!name) return <MkDash />;
   const high = /^high/i.test(reg ?? '');
   return (
     <MkStack>
       <MkTag title={name}>{name}</MkTag>
-      {code && <MkCodeChip>{code}</MkCodeChip>}
+      {code && <MkId>{code}</MkId>}
       {reg && <MkBadge tone={high ? 'crimson' : 'green'} dot>{high ? 'High' : 'Low'} Regulatory</MkBadge>}
     </MkStack>
   );
 };
+/** UOM = Figma pll-txt (600 11.5px, slate). */
+export const mapUomCell = (uom?: string | null) => (uom ? <span className="sup-map-uom">{uom}</span> : <MkDash />);
 export const mapGstCell = (pct: number, amount: number) => (
   <><span className="sup-map-gst">{`${Number(pct.toFixed(2))}%`}</span><small className="sup-map-gv">{inrAmt(amount)}</small></>
 );

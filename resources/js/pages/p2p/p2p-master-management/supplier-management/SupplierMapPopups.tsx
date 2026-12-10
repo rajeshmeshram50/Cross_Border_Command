@@ -16,8 +16,8 @@ import { SVC_ICONS } from '../service-management/serviceIcons';
 import {
   AddProductModal, EMPTY_MAPPING_DRAFT, Field, INR_FMT, MAP_ICO, MAP_PAGE_SIZE, MapChangesNote, MapFormFrame,
   MapPager, MapPopupFrame, MapSection, MappedProductsListCard, ProductPicker, SERVICE_BUCKET_LABEL, SVC_TYPE_BADGE,
-  SelectInput, ServicePicker, auto, inrAmt, loadMappableProducts, mapActions, mapGstCell, mapSegCell, money,
-  recomputeMappingTotals, svcApiError, svcIconOf, useMappedProductsPaging,
+  SelectInput, ServicePicker, auto, inrAmt, loadMappableProducts, mapActions, mapGstCell, mapSegCell, mapUomCell, money,
+  recomputeMappingTotals, svcApiError, MAP_SVC_ROW_ICON, useMappedProductsPaging,
   type CurrencyOpt, type MappedServiceRow, type MappingPricing, type ProductMappingDraft, type ProductMappingOpt,
   type ProductMappingRow, type ServiceListRow, type ServiceMappingApiRow, type Setter,
 } from './supplier-map-kit';
@@ -319,7 +319,7 @@ export function MappedServicesPopup(props: {
               const intl = r.origin === 'international';
               return (
                 <div className="prd-lp">
-                  <span className="prd-lthumb sup-map-svc-ico">{svcIconOf(r.category)}</span>
+                  <span className="prd-lthumb sup-map-svc-ico">{MAP_SVC_ROW_ICON}</span>
                   <div className="prd-lpi">
                     <b title={r.name}>{r.name}</b>
                     {r.category && <span className="sup-map-svc-sub" title={r.category}>{r.category}</span>}
@@ -338,7 +338,7 @@ export function MappedServicesPopup(props: {
               return type ? <span className={`sup-map-svctype sup-map-svctype--${type.tone}`}><i />{type.label}</span> : <MkDash />;
             } },
             { key: 'seg', label: 'Segment', width: 170, render: r => mapSegCell(r.segment, r.segmentCode, r.segmentReg) },
-            { key: 'uom', label: 'UOM', width: 70, render: r => r.uom || <MkDash /> },
+            { key: 'uom', label: 'UOM', width: 70, render: r => mapUomCell(r.uom) },
             { key: 'price', label: 'Price', width: 100, render: r => <span className="sup-map-amt">{money(r.price, r.currency)}</span> },
             { key: 'gst', label: 'GST (%)', width: 95, render: r => (r.origin === 'international' ? <MkPill tone="grey">No GST</MkPill> : mapGstCell(r.gstPercentage, r.gstAmount)) },
             { key: 'tot', label: 'Total Cost', width: 110, render: r => (r.origin === 'international'
