@@ -118,6 +118,44 @@ class ConsigneeController extends Controller
         ]]);
     }
 
+    /**
+     * GET /consignees/email-available?email=&ignore_id= — the main contact's email checked while the
+     * Address & Contact Person popup saves, with the same two rules the form save applies: unique
+     * among this branch's consignees, and the system-wide consignee email guard (EnforcesUniqueEmail).
+     */
+    public function emailAvailable(Request $request): JsonResponse
+    {
+        $email = mb_strtolower(trim((string) $request->query('email', '')));
+        if ($email === '') {
+            return response()->json(['data' => ['available' => true, 'message' => null]]);
+        }
+        $ignoreId = (int) $request->query('ignore_id', 0);
+
+        // Editing: the consignee's own client / branch (as the save validates it), not the user's.
+        $self = $ignoreId > 0 ? Consignee::query()->forUser($request->user())->find($ignoreId) : null;
+        [$clientId, $branchId] = $self ? [$self->client_id, $self->branch_id] : $this->resolveOwnership($request->user());
+
+        $inBranch = Consignee::query()
+            ->whereNull('deleted_at')
+            ->where(fn ($q) => $clientId === null ? $q->whereNull('client_id') : $q->where('client_id', $clientId))
+            ->where(fn ($q) => $branchId === null ? $q->whereNull('branch_id') : $q->where('branch_id', $branchId))
+            ->whereRaw('LOWER(TRIM(primary_email)) = ?', [$email])
+            ->when($ignoreId > 0, fn ($q) => $q->where('id', '!=', $ignoreId))
+            ->exists();
+        if ($inBranch) {
+            return response()->json(['data' => ['available' => false, 'message' => 'This email is already used by another consignee in this branch.']]);
+        }
+
+        $ignore = $self ? [['table' => $self->getTable(), 'id' => $self->getKey()]] : [];
+        if ($self && method_exists($self, 'sameEmailOwnerRows')) $ignore = array_merge($ignore, $self->sameEmailOwnerRows());
+        $conflict = \App\Support\EmailGuard::conflict('consignee', $email, $clientId, $ignore);
+
+        return response()->json(['data' => [
+            'available' => $conflict === null,
+            'message'   => $conflict ? \App\Support\EmailGuard::message($conflict) : null,
+        ]]);
+    }
+
     public function show(Request $request, $id): JsonResponse
     {
         $user = $request->user();

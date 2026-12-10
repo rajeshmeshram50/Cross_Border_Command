@@ -254,6 +254,7 @@ Route::middleware(['auth:sanctum', 'user.active', 'tenant'])->group(function () 
 
     Route::get   ('/consignees/filter-options',        [\App\Http\Controllers\Api\ConsigneeController::class, 'filterOptions']);
     Route::get   ('/consignees/gst-available',         [\App\Http\Controllers\Api\ConsigneeController::class, 'gstAvailable']);
+    Route::get   ('/consignees/email-available',       [\App\Http\Controllers\Api\ConsigneeController::class, 'emailAvailable']);
     Route::get   ('/consignees/import/template',       [\App\Http\Controllers\Api\SalesPartyBulkController::class, 'template'])->defaults('party', 'consignee');
     Route::post  ('/consignees/import',                [\App\Http\Controllers\Api\SalesPartyBulkController::class, 'import'])->defaults('party', 'consignee');
     Route::get   ('/consignees/export',                [\App\Http\Controllers\Api\SalesPartyBulkController::class, 'export'])->defaults('party', 'consignee');

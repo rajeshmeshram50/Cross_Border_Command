@@ -346,8 +346,10 @@ function WaToggle({ value, onChange }: { value: 'yes' | 'no' | ''; onChange: (v:
   );
 }
 
-export function LocationSubModal({ editing, masters, disallowedTypes, existingEmails = [], existingPhones = [], origin, countryLocked = false, onCountryLocked, customerName, cardReadOnly = false, onClose, onSave }:
+export function LocationSubModal({ editing, masters, disallowedTypes, existingEmails = [], existingPhones = [], origin, countryLocked = false, onCountryLocked, customerName, cardReadOnly = false, checkEmail, onClose, onSave }:
   { editing: ContactRow | null; masters: MasterLists; disallowedTypes?: string[];
+    /** Server check of the email on Save (the main contact must be unique): resolves to an error message, or null when free. */
+    checkEmail?: (email: string) => Promise<string | null>;
     /** Same-as-Customer consignee: the card belongs to the customer (the API refuses changes here). */
     cardReadOnly?: boolean;
     existingEmails?: string[];
@@ -449,7 +451,9 @@ export function LocationSubModal({ editing, masters, disallowedTypes, existingEm
     if (d.cardUrl && d.cardUrl.startsWith('blob:')) { try { URL.revokeObjectURL(d.cardUrl); } catch {} }
     setD(prev => ({ ...prev, cardName: f.name, cardUrl: URL.createObjectURL(f), cardFile: f }));
   };
-  const submit = () => {
+  const [checking, setChecking] = useState(false);
+  const submit = async () => {
+    if (checking) return;
     const next: Record<string, string> = {};
     const keys = ['type','line','country','state','city','pin','cpName','cpDesignation','cpContact','cpEmail'];
     for (const k of keys) {
@@ -457,7 +461,16 @@ export function LocationSubModal({ editing, masters, disallowedTypes, existingEm
       if (msg) next[k] = msg;
     }
     setErrs(next);
-    if (Object.keys(next).length === 0) { onSave({ ...d, cpWhatsapp: d.cpWhatsapp || 'no' }); return; }
+    if (Object.keys(next).length > 0) return;
+    // Duplicate email is caught here, on the email field, not later above the table on Save & Next.
+    if (checkEmail) {
+      setChecking(true);
+      let taken: string | null = null;
+      try { taken = await checkEmail(d.cpEmail.trim()); } catch { taken = null; /* the Save & Next check still applies */ }
+      setChecking(false);
+      if (taken) { setErrs({ cpEmail: taken }); return; }
+    }
+    onSave({ ...d, cpWhatsapp: d.cpWhatsapp || 'no' });
   };
   return (
     <MasterPopup size="wide" zIndex={10001} icon={ICON_ADD_PARTY} onClose={onClose}
@@ -466,7 +479,7 @@ export function LocationSubModal({ editing, masters, disallowedTypes, existingEm
       footerStart={<MasterPopupNote icon={IC_INFO}>Fields marked * are required</MasterPopupNote>}
       footer={<>
         <MasterPopupButton onClick={onClose}>Cancel</MasterPopupButton>
-        <MasterPopupButton primary onClick={submit}>
+        <MasterPopupButton primary onClick={submit} disabled={checking}>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
           {editing ? 'Update' : 'Save'}
         </MasterPopupButton>

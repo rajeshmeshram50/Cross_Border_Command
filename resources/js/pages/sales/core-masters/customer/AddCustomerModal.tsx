@@ -1619,6 +1619,14 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
             onCountryLocked={() => toast.warning('Country is locked', 'This customer is already mapped to a lead. Opportunities, quotations and proforma invoices were raised against its current country, so it can no longer be changed.')}
             customerName={form.coName || (isEdit ? customer?.company : '') || 'this customer'}
             cardReadOnly={C && sameAs}
+            /* Consignee main contact: its email must be unique (the same rules as the save), so it is
+               checked when the popup saves instead of only on Save & Next. Same-as copies are exempt. */
+            checkEmail={C && !sameAs && isPrimary ? async (email) => {
+              const r = await api.get<{ data?: { available?: boolean; message?: string | null } }>('/consignees/email-available', {
+                params: { email, ...((rec?.db_id ?? savedDbId) ? { ignore_id: rec?.db_id ?? savedDbId } : {}) },
+              });
+              return r.data?.data?.available === false ? (r.data.data.message || 'This email is already in use.') : null;
+            } : undefined}
             onClose={() => setLocModal({ open:false, editing:null })}
             onSave={(rec) => {
               if (isPrimary) writePrimary(rec);
