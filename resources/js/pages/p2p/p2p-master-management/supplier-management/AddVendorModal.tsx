@@ -1309,7 +1309,10 @@ export default function AddVendorModal(props: {
       if (!errs.gstNumber && gstNumber.trim() && stateCode.trim()) {
         const expected = stateCode.trim().padStart(2, '0');
         if (gstNumber.trim().slice(0, 2) !== expected) {
-          errs.gstNumber = `GST Number must start with the state code ${expected}.`;
+          const stateName = labelFor(state, stateOpts);
+          errs.gstNumber = stateName
+            ? `GST Number must start with ${expected}, the state code of ${stateName}.`
+            : `GST Number must start with the state code ${expected}.`;
         }
       }
     }

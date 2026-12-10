@@ -834,7 +834,10 @@ class VendorController extends Controller
             }
         }
         if ($gst && substr(strtoupper($gst), 0, 2) !== $code) {
-            return "GST Number must start with the state code {$code}.";
+            $stateName = $stateId ? DB::table('master_states')->where('id', $stateId)->value('name') : null;
+            return $stateName
+                ? "GST Number must start with {$code}, the state code of {$stateName}."
+                : "GST Number must start with the state code {$code}.";
         }
         return null;
     }
