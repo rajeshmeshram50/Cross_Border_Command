@@ -146,6 +146,9 @@
 .spv-lc__t span { color: #6a869c; font: 500 10px/1.3 'DM Sans', sans-serif; }
 .spv-lc__t span em { color: #0e7490; font-style: normal; font-weight: 800; }
 .spv-lc__t--sh { gap: 5px; } /* shimmer lines of a loading card */
+/* The header's shimmers are white glass for the teal band; on the white document card they would vanish,
+   so a loading card uses the card shimmer (soft teal-grey, the same tone as an empty progress slot). */
+.spv-legal .spv-lc .shimmer { background-color: #e2eef2; }
 .spv-lc__pc { color: #0e7490; font: 800 16px/1 'DM Sans', sans-serif; }
 .spv-lc__pc small { font-size: 9px; }
 .spv-lc__seg { display: grid; gap: 3px; }
@@ -202,7 +205,8 @@
 [data-bs-theme="dark"] .spv-lc__t b { color: #e2f3f7; }
 [data-bs-theme="dark"] .spv-lc__t span { color: #94b4bf; }
 [data-bs-theme="dark"] :is(.spv-lc__t span em, .spv-lc__pc) { color: #67e8f9; }
-[data-bs-theme="dark"] .spv-lc__seg i { background: rgba(255, 255, 255, .1); }
+[data-bs-theme="dark"] .spv-legal .spv-lc .shimmer { background-color: rgba(255, 255, 255, .08); }
+[data-bs-theme="dark"] .spv-lc__seg i:not(.on) { background: rgba(255, 255, 255, .1); } /* empty slots only: uploaded ones keep the teal fill */
 [data-bs-theme="dark"] .spv-lc__st { border-color: rgba(16, 185, 129, .3); background: rgba(16, 185, 129, .14); color: #6ee7b7; }
 [data-bs-theme="dark"] .spv-lc--warn .spv-lc__st { border-color: rgba(245, 158, 11, .3); background: rgba(245, 158, 11, .14); color: #fcd34d; }
 [data-bs-theme="dark"] .spv-lc--bad .spv-lc__st { border-color: rgba(239, 68, 68, .3); background: rgba(239, 68, 68, .14); color: #fca5a5; }

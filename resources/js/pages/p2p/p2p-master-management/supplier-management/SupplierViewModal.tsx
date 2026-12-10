@@ -162,7 +162,8 @@ function LegalCard(props: { icon: ReactNode; name: string; tally: VaultTally }) 
   const pct = pctOf(props.tally);
   const missing = total - done;
   return (
-    <div className={`spv-lc spv-lc--${levelOf(pct)}`}>
+    /* Nothing required (0 / 0) is not a risk: the green "None required" state, not the red 0%. */
+    <div className={`spv-lc spv-lc--${total ? levelOf(pct) : 'ok'}`}>
       <div className="spv-lc__hd">
         <span className="spv-lc__ico">{props.icon}</span>
         <div className="spv-lc__t"><b title={props.name}>{props.name}</b><span><em>{done}</em> / {total} docs</span></div>
