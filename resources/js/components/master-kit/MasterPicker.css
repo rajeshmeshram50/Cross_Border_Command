@@ -110,7 +110,7 @@
   border: 1px solid #a7c4cf; background: #fff; color: transparent;
 }
 .mk-pick__box svg { width: 11px; height: 11px; }
-.mk-pick__opt.is-on .mk-pick__box { color: #fff; border-color: #0891b2; background: linear-gradient(135deg, #22d3ee, #0891b2) border-box; }
+.mk-pick__opt.is-on .mk-pick__box { color: #fff; border-color: transparent; background: linear-gradient(135deg, #22d3ee, #0891b2) border-box; }
 
 /* Body: title row (name, code, tag) and detail line */
 .mk-pick__b { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 6px; }

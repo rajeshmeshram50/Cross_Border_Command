@@ -28,8 +28,10 @@ const svg = (children: ReactNode, sw = 2.1) => (
 const ARROW = svg(<><line x1="5" y1="12" x2="19" y2="12" /><polyline points="12 5 19 12 12 19" /></>);
 const TICK = svg(<polyline points="20 6 9 17 4 12" />, 3.2);
 
-export function MasterOriginCards({ children }: { children: ReactNode }) {
-  return <div className="mk-org" role="radiogroup">{children}</div>;
+/** `toneTags`: each card's tag takes its origin colour (domestic green, international blue - the Add
+ *  Supplier Figma). Without it both tags stay in the kit's teal. */
+export function MasterOriginCards({ children, toneTags = false }: { children: ReactNode; toneTags?: boolean }) {
+  return <div className={`mk-org${toneTags ? ' mk-org--toned' : ''}`} role="radiogroup">{children}</div>;
 }
 
 /** Row values, flow labels and pills are cut after this many characters (full text in a tooltip),
@@ -37,7 +39,7 @@ export function MasterOriginCards({ children }: { children: ReactNode }) {
 const CLIP = 30;
 
 export function MasterOriginCard({ kind, icon, tag, title, desc, flow, rows, pills, selected, blockedHint, onSelect, onPick }: {
-  /** Colours the tag: domestic = green, international = blue. */
+  /** Domestic or international; with MasterOriginCards toneTags it also colours the tag (green / blue). */
   kind: 'domestic' | 'international';
   icon: ReactNode;
   tag?: { label: string; icon?: ReactNode };

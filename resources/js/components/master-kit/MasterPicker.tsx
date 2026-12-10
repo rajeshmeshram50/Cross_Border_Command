@@ -123,7 +123,14 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
     const up = below < 300 && r.top > below;
     const room = (up ? r.top - 22 : below - 6) - 64;
     setListH(Math.max(160, Math.min(340, room)));
-    setPos({ left: r.left, width: r.width, ...(up ? { bottom: window.innerHeight - r.top + 6 } : { top: r.bottom + 6 }) });
+    /* The menu is portalled to <body>, so inside a raised popup it must sit one layer above that popup. */
+    const ov = trigRef.current?.closest<HTMLElement>('.mk-pop-ov');
+    const popZ = ov ? Number(getComputedStyle(ov).zIndex) || 0 : 0;
+    setPos({
+      left: r.left, width: r.width,
+      ...(up ? { bottom: window.innerHeight - r.top + 6 } : { top: r.bottom + 6 }),
+      ...(popZ >= 1120 ? { zIndex: popZ + 1 } : {}),
+    });
   };
   useLayoutEffect(() => { if (open) place(); }, [open]);
   useEffect(() => {

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import PropTypes from "prop-types";
 import withRouter from '../Components/Common/withRouter';
 
@@ -8,6 +8,7 @@ import Sidebar from './Sidebar';
 import IdimsHeader from './IdimsHeader';
 import Footer from './Footer';
 import RightSidebar from '../Components/Common/RightSidebar';
+import ScrollShield from '../../components/ScrollShield';
 
 //import actions
 import {
@@ -122,10 +123,18 @@ const Layout = (props : any) => {
     // cleanup, so every render of the layout stacked one more capture-phase
     // scroll listener — and each of them ran on every scroll of every inner
     // scroller, piling up for as long as the app stayed open.
+    // Document scroll only (no capture): the header shadow follows the
+    // document's scrollTop, so scrolls of inner scrollers (.main-content,
+    // tables, pop-ups) have nothing to do here. In capture mode it ran on every
+    // one of them and its scrollTop read forced a full style + layout pass per
+    // wheel tick, which is what made scrolling stutter on every page.
     useEffect(() => {
-        window.addEventListener("scroll", scrollNavigation, true);
-        return () => window.removeEventListener("scroll", scrollNavigation, true);
+        window.addEventListener("scroll", scrollNavigation, { passive: true });
+        return () => window.removeEventListener("scroll", scrollNavigation);
     }, []);
+
+    // The page scroller: ScrollShield stops hover restyles while it scrolls (no scroll lag).
+    const scrollerRef = useRef<HTMLDivElement | null>(null);
 
     function scrollNavigation() {
         var scrollup = document.documentElement.scrollTop;
@@ -181,7 +190,8 @@ const Layout = (props : any) => {
                         HERE, and app.css only looks like it owns it. */}
                     <style>{'.idims-active .main-content{margin-left:0!important;margin-top:0!important;padding-top:0!important;}.idims-active .page-content{margin-top:0!important;padding-top:8px!important;}.idims-active > .footer{position:static!important;left:0!important;right:0!important;flex-shrink:0;}'}</style>
                     <IdimsHeader />
-                    <div className="main-content" style={{ flex: '1 1 auto', minHeight: 0, overflowY: 'auto', overflowX: 'hidden' }}>
+                    <div ref={scrollerRef} className="main-content" style={{ flex: '1 1 auto', minHeight: 0, overflowY: 'auto', overflowX: 'hidden' }}>
+                        <ScrollShield scrollerRef={scrollerRef} />
                         {props.children}
                     </div>
                     {/* Sibling of the scroller, not a child — otherwise it rides

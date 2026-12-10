@@ -83,7 +83,8 @@
 
 /* ── Header (form / wide): taller, ring, 50px icon, 19px title ── */
 .mk-pop-hd.is-form {
-  padding: 16px 22px;
+  /* 14px top/bottom: the Figma form header renders 78px tall around its 50px icon. */
+  padding: 14px 22px;
   background: linear-gradient(120deg, #0b4f63, var(--mk-teal-700) 38%, var(--mk-teal-600) 70%, var(--mk-teal-400));
 }
 .mk-pop-hd.is-form::before {
