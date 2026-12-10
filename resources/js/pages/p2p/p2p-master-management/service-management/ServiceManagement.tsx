@@ -12,7 +12,7 @@ import {
 import { ShimmerTable } from '../../../../components/ui/Shimmer';
 import Tooltip from '../../../../components/ui/Tooltip';
 import { useToast } from '../../../../contexts/ToastContext';
-import { useConfirm } from '../../../../contexts/ConfirmContext';
+import { ServiceStatusPopup } from './ServiceStatusPopup';
 import api from '../../../../api';
 import {
   subLabel, subOf, SVC_TYPES, tabOfKind,
@@ -123,7 +123,6 @@ const tag = (v: string | undefined) => (isBlank(v) ? <MkDash /> : <MkTag title={
 export default function ServiceManagement() {
   useBodyClass('svm-page-on');   // page scope for this page's CSS (see utils/useBodyClass)
   const toast = useToast();
-  const confirm = useConfirm();
 
   const [rows, setRows] = useState<ServiceRecord[]>([]);
   const [total, setTotal] = useState(0);
@@ -141,6 +140,9 @@ export default function ServiceManagement() {
   const [gateOpen, setGateOpen] = useState(false);
   const [formFor, setFormFor] = useState<ServiceFormInput | null>(null);
   const [mapFor, setMapFor] = useState<ServiceRecord | null>(null);
+  /* Activate / Deactivate popup: the row and whether it is being activated. */
+  const [statusFor, setStatusFor] = useState<{ row: ServiceRecord; next: boolean } | null>(null);
+  const [statusBusy, setStatusBusy] = useState(false);
   const [mapLoading, setMapLoading] = useState(false);
   const [mapBusy, setMapBusy] = useState(false);
   const [formKey, setFormKey] = useState(0);
@@ -341,30 +343,30 @@ export default function ServiceManagement() {
     }
   };
 
-  const toggleActive = async (r: ServiceRecord) => {
+  const toggleActive = (r: ServiceRecord) => {
     if (r.status === 'draft') return;
-    const next = r.status ? r.status !== 'active' : !r.active;
-    const ok = await confirm({
-      title: next ? 'Activate service?' : 'Deactivate service?',
-      message: next
-        ? <>Service <strong>{r.code}</strong> — {r.vals.name} will be active again and can be edited and mapped to suppliers.</>
-        : <>Service <strong>{r.code}</strong> — {r.vals.name} will be marked inactive. It stays in the list, but it can’t be edited or mapped to suppliers until it’s activated again.</>,
-      tone: next ? 'teal' : 'warning',
-      confirmLabel: next ? 'Activate' : 'Deactivate',
-      icon: next ? 'checkbox-circle-line' : 'forbid-line',
-    });
-    if (!ok) return;
+    setStatusFor({ row: r, next: r.status ? r.status !== 'active' : !r.active });
+  };
+
+  const applyStatus = async () => {
+    if (!statusFor) return;
+    const { row: r, next } = statusFor;
     if (r.id == null) {
       setRows(prev => prev.map(x => (x.code === r.code ? { ...x, active: next } : x)));
       toast.success(`Service ${r.code} ${next ? 'activated' : 'deactivated'}`, r.vals.name);
+      setStatusFor(null);
       return;
     }
+    setStatusBusy(true);
     try {
       await setServiceStatus(r.id, next ? 'active' : 'inactive');
       toast.success(`Service ${r.code} ${next ? 'activated' : 'deactivated'}`, r.vals.name);
+      setStatusFor(null);
       reload();
     } catch (e) {
       toast.error(`Could not ${next ? 'activate' : 'deactivate'} ${r.code}`, apiError(e, 'Please try again.'));
+    } finally {
+      setStatusBusy(false);
     }
   };
 
@@ -501,6 +503,10 @@ export default function ServiceManagement() {
           bucket={bucketOf(mapFor)}
         />
         </Suspense>
+      )}
+      {statusFor && (
+        <ServiceStatusPopup code={statusFor.row.code} name={statusFor.row.vals.name} activate={statusFor.next}
+          busy={statusBusy} onConfirm={applyStatus} onClose={() => { if (!statusBusy) setStatusFor(null); }} />
       )}
     </MasterPage>
   );
