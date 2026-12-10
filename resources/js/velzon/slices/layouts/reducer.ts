@@ -1,5 +1,4 @@
 import { createSlice } from "@reduxjs/toolkit";
-//constants
 import {
   LAYOUT_TYPES,
   LAYOUT_MODE_TYPES,
@@ -13,7 +12,6 @@ import {
   PERLOADER_TYPES,
   SIDEBAR_VISIBILITY_TYPES
 } from "../../Components/constants/layout"
-
 
 export interface LayoutState {
   layoutType: LAYOUT_TYPES.HORIZONTAL | LAYOUT_TYPES.VERTICAL | LAYOUT_TYPES.TWOCOLUMN | LAYOUT_TYPES.SEMIBOX;
@@ -29,10 +27,6 @@ export interface LayoutState {
   sidebarVisibilitytype:  SIDEBAR_VISIBILITY_TYPES.SHOW | SIDEBAR_VISIBILITY_TYPES.HIDDEN;
 }
 
-// Read every persisted customizer choice so a refresh re-hydrates the
-// exact layout the user picked. Paired with the localStorage writes in
-// thunk.ts (one per setting) and the synchronous attribute seeding in
-// app.tsx (which prevents a flash before React mounts).
 const read = <T extends string>(key: string, fallback: T, allowed?: readonly T[]): T => {
   try {
     const v = window.localStorage.getItem(key);
@@ -43,27 +37,16 @@ const read = <T extends string>(key: string, fallback: T, allowed?: readonly T[]
 };
 
 const persistedLayoutMode = read('cbc-layout-mode', 'light', ['light', 'dark'] as const);
-// First-time login defaults to topbar (horizontal). Users who switch to
-// sidebar via the customizer persist that choice in `cbc-layout` and the
-// read() above will honour it.
 const persistedLayoutType = read('cbc-layout', LAYOUT_TYPES.HORIZONTAL, [
-  LAYOUT_TYPES.VERTICAL, LAYOUT_TYPES.HORIZONTAL, LAYOUT_TYPES.TWOCOLUMN,
+  LAYOUT_TYPES.VERTICAL, LAYOUT_TYPES.HORIZONTAL,
 ] as const);
-const persistedSidebarTheme = read('cbc-sidebar-theme', LAYOUT_SIDEBAR_TYPES.DARK);
-const persistedLayoutWidth = read('cbc-layout-width', LAYOUT_WIDTH_TYPES.FLUID, [
-  LAYOUT_WIDTH_TYPES.FLUID, LAYOUT_WIDTH_TYPES.BOXED,
-] as const);
-const persistedLayoutPosition = read('cbc-layout-position', LAYOUT_POSITION_TYPES.FIXED, [
-  LAYOUT_POSITION_TYPES.FIXED, LAYOUT_POSITION_TYPES.SCROLLABLE,
-] as const);
-const persistedTopbarTheme = read('cbc-topbar-theme', LAYOUT_TOPBAR_THEME_TYPES.LIGHT, [
-  LAYOUT_TOPBAR_THEME_TYPES.LIGHT, LAYOUT_TOPBAR_THEME_TYPES.DARK,
-] as const);
-const persistedSidebarSize = read('cbc-sidebar-size', LEFT_SIDEBAR_SIZE_TYPES.DEFAULT);
-const persistedSidebarView = read('cbc-sidebar-view', LEFT_SIDEBAR_VIEW_TYPES.DEFAULT, [
-  LEFT_SIDEBAR_VIEW_TYPES.DEFAULT, LEFT_SIDEBAR_VIEW_TYPES.DETACHED,
-] as const);
-const persistedSidebarImage = read('cbc-sidebar-image', LEFT_SIDEBAR_IMAGE_TYPES.NONE);
+const persistedSidebarTheme = LAYOUT_SIDEBAR_TYPES.DARK;
+const persistedLayoutWidth = LAYOUT_WIDTH_TYPES.FLUID;
+const persistedLayoutPosition = LAYOUT_POSITION_TYPES.FIXED;
+const persistedTopbarTheme = LAYOUT_TOPBAR_THEME_TYPES.LIGHT;
+const persistedSidebarSize = LEFT_SIDEBAR_SIZE_TYPES.DEFAULT;
+const persistedSidebarView = LEFT_SIDEBAR_VIEW_TYPES.DEFAULT;
+const persistedSidebarImage = LEFT_SIDEBAR_IMAGE_TYPES.NONE;
 
 export const initialState = {
   layoutType: persistedLayoutType as any,
