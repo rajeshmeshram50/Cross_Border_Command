@@ -45,9 +45,40 @@ class DashboardController extends Controller
 
     private function computeAdminStats(): array
     {
-        $totalClients = Client::count();
-        $activeClients = Client::where('status', 'active')->count();
-        $inactiveClients = Client::where('status', '!=', 'active')->count();
+        $now = now();
+        $months = [];
+        for ($i = 5; $i >= 0; $i--) $months[$i] = now()->subMonths($i);
+        $inMonth = 'extract(year from "created_at") = ? and extract(month from "created_at") = ?';
+
+        // Every client count (totals, sign-ups, 6-month growth) in one round trip (was 11 queries).
+        $clientExprs = [
+            'total'      => ['count(*)', []],
+            'active'     => ['count(*) filter (where status = ?)', ['active']],
+            'inactive'   => ['count(*) filter (where status <> ?)', ['active']],
+            'new_month'  => ['count(*) filter (where created_at >= ?)', [$now->copy()->startOfMonth()]],
+            'last_month' => ['count(*) filter (where created_at between ? and ?)', [$now->copy()->subMonthNoOverflow()->startOfMonth(), $now->copy()->startOfMonth()]],
+        ];
+        foreach ($months as $i => $m) $clientExprs["g{$i}"] = ["count(*) filter (where {$inMonth})", [$m->year, $m->month]];
+        $clientAgg = $this->aggregates(Client::query(), $clientExprs);
+
+        // Every payment total (revenue, statuses, 6-month trend) in one round trip (was 18 queries).
+        $payExprs = [
+            'revenue' => ['sum(total) filter (where status = ?)', ['success']],
+            'monthly' => ['sum(total) filter (where status = ? and created_at >= ?)', ['success', now()->startOfMonth()]],
+            'total'   => ['count(*) filter (where status in (?, ?))', ['success', 'pending']],
+            'success' => ['count(*) filter (where status = ?)', ['success']],
+            'pending' => ['count(*) filter (where status = ?)', ['pending']],
+            'failed'  => ['count(*) filter (where status = ?)', ['failed']],
+        ];
+        foreach ($months as $i => $m) {
+            $payExprs["r{$i}"] = ["sum(total) filter (where status = ? and {$inMonth})", ['success', $m->year, $m->month]];
+            $payExprs["c{$i}"] = ["count(*) filter (where status = ? and {$inMonth})", ['success', $m->year, $m->month]];
+        }
+        $payAgg = $this->aggregates(Payment::query(), $payExprs);
+
+        $totalClients = (int) $clientAgg['total'];
+        $activeClients = (int) $clientAgg['active'];
+        $inactiveClients = (int) $clientAgg['inactive'];
         $totalUsers = User::count();
         $totalBranches = Branch::query()
             ->where(function ($q) {
@@ -56,15 +87,13 @@ class DashboardController extends Controller
             })
             ->count();
 
-        $totalRevenue = (float) Payment::where('status', 'success')->sum('total');
-        $monthlyRevenue = (float) Payment::where('status', 'success')
-            ->where('created_at', '>=', now()->startOfMonth())
-            ->sum('total');
+        $totalRevenue = (float) $payAgg['revenue'];
+        $monthlyRevenue = (float) $payAgg['monthly'];
 
-        $totalPayments = Payment::whereIn('status', ['success', 'pending'])->count();
-        $successPayments = Payment::where('status', 'success')->count();
-        $pendingPayments = Payment::where('status', 'pending')->count();
-        $failedPayments = Payment::where('status', 'failed')->count();
+        $totalPayments = (int) $payAgg['total'];
+        $successPayments = (int) $payAgg['success'];
+        $pendingPayments = (int) $payAgg['pending'];
+        $failedPayments = (int) $payAgg['failed'];
 
         $planDistribution = Client::select('plan_type', DB::raw('count(*) as count'))
             ->groupBy('plan_type')
@@ -80,33 +109,20 @@ class DashboardController extends Controller
             ->toArray();
 
         $revenueTrend = [];
-        for ($i = 5; $i >= 0; $i--) {
-            $month = now()->subMonths($i);
-            $revenue = (float) Payment::where('status', 'success')
-                ->whereYear('created_at', $month->year)
-                ->whereMonth('created_at', $month->month)
-                ->sum('total');
-            $count = Payment::where('status', 'success')
-                ->whereYear('created_at', $month->year)
-                ->whereMonth('created_at', $month->month)
-                ->count();
+        foreach ($months as $i => $month) {
             $revenueTrend[] = [
                 'month' => $month->format('M Y'),
                 'short' => $month->format('M'),
-                'revenue' => $revenue,
-                'count' => $count,
+                'revenue' => (float) $payAgg["r{$i}"],
+                'count' => (int) $payAgg["c{$i}"],
             ];
         }
 
         $clientGrowth = [];
-        for ($i = 5; $i >= 0; $i--) {
-            $month = now()->subMonths($i);
-            $count = Client::whereYear('created_at', $month->year)
-                ->whereMonth('created_at', $month->month)
-                ->count();
+        foreach ($months as $i => $month) {
             $clientGrowth[] = [
                 'month' => $month->format('M'),
-                'clients' => $count,
+                'clients' => (int) $clientAgg["g{$i}"],
             ];
         }
 
@@ -157,7 +173,6 @@ class DashboardController extends Controller
             if (str_contains($p, 'week')) return $price * 4.345;
             return $price;
         };
-        $now = now();
         $mrr = 0.0;
         $payingClients = 0;
         $expiringSoon = 0;
@@ -184,11 +199,8 @@ class DashboardController extends Controller
         $arr  = $mrr * 12;
         $arpu = $payingClients > 0 ? $mrr / $payingClients : 0;
 
-        $newThisMonth = Client::where('created_at', '>=', $now->copy()->startOfMonth())->count();
-        $newLastMonth = Client::whereBetween('created_at', [
-            $now->copy()->subMonthNoOverflow()->startOfMonth(),
-            $now->copy()->startOfMonth(),
-        ])->count();
+        $newThisMonth = (int) $clientAgg['new_month'];
+        $newLastMonth = (int) $clientAgg['last_month'];
         $signupGrowth = $newLastMonth > 0
             ? (int) round((($newThisMonth - $newLastMonth) / $newLastMonth) * 100)
             : ($newThisMonth > 0 ? 100 : 0);
@@ -278,6 +290,23 @@ class DashboardController extends Controller
         }));
     }
 
+    /**
+     * Several aggregates of one base query in a single round trip (each DB query costs ~100 ms on
+     * dev): ['key' => ['count(*) filter (where status = ?)', ['active']]] -> ['key' => value].
+     * The base keeps its wheres and global scopes, so each value equals the separate query it replaces.
+     */
+    private function aggregates($base, array $exprs): array
+    {
+        $parts = [];
+        $bindings = [];
+        foreach ($exprs as $key => [$sql, $b]) {
+            $parts[] = $sql . ' as "' . $key . '"';
+            array_push($bindings, ...$b);
+        }
+        $q = $base instanceof \Illuminate\Database\Eloquent\Builder ? $base->toBase() : $base;
+        return (array) $q->selectRaw(implode(', ', $parts), $bindings)->first();
+    }
+
     private function computeClientStats(Request $request, int $clientId, ?int $branchId, ?Branch $userBranch): array
     {
         $user = $request->user();
@@ -289,22 +318,33 @@ class DashboardController extends Controller
         $branchesBase = fn() => Branch::where('client_id', $clientId)
             ->where('code', '!=', 'HO')
             ->when($branchId, fn($q) => $q->where('id', $branchId));
-        $totalBranches = $branchesBase()->count();
-        $activeBranches = $branchesBase()->where('status', 'active')->count();
+        $agg = $this->aggregates($branchesBase(), [
+            'total'  => ['count(*)', []],
+            'active' => ['count(*) filter (where status = ?)', ['active']],
+        ]);
+        $totalBranches = (int) $agg['total'];
+        $activeBranches = (int) $agg['active'];
 
         $usersBase = fn() => User::withTrashed()->where('client_id', $clientId)
             ->when($branchId, fn($q) => $q->where('branch_id', $branchId));
-        $totalUsers = $usersBase()->count();
-        $activeUsers = $usersBase()
-            ->whereNull('deleted_at')
-            ->where('status', 'active')
-            ->count();
+        $agg = $this->aggregates($usersBase(), [
+            'total'  => ['count(*)', []],
+            'active' => ['count(*) filter (where deleted_at is null and status = ?)', ['active']],
+        ]);
+        $totalUsers = (int) $agg['total'];
+        $activeUsers = (int) $agg['active'];
 
         if ($canViewPayments) {
-            $totalPayments = Payment::where('client_id', $clientId)->count();
-            $successPayments = Payment::where('client_id', $clientId)->where('status', 'success')->count();
-            $pendingPayments = Payment::where('client_id', $clientId)->where('status', 'pending')->count();
-            $totalPaid = (float) Payment::where('client_id', $clientId)->where('status', 'success')->sum('total');
+            $agg = $this->aggregates(Payment::where('client_id', $clientId), [
+                'total'   => ['count(*)', []],
+                'success' => ['count(*) filter (where status = ?)', ['success']],
+                'pending' => ['count(*) filter (where status = ?)', ['pending']],
+                'paid'    => ['sum(total) filter (where status = ?)', ['success']],
+            ]);
+            $totalPayments = (int) $agg['total'];
+            $successPayments = (int) $agg['success'];
+            $pendingPayments = (int) $agg['pending'];
+            $totalPaid = (float) $agg['paid'];
         } else {
             $totalPayments = 0;
             $successPayments = 0;
@@ -371,21 +411,21 @@ class DashboardController extends Controller
             $empStatus[] = ['name' => $label, 'value' => (int) ($empStatusRows[$label] ?? 0)];
         }
 
-        $totalEmployees    = (int) $empBase()->count();
+        $empAgg = $this->aggregates($empBase(), [
+            'total'      => ['count(*)', []],
+            'new_month'  => ['count(*) filter (where date_of_joining is not null and date_of_joining >= ?)', [now()->startOfMonth()]],
+            'new_30d'    => ['count(*) filter (where date_of_joining is not null and date_of_joining >= ?)', [now()->subDays(30)->toDateString()]],
+            'faces'      => ['count(*) filter (where face_registered_at is not null)', []],
+        ]);
+        $totalEmployees    = (int) $empAgg['total'];
         $activeEmployees   = (int) ($empStatusRows['Active'] ?? 0);
         $onLeaveEmployees  = (int) ($empStatusRows['On Leave'] ?? 0);
         $probationEmployees = (int) ($empStatusRows['Probation'] ?? 0);
         $noticeEmployees   = (int) ($empStatusRows['Notice Period'] ?? 0);
         $exitedEmployees   = (int) (($empStatusRows['Resigned'] ?? 0) + ($empStatusRows['Terminated'] ?? 0));
 
-        $newJoinersMonth = (int) $empBase()
-            ->whereNotNull('date_of_joining')
-            ->where('date_of_joining', '>=', now()->startOfMonth())
-            ->count();
-        $newJoinersLast30 = (int) $empBase()
-            ->whereNotNull('date_of_joining')
-            ->where('date_of_joining', '>=', now()->subDays(30)->toDateString())
-            ->count();
+        $newJoinersMonth = (int) $empAgg['new_month'];
+        $newJoinersLast30 = (int) $empAgg['new_30d'];
 
         $empGenderRows = $empBase()
             ->whereNotNull('gender')
@@ -440,9 +480,11 @@ class DashboardController extends Controller
         }
 
         $tenureBuckets = ['<1 yr' => 0, '1-3 yr' => 0, '3-5 yr' => 0, '5-10 yr' => 0, '10+ yr' => 0];
-        $tenureRows = $empBase()
-            ->whereNotNull('date_of_joining')
-            ->pluck('date_of_joining');
+        // Joining and birth dates in one read (was two plucks).
+        $dateRows = $empBase()
+            ->where(fn ($w) => $w->whereNotNull('date_of_joining')->orWhereNotNull('date_of_birth'))
+            ->get(['date_of_joining', 'date_of_birth']);
+        $tenureRows = $dateRows->pluck('date_of_joining')->filter(fn ($d) => $d !== null)->values();
         foreach ($tenureRows as $d) {
             $years = Carbon::parse($d)->diffInYears(now());
             if ($years < 1)       $tenureBuckets['<1 yr']++;
@@ -457,9 +499,7 @@ class DashboardController extends Controller
             ->toArray();
 
         $ageBuckets = ['18-25' => 0, '26-35' => 0, '36-45' => 0, '46-55' => 0, '56+' => 0];
-        $ageRows = $empBase()
-            ->whereNotNull('date_of_birth')
-            ->pluck('date_of_birth');
+        $ageRows = $dateRows->pluck('date_of_birth')->filter(fn ($d) => $d !== null)->values();
         foreach ($ageRows as $d) {
             $age = Carbon::parse($d)->diffInYears(now());
             if ($age < 26)        $ageBuckets['18-25']++;
@@ -482,7 +522,7 @@ class DashboardController extends Controller
             $avgTenureYears = round($sum / $tenureRows->count(), 1);
         }
 
-        $facesRegistered = (int) $empBase()->whereNotNull('face_registered_at')->count();
+        $facesRegistered = (int) $empAgg['faces'];
 
         $today = Carbon::now();
         $rangeEnd = $today->copy()->addDays(30);
@@ -547,16 +587,25 @@ class DashboardController extends Controller
         $piBase = fn() => ProformaInvoice::where('client_id', $clientId)
             ->when($branchId, fn($q) => $q->where('branch_id', $branchId));
 
-        $isWon = fn($w) => $w->whereNotNull('won_at')->orWhere('lead_stage_id', '>=', 6);
-        $totalLeads     = (int) $leadBase()->count();
-        $qualifiedLeads = (int) $leadBase()->where('qualified', true)->where('disqualified', false)->count();
-        $disqLeads      = (int) $leadBase()->where('disqualified', true)->count();
-        $wonLeads       = (int) $leadBase()->where($isWon)->count();
-        $keyOpps        = (int) $leadBase()->where('key_opportunity', true)->count();
-        $activeOpps     = (int) $leadBase()->where('qualified', true)->where('disqualified', false)
-            ->whereNull('won_at')->where('lead_stage_id', '<', 6)->count();
-        $engagedLeads   = (int) $leadBase()->where('lead_stage_id', '>', 1)->count();
-        $newLeadsMonth  = (int) $leadBase()->where('created_at', '>=', now()->startOfMonth())->count();
+        // The eight lead counts in one round trip ("won" = won_at set or stage >= 6).
+        $leadAgg = $this->aggregates($leadBase(), [
+            'total'     => ['count(*)', []],
+            'qualified' => ['count(*) filter (where qualified = true and disqualified = false)', []],
+            'disq'      => ['count(*) filter (where disqualified = true)', []],
+            'won'       => ['count(*) filter (where won_at is not null or lead_stage_id >= 6)', []],
+            'key'       => ['count(*) filter (where key_opportunity = true)', []],
+            'active'    => ['count(*) filter (where qualified = true and disqualified = false and won_at is null and lead_stage_id < 6)', []],
+            'engaged'   => ['count(*) filter (where lead_stage_id > 1)', []],
+            'new_month' => ['count(*) filter (where created_at >= ?)', [now()->startOfMonth()]],
+        ]);
+        $totalLeads     = (int) $leadAgg['total'];
+        $qualifiedLeads = (int) $leadAgg['qualified'];
+        $disqLeads      = (int) $leadAgg['disq'];
+        $wonLeads       = (int) $leadAgg['won'];
+        $keyOpps        = (int) $leadAgg['key'];
+        $activeOpps     = (int) $leadAgg['active'];
+        $engagedLeads   = (int) $leadAgg['engaged'];
+        $newLeadsMonth  = (int) $leadAgg['new_month'];
 
         $curMode = $qtBase()->whereNotNull('currency')->where('currency', '!=', '')
             ->select('currency', DB::raw('count(*) c'))->groupBy('currency')->orderByDesc('c')->value('currency');
@@ -585,13 +634,22 @@ class DashboardController extends Controller
             $pipeline[] = ['stage' => $label, 'count' => (int) ($stageRows[$id] ?? 0)];
         }
 
-        $totalQuotations     = (int) $qtBase()->count();
-        $quotationValue      = (float) $qtBase()->where('status', '!=', 'cancelled')->sum('grand_total');
-        $convertedQuotations = (int) $qtBase()->where('status', 'converted_to_pi')->count();
+        $qtAgg = $this->aggregates($qtBase(), [
+            'total'     => ['count(*)', []],
+            'value'     => ['sum(grand_total) filter (where status <> ?)', ['cancelled']],
+            'converted' => ['count(*) filter (where status = ?)', ['converted_to_pi']],
+        ]);
+        $totalQuotations     = (int) $qtAgg['total'];
+        $quotationValue      = (float) $qtAgg['value'];
+        $convertedQuotations = (int) $qtAgg['converted'];
         $conversionRate      = $totalQuotations > 0 ? (int) round(($convertedQuotations / $totalQuotations) * 100) : 0;
 
-        $totalPis = (int) $piBase()->count();
-        $piValue  = (float) $piBase()->where('status', '!=', 'cancelled')->sum('grand_total');
+        $piAgg = $this->aggregates($piBase(), [
+            'total' => ['count(*)', []],
+            'value' => ['sum(grand_total) filter (where status <> ?)', ['cancelled']],
+        ]);
+        $totalPis = (int) $piAgg['total'];
+        $piValue  = (float) $piAgg['value'];
 
         $leadsTrend = [];
         $sparkLeads = [];
@@ -655,17 +713,28 @@ class DashboardController extends Controller
         $prodStatus = $prodBase()->select('status', DB::raw('count(*) as c'))->groupBy('status')->pluck('c', 'status')->toArray();
         $venStatus  = $venBase()->select('status', DB::raw('count(*) as c'))->groupBy('status')->pluck('c', 'status')->toArray();
 
+        // Total, new this month and the four funnel steps: one round trip each for products and vendors.
+        $funnelAgg = fn ($base) => $this->aggregates($base, [
+            'total'     => ['count(*)', []],
+            'new_month' => ['count(*) filter (where created_at >= ?)', [now()->startOfMonth()]],
+            's1' => ['count(*) filter (where step_completed >= 1)', []],
+            's2' => ['count(*) filter (where step_completed >= 2)', []],
+            's3' => ['count(*) filter (where step_completed >= 3)', []],
+            's4' => ['count(*) filter (where step_completed >= 4)', []],
+        ]);
+        $prodAgg = $funnelAgg($prodBase());
+        $venAgg  = $funnelAgg($venBase());
         $prodFunnel = [
-            ['stage' => 'Core',    'count' => (int) $prodBase()->where('step_completed', '>=', 1)->count()],
-            ['stage' => 'Sales',   'count' => (int) $prodBase()->where('step_completed', '>=', 2)->count()],
-            ['stage' => 'Quality', 'count' => (int) $prodBase()->where('step_completed', '>=', 3)->count()],
-            ['stage' => 'Vendors', 'count' => (int) $prodBase()->where('step_completed', '>=', 4)->count()],
+            ['stage' => 'Core',    'count' => (int) $prodAgg['s1']],
+            ['stage' => 'Sales',   'count' => (int) $prodAgg['s2']],
+            ['stage' => 'Quality', 'count' => (int) $prodAgg['s3']],
+            ['stage' => 'Vendors', 'count' => (int) $prodAgg['s4']],
         ];
         $venFunnel = [
-            ['stage' => 'Identity',  'count' => (int) $venBase()->where('step_completed', '>=', 1)->count()],
-            ['stage' => 'Contacts',  'count' => (int) $venBase()->where('step_completed', '>=', 2)->count()],
-            ['stage' => 'KYC',       'count' => (int) $venBase()->where('step_completed', '>=', 3)->count()],
-            ['stage' => 'Products',  'count' => (int) $venBase()->where('step_completed', '>=', 4)->count()],
+            ['stage' => 'Identity',  'count' => (int) $venAgg['s1']],
+            ['stage' => 'Contacts',  'count' => (int) $venAgg['s2']],
+            ['stage' => 'KYC',       'count' => (int) $venAgg['s3']],
+            ['stage' => 'Products',  'count' => (int) $venAgg['s4']],
         ];
 
         $venByType = Vendor::query()
@@ -683,11 +752,11 @@ class DashboardController extends Controller
 
         $procurementAnalytics = [
             'products' => [
-                'total'          => (int) $prodBase()->count(),
+                'total'          => (int) $prodAgg['total'],
                 'active'         => (int) ($prodStatus['active'] ?? 0),
                 'inactive'       => (int) ($prodStatus['inactive'] ?? 0),
                 'draft'          => (int) ($prodStatus['draft'] ?? 0),
-                'new_this_month' => (int) $prodBase()->where('created_at', '>=', now()->startOfMonth())->count(),
+                'new_this_month' => (int) $prodAgg['new_month'],
                 'status' => [
                     ['name' => 'Active',   'value' => (int) ($prodStatus['active'] ?? 0)],
                     ['name' => 'Inactive', 'value' => (int) ($prodStatus['inactive'] ?? 0)],
@@ -696,11 +765,11 @@ class DashboardController extends Controller
                 'funnel' => $prodFunnel,
             ],
             'vendors' => [
-                'total'          => (int) $venBase()->count(),
+                'total'          => (int) $venAgg['total'],
                 'active'         => (int) ($venStatus['active'] ?? 0),
                 'inactive'       => (int) ($venStatus['inactive'] ?? 0),
                 'draft'          => (int) ($venStatus['draft'] ?? 0),
-                'new_this_month' => (int) $venBase()->where('created_at', '>=', now()->startOfMonth())->count(),
+                'new_this_month' => (int) $venAgg['new_month'],
                 'status' => [
                     ['name' => 'Active',   'value' => (int) ($venStatus['active'] ?? 0)],
                     ['name' => 'Inactive', 'value' => (int) ($venStatus['inactive'] ?? 0)],
@@ -736,21 +805,35 @@ class DashboardController extends Controller
             $sigByType[] = ['name' => $lbl, 'count' => (int) ($sigTypeRows[$k] ?? 0)];
         }
 
-        $library = [
-            ['name' => 'KYC Documents',       'count' => (int) ClmKycDocument::where('client_id', $clientId)->count(),     'icon' => 'kyc'],
-            ['name' => 'Due Diligence',       'count' => (int) ClmDdDocument::where('client_id', $clientId)->count(),      'icon' => 'dd'],
-            ['name' => 'Quality & Compliance', 'count' => (int) ClmQcDocument::where('client_id', $clientId)->count(),      'icon' => 'qc'],
-            ['name' => 'Trade Licenses',      'count' => (int) ClmTradeLicense::where('client_id', $clientId)->count(),    'icon' => 'tl'],
-            ['name' => 'Agreements',          'count' => (int) ClmAgreementLibrary::where('client_id', $clientId)->count(), 'icon' => 'agr'],
-            ['name' => 'Trade Documents',     'count' => (int) ClmTradeDocLibrary::where('client_id', $clientId)->count(), 'icon' => 'td'],
-            ['name' => 'Clauses',             'count' => (int) ClmClauseLibrary::where('client_id', $clientId)->count(),   'icon' => 'clause'],
-            ['name' => 'Terms & Conditions',  'count' => (int) ClmTncLibrary::where('client_id', $clientId)->count(),      'icon' => 'tnc'],
+        // The eight library counts as sub-selects of one query (each keeps its model's global scopes).
+        $libDefs = [
+            'kyc'    => ['KYC Documents',        ClmKycDocument::class],
+            'dd'     => ['Due Diligence',        ClmDdDocument::class],
+            'qc'     => ['Quality & Compliance', ClmQcDocument::class],
+            'tl'     => ['Trade Licenses',       ClmTradeLicense::class],
+            'agr'    => ['Agreements',           ClmAgreementLibrary::class],
+            'td'     => ['Trade Documents',      ClmTradeDocLibrary::class],
+            'clause' => ['Clauses',              ClmClauseLibrary::class],
+            'tnc'    => ['Terms & Conditions',   ClmTncLibrary::class],
         ];
+        $libQuery = DB::query();
+        foreach ($libDefs as $icon => [, $model]) {
+            $libQuery->selectSub($model::where('client_id', $clientId)->toBase()->selectRaw('count(*)'), $icon);
+        }
+        $libCounts = (array) $libQuery->first();
+        $library = [];
+        foreach ($libDefs as $icon => [$name]) {
+            $library[] = ['name' => $name, 'count' => (int) ($libCounts[$icon] ?? 0), 'icon' => $icon];
+        }
 
         $segBase = fn() => ClmSegment::where('client_id', $clientId)
             ->when($branchId, fn($q) => $q->where('branch_id', $branchId));
-        $totalSegments     = (int) $segBase()->count();
-        $highlyRegSegments = (int) $segBase()->where('regulatory_status', 'highly')->count();
+        $segAgg = $this->aggregates($segBase(), [
+            'total'  => ['count(*)', []],
+            'highly' => ['count(*) filter (where regulatory_status = ?)', ['highly']],
+        ]);
+        $totalSegments     = (int) $segAgg['total'];
+        $highlyRegSegments = (int) $segAgg['highly'];
 
         $clmAnalytics = [
             'signatures' => [
@@ -775,6 +858,12 @@ class DashboardController extends Controller
                 ->where('code', '!=', 'HO')
                 ->orderBy('name')
                 ->get(['id', 'name', 'code', 'status', 'city', 'state']);
+            // Per-branch employee / user counts in two grouped reads (was two queries per branch).
+            $ids = $branchRows->pluck('id')->all();
+            $empByBranch = $ids ? Employee::where('client_id', $clientId)->whereIn('branch_id', $ids)
+                ->groupBy('branch_id')->selectRaw('branch_id, count(*) as c')->pluck('c', 'branch_id')->all() : [];
+            $userByBranch = $ids ? User::where('client_id', $clientId)->whereIn('branch_id', $ids)
+                ->groupBy('branch_id')->selectRaw('branch_id, count(*) as c')->pluck('c', 'branch_id')->all() : [];
             foreach ($branchRows as $b) {
                 $byBranch[] = [
                     'name'       => $b->name,
@@ -782,8 +871,8 @@ class DashboardController extends Controller
                     'status'     => $b->status,
                     'city'       => $b->city,
                     'state'      => $b->state,
-                    'employees'  => (int) Employee::where('client_id', $clientId)->where('branch_id', $b->id)->count(),
-                    'users'      => (int) User::where('client_id', $clientId)->where('branch_id', $b->id)->count(),
+                    'employees'  => (int) ($empByBranch[$b->id] ?? 0),
+                    'users'      => (int) ($userByBranch[$b->id] ?? 0),
                 ];
             }
             usort($byBranch, fn($a, $z) => ($z['users'] <=> $a['users']) ?: ($z['employees'] <=> $a['employees']));
