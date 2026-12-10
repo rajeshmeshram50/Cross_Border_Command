@@ -601,7 +601,7 @@ export function HistoryStage1({ form, locations, customerId, segments = [], dome
           <div className="acm-sum-grp__t">Address &amp; Contact Person Details</div>
           <div className="acm-sum-grid">
             <SumField label="Addresses & Contacts" value={count ? `${count} added` : ''} />
-            <SumField label="Primary Contact"      value={hasPrimary ? `${form.cpName}${form.cpDesig ? ' · ' + form.cpDesig : ''}` : ''} />
+            <SumField label="Contact Person"         value={hasPrimary ? `${form.cpName}${form.cpDesig ? ' · ' + form.cpDesig : ''}` : ''} />
             <SumField label="Contact No"           value={hasPrimary ? form.cpTel : ''} />
             <SumField label="Email"                value={hasPrimary ? form.cpEmail : ''} />
             {count > 0 && <SumField label="All Addresses & Contacts" value={all} full />}

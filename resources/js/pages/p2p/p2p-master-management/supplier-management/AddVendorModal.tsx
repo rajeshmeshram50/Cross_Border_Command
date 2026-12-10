@@ -2615,7 +2615,7 @@ export default function AddVendorModal(props: {
                 {
                   label: 'Contact Person Details', kind: 'grid', fields: [
                     { label: 'Contact Persons',     value: contacts.length ? `${contacts.length} added` : '—' },
-                    { label: 'Primary Contact',     value: contactName ? `${contactName} · ${designation || 'Primary Contact'}` : '—' },
+                    { label: 'Contact Person',      value: contactName ? `${contactName}${designation ? ` · ${designation}` : ''}` : '—' },
                     { label: 'Contact No',          value: contactNo || '—' },
                     { label: 'Email',               value: email || '—' },
                     { label: 'All Contact Persons', value: contacts.join(', ') || '—', span: 4 },

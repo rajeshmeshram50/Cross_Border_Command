@@ -924,7 +924,7 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
     if (!(f.addr || '').trim() && !(f.cpName || '').trim()) return 'Add at least one address & contact person';
     for (const k of PRIMARY_ADDR_KEYS) {
       const msg = stage1FieldRule(k, f);
-      if (msg) return `Primary address (row 1) — ${msg}. Edit it to fix.`;
+      if (msg) return `Address row 1 — ${msg}. Edit it to fix.`;
     }
     return null;
   };
@@ -1100,7 +1100,7 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
     const next: Record<string, string> = {};
     let addrMsg = '';
     for (const [k, v] of Object.entries(raw)) {
-      if (ADDRESS_TAB_KEYS.has(k)) { if (!addrMsg) addrMsg = `Primary address (row 1) — ${v}`; }
+      if (ADDRESS_TAB_KEYS.has(k)) { if (!addrMsg) addrMsg = `Address row 1 — ${v}`; }
       else if (k.startsWith('locations.')) { if (!addrMsg) addrMsg = `Address row ${Number(k.split('.')[1]) + 2} — ${v}`; }
       else next[k] = v;
     }
@@ -1237,14 +1237,11 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
 
   const atStart = stage === 1;
   const onFinalTab = stage === 2 && kycSub === kycTabs[kycTabs.length - 1];
-  /* Edit mode, Stage 2: the prototype's footer is Previous + "Update Customer / Consignee" on every
-     document tab, and it saves straight away (submitCustomer) instead of stepping to the next tab. */
-  const updateNow = isEdit && stage === 2;
-  const nextLabel = updateNow
-    ? `Update ${W.Noun}`
-    : onFinalTab
-      ? `Submit ${W.Noun}`
-      : 'Save & Next';
+  /* Stage 2 steps through the document tabs one by one (like the Supplier form): "Update & Next" /
+     "Save & Next" on each tab, and the last tab saves the whole record (goNext calls submitCustomer). */
+  const nextLabel = onFinalTab
+    ? `${isEdit ? 'Update' : 'Submit'} ${W.Noun}`
+    : isEdit ? 'Update & Next' : 'Save & Next';
 
 
   /* Step 0 — Add Customer: choose Domestic or International before the form opens. */
@@ -1500,7 +1497,7 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
               Previous
             </MasterPopupButton>
           )}
-            <MasterPopupButton primary onClick={updateNow ? submitCustomer : goNext} disabled={saving}
+            <MasterPopupButton primary onClick={goNext} disabled={saving}
               style={saving ? { cursor: 'wait' } : undefined}>
               {saving ? (
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" className="acm-cust-spin">
@@ -1564,7 +1561,7 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
         title="Delete Address & Contact"
         itemName={delModal.id ? (addressRows.find(l => l.id === delModal.id)?.type || 'this address') : undefined}
         subMessage={delModal.id === PRIMARY_ID && locations.length
-          ? 'This removes the primary address and its contact person; the next address in the list becomes the primary one.'
+          ? 'This removes the first address and its contact person; the next address in the list moves up to row 1.'
           : 'This will remove the address and its contact person from this customer. The action cannot be undone.'}
         loading={delLocBusy}
         onClose={() => { if (!delLocBusy) setDelModal({ open:false, id:null }); }}
@@ -1573,7 +1570,7 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
           const id = delModal.id;
           if (id === PRIMARY_ID && mapLeadLocked) {
             setDelModal({ open:false, id:null });
-            toast.warning('Primary address is locked', 'This customer is already mapped to a lead, so its primary address cannot be removed — edit it instead.');
+            toast.warning('Address row 1 is locked', 'This customer is already mapped to a lead, so its first address cannot be removed — edit it instead.');
             return;
           }
           setDelLocBusy(true);
