@@ -229,9 +229,9 @@ export default function CustomerEvidenceVaultModal({ open, customer, onClose, da
     setLoading(true);
     return api.get(`/segment-uploads/customer/${customer.db_id}/vault`)
       .then(r => { setVaultLive((r.data?.data ?? null) as VaultData | null); })
-      .catch(() => {})
+      .catch((e: any) => toast.error('Could not refresh the vault', e?.response?.data?.message ?? 'Please reopen the vault.'))
       .finally(() => setLoading(false));
-  }, [customer?.db_id]);
+  }, [customer?.db_id, toast]);
 
   /* Shared by the overview popup's Upload buttons. `target` is passed in now
      rather than read from a ref: the file no longer arrives from a bare OS
@@ -293,10 +293,15 @@ export default function CustomerEvidenceVaultModal({ open, customer, onClose, da
     setLoading(true);
     api.get(`/segment-uploads/customer/${customer.db_id}/vault`)
       .then(r => { if (!cancelled) setVaultLive((r.data?.data ?? null) as VaultData | null); })
-      .catch(() => { if (!cancelled) setVaultLive(null); })
+      .catch((e: any) => {
+        if (cancelled) return;
+        setVaultLive(null);
+        /* Without this a failed load looks like an empty vault (all counts 0). */
+        toast.error('Could not load the vault', e?.response?.data?.message ?? 'Please close it and try again.');
+      })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [open, customer?.db_id, data]);
+  }, [open, customer?.db_id, data, toast]);
 
   const reloadSignatures = useCallback(() => {
     if (!customer?.db_id) return Promise.resolve();

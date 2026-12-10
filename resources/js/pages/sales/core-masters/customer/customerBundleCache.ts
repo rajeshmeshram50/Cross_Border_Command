@@ -1,5 +1,17 @@
-const KEY = 'customer:master-bundle:v5';
+const PREFIX = 'customer:master-bundle:v5';
 const TTL_MS = 5 * 60 * 1000; // 5 minutes
+
+/* The bundle depends on who is signed in (their client) and the branch picked in the switcher, which
+   api.ts sends as branch_id - so each user + branch pair gets its own entry, read from the same keys. */
+function cacheKey(): string {
+  try {
+    const user = JSON.parse(localStorage.getItem('cbc_user') ?? 'null') as { id?: number } | null;
+    const branch = user?.id ? localStorage.getItem(`cbc_selected_branch_id_${user.id}`) : null;
+    return `${PREFIX}:${user?.id ?? 0}:${branch && branch !== 'null' ? branch : 0}`;
+  } catch {
+    return PREFIX;
+  }
+}
 
 type Envelope<T> = { v: 1; ts: number; data: T };
 
@@ -16,12 +28,13 @@ export function readCustomerMasterBundle<T = unknown>(): T | null {
   const storage = safeStorage();
   if (!storage) return null;
   try {
-    const raw = storage.getItem(KEY);
+    const key = cacheKey();
+    const raw = storage.getItem(key);
     if (!raw) return null;
     const env = JSON.parse(raw) as Envelope<T>;
     if (!env || env.v !== 1 || typeof env.ts !== 'number') return null;
     if (Date.now() - env.ts > TTL_MS) {
-      storage.removeItem(KEY);
+      storage.removeItem(key);
       return null;
     }
     return env.data;
@@ -36,15 +49,21 @@ export function writeCustomerMasterBundle<T = unknown>(data: T): void {
   if (!storage) return;
   try {
     const env: Envelope<T> = { v: 1, ts: Date.now(), data };
-    storage.setItem(KEY, JSON.stringify(env));
+    storage.setItem(cacheKey(), JSON.stringify(env));
   } catch {
     /* quota exceeded or other write failure — fine, next fetch will re-populate */
   }
 }
 
 
+/** A master was edited: drop every branch's entry (masters are shared across the client's branches). */
 export function bustCustomerMasterBundle(): void {
   const storage = safeStorage();
   if (!storage) return;
-  try { storage.removeItem(KEY); } catch { /* ignore */ }
+  try {
+    for (let i = storage.length - 1; i >= 0; i--) {
+      const k = storage.key(i);
+      if (k && k.startsWith(PREFIX)) storage.removeItem(k);
+    }
+  } catch { /* ignore */ }
 }

@@ -50,7 +50,7 @@ export default function CustomerOriginPicker({ forced = null, leadCurrency = nul
         <MasterPopupButton onClick={onCancel}>Cancel</MasterPopupButton>
         <MasterPopupButton primary disabled={!sel} onClick={() => { if (sel) onContinue(sel); }}>Continue{I.arrow}</MasterPopupButton>
       </>}>
-      <MasterOriginCards>
+      <MasterOriginCards toneTags>
         {cards.map(({ o, ...c }) => (
           <MasterOriginCard key={o} kind={o} {...c} selected={sel === o}
             blockedHint={forced && forced !== o

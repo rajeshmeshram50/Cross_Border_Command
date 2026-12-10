@@ -13,7 +13,7 @@ import { isDomesticParty } from '../partyOrigin';
 import {
   P, sv, WA_GLYPH, FLAG_ICON, flagKind, KEY_ACCOUNTS, compliantOf, riskOf, isHighReg, dmy, parseDate,
   sinceBucket, SINCE_OPTS, CATEGORY_OPTS, FLAG_OPTS, passAll, filtCount, PartyInfoPopup, contactsOf, type PartyContact, type Sec, type FlagKind,
-  sinceDates, waParam, plainOpt, withSeed, segOptions, loadPartyBundle, statesOf, type Facet, type SegFacet,
+  sinceDates, waParam, plainOpt, withSeed, segOptions, loadPartyBundle, statesOf, PartyExportButton, type Facet, type SegFacet,
 } from '../PartyListKit';
 import {
   MasterPage, MasterHeader, MasterHeaderButton, MasterToolbar, MasterTabs, MasterFilterButton, MasterSearch,
@@ -188,9 +188,14 @@ export default function SalesCustomers() {
   const [loading, setLoading] = useState(true);
   const reqIdRef = useRef(0);
 
+  /* The /customers params for the filters f - shared by the list and its export. */
+  const listParams = useCallback((f: Filt) => (
+    { tab: 'all', origin: scope, ...(needle ? { q: needle } : {}), ...serverParams(f, riskValuesRef.current) }
+  ), [scope, needle]);
+
   /* One page of the list for the filters f (a count only with size 1). */
   const query = useCallback(async (f: Filt, pg: number, size: number) => {
-    const params = { tab: 'all', origin: scope, ...(needle ? { q: needle } : {}), ...serverParams(f, riskValuesRef.current) };
+    const params = listParams(f);
     if (!needsClient(f)) {
       const b = (await api.get('/customers', { params: { ...params, page: pg, per_page: size } })).data ?? {};
       return { rows: (Array.isArray(b.data) ? b.data : []).map(toRow), total: Number(b.count ?? 0), counts: b.origin_counts };
@@ -198,9 +203,15 @@ export default function SalesCustomers() {
     const b = (await api.get('/customers', { params })).data ?? {};
     const all = (Array.isArray(b.data) ? b.data as Customer[] : []).map(toRow).filter(r => passAll(CLIENT_SECS, r, f));
     return { rows: all.slice((pg - 1) * size, pg * size), total: all.length, counts: b.origin_counts };
-  }, [scope, needle]);
+  }, [listParams]);
+
+  /* Export exactly the list on screen: filters applied in the browser go to the server as the matching rows' ids. */
+  const exportParams = async (): Promise<Record<string, unknown>> => needsClient(filt)
+    ? { ...listParams(filt), ids: (await query(filt, 1, Number.MAX_SAFE_INTEGER)).rows.map((r: Row) => r.c.db_id).filter(Boolean) }
+    : listParams(filt);
 
   const fetchCustomers = useCallback(() => {
+    if (!canView) return;
     const reqId = ++reqIdRef.current;
     setLoading(true);
     query(filt, page, pageSize)
@@ -216,7 +227,7 @@ export default function SalesCustomers() {
       })
       .finally(() => { if (reqId === reqIdRef.current) setLoading(false); });
     // toast is left out on purpose, as in the Consignee list: a new toast object must not refetch the list.
-  }, [query, filt, page, pageSize]);
+  }, [canView, query, filt, page, pageSize]);
   useEffect(() => { fetchCustomers(); }, [fetchCustomers]);
 
   /* A delete or a narrower filter can leave the page past the end: go to the last page. */
@@ -291,9 +302,11 @@ export default function SalesCustomers() {
   /* The drawer's "of M": every customer in this tab (filter-options counts the tab). */
   const scopeTotal = (opts?.origin ?? []).reduce((n, o) => n + Number(o.count || 0), 0) || (originCounts[scope] ?? total);
 
+  /* Domestic and International have different countries, states and filter values, so a tab switch
+     starts the other list clean - search, page and drawer filters alike. */
   const switchScope = (s: Scope) => {
     if (s === scope) return;
-    setScope(s); setQ(''); setNeedle(''); setPage(1);
+    setScope(s); setQ(''); setNeedle(''); setPage(1); setFilt(EMPTY_FILT());
   };
 
   /* Edit opens the form straight away — the "Linked Consignee Alert" confirm was removed on request. */
@@ -408,12 +421,13 @@ export default function SalesCustomers() {
         icon={sv(P.users, 17)}
         title="Customer Management"
         subtitle="Create and manage customers with KYC, compliance verification, consignee mapping, and commercial terms for quotation and sales readiness."
-        actions={canAdd ? (
+        actions={
           <>
-            <MasterHeaderButton ghost onClick={() => setImportOpen(true)}>{sv(P.upload, 14, 2.4)}Import Bulk Customers</MasterHeaderButton>
-            <MasterHeaderButton onClick={() => { setEditing(null); setOriginOpen(true); import('./AddCustomerModal').catch(() => { }); }}>{sv(P.plus, 13, 2.8)}Add Customer</MasterHeaderButton>
+            {canAdd && <MasterHeaderButton ghost onClick={() => setImportOpen(true)}>{sv(P.upload, 14, 2.4)}Import Bulk Customers</MasterHeaderButton>}
+            {canView && <PartyExportButton base="/customers" noun="Customer" total={total} getParams={exportParams} />}
+            {canAdd && <MasterHeaderButton onClick={() => { setEditing(null); setOriginOpen(true); import('./AddCustomerModal').catch(() => { }); }}>{sv(P.plus, 13, 2.8)}Add Customer</MasterHeaderButton>}
           </>
-        ) : undefined}
+        }
         brief={{
           label: 'Customer Management',
           subtitle: 'Register customers, classify them by category and risk, map addresses and contact persons, and verify KYC and due diligence to keep every customer compliant and sales-ready.',

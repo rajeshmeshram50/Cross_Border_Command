@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
 import { useToast } from '../../../../contexts/ToastContext';
 import api from '../../../../api';
-import AddConsigneeModal, { type ConsigneeRow } from '../consignee/AddConsigneeModal';
+import AddCustomerModalShimmer from './AddCustomerModalShimmer';
 import { FLAG_ICON, flagKind, compliantOf, riskOf, isHighReg, PartyInfoPopup, dmy, parseDate, type FlagKind, WA_GLYPH } from '../PartyListKit';
+import { isDomesticCountry as isIndia } from '../partyOrigin';
 import { ShimmerTable } from '../../../../components/ui/Shimmer';
 import DeleteConfirmModal from '../../../../components/ui/DeleteConfirmModal';
 import {
@@ -43,10 +44,14 @@ interface CRow {
   raw: any;
 }
 
+/* The Add Consignee form (the full Customer / Consignee form) downloads only when it is needed - warmed when
+   the "How do you want to map?" step opens, so Continue shows it at once. */
+const loadAddConsignee = () => import('../consignee/AddConsigneeModal');
+const AddConsigneeModal = lazy(loadAddConsignee);
+
 const PAGE = 5;
 /* Flag kind -> kit pill tone (same as the Customer list). */
 const FLAG_TONE: Record<FlagKind, MkTone> = { gold: 'gold', star: 'teal', highrisk: 'amber', blacklisted: 'crimson' };
-const isIndia = (c?: string | null) => (c ?? '').trim().toLowerCase() === 'india';
 
 const toRow = (d: any): CRow => ({
   id: String(d.id ?? ''), db_id: Number(d.db_id ?? 0),
@@ -111,9 +116,8 @@ export default function CustomerConsigneesModal({ open, customer, onClose, title
   const [step, setStep] = useState<'list' | 'choose' | 'link'>('list');
   const [choice, setChoice] = useState<'new' | 'link'>('new');
   const [all, setAll] = useState<CRow[]>([]);
-  const [allLoading, setAllLoading] = useState(false);
+  const [allLoading, setAllLoading] = useState(true);
   const [addOpen, setAddOpen] = useState(false);
-  const [editing, setEditing] = useState<ConsigneeRow | null>(null);
   const [unmap, setUnmap] = useState<CRow | null>(null);
   const [unmapBusy, setUnmapBusy] = useState(false);
 
@@ -133,10 +137,12 @@ export default function CustomerConsigneesModal({ open, customer, onClose, title
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [customer?.db_id]);
 
+  /* The consignees that could be linked: only this customer's side (origin), read when the
+     "How do you want to map?" step opens - not with the popup, which only lists the mapped ones. */
   const fetchAll = useCallback(async () => {
     setAllLoading(true);
     try {
-      const r = await api.get('/consignees');
+      const r = await api.get('/consignees', { params: { origin } });
       setAll((Array.isArray(r.data?.data) ? r.data.data : []).map(toRow));
     } catch (e) {
       const msg = (e as { response?: { data?: { message?: string } } })?.response?.data?.message;
@@ -145,12 +151,19 @@ export default function CustomerConsigneesModal({ open, customer, onClose, title
     }
     finally { setAllLoading(false); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [origin]);
 
   useEffect(() => {
-    if (open) { fetchRows(); fetchAll(); setStep('list'); }
+    if (open) { fetchRows(); setStep('list'); }
     else { setQ(''); setRows([]); setStep('list'); setPage(1); }
-  }, [open, fetchRows, fetchAll]);
+  }, [open, fetchRows]);
+
+  /* Choose step: fresh link candidates, and the Add Consignee form starts downloading. */
+  useEffect(() => {
+    if (!open || step !== 'choose') return;
+    fetchAll();
+    loadAddConsignee().catch(() => { /* the form loads again when Continue opens it */ });
+  }, [open, step, fetchAll]);
 
   useEffect(() => {
     if (!open) return;
@@ -346,7 +359,7 @@ export default function CustomerConsigneesModal({ open, customer, onClose, title
             <MasterPopupButton onClick={() => setStep('list')}>{ic(I.back)}Back</MasterPopupButton>
             <MasterPopupButton primary onClick={() => {
               if (choice === 'link') { setStep('link'); return; }
-              setStep('list'); setEditing(null); setAddOpen(true);
+              setStep('list'); setAddOpen(true);
             }}>Continue{ic(I.next)}</MasterPopupButton>
           </>}
         >
@@ -375,20 +388,23 @@ export default function CustomerConsigneesModal({ open, customer, onClose, title
         <LinkExisting
           customer={customer} origin={origin} available={available} loading={allLoading}
           onBack={() => setStep('choose')}
-          onMapped={() => { setStep('list'); fetchRows(); fetchAll(); }}
+          onMapped={() => { setStep('list'); fetchRows(); }}
         />
       )}
 
-      <AddConsigneeModal
-        open={addOpen}
-        consignee={editing}
-        preselectedCustomerId={customer.id}
-        preselectedCustomerDbId={customer.db_id}
-        initialOrigin={origin}
-        existingMirrorCount={rows.filter(r => r.sameAs).length}
-        onClose={() => { setAddOpen(false); setEditing(null); }}
-        onSaved={() => { fetchRows(); fetchAll(); }}
-      />
+      {addOpen && (
+        <Suspense fallback={<AddCustomerModalShimmer title="Add Consignee" />}>
+          <AddConsigneeModal
+            open
+            consignee={null}
+            preselectedCustomerId={customer.id}
+            preselectedCustomerDbId={customer.db_id}
+            initialOrigin={origin}
+            onClose={() => setAddOpen(false)}
+            onSaved={() => { fetchRows(); }}
+          />
+        </Suspense>
+      )}
       <DeleteConfirmModal
         open={!!unmap}
         title="Unmap Consignee"
@@ -407,7 +423,7 @@ export default function CustomerConsigneesModal({ open, customer, onClose, title
             await api.delete(`/customers/${customer.db_id}/consignees/${unmap.db_id}`);
             toast.success(`${unmap.company} unmapped from ${customer.company}`);
             setUnmap(null);
-            fetchRows(); fetchAll();
+            fetchRows();
           } catch (e) {
             toast.error(`Could not unmap ${unmap.company}`, mapErrorOf(e));
           } finally { setUnmapBusy(false); }

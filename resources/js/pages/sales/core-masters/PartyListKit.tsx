@@ -1,9 +1,11 @@
-import type { ReactNode } from 'react';
-import './partyList.css';
+import { useState, type ReactNode } from 'react';
 import api from '../../../api';
+import Tooltip from '../../../components/ui/Tooltip';
+import { useToast } from '../../../contexts/ToastContext';
+import { saveBlob } from '../../../utils/downloadFile';
 import { readCustomerMasterBundle, writeCustomerMasterBundle } from './customer/customerBundleCache';
 import {
-  MasterPopup, MasterPopupButton, MasterPopupNote, MasterPopupCard, MasterPopupTable,
+  MasterHeaderButton, MasterPopup, MasterPopupButton, MasterPopupNote, MasterPopupCard, MasterPopupTable,
   MkSr, MkCodeChip, MkTwoLine, MkTag, MkPill, MkBadge, MkDash, MkClip, type MasterFilterOption,
 } from '../../../components/master-kit';
 
@@ -31,6 +33,7 @@ export const P = {
   sliders: <><line x1="4" y1="21" x2="4" y2="14" /><line x1="4" y1="10" x2="4" y2="3" /><line x1="12" y1="21" x2="12" y2="12" /><line x1="12" y1="8" x2="12" y2="3" /><line x1="20" y1="21" x2="20" y2="16" /><line x1="20" y1="12" x2="20" y2="3" /><line x1="1" y1="14" x2="7" y2="14" /><line x1="9" y1="8" x2="15" y2="8" /><line x1="17" y1="16" x2="23" y2="16" /></>,
   users: <><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M23 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" /></>,
   upload: <><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="17 8 12 3 7 8" /><line x1="12" y1="3" x2="12" y2="15" /></>,
+  download: <><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></>,
   plus: <><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></>,
   grid: <><rect x="3" y="3" width="7" height="7" /><rect x="14" y="3" width="7" height="7" /><rect x="14" y="14" width="7" height="7" /><rect x="3" y="14" width="7" height="7" /></>,
   flag: <><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z" /><line x1="4" y1="22" x2="4" y2="15" /></>,
@@ -57,6 +60,43 @@ export const P = {
 export const sv = (path: ReactNode, size = 14, sw = 2.2) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round" aria-hidden>{path}</svg>
 );
+/** "Export All Customers / Consignees" header button (same as the Supplier list's Export): GET {base}/export
+    with the list's own params - the server builds the Excel of every matching row, one row per contact person.
+    getParams returns those params; filters the list applies in the browser go as ids[]. */
+export function PartyExportButton({ base, noun, total, getParams }: {
+  base: '/customers' | '/consignees';
+  noun: 'Customer' | 'Consignee';
+  total: number;
+  getParams: () => Promise<Record<string, unknown>>;
+}) {
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const plural = `${noun}s`;
+  const run = async () => {
+    if (busy || !total) return;
+    setBusy(true);
+    try {
+      const res = await api.get<Blob>(`${base}/export`, { responseType: 'blob', params: { ...(await getParams()), format: 'xlsx' } });
+      const cd = String(res.headers?.['content-disposition'] ?? '');
+      const m = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(cd);
+      const name = m ? decodeURIComponent(m[1]) : `${plural}_${new Date().toISOString().slice(0, 10)}.xlsx`;
+      saveBlob(res.data, name);
+      toast.success('Export ready', `${name} has been downloaded.`);
+    } catch {
+      toast.error('Export failed', `Could not export the ${plural.toLowerCase()}. Please try again.`);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Tooltip label={total ? `Download the ${total} ${(total === 1 ? noun : plural).toLowerCase()} in this list as Excel` : `No ${plural.toLowerCase()} to export`}>
+      <MasterHeaderButton onClick={run} disabled={busy || !total} aria-busy={busy || undefined}>
+        {sv(P.download, 14, 2.4)}{busy ? 'Exporting…' : `Export All ${plural}`}
+      </MasterHeaderButton>
+    </Tooltip>
+  );
+}
+
 export const WA_GLYPH = (
   <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm0 1.8a8.2 8.2 0 1 1-4.2 15.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 0 1 12 3.8zm-3.1 4.1c-.2 0-.5 0-.7.3-.3.3-1 1-1 2.4s1 2.8 1.2 3c.1.2 2 3.1 4.9 4.3 2.4 1 2.9.8 3.4.7.5-.1 1.7-.7 1.9-1.4.2-.7.2-1.2.2-1.4l-.5-.3-1.9-.9c-.3-.1-.4-.1-.6.1l-.8 1c-.2.2-.3.2-.6.1a6.8 6.8 0 0 1-3.4-3c-.3-.4.3-.4.7-1.3.1-.2 0-.3 0-.5l-.9-2c-.2-.5-.4-.5-.6-.5z" /></svg>
 );
