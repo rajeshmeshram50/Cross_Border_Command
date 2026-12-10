@@ -225,15 +225,7 @@ class ClientController extends Controller
             'notes' => 'nullable|string',
 
             'admin_name' => 'required|string|max:255',
-            'admin_email' => ['required', 'email', function ($attribute, $value, $fail) {
-                // A new client's admin login must not reuse an email any active user already has
-                // (case-insensitive; deleted users and released emails do not count).
-                $taken = User::query()
-                    ->whereRaw('LOWER(TRIM(email)) = ?', [mb_strtolower(trim((string) $value))])
-                    ->where('email_active', true)
-                    ->exists();
-                if ($taken) $fail('This email is already in use by another user. Pick a different one.');
-            }],
+            'admin_email' => ['required', 'email', $this->adminEmailFree(null)],
             'admin_phone' => [
                 'nullable', 'string', 'max:20',
                 Rule::unique('users', 'phone')->whereNull('deleted_at'),
@@ -504,7 +496,7 @@ class ClientController extends Controller
             'profile_photo' => 'nullable|image|mimes:jpg,jpeg,png|max:2048',
             'notes' => 'nullable|string',
             'admin_name' => 'nullable|string|max:255',
-            'admin_email' => ['nullable', 'email', new \App\Rules\UniqueSystemEmail('login', $client->id, 'users', $adminUser?->id)],
+            'admin_email' => ['nullable', 'email', $this->adminEmailFree($adminUser?->id)],
             'admin_phone' => [
                 'nullable', 'string', 'max:20',
                 Rule::unique('users', 'phone')->ignore($adminUser?->id)->whereNull('deleted_at'),
@@ -641,6 +633,23 @@ class ClientController extends Controller
         });
 
         return response()->json(['message' => 'Client deleted successfully']);
+    }
+
+    /**
+     * A client admin's login email must not belong to any other active user — of this client or any
+     * other (case-insensitive; deleted users and released emails do not count). Create and edit share
+     * it; on edit the client's own admin is ignored, so keeping the same email still saves.
+     */
+    private function adminEmailFree(?int $ignoreUserId): \Closure
+    {
+        return function ($attribute, $value, $fail) use ($ignoreUserId) {
+            $taken = User::query()
+                ->whereRaw('LOWER(TRIM(email)) = ?', [mb_strtolower(trim((string) $value))])
+                ->where('email_active', true)
+                ->when($ignoreUserId, fn ($q) => $q->where('id', '!=', $ignoreUserId))
+                ->exists();
+            if ($taken) $fail('This email is already in use by another user. Pick a different one.');
+        };
     }
 
     private function normalizeGstPanInput(Request $request): void
