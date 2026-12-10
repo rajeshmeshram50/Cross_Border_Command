@@ -189,7 +189,10 @@ class VendorController extends Controller
 
         // Filter drawer (type, segment, regulatory, category, risk, behaviour, country, state, compliance, mapped, since)
         $L::filters($q, $request, $complianceById);
-        $filteredIds = $L::bare($q)->pluck('vendors.id')->map(fn ($x) => (int) $x)->all();
+        // No drawer filter picked: the filtered list is the scoped list, so its ids are already read.
+        $filteredIds = $L::activeFilters($request)
+            ? $L::bare($q)->pluck('vendors.id')->map(fn ($x) => (int) $x)->all()
+            : $scopedIds;
 
         // Type sub-tabs (All / Material / FFD / Service). A supplier with several types counts in each of its tabs.
         $kindCounts = ['all' => count($filteredIds), 'material' => 0, 'logistics' => 0, 'services' => 0];
@@ -2128,40 +2131,65 @@ class VendorController extends Controller
         $user = $request->user();
         $cacheKey = MasterBundleCache::key('vendor:master-bundle', $user?->id);
 
-        $bundle = Cache::remember($cacheKey, now()->addMinutes(5), function () use ($user) {
-            $scope = fn($q) => MasterVisibility::applyReadScope($q, $user);
+        // Cached as plain arrays (same JSON): unserializing ~5,000 state models on every hit was most of this call's time.
+        $bundle = Cache::remember($cacheKey, now()->addMinutes(5), fn () => json_decode(json_encode($this->buildMasterBundle($user)), true));
+        return response()->json($bundle);
+    }
 
-            $active = function (string $modelClass, array $cols) use ($scope) {
-                return $modelClass::query()
-                    ->whereRaw('LOWER(status) = ?', ['active'])
-                    ->tap($scope)
-                    ->orderBy('id')
-                    ->get($cols);
-            };
+    /** GET /vendors/master-bundle/states?country_id= — one country's states, same rules as the bundle. */
+    public function masterBundleStates(Request $request): JsonResponse
+    {
+        $countryId = (int) $request->query('country_id');
+        if ($countryId <= 0) return response()->json(['states' => []]);
+        return response()->json(['states' => $this->activeStates($request->user(), [$countryId])]);
+    }
 
-            $stateCodes = StateCodes::query()
+    private function activeStates($user, array $countryIds)
+    {
+        if (!$countryIds) return collect();
+        return States::query()
+            ->whereRaw('LOWER(status) = ?', ['active'])
+            ->tap(fn ($q) => MasterVisibility::applyReadScope($q, $user))
+            ->whereIn('country_id', array_map('strval', $countryIds))
+            ->orderBy('id')
+            ->get(['id', 'name', 'country_id']);
+    }
+
+    private function buildMasterBundle($user): array
+    {
+        $scope = fn($q) => MasterVisibility::applyReadScope($q, $user);
+
+        $active = function (string $modelClass, array $cols) use ($scope) {
+            return $modelClass::query()
                 ->whereRaw('LOWER(status) = ?', ['active'])
                 ->tap($scope)
-                ->with('state:id,name,country_id')
-                ->statutoryFirst()
-                ->get(['id', 'state_id', 'state_code', 'status']);
+                ->orderBy('id')
+                ->get($cols);
+        };
 
-            return [
-                'vendor_types'          => $active(VendorTypes::class,          ['id', 'name', 'kind', 'service_type', 'classification'])
-                    ->map(fn ($t) => $t->toArray() + ['group' => $t->group])->values(),
-                'risk_levels'           => $active(RiskLevels::class,           ['id', 'name']),
-                'vendor_behaviour'      => $active(VendorBehaviour::class,      ['id', 'name']),
-                'segments'              => $active(Segments::class,             ['id', 'code', 'name', 'regulatory_status']),
-                'compliance_behaviours' => $active(ComplianceBehaviours::class, ['id', 'name']),
-                'classifications'       => $active(CustomerClassifications::class, ['id', 'name']),
-                'address_types'         => $active(AddressTypes::class,           ['id', 'name']),
-                'countries'             => $active(Countries::class,            ['id', 'name']),
-                'state_codes'           => $stateCodes,
-                'states'                => $active(States::class,               ['id', 'name', 'country_id']),
-                'license_name'          => $active(LicenseName::class,          ['id', 'name']),
-                'gst_percentage'        => $active(GstPercentage::class,        ['id', 'percentage']),
-            ];
-        });
-        return response()->json($bundle);
+        $stateCodes = StateCodes::query()
+            ->whereRaw('LOWER(status) = ?', ['active'])
+            ->tap($scope)
+            ->with('state:id,name,country_id')
+            ->statutoryFirst()
+            ->get(['id', 'state_id', 'state_code', 'status']);
+
+        return [
+            'vendor_types'          => $active(VendorTypes::class,          ['id', 'name', 'kind', 'service_type', 'classification'])
+                ->map(fn ($t) => $t->toArray() + ['group' => $t->group])->values(),
+            'risk_levels'           => $active(RiskLevels::class,           ['id', 'name']),
+            'vendor_behaviour'      => $active(VendorBehaviour::class,      ['id', 'name']),
+            'segments'              => $active(Segments::class,             ['id', 'code', 'name', 'regulatory_status']),
+            'compliance_behaviours' => $active(ComplianceBehaviours::class, ['id', 'name']),
+            'classifications'       => $active(CustomerClassifications::class, ['id', 'name']),
+            'address_types'         => $active(AddressTypes::class,           ['id', 'name']),
+            'countries'             => $active(Countries::class,            ['id', 'name']),
+            'state_codes'           => $stateCodes,
+            // Only the GST state-code countries (India): the full world list was ~255 KB of this bundle.
+            // Any other country's states come from GET /vendors/master-bundle/states?country_id= when picked.
+            'states'                => $this->activeStates($user, $stateCodes->pluck('state.country_id')->filter()->unique()->values()->all()),
+            'license_name'          => $active(LicenseName::class,          ['id', 'name']),
+            'gst_percentage'        => $active(GstPercentage::class,        ['id', 'percentage']),
+        ];
     }
 }

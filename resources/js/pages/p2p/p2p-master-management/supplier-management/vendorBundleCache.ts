@@ -23,7 +23,7 @@ import api from '../../../../api';
 // MasterVisibility::applyReadScope was added to the server bundle.
 // Without bumping, browsers would keep serving the older potentially-
 // leaky payload until the 5-min TTL expired.
-const KEY = 'vendor:master-bundle:v3';   // v3: segments carry regulatory_status
+const KEY = 'vendor:master-bundle:v4';   // v4: states only for state-code countries (others fetched per country)
 const TTL_MS = 5 * 60 * 1000; // 5 minutes
 
 type Envelope<T> = { v: 1; ts: number; data: T };

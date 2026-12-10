@@ -27,7 +27,7 @@ class SupplierCompliance
         $today = Carbon::today();
 
         $vendors = Vendor::query()
-            ->whereIn('id', $vendorIds)
+            ->whereIntegerInRaw('id', $vendorIds)
             ->with(['segments:id', 'primaryAddress:id,vendor_id,country_id', 'primaryAddress.country:id,name'])
             ->get(['id', 'segment_id']);
 
@@ -50,7 +50,7 @@ class SupplierCompliance
         $uploadsByVendor = [];
         SegmentDocUpload::query()
             ->where('uploadable_type', Vendor::class)
-            ->whereIn('uploadable_id', $vendorIds)
+            ->whereIntegerInRaw('uploadable_id', $vendorIds)
             ->get(['uploadable_id', 'category', 'doc_code', 'expiry_date'])
             ->each(function ($u) use (&$uploadsByVendor) {
                 $uploadsByVendor[(int) $u->uploadable_id][$u->category . '::' . $u->doc_code] = $u->expiry_date;
@@ -63,7 +63,7 @@ class SupplierCompliance
         $hasPo = array_fill_keys(
             \Illuminate\Support\Facades\DB::table('p2p_purchase_orders')
                 ->where('client_id', $clientId)
-                ->whereIn('vendor_id', $vendorIds)
+                ->whereIntegerInRaw('vendor_id', $vendorIds)
                 ->whereNull('deleted_at')
                 ->distinct()
                 ->pluck('vendor_id')
@@ -188,7 +188,7 @@ class SupplierCompliance
             ->where('model_name', 'Vendor')
             ->where('document_type', ClmSignatureRequest::DOC_AGREEMENT)
             ->where('status', 'completed')
-            ->whereIn('party_id', $vendorIds)
+            ->whereIntegerInRaw('party_id', $vendorIds)
             ->orderBy('id')
             ->get(['id', 'party_id', 'trade_doc_id', 'trade_doc_ids', 'expiry_date']);
 

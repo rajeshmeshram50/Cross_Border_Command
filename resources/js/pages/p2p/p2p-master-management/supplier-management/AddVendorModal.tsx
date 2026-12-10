@@ -555,14 +555,35 @@ export default function AddVendorModal(props: {
   const [googleLocation, setGoogleLocation] = useState('');
   const mapsLinkOk = /^https?:\/\/[^\s]+$/i.test(googleLocation.trim());
 
+  /* The master bundle carries only the GST state-code countries' states (India); any other
+     country's states are read once, when that country is picked (or prefilled on edit). */
+  const [extraStateRows, setExtraStateRows] = useState<Record<string, Array<{ id: string; name: string; country_id: string }>>>({});
+  const statesAsked = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    if (!country || countryOpts.length === 0) return;   // wait for the bundle: it may already hold this country
+    if (stateRows.some(r => r.country_id === country) || statesAsked.current.has(country)) return;
+    statesAsked.current.add(country);
+    api.get<{ states?: Array<{ id: number | string; name?: string | null; country_id?: number | string | null }> }>(
+      '/vendors/master-bundle/states', { params: { country_id: country } },
+    )
+      .then(r => {
+        const rows = (r.data?.states ?? [])
+          .map(s => ({ id: String(s.id), name: String(s.name ?? ''), country_id: String(s.country_id ?? '') }))
+          .filter(s => s.name !== '');
+        setExtraStateRows(prev => ({ ...prev, [country]: rows }));
+      })
+      .catch(() => { statesAsked.current.delete(country); });
+  }, [country, stateRows, countryOpts.length]);
+
   const stateOpts = useMemo<Opt[]>(() => {
+    const all = [...stateRows, ...Object.values(extraStateRows).flat()];
     const filtered = country
-      ? stateRows.filter(r => r.country_id === country)
-      : stateRows;
+      ? all.filter(r => r.country_id === country)
+      : all;
     return filtered
       .map(r => ({ value: r.id, label: r.name }))
       .sort((a, b) => a.label.localeCompare(b.label));
-  }, [stateRows, country]);
+  }, [stateRows, extraStateRows, country]);
   const effectiveScope: 'domestic' | 'international' | null = useMemo(() => {
     const name = (countryOpts.find(o => o.value === country)?.label ?? '').trim().toLowerCase();
     if (name) return name === 'india' ? 'domestic' : 'international';
