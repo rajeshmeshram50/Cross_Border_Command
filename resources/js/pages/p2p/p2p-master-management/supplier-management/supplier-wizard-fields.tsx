@@ -274,20 +274,29 @@ export function LockField({ locked, onLockClick, children }: { locked: boolean; 
 export const TYPE_PANEL_MAX_H = 400;
 export const TYPE_PANEL_MIN_W = 300;
 
-export function SupplierTypeSelect(props: { value: string[]; onChange: (v: string[]) => void; invalid?: boolean; disabled?: boolean }) {
-  const { value, onChange } = props;
+export function SupplierTypeSelect(props: {
+  value: string[]; onChange: (v: string[]) => void; invalid?: boolean; disabled?: boolean;
+  /** Picked types that cannot be unticked (they serve a mapped service): type id -> the reason shown on hover. */
+  held?: Record<string, string>;
+  onHeldClick?: (value: string) => void;
+}) {
+  const { value, onChange, held } = props;
   const { open, pos, trigRef, panelRef, show, close } = usePickerPanel(TYPE_PANEL_MAX_H, TYPE_PANEL_MIN_W);
   const picked = useMemo(() => new Set(value), [value]);
+  const isHeld = (v: string) => !!held?.[v] && picked.has(v);
   const labelOf = (v: string) => SUPPLIER_TYPE_OPTS.find(o => o.value === v)?.label ?? v;
   const toggleOpt = (v: string) => onChange(picked.has(v) ? value.filter(x => x !== v) : [...value, v]);
+  const kept = value.filter(isHeld);
 
   const opt = (o: SupplierTypeOpt, sub: boolean) => {
     const on = picked.has(o.value);
     const off = !!o.off && !on;
+    const lock = isHeld(o.value);
     return (
-      <button key={o.value} type="button" role="option" aria-selected={on} aria-disabled={off || undefined}
-        title={off ? 'Not available yet' : undefined}
-        className={`sup-seg-opt${sub ? ' is-sub' : ''}${on ? ' is-on' : ''}${off ? ' is-off' : ''}`} onClick={() => { if (!off) toggleOpt(o.value); }}>
+      <button key={o.value} type="button" role="option" aria-selected={on} aria-disabled={off || lock || undefined}
+        title={off ? 'Not available yet' : lock ? held![o.value] : undefined}
+        className={`sup-seg-opt${sub ? ' is-sub' : ''}${on ? ' is-on' : ''}${off ? ' is-off' : ''}${lock ? ' is-held' : ''}`}
+        onClick={() => { if (lock) props.onHeldClick?.(o.value); else if (!off) toggleOpt(o.value); }}>
         <span className="sup-seg-box">{MAP_ICO.check}</span>
         <span className="sup-seg-opt__t">{o.label}</span>
       </button>
@@ -318,7 +327,7 @@ export function SupplierTypeSelect(props: { value: string[]; onChange: (v: strin
           </div>
           <div className="sup-seg-ft">
             <span>{value.length} selected</span>
-            <button type="button" className="sup-seg-ft__clr" onClick={() => onChange([])} disabled={value.length === 0}>Clear</button>
+            <button type="button" className="sup-seg-ft__clr" onClick={() => onChange(kept)} disabled={value.length === kept.length}>Clear</button>
             <button type="button" className="sup-seg-ft__done" onClick={() => close(true)}>Done</button>
           </div>
         </div>

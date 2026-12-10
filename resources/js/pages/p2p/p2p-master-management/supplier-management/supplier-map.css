@@ -109,6 +109,9 @@
 .sup-seg-opt.is-on { background: #ecfeff; }
 .sup-seg-opt.is-off,
 .sup-pick-opt.is-off { opacity: .5; cursor: not-allowed; }
+/* A picked Supplier Type that serves a mapped service: stays ticked, cannot be unticked. */
+.sup-seg-opt.is-held { cursor: not-allowed; }
+.sup-seg-opt.is-held .sup-seg-box { opacity: .6; }
 .sup-seg-opt.is-sub { padding-left: 22px; } /* Supplier Type: a sub-type under its group heading */
 .sup-seg-box {
   width: 18px;

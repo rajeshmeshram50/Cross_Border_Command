@@ -544,6 +544,10 @@ export default function AddVendorModal(props: {
   const [typeLock, setTypeLock] = useState<string | null>(null);
   /* Supplier Types with a mapped service on this supplier: they cannot be unticked until those services are unmapped. */
   const [serviceLockedTypes, setServiceLockedTypes] = useState<Record<string, { name: string; services: string[] }>>({});
+  // The picker's hover / toast text per locked type. The server keys the list by type id, the picker
+  // holds type names, so it is re-keyed by the type's name.
+  const heldTypeHints = useMemo(() => Object.fromEntries(Object.values(serviceLockedTypes).map(t =>
+    [canonicalSupplierType(t.name), `${t.services.join(', ')} ${t.services.length === 1 ? 'is' : 'are'} mapped under ${t.name} — unmap ${t.services.length === 1 ? 'it' : 'them'} first`])), [serviceLockedTypes]);
   const lockToast = () => toast.warning(
     'Can’t change this',
     'This supplier is already used in a Purchase Order.',
@@ -1044,6 +1048,17 @@ export default function AddVendorModal(props: {
       .finally(() => { if (live) setMappedServicesReady(true); });
     return () => { live = false; };
   }, [vendorId, mapsServices, servicesTick]);
+
+  // Services mapped or unmapped during this edit change which Supplier Types are locked: re-read the
+  // server's list (it is only part of the vendor detail) once the Map Services popup closes.
+  useEffect(() => {
+    if (!vendorId || servicesTick === 0) return;
+    let live = true;
+    api.get<{ data?: { locked_type_ids?: Record<string, { name: string; services: string[] }> | null } }>(`/vendors/${vendorId}`)
+      .then(r => { const m = r.data?.data?.locked_type_ids; if (live) setServiceLockedTypes(m && typeof m === 'object' ? m : {}); })
+      .catch(() => {});
+    return () => { live = false; };
+  }, [vendorId, servicesTick]);
 
   useEffect(() => {
     if (!initialVendorId) return;
@@ -2783,20 +2798,9 @@ export default function AddVendorModal(props: {
                       <LockField locked={!!typeLock} onLockClick={typeLockToast}>
                         <SupplierTypeSelect
                           value={pickedTypes}
-                          onChange={(v) => {
-                            const held = pickedTypes.filter(t => !v.includes(t) && serviceLockedTypes[String(t)]);
-                            if (held.length) {
-                              toast.error(
-                                'Cannot remove Supplier Type',
-                                held.map(t => `${serviceLockedTypes[String(t)].name} — ${serviceLockedTypes[String(t)].services.join(', ')} mapped to this supplier`).join('; ')
-                                  + '. Unmap the service(s) first, then remove the type.',
-                              );
-                              // Keep the existing order, so a held primary type stays primary.
-                              const added = v.filter(t => !pickedTypes.includes(t));
-                              v = [...pickedTypes.filter(t => v.includes(t) || held.includes(t)), ...added];
-                            }
-                            setVendorType(v[0] ?? ''); setExtraVendorTypes(v.slice(1)); clearFieldError('vendorType');
-                          }}
+                          held={heldTypeHints}
+                          onHeldClick={t => toast.warning('Cannot remove Supplier Type', `${heldTypeHints[t]}.`)}
+                          onChange={(v) => { setVendorType(v[0] ?? ''); setExtraVendorTypes(v.slice(1)); clearFieldError('vendorType'); }}
                           invalid={!!fieldErrors.vendorType}
                           disabled={!!typeLock}
                         />
