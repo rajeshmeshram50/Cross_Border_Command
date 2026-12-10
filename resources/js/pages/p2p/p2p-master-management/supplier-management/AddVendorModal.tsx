@@ -212,7 +212,8 @@ const IDENTITY_ERR_KEYS: Record<string, string> = {
   segment_id: 'segment', segment_ids: 'segment', risk_level_id: 'riskLevel',
   vendor_behaviour: 'vendorBehaviour', vendor_behaviour_id: 'vendorBehaviour',
   gst_number: 'gstNumber', 'address.state_code': 'gstNumber', 'address.address_line': 'registeredOffice',
-  'address.country_id': 'country', 'address.state_id': 'state', 'address.city': 'city', 'address.google_location': 'googleLocation',
+  'address.country_id': 'country', 'address.state_id': 'state', 'address.city': 'city', 'address.pincode': 'pincode', 'address.google_location': 'googleLocation',
+  'primary_address.pincode': 'pincode',
 };
 const BANK_ERR_KEYS: Record<string, string> = {
   bank_name: 'bankName', branch_name: 'branchName', account_number: 'accountNumber',
@@ -600,6 +601,17 @@ export default function AddVendorModal(props: {
     return name === 'India' ? 'domestic' : 'international';
   }, [country, countryOpts, scope]);
   const isInternational = supplierDocType === 'international';
+  // India uses a 6-digit PIN Code; other countries a ZIP / postal code (letters, digits, space, hyphen).
+  const pinLabel = isInternational ? 'ZIP Code' : 'PIN Code';
+  const sanitizePin = (raw: string) => isInternational
+    ? raw.toUpperCase().replace(/[^A-Z0-9 -]/g, '').slice(0, 10)
+    : raw.replace(/\D/g, '').slice(0, 6);
+  const pinError = (raw: string) => {
+    const v = raw.trim();
+    if (!v) return '';
+    if (!isInternational) return validatePincode(v, 'PIN Code');
+    return /^[A-Z0-9][A-Z0-9 -]{1,8}[A-Z0-9]$/i.test(v) ? '' : 'ZIP Code must be 3–10 letters or digits';
+  };
   const disabledSegmentIds = useMemo(() => {
     if (!segRulesLoaded) return [] as string[];
     return segmentOpts.map(o => o.value).filter(v => {
@@ -1254,7 +1266,7 @@ export default function AddVendorModal(props: {
     segment: 'Supplier Segment', complianceBehaviour: 'Compliance Behaviour',
     registeredOffice: 'Registered Office Address', country: 'Country', state: 'State',
     stateCode: 'State Code', city: 'City', contactName: 'Contact Person Name',
-    designation: 'Designation', contactNo: 'Contact No', email: 'Email', pincode: 'Pincode',
+    designation: 'Designation', contactNo: 'Contact No', email: 'Email', pincode: 'PIN / ZIP Code',
     googleLocation: 'Google Location',
   };
 
@@ -1327,6 +1339,7 @@ export default function AddVendorModal(props: {
       if (state && !/^\d{1,2}$/.test(stateCode.trim())) errs.state = 'This State has no GST state code set up — pick another State or ask an admin to add it';
     }
     if (!city.trim())             errs.city             = 'City is required';
+    { const e = pinError(pincode); if (e) errs.pincode = e; }
     if (Object.keys(errs).length) { flagErrors(errs); return false; }
 
     setSaving(true);
@@ -1440,7 +1453,7 @@ export default function AddVendorModal(props: {
     if (!p.email.trim())           errs.email            = 'Email is required';
     if (!errs.email && p.email)    { const e = validateEmail(p.email);            if (e) errs.email     = e; }
     if (!errs.contactNo && p.phone) { const e = validateContactNumber(p.phone, 'Contact No', supplierDocType === 'domestic'); if (e) errs.contactNo = e; }
-    if (pincode)                   { const e = validatePincode(pincode);          if (e) errs.pincode   = e; }
+    { const e = pinError(pincode); if (e) errs.pincode = e; }
     if (Object.keys(errs).length) { flagErrors(errs); return false; }
 
     if (useOuter) setSaving(true);
@@ -2373,6 +2386,65 @@ export default function AddVendorModal(props: {
     }
   };
 
+  /* Deleting the first contact (the one saved with the address): the next contact takes its place.
+     The API keeps one contact on the address, so the swap is: copy the next contact's business card
+     (deleting a contact row also deletes its file), delete that row (its email must be free before it can
+     move), then save it onto the address. If that save fails, the contact is added back. */
+  const removeFirstContact = async () => {
+    const next = extraContacts[0];
+    if (!next || !vendorId) return;
+    const ok = await confirm({
+      title: 'Delete Contact Person?',
+      message: `This contact person will be permanently deleted from this supplier. ${next.name} becomes the first contact. This action cannot be undone.`,
+      confirmLabel: 'Delete',
+      cancelLabel: 'Cancel',
+      tone: 'danger',
+      icon: 'delete-bin-line',
+    });
+    if (!ok) return;
+    setSaving(true);
+    try {
+      let card: File | null = next.attachmentFile ?? null;
+      const cardHref = next.attachmentUrl || (next.attachmentPath ? resolveFileUrl(next.attachmentPath) : '');
+      if (!card && cardHref) {
+        try {
+          const res = await fetch(cardHref);
+          if (!res.ok) throw new Error(String(res.status));
+          const blob = await res.blob();
+          card = new File([blob], next.attachmentName || 'business-card', { type: blob.type });
+        } catch {
+          toast.error('Delete failed', `Could not copy ${next.name}’s business card, so nothing was changed. Please try again.`);
+          return;
+        }
+      }
+      await api.delete(`/vendors/${vendorId}/contacts/${next.id}`);
+      const moved = await saveContacts({
+        outerSpinner: false,
+        primary: { name: next.name, designation: next.designation, phone: next.phone, email: next.email, whatsapp: next.whatsapp, file: card },
+      });
+      if (moved) {
+        setExtraContacts(prev => prev.filter(c => c.id !== next.id));
+        return;
+      }
+      // Put the contact back as it was (new id; same details and card).
+      const fd = new FormData();
+      fd.append('contact_name', next.name);
+      fd.append('designation', next.designation || '');
+      fd.append('contact_no', next.phone || '');
+      fd.append('email', next.email);
+      fd.append('whatsapp_enabled', next.whatsapp ? '1' : '0');
+      if (card) fd.append('attachment', card);
+      const { data } = await api.post<{ data: ApiContactRow }>(`/vendors/${vendorId}/contacts`, fd, { headers: { 'Content-Type': 'multipart/form-data' } });
+      const restored = mapApiContact(data.data);
+      setExtraContacts(prev => prev.map(c => c.id === next.id ? restored : c));
+    } catch (err: unknown) {
+      const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message || 'Could not delete contact';
+      toast.error('Delete failed', msg);
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const kycDocCount =
     kycTab === 'company' ? (ddRows.length      || segmentDocs.dd.length) :
     kycTab === 'owner'   ? (ownerRows.length   || segmentDocs.kyc.length) :
@@ -2494,7 +2566,7 @@ export default function AddVendorModal(props: {
                     { label: 'State',      value: labelFor(state, stateOpts) || '—' },
                     ...(supplierDocType === 'domestic' ? [{ label: 'State Code', value: stateCode || '—' }] : []),
                     { label: 'City',       value: city || '—' },
-                    { label: 'Pin Code',   value: pincode || '—' },
+                    { label: pinLabel,     value: pincode || '—' },
                     { label: 'Google Location Link', value: googleLocation || '—', href: googleLocation || undefined, span: 3 },
                   ],
                 },
@@ -2809,7 +2881,7 @@ export default function AddVendorModal(props: {
                       />
                     </Field>
                   </div>
-                  <div className="avm-grid-3">
+                  <div className="avm-grid-4">
                     <Field label="Country" required error={fieldErrors.country}>
                       <LockField
                         locked={stateLocked || countryScopeLocked}
@@ -2817,7 +2889,7 @@ export default function AddVendorModal(props: {
                       >
                         <SelectInput
                           value={country}
-                          onChange={(v) => { setCountry(v); setState(''); setStateCode(''); clearFieldError('country'); }}
+                          onChange={(v) => { setCountry(v); setState(''); setStateCode(''); setPincode(''); clearFieldError('country'); clearFieldError('pincode'); }}
                           placeholder={scope === 'international' ? 'Select Country (outside India)' : 'Select Country'}
                           options={scopedCountryOpts}
                           disabled={stateLocked || countryScopeLocked}
@@ -2846,6 +2918,15 @@ export default function AddVendorModal(props: {
                       error={fieldErrors.city}
                       onChange={v => applySanitizer(v, 'city', setCity, raw => sanitizeKycAlpha(raw, 60))}
                     />
+                    <Field label={pinLabel} error={fieldErrors.pincode}>
+                      <MasterInput
+                        placeholder={isInternational ? 'e.g. 10001 or SW1A 1AA' : 'e.g. 400001'}
+                        value={pincode}
+                        inputMode={isInternational ? 'text' : 'numeric'}
+                        maxLength={isInternational ? 10 : 6}
+                        onChange={e => { setPincode(sanitizePin(e.target.value)); clearFieldError('pincode'); }}
+                      />
+                    </Field>
                   </div>
                   <div className="avm-grid-1">
                     <Field label="Google Location Link" error={fieldErrors.googleLocation}>
@@ -2927,16 +3008,16 @@ export default function AddVendorModal(props: {
                             { key: 'wa', label: 'WhatsApp', width: 90, render: r => r.whatsapp
                               ? <MkPill tone="green" dot>Yes</MkPill> : <MkPill tone="grey" dot>No</MkPill> },
                             { key: 'card', label: 'Business Card', width: 220, render: r => <FileChip name={r.attachmentName} href={r.attachmentHref} /> },
+                            /* Any contact can be deleted; only the last one left is kept (a supplier needs one). */
                             { key: 'act', label: 'Action', width: 100, render: r => (
                               <MkActions>
-                                {r.isPrimary ? <>
-                                  <MkAction label="Edit primary contact" icon={MAP_ROW_ICO.edit} onClick={startEditPrimary} />
-                                  <MkAction soft locked label="Primary contact can’t be deleted" icon={MAP_ROW_ICO.bin}
-                                    onClick={() => toast.info('Primary contact locked', 'The primary contact can’t be deleted here.')} />
-                                </> : <>
-                                  <MkAction label="Edit" icon={MAP_ROW_ICO.edit} onClick={() => r.contactId !== undefined && openContactEdit(r.contactId)} />
-                                  <MkAction soft label="Delete" icon={MAP_ROW_ICO.bin} onClick={() => r.contactId !== undefined && removeExtraContact(r.contactId)} />
-                                </>}
+                                <MkAction label="Edit" icon={MAP_ROW_ICO.edit}
+                                  onClick={() => (r.isPrimary ? startEditPrimary() : r.contactId !== undefined && openContactEdit(r.contactId))} />
+                                {rows.length === 1
+                                  ? <MkAction soft locked label="At least one contact person is required" icon={MAP_ROW_ICO.bin}
+                                      onClick={() => toast.info('Can’t remove this contact', 'A supplier needs at least one contact person.')} />
+                                  : <MkAction soft label="Delete" icon={MAP_ROW_ICO.bin}
+                                      onClick={() => { if (r.isPrimary) void removeFirstContact(); else if (r.contactId !== undefined) void removeExtraContact(r.contactId); }} />}
                               </MkActions>
                             ) },
                           ]} />
