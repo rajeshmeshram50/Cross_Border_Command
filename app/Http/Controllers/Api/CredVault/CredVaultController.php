@@ -2403,6 +2403,18 @@ class CredVaultController extends Controller
      */
     protected function countVariants(Builder $outer, array $variants): array
     {
+        [$query, $aliases] = $this->countVariantsQuery($outer, $variants);
+
+        return $this->readCountVariants((array) ($query->toBase()->first() ?? []), $aliases);
+    }
+
+    /**
+     * The one-row query behind countVariants(), unrun, so a caller can send it
+     * in the same round trip as other reads (fetchTogether). Returns the query
+     * and the alias => variant-name map readCountVariants() needs.
+     */
+    protected function countVariantsQuery(Builder $outer, array $variants): array
+    {
         $key = $outer->getModel()->getQualifiedKeyName();
         $parts = [];
         $bindings = [];
@@ -2415,10 +2427,14 @@ class CredVaultController extends Controller
             $parts[] = "count(*) filter (where {$key} in ({$sub->toSql()})) as {$alias}";
             array_push($bindings, ...$sub->getBindings());
         }
-        $row = (clone $outer)->selectRaw(implode(', ', $parts), $bindings)->toBase()->first();
 
+        return [(clone $outer)->selectRaw(implode(', ', $parts), $bindings), $aliases];
+    }
+
+    protected function readCountVariants(array $row, array $aliases): array
+    {
         $out = [];
-        foreach ($aliases as $alias => $name) $out[$name] = (int) ($row->{$alias} ?? 0);
+        foreach ($aliases as $alias => $name) $out[$name] = (int) ($row[$alias] ?? 0);
 
         return $out;
     }
@@ -2441,11 +2457,13 @@ class CredVaultController extends Controller
 
     public function recycleBin(Request $request)
     {
-        $u = $this->tenantUser($request, ['policy']);
+        // Round trip 1: user context, policy and the retention branch's name.
+        $u = $this->tenantUser($request, ['policy'], [
+            'bin_branch' => fn (User $u) => Branch::whereKey($this->binBranchFor($u) ?? 0)->select('name'),
+        ]);
         if ($request->query('tab') === 'expiring') $request->merge(['tab' => 'soon']);
         $f = $request->validate($this->listRules(['all', 'mine', 'team', 'soon']) + ['vault' => ['nullable', Rule::in(Credential::VAULTS)]]);
         $pol    = Policy::for($u->client_id);
-        $purged = $this->purgeExpired($u->client_id, $pol);
         $vault  = $f['vault'] ?? 'normal';
         $days   = Policy::binDays($pol, $this->binBranchFor($u));
         $term   = $f['q'] ?? null;
@@ -2472,7 +2490,32 @@ class CredVaultController extends Controller
             'summary.soon'     => fn () => $this->wherePastRetention($this->binQuery($u, $vault), $pol, 7),
             'summary.critical' => fn () => $this->binQuery($u, $vault)->where('risk', 'critical'),
         ];
-        $n = $this->countVariants($this->binQuery($u), $variants);
+        // Round trip 2: every count, the items now past retention (client-wide,
+        // what purgeExpired() would delete) and the next-deletion candidates.
+        // Nearly always nothing is due, so the purge costs no extra query; when
+        // something is, it is purged and the counts are read again.
+        $reads = function (bool $withDue) use ($u, $variants, $vault, $pol): array {
+            [$countQuery, $aliases] = $this->countVariantsQuery($this->binQuery($u), $variants);
+            $queries = [
+                'counts' => $countQuery,
+                'next'   => $this->binQuery($u, $vault)->select(['id', 'name', 'deleted_at'])->selectRaw(self::BIN_BRANCH_SQL . ' as bin_branch'),
+            ];
+            if ($withDue) {
+                $queries['due'] = $this->wherePastRetention(Credential::onlyTrashed()->where('credvault_credentials.client_id', $u->client_id), $pol)
+                    ->select('credvault_credentials.id');
+            }
+            $rows = $this->fetchTogether($queries);
+            $rows['counts'] = $this->readCountVariants($rows['counts'][0] ?? [], $aliases);
+
+            return $rows;
+        };
+        $rows   = $reads(true);
+        $purged = 0;
+        if ($rows['due'] !== []) {
+            $purged = $this->purgeExpired($u->client_id, $pol);
+            $rows   = $reads(false);
+        }
+        $n = $rows['counts'];
 
         $counts = [];
         foreach (Credential::VAULTS as $v) {
@@ -2481,8 +2524,8 @@ class CredVaultController extends Controller
         $counts['total'] = array_map(fn ($k) => $counts['normal'][$k] + $counts['critical'][$k], ['all' => 'all', 'mine' => 'mine', 'team' => 'team', 'soon' => 'soon']);
 
         $base = $this->binQuery($u, $vault);
-        $next = (clone $base)->select(['id', 'name', 'deleted_at'])->selectRaw(self::BIN_BRANCH_SQL . ' as bin_branch')->get()
-            ->map(fn ($c) => $c->setAttribute('_purge', $c->deleted_at->copy()->addDays(Policy::binDays($pol, $c->bin_branch))))
+        $next = collect($rows['next'])
+            ->map(fn ($c) => (object) ['name' => $c['name'], '_purge' => Carbon::parse($c['deleted_at'])->addDays(Policy::binDays($pol, $c['bin_branch']))])
             ->sortBy('_purge')->first();
         $branchAdmin = (bool) $this->adminBranchOf($u);
         $binAdmin = $this->binAdmin($u);
@@ -2515,11 +2558,17 @@ class CredVaultController extends Controller
         };
         $this->binSearch($base, $u, $term, $tz);
 
+        // Round trip 3: the page, with owner name / branch and deleter name read
+        // in the same query (was an owner eager load, a deleters query and one
+        // owner lookup per Critical row in binDenial()).
         $page = $base->select(array_merge(self::LIGHT_COLUMNS, ['deleted_at', 'deleted_by', 'branch_id']))->selectRaw(self::BIN_BRANCH_SQL . ' as bin_branch')
-            ->with(['owner:id,name'])->orderBy('deleted_at')
+            ->selectRaw('(select users.name from users where users.id = credvault_credentials.owner_id) as owner_name')
+            ->selectRaw('(select users.branch_id from users where users.id = credvault_credentials.owner_id) as owner_branch')
+            ->selectRaw('(select users.name from users where users.id = credvault_credentials.deleted_by) as deleter_name')
+            ->orderBy('deleted_at')
             // Same vault + tab + search as that badge, so its count is the page total.
             ->paginate($f['per_page'] ?? self::PAGE_SIZE, ['*'], 'page', $f['page'] ?? 1, $counts[$vault][$f['tab'] ?? 'all']);
-        $deleters = User::whereIn('id', collect($page->items())->pluck('deleted_by')->filter()->unique()->all())->pluck('name', 'id');
+        $deleters = collect($page->items())->filter(fn ($c) => $c->deleted_by)->pluck('deleter_name', 'deleted_by');
         $from = ($page->currentPage() - 1) * $page->perPage();
 
         return response()->json([
@@ -2537,7 +2586,7 @@ class CredVaultController extends Controller
                     'id' => $c->id, 'code' => $c->code, 'vault' => $c->vault, 'name' => $c->name, 'type' => $c->type,
                     'type_label' => Credential::typeDef($c->type)['label'] ?? $c->type, 'category_group' => $c->category_group,
                     'url' => $c->url, 'scope' => $c->scope, 'scope_label' => $c->scope === 'team' ? 'Team' : 'Personal', 'risk' => $c->risk,
-                    'owner' => ['id' => $c->owner_id, 'name' => $c->owner?->name, 'initials' => $this->initials($c->owner?->name), 'is_me' => $c->owner_id === $u->id],
+                    'owner' => ['id' => $c->owner_id, 'name' => $c->owner_name, 'initials' => $this->initials($c->owner_name), 'is_me' => $c->owner_id === $u->id],
                     'deleted_by' => ['id' => $c->deleted_by, 'name' => $c->deleted_by === $u->id ? 'You' : ($deleters[$c->deleted_by] ?? null),
                         'initials' => $this->initials($deleters[$c->deleted_by] ?? ($c->deleted_by === $u->id ? $u->name : null))],
                     'deleted_at' => $c->deleted_at->toIso8601String(),
@@ -3962,7 +4011,10 @@ class CredVaultController extends Controller
     {
         if ($c->vault !== 'critical') return null;
         $branch = $this->adminBranchOf($u);
-        $ownerBranch = $branch ? User::whereKey($c->owner_id)->value('branch_id') : null;
+        // The bin list reads owner_branch with the row; other callers look it up.
+        $ownerBranch = !$branch ? null : (array_key_exists('owner_branch', $c->getAttributes())
+            ? $c->getAttribute('owner_branch')
+            : User::whereKey($c->owner_id)->value('branch_id'));
 
         return $branch && ((int) $c->branch_id === $branch || (int) $ownerBranch === $branch)
             ? null : 'Only the Branch Admin can restore or delete Critical Vault items in the Recycle Bin.';
@@ -4018,7 +4070,10 @@ class CredVaultController extends Controller
         $b = $this->binBranchFor($u);
 
         return [
-            'branch'  => $b ? ['id' => $b, 'name' => Branch::whereKey($b)->value('name')] : null,
+            // recycleBin() reads the name in its first round trip (also:bin_branch).
+            'branch'  => $b ? ['id' => $b, 'name' => array_key_exists('also:bin_branch', $this->memo)
+                ? ($this->memo['also:bin_branch'][0]['name'] ?? null)
+                : Branch::whereKey($b)->value('name')] : null,
             'source'  => $b && isset($pol['bin_branch_days'][$b]) ? 'branch' : 'company',
             'applies' => 'both',
         ];

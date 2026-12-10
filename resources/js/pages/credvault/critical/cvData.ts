@@ -217,7 +217,7 @@ const dummy = {
     });
   },
 
-  show: (id: number): Promise<CredentialDetail> => later(detailOf(id)),
+  show: (id: number, _reuseMs = 0): Promise<CredentialDetail> => later(detailOf(id)),
 
   /** Send request: the first stage, or the manager once the admin has approved. */
   requestAccess: (credId: number, body: { reason?: string; duration_minutes?: number }) => {
@@ -279,7 +279,7 @@ const dummy = {
 const live = {
   // GET /critical-vault/credentials (Postman 09): the vault itself, with the all / mine / others counts.
   list: (q: ListQuery) => { const { risk: _risk, ...rest } = (q ?? {}) as Record<string, unknown>; return cvApi.vaultList(true, rest as ListQuery); },
-  show: (id: number) => cvApi.show(id),
+  show: (id: number, reuseMs = 0) => cvApi.show(id, reuseMs),
   requestAccess: cvApi.requestAccess,
   /** The requester forwards an admin-approved request to their reporting manager. */
   raiseManager: cvApi.raiseManager,

@@ -33,7 +33,12 @@ const clean = (q?: Q) => Object.fromEntries(Object.entries(q ?? {}).filter(([, v
 async function get<T>(path: string, params?: Q): Promise<T> {
   try { return (await api.get(`/credvault${path}`, { params: clean(params) })).data as T; } catch (e) { throw toError(e); }
 }
+/* The last detail per credential id, kept only for a few seconds so a dialog that opens right
+   after another screen read the same credential does not fetch it again. Any write drops it. */
+const justFetched = new Map<number, { d: CredentialDetail; at: number }>();
+
 async function send<T>(method: 'post' | 'put' | 'delete', path: string, body?: unknown): Promise<T> {
+  justFetched.clear();
   try {
     const cfg = body instanceof FormData ? { headers: { 'Content-Type': 'multipart/form-data' } } : undefined;
     const r = method === 'delete'
@@ -373,7 +378,17 @@ export const cvApi = {
   nextCode: (critical = false) => fetchNextCode(critical),
   /** Start the Add form's next-code read early (no result needed; nextCode() then reuses it). */
   prefetchNextCode: (critical = false) => { fetchNextCode(critical).catch(() => {}); },
-  show: (id: number) => get<{ data: CredentialDetail }>(`/credentials/${id}`).then(r => { recentDetails.set(id, { d: r.data, at: Date.now() }); return r.data; }),
+  /** `reuseMs`: hand back a detail fetched for this id within that many ms (no write since) instead of fetching again. */
+  show: (id: number, reuseMs = 0): Promise<CredentialDetail> => {
+    const hit = justFetched.get(id);
+    if (reuseMs > 0 && hit && Date.now() - hit.at <= reuseMs) return Promise.resolve(hit.d);
+    return get<{ data: CredentialDetail }>(`/credentials/${id}`).then(r => {
+      const at = Date.now();
+      recentDetails.set(id, { d: r.data, at });
+      justFetched.set(id, { d: r.data, at });
+      return r.data;
+    });
+  },
   // `light`: the server answers with just id / code / name / vault / type / scope / risk / updated_at
   // (+ health on update) instead of rebuilding the full detail — for callers that reload their list anyway.
   create: (body: Loose | FormData, critical = false, light = false) => forgetNextCodes(send<{ data: CredentialDetail; message: string }>('post', `${vaultPath(critical)}/credentials${light ? '?light=1' : ''}`, body)),

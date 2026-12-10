@@ -149,11 +149,13 @@ export default function UnlockModal({ credentialId, onClose, onChanged, onFullDe
   // action's own reload is not followed by a second, identical one.
   const inFlight = useRef(0);
 
-  const load = useCallback(async (silent = false): Promise<CredentialDetail | null> => {
+  // `reuseMs` only on the opening load: the screen that opened this dialog has usually just read
+  // the same credential, so that copy is used instead of a second, identical request.
+  const load = useCallback(async (silent = false, reuseMs = 0): Promise<CredentialDetail | null> => {
     const seq = ++loadSeq.current;
     inFlight.current++;
     try {
-      const x = await cvData.show(credentialId);
+      const x = await cvData.show(credentialId, reuseMs);
       if (seq !== loadSeq.current) return null;   // a newer load (or poll) owns the state
       setD(x);
       setLoadErr(null);
@@ -170,7 +172,7 @@ export default function UnlockModal({ credentialId, onClose, onChanged, onFullDe
     // Seeded by the caller for this id: that copy is moments old, so skip the duplicate first fetch.
     if (seeded.current && seeded.current.id === credentialId) { seeded.current = null; return; }
     seeded.current = null;
-    load();
+    load(false, 3000);
   }, [load, credentialId]);
   useEffect(() => { const r = requestAnimationFrame(() => setShown(true)); return () => cancelAnimationFrame(r); }, []);
   useEffect(() => {
