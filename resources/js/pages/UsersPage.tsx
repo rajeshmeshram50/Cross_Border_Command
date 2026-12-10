@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Button } from 'reactstrap';
 import api from '../api';
 import DataTable, { type DataTableColumn } from '../components/ui/DataTable';
 
@@ -118,11 +117,10 @@ export default function UsersPage({ branchId, branchName, onBack, source }: Prop
           </div>
         </div>
         {onBack && (
-          <div className="d-flex align-items-center gap-2 flex-shrink-0">
-            <Button color="light" className="rounded-pill px-3" onClick={onBack}>
-              <i className="ri-arrow-left-line align-bottom me-1" />Back
-            </Button>
-          </div>
+          <button type="button" className="frm-cstrip-back" onClick={onBack}>
+            <i className="ri-arrow-left-line" />
+            Back
+          </button>
         )}
       </div>
 
