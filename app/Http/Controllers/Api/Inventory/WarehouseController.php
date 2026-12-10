@@ -468,7 +468,7 @@ class WarehouseController extends BaseInventoryController
             });
 
             if (($found = $q->value($name)) !== null) {
-                $this->reject("This email is already used by {$kind} \"{$found}\". Use a different contact email for the warehouse.", 'contact_email');
+                $this->reject("This email is already used by another {$kind}. Use a different contact email for the warehouse.", 'contact_email');
             }
         }
     }

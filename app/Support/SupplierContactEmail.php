@@ -67,12 +67,11 @@ final class SupplierContactEmail
 
     private static function otherSupplierMessage(object $other, ?int $clientId): string
     {
-        // Name the supplier only inside the same company – never reveal another tenant's data.
+        // Never name the other supplier – only say the email is already in use.
         if ($clientId !== null && (int) $other->client_id === (int) $clientId) {
-            $name = trim($other->company_name . ($other->vendor_code ? " ({$other->vendor_code})" : ''));
-            return "This email address is already used by a contact person of supplier {$name}. Please use a different address.";
+            return 'This email address is already used by another supplier contact. Please use a different address.';
         }
 
-        return 'This email address is already used by another vendor or supplier in the system. Please use a different address.';
+        return 'This email address is already used in another organization. Please use a different address.';
     }
 }
