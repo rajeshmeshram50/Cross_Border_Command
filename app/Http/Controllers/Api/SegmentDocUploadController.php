@@ -146,7 +146,9 @@ class SegmentDocUploadController extends Controller
             ], 422);
         }
 
-        $path = $file ? $this->storeUpload($file, $type, $owner->id, $data['category'], $data['doc_code']) : null;
+        // Stored under the owner's own folder (a Same-as consignee's upload belongs to its customer).
+        $ownerType = $owner instanceof Customer ? 'customer' : $type;
+        $path = $file ? $this->storeUpload($file, $ownerType, $owner->id, $data['category'], $data['doc_code']) : null;
         $name = $file?->getClientOriginalName();
 
         if ($existing) {
@@ -1526,15 +1528,16 @@ class SegmentDocUploadController extends Controller
             abort(404);
         }
 
+        // A Same-as-Customer consignee shares its source customer's documents: viewing shows them and
+        // an upload / replace / delete made from the consignee is applied to the customer's documents.
         if ($row instanceof Consignee && $row->same_as_customer && $row->customer_id) {
-            if ($action === 'view') {
-                $linked = Customer::query()->find($row->customer_id);
-                if ($linked && (!$user->client_id || (int) ($linked->client_id ?? 0) === (int) $user->client_id)) {
-                    return $linked;
-                }
-            } else {
+            $linked = Customer::query()->find($row->customer_id);
+            if ($linked && (!$user->client_id || (int) ($linked->client_id ?? 0) === (int) $user->client_id)) {
+                return $linked;
+            }
+            if ($action !== 'view') {
                 abort(response()->json([
-                    'message' => 'This consignee is flagged Same as Customer. Manage uploads on the linked customer instead.',
+                    'message' => 'This consignee is flagged Same as Customer, but its customer could not be found. Manage uploads on the linked customer instead.',
                 ], 409));
             }
         }
