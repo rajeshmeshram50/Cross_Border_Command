@@ -152,9 +152,15 @@ export function SegmentRefUploadPopup(props: {
   const [hasExpiry, setHasExpiry] = useState<boolean>(!!existing?.expiry);
   const [expiryDate, setExpiryDate] = useState<string>(existing?.expiry ?? '');
   const [issueDate, setIssueDate] = useState<string>(existing?.issue ?? '');
+  const [errors, setErrors] = useState<{ file?: string; expiry?: string }>({});
   const catLabel = title.replace(/ (DOCUMENT )?NAME$/i, '').replace(/\bDD\b/i, 'Due Diligence');
   const save = async () => {
-    if (hasExpiry && !expiryDate) { toast.error('Expiry date required', 'Pick the expiry date, or switch Expiry to No.'); return; }
+    const errs = {
+      file: !file && !existing?.url ? 'Attachment is required' : undefined,
+      expiry: hasExpiry && !expiryDate ? 'Expiry date is required' : undefined,
+    };
+    setErrors(errs);
+    if (errs.expiry) { toast.error('Expiry date required', 'Pick the expiry date, or switch Expiry to No.'); return; }
     if (issueDate && hasExpiry && expiryDate && expiryDate < issueDate) {
       toast.error('Dates out of order', 'The expiry date cannot be earlier than the issue date.');
       return;
@@ -201,23 +207,23 @@ export function SegmentRefUploadPopup(props: {
           </Field>
           <Field label="Expiry" hint="Has an expiry date?">
             <button type="button" role="switch" aria-checked={hasExpiry} className={`avm-wa-switch${hasExpiry ? ' is-on' : ''}`}
-              onClick={() => { setHasExpiry(!hasExpiry); if (hasExpiry) setExpiryDate(''); }}>
+              onClick={() => { setHasExpiry(!hasExpiry); if (hasExpiry) { setExpiryDate(''); setErrors(p => ({ ...p, expiry: undefined })); } }}>
               <span className="avm-wa-switch__track"><span className="avm-wa-switch__knob" /></span>
               <span className="avm-wa-switch__lbl">{hasExpiry ? 'Yes — document expires' : 'No expiry date'}</span>
             </button>
           </Field>
           {hasExpiry && (
-            <Field label="Expiry Date" required>
-              <MasterDateField value={expiryDate} onChange={setExpiryDate} placeholder="Select expiry date" minDate={issueDate && issueDate > today ? issueDate : today} />
+            <Field label="Expiry Date" required error={errors.expiry}>
+              <MasterDateField value={expiryDate} onChange={v => { setExpiryDate(v); setErrors(p => ({ ...p, expiry: undefined })); }} placeholder="Select expiry date" minDate={issueDate && issueDate > today ? issueDate : today} />
             </Field>
           )}
         </div>
-        <Field label="Attachment" required>
+        <Field label="Attachment" required error={errors.file}>
           <UploadField
             file={file}
             existingUrl={existing && !existing.file ? existing.url : undefined}
             existingName={existing && !existing.file ? existing.name : undefined}
-            onPick={setFile}
+            onPick={f => { setFile(f); setErrors(p => ({ ...p, file: undefined })); }}
             prompt="Click to upload document"
             noDelete
             camera={{ title: `Take a photo of the ${row.name}`, subject: row.name, namePrefix: row.code.toLowerCase() || 'document' }}

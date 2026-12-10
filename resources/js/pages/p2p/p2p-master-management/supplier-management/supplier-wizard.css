@@ -236,6 +236,8 @@
 }
 .avm-doc-upload:hover,
 .avm-doc-upload[aria-expanded="true"] { border-color: #22d3ee; background: #ecfeff; }
+/* A required attachment left empty: red tile, like every other invalid field (MasterField has-error). */
+.mk-f.has-error .avm-doc-upload { border-color: #ef4444; background: #fef2f2; }
 .avm-doc-upload-ico {
   flex: 0 0 36px;
   width: 36px;
@@ -258,6 +260,7 @@
 [data-bs-theme="dark"] .avm-doc-upload { border-color: rgba(103, 232, 249, .3); background: rgba(34, 211, 238, .06); }
 [data-bs-theme="dark"] .avm-doc-upload:hover,
 [data-bs-theme="dark"] .avm-doc-upload[aria-expanded="true"] { border-color: #22d3ee; background: rgba(34, 211, 238, .1); }
+[data-bs-theme="dark"] .mk-f.has-error .avm-doc-upload { border-color: #ef4444; background: rgba(239, 68, 68, .1); }
 [data-bs-theme="dark"] .avm-doc-upload-txt b { color: #67e8f9; }
 [data-bs-theme="dark"] .avm-doc-upload-txt small { color: #94a3b8; }
 
