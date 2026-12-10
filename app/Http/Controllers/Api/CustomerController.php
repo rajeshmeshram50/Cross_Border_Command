@@ -717,7 +717,7 @@ class CustomerController extends Controller
         $user = $request->user();
         $cacheKey = MasterBundleCache::key('customer:master-bundle', $user?->id);
 
-        $bundle = Cache::remember($cacheKey, now()->addMinutes(5), function () use ($user) {
+        $build = function () use ($user) {
             $scope = fn($q) => MasterVisibility::applyReadScope($q, $user);
 
             $active = function (string $modelClass, array $cols) use ($scope) {
@@ -756,7 +756,9 @@ class CustomerController extends Controller
                 'designations'             => $active(Designations::class,            ['id', 'name']),
                 'document_type'            => $active(DocumentType::class,            ['id', 'title']),
             ];
-        });
+        };
+        // Cached as plain arrays (same JSON): unserializing ~5,000 state models on every hit was most of this call's time.
+        $bundle = Cache::remember($cacheKey, now()->addMinutes(5), fn () => json_decode(json_encode($build()), true));
 
         return response()->json($bundle);
     }

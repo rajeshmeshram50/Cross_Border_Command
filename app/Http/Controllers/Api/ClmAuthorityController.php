@@ -34,7 +34,8 @@ class ClmAuthorityController extends Controller
         if ($request->input('view') === 'options') {
             return response()->json([
                 'status' => true,
-                'data'   => $q->get(['id', 'code', 'name', 'status']),
+                // Plain rows (the model has no casts / appends, so the JSON is the same) - skips hydrating ~10k models.
+                'data'   => $q->toBase()->get(['id', 'code', 'name', 'status']),
             ]);
         }
 

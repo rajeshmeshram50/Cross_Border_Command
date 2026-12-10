@@ -1129,7 +1129,7 @@ class BranchController extends Controller
         $user = $request->user();
         $cacheKey = \App\Support\MasterBundleCache::key('branch:form-bundle:masters', $user?->id);
 
-        $masters = Cache::remember($cacheKey, now()->addMinutes(5), function () use ($user) {
+        $build = function () use ($user) {
             $scope = fn($q) => \App\Support\MasterVisibility::applyReadScope($q, $user);
             return [
                 'countries' => Countries::query()
@@ -1149,7 +1149,9 @@ class BranchController extends Controller
                     ->statutoryFirst()
                     ->get(['state_id', 'state_code']),
             ];
-        });
+        };
+        // Cached as plain arrays (same JSON): unserializing ~5,000 state models on every hit was most of this call's time.
+        $masters = Cache::remember($cacheKey, now()->addMinutes(5), fn () => json_decode(json_encode($build()), true));
 
         $clientId = $user?->client_id;
         $nextCode = $clientId

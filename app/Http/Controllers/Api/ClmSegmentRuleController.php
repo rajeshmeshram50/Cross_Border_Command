@@ -52,7 +52,11 @@ class ClmSegmentRuleController extends Controller
         };
 
         $segments    = $load(ClmSegment::class);
-        $authorities = $load(ClmAuthority::class);
+        // The DCP page and its KYC / DD / TL / QC pickers read only id, code and name: the full rows
+        // (description, audit columns) made this response ~3.7 MB for 10k authorities.
+        $authorities = $cid ? ClmAuthority::query()->orderBy('id')
+            ->tap(fn ($q) => MasterVisibility::applyReadScope($q, $user, $branchId))
+            ->toBase()->get(['id', 'code', 'name', 'status']) : collect();
         $kyc         = $load(ClmKycDocument::class);
         $dd          = $load(ClmDdDocument::class);
         $tl          = $load(ClmTradeLicense::class);
