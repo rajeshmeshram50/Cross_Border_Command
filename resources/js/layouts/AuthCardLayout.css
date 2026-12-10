@@ -949,6 +949,7 @@
   transition: transform .16s, box-shadow .16s;
 }
 .kx-social-btn:hover { transform: translateY(-1px); box-shadow: 0 calc(8 * var(--u)) calc(20 * var(--u)) rgba(0, 0, 0, .32); }
+.kx-social-btn:disabled:hover { transform: none; box-shadow: none; }
 .kx-social-btn svg { width: calc(22 * var(--u)); height: calc(22 * var(--u)); flex-shrink: 0; }
 /* the render's bigger, bright-blue face mark and bolder label */
 .kx-social-btn svg.kx-face-ico { width: calc(27 * var(--u)); height: calc(27 * var(--u)); color: #2563ff; }
