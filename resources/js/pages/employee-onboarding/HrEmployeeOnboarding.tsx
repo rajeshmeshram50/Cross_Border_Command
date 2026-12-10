@@ -29,6 +29,7 @@ import { AncillaryRolesChip } from '../../components/AncillaryRolesChip';
 import { resolveProbation } from '../../utils/probation';
 import { resolveFileUrl } from '../../utils/resolveFileUrl';
 import EvidenceVaultModal from '../../components/EvidenceVaultModal';
+import { signerRoleLabel } from '../../utils/signerRoleLabel';
 import './HrEmployeeOnboarding.css';
 import { SalaryVersionBadge } from '../../components/SalaryVersionBadge';
 
@@ -1258,10 +1259,10 @@ export function SignedDocumentsSection({ runs, emptyHint }: {
                       <div key={i} className="ep-signer">
                         <span className="ep-signer-dot">{i + 1}</span>
                         <span className="ep-signer-name">
-                          {s.signed_name || s.name || s.role_name || `Signer ${i + 1}`}
+                          {s.signed_name || s.name || signerRoleLabel(s.role_name) || `Signer ${i + 1}`}
                           {s.role_name && (
                             <span style={{ marginLeft: 6, fontSize: 10.5, color: 'var(--vz-secondary-color)', fontWeight: 500 }}>
-                              ({s.role_name})
+                              ({signerRoleLabel(s.role_name)})
                             </span>
                           )}
                           {s.acted_at && (
@@ -1427,9 +1428,9 @@ function SendWorkflowPreview({ templateId, employeeId }: { templateId: number | 
           <div className={`ssw-step${s.unassigned ? ' is-unassigned' : ''}`}>
             <span className="ssw-step-num">{i + 1}</span>
             <div>
-              <div className="ssw-step-role">{s.name || s.role_name || 'Unassigned'}</div>
+              <div className="ssw-step-role">{s.name || signerRoleLabel(s.role_name) || 'Unassigned'}</div>
               {(s.role_name || s.designation) && (
-                <div className="ssw-step-desig">{s.role_name || s.designation}</div>
+                <div className="ssw-step-desig">{signerRoleLabel(s.role_name) || s.designation}</div>
               )}
               <div className="ssw-step-action">{s.action || 'Sign'}</div>
             </div>
@@ -7078,8 +7079,13 @@ function Stage5Policies({ emp, onProgress }: {
            * at all in Onboarding and Exit (#66). The edit IS stored; what was
            * missing was anywhere to see it. Compared on role + action, which
            * is what a send actually resolves people from. */
+          /* Through signerRoleLabel: a run sent before the CEO slot was
+             renamed stores the old string while the template now holds the
+             new one. That is the same route under a different name, and
+             comparing the raw values would announce a workflow change that
+             never happened. */
           const chainOf = (list: Array<{ role_name?: string | null; designation_name?: string | null; action?: string | null }>) =>
-            list.map(s => `${(s.role_name || s.designation_name || '').trim()}:${(s.action || '').trim()}`)
+            list.map(s => `${(signerRoleLabel(s.role_name) || s.designation_name || '').trim()}:${(s.action || '').trim()}`)
                 .filter(v => v !== ':');
           const tplChain = chainOf(signers);
           const chainChanged = !!run && tplChain.length > 0
@@ -7308,7 +7314,7 @@ function Stage5Policies({ emp, onProgress }: {
                     <div className="ep-signing-flow">
                       {(run
                         ? run.signers.map((s, i) => ({
-                            name:   s.name || s.role_name || `Signer ${i + 1}`,
+                            name:   s.name || signerRoleLabel(s.role_name) || `Signer ${i + 1}`,
                             action: s.action,
                             /* The ROLE first, job title only as a fallback.
                              *
@@ -7328,7 +7334,7 @@ function Stage5Policies({ emp, onProgress }: {
                              * resolved live and comes back null for anyone
                              * without a designation_id on their employee
                              * record. (#23) */
-                            desig:  s.role_name || s.designation || null,
+                            desig:  signerRoleLabel(s.role_name) || s.designation || null,
                             state:  s.status === 'Done' ? 'Completed'
                                   : s.status === 'Rejected' ? 'Rejected'
                                   : (i === run.current_index ? 'Awaiting' : 'Pending'),
@@ -7345,20 +7351,20 @@ function Stage5Policies({ emp, onProgress }: {
                          * (#23) */
                         : (previewSigners[tpl.id] ?? []).length > 0
                         ? previewSigners[tpl.id].map((s, i) => ({
-                            name:   s.name || s.role_name || `Signer ${i + 1}`,
+                            name:   s.name || signerRoleLabel(s.role_name) || `Signer ${i + 1}`,
                             action: s.action,
                             /* Role first, same as the sent branch above: the
                                preview must show the route the send will
                                actually create, and that route is named in
                                roles. (#23) */
-                            desig:  s.role_name || s.designation || null,
+                            desig:  signerRoleLabel(s.role_name) || s.designation || null,
                             state:  (s.unassigned ? 'Unassigned' : 'Pending') as string,
                             active: i === 0 && !s.unassigned,
                             at:     null as string | null,
                             note:   null as string | null,
                           }))
                         : signers.map((s, i) => ({
-                            name:   s.role_name || s.designation_name || `Signer ${i + 1}`,
+                            name:   signerRoleLabel(s.role_name) || s.designation_name || `Signer ${i + 1}`,
                             action: s.action,
                             desig:  s.designation_name || null,
                             state:  'Pending' as string,
@@ -7408,7 +7414,7 @@ function Stage5Policies({ emp, onProgress }: {
                         <i className="ri-information-line" />
                         <span>
                           Sent under an earlier signing workflow. The template now reads{' '}
-                          <strong>{signers.map(s => s.role_name || s.designation_name).filter(Boolean).join(' \u2192 ')}</strong>
+                          <strong>{signers.map(s => signerRoleLabel(s.role_name) || s.designation_name).filter(Boolean).join(" \u2192 ")}</strong>
                           {' '}&mdash; the next send will use it.
                         </span>
                       </p>

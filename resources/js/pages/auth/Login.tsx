@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { useAuth, type LoginOrg, type LoginResult } from '../../contexts/AuthContext';
 import AuthCardLayout from '../../layouts/AuthCardLayout';
-import { Loader2, Eye, EyeOff, Mail, Lock, ArrowRight, ScanFace } from 'lucide-react';
+import { Loader2, Eye, EyeOff, Mail, Lock, ArrowRight } from 'lucide-react';
 import { useToast } from '../../contexts/ToastContext';
-import FaceLoginModal from '../../components/FaceLoginModal';
 import OrgPicker from './OrgPicker';
 
 interface LoginProps {
@@ -22,10 +21,7 @@ const GOOGLE_SCRIPT_SRC = 'https://accounts.google.com/gsi/client';
 const DEFAULT_ORG_MESSAGE = 'This email is registered with more than one organization or branch. Choose which one to sign in to.';
 
 export default function Login({ onForgotPassword }: LoginProps) {
-  const { login, googleLogin, faceLogin, loading } = useAuth();
-  // Face-login modal state. The modal handles its own email field + face
-  // capture; we just pipe its result through AuthContext.faceLogin.
-  const [faceOpen, setFaceOpen] = useState(false);
+  const { login, googleLogin, loading } = useAuth();
   const toast = useToast();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -187,19 +183,6 @@ export default function Login({ onForgotPassword }: LoginProps) {
     applyResult(result, 'Google Sign-In Failed');
   };
 
-  // Face sign-in: when the face matches accounts in several branches, close the
-  // modal and let the same picker decide; the retry re-sends the captured face.
-  const handleFaceSubmit = async (faceEmail: string, descriptor: number[]): Promise<LoginResult> => {
-    const result = await faceLogin(faceEmail, descriptor);
-    if (result.needsOrgSelection) {
-      setOrgPrompt({
-        organizations: result.organizations || [],
-        message: result.message,
-        retry: async (account) => { applyResult(await faceLogin(faceEmail, descriptor, account), 'Face Login Failed'); },
-      });
-    }
-    return result;
-  };
 
   return (
     <AuthCardLayout
@@ -301,23 +284,7 @@ export default function Login({ onForgotPassword }: LoginProps) {
             <GoogleGlyph />Sign in with Google
           </button>
         )}
-        <button
-          type="button"
-          className="kx-social-btn"
-          disabled
-          title="Face sign-in is not available yet"
-          style={{ opacity: 0.55, cursor: 'not-allowed' }}
-        >
-          <ScanFace className="kx-face-ico" strokeWidth={2} />Sign in with Face
-        </button>
       </div>
-
-      <FaceLoginModal
-        open={faceOpen}
-        onClose={() => setFaceOpen(false)}
-        initialEmail={email}
-        onSubmit={handleFaceSubmit}
-      />
 
       {orgPrompt && (
         <OrgPicker

@@ -67,3 +67,24 @@ export function getEmployeeFormBundle(force = false): Promise<EmployeeFormBundle
 
   return inFlight;
 }
+
+/**
+ * Drop the cache so the next open refetches.
+ *
+ * Call this when a master the bundle exposes — department, designation, role,
+ * overtime rate, holiday group, leave plan, shift — is created or edited
+ * elsewhere. Without it the form kept serving its held copy for the rest of
+ * the TTL, so a master added in Master › … did not appear in the Add/Edit
+ * Employee dropdowns until five minutes had passed or the page was reloaded
+ * (QA #280). The server side was already correct: MasterBundleCache::key()
+ * carries a version that a master edit bumps, so the API returns fresh rows —
+ * only this module-level copy was stale.
+ *
+ * Registered in utils/bustMasterBundles, the same way the Client, Branch,
+ * Customer, Product and Vendor bundles are.
+ */
+export function bustEmployeeFormBundle(): void {
+  cached = null;
+  forBranch = null;
+  filledAt = 0;
+}

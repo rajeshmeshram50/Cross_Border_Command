@@ -30,7 +30,6 @@ export interface EmployeeProfileCtx {
   handleSaveProfilePhoto: () => Promise<void>;
   restoreSavedProfilePhoto: () => void;
   profilePhotoInputRef: RefObject<HTMLInputElement | null>;
-  setFaceRegOpen: (v: boolean) => void;
   setPwOpen: (v: boolean) => void;
 
   // ── Vault tab ──

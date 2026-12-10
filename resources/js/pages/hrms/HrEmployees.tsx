@@ -21,7 +21,6 @@ import api from '../../api';
    the main chunk if ANY importer is static, so switching this one file alone
    moved nothing. Worth doing as its own pass across all thirteen. */
 import * as XLSX from 'xlsx';
-import FaceRegistrationModal from '../../components/FaceRegistrationModal';
 import EvidenceVaultModal from '../../components/EvidenceVaultModal';
 import '../employee-onboarding/HrEmployeeOnboarding.css';
 import { SalaryVersionBadge } from '../../components/SalaryVersionBadge';
@@ -228,7 +227,6 @@ const apiToRow = (e: ApiEmployee): EmployeeRow => {
     })(),
     status: statusMap[e.status || 'Active'] || 'active',
     enabled,
-    faceRegistered: !!e.face_registered,
     exitInProgress: !!(e as any).exit_in_progress,
     _dbId: e.id,
     _raw: e,
@@ -443,6 +441,11 @@ export default function HrEmployees({ embedEditCode, onEmbedClose }: {
   const [mLegalEntities, setMLegalEntities] = useState<any[]>([]);
   const [mCountries, setMCountries] = useState<any[]>([]);
   const [mHolidayGroups, setMHolidayGroups] = useState<any[]>([]);
+  /* Settled, not just empty. The bundle is fetched async, so without this a
+     step reached before it answered could not tell "no groups exist" from
+     "the list has not arrived" -- and the mandatory check read the second as
+     the first. Same split as leavePlansLoaded. */
+  const [holidayGroupsLoaded, setHolidayGroupsLoaded] = useState(false);
   // Overtime rates sourced from the Overtime (OT) Master — active rates only.
   const [mOvertimeRates, setMOvertimeRates] = useState<any[]>([]);
   const overtimeRateOptions = useMemo(
@@ -713,7 +716,10 @@ export default function HrEmployees({ embedEditCode, onEmbedClose }: {
         .catch(() => setMLegalEntities([])),
       getEmployeeFormBundle()
         .then(b => setMHolidayGroups(Array.isArray(b.holiday_groups) ? b.holiday_groups! : []))
-        .catch(() => setMHolidayGroups([])),
+        .catch(() => setMHolidayGroups([]))
+        /* Settled either way: a failed fetch must not leave the step claiming
+           the list is still on its way for the rest of the session. */
+        .finally(() => setHolidayGroupsLoaded(true)),
       /* /master/states is deliberately absent — it returns every subdivision on
          earth (773 KB, ~1 s) and this form shows one country's at a time. See
          ensureStates() above, which fetches them per country. */
@@ -948,7 +954,6 @@ export default function HrEmployees({ embedEditCode, onEmbedClose }: {
   };
 
   const [confirmDelete, setConfirmDelete] = useState<EmployeeRow | null>(null);
-  const [faceRegEmployeeId, setFaceRegEmployeeId] = useState<number | null>(null);
   const [deleting, setDeleting] = useState(false);
 
   const handleForceDelete = async () => {
@@ -2869,12 +2874,20 @@ export default function HrEmployees({ embedEditCode, onEmbedClose }: {
     } else if (leavePlanOptions.length > 0 && !eLeavePlan) {
       e.leave_plan = 'Leave plan is required';
     }
-    /* Same rule, same reason. The holiday group sits on the next line with an
-       identical guard and an identical `*`, so leaving it would just bring this
-       ticket back under another number. Its list comes from the master payload
-       rather than its own fetch, so there is no separate loading state. */
-    if (holidayGroupOptions.length > 0 && !eHolidayList) {
-      e.holiday_list = 'Holiday group is required';
+    /* Holiday group carries a `*` that is NOT conditional, so unlike the leave
+       plan above it has to hold the step in every case.
+       The old guard was the same `options.length > 0`, which switched the rule
+       off precisely when there was nothing to pick — a starred field, an empty
+       dropdown, and Save & Next straight through it. An empty list is now a
+       blocking message that names where to create a group, because the list is
+       filtered to ACTIVE groups that actually contain holidays: "empty" here
+       usually means the groups exist but have no days in them. */
+    if (!eHolidayList) {
+      e.holiday_list = !holidayGroupsLoaded
+        ? 'Still loading holiday groups — try again in a moment'
+        : holidayGroupOptions.length > 0
+          ? 'Holiday group is required'
+          : 'No holiday group with holidays in it — create one in HR › Holiday › Groups';
     }
     if (!eShift) e.shift = 'Shift is required';
     if (!eWeeklyOff) e.weekly_off = 'Weekly off is required';
@@ -2902,7 +2915,7 @@ export default function HrEmployees({ embedEditCode, onEmbedClose }: {
     return e;
   }, [eAadharFile, ePanFile, eLaptopAssigned, eLaptopMasterAssetId, eMobileAssigned, eMobileMasterAssetId,
     leavePlanOptions, leavePlansLoaded, leavePerm.canView,
-    holidayGroupOptions, eLeavePlan, eHolidayList, eShift, eWeeklyOff, eExpensePolicy,
+    holidayGroupOptions, holidayGroupsLoaded, eLeavePlan, eHolidayList, eShift, eWeeklyOff, eExpensePolicy,
     eOvertimeApplicable, eOvertime]);
 
   /* Earliest a new revision may start: later of joining date and the newest
@@ -4037,20 +4050,6 @@ const STEP_SAFE_FIELDS = new Set([
                 : perm.guard('edit', () => openAssignAssets(e))}
               disabled={rowDisabled}
               locked={!perm.canEdit || exitFrozen}
-            />
-            {/* Enrolling someone's face writes a biometric to their record —
-                a change to the employee, so it follows can_edit. (A user
-                enrolling their OWN face from the Clock-In screen is a separate
-                path and is not affected by this.) */}
-            <ActionBtn
-              title={perm.lockedTitle('edit')
-                ?? ((e as any).faceRegistered ? 'Re-register Face (already enrolled)' : 'Register Face')}
-              icon="ri-user-smile-line"
-              color={(e as any).faceRegistered ? 'success' : 'secondary'}
-              badge={(e as any).faceRegistered ? 'dot' : undefined}
-              onClick={() => perm.guard('edit', () => setFaceRegEmployeeId((e as any)._dbId))}
-              disabled={rowDisabled}
-              locked={!perm.canEdit}
             />
             {/* Changing what someone else can access is the furthest-reaching
                 edit on this page — view-only must not reach it. */}
@@ -6437,13 +6436,6 @@ const STEP_SAFE_FIELDS = new Set([
         } : null}
         onClose={closeVault}
         initialTab={vaultTab}
-      />
-
-      <FaceRegistrationModal
-        open={faceRegEmployeeId !== null}
-        onClose={() => setFaceRegEmployeeId(null)}
-        employeeId={faceRegEmployeeId ?? undefined}
-        onRegistered={() => reloadEmployees()}
       />
     </>
   );

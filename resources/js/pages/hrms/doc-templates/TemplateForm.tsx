@@ -7,6 +7,7 @@ import api from '../../../api';
 import { MasterSelect } from '../../../components/ui/MasterSelect';
 import { Shimmer } from '../../../components/ui/Shimmer';
 import TemplateEditor from './TemplateEditor';
+import { signerRoleLabel, isCeoSignerRole, SIGNER_ROLE_CEO } from '../../../utils/signerRoleLabel';
 /* The CLM live previewer, pointed at the HR endpoint. It is engine-agnostic —
    POST a draft, paint the returned PDF with pdf.js — and duplicating it here
    would mean maintaining two copies of the same pdf.js plumbing. */
@@ -729,7 +730,7 @@ export default function TemplateFormPage() {
   const removeSigner = (i: number) => setSigners(arr => arr.filter((_, j) => j !== i));
 
   const previewSigners = useMemo(() => signers.map(s => ({
-    label: s.role_name || (s.role_id ? roles.find(r => r.id === s.role_id)?.name : '') || 'Unassigned',
+    label: signerRoleLabel(s.role_name) || (s.role_id ? roles.find(r => r.id === s.role_id)?.name : '') || 'Unassigned',
     action: s.action || 'Sign',
   })), [signers, roles]);
 
@@ -1229,11 +1230,16 @@ function Step2(props: {
   // action label). Pull those values off the live signers list and add them
   // as extra options so the dropdown shows the saved value instead of going
   // blank. Marking them "(legacy)" nudges the admin to migrate.
-  const CANONICAL_ROLES   = ['Reporting Manager', 'Client (CEO)', 'Employee'];
+  const CANONICAL_ROLES   = ['Reporting Manager', SIGNER_ROLE_CEO, 'Employee'];
   const CANONICAL_ACTIONS = ['Sign', 'Review & Acknowledge', 'Approve'];
 
+  /* A template saved before the CEO slot was renamed still stores the old
+     string. It is the SAME slot — SignerResolver matches on 'ceo' either way —
+     so it must not fall through to the "(legacy)" branch below and show the
+     wording this ticket is about. */
   const extraRoles = Array.from(new Set(
-    props.signers.map(s => (s.role_name || '').trim()).filter(v => v && !CANONICAL_ROLES.includes(v))
+    props.signers.map(s => (s.role_name || '').trim())
+      .filter(v => v && !CANONICAL_ROLES.includes(v) && !isCeoSignerRole(v))
   ));
   const extraActions = Array.from(new Set(
     props.signers.map(s => (s.action || '').trim()).filter(v => v && !CANONICAL_ACTIONS.includes(v))
@@ -1438,7 +1444,10 @@ function Step2(props: {
                   options drive the value, and we mirror it into role_name so
                   the signing-flow preview + payload stay in sync. */}
               <MasterSelect
-                value={s.role_name || ''}
+                /* Normalised, so a template still storing the CEO slot's old
+                   name matches the option instead of showing blank. Saving
+                   then writes the current spelling, which is the migration. */
+                value={signerRoleLabel(s.role_name) || ''}
                 onChange={(v) => props.updateSigner(i, { role_id: null, role_name: v })}
                 options={roleOptions}
                 placeholder="— Select Role —"

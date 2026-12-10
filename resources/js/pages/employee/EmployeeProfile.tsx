@@ -18,7 +18,6 @@ import { assertApiBlob } from '../../utils/downloadFile';
 import { useAuth } from '../../contexts/AuthContext';
 import { draftFilesKey, saveDraftFiles, loadDraftFiles, deleteDraftFiles } from '../../utils/draftFileStore';
 import { type AdvanceRequestRow } from '../../components/AdvanceRequestsTable';
-import FaceRegistrationModal from '../../components/FaceRegistrationModal';
 import {
   RaiseHiringRequestModal,
   HiringRequestsListModal,
@@ -722,9 +721,6 @@ export default function EmployeeProfile({ employeeId, employee, onBack }: Props)
   // errors here as a map so the inline <small className="text-danger"> hints
   // light up the right input.
   const [pwOpen, setPwOpen]         = useState(false);
-  // Face-biometric enrolment modal. Self-service path so the employee can
-  // (re-)register their face for attendance from this same Security card.
-  const [faceRegOpen, setFaceRegOpen] = useState(false);
   const [pwCurrent, setPwCurrent]   = useState('');
   const [pwNew, setPwNew]           = useState('');
   const [pwConfirm, setPwConfirm]   = useState('');
@@ -1363,6 +1359,15 @@ export default function EmployeeProfile({ employeeId, employee, onBack }: Props)
   // don't carry over errors from a previously-active draft.
   const [claimErrors, setClaimErrors] = useState<Record<string, string>>({});
   useEffect(() => { setClaimErrors({}); }, [activeClaimIdx, claimOpen]);
+  /* The draft-chip strip now scrolls once it passes three rows, so the chip
+     "Save & Add Another" just created can be outside the visible band. Bring
+     whichever is active into view; `nearest` leaves it alone when it already
+     is, so this does not fight the user's own scrolling. */
+  const claimTabsStripRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = claimTabsStripRef.current?.children[activeClaimIdx] as HTMLElement | undefined;
+    el?.scrollIntoView({ block: 'nearest' });
+  }, [activeClaimIdx, claimDrafts.length, claimOpen]);
   const clearClaimErr = (key: string) =>
     setClaimErrors(prev => (prev[key] ? { ...prev, [key]: '' } : prev));
   // Advance request — per-field error map. Cleared whenever the modal
@@ -2994,7 +2999,7 @@ export default function EmployeeProfile({ employeeId, employee, onBack }: Props)
     // Profile tab
     profilePct, profilePhotoSrc, profilePhotoFile, setProfilePhotoFile, savingPhoto,
     handleProfilePhotoChange, handleSaveProfilePhoto, restoreSavedProfilePhoto,
-    profilePhotoInputRef, setFaceRegOpen, setPwOpen,
+    profilePhotoInputRef, setPwOpen,
     // Vault tab
     vaultTab, setVaultTab, signedDocs, uploadedDocs: heldUploadedDocs, organizationalDocs, exitDocs, signedLoading, uploadedLoading,
     applicableDocs, canSendDocuments, sendApplicableDoc, sendingTemplateId,
@@ -3673,7 +3678,7 @@ export default function EmployeeProfile({ employeeId, employee, onBack }: Props)
               <Col lg={6}>
                 {/* Draft tabs — one per "Save & Add Another" click. Sits above
                     section A so users can hop between in-progress claims. */}
-                <div className="ep-claim-tabs-strip">
+                <div className="ep-claim-tabs-strip" ref={claimTabsStripRef}>
                   {claimDrafts.map((d, i) => {
                     const isActive = i === activeClaimIdx;
                     const label = d.title?.trim()
@@ -4931,17 +4936,6 @@ export default function EmployeeProfile({ employeeId, employee, onBack }: Props)
         onCancel={() => { setCropOpen(false); setCropSrc(null); }}
         onConfirm={handleCropConfirm}
       />
-
-      {/* Face-biometric enrolment — opens from the Security card and posts
-          the 128-d descriptor (with consent) to /api/face/register. */}
-      {/* Always target the profile being VIEWED (empDetail.id is the numeric
-          Employee id the backend resolves). Without this the modal sent no
-          employee_id, so the server fell back to the logged-in user's own row
-          and an admin enrolling another employee got a misleading "face
-          already registered for <that employee>" conflict. For the user's own
-          profile this id equals their own row, so the self-enrol path is
-          unaffected. */}
-      <FaceRegistrationModal open={faceRegOpen} employeeId={empDetail?.id ?? undefined} onClose={() => setFaceRegOpen(false)} />
 
       {/* Real salary structure editor — replaces the old mock "Revise Salary"
           flow. Saving creates a new version and propagates to payroll. */}

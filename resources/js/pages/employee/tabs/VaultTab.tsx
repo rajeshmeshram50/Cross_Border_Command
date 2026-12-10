@@ -4,9 +4,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Card, Col, Row } from 'reactstrap';
 import { Shimmer } from '../../../components/ui/Shimmer';
-import DataTable, { type DataTableColumn } from '../../../components/ui/DataTable';
+import DataTable, { TruncCell, type DataTableColumn } from '../../../components/ui/DataTable';
 import { resolveFileUrl } from '../../../utils/resolveFileUrl';
-import { downloadFile } from '../../../utils/downloadFile';
+import { downloadFile, saveBlob } from '../../../utils/downloadFile';
+import api from '../../../api';
+import { useToast } from '../../../contexts/ToastContext';
 import { useEmployeeProfile } from '../EmployeeProfileContext';
 
 const VAULT_STATUS_TONE: Record<string, { bg: string; fg: string; dot: string }> = {
@@ -19,6 +21,7 @@ const VAULT_STATUS_TONE: Record<string, { bg: string; fg: string; dot: string }>
 };
 
 export default function VaultTab() {
+  const toast = useToast();
   const {
     employee, employeeId, vaultTab, setVaultTab,
     signedDocs, uploadedDocs, organizationalDocs, exitDocs, signedLoading, uploadedLoading, vaultCounts,
@@ -69,10 +72,33 @@ export default function VaultTab() {
    * index.html being returned in place of a missing file. */
   const [downloadingPreview, setDownloadingPreview] = useState(false);
   const downloadPreview = async () => {
-    if (!previewUrl) return;
+    if (!previewDoc) return;
     setDownloadingPreview(true);
     try {
-      await downloadFile(previewUrl, previewDoc?.original_name || '');
+      const name = previewDoc.original_name || `document-${previewDoc.id ?? ''}`;
+      /* Through the API, not off the file's own URL. (QA #281)
+       *
+       * downloadFile() fetches the storage URL and falls back to window.open()
+       * when that fetch cannot reach the bytes — which is every deployment
+       * where storage is not the SPA's origin (Azure, or the Vite dev server),
+       * because the path then answers with index.html and the HTML guard
+       * rejects it. The fallback OPENS the file instead of saving it, so
+       * Download silently became a second View — the same failure #142 fixed
+       * in the shared Evidence Vault modal, which this preview predates.
+       * GET /documents/{id}/download streams it same-origin, authenticated and
+       * tenant-scoped, with an attachment disposition: no origin to mismatch
+       * and no fallback to reach. */
+      if (previewDoc.id) {
+        const resp = await api.get(`/documents/${previewDoc.id}/download`, { responseType: 'blob' });
+        saveBlob(resp.data as Blob, name);
+      } else if (previewUrl) {
+        // No row id (legacy shapes) — the URL helper is all there is.
+        await downloadFile(previewUrl, previewDoc.original_name || '');
+      }
+    } catch {
+      /* The lightbox keeps Open alongside Download precisely for this, so a
+         failure leaves the user a way through rather than a dead button. */
+      toast.error('Could not download', 'Please try again, or use "Open in new tab".');
     } finally {
       setDownloadingPreview(false);
     }
@@ -121,7 +147,13 @@ export default function VaultTab() {
          with no label falls back to prettifying the key itself. */
       accessorFn: (d: any) => d.label || prettyDocKey(d.document_key),
       meta: { width: 180 },
-      cell: info => <span className="fw-semibold">{String(info.getValue() ?? '')}</span>,
+      /* TruncCell, not a bare span: the column is 180px and a long document
+         name was cut with no way to read the rest — while File Name beside it
+         has always carried a tooltip, so the two behaved differently in the
+         same row (QA #275). TruncCell measures the real clip, so the tooltip
+         appears only when the text is actually cut. caseSensitive keeps the
+         name as stored; these are document titles, not labels to title-case. */
+      cell: info => <TruncCell value={String(info.getValue() ?? '')} className="fw-semibold" caseSensitive />,
     },
     {
       /* Identity / Address / Education / Prev. Employment / Other — what the
@@ -239,7 +271,14 @@ export default function VaultTab() {
       header: 'Document',
       accessorFn: (d: any) => d.template?.name || '',
       meta: { width: 220 },
-      cell: info => <span className="fw-semibold">{info.row.original.template?.name || '(template removed)'}</span>,
+      /* Same reason as the uploaded table's Document column above. */
+      cell: info => (
+        <TruncCell
+          value={info.row.original.template?.name || '(template removed)'}
+          className="fw-semibold"
+          caseSensitive
+        />
+      ),
     },
     {
       id: 'code',

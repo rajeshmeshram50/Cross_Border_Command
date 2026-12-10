@@ -1567,19 +1567,41 @@ class LeaveRequestController extends Controller
         return $row;
     }
 
+    /**
+     * Notify on both channels, but only pay for one of them in the request.
+     *
+     * This sent BOTH channels with sendNow(), which bypasses the queue by
+     * design — so although LeaveRequestNotification already implements
+     * ShouldQueue, every send performed its SMTP handshake inside the HTTP
+     * request. Approving a leave sends to the employee, or to each approver at
+     * the next level, so one click paid for several round trips in series:
+     * that is the 6-7s on approve and reject.
+     *
+     * The split: 'database' stays immediate, because it is a local insert and
+     * the notification drawer is expected to show the result as soon as the
+     * call returns. 'mail' goes on the queue, which is what the notification
+     * asked for in the first place.
+     *
+     * Needs a queue worker running (`php artisan queue:work`); `composer dev`
+     * already starts one locally. Without a worker the mail sits in the jobs
+     * table instead of being delivered.
+     */
     private function safeSend(mixed $notifiable, LeaveRequestNotification $notif): void
     {
         if (!$notifiable) return;
 
-        foreach (['database', 'mail'] as $channel) {
+        $attempt = function (string $channel, callable $send) use ($notif): void {
             try {
-                Notification::sendNow($notifiable, $notif, [$channel]);
+                $send();
             } catch (\Throwable $e) {
                 Log::warning("[leave-notify] {$channel} dispatch failed: " . $e->getMessage(), [
                     'request_id' => $notif->request->id ?? null,
                     'kind'       => $notif->kind ?? null,
                 ]);
             }
-        }
+        };
+
+        $attempt('database', fn () => Notification::sendNow($notifiable, $notif, ['database']));
+        $attempt('mail', fn () => Notification::send($notifiable, $notif, ['mail']));
     }
 }

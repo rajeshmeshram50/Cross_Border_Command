@@ -10,6 +10,7 @@ import { useConfirm } from '../../contexts/ConfirmContext';
 import api from '../../api';
 import Tooltip from '../../components/ui/Tooltip';
 import { ciSort } from '../../utils/tableSort';
+import { bustAllMasterBundles } from '../../utils/bustMasterBundles';
 import TruncText from '../../components/ui/TruncText';
 import DataTable, { type DataTableColumn } from '../../components/ui/DataTable';
 import SearchClear from '../../components/ui/SearchClear';
@@ -721,6 +722,10 @@ function HolidayModal({
         await api.post('/holidays', payload);
         toast.success('Holiday added', `${name.trim()} saved.`);
       }
+      /* Not just the group list: the Employee form hides groups with no days
+         in them, so adding the FIRST holiday to a group is what makes that
+         group selectable there. */
+      bustAllMasterBundles();
       onSaved();
     } catch (err: any) {
       if (err?.response?.status === 422 && err?.response?.data?.errors) {
@@ -871,6 +876,9 @@ function ManageGroupsModal({
       }
       resetForm();
       setFormOpen(false);
+      /* The Employee form's Holiday List dropdown reads a cached bundle; a
+         group added here was invisible there until its TTL ran out. (QA #280) */
+      bustAllMasterBundles();
       onChanged();
     } catch (err: any) {
       if (err?.response?.status === 422 && err?.response?.data?.errors?.name) {

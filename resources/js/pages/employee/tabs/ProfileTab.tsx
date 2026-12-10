@@ -10,7 +10,7 @@ export default function ProfileTab() {
     empDetail, empDetailLoading, employee, fmtDate, profilePct,
     profilePhotoSrc, savingPhoto,
     handleProfilePhotoChange,
-    profilePhotoInputRef, setFaceRegOpen, setPwOpen, resetPwForm,
+    profilePhotoInputRef, setPwOpen, resetPwForm,
     isOwnProfile,
   } = useEmployeeProfile();
 
@@ -59,13 +59,15 @@ export default function ProfileTab() {
     <h6 className="mb-0 fw-bold ep-sec-head">Personal Information</h6>
   </div>
   <div className="px-3 py-3">
-    {/* Row 1 — three action tiles side by side: Profile Photo · Login
-        Password · Face Biometric. Each takes 1/3 of the width on md+
-        and stacks on smaller screens. Tiles are vertically aligned (no
-        h-100 stretch) and use compact padding so the row stays low. */}
+    {/* Row 1 — the account's action tiles: Profile Photo, and Login Password
+        when the viewer may reset it. They split the row between them rather
+        than holding a fixed third, so removing the Face Biometric tile left
+        no empty column and a lone photo tile still fills the width. Tiles are
+        vertically aligned (no h-100 stretch) and use compact padding so the
+        row stays low. */}
     <Row className="g-3 mb-3 align-items-center">
       {/* Profile Photo tile */}
-      <Col md={4} sm={12}>
+      <Col md={canChangePassword ? 6 : 12} sm={12}>
         <div
           className="d-flex align-items-center gap-2 pft-tile-photo"
         >
@@ -115,7 +117,7 @@ export default function ProfileTab() {
           this account's password (#209); a disabled button would only advertise
           an action they cannot take. */}
       {canChangePassword && (
-      <Col md={4} sm={12}>
+      <Col md={6} sm={12}>
         <div
           className="d-flex align-items-center gap-2 pft-tile-password"
         >
@@ -138,28 +140,6 @@ export default function ProfileTab() {
       </Col>
       )}
 
-      {/* Face Biometric tile */}
-      <Col md={4} sm={12}>
-        <div
-          className="d-flex align-items-center gap-2 pft-tile-face"
-        >
-          <span className="ep-section-icon flex-shrink-0 pft-icon-indigo">
-            <i className="ri-user-smile-line" />
-          </span>
-          <div className="min-w-0 flex-grow-1">
-            <div className="fw-semibold ep-fs-12">Face Biometric</div>
-            <small className="text-muted pft-tile-caption">Register once to clock in.</small>
-          </div>
-          <Button
-            color="primary"
-            size="sm"
-            className="d-inline-flex align-items-center gap-1 flex-shrink-0 pft-btn-action"
-            onClick={() => setFaceRegOpen(true)}
-          >
-            <i className="ri-camera-line" /> Register
-          </Button>
-        </div>
-      </Col>
     </Row>
 
     {/* Row 2 — seven identity fields in a single horizontal row on lg+.

@@ -4,6 +4,7 @@ import api from '../api';
 import { useToast } from '../contexts/ToastContext';
 import { resolveFileUrl } from '../utils/resolveFileUrl';
 import { downloadFile, assertApiBlob } from '../utils/downloadFile';
+import { signerRoleLabel } from '../utils/signerRoleLabel';
 import ProgressDial from './ui/ProgressDial';
 import Tooltip from './ui/Tooltip';
 import '../../css/recruitment.css';
@@ -770,7 +771,21 @@ export default function EvidenceVaultModal({ employee, onClose, extraChips = [],
     const done = r.status === 'Completed';
     const act = (e: VaultAudit) => String(e.action || '').toLowerCase();
     type State = 'Done' | 'In Progress' | 'Pending' | 'Rejected';
-    const steps: { icon: string; title: string; desc?: string; at?: string | null; state: State; sig?: string | null }[] = [];
+    type Step = { icon: string; title: string; desc?: string; at?: string | null; state: State; sig?: string | null };
+    const steps: Step[] = [];
+
+    /* Every refusal this document has had, oldest first — each its own step
+       with the reason given THAT time. A re-send rebuilds the signer rows from
+       the template (status Pending, note null), so signers[] only ever holds
+       the current round: after two re-sends the first two reasons exist
+       nowhere but the audit log. */
+    const rejections = audit.filter(e => act(e).includes('reject'));
+    /** Backend writes "Rejected by <name>: <reason>" — keep only the reason. */
+    const rejectReason = (e: VaultAudit) => {
+      const msg = String(e.message || '').trim();
+      const m = msg.match(/^rejected by .*?:\s*(.+)$/is);
+      return (m ? m[1] : msg).trim();
+    };
 
     const sent = audit.find(e => act(e) === 'sent');
     steps.push({
@@ -783,8 +798,8 @@ export default function EvidenceVaultModal({ employee, onClose, extraChips = [],
 
     signers.forEach((s, i) => {
       const st = s.status || 'Pending';
-      const who = s.signed_name || s.name || s.role_name || `Signer ${i + 1}`;
-      const role = s.role_name || s.designation;
+      const who = s.signed_name || s.name || signerRoleLabel(s.role_name) || `Signer ${i + 1}`;
+      const role = signerRoleLabel(s.role_name) || s.designation;
       if (st === 'Done') {
         steps.push({
           icon: 'ri-quill-pen-fill', title: `Signed by ${who}`,
@@ -792,17 +807,22 @@ export default function EvidenceVaultModal({ employee, onClose, extraChips = [],
           at: s.acted_at || s.consent_at, state: 'Done', sig: s.signature_url,
         });
       } else if (st === 'Rejected') {
-        /* Labelled "Reason:", because every other step's desc is a role or a
+        /* The audit log already carries this refusal AND every earlier one, so
+           rendering the slot too printed the current rejection twice. Rows
+           predating the log have no entry, and there the slot is all there is.
+           Labelled "Reason:", because every other step's desc is a role or a
            status — an unlabelled sentence here read as one of those, and the
            one thing the reader opened Track to find looked like a job title. */
-        const reason = (s.note || '').trim();
-        steps.push({
-          icon: 'ri-close-circle-fill', title: `Rejected by ${who}`,
-          desc: reason
-            ? `Reason: ${reason}`
-            : `${role ? `${role} — ` : ''}rejected without a reason`,
-          at: s.acted_at, state: 'Rejected',
-        });
+        if (!rejections.length) {
+          const reason = (s.note || '').trim();
+          steps.push({
+            icon: 'ri-close-circle-fill', title: `Rejected by ${who}`,
+            desc: reason
+              ? `Reason: ${reason}`
+              : `${role ? `${role} — ` : ''}rejected without a reason`,
+            at: s.acted_at, state: 'Rejected',
+          });
+        }
       } else {
         const isCur = !done && i === cur;
         steps.push({
@@ -822,16 +842,35 @@ export default function EvidenceVaultModal({ employee, onClose, extraChips = [],
       at: rem[rem.length - 1].at, state: 'Done',
     });
 
+    /* One step per refusal, numbered, each carrying the reason given at that
+       attempt. The generic catch-all below used to render these: it titled
+       them a bare "Rejected" and pasted the raw log line, which repeats the
+       name the backend already put in the message ("Rejected by X: why · X")
+       and buries the reason the reader opened Track to find. */
+    rejections.forEach((e, i) => {
+      const who = String(e.actor_name || '').trim();
+      const reason = rejectReason(e);
+      steps.push({
+        icon: 'ri-close-circle-fill',
+        title: who ? `Rejected by ${who}` : 'Rejected',
+        desc: [
+          rejections.length > 1 ? `Rejection ${i + 1} of ${rejections.length}` : null,
+          reason ? `Reason: ${reason}` : 'No reason given',
+        ].filter(Boolean).join(' · '),
+        at: e.at,
+        state: 'Rejected',
+      });
+    });
+
     /* Anything the log holds that the steps above don't already tell — recall,
        cancel, a re-send — so nothing is hidden from the trail. */
-    audit.filter(e => !['sent', 'sign', 'signed'].includes(act(e)) && !act(e).includes('remind'))
+    audit.filter(e => !['sent', 'sign', 'signed'].includes(act(e))
+        && !act(e).includes('remind') && !act(e).includes('reject'))
       .forEach(e => {
-        /* A rejection is not an accomplishment. It used to render with the same
-           green tick as every other log entry, so a rejected-then-resent
-           document read as six happy steps. Recall and cancel are the same kind
-           of event and get the same treatment. */
+        /* A withdrawal is not an accomplishment. Recall and cancel used to
+           render with the same green tick as every other log entry. */
         const a = act(e);
-        const bad = a.includes('reject') || a.includes('cancel') || a.includes('recall');
+        const bad = a.includes('cancel') || a.includes('recall');
         steps.push({
           icon: bad ? 'ri-close-circle-fill' : 'ri-information-fill',
           title: (e.action || 'Event').replace(/^./, c => c.toUpperCase()),
@@ -840,13 +879,48 @@ export default function EvidenceVaultModal({ employee, onClose, extraChips = [],
         });
       });
 
-    steps.push({
-      icon: 'ri-check-double-fill',
-      title: 'Signed & completed',
-      desc: done ? 'Every required signature is in' : 'Awaiting completion — the document is not yet fully signed',
-      at: done ? signedAtOf(r) : null,
-      state: done ? 'Done' : 'Pending',
+    /* One chronological trail. The buckets above emit every signer before any
+       audit event, so after a re-send the signer still being waited on drew
+       ABOVE the refusals that preceded them — the document read as awaiting a
+       signature it had already been refused twice for. A step with no stamp
+       has not happened yet, so it sorts to the end; the sort is stable, which
+       keeps same-instant steps and the pending signers in signing order. */
+    const when = (s: Step) => {
+      const t = s.at ? Date.parse(String(s.at)) : NaN;
+      return Number.isFinite(t) ? t : Number.POSITIVE_INFINITY;
+    };
+    steps.sort((a, b) => {
+      const ka = when(a), kb = when(b);
+      return ka === kb ? 0 : ka < kb ? -1 : 1;
     });
+
+    /* The outcome always closes the trail. A refused or withdrawn document is
+       not "awaiting completion" — that read as still in flight, with a grey
+       tick, on a run that had stopped. */
+    const last = rejections[rejections.length - 1];
+    steps.push(
+      r.status === 'Rejected' ? {
+        icon: 'ri-close-circle-fill',
+        title: 'Rejected — not completed',
+        desc: String(last?.actor_name || '').trim()
+          ? `Stopped at ${String(last?.actor_name).trim()}'s refusal. Re-send to start a new round.`
+          : 'The document was refused and is not signed.',
+        at: last?.at ?? null,
+        state: 'Rejected',
+      } : r.status === 'Cancelled' ? {
+        icon: 'ri-close-circle-fill',
+        title: 'Cancelled — not completed',
+        desc: 'The document was withdrawn before it was fully signed.',
+        at: null,
+        state: 'Rejected',
+      } : {
+        icon: 'ri-check-double-fill',
+        title: 'Signed & completed',
+        desc: done ? 'Every required signature is in' : 'Awaiting completion — the document is not yet fully signed',
+        at: done ? signedAtOf(r) : null,
+        state: done ? 'Done' : 'Pending',
+      },
+    );
     return steps;
   };
 
@@ -879,8 +953,8 @@ export default function EvidenceVaultModal({ employee, onClose, extraChips = [],
           const dh = stt === 'Done';
           const isCur = !done && i === cur && !dh;
           const bg = dh ? '#16a34a' : stt === 'Rejected' ? '#dc2626' : isCur ? '#f59e0b' : '#cbd5e1';
-          const name = s.signed_name || s.name || s.role_name || `Signer ${i + 1}`;
-          const role = s.role_name || s.designation || `Signer ${i + 1}`;
+          const name = s.signed_name || s.name || signerRoleLabel(s.role_name) || `Signer ${i + 1}`;
+          const role = signerRoleLabel(s.role_name) || s.designation || `Signer ${i + 1}`;
           const state = dh ? 'Signed' : stt === 'Rejected' ? 'Rejected' : isCur ? 'Awaiting' : 'Pending';
           return (
             <span key={i} className="ev-chain-node">
