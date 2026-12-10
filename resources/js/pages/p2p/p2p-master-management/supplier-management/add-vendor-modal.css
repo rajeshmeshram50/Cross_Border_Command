@@ -332,13 +332,16 @@ body:has(:is(.avm-modal, .cev-card.sev)) .clm-pop-row-alt { background: var(--av
 }
 
 :is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .avm-body { flex: 1 1 auto; min-height: 0; }
-/* The wizard is as tall as its content (Figma), up to the screen; past that the body scrolls.
-   A shorter wizard sits in the middle of the screen. */
+/* One fixed wizard height (up to the screen) for every stage, tab and skeleton, so Save & Next and
+   loading never make the popup jump; longer content scrolls inside the body. */
 :is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .avm-backdrop { align-items: safe center; }
-:is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .avm-modal { height: auto; min-height: 0; max-height: min(880px, calc(100dvh - 48px)); }
+:is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .avm-modal { height: min(880px, calc(100dvh - 48px)); min-height: 0; max-height: none; }
+/* Stage 2: the document card reaches down to the footer, so a short table leaves no empty band. */
+.avm-body--fill { display: flex; flex-direction: column; }
+.avm-body--fill > .svw-fill { flex: 1 0 auto; }
 @media (max-height: 640px) {
   :is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .avm-backdrop { padding-top: 12px; padding-bottom: 12px; }
-  :is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .avm-modal { max-height: calc(100dvh - 24px); }
+  :is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .avm-modal { height: calc(100dvh - 24px); }
   }
 @media (max-width: 820px) {
       :is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .avm-grid-4 { grid-template-columns: 1fr 1fr; }

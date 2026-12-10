@@ -89,11 +89,13 @@ export function SectionCard(props: {
   /** A count pill after the title (shown when above zero). */
   count?: number;
   stacked?: boolean;
+  /** Grow to the bottom of a fill body (avm-body--fill), so a short table leaves no gap above the footer. */
+  fill?: boolean;
   children: ReactNode;
 }) {
   return (
     <MasterPopupCard icon={props.icon} title={props.title} count={props.count || undefined}
-      sub={props.subtitle} subInline={!props.stacked} actions={props.headerAction}>
+      sub={props.subtitle} subInline={!props.stacked} actions={props.headerAction} className={props.fill ? 'svw-fill' : undefined}>
       <div className="svw-sec-body">{props.children}</div>
     </MasterPopupCard>
   );

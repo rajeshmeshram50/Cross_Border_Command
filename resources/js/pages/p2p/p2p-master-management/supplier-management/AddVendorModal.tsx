@@ -13,7 +13,7 @@ import { resolveFileUrl } from '../../../../utils/resolveFileUrl';
 import { useToast } from '../../../../contexts/ToastContext';
 import { useConfirm } from '../../../../contexts/ConfirmContext';
 import Tooltip from '../../../../components/ui/Tooltip';
-import { ShimmerForm, ShimmerTable } from '../../../../components/ui/Shimmer';
+import { ShimmerTable } from '../../../../components/ui/Shimmer';
 import { useRuledSegments, type SegDocType } from '../../../../hooks/useRuledSegments';
 import type { SegmentForm } from '../../../clm/compliance/ClmSegmentPage';
 import { formatProductCode } from '../../../../utils/formatProductCode';
@@ -2451,6 +2451,8 @@ export default function AddVendorModal(props: {
     kycTab === 'license' ? (licenseRows.length || segmentDocs.tl.length) :
     kycTab === 'bank'    ? bankRows.length :
                            gstRows.length;
+  /* Loading skeleton as many rows as the tab already knows it holds, so it is the same size as the table it turns into. */
+  const kycSkelRows = kycDocCount > 0 ? Math.min(kycDocCount, 6) : 4;
 
   return createPortal((
     <div className="avm-backdrop">
@@ -2487,7 +2489,7 @@ export default function AddVendorModal(props: {
           <WizardStage n={2} title="Standard Documentation" sub="Due diligence, KYC, licence & bank" current={step} icon={SVW_ICO.shield} />
         </div>
 
-        <div className="avm-body">
+        <div className={`avm-body${step === 2 ? ' avm-body--fill' : ''}`}>
           {step === 1 && (
             <div className="sup-kinds svw-tabs" role="tablist">
               <button
@@ -2504,14 +2506,14 @@ export default function AddVendorModal(props: {
               ><span className="sup-kind__ico">{SVW_ICO.user}</span>Contact Person Details</button>
             </div>
           )}
-          {(loadingEdit || mastersLoading || advancing) ? (
+          {(loadingEdit || mastersLoading) ? (
             <div className="avm-load-overlay avm-load-overlay-static" role="status" aria-live="polite" aria-label="Loading supplier form">
               <div style={{ width: '100%' }}>
-                {/* The skeleton always matches the tab / stage on screen: the tab only switches after the
-                    save succeeds, so showing the next view's shape here would contradict the active tab. */}
+                {/* First load only. Save & Next keeps the current view under the busy veil while saving,
+                    then the next view shows its own skeleton, so only one skeleton is ever seen. */}
                 {step === 1
                   ? (idTab === 'identification' ? <Step1IdentitySkeleton /> : <Step1ContactSkeleton />)
-                  : <ShimmerForm sections={4} cols={3} fieldsPerSection={6} header={false} />}
+                  : <ShimmerTable rows={4} cols={6} />}
               </div>
             </div>
           ) : (<>
@@ -2996,7 +2998,7 @@ export default function AddVendorModal(props: {
                       }
                       return (
                         <MasterPopupTableBox>
-                          <MasterTable<Row> rows={rows} rowKey={r => r.key} empty="" columns={[
+                          <MasterTable<Row> rows={rows} rowKey={r => r.key} maxRows={5} empty="" columns={[
                             { key: 'sr', label: 'Sr. No', width: 60, render: (_r, i) => <MkSr n={i + 1} /> },
                             { key: 'name', label: 'Name', width: 190, align: 'left', indent: true, render: r => (
                               <MkEntity icon={initialsOf(r.name)} title={r.name || '—'} maxChars={20} />
@@ -3031,7 +3033,7 @@ export default function AddVendorModal(props: {
           )}
 
           {step === 2 && (<>
-            <SectionCard icon={<i className="ri-file-line" style={{ transform: 'scaleX(-1)' }} />} title={KYC_TAB_TITLE[kycTab] ?? 'KYC / Due Diligence'} subtitle={KYC_TAB_SUB[kycTab] ?? 'Upload statutory & identity proofs'} headerAction={
+            <SectionCard fill icon={<i className="ri-file-line" style={{ transform: 'scaleX(-1)' }} />} title={KYC_TAB_TITLE[kycTab] ?? 'KYC / Due Diligence'} subtitle={KYC_TAB_SUB[kycTab] ?? 'Upload statutory & identity proofs'} headerAction={
               <div className="d-inline-flex align-items-center gap-2">
                 {kycTab !== 'bank' && kycTab !== 'gst' && (
                   <span className="apm-sup-card-count svw-count">{kycDocCount} document{kycDocCount === 1 ? '' : 's'}</span>
@@ -3045,7 +3047,7 @@ export default function AddVendorModal(props: {
             }>
 
               {kycTab === 'company' && (
-                segmentDocsLoading ? <ShimmerTable rows={4} cols={6} /> :
+                segmentDocsLoading ? <ShimmerTable rows={kycSkelRows} cols={6} /> :
                 ddRows.length === 0 && segmentDocs.dd.length > 0 ? (
                   <SupplierSegmentRefTable
                     title="DD DOCUMENT NAME"
@@ -3065,7 +3067,7 @@ export default function AddVendorModal(props: {
                 )
               )}
               {kycTab === 'owner' && (
-                segmentDocsLoading ? <ShimmerTable rows={4} cols={6} /> :
+                segmentDocsLoading ? <ShimmerTable rows={kycSkelRows} cols={6} /> :
                 ownerRows.length === 0 && segmentDocs.kyc.length > 0 ? (
                   <SupplierSegmentRefTable
                     title="KYC DOCUMENT NAME"
@@ -3083,7 +3085,7 @@ export default function AddVendorModal(props: {
                 )
               )}
               {kycTab === 'license' && (
-                segmentDocsLoading ? <ShimmerTable rows={4} cols={6} /> :
+                segmentDocsLoading ? <ShimmerTable rows={kycSkelRows} cols={6} /> :
                 licenseRows.length === 0 && segmentDocs.tl.length > 0 ? (
                   <SupplierSegmentRefTable
                     title="TRADE LICENSE NAME"
