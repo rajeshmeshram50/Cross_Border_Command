@@ -14,9 +14,10 @@ import './ImportBulkCustomers.css';
 /* Import Bulk Customers / Consignees (prototype "cbi"; the Figma has no consignee import, so Consignee is
    the same screen with its own template): the shared Import Bulk popup (ImportBulkPopup, the same as
    Products and Suppliers); only the scope choice, the template preview and the review cells are its own.
-   Step 1: preview of the server's template + Download (GET /{customers|consignees}/import/template). One
-   sheet holds every record: Country decides Domestic / International, so the scope cards only pick the
-   example.
+   Step 1: preview of the server's template + Download (GET /{customers|consignees}/import/template?scope=).
+   Domestic and International each have their own template: Domestic offers India only with GST Number,
+   International every other country with TIN, and the upload (sent with the same scope) rejects a row or a
+   file from the other side.
    Step 2: upload -> the rows are read here for the review table and checked by the server
    (POST /{customers|consignees}/import, dry_run) -> review table + error report.
    Import: the same POST - the valid records only when some rows have errors (skip_invalid). */
@@ -238,7 +239,8 @@ function ImportBulkCustomersPopup({ party, onClose, initialScope, onImported }: 
   const toast = useToast();
   const W = PARTY[party];
   const [scope, setScope] = useState<CustomerScope>(initialScope);
-  const cols = partyCols(party);
+  // Each scope's template drops the other side's tax column (Domestic: no TIN, International: no GST).
+  const cols = partyCols(party).filter(c => c.k !== (scope === 'domestic' ? 'tin' : 'gst_number'));
   // The template's lists come from the customer masters (the shared 5-min bundle cache).
   const [lists, setLists] = useState<CLists>(() => buildLists({}));
   useEffect(() => {
@@ -260,9 +262,10 @@ function ImportBulkCustomersPopup({ party, onClose, initialScope, onImported }: 
 
   const clear = () => { reqRef.current++; setFile(null); setFileErr(''); setRows(null); setPhase('idle'); };
 
-  // The template is the same for both: switching only changes the example row, the file stays.
+  // Each scope has its own template and check, so a picked file is dropped when the scope changes.
   const switchScope = (sc: CustomerScope) => {
     if (sc === scope || locked) return;
+    if (file) clear();
     setScope(sc);
   };
 
@@ -270,10 +273,10 @@ function ImportBulkCustomersPopup({ party, onClose, initialScope, onImported }: 
     setDownloading(true);
     try {
       /* The server's own template (its columns, dropdowns and instructions): the one its import reads. */
-      const r = await api.get<Blob>(`${W.base}/import/template`, { responseType: 'blob' });
-      saveBlob(r.data, TEMPLATE_FILE[party]);
+      const r = await api.get<Blob>(`${W.base}/import/template`, { params: { scope }, responseType: 'blob' });
+      saveBlob(r.data, TEMPLATE_FILE[party].replace('_Import_', `_${scope === 'domestic' ? 'Domestic' : 'International'}_Import_`));
       setDownloaded(true);
-      toast.success('Template downloaded', `${W.Noun} template · ${cols.length} columns`);
+      toast.success('Template downloaded', `${scope === 'domestic' ? 'Domestic' : 'International'} ${W.Noun} template · ${cols.length} columns`);
     } catch {
       toast.error('Template not downloaded', 'Please try again.');
     } finally {
@@ -285,6 +288,7 @@ function ImportBulkCustomersPopup({ party, onClose, initialScope, onImported }: 
   const importForm = (f: File, extra: Record<string, string>) => {
     const fd = new FormData();
     fd.append('file', f);
+    fd.append('scope', scope);   // the server rejects rows / a file from the other side
     Object.entries(extra).forEach(([k, val]) => fd.append(k, val));
     return fd;
   };

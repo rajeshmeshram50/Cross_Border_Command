@@ -80,17 +80,58 @@ final class PartyBulkSheet
     private array $maps  = [];
     private array $stateCountry = [];   // normalised state => [normalised country ids…]
 
-    public function __construct(private string $party, private $user)
+    /**
+     * $scope: 'domestic' (India only, GST Number) or 'international' (outside India, TIN) gives each
+     * its own template and rejects rows from the other side; null keeps the one mixed sheet.
+     */
+    public function __construct(private string $party, private $user, private ?string $scope = null)
     {
         if (!isset(self::COMPANY[$party])) throw new \InvalidArgumentException("Unknown party {$party}");
+        if ($scope !== null && !in_array($scope, ['domestic', 'international'], true)) throw new \InvalidArgumentException("Unknown scope {$scope}");
     }
 
     public function columns(): array
     {
+        $drop = match ($this->scope) { 'domestic' => 'tin', 'international' => 'gst_number', default => null };
         $cols = [];
-        foreach (self::COMPANY[$this->party] as $k => $c) $cols["co.{$k}"] = $c;
+        foreach (self::COMPANY[$this->party] as $k => $c) if ($k !== $drop) $cols["co.{$k}"] = $c;
         foreach (self::CONTACT as $k => $c) $cols["cp.{$k}"] = $c;
+        if ($this->scope === 'domestic') {
+            $cols['cp.country'][4] = 'India (this is the Domestic template).';
+        } elseif ($this->scope === 'international') {
+            $cols['cp.country'][4] = 'Any country except India (this is the International template).';
+        }
         return $cols;
+    }
+
+    /** Domestic = India; null when the import has no scope. */
+    private function scopeCountryError(string $country): ?string
+    {
+        $india = self::norm($country) === 'india';
+        if ($this->scope === 'domestic' && !$india) {
+            return "Country \"{$country}\" is outside India — this is the Domestic import. Use the International template for it.";
+        }
+        if ($this->scope === 'international' && $india) {
+            return 'Country "India" is domestic — this is the International import. Use the Domestic template for it.';
+        }
+        return null;
+    }
+
+    /** A file made from the other scope's template (it has that side's tax column and not this side's). */
+    public function wrongTemplate(array $rows): ?string
+    {
+        if ($this->scope === null) return null;
+        $heads = array_map(fn ($h) => self::norm(rtrim(trim((string) $h), '* ')), array_keys($rows[0] ?? []));
+        $gst = in_array(self::norm('GST Number'), $heads, true);
+        $tin = in_array(self::norm('Tax Identification Number (TIN)'), $heads, true);
+        $noun = ucfirst($this->party);
+        if ($this->scope === 'domestic' && $tin && !$gst) {
+            return "This is the International {$noun} template. Upload it on the International tab, or download the Domestic template.";
+        }
+        if ($this->scope === 'international' && $gst && !$tin) {
+            return "This is the Domestic {$noun} template. Upload it on the Domestic tab, or download the International template.";
+        }
+        return null;
     }
 
     private function sheetName(): string
@@ -172,6 +213,15 @@ final class PartyBulkSheet
     public function template(): string
     {
         $this->loadMasters();
+        // Each scope's template offers only its own side: India (and its states) or everything else.
+        if ($this->scope !== null) {
+            $dom = $this->scope === 'domestic';
+            $this->lists['country'] = array_values(array_filter($this->lists['country'] ?? [], fn ($c) => (self::norm($c) === 'india') === $dom));
+            $this->lists['state'] = array_values(array_filter($this->lists['state'] ?? [], function ($st) use ($dom) {
+                $countries = $this->stateCountry[self::norm($st)] ?? [];
+                return $dom ? in_array('india', $countries, true) : (bool) array_diff($countries, ['india']);
+            }));
+        }
         $cols    = $this->columns();
         $keys    = array_keys($cols);
         $headers = array_map(fn ($c) => $c[0] . ($c[1] ? ' *' : ''), array_values($cols));
@@ -208,7 +258,11 @@ final class PartyBulkSheet
         $instructions[] = ['General', '', "One row per address & contact person, from row 2 of the \"{$this->sheetName()}\" sheet. Up to " . self::MAX_ROWS . ' rows and ' . (self::MAX_KB / 1024) . ' MB per file (.xlsx or .csv).'];
         $instructions[] = ['General', '', "Rows with the same Company Legal Name are one {$label}: the first row's company details are used, the next rows add more contacts."];
         $instructions[] = ['General', '', ucfirst($label) . ' codes are generated automatically. Legal name, GST number and the first contact\'s email / phone must be unique in your branch.'];
-        $instructions[] = ['General', '', 'Domestic vs International comes from the Country (India = domestic). GST Number is required for India only; Tax Identification Number (TIN) for other countries only.'];
+        $instructions[] = ['General', '', match ($this->scope) {
+            'domestic'      => 'Domestic template: every contact must be in India and GST Number is required. Use the International template for other countries.',
+            'international' => 'International template: every contact must be outside India and Tax Identification Number (TIN) is required. Use the Domestic template for India.',
+            default         => 'Domestic vs International comes from the Country (India = domestic). GST Number is required for India only; Tax Identification Number (TIN) for other countries only.',
+        }];
         if ($this->party === 'consignee') {
             $instructions[] = ['General', '', 'Segments are taken from the mapped customers. Same-as-Customer consignees are not imported — create them from Add Consignee.'];
         }
@@ -240,10 +294,11 @@ final class PartyBulkSheet
     private function headerKey(string $h): ?string
     {
         static $index = [];
-        if (!isset($index[$this->party])) {
-            foreach ($this->columns() as $k => $c) $index[$this->party][self::norm($c[0])] = $k;
+        $ix = $this->party . ':' . ($this->scope ?? 'all');
+        if (!isset($index[$ix])) {
+            foreach ($this->columns() as $k => $c) $index[$ix][self::norm($c[0])] = $k;
         }
-        return $index[$this->party][self::norm(rtrim(trim($h), '* '))] ?? null;
+        return $index[$ix][self::norm(rtrim(trim($h), '* '))] ?? null;
     }
 
     public function missingColumns(array $rows): array
@@ -376,6 +431,7 @@ final class PartyBulkSheet
             $rowNo = $g['rows'][$i];
             $rm = [];
             $country = $this->lookup('country', $cp['country'] ?? '', 'Country', $rm);
+            if ($country && ($wrongSide = $this->scopeCountryError($country))) $rm[] = $wrongSide;
             $state = $this->lookup('state', $cp['state'] ?? '', 'State', $rm);
             if ($country && $state && !in_array(self::norm($country), $this->stateCountry[self::norm($state)] ?? [], true)) {
                 $rm[] = "State \"{$state}\" does not belong to {$country}.";

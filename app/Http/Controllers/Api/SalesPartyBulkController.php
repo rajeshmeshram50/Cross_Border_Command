@@ -35,11 +35,20 @@ class SalesPartyBulkController extends Controller
         return [$user->client_id ?? ($user->branch?->client_id), $user->branch_id];
     }
 
+    /** ?scope=domestic|international — that side's own template; omitted, the one mixed sheet. */
+    private function scope(Request $request): ?string
+    {
+        $request->validate(['scope' => 'nullable|in:domestic,international']);
+        return $request->input('scope') ?: null;
+    }
+
     public function template(Request $request)
     {
         $party = $this->party($request);
-        $body = (new PartyBulkSheet($party, $request->user()))->template();
-        return $this->download($body, ucfirst($party) . '_Import_Template.xlsx', 'xlsx');
+        $scope = $this->scope($request);
+        $body = (new PartyBulkSheet($party, $request->user(), $scope))->template();
+        $name = ucfirst($party) . ($scope ? '_' . ucfirst($scope) : '') . '_Import_Template.xlsx';
+        return $this->download($body, $name, 'xlsx');
     }
 
     public function import(Request $request)
@@ -57,7 +66,7 @@ class SalesPartyBulkController extends Controller
         ]);
 
         $user  = $request->user();
-        $sheet = new PartyBulkSheet($party, $user);
+        $sheet = new PartyBulkSheet($party, $user, $this->scope($request));
         $file  = $request->file('file');
 
         try {
@@ -69,6 +78,7 @@ class SalesPartyBulkController extends Controller
         $fail = fn (string $msg) => response()->json(['message' => $msg, 'errors' => ['file' => [$msg]]], 422);
         if (!$rows) return $fail("The file has no {$label} rows. Fill the sheet from row 2.");
         if (count($rows) > PartyBulkSheet::MAX_ROWS) return $fail('The file has ' . count($rows) . ' rows. Import up to ' . PartyBulkSheet::MAX_ROWS . ' rows at a time.');
+        if ($wrong = $sheet->wrongTemplate($rows)) return $fail($wrong);
         if ($missing = $sheet->missingColumns($rows)) return $fail('Required column(s) missing: ' . implode(', ', $missing) . '. Use the downloaded template.');
 
         [$clientId, $branchId] = $this->ownership($user);
