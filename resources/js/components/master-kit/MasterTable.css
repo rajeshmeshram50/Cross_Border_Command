@@ -21,6 +21,16 @@
 /* maxRows: the extra rows scroll inside the table; the column header stays put. */
 .mk-tblwrap.is-capped { overflow-y: auto; overscroll-behavior: contain; }
 .mk-tblwrap.is-capped .mk-tbl thead th { position: sticky; top: 0; z-index: 2; }
+/* Slim bar that starts under the column header (--mk-hd, measured by MasterTable). app.css sets
+   scrollbar-width / -color on every element, which makes Chrome ignore ::-webkit-scrollbar, so they are reset. */
+.mk-tblwrap.is-capped, [data-bs-theme="dark"] .mk-tblwrap.is-capped { scrollbar-width: auto; scrollbar-color: auto; }
+.mk-tblwrap.is-capped::-webkit-scrollbar { width: 6px; height: 6px; }
+.mk-tblwrap.is-capped::-webkit-scrollbar-track { margin-top: var(--mk-hd, 44px); background: transparent; }
+.mk-tblwrap.is-capped::-webkit-scrollbar-thumb { border-radius: 99px; background: #b6e3ec; }
+.mk-tblwrap.is-capped::-webkit-scrollbar-thumb:hover { background: #7cc9da; }
+.mk-tblwrap.is-capped::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+.mk-tblwrap.is-capped::-webkit-scrollbar-corner { background: transparent; }
+[data-bs-theme="dark"] .mk-tblwrap.is-capped::-webkit-scrollbar-thumb { background: rgba(34, 211, 238, .3); }
 
 .mk-tbl {
   width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 0;
