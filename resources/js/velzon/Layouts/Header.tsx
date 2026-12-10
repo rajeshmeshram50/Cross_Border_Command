@@ -115,6 +115,7 @@ const Header = ({ onChangeLayoutMode, layoutModeType, headerClass } : any) => {
               .vth-topbar-actions .header-item { margin-left: 0 !important; }
               .vth-topbar-actions .btn-topbar { height: 35px !important; width: 35px !important; line-height: 30px !important; }
               .vth-topbar-actions .btn-topbar i { font-size: 17px !important; }
+              .vth-topbar-actions .topbar-badge { min-width: 14px; height: 14px; padding: 0 3px; font-size: 8.5px; line-height: 14px; font-weight: 700; top: 8px !important; right: -8px; }
               /* Red logout button, matching the horizontal header. */
               .vth-logout-btn { color: #E11D48 !important; }
               .vth-logout-btn:hover, .vth-logout-btn:focus { background-color: #FFF1F2 !important; color: #E11D48 !important; }
