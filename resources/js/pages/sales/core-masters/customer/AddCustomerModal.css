@@ -96,7 +96,7 @@ body.po-supplier-teal .master-select-empty { padding: 16px; text-align: center; 
 .acm-sfseg-opt.is-disabled:hover { background: transparent; }
 .acm-sfseg-box { width: 18px; height: 18px; flex-shrink: 0; border-radius: 6px; border: 1.5px solid #a5dfeb; background: #fff; display: inline-flex; align-items: center; justify-content: center; color: transparent; }
 .acm-sfseg-opt.is-on .acm-sfseg-box { background: linear-gradient(135deg, #22d3ee, #0891b2); border-color: transparent; color: #fff; }
-.acm-sfseg-chip { flex-shrink: 0; font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 10.5px; font-weight: 800; color: #0e7490; background: #ecfeff; border: 1px solid #bfe9f1; border-radius: 6px; padding: 2px 6px; }
+.acm-sfseg-chip { flex-shrink: 0; font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 10.5px; font-weight: 800; color: #0e7490; background: #d5f5fb; border: 0; border-radius: 6px; padding: 3px 8px; }
 .acm-sfseg-opt__t { flex: 1; min-width: 0; font: 600 12.5px/1.2 'DM Sans', sans-serif; color: #0f172a; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .acm-sfseg-opt.is-on .acm-sfseg-opt__t { font-weight: 800; color: #0c2c3a; }
 .acm-sfseg-reg { margin-left: auto; flex-shrink: 0; display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 999px; font: 800 9.5px/1 'DM Sans', sans-serif; white-space: nowrap; }
@@ -1106,3 +1106,8 @@ a.acm-s2link:hover { background: #0891b2; color: #fff; }
 [data-bs-theme="dark"] .acm-root :is(.acm-step-incomplete, .acm-step-pending) .acm-step-badge { background: rgba(34,211,238,.10); border-color: rgba(34,211,238,.3); color: #a5f3fc; }
 [data-bs-theme="dark"] .acm-root .acm-step-pending .acm-step-num { background: #0e2a35; color: #a5f3fc; border-color: #0a171f; }
 [data-bs-theme="dark"] .acm-root .acm-connector-line { background: rgba(34,211,238,.14); }
+
+/* The Stage 1 "+" quick-add (Master page teal Add form): a little wider, 8px round the field card and the footer. */
+.master-modal.mp-tealf.acm-qadd .modal-dialog { max-width: 620px; }
+.master-modal.mp-tealf.acm-qadd .modal-body.mp-tealf-body { padding: 8px; }
+.master-modal.mp-tealf.acm-qadd .spi-mdl-foot { padding: 8px; }

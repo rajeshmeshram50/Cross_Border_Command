@@ -42,6 +42,16 @@ function SegmentMultiSelect({ value, options, invalid, onChange, disabled = fals
     setPos({ left: r.left, width: Math.max(r.width, 420), ...(up ? { bottom: window.innerHeight - r.top + 6 } : { top: r.bottom + 6 }) });
   }, []);
   useLayoutEffect(() => { if (open) place(); }, [open, place]);
+  /* A row whose name is cut with "…" carries the full name as a title (drawn as the app's tooltip pill),
+     on the whole row so it shows wherever the pointer is. Blocked rows already show their reason. */
+  useLayoutEffect(() => {
+    if (!open) return;
+    panelRef.current?.querySelectorAll<HTMLElement>('.acm-sfseg-opt:not(.is-disabled)').forEach(row => {
+      const name = row.querySelector<HTMLElement>('.acm-sfseg-opt__t');
+      if (name && name.scrollWidth > name.clientWidth) row.title = name.textContent ?? '';
+      else row.removeAttribute('title');
+    });
+  });
   useEffect(() => {
     if (!open) return;
     const onDown = (e: MouseEvent) => {
@@ -117,7 +127,10 @@ function SegmentMultiSelect({ value, options, invalid, onChange, disabled = fals
   );
 }
 
-export function Stage1Identification({ domestic, isEdit, form, setF, masters, errors, clearErr, validateField, guardSegmentRemove, currentCustomerId, mirror = false, unruledSegments = [], segTypesById, onGstGate }:
+/** The master a Stage 1 "+" quick-adds. */
+export type PartyQuickAdd = 'segment' | 'category' | 'classification';
+
+export function Stage1Identification({ domestic, isEdit, form, setF, masters, errors, clearErr, validateField, guardSegmentRemove, currentCustomerId, mirror = false, unruledSegments = [], segTypesById, onGstGate, onQuickAdd, quickAddLoading }:
   { domestic: boolean; isEdit: boolean;
     form: PartyFormState; setF: SetPartyField; masters: MasterLists; errors: Record<string, string>; clearErr: (k: string) => void; validateField: (k: string, nextForm: PartyFormState) => void; guardSegmentRemove: (prev: string[], next: string[]) => string[];
     currentCustomerId?: number | null;
@@ -125,7 +138,10 @@ export function Stage1Identification({ domestic, isEdit, form, setF, masters, er
     mirror?: boolean;
     unruledSegments?: string[];
     segTypesById: Map<string, Set<SegDocType>>;
-    onGstGate?: (g: { status: string; takenBy: string | null }) => void }) {
+    onGstGate?: (g: { status: string; takenBy: string | null }) => void;
+    /** The "+" beside Segment / Category / Classification: opens that master's Add form. */
+    onQuickAdd?: (k: PartyQuickAdd) => void;
+    quickAddLoading?: PartyQuickAdd | null }) {
   const W = usePartyWords();
   const set: SetPartyField = (k, v) => {
     setF(k, v);
@@ -179,11 +195,13 @@ export function Stage1Identification({ domestic, isEdit, form, setF, masters, er
           <MasterField label="Company Name" required error={errors.coName} fieldKey="coName"><MasterInput value={form.coName} maxLength={30} onChange={e => set('coName', e.target.value.slice(0, 30))} placeholder="e.g. ABC Logistics" /></MasterField>
           <MasterField label="Company Legal Name" required error={errors.coLegal} fieldKey="coLegal"><MasterInput value={form.coLegal} onChange={e => set('coLegal', e.target.value)} placeholder="ABC Logistics Pvt Ltd" /></MasterField>
           <MasterField label="Company Website" error={errors.coWeb} fieldKey="coWeb"><MasterInput value={form.coWeb} onChange={e => set('coWeb', e.target.value)} placeholder="https://abclogistics.com" /></MasterField>
-          <MasterField label={`${W.Noun} Category`} required={!W.isCons} error={errors.coType} fieldKey="coType">
+          <MasterField label={`${W.Noun} Category`} required={!W.isCons} error={errors.coType} fieldKey="coType"
+            onAdd={onQuickAdd && (() => onQuickAdd('category'))} addLoading={quickAddLoading === 'category'}>
             <MasterSelectField value={form.coType} options={optsWith(masters.customerTypes, form.coType)} placeholder="Select category" invalid={!!errors.coType} allowDeselect onChange={v => set('coType', v)} />
           </MasterField>
 
-          <MasterField label={`${W.Noun} Segment`} badge="Multi-select" required error={errors.coSeg} fieldKey="coSeg">
+          <MasterField label={`${W.Noun} Segment`} badge="Multi-select" required error={errors.coSeg} fieldKey="coSeg"
+            onAdd={onQuickAdd && (() => onQuickAdd('segment'))} addLoading={quickAddLoading === 'segment'}>
             <SegmentMultiSelect
               value={form.coSeg ?? []}
               invalid={!!errors.coSeg}
@@ -203,7 +221,8 @@ export function Stage1Identification({ domestic, isEdit, form, setF, masters, er
               onChange={vs => set('coSeg', guardSegmentRemove(form.coSeg ?? [], vs))}
             />
           </MasterField>
-          <MasterField label="Classification & Flags" required={!W.isCons} error={errors.coClass} fieldKey="coClass">
+          <MasterField label="Classification & Flags" required={!W.isCons} error={errors.coClass} fieldKey="coClass"
+            onAdd={onQuickAdd && (() => onQuickAdd('classification'))} addLoading={quickAddLoading === 'classification'}>
             <MasterSelectField value={form.coClass} options={optsWith(masters.classifications, form.coClass)} placeholder="Select classification" invalid={!!errors.coClass} allowDeselect onChange={v => set('coClass', v)} />
           </MasterField>
           <MasterField label="Risk Level" required error={errors.coRisk} fieldKey="coRisk">

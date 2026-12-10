@@ -127,6 +127,12 @@ export const ACM_SHELL_CSS = `
   border-bottom-color: rgba(34,211,238,0.28);
 }
 [data-bs-theme="dark"] .acm-top-progress { background: rgba(34,211,238,.14); }
+/* Loading bars: the app-wide dark shimmer is a blue-grey (#3a4256) that reads purple on this
+   teal form, so the form's bars take a translucent teal with a soft sheen. */
+[data-bs-theme="dark"] .acm-root .shimmer {
+  background-color: rgba(34,211,238,.10);
+  background-image: linear-gradient(90deg, rgba(255,255,255,0) 0%, rgba(165,243,252,.10) 50%, rgba(255,255,255,0) 100%);
+}
 /* header icon + close — prototype cpo-hd (same as the loaded form) */
 /* stepper — 8px under the header, same as the loaded form */
 .acm-root .acm-card > .acm-stepper { padding: 8px 12px 0 !important; margin: 0 !important; }

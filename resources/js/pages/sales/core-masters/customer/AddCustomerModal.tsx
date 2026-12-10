@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { CLM_CSS } from '../../../clm/shared/clmShared';
 import api from '../../../../api';
@@ -27,14 +27,29 @@ import {
   validateUpload, PartyCtx, PartyNameCtx, usePartyWords, apiErrorOf, type PartyFormState, type SetPartyField,
   type ApiContact, type ApiCustomerListRow, type SegDocRow, type SegmentDocs, type KycDocRowApi, type KycOwnerRowApi,
 } from './partyFormKit';
-import { Stage1Identification, Stage1AddressContacts, LocationSubModal, HistoryStage1 } from './PartyStage1';
+import { Stage1Identification, Stage1AddressContacts, LocationSubModal, HistoryStage1, type PartyQuickAdd } from './PartyStage1';
 import { GstScrutinyPanel, BankDetailsPanel, gstNumberError, gstErrsOf, bankRowOf, type BankRow, type GstRow, type GstDraft, type GstErrs } from './PartyGstBankPanels';
 import { Stage2KYC, KycTabRail, segRefUploadsOf, type SegRefUploadEntry } from './PartyStage2Kyc';
 import { DocumentSubModal, OwnerDDSubModal } from './PartyKycDocModals';
 import { CustomerPickStep, LinkedCustomersPop, SameAsPop, LC_I, lcIc } from './PartyLinkedCustomers';
-import { readCustomerMasterBundle, writeCustomerMasterBundle } from './customerBundleCache';
+import { readCustomerMasterBundle, writeCustomerMasterBundle, bustCustomerMasterBundle } from './customerBundleCache';
 import '../../../p2p/p2p-master-management/supplier-management/add-vendor-modal.css';
 import '../../../p2p/purchase-management/order/create-po/po-supplier-theme.css';
+
+/* The Stage 1 "+" quick-adds, loaded on the click: the Master page's teal Add form (Category,
+   Classification) and the CLM Add Segment popup the Supplier form uses. */
+const loadMasterQuickAdd = () => import('../../../p2p/p2p-master-management/product-management/ProductQuickAdd');
+const MasterQuickAdd = lazy(loadMasterQuickAdd);
+const loadSegmentKit = () => import('../../../clm/compliance/ClmSegmentPage');
+const SegmentModal = lazy(() => loadSegmentKit().then(m => ({ default: m.SegmentModal })));
+type SegmentForm = import('../../../clm/compliance/ClmSegmentPage').SegmentForm;
+/* The master each "+" adds to, and the form field it fills. */
+const QUICK_ADD_MASTER = {
+  category:       { slug: 'customer_types',           list: 'customerTypes',   field: 'coType' },
+  classification: { slug: 'customer_classifications', list: 'classifications', field: 'coClass' },
+} as const;
+/* Above the form (10000) and its sub pop-ups (10001). */
+const QUICK_ADD_Z = 10050;
 
 type Stage = 1 | 2;
 type StageTab = 'identification' | 'address-contact';
@@ -345,6 +360,66 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
   const [primaryMeta, setPrimaryMeta] = useState<ContactMeta>({});
 
   const [errors, setErrors] = useState<Record<string, string>>({});
+
+  /* Stage 1 "+" quick-adds. Segment first reads every segment (its next SG code and the duplicate-name
+     check need all of them, not just the ones in this form's list). */
+  const [quickAdd, setQuickAdd] = useState<PartyQuickAdd | null>(null);
+  const [quickAddLoading, setQuickAddLoading] = useState<PartyQuickAdd | null>(null);
+  const [segAdd, setSegAdd] = useState<{ nextCode: string; segments: { name: string; regulatory_status?: string }[] } | null>(null);
+  const openQuickAdd = async (k: PartyQuickAdd) => {
+    if (quickAddLoading) return;
+    setQuickAddLoading(k);
+    if (k !== 'segment') {
+      try { await loadMasterQuickAdd(); setQuickAdd(k); }
+      catch { toast.error('Could not open', 'Try again.'); }
+      finally { setQuickAddLoading(null); }
+      return;
+    }
+    try {
+      const [{ data }, kit] = await Promise.all([
+        api.get<{ data: { code: string; name: string; regulatory_status?: string }[] }>('/clm/segments', { params: { lite: 1 } }),
+        loadSegmentKit(),
+      ]);
+      const rows = data.data ?? [];
+      setSegAdd({ nextCode: kit.nextSegmentCode(rows), segments: rows });
+    } catch {
+      toast.error('Could not open', 'The segment list did not load. Try again.');
+    } finally {
+      setQuickAddLoading(null);
+    }
+  };
+  const saveSegment = async (f: SegmentForm) => {
+    try {
+      const { data } = await api.post<{ data: { id: number; name?: string; code?: string } }>('/clm/segments', f);
+      const created = data?.data;
+      if (created?.id) {
+        setMasters(m => ({ ...m, segments: [...m.segments, { id: Number(created.id), name: String(created.name ?? f.name), code: created.code ?? segAdd?.nextCode, regulatory_status: f.regulatory_status }] }));
+        toast.info('Segment created', `${created.name ?? f.name} can't be selected until a rule is defined for it in the Document Control Panel.`);
+      }
+      bustCustomerMasterBundle();
+      setSegAdd(null);
+      return { ok: true } as const;
+    } catch (err) {
+      toast.error('Save failed', (err as { response?: { data?: { message?: string } } })?.response?.data?.message ?? 'Could not save segment');
+      return { ok: false } as const;
+    }
+  };
+  const masterAdded = (row: Record<string, unknown>) => {
+    const k = quickAdd;
+    setQuickAdd(null);
+    if (k !== 'category' && k !== 'classification') return;
+    const name = String(row.name ?? '').trim();
+    if (!name || !row.id) return;
+    bustCustomerMasterBundle();
+    if (row.status && String(row.status).toLowerCase() !== 'active') {
+      toast.info('Saved as Inactive', 'Only Active records appear in this dropdown. Set it to Active to select it here.');
+      return;
+    }
+    const { list, field } = QUICK_ADD_MASTER[k];
+    setMasters(m => ({ ...m, [list]: [...m[list], { id: Number(row.id), name }] }));
+    setF(field, name);
+    setErrors(e => { if (!e[field]) return e; const n = { ...e }; delete n[field]; return n; });
+  };
 
   useEffect(() => {
     const phone = (form.cpTel   || '').trim();
@@ -1410,7 +1485,7 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
           </div>
           {stage === 1 && showShimmer && <Stage1FormShimmer />}
           {stage === 1 && !showShimmer && (<>
-            <Stage1Identification domestic={domesticOrigin} isEdit={isEdit} form={form} setF={setF} masters={masters} errors={errors} currentCustomerId={savedDbId ?? rec?.db_id ?? null} mirror={C && sameAs} unruledSegments={segRulesLoaded ? masters.segments.filter(s => !ruledSegCodes.has(s.code ?? '')).map(s => String(s.id)) : []} clearErr={(k) => setErrors(e => { if (!e[k]) return e; const n = { ...e }; delete n[k]; return n; })} validateField={validateField} segTypesById={segTypesById} onGstGate={reportGstGate} guardSegmentRemove={(prev, vs) => {
+            <Stage1Identification domestic={domesticOrigin} isEdit={isEdit} onQuickAdd={openQuickAdd} quickAddLoading={quickAddLoading} form={form} setF={setF} masters={masters} errors={errors} currentCustomerId={savedDbId ?? rec?.db_id ?? null} mirror={C && sameAs} unruledSegments={segRulesLoaded ? masters.segments.filter(s => !ruledSegCodes.has(s.code ?? '')).map(s => String(s.id)) : []} clearErr={(k) => setErrors(e => { if (!e[k]) return e; const n = { ...e }; delete n[k]; return n; })} validateField={validateField} segTypesById={segTypesById} onGstGate={reportGstGate} guardSegmentRemove={(prev, vs) => {
               const removed = prev.filter(s => !vs.includes(s));
               if (!removed.length) return vs;
               const lockedRemoved = removed.filter(s => lockedSegments.some(l => l.toLowerCase() === segNameOf(s).toLowerCase()));
@@ -1703,6 +1778,17 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
           onManage={() => setConsPop('linked')}
           onClose={() => setConsPop(null)}
         />
+      )}
+      {segAdd && (
+        <Suspense fallback={null}>
+          <SegmentModal existing={null} nextCode={segAdd.nextCode} existingSegments={segAdd.segments}
+            onClose={() => setSegAdd(null)} onSave={saveSegment} />
+        </Suspense>
+      )}
+      {quickAdd && quickAdd !== 'segment' && (
+        <Suspense fallback={null}>
+          <MasterQuickAdd slug={QUICK_ADD_MASTER[quickAdd].slug} zIndex={QUICK_ADD_Z} className="acm-qadd" onClose={() => setQuickAdd(null)} onSaved={masterAdded} />
+        </Suspense>
       )}
     </div>
     </PartyNameCtx.Provider>

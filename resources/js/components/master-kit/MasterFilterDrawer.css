@@ -505,6 +505,9 @@
 [data-bs-theme="dark"] .mk-fx-menu__ft { background: rgba(255, 255, 255, .02); border-top-color: rgba(34, 211, 238, .14); }
 [data-bs-theme="dark"] .mk-fx-fb.is-ghost,
 [data-bs-theme="dark"] .mk-fx-fbtn.ghost { background: rgba(255, 255, 255, .04); border-color: rgba(34, 211, 238, .25); color: #67e8f9; }
+/* Hover: the light hovers (near-white fills) outrank the rule above, so dark states its own teal one. */
+[data-bs-theme="dark"] .mk-fx-fb.is-ghost:hover:not(:disabled),
+[data-bs-theme="dark"] .mk-fx-fbtn.ghost:hover:not(:disabled) { background: rgba(34, 211, 238, .14); border-color: rgba(34, 211, 238, .45); color: #a5f3fc; }
 [data-bs-theme="dark"] .mk-fx-head-icon { background: rgba(255, 255, 255, .18); border-color: rgba(255, 255, 255, .35); color: #fff; box-shadow: 0 8px 20px -10px rgba(0, 0, 0, .45); }
 [data-bs-theme="dark"] .mk-fx-qt.is-frozen .mk-fx-qt__ico { background: rgba(255, 255, 255, .05); border-color: rgba(255, 255, 255, .12); color: #6b8f9c; }
 [data-bs-theme="dark"] .mk-fx-qt.is-frozen .mk-fx-qt__t b { color: #6b8f9c; }
