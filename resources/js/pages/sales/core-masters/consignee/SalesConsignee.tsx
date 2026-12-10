@@ -468,6 +468,7 @@ export default function SalesConsignee() {
         }
         brief={{
           label: 'Consignee Management',
+          defaultOpen: false,
           subtitle: 'Manage consignee master records, link them to customers, verify delivery addresses and compliance, and set shipping preferences to ensure dispatch and delivery readiness.',
           icon: sv(P.truck, 13, 2.4),
           steps: STEPS.map(x => ({ icon: sv(x.ico, 11, 2.4), title: x.name, desc: x.desc })),

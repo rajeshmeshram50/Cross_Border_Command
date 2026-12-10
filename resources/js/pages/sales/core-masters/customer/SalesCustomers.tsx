@@ -430,6 +430,7 @@ export default function SalesCustomers() {
         }
         brief={{
           label: 'Customer Management',
+          defaultOpen: false,
           subtitle: 'Register customers, classify them by category and risk, map addresses and contact persons, and verify KYC and due diligence to keep every customer compliant and sales-ready.',
           icon: sv(P.users, 13, 2.4),
           steps: STEPS.map(x => ({ icon: sv(x.ico, 11, 2.4), title: x.name, desc: x.desc })),
