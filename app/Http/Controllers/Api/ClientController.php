@@ -203,7 +203,15 @@ class ClientController extends Controller
             'notes' => 'nullable|string',
 
             'admin_name' => 'required|string|max:255',
-            'admin_email' => ['required', 'email'],
+            'admin_email' => ['required', 'email', function ($attribute, $value, $fail) {
+                // A new client's admin login must not reuse an email any active user already has
+                // (case-insensitive; deleted users and released emails do not count).
+                $taken = User::query()
+                    ->whereRaw('LOWER(TRIM(email)) = ?', [mb_strtolower(trim((string) $value))])
+                    ->where('email_active', true)
+                    ->exists();
+                if ($taken) $fail('This email is already in use by another user. Pick a different one.');
+            }],
             'admin_phone' => [
                 'nullable', 'string', 'max:20',
                 Rule::unique('users', 'phone')->whereNull('deleted_at'),
