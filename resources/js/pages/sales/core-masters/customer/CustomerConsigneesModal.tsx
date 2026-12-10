@@ -3,7 +3,7 @@ import { useToast } from '../../../../contexts/ToastContext';
 import api from '../../../../api';
 import AddCustomerModalShimmer from './AddCustomerModalShimmer';
 import { FLAG_ICON, flagKind, compliantOf, riskOf, isHighReg, PartyInfoPopup, dmy, parseDate, type FlagKind, WA_GLYPH } from '../PartyListKit';
-import { isDomesticCountry as isIndia } from '../partyOrigin';
+import { isDomesticCountry as isIndia, mailComposeLink } from '../partyOrigin';
 import { ShimmerTable } from '../../../../components/ui/Shimmer';
 import DeleteConfirmModal from '../../../../components/ui/DeleteConfirmModal';
 import {
@@ -278,7 +278,7 @@ export default function CustomerConsigneesModal({ open, customer, onClose, title
             {r.phone && (r.wa
               ? <MkLine whatsapp icon={WA_GLYPH} title="WhatsApp enabled">{r.phone}</MkLine>
               : <MkLine icon={ic(I.phone, 11)}>{r.phone}</MkLine>)}
-            {r.email && <MkLine icon={ic(I.mail, 11)}><a href={`mailto:${r.email}`}><MkClip text={r.email} max={18} /></a></MkLine>}
+            {r.email && <MkLine icon={ic(I.mail, 11)}><a {...mailComposeLink(r.email)}><MkClip text={r.email} max={18} /></a></MkLine>}
           </MkPerson>
         );
       },

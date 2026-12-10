@@ -9,7 +9,7 @@ import { ShimmerTable } from '../../../../components/ui/Shimmer';
 import AddCustomerModalShimmer from './AddCustomerModalShimmer';
 import CustomerOriginPicker, { type CustomerOrigin } from './CustomerOriginPicker';
 import api from '../../../../api';
-import { isDomesticParty } from '../partyOrigin';
+import { isDomesticParty, mailComposeLink } from '../partyOrigin';
 import {
   P, sv, WA_GLYPH, FLAG_ICON, flagKind, KEY_ACCOUNTS, compliantOf, riskOf, isHighReg, dmy, parseDate,
   sinceBucket, SINCE_OPTS, CATEGORY_OPTS, FLAG_OPTS, passAll, filtCount, PartyInfoPopup, contactsOf, type PartyContact, type Sec, type FlagKind,
@@ -371,7 +371,7 @@ export default function SalesCustomers() {
     },
     { key: 'risk', label: 'Risk Level', width: 105, render: r => (r.risk ? <MkPill tone={RISK_TONE[r.risk] ?? 'green'} dot>{r.risk} Risk</MkPill> : <MkDash />) },
     {
-      key: 'loc', label: 'Location', width: 245,
+      key: 'loc', label: 'Location', width: 245, align: 'left',
       render: r => (r.intl ? (
         <MkPlace icon={sv(P.globe, 15)} title={r.country || '—'} maxChars={15} extra={r.iso ? <MkBadge title="Country code">{r.iso}</MkBadge> : undefined}>
           <MkLine icon={sv(P.pin, 11)}>{r.state ? <MkClip text={r.state} max={14} /> : '—'}<MkLineSep /><em>ZIP</em>{r.zip ? <MkClip text={r.zip} max={10} /> : '—'}</MkLine>
@@ -390,7 +390,7 @@ export default function SalesCustomers() {
             {r.phone && (r.wa
               ? <MkLine whatsapp icon={WA_GLYPH} title="WhatsApp enabled">{r.phone}</MkLine>
               : <MkLine icon={sv(P.phone, 11)}>{r.phone}</MkLine>)}
-            {r.email && <MkLine icon={sv(P.mail, 11)}><a href={`mailto:${r.email}`}><MkClip text={r.email} max={20} /></a></MkLine>}
+            {r.email && <MkLine icon={sv(P.mail, 11)}><a {...mailComposeLink(r.email)}><MkClip text={r.email} max={20} /></a></MkLine>}
           </MkPerson>
         );
       },

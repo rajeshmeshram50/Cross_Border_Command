@@ -18,3 +18,15 @@ export type FilterableParty = {
 export const isDomesticCountry = (country?: string | null): boolean => (country ?? '').trim() === 'India';
 
 export const isDomesticParty = (c: FilterableParty): boolean => isDomesticCountry(c.country);
+
+/* Clicking a contact's email starts a new message to it, the same as the Supplier list:
+   - phone / tablet: mailto: opens the device's mail app (the Gmail app);
+   - desktop: Gmail's compose page in a new tab. Most desktops have no mail app set for mailto:
+     links (Windows then only says "You'll need a new app"), so mailto: is not used there. */
+const IS_TOUCH_DEVICE = typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
+/** Props for the <a> round a contact email: spread them, e.g. <a {...mailComposeLink(email)}>. */
+export function mailComposeLink(email: string) {
+  return IS_TOUCH_DEVICE
+    ? { href: `mailto:${email}` }
+    : { href: `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(email)}`, target: '_blank', rel: 'noopener noreferrer' };
+}

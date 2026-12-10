@@ -8,7 +8,7 @@ import {
   MkCode, MkDash, MkEntity, MkId, MkLine, MkLineSep, MkLoc, MkPerson, MkPill, MkSr, MkStack, MkTag, type MkTone,
 } from '../../../../components/master-kit';
 import { FLAG_ICON, flagKind, compliantOf, riskOf, isHighReg, PartyInfoPopup, WA_GLYPH, dmy, parseDate, contactsOf, type PartyContact, type FlagKind } from '../PartyListKit';
-import { isDomesticCountry } from '../partyOrigin';
+import { isDomesticCountry, mailComposeLink } from '../partyOrigin';
 import { ic as cic, I as CI } from './CustomerConsigneesModal';
 import { type LinkCust, type Origin, IC_INFO } from './partyFormKit';
 
@@ -184,7 +184,7 @@ export function LinkedCustomersPop({ origin, linked, all, sameAsId, consigneeCod
             {c.phone && (c.raw?.whatsapp === 'Yes'
               ? <MkLine whatsapp icon={WA_GLYPH} title="WhatsApp enabled">{c.phone}</MkLine>
               : <MkLine icon={cic(CI.phone, 11)}>{c.phone}</MkLine>)}
-            {c.email && <MkLine icon={cic(CI.mail, 11)}><a href={`mailto:${c.email}`}><MkClip text={c.email} max={20} /></a></MkLine>}
+            {c.email && <MkLine icon={cic(CI.mail, 11)}><a {...mailComposeLink(c.email)}><MkClip text={c.email} max={20} /></a></MkLine>}
           </MkPerson>
         );
       },

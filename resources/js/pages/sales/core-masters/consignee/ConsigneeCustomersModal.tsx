@@ -5,7 +5,7 @@ import { ShimmerTable } from '../../../../components/ui/Shimmer';
 import { ic, I, mapErrorOf } from '../customer/CustomerConsigneesModal';
 import DeleteConfirmModal from '../../../../components/ui/DeleteConfirmModal';
 import { FLAG_ICON, flagKind, compliantOf, riskOf, isHighReg, PartyInfoPopup, dmy, parseDate, contactsOf, WA_GLYPH, type PartyContact, type FlagKind } from '../PartyListKit';
-import { isDomesticCountry as isIndia } from '../partyOrigin';
+import { isDomesticCountry as isIndia, mailComposeLink } from '../partyOrigin';
 import AddCustomerModalShimmer from '../customer/AddCustomerModalShimmer';
 import {
   MasterPopup, MasterPopupButton, MasterPopupNote, MasterPopupCard, MasterPopupSearch, MasterPopupAction, MasterPopupTableBox, MasterChoices, MasterChoice, MasterPopupEmpty,
@@ -206,7 +206,7 @@ export default function ConsigneeCustomersModal({ open, consignee, onClose, onCh
             {r.phone && (r.wa
               ? <MkLine whatsapp icon={WA_GLYPH} title="WhatsApp enabled">{r.phone}</MkLine>
               : <MkLine icon={ic(I.phone, 11)}>{r.phone}</MkLine>)}
-            {r.email && <MkLine icon={ic(I.mail, 11)}><a href={`mailto:${r.email}`}><MkClip text={r.email} max={20} /></a></MkLine>}
+            {r.email && <MkLine icon={ic(I.mail, 11)}><a {...mailComposeLink(r.email)}><MkClip text={r.email} max={20} /></a></MkLine>}
           </MkPerson>
         );
       },
