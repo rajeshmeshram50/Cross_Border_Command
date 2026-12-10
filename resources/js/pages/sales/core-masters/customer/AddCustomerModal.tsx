@@ -12,8 +12,8 @@ import { ACM_SHELL_CSS, StepperShimmer, Stage1FormShimmer, acmShell, ICON_ADD_PA
 import SCOPED_CSS from './AddCustomerModal.css?inline';
 import { resolveFileUrl } from '../../../../utils/resolveFileUrl';
 import { useToast } from '../../../../contexts/ToastContext';
-/* The evidence-vault stylesheet the stage-2 upload popup (S2UploadPopup in PartyStage2Kyc) still uses - imported here,
-   so the form does not download the whole vault module (and the signing popups it brings) for it. */
+/* The evidence-vault stylesheet (kept for the form's attachment pieces) - imported here, so the form
+   does not download the whole vault module (and the signing popups it brings) for it. */
 import '../../../p2p/p2p-master-management/supplier-management/supplier-evidence-vault.css';
 import { useConfirm } from '../../../../contexts/ConfirmContext';
 import { useRuledSegments, type SegDocType } from '../../../../hooks/useRuledSegments';
@@ -307,7 +307,7 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
   const [primaryCustId, setPrimaryCustId] = useState<number | null>(null);
   const [extraCustIds, setExtraCustIds] = useState<number[]>([]);
   const [sameAs, setSameAs] = useState(false);
-  const [sameAsOwn, setSameAsOwn] = useState<number | null>(null); // the source this consignee already had when opened
+  const [sameAsOwn, setSameAsOwn] = useState<number | null>(null); // the source saved on the server (on open, or by a save)
   const [consPop, setConsPop] = useState<'linked' | 'same' | null>(null);
   const [sameAsBusy, setSameAsBusy] = useState(false);
   /* Linked Customers › Link Customer › Add New Customer — the nested customer form; its saved id is linked once. */
@@ -1208,11 +1208,12 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
           if (persistedDbId) {
             const r = await api.put(`${BASE}/${persistedDbId}`, payload);
             await syncContacts(persistedDbId, r.data?.data?.contacts);
+            markSameAsSaved();
           } else {
             const r = await api.post(BASE, payload);
             const newId = r.data?.data?.db_id ?? null;
             finalDbId = newId;
-            if (newId) { setSavedDbId(newId); await flushLocalGst(newId); await syncContacts(newId, r.data?.data?.contacts); }
+            if (newId) { setSavedDbId(newId); await flushLocalGst(newId); await syncContacts(newId, r.data?.data?.contacts); markSameAsSaved(); }
           }
         } catch (e) {
           if (!confirmDocRemoval && await confirmOrphanDocs(e)) return attempt(true);
@@ -1262,12 +1263,13 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
           if (persistedDbId) {
             const r = await api.put(`${BASE}/${persistedDbId}`, payload);
             await syncContacts(persistedDbId, r.data?.data?.contacts);
+            markSameAsSaved();
             dirtySavedRef.current = true;
             return persistedDbId;
           }
           const r = await api.post(BASE, payload);
           const newId = r.data?.data?.db_id ?? null;
-          if (newId) { setSavedDbId(newId); await flushLocalGst(newId); await syncContacts(newId, r.data?.data?.contacts); }
+          if (newId) { setSavedDbId(newId); await flushLocalGst(newId); await syncContacts(newId, r.data?.data?.contacts); markSameAsSaved(); }
           dirtySavedRef.current = true;
           return newId;
         } catch (e) {
@@ -1312,11 +1314,15 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
 
   const atStart = stage === 1;
   const onFinalTab = stage === 2 && kycSub === kycTabs[kycTabs.length - 1];
-  /* Stage 2 steps through the document tabs one by one (like the Supplier form): "Update & Next" /
-     "Save & Next" on each tab, and the last tab saves the whole record (goNext calls submitCustomer). */
-  const nextLabel = onFinalTab
-    ? `${isEdit ? 'Update' : 'Submit'} ${W.Noun}`
-    : isEdit ? 'Update & Next' : 'Save & Next';
+  /* Edit mode, Stage 2: the prototype's footer is Previous + "Update Customer / Consignee" on every
+     document tab, and it saves straight away (submitCustomer) instead of stepping to the next tab;
+     the tabs are switched from the tab strip. */
+  const updateNow = isEdit && stage === 2;
+  const nextLabel = updateNow
+    ? `Update ${W.Noun}`
+    : onFinalTab
+      ? `Submit ${W.Noun}`
+      : isEdit ? 'Update & Next' : 'Save & Next';
 
 
   /* Step 0 — Add Customer: choose Domestic or International before the form opens. */
@@ -1370,6 +1376,10 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
   }
 
   const effSub: KycSubTab = kycTabs.includes(kycSub) ? kycSub : 'company-dd';
+
+  /* Once a save has stored Same as Customer, the server holds its source: the header button locks. */
+  const markSameAsSaved = () => { if (C && sameAs) setSameAsOwn(primaryCustId ?? null); };
+  const sameAsLocked = C && sameAs && sameAsOwn != null;
 
   /* Same as Customer — copy the chosen linked customer's details, segments, addresses and contacts. Documents and
      cards are not copied: the server serves the customer's own files for a Same-as consignee. */
@@ -1442,8 +1452,9 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
               : 'Review, update, and modify this customer profile, addresses, contacts, and compliance details.')
             : C ? 'Capture, verify, and onboard consignees with complete compliance and delivery readiness.' : 'Capture, verify, and onboard customers with complete compliance and sales readiness.'}
           actions={C ? (<>
-            <button type="button" className={`acm-hd-btn${sameAs ? ' is-on' : ''}`} onClick={() => setConsPop('same')} title="Copy a linked customer's details into this consignee">
-              {lcIc(LC_I.copy, 14)}<span>Same as Customer</span>
+            <button type="button" className={`acm-hd-btn${sameAs ? ' is-on' : ''}`} disabled={sameAsLocked} onClick={() => setConsPop('same')}
+              title={sameAsLocked ? 'Same as Customer is saved for this consignee and cannot be changed' : "Copy a linked customer's details into this consignee"}>
+              {lcIc(sameAsLocked ? LC_I.lock : LC_I.copy, 14)}<span>Same as Customer</span>
             </button>
             <button type="button" className="acm-hd-btn" onClick={() => setConsPop('linked')} title="View and manage customers linked to this consignee">
               {lcIc(LC_I.users, 14)}<span>Linked Customers</span><b className="acm-hd-cnt">{linkedIds.length}</b>
@@ -1457,7 +1468,7 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
           : <Stepper stage={stage} maxStage={maxStage} onGoto={gotoStage} complete={stageComplete} />}
 
 
-        <div className={`acm-body${bodyScrolled ? ' is-scrolled' : ''}`} onScroll={e => setBodyScrolled(e.currentTarget.scrollTop > 0)}>
+        <div className={`acm-body${bodyScrolled ? ' is-scrolled' : ''}${stage === 2 && historyOpen ? ' is-hist' : ''}`} onScroll={e => setBodyScrolled(e.currentTarget.scrollTop > 0)}>
           {/* Inside the scrolling body, so opening it pushes the KYC tabs and table down
               (scroll to reach them) instead of squeezing them into the space left below it.
               Summary bar + Stage 2 tabs share one sticky block, so both stay in view while the form scrolls. */}
@@ -1572,7 +1583,7 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
               Previous
             </MasterPopupButton>
           )}
-            <MasterPopupButton primary onClick={goNext} disabled={saving}
+            <MasterPopupButton primary onClick={updateNow ? submitCustomer : goNext} disabled={saving}
               style={saving ? { cursor: 'wait' } : undefined}>
               {saving ? (
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" className="acm-cust-spin">
@@ -1591,10 +1602,7 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
         </MasterPopupFooter>
 
         {saving && (
-          <div className="acm-save-lock" aria-live="polite" aria-busy="true">
-            <span className="acm-save-lock-spinner" />
-            <span className="acm-save-lock-text">{isEdit ? 'Updating…' : 'Saving…'}</span>
-          </div>
+          <div className="acm-save-lock" aria-busy="true" />
         )}
 
       </div>

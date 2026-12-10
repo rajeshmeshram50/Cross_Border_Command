@@ -1,18 +1,21 @@
 /* Stage 2 document tabs of the Customer / Consignee form (Company DD, Owner KYC, Trade Licence):
    the segment-required document tables, their cells, the reference upload popup and the tab rail. */
-import { useContext, useEffect, useMemo, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { useEffect, useMemo, useState } from 'react';
 import Tooltip from '../../../../components/ui/Tooltip';
 import { Shimmer } from '../../../../components/ui/Shimmer';
 import { useToast } from '../../../../contexts/ToastContext';
 import { downloadFile } from '../../../../utils/downloadFile';
 import { resolveFileUrl } from '../../../../utils/resolveFileUrl';
-import { MasterDatePicker } from '../../../master/masterFormKit';
+/* The upload popup is the Supplier form's (SegmentRefUploadPopup), so both forms show the same one. Its
+   field styles are in supplier-wizard.css, switched on by body.apm-supplier-wizard-open while it is open
+   (as the Product and Service forms do). */
+import { SegmentRefUploadPopup } from '../../../p2p/p2p-master-management/supplier-management/SupplierSegmentDocs';
+import '../../../p2p/p2p-master-management/supplier-management/supplier-wizard.css';
 import {
   type MasterColumn, MasterPager, MasterPopup, MasterPopupButton, MasterPopupCard, MasterPopupCount, MasterPopupSearch,
   MasterPopupTable, MasterPopupTableBox, MasterSubTabs, MasterTable, MkClip, MkCodeChip, MkDash, MkSr, MkTwoLine,
 } from '../../../../components/master-kit';
-import { type KycSubTab, type DocSubTab, PartyNameCtx, S2_I, s2Ic, S2IssueDate, DropBox, validateUpload, type ApiSegmentUpload, type SegDocRow, type SegmentDocs, type KycDocRowApi, type KycOwnerRowApi } from './partyFormKit';
+import { type KycSubTab, type DocSubTab, S2_I, s2Ic, S2IssueDate, validateUpload, type ApiSegmentUpload, type SegDocRow, type SegmentDocs, type KycDocRowApi, type KycOwnerRowApi } from './partyFormKit';
 
 const STAGE2_TAB_LABEL: Record<KycSubTab, string> = {
   'company-dd': 'Company Due Diligence', 'owner-kyc': 'Owner KYC', 'trade-licence': 'Trade Licence',
@@ -144,168 +147,13 @@ function S2ViewBtn({ url, path, label = 'View attachment' }: { url?: string | nu
 }
 
 /* Longer document names are cut in the popup header; the full name shows in a tooltip. */
-const DOC_TITLE_MAX = 25;
 
-/* Upload / Re-upload a segment document — prototype sfDocOpen form (Document Details AUTO fields,
-   Validity & Attachment). Same checks and the same onSubmit(file, {issueDate, expiryDate}) as before. */
-function S2UploadPopup({ doc, category, onClose, onSubmit }: {
-  doc: { name: string; code: string; authority?: string | null; expiry?: string | null; attachment?: string | null; attachment_url?: string | null };
-  category: 'kyc' | 'dd' | 'tl';
-  onClose: () => void;
-  onSubmit: (f: File, opts?: { issueDate?: string; expiryDate?: string }) => void;
-}) {
-  const partyName = useContext(PartyNameCtx);
-  const toast = useToast();
-  const docTitle = doc.name || doc.code;
-  const noExpiry = (v?: string | null) => !v || /^(lifetime|n\/a|—|-|varies|)$/i.test(v.trim());
-  const toISO = (v?: string | null) => {
-    if (!v) return '';
-    const t = v.trim();
-    if (/^\d{4}-\d{2}-\d{2}$/.test(t)) return t;
-    const m = t.match(/^(\d{2})[/-](\d{2})[/-](\d{4})$/);
-    return m ? `${m[3]}-${m[2]}-${m[1]}` : '';
-  };
-  const [file, setFile] = useState<File | null>(null);
-  const [issueDate, setIssueDate] = useState('');
-  const [hasExpiry, setHasExpiry] = useState(!noExpiry(doc.expiry));
-  const [expiryDate, setExpiryDate] = useState(toISO(doc.expiry));
-  const [tried, setTried] = useState(false);
-  const fileUrl = useMemo(() => (file ? URL.createObjectURL(file) : undefined), [file]);
-  useEffect(() => () => { if (fileUrl) URL.revokeObjectURL(fileUrl); }, [fileUrl]);
-  const today = new Date().toISOString().slice(0, 10);
 
-  const pick = (f: File | undefined) => {
-    if (!f) return;
-    if (!/\.(pdf|jpe?g|png)$/i.test(f.name)) {
-      toast.error('Unsupported file type', 'Only PDF, JPG or PNG files are allowed.');
-      return;
-    }
-    if (f.size > 2 * 1024 * 1024) {
-      toast.error('File too large', `${f.name} exceeds the 2 MB limit.`);
-      return;
-    }
-    setFile(f);
-  };
-  const save = () => {
-    setTried(true);
-    if (!file) return;
-    if (hasExpiry && !expiryDate) {
-      toast.error('Expiry required', 'Pick an expiry date, or set Expiry to "No".');
-      return;
-    }
-    if (issueDate && hasExpiry && expiryDate && expiryDate < issueDate) {
-      toast.error('Dates out of order', 'The expiry date cannot be before the issued date.');
-      return;
-    }
-    onSubmit(file, { issueDate: issueDate || undefined, expiryDate: hasExpiry ? expiryDate : undefined });
-  };
-  const kind = category === 'kyc' ? 'KYC' : category === 'tl' ? 'Trade Licence' : 'Due Diligence';
-  const reup = !!doc.attachment;
-  const authority = String(doc.authority ?? '').split(',').map(s => s.trim()).filter(s => s && s !== '—').join(', ');
-  const auto = (label: string, value: string) => (
-    <div className="acm-s2up-f">
-      <label>{label}</label>
-      <div className="acm-s2up-auto"><input type="text" value={value || '—'} readOnly tabIndex={-1} title={value} /><span className="acm-s2up-auto-tag">AUTO</span></div>
-    </div>
-  );
-  return createPortal(
-    <div className="acm-s2up-ov">
-      <div className="acm-s2up-modal" role="dialog" aria-modal="true">
-        <div className="acm-s2up-hd">
-          <div className="acm-s2up-hd-ico">{s2Ic(S2_I.up, 22)}</div>
-          <div className="acm-s2up-hd-mid">
-            <div className="acm-s2up-hd-t">{(reup ? 'Re-upload ' : 'Upload ') + kind + ' Document'}</div>
-            <div className="acm-s2up-hd-s">
-              {docTitle.length > DOC_TITLE_MAX
-                ? <Tooltip label={docTitle}><span>{docTitle.slice(0, DOC_TITLE_MAX).trimEnd()}…</span></Tooltip>
-                : docTitle}
-              {partyName ? ` — ${partyName}` : ''}
-            </div>
-          </div>
-          <button type="button" className="acm-s2up-x" onClick={onClose} aria-label="Close">{s2Ic(S2_I.x)}</button>
-        </div>
-        <div className="acm-s2up-bd">
-          <div className="acm-s2up-card">
-            <div className="acm-s2up-sec">
-              <span className="acm-s2up-sec-ico">{s2Ic(S2_I.doc, 14)}</span>
-              <div><b>DOCUMENT DETAILS</b><small>Document code, document name and issuing authority are fetched from the checklist</small></div>
-            </div>
-            <div className="acm-s2up-g3">
-              {auto('Document Code', doc.code)}
-              {auto('Document Name', doc.name)}
-              {auto('Issuing Authority', authority)}
-            </div>
-          </div>
-          <div className="acm-s2up-card">
-            <div className="acm-s2up-sec">
-              <span className="acm-s2up-sec-ico">{s2Ic(S2_I.cal, 14)}</span>
-              <div><b>VALIDITY &amp; ATTACHMENT</b><small>Issue date is optional — add an expiry date if the document expires</small></div>
-            </div>
-            <div className="acm-s2up-g3">
-              <div className="acm-s2up-f">
-                <label>Issue Date <span className="acm-s2up-opt">Optional</span></label>
-                <MasterDatePicker value={issueDate} onChange={setIssueDate} placeholder="dd/mm/yyyy" maxDate={today} popupClassName="acm-s2up-cal" />
-              </div>
-              <div className="acm-s2up-f">
-                <label>Expiry <span className="acm-s2up-opt">Has an expiry date?</span></label>
-                <div
-                  className={`acm-s2up-tg${hasExpiry ? ' is-on' : ''}`}
-                  role="switch" aria-checked={hasExpiry} tabIndex={0}
-                  onClick={() => { if (hasExpiry) { setHasExpiry(false); setExpiryDate(''); } else setHasExpiry(true); }}
-                  onKeyDown={e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); (e.currentTarget as HTMLElement).click(); } }}
-                >
-                  <span className="acm-s2up-sw"><span /></span>
-                  <span className="acm-s2up-tg-st">{hasExpiry ? 'Yes — document expires' : 'No expiry date'}</span>
-                </div>
-              </div>
-              {hasExpiry && (
-                <div className={`acm-s2up-f${tried && !expiryDate ? ' is-err' : ''}`}>
-                  <label>Expiry Date <i className="acm-s2up-req">*</i></label>
-                  <MasterDatePicker value={expiryDate} onChange={setExpiryDate} placeholder="dd/mm/yyyy" minDate={issueDate || today} popupClassName="acm-s2up-cal" />
-                  {tried && !expiryDate && <span className="acm-s2up-err">Select the expiry date</span>}
-                </div>
-              )}
-              <div className={`acm-s2up-f acm-s2up-full${tried && !file ? ' is-err' : ''}`}>
-                <label>Attachment <i className="acm-s2up-req">*</i></label>
-                {/* Upload file / Take photo menu; with a file: View · Download · Replace · Remove (Service form actions) */}
-                {/* Re-upload: the current file sits in the same file row (View · Download · Replace);
-                    a picked replacement takes its place, and Remove on it goes back to the current file. */}
-                <DropBox
-                  name={file?.name ?? (reup ? (doc.attachment ?? undefined) : undefined)}
-                  url={fileUrl ?? (reup && doc.attachment_url ? resolveFileUrl(doc.attachment_url) : undefined)}
-                  size={file?.size}
-                  placeholder={reup ? 'Click to upload a replacement' : 'Click to upload document'}
-                  hint="PDF, JPG or PNG · up to 2 MB"
-                  accept=".pdf,.jpg,.jpeg,.png"
-                  invalid={tried && !file}
-                  onPick={f => pick(f)}
-                  onClear={file ? () => setFile(null) : undefined}
-                  camera={{ title: `Take ${doc.name} photo`, subject: doc.name, namePrefix: 'document' }}
-                />
-                {tried && !file && <span className="acm-s2up-err">Attach the document</span>}
-              </div>
-            </div>
-          </div>
-        </div>
-        <div className="acm-s2up-ft">
-          <span className="acm-s2up-ft-note">{s2Ic(S2_I.info, 13)}Fields marked AUTO are fetched and locked</span>
-          <div className="acm-s2up-ft-b">
-            <button type="button" className="acm-s2up-btn acm-s2up-btn--g" onClick={onClose}>Cancel</button>
-            <button type="button" className="acm-s2up-btn acm-s2up-btn--p" onClick={save}>{s2Ic(S2_I.check, 14, 2.6)}{reup ? 'Update Document' : 'Save Document'}</button>
-          </div>
-        </div>
-      </div>
-    </div>,
-    document.body,
-  );
-}
-
-function SegmentRefRowActions({ refKey, docName, docCode, authority, expiry, category, uploads, setUploads, persistUpload }: {
+function SegmentRefRowActions({ refKey, docName, docCode, authority, category, uploads, setUploads, persistUpload }: {
   refKey: string;
   docName: string;
   docCode: string;
   authority?: string | null;
-  expiry?: string | null;
   category: 'kyc' | 'dd' | 'tl';
   uploads: Record<string, SegRefUploadEntry>;
   setUploads: React.Dispatch<React.SetStateAction<Record<string, SegRefUploadEntry>>>;
@@ -314,6 +162,11 @@ function SegmentRefRowActions({ refKey, docName, docCode, authority, expiry, cat
   const toast = useToast();
   const uploaded = uploads[refKey];
   const [uploadOpen, setUploadOpen] = useState(false);
+  useEffect(() => {
+    if (!uploadOpen) return;
+    document.body.classList.add('apm-supplier-wizard-open');
+    return () => document.body.classList.remove('apm-supplier-wizard-open');
+  }, [uploadOpen]);
   const onPick = (f: File | undefined, opts?: { issueDate?: string; expiryDate?: string }): boolean => {
     if (!f) return false;
     const err = validateUpload(f, 'doc');
@@ -337,18 +190,15 @@ function SegmentRefRowActions({ refKey, docName, docCode, authority, expiry, cat
 
 
   const popup = uploadOpen ? (
-    <S2UploadPopup
-      doc={{
-        name: docName,
-        code: docCode,
-        authority: authority ?? null,
-        expiry: expiry ?? null,
-        attachment: uploaded?.name ?? null,
-        attachment_url: uploaded?.url ?? null,
-      }}
-      category={category}
+    <SegmentRefUploadPopup
+      title={category === 'kyc' ? 'KYC' : category === 'tl' ? 'Trade Licence' : 'Due Diligence'}
+      row={{ code: docCode, name: docName, authority: authority ?? null, requirement: 'O' }}
+      existing={uploaded ? {
+        file: uploaded.file, url: uploaded.file ? uploaded.url : resolveFileUrl(uploaded.url), name: uploaded.name,
+        expiry: uploaded.expiryDate ?? undefined, issue: uploaded.issueDate ?? undefined,
+      } : undefined}
       onClose={() => setUploadOpen(false)}
-      onSubmit={(f, opts) => { if (onPick(f, opts)) setUploadOpen(false); }}
+      onSubmit={(f, expiryDate, issueDate) => { if (onPick(f, { issueDate, expiryDate })) setUploadOpen(false); }}
     />
   ) : null;
 
@@ -482,7 +332,6 @@ export function Stage2KYC({ sub, page, setPage, search, setSearch,  docs, owners
         docName={dl.name}
         docCode={dl.code}
         authority={dl.authority}
-        expiry={dl.expiry}
         category={sub === 'owner-kyc' ? 'kyc' : sub === 'trade-licence' ? 'tl' : 'dd'}
         uploads={segmentRefUploads}
         setUploads={setSegmentRefUploads}

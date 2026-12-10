@@ -29,7 +29,8 @@ export type MasterPickOption = {
   /** Avatar letters; defaults to the first letters of the title. */
   initials?: string;
   code?: string;
-  tag?: { label: string; icon?: ReactNode; title?: string };
+  /** Pill after the code; tone amber = a warning, e.g. "Used for Consignee". */
+  tag?: { label: string; icon?: ReactNode; title?: string; tone?: 'amber' };
   /** Detail line: category, place, contact… (empty items are skipped). */
   meta?: { icon?: ReactNode; text?: string | null }[];
   status?: { label: string; ok: boolean };
@@ -55,7 +56,7 @@ function Title({ o, softCode, children }: { o: MasterPickOption; softCode?: bool
     <span className="mk-pick__t">
       <b title={o.title}>{o.title}</b>
       {o.code && <span className={cx('mk-pick__code', softCode && 'is-soft')}>{o.code}</span>}
-      {o.tag && <span className="mk-pick__tag" title={o.tag.title}>{o.tag.icon}{o.tag.label}</span>}
+      {o.tag && <span className={cx('mk-pick__tag', o.tag.tone && `is-${o.tag.tone}`)} title={o.tag.title}>{o.tag.icon}{o.tag.label}</span>}
       {children}
     </span>
   );

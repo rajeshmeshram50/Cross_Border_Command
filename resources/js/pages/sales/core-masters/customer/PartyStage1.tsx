@@ -1,7 +1,6 @@
 /* Stage 1 of the Customer / Consignee form: the Identification tab (with the segment multi-select),
    the Address & Contacts tab and its add / edit pop-up, and the read-only Stage 1 summary. */
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { useEffect, useMemo, useState } from 'react';
 import api from '../../../../api';
 import Tooltip from '../../../../components/ui/Tooltip';
 import { useToast } from '../../../../contexts/ToastContext';
@@ -19,113 +18,7 @@ import {
   DropBox, IC_INFO, IC_PIN, IC_USER, type PartyFormState, type SetPartyField,
 } from './partyFormKit';
 import { GSTIN_RE, gstNumberError } from './PartyGstBankPanels';
-
-/* Customer Segment · multi-select — prototype "sfseg" dropdown: ID chip + name + regulatory pill,
-   search, "N selected" footer with Clear / Done. The panel portals to <body> so it is never clipped. */
-type SegOpt = { value: string; code: string; name: string; high: boolean; disabled?: string };
-function SegmentMultiSelect({ value, options, invalid, onChange, disabled = false, disabledHint }: {
-  value: string[]; options: SegOpt[]; invalid?: boolean; onChange: (v: string[]) => void; disabled?: boolean; disabledHint?: string;
-}) {
-  const trigRef = useRef<HTMLButtonElement>(null);
-  const panelRef = useRef<HTMLDivElement>(null);
-  const [open, setOpen] = useState(false);
-  const [q, setQ] = useState('');
-  const [pos, setPos] = useState<React.CSSProperties>({});
-  const byVal = useMemo(() => new Map(options.map(o => [o.value, o])), [options]);
-  const sel = value.filter(v => byVal.has(v));
-
-  const place = useCallback(() => {
-    const r = trigRef.current?.getBoundingClientRect();
-    if (!r) return;
-    const below = window.innerHeight - r.bottom;
-    const up = below < 340 && r.top > below;
-    setPos({ left: r.left, width: Math.max(r.width, 420), ...(up ? { bottom: window.innerHeight - r.top + 6 } : { top: r.bottom + 6 }) });
-  }, []);
-  useLayoutEffect(() => { if (open) place(); }, [open, place]);
-  /* A row whose name is cut with "…" carries the full name as a title (drawn as the app's tooltip pill),
-     on the whole row so it shows wherever the pointer is. Blocked rows already show their reason. */
-  useLayoutEffect(() => {
-    if (!open) return;
-    panelRef.current?.querySelectorAll<HTMLElement>('.acm-sfseg-opt:not(.is-disabled)').forEach(row => {
-      const name = row.querySelector<HTMLElement>('.acm-sfseg-opt__t');
-      if (name && name.scrollWidth > name.clientWidth) row.title = name.textContent ?? '';
-      else row.removeAttribute('title');
-    });
-  });
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (e: MouseEvent) => {
-      const t = e.target as Node;
-      if (panelRef.current?.contains(t) || trigRef.current?.contains(t)) return;
-      setOpen(false);
-    };
-    const onMove = () => place();
-    document.addEventListener('mousedown', onDown, true);
-    window.addEventListener('resize', onMove);
-    window.addEventListener('scroll', onMove, true);
-    return () => {
-      document.removeEventListener('mousedown', onDown, true);
-      window.removeEventListener('resize', onMove);
-      window.removeEventListener('scroll', onMove, true);
-    };
-  }, [open, place]);
-
-  const qq = q.trim().toLowerCase();
-  const list = options.filter(o => !qq || `${o.code} ${o.name}`.toLowerCase().includes(qq));
-  const toggle = (v: string) => onChange(sel.includes(v) ? sel.filter(x => x !== v) : [...sel, v]);
-  const CK = <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.4" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12"/></svg>;
-
-  return (
-    <div className={`acm-sfseg${open ? ' is-open' : ''}${invalid ? ' is-invalid' : ''}`}>
-      <button type="button" ref={trigRef} className="acm-sfseg__trig" disabled={disabled} title={disabled ? disabledHint : undefined} onClick={() => { if (disabled) return; setQ(''); setOpen(o => !o); }} aria-haspopup="listbox" aria-expanded={open}>
-        <span className="acm-sfseg__val">
-          {sel.length === 0
-            ? <span className="acm-sfseg__ph">Select Segment</span>
-            : <>
-                {sel.slice(0, 2).map(v => { const o = byVal.get(v)!; return (
-                  <span key={v} className="acm-sfseg__tag" title={`${o.code}: ${o.name}`}>{o.code && <b>{o.code}</b>}<span>{o.name}</span></span>
-                ); })}
-                {sel.length > 2 && <span className="acm-sfseg__more">+{sel.length - 2}</span>}
-              </>}
-        </span>
-        <span className="acm-sfseg__chev"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><polyline points="6 9 12 15 18 9"/></svg></span>
-      </button>
-      {open && createPortal(
-        <div ref={panelRef} className="acm-sfseg-panel" style={pos} role="listbox" aria-multiselectable="true"
-          onKeyDown={e => { if (e.key === 'Escape') { e.stopPropagation(); setOpen(false); trigRef.current?.focus(); } }}>
-          <div className="acm-sfseg-search">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-            <input autoFocus type="text" value={q} onChange={e => setQ(e.target.value)} placeholder="Search segment ID or name" />
-          </div>
-          <div className="acm-sfseg-list">
-            {list.length === 0 && <div className="acm-sfseg-empty">No segments match</div>}
-            {list.map(o => {
-              const on = sel.includes(o.value);
-              const blocked = !!o.disabled && !on;
-              const row = (
-                <button key={o.value} type="button" role="option" aria-selected={on} aria-disabled={blocked || undefined}
-                  className={`acm-sfseg-opt${on ? ' is-on' : ''}${blocked ? ' is-disabled' : ''}`}
-                  onClick={() => { if (!blocked) toggle(o.value); }}>
-                  <span className="acm-sfseg-box">{CK}</span>
-                  {o.code && <span className="acm-sfseg-chip">{o.code}</span>}
-                  <span className="acm-sfseg-opt__t">{o.name}</span>
-                  <span className={`acm-sfseg-reg ${o.high ? 'is-hi' : 'is-lo'}`}>{o.high ? 'High' : 'Low'} Regulatory</span>
-                </button>
-              );
-              return blocked ? <Tooltip key={o.value} label={o.disabled}>{row}</Tooltip> : row;
-            })}
-          </div>
-          <div className="acm-sfseg-ft">
-            <span>{sel.length} selected</span>
-            <button type="button" className="acm-sfseg-ft__clr" onClick={() => onChange([])}>Clear</button>
-            <button type="button" className="acm-sfseg-ft__done" onClick={() => setOpen(false)}>Done</button>
-          </div>
-        </div>,
-        document.body,
-      )}
-    </div>
-  );
-}
+import { SegmentPicker } from '../../../p2p/p2p-master-management/supplier-management/supplier-map-kit';
 
 /** The master a Stage 1 "+" quick-adds. */
 export type PartyQuickAdd = 'segment' | 'category' | 'classification';
@@ -202,8 +95,9 @@ export function Stage1Identification({ domestic, isEdit, form, setF, masters, er
 
           <MasterField label={`${W.Noun} Segment`} badge="Multi-select" required error={errors.coSeg} fieldKey="coSeg"
             onAdd={onQuickAdd && (() => onQuickAdd('segment'))} addLoading={quickAddLoading === 'segment'}>
-            <SegmentMultiSelect
+            <SegmentPicker
               value={form.coSeg ?? []}
+              placeholder="Select Segment"
               invalid={!!errors.coSeg}
               options={[...masters.segments]
                 .sort((a, b) => (a.code ?? '').localeCompare(b.code ?? '', undefined, { numeric: true }))
@@ -211,12 +105,12 @@ export function Stage1Identification({ domestic, isEdit, form, setF, masters, er
                   const id = String(o.id);
                   const t = segTypesById.get(id);
                   const want: SegDocType = domestic ? 'domestic' : 'international';
-                  const disabled = unruledSegments.includes(id)
+                  const reason = unruledSegments.includes(id)
                     ? 'No document rule defined in the Document Control Panel yet'
                     : (t && t.size > 0 && !t.has(want))
                       ? `No ${domestic ? 'Domestic' : 'International'} rule — not available for a ${domestic ? 'domestic' : 'international'} customer`
                       : undefined;
-                  return { value: id, code: o.code ?? '', name: o.name, high: String(o.regulatory_status ?? '').toLowerCase().startsWith('high'), disabled };
+                  return { value: id, code: o.code ?? '', label: o.name, reg: o.regulatory_status ?? undefined, reason };
                 })}
               onChange={vs => set('coSeg', guardSegmentRemove(form.coSeg ?? [], vs))}
             />

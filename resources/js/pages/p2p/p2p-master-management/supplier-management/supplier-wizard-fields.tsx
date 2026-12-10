@@ -8,7 +8,7 @@ import { createPortal } from 'react-dom';
 import { useConfirm } from '../../../../contexts/ConfirmContext';
 import { Shimmer } from '../../../../components/ui/Shimmer';
 import { formatProductCode } from '../../../../utils/formatProductCode';
-import { FORM_NOTE, Field, MAP_ICO, MAP_ROW_ICO, MapFormFrame, usePickerPanel, type ProductMappingRow } from './supplier-map-kit';
+import { FORM_NOTE, Field, MAP_ICO, MAP_ROW_ICO, MapFormFrame, SEG_TAGS_SHOWN, usePickerPanel, type ProductMappingRow } from './supplier-map-kit';
 import { ClippedName, type FieldErrs, KycTable, SectionCard, SVW_ICO, UploadField } from './supplier-wizard-ui';
 import { sanitizeKycAlpha, sanitizeKycDesignation } from './SupplierKyc';
 
@@ -386,97 +386,3 @@ export function CityField(props: { value: string; error?: string; onChange: (v: 
   );
 }
 
-/* Supplier Segment picker (Figma sfSegOpen / sfSegRender / sfSegPaint): the Product Name picker's trigger
-   and panel, multi-select - a checkbox, code chip, name and regulatory badge per row, "N selected" with
-   Clear / Done at the foot. The trigger shows the first two picks as tags and "+N" for the rest. */
-export type SegmentPickOpt = { value: string; label: string; code?: string; reg?: string };
-export const SEG_PANEL_MAX_H = 340;
-export const SEG_PANEL_MIN_W = 420;
-export const SEG_TAGS_SHOWN = 2;
-export const isHighReg = (reg?: string) => (reg ?? '').toLowerCase().startsWith('high');
-
-export function SegmentPicker(props: {
-  value: string[];
-  options: SegmentPickOpt[];
-  onChange: (value: string[]) => void;
-  placeholder: string;
-  /** Segments that cannot be added (no matching document rule); a picked one can still be removed. */
-  disabledValues?: string[];
-  disabledHint?: string;
-  /** Extra badges after the name (the Domestic / International rule tags). */
-  extraBadges?: (value: string) => ReactNode;
-  invalid?: boolean;
-}) {
-  const { open, pos, trigRef, panelRef, show, close } = usePickerPanel(SEG_PANEL_MAX_H, SEG_PANEL_MIN_W);
-  const [q, setQ] = useState('');
-  const picked = useMemo(() => new Set(props.value), [props.value]);
-  const blocked = useMemo(() => new Set(props.disabledValues ?? []), [props.disabledValues]);
-  const chosen = useMemo(() => {
-    const byValue = new Map(props.options.map(o => [o.value, o]));
-    return props.value.map(v => byValue.get(v)).filter((o): o is SegmentPickOpt => !!o);
-  }, [props.options, props.value]);
-
-  const s = q.trim().toLowerCase();
-  const list = useMemo(
-    () => (s ? props.options.filter(o => `${o.code ?? ''} ${o.label}`.toLowerCase().includes(s)) : props.options),
-    [props.options, s]);
-
-  const toggleOpt = (v: string) => {
-    if (picked.has(v)) props.onChange(props.value.filter(x => x !== v));
-    else if (!blocked.has(v)) props.onChange([...props.value, v]);
-  };
-
-  return (
-    <>
-      <button ref={trigRef} type="button" className={`sup-pick sup-seg${open ? ' is-open' : ''}${props.invalid ? ' is-invalid' : ''}`}
-        onClick={() => { if (open) close(); else { setQ(''); show(); } }} aria-haspopup="listbox" aria-expanded={open}>
-        {chosen.length === 0 ? <span className="sup-pick__ph">{props.placeholder}</span> : (
-          <span className="sup-pick__val">
-            {chosen.slice(0, SEG_TAGS_SHOWN).map(o => (
-              <span key={o.value} className="sup-seg__tag" title={o.label}>{o.code && <b>{o.code}</b>}<span>{o.label}</span></span>
-            ))}
-            {chosen.length > SEG_TAGS_SHOWN && <span className="sup-seg__more">+{chosen.length - SEG_TAGS_SHOWN}</span>}
-          </span>
-        )}
-        <span className="sup-pick__chev" aria-hidden>{MAP_ICO.chev}</span>
-      </button>
-      {open && pos && createPortal((
-        <div ref={panelRef} className="sup-pick-panel" style={{ ...pos, maxHeight: SEG_PANEL_MAX_H }}>
-          <label className="sup-pick-panel__search">
-            {MAP_ICO.search}
-            <input type="text" autoFocus autoComplete="off" placeholder="Search segment ID or name" aria-label="Search segments"
-              value={q} onChange={e => setQ(e.target.value)} />
-          </label>
-          <div className="sup-pick-panel__list" role="listbox" aria-multiselectable="true">
-            {list.length === 0 ? (
-              <div className="sup-pick-panel__empty">{s ? 'No segments match' : 'No segments yet'}</div>
-            ) : <>
-              <div className="sup-seg-grp">Segments</div>
-              {list.map(o => {
-                const on = picked.has(o.value);
-                const off = !on && blocked.has(o.value);
-                return (
-                  <button key={o.value} type="button" role="option" aria-selected={on} aria-disabled={off || undefined}
-                    className={`sup-seg-opt${on ? ' is-on' : ''}${off ? ' is-off' : ''}`}
-                    title={off && props.disabledHint ? `${o.label} — ${props.disabledHint}` : undefined}
-                    onClick={() => toggleOpt(o.value)}>
-                    <span className="sup-seg-box">{MAP_ICO.check}</span>
-                    {o.code && <span className="sup-seg-code">{o.code}</span>}
-                    <span className="sup-seg-opt__t">{o.label}</span>
-                    {props.extraBadges?.(o.value)}
-                    {o.reg && <span className={`sup-seg-reg ${isHighReg(o.reg) ? 'is-hi' : 'is-lo'}`}>{isHighReg(o.reg) ? 'High' : 'Low'} Regulatory</span>}
-                  </button>
-                );
-              })}
-            </>}
-          </div>
-          <div className="sup-seg-ft">
-            <span>{props.value.length} selected</span>
-            <button type="button" className="sup-seg-ft__clr" onClick={() => props.onChange([])} disabled={props.value.length === 0}>Clear</button>
-            <button type="button" className="sup-seg-ft__done" onClick={() => close(true)}>Done</button>
-          </div>
-        </div>
-      ), document.body)}
-    </>
-  );
-}

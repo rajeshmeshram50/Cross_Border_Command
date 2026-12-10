@@ -1,10 +1,10 @@
 /* Supplier map kit: the pieces the Add / Edit Supplier wizard and the Map Product / Map Service
    popups both use - mapping types and pricing maths, the map popup frames and sections, the
    product / service pickers and the form field wrappers. Moved out of AddVendorModal.tsx as is. */
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   MasterPopup, MasterPopupButton, MasterPopupCard, MasterField, MasterSelectField, MasterPopupTableBox,
-  MasterPopupEmpty, MasterTable, MasterPager, MkSr, MkDash, MkPill, MkTag, MkId, MkActions, MkAction,
+  MasterPopupEmpty, MasterPopupNote, MasterTable, MasterPager, MkSr, MkDash, MkPill, MkTag, MkId, MkActions, MkAction,
   MkStack, MkBadge,
 } from '../../../../components/master-kit';
 import { segmentLabel } from '../../../../components/ui/SegmentBadge';
@@ -411,7 +411,7 @@ export function MapPopupFrame(props: {
 
 /** List popups' footer note (Figma): "Changes apply to S-013". */
 export function MapChangesNote({ code }: { code?: string }) {
-  return <span className="apm-sup-foot-note">{MAP_ICO.info}{code ? <>Changes apply to <b>{code}</b></> : 'Changes apply to this supplier'}</span>;
+  return <MasterPopupNote icon={MAP_ICO.info}>{code ? <>Changes apply to <b>{code}</b></> : 'Changes apply to this supplier'}</MasterPopupNote>;
 }
 
 /** A form section (Figma whm-card + whm-sec) on the kit card: icon, uppercase title, note, then its fields. */
@@ -457,7 +457,7 @@ export function MapFormFrame(props: {
       icon={props.icon}
       busy={saving}
       onClose={props.onClose}
-      footerStart={<span className="apm-sup-foot-note">{MAP_ICO.info}{props.note ?? FORM_NOTE.auto}</span>}
+      footerStart={<MasterPopupNote icon={MAP_ICO.info}>{props.note ?? FORM_NOTE.auto}</MasterPopupNote>}
       footer={<>
         <MasterPopupButton onClick={props.onClose} disabled={saving}>Cancel</MasterPopupButton>
         <MasterPopupButton primary onClick={() => { void save(); }} disabled={saving} aria-busy={saving || undefined}>
@@ -724,6 +724,118 @@ export function ProductPicker(props: {
               </button>
               );
             })}
+          </div>
+        </div>
+      ), document.body)}
+    </>
+  );
+}
+
+/* Supplier Segment picker (Figma sfSegOpen / sfSegRender / sfSegPaint): the Product Name picker's trigger
+   and panel, multi-select - a checkbox, code chip, name and regulatory badge per row, "N selected" with
+   Clear / Done at the foot. The trigger shows the first two picks as tags and "+N" for the rest.
+   Used by the Supplier and the Customer / Consignee forms. */
+/** reason: why this one segment cannot be added (shown as its tooltip); disabledValues + disabledHint
+    do the same for a whole list with one message. */
+export type SegmentPickOpt = { value: string; label: string; code?: string; reg?: string; reason?: string };
+export const SEG_PANEL_MAX_H = 340;
+export const SEG_PANEL_MIN_W = 420;
+export const SEG_TAGS_SHOWN = 2;
+export const isHighReg = (reg?: string) => (reg ?? '').toLowerCase().startsWith('high');
+
+export function SegmentPicker(props: {
+  value: string[];
+  options: SegmentPickOpt[];
+  onChange: (value: string[]) => void;
+  placeholder: string;
+  /** Segments that cannot be added (no matching document rule); a picked one can still be removed. */
+  disabledValues?: string[];
+  disabledHint?: string;
+  /** Extra badges after the name (the Domestic / International rule tags). */
+  extraBadges?: (value: string) => ReactNode;
+  invalid?: boolean;
+}) {
+  const { open, pos, trigRef, panelRef, show, close } = usePickerPanel(SEG_PANEL_MAX_H, SEG_PANEL_MIN_W);
+  const [q, setQ] = useState('');
+  const picked = useMemo(() => new Set(props.value), [props.value]);
+  const blocked = useMemo(() => new Set([
+    ...(props.disabledValues ?? []),
+    ...props.options.filter(o => o.reason).map(o => o.value),
+  ]), [props.disabledValues, props.options]);
+  const chosen = useMemo(() => {
+    const byValue = new Map(props.options.map(o => [o.value, o]));
+    return props.value.map(v => byValue.get(v)).filter((o): o is SegmentPickOpt => !!o);
+  }, [props.options, props.value]);
+
+  const s = q.trim().toLowerCase();
+  const list = useMemo(
+    () => (s ? props.options.filter(o => `${o.code ?? ''} ${o.label}`.toLowerCase().includes(s)) : props.options),
+    [props.options, s]);
+
+  /* A row whose name is cut with "..." gets the full name as its title (drawn as the app's tooltip pill),
+     on the whole row so it shows wherever the pointer is. Blocked rows keep their reason. */
+  useLayoutEffect(() => {
+    if (!open) return;
+    panelRef.current?.querySelectorAll<HTMLElement>('.sup-seg-opt:not(.is-off)').forEach(row => {
+      const name = row.querySelector<HTMLElement>('.sup-seg-opt__t');
+      if (name && name.scrollWidth > name.clientWidth) row.title = name.textContent ?? '';
+      else row.removeAttribute('title');
+    });
+  });
+
+  const toggleOpt = (v: string) => {
+    if (picked.has(v)) props.onChange(props.value.filter(x => x !== v));
+    else if (!blocked.has(v)) props.onChange([...props.value, v]);
+  };
+
+  return (
+    <>
+      <button ref={trigRef} type="button" className={`sup-pick sup-seg${open ? ' is-open' : ''}${props.invalid ? ' is-invalid' : ''}`}
+        onClick={() => { if (open) close(); else { setQ(''); show(); } }} aria-haspopup="listbox" aria-expanded={open}>
+        {chosen.length === 0 ? <span className="sup-pick__ph">{props.placeholder}</span> : (
+          <span className="sup-pick__val">
+            {chosen.slice(0, SEG_TAGS_SHOWN).map(o => (
+              <span key={o.value} className="sup-seg__tag" title={o.label}>{o.code && <b>{o.code}</b>}<span>{o.label}</span></span>
+            ))}
+            {chosen.length > SEG_TAGS_SHOWN && <span className="sup-seg__more">+{chosen.length - SEG_TAGS_SHOWN}</span>}
+          </span>
+        )}
+        <span className="sup-pick__chev" aria-hidden>{MAP_ICO.chev}</span>
+      </button>
+      {open && pos && createPortal((
+        <div ref={panelRef} className="sup-pick-panel" style={{ ...pos, maxHeight: SEG_PANEL_MAX_H }}>
+          <label className="sup-pick-panel__search">
+            {MAP_ICO.search}
+            <input type="text" autoFocus autoComplete="off" placeholder="Search segment ID or name" aria-label="Search segments"
+              value={q} onChange={e => setQ(e.target.value)} />
+          </label>
+          <div className="sup-pick-panel__list" role="listbox" aria-multiselectable="true">
+            {list.length === 0 ? (
+              <div className="sup-pick-panel__empty">{s ? 'No segments match' : 'No segments yet'}</div>
+            ) : <>
+              <div className="sup-seg-grp">Segments</div>
+              {list.map(o => {
+                const on = picked.has(o.value);
+                const off = !on && blocked.has(o.value);
+                return (
+                  <button key={o.value} type="button" role="option" aria-selected={on} aria-disabled={off || undefined}
+                    className={`sup-seg-opt${on ? ' is-on' : ''}${off ? ' is-off' : ''}`}
+                    title={off ? (o.reason ?? (props.disabledHint ? `${o.label} — ${props.disabledHint}` : undefined)) : undefined}
+                    onClick={() => toggleOpt(o.value)}>
+                    <span className="sup-seg-box">{MAP_ICO.check}</span>
+                    {o.code && <span className="sup-seg-code">{o.code}</span>}
+                    <span className="sup-seg-opt__t">{o.label}</span>
+                    {props.extraBadges?.(o.value)}
+                    {o.reg && <span className={`sup-seg-reg ${isHighReg(o.reg) ? 'is-hi' : 'is-lo'}`}>{isHighReg(o.reg) ? 'High' : 'Low'} Regulatory</span>}
+                  </button>
+                );
+              })}
+            </>}
+          </div>
+          <div className="sup-seg-ft">
+            <span>{props.value.length} selected</span>
+            <button type="button" className="sup-seg-ft__clr" onClick={() => props.onChange([])} disabled={props.value.length === 0}>Clear</button>
+            <button type="button" className="sup-seg-ft__done" onClick={() => close(true)}>Done</button>
           </div>
         </div>
       ), document.body)}

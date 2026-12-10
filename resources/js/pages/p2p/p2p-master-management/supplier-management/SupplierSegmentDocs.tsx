@@ -238,9 +238,10 @@ export function SegmentRefUploadPopup(props: {
             file={file}
             existingUrl={existing && !existing.file ? existing.url : undefined}
             existingName={existing && !existing.file ? existing.name : undefined}
-            onPick={f => { setFile(f); setErrors(p => ({ ...p, file: undefined })); }}
+            /* Remove takes off a newly picked file and goes back to the current one (none on a first upload). */
+            onPick={f => { setFile(f ?? existing?.file ?? null); if (f) setErrors(p => ({ ...p, file: undefined })); }}
             prompt="Click to upload document"
-            noDelete
+            noDelete={!file || file === existing?.file}
             camera={{ title: `Take a photo of the ${row.name}`, subject: row.name, namePrefix: row.code.toLowerCase() || 'document' }}
           />
         </Field>

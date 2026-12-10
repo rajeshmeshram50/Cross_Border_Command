@@ -181,6 +181,8 @@
 .mk-pop-note svg { flex-shrink: 0; }
 .mk-pop-note__dot { flex-shrink: 0; width: 7px; height: 7px; border-radius: 50%; background: var(--mk-teal-400); box-shadow: 0 0 0 3px rgba(34, 211, 238, .18); }
 .mk-pop-note__req { color: #ef4444; }
+/* Code chip inside the note, e.g. "Changes apply to S-013" */
+.mk-pop-note b { margin-left: 4px; padding: 1px 7px; border: 1px solid #a5e8f2; border-radius: 6px; background: #ecfeff; color: #0e7490; font-size: 10px; font-weight: 800; letter-spacing: .1px; }
 
 /* Card with an icon, uppercase title and count */
 .mk-pop-card {
@@ -240,6 +242,7 @@
 .mk-pop-tbl tbody tr:hover td { background: #ecfafd; }
 
 [data-bs-theme="dark"] .mk-pop-note { color: #94a3b8; background: rgba(255, 255, 255, .04); border-color: rgba(34, 211, 238, .2); }
+[data-bs-theme="dark"] .mk-pop-note b { border-color: rgba(34, 211, 238, .3); background: rgba(34, 211, 238, .1); color: #67e8f9; }
 [data-bs-theme="dark"] .mk-pop-card { background: #10222b; border-color: rgba(34, 211, 238, .18); box-shadow: 0 2px 10px rgba(0, 0, 0, .28); }
 [data-bs-theme="dark"] .mk-pop-card__bar { border-bottom-color: rgba(34, 211, 238, .14); }
 [data-bs-theme="dark"] .mk-pop-card__ico { background: rgba(8, 145, 178, .18); border-color: rgba(34, 211, 238, .3); color: #67e8f9; }

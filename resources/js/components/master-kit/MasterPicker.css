@@ -220,7 +220,7 @@
   font-size: 9.5px; font-weight: 800; line-height: 1; white-space: nowrap;
 }
 .mk-radio__badge svg { width: 10px; height: 10px; }
-.mk-radio__badge.is-amber { border: 1px solid #fcd34d; background: #fffbeb; color: #b45309; }
+:is(.mk-radio__badge, .mk-pick__tag).is-amber { border: 1px solid #fcd34d; background: #fffbeb; color: #b45309; box-shadow: none; }
 .mk-radio__badge.is-dashed { border: 1px dashed #94a3b8; background: #fff; color: #475569; }
 /* Locked: greyed, light stripes, not clickable. */
 .mk-radio__opt.is-locked {
@@ -234,7 +234,7 @@
 .mk-radio__opt.is-locked .mk-pick__st { border-color: #e2e8f0; background: #f1f5f9; color: #94a3b8; }
 [data-bs-theme="dark"] .mk-pick__code.is-soft { color: #67e8f9; background: rgba(34, 211, 238, .1); border-color: rgba(34, 211, 238, .3); }
 [data-bs-theme="dark"] .mk-radio__dot { background: transparent; border-color: rgba(34, 211, 238, .4); }
-[data-bs-theme="dark"] .mk-radio__badge.is-amber { color: #fcd34d; background: rgba(245, 158, 11, .12); border-color: rgba(245, 158, 11, .35); }
+[data-bs-theme="dark"] :is(.mk-radio__badge, .mk-pick__tag).is-amber { color: #fcd34d; background: rgba(245, 158, 11, .12); border-color: rgba(245, 158, 11, .35); }
 [data-bs-theme="dark"] .mk-radio__badge.is-dashed { color: #94a3b8; background: transparent; border-color: rgba(148, 163, 184, .45); }
 [data-bs-theme="dark"] .mk-radio__opt.is-locked { border-color: rgba(148, 163, 184, .18); background: repeating-linear-gradient(135deg, rgba(255, 255, 255, .02) 0 8px, rgba(255, 255, 255, .045) 8px 16px); }
 [data-bs-theme="dark"] .mk-radio__opt.is-locked .mk-pick__st { color: #64748b; background: rgba(148, 163, 184, .1); border-color: rgba(148, 163, 184, .25); }

@@ -60,73 +60,8 @@ body.po-supplier-teal .master-select-empty { padding: 16px; text-align: center; 
 
 /* Origin chip in the form header */
 
-/* Customer Segment dropdown (prototype sfseg) */
-.acm-sfseg { position: relative; width: 100%; }
-.acm-sfseg__trig { width: 100%; display: flex; align-items: center; gap: 8px; height: 42px; padding: 0 8px; border-radius: 12px; border: 1.5px solid #dfeaf0; background: #fbfdfe; box-shadow: inset 0 1px 2px rgba(15,23,42,.04); cursor: pointer; text-align: left; font: inherit; }
-.acm-sfseg__trig:hover:not(:disabled) { border-color: #c4e3ec; background: #fff; }
 /* Same 26px chevron tile as the kit dropdowns (MasterSelectField). */
-.acm-sfseg__chev { flex: 0 0 26px; width: 26px; height: 26px; margin-left: auto; border-radius: 8px; display: flex; align-items: center; justify-content: center; color: #0891b2; background: #ecfeff; transition: transform .2s; }
-.acm-sfseg.is-open .acm-sfseg__chev { transform: rotate(180deg); }
-[data-bs-theme="dark"] .acm-sfseg__chev { color: #67e8f9; background: rgba(34,211,238,.12); }
-.acm-sfseg.is-open .acm-sfseg__trig { border-color: #22d3ee; box-shadow: 0 0 0 3px rgba(34,211,238,.16); background-color: #fff; }
-.acm-sfseg.is-invalid .acm-sfseg__trig { border-color: #ef4444; }
-.acm-sfseg__val { flex: 1 1 auto; display: flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; }
-.acm-sfseg__ph { padding-left: 5px; font: 600 12.5px/1 'DM Sans', sans-serif; color: #9fb0bf; }
-.acm-sfseg__tag { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px 0 4px; border-radius: 999px; border: 1px solid #bfe9f1; background: #ecfeff; color: #0e7490; font: 700 11px/1 'DM Sans', sans-serif; white-space: nowrap; max-width: 150px; min-width: 0; flex-shrink: 1; }
-.acm-sfseg__tag > span { overflow: hidden; text-overflow: ellipsis; }
-.acm-sfseg__tag b { flex-shrink: 0; height: 16px; padding: 0 6px; border-radius: 999px; background: linear-gradient(135deg, #22d3ee, #0891b2); color: #fff; font: 800 9px/16px 'DM Sans', sans-serif; }
-.acm-sfseg__more { flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; min-width: 24px; height: 22px; padding: 0 7px; border-radius: 999px; background: linear-gradient(135deg, #22d3ee, #0891b2); color: #fff; font: 900 10.5px/1 'DM Sans', sans-serif; }
-.acm-sfseg-panel { position: fixed; z-index: 10060; max-height: 340px; display: flex; flex-direction: column; border-radius: 14px; background: #fff; border: 1px solid #c4ecf4; box-shadow: 0 24px 48px -16px rgba(8,80,110,.35); overflow: hidden; font-family: 'DM Sans', sans-serif; }
-.acm-sfseg-search { display: flex; align-items: center; gap: 8px; margin: 10px 10px 6px; padding: 0 12px; height: 40px; flex-shrink: 0; border-radius: 10px; background: #f4fbfd; border: 1px solid #d4eef4; color: #0891b2; }
-.acm-sfseg-search input { flex: 1; height: 100%; padding: 0; border: 0; outline: 0; background: transparent; font: 500 12.5px 'DM Sans', sans-serif; color: #0f172a; }
-.acm-sfseg-search input::placeholder { font-weight: 600; color: #9fb0bf; }
-.acm-sfseg-list { flex: 1; overflow: auto; padding: 0 6px 6px; }
-.acm-sfseg-list::-webkit-scrollbar { width: 6px; }
-.acm-sfseg-list::-webkit-scrollbar-track { background: #f0fbfd; border-radius: 99px; }
-.acm-sfseg-list::-webkit-scrollbar-thumb { background: #a5e6f1; border-radius: 99px; }
-.acm-sfseg-list::-webkit-scrollbar-button { display: none; height: 0; }
-@supports (-moz-appearance: none) { .acm-sfseg-list { scrollbar-width: thin; scrollbar-color: #a5e6f1 transparent; } }
-.acm-sfseg-opt { width: 100%; display: flex; align-items: center; gap: 10px; padding: 8px; border: 0; border-radius: 9px; background: transparent; cursor: pointer; text-align: left; font: inherit; }
 /* Disabled rows sit inside a Tooltip wrapper — let it fill the row so the regulatory badge stays on the right. */
-.acm-sfseg-list > :not(.acm-sfseg-opt):not(.acm-sfseg-empty):not(.acm-sfseg-grp) { display: flex !important; width: 100%; }
-.acm-sfseg-list > :not(.acm-sfseg-opt) > .acm-sfseg-opt { flex: 1 1 auto; width: 100%; }
-.acm-sfseg-opt:hover { background: #f3fbfd; }
-.acm-sfseg-opt.is-on { background: #ecfeff; }
-.acm-sfseg-opt.is-disabled { cursor: not-allowed; opacity: .45; }
-.acm-sfseg-opt.is-disabled:hover { background: transparent; }
-.acm-sfseg-box { width: 18px; height: 18px; flex-shrink: 0; border-radius: 6px; border: 1.5px solid #a5dfeb; background: #fff; display: inline-flex; align-items: center; justify-content: center; color: transparent; }
-.acm-sfseg-opt.is-on .acm-sfseg-box { background: linear-gradient(135deg, #22d3ee, #0891b2); border-color: transparent; color: #fff; }
-.acm-sfseg-chip { flex-shrink: 0; font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 10.5px; font-weight: 800; color: #0e7490; background: #d5f5fb; border: 0; border-radius: 6px; padding: 3px 8px; }
-.acm-sfseg-opt__t { flex: 1; min-width: 0; font: 600 12.5px/1.2 'DM Sans', sans-serif; color: #0f172a; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.acm-sfseg-opt.is-on .acm-sfseg-opt__t { font-weight: 800; color: #0c2c3a; }
-.acm-sfseg-reg { margin-left: auto; flex-shrink: 0; display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 999px; font: 800 9.5px/1 'DM Sans', sans-serif; white-space: nowrap; }
-.acm-sfseg-reg.is-hi { color: #b91c1c; background: #fef2f2; border: 1px solid #fecaca; }
-.acm-sfseg-reg.is-lo { color: #047857; background: #ecfdf5; border: 1px solid #a7f3d0; }
-.acm-sfseg-empty { padding: 16px; text-align: center; font: 600 12px 'DM Sans', sans-serif; color: #94a3b8; }
-.acm-sfseg-ft { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-top: 1px solid #e8f3f6; background: #fbfeff; }
-.acm-sfseg-ft span { flex: 1; font: 700 11px 'DM Sans', sans-serif; color: #0e7490; }
-.acm-sfseg-ft button { height: 40px; padding: 0 16px; border-radius: 10px; font: 800 12px/1 'DM Sans', sans-serif; cursor: pointer; transition: background .15s, border-color .15s, box-shadow .15s, transform .15s; }
-.acm-sfseg-ft__clr { border: 1px solid #d4eef4; background: #fff; color: #0e7490; }
-.acm-sfseg-ft__done { border: 0; color: #fff; background: linear-gradient(135deg, #0e7490, #0891b2 60%, #22c3dd); box-shadow: 0 6px 14px -8px rgba(8,145,178,.8); }
-.acm-sfseg-ft__clr:hover { border-color: #a5e8f2; background: #ecfeff; }
-.acm-sfseg-ft__done:hover { transform: translateY(-1px); background: linear-gradient(135deg, #0b5f75, #0e7490 60%, #0891b2); box-shadow: 0 10px 18px -8px rgba(8,145,178,.85); }
-/* Same dark box as the kit fields (MasterField.css): no white on hover or when open. */
-[data-bs-theme="dark"] .acm-sfseg .acm-sfseg__trig { background: #0f1b24; border-color: rgba(34,211,238,.22); box-shadow: none; }
-[data-bs-theme="dark"] .acm-sfseg .acm-sfseg__trig:hover:not(:disabled) { background: #13232d; border-color: rgba(34,211,238,.4); }
-[data-bs-theme="dark"] .acm-sfseg.is-open .acm-sfseg__trig { background: #0f1b24; border-color: #22d3ee; box-shadow: 0 0 0 3px rgba(34,211,238,.16); }
-[data-bs-theme="dark"] .acm-sfseg.is-invalid .acm-sfseg__trig { border-color: #ef4444; }
-[data-bs-theme="dark"] .acm-sfseg .acm-sfseg__trig:disabled { background: rgba(255,255,255,.03); }
-[data-bs-theme="dark"] .acm-sfseg__tag { background: rgba(34,211,238,.12); border-color: rgba(34,211,238,.3); color: #a5f3fc; }
-[data-bs-theme="dark"] .acm-sfseg__ph { color: #64748b; }
-[data-bs-theme="dark"] .acm-sfseg-panel { background: #10202a; border-color: rgba(34,211,238,.22); }
-[data-bs-theme="dark"] .acm-sfseg-search { background: rgba(34,211,238,.06); border-color: rgba(34,211,238,.18); }
-[data-bs-theme="dark"] .acm-sfseg-search input, [data-bs-theme="dark"] .acm-sfseg-opt__t { color: #e2f4f7; }
-[data-bs-theme="dark"] .acm-sfseg-opt.is-on .acm-sfseg-opt__t { color: #fff; }
-[data-bs-theme="dark"] .acm-sfseg-opt:hover, [data-bs-theme="dark"] .acm-sfseg-opt.is-on { background: rgba(34,211,238,.10); }
-[data-bs-theme="dark"] .acm-sfseg-box { background: transparent; border-color: rgba(34,211,238,.4); }
-[data-bs-theme="dark"] .acm-sfseg-ft { background: rgba(34,211,238,.04); border-top-color: rgba(34,211,238,.14); }
-[data-bs-theme="dark"] .acm-sfseg-ft__clr { background: transparent; border-color: rgba(34,211,238,.3); color: #67e8f9; }
-[data-bs-theme="dark"] .acm-sfseg-ft__clr:hover { background: rgba(34,211,238,.12); border-color: rgba(34,211,238,.5); }
 
 /* Address & Contact Person list */
 .acm-addr-err { margin: 0 14px 8px; padding: 8px 12px; border-radius: 8px; background: #fef2f2; border: 1px solid #fecaca; color: #b91c1c; font-size: 12px; font-weight: 600; display: flex; align-items: center; gap: 6px; }
@@ -171,7 +106,7 @@ button.acm-drop { width: 100%; font: inherit; text-align: left; }
 [data-bs-theme="dark"] .acm-attact { color: #67e8f9; background: rgba(34,211,238,.08); box-shadow: inset 0 0 0 1px rgba(34,211,238,.25); }
 [data-bs-theme="dark"] .acm-drop__info b { color: #67e8f9; }
 /* Lift the shared "Add attachment" menu and its live camera above every pop-up of this form —
-   the Upload Document pop-up sits at z-index 100000 (address / bank pop-ups at 10001). */
+   the upload pop-up sits at z-index 10020 (address / bank pop-ups at 10001). */
 body.po-supplier-teal .sta-att { z-index: 100100 !important; }
 body.po-supplier-teal .spi-mdl-backdrop.cam-layer { z-index: 100200 !important; }
 /* The camera's backdrop takes its full-screen layout from p2p-common.css, which this page does not
@@ -188,6 +123,8 @@ body.po-supplier-teal .spi-mdl-backdrop.cam-layer {
 [data-bs-theme="dark"] .acm-wa-tg.is-on { background: rgba(34,211,238,.1); border-color: rgba(34,211,238,.35); }
 [data-bs-theme="dark"] .acm-wa-tg.is-on .acm-wa-tg__st, [data-bs-theme="dark"] .acm-drop__t { color: #67e8f9; }
 [data-bs-theme="dark"] .acm-drop { background: rgba(34,211,238,.06); border-color: rgba(34,211,238,.35); }
+/* An empty required attachment stays red in dark mode too (the rule above would repaint it teal). */
+[data-bs-theme="dark"] .acm-drop.is-invalid { background: rgba(239,68,68,.10); border-color: #f87171; }
 [data-bs-theme="dark"] .acm-drop__t { color: #bfeaf2; }
 [data-bs-theme="dark"] .acm-drop.is-readonly, [data-bs-theme="dark"] .acm-drop.is-readonly:hover { background: rgba(148,163,184,.06); border-color: rgba(148,163,184,.22); }
 [data-bs-theme="dark"] .acm-drop.is-readonly .acm-drop__ico { background: rgba(148,163,184,.16); color: #94a3b8; }
@@ -204,25 +141,9 @@ body.po-supplier-teal .spi-mdl-backdrop.cam-layer {
 
 @keyframes acmSlideUp { from { opacity: 0; transform: translateY(16px) scale(.98); } to { opacity: 1; transform: none; } }
 
-.acm-save-lock {
-  position: absolute; inset: 0; z-index: 60;
-  display: flex; flex-direction: column; gap: 12px;
-  align-items: center; justify-content: center;
-  background: rgba(255, 255, 255, 0.62);
-  -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px);
-  cursor: progress;
-}
-.acm-save-lock-spinner {
-  width: 40px; height: 40px; border-radius: 50%;
-  border: 3.5px solid rgba(8,145,178, 0.22);
-  border-top-color: #0891b2;
-  animation: acmSpin .7s linear infinite;
-}
-.acm-save-lock-text { font-size: 13px; font-weight: 700; color: #0e7490; letter-spacing: .2px; }
-@keyframes acmSpin { to { transform: rotate(360deg); } }
-[data-bs-theme="dark"] .acm-save-lock { background: rgba(11, 18, 32, 0.66); }
-[data-bs-theme="dark"] .acm-save-lock-spinner { border-color: rgba(34,211,238, 0.22); border-top-color: #22d3ee; }
-[data-bs-theme="dark"] .acm-save-lock-text { color: #67e8f9; }
+/* While saving: an invisible layer that blocks clicks (as the Supplier form's busy veil); the
+   footer button shows "Saving…", so the form is not washed out. */
+.acm-save-lock { position: absolute; inset: 0; z-index: 60; cursor: progress; }
 
 @keyframes acmPillFade { from { opacity: 0; transform: translateY(-2px) } to { opacity: 1; transform: none } }
 .acm-loading-spinner {
@@ -261,9 +182,9 @@ body.po-supplier-teal .spi-mdl-backdrop.cam-layer {
 @media (max-height: 820px) {
   .acm-kyc-stage, .acm-kyc-stage .acm-section-purple { flex: 1 0 auto; min-height: 0; }
 }
-/* "What you did in previous stages" now sits inside the body: the body's padding gives its sides,
-   so drop the card-level margins. While it is open the KYC card keeps its full height and the
-   body scrolls, rather than the card shrinking under its own table. */
+/* "What We Did in the Previous Stages" sits inside the body: while it is open the KYC card keeps
+   its full height and the body scrolls, rather than the card shrinking under its own table. */
+.acm-body.is-hist .acm-kyc-stage, .acm-body.is-hist .acm-kyc-stage .acm-section-purple { flex: 1 0 auto; }
 /* KYC tables look like the Customers list: the table and its pager are ONE box (no rounded
    bottom on the table meeting a second rounded band), and an empty table is one even white
    area with its message in the middle (no short tinted strip over blank white). */
@@ -323,7 +244,6 @@ body.po-supplier-teal .spi-mdl-backdrop.cam-layer {
 [data-bs-theme="dark"] .acm-gst-status-inactive,
 [data-bs-theme="dark"] .acm-gst-status-cancelled { background: rgba(239,68,68,0.15); color: #fca5a5; box-shadow: inset 0 0 0 1px rgba(239,68,68,0.3); }
 [data-bs-theme="dark"] .acm-gst-status-suspended { background: rgba(245,158,11,0.15); color: #fcd34d; box-shadow: inset 0 0 0 1px rgba(245,158,11,0.3); }
-
 
 .acm-attach-link {
   display: inline-flex; align-items: center; gap: 5px;
@@ -631,8 +551,6 @@ body.po-supplier-teal .spi-mdl-backdrop.cam-layer {
 [data-bs-theme="dark"] .acm-attach-link { color: #67e8f9; }
 [data-bs-theme="dark"] .acm-attach-link:hover { color: #cffafe; }
 
-
-
 @media (max-width: 1440px) {
   .acm-root { padding: 10px; }
   .acm-card {
@@ -826,66 +744,7 @@ body.po-supplier-teal .spi-mdl-backdrop.cam-layer {
 [data-bs-theme="dark"] .acm-sum .acm-sum__sep { background: rgba(34,211,238,.3); }
 [data-bs-theme="dark"] .acm-sum .acm-sum__toggle { background: rgba(34,211,238,.1); border-color: rgba(34,211,238,.3); color: #67e8f9; box-shadow: none; }
 [data-bs-theme="dark"] .acm-sum .acm-sum__bd { background: #0c1a22; }
-/* Upload Document pop-up (S2UploadPopup) — prototype cpo modal: teal header band, section cards with the
-   left strip and light icon tile, uppercase teal section titles, teal switch, 8px rhythm, footer divider. */
-.acm-s2up-modal { width: 980px !important; border-radius: 18px !important; }
-.acm-s2up-hd { align-items: center !important; gap: 12px !important; padding: 14px 16px !important; background: radial-gradient(circle at 88% 15%, rgba(255,255,255,.14) 0%, transparent 45%), radial-gradient(circle at 10% 95%, rgba(255,255,255,.08) 0%, transparent 40%), linear-gradient(120deg, #0b4f63 0%, #0e7490 38%, #0891b2 70%, #22d3ee 100%); color: #fff; }
-.acm-s2up-hd-ico { width: 42px !important; height: 42px !important; border-radius: 12px !important; background: rgba(255,255,255,.16) !important; box-shadow: inset 0 0 0 1px rgba(255,255,255,.3) !important; }
-.acm-s2up-hd-t { font-size: 16px !important; font-weight: 800 !important; letter-spacing: 0 !important; color: #fff !important; }
-.acm-s2up-hd-s { color: rgba(255,255,255,.88) !important; }
-.acm-s2up-x { background: rgba(255,255,255,.14) !important; color: #fff !important; border: 1px solid rgba(255,255,255,.3) !important; }
-.acm-s2up-x:hover { background: rgba(255,255,255,.26) !important; color: #fff !important; }
-.acm-s2up-bd { gap: 8px !important; padding: 8px !important; }
-.acm-s2up-card { position: relative; overflow: hidden; padding: 0 8px 8px 12px !important; border-radius: 14px !important; border: 1px solid #e3f4f7 !important; box-shadow: none !important; }
-.acm-s2up-card::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: linear-gradient(180deg, #22d3ee, #0891b2, #155e75); }
-.acm-s2up-sec { gap: 8px !important; margin: 0 0 8px !important; padding: 8px 0 !important; border-bottom: 1px solid #ecf8fb !important; }
-.acm-s2up-sec-ico { width: 30px !important; height: 30px !important; border-radius: 8px !important; background: #ecfeff !important; border: 1px solid #bfe9f1 !important; color: #0891b2 !important; box-shadow: none !important; }
-.acm-s2up-sec b { font-size: 11px !important; font-weight: 800 !important; letter-spacing: .08em !important; text-transform: uppercase; color: #0e7490 !important; }
-.acm-s2up-sec small { font-size: 10.5px !important; font-weight: 500; color: #5fb4c6 !important; }
-.acm-s2up-g3 { gap: 8px !important; }
-.acm-s2up-f { gap: 5px !important; }
-.acm-s2up-tg.is-on .acm-s2up-sw { background: linear-gradient(135deg, #22d3ee, #0891b2 60%, #0e7490) !important; box-shadow: inset 0 1px 2px rgba(0,0,0,.15), 0 0 0 3px rgba(34,211,238,.15); }
-.acm-s2up-ft { padding: 8px 16px !important; border-top: 1px solid #e3f4f7 !important; background: #fff !important; }
-[data-bs-theme="dark"] .acm-s2up-card { border-color: rgba(34,211,238,.18) !important; }
-[data-bs-theme="dark"] .acm-s2up-sec { border-bottom-color: rgba(34,211,238,.14) !important; }
-[data-bs-theme="dark"] .acm-s2up-sec-ico { background: rgba(34,211,238,.12) !important; border-color: rgba(34,211,238,.3) !important; color: #67e8f9 !important; }
-[data-bs-theme="dark"] .acm-s2up-sec b { color: #67e8f9 !important; }
-[data-bs-theme="dark"] .acm-s2up-ft { border-top-color: rgba(34,211,238,.14) !important; background: transparent !important; }
-/* Date fields — prototype: calendar icon on the left, dd/mm/yyyy, teal chevron on the right, light field. */
-:is(.acm-root, .acm-sub-modal, .acm-s2up-ov) .master-datepicker-toggle { display: flex !important; align-items: center; gap: 8px; height: 42px !important; min-height: 42px; padding: 0 34px 0 10px !important; border-radius: 12px !important; border: 1px solid #dfeaf0 !important; background: #fbfdfe !important; box-shadow: inset 0 1px 2px rgba(15,23,42,.04) !important; position: relative; cursor: pointer; }
-:is(.acm-root, .acm-sub-modal, .acm-s2up-ov) .master-datepicker-toggle.open { border-color: #22d3ee !important; background: #fff !important; box-shadow: 0 0 0 4px rgba(34,211,238,.14) !important; }
-:is(.acm-root, .acm-sub-modal, .acm-s2up-ov) .master-datepicker-toggle .master-datepicker-icon { order: -1; flex: 0 0 24px; width: 24px; height: 24px; margin: 0 !important; border-radius: 7px; display: inline-flex; align-items: center; justify-content: center; font-size: 13px; color: #0891b2 !important; background: #ecfeff; border: 1px solid #c4ecf4; position: static !important; transform: none !important; }
-:is(.acm-root, .acm-sub-modal, .acm-s2up-ov) .master-datepicker-toggle::after { content: ''; position: absolute; right: 12px; top: 50%; width: 12px; height: 12px; transform: translateY(-50%); pointer-events: none;
-  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230891b2' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E") center/12px 12px no-repeat; transition: transform .2s; }
-:is(.acm-root, .acm-sub-modal, .acm-s2up-ov) .master-datepicker-toggle.open::after { transform: translateY(-50%) rotate(180deg); }
-:is(.acm-root, .acm-sub-modal, .acm-s2up-ov) .master-datepicker-placeholder { flex: 1; font: 600 12.5px/1 'DM Sans', sans-serif; color: #9fb0bf; }
-:is(.acm-root, .acm-sub-modal, .acm-s2up-ov) .master-datepicker-value { flex: 1; font: 600 12.5px/1 'DM Sans', sans-serif; color: #0f172a; }
-:is(.acm-root, .acm-sub-modal, .acm-s2up-ov) .master-datepicker-clear { margin-left: auto; }
-:is(.acm-root, .acm-sub-modal, .acm-s2up-ov) .master-datepicker-wrap.invalid .master-datepicker-toggle { border-color: #fda4af !important; box-shadow: 0 0 0 3px rgba(244,63,94,.08) !important; }
-[data-bs-theme="dark"] :is(.acm-root, .acm-sub-modal, .acm-s2up-ov) .master-datepicker-toggle { background: rgba(34,211,238,.04) !important; border-color: rgba(34,211,238,.22) !important; }
-[data-bs-theme="dark"] :is(.acm-root, .acm-sub-modal, .acm-s2up-ov) .master-datepicker-toggle .master-datepicker-icon { background: rgba(34,211,238,.12); border-color: rgba(34,211,238,.3); color: #67e8f9 !important; }
-[data-bs-theme="dark"] :is(.acm-root, .acm-sub-modal, .acm-s2up-ov) .master-datepicker-value { color: #e2e8f0; }
-/* Upload Document pop-up — prototype header ring + AUTO field colours */
-.acm-s2up-hd { position: relative; overflow: hidden; }
-.acm-s2up-hd::after { content: ''; position: absolute; top: -60px; right: -40px; width: 220px; height: 220px; border-radius: 50%; border: 26px solid rgba(255,255,255,.08); pointer-events: none; }
-.acm-s2up-hd > * { position: relative; z-index: 1; }
-.acm-s2up-hd-t { font-size: 15px !important; }
-.acm-s2up-hd-s { font-size: 11.5px !important; font-weight: 600 !important; }
-.acm-s2up-auto input { height: 40px !important; border: 1px solid #dceef3 !important; border-radius: 12px !important; background: #f3fbfd !important; color: #0c4a5e !important; font: 700 12.5px/1.2 'DM Sans', sans-serif !important; letter-spacing: normal !important; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; padding-right: 64px !important; cursor: default; }
-.acm-s2up-auto-tag { font: 800 8.5px/1 'DM Sans', sans-serif !important; letter-spacing: .1em !important; color: #fff !important; padding: 3px 7px !important; border-radius: 999px !important; background: linear-gradient(135deg, #22d3ee, #0891b2) !important; box-shadow: none !important; }
-[data-bs-theme="dark"] .acm-s2up-auto input { background: rgba(34,211,238,.06) !important; border-color: rgba(34,211,238,.2) !important; color: #a5f3fc !important; }
-/* Upload Document pop-up — taller attachment box (prototype sfdoc-drop: 56px, 36px icon) */
-.acm-s2up-f .acm-drop { height: auto; min-height: 56px; padding: 8px 14px 8px 10px; gap: 12px; }
-.acm-s2up-f .acm-drop__ico { flex: 0 0 36px; width: 36px; height: 36px; border-radius: 10px; }
-.acm-s2up-f .acm-drop.has-file { padding-right: 10px; }
 
-/* Header icon + close — prototype cpo-hd: white→teal tile with a teal icon, translucent close button */
-.acm-s2up-hd-ico { width: 50px !important; height: 50px !important; flex: 0 0 50px !important; border-radius: 16px !important; display: flex !important; align-items: center !important; justify-content: center !important; color: #0891b2 !important; background: linear-gradient(145deg, #fff, #e0f7fb) !important; border: 0 !important; box-shadow: 0 10px 24px -8px rgba(0,0,0,.35), inset 0 -2px 0 rgba(8,145,178,.15) !important; }
-.acm-s2up-hd-ico svg { stroke: #0891b2 !important; width: 22px; height: 22px; }
-.acm-s2up-x { width: 40px !important; height: 40px !important; flex: 0 0 40px !important; border-radius: 10px !important; display: flex !important; align-items: center !important; justify-content: center !important; background: rgba(255,255,255,.16) !important; border: 1px solid rgba(255,255,255,.25) !important; color: #fff !important; box-shadow: none !important; }
-.acm-s2up-x:hover { background: rgba(255,255,255,.28) !important; color: #fff !important; }
-.acm-s2up-x svg { stroke: #fff !important; }
-[data-bs-theme="dark"] .acm-s2up-hd-ico { background: linear-gradient(145deg, #e0f7fb, #a5f3fc) !important; color: #0e7490 !important; }
 /* Stage 2 vertical rhythm — exactly 8px: stepper → summary → tabs → document card. */
 .acm-root .acm-card > .acm-stepper { padding-bottom: 0 !important; }
 .acm-root .acm-body { padding-top: 8px !important; }
@@ -940,13 +799,13 @@ body.po-supplier-teal .spi-mdl-backdrop.cam-layer {
 /* ═════ Consignee mode — header buttons, linked customers, Same as Customer ═════ */
 /* Header buttons = Figma .sf-head-btn: 40px, translucent; "is-set" (Same as Customer on) = white with teal text. */
 .acm-hd-btn { display: inline-flex; align-items: center; gap: 7px; height: 40px; padding: 0 14px; border-radius: 12px; border: 1px solid rgba(255,255,255,.38); background: rgba(255,255,255,.16); color: #fff; font: 700 12px/1 'DM Sans', sans-serif; cursor: pointer; white-space: nowrap; transition: background .15s; }
-.acm-hd-btn:hover { background: rgba(255,255,255,.24); }
+.acm-hd-btn:hover:not(:disabled) { background: rgba(255,255,255,.24); }
+.acm-hd-btn:disabled { cursor: not-allowed; opacity: .75; }
 .acm-hd-btn.is-on { background: #fff; color: #1986a5; border-color: #fff; box-shadow: 0 4px 12px rgba(0,0,0,.18); }
 .acm-hd-cnt { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 18px; padding: 0 6px; border-radius: 999px; background: #fff; color: #0e7490; font: 800 10.5px/1 'DM Sans', sans-serif; }
 .acm-wait { display: flex; align-items: center; justify-content: center; }
 .acm-wait__spin { width: 34px; height: 34px; border-radius: 50%; border: 3px solid rgba(255,255,255,.35); border-top-color: #fff; animation: acmSpin .8s linear infinite; }
 @keyframes acmSpin { to { transform: rotate(360deg); } }
-.acm-sfseg__trig:disabled { cursor: default; background-color: #f6fafb; }
 /* customer pick dropdown — prototype cnx menu */
 /* ═════ Stage 2 — Standard Documentation (Kryptone_V2 prototype sf-* stage 2) ═════ */
 /* Tabs — prototype slm-stab: icon tile + label, 3px teal underline on the active one */
@@ -1007,77 +866,11 @@ a.acm-s2link:hover { background: #0891b2; color: #fff; }
 [data-bs-theme="dark"] .acm-s2act--del { background: rgba(239,68,68,.12); color: #fca5a5; }
 [data-bs-theme="dark"] .acm-s2act--del:hover { background: linear-gradient(140deg, #f87171, #dc2626); color: #fff; }
 
-/* Footer on Stage 2 — prototype note pill + 40px buttons */
-
-/* Upload / Re-upload document popup — prototype sfDocOpen (cpo-modal + whm-card sections) */
-.acm-s2up-ov { position: fixed; inset: 0; z-index: 100000; display: flex; align-items: center; justify-content: center; padding: 20px; background: rgba(15,23,42,.5); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); font-family: var(--font-sans, "DM Sans", system-ui, sans-serif); }
-.acm-s2up-modal { width: 1040px; max-width: calc(100vw - 40px); max-height: 92vh; display: flex; flex-direction: column; background: #fff; border-radius: 24px; overflow: hidden; box-shadow: 0 40px 90px -24px rgba(8,47,73,.6), 0 14px 40px rgba(8,47,73,.18); }
-.acm-s2up-hd { display: flex; align-items: flex-start; gap: 14px; padding: 22px 22px 18px; }
-.acm-s2up-hd-ico { width: 46px; height: 46px; flex-shrink: 0; border-radius: 15px; display: flex; align-items: center; justify-content: center; color: #fff; background: linear-gradient(140deg, #22d3ee, #0891b2 60%, #0e7490); box-shadow: 0 10px 26px -4px rgba(8,145,178,.55), 0 0 0 6px rgba(8,145,178,.07), inset 0 1px 0 rgba(255,255,255,.45); }
-.acm-s2up-hd-mid { flex: 1; min-width: 0; }
-.acm-s2up-hd-t { font-size: 18px; font-weight: 800; letter-spacing: -.4px; color: #0c2c3a; }
-.acm-s2up-hd-s { margin-top: 3px; font-size: 12px; font-weight: 500; line-height: 1.35; color: #6a869c; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.acm-s2up-x { width: 32px; height: 32px; flex-shrink: 0; border: 0; border-radius: 10px; display: flex; align-items: center; justify-content: center; cursor: pointer; background: #f1f5f8; color: #64829a; transition: background .15s, color .15s; }
-.acm-s2up-x:hover { background: #fee2e2; color: #dc2626; }
-.acm-s2up-bd { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; padding: 4px 22px 18px; }
-.acm-s2up-card { padding: 11px 16px 13px; border-radius: 18px; background: #fff; border: 1px solid #dceff4; box-shadow: 0 6px 18px -14px rgba(8,145,178,.35); }
-.acm-s2up-sec { display: flex; align-items: center; gap: 10px; margin: 0 0 10px; padding: 0 0 9px; border-bottom: 1px solid #edf5f8; }
-.acm-s2up-sec-ico { width: 32px; height: 32px; flex-shrink: 0; border-radius: 11px; display: flex; align-items: center; justify-content: center; color: #fff; background: linear-gradient(135deg, #22d3ee, #0891b2 60%, #0e7490); box-shadow: 0 4px 10px -4px rgba(8,145,178,.6); }
-.acm-s2up-sec b { display: block; font-size: 13px; font-weight: 800; letter-spacing: -.1px; color: #0c2c3a; }
-.acm-s2up-sec small { display: block; margin-top: 1px; font-size: 10.5px; color: #6a869c; }
-.acm-s2up-g3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
-.acm-s2up-full { grid-column: 1 / -1; }
-.acm-s2up-f { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.acm-s2up-f > label { margin: 0; font-size: 9.5px; font-weight: 800; letter-spacing: .07em; text-transform: uppercase; color: #45707f; }
-.acm-s2up-opt { margin-left: 6px; font-size: 9.5px; font-weight: 600; letter-spacing: 0; text-transform: none; color: #94a3b8; }
-.acm-s2up-req { font-style: normal; color: #ef4444; }
-.acm-s2up-auto { position: relative; }
-.acm-s2up-auto input { width: 100%; height: 42px; box-sizing: border-box; padding: 0 58px 0 13px; border: 1.5px solid #e6eef3; border-radius: 11px; background: #f6fafb; font-family: inherit; font-size: 12.5px; font-weight: 600; color: #0f172a; outline: 0; cursor: default; text-overflow: ellipsis; }
-.acm-s2up-auto-tag { position: absolute; right: 9px; top: 50%; transform: translateY(-50%); padding: 3px 7px; border-radius: 999px; font-size: 8.5px; font-weight: 800; letter-spacing: .1em; color: #fff; background: linear-gradient(135deg, #22d3ee, #0891b2); box-shadow: 0 3px 8px -2px rgba(8,145,178,.5); }
-.acm-s2up-tg { display: flex; align-items: center; gap: 10px; height: 42px; padding: 0 12px; box-sizing: border-box; border-radius: 12px; cursor: pointer; background: #f6fafb; border: 1px dashed #d4e6ec; transition: background .15s, border-color .15s; outline: 0; }
-.acm-s2up-tg:hover, .acm-s2up-tg:focus-visible { border-color: #c4e3ec; background: #fff; }
-.acm-s2up-tg.is-on { border: 1px solid #bfe9f1; background: linear-gradient(135deg, #ecfeff, #f0fdfa); }
-.acm-s2up-sw { position: relative; width: 38px; height: 22px; flex-shrink: 0; border-radius: 999px; background: #cbd5e1; transition: background .2s; }
-.acm-s2up-sw > span { position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.2); transition: transform .2s; }
-.acm-s2up-tg.is-on .acm-s2up-sw { background: linear-gradient(135deg, #10b981, #059669); }
-.acm-s2up-tg.is-on .acm-s2up-sw > span { transform: translateX(16px); }
-.acm-s2up-tg-st { font-size: 12px; font-weight: 700; color: #94a3b8; }
-.acm-s2up-tg.is-on .acm-s2up-tg-st { color: #0e7490; font-weight: 800; }
-.acm-s2up-f .master-datepicker-toggle { height: 42px; border-radius: 12px; }
-.acm-s2up-f.is-err .master-datepicker-toggle { border-color: #fca5a5 !important; }
-.acm-s2up-err { font-size: 10.5px; font-weight: 600; color: #dc2626; }
-.acm-s2up-ft { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 12px 22px 16px; border-top: 1px solid #eef5f8; background: linear-gradient(180deg, #fbfeff, #f1f9fb); }
-.acm-s2up-ft-note { display: inline-flex; align-items: center; gap: 7px; padding: 6px 12px; border-radius: 20px; background: #f5f9fb; border: 1px solid #e8eff3; font-size: 10px; font-weight: 600; color: #8aa0af; }
-.acm-s2up-ft-b { display: inline-flex; gap: 8px; margin-left: auto; }
-.acm-s2up-btn { display: inline-flex; align-items: center; gap: 7px; height: 42px; padding: 0 22px; border-radius: 13px; cursor: pointer; font-family: inherit; font-size: 13px; font-weight: 800; transition: transform .15s, box-shadow .15s; }
-.acm-s2up-btn--g { background: #fff; border: 1.5px solid #e2e8f0; color: #475569; }
-.acm-s2up-btn--g:hover { border-color: #cbd5e1; background: #f8fafc; }
-.acm-s2up-btn--p { border: 0; color: #fff; background: linear-gradient(180deg, rgba(255,255,255,.2), rgba(255,255,255,0) 50%), linear-gradient(135deg, #0e7490, #0891b2 55%, #06b6d4); box-shadow: 0 8px 20px -4px rgba(8,145,178,.5); }
-.acm-s2up-btn--p:hover { transform: translateY(-1px); box-shadow: 0 10px 24px -6px rgba(8,145,178,.65); }
-.master-datepicker-popup.acm-s2up-cal { z-index: 100010 !important; }
-@media (max-width: 760px) {
-  .acm-s2up-g3 { grid-template-columns: 1fr; }
-}
-[data-bs-theme="dark"] .acm-s2up-modal { background: #0f1b24; box-shadow: 0 40px 90px -24px rgba(0,0,0,.8); }
-[data-bs-theme="dark"] .acm-s2up-hd-t, [data-bs-theme="dark"] .acm-s2up-sec b { color: #e2e8f0; }
-[data-bs-theme="dark"] .acm-s2up-hd-s, [data-bs-theme="dark"] .acm-s2up-sec small { color: #7fb8c6; }
-[data-bs-theme="dark"] .acm-s2up-x { background: rgba(255,255,255,.06); color: #94a3b8; }
-[data-bs-theme="dark"] .acm-s2up-card { background: #111f29; border-color: rgba(34,211,238,.16); box-shadow: none; }
-[data-bs-theme="dark"] .acm-s2up-sec { border-bottom-color: rgba(34,211,238,.12); }
-[data-bs-theme="dark"] .acm-s2up-f > label { color: #7fb8c6; }
-[data-bs-theme="dark"] .acm-s2up-auto input { background: rgba(255,255,255,.04); border-color: rgba(34,211,238,.18); color: #e2e8f0; }
-[data-bs-theme="dark"] .acm-s2up-tg { background: rgba(255,255,255,.03); border-color: rgba(34,211,238,.2); }
-[data-bs-theme="dark"] .acm-s2up-tg.is-on { background: rgba(34,211,238,.1); border-color: rgba(34,211,238,.35); }
-[data-bs-theme="dark"] .acm-s2up-tg.is-on .acm-s2up-tg-st { color: #67e8f9; }
-[data-bs-theme="dark"] .acm-s2up-sw { background: #334155; }
-[data-bs-theme="dark"] .acm-s2up-ft { background: #0c1820; border-top-color: rgba(34,211,238,.12); }
-[data-bs-theme="dark"] .acm-s2up-ft-note { background: rgba(255,255,255,.04); border-color: rgba(34,211,238,.16); color: #94a3b8; }
-[data-bs-theme="dark"] .acm-s2up-btn--g { background: transparent; border-color: rgba(255,255,255,.16); color: #cbd5e1; }
 /* Frame — same as the service master forms (mp-tealf): rounded, translucent white border + soft white ring.
-   Main Add / Edit Customer & Consignee card and its inner pop-ups (address & contact, upload). Phones stay full-screen. */
+   Main Add / Edit Customer & Consignee card and its inner pop-ups (address & contact). Phones stay full-screen. */
 @media (min-width: 641px) {
-  .acm-card, .acm-sub-card, .acm-s2up-modal { border-radius: 26px !important; border: 1px solid rgba(255,255,255,.7) !important; box-shadow: 0 50px 120px -30px rgba(8,47,73,.7), 0 0 0 6px rgba(255,255,255,.12) !important; }
-  [data-bs-theme="dark"] :is(.acm-card, .acm-sub-card, .acm-s2up-modal) { border-color: rgba(148,163,184,.22) !important; box-shadow: 0 50px 120px -30px rgba(0,0,0,.8), 0 0 0 6px rgba(255,255,255,.05) !important; }
+  .acm-card, .acm-sub-card { border-radius: 26px !important; border: 1px solid rgba(255,255,255,.7) !important; box-shadow: 0 50px 120px -30px rgba(8,47,73,.7), 0 0 0 6px rgba(255,255,255,.12) !important; }
+  
 }
 /* Pop-ups (Same as Customer, Linked Customers, address & contact…): header + footer stay put, only the body scrolls. */
 
@@ -1111,3 +904,12 @@ a.acm-s2link:hover { background: #0891b2; color: #fff; }
 .master-modal.mp-tealf.acm-qadd .modal-dialog { max-width: 620px; }
 .master-modal.mp-tealf.acm-qadd .modal-body.mp-tealf-body { padding: 8px; }
 .master-modal.mp-tealf.acm-qadd .spi-mdl-foot { padding: 8px; }
+
+/* Table rows: app.css slides every row up 12px as it appears. Inside a table box that scrolls, the
+   row pokes out below for that moment, a scrollbar flashes on and the table jumps 10px sideways.
+   Here rows only fade in, so the table sits still. */
+.acm-root tbody tr { animation-name: fadeIn; }
+
+/* The Stage 2 upload pop-up is the Supplier form's (SegmentRefUploadPopup, a kit MasterPopup at 1095):
+   lifted above this form (10000), level with its other pop-ups. */
+.mk-pop-ov:has(> .sup-map) { z-index: 10020; }

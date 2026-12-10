@@ -69,6 +69,11 @@
 }
 .sup-seg__tag:has(b) { padding-left: 4px; }
 .sup-seg__tag span { overflow: hidden; text-overflow: ellipsis; }
+/* A long name is capped on its text, not on the tag: capped on the tag, the browser still shares the
+   squeeze by the full name length, so a short tag beside it shrank under its own code chip. Clipped
+   so a squeezed tag can never draw over the next one. */
+.sup-seg__tag { overflow: hidden; }
+.sup-seg__tag b + span { max-width: 110px; }
 .sup-seg__tag b {
   flex-shrink: 0;
   height: 16px;
@@ -129,10 +134,10 @@
 .sup-seg-opt.is-on .sup-seg-box { border-color: transparent; background: linear-gradient(135deg, #22d3ee, #0891b2); color: #fff; }
 .sup-seg-code {
   flex-shrink: 0;
-  padding: 2px 6px;
-  border: 1px solid #bfe9f1;
+  padding: 3px 8px;
+  border: 0;
   border-radius: 6px;
-  background: #ecfeff;
+  background: #d5f5fb;
   color: #0e7490;
   font: 800 10.5px/1.2 "Geist Mono", ui-monospace, monospace;
 }
@@ -175,7 +180,7 @@
 
 .sup-pick-panel {
   position: fixed;
-  z-index: 1300;
+  z-index: 10060; /* above the Customer / Consignee form (10000), which uses the Segment picker too */
   display: flex;
   flex-direction: column;
   overflow: hidden;

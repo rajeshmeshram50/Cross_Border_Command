@@ -54,7 +54,7 @@ function CustomerMultiPick({ options, value, onChange, origin, loading, primaryT
   const word = origin === 'international' ? 'international' : 'domestic';
   const opts = options.map(c => lcOption(c,
     primaryTag && value[0] === c.db_id ? { label: 'Primary', icon: lcIc(LC_I.check, 10, 3), title: 'The first customer picked is the primary' }
-      : c.sameAsCount > 0 ? { label: 'Used for another consignee', icon: lcIc(LC_I.copy, 10), title: 'Already the Same as Customer source of another consignee — can only be linked' }
+      : c.sameAsCount > 0 ? { label: 'Used for Consignee', tone: 'amber', icon: lcIc(LC_I.copy, 10), title: 'Already the Same as Customer source of another consignee — can only be linked' }
         : undefined));
   return (
     <MasterPicker

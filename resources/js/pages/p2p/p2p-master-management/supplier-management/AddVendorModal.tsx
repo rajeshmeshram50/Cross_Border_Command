@@ -40,7 +40,7 @@ import { serviceBucketOf } from './serviceMapping';
 import { lazyPage } from '../../../../utils/lazyPage';
 import {
   AddProductModal, Field, MAP_ICO, MAP_ROW_ICO, SelectInput,
-  productPickExtras, recomputeMappingTotals, squashType,
+  productPickExtras, recomputeMappingTotals, SegmentPicker, squashType,
   type ProductMappingOpt, type ProductMappingRow, type ProductPickFields,
 } from './supplier-map-kit';
 import {
@@ -55,7 +55,7 @@ import {
 } from './SupplierKyc';
 import {
   CityField, ContactAddPopup, initialsOf, LockField, type PrimaryContactInput, ProductMappingTable,
-  SegmentPicker, Step1ContactSkeleton, Step1IdentitySkeleton, SUPPLIER_TYPE_OPTS, SupplierTypeSelect,
+  Step1ContactSkeleton, Step1IdentitySkeleton, SUPPLIER_TYPE_OPTS, SupplierTypeSelect,
   validateContactNumber, WizardStage,
 } from './supplier-wizard-fields';
 import { SupplierSegmentRefTable, validateVendorUpload } from './SupplierSegmentDocs';
