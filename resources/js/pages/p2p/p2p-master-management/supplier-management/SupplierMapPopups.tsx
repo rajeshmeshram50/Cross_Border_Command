@@ -4,7 +4,7 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   MasterPopup, MasterPopupButton, MasterPopupNote, MasterPopupCard, MasterPopupTable, MasterInput,
-  MasterPopupTableBox, MasterPopupEmpty, MasterTable, MasterPopupSearch, MasterPopupAction, MkSr, MkDash, MkPill,
+  MasterPopupTableBox, MasterPopupEmpty, MasterTable, MasterPopupSearch, MasterPopupAction, MkSr, MkDash, MkPill, MkClip,
 } from '../../../../components/master-kit';
 import api from '../../../../api';
 import { useToast } from '../../../../contexts/ToastContext';
@@ -321,7 +321,7 @@ export function MappedServicesPopup(props: {
                 <div className="prd-lp">
                   <span className="prd-lthumb sup-map-svc-ico">{MAP_SVC_ROW_ICON}</span>
                   <div className="prd-lpi">
-                    <b title={r.name}>{r.name}</b>
+                    <b><MkClip text={r.name} max={20} /></b>
                     {r.category && <span className="sup-map-svc-sub" title={r.category}>{r.category}</span>}
                     <span className="prd-lpi-meta">
                       <span className="prd-lpi-code">{r.code}</span>
@@ -333,7 +333,7 @@ export function MappedServicesPopup(props: {
                 </div>
               );
             } },
-            { key: 'type', label: 'Service Type', width: 150, render: r => {
+            { key: 'type', label: 'Service Type', width: 195, render: r => {
               const type = r.serviceType ? SVC_TYPE_BADGE[r.serviceType] : null;
               return type ? <span className={`sup-map-svctype sup-map-svctype--${type.tone}`}><i />{type.label}</span> : <MkDash />;
             } },

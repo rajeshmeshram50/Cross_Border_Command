@@ -2507,11 +2507,15 @@ export default function AddVendorModal(props: {
           {(loadingEdit || mastersLoading || advancing) ? (
             <div className="avm-load-overlay avm-load-overlay-static" role="status" aria-live="polite" aria-label="Loading supplier form">
               <div style={{ width: '100%' }}>
+                {/* Shape of the view being loaded: while a step saves, the NEXT view's shape (Identification
+                    -> contacts table, Contacts -> Stage 2 documents table), never a form that is not coming. */}
                 {step === 1 && idTab === 'identification' && !advancing
                   ? <Step1IdentitySkeleton />
                   : step === 1 && (idTab === 'identification' || !advancing)
                     ? <Step1ContactSkeleton />
-                    : <ShimmerForm sections={4} cols={3} fieldsPerSection={6} header={false} />}
+                    : step === 1
+                      ? <ShimmerTable rows={4} cols={6} />
+                      : <ShimmerForm sections={4} cols={3} fieldsPerSection={6} header={false} />}
               </div>
             </div>
           ) : (<>
