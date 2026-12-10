@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react';
+import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import {
   MasterPopupButton, MasterPopupNote,
   MasterPopupHeader, MasterPopupHeadButton, MasterPopupFooter, MasterRequiredMark,
@@ -2495,9 +2495,31 @@ export default function AddVendorModal(props: {
   /* Loading skeleton as many rows as the tab already knows it holds, so it is the same size as the table it turns into. */
   const kycSkelRows = kycDocCount > 0 ? Math.min(kycDocCount, 6) : 4;
 
+  /* The popup is as tall as its content and centred, so a step / tab change used to resize (and move)
+     it in one frame. Its last height is kept, and on a change it grows or shrinks to the new one. */
+  const modalRef = useRef<HTMLDivElement>(null);
+  const lastHeightRef = useRef(0);
+  useEffect(() => {
+    const el = modalRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => { if (!el.getAnimations().length) lastHeightRef.current = el.offsetHeight; });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  useLayoutEffect(() => {
+    const el = modalRef.current, from = lastHeightRef.current;
+    if (!el || !from) return;
+    const to = el.offsetHeight;
+    lastHeightRef.current = to;
+    if (Math.abs(to - from) < 4 || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    el.classList.add('is-resizing');
+    el.animate([{ height: `${from}px` }, { height: `${to}px` }], { duration: 240, easing: 'cubic-bezier(.2, .8, .2, 1)' })
+      .finished.catch(() => {}).finally(() => el.classList.remove('is-resizing'));
+  }, [step, idTab, kycTab]);
+
   return createPortal((
     <div className="avm-backdrop">
-      <div className={`avm-modal${step === 2 ? ' avm-modal--fixed' : ''}`} onClick={(e) => e.stopPropagation()} style={{ position: 'relative' }}>
+      <div ref={modalRef} className="avm-modal" onClick={(e) => e.stopPropagation()} style={{ position: 'relative' }}>
         {(saving || segAddLoading) && <div className="avm-busy-veil" aria-hidden />}
         {/* Wizard frame (Figma supplierModalShell / renderSupplierStage): header, stage cards, footer - supplier-wizard.css. */}
         {/* Wizard frame on the Master Kit (header and footer, as the Customer form); the stage strip and the
@@ -2530,7 +2552,7 @@ export default function AddVendorModal(props: {
           <WizardStage n={2} title="Standard Documentation" sub="Due diligence, KYC, licence & bank" current={step} icon={SVW_ICO.shield} />
         </div>
 
-        <div className={`avm-body${step === 2 ? ' avm-body--fill' : ''}`}>
+        <div className="avm-body">
           {step === 1 && (
             <div className="sup-kinds svw-tabs" role="tablist">
               <button
@@ -3090,7 +3112,7 @@ export default function AddVendorModal(props: {
           )}
 
           {step === 2 && (<>
-            <SectionCard fill icon={<i className="ri-file-line" style={{ transform: 'scaleX(-1)' }} />} title={KYC_TAB_TITLE[kycTab] ?? 'KYC / Due Diligence'} subtitle={KYC_TAB_SUB[kycTab] ?? 'Upload statutory & identity proofs'} headerAction={
+            <SectionCard icon={<i className="ri-file-line" style={{ transform: 'scaleX(-1)' }} />} title={KYC_TAB_TITLE[kycTab] ?? 'KYC / Due Diligence'} subtitle={KYC_TAB_SUB[kycTab] ?? 'Upload statutory & identity proofs'} headerAction={
               <div className="d-inline-flex align-items-center gap-2">
                 {kycTab !== 'bank' && kycTab !== 'gst' && (
                   <span className="apm-sup-card-count svw-count">{kycDocCount} document{kycDocCount === 1 ? '' : 's'}</span>
@@ -3104,9 +3126,9 @@ export default function AddVendorModal(props: {
             }>
 
               {kycTab === 'company' && (
-                segmentDocsLoading ? <ShimmerTable rows={kycSkelRows} cols={6} /> :
-                ddRows.length === 0 && segmentDocs.dd.length > 0 ? (
+                segmentDocsLoading || (ddRows.length === 0 && segmentDocs.dd.length > 0) ? (
                   <SupplierSegmentRefTable
+                    loading={segmentDocsLoading ? kycSkelRows : undefined}
                     title="DD DOCUMENT NAME"
                     rows={segmentDocs.dd}
                     tabKey="company"
@@ -3124,9 +3146,9 @@ export default function AddVendorModal(props: {
                 )
               )}
               {kycTab === 'owner' && (
-                segmentDocsLoading ? <ShimmerTable rows={kycSkelRows} cols={6} /> :
-                ownerRows.length === 0 && segmentDocs.kyc.length > 0 ? (
+                segmentDocsLoading || (ownerRows.length === 0 && segmentDocs.kyc.length > 0) ? (
                   <SupplierSegmentRefTable
+                    loading={segmentDocsLoading ? kycSkelRows : undefined}
                     title="KYC DOCUMENT NAME"
                     rows={segmentDocs.kyc}
                     tabKey="owner"
@@ -3142,9 +3164,9 @@ export default function AddVendorModal(props: {
                 )
               )}
               {kycTab === 'license' && (
-                segmentDocsLoading ? <ShimmerTable rows={kycSkelRows} cols={6} /> :
-                licenseRows.length === 0 && segmentDocs.tl.length > 0 ? (
+                segmentDocsLoading || (licenseRows.length === 0 && segmentDocs.tl.length > 0) ? (
                   <SupplierSegmentRefTable
+                    loading={segmentDocsLoading ? kycSkelRows : undefined}
                     title="TRADE LICENSE NAME"
                     rows={segmentDocs.tl}
                     tabKey="license"

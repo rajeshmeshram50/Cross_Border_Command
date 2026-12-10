@@ -2,7 +2,8 @@
    upload popup (also used by the Evidence Vault) and the upload file checks.
    Moved out of AddVendorModal.tsx as is; AddVendorModal re-exports SegmentRefUploadPopup. */
 import { useState } from 'react';
-import { MasterDateField, MasterPopupTableBox, MasterPopupEmpty, MasterTable, MkSr, MkDash, MkCodeChip, MkActions, MkAction } from '../../../../components/master-kit';
+import { MasterDateField, MasterPopupTableBox, MasterPopupEmpty, MasterTable, MkSr, MkDash, MkCodeChip, MkActions, MkAction, type MasterColumn } from '../../../../components/master-kit';
+import { Shimmer } from '../../../../components/ui/Shimmer';
 import { useToast } from '../../../../contexts/ToastContext';
 import { downloadFile } from '../../../../utils/downloadFile';
 import { FORM_NOTE, Field, MAP_ICO, MAP_ROW_ICO, auto } from './supplier-map-kit';
@@ -45,8 +46,11 @@ export function SupplierSegmentRefTable(props: {
   uploads: Record<string, { file: File | null; url: string; name: string; expiry?: string; issue?: string }>;
   setUploads: React.Dispatch<React.SetStateAction<Record<string, { file: File | null; url: string; name: string; expiry?: string; issue?: string }>>>;
   persistUpload: (refKey: string, file: File, docName: string, expiryDate?: string, issueDate?: string) => Promise<void> | void;
+  /** Loading: this many rows of shimmer bars under the real search box and column header, so the
+      table keeps its shape when the documents arrive (as on the Customer / Consignee form). */
+  loading?: number;
 }) {
-  const { title, tabKey, rows, uploads, setUploads, persistUpload } = props;
+  const { title, tabKey, rows, uploads, setUploads, persistUpload, loading } = props;
   const toast = useToast();
   const [popupRow, setPopupRow] = useState<SegRefRow | null>(null);
   const [downloadingKey, setDownloadingKey] = useState<string | null>(null);
@@ -82,48 +86,59 @@ export function SupplierSegmentRefTable(props: {
     : rows;
   /* "DD DOCUMENT NAME" -> "Search DD document name…" (Figma). */
   const placeholder = `Search ${title.replace(/ NAME$/i, '').split(' ').map(w => (w.length <= 3 ? w.toUpperCase() : w.toLowerCase())).join(' ')} name…`;
+  const columns: MasterColumn<SegRefRow>[] = [
+    { key: 'sr', label: 'Sr No', width: 60, render: (_r, i) => <MkSr n={i + 1} pad /> },
+    { key: 'code', label: 'Document Code', width: 120, render: r => <MkCodeChip>{r.code}</MkCodeChip> },
+    { key: 'name', label: title, width: 200, align: 'left', render: r => <ClippedName text={r.name || ''} /> },
+    { key: 'auth', label: 'Issuing Authority', width: 170, align: 'left', render: r => (
+      <AuthorityCell value={r.authority_list?.length ? r.authority_list : r.authority} code={r.code} docName={r.name} />
+    ) },
+    { key: 'issued', label: 'Issuing Date', width: 110, render: r => {
+      const issued = fmtSegRefExpiry(uploads[`${tabKey}::${r.code}`]?.issue);
+      return issued ? <span className="svw-idate">{issued}</span> : <MkDash />;
+    } },
+    { key: 'exp', label: 'Expiry', width: 110, render: r => {
+      const up = uploads[`${tabKey}::${r.code}`];
+      return <span className={`svw-exp svw-exp--${expiryTone(up?.expiry, r.expiry)}`}>{fmtSegRefExpiry(up?.expiry) || r.expiry || 'N/A'}</span>;
+    } },
+    { key: 'req', label: 'Requirement', width: 190, render: r => <RequirementSwitch mandatory={r.requirement === 'M'} /> },
+    { key: 'act', label: 'Actions', width: 140, render: r => {
+      const refKey = `${tabKey}::${r.code}`;
+      const up = uploads[refKey];
+      if (!up) return <MkActions><MkAction label={`Upload ${r.name}`} icon={MAP_ROW_ICO.up} onClick={() => setPopupRow(r)} /></MkActions>;
+      const downloading = downloadingKey === refKey;
+      return (
+        <MkActions>
+          <MkAction label={`View ${up.name}`} icon={MAP_ROW_ICO.eye} onClick={() => window.open(up.url, '_blank', 'noopener')} />
+          <MkAction soft busy={downloading} label={downloading ? 'Downloading…' : `Download ${up.name}`} icon={MAP_ROW_ICO.down}
+            onClick={() => doDownload(refKey, up.url, up.name)} />
+          <MkAction soft label="Re-upload" icon={MAP_ROW_ICO.reup} onClick={() => setPopupRow(r)} />
+        </MkActions>
+      );
+    } },
+  ];
+  const shimmerRows = loading ? Array.from({ length: loading }, (_, i): SegRefRow => ({ code: `__shim${i}`, name: '', requirement: 'O' })) : null;
+  const shimmerCols = columns.map(c => ({ ...c, render: () => <Shimmer height={12} width={c.key === 'sr' ? 28 : '70%'} radius={4} /> }));
   return (
     <>
-      <label className="sup-map-search svw-search">
-        {MAP_ICO.search}
-        <input type="text" autoComplete="off" data-lpignore="true" value={q} onChange={e => setQ(e.target.value)} placeholder={placeholder} aria-label={placeholder} />
-        {q && <button type="button" className="sup-map-search__x" aria-label="Clear search" onClick={() => setQ('')}>{MAP_ICO.close}</button>}
-      </label>
-      {filtered.length === 0 ? (
+      {shimmerRows ? (
+        <Shimmer height={48} width="100%" radius={12} />
+      ) : (
+        <label className="sup-map-search svw-search">
+          {MAP_ICO.search}
+          <input type="text" autoComplete="off" data-lpignore="true" value={q} onChange={e => setQ(e.target.value)} placeholder={placeholder} aria-label={placeholder} />
+          {q && <button type="button" className="sup-map-search__x" aria-label="Clear search" onClick={() => setQ('')}>{MAP_ICO.close}</button>}
+        </label>
+      )}
+      {shimmerRows ? (
+        <MasterPopupTableBox>
+          <MasterTable<SegRefRow> rows={shimmerRows} rowKey={r => r.code} empty="" maxRows={WIZARD_TABLE_ROWS} columns={shimmerCols} />
+        </MasterPopupTableBox>
+      ) : filtered.length === 0 ? (
         <MasterPopupEmpty>No documents match "{q.trim()}".</MasterPopupEmpty>
       ) : (
       <MasterPopupTableBox>
-        <MasterTable<SegRefRow> rows={filtered} rowKey={r => r.code} empty="" maxRows={WIZARD_TABLE_ROWS} columns={[
-          { key: 'sr', label: 'Sr No', width: 60, render: (_r, i) => <MkSr n={i + 1} pad /> },
-          { key: 'code', label: 'Document Code', width: 120, render: r => <MkCodeChip>{r.code}</MkCodeChip> },
-          { key: 'name', label: title, width: 200, align: 'left', render: r => <ClippedName text={r.name || ''} /> },
-          { key: 'auth', label: 'Issuing Authority', width: 170, align: 'left', render: r => (
-            <AuthorityCell value={r.authority_list?.length ? r.authority_list : r.authority} code={r.code} docName={r.name} />
-          ) },
-          { key: 'issued', label: 'Issuing Date', width: 110, render: r => {
-            const issued = fmtSegRefExpiry(uploads[`${tabKey}::${r.code}`]?.issue);
-            return issued ? <span className="svw-idate">{issued}</span> : <MkDash />;
-          } },
-          { key: 'exp', label: 'Expiry', width: 110, render: r => {
-            const up = uploads[`${tabKey}::${r.code}`];
-            return <span className={`svw-exp svw-exp--${expiryTone(up?.expiry, r.expiry)}`}>{fmtSegRefExpiry(up?.expiry) || r.expiry || 'N/A'}</span>;
-          } },
-          { key: 'req', label: 'Requirement', width: 190, render: r => <RequirementSwitch mandatory={r.requirement === 'M'} /> },
-          { key: 'act', label: 'Actions', width: 140, render: r => {
-            const refKey = `${tabKey}::${r.code}`;
-            const up = uploads[refKey];
-            if (!up) return <MkActions><MkAction label={`Upload ${r.name}`} icon={MAP_ROW_ICO.up} onClick={() => setPopupRow(r)} /></MkActions>;
-            const downloading = downloadingKey === refKey;
-            return (
-              <MkActions>
-                <MkAction label={`View ${up.name}`} icon={MAP_ROW_ICO.eye} onClick={() => window.open(up.url, '_blank', 'noopener')} />
-                <MkAction soft busy={downloading} label={downloading ? 'Downloading…' : `Download ${up.name}`} icon={MAP_ROW_ICO.down}
-                  onClick={() => doDownload(refKey, up.url, up.name)} />
-                <MkAction soft label="Re-upload" icon={MAP_ROW_ICO.reup} onClick={() => setPopupRow(r)} />
-              </MkActions>
-            );
-          } },
-        ]} />
+        <MasterTable<SegRefRow> rows={filtered} rowKey={r => r.code} empty="" maxRows={WIZARD_TABLE_ROWS} columns={columns} />
       </MasterPopupTableBox>
       )}
       {popupRow && (
