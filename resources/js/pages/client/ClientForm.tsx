@@ -1311,7 +1311,9 @@ export default function ClientForm({ onBack, editId }: Props) {
                     <i className="ri-file-copy-line" />
                   </button>
                 </div>
-                <FormFeedback style={css.formFeedback}>{fieldError('admin_email')}</FormFeedback>
+                {/* The input sits in a wrapper (copy button), so Bootstrap's ".is-invalid ~ .invalid-feedback"
+                    never reaches this message: show it whenever the field is invalid. */}
+                <FormFeedback style={css.formFeedback} className={fieldInvalid('admin_email') ? 'd-block' : undefined}>{fieldError('admin_email')}</FormFeedback>
               </Col>
               <Col md={4}>
                 <Lbl>Phone {!isEdit && <span className="text-danger">*</span>}</Lbl>
@@ -1375,7 +1377,7 @@ export default function ClientForm({ onBack, editId }: Props) {
                       : <><i className="ri-information-line" style={{ marginRight: 4 }} />Stored before password recovery was enabled. Set a new password to make it visible on next edit.</>}
                   </small>
                 )}
-                <FormFeedback style={css.formFeedback}>{fieldError('admin_password')}</FormFeedback>
+                <FormFeedback style={css.formFeedback} className={fieldInvalid('admin_password') ? 'd-block' : undefined}>{fieldError('admin_password')}</FormFeedback>
                 {form.admin_password && (
                   <div className="mt-2">
                     <div className="d-flex align-items-center gap-2 mb-1">
