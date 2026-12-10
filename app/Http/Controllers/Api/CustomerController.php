@@ -59,7 +59,9 @@ class CustomerController extends Controller
             ->forUser($user, $request->integer('branch_id') ?: null)
             ->with(['addresses'])
             ->withCount(['consignees', 'bankAccounts', 'gstScrutiny', 'consignees as same_as_customer_consignees_count' => function ($q) {
-                $q->where('same_as_customer', true);
+                // Only the Same-as-Customer consignee copied from THIS customer (its source). A mirror
+                // consignee also linked to other customers is a normal link for them, not their copy.
+                $q->where('same_as_customer', true)->whereColumn('consignees.customer_id', 'customers.id');
             }])
             ->addSelect(['is_recurring' => \DB::table('leads')
                 ->selectRaw('1')

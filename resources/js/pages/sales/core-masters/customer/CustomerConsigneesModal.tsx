@@ -177,10 +177,13 @@ export default function CustomerConsigneesModal({ open, customer, onClose, title
     .filter(c => isIndia(c.country) === !intl && !rows.some(r => r.db_id === c.db_id))
     .sort((a, b) => a.company.localeCompare(b.company)), [all, rows, intl]);
 
+  /* This customer is the consignee's Same-as source (not just one of its linked customers). */
+  const isCopyOfThis = (r: { sameAs: boolean; primaryCustomerId: number | null }) => r.sameAs && r.primaryCustomerId === customer?.db_id;
+
   const ql = q.trim().toLowerCase();
   const filtered = useMemo(() => !ql ? rows : rows.filter(r =>
     [r.id, r.company, r.type, r.classification, r.segment, segsOf(r).map(s => `${s.code ?? ''} ${s.name}`).join(' '),
-      r.country, r.state, r.city, r.contact, r.email, r.phone, statusOf(r), r.sameAs ? 'same as customer' : 'independent']
+      r.country, r.state, r.city, r.contact, r.email, r.phone, statusOf(r), isCopyOfThis(r) ? 'same as customer' : r.sameAs ? 'linked' : 'independent']
       .join(' ').toLowerCase().includes(ql)), [rows, ql]);
   const pages = Math.max(1, Math.ceil(filtered.length / PAGE));
   const pg = Math.min(page, pages);
@@ -207,6 +210,17 @@ export default function CustomerConsigneesModal({ open, customer, onClose, title
     {
       key: 'origin', label: 'Consignee Origin', width: 160,
       render: r => {
+        /* A Same-as-Customer consignee copied from ANOTHER customer is a normal link for this one. */
+        if (r.sameAs && !isCopyOfThis(r)) {
+          const from = custById(r.primaryCustomerId);
+          return (
+            <MkStack>
+              <MkPill tone="grey" icon={ic(I.user, 11)} title={from ? `Linked consignee — its profile is copied from ${from.name} (${from.code})` : 'Linked consignee — its profile is copied from another customer'}>Linked</MkPill>
+              <MkId>Linked Consignee</MkId>
+              <MkLine>{from ? <>Copied from <MkClip text={from.code || from.name || ''} max={14} /></> : 'Copied from another customer'}</MkLine>
+            </MkStack>
+          );
+        }
         if (!r.sameAs) {
           return (
             <MkStack>
