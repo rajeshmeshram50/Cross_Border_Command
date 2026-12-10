@@ -315,7 +315,9 @@ export function MasterSelect({
           strategy="fixed"
           modifiers={[
             { name: 'preventOverflow', options: { boundary: 'viewport', padding: 8, altAxis: true } },
-            { name: 'flip', options: { boundary: 'viewport', fallbackPlacements: ['top', 'bottom'] } },
+            /* Up or down is decided by vertical room only (altAxis off): a wide menu that would pass the
+               screen's right edge is slid left by preventOverflow, not flipped above the field. */
+            { name: 'flip', options: { boundary: 'viewport', altAxis: false, fallbackPlacements: ['top', 'bottom'] } },
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
           ] as any}
           style={menuWidth ? (

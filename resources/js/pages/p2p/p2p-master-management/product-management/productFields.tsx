@@ -96,6 +96,8 @@ export function SelectInput(props: {
         emptyText={props.emptyText}
         // list exactly as wide as its field (long names end in "…"), so it never spills out of the popup
         fitWidth
+        // the kit's teal menu (search box, hover, selected row) in every host, not only inside the Product popup
+        menuClassName="mk-select-menu"
       />
     </div>
   );
