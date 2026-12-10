@@ -6,7 +6,7 @@ import { MasterDateField, MasterPopupTableBox, MasterPopupEmpty, MasterTable, Mk
 import { useToast } from '../../../../contexts/ToastContext';
 import { downloadFile } from '../../../../utils/downloadFile';
 import { FORM_NOTE, Field, MAP_ICO, MAP_ROW_ICO, auto } from './supplier-map-kit';
-import { ClippedName, expiryTone, FILE_DENY_EXT_RE, FILE_MAX_BYTES, PopupShell, SectionCard, SVW_ICO, UploadField } from './supplier-wizard-ui';
+import { ClippedName, expiryTone, FILE_DENY_EXT_RE, FILE_MAX_BYTES, PopupShell, SectionCard, SVW_ICO, UploadField, WIZARD_TABLE_ROWS } from './supplier-wizard-ui';
 import { AuthorityCell, authorityList, RequirementSwitch } from './SupplierKyc';
 
 export const todayIso = () => { const t = new Date(); return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`; };
@@ -93,7 +93,7 @@ export function SupplierSegmentRefTable(props: {
         <MasterPopupEmpty>No documents match "{q.trim()}".</MasterPopupEmpty>
       ) : (
       <MasterPopupTableBox>
-        <MasterTable<SegRefRow> rows={filtered} rowKey={r => r.code} empty="" columns={[
+        <MasterTable<SegRefRow> rows={filtered} rowKey={r => r.code} empty="" maxRows={WIZARD_TABLE_ROWS} columns={[
           { key: 'sr', label: 'Sr No', width: 60, render: (_r, i) => <MkSr n={i + 1} pad /> },
           { key: 'code', label: 'Document Code', width: 120, render: r => <MkCodeChip>{r.code}</MkCodeChip> },
           { key: 'name', label: title, width: 200, align: 'left', render: r => <ClippedName text={r.name || ''} /> },

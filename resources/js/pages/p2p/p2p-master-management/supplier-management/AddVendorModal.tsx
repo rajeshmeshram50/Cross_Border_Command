@@ -46,7 +46,7 @@ import {
 import {
   AddProductMappingPopup, MappedProductsServicesPopup, MappedProductsViewPopup, MappedServicesPopup,
 } from './SupplierMapPopups';
-import { type FieldErrs, FileChip, fmtDMY, SectionCard, SVW_ICO } from './supplier-wizard-ui';
+import { type FieldErrs, FileChip, fmtDMY, SectionCard, SVW_ICO, WIZARD_TABLE_ROWS } from './supplier-wizard-ui';
 import {
   BankAddPopup, type BankRow, BankTable, DdAddPopup, DdTable,
   type DueDiligenceRow, GstScrutinyAddPopup, type GstScrutinyRow, GstScrutinyTable, OwnerKycAddPopup,
@@ -2477,7 +2477,7 @@ export default function AddVendorModal(props: {
 
   return createPortal((
     <div className="avm-backdrop">
-      <div className="avm-modal" onClick={(e) => e.stopPropagation()} style={{ position: 'relative' }}>
+      <div className={`avm-modal${step === 2 ? ' avm-modal--fixed' : ''}`} onClick={(e) => e.stopPropagation()} style={{ position: 'relative' }}>
         {(saving || segAddLoading) && <div className="avm-busy-veil" aria-hidden />}
         {/* Wizard frame (Figma supplierModalShell / renderSupplierStage): header, stage cards, footer - supplier-wizard.css. */}
         {/* Wizard frame on the Master Kit (header and footer, as the Customer form); the stage strip and the
@@ -3019,7 +3019,7 @@ export default function AddVendorModal(props: {
                       }
                       return (
                         <MasterPopupTableBox>
-                          <MasterTable<Row> rows={rows} rowKey={r => r.key} maxRows={5} empty="" columns={[
+                          <MasterTable<Row> rows={rows} rowKey={r => r.key} maxRows={WIZARD_TABLE_ROWS} empty="" columns={[
                             { key: 'sr', label: 'Sr. No', width: 60, render: (_r, i) => <MkSr n={i + 1} /> },
                             { key: 'name', label: 'Name', width: 190, align: 'left', indent: true, render: r => (
                               <MkEntity icon={initialsOf(r.name)} title={r.name || '—'} maxChars={20} />

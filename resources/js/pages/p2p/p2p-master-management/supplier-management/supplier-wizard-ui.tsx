@@ -108,13 +108,16 @@ export const IMG_PDF_EXT_RE    = /\.(jpe?g|png|webp|pdf)$/i;
 export const IMG_PDF_MIME_RE   = /^(image\/(jpe?g|png|webp)|application\/pdf)$/i;
 export const FILE_DENY_EXT_RE = /\.(exe|bat|cmd|com|scr|msi|js|jse|vbs|vbe|ws[hf]?|ps1|psm1|jar|sh|app|apk|dll|deb|rpm|html?|svg|php|asp[x]?|jsp)$/i;
 
+/** Wizard tables show this many rows; the rest scroll inside the table under its fixed header. */
+export const WIZARD_TABLE_ROWS = 5;
+
 /** A Stage 2 table (documents, bank, GST): the kit table in its box, or the card's empty line.
     A `false` column is left out (e.g. Actions on a read-only table). */
 export function KycTable<R>(props: { rows: R[]; rowKey: (r: R) => string; empty: string; columns: (MasterColumn<R> | false)[] }) {
   if (!props.rows.length) return <MasterPopupEmpty>{props.empty}</MasterPopupEmpty>;
   return (
     <MasterPopupTableBox>
-      <MasterTable<R> rows={props.rows} rowKey={props.rowKey} empty=""
+      <MasterTable<R> rows={props.rows} rowKey={props.rowKey} empty="" maxRows={WIZARD_TABLE_ROWS}
         columns={props.columns.filter((c): c is MasterColumn<R> => !!c)} />
     </MasterPopupTableBox>
   );
