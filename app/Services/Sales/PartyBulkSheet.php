@@ -185,14 +185,19 @@ final class PartyBulkSheet
         $validations = [];
         foreach ($keys as $ci => $key) {
             $listKey = $cols[$key][2];
-            // Segment allows comma-separated values, so it gets no hard dropdown.
-            if (!$listKey || $listKey === 'segment' || empty($this->lists[$listKey])) continue;
+            if (!$listKey || empty($this->lists[$listKey])) continue;
             $lc = self::colLetter(array_search($listKey, $listKeys, true));
             $cl = self::colLetter($ci);
+            // Segment is multi-value: the dropdown picks one, more are added comma-separated (or with
+            // Google Sheets' "Allow multiple selections"), so the cell must not reject "A, B". The
+            // upload still checks each value against the list (same as the supplier template).
+            $multi = $listKey === 'segment';
             $validations[] = [
                 'sqref'   => "{$cl}2:{$cl}" . (self::TEMPLATE_ROWS + 1),
                 'formula' => "Lists!\${$lc}\$2:\${$lc}\$" . (count($this->lists[$listKey]) + 1),
                 'prompt'  => $cols[$key][4],
+                'error'   => $multi ? 'Comma-separated values are allowed — each must be from the list.' : 'Pick a value from the list.',
+                'strict'  => !$multi,
             ];
         }
 
