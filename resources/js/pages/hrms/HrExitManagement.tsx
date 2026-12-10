@@ -3093,9 +3093,13 @@ function ExitProcessModal({ employee, onClose, onCompleted }: { employee: Employ
        Initiate Exit picker; this catches a case opened before the question
        existed, reopened after the type was set some other way. */
     if (isTermination && !noticeChoice) { missing.push('Notice Period Payment'); errs.add('noticeChoice'); }
-    /* Mandatory except on a No-Pay termination, where nothing is calculated
-       from them (FDD §5.4 / §5.5). */
-    if (!noticeDate && !noticeNotApplicable) { missing.push('Notice Start Date'); errs.add('noticeDate'); }
+    /* Mandatory on every exit type, No-Pay termination included.
+       The stage-1 progress ring already counts this field unconditionally, so a
+       No-Pay termination could pass this gate at 67% and never reach 100% — the
+       ring and the gate disagreed about the same field. No-Pay does not mean
+       "no notice" either: settlementOf() scores it 'served', so the notice IS
+       worked and only left out of Full & Final. (QA #144) */
+    if (!noticeDate) { missing.push('Notice Start Date'); errs.add('noticeDate'); }
     if (!lwd)                  { missing.push('Last Working Day'); errs.add('lwd'); }
     if (missing.length) {
       setS1Errors(errs);
@@ -3683,7 +3687,7 @@ function ExitProcessModal({ employee, onClose, onCompleted }: { employee: Employ
                     </Col>
                   )}
                   <Col md={6}>
-                    <EpField label="Notice Start Date" required={!noticeNotApplicable} invalid={!onProbation && !noticeNotApplicable && (s1Errors.has('noticeDate') || noticeDateInvalid)}>
+                    <EpField label="Notice Start Date" required invalid={!onProbation && (s1Errors.has('noticeDate') || noticeDateInvalid)}>
                       {/* Frozen on probation, exactly like the end date beside
                           it: there is no notice period to start, so the date is
                           fixed at the immediate exit rather than picked. */}

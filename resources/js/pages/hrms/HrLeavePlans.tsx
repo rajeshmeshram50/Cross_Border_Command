@@ -1481,8 +1481,13 @@ function LeaveTypesTab({
         columns={typeColumns}
         title="Leave types"
         subtitle="The types your organisation uses"
+        /* Same header as the Leave Balances table below and the Master list,
+           so the three leave tables number their rows alike. (QA #146) */
+        serial={{ header: 'Sr. No.' }}
         accent="violet"
-        minWidth={980}
+        /* 980 + the 56px serial column, so the other columns keep the width
+           they had rather than the name column absorbing it. */
+        minWidth={1036}
         /* Default 10 rows; raising rows-per-page scrolls inside the body
            (floor 10), and a short list fills to the footer. */
         fitToViewport
