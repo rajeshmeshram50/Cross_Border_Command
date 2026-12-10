@@ -939,7 +939,7 @@ export default function Clients({ onNavigate }: Props) {
               loading={loading}
               searchValue={searchInput}
               onSearchChange={setSearchInput}
-              searchPlaceholder="Search by name or ID..."
+              searchPlaceholder="Search by name, ID, email, phone, type, plan or status..."
               emptyMessage={
                 <>
                   <i className="ri-building-2-line d-block mb-2" style={{ fontSize: 32, opacity: 0.4 }} />

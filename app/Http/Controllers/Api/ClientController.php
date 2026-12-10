@@ -50,11 +50,33 @@ class ClientController extends Controller
             }])
             ->withCount('users');
 
-        if ($search = $request->query('search')) {
-            $query->where(function ($q) use ($search) {
-                $q->where('org_name', 'ilike', "%{$search}%")
-                  ->orWhere('unique_number', 'ilike', "%{$search}%")
-                  ->orWhere('email', 'ilike', "%{$search}%");
+        if ($search = trim((string) $request->query('search', ''))) {
+            /* Every text column the list shows: organisation, unique ID, email,
+               phone, type, plan and status. % and _ are matched literally. */
+            $like = '%' . addcslashes($search, '%_\\') . '%';
+            // Phone also by its digits alone, so "+91 98100-00008" finds 9810000008.
+            $digits = preg_replace('/\D+/', '', $search);
+            $query->where(function ($q) use ($like, $search, $digits) {
+                $q->where('clients.org_name', 'ilike', $like)
+                  ->orWhere('clients.unique_number', 'ilike', $like)
+                  ->orWhere('clients.email', 'ilike', $like)
+                  ->orWhere('clients.phone', 'ilike', $like)
+                  ->orWhere('clients.org_type', 'ilike', $like)
+                  ->orWhereRaw('LOWER(TRIM(clients.status)) = ?', [mb_strtolower($search)])
+                  ->orWhereExists(fn ($p) => $p->selectRaw('1')->from('plans')
+                      ->whereColumn('plans.id', 'clients.plan_id')
+                      ->where('plans.name', 'ilike', $like));
+                if (strlen($digits) >= 3) {
+                    $q->orWhereRaw("regexp_replace(COALESCE(clients.phone, ''), '[^0-9]', '', 'g') LIKE ?", ['%' . $digits . '%']);
+                    // Typed with a country code (+91 ...) but stored without it: the last ten digits.
+                    if (strlen($digits) > 10) {
+                        $q->orWhereRaw("regexp_replace(COALESCE(clients.phone, ''), '[^0-9]', '', 'g') LIKE ?", ['%' . substr($digits, -10)]);
+                    }
+                }
+                // Rows without a plan show as "Free".
+                if (str_contains('free', mb_strtolower($search))) {
+                    $q->orWhereNull('clients.plan_id');
+                }
             });
         }
 
