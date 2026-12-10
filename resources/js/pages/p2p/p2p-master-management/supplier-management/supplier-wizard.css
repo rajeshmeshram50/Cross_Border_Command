@@ -625,7 +625,7 @@ whose font-icon glyph is redrawn as the same chevron. */
    padding, so no row peeks out above the tabs; the background is the body's top colour. */
 .avm-body > .svw-tabs.sup-kinds,
 .avm-body > .svw-pin.is-free > .svw-tabs.sup-kinds,
-.avm-body > .svw-pin.is-pinned { position: sticky; top: -8px; z-index: 6; margin-top: -8px; padding-top: 8px; background: #fff; }
+.avm-body > .svw-pin.is-pinned { position: sticky; top: -8px; z-index: 6; margin-top: -8px; padding-top: 8px; background: #f3fafc; } /* the body tint at the top, opaque so cards scroll under it */
 [data-bs-theme="dark"] :is(.avm-body > .svw-tabs.sup-kinds, .avm-body > .svw-pin.is-free > .svw-tabs.sup-kinds, .avm-body > .svw-pin.is-pinned) { background: #0c1a22; }
 /* Stage 2: the summary bar and the tabs stick together. Opened, the summary is too tall to pin, so the
    wrapper steps aside (display: contents) and only the tabs stick, as in Stage 1. */
@@ -636,10 +636,10 @@ whose font-icon glyph is redrawn as the same chevron. */
 .avm-modal > :is(.mk-pop-hd, .mk-pop-ft) { flex: 0 0 auto; }
 
 /* Add / Edit Supplier wizard backdrop (Supplier pages only - add-vendor-modal.css is shared): the Figma
-   popBgTheme teal tint + blur, same as the master-kit popups. The body still scrolls on its own layer. */
+   supplier form overlay (.slm-teal .sf-overlay) - a neutral navy veil, no teal-green tint - plus blur. */
 :is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .avm-backdrop {
-  background: radial-gradient(ellipse 80% 70% at 50% 45%, rgba(14, 116, 144, .34) 0%, rgba(8, 47, 73, .58) 60%, rgba(4, 30, 46, .72) 100%);
-  backdrop-filter: blur(8px) saturate(1.1); -webkit-backdrop-filter: blur(8px) saturate(1.1);
+  background: rgba(8, 47, 73, .42);
+  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
 }
 /* A master-kit popup (Map Product etc.) opened over the wizard: the wizard backdrop already tints and
    blurs, so the popup only dims lightly (same as one master-kit popup over another). */

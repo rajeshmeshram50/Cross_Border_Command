@@ -309,7 +309,7 @@ function DetailedScopeGate({ onChoose, onClose, title, subtitle }: Props) {
         <MasterPopupButton onClick={onClose}>Cancel</MasterPopupButton>
         <MasterPopupButton primary disabled={!selected} onClick={() => { if (selected) onChoose(selected); }}>Continue{D_ICO.arrow}</MasterPopupButton>
       </>}>
-      <MasterOriginCards>
+      <MasterOriginCards toneTags>
         {OPTIONS.map(opt => (
           <MasterOriginCard key={opt.key} kind={opt.key} icon={opt.icon} title={opt.title}
             tag={opt.detail.tag} desc={opt.detail.desc} flow={opt.detail.flow} rows={opt.detail.rows} pills={opt.detail.pills}

@@ -297,10 +297,7 @@ body:has(:is(.avm-modal, .cev-card.sev)) .clm-pop-row-alt { background: var(--av
   }
 
 :is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .avm-modal {
-  background:
-    radial-gradient(ellipse at 12% 0%, rgba(var(--avmv-rgb-b3fcff, 179, 252, 255),.25), transparent 45%),
-    radial-gradient(ellipse at 100% 8%, rgba(var(--avmv-rgb-25e9fb, 37, 233, 251),.22), transparent 50%),
-    linear-gradient(180deg, var(--avmv-f9feff, #f9feff) 0%, var(--avmv-f1fcfe, #f1fcfe) 55%, var(--avmv-e8fbfe, #e8fbfe) 100%);
+  background: linear-gradient(180deg, #f4fbfd 0%, #eef7fa 100%); /* Figma #sf-modal-host .sf-modal */
   border: 1px solid rgba(255,255,255,.7);
   box-shadow: 0 40px 90px -30px rgba(var(--avmv-rgb-082f49, 8, 47, 73),.7), 0 0 0 6px rgba(255,255,255,.12);
   color: #0f172a;
@@ -366,9 +363,8 @@ body:has(:is(.avm-modal, .cev-card.sev)) .clm-pop-row-alt { background: var(--av
 :is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .avm-mapped-search input::placeholder { color: #94a3b8; }
 [data-bs-theme="dark"] :is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .avm-mapped-search input { color: var(--avmv-e2f3f7, #e2f3f7); }
 
-:is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .avm-modal { background: #fff; }
-:is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .avm-body { background: #fff; } /* white, as the stage band above ends: no tinted band under the stages */
-[data-bs-theme="dark"] :is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .avm-body { background: transparent; }
+/* The body shows the modal's Figma tint (#sf-modal-host .sf-body is transparent); the white cards sit on it. */
+:is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .avm-body { background: transparent; }
 
 :is(body.sup-list-on, body.apm-supplier-wizard-open) .master-select-wrap.show .master-select-chev { color: var(--avmv-0891b2, #0891b2); }
 :is(body.sup-list-on, body.apm-supplier-wizard-open) .master-select-search-input:focus { border-color: var(--mk-field-focus); box-shadow: var(--mk-field-open-ring); }
