@@ -1,26 +1,6 @@
 /**
- * Cell pieces for MasterTable. Each one is a few lines of markup with the
- * Figma styles in MasterTable.css, so pages compose cells instead of copying
- * classes. Icons are sized by the CSS; pass any 24x24 viewBox svg.
- *
- *   MkSr       Sr. No chip                       <MkSr n={1} />
- *   MkCode     code chip + optional date         <MkCode code="C-101" date="11/02/2025" />
- *   MkTag      segment-name chip                 <MkTag>Wheat</MkTag>
- *   MkStack    vertical stack of chips           <MkStack><MkTag/>…</MkStack>
- *   MkId       bold id text (SEG-002)            <MkId>SEG-002</MkId>
- *   MkRow      pieces side by side               <MkRow><MkPill type dot/>{plusOne}</MkRow>
- *   MkPill     24px flag / risk / status pill    <MkPill tone="green" dot>Low Risk</MkPill>
- *   MkBadge    20px "+N more", "+1", country     <MkBadge onClick={…}>+1 more</MkBadge>
- *   MkEntity   solid icon + name + lines         <MkEntity icon={…} title="Gulf Star">…lines</MkEntity>
- *   MkPlace    soft icon + title + lines         <MkPlace icon={…} title="Germany" extra={<MkBadge>DE</MkBadge>}>…</MkPlace>
- *   MkPerson   title + lines, no icon            <MkPerson title="Omar Al Farsi" extra={…}>…</MkPerson>
- *   MkLoc      state, country + GST line          <MkLoc place="Maharashtra" region="India" sub="GST 27" />
- *   MkDash     "—" for an empty cell             <MkDash />
- *   MkClip     text cut after N chars + tooltip   <MkClip text={email} max={20} />
- *   MkLine     icon + one line of muted text     <MkLine icon={…}>+971-501234567</MkLine>
- *   MkCount    38x34 count button                <MkCount value={4} label="4 consignees mapped" onClick={…} />
- *   MkActions  row-action group                  <MkActions><MkAction …/></MkActions>
- *   MkAction   40px action (icon, or icon+label) <MkAction icon={…} label="Edit Customer" onClick={…} />
+ * Cell pieces for MasterTable, so pages compose cells instead of copying classes.
+ * Icons are sized by the CSS; pass any 24x24 viewBox svg.
  */
 import type { MouseEvent, ReactNode } from 'react';
 import Tooltip from '../ui/Tooltip';
@@ -32,7 +12,7 @@ const cx = (...names: (string | false | null | undefined)[]) => names.filter(Boo
 /** Row clicks open the record on some lists; a button inside a cell must not. */
 const own = (fn: () => void) => (e: MouseEvent) => { e.stopPropagation(); fn(); };
 
-export type MkTone = 'teal' | 'aqua' | 'green' | 'amber' | 'gold' | 'red' | 'crimson' | 'grey';
+export type MkTone = 'teal' | 'aqua' | 'cyan' | 'mint' | 'sky' | 'green' | 'amber' | 'gold' | 'red' | 'crimson' | 'grey';
 
 /** Serial number box. `pad`: two digits ("01"). */
 export function MkSr({ n, pad }: { n: number; pad?: boolean }) {
@@ -60,7 +40,7 @@ export function MkId({ children }: { children: ReactNode }) {
   return <b className="mk-id">{children}</b>;
 }
 
-/** Code chip for popup tables (26px). */
+/** Code chip for popup tables. */
 export function MkCodeChip({ children }: { children: ReactNode }) {
   return <span className="mk-codechip">{children}</span>;
 }
@@ -70,7 +50,7 @@ export function MkTwoLine({ title, sub, children }: { title?: ReactNode; sub?: R
   return <div className="mk-2l">{title != null && <b>{title}</b>}{children}{sub != null && <small>{sub}</small>}</div>;
 }
 
-/** A row of small pieces side by side, e.g. a type pill and its "+1". */
+/** Small pieces side by side. */
 export function MkRow({ children }: { children: ReactNode }) {
   return <span className="mk-row">{children}</span>;
 }
@@ -79,7 +59,7 @@ export function MkPill({ tone = 'teal', dot, type, icon, title, children }: {
   tone?: MkTone;
   /** Coloured dot before the text (risk / status pills). */
   dot?: boolean;
-  /** Supplier-type pill (dot + type name): 2px wider padding. */
+  /** Type pill: slightly wider padding. */
   type?: boolean;
   icon?: ReactNode;
   title?: string;
@@ -94,7 +74,7 @@ export function MkPill({ tone = 'teal', dot, type, icon, title, children }: {
   );
 }
 
-/** 20px badge. With onClick it renders as a button. */
+/** Small badge; renders as a button when onClick is given. */
 export function MkBadge({ tone = 'solid', dot, title, onClick, children }: {
   /** 'solid' = filled teal gradient; the others are outlined tints. */
   tone?: 'solid' | 'teal' | 'green' | 'red' | 'crimson';
@@ -110,13 +90,13 @@ export function MkBadge({ tone = 'solid', dot, title, onClick, children }: {
     : <span className={cls} title={title}>{body}</span>;
 }
 
-/** Text cut after `max` characters with "…"; the full text shows in a tooltip. Short text is shown as is. */
+/** Text cut after `max` characters, full text in a tooltip. */
 export function MkClip({ text, max = 20 }: { text: string; max?: number }) {
   if (text.length <= max) return <>{text}</>;
   return <Tooltip label={text}><span className="mk-clip">{text.slice(0, max).trimEnd()}…</span></Tooltip>;
 }
 
-/** A name is always one line: cut after `maxChars` (20 unless the table asks for more), full name in a tooltip. */
+/** One-line name, cut after `maxChars` with the full name in a tooltip. */
 function Title({ title, extra, maxChars = 20 }: { title: string; extra?: ReactNode; maxChars?: number }) {
   return (
     <span className="mk-title">
@@ -127,11 +107,11 @@ function Title({ title, extra, maxChars = 20 }: { title: string; extra?: ReactNo
 }
 
 export function MkEntity({ icon, title, extra, kicker, maxChars, children }: {
-  /** An svg, or initials as text (e.g. "W"). */
+  /** An svg, or initials as text. */
   icon: ReactNode; title: string; extra?: ReactNode;
-  /** Small teal uppercase line above the title, e.g. "Registered Office". */
+  /** Small teal uppercase line above the title. */
   kicker?: ReactNode;
-  /** Cut the name after this many characters (default 20; full name in a tooltip). */
+  /** Cut the name after this many characters (default 20). */
   maxChars?: number;
   children?: ReactNode;
 }) {
@@ -152,8 +132,7 @@ const FILE_I = {
   dl: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></svg>,
 };
 
-/** Attached file in a cell: file tile, name (cut, full name in a tooltip), View and Download.
- *  Without a file it shows `none` in grey. */
+/** Attached file in a cell with View and Download; shows `none` when there is no file. */
 export function MkFile({ name, url, none = 'Not attached' }: { name?: string | null; url?: string | null; none?: string }) {
   if (!name) return <span className="mk-file-none">{none}</span>;
   return (
@@ -192,8 +171,7 @@ export function MkPerson({ title, extra, maxChars, children }: { title: string; 
   );
 }
 
-/** Simple location: `place` bold, `region` grey after a comma, then a small line
- *  (e.g. "GST 27"), or `none` in grey when there is nothing to show. */
+/** Simple location: bold `place`, grey `region`, then `sub` (or `none` when empty). */
 export function MkLoc({ place, region, sub, none, maxChars }: { place: string; region?: string; sub?: ReactNode; none?: string; maxChars?: number }) {
   return (
     <div className="mk-loc">
@@ -203,7 +181,6 @@ export function MkLoc({ place, region, sub, none, maxChars }: { place: string; r
   );
 }
 
-/** "—" for an empty cell. */
 export function MkDash() {
   return <span className="mk-dash">—</span>;
 }
@@ -211,30 +188,42 @@ export function MkDash() {
 /** One line of secondary text. `teal` = the wrapping teal line under a name. */
 export function MkLine({ icon, teal, strong, whatsapp, title, children }: {
   icon?: ReactNode; teal?: boolean;
-  /** Dark 12px value with a teal icon (phone / email in a Contact Details column). */
+  /** Dark value with a teal icon, as the cell's main value. */
   strong?: boolean;
   /** Green WhatsApp disc for the icon. */ whatsapp?: boolean; title?: string; children: ReactNode;
 }) {
   return <span className={cx('mk-line', teal && 'mk-line--teal', strong && 'mk-line--strong', whatsapp && 'mk-line--wa')} title={title}>{icon}{children}</span>;
 }
 
-/** Small dot between two parts of one line (e.g. "Dubai · ZIP 00000"). */
+/** Small dot between two parts of one line. */
 export function MkLineSep() {
   return <i className="mk-line__sep" />;
 }
 
-export function MkCount({ value, label, disabled, onClick }: { value: number; label: string; disabled?: boolean; onClick: () => void }) {
+/** Small spinner in the text colour, for a busy cell button. */
+export function MkSpin() {
+  return <span className="mk-spin" aria-hidden="true" />;
+}
+
+export function MkCount({ value, label, disabled, busy, onClick }: {
+  value: number; label: string; disabled?: boolean;
+  /** Spinner in place of the number. */
+  busy?: boolean;
+  /** Without it the count is a plain tile, not a button. */
+  onClick?: () => void;
+}) {
+  const cls = cx('mk-count', value === 0 && 'is-zero');
+  if (!onClick) return <span className={cls} title={label}>{value}</span>;
   return (
     <Tooltip label={label}>
-      <button type="button" className={cx('mk-count', value === 0 && 'is-zero')} aria-label={label} disabled={disabled} onClick={own(onClick)}>
-        {value}
+      <button type="button" className={cls} aria-label={label} aria-busy={busy || undefined} disabled={disabled || busy} onClick={own(onClick)}>
+        {busy ? <MkSpin /> : value}
       </button>
     </Tooltip>
   );
 }
 
-/** Active / Inactive switch for an Action column (Figma .svl-tg). `label` is the tooltip and
- *  screen-reader name. */
+/** Active / Inactive switch; `label` is the tooltip and accessible name. */
 export function MkSwitch({ on, label, disabled, onClick }: { on: boolean; label: string; disabled?: boolean; onClick: () => void }) {
   return (
     <Tooltip label={label}>
@@ -254,14 +243,14 @@ export function MkAction({ icon, label, showLabel, soft, disabled, locked, busy,
   icon: ReactNode;
   /** Tooltip + screen-reader name; also the visible text when showLabel is set. */
   label: string;
-  /** Wide button with the label as text (e.g. "Evidence Vault"). */
+  /** Show the label as button text. */
   showLabel?: boolean;
-  /** White button with a teal icon (secondary actions such as Map / Link). */
+  /** White button with a teal icon, for secondary actions. */
   soft?: boolean;
   disabled?: boolean;
-  /** Dimmed with a not-allowed cursor, yet still clickable (its onClick says why it is not allowed). */
+  /** Looks not-allowed but stays clickable, so onClick can explain why. */
   locked?: boolean;
-  /** Running (e.g. a download): marked busy and not clickable. */
+  /** Marked busy and not clickable. */
   busy?: boolean;
   onClick: () => void;
 }) {

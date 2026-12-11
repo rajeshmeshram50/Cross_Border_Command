@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { Dropdown, DropdownToggle, DropdownMenu, DropdownItem } from 'reactstrap';
 import Tooltip from './Tooltip';
@@ -6,9 +6,11 @@ import SegmentBadge from './SegmentBadge';
 import './MasterSelect.css';
 
 type OptBadgeItem = string | { text: string; reg?: string | null };
-type OptBadgeSpec = { text: string; tone?: 'green' | 'red' | 'gray' | 'violet'; title?: string; items?: OptBadgeItem[]; reg?: string | null; lock?: boolean;
+type OptBadgeSpec = { text: string; tone?: 'green' | 'red' | 'gray' | 'violet' | 'cyan'; title?: string; items?: OptBadgeItem[]; reg?: string | null; lock?: boolean;
   listOnly?: boolean;
-  pillText?: string };
+  pillText?: string;
+  /** In the open list only: an outlined pill (ring, 10.5px, 2px 10px), e.g. the High / Low Regulatory badge. */
+  listOutline?: boolean };
 
 const LOCK_ICON = (
   <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden style={{ flexShrink: 0 }}>
@@ -21,11 +23,26 @@ const isDarkTheme = (): boolean =>
   (document.documentElement.getAttribute('data-bs-theme') === 'dark' ||
     document.documentElement.getAttribute('data-theme') === 'dark');
 
+/** Outlined pill (listOutline): a tinted fill with a ring of the same hue. Red and green have their own; other tones keep their fill. */
+const badgeOutlineStyle = (tone?: OptBadgeSpec['tone']): CSSProperties => {
+  const dark = isDarkTheme();
+  const base: CSSProperties = { padding: '2px 10px', fontSize: 10.5, lineHeight: 1.4 };
+  if (tone === 'red') return { ...base, ...(dark ? { background: 'rgba(239,68,68,.14)', color: '#fca5a5', border: '1px solid rgba(239,68,68,.35)' } : { background: '#fef2f2', color: '#dc2626', border: '1px solid #fecaca' }) };
+  if (tone === 'green' || !tone) return { ...base, ...(dark ? { background: 'rgba(34,197,94,.12)', color: '#86efac', border: '1px solid rgba(34,197,94,.32)' } : { background: '#f0fdf4', color: '#15803d', border: '1px solid #bbf7d0' }) };
+  return { ...base, ...badgeToneStyle(tone) };
+};
+
+/** Menus of the selects inside this provider also carry its class: a screen can style the dropdowns of a
+    form it does not render itself (e.g. the master quick-add form), without body:has(). */
+export const MasterSelectMenuClass = createContext<string | undefined>(undefined);
+
 const badgeToneStyle = (tone?: OptBadgeSpec['tone']): CSSProperties => {
   const dark = isDarkTheme();
   if (tone === 'red')    return dark ? { background: 'rgba(239,68,68,.18)',  color: '#fca5a5' } : { background: '#fee2e2', color: '#dc2626' };
   if (tone === 'gray')   return dark ? { background: 'rgba(148,163,184,.20)', color: '#cbd5e1' } : { background: '#f1f5f9', color: '#475569' };
   if (tone === 'violet') return dark ? { background: 'rgba(124,58,237,.24)',  color: '#c4b5fd' } : { background: '#ede9fe', color: '#6d28d9' };
+  /* cyan: a thin ring (inset, so the pill keeps the other tones' size), e.g. the supplier type in the Map Supplier popups */
+  if (tone === 'cyan')   return dark ? { background: 'rgba(34,211,238,.12)', color: '#67e8f9', boxShadow: 'inset 0 0 0 1px rgba(34,211,238,.35)' } : { background: '#ecfeff', color: '#0e7490', boxShadow: 'inset 0 0 0 1px #a5f3fc' };
   return dark ? { background: 'rgba(34,197,94,.18)', color: '#86efac' } : { background: '#dcfce7', color: '#16a34a' };
 };
 
@@ -65,6 +82,7 @@ export function OptBadge({ b, staticPill, shrink, noTitle }: { b: OptBadgeSpec; 
     fontSize: 10, fontWeight: 700, whiteSpace: 'nowrap',
     maxWidth: 160, minWidth: shrink ? 44 : 0, flexShrink: (shrink || b.reg !== undefined) ? 1 : 0, overflow: 'hidden', textOverflow: 'ellipsis',
     ...badgeToneStyle(b.tone),
+    ...(b.listOutline && !staticPill ? badgeOutlineStyle(b.tone) : {}),
   };
 
   if (b.reg !== undefined) {
@@ -130,7 +148,8 @@ export function OptBadge({ b, staticPill, shrink, noTitle }: { b: OptBadgeSpec; 
 }
 
 
-const OPTION_PAGE = 10;
+/* Options drawn per page: short lists show whole; long ones (HSN …) grow on scroll. */
+const OPTION_PAGE = 50;
 
 export function MasterSelect({
   name,
@@ -188,6 +207,7 @@ export function MasterSelect({
   const currentValue = value !== undefined ? value : internal;
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
+  const ctxMenuClass = useContext(MasterSelectMenuClass);
   useEffect(() => {
     if (!open) { setSearch(''); onSearchChange?.(''); }
     else onOpen?.();
@@ -238,15 +258,11 @@ export function MasterSelect({
         : options);
   const clientPaged = !serverMode && !onScrollEnd;
   const [shown, setShown] = useState(OPTION_PAGE);
-  const [paging, setPaging] = useState(false);
-  useEffect(() => { setShown(OPTION_PAGE); setPaging(false); }, [search, open]);
+  useEffect(() => { setShown(OPTION_PAGE); }, [search, open]);
   const visible = clientPaged ? filtered.slice(0, shown) : filtered;
   const moreToShow = clientPaged && shown < filtered.length;
-  const loadMore = () => {
-    if (paging || !moreToShow) return;
-    setPaging(true);
-    window.setTimeout(() => { setShown((n) => n + OPTION_PAGE); setPaging(false); }, 180);
-  };
+  // The options are already in memory: show the next page at once (no fake "Loading more…" pause).
+  const loadMore = () => { if (moreToShow) setShown((n) => n + OPTION_PAGE); };
   const menuUid = useRef(`ms${Math.random().toString(36).slice(2, 9)}`).current;
   const [truncated, setTruncated] = useState<ReadonlySet<string>>(() => new Set());
   useEffect(() => {
@@ -309,7 +325,7 @@ export function MasterSelect({
           <i className="ri-arrow-down-s-line master-select-chev" />
         </DropdownToggle>
         <DropdownMenu
-          className={`master-select-menu${menuClassName ? ` ${menuClassName}` : ''}`}
+          className={['master-select-menu', menuClassName, ctxMenuClass].filter(Boolean).join(' ')}
           data-ms-menu={menuUid}
           container="body"
           strategy="fixed"
@@ -408,11 +424,7 @@ export function MasterSelect({
                 ))}
                 {moreToShow && (
                   <button type="button" className="master-select-more" onClick={loadMore} aria-live="polite">
-                    {paging ? (
-                      <><span className="master-select-more__ring" aria-hidden />Loading more…</>
-                    ) : (
-                      <>Showing {visible.length} of {filtered.length} · scroll for more</>
-                    )}
+                    Showing {visible.length} of {filtered.length} · scroll for more
                   </button>
                 )}
                 {loadingMore && (

@@ -1,10 +1,4 @@
-/*
- * MasterTable: the list card, the table and the cell pieces used inside it.
- * Values match the Supplier / Product list (product-list.css .prd-panel / .prd-tbl /
- * .prd-sr / .prd-lseg / .prd-lreg / .prd-lcnt / .prd-lact and supplier-list.css
- * .sup-tbl / .sup-id / .sup-name / .sup-type / .sup-flag / .sup-status /
- * .sup-contact / .sup-more / .sup-vault), measured side by side in Chrome.
- */
+/* MasterTable: the list card, the table and the cell pieces used inside it. */
 
 /* ── Card that holds toolbar + table + pager ── */
 .mk-panel {
@@ -21,8 +15,7 @@
 /* maxRows: the extra rows scroll inside the table; the column header stays put. */
 .mk-tblwrap.is-capped { overflow-y: auto; overscroll-behavior: contain; }
 .mk-tblwrap.is-capped .mk-tbl thead th { position: sticky; top: 0; z-index: 2; }
-/* Slim bar that starts under the column header (--mk-hd, measured by MasterTable). app.css sets
-   scrollbar-width / -color on every element, which makes Chrome ignore ::-webkit-scrollbar, so they are reset. */
+/* app.css sets scrollbar-width/-color on *, which makes Chrome ignore ::-webkit-scrollbar; reset them. */
 .mk-tblwrap.is-capped, [data-bs-theme="dark"] .mk-tblwrap.is-capped { scrollbar-width: auto; scrollbar-color: auto; }
 .mk-tblwrap.is-capped::-webkit-scrollbar { width: 6px; height: 6px; }
 .mk-tblwrap.is-capped::-webkit-scrollbar-track { margin-top: var(--mk-hd, 44px); background: transparent; }
@@ -31,9 +24,7 @@
 .mk-tblwrap.is-capped::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
 .mk-tblwrap.is-capped::-webkit-scrollbar-corner { background: transparent; }
 [data-bs-theme="dark"] .mk-tblwrap.is-capped::-webkit-scrollbar-thumb { background: rgba(34, 211, 238, .3); }
-/* The header colour (and its bottom line) also runs over the scrollbar's lane, so the header reads as one
-   band to the right edge instead of leaving a white notch above the bar. A scroll box's own background
-   stays put while its content scrolls, so the band always sits behind the sticky header. */
+/* Header band painted on the scroll box (which stays put) so it also spans the scrollbar lane. */
 .mk-tblwrap.is-capped {
   background:
     linear-gradient(#c9ebf2, #c9ebf2) 0 calc(var(--mk-hd, 44px) - 1px) / 100% 1px no-repeat,
@@ -66,8 +57,7 @@
 .mk-tbl tbody tr:nth-child(even) td { background: #fbfeff; }
 .mk-tbl tbody tr:hover td { background: #ecfafd; }
 .mk-tbl tbody tr.is-clickable { cursor: pointer; }
-/* No records: a calm empty state (icon tile + message) instead of a bare line of text.
-   An empty message ("") keeps the old slim row. */
+/* No records: icon tile + message; an empty message ("") renders a slim row. */
 .mk-tbl td.mk-empty,
 .mk-tbl tbody tr:hover td.mk-empty { padding: 26px 12px; text-align: center; font-size: 12px; font-weight: 600; color: #64748b; background: #fbfeff; }
 .mk-tbl td.mk-empty::before {
@@ -86,15 +76,13 @@
   font-size: 11px; font-weight: 800; line-height: 1;
 }
 .mk-codepill { display: block; padding: 4px 9px; border-radius: 7px; font-size: 10.5px; font-weight: 800; line-height: 1; letter-spacing: .1px; }
-/* A long name ends in "…" inside the chip (full name on hover), never past the cell. */
+/* Long names are truncated inside the chip, never past the cell. */
 .mk-tag { display: inline-block; max-width: min(150px, 100%); overflow: hidden; text-overflow: ellipsis; height: 19px; padding: 0 7px; border-color: #bfeaf2; border-radius: 6px; font-size: 10px; font-weight: 800; line-height: 17px; }
 
 .mk-code { display: inline-flex; flex-direction: column; align-items: center; gap: 4px; }
 .mk-code__date { font-size: 10px; font-weight: 600; line-height: 1; white-space: nowrap; color: #64748b; }
 
-/* Vertical stack of chips, e.g. segment name / SEG id / regulatory badge. */
 .mk-stack { display: flex; flex-direction: column; align-items: center; gap: 3px; white-space: nowrap; }
-/* A row of small pieces, e.g. a type pill and its "+1". */
 .mk-row { display: flex; align-items: center; gap: 4px; }
 .mk-id { font-size: 11.5px; font-weight: 800; line-height: 1.2; white-space: nowrap; color: #0c2c3a; }
 
@@ -106,8 +94,8 @@
   font-size: 10.5px; font-weight: 700; line-height: 1; letter-spacing: -.264px;
 }
 .mk-pill svg { flex-shrink: 0; width: 11px; height: 11px; }
+.mk-pill > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .mk-pill.has-dot { padding: 0 8px; }
-/* Supplier type pill (dot + type name) is 2px wider each side. */
 .mk-pill.is-type { padding: 0 10px; }
 .mk-pill > i { flex: 0 0 6px; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 
@@ -119,7 +107,6 @@
   font: 800 10px/1 var(--mk-font); letter-spacing: -.264px;
 }
 .mk-badge > i { flex: 0 0 5px; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
-/* "+1" / "+1 more" */
 .mk-badge--solid {
   padding: 0 10px; border: 0; color: #fff; font-size: 9.5px;
   background: linear-gradient(135deg, var(--mk-teal-400), var(--mk-teal-600));
@@ -128,15 +115,17 @@
 button.mk-badge { cursor: pointer; transition: box-shadow .15s, transform .15s, background .15s; }
 button.mk-badge--solid:hover { transform: translateY(-1px); box-shadow: 0 6px 14px -4px rgba(var(--mk-teal-rgb), .75); }
 button.mk-badge--teal:hover { background: #d8f4fc; transform: translateY(-1px); }
-/* Regulatory badge (green = low, crimson = high) is the smaller 17px one. */
+/* Regulatory badge (green = low, crimson = high) is smaller. */
 .mk-badge:is(.is-green, .is-crimson) { height: 17px; font-size: 9px; font-weight: 700; }
 
 /* Tones shared by pills and badges */
 .mk-pill.is-teal { color: var(--mk-teal-700); background: #ecfeff; border-color: #bfe9f1; }
-/* "+1" contacts badge */
 .mk-badge.is-teal { color: #0ea6cd; background: #eafbfe; border-color: #cff1f8; }
-/* Supplier "Star" category */
 .mk-pill.is-aqua { color: #1986a5; background: #f3ffff; border-color: #d5ffff; }
+.mk-pill.is-cyan { color: #0e7490; background: #ecfeff; border-color: #a5e8f2; }
+.mk-pill.is-mint { color: #0e7490; background: #f0fdfa; border-color: #99f6e4; }
+.mk-pill.is-sky { color: #0369a1; background: #f0f9ff; border-color: #bae6fd; }
+.mk-pill.is-sky > i { background: #0284c7; box-shadow: 0 0 0 2px rgba(2, 132, 199, .18); }
 :is(.mk-pill, .mk-badge).is-green { color: #047857; background: #ecfdf5; border-color: #a7f3d0; }
 .mk-pill.is-green { background: #d1fae5; }
 .mk-pill.is-green > i { background: #10b981; box-shadow: 0 0 0 3px rgba(16, 185, 129, .18); }
@@ -149,19 +138,17 @@ button.mk-badge--teal:hover { background: #d8f4fc; transform: translateY(-1px); 
 .mk-pill.is-grey { color: #64748b; background: #f1f5f9; border-color: #e2e8f0; }
 .mk-pill.is-grey > i { background: #94a3b8; }
 
-/* ── Entity cells ──
-   .mk-entity = solid icon + name + lines (Customer / Supplier name cell)
-   .mk-place  = soft icon + title + lines (Location cell)
-   .mk-person = title + lines, no icon (Contact cell) */
+/* ── Entity cells: .mk-entity (solid icon), .mk-place (soft icon), .mk-person (no icon) ── */
 :is(.mk-entity, .mk-place, .mk-person) { display: flex; min-width: 0; text-align: left; }
 .mk-entity { align-items: flex-start; gap: 10px; }
 /* A name with no lines under it sits on the icon's middle, not its top edge. */
 .mk-entity:has(> .mk-body > .mk-title:only-child) { align-items: center; }
 .mk-place { align-items: center; gap: 10px; }
-/* In a centered column the location block shrinks to its content and sits in the middle (text stays left). */
+/* In a centred column the block shrinks to its content and centres; its text stays left. */
 .mk-tbl td:not(.is-left) > :is(.mk-place, .mk-loc) { display: inline-flex; max-width: 100%; vertical-align: middle; }
 .mk-person { flex-direction: column; align-items: flex-start; gap: 2px; }
 .mk-entity__ico {
+  position: relative; overflow: hidden;
   flex: 0 0 32px; width: 32px; height: 32px; border-radius: 10px;
   display: flex; align-items: center; justify-content: center; color: #fff;
   background: linear-gradient(140deg, var(--mk-teal-400), var(--mk-teal-600));
@@ -174,6 +161,8 @@ button.mk-badge--teal:hover { background: #d8f4fc; transform: translateY(-1px); 
   box-shadow: 0 4px 10px -6px rgba(var(--mk-teal-rgb), .5);
 }
 :is(.mk-entity__ico, .mk-place__ico) svg { width: 15px; height: 15px; }
+/* A photo instead of an icon (Product list) fills the tile. */
+.mk-entity__ico > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 /* Initials instead of an icon */
 .mk-entity__ico { font-size: 12px; font-weight: 800; line-height: 1; letter-spacing: .02em; }
 /* kicker: a small teal line above the title; the icon then sits centred on the block. */
@@ -184,8 +173,7 @@ button.mk-badge--teal:hover { background: #d8f4fc; transform: translateY(-1px); 
 .mk-entity.has-kicker > .mk-body { gap: 3px; }
 .mk-entity__kicker { font-size: 10px; font-weight: 800; line-height: 1.2; letter-spacing: .06em; text-transform: uppercase; color: var(--mk-teal-600); }
 
-/* Attached file cell (Figma Add Customer contacts table) */
-/* Figma .evx-file in the contacts table: a fixed 210px card; the name takes the free room. */
+/* Attached file cell: fixed-width card, the name takes the free room. */
 .mk-filecell {
   display: inline-flex; align-items: center; gap: 8px; width: 210px; max-width: 100%; height: 40px; padding: 0 4px;
   border: 1px solid #d8eef4; border-radius: 12px; background: #fff;
@@ -213,7 +201,7 @@ button.mk-badge--teal:hover { background: #d8f4fc; transform: translateY(-1px); 
 .mk-filecell__b.is-dark { background: linear-gradient(135deg, var(--mk-teal-700), #123f55); box-shadow: 0 4px 10px -4px rgba(18, 63, 85, .6); }
 .mk-filecell__b svg { width: 14px; height: 14px; }
 .mk-filecell__b:hover { transform: translateY(-1px); filter: brightness(1.1); }
-/* "Not attached": grey pill (Figma) */
+/* "Not attached" pill */
 .mk-file-none {
   display: inline-flex; align-items: center; height: 28px; padding: 0 11px;
   border: 1px solid #e2e8f0; border-radius: 8px; background: #f8fafc;
@@ -230,27 +218,26 @@ button.mk-badge--teal:hover { background: #d8f4fc; transform: translateY(-1px); 
 .mk-entity > .mk-body { gap: 4px; }
 .mk-place > .mk-body { gap: 4px; }
 .mk-title { display: flex; align-items: center; gap: 6px; max-width: 100%; }
-/* A cut name stays on one line. */
 .mk-clip { white-space: nowrap; }
 .mk-title > b { min-width: 0; font-size: 12px; font-weight: 800; line-height: 1.3; color: #0c2c3a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mk-person .mk-title > b { font-weight: 700; line-height: 1.35; }
 
-/* One line of secondary text with an icon: phone, mail, city / ZIP, location. */
+/* One line of secondary text with an icon. */
 .mk-line {
   display: inline-flex; align-items: center; gap: 5px; max-width: 100%;
   font-size: 11px; font-weight: 500; line-height: 1.35; white-space: nowrap; color: #64748b;
 }
 .mk-line svg { flex-shrink: 0; width: 12px; height: 12px; }
-/* Contact Person cell (MkPerson): phone / mail icons in teal (Figma); WhatsApp keeps its green badge. */
+/* MkPerson icons are teal; WhatsApp keeps its green badge. */
 .mk-person .mk-line:not(.mk-line--wa) svg { color: var(--mk-teal-600); }
 .mk-line a { color: inherit; text-decoration: none; overflow: hidden; text-overflow: ellipsis; }
 .mk-line a:hover { text-decoration: underline; }
 .mk-line--teal { align-items: flex-start; gap: 4px; white-space: normal; font-size: 10.5px; font-weight: 600; color: var(--mk-teal-700); }
 .mk-line--teal svg { width: 11px; height: 11px; }
 .mk-line em { font-style: normal; font-size: 9.5px; font-weight: 800; letter-spacing: .4px; color: var(--mk-teal-700); }
-/* Phone on WhatsApp: the icon becomes a 16px green disc. */
+/* Phone on WhatsApp: green disc icon. */
 .mk-line--wa svg { flex: 0 0 16px; width: 16px; height: 16px; padding: 2.5px; box-sizing: border-box; border-radius: 50%; color: #fff; background: linear-gradient(140deg, #4ade80, #16a34a); box-shadow: 0 3px 8px -4px rgba(22, 163, 74, .8); }
-/* strong: phone / email as the main value of the cell (Figma Contact Details). */
+/* strong: the line is the cell's main value. */
 .mk-line--strong { gap: 7px; font-size: 12px; font-weight: 600; color: #0c2c3a; }
 .mk-line--strong svg { width: 13px; height: 13px; color: var(--mk-teal-600); }
 .mk-stack:has(> .mk-line--strong) { gap: 8px; }
@@ -259,7 +246,7 @@ button.mk-badge--teal:hover { background: #d8f4fc; transform: translateY(-1px); 
 [data-bs-theme="dark"] .mk-person .mk-line:not(.mk-line--wa) svg { color: #67e8f9; }
 .mk-line__sep { flex: 0 0 3px; width: 3px; height: 3px; border-radius: 50%; background: #a7c4cf; }
 
-/* Simple location (Supplier list): bold state + grey country, then a GST line. */
+/* Simple location: bold state + grey country, then a sub line. */
 .mk-loc { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; text-align: left; }
 .mk-loc__main { font-size: 12px; font-weight: 500; line-height: 1.35; color: #94a3b8; }
 .mk-loc__main b { font-weight: 700; color: #0f172a; }
@@ -268,7 +255,7 @@ button.mk-badge--teal:hover { background: #d8f4fc; transform: translateY(-1px); 
 /* Empty cell */
 .mk-dash { font-weight: 700; color: #94a3b8; }
 
-/* ── Count button (Mapped Consignees / Linked Customers) ── */
+/* ── Count button ── */
 .mk-count {
   display: inline-flex; align-items: center; justify-content: center;
   min-width: 40px; height: 40px; padding: 0 8px;
@@ -281,6 +268,19 @@ button.mk-badge--teal:hover { background: #d8f4fc; transform: translateY(-1px); 
 .mk-count:hover { transform: translateY(-1px); }
 .mk-count.is-zero { color: var(--mk-teal-700); background: linear-gradient(160deg, #e2f4f8, #cfe9f0); box-shadow: none; }
 .mk-count.is-zero:hover { filter: brightness(.98); }
+/* Plain tile (no onClick). */
+span.mk-count { cursor: default; }
+span.mk-count:hover { transform: none; filter: none; }
+/* Busy is also disabled but keeps its colour; :disabled below greys only a blocked count. */
+.mk-count[aria-busy="true"]:disabled { cursor: progress; filter: none; }
+
+/* Busy spinner (MkSpin) */
+.mk-spin {
+  display: inline-block; flex-shrink: 0; width: 12px; height: 12px;
+  border: 2px solid currentColor; border-top-color: transparent; border-radius: 50%; opacity: .8;
+  animation: mk-spin .7s linear infinite;
+}
+@keyframes mk-spin { to { transform: rotate(360deg); } }
 
 /* ── Row actions (40px) ── */
 .mk-acts { display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
@@ -309,7 +309,7 @@ button.mk-badge--teal:hover { background: #d8f4fc; transform: translateY(-1px); 
   box-shadow: 0 8px 16px -6px rgba(var(--mk-teal-rgb), .7), inset 0 1px 0 rgba(255, 255, 255, .3);
 }
 .mk-act:disabled { opacity: .55; cursor: default; }
-/* Not allowed for this row, but still clickable so it can say why (e.g. the primary contact's Delete). */
+/* Not allowed for this row, but still clickable so it can say why. */
 .mk-act.is-locked { opacity: .55; cursor: not-allowed; }
 
 /* ── Dark mode ── */
@@ -328,7 +328,9 @@ button.mk-badge--teal:hover { background: #d8f4fc; transform: translateY(-1px); 
 [data-bs-theme="dark"] :is(.mk-loc__main, .mk-loc__none, .mk-dash) { color: #7f94a8; }
 [data-bs-theme="dark"] :is(.mk-line, .mk-code__date) { color: #94a3b8; }
 [data-bs-theme="dark"] :is(.mk-line--teal, .mk-line em) { color: #67e8f9; }
-[data-bs-theme="dark"] :is(.mk-pill, .mk-badge):is(.is-teal, .is-aqua) { color: #67e8f9; background: rgba(34, 211, 238, .12); border-color: rgba(34, 211, 238, .32); }
+[data-bs-theme="dark"] :is(.mk-pill, .mk-badge):is(.is-teal, .is-aqua, .is-cyan) { color: #67e8f9; background: rgba(34, 211, 238, .12); border-color: rgba(34, 211, 238, .32); }
+[data-bs-theme="dark"] .mk-pill.is-mint { color: #5eead4; background: rgba(20, 184, 166, .12); border-color: rgba(45, 212, 191, .32); }
+[data-bs-theme="dark"] .mk-pill.is-sky { color: #7dd3fc; background: rgba(14, 165, 233, .12); border-color: rgba(56, 189, 248, .35); }
 [data-bs-theme="dark"] :is(.mk-pill, .mk-badge).is-green { color: #6ee7b7; background: rgba(16, 185, 129, .12); border-color: rgba(16, 185, 129, .32); }
 [data-bs-theme="dark"] .mk-pill.is-amber { color: #fcd34d; background: rgba(245, 158, 11, .12); border-color: rgba(245, 158, 11, .32); }
 [data-bs-theme="dark"] .mk-pill.is-gold { color: #fcd34d; background: rgba(234, 179, 8, .12); border-color: rgba(234, 179, 8, .32); }
@@ -338,14 +340,16 @@ button.mk-badge--teal:hover { background: #d8f4fc; transform: translateY(-1px); 
 [data-bs-theme="dark"] .mk-act--soft { color: #67e8f9; background: #0c1a22; box-shadow: inset 0 0 0 1px rgba(34, 211, 238, .3); }
 [data-bs-theme="dark"] .mk-act--soft:hover { color: #fff; background: linear-gradient(140deg, var(--mk-teal-400), var(--mk-teal-600)); }
 
-/* Code chip in popup tables (Supplier .svw-code): 26px, weight 600. */
+/* Code chip in popup tables */
 .mk-codechip {
   display: inline-flex; align-items: center; justify-content: center;
   height: 26px; padding: 0 9px; white-space: nowrap;
   border: 1px solid #bfe9f1; border-radius: 7px; background: #ecfeff;
   font-size: 10.5px; font-weight: 600; line-height: 1; letter-spacing: .1px; color: #0e7490;
 }
-/* Two lines in a cell: bold value, small grey line under it (Figma .cul-mc). */
+/* Inside a cell's info line (code · HSN · GST) the chip is the compact Figma size. */
+.mk-line .mk-codechip { height: 17px; padding: 0 6px; border-radius: 5px; font-size: 9.5px; font-weight: 800; }
+/* Two lines in a cell: bold value, small grey line under it. */
 .mk-2l { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; }
 .mk-2l > b { font-size: 12px; font-weight: 800; line-height: 1.3; color: #0c2c3a; }
 .mk-2l > small { font-size: 10.5px; font-weight: 600; line-height: 1.35; color: #64748b; }
@@ -353,7 +357,7 @@ button.mk-badge--teal:hover { background: #d8f4fc; transform: translateY(-1px); 
 [data-bs-theme="dark"] .mk-2l > b { color: #e2e8f0; }
 [data-bs-theme="dark"] .mk-2l > small { color: #94a3b8; }
 
-/* ── Empty list: the Supplier / Product .prd-empty card (product-list.css + supplier-list.css .sup-empty) ── */
+/* ── Empty list card ── */
 .mk-lempty {
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
   margin: 16px 16px 24px; padding: 72px 20px; text-align: center;
@@ -371,16 +375,16 @@ button.mk-badge--teal:hover { background: #d8f4fc; transform: translateY(-1px); 
 [data-bs-theme="dark"] .mk-lempty__d { color: #8fb1bf; }
 [data-bs-theme="dark"] :is(.mk-lempty__d b, .mk-lempty__act) { color: #67e8f9; }
 
-/* ── Inactive row (MasterTable rowClassName "is-off"): grey and dimmed; the actions stay sharp ── */
+/* ── Inactive row (rowClassName "is-off"): dimmed, actions stay sharp ── */
 .mk-tbl tbody tr.is-off td { background: #f8fafc; }
 .mk-tbl tbody tr.is-off td > :not(.mk-acts) { opacity: .55; }
 [data-bs-theme="dark"] .mk-tbl tbody tr.is-off td { background: rgba(148, 163, 184, .06); }
 
-/* Count button that cannot open (e.g. an inactive record). */
+/* Count button that cannot open */
 .mk-count:disabled { cursor: not-allowed; filter: grayscale(1); }
 .mk-count:disabled:hover { transform: none; }
 
-/* ── Active / Inactive switch (MkSwitch, Figma .svl-tg): 40 x 22 track in a 40px tall hit area ── */
+/* ── Active / Inactive switch (MkSwitch): small track in a 40px hit area ── */
 .mk-switch { display: inline-flex; align-items: center; justify-content: center; height: 40px; padding: 0 4px; border: 0; background: transparent; cursor: pointer; }
 .mk-switch__tr { position: relative; flex: 0 0 40px; width: 40px; height: 22px; border-radius: 999px; background: #cbd5e1; transition: background .2s, box-shadow .2s; }
 .mk-switch__tr > span { position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(15, 23, 42, .3); transition: transform .2s; }

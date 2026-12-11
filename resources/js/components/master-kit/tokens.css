@@ -1,13 +1,8 @@
-/*
- * Master Kit design tokens: the teal values from the Figma (Kryptone_V2.html).
- * Every name starts with --mk- so nothing outside the kit can pick them up.
- * Dark mode overrides the same names, so each piece only writes its rules once.
- */
+/* Master Kit design tokens (--mk-*); dark mode overrides the same names. */
 :root {
   --mk-font: var(--font-sans, 'DM Sans', system-ui, sans-serif);
 
-  /* Field highlight (Figma .cpo-in): ONE place for every form (kit, Supplier, Product, Map Supplier).
-     Change these and every text box / dropdown / dropdown search box follows. */
+  /* Field highlight: the single source for every form's inputs, dropdowns and dropdown search. */
   --mk-field-hover: #c4e3ec;
   --mk-field-focus: #22d3ee;
   --mk-field-focus-ring: 0 0 0 4px rgba(34, 211, 238, .14), 0 6px 16px -10px rgba(8, 145, 178, .6);
@@ -66,4 +61,10 @@
   --mk-grad-sheen: linear-gradient(transparent, transparent);
   --mk-grad-panel: linear-gradient(#0b1820, #0b1820);
   --mk-shadow-card: 0 8px 28px rgba(0, 0, 0, .4);
+}
+
+/* Dark shimmer: the app-wide one reads purple on teal, so kit screens (or .mk-scope) use a teal bar. */
+[data-bs-theme="dark"] :is(.mk-page, .mk-pop-ov, .mk-form-ov, .mk-vw-ov, .mk-scope) .shimmer {
+  background-color: rgba(34, 211, 238, .10);
+  background-image: linear-gradient(90deg, rgba(255, 255, 255, 0) 0%, rgba(165, 243, 252, .10) 50%, rgba(255, 255, 255, 0) 100%);
 }

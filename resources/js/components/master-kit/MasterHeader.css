@@ -1,12 +1,7 @@
-/*
- * MasterHeader: the page header strip and the "What We Are Doing Here" box.
- * Values match the Supplier list header (supplier-management.css .sup-fig .cstrip /
- * .bref-box with the Supplier teal variables), measured side by side in Chrome.
- * Colours come from tokens.css.
- */
+/* MasterHeader: the page header strip and the "What We Are Doing Here" box. */
 /* Page wrapper: header and list card 8px apart. */
 .mk-page { display: flex; flex-direction: column; gap: var(--mk-gap); min-width: 0; }
-/* Dark: the Supplier page's teal glow behind the cards. */
+/* Dark: teal glow behind the cards. */
 [data-bs-theme="dark"] .mk-page {
   background: radial-gradient(ellipse 120% 60% at 15% 0%, rgba(8, 145, 178, .16), transparent 60%),
               radial-gradient(ellipse 100% 60% at 100% 100%, rgba(14, 116, 144, .12), transparent 65%);

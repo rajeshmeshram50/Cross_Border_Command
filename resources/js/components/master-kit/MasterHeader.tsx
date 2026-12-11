@@ -1,22 +1,6 @@
 /**
- * MasterHeader: the shared page header for master / list screens.
- *  - the teal header strip (icon, title, subtitle, action buttons), and
- *  - the optional collapsible "What We Are Doing Here" box with numbered steps.
- *
- * Usage:
- *   <MasterHeader
- *     icon={<UsersIcon />}
- *     title="Customer Management"
- *     subtitle="Create and manage customers..."
- *     actions={<>
- *       <MasterHeaderButton ghost onClick={openImport}>{uploadIcon} Import Bulk Customers</MasterHeaderButton>
- *       <MasterHeaderButton onClick={openAdd}>{plusIcon} Add Customer</MasterHeaderButton>
- *     </>}
- *     brief={{ label: 'Customer Management', subtitle: '...', steps: [{ icon, title, desc }] }}
- *   />
- *
- * Icon sizes are set by the CSS (strip 17px, box 13px, steps 11px), so any
- * 24x24 viewBox svg can be passed as-is.
+ * MasterHeader: page header strip (icon, title, subtitle, actions) plus an optional collapsible
+ * "What We Are Doing Here" box (`brief`). Icons are sized by the CSS; pass any 24x24 viewBox svg.
  */
 import { useId, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import './tokens.css';
@@ -25,7 +9,7 @@ import './MasterHeader.css';
 export type MasterStep = { icon: ReactNode; title: string; desc: string };
 
 export type MasterBrief = {
-  /** Module name shown before the divider, e.g. "Customer Management". */
+  /** Module name shown before the divider. */
   label: string;
   /** Defaults to "What We Are Doing Here". */
   title?: string;
@@ -33,7 +17,7 @@ export type MasterBrief = {
   /** Defaults to the header strip's icon. */
   icon?: ReactNode;
   steps: MasterStep[];
-  /** Open on first render (default true). */
+  /** Open on first render (default false). */
   defaultOpen?: boolean;
 };
 
@@ -41,7 +25,7 @@ export type MasterHeaderProps = {
   icon: ReactNode;
   title: string;
   subtitle: string;
-  /** Buttons for the right side of the strip, usually MasterHeaderButton. */
+  /** Right-side buttons, usually MasterHeaderButton. */
   actions?: ReactNode;
   brief?: MasterBrief;
   className?: string;
@@ -55,12 +39,12 @@ const CHEVRON = (
 
 const cx = (...names: (string | false | null | undefined)[]) => names.filter(Boolean).join(' ');
 
-/** Page wrapper: stacks the header and the list card 8px apart. */
+/** Page wrapper: stacks the header and the list card. */
 export function MasterPage({ children, className }: { children: ReactNode; className?: string }) {
   return <div className={cx('mk-page', className)}>{children}</div>;
 }
 
-/** 40px header-strip button. `ghost` = white outline style. */
+/** Header-strip button; `ghost` = white outline style. */
 export function MasterHeaderButton({ ghost, className, children, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { ghost?: boolean }) {
   return (
     <button type="button" {...rest} className={cx('mk-strip__btn', ghost && 'mk-strip__btn--ghost', className)}>
@@ -70,7 +54,7 @@ export function MasterHeaderButton({ ghost, className, children, ...rest }: Butt
 }
 
 function MasterBriefBox({ brief, fallbackIcon }: { brief: MasterBrief; fallbackIcon: ReactNode }) {
-  const [open, setOpen] = useState(brief.defaultOpen ?? true);
+  const [open, setOpen] = useState(brief.defaultOpen ?? false);
   const bodyId = useId();
 
   return (

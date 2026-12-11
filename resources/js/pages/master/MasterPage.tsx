@@ -14,6 +14,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { useToast } from '../../contexts/ToastContext';
 import { getMasterConfig, masterEndpoint, normalizeOpts, type FieldDef, type MasterConfig } from './masterConfigs';
 import { MasterSelect, MasterDatePicker, MasterFileInput, MasterFormStyles, MasterSavingLock } from './masterFormKit';
+import { MasterSelectMenuClass } from '../../components/ui/MasterSelect';
 import { resolveFileUrl } from '../../utils/resolveFileUrl';
 import { bustAllMasterBundles } from '../../utils/bustMasterBundles';
 import '../../../css/master.css';
@@ -85,16 +86,18 @@ export default function MasterPage() {
 
 /** The Master page's own Add form, opened on its own from a "+" button in another popup
  *  (Product / Service / Supplier forms). Same form, fields, validation and save as the Master page. */
-export function MasterQuickAddForm({ slug, defaults, onClose, onSaved }: {
+export function MasterQuickAddForm({ slug, defaults, className, onClose, onSaved }: {
   slug: string;
   defaults?: Record<string, string>;
+  /** Extra class on the modal, for the opening screen's own tweaks (e.g. width). */
+  className?: string;
   onClose: () => void;
   onSaved: (row: Record<string, unknown>) => void;
 }) {
   const navigate = useNavigate();
   const cfg = getMasterConfig(slug);
   if (!cfg) return null;
-  return <MasterPageInner key={cfg.slug} cfg={cfg} navigate={navigate} quick={{ defaults, onClose, onSaved }} />;
+  return <MasterPageInner key={cfg.slug} cfg={cfg} navigate={navigate} quick={{ defaults, className, onClose, onSaved }} />;
 }
 
 function MasterPageInner({
@@ -105,7 +108,7 @@ function MasterPageInner({
   cfg: MasterConfig;
   navigate: ReturnType<typeof useNavigate>;
   /** Set: render only the Add form (see MasterQuickAddForm). */
-  quick?: { defaults?: Record<string, string>; onClose: () => void; onSaved: (row: Record<string, unknown>) => void };
+  quick?: { defaults?: Record<string, string>; className?: string; onClose: () => void; onSaved: (row: Record<string, unknown>) => void };
 }) {
   const { user, refresh } = useAuth();
   const backTo    = cfg.parent?.path ?? '/master';
@@ -1474,15 +1477,16 @@ function MasterPageInner({
   }, [records, searchMatched, serverPaged, serverCounts, totalRows]);
 
   const closeForm = () => { setModalOpen(false); quick?.onClose(); };
+  // A quick-add opened with a className: its dropdown menus carry "<className>-menu" (they open in <body>).
   const formModal = (
-    <>
+    <MasterSelectMenuClass.Provider value={quick?.className ? `${quick.className}-menu` : undefined}>
       <MasterFormStyles />
       <Modal
         isOpen={modalOpen}
         toggle={() => {}}
         size={modalSize}
         centered
-        modalClassName="master-modal mp-tealf"
+        modalClassName={`master-modal mp-tealf${quick?.className ? ` ${quick.className}` : ''}`}
         contentClassName="whm-addmdl mp-tealf-content"
         backdropClassName="mp-tealf-backdrop"
         backdrop="static"
@@ -1559,7 +1563,7 @@ function MasterPageInner({
         </Form>
         {saving && <MasterSavingLock label={editingId != null ? `Updating ${singular.toLowerCase()}…` : `Saving ${singular.toLowerCase()}…`} />}
       </Modal>
-    </>
+    </MasterSelectMenuClass.Provider>
   );
   if (quick) return formModal;
 

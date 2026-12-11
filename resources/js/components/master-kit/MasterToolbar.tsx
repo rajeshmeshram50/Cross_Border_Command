@@ -1,13 +1,6 @@
 /**
- * MasterToolbar: the row above a list table, built from small pieces.
- *
- *   <MasterToolbar tabs={<MasterTabs tabs={SCOPES} value={scope} onChange={setScope} />}>
- *     <MasterFilterButton count={activeFilters} onClick={() => setFilterOpen(true)} />
- *     <MasterSearch value={q} onChange={setQ} placeholder="Search by customer code, name…" />
- *   </MasterToolbar>
- *
- * A page that needs its own filter popover can put any node in place of
- * MasterFilterButton. Tab and filter icons are sized by the CSS.
+ * MasterToolbar: the row above a list table. Pass <MasterTabs> as `tabs` and
+ * <MasterFilterButton> / <MasterSearch> (or any node) as children.
  */
 import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import Tooltip from '../ui/Tooltip';
@@ -42,6 +35,8 @@ export function MasterToolbar({ tabs, children, className }: { tabs?: ReactNode;
 export type MasterTab<K extends string = string> = {
   key: K;
   label: string;
+  /** Lighter note after the label; hidden on phones. */
+  sub?: string;
   icon: ReactNode;
   /** Shown in the pill after the label; hidden when undefined or null. */
   count?: number | null;
@@ -60,7 +55,7 @@ export function MasterTabs<K extends string>({ tabs, value, onChange, ariaLabel 
         return (
           <button key={t.key} type="button" role="tab" aria-selected={on} className={cx('mk-tab', on && 'is-on')} onClick={() => { if (!on) onChange(t.key); }}>
             <span className="mk-tab__ico">{t.icon}</span>
-            <span className="mk-tab__lbl">{t.label}</span>
+            <span className="mk-tab__lbl">{t.label}{t.sub && <span className="mk-tab__sub">{t.sub}</span>}</span>
             {t.count != null && <span className="mk-tab__cnt">{t.count}</span>}
           </button>
         );
@@ -69,19 +64,19 @@ export function MasterTabs<K extends string>({ tabs, value, onChange, ariaLabel 
   );
 }
 
-/** The Supplier wizard's tab strip: icon tile + text, teal underline on the active tab.
- *  For tabs inside a form or popup; MasterTabs is the list-page tray. */
-export function MasterSubTabs<K extends string>({ tabs, value, onChange, ariaLabel, list }: {
+/** Underlined tab strip for forms and popups; MasterTabs is the list-page tray. */
+export function MasterSubTabs<K extends string>({ tabs, value, onChange, ariaLabel, list, flush }: {
   tabs: { key: K; label: ReactNode; icon?: ReactNode; count?: number }[];
   value: K;
   onChange: (key: K) => void;
   ariaLabel?: string;
-  /** Under a list toolbar (Supplier list #slSubTabs): inset 20px from the panel edge, 8px apart,
-   *  with the table straight under the line. Without it: the form / popup strip. */
+  /** List variant: under a list toolbar, with the table straight under the line. */
   list?: boolean;
+  /** No line of its own; the parent row draws it. */
+  flush?: boolean;
 }) {
   return (
-    <div className={cx('mk-stabs', list && 'mk-stabs--list')} role="tablist" aria-label={ariaLabel}>
+    <div className={cx('mk-stabs', list && 'mk-stabs--list', flush && 'mk-stabs--flush')} role="tablist" aria-label={ariaLabel}>
       {tabs.map(t => {
         const on = t.key === value;
         return (
@@ -121,7 +116,7 @@ export function MasterSearch({ value, onChange, placeholder, result, name = 'mas
   value: string;
   onChange: (value: string) => void;
   placeholder: string;
-  /** Optional chip after the text, e.g. "12 results". */
+  /** Optional chip after the text. */
   result?: ReactNode;
   /** Unique per page, so browsers don't autofill one list's search into another. */
   name?: string;

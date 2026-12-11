@@ -1,11 +1,4 @@
-/*
- * MasterPager: the Supplier / Product list pager (WorklistPager with the
- * Product list's "prd-wl-pag" look). Same values as product-list.css
- * (.prd-panel .prd-wl-pag + the teal --tcwl-* block) and the Supplier list's
- * small-screen rules, so a kit pager and the Supplier pager render the same.
- * The shared .tc-wl-* rules in app.css stay untouched: they are themed only
- * through the --tcwl-* variables, as on the Supplier / Product pages.
- */
+/* MasterPager: teal theme for the shared WorklistPager; app.css .tc-wl-* rules are themed via --tcwl-*. */
 .tc-wl-pag.mk-wlpag {
   --tcwl-text: #0e7490;
   --tcwl-accent: #0891b2;
@@ -23,8 +16,7 @@
   transition: opacity .14s ease;
 }
 .mk-wlpag :is(.tc-wl-info, .tc-wl-rows) { background: #fff; border-color: #a5e8f5; }
-/* Button colours from the Figma Supplier list pager (.bst-pg-btn / .bst-pg-num.is-active):
-   ‹ › = the Prev / Next button, "1 / 5" = the current-page button. */
+/* .tc-wl-btn = Prev / Next, .tc-wl-range = current-page button. */
 .mk-wlpag .tc-wl-btn { color: #0e7490; background: #fff; border-color: #cdeef5; }
 .mk-wlpag .tc-wl-btn:hover:not(:disabled) { background: #ecfeff; border-color: #67e8f9; }
 .mk-wlpag .tc-wl-range { background: linear-gradient(135deg, #22d3ee, #0891b2); box-shadow: 0 3px 9px -3px rgba(8, 145, 178, .55); }
@@ -43,12 +35,10 @@
 [data-bs-theme="dark"] .mk-wlpag .tc-wl-info .tc-wl-hl { color: #a5f3fc; }
 [data-bs-theme="dark"] .mk-wlpag .tc-wl-btn:hover:not(:disabled) { background: rgba(8, 145, 178, .28); border-color: #22d3ee; color: #fff; box-shadow: 0 4px 12px rgba(8, 145, 178, .35); }
 
-/* Inside a popup card (Supplier .sup-map-wlpag): no band, no border. */
-/* Plain (inside a popup card, under its table): Figma's dashed line above "Showing x-y of z",
-   the same values as the Supplier popups' pager. */
+/* Plain (inside a popup card): no band or border, a dashed line above. */
 .tc-wl-pag.mk-wlpag.is-plain { margin: 10px 0 0; padding: 10px 4px 2px; border: 0; border-top: 1px dashed #d8eef4; border-radius: 0; background: none; }
 [data-bs-theme="dark"] .tc-wl-pag.mk-wlpag.is-plain { background: none; border-top-color: rgba(34, 211, 238, .22); }
-/* Figma: the count is plain text here, not a pill: grey 12px with the numbers in bold. */
+/* Count as plain text, not a pill. */
 .tc-wl-pag.mk-wlpag.is-plain .tc-wl-info { padding: 0; border: 0; background: none; box-shadow: none; font-size: 12px; font-weight: 500; color: #64748b; }
 .tc-wl-pag.mk-wlpag.is-plain .tc-wl-hl { color: #0f172a; font-weight: 800; }
 [data-bs-theme="dark"] .tc-wl-pag.mk-wlpag.is-plain .tc-wl-info { color: #94a3b8; }

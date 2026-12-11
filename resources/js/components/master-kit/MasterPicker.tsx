@@ -1,22 +1,6 @@
 /**
- * MasterPicker: rich multi-select for "pick records" fields (link consignees, customers, …).
- *
- *   <MasterField label="Consignees" required error={err}>
- *     <MasterPicker
- *       placeholder="Select domestic consignees" groupTitle="Domestic Consignees"
- *       options={rows.map(c => ({ value: String(c.db_id), title: c.company, code: c.id,
- *         tag: c.sameAs ? { label: 'Same as Customer – C-004', icon: COPY } : undefined,
- *         meta: [{ icon: CAT, text: c.type }, { icon: PIN, text: place }, { icon: USER, text: c.contact }],
- *         status: { label: 'Compliant', ok: true } }))}
- *       selected={sel} onChange={setSel}
- *       emptyHint="Select one or more consignees to see their details here."
- *       emptyIcon={TRUCK}
- *     />
- *   </MasterField>
- *
- * The field box shows the picks as chips; the dropdown (in <body>, placed under the box,
- * or above it when there is more room) has a search, "Select all" and rich rows; under the
- * box the picks are listed with a remove button. Escape or a click outside closes it.
+ * MasterPicker: rich multi-select for "pick records" fields. Picks show as chips in the box and as a
+ * removable list under it; the dropdown is portalled to <body>. Escape or an outside click closes it.
  */
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
@@ -29,9 +13,9 @@ export type MasterPickOption = {
   /** Avatar letters; defaults to the first letters of the title. */
   initials?: string;
   code?: string;
-  /** Pill after the code; tone amber = a warning, e.g. "Used for Consignee". */
+  /** Pill after the code; amber = warning. */
   tag?: { label: string; icon?: ReactNode; title?: string; tone?: 'amber' };
-  /** Detail line: category, place, contact… (empty items are skipped). */
+  /** Detail line items; empty ones are skipped. */
   meta?: { icon?: ReactNode; text?: string | null }[];
   status?: { label: string; ok: boolean };
   /** Extra words the search should match. */
@@ -86,15 +70,15 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
   selected: string[];
   onChange: (values: string[]) => void;
   placeholder: string;
-  /** Sticky heading of the list, e.g. "Domestic Consignees". */
+  /** Sticky heading of the list. */
   groupTitle: string;
   searchPlaceholder?: string;
   loading?: boolean;
   disabled?: boolean;
-  /** Text of the empty preview under the box. Without it, no preview is shown. */
+  /** Empty-preview text under the box; omit to hide the preview. */
   emptyHint?: ReactNode;
   emptyIcon?: ReactNode;
-  /** For "2 consignees selected"; singular. */
+  /** Singular noun for the "N … selected" text. */
   noun?: string;
 }) {
   const [open, setOpen] = useState(false);
@@ -116,7 +100,7 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
     ? selected.filter(v => !list.some(o => o.value === v))
     : [...selected, ...list.map(o => o.value).filter(v => !selected.includes(v))]);
 
-  // Place the menu under the box (above it when there is more room there), list height to fit.
+  // Open below the box, or above when there is more room; size the list to fit.
   const place = () => {
     const r = trigRef.current?.getBoundingClientRect();
     if (!r) return;
@@ -124,7 +108,7 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
     const up = below < 300 && r.top > below;
     const room = (up ? r.top - 22 : below - 6) - 64;
     setListH(Math.max(160, Math.min(340, room)));
-    /* The menu is portalled to <body>, so inside a raised popup it must sit one layer above that popup. */
+    /* Portalled to <body>, so it must sit one layer above any popup it opens from. */
     const ov = trigRef.current?.closest<HTMLElement>('.mk-pop-ov');
     const popZ = ov ? Number(getComputedStyle(ov).zIndex) || 0 : 0;
     setPos({
@@ -237,16 +221,15 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
 
 /** A row of MasterRadioList: a picker option, plus extra badges and an optional lock. */
 export type MasterRadioOption = MasterPickOption & {
-  /** Extra pills after the title, e.g. "Used for Consignee – CN-106" (amber) or "Link only" (dashed). */
+  /** Extra pills after the title. */
   badges?: { label: string; tone: 'amber' | 'dashed'; icon?: ReactNode }[];
-  /** The row cannot be picked: shown greyed with a lock; the text is its tooltip. */
+  /** Locks the row (greyed, not pickable); the text is its tooltip. */
   locked?: string;
 };
 
 const LOCK = svg(<><rect x="3" y="11" width="18" height="11" rx="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></>, 2.4);
 
-/** Pick one record from a short list (e.g. Same as Customer): rows with a radio circle, the initials
- *  avatar, name + code, badges, the detail line and the status pill (same row look as MasterPicker). */
+/** Pick one record from a short list; rows look like MasterPicker options with a radio circle. */
 export function MasterRadioList({ options, value, onChange, ariaLabel }: {
   options: MasterRadioOption[]; value: string | null; onChange: (value: string) => void; ariaLabel?: string;
 }) {

@@ -1,9 +1,4 @@
-/*
- * MasterPicker: rich multi-select (avatar, name, code, tag, detail line, status) with a
- * search and "Select all", plus the selected-rows preview under it.
- * Values measured from the Figma Link Existing Consignees popup (Kryptone_V2.html:
- * .cnx-trig / .cnx-menu / .cnlf-opt / .cnlf-chip / .cnp-prev / .cnlf-row) in Chrome.
- */
+/* MasterPicker: rich multi-select with search and "Select all", plus the selected-rows preview. */
 
 /* ── Field box ── */
 .mk-pick__trig {
@@ -33,7 +28,7 @@
   font-size: 11px; font-weight: 700; line-height: 1; color: #0c2c3a; white-space: nowrap;
 }
 .mk-pick__chip > span:last-child { overflow: hidden; text-overflow: ellipsis; }
-/* "+N more": the same solid 20px badge as the list's "+N more" (.mk-badge--solid). */
+/* "+N more" badge */
 .mk-pick__more {
   flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center;
   height: 20px; padding: 0 10px; border-radius: 999px; white-space: nowrap;
@@ -164,7 +159,6 @@
 .mk-pick__row .mk-pick__m { gap: 6px 10px; }
 .mk-pick__row .mk-pick__m > i { background: #a7c4cf; }
 .mk-pick__rm {
-  /* Same borderless soft icon button as the table's .mk-act--soft, in red. */
   flex: 0 0 32px; width: 32px; height: 32px; padding: 0; cursor: pointer;
   display: flex; align-items: center; justify-content: center;
   border: 0; border-radius: 10px; color: #dc2626;
@@ -202,7 +196,7 @@
 [data-bs-theme="dark"] .mk-pick__rm { background: rgba(239, 68, 68, .12); box-shadow: none; color: #fca5a5; }
 [data-bs-theme="dark"] .mk-pick__rm:hover { color: #fff; background: linear-gradient(140deg, #f87171, #dc2626); }
 
-/* ── MasterRadioList (Figma Same as Customer: .acm-lc-sc rows) ── */
+/* ── MasterRadioList ── */
 .mk-radio { display: flex; flex-direction: column; gap: 8px; }
 .mk-radio .mk-pick__opt { margin: 0; }
 .mk-pick__code.is-soft { height: 20px; padding: 0 7px; border: 1px solid #bfe9f1; color: #0e7490; background: #ecfeff; box-shadow: none; }

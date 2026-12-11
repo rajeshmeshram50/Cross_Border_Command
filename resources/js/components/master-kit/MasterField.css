@@ -1,11 +1,4 @@
-/*
- * MasterField: form fields with the Supplier form look.
- * Final values of the Supplier wizard fields as they render on the Supplier page
- * (add-vendor-modal.css .avm-field / .avm-input / .avm-master-select / .avm-filechooser,
- * overridden by the Supplier-page rules in supplier-wizard.css), verified side by side.
- * The shared MasterSelect / MasterDatePicker components are used as-is; only the
- * kit wrappers below restyle them.
- */
+/* MasterField: form fields. The shared MasterSelect / MasterDatePicker are restyled only via kit wrappers. */
 
 /* ── Grids: 8px across and down ── */
 :is(.mk-grid-1, .mk-grid-2, .mk-grid-3, .mk-grid-4) { display: grid; gap: 8px; }
@@ -27,7 +20,7 @@
   color: #45707f;
 }
 .mk-f__req { margin-left: 0; font-weight: 600; color: #e11d48; }
-/* "Optional" / "Has an expiry date?" after a label: normal case, small grey. */
+/* Hint after a label: normal case, small grey. */
 .mk-f__hint { margin-left: 2px; font: 600 9.5px/1 var(--font-sans); letter-spacing: 0; text-transform: none; color: #94a3b8; }
 /* "+" quick-add next to a label */
 .mk-f__plus {
@@ -47,7 +40,7 @@
   font-size: 11.5px; font-weight: 600; line-height: 1.2; color: #ef4444;
 }
 .mk-f__error i { font-size: 13px; color: #ef4444; }
-/* "Multi-select" pill after a label (Figma Add Customer segment label). */
+/* Pill after a label */
 .mk-f__badge {
   display: inline-flex; align-items: center; height: 18px; padding: 0 8px; margin-left: 2px;
   border: 1px solid #67e8f9; border-radius: 999px;
@@ -60,10 +53,7 @@
 .mk-f__note.is-info { color: #94a3b8; }
 .mk-f__note.is-ok { color: #059669; }
 .mk-f__note.is-error { color: #ef4444; }
-/* In a form popup or form card the labels are teal (Supplier .sup-map--form .avm-field-label). */
-/* Field labels are grey-teal everywhere, the same as the Supplier wizard (#45707f); only section titles
-   are teal. (They used to turn teal inside form popups and cards.) */
-/* An error keeps the label its normal colour: the red box border and the red line under it say it. */
+/* Errors leave the label colour alone; the red border and error line carry it. */
 .mk-f.has-error :is(.mk-input, .mk-select .master-select-wrap .master-select-toggle) { border-color: #ef4444; }
 .mk-f.has-error .mk-input:focus { box-shadow: 0 0 0 3px rgba(239, 68, 68, .15); }
 .mk-input.is-error { border-color: #ef4444; }
@@ -82,19 +72,18 @@
 }
 textarea.mk-input { height: auto; min-height: 74px; padding: 10px 13px; line-height: 1.5; resize: vertical; }
 .mk-input::placeholder { color: #9fb0bf; font-size: 12.5px; font-weight: 600; opacity: 1; }
-/* Hover: Figma .cpo-in:hover (#c4e3ec, white); focus is the #22d3ee line + halo. */
 .mk-input:hover:not(:disabled):not([readonly]):not(:focus) { border-color: var(--mk-field-hover); background: #fff; box-shadow: 0 2px 6px rgba(8, 145, 178, .08); }
 .mk-input:focus { border-color: var(--mk-field-focus); background: #fff; box-shadow: var(--mk-field-focus-ring); }
 /* Read-only look (a value the form fills itself) */
 .mk-input.mk-input--ro { background: #f6fafb; color: #475569; caret-color: transparent; user-select: none; cursor: not-allowed; }
 .mk-input.mk-input--ro:focus { border-color: #cfe3ea; box-shadow: none; outline: 0; }
 .mk-input:disabled { background: #eef2f6; color: #94a3b8; opacity: 1; box-shadow: none; cursor: not-allowed; }
-/* A value Chrome autofills keeps the kit look: its own light-blue fill and text colour are painted over. */
+/* Paint over Chrome's autofill fill and text colour. */
 .mk-input:-webkit-autofill { -webkit-text-fill-color: #0f172a; caret-color: #0f172a; box-shadow: inset 0 0 0 100px #fbfdfe; transition: background-color 99999s; }
 .mk-input:-webkit-autofill:hover:not(:focus) { box-shadow: inset 0 0 0 100px #fff, 0 2px 6px rgba(8, 145, 178, .08); }
 .mk-input:-webkit-autofill:focus { box-shadow: inset 0 0 0 100px #fff, var(--mk-field-focus-ring); }
 
-/* Input with a fixed prefix ("+91") */
+/* Input with a fixed prefix */
 .mk-input-pre { display: flex; align-items: stretch; width: 100%; }
 .mk-input-pre__t {
   flex-shrink: 0; display: flex; align-items: center; padding: 0 11px;
@@ -109,7 +98,7 @@ textarea.mk-input { height: auto; min-height: 74px; padding: 10px 13px; line-hei
 .mk-span-3 { grid-column: span 3; }
 @media (max-width: 880px) { :is(.mk-grid-4, .mk-grid-3) > :is(.mk-span-2, .mk-span-3) { grid-column: 1 / -1; } }
 
-/* ── Dropdown: the shared MasterSelect in the Supplier box ── */
+/* ── Dropdown: the shared MasterSelect ── */
 .mk-select .master-select-wrap .master-select-toggle {
   height: 42px; min-height: 42px; padding: 0 8px 0 13px;
   border: 1.5px solid #dfeaf0; border-radius: 12px;
@@ -118,10 +107,10 @@ textarea.mk-input { height: auto; min-height: 74px; padding: 10px 13px; line-hei
   box-shadow: inset 0 1px 2px rgba(15, 23, 42, .04);
 }
 .mk-select .master-select-placeholder { color: #9fb0bf; font-size: 12.5px; font-weight: 600; opacity: 1; }
+/* The picked name takes the free space, so a badge after it sits next to the chevron. */
+.mk-select .master-select-value-text { flex: 1 1 auto; }
 .mk-select .master-select-toggle:hover:not(:disabled) { border-color: var(--mk-field-hover); background: #fff; box-shadow: 0 2px 6px rgba(8, 145, 178, .08); }
-/* MasterSelect.css sets the open border with !important; only an !important can replace it
-   without editing the shared file (the Supplier form does the same). */
-/* Open: the same light focus as the inputs and the search box (#22d3ee + soft ring). */
+/* !important: MasterSelect.css sets the open border with !important. */
 .mk-select .master-select-wrap.show .master-select-toggle {
   border-color: var(--mk-field-focus) !important;
   box-shadow: var(--mk-field-open-ring) !important;
@@ -129,7 +118,7 @@ textarea.mk-input { height: auto; min-height: 74px; padding: 10px 13px; line-hei
 .mk-select :is(.master-select-toggle:disabled, .master-select-wrap.disabled .master-select-toggle) {
   background: #eef2f6; color: #94a3b8; opacity: 1; box-shadow: none; cursor: not-allowed;
 }
-/* One arrow for every dropdown: a 26px light cyan tile with a thin 12px chevron. */
+/* Chevron tile */
 .mk-select .master-select-chev {
   width: 26px; height: 26px; flex-shrink: 0;
   display: inline-flex; align-items: center; justify-content: center;
@@ -145,13 +134,32 @@ textarea.mk-input { height: auto; min-height: 74px; padding: 10px 13px; line-hei
 .mk-select .master-select-toggle:hover:not(:disabled) .master-select-chev { background: #cffafe; }
 .mk-select .master-select-wrap.show .master-select-chev { color: #0891b2; }
 
-/* The dropdown menu opens in <body>; it carries the mk-select-menu class.
-   The item colours replace MasterSelect.css !important ones, so they need !important too. */
-/* Same light focus as the kit inputs (.mk-input:focus), not a dark teal line. */
-.master-select-menu.mk-select-menu .master-select-search-input:focus { border-color: var(--mk-field-focus); box-shadow: var(--mk-field-open-ring); }
-.master-select-menu.mk-select-menu .master-select-item:is(:hover, :focus) { background: rgba(8, 145, 178, .08) !important; }
-.master-select-menu.mk-select-menu .master-select-item.active { background: rgba(8, 145, 178, .1) !important; color: #0e7490 !important; }
-.master-select-menu.mk-select-menu .master-select-list { overscroll-behavior: contain; }
+/* Menu (Figma td-panel): portalled to <body> with .mk-select-menu; !important overrides MasterSelect.css !important. */
+div.master-select-menu.mk-select-menu.dropdown-menu {
+  padding: 0 !important; border: 1px solid #c9ebf2 !important; border-radius: 14px !important; overflow: hidden;
+  box-shadow: 0 22px 50px -14px rgba(8, 47, 73, .45), 0 4px 12px rgba(8, 145, 178, .12) !important;
+}
+.master-select-menu.mk-select-menu .master-select-search { margin: 8px; }
+.master-select-menu.mk-select-menu .master-select-search-input {
+  height: 36px; border-radius: 10px; border: 1px solid #d7eef4; background: #f3fbfd;
+  color: #0f172a; font-size: 12px; font-weight: 600;
+}
+.master-select-menu.mk-select-menu .master-select-search-input:focus { border-color: var(--mk-field-focus); background: #fff; box-shadow: var(--mk-field-open-ring); }
+.master-select-menu.mk-select-menu .master-select-search-icon { color: #0891b2; }
+.master-select-menu.mk-select-menu .master-select-list { padding: 4px 6px 6px; overscroll-behavior: contain; }
+.master-select-menu.mk-select-menu .master-select-list::-webkit-scrollbar-thumb { background: #bfe3ec; }
+.master-select-menu.mk-select-menu .master-select-item {
+  display: flex !important; align-items: center; gap: 8px; padding: 9px 10px !important; border-radius: 9px !important;
+  font-size: 12.5px !important; font-weight: 600; color: #1e293b !important;
+}
+.master-select-menu.mk-select-menu .master-select-item:is(:hover, :focus) { background: #ecfeff !important; color: #0e7490 !important; }
+.master-select-menu.mk-select-menu .master-select-item.active { background: linear-gradient(135deg, #e0f7fb, #ecfeff) !important; color: #0c4a5e !important; font-weight: 800; }
+/* Tick on the picked row */
+.master-select-menu.mk-select-menu .master-select-item.active::after {
+  content: ''; flex: 0 0 18px; width: 18px; height: 18px; margin-left: auto; border-radius: 50%;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='3.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='20 6 9 17 4 12'/%3E%3C/svg%3E") center / 10px 10px no-repeat, linear-gradient(135deg, #22d3ee, #0891b2);
+}
+.master-select-menu.mk-select-menu .master-select-empty { padding: 16px; text-align: center; font-size: 11.5px; font-weight: 600; color: #94a3b8; }
 
 /* ── File chooser ── */
 .mk-file {
@@ -182,8 +190,7 @@ textarea.mk-input { height: auto; min-height: 74px; padding: 10px 13px; line-hei
 .mk-file__act--replace:hover { background: #ecfeff; border-color: #0891b2; color: #0e7490; }
 .mk-file__act--delete:hover { background: rgba(240, 101, 72, .1); border-color: #f06548; color: #f06548; }
 
-/* ── Dark mode (the Supplier form's dark values; the file Replace / Delete buttons use teal
-   where the Supplier ones still fall back to their old purple) ── */
+/* ── Dark mode ── */
 [data-bs-theme="dark"] .mk-f__label { color: #8fb1bf; }
 [data-bs-theme="dark"] .mk-f__badge { color: #67e8f9; background: rgba(34, 211, 238, .14); border-color: rgba(34, 211, 238, .4); }
 [data-bs-theme="dark"] .mk-f__note.is-ok { color: #6ee7b7; }
@@ -203,9 +210,19 @@ textarea.mk-input { height: auto; min-height: 74px; padding: 10px 13px; line-hei
 [data-bs-theme="dark"] .mk-select .master-select-chev { background: rgba(34, 211, 238, .12); color: #67e8f9; }
 [data-bs-theme="dark"] .mk-select .master-select-toggle:hover:not(:disabled) .master-select-chev { background: rgba(34, 211, 238, .2); }
 [data-bs-theme="dark"] .mk-select .master-select-wrap.show .master-select-chev { color: #67e8f9; }
-[data-bs-theme="dark"] .master-select-menu.mk-select-menu .master-select-search-input:focus { border-color: #22d3ee; }
-[data-bs-theme="dark"] .master-select-menu.mk-select-menu .master-select-item:is(:hover, :focus) { background: rgba(34, 211, 238, .18) !important; }
+/* Dark menu: !important to override MasterSelect.css's !important panel and item colours. */
+[data-bs-theme="dark"] div.master-select-menu.mk-select-menu.dropdown-menu { background-color: #0c1a22 !important; border-color: rgba(34, 211, 238, .25) !important; box-shadow: 0 18px 40px -12px rgba(0, 0, 0, .7) !important; }
+[data-bs-theme="dark"] .master-select-menu.mk-select-menu .master-select-search { border-bottom-color: rgba(34, 211, 238, .14); }
+[data-bs-theme="dark"] .master-select-menu.mk-select-menu .master-select-search-icon { color: #6b8f9c; }
+[data-bs-theme="dark"] .master-select-menu.mk-select-menu .master-select-search-input { background: #0a161c; border-color: #1f4655; color: #e0f7fb; }
+[data-bs-theme="dark"] .master-select-menu.mk-select-menu .master-select-search-input::placeholder { color: #6b8f9c; opacity: 1; }
+[data-bs-theme="dark"] .master-select-menu.mk-select-menu .master-select-search-input:focus { background: #0a161c; border-color: #22d3ee; box-shadow: 0 0 0 2px rgba(34, 211, 238, .18); }
+[data-bs-theme="dark"] .master-select-menu.mk-select-menu .master-select-item { color: #cbd5e1 !important; }
+[data-bs-theme="dark"] .master-select-menu.mk-select-menu .master-select-item:is(:hover, :focus) { background: rgba(34, 211, 238, .12) !important; color: #fff !important; }
 [data-bs-theme="dark"] .master-select-menu.mk-select-menu .master-select-item.active { background: rgba(34, 211, 238, .16) !important; color: #67e8f9 !important; }
+[data-bs-theme="dark"] .master-select-menu.mk-select-menu .master-select-empty { color: #6b8f9c; }
+[data-bs-theme="dark"] .master-select-menu.mk-select-menu .master-select-list { scrollbar-color: rgba(34, 211, 238, .3) transparent; }
+[data-bs-theme="dark"] .master-select-menu.mk-select-menu .master-select-list::-webkit-scrollbar-thumb { background: rgba(34, 211, 238, .3); }
 [data-bs-theme="dark"] .mk-file { background: rgba(34, 211, 238, .06); border-color: rgba(103, 232, 249, .3); color: #67e8f9; }
 [data-bs-theme="dark"] .mk-file:hover { background: rgba(34, 211, 238, .08); border-color: rgba(103, 232, 249, .45); }
 [data-bs-theme="dark"] :is(.mk-file__text, .mk-file__link) { color: #67e8f9; }
@@ -215,14 +232,14 @@ textarea.mk-input { height: auto; min-height: 74px; padding: 10px 13px; line-hei
 [data-bs-theme="dark"] .mk-file__act--replace:hover { background: rgba(34, 211, 238, .16); border-color: #22d3ee; color: #a5f3fc; }
 [data-bs-theme="dark"] .mk-file__act--delete:hover { background: rgba(248, 113, 113, .18); border-color: #f87171; color: #fecaca; }
 
-/* Character counter (MasterField count): inside the box, bottom-right (the textarea look, for inputs too). */
+/* Character counter (MasterField count), bottom-right inside the box. */
 .mk-f__box { position: relative; }
 .mk-f__count { position: absolute; right: 12px; bottom: 5px; pointer-events: none; font: 700 9.5px/1 var(--font-sans); color: #94a3b8; }
 .mk-f__count.is-full { color: #ef4444; }
 .mk-f__box > .mk-input { padding-right: 64px; }
-/* Textarea: clear of the resize handle; block, so no baseline gap under it (rows stay 8px apart). */
+/* Textarea: clear of the resize handle; block avoids a baseline gap under it. */
 .mk-f__box > textarea.mk-input { display: block; padding-right: 13px; padding-bottom: 22px; }
 .mk-f__box:has(> textarea) .mk-f__count { right: 22px; bottom: 8px; }
 [data-bs-theme="dark"] .mk-f__count { color: #64748b; }
-/* A field (or nested grid) across the whole row. */
+/* Full-row span */
 .mk-span-full { grid-column: 1 / -1; }

@@ -1,27 +1,6 @@
 /**
- * MasterViewDrawer: the Supplier View side panel, as a shared piece.
- *
- *   <MasterViewDrawer
- *     icon={BUILDING} code="S-001" title="Gulf Star Trading LLC"
- *     subline={<>Gulf Star Trading LLC <em>· Domestic supplier</em></>}
- *     chips={<><MkPill tone="aqua" icon={STAR}>Star Supplier</MkPill><MasterViewStatus tone="ok">Low Risk</MasterViewStatus></>}
- *     panels={<>
- *       <MasterViewPanel>
- *         <MasterViewItem icon={TAG} label="Supplier Type"><MasterViewChips>…</MasterViewChips></MasterViewItem>
- *         <MasterViewContact name="Aarti Joshi" designation="Manager" phone="+91…" email="…" />
- *       </MasterViewPanel>
- *       {myOwnRightPanel}
- *     </>}
- *     tabs={[{ key: 'map', label: 'Mapped Products', icon: TAG_ICON, count: 4 }]} tab={tab} onTab={setTab}
- *     footerTitle="S-001 · Gulf Star Trading LLC" footerMeta="4 mapped · 2 purchase orders"
- *     actions={<MasterViewButton primary onClick={exportXlsx}>{EXCEL}Export to Excel</MasterViewButton>}
- *     onClose={close}
- *   >
- *     …active tab content…
- *   </MasterViewDrawer>
- *
- * Each module passes its own header panels, tabs and content; the drawer is the
- * frame. The page behind cannot scroll while it is open; Escape closes it.
+ * MasterViewDrawer: shared record-view side panel. Pages pass header panels, tabs and the active
+ * tab's content as children; the drawer is the frame. Escape closes it.
  */
 import { useEffect, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
@@ -40,7 +19,7 @@ const MAIL = svg(<><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-
 
 export type MasterViewTab<K extends string = string> = { key: K; label: string; icon: ReactNode; count?: number | null };
 
-/** 40px footer button: default = white "Close" style; `primary` = teal. */
+/** Footer button: white by default, teal when `primary`. */
 export function MasterViewButton({ primary, className, children, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { primary?: boolean }) {
   return <button type="button" {...rest} className={cx('mk-vw-btn', primary ? 'mk-vw-btn--primary' : 'mk-vw-btn--ghost', className)}>{children}</button>;
 }
@@ -50,7 +29,7 @@ export function MasterViewPanel({ children, className }: { children: ReactNode; 
   return <div className={cx('mk-vw-panel mk-vw-prof', className)}>{children}</div>;
 }
 
-/** One labelled item of the details panel: icon, small label, value (b) and extra lines (span). */
+/** Labelled item of the details panel: icon, small label, value (b) and extra lines (span). */
 export function MasterViewItem({ icon, label, wide, children }: { icon: ReactNode; label: string; wide?: boolean; children: ReactNode }) {
   return (
     <div className={cx('mk-vw-pi', wide && 'mk-vw-pi--wide')}>
@@ -64,7 +43,7 @@ export function MasterViewChips({ children }: { children: ReactNode }) {
   return <div className="mk-vw-chips">{children}</div>;
 }
 
-/** A chip in the details panel. `type` adds the dot (type chips); `code` the small code after the name. */
+/** Details-panel chip. `type` adds a dot; `code` shows a small code after the name. */
 export function MasterViewChip({ type, code, children }: { type?: boolean; code?: string; children: ReactNode }) {
   return <span className={cx('mk-vw-chip', type && 'mk-vw-chip--type')}>{type && <i />}{children}{code && <em>{code}</em>}</span>;
 }
@@ -81,7 +60,7 @@ export function MasterViewStatus({ tone, children }: { tone: 'ok' | 'warn' | 'ba
 
 const initialsOf = (name: string) => name.trim().split(/\s+/).map(w => w[0] ?? '').join('').slice(0, 2).toUpperCase() || '?';
 
-/** Contact person row of the details panel: initials avatar, name + designation, phone and mail. */
+/** Contact person row of the details panel. */
 export function MasterViewContact({ label = 'Contact Person', name, designation, phone, email }: {
   label?: string; name?: string; designation?: string; phone?: string; email?: string;
 }) {
@@ -101,15 +80,15 @@ export function MasterViewContact({ label = 'Contact Person', name, designation,
 }
 
 export function MasterViewDrawer<K extends string>({ icon, code, title, subline, chips, panels, tabs, tab, onTab, footerTitle, footerMeta, footerIcon, actions, onClose, children }: {
-  /** 24px icon in the white header tile. */
+  /** Icon in the header tile. */
   icon: ReactNode;
   code: string;
   title: string;
-  /** Second header line, e.g. legal name and "· Domestic supplier" (wrap the second part in <em>). */
+  /** Second header line; wrap a muted part in <em>. */
   subline?: ReactNode;
-  /** Category / risk pills after the second line. */
+  /** Pills after the second line. */
   chips?: ReactNode;
-  /** The panels under the title (details panel and any module panel next to it). */
+  /** Panels under the title. */
   panels?: ReactNode;
   tabs?: MasterViewTab<K>[];
   tab?: K;
@@ -123,7 +102,7 @@ export function MasterViewDrawer<K extends string>({ icon, code, title, subline,
   onClose: () => void;
   children?: ReactNode;
 }) {
-  // The page behind must not scroll while the drawer is open (html and body both).
+  // Lock html and body: a body-only lock still lets the page scroll.
   useEffect(() => {
     const els = [document.documentElement, document.body];
     const prev = els.map(e => e.style.overflow);

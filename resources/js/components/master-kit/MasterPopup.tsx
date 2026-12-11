@@ -1,23 +1,6 @@
 /**
- * MasterPopup: the popup frame used by the Supplier / Product popups
- * (same look as MapPopupFrame), as a shared piece.
- *
- *   <MasterPopup
- *     size="form" icon={…} title="Edit Mapped Service" sub="…"
- *     onClose={close}
- *     footerStart={<MasterPager …/>}
- *     footer={<>
- *       <MasterPopupButton onClick={close}>Cancel</MasterPopupButton>
- *       <MasterPopupButton primary onClick={save}>{checkIcon}Save</MasterPopupButton>
- *     </>}
- *   >
- *     …body…
- *   </MasterPopup>
- *
- * Sizes: 'list' 1240px (default) · 'form' 860px · 'wide' 1040px · 'medium' 784px · 'narrow' 560px.
- * 'form' and 'wide' use the taller form header (50px icon, 19px title).
- * Escape closes it (not while busy, and only the top popup when one is open over another);
- * page scroll is locked while it is open.
+ * MasterPopup: shared popup frame (header / body / footer) plus the pieces used inside it.
+ * Sizes: list 1240 (default), form 860, wide 1040, medium 784, narrow 560. Escape closes the top popup.
  */
 import { useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
@@ -43,14 +26,18 @@ export function MasterPopupButton({ primary, className, children, ...rest }: But
   );
 }
 
-export function MasterPopup({ title, sub, icon, size = 'list', width, zIndex, busy, onClose, footerStart, footer, className, children }: {
+export function MasterPopup({ title, titleTag, sub, icon, size = 'list', formHeader, width, zIndex, busy, onClose, footerStart, footer, className, children }: {
+  /** Use the taller form header on a list-size popup. */
+  formHeader?: boolean;
   /** Stacking order of the overlay, for a popup opened over another full-screen layer. */
   zIndex?: number;
   title: string;
+  /** Small tag after the title. */
+  titleTag?: ReactNode;
   sub?: ReactNode;
   icon: ReactNode;
   size?: MasterPopupSize;
-  /** An exact width in px instead of the size's (it still fits the window). */
+  /** Exact width in px instead of the size's (still capped to the window). */
   width?: number;
   /** Saving: a veil covers the body and Close / Escape are disabled. */
   busy?: boolean;
@@ -66,10 +53,7 @@ export function MasterPopup({ title, sub, icon, size = 'list', width, zIndex, bu
   const isForm = size === 'form' || size === 'wide';
   const ovRef = useRef<HTMLDivElement>(null);
 
-  // Lock page scroll (html too, or the page behind still scrolls) and close on Escape.
-  // A layout effect, so the lock is in place before the first paint: with a plain effect the page
-  // scrollbar showed for a frame and then vanished, and the page behind jumped sideways. The page
-  // also keeps the scrollbar's width as padding, so nothing behind the popup moves.
+  // Lock html + body scroll before first paint, padding for the scrollbar so the page doesn't shift.
   useLayoutEffect(() => {
     const html = document.documentElement, body = document.body;
     const prev = [html.style.overflow, body.style.overflow, body.style.paddingRight];
@@ -92,7 +76,7 @@ export function MasterPopup({ title, sub, icon, size = 'list', width, zIndex, bu
   return createPortal(
     <div ref={ovRef} className={cx('mk-pop-ov', isForm && 'is-form')} style={zIndex ? { zIndex } : undefined}>
       <div className={cx('mk-pop', size !== 'list' && `mk-pop--${size}`, className)} style={width ? { maxWidth: `min(${width}px, calc(100vw - 32px))` } : undefined} role="dialog" aria-modal="true" aria-label={title}>
-        <MasterPopupHeader form={isForm} icon={icon} title={title} sub={sub} onClose={onClose} busy={busy} />
+        <MasterPopupHeader form={isForm || formHeader} icon={icon} title={titleTag ? <span className="mk-pop-hd__tline">{title}{titleTag}</span> : title} sub={sub} onClose={onClose} busy={busy} />
         <div className="mk-pop-bd">
           {children}
           {busy && <div className="mk-pop-veil" aria-hidden="true" />}
@@ -104,8 +88,7 @@ export function MasterPopup({ title, sub, icon, size = 'list', width, zIndex, bu
   );
 }
 
-/** The popup header on its own, for a page-built frame (e.g. a full-size Add form).
- *  `form`: the taller form header (50px icon, 19px title). `actions`: buttons before the close button. */
+/** Popup header on its own, for a page-built frame. `actions`: buttons before the close button. */
 export function MasterPopupHeader({ icon, title, sub, onClose, busy, form, actions }: {
   icon: ReactNode; title: ReactNode; sub?: ReactNode; onClose: () => void; busy?: boolean; form?: boolean; actions?: ReactNode;
 }) {
@@ -122,13 +105,12 @@ export function MasterPopupHeader({ icon, title, sub, onClose, busy, form, actio
   );
 }
 
-/** 40px translucent button in a popup header (the Customer form's "Same as Customer" / Supplier's
- *  GST · TDS buttons). `on`: filled white (a value is set); disabled: locked look. */
+/** Translucent button in a popup header. `on`: filled white (a value is set). */
 export function MasterPopupHeadButton({ on, className, children, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { on?: boolean }) {
   return <button type="button" {...rest} className={cx('mk-pop-hd__btn', on && 'is-on', className)}>{children}</button>;
 }
 
-/** The popup footer on its own, for a page-built frame. `start` = left side (a note, a pager). */
+/** Popup footer on its own, for a page-built frame. `start`: left side. */
 export function MasterPopupFooter({ start, children }: { start?: ReactNode; children?: ReactNode }) {
   return (
     <div className="mk-pop-ft">
@@ -138,30 +120,30 @@ export function MasterPopupFooter({ start, children }: { start?: ReactNode; chil
   );
 }
 
-/** Footer note, e.g. "Read-only · edit from Edit Customer". Without an icon it shows a teal dot. */
+/** Footer note; shows a teal dot when no icon is given. */
 export function MasterPopupNote({ icon, children }: { icon?: ReactNode; children: ReactNode }) {
   return <span className="mk-pop-note">{icon ?? <i className="mk-pop-note__dot" />}{children}</span>;
 }
 
-/** The red * inside a note: "Fields marked with <MasterRequiredMark /> are required". */
+/** Red required-field asterisk for use inside a note. */
 export function MasterRequiredMark() {
   return <span className="mk-pop-note__req">*</span>;
 }
 
 /** A card inside a popup: icon, uppercase title and an optional count. */
 export function MasterPopupCard({ icon, title, count, sub, subInline, actions, invalid, fieldKey, className, children }: {
-  icon: ReactNode; title: string; count?: number;
+  icon: ReactNode; title: ReactNode; count?: number;
   /** Small grey line under the title. */
   sub?: ReactNode;
   /** Show the sub on the title line, after a "|". */
   subInline?: boolean;
-  /** Right side of the card header, e.g. MasterPopupSearch + MasterPopupAction. */
+  /** Right side of the card header. */
   actions?: ReactNode;
   /** Red ring: something required inside the card is missing. */
   invalid?: boolean;
   /** Sets data-field, so a form can scroll to it. */
   fieldKey?: string;
-  /** Extra class on the card, for a screen's own tweaks. */
+  /** Extra class on the card. */
   className?: string;
   children: ReactNode;
 }) {
@@ -180,13 +162,12 @@ export function MasterPopupCard({ icon, title, count, sub, subInline, actions, i
   );
 }
 
-/** A read-only table inside a popup card. `alignLeft`: every column but the first is left-aligned.
- *  `maxRows`: show that many rows, the rest scroll inside the table under a fixed header. */
+/** Read-only table in a popup card. `alignLeft`: all but the first column left-aligned.
+ *  `maxRows`: rows beyond this scroll under a sticky header. */
 export function MasterPopupTable({ head, rows, alignLeft, maxRows }: { head: ReactNode[]; rows: ReactNode[][]; alignLeft?: boolean; maxRows?: number }) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const [cap, setCap] = useState<{ h: number; hd: number } | undefined>();
-  // Rows differ in height (one-line vs two-line cells), so measure the header + the first maxRows rows.
-  // Measured again whenever the table resizes: the web font loads after the first paint and makes rows taller.
+  // Rows vary in height, so measure; re-measure on resize since the web font loads after first paint.
   useLayoutEffect(() => {
     const wrap = wrapRef.current;
     if (!wrap || !maxRows || rows.length <= maxRows) { setCap(undefined); return; }
@@ -221,7 +202,7 @@ const ICON_SEARCH = (
   </svg>
 );
 
-/** 48px search box for a popup card header. `block`: a full-width 42px search above a table. */
+/** Search box for a popup card header. `block`: full width above a table. */
 export function MasterPopupSearch({ value, onChange, placeholder, block }: { value: string; onChange: (v: string) => void; placeholder: string; block?: boolean }) {
   return (
     <label className={cx('mk-pop-search', block && 'is-block')}>
@@ -232,19 +213,23 @@ export function MasterPopupSearch({ value, onChange, placeholder, block }: { val
   );
 }
 
-/** Count pill for a card header, e.g. "6 documents". */
+/** Count pill for a card header. */
 export function MasterPopupCount({ children }: { children: ReactNode }) {
   return <span className="mk-pop-cnt">{children}</span>;
 }
 
-/** 40px "Map …" button for a popup card header. */
+/** Action button for a popup card header. */
 export function MasterPopupAction({ className, children, ...rest }: ButtonHTMLAttributes<HTMLButtonElement>) {
   return <button type="button" {...rest} className={cx('mk-pop-act', className)}>{children}</button>;
 }
 
 /** Wraps a MasterTable inside a popup card: rounded border box. */
-export function MasterPopupTableBox({ children }: { children: ReactNode }) {
-  return <div className="mk-pop-tblbox">{children}</div>;
+export function MasterPopupTableBox({ dense, children }: {
+  /** Tighter rows and smaller row icons. */
+  dense?: boolean;
+  children: ReactNode;
+}) {
+  return <div className={cx('mk-pop-tblbox', dense && 'is-dense')}>{children}</div>;
 }
 
 const ICON_TICK = (
@@ -256,7 +241,7 @@ export function MasterChoices({ children }: { children: ReactNode }) {
   return <div className="mk-choices" role="radiogroup">{children}</div>;
 }
 
-/** One option card: icon, tag (e.g. "Create"), radio, title, description and ticked points. */
+/** One option card: icon, tag, radio, title, description and ticked points. */
 export function MasterChoice({ icon, tag, title, desc, points, selected, disabled, onSelect }: {
   icon: ReactNode; tag?: string; title: string; desc?: ReactNode; points?: ReactNode[];
   selected: boolean; disabled?: boolean; onSelect: () => void;
@@ -278,7 +263,7 @@ export function MasterChoice({ icon, tag, title, desc, points, selected, disable
   );
 }
 
-/** Dashed help box in a popup card, e.g. "What will be copied". `note`: the small italic line at the end. */
+/** Dashed help box in a popup card. `note`: small italic line at the end. */
 export function MasterPopupInfo({ title, icon, note, children }: { title: string; icon?: ReactNode; note?: ReactNode; children: ReactNode }) {
   return (
     <div className="mk-pop-info">
@@ -289,7 +274,7 @@ export function MasterPopupInfo({ title, icon, note, children }: { title: string
   );
 }
 
-/** One line of MasterPopupInfo: a green "✓ Copied" / red "✗ Not copied" pill and its text. */
+/** One line of MasterPopupInfo: a green (ok) or red (no) pill and its text. */
 export function MasterPopupInfoItem({ tone, label, children }: { tone: 'ok' | 'no'; label: string; children: ReactNode }) {
   return (
     <span className="mk-pop-info__i">
@@ -299,7 +284,7 @@ export function MasterPopupInfoItem({ tone, label, children }: { tone: 'ok' | 'n
   );
 }
 
-/** Empty state inside a popup card. Without icon and title it is the small "no match" line. */
+/** Empty state inside a popup card; without icon/title it is a small "no match" line. */
 export function MasterPopupEmpty({ icon, title, children }: { icon?: ReactNode; title?: ReactNode; children?: ReactNode }) {
   return (
     <div className="mk-pop-empty">

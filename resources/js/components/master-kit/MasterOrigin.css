@@ -1,8 +1,5 @@
-/*
- * MasterOriginCards: same values as the Add Supplier origin gate
- * (supplier-scope-gate-teal.css, .supch-box--detailed = Figma openSupplierTypeChoice).
- */
-.mk-org { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 0; } /* 8px between the cards; the popup body gives the 8px around them */
+/* MasterOriginCards: the "Domestic or International?" choice cards. */
+.mk-org { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 0; }
 @media (max-width: 720px) { .mk-org { grid-template-columns: 1fr; } }
 
 .mk-org-card {
@@ -44,11 +41,10 @@
   display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 9px;
   border: 1px solid; border-radius: 999px;
   font-size: 10px; font-weight: 800; line-height: 1; letter-spacing: .3px; text-transform: uppercase;
-  /* Same teal as the pills at the bottom of the card, for both origins. */
   color: var(--mk-teal-700); background: #fff; border-color: #bfe9f1;
 }
 .mk-org-card__tag svg { width: 11px; height: 11px; }
-/* toneTags: the Add Supplier Figma (supch-card--domestic / --international .supch-tag). */
+/* toneTags: origin-coloured tags. */
 .mk-org--toned .mk-org-card.is-domestic .mk-org-card__tag { color: #047857; background: #ecfdf5; border-color: #a7f3d0; }
 .mk-org--toned .mk-org-card.is-international .mk-org-card__tag { color: #1d4ed8; background: #eff6ff; border-color: #bfdbfe; }
 
@@ -82,11 +78,10 @@
 .mk-org-card__pills > span {
   display: inline-flex; align-items: center; height: 22px; padding: 0 9px; border-radius: 999px;
   font-size: 10px; font-weight: 700; line-height: 1; color: var(--mk-teal-700);
-  /* Figma .slm-teal .supch-pill: a light cyan fill, so the pills read as chips on the white card. */
   background: #ecfeff; border: 1px solid #bfe9f1;
 }
 
-/* ── Dark mode (Supplier gate values) ── */
+/* ── Dark mode ── */
 [data-bs-theme="dark"] .mk-org-card { background: #10222b; border-color: rgba(103, 232, 249, .16); }
 [data-bs-theme="dark"] .mk-org-card:is(:hover, .is-on):not(.is-blocked) { background: linear-gradient(135deg, rgba(8, 145, 178, .18), #10222b); border-color: #22d3ee; }
 [data-bs-theme="dark"] .mk-org-card__ico,

@@ -1,10 +1,4 @@
-/*
- * MasterViewDrawer: the Supplier View side panel (frame, header, details panel, tabs, footer).
- * Copied rule by rule from supplier-view.css (.spv-*) and the footer buttons from
- * supplier-wizard.css (.svw-btn), prefix renamed to mk-vw-, same order and values.
- * The Supplier Legal Status panel (.spv-legal / .spv-lc / .spv-ring / .spv-gst) is
- * Supplier-only and stays in supplier-view.css; a page passes its own panel.
- */
+/* MasterViewDrawer: record-view side panel (frame, header, details panel, tabs, footer). */
 
 .mk-vw-ov { position: fixed; inset: 0; z-index: 1080; font-family: 'DM Sans', system-ui, sans-serif; }
 .mk-vw-scrim {
@@ -205,7 +199,8 @@
 }
 .mk-vw-cl { display: flex; flex-wrap: wrap; gap: 8px; }
 .mk-vw-cl span { display: inline-flex; align-items: center; gap: 5px; color: rgba(240, 253, 255, .9); font: 500 10.5px/1.3 'DM Sans', sans-serif; }
-.mk-vw-hd .shimmer { background-color: rgba(255, 255, 255, .16); }
+.mk-vw-hd .shimmer,
+[data-bs-theme="dark"] .mk-vw-ov .mk-vw-hd .shimmer { background-color: rgba(255, 255, 255, .16); }   /* stays light on the teal header; beats the kit dark shimmer */
 .mk-vw-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding: 8px; }
 .mk-vw-tabs { align-self: flex-start; }
 .mk-vw-tabbody { min-width: 0; display: flex; flex-direction: column; gap: 8px; }
@@ -248,8 +243,7 @@
 [data-bs-theme="dark"] .mk-vw { background: linear-gradient(180deg, #0f1d25, #0b161c); box-shadow: -30px 0 70px -20px rgba(0, 0, 0, .7); }
 [data-bs-theme="dark"] .mk-vw-ft { border-top-color: rgba(103, 232, 249, .14); background: #0c1a22; box-shadow: none; }
 [data-bs-theme="dark"] .mk-vw-ft__ico { border-color: rgba(34, 211, 238, .3); background: rgba(34, 211, 238, .1); color: #67e8f9; }
-/* Dark: the header keeps its teal, but nothing on it is white - icon tiles, chips and status pills
-   become dark glass with a cyan edge (light text on a translucent navy). */
+/* Dark: header keeps its teal; tiles, chips and pills on it become dark glass. */
 [data-bs-theme="dark"] :is(.mk-vw-hd__ico, .mk-vw-hd__id em, .mk-vw-pi__i, .mk-vw-av) {
   border: 1px solid rgba(165, 243, 252, .3);
   background: rgba(4, 30, 42, .45);
@@ -312,12 +306,11 @@
 [data-bs-theme="dark"] .mk-vw-btn--ghost { border-color: rgba(103, 232, 249, .25); background: transparent; color: #cfe3ea; box-shadow: none; }
 [data-bs-theme="dark"] .mk-vw-btn--ghost:hover { background: rgba(34, 211, 238, .08); }
 
-/* Header chips (supplier-view.css: .spv-hd .sup-flag / .spv-hd__chips > :is(.sup-flag, .spv-st)). */
+/* Header chips */
 .mk-vw-hd__chips > :is(.mk-pill, .mk-vw-st) { padding-top: 2px; }
 .mk-vw-hd .mk-pill { font-weight: 600; box-shadow: none; }
 
-/* The View's tabs use the plain Product tab look (product-list.css base), not the list's:
-   13px icons and the ringed count pill. */
+/* View tabs: smaller icons and a ringed count pill. */
 .mk-vw-tabs .mk-tab__ico svg { width: 13px; height: 13px; }
 .mk-vw-tabs .mk-tab__cnt {
   box-sizing: border-box; min-width: 24px;

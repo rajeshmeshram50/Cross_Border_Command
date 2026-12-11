@@ -1,0 +1,77 @@
+/* MasterForm: frame of the big master forms; sized per form via --mk-form-* variables. */
+
+/* ── Overlay: a neutral navy veil plus blur ── */
+.mk-form-ov {
+  position: fixed; inset: 0; z-index: var(--mk-form-z, 1090);
+  display: flex; align-items: safe center; justify-content: center;
+  padding: var(--mk-form-pad, 24px 20px);
+  overflow-y: auto;
+  background: rgba(8, 47, 73, .42);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  font-family: var(--mk-font);
+}
+.mk-form-ov.is-bare { background: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; }
+
+/* ── Box ── */
+.mk-form {
+  position: relative;
+  width: 100%;
+  max-width: var(--mk-form-w, 1240px);
+  height: var(--mk-form-h, auto);
+  max-height: var(--mk-form-max-h, min(880px, calc(100dvh - 48px)));
+  min-height: 0;
+  margin: auto;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, .7);
+  border-radius: var(--mk-form-r, 22px);
+  background: linear-gradient(180deg, #f4fbfd 0%, #eef7fa 100%);
+  box-shadow: 0 40px 90px -30px rgba(8, 47, 73, .7), 0 0 0 6px rgba(255, 255, 255, .12);
+  color: #0f172a;
+  animation: mkPopIn .24s cubic-bezier(.22, 1, .36, 1);
+}
+.mk-form-ov.is-instant .mk-form { animation: none; }
+/* Header, stage cards and footer keep their height; only the body scrolls between them. */
+.mk-form > :is(.mk-pop-hd, .mk-stages, .mk-pop-ft) { flex: 0 0 auto; }
+
+/* ── Body: right padding plus the 6px scrollbar lane equals the 8px left ── */
+.mk-form-bd {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  padding: 8px 2px 8px 8px;
+  background: transparent;
+  /* Not contain / transform: those would misplace dropdowns opened inside the body. */
+  will-change: scroll-position;
+  overflow-anchor: none;
+}
+/* A section card in a flex-column body keeps its full height; the body scrolls instead. */
+.mk-form-bd > .mk-pop-card { flex-shrink: 0; }
+.mk-form-bd > .mk-pop-card + .mk-pop-card { margin-top: 8px; }
+/* Chrome / Edge only apply these while scrollbar-width / -color are unset. */
+.mk-form-bd::-webkit-scrollbar { width: 6px; }
+.mk-form-bd::-webkit-scrollbar-track { background: transparent; }
+.mk-form-bd::-webkit-scrollbar-thumb { background: #b6e3ec; border-radius: 99px; }
+.mk-form-bd::-webkit-scrollbar-thumb:hover { background: #7cc9da; }
+.mk-form-bd::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+@supports not selector(::-webkit-scrollbar) {
+  .mk-form-bd { scrollbar-width: thin; scrollbar-color: #b6e3ec transparent; }
+  [data-bs-theme="dark"] .mk-form-bd { scrollbar-color: rgba(34, 211, 238, .3) transparent; }
+}
+
+/* ── Dark ── */
+[data-bs-theme="dark"] .mk-form {
+  border-color: rgba(103, 232, 249, .18);
+  background:
+    radial-gradient(ellipse at 12% 0%, rgba(34, 211, 238, .10), transparent 45%),
+    linear-gradient(180deg, #0c1a22 0%, #0a161d 100%);
+  color: #e2f3f7;
+}
+[data-bs-theme="dark"] .mk-form-bd::-webkit-scrollbar-thumb { background: rgba(34, 211, 238, .3); }
+[data-bs-theme="dark"] .mk-form-bd::-webkit-scrollbar-thumb:hover { background: rgba(34, 211, 238, .5); }
+
+@media (prefers-reduced-motion: reduce) { .mk-form { animation: none; } }
