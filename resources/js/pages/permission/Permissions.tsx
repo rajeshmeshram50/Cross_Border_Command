@@ -175,7 +175,7 @@ export default function Permissions() {
 
   const deptsRequested = useRef(false);
   useEffect(() => {
-    if (mode !== 'department' || deptsRequested.current || !(isBranchUser || isClientAdmin)) return;
+    if (mode !== 'department' || deptsRequested.current || !isBranchUser) return;
     deptsRequested.current = true;
     api.get('/master/departments', { params: { fields: 'id,name' } })
       .then(r => setDepartments((Array.isArray(r.data) ? r.data : []).map((d: any) => ({ id: d.id, name: d.name }))))
@@ -314,7 +314,12 @@ export default function Permissions() {
   // The active selection for the current mode — gates the matrix, save button
   // and empty state uniformly.
   const activeId = mode === 'department' ? selectedDeptId : selectedUserId;
-  const showDeptTab = isBranchUser || isClientAdmin;
+  /* Branch login only. Departments are a branch-level master (the client tier
+     no longer carries them - see BRANCH_ONLY_MASTERS), so a client admin had a
+     Department tab for something they cannot see or manage anywhere else
+     (Bug #26). Without the tab the mode stays 'employee', which is the only
+     way it is ever changed. */
+  const showDeptTab = isBranchUser;
   const departmentOptions = departments.map(d => ({ value: String(d.id), raw: d }));
 
   /* Nobody this granter can configure. Distinct from "nobody picked yet": the
