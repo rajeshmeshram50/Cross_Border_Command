@@ -8,29 +8,24 @@ import { ShimmerTable } from '../../../../components/ui/Shimmer';
 import api from '../../../../api';
 import { isDomesticParty, mailComposeLink } from '../partyOrigin';
 import {
-  P, sv, WA_GLYPH, FLAG_ICON, flagKind, compliantOf, riskOf, isHighReg, dmy, parseDate,
-  sinceBucket, SINCE_OPTS, CATEGORY_OPTS, FLAG_OPTS, passAll, filtCount, PartyInfoPopup, contactsOf, type PartyContact, type Sec, type FlagKind,
-  sinceDates, waParam, plainOpt, withSeed, segOptions, loadPartyBundle, statesOf, PartyExportButton, type Facet, type SegFacet,
-} from '../PartyListKit';
+  P, sv, WA_GLYPH, compliantOf, riskOf, isHighReg, dmy, parseDate,
+  sinceBucket, SINCE_OPTS, CATEGORY_OPTS, FLAG_OPTS, passAll, filtCount, PartyInfoPopup, contactsOf, type PartyContact, type Sec,
+  sinceDates, waParam, plainOpt, withSeed, segOptions, loadPartyBundle, statesOf, PartyExportButton, type Facet, type SegFacet, PartyFlagPill } from '../PartyListKit';
 import {
   MasterPage, MasterHeader, MasterHeaderButton, MasterToolbar, MasterTabs, MasterFilterButton, MasterSearch,
   MasterPanel, MasterTable, MasterListEmpty, MasterListEmptyAction, MasterPager, MasterFilterDrawer,
   MkSr, MkCode, MkTag, MkStack, MkId, MkRow, MkTwoLine, MkPill, MkBadge, MkEntity, MkPlace, MkPerson, MkClip, MkLoc, MkDash, MkLine, MkLineSep, MkCount, MkActions, MkAction,
-  type MasterColumn, type MasterFilterValue, type MasterFilterOption, type MkTone,
+  type MasterColumn, type MasterFilterValue, type MasterFilterOption,
 } from '../../../../components/master-kit';
 
-// The two heavy consignee modals are code-split — their chunks download only
-// when first opened, not on the list's first paint.
+// The two heavy consignee modals are code-split; they download on first open.
 const AddConsigneeModal = lazyPage(() => import('./AddConsigneeModal'));
 const ConsigneeEvidenceVaultModal = lazyPage(() => import('./ConsigneeEvidenceVaultModal'));
 const ConsigneeCustomersModal = lazyPage(() => import('./ConsigneeCustomersModal'));
 const ImportBulkConsignees = lazyPage(() => import('../customer/ImportBulkCustomers'));
 import { lazyPage } from '../../../../utils/lazyPage';
 
-/* ══ Consignee list — Kryptone_V2 prototype (consigneeListView) on the Master Kit, same build as the
-   Customer list: header + brief, International / Domestic tabs, Filters drawer + search, an 11-column
-   table, the kit pager and empty card. GET /consignees searches, filters and pages on the server
-   (origin = the scope tab, origin_counts = the tab counts); GET /consignees/filter-options feeds the drawer. */
+/* Consignee list: Domestic / International tabs, filter drawer, search and a server-paged table. */
 
 type Linked = NonNullable<ConsigneeRow['customers']>[number];
 
@@ -88,7 +83,7 @@ const toRow = (d: any): Row => {
   };
 };
 
-/* ── Filter drawer sections (prototype cnfdJs) ── */
+/* ── Filter drawer sections ── */
 type SecKey = 'origin' | 'category' | 'segment' | 'flag' | 'customer' | 'links' | 'country' | 'state' | 'compliant' | 'wa' | 'since';
 const linksOf = (r: Row) => r.linked.length === 0 ? 'Not linked' : r.linked.length === 1 ? 'Single customer' : 'Multiple customers';
 const SECS: Sec<SecKey, Row>[] = [
@@ -122,10 +117,8 @@ const EMPTY_FILT = (): Filt => ({ origin: [], category: [], segment: [], flag: [
 /* GET /consignees/filter-options facets (customer = the mapped customers: value is the customer id). */
 type FilterOptions = Partial<Record<'type' | 'classification' | 'country' | 'origin' | 'customer', Facet[]>> & { segment?: SegFacet[] };
 
-/* The API filters on Consignee Origin (same_as_customer), Consignee Category (type), segment, classification,
-   linked customer, country, WhatsApp and a "since" date range. The linked-customer count, State / Region and
-   Compliant Status have no API filter: when one of those, or a split "Consignee Since" pick, is set, the list
-   is read unpaged with the server filters and these are applied here. */
+/* Linked-customer count, State / Region and Compliant Status have no API filter: when set (or a split
+   "Consignee Since" pick), the list is read unpaged with the server filters and these are applied here. */
 const CLIENT_KEYS: SecKey[] = ['links', 'state', 'compliant', 'since'];
 const CLIENT_SECS = SECS.filter(s => CLIENT_KEYS.includes(s.key));
 const needsClient = (f: Filt) => ['links', 'state', 'compliant'].some(k => f[k as SecKey].length > 0) || sinceDates(f.since) === null;
@@ -144,8 +137,7 @@ const serverParams = (f: Filt): Record<string, string | string[]> => {
   };
 };
 
-/* Flag kind -> kit pill tone (Figma sl-flag colours), same as the Customer list. */
-const FLAG_TONE: Record<FlagKind, MkTone> = { gold: 'gold', star: 'teal', highrisk: 'amber', blacklisted: 'crimson' };
+/* Flag kind -> kit pill tone. */
 type Scope = 'international' | 'domestic';
 const SIZE = 10;
 
@@ -258,8 +250,7 @@ export default function SalesConsignee() {
 
   useEffect(() => {
     const warm = () => {
-      // Fetch the form's code ahead of the first click (as the Customer list does), so Add / Edit
-      // Consignee opens straight into the form instead of waiting for its download.
+      // Prefetch the form's chunk so Add / Edit Consignee opens straight into the form.
       import('./AddConsigneeModal').catch(() => { });
       void loadPartyBundle();
     };
@@ -274,8 +265,7 @@ export default function SalesConsignee() {
   const nFilt = filtCount(SECS, filt);
   const st = (page - 1) * pageSize;
 
-  /* Filter drawer: options from filter-options (no counts in the dropdowns, as on the Customer list); the
-     match count of a draft is one count-only request; Show Results applies the draft on page 1. */
+  /* Filter drawer: a draft's match count is one count-only request; Show Results applies it on page 1. */
   const optionsFor = (k: SecKey): MasterFilterOption[] => {
     const o = opts ?? {};
     switch (k) {
@@ -308,8 +298,7 @@ export default function SalesConsignee() {
   /* The drawer's "of M": every consignee in this tab (filter-options counts the tab). */
   const scopeTotal = (opts?.origin ?? []).reduce((n, o) => n + Number(o.count || 0), 0) || (originCounts[scope] ?? total);
 
-  /* Domestic and International have different countries, states and filter values, so a tab switch
-     starts the other list clean - search, page and drawer filters alike. */
+  /* Tabs have different countries, states and filter values, so a switch resets search, page and filters. */
   const switchScope = (s: Scope) => {
     if (s === scope) return;
     setScope(s); setQ(''); setNeedle(''); setPage(1); setFilt(EMPTY_FILT());
@@ -328,9 +317,7 @@ export default function SalesConsignee() {
     customerId: c.customerId,
     // Every mapped customer, for the header's "C-208 +2" badge.
     customers: c.customers,
-    /* A mirrored consignee gets a hand-off card, not the vault. This row
-       already knows both facts the card needs, so passing them saves the vault
-       fetch whose whole result the card would throw away. */
+    /* A mirrored consignee gets a hand-off card, not the vault; the row already has what the card needs. */
     sameAsCustomer: c.same_as_customer,
     mirrorCustomer: c.same_as_customer
       ? ((c.customers ?? []).find((m: any) => Number(m?.id) === Number(c.customer_db_id)) ?? null)
@@ -365,7 +352,7 @@ export default function SalesConsignee() {
       ),
     },
     {
-      /* Same as Customer (profile copied from a customer) or Independent (own details) — Figma origin cell. */
+      /* Same as Customer (profile copied from a customer) or Independent (own details). */
       key: 'origin', label: 'Consignee Origin', width: 150,
       render: r => (r.same && r.mirror ? (
         <MkStack>
@@ -403,10 +390,7 @@ export default function SalesConsignee() {
     },
     {
       key: 'flag', label: 'Classification & Flags', width: 140,
-      render: r => {
-        const fk = r.flag ? flagKind(r.flag) : null;
-        return fk ? <MkPill tone={FLAG_TONE[fk]} icon={sv(FLAG_ICON[fk], 11)}><MkClip text={r.flag} max={10} /></MkPill> : <MkDash />;
-      },
+      render: r => <PartyFlagPill flag={r.flag} />,
     },
     {
       key: 'loc', label: 'Location', width: 210, align: 'left',
@@ -468,7 +452,6 @@ export default function SalesConsignee() {
         }
         brief={{
           label: 'Consignee Management',
-          defaultOpen: false,
           subtitle: 'Manage consignee master records, link them to customers, verify delivery addresses and compliance, and set shipping preferences to ensure dispatch and delivery readiness.',
           icon: sv(P.truck, 13, 2.4),
           steps: STEPS.map(x => ({ icon: sv(x.ico, 11, 2.4), title: x.name, desc: x.desc })),
@@ -530,7 +513,7 @@ export default function SalesConsignee() {
         groups={filterGroups}
       />
 
-      {/* "+N more" segments / "+N" contacts — the kit popup, same as the Customer list. */}
+      {/* "+N more" segments / "+N" contacts popup. */}
       {listPop && (
         <PartyInfoPopup
           kind={listPop.kind} who="Consignee" code={listPop.row.code} name={listPop.row.name} domestic={!listPop.row.intl}
@@ -559,7 +542,6 @@ export default function SalesConsignee() {
         </Suspense>
       )}
 
-      {/* Linked Customers — same pop-up as the Customer list's Map Consignee. */}
       {!!mappedTarget && (
         <Suspense fallback={null}>
           <ConsigneeCustomersModal

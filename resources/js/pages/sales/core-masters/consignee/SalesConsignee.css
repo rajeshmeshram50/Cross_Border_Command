@@ -1,5 +1,4 @@
-/* Consignee list. The list itself is styled by the shared master-kit; this
-   file only draws the "No access" card shown when the user lacks can_view. */
+/* Consignee list: the list uses the shared master-kit; this file only draws the "No access" card. */
 
 .smcg-root {
   font-family: var(--font-sans);

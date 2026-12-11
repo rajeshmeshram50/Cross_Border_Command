@@ -1,9 +1,6 @@
 import AddCustomerModal from '../customer/AddCustomerModal';
 
-/* ══ Add / Edit Consignee (Kryptone_V2 prototype) ══
-   The prototype's consignee form is the customer form in consignee mode: same layout and stages, relabelled,
-   plus the consignee steps — Domestic / International → Select Customers → form, and the header actions
-   "Same as Customer" and "Linked Customers". So this renders the shared form with party="consignee". */
+/* Add / Edit Consignee: the shared Customer form in consignee mode (party="consignee"). */
 
 export type ConsigneeRow = {
   id: string;

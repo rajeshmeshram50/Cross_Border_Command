@@ -2,23 +2,18 @@ import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { useToast } from '../../../../contexts/ToastContext';
 import api from '../../../../api';
 import { ShimmerTable } from '../../../../components/ui/Shimmer';
-import { ic, I, mapErrorOf } from '../customer/CustomerConsigneesModal';
+import { ic, I, mapErrorOf, PartyLocCell } from '../customer/CustomerConsigneesModal';
 import DeleteConfirmModal from '../../../../components/ui/DeleteConfirmModal';
-import { FLAG_ICON, flagKind, compliantOf, riskOf, isHighReg, PartyInfoPopup, dmy, parseDate, contactsOf, WA_GLYPH, type PartyContact, type FlagKind } from '../PartyListKit';
+import { compliantOf, riskOf, isHighReg, PartyInfoPopup, dmy, parseDate, contactsOf, WA_GLYPH, type PartyContact, PartyFlagPill } from '../PartyListKit';
 import { isDomesticCountry as isIndia, mailComposeLink } from '../partyOrigin';
 import AddCustomerModalShimmer from '../customer/AddCustomerModalShimmer';
 import {
   MasterPopup, MasterPopupButton, MasterPopupNote, MasterPopupCard, MasterPopupSearch, MasterPopupAction, MasterPopupTableBox, MasterChoices, MasterChoice, MasterPopupEmpty,
-  MasterTable, MasterPager, MasterField, MasterPicker, MkSr, MkCode, MkTag, MkStack, MkId, MkPill, MkBadge, MkEntity, MkPerson, MkLine, MkLineSep,
-  MkDash, MkActions, MkAction, MkClip, MkLoc, type MasterColumn, type MkTone, type MasterPickOption,
+  MasterTable, MasterPager, MasterField, MasterPicker, MkSr, MkCode, MkTag, MkStack, MkId, MkPill, MkBadge, MkEntity, MkPerson, MkLine,
+  MkDash, MkActions, MkAction, MkClip, type MasterColumn, type MasterPickOption,
 } from '../../../../components/master-kit';
 
-/* ══ Consignee › "Linked Customers" — same pop-up as Customer › "Map Consignee"
-   (CustomerConsigneesModal, on the Master Kit), the other way round:
-   1. Customers this consignee is linked to — search, pager, unmap.
-   2. "How do you want to map?" — Add New Customer (customer form, mapped on save) or Link Existing Customers.
-   3. "Map Customer" — multi-select of the same-origin customers not linked yet
-      (one POST /consignees/{id}/map-customer with customer_ids[]). */
+/* Consignee > Linked Customers, the mirror of Customer > Map Consignee: list, unmap, Add New or Link Existing. */
 
 export interface ConsigneeLite {
   id: string;
@@ -42,8 +37,7 @@ interface CuRow {
   raw: any;
 }
 
-/* The Add Customer form downloads only when it is needed - warmed when the "How do you want to link?"
-   step opens, so Continue shows it at once. */
+/* Lazy-loaded; warmed when the "How do you want to link?" step opens so Continue shows it at once. */
 const loadAddCustomer = () => import('../customer/AddCustomerModal');
 const AddCustomerModal = lazy(loadAddCustomer);
 
@@ -62,7 +56,6 @@ const segsOf = (r: CuRow): SegRow[] => r.segments.length
   : String(r.segment || '').split(',').map(s => s.trim()).filter(Boolean).map(name => ({ name }));
 const initials = (n: string) => String(n || '?').split(/\s+/).filter(w => /\w/.test(w)).map(w => w[0]).join('').slice(0, 2).toUpperCase() || '?';
 const statusOf = (r: CuRow) => compliantOf(r.classification || '', riskOf(r.risk));
-const FLAG_TONE: Record<FlagKind, MkTone> = { gold: 'gold', star: 'teal', highrisk: 'amber', blacklisted: 'crimson' };
 const segInfo = (sg: SegRow) => ({ name: sg.name, code: sg.code ?? '', reg: sg.regulatory_status ? (isHighReg(sg.regulatory_status) ? 'hi' as const : 'lo' as const) : null });
 const BLDG = <><rect x="4" y="2" width="16" height="20" rx="2" /><line x1="9" y1="6" x2="9.01" y2="6" /><line x1="15" y1="6" x2="15.01" y2="6" /><line x1="9" y1="10" x2="9.01" y2="10" /><line x1="15" y1="10" x2="15.01" y2="10" /><line x1="9" y1="14" x2="9.01" y2="14" /><line x1="15" y1="14" x2="15.01" y2="14" /><path d="M10 22v-4h4v4" /></>;
 const USERS = <><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M23 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" /></>;
@@ -141,7 +134,7 @@ export default function ConsigneeCustomersModal({ open, consignee, onClose, onCh
   useEffect(() => { setPage(1); }, [ql]);
 
   if (!open || !consignee) return null;
-  // Customer this consignee copied its profile from — tagged "Used for Consignee" (prototype cnu-tag--used).
+  // Customer this consignee copied its profile from - tagged "Used for Consignee".
   const sourceId = consignee.same_as_customer ? Number(consignee.customer_db_id ?? consignee.customers?.[0]?.id ?? 0) || null : null;
 
   const cols: MasterColumn<CuRow>[] = [
@@ -178,21 +171,11 @@ export default function ConsigneeCustomersModal({ open, consignee, onClose, onCh
     },
     {
       key: 'flag', label: 'Classification & Flags', width: 165,
-      render: r => {
-        const fk = r.classification ? flagKind(r.classification) : null;
-        return fk ? <MkPill tone={FLAG_TONE[fk]} icon={ic(FLAG_ICON[fk], 11)}><MkClip text={r.classification} max={10} /></MkPill> : <MkDash />;
-      },
+      render: r => <PartyFlagPill flag={r.classification} />,
     },
     {
       key: 'loc', label: 'Location', width: 225, align: 'left',
-      render: r => (isIndia(r.country)
-        ? <MkLoc place={r.state || r.city || '—'} region="India" sub={r.pin ? `PIN ${r.pin}` : undefined} none="No PIN code" maxChars={14} />
-        : (
-          /* No icon tile in the popup (same as Map Consignee): country + code, state / ZIP under it. */
-          <MkPerson title={r.country || '—'} maxChars={16} extra={r.iso ? <MkBadge title="Country code">{r.iso}</MkBadge> : undefined}>
-            <MkLine icon={ic(I.pin, 11)}>{r.state || r.city ? <MkClip text={r.state || r.city} max={12} /> : '—'}<MkLineSep /><em>ZIP</em>{r.pin ? <MkClip text={r.pin} max={10} /> : '—'}</MkLine>
-          </MkPerson>
-        )),
+      render: r => <PartyLocCell country={r.country} iso={r.iso} place={r.state || r.city} pin={r.pin} />,
     },
     {
       key: 'contact', label: 'Contact Person', width: 180, align: 'left',
@@ -234,6 +217,7 @@ export default function ConsigneeCustomersModal({ open, consignee, onClose, onCh
       {step === 'list' && (
         <MasterPopup
           size="list"
+          formHeader
           width={1400}
           icon={ic(USERS, 22)}
           title="Linked Customers"
@@ -365,7 +349,7 @@ export default function ConsigneeCustomersModal({ open, consignee, onClose, onCh
   );
 }
 
-/* Link Customers — the kit's rich multi-select + selected preview (same as Map Consignee › Link Existing). */
+/* Link Customers: rich multi-select + selected preview. */
 function LinkCustomers({ consignee, linkedIds, origin, available, loading, onBack, onMapped }: {
   consignee: ConsigneeLite & { db_id: number }; linkedIds: number[]; origin: string; available: CuRow[]; loading: boolean;
   onBack: () => void; onMapped: (linkedIds: number[]) => void;
