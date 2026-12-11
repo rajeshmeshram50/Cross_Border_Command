@@ -1,7 +1,5 @@
-/* Product View — full-screen teal view (reference "pv-shell": header strip,
-   Core Product Details on the left, Product Summary & Transaction History on
-   the right). Opened from the product list and, read-only, from the PO /
-   Physical Inspection product preview; both wrap it in .prd-detail-overlay. */
+/* Product View: full-screen view opened from the product list and (read-only) the PO / Physical
+   Inspection preview; both wrap it in .prd-detail-overlay. */
 
 .prd-detail-overlay {
   position: fixed;
@@ -36,7 +34,7 @@
 .pvx-root *::before,
 .pvx-root *::after { box-sizing: border-box; }
 
-/* ── header strip (reference cstrip--teal) ── */
+/* ── header strip ── */
 .pvx-strip {
   position: relative;
   flex: 0 0 auto;
@@ -113,7 +111,7 @@
   cursor: pointer;
   transition: background .15s, color .15s, border-color .15s;
 }
-/* Hover: the border takes the fill colour too, so no light / white ring shows round the dark button. */
+/* Border takes the fill colour too, so no light ring shows round the dark button. */
 .pvx-x:hover { background: #0e7490; border-color: #0e7490; color: #fff; }
 
 /* ── two columns ── */
@@ -166,7 +164,7 @@
 .pvx-col--left.is-collapsed { flex: 0 0 60px; }
 .pvx-col--left.is-collapsed .pvx-col__body { display: none; }
 .pvx-col--left.is-collapsed .pvx-col__hd { flex-direction: column; justify-content: flex-start; padding: 8px 0; border-bottom: 0; height: 100%; }
-/* Collapsed rail (reference): icon on top, the title written down the middle, the open arrow at the bottom. */
+/* Collapsed rail: icon on top, vertical title, open arrow at the bottom. */
 .pvx-col--left.is-collapsed .pvx-col__title {
   flex: 1 1 auto; display: flex; align-items: center; justify-content: center;
   writing-mode: vertical-rl; overflow: hidden; letter-spacing: .2px;
@@ -405,86 +403,11 @@
 
 /* ── right column: tabs ── */
 .pvx-rtop { flex: 0 0 auto; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 8px 8px 0; border-bottom: 1px solid #e2eef3; }
-.pvx-tabs {
-  display: flex;
-  align-items: stretch;
-  gap: 5px;
-  max-width: 100%;
-  padding: 3px;
-  overflow-x: auto;
-  scrollbar-width: none;
-  border: 1px solid #e3edf1;
-  border-radius: 16px;
-  background: linear-gradient(#f8fbfc, #eff5f8);
-  box-shadow: inset 0 1px 3px rgba(15, 58, 77, .05);
-}
-.pvx-rtop:not(:has(.pvx-subtabs)) { padding-bottom: 8px; }
-.pvx-tab {
-  flex: 0 0 auto;
-  height: 40px; /* + 3px rail padding + 1px border each side = a 48px tab bar */
-  padding: 0 18px 0 8px;
-  display: inline-flex;
-  align-items: center;
-  gap: 9px;
-  border: 0;
-  border-radius: 11px;
-  background: transparent;
-  color: #5f7d8b;
-  font-family: inherit;
-  font-size: 12.5px;
-  font-weight: 800;
-  letter-spacing: -.1px;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: background .15s, color .15s;
-}
-.pvx-tab:hover:not(.is-active) { background: rgba(255, 255, 255, .8); color: #0e7490; }
-.pvx-tab__ico {
-  flex: 0 0 auto;
-  width: 28px;
-  height: 28px;
-  border-radius: 9px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: #fff;
-  background: linear-gradient(135deg, #67e8f9, #0891b2 70%, #0e7490);
-  box-shadow: 0 3px 9px -2px rgba(8, 145, 178, .45);
-}
-.pvx-tab.is-active {
-  color: #fff;
-  background: linear-gradient(120deg, #0e7490, #0891b2 55%, #22d3ee);
-  box-shadow: 0 10px 22px -8px rgba(15, 58, 77, .4), inset 0 1px 0 rgba(255, 255, 255, .2);
-}
-.pvx-tab.is-active .pvx-tab__ico { background: rgba(255, 255, 255, .24); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .4); }
-.pvx-tab__c { margin-left: 4px; padding: 1px 7px; border: 1px solid #bdf0f7; border-radius: 999px; background: #e0fbff; color: #0e7490; font-size: 9.5px; font-weight: 800; line-height: 1.5; }
-.pvx-tab.is-active .pvx-tab__c { background: rgba(255, 255, 255, .22); border-color: rgba(255, 255, 255, .4); color: #fff; }
-/* frozen tab (Product Suppliers for the Sales department): greyed, no hover, lock instead of the count */
 
-.pvx-subtabs { display: flex; gap: 14px; margin-bottom: -1px; }
-.pvx-subtab {
-  position: relative;
-  height: 40px;
-  padding: 0 2px;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  border: 0;
-  background: transparent;
-  color: #94a3b8;
-  font-family: inherit;
-  font-size: 12.5px;
-  font-weight: 700;
-  letter-spacing: -.1px;
-  white-space: nowrap;
-  cursor: pointer;
-}
-.pvx-subtab::after { content: ''; position: absolute; left: 0; right: 0; bottom: -.5px; height: 2.5px; border-radius: 3px 3px 0 0; background: transparent; }
-.pvx-subtab__ico { flex: 0 0 auto; width: 22px; height: 22px; border-radius: 7px; display: flex; align-items: center; justify-content: center; background: #f1f5f9; color: #94a3b8; }
-.pvx-subtab:hover:not(.is-active) { color: #0e7490; }
-.pvx-subtab.is-active { color: #0c4a6e; }
-.pvx-subtab.is-active::after { background: linear-gradient(90deg, #22d3ee, #0891b2); }
-.pvx-subtab.is-active .pvx-subtab__ico { color: #fff; background: linear-gradient(135deg, #22d3ee, #0891b2 60%, #0e7490); box-shadow: 0 3px 8px -2px rgba(8, 145, 178, .5); }
+.pvx-rtop:not(:has(.mk-stabs)) { padding-bottom: 8px; }
+/* Five tabs are wider than this column, so the tray scrolls sideways instead of overflowing. */
+.pvx-rtop > .mk-tabs { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+@media (max-width: 560px) { .pvx-rtop .mk-tab { flex: 0 0 auto; } }
 
 .pvx-pane { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; background: #fff; }
 .pvx-txtblk { padding: 8px; }
@@ -496,80 +419,9 @@
 .pvx-empty b { font-size: 12.5px; font-weight: 800; color: #5f7d8b; }
 .pvx-empty small { font-size: 10.5px; font-weight: 500; color: #94b6c2; }
 
-/* ── Product Suppliers tab (reference pvi-sec / pvs table) ── */
-.pvx-sup { display: flex; flex-direction: column; gap: 8px; padding: 8px; }
-.pvx-sec { overflow: hidden; border: 1px solid #d9edf3; border-radius: 16px; background: #fff; box-shadow: 0 8px 22px -20px rgba(8, 80, 110, .5); }
-.pvx-sec__hd { display: flex; align-items: center; gap: 8px; padding: 8px; border-bottom: 1px solid #d9edf3; background: linear-gradient(135deg, #f3fbfd, #e6f6fa); }
-.pvx-sec__ico {
-  flex: 0 0 auto;
-  width: 34px;
-  height: 34px;
-  border-radius: 10px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: #fff;
-  background: linear-gradient(135deg, #0e7490, #0891b2 55%, #22d3ee);
-  box-shadow: 0 5px 12px -6px rgba(8, 145, 178, .6);
-}
-.pvx-sec__t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-.pvx-sec__t b { display: flex; align-items: center; gap: 8px; font-size: 13.5px; font-weight: 800; line-height: 1.25; color: #0c2c3a; }
-.pvx-sec__t small { font-size: 11px; font-weight: 500; line-height: 1.3; color: #5b7a83; }
-.pvx-badge { display: inline-flex; align-items: center; height: 24px; padding: 0 10px; border: 1px solid #a5f3fc; border-radius: 999px; background: #ecfeff; color: #0e7490; font-size: 10px; font-weight: 800; letter-spacing: .1px; }
-.pvx-sec__add {
-  flex: 0 0 auto;
-  height: 40px;
-  padding: 0 16px;
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  border: 0;
-  border-radius: 11px;
-  color: #fff;
-  font-family: inherit;
-  font-size: 12.5px;
-  font-weight: 800;
-  cursor: pointer;
-  background: linear-gradient(135deg, #0b4f63, #0e7490 35%, #0891b2 70%, #22d3ee);
-  box-shadow: 0 8px 18px -6px rgba(8, 145, 178, .6), inset 0 1px 0 rgba(255, 255, 255, .25);
-  transition: transform .12s;
-}
-.pvx-sec__add:hover { transform: translateY(-1px); }
-
-.pvx-tblwrap { overflow-x: auto; background: #fff; }
-.pvx-tbl { width: 100%; min-width: 1048px; border-collapse: collapse; font-size: 12px; }
-.pvx-tbl th {
-  padding: 11px 8px;
-  border-bottom: 1px solid #d3ecf2;
-  background: linear-gradient(#f0fbfd, #e3f6fa);
-  color: #0e7490;
-  font-size: 9.5px;
-  font-weight: 800;
-  line-height: 1.25;
-  letter-spacing: .665px;
-  text-transform: uppercase;
-  text-align: center;
-  vertical-align: middle;
-  white-space: nowrap;
-}
-.pvx-tbl td {
-  padding: 12px 8px;
-  border-bottom: 1px solid #eef5f8;
-  color: #0c2c3a;
-  font-size: 11.5px;
-  font-weight: 600;
-  text-align: center;
-  vertical-align: middle;
-  white-space: nowrap;
-}
-.pvx-tbl tbody tr:last-child td { border-bottom: 0; }
-.pvx-tbl tbody tr:hover td { background: #f7fcfd; }
-.pvx-tbl :is(th, td).l { text-align: left; }
-.pvx-sr { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border: 1px solid #bfeaf2; border-radius: 8px; background: #ecfeff; color: #0e7490; font-size: 11px; font-weight: 800; }
-.pvx-psup { display: flex; flex-direction: column; align-items: center; gap: 2px; }
-.pvx-psup b { max-width: 220px; overflow: hidden; text-overflow: ellipsis; font-size: 11.5px; font-weight: 700; color: #0c2c3a; }
-.pvx-psup small { font-size: 10.5px; font-weight: 600; color: #0e7490; }
-/* Supplier category badge (reference po-supcat): 8px uppercase pill per category. */
+/* Product Suppliers tab: the kit card sits 8px inside the pane and keeps its height (the pane scrolls). */
+.pvx-pane > .mk-pop-card { flex-shrink: 0; margin: 8px; }
+/* Supplier category badge. */
 .pvx-supcat {
   display: inline-flex;
   align-items: center;
@@ -589,31 +441,8 @@
 .pvx-supcat.is-high { border-color: #fca5a5; background: linear-gradient(#fff1f1, #fee2e2); color: #b91c1c; }
 .pvx-supcat.is-star { border-color: #f0c14b; background: linear-gradient(#fffbeb, #fde68a); color: #92400e; }
 .pvx-supcat.is-black { border-color: #334155; background: #1e293b; color: #f1f5f9; }
-.pvx-org { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border: 1px solid #bbf0d6; border-radius: 99px; background: #ecfdf5; color: #047857; font-size: 10.5px; font-weight: 800; }
-.pvx-org.is-intl { border-color: #a5e8f5; background: #ecfeff; color: #0e7490; }
-.pvx-loc__c { font-size: 12px; font-weight: 500; color: #94a3b8; }
-.pvx-loc__c b { font-weight: 800; color: #0f172a; }
-.pvx-loc__g { margin-top: 4px; font-size: 11px; }
-.pvx-loc__g em { font-size: 10.5px; font-style: normal; font-weight: 600; color: #94a3b8; }
-.pvx-ct { display: flex; flex-direction: column; gap: 3px; }
-.pvx-ct b { font-size: 12px; font-weight: 800; color: #0f172a; }
-.pvx-ct span { display: flex; align-items: center; gap: 5px; max-width: 220px; font-size: 11px; font-weight: 500; color: #475569; }
-.pvx-ct span svg { flex: 0 0 auto; color: #0891b2; }
-.pvx-ct a { overflow: hidden; text-overflow: ellipsis; color: inherit; text-decoration: none; }
-.pvx-ct a:hover { color: #0e7490; text-decoration: underline; }
-.pvx-amt { font-size: 11.5px; font-weight: 700; color: #0c2c3a; }
-.pvx-amt.is-tot { font-weight: 800; color: #0e7490; }
-.pvx-gst { display: inline-flex; align-items: center; height: 22px; padding: 0 9px; border: 1px solid #fde68a; border-radius: 999px; background: #fffbeb; color: #b45309; font-size: 10px; font-weight: 800; }
-.pvx-nogst { display: inline-flex; align-items: center; height: 22px; padding: 0 9px; border: 1px solid #e2e8f0; border-radius: 999px; background: #f1f5f9; color: #64748b; font-size: 10px; font-weight: 700; }
-.pvx-dash { color: #94a3b8; }
 
-.pvx-sup-empty { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 40px 20px; text-align: center; }
-.pvx-sup-empty__ico { width: 48px; height: 48px; margin-bottom: 4px; display: flex; align-items: center; justify-content: center; border: 1px solid #a5f3fc; border-radius: 14px; background: #ecfeff; color: #0e7490; }
-.pvx-sup-empty b { font-size: 13.5px; font-weight: 800; color: #0f172a; }
-.pvx-sup-empty small { max-width: 440px; font-size: 11.5px; font-weight: 500; line-height: 1.6; color: #64748b; }
-.pvx-sup-empty em { font-style: normal; font-weight: 800; color: #0c2c3a; }
-
-/* ── Inventory / Purchase / Sold History: frozen empty card (reference pvsd) ── */
+/* ── Inventory / Purchase / Sold History: empty-state card ── */
 .pvx-frz { flex: 1; min-height: 440px; display: flex; align-items: center; justify-content: center; padding: 24px; }
 .pvx-frz__card {
   position: relative;
@@ -664,18 +493,9 @@
 .pvx-frz__arrow { display: flex; align-items: center; color: #94c9d6; }
 @keyframes pvxSpin { to { transform: rotate(360deg); } }
 
-/* ── loading ── */
-.pvx-shim {
-  display: block;
-  flex: 0 0 auto;
-  border-radius: 8px;
-  background: linear-gradient(90deg, #e3f4f8 0%, #f3fbfd 50%, #e3f4f8 100%);
-  background-size: 800px 100%;
-  animation: pvxShim 1.2s linear infinite;
-}
+/* ── loading (shared Shimmer) ── */
 .pvx-root[aria-busy="true"] .pvx-strip { gap: 12px; justify-content: flex-start; }
 .pvx-root[aria-busy="true"] .pvx-pane { padding: 8px; }
-@keyframes pvxShim { from { background-position: -400px 0; } to { background-position: 400px 0; } }
 
 /* ── narrow screens: stack the columns ── */
 /* Side by side, the left column never gets narrower than its spec grid and price card can use. */
@@ -683,8 +503,7 @@
   .pvx-col--left:not(.is-collapsed) { min-width: 300px; }
 }
 
-/* A narrow left column: the price total drops under the amount and the spec grid goes to
-   one column, instead of both being crushed and cut off. */
+/* Narrow left column: price total drops under the amount and the spec grid goes to one column. */
 .pvx-col__body--l { container-type: inline-size; }
 @container (max-width: 300px) {
   .pvx-price { grid-template-columns: minmax(0, 1fr); }
@@ -699,8 +518,7 @@
   .prd-detail-overlay:has(.pvx-root) { overflow-y: auto; }
   .pvx-main { flex-direction: column; }
   .pvx-col--left, .pvx-col--right { flex: 0 0 auto; }
-  /* Stacked columns have no height to fill, so their bodies size to their content
-     (with "fill the rest" sizing they collapsed to nothing). */
+  /* Stacked columns have no height to fill, so their bodies size to content (else they collapse). */
   .pvx-col__body, .pvx-pane { flex: 0 0 auto; }
   .pvx-col__body--l { overflow: visible; }
   .pvx-pane { min-height: 320px; }
@@ -737,7 +555,7 @@
 [data-bs-theme="dark"] .pvx-pi__gen { color: #67e8f9; }
 [data-bs-theme="dark"] .pvx-pi__title { border-bottom-color: rgba(34, 211, 238, .16); }
 [data-bs-theme="dark"] .pvx-spec { background: #0c1a22; border-color: rgba(34, 211, 238, .16); }
-[data-bs-theme="dark"] .pvx-spec__t { border-color: rgba(34, 211, 238, .1) !important; }
+[data-bs-theme="dark"] .pvx-spec__t { border-color: rgba(34, 211, 238, .1); }
 [data-bs-theme="dark"] .pvx-spec__x small { color: #94a3b8; }
 [data-bs-theme="dark"] .pvx-spec__t.is-na .pvx-spec__i { background: rgba(255, 255, 255, .06); }
 [data-bs-theme="dark"] .pvx-qty,
@@ -749,49 +567,18 @@
 [data-bs-theme="dark"] .pvx-note b { color: #6ee7b7; }
 [data-bs-theme="dark"] .pvx-note.is-none { background: rgba(245, 158, 11, .12); color: #fcd34d; }
 [data-bs-theme="dark"] .pvx-rtop { border-bottom-color: rgba(34, 211, 238, .14); }
-[data-bs-theme="dark"] .pvx-tabs { background: rgba(255, 255, 255, .03); border-color: rgba(34, 211, 238, .16); }
-[data-bs-theme="dark"] .pvx-tab { color: #94a3b8; }
-[data-bs-theme="dark"] .pvx-tab:hover:not(.is-active) { background: rgba(8, 145, 178, .14); color: #67e8f9; }
-[data-bs-theme="dark"] .pvx-tab__c { background: rgba(8, 145, 178, .2); border-color: rgba(34, 211, 238, .3); color: #67e8f9; }
-[data-bs-theme="dark"] .pvx-subtab.is-active { color: #e2e8f0; }
-[data-bs-theme="dark"] .pvx-subtab__ico { background: rgba(255, 255, 255, .06); }
+
 [data-bs-theme="dark"] .pvx-txtblk__t { color: #cbd5e1; }
 [data-bs-theme="dark"] .pvx-txtblk__l,
 [data-bs-theme="dark"] .pvx-empty b { color: #94a3b8; }
 [data-bs-theme="dark"] .pvx-empty__ico { background: rgba(8, 145, 178, .12); border-color: rgba(34, 211, 238, .2); color: #67e8f9; }
-[data-bs-theme="dark"] .pvx-sec { background: #0c1a22; border-color: rgba(34, 211, 238, .18); }
-[data-bs-theme="dark"] .pvx-sec__hd { background: linear-gradient(135deg, #10222b, #0d2a35); border-bottom-color: rgba(34, 211, 238, .16); }
-[data-bs-theme="dark"] .pvx-sec__t b,
-[data-bs-theme="dark"] .pvx-tbl td,
-[data-bs-theme="dark"] .pvx-psup b,
-[data-bs-theme="dark"] .pvx-loc__c b,
-[data-bs-theme="dark"] .pvx-ct b,
-[data-bs-theme="dark"] .pvx-amt,
-[data-bs-theme="dark"] .pvx-sup-empty b { color: #e2e8f0; }
-[data-bs-theme="dark"] .pvx-sec__t small,
-[data-bs-theme="dark"] .pvx-ct span { color: #94a3b8; }
-[data-bs-theme="dark"] .pvx-tblwrap { background: #0c1a22; }
-[data-bs-theme="dark"] .pvx-tbl th { background: rgba(8, 145, 178, .18); color: #67e8f9; border-bottom-color: rgba(34, 211, 238, .16); }
-[data-bs-theme="dark"] .pvx-tbl td { border-bottom-color: rgba(34, 211, 238, .08); }
-[data-bs-theme="dark"] .pvx-tbl tbody tr:hover td { background: rgba(8, 145, 178, .12); }
-[data-bs-theme="dark"] :is(.pvx-badge, .pvx-sr, .pvx-sup-empty__ico) { background: rgba(8, 145, 178, .18); border-color: rgba(34, 211, 238, .3); color: #67e8f9; }
-[data-bs-theme="dark"] .pvx-amt.is-tot { color: #67e8f9; }
-/* Dark: the plain tab rules above outrank the active tab's white text and count. */
-[data-bs-theme="dark"] .pvx-tab.is-active { color: #fff; }
-[data-bs-theme="dark"] .pvx-tab.is-active .pvx-tab__c { background: rgba(255, 255, 255, .2); border-color: rgba(255, 255, 255, .4); color: #fff; }
-/* Dark badges in the Suppliers table: tinted pills instead of light fills. */
-[data-bs-theme="dark"] .pvx-org { background: rgba(16, 185, 129, .12); border-color: rgba(52, 211, 153, .35); color: #6ee7b7; }
-[data-bs-theme="dark"] .pvx-org.is-intl { background: rgba(8, 145, 178, .16); border-color: rgba(34, 211, 238, .35); color: #67e8f9; }
-[data-bs-theme="dark"] .pvx-gst { background: rgba(245, 158, 11, .12); border-color: rgba(251, 191, 36, .35); color: #fcd34d; }
-[data-bs-theme="dark"] .pvx-nogst { background: rgba(255, 255, 255, .05); border-color: rgba(255, 255, 255, .14); color: #94a3b8; }
+
+/* Dark supplier category chips: tinted pills instead of light fills. */
 [data-bs-theme="dark"] .pvx-supcat.is-reg { background: rgba(59, 130, 246, .14); border-color: rgba(96, 165, 250, .4); color: #93c5fd; }
 [data-bs-theme="dark"] .pvx-supcat.is-high { background: rgba(239, 68, 68, .14); border-color: rgba(248, 113, 113, .4); color: #fca5a5; }
 [data-bs-theme="dark"] .pvx-supcat.is-star { background: rgba(245, 158, 11, .14); border-color: rgba(251, 191, 36, .4); color: #fcd34d; }
 [data-bs-theme="dark"] .pvx-supcat.is-black { background: #020617; border-color: #475569; color: #e2e8f0; }
-[data-bs-theme="dark"] .pvx-loc__c,
-[data-bs-theme="dark"] .pvx-loc__g em,
-[data-bs-theme="dark"] .pvx-dash { color: #6b8f9c; }
-[data-bs-theme="dark"] .pvx-psup small { color: #67e8f9; }
+
 [data-bs-theme="dark"] .pvx-frz__badge { background: #1f1a0e; border-color: #0c1a22; color: #fcd34d; box-shadow: 0 0 0 1px rgba(251, 191, 36, .35); }
 [data-bs-theme="dark"] .pvx-frz__card { background: radial-gradient(420px 160px at 50% 0%, rgba(8, 145, 178, .16) 0%, #0c1a22 70%); border-color: rgba(34, 211, 238, .2); }
 [data-bs-theme="dark"] .pvx-frz__ring--2 { background: rgba(8, 145, 178, .12); border-color: rgba(34, 211, 238, .25); }
@@ -804,4 +591,4 @@
 [data-bs-theme="dark"] .pvx-frz__step { background: rgba(255, 255, 255, .03); border-color: rgba(34, 211, 238, .14); }
 [data-bs-theme="dark"] .pvx-frz__step-ico { background: rgba(8, 145, 178, .18); border-color: rgba(34, 211, 238, .3); color: #67e8f9; }
 [data-bs-theme="dark"] .pvx-frz__flow { border-top-color: rgba(34, 211, 238, .16); }
-[data-bs-theme="dark"] .pvx-shim { background: linear-gradient(90deg, rgba(34, 211, 238, .06) 0%, rgba(34, 211, 238, .16) 50%, rgba(34, 211, 238, .06) 100%); background-size: 800px 100%; }
+

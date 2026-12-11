@@ -1,5 +1,4 @@
-// "+" quick-add masters from the Add Product popup, in the Master page's own
-// teal Add form. Lazy-loaded so the master CSS only arrives when a "+" is used.
+// "+" quick-add masters for the Add Product popup; lazy-loaded so master CSS loads only when used.
 import '../../../../../css/master.css';
 import '../../p2p-common.css';
 import '../../../inventory-management/warehouse/warehouse-master.css';

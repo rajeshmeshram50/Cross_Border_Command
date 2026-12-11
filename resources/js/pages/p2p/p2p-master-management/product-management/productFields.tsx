@@ -1,11 +1,10 @@
 import type { ReactNode } from 'react';
 import Tooltip from '../../../../components/ui/Tooltip';
-import { MasterSelect } from '../../../../components/ui/MasterSelect';
+import { MasterField, MasterSelectField } from '../../../../components/master-kit';
 
-/* The Product form's field pieces (label + Auto chip + "+" quick-add, and the select box), shared
-   with other P2P popups built on the same design (Service Map Supplier). product-form.css styles them. */
+/* Product form fields on the kit MasterField / MasterSelectField, shared with the Map Supplier form. */
 
-export type OptBadge = { text: string; tone?: 'green' | 'red' | 'gray' | 'violet'; title?: string; items?: (string | { text: string; reg?: string | null })[]; reg?: string | null };
+export type OptBadge = { text: string; tone?: 'green' | 'red' | 'gray' | 'violet' | 'cyan'; title?: string; items?: (string | { text: string; reg?: string | null })[]; reg?: string | null };
 
 export type Opt = string | { value: string; label: string; code?: string; badges?: OptBadge[] };
 
@@ -18,32 +17,18 @@ export function Field(props: {
   onEdit?: () => void;
   editTitle?: string;
   editDisabled?: boolean;
-  icon?: ReactNode;
   error?: string;
-  disabled?: boolean;
   labelExtra?: ReactNode;
+  /** A value the form fills itself: an "Auto" (or autoLabel) chip after the label and a locked box. */
   auto?: boolean;
   autoLabel?: string;
   children: ReactNode;
 }) {
   return (
-    <div className={`apm-field${props.error ? ' has-error' : ''}${props.disabled ? ' is-disabled' : ''}${props.auto ? ' is-auto' : ''}`}>
-      <span className="apm-field-label">
-        {props.label} {props.required && <span className="apm-req">*</span>}
+    <MasterField label={props.label} required={props.required} error={props.error} className={props.auto ? 'apm-f is-auto' : 'apm-f'}
+      onAdd={props.addNew ? props.onAdd : undefined} addTitle={props.addTitle}
+      extra={<>
         {props.auto && <span className="apm-auto-chip">{props.autoLabel ?? 'Auto'}</span>}
-        {props.addNew && !props.disabled && (
-          <Tooltip label={props.addTitle ?? `Add new ${props.label}`}>
-            <button
-              type="button"
-              className="apm-field-plus"
-              aria-label={props.addTitle ?? 'Add new option'}
-              tabIndex={-1}
-              onClick={(e) => { e.preventDefault(); e.stopPropagation(); props.onAdd?.(); }}
-            >
-              <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.4" strokeLinecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
-            </button>
-          </Tooltip>
-        )}
         {props.onEdit && (
           <Tooltip label={props.editTitle ?? `Edit ${props.label}`}>
             <button
@@ -58,19 +43,10 @@ export function Field(props: {
             </button>
           </Tooltip>
         )}
-        {props.labelExtra && <span className="apm-field-label-extra">{props.labelExtra}</span>}
-      </span>
-      {props.icon ? (
-        <div className="apm-master-field">
-          {props.children}
-        </div>
-      ) : props.children}
-      {props.error && (
-        <span className="apm-field-error">
-          <i className="ri-error-warning-line" /> {props.error}
-        </span>
-      )}
-    </div>
+        {props.labelExtra &&<span className="apm-field-label-extra">{props.labelExtra}</span>}
+      </>}>
+      {props.children}
+    </MasterField>
   );
 }
 
@@ -81,24 +57,23 @@ export function SelectInput(props: {
   options: Opt[];
   disabled?: boolean;
   emptyText?: string;
+  /** Extra class on the portalled menu, for a screen's own menu rows. */
+  menuClassName?: string;
 }) {
   const normalized = props.options.map(o =>
     typeof o === 'string' ? { value: o, label: o } : o
   );
   return (
-    <div className="apm-master-select">
-      <MasterSelect
-        value={props.value}
-        options={normalized}
-        placeholder={props.placeholder ?? 'Select'}
-        onChange={props.onChange}
-        disabled={props.disabled}
-        emptyText={props.emptyText}
-        // list exactly as wide as its field (long names end in "…"), so it never spills out of the popup
-        fitWidth
-        // the kit's teal menu (search box, hover, selected row) in every host, not only inside the Product popup
-        menuClassName="mk-select-menu"
-      />
-    </div>
+    <MasterSelectField
+      value={props.value}
+      options={normalized}
+      placeholder={props.placeholder ?? 'Select'}
+      onChange={props.onChange}
+      disabled={props.disabled}
+      emptyText={props.emptyText}
+      menuClassName={props.menuClassName}
+      // menu as wide as its field so it never spills out of the popup
+      fitWidth
+    />
   );
 }

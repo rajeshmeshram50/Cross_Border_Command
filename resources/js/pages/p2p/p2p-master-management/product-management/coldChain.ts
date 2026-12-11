@@ -1,5 +1,4 @@
-/** Cold-chain temperature presets (Figma). Shared by the Add/Edit form (preset chips) and the
- *  product list (Cold Chain badge), kept here so the list doesn't pull in the whole form. */
+/** Cold-chain presets, shared by the form and the list (kept here so the list skips the form bundle). */
 export const COLD_CHAIN_PRESETS = [
   { label: 'Chilled',     min: 2,   max: 8 },
   { label: 'Cool',        min: 8,   max: 15 },

@@ -6,9 +6,14 @@ import { resolveFileUrl } from '../../../../utils/resolveFileUrl';
 import { useToast } from '../../../../contexts/ToastContext';
 import { useAuth } from '../../../../contexts/AuthContext';
 import Tooltip from '../../../../components/ui/Tooltip';
+import { Shimmer } from '../../../../components/ui/Shimmer';
+import {
+  MasterPopupCard, MasterPopupAction, MasterPopupEmpty, MasterPopupTableBox, MasterTable,
+  MasterTabs, MasterSubTabs, MkSr, MkTwoLine, MkClip, MkLine, MkPill, MkDash, MkLoc, type MasterColumn, type MasterTab,
+} from '../../../../components/master-kit';
 import { readProductMasterBundle, writeProductMasterBundle } from './productBundleCache';
 
-// Edit opens the Add / Edit Product popup: loaded only when Edit is clicked, not with the view.
+// Loaded only when Edit is clicked.
 const AddProductModal = lazy(() => import('./AddProductModal'));
 
 
@@ -65,7 +70,7 @@ export type ProductDto = {
   updated_at?: string | null;
 };
 
-// ── icons (stroke = currentColor) ───────────────────────────────────────────
+// ── icons ──
 const svg = (d: ReactNode, size = 15, w = 2.2) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={w} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{d}</svg>
 );
@@ -95,25 +100,24 @@ const I = {
 
 type MainTab = 'details' | 'inventory' | 'purchase' | 'sold' | 'suppliers';
 type SubTab = 'desc' | 'conf' | 'make';
-const MAIN_TABS: { k: MainTab; label: string; ico: ReactNode }[] = [
-  { k: 'details', label: 'Product Details', ico: I.file() },
-  { k: 'inventory', label: 'Inventory Details', ico: I.box(14) },
-  { k: 'purchase', label: 'Purchase History', ico: I.cart(14) },
-  { k: 'sold', label: 'Sold History', ico: I.tag(14) },
-  { k: 'suppliers', label: 'Product Suppliers', ico: I.users() },
+const MAIN_TABS: MasterTab<MainTab>[] = [
+  { key: 'details', label: 'Product Details', icon: I.file() },
+  { key: 'inventory', label: 'Inventory Details', icon: I.box(14) },
+  { key: 'purchase', label: 'Purchase History', icon: I.cart(14) },
+  { key: 'sold', label: 'Sold History', icon: I.tag(14) },
+  { key: 'suppliers', label: 'Product Suppliers', icon: I.users() },
 ];
-const SUB_TABS: { k: SubTab; label: string; title: string; ico: ReactNode }[] = [
-  { k: 'desc', label: 'Product Description', title: 'Product Printable Description', ico: I.lines() },
-  { k: 'conf', label: 'Confidential Info', title: 'Confidential Info', ico: I.lock() },
-  { k: 'make', label: 'Make / Brand / Specifications', title: 'Make / Brand / Specifications', ico: I.wrench() },
+const SUB_TABS: { key: SubTab; label: string; title: string; icon: ReactNode }[] = [
+  { key: 'desc', label: 'Product Description', title: 'Product Printable Description', icon: I.lines() },
+  { key: 'conf', label: 'Confidential Info', title: 'Confidential Info', icon: I.lock() },
+  { key: 'make', label: 'Make / Brand / Specifications', title: 'Make / Brand / Specifications', icon: I.wrench() },
 ];
 
-// ── Product Suppliers tab (reference pvi-sec / pvs table) ──
+// ── Product Suppliers tab ──
 type VendorLoc = { state: string; country: string; city: string; category: string };
 type BundleVendor = { id: number | string; state?: string | null; country?: string | null; city?: string | null; supplier_category?: string | null };
 
-// Supplier category badge (reference po-supcat) — same categories and labels as
-// the Supplier list (vendors.supplier_category).
+// Supplier category badge, keyed by vendors.supplier_category.
 const SUP_CAT: Record<string, { label: string; cls: string; ico: ReactNode }> = {
   star: { label: 'Star Supplier', cls: 'is-star', ico: svg(<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />, 9, 2.4) },
   general: { label: 'General Supplier', cls: 'is-reg', ico: svg(<polyline points="20 6 9 17 4 12" />, 9, 3) },
@@ -121,6 +125,10 @@ const SUP_CAT: Record<string, { label: string; cls: string; ico: ReactNode }> = 
   blacklisted: { label: 'Blacklisted Supplier', cls: 'is-black', ico: svg(<><circle cx="12" cy="12" r="10" /><line x1="4.93" y1="4.93" x2="19.07" y2="19.07" /></>, 9, 2.4) },
 };
 const inr = (v: unknown) => `₹${Number(v ?? 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+/** A mapped supplier's amount: in its currency for an international supplier, in rupees otherwise. */
+const supAmt = (v: AnyRec, x: unknown) => (v.origin === 'international'
+  ? `${String(v.currency_code ?? '')} ${Number(x ?? 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+  : inr(x));
 const fmtSupCode = (raw: string) => {
   const m = raw.match(/^(.*?)(\d+)\s*$/);
   return m ? `${m[1] || 'S-'}${m[2].padStart(3, '0')}` : raw;
@@ -130,11 +138,64 @@ const IcoMail = () => svg(<><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c
 const IcoFlagSm = () => svg(<><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z" /><line x1="4" y1="22" x2="4" y2="15" /></>, 11);
 const IcoGlobeSm = () => svg(<><circle cx="12" cy="12" r="9" /><line x1="3" y1="12" x2="21" y2="12" /><path d="M12 3a15 15 0 0 1 0 18 15 15 0 0 1 0-18z" /></>, 11);
 
+type SupRow = { v: AnyRec; l?: VendorLoc };
+const PLUS = svg(<><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></>, 13, 2.6);
+/** Mapped suppliers table (read-only). */
+const SUP_COLS: MasterColumn<SupRow>[] = [
+  { key: 'sr', label: 'Sr. No', width: 60, render: (_r, i) => <MkSr n={i + 1} /> },
+  {
+    key: 'sup', label: 'Supplier', width: 200, align: 'left',
+    render: ({ v, l }) => {
+      const code = String((v.vendor as AnyRec | null)?.vendor_code ?? v.vendor_code ?? '');
+      // Category comes from the mapping's supplier (when the API sends it) or the supplier bundle.
+      const cat = SUP_CAT[String((v.vendor as AnyRec | null)?.supplier_category ?? l?.category ?? '').toLowerCase()];
+      return (
+        <MkTwoLine title={<MkClip text={String(v.vendor_name || '—')} max={25} />}>
+          {code && <MkLine teal>{fmtSupCode(code)}</MkLine>}
+          {cat && <span className={`pvx-supcat ${cat.cls}`}>{cat.ico}{cat.label}</span>}
+        </MkTwoLine>
+      );
+    },
+  },
+  {
+    key: 'org', label: 'Supplier Origin', width: 120,
+    render: ({ v }) => (v.origin === 'international'
+      ? <MkPill tone="aqua" icon={<IcoGlobeSm />}>International</MkPill>
+      : <MkPill tone="green" icon={<IcoFlagSm />}>Domestic</MkPill>),
+  },
+  {
+    key: 'loc', label: 'Location', width: 140, align: 'left',
+    render: ({ v, l }) => {
+      const intl = v.origin === 'international';
+      const place = l ? (intl ? (l.city || l.country) : l.state) : '';
+      const country = l ? (intl ? (l.city ? l.country : '') : (l.country || 'India')) : '';
+      return <MkLoc place={place || '—'} region={place ? country || undefined : undefined} sub={intl ? 'GST not applicable' : undefined} />;
+    },
+  },
+  {
+    key: 'ct', label: 'Contact Person', width: 170, align: 'left',
+    render: ({ v }) => (
+      <MkTwoLine title={String(v.contact_person || '—')}>
+        {v.contact_no ? <MkLine icon={<IcoPhone />}>{String(v.contact_no)}</MkLine> : null}
+        {v.email ? <MkLine icon={<IcoMail />} title={String(v.email)}><a href={`mailto:${String(v.email)}`}>{String(v.email)}</a></MkLine> : null}
+      </MkTwoLine>
+    ),
+  },
+  { key: 'price', label: 'Price', width: 105, align: 'left', render: ({ v }) => <MkTwoLine title={supAmt(v, v.purchase_price)} /> },
+  {
+    key: 'gst', label: 'GST (%)', width: 80, align: 'left',
+    render: ({ v }) => (v.origin === 'international' ? <MkPill tone="grey">No GST</MkPill> : <MkPill tone="amber">{String(Number(Number(v.gst_percentage ?? 0).toFixed(2)))}%</MkPill>),
+  },
+  { key: 'gv', label: 'GST Value', width: 95, align: 'left', render: ({ v }) => (v.origin === 'international' ? <MkDash /> : <MkTwoLine title={inr(v.gst_amount)} />) },
+  { key: 'tot', label: 'Total Cost', width: 110, align: 'left', render: ({ v }) => <MkTwoLine title={supAmt(v, v.total_amount)} /> },
+  { key: 'pos', label: "PO's Raised", width: 80, render: () => <MkDash /> },
+  { key: 'last', label: 'Last PO / Price', width: 100, render: () => <MkDash /> },
+];
+
 function SuppliersTab(props: { maps: AnyRec[]; canMap: boolean; onMap: () => void }) {
   const { maps } = props;
   const [loc, setLoc] = useState<Record<string, VendorLoc>>({});
-  // State / country live on the supplier, not the mapping: read them from the
-  // cached product master bundle (fetched once if the cache is cold).
+  // State / country live on the supplier, not the mapping: read them from the cached master bundle.
   useEffect(() => {
     if (!maps.length) return;
     let alive = true;
@@ -149,102 +210,26 @@ function SuppliersTab(props: { maps: AnyRec[]; canMap: boolean; onMap: () => voi
     else api.get<{ vendors?: BundleVendor[] }>('/products/master-bundle').then(r => { writeProductMasterBundle(r.data); apply(r.data?.vendors); }).catch(() => {});
     return () => { alive = false; };
   }, [maps.length]);
+  const rows = useMemo(() => maps.map(v => ({ v, l: loc[String(v.vendor_id ?? '')] })), [maps, loc]);
 
   return (
-    <div className="pvx-sup">
-      <section className="pvx-sec">
-        <div className="pvx-sec__hd">
-          <span className="pvx-sec__ico">{I.userPlus(15)}</span>
-          <div className="pvx-sec__t">
-            <b>Mapped Product Suppliers <span className="pvx-badge">{maps.length}</span></b>
-            <small>Suppliers who can supply this product, with price &amp; GST.</small>
-          </div>
-          {props.canMap && (
-            <button type="button" className="pvx-sec__add" onClick={props.onMap}>
-              {svg(<><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></>, 13, 2.6)}Map Supplier
-            </button>
-          )}
-        </div>
-        {maps.length === 0 ? (
-          <div className="pvx-sup-empty">
-            <span className="pvx-sup-empty__ico">{I.userPlus(22)}</span>
-            <b>No suppliers mapped yet</b>
-            <small>Use <em>Map Supplier</em> to link a Domestic supplier (price with GST) or an International supplier (price in its currency).</small>
-          </div>
-        ) : (
-          <div className="pvx-tblwrap">
-            <table className="pvx-tbl">
-              <thead>
-                <tr>
-                  <th>Sr. No</th><th>Supplier</th><th>Supplier<br />Origin</th><th className="l">Location</th><th className="l">Contact Person</th>
-                  <th>Price</th><th>GST (%)</th><th>GST<br />Value</th><th>Total<br />Cost</th><th>PO&apos;s<br />Raised</th><th>Last PO /<br />Price</th>
-                </tr>
-              </thead>
-              <tbody>
-                {maps.map((v, i) => {
-                  const intl = v.origin === 'international';
-                  const code = String((v.vendor as AnyRec | null)?.vendor_code ?? v.vendor_code ?? '');
-                  const l = loc[String(v.vendor_id ?? '')];
-                  const place = l ? (intl ? (l.city || l.country) : l.state) : '';
-                  const country = l ? (intl ? (l.city ? l.country : '') : (l.country || 'India')) : '';
-                  const cur = intl ? String(v.currency_code ?? '') : '';
-                  const amt = (x: unknown) => (intl ? `${cur} ${Number(x ?? 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : inr(x));
-                  return (
-                    <tr key={String(v.id)}>
-                      <td><span className="pvx-sr">{i + 1}</span></td>
-                      <td>
-                        <div className="pvx-psup">
-                          {(() => {
-                            const nm = String(v.vendor_name || '—');
-                            return nm.length > 25
-                              ? <Tooltip label={nm}><b>{`${nm.slice(0, 25)}…`}</b></Tooltip>
-                              : <b>{nm}</b>;
-                          })()}
-                          {code && <small>{fmtSupCode(code)}</small>}
-                          {(() => {
-                            // Category comes from the mapping's supplier (when the API sends it) or the supplier bundle.
-                            const key = String((v.vendor as AnyRec | null)?.supplier_category ?? l?.category ?? '').toLowerCase();
-                            const cat = SUP_CAT[key];
-                            return cat ? <span className={`pvx-supcat ${cat.cls}`}>{cat.ico}{cat.label}</span> : null;
-                          })()}
-                        </div>
-                      </td>
-                      <td>
-                        <span className={`pvx-org${intl ? ' is-intl' : ''}`}>{intl ? <IcoGlobeSm /> : <IcoFlagSm />}{intl ? 'International' : 'Domestic'}</span>
-                      </td>
-                      <td className="l">
-                        <div className="pvx-loc">
-                          <div className="pvx-loc__c">{place ? <><b>{place}</b>{country ? `, ${country}` : ''}</> : <b>—</b>}</div>
-                          {intl && <div className="pvx-loc__g"><em>GST not applicable</em></div>}
-                        </div>
-                      </td>
-                      <td className="l">
-                        <div className="pvx-ct">
-                          <b>{String(v.contact_person || '—')}</b>
-                          {v.contact_no ? <span><IcoPhone />{String(v.contact_no)}</span> : null}
-                          {v.email ? <span><IcoMail /><a href={`mailto:${String(v.email)}`} title={String(v.email)}>{String(v.email)}</a></span> : null}
-                        </div>
-                      </td>
-                      <td><span className="pvx-amt">{amt(v.purchase_price)}</span></td>
-                      <td>{intl ? <span className="pvx-nogst">No GST</span> : <span className="pvx-gst">{String(Number(Number(v.gst_percentage ?? 0).toFixed(2)))}%</span>}</td>
-                      <td><span className="pvx-amt">{intl ? '—' : inr(v.gst_amount)}</span></td>
-                      <td><span className="pvx-amt is-tot">{amt(v.total_amount)}</span></td>
-                      <td><span className="pvx-dash">—</span></td>
-                      <td><span className="pvx-dash">—</span></td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
-    </div>
+    <MasterPopupCard icon={I.userPlus(15)} title="Mapped Product Suppliers" count={maps.length}
+      sub="Suppliers who can supply this product, with price & GST."
+      actions={props.canMap ? <MasterPopupAction onClick={props.onMap}>{PLUS}Map Supplier</MasterPopupAction> : undefined}>
+      {maps.length === 0 ? (
+        <MasterPopupEmpty icon={I.userPlus(22)} title="No suppliers mapped yet">
+          Use <em>Map Supplier</em> to link a Domestic supplier (price with GST) or an International supplier (price in its currency).
+        </MasterPopupEmpty>
+      ) : (
+        <MasterPopupTableBox>
+          <MasterTable columns={SUP_COLS} rows={rows} rowKey={r => String(r.v.id)} empty="" />
+        </MasterPopupTableBox>
+      )}
+    </MasterPopupCard>
   );
 }
 
-// ── Inventory / Purchase / Sold History: frozen until those modules feed data
-//    (reference pvsd "not sold yet" card, reused with each tab's own flow). ──
+// ── Inventory / Purchase / Sold History: empty states until those modules feed data ──
 const FLOW_ARROW = svg(<><line x1="5" y1="12" x2="19" y2="12" /><polyline points="13 6 19 12 13 18" /></>, 14);
 const FROZEN: Record<'inventory' | 'purchase' | 'sold', {
   ico: ReactNode; title: string; text: (ref: ReactNode) => ReactNode; chips: (uom: string) => string[];
@@ -372,9 +357,7 @@ export default function ProductView(props: { productId?: number; onClose?: () =>
 
   const go = (i: number) => setActiveImg(images.length ? (i + images.length) % images.length : 0);
 
-  // Auto-slide: next image every 5 s, looping. The timer restarts on every change (so a manual
-  // arrow / thumbnail click gets a fresh 5 s), pauses while the pointer is on the main image and
-  // skips while the browser tab is hidden.
+  // Auto-slide every 5 s; restarts on manual change, pauses on hover and while the tab is hidden.
   const [galHover, setGalHover] = useState(false);
   useEffect(() => {
     if (images.length < 2 || galHover) return;
@@ -386,22 +369,22 @@ export default function ProductView(props: { productId?: number; onClose?: () =>
 
   if (loading) {
     return (
-      <div className="pvx-root" aria-busy="true" aria-live="polite">
-        <div className="pvx-strip"><span className="pvx-shim" style={{ width: 38, height: 38, borderRadius: 12 }} /><span className="pvx-shim" style={{ width: 320, height: 14 }} /></div>
+      <div className="pvx-root mk-scope" aria-busy="true" aria-live="polite">
+        <div className="pvx-strip"><Shimmer width={38} height={38} radius={12} /><Shimmer width={320} height={14} /></div>
         <div className="pvx-main">
           <section className="pvx-col pvx-col--left">
-            <div className="pvx-col__hd"><span className="pvx-shim" style={{ width: 34, height: 34, borderRadius: 10 }} /><span className="pvx-shim" style={{ width: 150, height: 12 }} /></div>
+            <div className="pvx-col__hd"><Shimmer width={34} height={34} radius={10} /><Shimmer width={150} height={12} /></div>
             <div className="pvx-col__body pvx-col__body--l">
-              <span className="pvx-shim" style={{ width: '100%', aspectRatio: '1 / 1', borderRadius: 16 }} />
-              <div className="pvx-thumbs">{[0, 1, 2, 3].map(i => <span key={i} className="pvx-shim" style={{ aspectRatio: '1 / 1', borderRadius: 12 }} />)}</div>
-              <span className="pvx-shim" style={{ width: '70%', height: 16 }} />
-              <span className="pvx-shim" style={{ width: '100%', height: 150, borderRadius: 16 }} />
+              <Shimmer height="auto" radius={16} style={{ aspectRatio: '1 / 1' }} />
+              <div className="pvx-thumbs">{[0, 1, 2, 3].map(i => <Shimmer key={i} height="auto" radius={12} style={{ aspectRatio: '1 / 1' }} />)}</div>
+              <Shimmer width="70%" height={16} />
+              <Shimmer height={150} radius={16} />
             </div>
           </section>
           <section className="pvx-col pvx-col--right">
-            <div className="pvx-col__hd"><span className="pvx-shim" style={{ width: 34, height: 34, borderRadius: 10 }} /><span className="pvx-shim" style={{ width: 260, height: 12 }} /></div>
-            <div className="pvx-rtop"><span className="pvx-shim" style={{ width: 860, maxWidth: '100%', height: 54, borderRadius: 16 }} /></div>
-            <div className="pvx-pane">{['96%', '90%', '72%', '94%', '60%'].map((w, i) => <span key={i} className="pvx-shim" style={{ width: w, height: 12, marginBottom: 12 }} />)}</div>
+            <div className="pvx-col__hd"><Shimmer width={34} height={34} radius={10} /><Shimmer width={260} height={12} /></div>
+            <div className="pvx-rtop"><Shimmer width={860} height={54} radius={16} style={{ maxWidth: '100%' }} /></div>
+            <div className="pvx-pane">{['96%', '90%', '72%', '94%', '60%'].map((w, i) => <Shimmer key={i} width={w} height={12} style={{ marginBottom: 12 }} />)}</div>
           </section>
         </div>
       </div>
@@ -428,7 +411,7 @@ export default function ProductView(props: { productId?: number; onClose?: () =>
   const money = (v: string | number | null | undefined) =>
     v == null || v === '' ? '—' : `₹${Number(v).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
 
-  // Header sub line: generic name and segment are cut at 40 characters; the full line shows in a tooltip.
+  // Header sub line cut at 40 characters; the full line shows in a tooltip.
   const SUB_MAX = 40;
   const cut40 = (s: string) => (s.length > SUB_MAX ? `${s.slice(0, SUB_MAX).trimEnd()}…` : s);
   const subParts = [String(product.generic_name ?? '').trim(), segmentName !== '—' ? segmentName.trim() : '', hsnCode !== '—' ? `HSN ${hsnCode}` : ''].filter(Boolean);
@@ -446,10 +429,10 @@ export default function ProductView(props: { productId?: number; onClose?: () =>
   ];
 
   const subText = sub === 'desc' ? product.description : sub === 'conf' ? product.confidential_info : product.brand;
-  const subDef = SUB_TABS.find(s => s.k === sub)!;
+  const subDef = SUB_TABS.find(s => s.key === sub)!;
 
   return (
-    <div className="pvx-root">
+    <div className="pvx-root mk-scope">
       {/* ── header strip ── */}
       <div className="pvx-strip">
         <span className="pvx-strip__accent" /><span className="pvx-strip__glow" /><span className="pvx-strip__sheen" />
@@ -574,26 +557,10 @@ export default function ProductView(props: { productId?: number; onClose?: () =>
           </div>
           <div className="pvx-col__body">
             <div className="pvx-rtop">
-              <div className="pvx-tabs" role="tablist">
-                {/* Sales department: supplier mapping is not theirs, so the Product Suppliers tab is not shown at all. */}
-                {MAIN_TABS.filter(t => !(t.k === 'suppliers' && isSalesDept)).map(t => (
-                  <button key={t.k} type="button" role="tab" aria-selected={tab === t.k}
-                    className={`pvx-tab${tab === t.k ? ' is-active' : ''}`} onClick={() => setTab(t.k)}>
-                    <span className="pvx-tab__ico">{t.ico}</span>
-                    <span>{t.label}</span>
-                    {t.k === 'suppliers' && <span className="pvx-tab__c">{supCount}</span>}
-                  </button>
-                ))}
-              </div>
-              {tab === 'details' && (
-                <div className="pvx-subtabs" role="tablist">
-                  {SUB_TABS.map(s => (
-                    <button key={s.k} type="button" role="tab" aria-selected={sub === s.k} className={`pvx-subtab${sub === s.k ? ' is-active' : ''}`} onClick={() => setSub(s.k)}>
-                      <span className="pvx-subtab__ico">{s.ico}</span>{s.label}
-                    </button>
-                  ))}
-                </div>
-              )}
+              {/* Sales department doesn't see the Product Suppliers tab. */}
+              <MasterTabs ariaLabel="Product sections" value={tab} onChange={setTab}
+                tabs={MAIN_TABS.filter(t => !(t.key === 'suppliers' && isSalesDept)).map(t => (t.key === 'suppliers' ? { ...t, count: supCount } : t))} />
+              {tab === 'details' && <MasterSubTabs flush ariaLabel="Product details" value={sub} onChange={setSub} tabs={SUB_TABS} />}
             </div>
             <div className="pvx-pane">
               {tab === 'details' && (subText
@@ -603,7 +570,7 @@ export default function ProductView(props: { productId?: number; onClose?: () =>
                     <div className="pvx-txtblk__t">{subText}</div>
                   </div>
                 )
-                : <Empty ico={subDef.ico} title={subDef.label} />)}
+                : <Empty ico={subDef.icon} title={subDef.label} />)}
               {tab === 'suppliers' && !isSalesDept && (
                 <SuppliersTab
                   maps={product.vendor_maps}

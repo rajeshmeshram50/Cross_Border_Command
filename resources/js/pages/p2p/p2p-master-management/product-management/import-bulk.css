@@ -1,138 +1,16 @@
-/* Import Bulk Products popup (Figma "pbi"). Own ibp- prefix: nothing here touches other screens.
-   Values are the reference popup's computed styles; text buttons follow the module's 40px / 12.5px. */
 
-.ibp-ov {
-  position: fixed;
-  inset: 0;
-  z-index: 3000;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 20px;
-  font-family: var(--font-sans);
-  animation: ibpFade .18s ease-out;
-}
-/* Tint + blur sit on a layer BEHIND the popup, not on the overlay that holds it: a blur on the
-   popup's own ancestor made the template sheet's sideways scroll re-composite every frame. */
-.ibp-ov::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: radial-gradient(1200px 600px at 50% 0%, rgba(8, 145, 178, .35), rgba(8, 47, 73, .55));
-  backdrop-filter: blur(8px);
-}
-@keyframes ibpFade { from { opacity: 0; } to { opacity: 1; } }
-@keyframes ibpPop { from { opacity: 0; transform: translateY(10px) scale(.985); } to { opacity: 1; transform: none; } }
 
-.ibp-modal {
-  position: relative;
-  z-index: 1;
-  display: flex;
-  flex-direction: column;
-  width: min(1380px, 100%);
-  max-height: calc(100vh - 40px);
-  overflow: hidden;
-  border: 1px solid #a5f3fc;
-  border-radius: 26px;
-  background: #fff;
-  color: #0f172a;
-  box-shadow: 0 50px 120px -30px rgba(8, 47, 73, .7), 0 0 0 6px rgba(255, 255, 255, .12);
-  animation: ibpPop .26s cubic-bezier(.22, 1, .36, 1);
-}
+/* Shared Import Bulk popup (Product, Supplier, Customer): only the parts the kit popup doesn't cover. */
+.ibp-modal { color: #0f172a; }
 .ibp-modal *, .ibp-modal *::before, .ibp-modal *::after { box-sizing: border-box; }
 
-/* ── header ── */
-.ibp-hd {
-  position: relative;
-  flex: 0 0 auto;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 16px 22px;
-  overflow: hidden;
-  color: #fff;
-  background: linear-gradient(120deg, #0b4f63 0%, #0e7490 38%, #0891b2 70%, #22d3ee 100%);
-}
-.ibp-hd::before { content: ''; position: absolute; inset: 0; pointer-events: none; background: radial-gradient(at 0% 120%, rgba(8, 47, 73, .35), transparent 55%); }
-.ibp-hd::after { content: ''; position: absolute; top: -60px; right: -40px; width: 220px; height: 220px; border: 26px solid rgba(255, 255, 255, .08); border-radius: 50%; pointer-events: none; background: radial-gradient(circle, rgba(255, 255, 255, .28), transparent 65%); }
-.ibp-hd__ico {
-  position: relative;
-  z-index: 1;
-  flex: 0 0 auto;
-  width: 50px;
-  height: 50px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 16px;
-  color: #0891b2;
-  background: linear-gradient(145deg, #fff, #e0f7fb);
-  box-shadow: 0 10px 24px -8px rgba(0, 0, 0, .35);
-}
-.ibp-hd__mid { position: relative; z-index: 1; flex: 1; min-width: 0; }
-.ibp-hd__t { font-size: 18px; font-weight: 800; line-height: 27px; letter-spacing: -.4px; }
-.ibp-hd__s { margin-top: 3px; font-size: 12px; font-weight: 500; line-height: 16.2px; color: rgba(255, 255, 255, .9); opacity: .88; }
-.ibp-hd__x {
-  position: relative;
-  z-index: 1;
-  flex: 0 0 auto;
-  width: 40px;
-  height: 40px;
-  padding: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid rgba(255, 255, 255, .25);
-  border-radius: 10px;
-  background: rgba(255, 255, 255, .16);
-  color: #fff;
-  cursor: pointer;
-  transition: background .15s;
-}
-.ibp-hd__x:hover { background: rgba(255, 255, 255, .28); }
-
-/* ── body ── */
-.ibp-bd {
-  flex: 1 1 auto;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 8px; /* 8px from the popup edge and between the step cards */
-  overflow: auto;
-  background: linear-gradient(#f6fdfe 0%, #fff 18%);
-}
-
-/* step card with the teal accent bar on the left */
-.ibp-card {
-  position: relative;
-  flex: 0 0 auto;
-  padding: 8px 8px 8px 12px; /* 8px all round; left = 4px accent bar + 8px */
-  overflow: hidden;
-  border: 1px solid #d7eef4;
-  border-radius: 16px;
-  background: #fff;
-  box-shadow: 0 10px 24px -20px rgba(8, 145, 178, .5);
-}
-.ibp-card::before { content: ''; position: absolute; top: 0; bottom: 0; left: 0; width: 4px; background: linear-gradient(#22d3ee, #0891b2 55%, #0e7490); }
-
-.ibp-sec { display: flex; align-items: center; gap: 12px; padding-bottom: 8px; margin-bottom: 8px; border-bottom: 1px solid #e8f3f7; }
-.ibp-sec:last-child { padding-bottom: 0; margin-bottom: 0; border-bottom: 0; }
-.ibp-sec__ico {
-  flex: 0 0 auto;
-  width: 36px;
-  height: 36px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 11px;
-  color: #fff;
+/* Step card icon: __bar in the selector outranks the kit's dark card-icon rule regardless of CSS order. */
+.ibp-modal .mk-pop-card__bar > .mk-pop-card__ico {
+  flex-basis: 36px; width: 36px; height: 36px; border: 0; border-radius: 11px; color: #fff;
   background: linear-gradient(140deg, #22d3ee 0%, #0891b2 55%, #0e7490 100%);
   box-shadow: 0 6px 12px -6px rgba(8, 145, 178, .75);
 }
-.ibp-sec__t { flex: 1; min-width: 0; }
-.ibp-sec__t b { display: block; font-size: 12px; font-weight: 700; line-height: 18px; letter-spacing: .8px; text-transform: uppercase; color: #0e7490; }
-.ibp-sec__t small { display: block; margin-top: 3px; font-size: 11px; font-weight: 500; line-height: 16.5px; color: #6a869c; }
+.ibp-modal .mk-pop-card__ico svg { width: 16px; height: 16px; }
 
 /* status pill (Start here / Awaiting file / …) */
 .ibp-st {
@@ -194,7 +72,7 @@
   cursor: pointer;
   transition: background .15s, border-color .15s;
 }
-/* hover highlight only on the empty dropzone - once a file is in, the bar keeps its own colour (Figma) */
+/* hover highlight only on the empty dropzone */
 .ibp-drop:not(.has-file):hover, .ibp-drop.is-over { background: #ecfeff; border-color: #22d3ee; }
 .ibp-drop:focus-visible { outline: 2px solid #22d3ee; outline-offset: 2px; }
 .ibp-dic {
@@ -273,7 +151,7 @@
 .ibp-spin { width: 18px; height: 18px; border: 2.5px solid rgba(255, 255, 255, .45); border-top-color: #fff; border-radius: 50%; animation: ibpSpin .8s linear infinite; }
 @keyframes ibpSpin { to { transform: rotate(360deg); } }
 .ibp-tpl:disabled { opacity: .7; cursor: progress; transform: none; }
-.ibp-rm:disabled, .ibp-hd__x:disabled, .ibp-btn--g:disabled { opacity: .5; cursor: not-allowed; }
+.ibp-rm:disabled { opacity: .5; cursor: not-allowed; }
 .ibp-errdl {
   flex: 0 0 auto;
   display: inline-flex;
@@ -293,7 +171,7 @@
 }
 .ibp-errdl:hover { background: #cffafe; }
 
-/* Figma: file | divider | check result (icon, bold line, hint) + Download Error Report, in one bar */
+/* file | divider | check result + Download Error Report, in one bar */
 .ibp-drop.has-file:has(.ibp-res) { gap: 14px; padding: 10px 10px 10px 12px; border-radius: 14px; }
 .ibp-drop.has-file:has(.ibp-res) .ibp-fx { flex: 0 1 auto; min-width: 180px; max-width: 320px; }
 .ibp-res { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 12px; margin-left: 2px; padding: 6px 6px 6px 14px; border-left: 1px solid #dceff4; }
@@ -309,7 +187,6 @@
   background: linear-gradient(#fff 0%, #fff1f1 100%);
   box-shadow: 0 6px 14px -10px rgba(220, 38, 38, .6), inset 0 1px 0 #fff;
 }
-/* Figma: icon in a 22px red tile; on hover the whole button fills red with white text */
 .ibp-drop.is-bad .ibp-errdl { transition: all .18s ease; }
 .ibp-drop.is-bad .ibp-errdl svg { width: 22px; height: 22px; padding: 4px; box-sizing: border-box; border-radius: 7px; background: linear-gradient(140deg, #f87171, #dc2626); color: #fff; stroke: #fff; transition: background .18s ease; }
 .ibp-drop.is-bad .ibp-errdl:hover { background: linear-gradient(140deg, #ef4444, #dc2626); border-color: #dc2626; color: #fff; box-shadow: 0 10px 20px -10px rgba(220, 38, 38, .85); transform: translateY(-1px); }
@@ -318,22 +195,18 @@
 /* review table: product generic name + value tags */
 .ibp-rtbl td small { display: block; overflow: hidden; margin-top: 2px; color: #6a869c; font-size: 11px; font-weight: 500; white-space: nowrap; text-overflow: ellipsis; }
 .ibp-cell { display: -webkit-box; overflow: hidden; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.35; overflow-wrap: anywhere; }
-.ibp-tag { display: inline-flex; align-items: center; height: 22px; max-width: 100%; padding: 0 9px; overflow: hidden; border: 1px solid #e2e8f0; border-radius: 999px; background: #f1f5f9; color: #475569; font-size: 10.5px; font-weight: 700; white-space: nowrap; text-overflow: ellipsis; }
-.ibp-tag--w { border-color: #fde68a; background: #fffbeb; color: #b45309; }
-.ibp-tag--c { border-color: #a5f3fc; background: #ecfeff; color: #0e7490; }
 
-/* Wide review table: the template's columns (minus Inventory) on one header row; it scrolls sideways
-   with Sr. No pinned left and Status (the issues) pinned right; the header stays on top. */
+/* Wide review table: scrolls sideways with Sr. No pinned left, Status pinned right, sticky header. */
 .ibp-tw--wide { max-height: 340px; }
 .ibp-rtbl--wide th { white-space: nowrap; }
 .ibp-rtbl--wide td { padding: 7px 12px; background: #fff; }
-/* Single-line cells so a valid row stays compact — long values ellipsis with the full text on hover. */
+/* Single-line cells; long values ellipsis with the full text on hover. */
 .ibp-rtbl--wide td .ibp-cell { -webkit-line-clamp: 1; }
 .ibp-star { margin-left: 3px; color: #e11d48; font-style: normal; }
 
 .ibp-tw {
   margin-top: 12px; max-height: 300px; overflow: auto; border: 1px solid #dceff4; border-radius: 14px;
-  /* header colour + its bottom line painted on the frame, so the scrollbar lane beside the header matches it */
+  /* header colour painted on the frame so the scrollbar lane beside the header matches it */
   background: linear-gradient(#c9ebf2, #c9ebf2) 0 38px / 100% 1px no-repeat, linear-gradient(#f0fdff, #e3f7fb) 0 0 / 100% 39px no-repeat, #fff;
 }
 /* the vertical scrollbar starts below the 39px sticky header instead of running through it */
@@ -362,12 +235,7 @@
 .ibp-rtbl tr.is-bad td b { color: #7f1d1d; }
 .ibp-sr { display: inline-flex; align-items: center; justify-content: center; min-width: 28px; height: 28px; padding: 0 6px; border: 1px solid #cdeef4; border-radius: 8px; background: #ecfeff; color: #0e7490; font-size: 11.5px; font-weight: 700; }
 .ibp-rtbl tr.is-bad .ibp-sr { border-color: #fecaca; background: #fee2e2; color: #b91c1c; }
-.ibp-pill { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px; border: 1px solid; border-radius: 999px; font-size: 11px; font-weight: 700; white-space: nowrap; }
-.ibp-pill i { flex: 0 0 6px; width: 6px; height: 6px; border-radius: 50%; }
-.ibp-pill--ok { border-color: #a7f3d0; background: #d1fae5; color: #047857; }
-.ibp-pill--ok i { background: #10b981; }
-.ibp-pill--bad { border-color: #fecaca; background: #fef2f2; color: #dc2626; }
-.ibp-pill--bad i { background: #ef4444; }
+
 .ibp-iss { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 7px 10px; border: 1px solid #fecaca; border-radius: 10px; background: #fff; }
 .ibp-iss ul { display: flex; flex-direction: column; gap: 3px; margin: 0; padding: 0; list-style: none; }
 .ibp-iss li { position: relative; padding-left: 12px; color: #7f1d1d; font-size: 11px; font-weight: 500; line-height: 1.35; }
@@ -376,7 +244,7 @@
 .ibp-iss li.more button { padding: 0; border: 0; background: none; color: #0e7490; font: inherit; font-weight: 600; cursor: pointer; }
 .ibp-iss li.more button:is(:hover, .is-open) { color: #0891b2; text-decoration: underline; text-underline-offset: 2px; }
 
-/* "+N more" card: every issue of the row, portalled to body above the import popup (z 3000). */
+/* "+N more" card, portalled to body above the import popup. */
 .ibp-isspop {
   position: fixed; z-index: 3010;
   display: flex; flex-direction: column;
@@ -389,37 +257,11 @@
 .ibp-isspop__hd { flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; border-bottom: 1px solid #fde2e2; border-radius: 12px 12px 0 0; background: linear-gradient(#fff5f5, #fff1f1); }
 .ibp-isspop__hd b { color: #7f1d1d; font-size: 11.5px; font-weight: 700; }
 .ibp-isspop__list { flex: 1 1 auto; display: flex; flex-direction: column; gap: 6px; min-height: 0; margin: 0; padding: 10px 12px; list-style: none; overflow-y: auto; }
-/* Same red dot as the issue lines in the Status cell. */
 .ibp-isspop__list li { position: relative; padding-left: 14px; color: #7f1d1d; font-size: 11.5px; font-weight: 500; line-height: 1.4; }
 .ibp-isspop__list li::before { content: ""; position: absolute; left: 2px; top: 6px; width: 6px; height: 6px; border-radius: 50%; background: #f87171; box-shadow: 0 0 0 2px rgba(248, 113, 113, .18); }
 .ibp-isspop__ft { flex: 0 0 auto; margin: 0; padding: 8px 12px; border-top: 1px solid #fde2e2; color: #6a869c; font-size: 10.5px; font-weight: 500; }
 
-/* ── footer ── */
-.ibp-ft {
-  flex: 0 0 auto;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-top: 0;
-  padding: 8px;
-  border-top: 1px solid #e3f2f6;
-  background: linear-gradient(#fbfeff, #f1f9fb);
-}
-.ibp-ft__note {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 11px;
-  border: 1px solid #dceff4;
-  border-radius: 999px;
-  background: #fff;
-  color: #6a869c;
-  font-size: 11px;
-  font-weight: 600;
-  line-height: 16.5px;
-}
-/* "required" mark in the footer note: an 18px red circle with a centred drawn asterisk */
+/* "required" mark in the footer note */
 .ibp-chip {
   flex: 0 0 18px;
   display: inline-flex;
@@ -433,35 +275,8 @@
   color: #e11d48;
 }
 .ibp-chip svg { display: block; }
-.ibp-ft__b { display: flex; align-items: center; gap: 8px; }
-.ibp-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  height: 40px;
-  padding: 0 22px;
-  border: 1px solid transparent;
-  border-radius: 13px;
-  font-family: inherit;
-  font-size: 12.5px;
-  font-weight: 700;
-  cursor: pointer;
-  transition: transform .12s, background .15s, box-shadow .15s;
-}
-.ibp-btn--g { border-color: #e2e8f0; background: #fff; color: #475569; }
-.ibp-btn--g:hover { background: #f8fafc; border-color: #cbd5e1; }
-.ibp-btn--p { border: 0; color: #fff; background: linear-gradient(135deg, #0b4f63, #0e7490 35%, #0891b2 70%, #22d3ee); box-shadow: 0 10px 24px -8px rgba(8, 145, 178, .6); }
-.ibp-btn--p:hover:not(:disabled) { transform: translateY(-1px); }
-.ibp-btn--p:disabled { opacity: .5; cursor: not-allowed; box-shadow: none; }
 
 @media (max-width: 720px) {
-  .ibp-ov { padding: 0; }
-  .ibp-modal { max-height: 100vh; height: 100vh; border-radius: 0; }
-  .ibp-sec { flex-wrap: wrap; }
-  .ibp-sec__t { flex: 1 1 calc(100% - 48px); }
-  .ibp-ft { flex-wrap: wrap; }
-  .ibp-ft__b { width: 100%; }
-  .ibp-ft__b .ibp-btn { flex: 1 1 0; justify-content: center; }
   .ibp-tabsrow { flex-wrap: wrap; }
   .ibp-hint { padding-bottom: 6px; }
 }
@@ -469,45 +284,19 @@
 .ibp-st--ok { border-color: #a7f3d0; background: #ecfdf5; color: #047857; }
 .ibp-st--ok i { background: #10b981; box-shadow: 0 0 0 3px rgba(16, 185, 129, .18); }
 
-/* ── Step 1 preview: Products / Instructions tabs ── */
+/* ── Step 1 preview: tabs row with the hint at the right ── */
 .ibp-tabsrow { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-bottom: 1px solid #e3f2f6; }
-.ibp-tabs { display: flex; align-items: flex-end; gap: 18px; }
-.ibp-tab {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  height: 40px;
-  padding: 0 2px;
-  border: 0;
-  background: transparent;
-  color: #94a3b8;
-  font-family: inherit;
-  font-size: 12.5px;
-  font-weight: 700;
-  white-space: nowrap;
-  cursor: pointer;
-}
-.ibp-tab::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2.5px; border-radius: 3px 3px 0 0; background: transparent; }
-.ibp-tab.is-on { color: #0c4a6e; }
-.ibp-tab.is-on::after { background: linear-gradient(90deg, #22d3ee, #0891b2); }
-/* No border on icon tiles (a transparent border showed as a light edge round the active gradient). */
-.ibp-tab__ico { width: 22px; height: 22px; display: flex; align-items: center; justify-content: center; border: 0; border-radius: 7px; background: #f1f5f9; color: #94a3b8; }
-.ibp-tab.is-on .ibp-tab__ico { color: #fff; background: linear-gradient(135deg, #22d3ee, #0891b2 60%, #0e7490); box-shadow: 0 3px 8px -2px rgba(8, 145, 178, .5); }
-.ibp-tab__n { display: inline-flex; align-items: center; justify-content: center; height: 22px; padding: 0 9px; border: 1px solid #e2e8f0; border-radius: 999px; background: #f1f5f9; color: #94a3b8; font-size: 10.5px; line-height: 1; }
-.ibp-tab.is-on .ibp-tab__n { border-color: #a5e9f3; background: #ecfeff; color: #0e7490; }
+
 .ibp-hint { display: inline-flex; align-items: center; gap: 6px; min-width: 0; font-size: 11px; font-weight: 500; line-height: 16.5px; color: #5b7489; }
 .ibp-hint svg { flex: 0 0 auto; color: #0891b2; }
 
 /* sheet frame */
 .ibp-pv { margin-top: 8px; overflow: hidden; border: 1px solid #d7eef4; border-radius: 14px; background: #fff; box-shadow: 0 10px 22px -20px rgba(8, 79, 99, .8); }
-/* The sheet scrolls on its own GPU layer: without it every sideways scroll frame repainted the
-   sticky section labels and gradient header cells (measured ~40% less main-thread work). */
+/* Own GPU layer, so sideways scroll doesn't repaint the sticky labels and gradient headers. */
 .ibp-scroll { overflow: auto hidden; will-change: scroll-position; contain: paint; overscroll-behavior-x: contain; }
 .ibp-scroll--v { overflow: auto; max-height: 300px; }
-/* Slim 6px scrollbars on the template preview and the review table. Chrome / Edge only honour the
-   ::-webkit-scrollbar rules while scrollbar-width / -color are unset, but app.css sets both on every
-   element (*), so they are reset to auto here; Firefox gets "thin" back in the @supports block below. */
+/* Slim scrollbars: Chrome ignores ::-webkit-scrollbar while scrollbar-width/-color are set (app.css
+   sets them on *), so reset to auto; Firefox gets "thin" in the @supports block below. */
 :is(.ibp-scroll, .ibp-tw),
 [data-bs-theme="dark"] :is(.ibp-scroll, .ibp-tw) { scrollbar-width: auto; scrollbar-color: auto; }
 :is(.ibp-scroll, .ibp-tw)::-webkit-scrollbar { width: 6px; height: 6px; }
@@ -584,8 +373,7 @@
 .ibp-itbl tbody td b { color: #0f2b3d; font-size: 12px; font-weight: 700; }
 .ibp-star { margin-left: 2px; color: #e11d48; font-style: normal; font-weight: 800; }
 .ibp-secchip, .ibp-req, .ibp-chip2 { display: inline-flex; align-items: center; justify-content: center; height: 22px; padding: 0 10px; border: 1px solid #a5e9f3; border-radius: 999px; background: #ecfeff; color: #0e7490; font-size: 10.5px; font-weight: 700; line-height: 1; white-space: nowrap; }
-/* A long master value (e.g. a 100-character segment) is cut with … (full text on hover)
-   instead of stretching the Instructions table past the popup. */
+/* Long master values are cut with … so they don't stretch the Instructions table past the popup. */
 .ibp-chip2 { display: inline-block; max-width: 220px; padding: 0 9px; overflow: hidden; line-height: 20px; text-overflow: ellipsis; vertical-align: top; }
 
 .ibp-req--c { border-color: #fde68a; background: #fffbeb; color: #b45309; }
@@ -594,17 +382,43 @@
 .ibp-fmt { color: #475569; font-size: 11.5px; font-weight: 500; line-height: 17.25px; }
 .ibp-itbl td.ibp-note { color: #334155; font-size: 12px; line-height: 17.4px; }
 
-/* example-row dropdown (portalled to body) */
+/* ── Domestic / International cards above Step 1 (ImportScope) ── */
+.ibp-scope { flex: 0 0 auto; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.ibp-sc {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid #d7eef4;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 8px 18px -18px rgba(8, 79, 99, .8);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: all .15s;
+}
+.ibp-sc:hover:not(:disabled) { border-color: #a5e9f3; background: #fbfeff; }
+.ibp-sc:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(34, 211, 238, .25); }
+.ibp-sc.is-on { border-color: #22d3ee; background: linear-gradient(120deg, #ecfeff, #fff 70%); box-shadow: 0 0 0 3px rgba(34, 211, 238, .15), 0 10px 22px -16px rgba(8, 145, 178, .8); }
+.ibp-sc:disabled { cursor: not-allowed; opacity: .6; }
+.ibp-sc__ic { flex: 0 0 40px; width: 40px; height: 40px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid #e2e8f0; border-radius: 12px; background: #f1f5f9; color: #94a3b8; }
+.ibp-sc.is-on .ibp-sc__ic { border-color: transparent; color: #fff; background: linear-gradient(140deg, #22d3ee 0%, #0891b2 55%, #0e7490 100%) border-box; box-shadow: 0 6px 12px -6px rgba(8, 145, 178, .75); }
+.ibp-sc__t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.ibp-sc__t b { font-size: 13.5px; font-weight: 700; color: #475569; }
+.ibp-sc.is-on .ibp-sc__t b { color: #0c4a6e; }
+.ibp-sc__t small { font-size: 11px; font-weight: 500; color: #6a869c; }
+.ibp-sc__ck { width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; color: #fff; background: linear-gradient(140deg, #22d3ee, #0891b2); }
+@media (max-width: 720px) { .ibp-scope { grid-template-columns: 1fr; } }
 
-/* ── dark mode: the Add Product popup's teal-dark look ── */
-[data-bs-theme="dark"] .ibp-ov::before { background: radial-gradient(1200px 600px at 50% 0%, rgba(8, 145, 178, .22), rgba(0, 6, 16, .75)); }
-[data-bs-theme="dark"] .ibp-modal { border-color: rgba(34, 211, 238, .22); background: #0b171d; color: #e0f7fb; box-shadow: 0 30px 80px rgba(0, 0, 0, .75); }
-[data-bs-theme="dark"] .ibp-hd__ico { color: #fff; background: rgba(255, 255, 255, .18); box-shadow: 0 8px 20px -10px rgba(0, 0, 0, .45); }
-[data-bs-theme="dark"] .ibp-bd { background: linear-gradient(#0d1d25 0%, #0b171d 18%); }
-[data-bs-theme="dark"] .ibp-card { border-color: rgba(34, 211, 238, .18); background: #0c1a22; box-shadow: none; }
-[data-bs-theme="dark"] .ibp-sec { border-bottom-color: rgba(34, 211, 238, .14); }
-[data-bs-theme="dark"] .ibp-sec__t b { color: #67e8f9; }
-[data-bs-theme="dark"] :is(.ibp-sec__t small, .ibp-ds, .ibp-fx small, .ibp-hint) { color: #8fb1bf; }
+/* Review table: first value as a tag, the rest as "+N" (ImportTags). */
+.ibp-tags { display: inline-flex; flex-wrap: wrap; justify-content: center; gap: 4px; max-width: 100%; }
+
+/* ── dark mode ── */
+[data-bs-theme="dark"] .ibp-modal { color: #e0f7fb; }
+
+[data-bs-theme="dark"] :is(.ibp-ds, .ibp-fx small, .ibp-hint) { color: #8fb1bf; }
 [data-bs-theme="dark"] .ibp-st { border-color: rgba(255, 255, 255, .14); background: rgba(255, 255, 255, .05); color: #94a3b8; }
 [data-bs-theme="dark"] .ibp-st--cur { border-color: rgba(34, 211, 238, .4); background: rgba(8, 145, 178, .16); color: #67e8f9; }
 [data-bs-theme="dark"] .ibp-st--cur i { background: #22d3ee; box-shadow: 0 0 0 3px rgba(34, 211, 238, .2); }
@@ -629,8 +443,7 @@
 [data-bs-theme="dark"] .ibp-rtbl tr.is-bad td b { color: #fecaca; }
 [data-bs-theme="dark"] .ibp-sr { border-color: rgba(34, 211, 238, .32); background: rgba(8, 145, 178, .14); color: #67e8f9; }
 [data-bs-theme="dark"] .ibp-rtbl tr.is-bad .ibp-sr { border-color: rgba(248, 113, 113, .4); background: rgba(239, 68, 68, .14); color: #fca5a5; }
-[data-bs-theme="dark"] .ibp-pill--ok { border-color: rgba(52, 211, 153, .4); background: rgba(16, 185, 129, .14); color: #6ee7b7; }
-[data-bs-theme="dark"] .ibp-pill--bad { border-color: rgba(248, 113, 113, .4); background: rgba(239, 68, 68, .14); color: #fca5a5; }
+
 [data-bs-theme="dark"] .ibp-iss { border-color: rgba(248, 113, 113, .3); background: rgba(255, 255, 255, .02); }
 [data-bs-theme="dark"] .ibp-iss li { color: #fecaca; }
 [data-bs-theme="dark"] .ibp-iss li.more button { color: #67e8f9; }
@@ -661,25 +474,12 @@
 [data-bs-theme="dark"] .ibp-drop.is-bad .ibp-errdl { border-color: rgba(248, 113, 113, .45); background: rgba(239, 68, 68, .1); color: #fca5a5; box-shadow: none; }
 [data-bs-theme="dark"] .ibp-drop.is-bad .ibp-errdl:hover { background: linear-gradient(140deg, #ef4444, #dc2626); border-color: #dc2626; color: #fff; }
 [data-bs-theme="dark"] .ibp-rtbl td small { color: #8fb1bf; }
-[data-bs-theme="dark"] .ibp-tag { border-color: rgba(148, 163, 184, .3); background: rgba(148, 163, 184, .12); color: #cbd5e1; }
-[data-bs-theme="dark"] .ibp-tag--w { border-color: rgba(245, 158, 11, .35); background: rgba(245, 158, 11, .12); color: #fcd34d; }
-[data-bs-theme="dark"] .ibp-tag--c { border-color: rgba(34, 211, 238, .35); background: rgba(34, 211, 238, .12); color: #67e8f9; }
 
-/* footer */
-[data-bs-theme="dark"] .ibp-ft { border-top-color: rgba(34, 211, 238, .14); background: #0c1a22; }
-[data-bs-theme="dark"] .ibp-ft__note { border-color: rgba(34, 211, 238, .2); background: rgba(255, 255, 255, .03); color: #8fb1bf; }
 [data-bs-theme="dark"] .ibp-chip { border-color: rgba(251, 113, 133, .4); background: rgba(225, 29, 72, .14); color: #fda4af; }
-[data-bs-theme="dark"] .ibp-btn--g { border-color: rgba(34, 211, 238, .25); background: #0c1a22; color: #67e8f9; }
-[data-bs-theme="dark"] .ibp-btn--g:hover { border-color: rgba(34, 211, 238, .45); background: #10303c; }
-[data-bs-theme="dark"] .ibp-btn--p:disabled { opacity: .45; }
 
 /* preview tabs */
 [data-bs-theme="dark"] .ibp-tabsrow { border-bottom-color: rgba(34, 211, 238, .14); }
-[data-bs-theme="dark"] .ibp-tab { color: #6b8f9c; }
-[data-bs-theme="dark"] .ibp-tab.is-on { color: #e0f7fb; }
-[data-bs-theme="dark"] .ibp-tab__ico { background: rgba(255, 255, 255, .06); color: #6b8f9c; }
-[data-bs-theme="dark"] .ibp-tab__n { border-color: rgba(255, 255, 255, .12); background: rgba(255, 255, 255, .05); color: #6b8f9c; }
-[data-bs-theme="dark"] .ibp-tab.is-on .ibp-tab__n { border-color: rgba(34, 211, 238, .35); background: rgba(8, 145, 178, .16); color: #67e8f9; }
+
 [data-bs-theme="dark"] .ibp-hint svg { color: #22d3ee; }
 
 /* sheets */
@@ -699,14 +499,19 @@
 [data-bs-theme="dark"] .ibp-fmt { color: #94a3b8; }
 [data-bs-theme="dark"] .ibp-itbl td.ibp-note { color: #cbd5e1; }
 
-/* example-row dropdown */
+/* scope cards */
+[data-bs-theme="dark"] .ibp-sc { border-color: rgba(34, 211, 238, .18); background: #0c1a22; box-shadow: none; }
+[data-bs-theme="dark"] .ibp-sc:hover:not(:disabled) { border-color: rgba(34, 211, 238, .4); background: #0f2630; }
+[data-bs-theme="dark"] .ibp-sc.is-on { border-color: #22d3ee; background: linear-gradient(120deg, rgba(8, 145, 178, .22), #0c1a22 70%); box-shadow: 0 0 0 3px rgba(34, 211, 238, .15); }
+[data-bs-theme="dark"] .ibp-sc__ic { border-color: rgba(255, 255, 255, .12); background: rgba(255, 255, 255, .05); color: #6b8f9c; }
+[data-bs-theme="dark"] .ibp-sc__t b { color: #94a3b8; }
+[data-bs-theme="dark"] .ibp-sc.is-on .ibp-sc__t b { color: #e0f7fb; }
+[data-bs-theme="dark"] .ibp-sc__t small { color: #8fb1bf; }
 
-/* Error report button: small spinner in the icon's place while the report is prepared; a busy or
-   locked button cannot be clicked. */
+
+/* Error report button: small spinner while the report is prepared. */
 .ibp-spin.ibp-spin--sm { width: 13px; height: 13px; border-width: 2px; border-color: rgba(8, 145, 178, .3); border-top-color: #0891b2; }
 .ibp-drop.is-bad .ibp-errdl .ibp-spin--sm { border-color: rgba(220, 38, 38, .3); border-top-color: #dc2626; }
 .ibp-errdl:disabled { cursor: not-allowed; opacity: .7; transform: none; }
 .ibp-errdl[aria-busy="true"] { cursor: progress; opacity: 1; }
 
-/* Gradient buttons / icons with a transparent border: gradient under the border too (no dark edge line). */
-.ibp-btn { background-origin: border-box; }

@@ -1,7 +1,5 @@
-/* Import Bulk Products — the template's 21 columns (they mirror the Add Product form and the
-   server template of GET /products/import/template), used by the Step 1 preview.
-   The helpers below (colL / colType / colFormat / saveBlob) work on any import template's columns
-   (ImportCol) - the Supplier import uses them too. */
+/* Product import template columns (must mirror GET /products/import/template), plus helpers
+   shared by every import template. */
 
 /** One column of an import template. */
 export type ImportCol = {
@@ -17,6 +15,8 @@ export type ImportCol = {
   n: string;
   /** Allowed format, when the column has its own (e.g. "15 characters, e.g. 27AAAAA0000A1Z5"). */
   fmt?: string;
+  /** Comma-separated values allowed (Instructions says so). */
+  multi?: boolean;
 };
 
 export type ListKey = 'segment' | 'haz' | 'hazClass' | 'uom' | 'condition' | 'packaging' | 'yesno' | 'gst';

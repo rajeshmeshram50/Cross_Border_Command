@@ -38,7 +38,7 @@ export function writeProductMasterBundle<T = unknown>(data: T): void {
     const env: Envelope<T> = { v: 1, ts: Date.now(), data };
     storage.setItem(KEY, JSON.stringify(env));
   } catch {
-    /* quota exceeded or other write failure — fine, next fetch will re-populate */
+    /* quota exceeded: the next fetch re-populates */
   }
 }
 

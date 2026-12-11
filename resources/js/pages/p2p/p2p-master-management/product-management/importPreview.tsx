@@ -1,9 +1,8 @@
 import { useMemo, useState } from 'react';
+import { MasterSubTabs } from '../../../../components/master-kit';
 import { colFormat, colL, colType, type ImportCol } from './importTemplate';
 
-/* Shared pieces of the Import Bulk popups (Products, Suppliers): the line icons and the Step 1
-   template preview (sheet with section bands + one example record, and the Instructions sheet).
-   Styles live in import-bulk.css (ibp- prefix). */
+/* Shared Import Bulk pieces: line icons and the Step 1 template preview (data + Instructions sheets). */
 
 export const Svg = ({ d, size = 14, w = 2.2 }: { d: string; size?: number; w?: number }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={w}
@@ -39,12 +38,18 @@ type PreviewProps = {
   sheet: string;
   /** How a value reads on screen (units, % …); plain text by default. */
   showVal?: (c: ImportCol, v: string) => string;
+  /** Which columns sit left (default: text-like ones). */
+  left?: (c: ImportCol) => boolean;
+  /** Column width in px (default: the Excel width scaled). */
+  width?: (c: ImportCol) => number;
+  /** Most list values listed per column in Instructions; the rest are counted. Default: all. */
+  listShown?: number;
 };
 
 const plain = (_c: ImportCol, v: string) => v;
 
 /** Step 1 preview: the data sheet (section bands, header, one example row) and the Instructions sheet. */
-export function TemplatePreview({ cols, lists, sample, sections, sheet, showVal = plain }: PreviewProps) {
+export function TemplatePreview({ cols, lists, sample, sections, sheet, showVal = plain, left: leftOf = isLeft, width = colWidth, listShown = Infinity }: PreviewProps) {
   const [tab, setTab] = useState<'data' | 'ins'>('data');
 
   // Consecutive columns of one section share a band.
@@ -61,13 +66,10 @@ export function TemplatePreview({ cols, lists, sample, sections, sheet, showVal 
   return (
     <>
       <div className="ibp-tabsrow">
-        <div className="ibp-tabs" role="tablist">
-          {([['data', ICO.grid, sheet], ['ins', ICO.doc, 'Instructions']] as const).map(([k, ico, lbl]) => (
-            <button key={k} type="button" role="tab" aria-selected={tab === k} className={`ibp-tab${tab === k ? ' is-on' : ''}`} onClick={() => setTab(k)}>
-              <span className="ibp-tab__ico"><Svg d={ico} size={12} /></span>{lbl}<span className="ibp-tab__n">{cols.length}</span>
-            </button>
-          ))}
-        </div>
+        <MasterSubTabs flush ariaLabel="Template preview" value={tab} onChange={setTab} tabs={[
+          { key: 'data', label: sheet, icon: <Svg d={ICO.grid} size={12} />, count: cols.length },
+          { key: 'ins', label: 'Instructions', icon: <Svg d={ICO.doc} size={12} />, count: cols.length },
+        ]} />
         <span className="ibp-hint"><Svg d={ICO.info} size={12} /><span>{hint}</span></span>
       </div>
 
@@ -75,7 +77,7 @@ export function TemplatePreview({ cols, lists, sample, sections, sheet, showVal 
         {tab === 'data' ? (
           <div className="ibp-scroll">
             <table className="ibp-tbl">
-              <colgroup>{cols.map(c => <col key={c.k} style={{ width: colWidth(c) }} />)}</colgroup>
+              <colgroup>{cols.map(c => <col key={c.k} style={{ width: width(c) }} />)}</colgroup>
               <thead>
                 <tr className="ibp-band">
                   {bands.map((b, i) => (
@@ -97,12 +99,11 @@ export function TemplatePreview({ cols, lists, sample, sections, sheet, showVal 
                 <tr className="ibp-row">
                   {cols.map(c => {
                     const v = sample[c.k] ?? '';
-                    const left = isLeft(c);
+                    const left = leftOf(c);
                     let body;
-                    // List columns show their example value as plain text, like the other cells.
-                    if (c.t === 'code' && !c.l) body = <span className="ibp-code">{v}</span>;
+                    if (c.t === 'code' && !c.l && v) body = <span className="ibp-code">{v}</span>;
                     else if (c.t === 'int') body = <span className="ibp-days">{v}<small>days</small></span>;
-                    else body = <span className={`ibp-v${left || c.l ? '' : ' ibp-v--n'}`}>{v ? showVal(c, v) : <i>—</i>}</span>;
+                    else body = <span className={`ibp-v${c.t === 'num' ? ' ibp-v--n' : ''}`}>{v ? showVal(c, v) : <i>—</i>}</span>;
                     return <td key={c.k} className={left ? undefined : 'c'}>{body}</td>;
                   })}
                 </tr>
@@ -127,7 +128,11 @@ export function TemplatePreview({ cols, lists, sample, sections, sheet, showVal 
                       <td>
                         <div className="ibp-vals">
                           {opts.length
-                            ? opts.map(v => <span key={v} className="ibp-chip2" title={showVal(c, v)}>{showVal(c, v)}</span>)
+                            ? <>
+                                {opts.slice(0, listShown).map(v => <span key={v} className="ibp-chip2" title={showVal(c, v)}>{showVal(c, v)}</span>)}
+                                {opts.length > listShown && <span className="ibp-fmt">+{opts.length - listShown} more in the template</span>}
+                                {c.multi && <span className="ibp-fmt">· comma-separated for more than one</span>}
+                              </>
                             : <span className="ibp-fmt">{c.l ? 'Pick from the list' : colFormat(c)}</span>}
                         </div>
                       </td>

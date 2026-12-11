@@ -1,6 +1,4 @@
-// "+" next to Segment in Add / Edit Product: the CLM Segment master's own Add form.
-// Kept in its own file so the CLM Segment page and CLM's large shared styles (clmShared.ts) are
-// downloaded only when this quick-add is opened, not every time the product popup opens.
+// Segment "+" quick-add (CLM Segment form). Separate file so CLM's large styles load only when opened.
 import { SegmentModal, type SegmentForm } from '../../../clm/compliance/ClmSegmentPage';
 import { CLM_CSS } from '../../../clm/shared/clmShared';
 
