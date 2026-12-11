@@ -2242,7 +2242,12 @@ class CredVaultController extends Controller
 
         $pol    = Policy::for($u->client_id);
         $source = $fmt === 'sample' ? 'Sample data' : ($this->detectSource($headers) ?: (Transfer::FORMAT_LABELS[$fmt] ?? strtoupper($fmt)) . ' file');
-        $existing = $this->healthScope($u);
+        $existing = $this->healthScope($u)->values();
+        // Duplicate lookup: the same "first existing credential with this name +
+        // username, or this website host + username" as before, found through two
+        // indexes built once. Was a scan of every existing credential for every file
+        // row (2,000 rows x 3,000 credentials timed out at 30 s on dev).
+        [$byName, $byHost] = $this->importDupIndex($existing);
         $seen = [];
         $rows = [];
         foreach ($raw as $i => $r) {
@@ -2256,8 +2261,7 @@ class CredVaultController extends Controller
             $flags = [];
             if ($name === '') $flags[] = 'invalid';
             if ($pw === '')   $flags[] = 'nopw';
-            $dupOf = $existing->first(fn ($m) => (Str::lower($m->name) === Str::lower($name) && Str::lower((string) $m->username) === Str::lower($user))
-                || ($url && $this->host($m->url) && $this->host($m->url) === $this->host($url) && Str::lower((string) $m->username) === Str::lower($user)));
+            $dupOf = $this->importDupOf($existing, $byName, $byHost, $name, $user, $url);
             $key = Str::lower($name . '|' . $user);
             if ($dupOf) $flags[] = 'dup';
             elseif (isset($seen[$key])) $flags[] = 'dupfile';
@@ -2299,6 +2303,37 @@ class CredVaultController extends Controller
             ],
             'rows' => $c->map(fn ($r) => collect($r)->except(['password', 'notes'])->put('has_password', $r['password'] !== '')->all())->values(),
         ]], 200);
+    }
+
+    /**
+     * Position of the first existing credential per lower(name)|lower(username), and
+     * per website host|lower(username) (only credentials whose URL has a host).
+     */
+    protected function importDupIndex(Collection $existing): array
+    {
+        $byName = []; $byHost = [];
+        foreach ($existing as $pos => $m) {
+            $user = Str::lower((string) $m->username);
+            $byName[Str::lower((string) $m->name) . "\0" . $user] ??= $pos;
+            if ($h = $this->host($m->url)) $byHost[$h . "\0" . $user] ??= $pos;
+        }
+
+        return [$byName, $byHost];
+    }
+
+    /**
+     * The first existing credential (in $existing order) with the same name and
+     * username, or with a URL on the same host and the same username — what the
+     * old per-row scan returned.
+     */
+    protected function importDupOf(Collection $existing, array $byName, array $byHost, string $name, string $user, string $url): ?Credential
+    {
+        $u  = Str::lower($user);
+        $p1 = $byName[Str::lower($name) . "\0" . $u] ?? null;
+        $p2 = ($url && ($h = $this->host($url))) ? ($byHost[$h . "\0" . $u] ?? null) : null;
+        $pos = $p1 === null ? $p2 : ($p2 === null ? $p1 : min($p1, $p2));
+
+        return $pos === null ? null : $existing[$pos];
     }
 
     protected bool $importing = false;
