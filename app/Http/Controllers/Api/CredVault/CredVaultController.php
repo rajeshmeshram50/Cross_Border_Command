@@ -1676,8 +1676,8 @@ class CredVaultController extends Controller
         $f = $request->validate($this->listRules(['all', 'weak', 'reused', 'twofa', 'rotation', 'shared', 'fixed']));
         $pol = Policy::for($u->client_id);
 
-        $creds  = $this->healthScope($u);
-        $issues = collect($this->healthIssues($creds, $pol, $u, true));
+        $creds  = $this->healthScopeRows($u);
+        $issues = collect($this->healthIssuesRows($creds, $pol, $u, true));
 
         $tab  = $f['tab'] ?? 'all';
         $per  = $f['per_page'] ?? self::PAGE_SIZE;
@@ -1691,7 +1691,7 @@ class CredVaultController extends Controller
         $tabs = ['all' => $matched->count()];
         foreach (self::HEALTH_TYPES as $t) $tabs[$t] = $matched->where('type', $t)->count();
         $resolved = AuditLog::where('client_id', $u->client_id)->where('action', 'health_fixed')
-            ->where(fn ($w) => $this->whereIds($w->where('user_id', $u->id), 'credential_id', $creds->pluck('id')->all(), 'or'));
+            ->where(fn ($w) => $this->whereIds($w->where('user_id', $u->id), 'credential_id', array_column($creds, 'id'), 'or'));
         if ($term !== '') {
             $like = $this->likeTerm($term);
             $resolved->where(fn ($w) => $w->whereRaw('lower(coalesce(credential_name, \'\')) like ?', [$like])
@@ -1725,7 +1725,7 @@ class CredVaultController extends Controller
 
         return response()->json([
             'status'  => true,
-            'summary' => $this->healthSummary($creds, $issues, $pol),
+            'summary' => $this->healthSummaryRows($creds, $issues, $pol),
             'data'    => $data,
             'tabs'    => $tabs,
             'meta'    => $meta,
@@ -1736,9 +1736,9 @@ class CredVaultController extends Controller
     {
         $u = $this->tenantUser($request);
         $pol = Policy::for($u->client_id);
-        $creds = $this->healthScope($u);
+        $creds = $this->healthScopeRows($u);
 
-        return response()->json(['status' => true, 'data' => $this->healthSummary($creds, collect($this->healthIssues($creds, $pol, $u, true)), $pol)], 200);
+        return response()->json(['status' => true, 'data' => $this->healthSummaryRows($creds, collect($this->healthIssuesRows($creds, $pol, $u, true)), $pol)], 200);
     }
 
     public function healthAttention(Request $request)
@@ -1746,8 +1746,8 @@ class CredVaultController extends Controller
         $u = $this->tenantUser($request);
         $f = $request->validate($this->listRules(array_merge(['all'], self::HEALTH_TYPES)));
         $pol = Policy::for($u->client_id);
-        $creds = $this->healthScope($u);
-        $issues = collect($this->healthIssues($creds, $pol, $u, true));
+        $creds = $this->healthScopeRows($u);
+        $issues = collect($this->healthIssuesRows($creds, $pol, $u, true));
 
         // 'issues' keeps the full issue (reuse marker included) until the page is cut;
         // only the page's rows get their reuse lists and are trimmed to the public keys.
@@ -1791,7 +1791,14 @@ class CredVaultController extends Controller
 
     protected function healthSummary(Collection $creds, Collection $issues, array $pol): array
     {
-        $total   = $creds->count();
+        return $this->healthSummaryRows($creds->map(fn ($c) => $c->getAttributes())->all(), $issues, $pol);
+    }
+
+    /** healthSummary() from raw rows. */
+    protected function healthSummaryRows(array $rows, Collection $issues, array $pol): array
+    {
+        $creds   = $rows;
+        $total   = count($rows);
         $risky   = $issues->pluck('credential.id')->unique();
         $failed  = $risky->count();
         $passed  = $total - $failed;
@@ -1801,8 +1808,7 @@ class CredVaultController extends Controller
         // collection scans through the model's attribute lookup). has_password and
         // rotation_days get their boolean / integer casts as before.
         $withPwN = 0; $twofaOf = 0; $rotationOf = 0;
-        foreach ($creds as $c) {
-            $a = $c->getAttributes();
+        foreach ($creds as $a) {
             if (isset($a['has_password']) && (bool) $a['has_password']) {
                 $withPwN++;
                 if ((int) ($a['rotation_days'] ?? 0) > 0) $rotationOf++;
@@ -4227,6 +4233,48 @@ class CredVaultController extends Controller
         return $r;
     }
 
+    /**
+     * healthScope() as plain rows instead of models, for Password Health: the same
+     * query, prefetch (owner names, my shares, share breakdown, exposure rows, one
+     * round trip) and access filter, without building thousands of models. Each row
+     * carries _rank (as healthScope() sets it) and _owner (the owner's name).
+     */
+    protected function healthScopeRows(User $u): array
+    {
+        $rows = $this->visibleQuery($u)->where(fn ($w) => $w->where('credvault_credentials.owner_id', $u->id)->orWhere('credvault_credentials.scope', 'team'))
+            ->select(self::LIGHT_COLUMNS)->toBase()->get()->map(fn ($r) => (array) $r)->all();
+        if (!$rows) return [];
+
+        // prefetchSet($u, $creds, ['owner'], true), for rows.
+        $ids  = array_column($rows, 'id');
+        $dept = $this->teamShareDept($u);
+        $ownerIds = array_values(array_unique(array_filter(array_column($rows, 'owner_id'))));
+        $q = [
+            'shares'    => $this->mySharesQuery($ids, $u, $dept, false),
+            'breakdown' => $this->shareBreakdownQuery($ids),
+            'exposure'  => $this->whereIds(CredentialShare::query(), 'credential_id', $ids)
+                ->select(['credential_id', 'recipient_type', 'recipient_user_id', 'recipient_department_id', 'revoked_at', 'expires_at']),
+        ];
+        if ($ownerIds) $q['owners'] = User::whereIn('id', $ownerIds)->select(['id', 'name']);
+        $r = $this->fetchTogether($q);
+        $this->memo[$this->mySharesKey($ids, $dept, false)] = CredentialShare::hydrate($r['shares']);
+        $this->memo['pf.breakdownRows'] = $r['breakdown'];
+        $this->memo['pf.exposureRows']  = CredentialShare::hydrate($r['exposure']);
+        $owners = array_column($r['owners'] ?? [], 'name', 'id');
+
+        $acc = $this->accessMapRows($rows, $u);
+        $out = [];
+        foreach ($rows as $a) {
+            $via = $acc[$a['id']][1] ?? null;
+            if (!in_array($via, ['owner', 'admin', 'branch', 'manager', 'hod', 'team'], true)) continue;
+            $a['_rank']  = $acc[$a['id']][0];
+            $a['_owner'] = $a['owner_id'] ? ($owners[$a['owner_id']] ?? null) : null;
+            $out[] = $a;
+        }
+
+        return $out;
+    }
+
     protected function healthScope(User $u): Collection
     {
         // Only the viewer's own credentials and team credentials can pass the filter
@@ -4251,33 +4299,51 @@ class CredVaultController extends Controller
      */
     protected function healthIssues(Collection $creds, array $pol, ?User $u = null, bool $lazyReuse = false): array
     {
-        if ($creds->isEmpty()) return [];
+        // Raw rows (with _rank when set); the owner's name is read from the model only
+        // for credentials that have an issue, as before.
+        $models = $creds->values()->all();
+        $rows = array_map(fn ($c) => $c->getAttributes(), $models);
+
+        return $this->healthIssuesRows($rows, $pol, $u, $lazyReuse, fn ($a, $k) => $models[$k]->owner?->name);
+    }
+
+    /**
+     * healthIssues() over raw rows. $ownerOf(row, key) names the owner; by default the
+     * row's '_owner' (what healthScopeRows() sets).
+     */
+    protected function healthIssuesRows(array $creds, array $pol, ?User $u = null, bool $lazyReuse = false, ?callable $ownerOf = null): array
+    {
+        if (!$creds) return [];
+        $creds = array_values($creds);
+        $ownerOf ??= fn ($a) => $a['_owner'] ?? null;
+        $hasPw = fn ($a) => isset($a['has_password']) && (bool) $a['has_password'];
 
         // Credentials per password, in the same order as before.
         $groups = [];
-        foreach ($creds as $c) {
-            if ($c->has_password && $c->secret_hash) $groups[$c->secret_hash][] = ['id' => $c->id, 'code' => $c->code, 'name' => $c->name];
+        foreach ($creds as $a) {
+            if ($hasPw($a) && ($a['secret_hash'] ?? null)) $groups[$a['secret_hash']][] = ['id' => $a['id'] ?? null, 'code' => $a['code'] ?? null, 'name' => $a['name'] ?? null];
         }
         $this->memo['pf.reuseGroups'] = $groups;
-        $shares = $this->shareBreakdown($creds->pluck('id')->all());
-        $exposure = $this->exposureSinceReset($creds);
+        $shares = $this->shareBreakdown(array_column($creds, 'id'));
+        $exposure = $this->exposureRows($creds);
 
         $out = [];
-        foreach ($creds as $c) {
-            $hash   = $c->has_password && $c->secret_hash ? $c->secret_hash : null;
+        foreach ($creds as $k => $a) {
+            $id     = $a['id'] ?? null;
+            $hash   = $hasPw($a) && ($a['secret_hash'] ?? null) ? $a['secret_hash'] : null;
             $reused = $hash !== null && count($groups[$hash]) > 1;
-            // Lazy: a one-entry stand-in so issuesOf() raises the issue; its text is replaced below.
-            $others = !$reused ? [] : ($lazyReuse ? [['id' => 0, 'code' => '', 'name' => '']] : $this->reuseOthers($hash, $c->id));
+            // Lazy: a one-entry stand-in so issuesOfRow() raises the issue; its text is replaced below.
+            $others = !$reused ? [] : ($lazyReuse ? [['id' => 0, 'code' => '', 'name' => '']] : $this->reuseOthers($hash, $id));
             $card   = null;
-            foreach ($this->issuesOf($c, $pol, $others, $shares[$c->id] ?? [], $exposure[$c->id] ?? 0) as $i) {
+            foreach ($this->issuesOfRow($a, $pol, $others, $shares[$id] ?? [], $exposure[$id] ?? 0) as $i) {
                 if ($lazyReuse && $i['type'] === 'reused') {
                     $i['detail'] = null;
                     $i['details'] = null;
-                    $i['_reuse'] = [$hash, $c->id];
+                    $i['_reuse'] = [$hash, $id];
                 }
                 $out[] = $i + [
-                    'credential' => $card ??= $this->issueCredential($c),
-                    'can_fix'    => ($c->_rank ?? self::RANK_FULL) >= self::RANK_FULL,
+                    'credential' => $card ??= $this->issueCredentialRow($a, $ownerOf($a, $k)),
+                    'can_fix'    => ($a['_rank'] ?? self::RANK_FULL) >= self::RANK_FULL,
                 ];
             }
         }
@@ -4320,16 +4386,23 @@ class CredVaultController extends Controller
                 'owner' => '', 'strength' => null, 'has_password' => null];
         }
 
-        // Plain columns read straight from the row (no casts or accessors on them);
-        // strength / has_password get their integer / boolean casts as before.
-        $a = $c->getAttributes();
+        return $this->issueCredentialRow($c->getAttributes(), $c->owner?->name);
+    }
+
+    /**
+     * issueCredential() from a raw row and the owner's name. Plain columns are read
+     * as stored (no casts or accessors on them); strength / has_password get their
+     * integer / boolean casts.
+     */
+    protected function issueCredentialRow(array $a, ?string $ownerName): array
+    {
         $strength = isset($a['strength']) ? (int) $a['strength'] : null;
         $type = $a['type'] ?? null;
 
         return [
             'id' => $a['id'] ?? null, 'code' => $a['code'] ?? null, 'name' => $a['name'] ?? null, 'type' => $type,
             'type_label' => ($type !== null ? (Credential::typeDef($type)['label'] ?? null) : null) ?? $type, 'category_group' => $a['category_group'] ?? null,
-            'url' => $a['url'] ?? null, 'risk' => $a['risk'] ?? null, 'scope' => $a['scope'] ?? null, 'owner' => $c->owner?->name ?? '',
+            'url' => $a['url'] ?? null, 'risk' => $a['risk'] ?? null, 'scope' => $a['scope'] ?? null, 'owner' => $ownerName ?? '',
             'strength' => $strength, 'strength_label' => (Credential::STRENGTH_LABELS[$strength] ?? '') ?: null,
             'has_password' => isset($a['has_password']) ? (bool) $a['has_password'] : null,
         ];
@@ -4365,7 +4438,16 @@ class CredVaultController extends Controller
 
     protected function issuesOf(Credential $c, array $pol, array $reusedWith, array $shares, int $exposed = 0): array
     {
-        $a = $c->getAttributes();   // read once: risk / twofa have no cast; strength, has_password, rotation_days get their int / bool casts
+        return $this->issuesOfRow($c->getAttributes(), $pol, $reusedWith, $shares, $exposed);
+    }
+
+    /**
+     * The health issues of one credential, from its raw row (getAttributes(), or a
+     * plain query row). risk / twofa have no cast; strength, has_password and
+     * rotation_days get their integer / boolean casts here.
+     */
+    protected function issuesOfRow(array $a, array $pol, array $reusedWith, array $shares, int $exposed = 0): array
+    {
         $risk = $a['risk'] ?? null; $twofa = $a['twofa'] ?? null;
         $hasPw = isset($a['has_password']) ? (bool) $a['has_password'] : null;
         $strength = isset($a['strength']) ? (int) $a['strength'] : null;
@@ -4391,7 +4473,7 @@ class CredVaultController extends Controller
                 'detail' => 'Password-only sign-in — anyone with the password can get in',
                 'details' => ['risk' => $risk], 'action' => 'Enable two-factor authentication'];
         }
-        $rot = $this->rotationState($c, $pol);
+        $rot = $this->rotationStateRow($a, $pol);
         if ($rot['state'] === 'over') {
             $over = $rot['age'] - $rotDays;
             $out[] = ['type' => 'rotation', 'severity' => $crit ? 'critical' : 'high', 'issue' => 'Rotation overdue',
@@ -4424,14 +4506,38 @@ class CredVaultController extends Controller
 
     protected function rotationState(Credential $c, array $pol): array
     {
-        $a = $c->getAttributes();   // read once, with the boolean / integer casts
+        return $this->rotationStateRow($c->getAttributes(), $pol);
+    }
+
+    /**
+     * rotationState() from a raw row. The password's age is counted from
+     * password_changed_at, else updated_at, else now — read as the model's datetime
+     * cast reads them. A plain "Y-m-d H:i:s" database value in a zone without offset
+     * changes (UTC here) is turned into a timestamp directly; anything else goes
+     * through Credential::castDate(), the cast itself.
+     */
+    protected function rotationStateRow(array $a, array $pol): array
+    {
         $hasPw = isset($a['has_password']) ? (bool) $a['has_password'] : null;
         $rotDays = isset($a['rotation_days']) ? (int) $a['rotation_days'] : null;
         if (!$hasPw || !$rotDays) return ['state' => null, 'due' => null, 'age' => null];
 
-        $since = $c->password_changed_at ?? $c->updated_at ?? now();
-        $now   = now();
-        $days  = (int) $rotDays;
+        $raw  = $a['password_changed_at'] ?? null;
+        if ($raw === null) $raw = $a['updated_at'] ?? null;
+        $now  = now();
+        $days = (int) $rotDays;
+        $zone = $this->appZone();
+        if (is_string($raw) && $zone['fixed'] && $this->fixedOffset($now)
+            && preg_match('/^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2})$/', $raw, $m)) {
+            $ts  = gmmktime((int) $m[4], (int) $m[5], (int) $m[6], (int) $m[2], (int) $m[3], (int) $m[1]) - $zone['offset'];
+            $age = (int) ((($now->getTimestamp() - $ts) + (int) $now->format('u') / 1e6) / 86400);
+            $due = gmdate('Y-m-d\TH:i:s', $ts + $zone['offset'] + $days * 86400) . $zone['p'];
+            $state = $age > $rotDays ? 'over' : ($rotDays - $age <= $pol['rotation_warn'] ? 'soon' : 'ok');
+
+            return ['state' => $state, 'due' => $due, 'age' => $age];
+        }
+
+        $since = $raw !== null ? Credential::castDate($raw) : now();
         if ($this->fixedOffset($since) && $this->fixedOffset($now)) {
             // Every day is 86,400 s in a zone without offset changes (UTC here), so
             // this is the number Carbon's calendar walk returns (~200 us a call; it
@@ -4445,6 +4551,22 @@ class CredVaultController extends Controller
         $state = $age > $rotDays ? 'over' : ($rotDays - $age <= $pol['rotation_warn'] ? 'soon' : 'ok');
 
         return ['state' => $state, 'due' => $due, 'age' => $age];
+    }
+
+    /**
+     * The zone the datetime cast reads database values in (PHP's default, which
+     * Laravel sets from app.timezone): whether its offset never changes, the offset in
+     * seconds and as "+00:00". Once per request.
+     */
+    protected function appZone(): array
+    {
+        return $this->memo['appzone'] ??= (function () {
+            $tz = new \DateTimeZone(date_default_timezone_get());
+            $now = new \DateTime('now', $tz);
+
+            return ['fixed' => count($tz->getTransitions(strtotime('-60 years'), strtotime('+60 years')) ?: []) <= 1,
+                'offset' => $tz->getOffset($now), 'p' => $now->format('P')];
+        })();
     }
 
     /** True when the date's zone never changes its UTC offset (no DST), checked once per zone. */
@@ -4462,7 +4584,13 @@ class CredVaultController extends Controller
 
     protected function exposureSinceReset(Collection $creds): array
     {
-        $ids = $creds->pluck('id')->all();
+        return $this->exposureRows($creds->map(fn ($c) => $c->getAttributes())->all());
+    }
+
+    /** exposureSinceReset() from raw rows. */
+    protected function exposureRows(array $creds): array
+    {
+        $ids = array_values(array_column($creds, 'id'));
         if (!$ids) return [];
 
         $out = [];
@@ -4472,14 +4600,14 @@ class CredVaultController extends Controller
             : $this->whereIds(CredentialShare::query(), 'credential_id', $ids)
                 ->get(['credential_id', 'recipient_type', 'recipient_user_id', 'recipient_department_id', 'revoked_at', 'expires_at']);
         if ($rows->isEmpty()) return [];
-        // "Since the last password change" only for credentials that have share rows
-        // (was a date object built for every credential in the set).
-        $byId = $creds->keyBy('id');
+        // "Since the last password change" (password_changed_at, else created_at, as the
+        // datetime cast reads them) only for credentials that have share rows.
+        $byId = array_column($creds, null, 'id');
         $sinceCache = [];
         $since = function ($id) use ($byId, &$sinceCache) {
             if (!array_key_exists($id, $sinceCache)) {
-                $c = $byId[$id] ?? null;
-                $sinceCache[$id] = $c ? ($c->password_changed_at ?? $c->created_at) : null;
+                $a = $byId[$id] ?? null;
+                $sinceCache[$id] = $a ? (Credential::castDate($a['password_changed_at'] ?? null) ?? Credential::castDate($a['created_at'] ?? null)) : null;
             }
             return $sinceCache[$id];
         };
@@ -5797,18 +5925,30 @@ class CredVaultController extends Controller
     {
         if ($creds->isEmpty()) return [];
 
+        // The columns accessMapRows() reads, straight from each row (none of them has a
+        // cast or accessor), keeping the collection's keys.
+        $rows = [];
+        foreach ($creds as $k => $c) $rows[$k] = $c->getAttributes();
+
+        return $this->accessMapRows($rows, $u, $primeSharers);
+    }
+
+    /**
+     * accessMap() over raw rows (id, owner_id, scope, vault, branch_id, department_id):
+     * credential id => [rank, via]. Password Health calls it with plain query rows.
+     */
+    protected function accessMapRows(array $raw, User $u, bool $primeSharers = false): array
+    {
+        if (!$raw) return [];
+
         $dept   = $this->teamShareDept($u);
         $heads  = $this->headedDepts($u);
         $admin  = $this->isAdmin($u);
         $branch = $this->adminBranchOf($u);
         $critBranch = $admin ? null : ($branch ?? ($u->branch_id ? (int) $u->branch_id : null));
         $down   = array_flip($this->downlineIds($u));
-        // The columns read below, once per credential, straight from the row (none of
-        // them has a cast or accessor): a large set (Password Health reads thousands)
-        // paid the model's attribute lookup several times per credential.
         $rows = [];
-        foreach ($creds as $k => $c) {
-            $a = $c->getAttributes();
+        foreach ($raw as $k => $a) {
             $rows[$k] = ['id' => $a['id'] ?? null, 'owner_id' => $a['owner_id'] ?? null, 'scope' => $a['scope'] ?? null, 'vault' => $a['vault'] ?? null,
                 'branch_id' => $a['branch_id'] ?? null, 'department_id' => $a['department_id'] ?? null];
         }

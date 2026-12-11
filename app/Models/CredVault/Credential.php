@@ -245,6 +245,17 @@ class Credential extends Model
         'license' => 'both', 'cert' => 'both', 'medical' => 'both', 'govid' => 'both'];
     private const XT_KEY = ['login', 'password', 'email', 'passkey', 'bank', 'rewards', 'membership'];
 
+    private static ?self $dateCaster = null;
+
+    /**
+     * A raw database date value read exactly as this model's datetime cast reads it
+     * (Model::asDateTime), for code that works on plain rows instead of models.
+     */
+    public static function castDate($value): ?\Carbon\CarbonInterface
+    {
+        return $value === null ? null : (self::$dateCaster ??= new self)->asDateTime($value);
+    }
+
     /** typeDef() per type: built from constants only, so one build per process is the same answer. */
     private static array $typeDefs = [];
 
