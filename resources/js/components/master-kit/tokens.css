@@ -65,6 +65,11 @@
 
 /* Dark shimmer: the app-wide one reads purple on teal, so kit screens (or .mk-scope) use a teal bar. */
 [data-bs-theme="dark"] :is(.mk-page, .mk-pop-ov, .mk-form-ov, .mk-vw-ov, .mk-scope) .shimmer {
-  background-color: rgba(34, 211, 238, .10);
-  background-image: linear-gradient(90deg, rgba(255, 255, 255, 0) 0%, rgba(165, 243, 252, .10) 50%, rgba(255, 255, 255, 0) 100%);
+  background-color: rgba(34, 211, 238, .18);
+  background-image: linear-gradient(90deg, rgba(103, 232, 249, 0) 0%, rgba(103, 232, 249, .32) 50%, rgba(103, 232, 249, 0) 100%);
+}
+/* Same for a dropdown still loading its options. */
+[data-bs-theme="dark"] :is(.mk-page, .mk-pop-ov, .mk-form-ov, .mk-vw-ov, .mk-scope) .master-select-shimmer {
+  background: linear-gradient(90deg, rgba(34, 211, 238, .18) 0%, rgba(103, 232, 249, .32) 50%, rgba(34, 211, 238, .18) 100%);
+  background-size: 520px 100%;
 }

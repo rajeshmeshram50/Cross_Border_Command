@@ -6,7 +6,7 @@ import { useToast } from '../../../../contexts/ToastContext';
 import { resolveFileUrl } from '../../../../utils/resolveFileUrl';
 import {
   MasterPopup, MasterPopupButton, MasterPopupCard, MasterPopupAction, MasterPopupCount, MasterPopupNote,
-  MasterPopupTableBox, MasterTable, MasterPager, MasterFormGrid, MasterField, MasterInput, MasterSelectField,
+  MasterPopupTableBox, MasterTable, TableFooter, MasterFormGrid, MasterField, MasterInput, MasterSelectField,
   MasterDateField, MkSr, MkClip, MkDash, MkFile, MkTwoLine, MkActions, MkAction,
 } from '../../../../components/master-kit';
 import { DropBox, IC_INFO, IC_PIN, S2IssueDate, S2_I, s2Ic, usePartyWords, apiErrorOf, type ApiBankAccount } from './partyFormKit';
@@ -150,7 +150,7 @@ export function GstScrutinyPanel({ rows, onAdd, onDelete, defaultGstNumber, cust
           ) },
         ]} />
       </MasterPopupTableBox>
-      {rows.length > PER && <MasterPager plain total={rows.length} page={safePage} pageSize={PER} onPage={setPage} />}
+      {rows.length > PER && <TableFooter plain total={rows.length} page={safePage} pageSize={PER} onPage={setPage} />}
     </MasterPopupCard>
 
       {adding && (

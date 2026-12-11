@@ -145,12 +145,14 @@ function ImportBulkCustomersPopup({ party, onClose, initialScope, onImported }: 
   const reqRef = useRef(0);
 
   const locked = downloading || reporting || phase === 'importing';
+  // The file is still being checked too: the scope stays put.
+  const scopeLocked = locked || phase === 'checking';
 
   const clear = () => { reqRef.current++; setFile(null); setFileErr(''); setRows(null); setPhase('idle'); };
 
   // Each scope has its own template and check, so a picked file is dropped when the scope changes.
   const switchScope = (sc: CustomerScope) => {
-    if (sc === scope || locked) return;
+    if (sc === scope || scopeLocked) return;
     if (file) clear();
     setScope(sc);
   };
@@ -275,8 +277,8 @@ function ImportBulkCustomersPopup({ party, onClose, initialScope, onImported }: 
       onClose={onClose}
       locked={locked}
       top={(
-        <ImportScope label={`${W.Noun} type`} value={scope} onChange={switchScope}
-          options={SCOPES.map(([k, lbl, ico, sub]) => ({ key: k, title: `${lbl} ${W.Noun}`, sub, icon: ico, disabled: locked && scope !== k }))} />
+        <ImportScope label={`${W.Noun} type`} value={scope} onChange={switchScope} locked={scopeLocked}
+          options={SCOPES.map(([k, lbl, ico, sub]) => ({ key: k, title: `${lbl} ${W.Noun}`, sub, icon: ico }))} />
       )}
       step1Title={`Step 1 · Download ${W.Noun} Template`}
       step1Sub={`Download the template, fill one ${party} per row following the columns below, then upload it in Step 2`}

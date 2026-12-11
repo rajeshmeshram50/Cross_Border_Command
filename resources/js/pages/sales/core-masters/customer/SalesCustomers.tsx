@@ -16,7 +16,7 @@ import {
   sinceDates, waParam, plainOpt, withSeed, segOptions, loadPartyBundle, statesOf, PartyExportButton, type Facet, type SegFacet, PartyFlagPill } from '../PartyListKit';
 import {
   MasterPage, MasterHeader, MasterHeaderButton, MasterToolbar, MasterTabs, MasterFilterButton, MasterSearch,
-  MasterPanel, MasterTable, MasterListEmpty, MasterListEmptyAction, MasterPager, MasterFilterDrawer,
+  MasterPanel, MasterTable, MasterListEmpty, MasterListEmptyAction, TableFooter, MasterFilterDrawer,
   MkSr, MkCode, MkTag, MkStack, MkId, MkPill, MkBadge, MkEntity, MkPlace, MkPerson, MkClip, MkLoc, MkDash, MkLine, MkLineSep, MkCount, MkActions, MkAction,
   type MasterColumn, type MasterFilterValue, type MasterFilterOption, type MkTone,
 } from '../../../../components/master-kit';
@@ -310,16 +310,10 @@ export default function SalesCustomers() {
 
   if (!canView) {
     return (
-      <div className="smc-root">
-        <div className="smc-cstrip">
-          <div className="smc-cstrip-left">
-            <div>
-              <div className="smc-title">No access</div>
-              <div className="smc-sub">You don't have permission to view Customers. Ask your branch admin to grant <strong>can_view</strong> on Sales Matrix → Customers.</div>
-            </div>
-          </div>
-        </div>
-      </div>
+      <MasterPage>
+        <MasterHeader icon={sv(P.users, 17)} title="No access"
+          subtitle="You don't have permission to view Customers. Ask your branch admin to grant View on Sales Matrix → Customers." />
+      </MasterPage>
     );
   }
 
@@ -465,7 +459,7 @@ export default function SalesCustomers() {
           />
         )}
 
-        <MasterPager total={total} page={page} pageSize={pageSize} onPage={setPage} onPageSize={n => { setPageSize(n); setPage(1); }} loading={loading && rows.length === 0} />
+        <TableFooter unit={total === 1 ? 'customer' : 'customers'} total={total} page={page} pageSize={pageSize} onPage={setPage} onPageSize={n => { setPageSize(n); setPage(1); }} loading={loading && rows.length === 0} />
       </MasterPanel>
 
       <MasterFilterDrawer

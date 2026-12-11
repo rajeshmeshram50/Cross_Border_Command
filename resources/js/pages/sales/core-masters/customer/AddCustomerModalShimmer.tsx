@@ -1,6 +1,6 @@
 import { createPortal } from 'react-dom';
 import { Shimmer } from '../../../../components/ui/Shimmer';
-import { MasterPopupHeader, MasterStagesSkeleton, MasterFormOverlay, MasterFormBox, MasterFormBody } from '../../../../components/master-kit';
+import { MasterPopupHeader, MasterStagesSkeleton, MasterFormOverlay, MasterFormBox, MasterFormBody, MasterPopupCard, MasterFormGrid, MasterFieldSkeleton } from '../../../../components/master-kit';
 
 // Kept out of the AddCustomerModal chunk so the list page can show the skeleton while that chunk loads.
 export const ACM_SHELL_CSS = `
@@ -38,17 +38,6 @@ export const ACM_SHELL_CSS = `
   100% { left: 100%; }
 }
 
-.acm-tabs { margin: 12px 30px 0 22px; padding: 0; display: flex; gap: 6px; flex-shrink: 0; background: transparent; border-bottom: 1.5px solid #d4f4fa; }
-
-.acm-section { position: relative; background: #fff; border: 1px solid #e4f7fb; border-radius: 14px; margin-bottom: 8px; overflow: hidden; }
-.acm-section::before {
-  content: ''; position: absolute; left: 0; top: 0; bottom: 0; z-index: 1;
-  width: 4px; opacity: .85; pointer-events: none;
-  background: linear-gradient(180deg, #22d3ee, #0891b2, #155e75);
-}
-.acm-section:last-child { margin-bottom: 0; }
-.acm-section-head { padding: 7px 14px; background: #fff; display: flex; align-items: center; gap: 10px; border-bottom: 1px solid #ecf8fb; }
-.acm-section-body { padding: 8px 14px 10px; }
 .acm-row { display: grid; gap: 14px; margin-bottom: 14px; }
 .acm-row:last-child { margin-bottom: 0; }
 .acm-row-2 { grid-template-columns: 1fr 2fr; }
@@ -57,20 +46,6 @@ export const ACM_SHELL_CSS = `
 .acm-row-1 { grid-template-columns: 1fr; }
 .acm-field { display: flex; flex-direction: column; min-width: 0; }
 
-[data-bs-theme="dark"] .acm-tabs {
-  background: #0c1322;
-  border-bottom-color: rgba(34,211,238,0.18);
-}
-
-[data-bs-theme="dark"] .acm-section {
-  background: #1f2942;
-  border-color: rgba(34,211,238,0.35);
-  box-shadow: 0 6px 22px rgba(0,0,0,0.50), inset 0 1px 0 rgba(255,255,255,0.06);
-}
-[data-bs-theme="dark"] .acm-section-head {
-  background: linear-gradient(110deg, rgba(8,145,178,0.22) 0%, rgba(34,211,238,0.10) 100%);
-  border-bottom-color: rgba(34,211,238,0.28);
-}
 [data-bs-theme="dark"] .acm-top-progress { background: rgba(34,211,238,.14); }
 
 
@@ -78,35 +53,21 @@ export const ACM_SHELL_CSS = `
 
 /* Stage 1 skeleton, shown while the edit-mode hydration fetch is in flight. */
 export function Stage1FormShimmer() {
-  const FieldShim = ({ short }: { short?: boolean }) => (
-    <div className="acm-field">
-      <Shimmer height={10} width={short ? 110 : '40%'} radius={4} style={{ marginBottom: 5 }} />
-      {short ? <Shimmer height={14} width={110} radius={4} style={{ margin: '11px 0' }} /> : <Shimmer height={36} radius={9} />}
-    </div>
-  );
-  // `n` = fields actually in the row (one row has 3 in a 4-col grid); `short` = the WhatsApp radio row.
-  const Section = ({ rows }: { rows: { cols: number; n?: number; short?: boolean }[] }) => (
-    <div className="acm-section acm-section-purple">
-      <div className="acm-section-head">
-        <Shimmer width={25} height={25} radius={8} />
-        <div style={{ flex: 1, marginLeft: 10 }}>
-          <Shimmer height={11} width="35%" radius={4} />
-        </div>
-      </div>
-      <div className="acm-section-body">
-        {rows.map((r, i) => (
-          <div key={i} className={`acm-row acm-row-${r.cols}`}>
-            {Array.from({ length: r.n ?? r.cols }).map((_, j) => <FieldShim key={j} short={r.short} />)}
-          </div>
-        ))}
-      </div>
-    </div>
+  // `n` = fields in the row (one row has 3 in a 4-col grid).
+  const Card = ({ rows }: { rows: { cols: 1 | 2 | 3 | 4; n?: number }[] }) => (
+    <MasterPopupCard subInline icon={<Shimmer width={14} height={14} radius={4} />} title={<Shimmer height={11} width={200} radius={4} />}>
+      {rows.map((r, i) => (
+        <MasterFormGrid key={i} cols={r.cols}>
+          {Array.from({ length: r.n ?? r.cols }, (_, j) => <MasterFieldSkeleton key={j} />)}
+        </MasterFormGrid>
+      ))}
+    </MasterPopupCard>
   );
   return (
-    <div>
-      <Section rows={[{ cols: 4 }, { cols: 4, n: 3 }]} />
-      <Section rows={[{ cols: 2 }, { cols: 3 }, { cols: 3 }, { cols: 4 }, { cols: 1, short: true }]} />
-    </div>
+    <>
+      <Card rows={[{ cols: 4 }, { cols: 4, n: 3 }]} />
+      <Card rows={[{ cols: 2 }, { cols: 3 }, { cols: 3 }, { cols: 4 }]} />
+    </>
   );
 }
 /** Suspense fallback: the customer form's own loading state, shown until the form chunk arrives. */
@@ -136,10 +97,6 @@ export default function AddCustomerModalShimmer({ title }: { title: string }) {
         <MasterPopupHeader form busy icon={ICON_ADD_PARTY} title={title} sub="Loading…" onClose={() => {}} />
         <div className="acm-top-progress" role="progressbar" aria-label="Loading"><span /></div>
         <MasterStagesSkeleton />
-        <div className="acm-tabs">
-          <Shimmer height={14} width={170} radius={4} style={{ margin: '0 14px 10px' }} />
-          <Shimmer height={14} width={190} radius={4} style={{ margin: '0 14px 10px' }} />
-        </div>
         <MasterFormBody className="acm-body"><Stage1FormShimmer /></MasterFormBody>
       </MasterFormBox>
     </MasterFormOverlay>

@@ -23,8 +23,10 @@ export function ImportTags({ values }: { values: string[] }) {
 export type ImportScopeOption<K extends string> = { key: K; title: string; sub: string; icon: string; disabled?: boolean };
 
 /** Domestic / International cards above Step 1; each scope has its own template. */
-export function ImportScope<K extends string>({ label, value, options, onChange }: {
+export function ImportScope<K extends string>({ label, value, options, onChange, locked }: {
   label: string; value: K; options: ImportScopeOption<K>[]; onChange: (key: K) => void;
+  /** A download, check or import is running: the other scope can't be picked. */
+  locked?: boolean;
 }) {
   return (
     <div className="ibp-scope" role="radiogroup" aria-label={label}>
@@ -32,7 +34,7 @@ export function ImportScope<K extends string>({ label, value, options, onChange 
         const on = o.key === value;
         return (
           <button key={o.key} type="button" role="radio" aria-checked={on} className={`ibp-sc${on ? ' is-on' : ''}`}
-            disabled={o.disabled} onClick={() => onChange(o.key)}>
+            disabled={o.disabled || (locked && !on)} onClick={() => { if (!locked) onChange(o.key); }}>
             <span className="ibp-sc__ic"><Svg d={o.icon} size={16} /></span>
             <span className="ibp-sc__t"><b>{o.title}</b><small>{o.sub}</small></span>
             {on && <span className="ibp-sc__ck"><Svg d={ICO.check} size={12} /></span>}

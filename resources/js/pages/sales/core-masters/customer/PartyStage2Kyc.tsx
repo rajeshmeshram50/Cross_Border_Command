@@ -9,7 +9,7 @@ import { resolveFileUrl } from '../../../../utils/resolveFileUrl';
 import { SegmentRefUploadPopup } from '../../../p2p/p2p-master-management/supplier-management/SupplierSegmentDocs';
 import '../../../p2p/p2p-master-management/supplier-management/supplier-wizard.css';
 import {
-  type MasterColumn, MasterPager, MasterPopup, MasterPopupButton, MasterPopupCard, MasterPopupCount, MasterPopupSearch,
+  type MasterColumn, TableFooter, MasterPopup, MasterPopupButton, MasterPopupCard, MasterPopupCount, MasterPopupSearch,
   MasterPopupTable, MasterPopupTableBox, MasterSubTabs, MasterTable, MkClip, MkCodeChip, MkDash, MkSr, MkTwoLine,
 } from '../../../../components/master-kit';
 import { type KycSubTab, type DocSubTab, S2_I, s2Ic, S2IssueDate, validateUpload, type ApiSegmentUpload, type SegDocRow, type SegmentDocs, type KycDocRowApi, type KycOwnerRowApi } from './partyFormKit';
@@ -386,7 +386,7 @@ export function Stage2KYC({ sub, page, setPage, search, setSearch,  docs, owners
         <MasterPopupSearch block value={search} onChange={setSearch} placeholder={meta.placeholder} />
         <MasterPopupTableBox>{table}</MasterPopupTableBox>
         {totalRows > KYC_PER_PAGE && (
-          <MasterPager plain total={totalRows} page={curPage} pageSize={rpp}
+          <TableFooter plain total={totalRows} page={curPage} pageSize={rpp}
             onPage={(p) => setPage(sub, p)} onPageSize={(n) => { setRpp(n); setPage(sub, 1); }} />
         )}
       </MasterPopupCard>

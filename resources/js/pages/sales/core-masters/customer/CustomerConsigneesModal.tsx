@@ -8,7 +8,7 @@ import { ShimmerTable } from '../../../../components/ui/Shimmer';
 import DeleteConfirmModal from '../../../../components/ui/DeleteConfirmModal';
 import {
   MasterPopup, MasterPopupButton, MasterPopupNote, MasterPopupCard, MasterPopupSearch, MasterPopupAction, MasterPopupTableBox, MasterChoices, MasterChoice, MasterPopupEmpty,
-  MasterTable, MasterPager, MkSr, MkCode, MkTag, MkStack, MkId, MkRow, MkPill, MkBadge, MkEntity, MkPerson, MkPlace, MkLine, MkLineSep,
+  MasterTable, TableFooter, MkSr, MkCode, MkTag, MkStack, MkId, MkRow, MkPill, MkBadge, MkEntity, MkPerson, MkPlace, MkLine, MkLineSep,
   MkDash, MkActions, MkAction, MkClip, MasterField, MasterPicker, type MasterColumn, type MasterPickOption,
 } from '../../../../components/master-kit';
 
@@ -343,7 +343,7 @@ export default function CustomerConsigneesModal({ open, customer, onClose, title
                 <MasterPopupTableBox>
                   <MasterTable columns={mapCols} rows={slice} rowKey={r => r.db_id || r.id} empty="" />
                 </MasterPopupTableBox>
-                <MasterPager plain hideNavWhenSinglePage unit={filtered.length === 1 ? 'consignee' : 'consignees'} total={filtered.length} page={pg} pageSize={PAGE} onPage={setPage} />
+                <TableFooter plain hideNavWhenSinglePage unit={filtered.length === 1 ? 'consignee' : 'consignees'} total={filtered.length} page={pg} pageSize={PAGE} onPage={setPage} />
               </>
             )}
           </MasterPopupCard>

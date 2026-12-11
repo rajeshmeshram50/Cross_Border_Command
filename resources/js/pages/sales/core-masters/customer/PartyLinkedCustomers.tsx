@@ -1,7 +1,7 @@
 /* Consignee mode of the Customer / Consignee form: linked-customer picker, Linked Customers and Same as Customer popups. */
 import { useState } from 'react';
 import {
-  MasterChoice, MasterChoices, type MasterColumn, MasterField, MasterPager, type MasterPickOption, MasterPicker, MasterPopup,
+  MasterChoice, MasterChoices, type MasterColumn, MasterField, TableFooter, type MasterPickOption, MasterPicker, MasterPopup,
   MasterPopupAction, MasterPopupButton, MasterPopupCard, MasterPopupEmpty, MasterPopupInfo, MasterPopupInfoItem, MasterPopupNote,
   MasterPopupSearch, MasterPopupTableBox, MasterRadioList, type MasterRadioOption, MasterTable, MkAction, MkActions, MkBadge, MkClip,
   MkCode, MkDash, MkEntity, MkId, MkLine, MkPerson, MkPill, MkSr, MkStack, MkTag,
@@ -209,7 +209,7 @@ export function LinkedCustomersPop({ origin, linked, all, sameAsId, consigneeCod
           ) : (
             <>
               <MasterPopupTableBox><MasterTable columns={cols} rows={slice} rowKey={c => c.db_id} empty="" /></MasterPopupTableBox>
-              <MasterPager plain hideNavWhenSinglePage unit={rows.length === 1 ? 'customer' : 'customers'} total={rows.length} page={pg} pageSize={LC_PAGE} onPage={setPage} />
+              <TableFooter plain hideNavWhenSinglePage unit={rows.length === 1 ? 'customer' : 'customers'} total={rows.length} page={pg} pageSize={LC_PAGE} onPage={setPage} />
             </>
           )}
         </MasterPopupCard>

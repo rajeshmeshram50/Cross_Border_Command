@@ -9,7 +9,7 @@ import { isDomesticCountry as isIndia, mailComposeLink } from '../partyOrigin';
 import AddCustomerModalShimmer from '../customer/AddCustomerModalShimmer';
 import {
   MasterPopup, MasterPopupButton, MasterPopupNote, MasterPopupCard, MasterPopupSearch, MasterPopupAction, MasterPopupTableBox, MasterChoices, MasterChoice, MasterPopupEmpty,
-  MasterTable, MasterPager, MasterField, MasterPicker, MkSr, MkCode, MkTag, MkStack, MkId, MkPill, MkBadge, MkEntity, MkPerson, MkLine,
+  MasterTable, TableFooter, MasterField, MasterPicker, MkSr, MkCode, MkTag, MkStack, MkId, MkPill, MkBadge, MkEntity, MkPerson, MkLine,
   MkDash, MkActions, MkAction, MkClip, type MasterColumn, type MasterPickOption,
 } from '../../../../components/master-kit';
 
@@ -252,7 +252,7 @@ export default function ConsigneeCustomersModal({ open, consignee, onClose, onCh
                 <MasterPopupTableBox>
                   <MasterTable columns={cols} rows={slice} rowKey={r => r.db_id || r.id} empty="" />
                 </MasterPopupTableBox>
-                <MasterPager plain hideNavWhenSinglePage unit={filtered.length === 1 ? 'customer' : 'customers'} total={filtered.length} page={pg} pageSize={PAGE} onPage={setPage} />
+                <TableFooter plain hideNavWhenSinglePage unit={filtered.length === 1 ? 'customer' : 'customers'} total={filtered.length} page={pg} pageSize={PAGE} onPage={setPage} />
               </>
             )}
           </MasterPopupCard>

@@ -1,5 +1,4 @@
 import { Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import './SalesConsignee.css';
 import { useToast } from '../../../../contexts/ToastContext';
 import { useAuth } from '../../../../contexts/AuthContext';
 import { type ConsigneeRow } from './AddConsigneeModal';
@@ -13,7 +12,7 @@ import {
   sinceDates, waParam, plainOpt, withSeed, segOptions, loadPartyBundle, statesOf, PartyExportButton, type Facet, type SegFacet, PartyFlagPill } from '../PartyListKit';
 import {
   MasterPage, MasterHeader, MasterHeaderButton, MasterToolbar, MasterTabs, MasterFilterButton, MasterSearch,
-  MasterPanel, MasterTable, MasterListEmpty, MasterListEmptyAction, MasterPager, MasterFilterDrawer,
+  MasterPanel, MasterTable, MasterListEmpty, MasterListEmptyAction, TableFooter, MasterFilterDrawer,
   MkSr, MkCode, MkTag, MkStack, MkId, MkRow, MkTwoLine, MkPill, MkBadge, MkEntity, MkPlace, MkPerson, MkClip, MkLoc, MkDash, MkLine, MkLineSep, MkCount, MkActions, MkAction,
   type MasterColumn, type MasterFilterValue, type MasterFilterOption,
 } from '../../../../components/master-kit';
@@ -326,16 +325,10 @@ export default function SalesConsignee() {
 
   if (!canView) {
     return (
-      <div className="smcg-root">
-        <div className="smcg-cstrip">
-          <div className="smcg-cstrip-left">
-            <div>
-              <div className="smcg-title">No access</div>
-              <div className="smcg-sub">You don't have permission to view Consignees. Ask your branch admin to grant <strong>can_view</strong> on Sales Matrix → Consignee.</div>
-            </div>
-          </div>
-        </div>
-      </div>
+      <MasterPage>
+        <MasterHeader icon={sv(P.truck, 17)} title="No access"
+          subtitle="You don't have permission to view Consignees. Ask your branch admin to grant View on Sales Matrix → Consignee." />
+      </MasterPage>
     );
   }
 
@@ -496,7 +489,7 @@ export default function SalesConsignee() {
           <MasterTable columns={columns} rows={rows} rowKey={(r, i) => r.code + i} empty="No consignees match your search." />
         )}
 
-        <MasterPager total={total} page={page} pageSize={pageSize} onPage={setPage} onPageSize={n => { setPageSize(n); setPage(1); }} loading={loading && rows.length === 0} />
+        <TableFooter unit={total === 1 ? 'consignee' : 'consignees'} total={total} page={page} pageSize={pageSize} onPage={setPage} onPageSize={n => { setPageSize(n); setPage(1); }} loading={loading && rows.length === 0} />
       </MasterPanel>
 
       <MasterFilterDrawer
