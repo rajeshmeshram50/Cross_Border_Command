@@ -6,15 +6,13 @@ import { saveBlob } from '../../../utils/downloadFile';
 import { readCustomerMasterBundle, writeCustomerMasterBundle } from './customer/customerBundleCache';
 import {
   MasterHeaderButton, MasterPopup, MasterPopupButton, MasterPopupNote, MasterPopupCard, MasterPopupTable,
-  MkSr, MkCodeChip, MkTwoLine, MkTag, MkPill, MkBadge, MkDash, MkClip, type MasterFilterOption,
+  MkSr, MkCodeChip, MkTwoLine, MkTag, MkPill, MkBadge, MkDash, MkClip, type MasterFilterOption, type MkTone,
 } from '../../../components/master-kit';
 
-/* Shared pieces of the Customer and Consignee lists (Kryptone_V2 prototype port): icons,
-   flag / status / date helpers, the filter-section model used with the kit's MasterFilterDrawer,
-   contact rows, and the "+N more" popup (PartyInfoPopup, on the kit). The list screens and their
-   popups are built from components/master-kit. */
+/* Shared pieces of the Customer and Consignee lists: icons, flag / status / date helpers, filter-drawer
+   model, contact rows and the "+N more" popup. */
 
-/* ── Icons (prototype SL_I) ── */
+/* ── Icons ── */
 export const P = {
   bldg: <><rect x="4" y="2" width="16" height="20" rx="2" /><line x1="9" y1="6" x2="9.01" y2="6" /><line x1="15" y1="6" x2="15.01" y2="6" /><line x1="9" y1="10" x2="9.01" y2="10" /><line x1="15" y1="10" x2="15.01" y2="10" /><line x1="9" y1="14" x2="9.01" y2="14" /><line x1="15" y1="14" x2="15.01" y2="14" /><path d="M10 22v-4h4v4" /></>,
   pin: <><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" /><circle cx="12" cy="10" r="3" /></>,
@@ -60,9 +58,8 @@ export const P = {
 export const sv = (path: ReactNode, size = 14, sw = 2.2) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round" aria-hidden>{path}</svg>
 );
-/** "Export All Customers / Consignees" header button (same as the Supplier list's Export): GET {base}/export
-    with the list's own params - the server builds the Excel of every matching row, one row per contact person.
-    getParams returns those params; filters the list applies in the browser go as ids[]. */
+/** "Export All" header button: GET {base}/export with the list's params (Excel, one row per contact).
+    Filters the list applies in the browser go as ids[]. */
 export function PartyExportButton({ base, noun, total, getParams }: {
   base: '/customers' | '/consignees';
   noun: 'Customer' | 'Consignee';
@@ -101,7 +98,7 @@ export const WA_GLYPH = (
   <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm0 1.8a8.2 8.2 0 1 1-4.2 15.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 0 1 12 3.8zm-3.1 4.1c-.2 0-.5 0-.7.3-.3.3-1 1-1 2.4s1 2.8 1.2 3c.1.2 2 3.1 4.9 4.3 2.4 1 2.9.8 3.4.7.5-.1 1.7-.7 1.9-1.4.2-.7.2-1.2.2-1.4l-.5-.3-1.9-.9c-.3-.1-.4-.1-.6.1l-.8 1c-.2.2-.3.2-.6.1a6.8 6.8 0 0 1-3.4-3c-.3-.4.3-.4.7-1.3.1-.2 0-.3 0-.5l-.9-2c-.2-.5-.4-.5-.6-.5z" /></svg>
 );
 
-/* ── Classification flags (prototype FLAG / FLAG_I) ── */
+/* ── Classification flags ── */
 export type FlagKind = 'gold' | 'star' | 'highrisk' | 'blacklisted';
 const FLAG_KIND: Record<string, FlagKind> = {
   'standard': 'gold', 'new / probation': 'gold', 'new': 'gold', 'probation': 'gold',
@@ -116,9 +113,17 @@ export const FLAG_ICON: Record<FlagKind, ReactNode> = {
   blacklisted: <><circle cx="12" cy="12" r="9" /><line x1="15" y1="9" x2="9" y2="15" /><line x1="9" y1="9" x2="15" y2="15" /></>,
 };
 export const flagKind = (f: string): FlagKind => FLAG_KIND[f.trim().toLowerCase()] ?? 'gold';
+const FLAG_TONE: Record<FlagKind, MkTone> = { gold: 'gold', star: 'teal', highrisk: 'amber', blacklisted: 'crimson' };
+
+/** Classification & Flags cell: the flag's kit pill, or a dash when there is no classification. */
+export function PartyFlagPill({ flag }: { flag?: string | null }) {
+  if (!flag) return <MkDash />;
+  const fk = flagKind(flag);
+  return <MkPill tone={FLAG_TONE[fk]} icon={sv(FLAG_ICON[fk], 11)}><MkClip text={flag} max={10} /></MkPill>;
+}
 export const KEY_ACCOUNTS = ['VIP', 'Premium', 'Strategic / Key Account'];
 
-/* Prototype rule: a watch / hold / blacklist / probation flag, or high risk = Non Compliant. */
+/* A watch / hold / blacklist / probation flag, or high risk, means Non Compliant. */
 const NON_COMPLIANT_FLAGS = ['watchlist', 'credit hold', 'blacklisted', 'new / probation'];
 export const compliantOf = (flag: string, risk: string): 'Compliant' | 'Non Compliant' =>
   (NON_COMPLIANT_FLAGS.includes(flag.trim().toLowerCase()) || risk === 'High') ? 'Non Compliant' : 'Compliant';
@@ -191,7 +196,7 @@ export const withSeed = (seed: string[], list?: Facet[]) => {
   const vals = (list ?? []).map(x => String(x.value)).filter(v => !seed.includes(v)).sort((a, b) => a.localeCompare(b));
   return [...seed, ...vals];
 };
-/** Segment rows carry the SEG code and the regulatory badge (Figma); the value is the segment id. */
+/** Segment rows carry the SEG code and the regulatory badge; the value is the segment id. */
 export const segOptions = (list?: SegFacet[]): MasterFilterOption[] => (list ?? []).map(g => ({
   value: String(g.id ?? g.value), label: g.name ?? g.label,
   seg: { code: g.code ?? undefined, reg: g.regulatory_status ? (isHighReg(g.regulatory_status) ? 'hi' as const : 'lo' as const) : undefined },
@@ -210,7 +215,7 @@ export const loadPartyBundle = (): Promise<PartyBundle> => {
     .then(r => { writeCustomerMasterBundle(r.data); return r.data as PartyBundle; })
     .catch(() => ({}));
 };
-/** State / Region options: the master's states of the countries in a country facet. The API has no state filter. */
+/** State / Region options: the states of the countries in a country facet (no API state filter). */
 export const statesOf = (bundle: PartyBundle, countries?: Facet[]) => {
   // The API sends states' country_id as a string and countries' id as a number: compare as strings.
   const ids = new Set((bundle.countries ?? []).filter(c => (countries ?? []).some(x => String(x.value) === c.name)).map(c => String(c.id)));
@@ -219,9 +224,8 @@ export const statesOf = (bundle: PartyBundle, countries?: Facet[]) => {
 
 
 
-/* ── Contact persons of a customer / consignee: the row's flat contacts[] list (oldest first, as the
-   API sends it); older rows without it fall back to the primary address's contact plus every other
-   address that has a contact person (GET /customers and /consignees rows). ── */
+/* ── Contact persons: the row's flat contacts[] (oldest first); older rows fall back to the primary
+   address's contact plus every other address with a contact person. ── */
 export type PartyContact = {
   name: string; desig: string; atype: string;
   city: string; state: string; country: string; zip: string;
@@ -246,8 +250,7 @@ export const contactsOf = (d: any): PartyContact[] => {
 };
 
 
-/* "+N more" segments / "+N" contacts on the Master Kit: the Supplier info-popup frame with the
-   Figma content (cuListModal). Segments 560px, contact persons 784px. */
+/* "+N more" segments / "+N" contacts popup. Segments 560px, contact persons 784px. */
 export function PartyInfoPopup(props: {
   kind: 'seg' | 'contact'; who: 'Customer' | 'Consignee'; code: string; name: string; domestic: boolean;
   segs: { name: string; code: string; reg: 'hi' | 'lo' | null }[];
@@ -305,7 +308,6 @@ export function PartyInfoPopup(props: {
 
 
 
-/* Prototype option lists for the drawer (cufdJs / cnfdJs). Values found in the data that are not
-   in these lists are still offered after them. */
+/* Default drawer option lists; values found in the data but not listed are offered after them. */
 export const CATEGORY_OPTS = ['Retailer', 'Wholesaler', 'Distributor', 'Dealer / Stockist', 'Manufacturer / OEM', 'Institutional / B2B', 'Government / PSU', 'Trading House', 'End User / Direct Buyer'];
 export const FLAG_OPTS = ['Standard', 'Premium', 'VIP', 'Strategic / Key Account', 'New / Probation', 'Credit Hold', 'Watchlist', 'Blacklisted'];

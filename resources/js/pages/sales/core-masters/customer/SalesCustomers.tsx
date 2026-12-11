@@ -11,10 +11,9 @@ import CustomerOriginPicker, { type CustomerOrigin } from './CustomerOriginPicke
 import api from '../../../../api';
 import { isDomesticParty, mailComposeLink } from '../partyOrigin';
 import {
-  P, sv, WA_GLYPH, FLAG_ICON, flagKind, KEY_ACCOUNTS, compliantOf, riskOf, isHighReg, dmy, parseDate,
-  sinceBucket, SINCE_OPTS, CATEGORY_OPTS, FLAG_OPTS, passAll, filtCount, PartyInfoPopup, contactsOf, type PartyContact, type Sec, type FlagKind,
-  sinceDates, waParam, plainOpt, withSeed, segOptions, loadPartyBundle, statesOf, PartyExportButton, type Facet, type SegFacet,
-} from '../PartyListKit';
+  P, sv, WA_GLYPH, KEY_ACCOUNTS, compliantOf, riskOf, isHighReg, dmy, parseDate,
+  sinceBucket, SINCE_OPTS, CATEGORY_OPTS, FLAG_OPTS, passAll, filtCount, PartyInfoPopup, contactsOf, type PartyContact, type Sec,
+  sinceDates, waParam, plainOpt, withSeed, segOptions, loadPartyBundle, statesOf, PartyExportButton, type Facet, type SegFacet, PartyFlagPill } from '../PartyListKit';
 import {
   MasterPage, MasterHeader, MasterHeaderButton, MasterToolbar, MasterTabs, MasterFilterButton, MasterSearch,
   MasterPanel, MasterTable, MasterListEmpty, MasterListEmptyAction, MasterPager, MasterFilterDrawer,
@@ -28,12 +27,8 @@ const CustomerConsigneesModal = lazyPage(() => import('./CustomerConsigneesModal
 const CustomerEvidenceVaultModal = lazyPage(() => import('./CustomerEvidenceVaultModal'));
 const ImportBulkCustomers = lazyPage(() => import('./ImportBulkCustomers'));
 
-/* ══ Customer list — port of the Kryptone_V2 prototype (customerListView):
-   International / Domestic scope tabs, Filters drawer + search with a match
-   chip, an 11-column stacked-cell table and a 10-a-page pager. GET /customers
-   searches, filters and pages on the server (origin = the scope tab, origin_counts
-   = the tab counts); GET /customers/filter-options feeds the drawer. Compliant
-   status has no API field: it is our flag + risk rule (compliantOf). */
+/* Customer list: Domestic / International tabs, filter drawer, search and a server-paged table.
+   Compliant status has no API field: it is derived client-side (compliantOf). */
 
 type Address = { cp_name?: string | null; cp_contact?: string | null; cp_email?: string | null; cp_designation?: string | null; type?: string | null };
 type Customer = {
@@ -82,7 +77,7 @@ const toRow = (c: Customer): Row => {
   };
 };
 
-/* ── Filter drawer sections (prototype cufdJs) ── */
+/* ── Filter drawer sections ── */
 type SecKey = 'category' | 'segment' | 'flag' | 'risk' | 'country' | 'state' | 'compliant' | 'wa' | 'since';
 const SECS: Sec<SecKey, Row>[] = [
   { key: 'category', title: 'Customer Category', ico: P.cat, val: r => r.category, seed: CATEGORY_OPTS },
@@ -112,9 +107,8 @@ const EMPTY_FILT = (): Filt => ({ category: [], segment: [], flag: [], risk: [],
 /* GET /customers/filter-options: each facet's values with a count (segments carry id, code, regulatory). */
 type FilterOptions = Partial<Record<'type' | 'classification' | 'risk_level' | 'country' | 'origin', Facet[]>> & { segment?: SegFacet[] };
 
-/* The API filters on every drawer field except State / Region (no API filter) and Compliant Status
-   (our own flag + risk rule). When one of those, or a split "Customer Since" pick, is set, the list is
-   read unpaged with the server filters and these sections are applied here. */
+/* State / Region and Compliant Status have no API filter: when set (or a split "Customer Since" pick),
+   the list is read unpaged with the server filters and these are applied here. */
 const CLIENT_SECS = SECS.filter(s => s.key === 'state' || s.key === 'compliant' || s.key === 'since');
 const needsClient = (f: Filt) => f.state.length > 0 || f.compliant.length > 0 || sinceDates(f.since) === null;
 /** The /customers params for the drawer filters. Risk labels ("High Risk") go out as the stored values. */
@@ -135,8 +129,7 @@ const serverParams = (f: Filt, riskValues: string[]): Record<string, string | st
   };
 };
 
-/* Flag kind -> kit pill tone (Figma sl-flag colours). */
-const FLAG_TONE: Record<FlagKind, MkTone> = { gold: 'gold', star: 'teal', highrisk: 'amber', blacklisted: 'crimson' };
+/* Flag kind -> kit pill tone. */
 const RISK_TONE: Record<string, MkTone> = { High: 'red', Medium: 'amber', Low: 'green' };
 
 export default function SalesCustomers() {
@@ -161,7 +154,7 @@ export default function SalesCustomers() {
 
   const [addOpen, setAddOpen] = useState(false);
   const [editing, setEditing] = useState<EditCustomer | null>(null);
-  /* Add Customer: Domestic / International picker first (instant, its own small module), then the form. */
+  /* Add Customer: the Domestic / International picker first (its own small module), then the form. */
   const [originOpen, setOriginOpen] = useState(false);
   const [addOrigin, setAddOrigin] = useState<CustomerOrigin | null>(null);
   const [mapTarget, setMapTarget] = useState<CustomerLite | null>(null);
@@ -176,8 +169,7 @@ export default function SalesCustomers() {
     return () => window.clearTimeout(t);
   }, [q, needle]);
 
-  /* Drawer options (GET /customers/filter-options, read when the drawer opens) and the stored
-     risk-level values the risk labels are sent as. */
+  /* Drawer options (loaded when the drawer opens) and the stored risk-level values the labels map to. */
   const [opts, setOpts] = useState<FilterOptions | null>(null);
   const [stateOpts, setStateOpts] = useState<string[]>([]);
   const riskValuesRef = useRef<string[]>([]);
@@ -226,7 +218,7 @@ export default function SalesCustomers() {
         setRows([]); setTotal(0);
       })
       .finally(() => { if (reqId === reqIdRef.current) setLoading(false); });
-    // toast is left out on purpose, as in the Consignee list: a new toast object must not refetch the list.
+    // toast left out on purpose: a new toast object must not refetch the list.
   }, [canView, query, filt, page, pageSize]);
   useEffect(() => { fetchCustomers(); }, [fetchCustomers]);
 
@@ -255,8 +247,7 @@ export default function SalesCustomers() {
 
   useEffect(() => {
     const warm = () => {
-      // Fetch the form's code ahead of the first click so Add Customer opens
-      // straight into the form, not the loading shell (same module as the lazy import).
+      // Prefetch the form's chunk so Add Customer opens straight into the form, not the loading shell.
       import('./AddCustomerModal').catch(() => { });
       void loadPartyBundle();
     };
@@ -271,8 +262,7 @@ export default function SalesCustomers() {
   const nFilt = filtCount(SECS, filt);
   const st = (page - 1) * pageSize;
 
-  /* Filter drawer: options from filter-options (no counts in the dropdowns, on request); the match
-     count of a draft is one count-only request; Show Results applies the draft on page 1. */
+  /* Filter drawer: a draft's match count is one count-only request; Show Results applies it on page 1. */
   const optionsFor = (k: SecKey): MasterFilterOption[] => {
     const o = opts ?? {};
     switch (k) {
@@ -302,14 +292,12 @@ export default function SalesCustomers() {
   /* The drawer's "of M": every customer in this tab (filter-options counts the tab). */
   const scopeTotal = (opts?.origin ?? []).reduce((n, o) => n + Number(o.count || 0), 0) || (originCounts[scope] ?? total);
 
-  /* Domestic and International have different countries, states and filter values, so a tab switch
-     starts the other list clean - search, page and drawer filters alike. */
+  /* Tabs have different countries, states and filter values, so a switch resets search, page and filters. */
   const switchScope = (s: Scope) => {
     if (s === scope) return;
     setScope(s); setQ(''); setNeedle(''); setPage(1); setFilt(EMPTY_FILT());
   };
 
-  /* Edit opens the form straight away — the "Linked Consignee Alert" confirm was removed on request. */
   const openEdit = (c: Customer) => { setEditing(c as unknown as EditCustomer); setAddOpen(true); };
   const openMap = (c: Customer) => {
     if (!c.db_id) { toast.info('Save customer first', 'Map Consignee needs a saved customer record.'); return; }
@@ -364,10 +352,7 @@ export default function SalesCustomers() {
     },
     {
       key: 'flag', label: 'Classification & Flags', width: 160,
-      render: r => {
-        const fk = r.flag ? flagKind(r.flag) : null;
-        return fk ? <MkPill tone={FLAG_TONE[fk]} icon={sv(FLAG_ICON[fk], 11)}><MkClip text={r.flag} max={10} /></MkPill> : <MkDash />;
-      },
+      render: r => <PartyFlagPill flag={r.flag} />,
     },
     { key: 'risk', label: 'Risk Level', width: 105, render: r => (r.risk ? <MkPill tone={RISK_TONE[r.risk] ?? 'green'} dot>{r.risk} Risk</MkPill> : <MkDash />) },
     {
@@ -430,7 +415,6 @@ export default function SalesCustomers() {
         }
         brief={{
           label: 'Customer Management',
-          defaultOpen: false,
           subtitle: 'Register customers, classify them by category and risk, map addresses and contact persons, and verify KYC and due diligence to keep every customer compliant and sales-ready.',
           icon: sv(P.users, 13, 2.4),
           steps: STEPS.map(x => ({ icon: sv(x.ico, 11, 2.4), title: x.name, desc: x.desc })),
@@ -465,7 +449,7 @@ export default function SalesCustomers() {
           /* As many shimmer rows as the list shows now (a full page at first), so the page height does not jump. */
           <ShimmerTable rows={rows.length ? Math.min(pageSize, rows.length) : pageSize} cols={11} />
         ) : rows.length === 0 ? (
-          /* Nothing to list: the Supplier list's empty card (search / filters, or no customers yet). */
+          /* Nothing to list: the empty card (search / filters, or no customers yet). */
           <MasterListEmpty icon={sv(scope === 'international' ? P.globe : P.home, 30)}
             title={needle || nFilt ? 'No customers match' : `No ${scope} customers set up yet`}>
             {needle || nFilt
@@ -498,7 +482,7 @@ export default function SalesCustomers() {
         groups={filterGroups}
       />
 
-      {/* "+N more" segments / "+N" contacts — read-only list (prototype cuListModal). */}
+      {/* "+N more" segments / "+N" contacts - read-only list. */}
       {listPop && (
         <PartyInfoPopup
           kind={listPop.kind} who="Customer" code={listPop.row.code} name={listPop.row.name} domestic={!listPop.row.intl}

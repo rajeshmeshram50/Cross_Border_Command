@@ -1,18 +1,17 @@
-/* Consignee mode of the Customer / Consignee form: picking the linked customers, the Linked Customers
-   pop-up and the Same as Customer pop-up. */
+/* Consignee mode of the Customer / Consignee form: linked-customer picker, Linked Customers and Same as Customer popups. */
 import { useState } from 'react';
 import {
   MasterChoice, MasterChoices, type MasterColumn, MasterField, MasterPager, type MasterPickOption, MasterPicker, MasterPopup,
   MasterPopupAction, MasterPopupButton, MasterPopupCard, MasterPopupEmpty, MasterPopupInfo, MasterPopupInfoItem, MasterPopupNote,
   MasterPopupSearch, MasterPopupTableBox, MasterRadioList, type MasterRadioOption, MasterTable, MkAction, MkActions, MkBadge, MkClip,
-  MkCode, MkDash, MkEntity, MkId, MkLine, MkLineSep, MkLoc, MkPerson, MkPill, MkSr, MkStack, MkTag, type MkTone,
+  MkCode, MkDash, MkEntity, MkId, MkLine, MkPerson, MkPill, MkSr, MkStack, MkTag,
 } from '../../../../components/master-kit';
-import { FLAG_ICON, flagKind, compliantOf, riskOf, isHighReg, PartyInfoPopup, WA_GLYPH, dmy, parseDate, contactsOf, type PartyContact, type FlagKind } from '../PartyListKit';
+import { compliantOf, riskOf, isHighReg, PartyInfoPopup, WA_GLYPH, dmy, parseDate, contactsOf, type PartyContact, PartyFlagPill } from '../PartyListKit';
 import { isDomesticCountry, mailComposeLink } from '../partyOrigin';
-import { ic as cic, I as CI } from './CustomerConsigneesModal';
+import { ic as cic, I as CI, PartyLocCell } from './CustomerConsigneesModal';
 import { type LinkCust, type Origin, IC_INFO } from './partyFormKit';
 
-/* ═════ Consignee mode — linked customers (prototype cnPick / cnLink / Same as Customer) ═════ */
+/* ═════ Consignee mode — linked customers ═════ */
 const lcInitials = (n: string) => String(n || '?').split(/\s+/).filter(w => /\w/.test(w)).map(w => w[0]).join('').slice(0, 2).toUpperCase() || '?';
 const lcStatus = (c: LinkCust) => compliantOf(c.classification || '', riskOf(c.risk));
 export const LC_I = {
@@ -35,8 +34,7 @@ export const LC_I = {
 };
 export const lcIc = (d: React.ReactNode, w = 14, sw = 2.2) => <svg width={w} height={w} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round">{d}</svg>;
 
-/* Multi-select of customers (same origin) — prototype cnx dropdown + selected preview. */
-/* A customer as a row of the kit picker (consignee steps): name, code, type · place · contact, status. */
+/* A customer as a row of the kit picker: name, code, type · place · contact, status. */
 const lcOption = (c: LinkCust, tag?: MasterPickOption['tag']): MasterPickOption => ({
   value: String(c.db_id), title: c.name || '—', initials: lcInitials(c.name), code: c.id, tag,
   meta: [
@@ -47,7 +45,7 @@ const lcOption = (c: LinkCust, tag?: MasterPickOption['tag']): MasterPickOption 
   status: { label: lcStatus(c), ok: lcStatus(c) === 'Compliant' },
 });
 
-/* Multi-select of same-origin customers — the kit picker. With primaryTag the first pick is tagged "Primary". */
+/* Multi-select of same-origin customers. With primaryTag the first pick is tagged "Primary". */
 function CustomerMultiPick({ options, value, onChange, origin, loading, primaryTag = true }: {
   options: LinkCust[]; value: number[]; onChange: (v: number[]) => void; origin: Origin; loading?: boolean; primaryTag?: boolean;
 }) {
@@ -98,17 +96,15 @@ export function CustomerPickStep({ origin, options, loading, onBack, onCancel, o
 const LC_PAGE = 5;
 const LC_USERS = <><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M23 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" /></>;
 const LC_BLDG = <><rect x="4" y="2" width="16" height="20" rx="2" /><line x1="9" y1="6" x2="9.01" y2="6" /><line x1="15" y1="6" x2="15.01" y2="6" /><line x1="9" y1="10" x2="9.01" y2="10" /><line x1="15" y1="10" x2="15.01" y2="10" /><line x1="9" y1="14" x2="9.01" y2="14" /><line x1="15" y1="14" x2="15.01" y2="14" /><path d="M10 22v-4h4v4" /></>;
-const LC_FLAG_TONE: Record<FlagKind, MkTone> = { gold: 'gold', star: 'teal', highrisk: 'amber', blacklisted: 'crimson' };
 const lcSeg = (s: LinkCust['segments'][number]) => ({ name: s.name, code: s.code ?? '', reg: s.regulatory_status ? (isHighReg(s.regulatory_status) ? 'hi' as const : 'lo' as const) : null });
 
-/* Consignee header › Linked Customers — view, link more (same origin), unlink. Saved with the consignee.
-   Same pop-up as the Consignee list's Linked Customers, on the kit. z 10000 = the form layer (opens above
-   the consignee form); its own steps and the "+N more" lists open above it. */
+/* Consignee header > Linked Customers: view, link more (same origin), unlink; saved with the consignee.
+   z 10000 = the form layer; its own steps and "+N more" lists open above it. */
 export function LinkedCustomersPop({ origin, linked, all, sameAsId, consigneeCode, onLink, onUnlink, onAddNew, onClose }: {
   origin: Origin; linked: LinkCust[]; all: LinkCust[]; sameAsId: number | null; consigneeCode: string;
   onLink: (ids: number[]) => void; onUnlink: (id: number) => void; onAddNew: () => void; onClose: () => void;
 }) {
-  /* Link Customer → prototype flow: "How do you want to link?" (Add New / Link Existing) → Link Customers picker. */
+  /* Link Customer: "How do you want to link?" (Add New / Link Existing), then the picker. */
   const [step, setStep] = useState<'choose' | 'link' | null>(null);
   const [choice, setChoice] = useState<'new' | 'link'>('new');
   const [sel, setSel] = useState<number[]>([]);
@@ -158,20 +154,11 @@ export function LinkedCustomersPop({ origin, linked, all, sameAsId, consigneeCod
     },
     {
       key: 'flag', label: 'Classification & Flags', width: 165,
-      render: c => {
-        const fk = c.classification ? flagKind(c.classification) : null;
-        return fk ? <MkPill tone={LC_FLAG_TONE[fk]} icon={lcIc(FLAG_ICON[fk], 11)}><MkClip text={c.classification} max={10} /></MkPill> : <MkDash />;
-      },
+      render: c => <PartyFlagPill flag={c.classification} />,
     },
     {
       key: 'loc', label: 'Location', width: 225, align: 'left',
-      render: c => (isDomesticCountry(c.country)
-        ? <MkLoc place={c.city || c.state || '—'} region="India" sub={c.pin ? `PIN ${c.pin}` : undefined} none="No PIN code" maxChars={14} />
-        : (
-          <MkPerson title={c.country || '—'} maxChars={16} extra={c.raw?.country_iso ? <MkBadge title="Country code">{String(c.raw.country_iso)}</MkBadge> : undefined}>
-            <MkLine icon={lcIc(LC_I.pin, 11)}>{c.state || c.city ? <MkClip text={c.state || c.city} max={12} /> : '—'}<MkLineSep /><em>ZIP</em>{c.pin ? <MkClip text={c.pin} max={10} /> : '—'}</MkLine>
-          </MkPerson>
-        )),
+      render: c => <PartyLocCell country={c.country} iso={c.raw?.country_iso ? String(c.raw.country_iso) : undefined} place={c.state || c.city} pin={c.pin} />,
     },
     {
       key: 'contact', label: 'Contact Person', width: 180, align: 'left',
@@ -202,7 +189,7 @@ export function LinkedCustomersPop({ origin, linked, all, sameAsId, consigneeCod
 
   return (
     <>
-      <MasterPopup size="list" width={1400} zIndex={10000} icon={lcIc(LC_USERS, 22)} title="Linked Customers" sub={`Customers linked to this ${word} consignee`} onClose={onClose}
+      <MasterPopup size="list" formHeader width={1400} zIndex={10000} icon={lcIc(LC_USERS, 22)} title="Linked Customers" sub={`Customers linked to this ${word} consignee`} onClose={onClose}
         footerStart={<MasterPopupNote icon={IC_INFO}>Changes apply to <MkCode code={consigneeCode} /> · only {word} customers can be linked</MasterPopupNote>}
         footer={<>
           <MasterPopupButton onClick={onClose}>Cancel</MasterPopupButton>
@@ -285,7 +272,7 @@ export function SameAsPop({ linked, sameAsId, ownSourceId, busy, onApply, onTurn
   const usedElsewhere = (c: LinkCust) => c.sameAsCount > 0 && c.db_id !== ownSourceId;
   const free = linked.filter(c => !usedElsewhere(c));
   const [pick, setPick] = useState<number | null>(sameAsId ?? (free.length === 1 ? free[0].db_id : null));
-  /* Figma rows: category · place · "N addresses & contacts" (the contact name when the count is not known). */
+  /* Rows: category · place · "N addresses & contacts" (the contact name when the count is unknown). */
   const options: MasterRadioOption[] = linked.map(c => {
     const used = usedElsewhere(c);
     const nAddr = Array.isArray(c.raw?.locations) ? c.raw.locations.length : 0;

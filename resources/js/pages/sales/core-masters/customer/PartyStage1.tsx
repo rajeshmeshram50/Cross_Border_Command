@@ -1,5 +1,4 @@
-/* Stage 1 of the Customer / Consignee form: the Identification tab (with the segment multi-select),
-   the Address & Contacts tab and its add / edit pop-up, and the read-only Stage 1 summary. */
+/* Stage 1 of the Customer / Consignee form: Identification and Address & Contacts tabs, plus the read-only summary. */
 import { useEffect, useMemo, useState } from 'react';
 import api from '../../../../api';
 import Tooltip from '../../../../components/ui/Tooltip';
@@ -227,9 +226,9 @@ export function Stage1AddressContacts({ rows, error, onAdd, onEdit, onDel }:
 }
 
 const CARD_EXTS = ['pdf', 'jpg', 'jpeg', 'png', 'webp'];
-const CARD_MAX_MB = 2;   // same as the server (PartyContactCardController: max 2048 KB)
+const CARD_MAX_MB = 2;   // server limit: max 2048 KB
 
-/* Prototype toggle (WhatsApp Enabled?) — same height as the inputs. */
+/* WhatsApp Enabled? toggle, same height as the inputs. */
 function WaToggle({ value, onChange }: { value: 'yes' | 'no' | ''; onChange: (v: 'yes' | 'no') => void }) {
   const on = value === 'yes';
   return (
@@ -342,7 +341,7 @@ export function LocationSubModal({ editing, masters, disallowedTypes, existingEm
     const ext = (f.name.split('.').pop() || '').toLowerCase();
     if (!CARD_EXTS.includes(ext)) { toast.error('Unsupported file', 'Business card must be a PDF, JPG, PNG or WEBP file.'); return; }
     if (f.size > CARD_MAX_MB * 1024 * 1024) { toast.error('File too large', `Business card must not exceed ${CARD_MAX_MB} MB.`); return; }
-    if (d.cardUrl && d.cardUrl.startsWith('blob:')) { try { URL.revokeObjectURL(d.cardUrl); } catch {} }
+    if (d.cardUrl && d.cardUrl.startsWith('blob:')) URL.revokeObjectURL(d.cardUrl);
     setD(prev => ({ ...prev, cardName: f.name, cardUrl: URL.createObjectURL(f), cardFile: f }));
   };
   const [checking, setChecking] = useState(false);
@@ -463,14 +462,13 @@ export function LocationSubModal({ editing, masters, disallowedTypes, existingEm
   );
 }
 
-/* "What We Did in the Previous Stages" — prototype cposum stage card: numbered header + Completed badge,
-   field groups in a 4-column grid (label over value, "— Not provided" when empty). */
+/* Previous-stages summary card: numbered header, Completed badge, 4-column label / value grid. */
 function SumField({ label, value, span, full }: { label: string; value?: React.ReactNode; span?: number; full?: boolean }) {
   const empty = value == null || (typeof value === 'string' && !value.trim());
   return (
     <div className={`acm-sumf${full ? ' is-full' : ''}`} style={span ? { gridColumn: `span ${span}` } : undefined}>
       <div className="acm-sumf__l">{label}</div>
-      {/* One line (Figma sfPrevSummary): a long text value ends in "…" with the whole text in a tooltip. */}
+      {/* Long values end in "…" with the full text in a tooltip. */}
       {empty ? <div className="acm-sumf__v is-empty">— Not provided</div>
         : typeof value === 'string' ? <Tooltip label={value}><div className="acm-sumf__v">{value}</div></Tooltip>
         : <div className="acm-sumf__v">{value}</div>}

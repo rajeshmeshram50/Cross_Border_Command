@@ -55,16 +55,7 @@ export type DocSettings = {
 };
 
 export const DEFAULTS: DocSettings = { x: 380, y: 720, page: 0, width: 150, height: 45 };
-/* Signature boxes ONE signer may be given on a single document (Legal Team #9:
- * a counterparty must be able to sign the same document in more than one
- * place). Shared by the single-signer multiBox picker and the per-role picker
- * so both flows behave identically.
- *
- * There is DELIBERATELY no cap - BR-04 of the Multiple Signature Placements
- * spec: no maximum limit on placements per contact person. A long trade
- * document is initialled page-wise and on every annexure, so any fixed
- * ceiling becomes the limitation. ZohoSignService emits one Signature field
- * per entry with no ceiling of its own. Do not reintroduce one here. */
+/* No cap on boxes per signer (BR-04): long docs are initialled on every page and annexure. */
 export type SignerRoleKey = 'buyer' | 'consignee' | 'supplier';
 export const SIGNER_DEFAULTS: Record<SignerRoleKey, DocSettings> = {
   buyer:     { x:  60, y: 720, page: 0, width: 150, height: 45 },
@@ -106,13 +97,7 @@ export type AgreementContext = {
   leadId: number;
 
   agreements: AgreementSendRow[];
-  /* Active signers for this bundle. The caller pre-filters by each
-   * agreement's `party` CSV (all agreements in a bulk-send share the
-   * same party set — backend enforces it), so a Buyer-only agreement
-   * sends [{role:'buyer',...}] and a Buyer+Consignee agreement sends
-   * both entries. The preview renders one draggable signature box
-   * per entry, and the Send payload carries per-role coords keyed by
-   * `role` so each signer's signature lands at its own position. */
+  /* Active signers, pre-filtered by the agreement's party; one signature box per entry. */
   signers: AgreementSigner[];
 };
 
@@ -120,120 +105,54 @@ interface Props {
   open: boolean;
   customer: SendForSignatureCustomer | null;
   onClose: () => void;
-  /** Second argument: the signature request just created, so a caller that
-   *  keeps its own rows can record WHICH request signed them instead of
-   *  matching one back later. Callers that ignore it are unaffected. */
+  /** Second arg: the signature request just created. */
   onSent?: (sentDocIds: number[], signatureRequestId?: number | null) => void;
-  /** Pre-checked Trade Document IDs when launched from the party's
-   * Stage 3 Trade Documents tab — the user can still toggle them off
-   * or add more before sending. */
+  /** Pre-checked trade document ids (launched from the party's Stage 3 tab). */
   preselectedDocIds?: number[];
-  /** Party model the send is bound to — drives both the request body's
-   * `model_name` and which token namespace gets resolved by the
-   * controller's replacePlaceholders. Defaults to 'Customer' for the
-   * existing caller. */
+  /** Party model: sets model_name and which placeholder namespace resolves. Default 'Customer'. */
   modelName?: 'Customer' | 'Consignee' | 'Vendor';
-  /** Switches the modal between the original trade-doc flow and the
-   * agreement-send flow used by the workplace's Segment Details card.
-   * Default keeps every existing caller (customer / consignee /
-   * vendor modals) on the trade-doc behaviour. */
+  /** 'agreement' switches from the trade-doc flow to the agreement-send flow. */
   mode?: 'trade-doc' | 'agreement';
-  /** Required when mode === 'agreement'. Carries the lead + the
-   * preselected agreements so the modal can skip its picker step and
-   * dispatch to the agreement preview/send endpoints. */
+  /** Required when mode === 'agreement': the lead + preselected agreements. */
   agreementContext?: AgreementContext | null;
-  /** Optional lead scope for trade-doc mode. When set, the trade-doc send is
-   * tied to this opportunity (lead_id), so the Sales-Matrix popup can resolve
-   * its signature status, Remind, and signed/certificate downloads. */
+  /** Trade-doc mode: ties the send to this lead so the Sales Matrix can track its status. */
   leadId?: number | null;
-  /** Trade-doc mode only — the resolved party signers for a multi-party
-   * "Buyer + Consignee" send. When present (≥2 entries), the modal switches
-   * to the same per-role flow agreements use: one draggable signature box per
-   * signer, per-role coordinates, and a multi-signer recipient card. Absent
-   * for single-party buckets and standalone vault sends, which keep the
-   * original single-signer behaviour. Mirrors AgreementContext.signers. */
+  /** Trade-doc mode: resolved signers for a multi-party send; 2+ entries switch to per-role boxes. */
   tradeSigners?: AgreementSigner[] | null;
-  /** Single-signer trade-doc mode only — let the ONE signer be asked to sign
-   * the same document in several places (e.g. a doc that needs 2–3 signatures
-   * by the same person). Adds a "Signature boxes" picker; each box positions
-   * via the existing drag/panel and is sent as document_settings[docId].boxes.
-   * Off by default so every other caller is unchanged. */
+  /** Single-signer trade-doc mode: allow several signature boxes for the one signer. */
   multiBox?: boolean;
-  /** Supplier (Vendor) case-to-case Agreement send. Routes the SAME vendor
-   *  send (model_name='Vendor', signers, document_settings) through
-   *  ClmSignatureController::send but posts `agreement_ids` instead of
-   *  `trade_doc_ids`, so the request is tagged document_type=agreement and the
-   *  vault overlays it on the Agreements drill-down. Off by default. */
+  /** Supplier agreement send: posts agreement_ids instead of trade_doc_ids. */
   sendAsAgreement?: boolean;
-  /** Raw-PDF mode: send a NON-CLM generated document (e.g. a Purchase Order)
-   *  for signature. When set, the modal skips the CLM library picker/preview/
-   *  send entirely, previews the given PDF, drags ONE signature box for the
-   *  single signer (resolved from `customer`), and POSTs to `sendUrl`. Every
-   *  existing (CLM library) caller leaves this null and is unaffected. */
+  /** Raw-PDF mode: sign a non-CLM PDF (e.g. a PO) via sendUrl, skipping the CLM library. */
   rawPdfContext?: {
     docId: number;       // synthetic doc id (the PO id) used as the settings key
     title: string;       // shown in the header / doc row
     code: string;
     previewUrl: string;  // GET → blob (the PO PDF)
     sendUrl: string;     // POST → the send-for-signature endpoint
-    /** More than one document in the same request (a PO's Stage 04 sends the
-     *  purchase order together with its trade documents). Each is previewed
-     *  and positioned on its own; the first one doubles as the single-document
-     *  context above, so callers that send one file pass nothing here. */
+    /** Extra documents in the same request; the first doubles as the single doc above. */
     docs?: Array<{ docId: number; title: string; code: string; previewUrl: string }>;
     /** Merged into the POST body — ids, or anything else the endpoint needs. */
     extraPayload?: Record<string, unknown>;
   } | null;
-  /** Caller-supplied metadata for the preselected docs. Used only in
-   *  `sendAsAgreement` mode, where the modal's own library fetch (trade-doc
-   *  library) can't resolve agreement ids — so a bulk agreement send would show
-   *  only one doc in the preview rail. Passing the selected rows here lets every
-   *  selected agreement appear (and be positioned) in the rail. */
+  /** Metadata for preselected agreements (sendAsAgreement), which the library fetch can't resolve. */
   preselectedDocs?: Array<{ id: number; name: string; sub?: string; code?: string }>;
-  /** Bundle a Purchase Order PDF into this (CLM trade-doc) signature request —
-   *  the PO rides as one extra document in the SAME Zoho request. Shown as an
-   *  extra row in the preview rail (positionable like any doc); on send its
-   *  coords go under document_settings['po'] and `purchase_order_id` is posted. */
+  /** Bundle a PO PDF into the same Zoho request; its coords go under document_settings['po']. */
   bundlePo?: {
     id: number; code: string; name: string; previewUrl: string;
-    /** Which record `id` is. 'legacy' (the default) posts purchase_order_id and
-     *  the server re-renders that PO. 'p2p' posts p2p_po_document_id — a Stage 04
-     *  document row whose PDF already exists, so the server attaches it. The two
-     *  purchase-order tables share ids, so this cannot be inferred. */
+    /** 'legacy' posts purchase_order_id; 'p2p' posts p2p_po_document_id. Both tables share ids. */
     kind?: 'legacy' | 'p2p';
   } | null;
-  /** Agreements to carry in the SAME envelope as the preselected trade
-   *  documents. The Case-to-Case panel can tick a trade document and an
-   *  agreement together; that selection used to be sent as two envelopes (trade
-   *  documents first, agreements in a second round), so the signer received two
-   *  emails for one deal and the preview only ever showed the trade document.
-   *  Passed here they share one Zoho request: they appear in the same rail, are
-   *  positioned in the same pass, and post as `agreement_ids` alongside
-   *  `trade_doc_ids`. Trade-doc mode only. */
+  /** Agreements sent in the same envelope as the trade docs (posted as agreement_ids). */
   mixedAgreements?: Array<{ id: number; name: string; code?: string; sub?: string }>;
-  /** Seed every signature box at this size instead of the 150x45 default,
-   *  and stack the roles one per row (three 240pt boxes do not fit an A4
-   *  row, and consignee's x=380 would run off the sheet).
-   *
-   *  Zoho renders the field at exactly the size we send but does NOT shrink
-   *  the signature to fit it, so a company signature wider than 150pt runs
-   *  past its box and over the next one. P2P opts in; Quotation / PI keep
-   *  the original size deliberately - they are single-signature surfaces
-   *  and their placements are already tuned. */
+  /** Seed size for every box (default 150x45); Zoho won't shrink a signature to fit its field. */
   boxSize?: { width: number; height: number } | null;
 }
 
-/* Sentinel doc id for the bundled Purchase Order — negative so it can never
- * collide with a real (positive) CLM library id in selectedIds / settings. */
+/* Sentinel doc id for the bundled PO; negative so it never collides with a CLM library id. */
 const PO_BUNDLE_ID = -100;
 
-/* Agreement library ids share a number space with trade-doc ids — agreement 5
- * and trade document 5 are different documents — so a mixed envelope cannot key
- * both on the bare id: the settings map, the preview cache and the rail would
- * treat them as one row. Agreements are namespaced into the negative range
- * instead, the same trick PO_BUNDLE_ID already uses, offset far enough past it
- * that the two can never collide. The bare ids are restored when the payload is
- * built. */
+/* Agreement ids share a number space with trade-doc ids, so agreements are keyed in a negative range. */
 const AGR_KEY_BASE = 1_000_000;
 const agrKey  = (id: number) => -(AGR_KEY_BASE + id);
 const isAgrKey = (k: number) => k <= -AGR_KEY_BASE;
@@ -259,10 +178,7 @@ export default function SalesCustomerSendForSignatureModal({
   mixedAgreements,
 }: Props) {
   const isAgreement = mode === 'agreement';
-  /* Seeds actually used below. Without `boxSize` these ARE the exported
-     constants, so every caller that does not opt in is byte-for-byte
-     unchanged. With it, the roles stack down the left margin at the larger
-     size — see the prop's note. */
+  /* With boxSize, roles stack down the left margin at the larger size. */
   const SEED_ONE: DocSettings = boxSize
     ? { ...DEFAULTS, x: 60, width: boxSize.width, height: boxSize.height }
     : DEFAULTS;
@@ -277,13 +193,7 @@ export default function SalesCustomerSendForSignatureModal({
   const isRaw = !!rawPdfContext;
   const toast = useToast();
 
-  /* Unified per-role signer list. Agreement mode reads it from the
-   * agreementContext; trade-doc mode reads it from the `tradeSigners` prop
-   * (set only for a multi-party "Buyer + Consignee" send). `roleMode` gates
-   * the per-role signature-box UI + per-role coordinate payload — it's true
-   * for every agreement send and for a Buyer+Consignee trade-doc send, and
-   * false for single-signer trade-doc sends (vault + Buyer-only / Consignee-
-   * only buckets), which keep their original single-box behaviour. */
+  /* roleMode: per-role signature boxes, for every agreement and multi-party trade-doc send. */
   const roleSigners: AgreementSigner[] = isAgreement
     ? (agreementContext?.signers ?? [])
     : (tradeSigners ?? []);
@@ -300,21 +210,13 @@ export default function SalesCustomerSendForSignatureModal({
   const [notes, setNotes] = useState('Please review and sign these documents.');
 
   const [settings, setSettings] = useState<Record<number, DocSettings>>({});
-  /* multiBox mode (single signer, several signature boxes on one doc): the
-   * active doc's box list + which box the drag/panel currently controls. */
+  /* multiBox mode: the active doc's box list + the box the drag/panel controls. */
   const [multiBoxes, setMultiBoxes] = useState<Record<number, DocSettings[]>>({});
   const [activeBoxIdx, setActiveBoxIdx] = useState(0);
-  /* Agreement mode only — per-doc-per-signer coord map. Trade-doc mode
-   * keeps using the flat `settings` map above so its existing single-
-   * signer behaviour is unchanged. Active role decides which slice
-   * the coord pane drives and which overlay accepts pointer drags. */
+  /* Per-doc, per-role coords for role mode; trade-doc mode uses the flat settings map. */
   const [signerSettings, setSignerSettings] =
     useState<Record<number, Partial<Record<SignerRoleKey, DocSettings>>>>({});
-  /* Role mode + several signatures for the SAME signer (Legal Team #9).
-   * `signerSettings` above stays the single source of truth for each role's
-   * FIRST box — every existing seed / detect / drag path keeps writing there
-   * untouched. This map holds only the EXTRA boxes (2nd, 3rd), so when nobody
-   * adds one the payload and behaviour are byte-for-byte what they are today. */
+  /* Extra (2nd+) boxes per role; each role's first box stays in signerSettings. */
   const [roleExtraBoxes, setRoleExtraBoxes] =
     useState<Record<number, Partial<Record<SignerRoleKey, DocSettings[]>>>>({});
   /* 0 = the role's primary box in `signerSettings`; n = roleExtraBoxes[n - 1]. */
@@ -323,63 +225,24 @@ export default function SalesCustomerSendForSignatureModal({
   const [activeDocId, setActiveDocId] = useState<number | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
-  /* True once the active doc's preview PDF is loaded into pdf.js and ready
-   * to paint onto the canvas. Replaces the old <iframe>: we render ONE page
-   * at a time onto a canvas with Prev/Next nav (matching the Quotation/PI
-   * send modal) so there's no second browser PDF scrollbar. */
+  /* True once the active doc's PDF is loaded into pdf.js and ready to paint. */
   const [pdfRenderReady, setPdfRenderReady] = useState(false);
-  /* Total page count of the active doc's preview PDF — populated by the
-   * PDF.js loader so the page input can be range-limited and a "page X
-   * of Y" hint can be shown. Kept per modal-open (no per-doc map needed
-   * since switching docs reloads the preview anyway). */
+  /* Page count of the active doc's preview PDF. */
   const [pageCount, setPageCount] = useState<number>(1);
-  /* WHICH document that count belongs to.
-   *
-   * Switching documents changes activeDocId at once, while the new preview —
-   * and with it the real page count — arrives a second or two later. The clamp
-   * below therefore measured the incoming document against the outgoing one's
-   * length: a signature placed on page 5 of a 27-page document, after a look at
-   * a one-page one, came back clamped to page 1. The box had not been touched;
-   * switching documents moved it (CS-12). Nothing is clamped until the count
-   * and the document on screen are the same document. */
+  /* Doc the page count belongs to. The count arrives after activeDocId switches,
+   * so nothing is clamped until they match. */
   const [pageCountFor, setPageCountFor] = useState<number | null>(null);
-  /* The page shown on the canvas - SEPARATE from the active box's page.
-     Prev/Next used to patch the active box's `page`, so paging through the
-     document physically dragged that signature box along with the view and
-     relabelled it page 1 -> page 2, which read as boxes landing on pages
-     nobody put them on. A box now moves only when it is dragged or its Page
-     field is typed into; paging just looks. Same fix as the CTC modal. */
+  /* Page shown on the canvas, separate from the active box's page: paging must not move boxes. */
   const [viewPage, setViewPage] = useState(0);
 
   const [sending, setSending] = useState(false);
 
-  /* ── Per-doc page-shell overrides (header / footer / body content).
-   * Seeded from each trade-doc row's saved values when the user enters
-   * step 2 for that doc; mutated by the inline editor (Edit Header /
-   * Footer side panel + Insert Table modal) and POSTed alongside
-   * /preview + /send so the rendered PDF reflects the tweaks WITHOUT
-   * mutating the saved row.
-   *
-   * Per-doc rather than global because each trade-doc draft has its own
-   * brand band on Stage 2 — the user might want to keep their NDA
-   * footer one way and their Commercial Invoice footer another. */
+  /* Per-doc header / footer / body overrides, sent with /preview and /send without saving the row. */
   const [headerOverrides, setHeaderOverrides] = useState<Record<number, HeaderConfig>>({});
   const [footerOverrides, setFooterOverrides] = useState<Record<number, FooterConfig>>({});
   const [contentOverrides, setContentOverrides] = useState<Record<number, string>>({});
 
-  /* Overrides the PREVIEW is allowed to react to.
-   *
-   * A preview is a full server-side PDF render — measured at 59 ms for a
-   * 131-character document, 1.7 s at 183k characters and 50 s at 1M. The
-   * inline editor calls syncBodyFromEditor on every onChange, so each
-   * keystroke produced a new overrides object, refired the preview effect
-   * and queued another render of the whole document. That is the "sending a
-   * document for signature takes a long time to load" report.
-   *
-   * Debouncing only the override half keeps everything else instant —
-   * switching documents, opening the modal, changing party — while an edit
-   * redraws once the typing stops. The preview still reflects every change;
-   * it just stops rendering the ones the user is typing over. */
+  /* Debounced overrides for the preview: each preview is a full server PDF render (slow on big docs). */
   const [previewOverrides, setPreviewOverrides] = useState({
     header: headerOverrides, footer: footerOverrides, content: contentOverrides,
   });
@@ -391,16 +254,12 @@ export default function SalesCustomerSendForSignatureModal({
     return () => clearTimeout(t);
   }, [headerOverrides, footerOverrides, contentOverrides]);
 
-  /* Side-panel mode: when true the Signature Position pane swaps for the
-   * HeaderFooterPanel editor. User-visible Save / Cancel buttons commit
-   * the pending edits into the per-doc overrides and reload the preview. */
+  /* When true the Signature Position pane swaps for the HeaderFooterPanel editor. */
   const [editingShell, setEditingShell] = useState(false);
   const [pendingHeader, setPendingHeader] = useState<HeaderConfig>(DEFAULT_HEADER);
   const [pendingFooter, setPendingFooter] = useState<FooterConfig>(DEFAULT_FOOTER);
 
-  /* Insert Table / HR / Placeholder modals — shared with the draft
-   * editor. Each stashes the current caret BEFORE opening so the
-   * inserted HTML lands at the right spot in the in-progress body edit. */
+  /* Insert Table / HR / Placeholder modals; the caret is stashed before opening. */
   const [tablePickerOpen, setTablePickerOpen]       = useState(false);
   const [hrPickerOpen, setHrPickerOpen]             = useState(false);
   const [placeholderPickerOpen, setPlaceholderPickerOpen] = useState(false);
@@ -412,21 +271,10 @@ export default function SalesCustomerSendForSignatureModal({
     if (sel && sel.rangeCount > 0 && contentEditorRef.current?.contains(sel.anchorNode)) {
       contentLastRangeRef.current = sel.getRangeAt(0).cloneRange();
     }
-    // Don't clobber the previous stash when the new selection is OUTSIDE
-    // the editor — that's the case while a modal is open (focus jumped
-    // to the modal). We want to remember the LAST in-editor caret so
-    // insertions land where the user was last typing.
+    // Keep the last in-editor caret when focus moves to a modal.
   };
 
-  /* Track the user's last caret position inside the body editor — every
-   * `selectionchange` event that lands inside the editor updates the
-   * stash. Without this, clicking the toolbar's HR / Table / Placeholder
-   * buttons would only stash if the user happened to right-click or
-   * hadn't yet moved focus to a modal, and a fresh popup with no body
-   * click would have no caret at all — causing insertions to default to
-   * the top of the editor. With the listener, every in-body click /
-   * keystroke updates contentLastRangeRef, and modal openings (which
-   * move focus AWAY from the editor) leave the stash untouched. */
+  /* Stash the caret on every in-editor selectionchange so toolbar inserts land where the user typed. */
   useEffect(() => {
     if (!editingShell) return;
     const onSel = () => {
@@ -439,14 +287,7 @@ export default function SalesCustomerSendForSignatureModal({
     return () => document.removeEventListener('selectionchange', onSel);
   }, [editingShell]);
 
-  /* Seed the editor's innerHTML imperatively when the popup opens or
-   * the active doc changes. Intentionally NOT keyed on contentOverrides
-   * — pushing state-driven HTML back into the editor via React would
-   * wipe the DOM on every keystroke / execCommand, losing the caret +
-   * just-inserted nodes (which was the "HR lands at the top" bug).
-   * Once seeded, the editor owns its own DOM; user typing fires
-   * onInput → setContentOverrides one-way for the eventual /preview
-   * + /send payloads. */
+  /* Seed the editor imperatively; re-seeding from state would wipe the caret on every keystroke. */
   useEffect(() => {
     if (!editingShell || !activeDocId) return;
     const editor = contentEditorRef.current;
@@ -454,19 +295,11 @@ export default function SalesCustomerSendForSignatureModal({
     const seed = contentOverrides[activeDocId] ?? (docs.find(d => d.id === activeDocId)?.content ?? '');
     editor.innerHTML = seed ?? '';
     contentLastRangeRef.current = null;
-  /* The active doc's content is a dependency because the body now arrives
-     after the list does (see the on-demand fetch below) — without it the
-     editor would stay empty on the first open. It is the doc's content, not
-     contentOverrides: typing changes only the overrides, so this still never
-     re-seeds mid-edit and wipes the caret. And if the user did type before the
-     body landed, contentOverrides wins on the line above, so nothing is lost. */
+  /* Keyed on the doc's content (arrives after the list), not overrides, so it never re-seeds mid-edit. */
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editingShell, activeDocId, docs.find(d => d.id === activeDocId)?.content]);
 
-  /* Pull the body for the one document being edited, the first time its editor
-     is opened. The picker list is fetched without bodies, so this is what keeps
-     the editor working — and it costs one small request instead of shipping
-     every document's HTML up front. */
+  /* The list is fetched without bodies; fetch this doc's body when its editor first opens. */
   const [bodyFetched, setBodyFetched] = useState<Record<number, true>>({});
   useEffect(() => {
     if (!editingShell || !activeDocId) return;
@@ -492,11 +325,7 @@ export default function SalesCustomerSendForSignatureModal({
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editingShell, activeDocId, docs, contentOverrides, bodyFetched]);
 
-  /* Drop HTML / a placeholder token at the stashed caret in the body
-   * editor, then push the new innerHTML into contentOverrides so the
-   * /preview re-render reflects it. Used by Insert Table / Insert HR /
-   * Insert Placeholder modals and by the rich-text toolbar's onChange
-   * sync. activeDocId is captured at call-time. */
+  /* Insert HTML at the stashed caret and push the editor's HTML into contentOverrides. */
   const insertIntoBody = (html: string, mode: 'html' | 'text' = 'html') => {
     if (!activeDocId) return;
     const editor = contentEditorRef.current;
@@ -506,17 +335,11 @@ export default function SalesCustomerSendForSignatureModal({
       const stashValid = stash && editor.contains(stash.startContainer);
       const sel = window.getSelection();
       if (stashValid && sel) {
-        // Restore the last in-editor caret so the insertion lands where
-        // the user was typing — not at the top of the editor (which is
-        // what `editor.focus()` defaults to when no selection is set).
+        // Restore the last caret; focus() alone would insert at the top.
         sel.removeAllRanges();
         sel.addRange(stash);
       } else if (sel) {
-        // User never placed a caret in the body (opened the popup and
-        // jumped straight to a toolbar modal). Collapse the selection
-        // to the END of the editor's contents so the new HTML appends
-        // after existing text — much closer to user intent than the
-        // top-default.
+        // No caret yet: insert at the end of the content.
         const range = document.createRange();
         range.selectNodeContents(editor);
         range.collapse(false);
@@ -524,16 +347,14 @@ export default function SalesCustomerSendForSignatureModal({
         sel.addRange(range);
       }
       document.execCommand(mode === 'text' ? 'insertText' : 'insertHTML', false, html);
-      // Re-stash so subsequent inserts during the same modal session
-      // chain naturally instead of all landing at the original caret.
+      // Re-stash so further inserts chain after this one.
       const newSel = window.getSelection();
       if (newSel && newSel.rangeCount > 0 && editor.contains(newSel.anchorNode)) {
         contentLastRangeRef.current = newSel.getRangeAt(0).cloneRange();
       }
       setContentOverrides(prev => ({ ...prev, [activeDocId]: editor.innerHTML }));
     } else {
-      // Editor not mounted yet (popup just opening) — append to the
-      // current override / saved content so the change still lands.
+      // Editor not mounted yet: append to the override / saved content.
       setContentOverrides(prev => {
         const seed = prev[activeDocId] ?? (docs.find(d => d.id === activeDocId)?.content ?? '');
         return { ...prev, [activeDocId]: (seed ?? '') + html };
@@ -547,17 +368,8 @@ export default function SalesCustomerSendForSignatureModal({
     setContentOverrides(prev => ({ ...prev, [activeDocId]: editor.innerHTML }));
   };
 
-  /* ── Reset when the modal opens. Trigger ONLY on the `open` edge and
-   * when the bound customer.db_id actually changes — NOT on every parent
-   * render. The parent (AddCustomerModal) recreates its `customer` prop
-   * on each render (form edits, polling, etc.); if we depended on the
-   * object reference, the modal would re-reset state + re-fetch the
-   * preview + nuke the user's drag positioning multiple times a second.
-   * The primitive db_id is what genuinely identifies a "different
-   * customer" worth re-initialising for. */
-  // Lock the background page while the modal is open — otherwise the page
-  // behind scrolls (QA #27). Locks BOTH <body> and <html> since either can own
-  // the viewport scroll.
+  /* Reset on open. Keyed on customer.db_id: the parent recreates the customer object each render. */
+  // Lock both <body> and <html>; either can own the viewport scroll.
   useEffect(() => {
     if (!open) return;
     const b = document.body.style.overflow;
@@ -570,8 +382,7 @@ export default function SalesCustomerSendForSignatureModal({
   useEffect(() => {
     if (!open) return;
     if (isRaw && rawPdfContext) {
-      // Raw-PDF mode: ONE synthetic doc (e.g. the PO), ONE signer resolved
-      // from `customer`. Skip the picker; seed a single flat signature box.
+      // Raw-PDF mode: one synthetic doc and one signer; no picker.
       const list = rawPdfContext.docs?.length
         ? rawPdfContext.docs
         : [{ docId: rawPdfContext.docId, code: rawPdfContext.code, title: rawPdfContext.title, previewUrl: rawPdfContext.previewUrl }];
@@ -599,19 +410,12 @@ export default function SalesCustomerSendForSignatureModal({
       return;
     }
     if (isAgreement) {
-      // Agreement mode skips the picker step entirely — Segment Details
-      // already chose which agreements ride this send. Signers are
-      // server-resolved from the lead's customer/consignee, so the
-      // editor is hidden and we seed display-only rows for the
-      // recipient card.
+      // Agreement mode: agreements are preselected and signers are resolved server-side.
       const ctx = agreementContext;
       const ids = (ctx?.agreements ?? []).map(a => a.id).slice(0, 10);
       const ctxSigners = ctx?.signers ?? [];
       setStep(2);
       setSelectedIds(ids);
-      // Display-only signer rows for the recipient card — built from
-      // the pre-filtered ctx.signers so a Buyer-only agreement never
-      // surfaces the consignee, and vice-versa.
       const displaySigners: Signer[] = ctxSigners.length > 0
         ? ctxSigners.map((s, i) => ({ name: s.name, email: s.email ?? '', order: i + 1 }))
         : [{ name: '', email: '', order: 1 }];
@@ -621,10 +425,7 @@ export default function SalesCustomerSendForSignatureModal({
       setNotes('Please review and sign these agreements.');
       setSettings({}); setMultiBoxes({}); setActiveBoxIdx(0);
       setRoleExtraBoxes({}); setActiveRoleBoxIdx(0);
-      // Seed per-doc-per-signer coords from SIGNER_DEFAULTS so the
-      // preview opens with non-overlapping boxes for each role. Each
-      // signer gets their own slot; user drags adjust the slot tied
-      // to whichever signer tab is active.
+      // Seed non-overlapping per-role boxes.
       const seededSignerSettings: Record<number, Partial<Record<SignerRoleKey, DocSettings>>> = {};
       ids.forEach(id => {
         const perRole: Partial<Record<SignerRoleKey, DocSettings>> = {};
@@ -653,9 +454,6 @@ export default function SalesCustomerSendForSignatureModal({
     ];
     // Append the bundled PO (sentinel id) so it appears in the rail + is sent.
     setSelectedIds(bundlePo ? [...initialIds, PO_BUNDLE_ID] : initialIds);
-    // Multi-party trade send → seed display rows from the resolved role
-    // signers (Buyer / Consignee). Single-party send → the single customer
-    // contact, exactly as before.
     setSigners(isTradeRoleMode
       ? tradeRoleSigners.map((s, i) => ({ name: s.name, email: s.email ?? '', order: i + 1 }))
       : (customer
@@ -667,9 +465,6 @@ export default function SalesCustomerSendForSignatureModal({
     setNotes('Please review and sign these documents.');
     setSettings({}); setMultiBoxes({}); setActiveBoxIdx(0);
     setRoleExtraBoxes({}); setActiveRoleBoxIdx(0);
-    // Per-role coord seeding (Buyer+Consignee trade doc) — one non-
-    // overlapping box per signer, mirroring agreement mode. Empty for the
-    // single-signer path, which keeps using the flat `settings` map.
     if (isTradeRoleMode) {
       const seeded: Record<number, Partial<Record<SignerRoleKey, DocSettings>>> = {};
       initialIds.forEach(id => {
@@ -686,21 +481,15 @@ export default function SalesCustomerSendForSignatureModal({
     setActiveDocId(null);
     setPreviewUrl(null);
     userOverrodeRef.current.clear();
-    // Drop per-doc page-shell overrides — fresh modal open seeds from
-    // each row's saved config the first time it's previewed.
     setHeaderOverrides({});
     setFooterOverrides({});
     setContentOverrides({});
     setEditingShell(false);
-  // preselectedDocIds, customer and tradeSigners are read at open-time only —
-  // intentionally excluded from deps. db_id captures "different customer".
+  // Read at open time only; db_id identifies a different customer.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, customer?.db_id, isAgreement, agreementContext?.leadId]);
 
-  /* ── Fetch the trade-doc library when the modal opens (cached for the
-   * lifetime of the modal — re-fetched on next open). The for-party
-   * filter is tied to the modelName so the picker only surfaces drafts
-   * declared applicable to this party type. */
+  /* Fetch the doc library on open, filtered to drafts applicable to this party type. */
   const partyFilter = modelName === 'Customer' ? 'buyer' : modelName === 'Consignee' ? 'consignee' : 'supplier';
   const partyToken: 'customer' | 'consignee' | 'supplier' =
     modelName === 'Customer' ? 'customer' : modelName === 'Consignee' ? 'consignee' : 'supplier';
@@ -708,11 +497,7 @@ export default function SalesCustomerSendForSignatureModal({
   useEffect(() => {
     if (!open) return;
     if (isRaw) return;   // raw-PDF mode: `docs` is the single synthetic row set on open — no CLM fetch
-    // Supplier agreement send: the modal's own library fetch is the TRADE-doc
-    // library, which can't resolve agreement ids — so a bulk agreement send
-    // would only surface one doc in the preview rail. When the caller passes the
-    // selected rows' metadata, use them directly as `docs` so every selected
-    // agreement shows (and can be positioned) in the rail.
+    // Supplier agreement send: the library fetch can't resolve agreement ids, so use the caller's rows.
     if (sendAsAgreement && preselectedDocs && preselectedDocs.length) {
       setDocs(preselectedDocs.map(d => ({
         id:    d.id,
@@ -725,10 +510,6 @@ export default function SalesCustomerSendForSignatureModal({
       return;
     }
     if (isAgreement) {
-      // Skip the trade-doc library fetch and stitch the picker-list
-      // shape directly from the supplied agreement context. The picker
-      // step is hidden in this mode, but the rail + active-doc lookup
-      // still reads from `docs`, so we hydrate it with adapted rows.
       const adapted: TradeDoc[] = (agreementContext?.agreements ?? []).map(a => ({
         id:    a.id,
         code:  a.code ?? `A-${a.id}`,
@@ -745,11 +526,7 @@ export default function SalesCustomerSendForSignatureModal({
       return;
     }
     setDocsLoading(true);
-    /* view=list drops content / header_config / footer_config from every row.
-       The picker only needs code, name, type and party; the bodies made this
-       one request 1.79 MB for a customer (1.45 MB consignee, 218 KB supplier)
-       against 7 KB for the list, and the modal reads a body only for the single
-       document whose editor is opened. That one is fetched on demand below. */
+    /* view=list omits bodies (MBs per request); a body is fetched on demand when its editor opens. */
     api.get(`/clm/trade-doc-library/for-party/${partyFilter}`, { params: { view: 'list' } })
       .then(r => setDocs(Array.isArray(r.data?.data) ? r.data.data : []))
       .catch(() => setDocs([]))
@@ -765,8 +542,7 @@ export default function SalesCustomerSendForSignatureModal({
     return () => window.removeEventListener('keydown', onKey);
   }, [open, sending, onClose]);
 
-  /* ── Default signature placement seeds on selection change so step 2
-   * always has coords to render before the user touches anything. */
+  /* Seed default placements on selection change so step 2 always has coords. */
   useEffect(() => {
     setSettings(prev => {
       const next: Record<number, DocSettings> = { ...prev };
@@ -781,14 +557,10 @@ export default function SalesCustomerSendForSignatureModal({
     else if (!activeDocId || !selectedIds.includes(activeDocId)) setActiveDocId(selectedIds[0]);
   }, [selectedIds, activeDocId]);
 
-  // The full doc list the rail/preview resolve against — the fetched CLM docs
-  // plus, when bundling, a synthetic Purchase Order row for the sentinel id.
+  // Fetched CLM docs plus synthetic rows for a bundled PO and same-envelope agreements.
   const allDocs = useMemo<TradeDoc[]>(
     () => {
       const rows = [...docs];
-      // Agreements sent in the same envelope: the modal's own library fetch is
-      // the TRADE-doc library and cannot resolve them, so their rows are built
-      // from the caller's metadata under the namespaced keys.
       for (const a of mixedAgreements ?? []) {
         rows.push({ id: agrKey(a.id), code: a.code ?? `A-${a.id}`, name: a.name, title: a.name, purpose: a.sub ?? undefined });
       }
@@ -799,40 +571,17 @@ export default function SalesCustomerSendForSignatureModal({
   );
   const selectedDocs = useMemo(() => selectedIds.map(id => allDocs.find(d => d.id === id)).filter(Boolean) as TradeDoc[], [selectedIds, allDocs]);
 
-  /* Per-document set tracking whether the user has manually overridden
-   * the signature box. Once they drag the overlay, we stop auto-snapping
-   * back to the placeholder-detected position on subsequent fetches —
-   * the dragged value is what they meant to use.
-   *
-   * Keys are strings to support BOTH the trade-doc flow (single signer,
-   * key = `${docId}`) and the agreement flow (per-role, key =
-   * `${docId}:${role}`). Without the per-role split, dragging the buyer
-   * box would also freeze the consignee's auto-detect, which never gets
-   * a chance to seed from the {{consignee.signature}} placeholder. */
+  /* Keys ("docId" or "docId:role") whose boxes the user placed; detection won't snap them back. */
   const userOverrodeRef = useRef<Set<string>>(new Set());
 
-  /* ── Re-render the preview blob when step 2 changes its active doc.
-   * After the PDF lands we also run a PDF.js pass over the bytes to find
-   * the «CBC-SIG-CUSTOMER-9417» marker the controller embedded inside the
-   * sig-box — that position becomes the default for the draggable
-   * overlay. Detection is best-effort: if it fails, we fall back to the
-   * pre-existing default (bottom-right of page 1). */
+  /* Re-render the preview on active-doc change, then seed boxes from the signature markers in the PDF. */
   useEffect(() => {
     if (step !== 2 || !activeDocId) return;
-    // Agreement mode hits the agreement-preview endpoint and skips the
-    // header/footer/body overrides (the backend doesn't accept them on
-    // the agreement render path). Trade-doc mode keeps its existing
-    // customer-bound request shape.
     if (isAgreement && !agreementContext?.leadId) return;
-    // The PO sentinel is only previewable while its bundle context exists — on
-    // close, bundlePo flips to null before the sentinel clears from state, so
-    // bail rather than deref a null previewUrl.
+    // bundlePo goes null before the sentinel clears on close; bail instead of reading a null previewUrl.
     if (activeDocId === PO_BUNDLE_ID && !bundlePo) return;
     if (!isAgreement && !isRaw && activeDocId !== PO_BUNDLE_ID && !customer?.db_id) return;
-    /* A namespaced agreement row previews through the agreement side of the
-       shared preview endpoint — the same renderer, addressed by agreement_id.
-       Without this the row rendered the trade document whose id collided with
-       it, or nothing at all. */
+    /* Namespaced agreement rows preview via agreement_id on the shared endpoint. */
     const previewAgrId = isAgrKey(activeDocId) ? agrIdOf(activeDocId) : null;
     const docId = activeDocId;
     let cancelled = false;
@@ -840,10 +589,7 @@ export default function SalesCustomerSendForSignatureModal({
     setPreviewUrl(null);
     setPdfRenderReady(false);
     setPageCountFor(null);        // the count on hand belongs to the last document
-    // Per-doc page-shell override carried along so the preview reflects
-    // whatever the user tweaked in the side panel + table inserts. The
-    // backend layers these over the saved row's config; no override =
-    // saved values render unchanged.
+    // Per-doc overrides; the backend layers them over the saved config.
     const headerOverride = previewOverrides.header[docId];
     const footerOverride = previewOverrides.footer[docId];
     const contentOverride = previewOverrides.content[docId];
@@ -886,10 +632,7 @@ export default function SalesCustomerSendForSignatureModal({
         const url = URL.createObjectURL(blob);
         setPreviewUrl(url);
 
-        // Load the PDF into pdf.js so we can paint it one page at a time
-        // onto the canvas (navigated via Prev/Next). This is separate from
-        // detectSignatureMarkers below, which does its own short-lived load
-        // for placeholder detection.
+        // Load into pdf.js for page-by-page canvas painting (detection does its own load).
         try {
           const renderDoc = await pdfjsLib.getDocument({ data: await blob.arrayBuffer() }).promise;
           if (cancelled) { renderDoc.destroy(); return; }
@@ -900,18 +643,9 @@ export default function SalesCustomerSendForSignatureModal({
           setPdfRenderReady(true);
         } catch { /* keep any previous doc; the user can still drag the box */ }
 
-        // Detect placeholder coords. The two modes write to different
-        // state slices and track overrides on different keys, so they
-        // share the same PDF.js loader but diverge on what they seed.
-        // Page count comes out of the loader call — fed into state so
-        // the page input can be clamped and "page X of Y" stays accurate.
         try {
           if (roleMode) {
-            // Per-role (agreement OR Buyer+Consignee trade doc): detect every
-            // signer role's marker and seed signerSettings[docId][role] for
-            // each one whose placeholder we found. Roles the user has already
-            // dragged are skipped so the draft's coord doesn't overwrite their
-            // adjustment.
+            // Per-role: seed each found role marker, skipping roles the user already placed.
             const ctxSigners = roleSigners;
             const roles = ctxSigners.map(s => s.role);
             const parties = roles.map(role => ROLE_TO_MARKER_TOKEN[role]);
@@ -937,9 +671,7 @@ export default function SalesCustomerSendForSignatureModal({
               return { ...prev, [docId]: docSlice };
             });
           } else {
-            // Trade-doc: single signer, single token derived from
-            // modelName. Write to the flat settings map. The override
-            // key for this mode is just the docId.
+            // Single signer: write to the flat settings map, keyed by docId.
             if (userOverrodeRef.current.has(String(docId))) return;
             const detected = await detectSignatureMarkers(blob, [partyToken], (n) => {
               if (!cancelled) { setPageCount(Math.max(1, n)); setPageCountFor(docId); }
@@ -950,11 +682,7 @@ export default function SalesCustomerSendForSignatureModal({
               ...prev,
               [docId]: { ...SEED_ONE, ...prev[docId], ...found },
             }));
-            /* multiBox mode reads its coords from `multiBoxes`, not `settings`,
-             * so the detected position has to be mirrored onto box 1 or the
-             * first box would sit at the hardcoded DEFAULTS instead of on the
-             * document's real signature line. Boxes 2+ are user-placed and are
-             * left exactly where they were dragged. */
+            /* multiBox reads coords from multiBoxes, so mirror the detected position onto box 1. */
             setMultiBoxes(prev => {
               const arr = prev[docId];
               if (!arr || !arr.length) return prev;
@@ -964,15 +692,10 @@ export default function SalesCustomerSendForSignatureModal({
             });
           }
         } catch {
-          // Detection failed (e.g., corrupted PDF, worker init issue).
-          // Silently keep the previous defaults — the user can still drag.
+          // Detection failed: keep the defaults; the user can still drag.
         }
       })
-      /* Surface WHY it failed. The response is a Blob (responseType), so the
-       * server's JSON message has to be read out of it — discarding it left
-       * every failure looking like bad draft content, when a 404 on the
-       * supplier / document or a render error reads exactly the same (QA #57,
-       * #58). Same unwrap the CLM draft/download screens use. */
+      /* The response is a Blob, so read the server's JSON error message out of it. */
       .catch(async (e: any) => {
         if (cancelled) return;
         let msg = 'Could not render the document. Check the draft content.';
@@ -1029,9 +752,7 @@ export default function SalesCustomerSendForSignatureModal({
   /* ── Send. */
   const send = async () => {
     if (isRaw && rawPdfContext) {
-      // Raw-PDF send (a PO and its documents): every signer, and every box each
-      // document carries → POST to the caller-supplied endpoint. Never touches
-      // the CLM library payload.
+      // Raw-PDF send: POST every signer and box to the caller's endpoint.
       const cleaned = signers
         .map((x) => ({ ...x, name: x.name.trim(), email: x.email.trim() }))
         .filter((x) => x.name && /\S+@\S+\.\S+/.test(x.email));
@@ -1042,13 +763,8 @@ export default function SalesCustomerSendForSignatureModal({
       const ids = selectedIds.length ? selectedIds : [rawPdfContext.docId];
       setSending(true);
       try {
-        // One box per document, or the whole list when the same signer has to
-        // sign a document in several places.
         const docSettings: Record<number, DocSettings & { boxes?: DocSettings[] }> = {};
-        /* Read the box from where the screen draws it (activeSettings): with
-           multiBox on, a drag lands in multiBoxes and `settings` keeps the
-           seed, so reading `settings` first sent the untouched starting box —
-           a PO signed bottom-right on screen reached Zoho at x 60, 240 wide. */
+        /* Read boxes from activeSettings: with multiBox on, drags land in multiBoxes, not settings. */
         ids.forEach((id) => {
           const boxes = multiBox ? (multiBoxes[id] ?? seedBoxes(id)) : [];
           const primary = multiBox ? (boxes[0] ?? { ...SEED_ONE }) : (settings[id] ?? { ...SEED_ONE });
@@ -1082,28 +798,15 @@ export default function SalesCustomerSendForSignatureModal({
       }
       setSending(true);
       try {
-        /* Build per-role document_settings — agreement-send accepts
-         * `{[agreementId]: {buyer: {...}, consignee: {...}}}` so each
-         * signer's signature box can land at its own dragged position
-         * on the same PDF (rather than every signer's widget sharing
-         * one coord and visually stacking). Falls back to SIGNER_DEFAULTS
-         * for any signer the user didn't touch. */
+        /* Per-role document_settings: { [agreementId]: { buyer: {...}, consignee: {...} } }. */
         const documentSettings: Record<number, Record<string, DocSettings>> = {};
         selectedIds.forEach(id => {
           const filled: Record<string, DocSettings> = {};
           (agreementContext.signers ?? []).forEach(s => {
-            /* Read the role's FULL box list, the same helper the picker and
-               the preview overlay use. This branch used to take only
-               signerSettings[id][role] - the primary box - and never looked at
-               roleExtraBoxes, so an agreement where the user had added Sign 2
-               and Sign 3 still reached Zoho as a single Signature_1_1 field.
-               Trade documents never had the bug because they post through the
-               general builder further down, which already sent `boxes`. */
+            /* Use the role's full box list, the same helper the picker and overlay use. */
             const list    = roleBoxList(id, s.role);
             const primary = list[0] ?? { ...(SIGNER_DEFAULTS[s.role] ?? DEFAULTS) };
-            /* `boxes` only when this role really signs in more than one place,
-               so a single-signature agreement sends byte-for-byte what it
-               always did and cannot regress. */
+            /* boxes only when the role signs in more than one place. */
             filled[s.role] = list.length > 1
               ? ({ ...primary, boxes: list } as DocSettings)
               : primary;
@@ -1140,14 +843,7 @@ export default function SalesCustomerSendForSignatureModal({
     }
     setSending(true);
     try {
-      /* Signers + signature-box coords branch by mode:
-       *   - role mode (Buyer + Consignee trade doc): one signer per resolved
-       *     role, each carrying its `role` so the backend can tag the Zoho
-       *     action and place that signer's box at its own dragged position.
-       *     document_settings becomes per-role: { [docId]: { buyer:{…},
-       *     consignee:{…} } }.
-       *   - single-signer (vault / Buyer-only / Consignee-only): the original
-       *     flat signer list + flat document_settings, unchanged. */
+      /* Role mode: one signer per role with per-role document_settings; otherwise flat. */
       let payloadSigners: Array<{ name: string; email: string; order: number; role?: SignerRoleKey }>;
       let documentSettings: Record<number, DocSettings | Record<string, DocSettings>>;
       if (roleMode) {
@@ -1161,19 +857,11 @@ export default function SalesCustomerSendForSignatureModal({
         selectedIds.forEach(id => {
           const filled: Record<string, DocSettings> = {};
           roleSigners.forEach(s => {
-            /* Read through roleBoxList - the SAME helper the picker and the
-               preview overlay use - so what is sent cannot drift from what the
-               screen showed. Rebuilding the list here from signerSettings +
-               roleExtraBoxes duplicated that logic, and a document sent with
-               three visible boxes reached Zoho as a single Signature_1_1
-               field, so the two had drifted in practice. */
+            /* Same helper as the picker and overlay, so what is sent matches the screen. */
             const list    = roleBoxList(id, s.role);
             const primary = list[0] ?? { ...(SIGNER_DEFAULTS[s.role] ?? DEFAULTS) };
             const extras  = list.slice(1);
-            /* `boxes` is attached ONLY when this role really signs in more than
-             * one place — ZohoSignService then drops one Signature field per
-             * entry. With no extras the object is byte-for-byte what this flow
-             * has always sent, so single-signature sends cannot regress. */
+            /* boxes only when the role signs in several places; Zoho gets one Signature field per entry. */
             filled[s.role] = extras.length
               ? ({ ...primary, boxes: [primary, ...extras] } as DocSettings)
               : primary;
@@ -1183,8 +871,7 @@ export default function SalesCustomerSendForSignatureModal({
         documentSettings = perRole;
       } else if (multiBox) {
         payloadSigners = signers.map((s, i) => ({ ...s, name: s.name.trim(), email: s.email.trim(), order: s.order ?? i + 1 }));
-        // One signer, several boxes per doc → document_settings[docId] carries a
-        // `boxes` array; the backend drops one signature field per box.
+        // Several boxes per doc: document_settings[docId].boxes, one signature field each.
         const ms: Record<number, DocSettings & { boxes: DocSettings[] }> = {};
         selectedIds.forEach(id => {
           const arr = multiBoxes[id] ?? [settings[id] ?? { ...DEFAULTS }];
@@ -1195,16 +882,10 @@ export default function SalesCustomerSendForSignatureModal({
         payloadSigners = signers.map((s, i) => ({ ...s, name: s.name.trim(), email: s.email.trim(), order: s.order ?? i + 1 }));
         documentSettings = settings;
       }
-      // Split the bundled Purchase Order (sentinel id) out of the CLM ids: the
-      // real trade-doc/agreement ids go to trade_doc_ids/agreement_ids, and the
-      // PO rides via purchase_order_id with its coords remapped under key 'po'.
+      // The bundled PO posts as purchase_order_id with its coords under key 'po'.
       const realIds = selectedIds.filter(id => id !== PO_BUNDLE_ID);
       const bundlingPo = !!bundlePo && selectedIds.includes(PO_BUNDLE_ID);
-      /* Namespaced agreement keys come back out as real library ids here. When
-         the envelope carries BOTH libraries every per-document map has to be
-         re-keyed "<kind>:<id>", because a bare id is ambiguous across the two —
-         the server keys the same way for a mixed send. A single-library send is
-         left exactly as it was. */
+      /* Restore real library ids; a mixed envelope keys per-doc maps "<kind>:<id>", as the server does. */
       const agrKeysPicked = realIds.filter(isAgrKey);
       const tdIdsPicked   = realIds.filter(id => !isAgrKey(id));
       const mixing        = agrKeysPicked.length > 0 && tdIdsPicked.length > 0;
@@ -1227,10 +908,7 @@ export default function SalesCustomerSendForSignatureModal({
         docSettingsOut = clone;
       }
       const payload = {
-        // Supplier agreements post agreement_ids (document_type=agreement);
-        // everything else posts trade_doc_ids. A Case-to-Case selection that
-        // spans both posts BOTH lists, and the server renders them into one
-        // Zoho request. Same endpoint + render flow either way.
+        // Agreement ids and trade-doc ids can both be posted; the server builds one Zoho request.
         ...(sendAsAgreement
           ? { agreement_ids: realIds }
           : {
@@ -1244,18 +922,13 @@ export default function SalesCustomerSendForSignatureModal({
           : {}),
         party_id: customer.db_id,
         model_name: modelName,
-        // Lead scope (Sales-Matrix Trade Documents popup) — omitted for the
-        // standalone vault sends so their behaviour is unchanged.
         ...(leadId ? { lead_id: leadId } : {}),
         signers: payloadSigners,
         is_sequential: isSequential,
         expiry_days: expiryDays,
         notes: notes.trim(),
         document_settings: docSettingsOut,
-        // Per-doc page-shell overrides — keys are trade_doc_id, payloads
-        // mirror the saved row's columns. Backend layers them over the
-        // saved config when rendering each doc to PDF, so each draft can
-        // carry its own brand band + body edits in a multi-doc send.
+        // Per-doc overrides keyed by trade_doc_id; the backend layers them over the saved config.
         ...(Object.keys(headerOverrides).length  ? { header_config_overrides:  reKey(headerOverrides  as Record<string, unknown>) } : {}),
         ...(Object.keys(footerOverrides).length  ? { footer_config_overrides:  reKey(footerOverrides  as Record<string, unknown>) } : {}),
         ...(Object.keys(contentOverrides).length ? { content_overrides:        reKey(contentOverrides as Record<string, unknown>) } : {}),
@@ -1275,20 +948,11 @@ export default function SalesCustomerSendForSignatureModal({
     }
   };
 
-  /* activeSettings + updateActiveSettings branch by mode so the
-   * coord pane (X / Y / W / H / Page inputs) and the draggable
-   * overlay both bind to:
-   *   - agreement mode → signerSettings[docId][activeSignerRole]
-   *   - trade-doc mode → settings[docId]
-   * Per-signer agreement coords are kept in their own state map so
-   * trade-doc behaviour stays bit-for-bit unchanged. */
-  /* Box 1 of a doc seeds from that doc's own coords (auto-detected signature
-   * line, else DEFAULTS) — NOT from bare DEFAULTS — so turning multiBox on
-   * never moves the first signature away from where single-box mode put it. */
+  /* Coord pane and overlay bind to signerSettings[docId][role] in role mode, else settings[docId]. */
+  /* Box 1 seeds from the doc's own coords so enabling multiBox never moves the first signature. */
   const seedBoxes = (docId: number): DocSettings[] => [{ ...DEFAULTS, ...(settings[docId] ?? {}) }];
 
-  /* The complete box list for one role on one doc: the primary box (still held
-   * in `signerSettings`) followed by any extra boxes the user added. */
+  /* All boxes for one role on one doc: the primary (signerSettings) then the extras. */
   const roleBoxList = (docId: number, role: SignerRoleKey): DocSettings[] => {
     const primary = signerSettings[docId]?.[role] ?? { ...(SIGNER_DEFAULTS[role] ?? DEFAULTS) };
     return [primary, ...(roleExtraBoxes[docId]?.[role] ?? [])];
@@ -1296,9 +960,7 @@ export default function SalesCustomerSendForSignatureModal({
   const roleBoxCount = (roleMode && activeDocId && activeSignerRole)
     ? roleBoxList(activeDocId, activeSignerRole).length
     : 1;
-  /* Add / remove an EXTRA signature box for the active role. Index 0 is the
-   * primary box and can never be removed — every signer always signs at least
-   * once, which is exactly today's behaviour. */
+  /* Add / remove an extra box for the active role. */
   const addRoleBox = () => {
     if (!activeDocId || !activeSignerRole) return;
     const role = activeSignerRole; const docId = activeDocId;
@@ -1308,37 +970,17 @@ export default function SalesCustomerSendForSignatureModal({
     setRoleExtraBoxes(prev => {
       const docSlice = prev[docId] ?? {};
       const arr = (docSlice[role] ?? []).slice();
-      // Seeded ABOVE the previous box — dropping it at identical coords would
-      // stack the two exactly and leave the lower one impossible to grab.
-      // Lands on the page being VIEWED, not on whatever page the previous box
-      // sits on - placing a signature on page 3 otherwise meant adding it on
-      // page 1 and then hunting for the Page field.
-      // The -70 nudge exists ONLY to stop two boxes stacking at identical
-      // coords on the SAME page, where the lower one becomes impossible to
-      // grab. On a fresh page there is nothing to collide with, so keeping
-      // the nudge just drifted every page's signature 70pt higher than the
-      // last - by page 5 the box sat 280pt above the signature line.
+      // New box lands on the page being viewed; offset upward only when it shares the previous
+      // box's page (stacked boxes can't be grabbed), else each page's signature drifts higher.
       const samePage = (last.page ?? 0) === viewPage;
       const wanted = { ...last, page: viewPage, y: samePage ? Math.max(0, (last.y ?? DEFAULTS.y) - 70) : (last.y ?? DEFAULTS.y) };
-      /* The -70 nudge only dodged the PREVIOUS box of this same role. With a
-         second party on the page, or after enough boxes, the new one still
-         landed on an occupied spot — settle it against every box on the page. */
+      /* Settle against every box on the page so the new one never lands on an occupied spot. */
       arr.push({ ...wanted, ...sigFreeSpot(wanted, sigOccupied(docId, viewPage)) });
       return { ...prev, [docId]: { ...docSlice, [role]: arr } };
     });
     setActiveRoleBoxIdx(list.length);
   };
-  /* Box 1 is removable too, by PROMOTING the next box into its place.
-
-     Every role is seeded with a box on page 1, so a Buyer + Consignee send
-     puts two on the cover even when only one party signs there, and the
-     `idx < 1` guard meant that box could only ever be moved, never cleared.
-     Box 1 is not just another entry - it is the role's primary coords in
-     signerSettings, with boxes 2+ living in roleExtraBoxes - so deleting it
-     means the first extra takes over as primary rather than restructuring
-     the payload. A role can therefore never reach zero boxes, which keeps
-     BR-09 intact: a counterparty on the document always signs somewhere.
-     Add the box where the party really signs first, then drop this one. */
+  /* Box 1 is removed by promoting the next box into it, so a role never reaches zero boxes (BR-09). */
   const removeRoleBox = (idx: number) => {
     if (!activeDocId || !activeSignerRole || idx < 0) return;
     const role = activeSignerRole; const docId = activeDocId;
@@ -1380,32 +1022,16 @@ export default function SalesCustomerSendForSignatureModal({
     }
     return settings[activeDocId] ?? { ...DEFAULTS };
   })();
-  /* A drag must write to the box it GRABBED, not to "whatever is active now".
-     The pointermove listener is registered once at pointerdown and closes over
-     that render's active role/index, so activating a box and dragging it in the
-     same gesture would otherwise move the previously-selected box. Passing the
-     target explicitly removes that dependency - which is what lets a single
-     press select AND drag, instead of the old click-then-drag. */
+  /* A drag writes to the box it grabbed; the listener's closure would otherwise hold the old one. */
   type BoxTarget = { docId: number; role?: SignerRoleKey | null; boxIdx?: number };
-  /**
-   * Remember that this document's boxes were placed by hand, so the next
-   * preview load does not snap them back to the marker it finds in the PDF.
-   *
-   * Only a DRAG used to count. Everything else the panel offers — the X / Y
-   * steppers, the Page field, arrow keys, adding a box — left the document
-   * looking untouched, so switching to another document and back re-ran
-   * placeholder detection and moved Signature 1 off the spot it had been
-   * given. With several documents selected that switch is unavoidable, which
-   * is why positions "changed at preview time" (CS-12).
-   */
+  /** Mark a doc's boxes as user-placed so the next preview load doesn't snap them to the marker. */
   const markPlaced = (docId: number, role?: SignerRoleKey | null) => {
     userOverrodeRef.current.add(roleMode && role ? `${docId}:${role}` : String(docId));
   };
   const updateActiveSettings = (
     patch: Partial<DocSettings>,
     target?: BoxTarget,
-    /** `auto` is the app moving a box itself (clamping it back onto a shorter
-     *  document), which must not read as the user having placed it. */
+    /** auto: the app moved the box itself (clamping), which doesn't count as user-placed. */
     opts?: { auto?: boolean },
   ) => {
     const docId = target?.docId ?? activeDocId;
@@ -1416,8 +1042,7 @@ export default function SalesCustomerSendForSignatureModal({
       if (!role) return;
       const boxIdx = target?.boxIdx ?? activeRoleBoxIdx;
       if (boxIdx > 0) {
-        /* An EXTRA box — patch it in place. The primary box, and every existing
-         * path that reads or seeds `signerSettings`, stay untouched. */
+        /* Extra box: patch it in place. */
         const extraIdx = boxIdx - 1;
         setRoleExtraBoxes(prev => {
           const docSlice = prev[docId] ?? {};
@@ -1458,14 +1083,10 @@ export default function SalesCustomerSendForSignatureModal({
     setMultiBoxes(prev => {
       const arr = (prev[activeDocId] ?? seedBoxes(activeDocId)).slice();
       const last = arr[arr.length - 1] ?? DEFAULTS;
-      // Lands on the page being VIEWED (see addRoleBox), offset above the
-      // previous box so identical coords cannot stack them unreachably.
-      // Offset only when the new box shares the previous box's page (see
-      // addRoleBox) - otherwise each page's signature drifts upward.
+      // Lands on the viewed page; offset upward only when it shares the previous box's page.
       const samePage = (last.page ?? 0) === viewPage;
       const wanted = { ...DEFAULTS, ...last, page: viewPage, y: samePage ? Math.max(0, (last.y ?? DEFAULTS.y) - 80) : (last.y ?? DEFAULTS.y) };
-      /* Settle against every box already on this page, not just the previous
-         one — the fixed -80 offset ran out after a few boxes and stacked. */
+      /* Settle against every box already on this page. */
       const taken = arr.filter(b => (b.page ?? 0) === viewPage);
       arr.push({ ...wanted, ...sigFreeSpot(wanted, taken) });
       setActiveBoxIdx(arr.length - 1);
@@ -1484,18 +1105,12 @@ export default function SalesCustomerSendForSignatureModal({
   };
   const boxCount = (activeDocId ? multiBoxes[activeDocId]?.length : 0) || 1;
 
-  /* Flip the active signer's signature box (and the rendered preview page)
-   * to the previous/next page — mirrors the Quotation/PI modal's Prev/Next. */
+  /* Page the preview without moving any box. */
   const goPage = (delta: number) => {
     setViewPage(p => Math.max(0, Math.min(pageCount - 1, p + delta)));
   };
 
-  /* Each document in the envelope has its own pages, so the page being viewed
-   * belongs to the document being viewed. It used to survive the switch: paging
-   * through a long trade document and then opening a short one read "Page 10 of
-   * 4", and a signature box saved from there carried a page the document does
-   * not have. Land on the page this document's box already sits on, else its
-   * first. */
+  /* On doc switch, view the page this doc's box sits on, else page 1. */
   useEffect(() => {
     if (!activeDocId) return;
     setViewPage(Math.max(0, activeSettings?.page ?? 0));
@@ -1503,12 +1118,7 @@ export default function SalesCustomerSendForSignatureModal({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeDocId]);
 
-  /* A document that renders shorter than the one before must not leave the view
-   * past its end — the page count arrives after the render, so clamp on it too.
-   *
-   * The stored box page is clamped with it. The Page input only clamped what it
-   * DISPLAYED, so a box left pointing past the end would have gone to Zoho with
-   * a page_no the document has not got, and the field could not be placed. */
+  /* Clamp the view and the stored box page when the doc has fewer pages than the box points to. */
   useEffect(() => {
     // Not this document's count yet — see pageCountFor.
     if (!activeDocId || pageCountFor !== activeDocId) return;
@@ -1518,16 +1128,9 @@ export default function SalesCustomerSendForSignatureModal({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pageCount, pageCountFor, activeDocId]);
 
-  /* ── Drag-to-position the signature box on the live PDF preview.
-   * The preview wrapper is sized to A4 aspect ratio (595×842), so the
-   * px↔pt conversion is uniform on both axes: `ptPerPx = 595 / widthPx`.
-   * PDF coords place origin at bottom-left, CSS places it at top-left,
-   * so Y is mirrored when rendering and on mouseup. */
+  /* Drag-to-position. The wrapper is A4 (595x842pt), so ptPerPx = 595 / widthPx on both axes. */
   const previewWrapRef = useRef<HTMLDivElement | null>(null);
-  // Canvas we paint the active page onto, the loaded pdf.js document, and
-  // the in-flight render task (cancelled when the page/size changes — pdf.js
-  // rejects rendering onto a canvas that's still mid-render). These replace
-  // the old <iframe> preview.
+  // pdf.js rejects rendering onto a canvas mid-render, so the render task is cancelled on change.
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const pdfDocRef = useRef<any>(null);
   const renderTaskRef = useRef<any>(null);
@@ -1535,19 +1138,12 @@ export default function SalesCustomerSendForSignatureModal({
     mode: 'move' | 'resize';
     startX: number; startY: number;
     initial: DocSettings;
-    /* The box this gesture grabbed. Set when a press both selects and drags a
-       previously inactive box, so the move writes back to it and not to
-       whatever was active when the listener was registered. */
+    /* The box this gesture grabbed, so the move writes back to it. */
     target?: BoxTarget;
-    /* Where the move actually finished. onSigPointerUp is bound through
-       addEventListener, so it reads the render's state, not the state the
-       drag just wrote — this carries the final position across. */
+    /* Final position; onSigPointerUp reads stale state, so it is carried here. */
     last?: { x: number; y: number };
   } | null>(null);
-  /* Track the wrapper width via ResizeObserver so the overlay renders
-   * correctly from the FIRST paint after the iframe loads, not after
-   * a user interaction. Also keeps the overlay aligned when the modal
-   * is resized via window resize / dark-mode toggle / etc. */
+  /* Track the wrapper width so the overlay is aligned from the first paint and on resize. */
   const [wrapWidthPx, setWrapWidthPx] = useState(0);
 
   useEffect(() => {
@@ -1562,10 +1158,7 @@ export default function SalesCustomerSendForSignatureModal({
     return () => ro.disconnect();
   }, [step, previewUrl]);
 
-  /* ── Render the active page onto the canvas at the wrapper's width.
-   * Re-runs when the page changes, the doc loads, or the wrapper resizes.
-   * The page shown is whichever page the active signature box lives on
-   * (activeSettings.page), so navigating pages and positioning stay in sync. */
+  /* Render the active page onto the canvas at the wrapper's width. */
   const activePageNum = viewPage;
   useEffect(() => {
     if (step !== 2 || !pdfRenderReady) return;
@@ -1601,8 +1194,7 @@ export default function SalesCustomerSendForSignatureModal({
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pdfRenderReady, activePageNum, wrapWidthPx, step, previewUrl]);
 
-  /* Tear down the pdf.js document + any in-flight render when the modal
-   * unmounts so we don't leak the parsed PDF or a pending render task. */
+  /* Release the pdf.js doc and any in-flight render on unmount. */
   useEffect(() => () => {
     try { renderTaskRef.current?.cancel(); } catch { /* ignore */ }
     try { pdfDocRef.current?.destroy(); } catch { /* ignore */ }
@@ -1615,16 +1207,9 @@ export default function SalesCustomerSendForSignatureModal({
     return { w, h: w * (A4_H / A4_W), ptPerPx: A4_W / w };
   };
 
-  // Page currently being positioned on — drives which PDF page the canvas
-  // paints so the visible sheet matches the (x, y) Zoho will apply.
   const activePreviewPage = viewPage;
 
-  /* ── Paint the active page onto the <canvas> at the wrapper's width.
-   * Re-runs when the page changes, the doc finishes loading, or the
-   * wrapper is resized. Mirrors the Quotation/PI modal so the overlay
-   * sits in the SAME coordinate space as the rendered page (the old
-   * <iframe> let the browser PDF viewer add its own page-fit padding,
-   * which knocked the signature box off the placeholder). */
+  /* Paint the active page onto the canvas so the overlay shares the page's coordinate space. */
   useEffect(() => {
     if (!pdfRenderReady || step !== 2) return;
     const pdf = canvasRef.current && pdfDocRef.current;
@@ -1667,21 +1252,14 @@ export default function SalesCustomerSendForSignatureModal({
     pdfDocRef.current = null;
   }, []);
 
-  /* `seed` / `target` let a press on a NOT-yet-active box start its drag in the
-     same gesture: the drag reads the grabbed box's own coords instead of the
-     active box's, and writes back to that same box. Without them the listener's
-     stale closure would have moved the previously-selected box, which is why
-     the box previously had to be clicked once before it could be dragged. */
+  /* seed / target let one press select and drag a not-yet-active box. */
   const onSigPointerDown = (e: React.PointerEvent, mode: 'move' | 'resize', seed?: DocSettings, target?: BoxTarget) => {
     const base = seed ?? activeSettings;
     if (!base || !activeDocId) return;
     e.preventDefault();
     e.stopPropagation();
     (e.target as Element).setPointerCapture?.(e.pointerId);
-    // First drag on this doc disables placeholder-detection auto-snap so
-    // we don't fight the user's intent on the next preview load. Agreement
-    // mode keys per-role so dragging the buyer overlay doesn't freeze
-    // the consignee's auto-detect (and vice versa).
+    // First drag stops placeholder auto-snap for this doc (per role in role mode).
     markPlaced(activeDocId, target?.role ?? activeSignerRole);
     dragStateRef.current = {
       mode,
@@ -1695,20 +1273,12 @@ export default function SalesCustomerSendForSignatureModal({
 
   const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
-  /* ── Overlap avoidance ──────────────────────────────────────────────
-     A box dropped on top of another hides it — the lower one can no longer be
-     grabbed — and Zoho receives two signature fields in the same place, so the
-     signer sees one box where two were meant. The drag only clamped to the
-     page edges, so nothing stopped it. */
+  /* Overlap avoidance: stacked boxes hide each other and Zoho gets two fields in one spot. */
   const SIG_GAP = 8;
   const sigHits = (a: DocSettings, b: DocSettings) =>
     a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
 
-  /** Nearest clear spot, walking UP the sheet first (the direction the
-   *  signature strip already cascades) and starting a new column to the right
-   *  when one fills. Falls back downward at the top edge, and returns the
-   *  original position when the page genuinely has no room — a box is never
-   *  lost, it just stays where the user put it. */
+  /** Nearest clear spot (up first, then a new column); the original position if the page is full. */
   const sigFreeSpot = (box: DocSettings, others: DocSettings[]): { x: number; y: number } => {
     if (!others.some(o => sigHits(box, o))) return { x: box.x, y: box.y };
     const stepY = box.height + SIG_GAP;
@@ -1729,10 +1299,7 @@ export default function SalesCustomerSendForSignatureModal({
     return { x: box.x, y: box.y };
   };
 
-  /** Every box on `page` of `docId` EXCEPT the one identified by
-   *  (role, boxIdx). Spans all three placement modes and — importantly —
-   *  all roles, since a Buyer box and a Consignee box collide just as badly
-   *  as two of the same party's. */
+  /** Every box on the page except (role, boxIdx), across all modes and roles. */
   const sigOccupied = (docId: number, page: number, exRole?: SignerRoleKey | null, exIdx?: number): DocSettings[] => {
     const out: DocSettings[] = [];
     const push = (b: DocSettings | undefined) => { if (b && (b.page ?? 0) === page) out.push(b); };
@@ -1767,16 +1334,14 @@ export default function SalesCustomerSendForSignatureModal({
     const dxPt = (e.clientX - drag.startX) * ptPerPx;
     const dyPt = (e.clientY - drag.startY) * ptPerPx;
 
-    // Zoho's signature-field coords use a TOP-LEFT origin (y grows down),
-    // matching CSS — so cursor-down (+dy) means y increases.
+    // Zoho coords use a top-left origin, like CSS, so +dy increases y.
     if (drag.mode === 'move') {
       const x = clamp(drag.initial.x + dxPt, 0, A4_W - drag.initial.width);
       const y = clamp(drag.initial.y + dyPt, 0, A4_H - drag.initial.height);
       drag.last = { x, y };
       updateActiveSettings({ x, y }, drag.target);
     } else {
-      // Resize from bottom-right: width grows with +dx, height grows
-      // with +dy. Top-left (x, y) stays anchored.
+      // Resize from bottom-right; top-left stays anchored.
       const width  = clamp(drag.initial.width  + dxPt, 40, A4_W - drag.initial.x);
       const height = clamp(drag.initial.height + dyPt, 24, A4_H - drag.initial.y);
       updateActiveSettings({ width, height }, drag.target);
@@ -1789,12 +1354,7 @@ export default function SalesCustomerSendForSignatureModal({
     window.removeEventListener('pointermove', onSigPointerMove);
     window.removeEventListener('pointerup', onSigPointerUp);
 
-    /* Settle the box the user just let go of.
-       The drag itself stays completely free — fighting the pointer mid-gesture
-       feels broken — but a box that comes to rest on another is nudged to the
-       nearest clear spot here. `drag.last` carries the final position because
-       this handler's view of state predates the drag; every OTHER box is read
-       from state safely, since none of them moved during the gesture. */
+    /* On release, nudge a box resting on another to a clear spot (drag.last = final position). */
     if (!drag || drag.mode !== 'move' || !drag.last) return;
     const docId = drag.target?.docId ?? activeDocId;
     if (!docId) return;
@@ -1810,11 +1370,7 @@ export default function SalesCustomerSendForSignatureModal({
 
   if (!open) return null;
 
-  // When opened from Stage 3 with documents already chosen, the modal
-  // skips the picker entirely — show a single "preview & position" view
-  // with Send as the action. The two-step stepper is hidden in that mode.
-  // Agreement mode follows the same single-step pattern (the segment
-  // details card already picked which agreements to send).
+  // Preselected docs or agreement mode: a single preview-and-send view, no stepper.
   const launchedFromStage3 = Array.isArray(preselectedDocIds) && preselectedDocIds.length > 0;
   const singleStepFlow = launchedFromStage3 || isAgreement || isRaw;
 
@@ -1852,9 +1408,6 @@ export default function SalesCustomerSendForSignatureModal({
                     if (ctxSigners.length === 1) {
                       return ctxSigners[0].email ? <div className="ssf-head-sub">{ctxSigners[0].email}</div> : null;
                     }
-                    // Multi-signer header — surface "Buyer + Consignee"
-                    // so the sender knows at a glance who's getting the
-                    // doc.
                     const labels = ctxSigners.map(s => s.role === 'buyer' ? 'Customer' : s.role === 'consignee' ? 'Consignee' : 'Supplier');
                     return <div className="ssf-head-sub">{labels.join(' + ')} · {ctxSigners.length} signer{ctxSigners.length > 1 ? 's' : ''}</div>;
                   })()
@@ -1866,10 +1419,6 @@ export default function SalesCustomerSendForSignatureModal({
           </button>
         </div>
 
-        {/* Stepper only shown for the standalone (no-preselection) path.
-            When launched from Stage 3 OR in agreement mode, documents
-            are already chosen and the modal is a single Preview & Send
-            screen — no stepper. */}
         {!singleStepFlow && (
           <div className="ssf-steps">
             {[
@@ -1987,13 +1536,7 @@ export default function SalesCustomerSendForSignatureModal({
                 {!previewLoading && !previewUrl && <div className="ssf-preview-state">Preview unavailable.</div>}
                 {previewUrl && (
                   <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', width: '100%' }}>
-                    {/* Multi-signer info banner — surfaces the signer
-                        composition right above the preview so the
-                        user sees which parties will receive the doc
-                        and whether any are blocked (unmapped on the
-                        lead). Renders unconditionally in agreement
-                        mode so a single-signer agreement also gets
-                        the visual confirmation. */}
+                    {/* Signer banner: who receives the doc and whether any party is unmapped. */}
                     {roleMode && (
                       <div className="ssf-signer-banner">
                         {(() => {
@@ -2017,10 +1560,6 @@ export default function SalesCustomerSendForSignatureModal({
                               </>
                             );
                           }
-                          // One line. The dropped half - "click a tab below to reposition that
-                          // signer's box" - is instruction the tabs directly under it already
-                          // convey, and the coordinate pane repeats verbatim; two wrapped lines
-                          // of it pushed the preview down on every open.
                           return (
                             <span className="ssf-banner-ok">
                               ✓ {ctxSigners.length} signer{ctxSigners.length > 1 ? 's' : ''} resolved · each signs on their own box
@@ -2029,13 +1568,7 @@ export default function SalesCustomerSendForSignatureModal({
                         })()}
                       </div>
                     )}
-                    {/* Signer-tab strip — only renders in agreement
-                        mode with ≥2 signers (Buyer + Consignee).
-                        Clicking a tab promotes that role to "active":
-                        the coord pane drives its coords, the iframe
-                        jumps to its saved page, and its overlay
-                        becomes draggable while the other signer's
-                        box dims to a read-only outline. */}
+                    {/* Signer tabs (2+ signers): the active role's box is draggable, others dim. */}
                     {roleMode && roleSigners.length > 1 && (
                       <div className="ssf-signer-tabs" role="tablist">
                         {roleSigners.map(s => (
@@ -2055,51 +1588,28 @@ export default function SalesCustomerSendForSignatureModal({
                         ))}
                       </div>
                     )}
-                    {/* Floating page arrows, vertically centred and sticky to the
-                        preview scroller. The bar above scrolls out of view once you
-                        are working near the foot of a tall page, which meant scrolling
-                        back up just to change page after placing a signature. These
-                        stay put. Zero-height sticky wrapper so they overlay the page
-                        without taking layout space; pointer-events only on the
-                        buttons so the page underneath stays draggable. */}
+                    {/* Sticky page arrows; zero-height wrapper so they overlay the page without taking space. */}
                     {pageCount > 1 && (
                       <div className="ssf-pagenav-side">
                         <button type="button" className="ssf-pagenav-arrow ssf-pn-left" onClick={() => goPage(-1)} disabled={viewPage <= 0} aria-label="Previous page">&#8249;</button>
                         <button type="button" className="ssf-pagenav-arrow ssf-pn-right" onClick={() => goPage(1)} disabled={viewPage >= pageCount - 1} aria-label="Next page">&#8250;</button>
                       </div>
                     )}
-                    {/* Page counter sits ABOVE the sheet, never on it - floated over the
-                        document it landed on top of the text. One short line is the whole
-                        cost now that Prev/Next moved out to the side arrows. */}
                     {pageCount > 1 && (
                       <div className="ssf-pagenav-float"><span className="ssf-pagenav-label">Page {viewPage + 1} of {pageCount}</span></div>
                     )}
                     <div className="ssf-preview-wrap" ref={previewWrapRef}>
-                      {/* The active page is painted onto this canvas by the
-                          render effect (pdf.js), one page at a time. The
-                          draggable overlay sits on top in the SAME coordinate
-                          space. Changing the active signer's page (Prev/Next
-                          or the Page input) re-renders this canvas — so the
-                          user always sees the page their (x,y) is applied to. */}
+                      {/* pdf.js paints the active page here; the overlay shares its coordinate space. */}
                       <canvas ref={canvasRef} className="ssf-preview-frame" />
                       {previewLoading && <div className="ssf-preview-state" style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>Rendering…</div>}
-                      {/* Overlay rendering branches by mode.
-                          - trade-doc: ONE overlay bound to settings[docId]
-                          - agreement: ONE overlay per signer on the active
-                            page; only the active signer is draggable, the
-                            rest are dimmed read-only previews so the user
-                            can see how the layout looks for the bundle. */}
                       {roleMode && wrapWidthPx > 0 && activeDocId && (() => {
                         const pxPerPt = wrapWidthPx / A4_W;
                         const visiblePage = viewPage;
                         return roleSigners.flatMap(s => {
-                          // A signer may sign in several places (Legal Team #9),
-                          // so paint EVERY box this role owns, not just one.
+                          // A signer may sign in several places, so paint every box this role owns.
                           const list = roleBoxList(activeDocId, s.role);
                           return list.map((ds, bi) => {
-                          // Only paint overlays whose .page matches the
-                          // iframe's current page — otherwise the box
-                          // would float over the wrong page.
+                          // Only paint boxes on the page being viewed.
                           if (ds.page !== visiblePage) return null;
                           const isActive = s.role === activeSignerRole && bi === activeRoleBoxIdx;
                           const leftPx   = ds.x      * pxPerPt;
@@ -2114,10 +1624,7 @@ export default function SalesCustomerSendForSignatureModal({
                               style={{ left: leftPx, top: topPx, width: widthPx, height: heightPx }}
                               onPointerDown={(e) => {
                                 if (!isActive) {
-                                  // Select AND begin dragging in one press. The
-                                  // grabbed box's own coords are seeded and its
-                                  // identity passed as the drag target, so the
-                                  // move cannot land on the previously active box.
+                                  // One press selects and drags: seed the grabbed box's coords and pass it as target.
                                   setActiveSignerRole(s.role);
                                   setActiveRoleBoxIdx(bi);
                                   onSigPointerDown(e, 'move', ds, { docId: activeDocId!, role: s.role, boxIdx: bi });
@@ -2151,9 +1658,6 @@ export default function SalesCustomerSendForSignatureModal({
                         });
                       })()}
                       {!roleMode && !multiBox && activeSettings && wrapWidthPx > 0 && (() => {
-                        // Trade-doc single-overlay path — unchanged from
-                        // before, kept inside its own IIFE so the agreement
-                        // branch above can grow independently.
                         const pxPerPt  = wrapWidthPx / A4_W;
                         const leftPx   = activeSettings.x      * pxPerPt;
                         const topPx    = activeSettings.y      * pxPerPt;
@@ -2184,22 +1688,8 @@ export default function SalesCustomerSendForSignatureModal({
                           </div>
                         );
                       })()}
-                      {/* multiBox: ONE signer signs in several places — render
-                          EVERY box on the page at once (Signature 1/2/3), the
-                          active one draggable, the rest clickable to select.
-
-                          !roleMode is required, not tidiness. multiBox is a
-                          prop the callers set up front, while roleMode is
-                          resolved from the document ("the ONE resolved signer"
-                          is what every caller's own comment assumes). A doc
-                          that turns out to be multi-party — Customer +
-                          Consignee — satisfies both, so this branch used to
-                          paint a "Signature 1" box ON TOP of the per-role
-                          boxes above. Same z-index, later in the DOM, so it
-                          won the pointer: pressing the Customer box grabbed
-                          this overlay instead and the box would not move,
-                          while the Consignee box (not covered) dragged fine.
-                          In role mode the per-role branch owns the preview. */}
+                      {/* multiBox: every box on the page. !roleMode is required: in role mode this overlay
+                          would cover the per-role boxes and steal their pointer events. */}
                       {multiBox && !roleMode && activeDocId && wrapWidthPx > 0 && (() => {
                         const pxPerPt = wrapWidthPx / A4_W;
                         const visiblePage = viewPage;
@@ -2214,8 +1704,6 @@ export default function SalesCustomerSendForSignatureModal({
                               style={{ left: ds.x * pxPerPt, top: ds.y * pxPerPt, width: ds.width * pxPerPt, height: ds.height * pxPerPt }}
                               onPointerDown={(e) => {
                                 if (!isActive) {
-                                  // Same single-press select + drag as the
-                                  // per-role overlay above.
                                   setActiveBoxIdx(i);
                                   onSigPointerDown(e, 'move', ds, { docId: activeDocId!, boxIdx: i });
                                   return;
@@ -2256,8 +1744,6 @@ export default function SalesCustomerSendForSignatureModal({
                   to switch.
                 </div>
 
-                {/* Recipient FIRST — so it's clear WHO signs before you set
-                    where they sign. */}
                 <div className="ssf-recipient-card" style={{ marginTop: 6 }}>
                   <div className="ssf-recipient-h">{roleMode ? 'Signers' : 'Recipient'}</div>
                   {roleMode ? (
@@ -2284,13 +1770,7 @@ export default function SalesCustomerSendForSignatureModal({
                   )}
                 </div>
 
-                {/* Opens the full-screen Edit Layout popup so the user
-                   has room to drag the logo, edit the title, change the
-                   footer text, and insert tables / lines into the body
-                   without fighting the cramped side-rail width. Same
-                   editor in both trade-doc and agreement modes — the
-                   agreement preview/send endpoints now honour the same
-                   header/footer/body overrides as the trade-doc path. */}
+                {/* Opens the full-screen Edit Layout popup (header / footer / body). */}
                 <button
                   type="button"
                   className="ssf-reset-btn"
@@ -2306,10 +1786,7 @@ export default function SalesCustomerSendForSignatureModal({
                   Edit Header / Footer / Body
                 </button>
 
-                {/* Per-role signature boxes — Legal Team #9: the SAME
-                    counterparty may have to sign in several places on one
-                    agreement. Each box is positioned independently and can sit
-                    on its own page. Box 1 can never be removed. */}
+                {/* Per-role boxes: one party may sign in several places, each on its own page. */}
                 {roleMode && activeSignerRole && (
                   <div className="ssf-coord-row" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 6, marginTop: 8 }}>
                     <span style={{ fontWeight: 700, fontSize: 11 }}>
@@ -2323,9 +1800,7 @@ export default function SalesCustomerSendForSignatureModal({
                             className={`ssf-box-chip${i === activeRoleBoxIdx ? ' is-on' : ''}`}>
                             Sign {i + 1}
                           </button>
-                          {/* Box 1 gets an x too, but only once a second box
-                              exists to take over as the role's primary - a
-                              party on the document must always sign somewhere. */}
+                          {/* Box 1 is removable only when another box can take over as primary. */}
                           {(i > 0 || roleBoxCount > 1) && (
                             <button type="button" onClick={() => removeRoleBox(i)} aria-label={`Remove box ${i + 1}`}
                               style={{ border: 'none', background: 'none', color: '#ef4444', cursor: 'pointer', fontSize: 15, lineHeight: 1, padding: 0 }}>×</button>
@@ -2378,29 +1853,18 @@ export default function SalesCustomerSendForSignatureModal({
                         type="number"
                         min={1}
                         max={pageCount}
-                        // Display 1-indexed page numbers (matches what the user
-                        // reads in the iframe), store 0-indexed in settings
-                        // (matches Zoho's page_no convention).
+                        // Shown 1-indexed; stored 0-indexed (Zoho's page_no).
                         value={Math.min(pageCount, (activeSettings.page ?? 0) + 1)}
                         onChange={e => {
                           const v = Number(e.target.value) || 1;
                           const clamped = Math.max(1, Math.min(pageCount, v));
-                          // Typing a page MOVES this box there, so the canvas
-                          // follows it - otherwise the box vanishes from view.
+                          // Typing a page moves the box there, so the canvas follows.
                           updateActiveSettings({ page: clamped - 1 });
                           setViewPage(clamped - 1);
                         }}
                       />
                     </label>
-                    {/* Fine-tune: each row has explicit ▲ / ▼ nudge
-                       buttons so the user can dial pixel-perfect placement
-                       per page without having to repeatedly drag the
-                       overlay. The signature box on the iframe shows
-                       Chrome's PDF viewer chrome (≈3pt) which the drag
-                       conversion can't account for; these buttons cover
-                       that gap. Shift+click nudges by 5pt; Alt+click by
-                       10pt. Same modifiers work on arrow keys when the
-                       overlay is focused (handler below). */}
+                    {/* Nudge buttons: Shift+click = 5pt, Alt+click = 10pt (same on arrow keys). */}
                     {(['X', 'Y'] as const).map(axis => {
                       const key = axis.toLowerCase() as 'x' | 'y';
                       const value = Math.round(activeSettings[key] ?? 0);
@@ -2459,9 +1923,7 @@ export default function SalesCustomerSendForSignatureModal({
         {/* ── Footer ── */}
         <div className="ssf-foot">
           <div className="ssf-foot-left">
-            {/* Only show Back when there's somewhere to go back TO — i.e.
-                a standalone launch that started at step 1. Stage-3 and
-                agreement-mode launches have no step 1 to return to. */}
+            {/* Back only for a standalone launch that started at step 1. */}
             {step === 2 && !singleStepFlow && (
               <button type="button" className="ssf-btn ssf-btn-ghost" onClick={() => setStep(1)} disabled={sending}>← Back</button>
             )}
@@ -2474,17 +1936,7 @@ export default function SalesCustomerSendForSignatureModal({
               </button>
             )}
             {step === 2 && (() => {
-              // Block Send when an applicable party has no email to send to
-              // (e.g. a Buyer+Consignee document on a lead whose consignee is
-              // unmapped, or mapped with no primary contact). The backend
-              // would 422 anyway; client gating gives clearer feedback up
-              // front, naming the party in the tooltip.
-              //
-              // Gated on roleMode, NOT on agreement mode: a Buyer + Consignee
-              // TRADE-DOC send is role mode too (the Sales Matrix "Both" tab
-              // and the Evidence Vault "Both" tab both take that path), so
-              // this covers those as well. Single-signer trade-doc sends leave
-              // `unmapped` empty and are unaffected.
+              // Block Send when a role-mode party has no email; the backend would 422 anyway.
               const unmapped = roleMode
                 ? roleSigners.filter(s => !s.email)
                 : [];
@@ -2494,9 +1946,7 @@ export default function SalesCustomerSendForSignatureModal({
               const tooltip = unmapped.length > 0
                 ? `Cannot send — missing: ${unmapped.map(s => s.role === 'buyer' ? 'Customer' : s.role === 'consignee' ? 'Consignee' : 'Supplier').join(', ')}`
                 : undefined;
-              // Preview still rendering → keep Send disabled with a spinner so
-              // the user can't fire before the document (and its signature
-              // marker) is ready.
+              // Keep Send disabled until the preview (and its signature marker) is ready.
               const pdfLoading = step === 2 && !pdfRenderReady;
               return (
                 <button
@@ -2517,10 +1967,6 @@ export default function SalesCustomerSendForSignatureModal({
           </div>
         </div>
 
-        {/* Insertion modals — Table / HR / Placeholder. Each lands its
-           HTML at the stashed caret in the body editor via the shared
-           insertIntoBody helper, which also patches contentOverrides
-           so the preview useEffect picks up the change on next render. */}
         <ClmInsertTableModal
           open={tablePickerOpen}
           onClose={() => setTablePickerOpen(false)}
@@ -2533,21 +1979,15 @@ export default function SalesCustomerSendForSignatureModal({
         />
         <ClmInsertPlaceholderModal
           open={placeholderPickerOpen}
-          // Restrict placeholder party tabs to this document's side: a Supplier
-          // (Vendor) send shows only the Supplier tab; a Customer/Consignee send
-          // shows Customer + Consignee. Product tab stays for both. Mirrors the
-          // mutual exclusion enforced when authoring the doc.
+          // Placeholder tabs follow the doc's side: Supplier for vendors, Customer + Consignee otherwise.
           allowedParties={modelName === 'Vendor' ? ['supplier'] : ['customer', 'consignee']}
-          // Same body resolution the editor seeds from (override first, saved
-          // draft otherwise) so the one-product-table guard sees live content.
+          // Live body (override, else saved) for the one-product-table guard.
           documentHtml={activeDocId
             ? (contentOverrides[activeDocId] ?? docs.find(d => d.id === activeDocId)?.content ?? '')
             : ''}
           onClose={() => setPlaceholderPickerOpen(false)}
           onInsert={(token) => { insertIntoBody(token, /^\s*</.test(token) ? 'html' : 'text'); setPlaceholderPickerOpen(false); }}
-          /* Product Table rebuild. The editor is one-way bound (state never
-             pushed back into the DOM — see the seeding effect), so set the
-             innerHTML imperatively AND record the override the preview reads. */
+          /* The editor is one-way bound, so set innerHTML directly and record the override. */
           onReplaceDocumentHtml={(html) => {
             if (!activeDocId) return;
             if (contentEditorRef.current) contentEditorRef.current.innerHTML = html;
@@ -2564,35 +2004,16 @@ export default function SalesCustomerSendForSignatureModal({
         )}
       </div>
 
-      {/* ── Edit Layout popup — full-screen overlay so the HeaderFooterPanel
-         and the body editor have room to breathe. Cramming this into the
-         180-px right rail produced a squashed, unreadable preview. The
-         popup is a sibling of the main Send-for-Signature shell (same
-         portal root) so its own backdrop sits above the modal but below
-         the Insert Table dialog when both are open. */}
       {editingShell && activeDocId && (() => {
         const activeDoc = docs.find(d => d.id === activeDocId);
-        // seededBody is read ONLY at popup-open time via the
-        // initialiser useEffect below. The editor's innerHTML is then
-        // mutated directly by the user / by execCommand calls, and
-        // synced TO state via the onInput handler. We deliberately
-        // do NOT push state changes BACK into the editor via
-        // dangerouslySetInnerHTML — doing so would clobber the DOM
-        // (caret position + just-inserted nodes) on every keystroke,
-        // which is why earlier the HR appeared to land at the top:
-        // React was wiping the DOM after execCommand and re-rendering
-        // the old content. Same one-way binding pattern the draft
-        // editor uses.
+        // seededBody is read only on open; the editor is one-way bound so typing never loses the caret.
         const commit = () => {
           setHeaderOverrides(prev => ({ ...prev, [activeDocId]: pendingHeader }));
           setFooterOverrides(prev => ({ ...prev, [activeDocId]: pendingFooter }));
           setEditingShell(false);
-          // contentOverrides was kept fresh on every keystroke via the
-          // editor's onInput, so no extra commit needed for the body.
+          // contentOverrides is already synced on every keystroke.
         };
-        // Head title clipped to 39 chars so a long document name can't push
-        // the Cancel / Save buttons off the header. The untruncated string
-        // stays available on hover via the title attribute.
+        // Title clipped to 39 chars so it can't push the buttons off; full text on hover.
         const headTitleFull = `${activeDoc?.code ?? ''} · ${activeDoc?.name ?? 'Trade Document'}`;
         const headTitle = headTitleFull.length > 39
           ? headTitleFull.slice(0, 39).trimEnd() + '…'
@@ -2604,10 +2025,7 @@ export default function SalesCustomerSendForSignatureModal({
               <div className="ssf-edit-head">
                 <div>
                   <div className="ssf-edit-head-label">EDIT LAYOUT</div>
-                  {/* Only tooltip when the name actually got clipped — an
-                      untruncated title needs no hover reveal. zIndex must
-                      clear .ssf-edit-overlay (265000), otherwise the
-                      portalled pill renders behind this modal. */}
+                  {/* zIndex must clear .ssf-edit-overlay (265000) or the tooltip renders behind it. */}
                   <Tooltip
                     label={headTitleFull}
                     position="bottom"
@@ -2626,12 +2044,6 @@ export default function SalesCustomerSendForSignatureModal({
                 Click the header / footer band to edit colours, title, logo, and page-number style. Drag the logo / title inside the header. Use the toolbar to format body text — highlight, colour, alignment, lists, lines, tables, placeholders. Changes apply only to this send — the saved draft is untouched.
               </div>
 
-              {/* Body-text formatting toolbar — same controls the draft
-                 editor uses (font size, block, B/I/U/strike, text colour,
-                 highlight palette, alignment, lists, indent, link, HR,
-                 table, placeholder, undo/redo, clear). The Insert HR /
-                 Table / Placeholder buttons hand off to the per-popup
-                 modal state. */}
               <div className="ssf-edit-toolbar-wrap">
                 <ClmRichTextToolbar
                   editorRef={contentEditorRef}
@@ -2671,10 +2083,7 @@ export default function SalesCustomerSendForSignatureModal({
   );
 }
 
-/* Edit Layout popup — full-screen overlay sized for actual editing.
- * Sits ABOVE the Send-for-Signature shell (z-index 265000) so its
- * backdrop covers everything except the Insert Table dialog
- * (z-index 270000) when both are open. */
+/* Edit Layout popup: above the shell (265000), below the Insert Table dialog (270000). */
 const SSF_EDIT_CSS = `
 .ssf-edit-overlay {
   position: fixed; inset: 0; z-index: 265000;
@@ -2723,19 +2132,13 @@ const SSF_EDIT_CSS = `
   background: #f3f4f6;
   border-bottom: 1px solid #e5e7eb;
 }
-/* The Edit Layout modal is narrower than the draft editor, so the shared
-   toolbar's single-row scroll hid half the controls behind a scrollbar.
-   Here we let it wrap instead — no horizontal scroll in this modal. */
+/* Wrap the shared toolbar instead of scrolling it; this modal is narrower. */
 .ssf-edit-toolbar-wrap .rtb-bar {
   flex-wrap: wrap;
   overflow-x: visible;
   row-gap: 6px;
 }
-/* Force the break at the THIRD separator (the one before Link / HR / Insert)
-   so row 1 carries font + formatting + colour + alignment + lists, and row 2
-   only the insert and history groups. Pinning the break to a separator keeps
-   the split on a group boundary instead of wherever the width runs out.
-   The seps are the only <span>s in the bar, so nth-of-type indexes them. */
+/* Break after the third separator (the only spans in the bar) so rows split on a group. */
 .ssf-edit-toolbar-wrap .rtb-bar > span.rtb-sep:nth-of-type(3) {
   flex-basis: 100%;
   width: 100%;
@@ -2754,9 +2157,7 @@ const SSF_EDIT_CSS = `
   font-size: 12.5px;
   line-height: 1.55;
   color: #1f2937;
-  /* A wide product table (7 columns + the # column) is wider than the page
-     sheet, and without this the overflowing columns were simply clipped —
-     unreachable and un-editable. Scroll the body sideways instead. */
+  /* Wide product tables scroll sideways instead of being clipped. */
   overflow-x: auto;
 }
 .ssf-edit-body::-webkit-scrollbar { height: 8px; }
@@ -2770,28 +2171,8 @@ const SSF_EDIT_CSS = `
 
 type SigMarkerParty = 'customer' | 'consignee' | 'supplier';
 
-/**
- * Find every controller-embedded «CBC-SIG-{PARTY}-9417» marker in the
- * preview PDF (one per signer party) and convert each position into
- * Zoho-style (top-left origin, page 0-based) coordinates that drop
- * straight into DocSettings.
- *
- * PDF.js exposes text items with a `transform` matrix; the last two
- * entries are the baseline (x, y) in PDF user-space (bottom-left origin),
- * so we mirror Y to match Zoho's top-left convention. A marker may
- * appear split across multiple text items (DomPDF sometimes breaks runs
- * at style boundaries) — we therefore concatenate items in reading
- * order and search the joined string, then trace the match back to the
- * item that anchors its start.
- *
- * Multi-party version: agreement drafts can carry BOTH `{{buyer.signature}}`
- * and `{{consignee.signature}}` placeholders on the same PDF. We do one
- * pass per page and check every requested party's marker, so the
- * draggable overlay for each signer role can open at the draft's
- * placeholder rather than a hardcoded fallback slot. Returns a partial
- * map — only parties whose marker was actually found get an entry; the
- * rest fall back to SIGNER_DEFAULTS / DEFAULTS at the caller.
- */
+/** Find each «CBC-SIG-{PARTY}-9417» marker in the preview PDF and return Zoho coords
+ *  (top-left origin, 0-based page). Text runs are joined since DomPDF can split a marker. */
 async function detectSignatureMarkers(
   blob: Blob,
   parties: SigMarkerParty[],
@@ -2804,22 +2185,10 @@ async function detectSignatureMarkers(
   const pdf = await pdfjsLib.getDocument({ data: buffer }).promise;
   onPageCount?.(pdf.numPages);
 
-  // Visual sig-box scaffold: 220×80 CSS px ≈ 165×60 pt (DomPDF 96 dpi → PDF
-  // 72 pt/in conversion = 0.75). Field is sized to match the box so Zoho's
-  // signature widget visually replaces the placeholder when the customer
-  // signs. Adjustable per-send via drag/resize.
+  // Sig-box is 220x80 CSS px = 165x60pt (DomPDF 96dpi -> 72pt/in).
   const BOX_WIDTH_PT  = 165;
   const BOX_HEIGHT_PT = 60;
-  // Distance from the marker's text BASELINE to the sig-box's TOP edge.
-  // As of the position-absolute fix on .sig-marker (see
-  // clm-signature-document.blade.php) the marker is anchored to the box's
-  // top-left corner — so its baseline sits ~0.4pt below the box top
-  // (0.5pt font, ~80% ascent). The legacy 34pt offset existed because
-  // the marker was previously inline with the visible "[ Signature ]"
-  // label, riding the 10pt font's baseline ~34pt below the box top.
-  // That value moved with the surrounding draft's text-alignment, which
-  // is why Vendor (centred context) landed off and Customer (left-aligned
-  // context) happened to work.
+  // The marker is anchored at the box's top-left, so its baseline sits ~0.4pt below the box top.
   const BASELINE_TO_BOX_TOP_PT = 0.5;
 
   try {
@@ -3070,16 +2439,9 @@ export const SSF_CSS = `
 .ssf-rail-code { font-family: 'Geist Mono', ui-monospace, monospace; font-size: 10.5px; font-weight: 800; color: #4338ca; }
 .ssf-rail-name { font-size: 12.5px; font-weight: 600; color: #0f172a; line-height: 1.3; }
 
-/* align-items: flex-start pins the PDF wrapper to the TOP of the pane.
- * Otherwise on lower-zoom screens (<=100%) the wrapper grows taller
- * than the pane and align-items: center clips both ends, hiding the
- * PDF's header (logo + barcode) behind the modal's purple title bar.
- * With flex-start + overflow-y: auto the user can scroll the wrapper
- * vertically to see the bottom of the page. */
+/* flex-start, not center: a tall wrapper would be clipped at both ends; it scrolls instead. */
 .ssf-preview-pane { background: #cbd5e1; display: flex; align-items: flex-start; justify-content: center; padding: 16px; overflow-y: auto; }
-/* Wrapper sized to A4 aspect ratio so the px↔pt conversion is uniform
- * on both axes — letting the drag handler compute PDF coords without
- * having to track horizontal/vertical scale factors separately. */
+/* A4 aspect ratio keeps the px-to-pt scale uniform on both axes. */
 .ssf-preview-wrap {
   position: relative;
   width: 100%; max-width: 560px;
@@ -3090,14 +2452,8 @@ export const SSF_CSS = `
   overflow: hidden;
   user-select: none;
 }
-/* Canvas paints the PDF page at the wrapper width; height follows the
- * page aspect (set inline by the render effect), filling the A4-shaped
- * wrapper edge-to-edge so the drag overlay lines up with the page. */
-/* Centred "Rendering preview…" overlay shown while pdf.js parses the
- * blob — sits on top of the blank canvas inside the A4 wrapper. */
+/* "Rendering preview…" overlay over the blank canvas. */
 .ssf-preview-state { color: #475569; font-size: 13px; padding: 32px; }
-/* Prev / Next page navigation above the preview (parity with the
- * Quotation/PI modal's .sds-pagenav). */
 .ssf-pagenav-float {
   display: flex; justify-content: center;
   margin-bottom: 6px;
@@ -3146,10 +2502,7 @@ export const SSF_CSS = `
 }
 [data-bs-theme="dark"] .ssf-pagenav-label { color: #cbd5e1; }
 
-/* Draggable signature box overlaid on the PDF preview. The corner
- * handle is a child so its own pointerdown can be distinguished from
- * the parent's "move" pointerdown — picking up the corner resizes,
- * picking up anywhere else moves. */
+/* The corner handle is a child so its pointerdown resizes; anywhere else moves. */
 .ssf-sig-overlay {
   position: absolute;
   z-index: 10;
@@ -3181,10 +2534,7 @@ export const SSF_CSS = `
   touch-action: none;
 }
 
-/* ── Multi-signer (agreement mode) ────────────────────────────────────
- * Signer tabs above the preview let the user pick which signer's box
- * the coord pane drives. Each role gets its own colour dot for quick
- * visual mapping between tab / overlay / recipient card. */
+/* ── Multi-signer: signer tabs, one colour dot per role. */
 .ssf-signer-tabs {
   display: inline-flex; gap: 6px;
   margin: 0 auto 6px;
@@ -3210,9 +2560,7 @@ export const SSF_CSS = `
 }
 .ssf-signer-tab.is-on .ssf-signer-tab-name { color: #6366f1; }
 
-/* Role colour swatches — buyer = indigo, consignee = teal,
- * supplier = amber. The same dot recurs in the recipient card and the
- * sig-label so the user can scan the layout at a glance. */
+/* Role colours: buyer indigo, consignee teal, supplier amber. */
 .ssf-signer-dot {
   display: inline-block; width: 8px; height: 8px;
   border-radius: 50%;
@@ -3222,17 +2570,11 @@ export const SSF_CSS = `
 .ssf-signer-dot-consignee { background: #0d9488; }
 .ssf-signer-dot-supplier  { background: #d97706; }
 
-/* Active overlay keeps the default indigo styling (defined above).
- * Per-role variants tint the active border + label to match the dot,
- * and the .is-dim variant fades inactive boxes so the user can tell
- * at a glance which one their drag targets. */
+/* Per-role tints for the active box; .is-dim fades inactive ones. */
 .ssf-sig-overlay-buyer.is-active     { border-color: #4338ca; background: rgba(99, 102, 241, .22); }
 .ssf-sig-overlay-consignee.is-active { border-color: #0d9488; background: rgba(20, 184, 166, .22); }
 .ssf-sig-overlay-supplier.is-active  { border-color: #d97706; background: rgba(245, 158, 11, .22); }
 
-/* Inactive signer's box — still clearly visible (matches the role's
- * colour at lower saturation) so multi-signer layouts read at a
- * glance. Clicking promotes it to active. */
 .ssf-sig-overlay.is-dim {
   border-style: dashed;
   border-width: 2px;
@@ -3252,9 +2594,7 @@ export const SSF_CSS = `
   pointer-events: none;
 }
 
-/* Banner above the preview pane — surfaces signer resolution state
- * (count, unmapped warnings) so the user never has to guess why
- * boxes do/don't appear. */
+/* Signer banner above the preview. */
 .ssf-signer-banner {
   width: 100%; max-width: 560px;
   padding: 5px 10px;
@@ -3274,8 +2614,7 @@ export const SSF_CSS = `
   background: #ecfdf5; border-color: #a7f3d0;
 }
 
-/* Unmapped signer tab — strikethrough name + amber border so the
- * user sees at a glance which party is blocking the send. */
+/* Unmapped signer tab: strikethrough + amber border. */
 .ssf-signer-tab.is-unmapped {
   border: 1.5px dashed #f59e0b;
   background: #fffbeb;
@@ -3287,9 +2626,7 @@ export const SSF_CSS = `
 .ssf-coord-help { font-size: 11.5px; color: #64748b; line-height: 1.45; }
 .ssf-coord-help code { background: #f1f5f9; padding: 1px 5px; border-radius: 4px; font-size: 10.5px; color: #4338ca; }
 
-/* Recipient mini-card at the bottom of the coord pane — replaces the
- * separate Review step by showing the destination right next to the
- * Send button. */
+/* Recipient mini-card at the bottom of the coord pane. */
 .ssf-recipient-card {
   margin-top: 10px; padding: 10px 12px;
   background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px;
@@ -3306,8 +2643,6 @@ export const SSF_CSS = `
   font-size: 12.5px; color: #0f172a; text-align: right;
 }
 .ssf-coord-row input:focus { border-color: #4338ca; outline: none; box-shadow: 0 0 0 3px rgba(67,56,202,.12); }
-/* Nudge group — X / Y rows pair the input with explicit ▼ / ▲ buttons
-   so pixel-perfect adjustment doesn't require dragging a 1pt distance. */
 .ssf-coord-row-nudge .ssf-coord-nudge-group {
   display: inline-flex; align-items: center; gap: 2px;
 }
@@ -3329,17 +2664,14 @@ export const SSF_CSS = `
   padding: 6px 8px; background: #f8fafc; border-radius: 6px;
   border: 1px dashed #e2e8f0;
 }
-/* Sign 1 / Sign 2 … and + Add box chips. Classes, not inline styles, so the
-   dark-mode rules below can re-tint them. */
+/* Box chips use classes, not inline styles, so dark mode can re-tint them. */
 .ssf-box-chip {
   padding: 4px 10px; border-radius: 8px; font-size: 11px; font-weight: 700; cursor: pointer;
   border: 1.5px solid #e2e8f0; background: #fff; color: #475569;
 }
 .ssf-box-chip.is-on { border-color: #7c3aed; background: linear-gradient(135deg,#ede9fe,#ddd6fe); color: #5b21b6; }
 .ssf-box-add { border: 1.5px dashed #a78bfa; background: #faf5ff; color: #7c3aed; }
-/* Focus ring on the signature overlay — only when the user has clicked
-   it, so the arrow-key nudge handler activates without the ring being
-   constantly visible. */
+/* Focus ring only after the overlay is clicked (enables arrow-key nudge). */
 .ssf-sig-overlay:focus { outline: 2px solid #4338ca; outline-offset: 2px; }
 .ssf-reset-btn {
   margin-top: 6px;
@@ -3385,16 +2717,7 @@ export const SSF_CSS = `
 [data-bs-theme="dark"] .ssf-doc-rail, [data-bs-theme="dark"] .ssf-coord-pane { background: #1e293b; border-color: #334155; }
 [data-bs-theme="dark"] .ssf-rail-name { color: #e2e8f0; }
 
-/* Signature Position panel, in dark mode.
- *
- * Six of its classes had no dark rule at all, so they kept the light theme's
- * slate greys — #64748b on a #0f172a panel is barely over 2:1, and the whole
- * right-hand rail read as a ghost (QA #145). The pane itself was already
- * darkened, which is what made the text look faint rather than simply
- * unstyled: the background moved and the foreground did not.
- *
- * Pitched like the rest of this modal's dark text — #e2e8f0 for what is read,
- * #94a3b8 for labels and help, which clears 4.5:1 on the panel. */
+/* Signature Position panel, dark mode: #e2e8f0 for text, #94a3b8 for labels (4.5:1+). */
 [data-bs-theme="dark"] .ssf-rail-head       { color: #94a3b8; }
 [data-bs-theme="dark"] .ssf-coord-help      { color: #94a3b8; }
 [data-bs-theme="dark"] .ssf-coord-help code { background: #1e293b; color: #a5b4fc; }
@@ -3407,9 +2730,7 @@ export const SSF_CSS = `
 [data-bs-theme="dark"] .ssf-box-chip.is-on  { background: rgba(139,92,246,.22); border-color: #8b5cf6; color: #ddd6fe; }
 [data-bs-theme="dark"] .ssf-box-add         { background: rgba(139,92,246,.08); border-color: rgba(167,139,250,.55); color: #c4b5fd; }
 [data-bs-theme="dark"] .ssf-box-add:hover   { background: rgba(139,92,246,.16); color: #ddd6fe; }
-/* The row carries its OWN text too, not just inputs: the X / Y / Page labels
-   and the "… signs in · N places on this doc" line all inherit from here, and
-   #334155 on a #0f172a panel is unreadable. */
+/* The row's own text (labels, "signs in" line) inherits from here. */
 [data-bs-theme="dark"] .ssf-coord-row       { color: #cbd5e1; }
 /* The number inputs are read AND typed into, so they take the brighter one. */
 [data-bs-theme="dark"] .ssf-coord-row input {
@@ -3430,20 +2751,10 @@ export const SSF_CSS = `
 [data-bs-theme="dark"] .ssf-reset-btn:hover {
   background: rgba(99,102,241,.18); border-color: #6366f1; color: #c7d2fe;
 }
-/* The codes in the rail and on the doc cards, in dark mode.
- *
- * #4338ca is indigo-700 — chosen to read as a strong accent on white, where it
- * clears 8:1. On the dark panel behind it (#1e293b) the same colour is under
- * 2:1: dark ink on a dark card. Nothing about the text looked wrong, it simply
- * could not be read, which is how a code that is meant to be checked against a
- * document goes unchecked (QA #18).
- *
- * indigo-300 keeps it recognisably the same accent and clears 7:1 here. */
+/* Codes in dark mode: indigo-700 is under 2:1 on the dark card; indigo-300 clears 7:1. */
 [data-bs-theme="dark"] .ssf-rail-code,
 [data-bs-theme="dark"] .ssf-doc-card-code,
 [data-bs-theme="dark"] .ssf-sig-page { color: #a5b4fc; }
-/* The page label sits ON the signature box, so it loses the opacity it could
-   afford over white. */
 [data-bs-theme="dark"] .ssf-sig-page { opacity: 1; }
 [data-bs-theme="dark"] .ssf-doc-card-body { color: #cbd5e1; }
 [data-bs-theme="dark"] .ssf-coord-row-nudge input { background: #0f172a; border-color: #334155; color: #e2e8f0; }
@@ -3455,9 +2766,7 @@ export const SSF_CSS = `
 [data-bs-theme="dark"] .ssf-recipient-name { color: #e2e8f0; }
 [data-bs-theme="dark"] .ssf-foot { background: #0b1220; border-top-color: #1e293b; }
 [data-bs-theme="dark"] .ssf-btn-ghost { background: #0f172a; border-color: #334155; color: #e2e8f0; }
-/* Back / Cancel had no dark hover, so the light rule's #f8fafc kept applying
-   under text that stays #e2e8f0 — near-white on near-white, so the label
-   disappeared while the pointer was on it. */
+/* Dark hover for Back / Cancel; the light #f8fafc hover hid the label. */
 [data-bs-theme="dark"] .ssf-btn-ghost:hover:not(:disabled) { background: #1e293b; border-color: #475569; color: #f8fafc; }
 [data-bs-theme="dark"] .ssf-loading, [data-bs-theme="dark"] .ssf-empty { background: #0f172a; border-color: #334155; color: #94a3b8; }
 `;

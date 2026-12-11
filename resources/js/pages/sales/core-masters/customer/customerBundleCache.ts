@@ -1,8 +1,7 @@
 const PREFIX = 'customer:master-bundle:v5';
 const TTL_MS = 5 * 60 * 1000; // 5 minutes
 
-/* The bundle depends on who is signed in (their client) and the branch picked in the switcher, which
-   api.ts sends as branch_id - so each user + branch pair gets its own entry, read from the same keys. */
+/* Keyed per user + branch: the bundle depends on the client and the branch_id api.ts sends. */
 function cacheKey(): string {
   try {
     const user = JSON.parse(localStorage.getItem('cbc_user') ?? 'null') as { id?: number } | null;

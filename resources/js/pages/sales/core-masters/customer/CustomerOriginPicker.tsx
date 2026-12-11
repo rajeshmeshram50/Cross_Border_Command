@@ -1,9 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { MasterPopup, MasterPopupButton, MasterOriginCards, MasterOriginCard } from '../../../../components/master-kit';
 
-/* Add Customer — step 0: choose the customer's origin (Figma "Domestic / International Customer",
-   the same gate as Add Supplier). Kept out of the AddCustomerModal chunk so the list page can show
-   it instantly; the form (and its loading skeleton) only opens after Continue. */
+/* Add Customer step 0: choose Domestic / International. Kept out of the form chunk so it shows instantly. */
 export type CustomerOrigin = 'domestic' | 'international';
 
 const svg = (children: ReactNode) => (
@@ -23,7 +21,7 @@ const I = {
 
 export default function CustomerOriginPicker({ forced = null, leadCurrency = null, onCancel, onContinue, party = 'customer' }: {
   forced?: CustomerOrigin | null; leadCurrency?: string | null; onCancel: () => void; onContinue: (o: CustomerOrigin) => void;
-  /* 'consignee' — the Add Consignee wording (prototype consignee mode). */
+  /* 'consignee' - the Add Consignee wording. */
   party?: 'customer' | 'consignee';
 }) {
   const cons = party === 'consignee';

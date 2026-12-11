@@ -1,5 +1,4 @@
-/* Stage 2 GST Scrutiny and Bank Details tabs of the Customer / Consignee form, with their row
-   types and validators. */
+/* Stage 2 GST Scrutiny and Bank Details tabs of the Customer / Consignee form. */
 import { useRef, useState } from 'react';
 import api from '../../../../api';
 import DeleteConfirmModal from '../../../../components/ui/DeleteConfirmModal';
@@ -12,8 +11,7 @@ import {
 } from '../../../../components/master-kit';
 import { DropBox, IC_INFO, IC_PIN, S2IssueDate, S2_I, s2Ic, usePartyWords, apiErrorOf, type ApiBankAccount } from './partyFormKit';
 
-/* Bank Details — one row of {customers|consignees}/{id}/bank-accounts. proofFile = a newly picked proof
-   waiting to be sent; account holder and status are kept as the API has them (not on this form). */
+/* One row of {customers|consignees}/{id}/bank-accounts. proofFile = newly picked proof not yet sent. */
 export interface BankRow {
   id: string; bankName: string; branch: string; account: string; code: string; address: string;
   proofName: string; proofUrl: string;
@@ -79,7 +77,6 @@ export function gstNumberError(v: string, stateCode?: string): string | undefine
   if (!/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]/.test(v)) return 'Character 13 (entity code) must be a digit or letter';
   if (v[13] !== 'Z') return 'Character 14 must be the letter Z';
   if (!GSTIN_RE.test(v)) return 'Character 15 (checksum) must be a digit or letter';
-  // The GST state code is no longer matched against the address state (removed on request).
   void stateCode;
   return undefined;
 }
@@ -94,7 +91,7 @@ const IC_DOC  = <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stro
 const IC_FLAG = <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg>;
 const IC_BANK = (w = 14) => <svg width={w} height={w} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"><path d="M3 21h18M5 21V10M19 21V10M9 21v-6h6v6M12 3l9 5H3z"/></svg>;
 
-/* Stage 2 › GST Scrutiny (domestic only) — GST number, status, and filing history. */
+/* Stage 2 > GST Scrutiny (domestic only). */
 export function GstScrutinyPanel({ rows, onAdd, onDelete, defaultGstNumber, customerName }: {
   rows: GstRow[];
   /** true = saved; field errors = the server refused it (shown on the fields); false = failed (toast shown). */
@@ -209,9 +206,8 @@ export function GstScrutinyPanel({ rows, onAdd, onDelete, defaultGstNumber, cust
 
 const EMPTY_BANK: Omit<BankRow, 'id'> = { bankName: '', branch: '', account: '', code: '', address: '', proofName: '', proofUrl: '' };
 
-/* Stage 2 › Bank Details — accounts used for receipts from this customer / consignee. Every add, edit and
-   delete goes straight to {customers|consignees}/{id}/bank-accounts (multipart; the proof is required, a new
-   file replaces it). Domestic uses IFSC, international SWIFT / BIC. */
+/* Stage 2 > Bank Details. Every change goes straight to the API (multipart; proof required).
+   Domestic uses IFSC, international SWIFT / BIC. */
 export function BankDetailsPanel({ domestic, customerName, rows, setRows, endpoint }: {
   domestic: boolean; customerName: string; rows: BankRow[]; setRows: React.Dispatch<React.SetStateAction<BankRow[]>>;
   /** The record's bank-accounts URL; null until the record is saved. */

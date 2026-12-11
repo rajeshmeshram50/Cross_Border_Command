@@ -1,72 +1,19 @@
-/* ═════ Customer form v2 (Kryptone_V2 prototype) ═════ */
-/* Form body / pop-ups / picker scrollbar: light teal, 6px. Chrome would use scrollbar-color/width over
-   ::-webkit-scrollbar (and "thin" is wider than 6px), so the standard properties are for Firefox only. */
-/* reset the shell's / dark theme's standard scrollbar props so Chromium uses the 6px webkit bar */
-html .acm-root .acm-body { scrollbar-width: auto; scrollbar-color: auto; }
-@supports (-moz-appearance: none) {
-  html .acm-root .acm-body { scrollbar-width: thin; scrollbar-color: #a5e6f1 transparent; }
-}
-.acm-root .acm-body::-webkit-scrollbar { width: 6px; height: 6px; }
-.acm-root .acm-body::-webkit-scrollbar-track { background: #f0fbfd; border-radius: 99px; }
-.acm-root .acm-body::-webkit-scrollbar-thumb { background: #a5e6f1; border-radius: 99px; }
-.acm-root .acm-body::-webkit-scrollbar-thumb:hover { background: #67e8f9; }
-.acm-root .acm-body::-webkit-scrollbar-button { display: none; height: 0; width: 0; }
-[data-bs-theme="dark"] .acm-root .acm-body::-webkit-scrollbar-track { background: rgba(34,211,238,.05); }
-[data-bs-theme="dark"] .acm-root .acm-body::-webkit-scrollbar-thumb { background: rgba(34,211,238,.35); }
-/* Stage 1 stacks its sections in the scrolling body: they keep their height (no squeeze-and-clip). */
+/* Stage 1 sections keep their height in the scrolling body (no squeeze-and-clip). */
 .acm-body > .acm-section { flex-shrink: 0; }
-.acm-body > .mk-pop-card { flex-shrink: 0; margin: 0 0 8px; }
-.acm-body > .mk-pop-card:last-child { margin-bottom: 0; }
 /* Stage 2: the documents card fills the stage; only its table scrolls. */
 .acm-kyc-stage > .mk-pop-card { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; margin: 0; }
 .acm-kyc-stage > .mk-pop-card > .mk-pop-tblbox { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
 .acm-kyc-stage > .mk-pop-card > .mk-pop-tblbox > .mk-tblwrap { flex: 1 1 auto; min-height: 0; overflow: auto; }
 .acm-kyc-stage > .mk-stabs { flex-shrink: 0; }
-/* Stage 1: the popup is as tall as its content (Figma), up to the usual limit; the body scrolls past it. */
-.acm-card.is-fit { height: auto; max-height: min(92vh, calc(100vh - 24px)); }
-.acm-card > :is(.mk-pop-hd, .mk-pop-ft) { flex-shrink: 0; }
-/* Stage cards (Figma): the stage not reached yet is a white card with a light icon tile and a grey line. */
-.acm-step-active .acm-step-sub { color: #0e7490; }
-.acm-step-pending { background: #fff; border-color: #e2eef2; box-shadow: none; }
-.acm-step-pending .acm-step-badge { color: #0891b2; background: #ecfeff; border: 1px solid #c4ecf4; box-shadow: none; }
-.acm-step-pending .acm-step-num { color: #0e7490; background: #fff; box-shadow: 0 0 0 1px #c4ecf4; }
-.acm-step-pending .acm-step-sub { color: #64748b; }
+
 body.po-supplier-teal .master-select-badge-pop-item { background: #cffafe; color: #0e7490; }
-/* Single-select dropdowns (MasterSelect) — prototype "td" dropdown: teal field, menu, search and options.
-   Scoped to body.po-supplier-teal (set while this form is open) because the menu portals to <body>. */
-body.po-supplier-teal .acm-root .master-select-toggle, body.po-supplier-teal .acm-sub-modal .master-select-toggle { border-color: #dfeaf0; background: #fbfdfe; box-shadow: inset 0 1px 2px rgba(15,23,42,.04); }
-body.po-supplier-teal .master-select-toggle:hover:not(:disabled) { border-color: #a5e4f0; box-shadow: none; }
-body.po-supplier-teal .master-select-wrap.show .master-select-toggle { border-color: #22d3ee !important; background: #fff; box-shadow: 0 0 0 4px rgba(34,211,238,.14) !important; }
-body.po-supplier-teal .master-select-chev, body.po-supplier-teal .master-select-wrap.show .master-select-chev { color: #0891b2; }
-body.po-supplier-teal .master-select-menu.dropdown-menu { padding: 0 !important; border: 1px solid #c9ebf2 !important; border-radius: 14px !important; overflow: hidden; box-shadow: 0 22px 50px -14px rgba(8,47,73,.45), 0 4px 12px rgba(8,145,178,.12) !important; }
-body.po-supplier-teal .master-select-search { margin: 8px; }
-body.po-supplier-teal .master-select-search-input { height: 36px; border-radius: 10px; background: #f3fbfd; border: 1px solid #d7eef4; color: #0f172a; font-weight: 600; font-size: 12px; }
-body.po-supplier-teal .master-select-search-input:focus { border-color: #22d3ee; box-shadow: 0 0 0 3px rgba(34,211,238,.14); background: #fff; }
-body.po-supplier-teal .master-select-search-icon { color: #0891b2; }
-body.po-supplier-teal .master-select-list { padding: 4px 6px 6px; }
-body.po-supplier-teal .master-select-list::-webkit-scrollbar-thumb { background: #bfe3ec; }
-body.po-supplier-teal .master-select-item { display: flex !important; align-items: center; gap: 8px; padding: 9px 10px !important; border-radius: 9px !important; font-size: 12.5px !important; font-weight: 600; color: #1e293b !important; }
-body.po-supplier-teal .master-select-item:hover, body.po-supplier-teal .master-select-item:focus { background: #ecfeff !important; color: #0e7490 !important; }
-body.po-supplier-teal .master-select-item.active { background: linear-gradient(135deg, #e0f7fb, #ecfeff) !important; color: #0c4a5e !important; font-weight: 800; }
-body.po-supplier-teal .master-select-item.active::after { content: ''; margin-left: auto; flex: 0 0 18px; width: 18px; height: 18px; border-radius: 50%; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='3.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='20 6 9 17 4 12'/%3E%3C/svg%3E") center/10px 10px no-repeat, linear-gradient(135deg, #22d3ee, #0891b2); }
-body.po-supplier-teal .master-select-empty { padding: 16px; text-align: center; font-size: 11.5px; font-weight: 600; color: #94a3b8; }
-[data-bs-theme="dark"] body.po-supplier-teal .master-select-menu.dropdown-menu { border-color: rgba(34,211,238,.22) !important; }
-/* The open field stays dark (the light rule above paints it white); popups portal outside .acm-root. */
-[data-bs-theme="dark"] body.po-supplier-teal .master-select-wrap.show .master-select-toggle { background: #13232d; color: #e2e8f0; box-shadow: 0 0 0 3px rgba(34,211,238,.2) !important; }
-[data-bs-theme="dark"] body.po-supplier-teal .master-select-search-input { background: rgba(34,211,238,.06); border-color: rgba(34,211,238,.2); color: #e2f4f7; }
-[data-bs-theme="dark"] body.po-supplier-teal .master-select-item { color: #e2f4f7 !important; }
-[data-bs-theme="dark"] body.po-supplier-teal .master-select-item:hover, [data-bs-theme="dark"] body.po-supplier-teal .master-select-item:focus, [data-bs-theme="dark"] body.po-supplier-teal .master-select-item.active { background: rgba(34,211,238,.14) !important; color: #fff !important; }
-/* 4 / 3 / 2-column grids with 8px rhythm; .acm-s3 spans three columns */
+/* Dropdowns, their open state and their menu are the kit MasterSelectField. */
 
-/* Origin chip in the form header */
 
-/* Same 26px chevron tile as the kit dropdowns (MasterSelectField). */
-/* Disabled rows sit inside a Tooltip wrapper — let it fill the row so the regulatory badge stays on the right. */
 
 /* Address & Contact Person list */
 .acm-addr-err { margin: 0 14px 8px; padding: 8px 12px; border-radius: 8px; background: #fef2f2; border: 1px solid #fecaca; color: #b91c1c; font-size: 12px; font-weight: 600; display: flex; align-items: center; gap: 6px; }
 
-/* Prototype pop-up (Address & Contact Person, GST Scrutiny, Bank Details) */
 
 /* WhatsApp toggle — input height */
 .acm-wa-tg { display: flex; align-items: center; gap: 10px; width: 100%; height: 42px; padding: 0 12px; border-radius: 12px; border: 1px dashed #d4e6ec; background: #f6fafb; cursor: pointer; font: inherit; box-sizing: border-box; transition: background .15s, border-color .15s; }
@@ -92,7 +39,7 @@ button.acm-drop { width: 100%; font: inherit; text-align: left; }
 .acm-drop__info b { font: 800 12.5px/1.2 'DM Sans', sans-serif; color: #0e7490; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .acm-drop__info span { font: 600 10.5px/1.2 'DM Sans', sans-serif; color: #64748b; white-space: nowrap; }
 .acm-drop.has-file { cursor: default; padding-right: 6px; }
-/* Read-only and empty (a Same-as consignee's card the customer does not have): solid, muted, not clickable. */
+/* Read-only and empty (a Same-as consignee's card): solid, muted, not clickable. */
 .acm-drop.is-readonly { cursor: default; border-style: solid; border-color: #e2e8f0; background: #f8fafc; }
 .acm-drop.is-readonly:hover { border-color: #e2e8f0; background: #f8fafc; }
 .acm-drop.is-readonly .acm-drop__ico { background: #e2e8f0; color: #64748b; }
@@ -105,12 +52,10 @@ button.acm-drop { width: 100%; font: inherit; text-align: left; }
 [data-bs-theme="dark"] .acm-attacts { border-left-color: rgba(34,211,238,.3); }
 [data-bs-theme="dark"] .acm-attact { color: #67e8f9; background: rgba(34,211,238,.08); box-shadow: inset 0 0 0 1px rgba(34,211,238,.25); }
 [data-bs-theme="dark"] .acm-drop__info b { color: #67e8f9; }
-/* Lift the shared "Add attachment" menu and its live camera above every pop-up of this form —
-   the upload pop-up sits at z-index 10020 (address / bank pop-ups at 10001). */
+/* Above every popup of this form (upload popup at 10020, address / bank popups at 10001). */
 body.po-supplier-teal .sta-att { z-index: 100100 !important; }
 body.po-supplier-teal .spi-mdl-backdrop.cam-layer { z-index: 100200 !important; }
-/* The camera's backdrop takes its full-screen layout from p2p-common.css, which this page does not
-   load: without this it rendered as a plain block at the bottom of the page, behind the pop-ups. */
+/* The camera backdrop's full-screen layout lives in p2p-common.css, which this page doesn't load. */
 body.po-supplier-teal .spi-mdl-backdrop.cam-layer {
   position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
   padding: 16px; background: rgba(8,47,73,.45); backdrop-filter: blur(4px); overflow-y: auto;
@@ -118,7 +63,6 @@ body.po-supplier-teal .spi-mdl-backdrop.cam-layer {
 [data-bs-theme="dark"] body.po-supplier-teal .spi-mdl-backdrop.cam-layer { background: rgba(0,6,16,.7); }
 @media (max-width: 640px) { body.po-supplier-teal .spi-mdl-backdrop.cam-layer { padding: 0; } }
 
-/* Summary groups */
 [data-bs-theme="dark"] .acm-wa-tg { border-color: rgba(34,211,238,.22); background: rgba(34,211,238,.04); }
 [data-bs-theme="dark"] .acm-wa-tg.is-on { background: rgba(34,211,238,.1); border-color: rgba(34,211,238,.35); }
 [data-bs-theme="dark"] .acm-wa-tg.is-on .acm-wa-tg__st, [data-bs-theme="dark"] .acm-drop__t { color: #67e8f9; }
@@ -130,22 +74,14 @@ body.po-supplier-teal .spi-mdl-backdrop.cam-layer {
 [data-bs-theme="dark"] .acm-drop.is-readonly .acm-drop__ico { background: rgba(148,163,184,.16); color: #94a3b8; }
 [data-bs-theme="dark"] .acm-drop.is-readonly .acm-drop__t { color: #94a3b8; }
 [data-bs-theme="dark"] .acm-addr-err { background: rgba(239,68,68,.12); border-color: rgba(239,68,68,.35); color: #fca5a5; }
-/* ═════ end Customer form v2 ═════ */
 
 @keyframes acm-cust-spin { to { transform: rotate(360deg); } }
 .acm-cust-spin { animation: acm-cust-spin .9s linear infinite; transform-origin: 50% 50%; }
-@keyframes acm-hydrate-slide {
-  0%   { background-position: 200% 0; }
-  100% { background-position: -200% 0; }
-}
 
 @keyframes acmSlideUp { from { opacity: 0; transform: translateY(16px) scale(.98); } to { opacity: 1; transform: none; } }
 
-/* While saving: an invisible layer that blocks clicks (as the Supplier form's busy veil); the
-   footer button shows "Saving…", so the form is not washed out. */
+/* While saving: an invisible layer blocks clicks without washing out the form. */
 .acm-save-lock { position: absolute; inset: 0; z-index: 60; cursor: progress; }
-
-@keyframes acmPillFade { from { opacity: 0; transform: translateY(-2px) } to { opacity: 1; transform: none } }
 .acm-loading-spinner {
   display: inline-flex; width: 12px; height: 12px;
   flex: 0 0 auto;
@@ -154,49 +90,18 @@ body.po-supplier-teal .spi-mdl-backdrop.cam-layer {
 @media (prefers-reduced-motion: reduce) { .acm-loading-spinner { animation-duration: 2.4s; } }
 @keyframes acmSpin { to { transform: rotate(360deg); } }
 
-.acm-connector-line { width: 100%; height: 2px; background: #bfeaf2; border-radius: 2px; }
-.acm-step-badge { width: 38px; height: 38px; border-radius: 12px; display: flex; align-items: center; justify-content: center; color: #fff; background: linear-gradient(135deg, #67e8f9, #22d3ee); box-shadow: 0 4px 12px rgba(34,211,238,.4), 0 1px 0 rgba(255,255,255,.4) inset; transition: all .25s; }
-.acm-step-num { position: absolute; right: -4px; bottom: -4px; width: 17px; height: 17px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: #fff; color: #0e7490; border: 1.5px solid #fff; box-shadow: 0 0 0 1px rgba(34,211,238,.55), 0 1px 3px rgba(29,129,149,.28); font-size: 9.5px; font-weight: 800; line-height: 1; }
-.acm-step-title { font-size: 13.5px; font-weight: 600; color: #0f2b3d; letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.acm-step-sub { font-size: 11px; font-weight: 500; color: #0891b2; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.acm-step-pill { flex-shrink: 0; padding: 4px 11px; border-radius: 99px; font-size: 9.5px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: #fff; }
-.acm-step-pill-active { background: linear-gradient(135deg, #06b6d4, #0891b2); box-shadow: 0 3px 8px rgba(8,145,178,.4); }
-.acm-step-pill-done { background: linear-gradient(135deg, #22c55e, #16a34a); box-shadow: 0 3px 8px rgba(22,163,74,.35); }
-.acm-step-active { border-color: #22d3ee; background: linear-gradient(135deg, #f2fdff, #e4f7fb); box-shadow: 0 10px 26px rgba(8,145,178,.2), 0 0 0 1px rgba(34,211,238,.3), 0 1px 0 rgba(255,255,255,.8) inset; }
-.acm-step-active .acm-step-badge { background: linear-gradient(135deg, #06b6d4, #0891b2, #155e75); box-shadow: 0 6px 16px rgba(8,145,178,.55), 0 1px 0 rgba(255,255,255,.4) inset; }
-.acm-step-done { border-color: #86efac; background: linear-gradient(135deg, #f0fdf4, #d6fadf); box-shadow: 0 8px 22px rgba(34,197,94,.18), 0 1px 0 rgba(255,255,255,.7) inset; }
-.acm-step-done .acm-step-badge { background: linear-gradient(135deg, #22c55e, #16a34a); box-shadow: 0 4px 12px rgba(22,163,74,.4); }
-.acm-step-done .acm-step-num { background: linear-gradient(135deg, #16a34a, #15803d); color: #fff; box-shadow: 0 1px 3px rgba(22,163,74,.3); }
-.acm-step-done .acm-step-title { color: #15803d; }
-.acm-step-done .acm-step-sub { color: #4d9e6a; }
-.acm-step-incomplete { border-color: #e2e8f0; background: #f8fafc; }
-.acm-step-incomplete .acm-step-badge { background: linear-gradient(135deg, #cbd5e1, #94a3b8); box-shadow: none; }
-.acm-step-incomplete .acm-step-num { color: #64748b; box-shadow: 0 0 0 1px #cbd5e1; }
-.acm-step-incomplete .acm-step-title { color: #475569; }
-.acm-step-incomplete .acm-step-sub { color: #94a3b8; }
-
 .acm-kyc-stage { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
 .acm-kyc-stage .acm-section-purple { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
-/* Short screens: the card still grows to the footer (no empty band under it) but never shrinks
-   below its rows, so a long table scrolls the body instead of being crushed. */
+/* Short screens: the card never shrinks below its rows, so a long table scrolls the body instead. */
 @media (max-height: 820px) {
   .acm-kyc-stage, .acm-kyc-stage .acm-section-purple { flex: 1 0 auto; min-height: 0; }
 }
-/* "What We Did in the Previous Stages" sits inside the body: while it is open the KYC card keeps
-   its full height and the body scrolls, rather than the card shrinking under its own table. */
+/* Previous-stages summary open: the KYC card keeps its full height and the body scrolls. */
 .acm-body.is-hist .acm-kyc-stage, .acm-body.is-hist .acm-kyc-stage .acm-section-purple { flex: 1 0 auto; }
-/* KYC tables look like the Customers list: the table and its pager are ONE box (no rounded
-   bottom on the table meeting a second rounded band), and an empty table is one even white
-   area with its message in the middle (no short tinted strip over blank white). */
-/* KYC step: only an 8px gap between the card and the footer. */
-.acm-body:has(.acm-kyc-stage) { padding-bottom: 8px !important; }
-/* KYC table = the Customers list table: the header band runs edge to edge inside the card
-   and the pager closes the card, with no second rounded box drawn around table + pager. */
-/* The card's purple left line sits above the sticky table header (z 5), so the header
-   band no longer cuts it; 8px between the search bar and the table header. */
+
+/* Keep the card's left line above the sticky table header (z 5). */
 .acm-kyc-stage .acm-section-purple::before { z-index: 6; }
-/* GST Scrutiny form while Save waits on the server: fields and pickers take no input. */
-/* GST Last Filing Date picker in the popup's violet (the shared picker is teal). */
+/* GST Last Filing Date picker colours (overrides the shared picker). */
 .master-datepicker-popup.acm-gst-cal .master-datepicker-nav:hover { background: rgba(8,145,178,.10); color: #0891b2; border-color: rgba(8,145,178,.3); }
 .master-datepicker-popup.acm-gst-cal .master-datepicker-title-btn.is-clickable { background: rgba(8,145,178,.08); border-color: rgba(8,145,178,.18); color: #0891b2; }
 .master-datepicker-popup.acm-gst-cal .master-datepicker-title-btn.is-clickable:hover { background: rgba(8,145,178,.18); border-color: rgba(8,145,178,.40); color: #0e7490; }
@@ -211,30 +116,19 @@ body.po-supplier-teal .spi-mdl-backdrop.cam-layer {
 [data-bs-theme="dark"] .master-datepicker-popup.acm-gst-cal .master-datepicker-day.is-today,
 [data-bs-theme="dark"] .master-datepicker-popup.acm-gst-cal .master-datepicker-cell.is-today { color: #67e8f9; }
 [data-bs-theme="dark"] .master-datepicker-popup.acm-gst-cal .master-datepicker-footer .today-btn { color: #67e8f9; }
-/* 8px between the Company DD / Owner KYC / Trade Licence tabs and the card below. */
-/* Same 12px on the left and right of the popup content. The 8px scrollbar lives inside the
-   right padding, so the scrollbar space is always reserved and taken out of that padding:
-   4px + 8px gutter = 12px on the right, with or without a scrollbar. The stage cards above
-   the body line up with it. */
-.acm-body { scrollbar-gutter: stable; padding-left: 12px !important; padding-right: 4px !important; }
-.acm-card > .acm-stepper { padding-left: 12px !important; padding-right: 12px !important; }
-.acm-body::-webkit-scrollbar { width: 8px; }
-.acm-body::-webkit-scrollbar-thumb { background: #bfeaf2; border-radius: 99px; }
-/* International address row has 5 fields (no State Code / GST): 3 on top, 2 halves below, instead of a hole in slot 6. */
+
+/* International address row has 5 fields: 3 on top, 2 halves below (no hole in slot 6). */
 .acm-row-3:has(> :nth-child(5):last-child) { grid-template-columns: repeat(6, 1fr); }
 .acm-row-3:has(> :nth-child(5):last-child) > * { grid-column: span 2; }
 .acm-row-3:has(> :nth-child(5):last-child) > :nth-child(n+4) { grid-column: span 3; }
-/* The card height is sized for the longer domestic form; the international one is a row shorter, so let the card fit it instead of leaving an empty band above the footer. */
+/* The international form is a row shorter, so the card fits its content instead of a fixed height. */
 .acm-card:has(.acm-body > div > .acm-section .acm-row-3 > :nth-child(5):last-child) { height: auto; max-height: min(92vh, calc(100vh - 24px)); }
 
-/* Field chrome (label, input, placeholder, +91 addon, error, dropdown) comes from the Supplier form's
-   add-vendor-modal.css via the avm-* classes. Only the customer-specific GST states remain here. */
+/* Field chrome comes from add-vendor-modal.css (avm-*); only the customer-specific GST states live here. */
 .acm-field .avm-field-label { font-weight: 500; }
 .acm-field .avm-input.acm-input-error { border-color: #ef4444; }
 .acm-field .avm-input.acm-input-error:focus { box-shadow: 0 0 0 3px rgba(239,68,68,.15); }
 
-/* Full-width search under the card header; the count sits on the header's right
-   (same layout as the Consignee / Supplier KYC cards). */
 .acm-gst-status { display: inline-block; padding: 2px 10px; border-radius: 20px; font-size: 11px; font-weight: 700; }
 .acm-gst-status-active { background: #dcfce7; color: #15803d; }
 .acm-gst-status-inactive { background: #fee2e2; color: #b91c1c; }
@@ -264,34 +158,34 @@ body.po-supplier-teal .spi-mdl-backdrop.cam-layer {
 .acm-sub-footer { padding: 14px 22px; display: flex; justify-content: center; gap: 12px; border-top: 1px solid #eaf7f9; background: #f7fdfe; flex-shrink: 0; }
 .acm-btn-save { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; height: 40px; padding: 0 18px; border-radius: 10px; border: none; background: linear-gradient(135deg, #0891b2, #155e75); color: #fff; font-family: inherit; font-size: 11.5px; font-weight: 700; cursor: pointer; box-shadow: 0 3px 10px rgba(40,187,217,.35); }
 
-.acm-doc-sub-card { max-width: 920px; border-radius: 18px; background: #fff !important; box-shadow: 0 24px 60px -16px rgba(15,15,30,.32), 0 8px 24px rgba(15,15,30,.14); }
+.acm-doc-sub-card { max-width: 920px; border-radius: 18px; background: #fff; box-shadow: 0 24px 60px -16px rgba(15,15,30,.32), 0 8px 24px rgba(15,15,30,.14); }
 .acm-doc-sub-header {
-  background: linear-gradient(135deg, #164e63 0%, #0e7490 35%, #0891b2 70%, #06b6d4 100%) !important;
-  /* Title on the left (like the Consignee popups); right padding keeps it clear of the close button. */
+  background: linear-gradient(135deg, #164e63 0%, #0e7490 35%, #0891b2 70%, #06b6d4 100%);
+  /* Right padding keeps the left-aligned title clear of the close button. */
   border-bottom: none; padding: 16px 64px 16px 22px; justify-content: flex-start; position: relative;
 }
 .acm-doc-sub-title { color: #fff; font-size: 17px; font-weight: 800; letter-spacing: -.2px; }
 .acm-doc-sub-header .acm-sub-close {
   position: absolute; top: 50%; right: 18px; transform: translateY(-50%);
   width: 32px; height: 32px; border-radius: 50%;
-  background: rgba(255,255,255,0.15) !important; border: 1px solid rgba(255,255,255,0.35) !important;
-  color: #fff !important;
+  background: rgba(255,255,255,0.15); border: 1px solid rgba(255,255,255,0.35);
+  color: #fff;
   z-index: 2;
 }
-.acm-doc-sub-header .acm-sub-close:hover { background: rgba(255,255,255,0.28) !important; transform: translateY(-50%) rotate(90deg); }
-.acm-doc-sub-card .acm-sub-body { background: #fff !important; padding: 18px 26px 8px; }
-.acm-doc-sub-footer { background: #fff !important; border-top: none; padding: 6px 22px 22px; justify-content: flex-end; }
+.acm-doc-sub-header .acm-sub-close:hover { background: rgba(255,255,255,0.28); transform: translateY(-50%) rotate(90deg); }
+.acm-doc-sub-card .acm-sub-body { background: #fff; padding: 18px 26px 8px; }
+.acm-doc-sub-footer { background: #fff; border-top: none; padding: 6px 22px 22px; justify-content: flex-end; }
 .acm-doc-sub-footer .acm-btn-mini-cancel {
   background: #fff; border: 1.5px solid #67e8f9; color: #0891b2;
   padding: 0 22px; border-radius: 10px; font-weight: 700; font-size: 11.5px; cursor: pointer;
 }
 .acm-doc-sub-footer .acm-btn-mini-cancel:hover { background: #f5fdff; }
-.acm-doc-save {
-  background: linear-gradient(135deg, #164e63 0%, #0e7490 35%, #0891b2 70%, #06b6d4 100%) !important;
+.acm-btn-save.acm-doc-save, .acm-btn-save.acm-doc-save:hover {
+  background: linear-gradient(135deg, #164e63 0%, #0e7490 35%, #0891b2 70%, #06b6d4 100%);
   box-shadow: 0 4px 12px rgba(40,187,217,.35);
-  padding: 0 44px !important; min-width: 120px; font-size: 11.5px !important;
+  padding: 0 44px; min-width: 120px; font-size: 11.5px;
 }
-.acm-doc-save:hover { filter: brightness(1.08); box-shadow: 0 6px 16px rgba(40,187,217,.45); }
+.acm-btn-save.acm-doc-save:hover { filter: brightness(1.08); box-shadow: 0 6px 16px rgba(40,187,217,.45); }
 .acm-doc-name-row { display: flex; align-items: stretch; gap: 8px; }
 .acm-doc-plus-btn {
   flex-shrink: 0; width: 38px; height: 38px; border-radius: 9px;
@@ -387,7 +281,7 @@ body.po-supplier-teal .spi-mdl-backdrop.cam-layer {
 
 .acm-doc-type-sub-modal { z-index: 10002; }
 .acm-doc-type-master-card { max-width: 560px; border-radius: 18px; }
-.acm-doc-type-master-head { justify-content: space-between !important; padding: 18px 24px !important; }
+.acm-doc-type-master-head { justify-content: space-between; padding: 18px 24px; }
 .acm-doc-type-master-head-left { display: flex; align-items: center; gap: 14px; }
 .acm-doc-type-master-icon {
   width: 44px; height: 44px; border-radius: 12px;
@@ -396,43 +290,43 @@ body.po-supplier-teal .spi-mdl-backdrop.cam-layer {
   color: #fff; flex-shrink: 0;
 }
 .acm-doc-type-master-sub { font-size: 11px; color: rgba(255,255,255,0.85); margin-top: 3px; }
-.acm-doc-type-master-body { padding: 18px 24px 4px !important; }
+.acm-sub-body.acm-doc-type-master-body { padding: 18px 24px 4px; }
 .acm-doc-type-master-body .acm-row { margin-bottom: 14px; }
-.acm-doc-type-master-footer { padding: 8px 24px 22px !important; justify-content: flex-end !important; }
-.acm-doc-type-master-save {
-  background: linear-gradient(135deg, #1e3a8a 0%, #1e40af 60%, #2563eb 100%) !important;
-  display: inline-flex !important; align-items: center; gap: 8px;
+.acm-doc-type-master-footer { padding: 8px 24px 22px; justify-content: flex-end; }
+.acm-btn-save.acm-doc-type-master-save, .acm-btn-save.acm-doc-type-master-save:hover {
+  background: linear-gradient(135deg, #1e3a8a 0%, #1e40af 60%, #2563eb 100%);
+  display: inline-flex; align-items: center; gap: 8px;
   min-width: 200px;
 }
-.acm-doc-type-master-save:hover { filter: brightness(1.1); }
-[data-bs-theme="dark"] .acm-doc-type-master-save {
-  background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 60%, #1e40af 100%) !important;
+.acm-btn-save.acm-doc-type-master-save:hover { filter: brightness(1.1); }
+[data-bs-theme="dark"] .acm-btn-save.acm-doc-type-master-save, [data-bs-theme="dark"] .acm-btn-save.acm-doc-type-master-save:hover {
+  background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 60%, #1e40af 100%);
 }
 
 [data-bs-theme="dark"] .acm-doc-sub-card {
-  background: #11182a !important;
+  background: #11182a;
   border: 1px solid rgba(255,255,255,0.08);
   box-shadow: 0 24px 60px -16px rgba(0,0,0,.65), 0 8px 24px rgba(0,0,0,.45);
 }
 [data-bs-theme="dark"] .acm-doc-sub-header {
-  background: linear-gradient(135deg, #105765 0%, #164e63 35%, #0e7490 70%, #0891b2 100%) !important;
+  background: linear-gradient(135deg, #105765 0%, #164e63 35%, #0e7490 70%, #0891b2 100%);
 }
 [data-bs-theme="dark"] .acm-doc-sub-title { color: #fff; }
 [data-bs-theme="dark"] .acm-doc-sub-header .acm-sub-close {
-  background: rgba(255,255,255,0.15) !important;
-  border-color: rgba(255,255,255,0.35) !important;
-  color: #fff !important;
+  background: rgba(255,255,255,0.15);
+  border-color: rgba(255,255,255,0.35);
+  color: #fff;
 }
-[data-bs-theme="dark"] .acm-doc-sub-header .acm-sub-close:hover { background: rgba(255,255,255,0.28) !important; }
-[data-bs-theme="dark"] .acm-doc-sub-card .acm-sub-body { background: #11182a !important; }
-[data-bs-theme="dark"] .acm-doc-sub-footer { background: #11182a !important; }
+[data-bs-theme="dark"] .acm-doc-sub-header .acm-sub-close:hover { background: rgba(255,255,255,0.28); }
+[data-bs-theme="dark"] .acm-doc-sub-card .acm-sub-body { background: #11182a; }
+[data-bs-theme="dark"] .acm-doc-sub-footer { background: #11182a; }
 [data-bs-theme="dark"] .acm-doc-sub-footer .acm-btn-mini-cancel {
   background: transparent; border-color: rgba(34,211,238,0.45); color: #67e8f9;
 }
 [data-bs-theme="dark"] .acm-doc-sub-footer .acm-btn-mini-cancel:hover { background: rgba(34,211,238,0.12); }
-[data-bs-theme="dark"] .acm-doc-save {
-  background: linear-gradient(135deg, #105765 0%, #164e63 35%, #0e7490 70%, #0891b2 100%) !important;
-  color: #fff !important;
+[data-bs-theme="dark"] .acm-btn-save.acm-doc-save, [data-bs-theme="dark"] .acm-btn-save.acm-doc-save:hover {
+  background: linear-gradient(135deg, #105765 0%, #164e63 35%, #0e7490 70%, #0891b2 100%);
+  color: #fff;
   box-shadow: 0 4px 12px rgba(0,0,0,.55);
 }
 [data-bs-theme="dark"] .acm-doc-save:hover { filter: brightness(1.15); }
@@ -447,63 +341,22 @@ body.po-supplier-teal .spi-mdl-backdrop.cam-layer {
 .acm-btn-mini-cancel:hover { border-color: #0891b2; }
 
 @media (max-width: 900px) {
-  .acm-card { max-width: 100%; }
+  
   .acm-row-3, .acm-row-4 { grid-template-columns: repeat(2, 1fr); }
 }
 @media (max-width: 680px) {
   .acm-row-2, .acm-row-3, .acm-row-4 { grid-template-columns: 1fr; }
-  .acm-stepper { overflow-x: auto; }
-  .acm-step { min-width: 200px; flex: 0 0 auto; }
+
 }
 
-[data-bs-theme="dark"] .acm-card {
-  background: linear-gradient(165deg, #0b1220 0%, #11182a 45%, #131c30 100%);
-  border-color: rgba(34,211,238,0.20);
-  box-shadow: 0 32px 80px -20px rgba(0,0,0,0.7), 0 12px 30px rgba(0,0,0,0.45);
-}
-[data-bs-theme="dark"] .acm-body {
-  background: #0c1322;
-  scrollbar-color: #164e63 #11182a;
-}
-[data-bs-theme="dark"] .acm-body::-webkit-scrollbar-track { background: #11182a; }
-[data-bs-theme="dark"] .acm-body::-webkit-scrollbar-thumb { background: #0e7490; }
-[data-bs-theme="dark"] .acm-stepper,
 [data-bs-theme="dark"] .acm-tabs { background: #0c1322; border-bottom-color: rgba(34,211,238,0.18); }
 
 [data-bs-theme="dark"] .acm-top-progress { background: rgba(34,211,238,.14); }
 [data-bs-theme="dark"] .acm-top-progress > span { background: linear-gradient(90deg, transparent, #22d3ee 30%, #67e8f9 70%, transparent); }
 
-[data-bs-theme="dark"] .acm-step-active { background: linear-gradient(135deg, rgba(29,129,149,0.45) 0%, rgba(40,187,217,0.30) 100%); border-color: #22d3ee; box-shadow: 0 6px 22px rgba(0,0,0,.4), 0 0 0 1px rgba(34,211,238,.15) inset; }
-[data-bs-theme="dark"] .acm-step-active .acm-step-title { color: #f1f5f9; }
-[data-bs-theme="dark"] .acm-step-active .acm-step-sub { color: #67e8f9; }
-[data-bs-theme="dark"] .acm-step-done { background: linear-gradient(135deg, rgba(6,95,70,0.45) 0%, rgba(16,185,129,0.20) 100%); border-color: #34d399; box-shadow: 0 6px 20px rgba(0,0,0,.4); }
-[data-bs-theme="dark"] .acm-step-done .acm-step-title { color: #d1fae5; }
-[data-bs-theme="dark"] .acm-step-done .acm-step-sub { color: #6ee7b7; }
-[data-bs-theme="dark"] .acm-step-incomplete { background: rgba(40,52,70,0.60); border-color: rgba(148,163,184,0.25); box-shadow: 0 4px 14px rgba(0,0,0,.30); }
-[data-bs-theme="dark"] .acm-step-incomplete .acm-step-badge { background: #2b3650; color: #cbd5e1; }
-[data-bs-theme="dark"] .acm-step-incomplete .acm-step-title { color: #cbd5e1; }
-[data-bs-theme="dark"] .acm-step-incomplete .acm-step-sub { color: #94a3b8; }
-[data-bs-theme="dark"] .acm-step-pending { background: rgba(40,52,70,0.75); border-color: rgba(34,211,238,0.18); opacity: 0.92; }
-[data-bs-theme="dark"] .acm-step-pending .acm-step-badge { background: #232c44; border-color: rgba(34,211,238,0.25); color: #94a3b8; }
-[data-bs-theme="dark"] .acm-step-pending .acm-step-num { background: #232c44; color: #cbd5e1; border-color: #11182a; }
-[data-bs-theme="dark"] .acm-step-pending .acm-step-title { color: #cbd5e1; }
-[data-bs-theme="dark"] .acm-step-pending .acm-step-sub { color: #94a3b8; }
-[data-bs-theme="dark"] .acm-connector-line { background: rgba(255,255,255,0.06); }
-.acm-root .master-select-wrap:not(.show):not(.disabled) .master-select-toggle:hover:not(:disabled) {
-  border-color: rgba(8,145,178,.55) !important;
-  box-shadow: 0 2px 6px rgba(8,145,178,.08) !important;
-}
-.acm-root .master-select-wrap.show .master-select-toggle {
-  background: var(--vz-card-bg, #fff) !important;
-  border-color: #0891b2 !important;
-  box-shadow: 0 0 0 3px rgba(8,145,178,.15), 0 4px 12px rgba(8,145,178,.12) !important;
-}
-.acm-root .master-select-wrap.show .master-select-chev { color: #0891b2; }
+/* Hover and open come from the kit; only the error state is Customer's (!important: MasterSelect.css uses it). */
 .acm-root .master-select-wrap.invalid .master-select-toggle { border-color: #ef4444 !important; }
 .acm-root .master-select-wrap.invalid.show .master-select-toggle { box-shadow: 0 0 0 3px rgba(239,68,68,.15) !important; }
-[data-bs-theme="dark"] .acm-root .master-select-wrap:not(.show):not(.disabled) .master-select-toggle:hover:not(:disabled) { border-color: #22d3ee !important; box-shadow: 0 2px 8px rgba(0,0,0,.3) !important; }
-[data-bs-theme="dark"] .acm-root .master-select-wrap.show .master-select-toggle { background: #142b30 !important; border-color: #22d3ee !important; box-shadow: 0 0 0 3px rgba(34,211,238,.2) !important; }
-[data-bs-theme="dark"] .acm-root .master-select-wrap.show .master-select-chev { color: #67e8f9; }
 
 [data-bs-theme="dark"] .acm-section {
   background: #1f2942;
@@ -517,12 +370,6 @@ body.po-supplier-teal .spi-mdl-backdrop.cam-layer {
   border-bottom-color: rgba(34,211,238,0.28);
 }
 
-[data-bs-theme="dark"] .acm-root .master-select-toggle {
-  background: #131c33;
-  border-color: rgba(34,211,238,0.50);
-  color: #ffffff;
-}
-[data-bs-theme="dark"] .acm-root .master-select-toggle:disabled { color: #94a3b8; }
 [data-bs-theme="dark"] .acm-root .master-datepicker-toggle {
   background: #131c33;
   border-color: rgba(34,211,238,0.50);
@@ -532,17 +379,6 @@ body.po-supplier-teal .spi-mdl-backdrop.cam-layer {
 [data-bs-theme="dark"] .acm-root .master-datepicker-toggle::placeholder { color: #94a3b8; }
 [data-bs-theme="dark"] .acm-root .master-datepicker-toggle:disabled { color: #94a3b8; }
 
-[data-bs-theme="dark"] .acm-root .avm-master-select .master-select-wrap:not(.disabled):not(.show) .master-select-toggle:not(:disabled) {
-  background: #0c2125 !important;
-  border-color: #2a606b !important;
-}
-/* Locked dropdowns (Address Type, State before a Country is picked) take the
-   same surface as the rest, not the lighter disabled purple. */
-[data-bs-theme="dark"] .acm-root .avm-master-select .master-select-wrap.disabled .master-select-toggle,
-[data-bs-theme="dark"] .acm-root .avm-master-select .master-select-toggle:disabled {
-  background: #0c2125 !important;
-  border-color: #2a606b !important;
-}
 .acm-root .master-select-placeholder {
   opacity: 1;
   color: color-mix(in srgb, var(--vz-secondary-color) 65%, transparent);
@@ -552,57 +388,30 @@ body.po-supplier-teal .spi-mdl-backdrop.cam-layer {
 [data-bs-theme="dark"] .acm-attach-link:hover { color: #cffafe; }
 
 @media (max-width: 1440px) {
-  .acm-root { padding: 10px; }
-  .acm-card {
-    max-width: min(1224px, calc(100vw - 20px));
-    height: min(94vh, calc(100vh - 16px));
-  }
-  .acm-stepper { padding: 12px 26px 10px 18px; }
-  .acm-body { padding: 14px 18px 16px; }
+
   .acm-section-body { padding: 14px; }
 }
 
 @media (max-width: 1280px) {
   .acm-row-4 { grid-template-columns: 1fr 1fr; }
-  .acm-step { padding: 9px 11px; gap: 9px; }
-  .acm-step-badge-wrap,
-  .acm-step-badge { width: 34px; height: 34px; }
-  .acm-step-title { font-size: 11.5px; }
-  .acm-step-sub   { font-size: 9px; }
-  .acm-step-connector { flex-basis: 18px; }
+
 }
 
 @media (max-width: 1024px) {
-  .acm-root { padding: 8px; }
-  .acm-card {
-    max-width: min(1224px, calc(100vw - 16px));
-    height: min(96vh, calc(100vh - 12px));
-  }
+
   .acm-row-4 { grid-template-columns: 1fr 1fr; }
   .acm-row-3 { grid-template-columns: 1fr 1fr; }
   .acm-row-2 { grid-template-columns: 1fr 1fr; }
   .acm-section-body { padding: 12px; }
-  .acm-stepper { padding: 10px 22px 8px 14px; flex-wrap: wrap; gap: 8px; }
-  .acm-step-connector { display: none; }
-  .acm-step { flex: 1 1 calc(50% - 6px); min-width: 0; }
+
   .acm-tabs { margin: 10px 22px 0 14px; }
-  .acm-body { padding: 12px 14px 14px; }
+  
 }
 
 @media (max-width: 640px) {
-  .acm-root { padding: 0; align-items: stretch; }
-  .acm-card {
-    border-radius: 0;
-    max-height: 100vh;
-    height: 100vh;
-    width: 100vw;
-    max-width: 100vw;
-  }
-  .acm-stepper { flex-direction: column; align-items: stretch; gap: 8px; padding: 12px; }
-  .acm-step-connector { display: none; }
-  .acm-step { width: 100%; flex: 0 0 auto; }
+
   .acm-tabs { margin: 8px 12px 0; overflow-x: auto; scrollbar-width: none; }
-  .acm-body { padding: 12px; }
+  
   .acm-row-4, .acm-row-3, .acm-row-2 { grid-template-columns: 1fr; }
   .acm-row-3:has(> :nth-child(5):last-child) { grid-template-columns: 1fr; }
   .acm-row-3:has(> :nth-child(5):last-child) > * { grid-column: auto; }
@@ -621,71 +430,39 @@ body.po-supplier-teal .spi-mdl-backdrop.cam-layer {
   }
   .acm-btn-mini-cancel, .acm-btn-save, .acm-doc-save { width: 100%; flex: 0 0 auto; }
 }
-/* ═════ 8px rhythm + Service-form typography (same as Service Management forms) ═════
-   Applies to the customer form and every pop-up it opens (address, GST, bank, documents). */
+/* ═════ 8px rhythm + typography: the form and every popup it opens ═════ */
 :is(.acm-root, .acm-sub-modal) .acm-section { margin: 0 0 8px; }
 :is(.acm-root, .acm-sub-modal) .acm-section:last-child { margin-bottom: 0; }
 .acm-root .acm-body > .acm-section + .acm-section { margin-top: 0; }
-.acm-root .acm-body { padding-top: 8px !important; padding-bottom: 8px !important; }
+
 .acm-root .acm-kyc-stage { gap: 8px; }
 .acm-root .acm-kyc-stage > * { margin-top: 0; margin-bottom: 0; }
-/* Section header: 8px padding (12px on the left = 4px strip + 8px), 8px between icon / titles / actions. */
+/* Section header: 8px padding (12px left = 4px strip + 8px). */
 :is(.acm-root, .acm-sub-modal) .acm-section-head { padding: 8px 8px 8px 12px; gap: 8px; }
 /* Section body: 8px all round (left 12px = strip + 8px). */
 :is(.acm-root, .acm-sub-modal) .acm-section-body { padding: 8px 8px 8px 12px; }
-/* Fields: 8px between every field, row and grid. */
 :is(.acm-root, .acm-sub-modal) .acm-row { gap: 8px; margin-bottom: 8px; }
 :is(.acm-root, .acm-sub-modal) .acm-row:last-child { margin-bottom: 0; }
 .acm-addr-err { margin: 0 0 8px; }
-/* Address list error: a plain red line with its icon, like the error under a field (no red box). */
+/* Address list error: a plain red line like a field error (no box). */
 .acm-root .acm-addr-err { padding: 0 2px; border: 0; border-radius: 0; background: none; color: #ef4444; font-size: 11.5px; font-weight: 600; }
 [data-bs-theme="dark"] .acm-root .acm-addr-err { background: none; color: #f87171; }
 
-/* Container header title + sub title — Service form look. */
 
-/* Field labels — Service form look: small uppercase slate, 5px above the input. */
+/* Field labels: small uppercase slate, 5px above the input. */
 :is(.acm-root, .acm-sub-modal) .avm-field-label { display: inline-flex; align-items: center; gap: 4px; height: 16px; margin: 0 0 5px; line-height: 1; font-size: 9.5px; font-weight: 800; letter-spacing: .07em; text-transform: uppercase; color: #45707f; }
 :is(.acm-root, .acm-sub-modal) .avm-field-label .avm-req { color: #f43f5e; margin-left: 0; }
 :is(.acm-root, .acm-sub-modal) .acm-field.has-error .avm-field-label { color: #45707f; }
 [data-bs-theme="dark"] :is(.acm-root, .acm-sub-modal) .avm-field-label { color: #cbd5e1; }
-/* Card headers whose subtitle sits under the title (prototype whm-sec: Address & Contact Person Details,
-   and every pop-up card) — no "|" separator. Basic details / Stage 2 panels keep the inline "| subtitle". */
-/* Stage 2 tabs — prototype underline tabs (sf-dd-tabs): plain text + icon, 3px teal gradient under the active tab. */
-.acm-root .acm-kyc-stage .dt-tabrail { display: block; width: 100%; padding: 0 !important; margin: 0 !important; background: transparent !important; border: 0 !important; border-bottom: 1px solid #e2eef3 !important; border-radius: 0 !important; box-shadow: none !important; }
-.acm-root .acm-kyc-stage .dt-tabs { display: flex; gap: 22px !important; padding: 0 4px !important; background: transparent !important; border: 0 !important; box-shadow: none !important; }
-.acm-root .acm-kyc-stage .dt-tab { position: relative; display: inline-flex; align-items: center; gap: 8px; height: 42px !important; min-height: 42px !important; padding: 0 2px !important; border: 0 !important; border-radius: 0 !important; background: transparent !important; box-shadow: none !important; color: #64748b !important; font: 700 12.5px/1 'DM Sans', sans-serif !important; cursor: pointer; transform: none !important; }
-.acm-root .acm-kyc-stage .dt-tab::after { content: ''; position: absolute; left: 0; right: 0; bottom: -1px; height: 3px; border-radius: 3px 3px 0 0; background: transparent; }
-.acm-root .acm-kyc-stage .dt-tab:hover { color: #0e7490 !important; }
-.acm-root .acm-kyc-stage .dt-tab.on { color: #0e7490 !important; }
-.acm-root .acm-kyc-stage .dt-tab.on::after { background: linear-gradient(90deg, #0e7490, #0891b2 50%, #22d3ee); }
-.acm-root .acm-kyc-stage .dt-tab i { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 7px; font-size: 13px; color: #94a3b8; background: transparent; }
-.acm-root .acm-kyc-stage .dt-tab.on i { color: #fff; background: linear-gradient(135deg, #22d3ee, #0891b2 60%, #0e7490); box-shadow: 0 3px 8px -3px rgba(8,145,178,.6); }
-[data-bs-theme="dark"] .acm-root .acm-kyc-stage .dt-tabrail { border-bottom-color: rgba(34,211,238,.18) !important; }
-[data-bs-theme="dark"] .acm-root .acm-kyc-stage .dt-tab { color: #94a3b8 !important; }
-[data-bs-theme="dark"] .acm-root .acm-kyc-stage .dt-tab.on, [data-bs-theme="dark"] .acm-root .acm-kyc-stage .dt-tab:hover { color: #67e8f9 !important; }
-/* Document / record count badge — prototype sf-doc-count: teal gradient pill, white 10px text. */
-/* "What We Did in the Previous Stages" — prototype bref-box (Summary) + cposum stage card */
-.acm-root .acm-pin > .acm-sum { margin: 0 0 8px; flex-shrink: 0; }
-.acm-sum { border-radius: 14px; border: 1px solid #c4ecf4; background: #fff; overflow: hidden; box-shadow: 0 1px 3px rgba(8,40,60,.05); }
-.acm-sum__hd { display: flex; align-items: center; gap: 10px; padding: 8px 12px; cursor: pointer; user-select: none; background: linear-gradient(110deg, #e6fbff 0%, #d8f6fc 55%, #ecfeff 100%); }
-.acm-sum.is-open .acm-sum__hd { border-bottom: 1px solid #c4ecf4; }
-.acm-sum__ico { flex: 0 0 30px; width: 30px; height: 30px; border-radius: 9px; display: inline-flex; align-items: center; justify-content: center; color: #fff; background: linear-gradient(135deg, #22d3ee, #0891b2 60%, #0e7490); box-shadow: 0 4px 10px -4px rgba(8,145,178,.6); }
-.acm-sum__mid { flex: 1; min-width: 0; }
-.acm-sum__row { display: flex; align-items: center; gap: 8px; }
-.acm-sum__label { font: 800 10px/1 'DM Sans', sans-serif; color: #0891b2; letter-spacing: .02em; }
-.acm-sum__sep { width: 1px; height: 12px; background: #67e8f9; }
-.acm-sum__title { font: 800 12px/1.2 'DM Sans', sans-serif; color: #0c2c3a; }
-.acm-sum__sub { margin-top: 2px; font: 500 10.5px/1.3 'DM Sans', sans-serif; color: #0e7490; }
-.acm-sum__toggle { flex: 0 0 24px; width: 24px; height: 24px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: #fff; border: 1px solid #bfe9f1; color: #0891b2; transform: rotate(-90deg); transition: transform .2s; }
-.acm-sum.is-open .acm-sum__toggle { transform: rotate(0deg); }
-.acm-sum__bd { padding: 8px; }
+/* Previous-stages summary */
+.acm-root .acm-pin > .mk-prev { margin: 0 0 8px; }
 .acm-sum-stage { border: 1.5px solid #e1edf2; border-radius: 14px; overflow: hidden; background: #fff; box-shadow: 0 1px 3px rgba(8,40,60,.05); }
-.acm-sum-stage__hd { display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: linear-gradient(180deg, #f7fbfd, #edf5f9); border-bottom: 1.5px solid #e4eef2; }
+.acm-sum-stage__hd { display: flex; align-items: center; gap: 10px; padding: 11px 14px; background: linear-gradient(180deg, #f7fbfd, #edf5f9); border-bottom: 1.5px solid #e4eef2; }
 .acm-sum-stage__num { width: 25px; height: 25px; border-radius: 7px; background: #0f2a38; color: #fff; font: 800 11px/1 'DM Sans', sans-serif; display: flex; align-items: center; justify-content: center; flex-shrink: 0; font-variant-numeric: tabular-nums; }
 .acm-sum-stage__t { font: 800 13px/1.2 'DM Sans', sans-serif; color: #0c4a6e; }
 .acm-sum-stage__done { margin-left: auto; display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 20px; background: #dcfce7; border: 1px solid #bbf7d0; color: #15803d; font: 800 8.5px/1 'DM Sans', sans-serif; letter-spacing: .05em; text-transform: uppercase; white-space: nowrap; }
-.acm-sum-stage__bd { padding: 8px; display: flex; flex-direction: column; gap: 8px; }
-.acm-sum-grp__t { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; font: 800 9.5px/1 'DM Sans', sans-serif; letter-spacing: .07em; text-transform: uppercase; color: #0891b2; }
+.acm-sum-stage__bd { padding: 14px; display: flex; flex-direction: column; gap: 15px; }
+.acm-sum-grp__t { display: flex; align-items: center; gap: 8px; margin-bottom: 9px; font: 800 9.5px/1 'DM Sans', sans-serif; letter-spacing: .07em; text-transform: uppercase; color: #0891b2; }
 .acm-sum-grp__t::before { content: ''; width: 14px; height: 2px; border-radius: 2px; background: #0891b2; flex-shrink: 0; }
 .acm-sum-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px; border: 1px solid #e8eff3; border-radius: 10px; overflow: hidden; background: #e8eff3; }
 .acm-sumf { padding: 9px 12px; background: #fcfdff; min-width: 0; }
@@ -693,12 +470,6 @@ body.po-supplier-teal .spi-mdl-backdrop.cam-layer {
 .acm-sumf__l { margin-bottom: 3px; font: 800 8.5px/1.2 'DM Sans', sans-serif; letter-spacing: .05em; text-transform: uppercase; color: #7c97a8; }
 .acm-sumf__v { font: 700 12px/1.35 'DM Sans', sans-serif; color: #0f2a38; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .acm-sumf__v.is-empty { color: #b6c2cc; font-weight: 600; font-style: italic; }
-[data-bs-theme="dark"] .acm-sum { background: #0e1b24; border-color: rgba(34,211,238,.2); }
-[data-bs-theme="dark"] .acm-sum__hd { background: linear-gradient(110deg, #0c2630, #103642 60%, #0c2c38); }
-[data-bs-theme="dark"] .acm-sum.is-open .acm-sum__hd { border-bottom-color: rgba(34,211,238,.2); }
-[data-bs-theme="dark"] .acm-sum__title { color: #e2e8f0; }
-[data-bs-theme="dark"] .acm-sum__label, [data-bs-theme="dark"] .acm-sum__sub { color: #7dd3fc; }
-[data-bs-theme="dark"] .acm-sum__toggle { background: rgba(12,38,48,.7); border-color: rgba(34,211,238,.3); color: #7dd3fc; }
 [data-bs-theme="dark"] .acm-sum-stage { background: #0f1d26; border-color: rgba(34,211,238,.16); }
 [data-bs-theme="dark"] .acm-sum-stage__hd { background: rgba(34,211,238,.05); border-bottom-color: rgba(34,211,238,.16); }
 [data-bs-theme="dark"] .acm-sum-stage__t { color: #e2e8f0; }
@@ -708,64 +479,14 @@ body.po-supplier-teal .spi-mdl-backdrop.cam-layer {
 [data-bs-theme="dark"] .acm-sumf__v { color: #e2e8f0; }
 [data-bs-theme="dark"] .acm-sumf__v.is-empty { color: #475569; }
 @media (max-width: 900px) { .acm-sum-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-/* Summary box — exact prototype bref-box--teal (overrides the first pass above) */
-.acm-root .acm-pin > .acm-sum { position: relative; border-radius: 16px; border: 1px solid #9ce1ee; overflow: hidden; background: #fff;
-  box-shadow: 0 2px 0 rgba(255,255,255,.9) inset, 0 8px 28px rgba(6,182,212,.2), 0 2px 8px rgba(0,0,0,.06); }
-.acm-root .acm-pin > .acm-sum::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; z-index: 10; border-radius: 16px 0 0 16px; background: linear-gradient(180deg, #22d3ee, #0891b2, #0e7490); }
-.acm-sum .acm-sum__hd { position: relative; overflow: hidden; display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 7px 12px 7px 14px;
-  background: linear-gradient(110deg, #f0fdff 0%, #e8fbfd 25%, #cffafe 55%, #bff0f7 85%, #a5e9f3 100%); border-bottom: 1px solid transparent; }
-.acm-sum.is-open .acm-sum__hd { border-bottom-color: #9ce1ee; }
-.acm-sum .acm-sum__hd::before { content: ''; position: absolute; inset: 0; pointer-events: none; background-image: radial-gradient(ellipse at 10% 50%, rgba(103,232,249,.45) 0%, transparent 50%), radial-gradient(ellipse at 90% 50%, rgba(34,211,238,.28) 0%, transparent 55%); }
-.acm-sum .acm-sum__hd::after { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 50%; pointer-events: none; background: linear-gradient(180deg, rgba(255,255,255,.5), transparent); }
-.acm-sum .acm-sum__ico { position: relative; z-index: 1; flex: 0 0 36px; width: 36px; height: 36px; border-radius: 11px; background: linear-gradient(135deg, #06b6d4 0%, #0891b2 55%, #0e7490 100%); box-shadow: 0 0 0 3px rgba(6,182,212,.25), 0 4px 14px rgba(8,145,178,.45); }
-.acm-sum .acm-sum__mid { position: relative; z-index: 1; display: flex; flex-direction: column; gap: 3px; }
-.acm-sum .acm-sum__row { gap: 9px; }
-.acm-sum .acm-sum__label { font: 800 9.5px/1 'DM Sans', sans-serif; letter-spacing: -.2px; color: #0891b2; white-space: nowrap; }
-.acm-sum .acm-sum__sep { width: 1px; height: 13px; background: #9ce1ee; flex-shrink: 0; }
-.acm-sum .acm-sum__title { font: 800 11px/1 'DM Sans', sans-serif; letter-spacing: -.2px; color: #0c4a6e; white-space: nowrap; }
-.acm-sum .acm-sum__sub { margin: 0; font: 500 9.5px/1.2 'DM Sans', sans-serif; color: #0e7490; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.acm-sum .acm-sum__toggle { position: relative; z-index: 1; flex: 0 0 26px; width: 26px; height: 26px; border-radius: 8px; background: rgba(255,255,255,.8); border: 1.5px solid rgba(8,145,178,.22); color: #0891b2;
-  box-shadow: 0 1px 4px rgba(8,145,178,.10), inset 0 1px 0 rgba(255,255,255,.9); transform: rotate(-90deg); transition: transform .24s cubic-bezier(.22,1,.36,1); }
-.acm-sum.is-open .acm-sum__toggle { transform: rotate(0deg); }
-.acm-sum .acm-sum__bd { padding: 14px; background: linear-gradient(180deg, #f0fdff 0%, #f8fafc 100%); }
-.acm-sum .acm-sum-stage__hd { padding: 11px 14px; }
-.acm-sum .acm-sum-stage__bd { padding: 14px; gap: 15px; }
-.acm-sum .acm-sum-grp__t { margin-bottom: 9px; }
-.acm-sum .acm-sumf { padding: 9px 12px; }
-[data-bs-theme="dark"] .acm-root .acm-pin > .acm-sum { background: #0c1a22; border-color: rgba(34,211,238,.25); box-shadow: 0 6px 22px rgba(0,0,0,.4); }
-/* Dark summary bar = the Supplier wizard's (product-form.css .apm-prev-head): soft glows, faint sheen. */
-[data-bs-theme="dark"] .acm-sum .acm-sum__hd { background: linear-gradient(110deg, #10222b, #0b3142); }
-[data-bs-theme="dark"] .acm-sum .acm-sum__hd::before { background-image: radial-gradient(ellipse at 10% 50%, rgba(34,211,238,.14) 0%, transparent 50%), radial-gradient(ellipse at 90% 50%, rgba(34,211,238,.1) 0%, transparent 55%); }
-[data-bs-theme="dark"] .acm-sum .acm-sum__hd::after { background: linear-gradient(180deg, rgba(255,255,255,.04), transparent); }
-[data-bs-theme="dark"] .acm-sum.is-open .acm-sum__hd { border-bottom-color: rgba(34,211,238,.18); }
-[data-bs-theme="dark"] .acm-sum .acm-sum__title { color: #e2e8f0; }
-[data-bs-theme="dark"] .acm-sum .acm-sum__label { color: #67e8f9; }
-[data-bs-theme="dark"] .acm-sum .acm-sum__sub { color: #7fb8c6; }
-[data-bs-theme="dark"] .acm-sum .acm-sum__sep { background: rgba(34,211,238,.3); }
-[data-bs-theme="dark"] .acm-sum .acm-sum__toggle { background: rgba(34,211,238,.1); border-color: rgba(34,211,238,.3); color: #67e8f9; box-shadow: none; }
-[data-bs-theme="dark"] .acm-sum .acm-sum__bd { background: #0c1a22; }
 
-/* Stage 2 vertical rhythm — exactly 8px: stepper → summary → tabs → document card. */
-.acm-root .acm-card > .acm-stepper { padding-bottom: 0 !important; }
-.acm-root .acm-body { padding-top: 8px !important; }
-.acm-root .acm-pin > .acm-sum { margin: 0 0 8px !important; }
-.acm-root .acm-body > .acm-kyc-stage { margin-top: 0 !important; padding-top: 0 !important; }
-.acm-root .acm-kyc-stage { gap: 8px !important; }
-.acm-root .acm-kyc-stage > .acm-section { margin: 0 !important; }
-.acm-root .acm-kyc-stage .dt-tab { height: 36px !important; min-height: 36px !important; }
-/* Stage 2 card — search bar: exactly 8px above (from the card header line) and 8px below (to the table). */
-/* Stage 2 document card — search bar sits exactly 8px under the header line and 8px above the table
-   (its own 10px margins + the generic 8px body padding made it 10px / 18px). */
-/* Tab row hugs its content (22px icon tile + 3px underline) so the visible space to the summary box above
-   and the document card below is the same 8px as everywhere else. */
-.acm-root .acm-kyc-stage .dt-tab { height: 30px !important; min-height: 30px !important; padding: 0 2px 4px !important; align-items: center; }
-.acm-root .acm-kyc-stage .dt-tabs { align-items: stretch !important; }
-.acm-root .acm-kyc-stage { row-gap: 8px !important; gap: 8px !important; }
-.acm-root .acm-pin > .acm-sum { margin-bottom: 8px !important; }
-/* Stage 2: the summary bar and the tabs stick together under the stepper, only the form below scrolls,
-   and the first card sits right under the tab line. Opened, the summary is too tall to pin, so the
-   wrapper steps aside (display: contents) and only the tabs stick. top / margin -8px cover the body's
-   8px top padding; the background is the form's top colour. */
+.acm-root .acm-body > .acm-kyc-stage { margin-top: 0; padding-top: 0; }
+.acm-root .acm-kyc-stage { gap: 8px; }
+.acm-root .acm-kyc-stage > .acm-section { margin: 0; }
+/* Stage 2: 8px between the summary bar, the tabs and the cards. */
+.acm-root .acm-kyc-stage { row-gap: 8px; gap: 8px; }
+/* Stage 2: summary bar + tabs stick under the stepper. Opened, the summary is too tall to pin, so the
+   wrapper uses display: contents and only the tabs stick; -8px offsets cover the body's top padding. */
 .acm-root .acm-pin { display: contents; }
 .acm-root .acm-pin > .mk-stabs { margin-bottom: 0; }
 .acm-root .acm-pin.is-pinned,
@@ -774,30 +495,13 @@ body.po-supplier-teal .spi-mdl-backdrop.cam-layer {
 /* Background only once the form has scrolled under the strip; at the top it blends into the form. */
 .acm-root .acm-body.is-scrolled :is(.acm-pin.is-pinned, .acm-pin:not(.is-pinned) > .mk-stabs) { background: #f5fdfe; }
 [data-bs-theme="dark"] .acm-root .acm-body.is-scrolled :is(.acm-pin.is-pinned, .acm-pin:not(.is-pinned) > .mk-stabs) { background: #0c1322; }
-/* Stepper — exactly 8px below the header and 8px above the next container (body has 8px top padding). */
-.acm-root .acm-card > .acm-stepper { padding: 8px 12px 0 !important; margin: 0 !important; }
-/* Equal 8px side gaps: stepper 8 / 8; body 8 on the left and 2 + the 6px reserved scrollbar lane = 8 on the right. */
-.acm-root .acm-card > .acm-stepper { padding-left: 8px !important; padding-right: 8px !important; }
-.acm-root .acm-body { padding-left: 8px !important; padding-right: 2px !important; scrollbar-gutter: stable; }
-/* The shared rail is min-height 48px (.dt-tabrail.hr-dt) — with 30px tabs that left 18px of empty rail under the
-   tabs, so the card sat far below and the active underline floated above the rail's bottom line. Hug the tabs. */
-.acm-root .acm-kyc-stage .dt-tabrail, .acm-root .acm-kyc-stage .dt-tabrail.hr-dt { min-height: 0 !important; height: auto !important; }
-.acm-root .acm-kyc-stage .dt-tabs { min-height: 0 !important; margin: 0 !important; }
-/* Table horizontal scrollbar — same as the Service Management list view (thin grey bar, small grey arrow
-   at each end, no hover effect). The standard scrollbar-* props are reset so Chromium uses these rules. */
-/* Row actions in every table of the form (bank, GST, linked customers, address list) — the list-page look:
-   Edit = filled teal (its hover colour), Delete / Unlink = the light teal tile, filled on hover. */
-/* Delete / Remove row actions — no red: the light teal tile, filled teal on hover (requested). */
-.acm-s2act.acm-s2act--del { color: #0e7490 !important; background: linear-gradient(150deg, #ffffff 0%, #e6fafd 100%) !important; box-shadow: 0 2px 6px -2px rgba(8,145,178,.35), inset 0 1px 0 #fff !important; }
-.acm-s2act.acm-s2act--del:hover { color: #fff !important; background: linear-gradient(140deg, #22d3ee 0%, #0891b2 55%, #0e7490 100%) !important; box-shadow: 0 8px 16px -6px rgba(8,145,178,.7) !important; }
-[data-bs-theme="dark"] .acm-s2act.acm-s2act--del { color: #67e8f9 !important; background: rgba(34,211,238,.08) !important; box-shadow: inset 0 0 0 1px rgba(34,211,238,.25) !important; }
-/* Pop-up footer buttons: icon + text gap, and a real disabled state (prototype greys Continue until a pick). */
-/* Linked Customers › Link Customer — "How do you want to link?" cards (prototype cmcc). */
-/* Buttons — one height (40px) for every action button in the form and its pop-ups. */
-/* ═════ end 8px rhythm ═════ */
+/* Delete / Remove row actions use the teal tile, not red. */
+.acm-s2act.acm-s2act--del { color: #0e7490; background: linear-gradient(150deg, #ffffff 0%, #e6fafd 100%); box-shadow: 0 2px 6px -2px rgba(8,145,178,.35), inset 0 1px 0 #fff; }
+.acm-s2act.acm-s2act--del:hover { color: #fff; background: linear-gradient(140deg, #22d3ee 0%, #0891b2 55%, #0e7490 100%); box-shadow: 0 8px 16px -6px rgba(8,145,178,.7); }
+[data-bs-theme="dark"] .acm-s2act.acm-s2act--del, [data-bs-theme="dark"] .acm-s2act.acm-s2act--del:hover { color: #67e8f9; background: rgba(34,211,238,.08); box-shadow: inset 0 0 0 1px rgba(34,211,238,.25); }
 
-/* ═════ Consignee mode — header buttons, linked customers, Same as Customer ═════ */
-/* Header buttons = Figma .sf-head-btn: 40px, translucent; "is-set" (Same as Customer on) = white with teal text. */
+/* ═════ Consignee mode ═════ */
+/* Header buttons: 40px, translucent; .is-on = white with teal text. */
 .acm-hd-btn { display: inline-flex; align-items: center; gap: 7px; height: 40px; padding: 0 14px; border-radius: 12px; border: 1px solid rgba(255,255,255,.38); background: rgba(255,255,255,.16); color: #fff; font: 700 12px/1 'DM Sans', sans-serif; cursor: pointer; white-space: nowrap; transition: background .15s; }
 .acm-hd-btn:hover:not(:disabled) { background: rgba(255,255,255,.24); }
 .acm-hd-btn:disabled { cursor: not-allowed; opacity: .75; }
@@ -806,13 +510,10 @@ body.po-supplier-teal .spi-mdl-backdrop.cam-layer {
 .acm-wait { display: flex; align-items: center; justify-content: center; }
 .acm-wait__spin { width: 34px; height: 34px; border-radius: 50%; border: 3px solid rgba(255,255,255,.35); border-top-color: #fff; animation: acmSpin .8s linear infinite; }
 @keyframes acmSpin { to { transform: rotate(360deg); } }
-/* customer pick dropdown — prototype cnx menu */
-/* ═════ Stage 2 — Standard Documentation (Kryptone_V2 prototype sf-* stage 2) ═════ */
-/* Tabs — prototype slm-stab: icon tile + label, 3px teal underline on the active one */
+/* ═════ Stage 2 — Standard Documentation ═════ */
 
-/* Card — prototype sf-doc-card */
 
-/* Table — prototype sf-doc-table */
+/* Document table */
 .acm-s2auth { display: inline-block; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; color: #475569; font-weight: 500; }
 .acm-s2auth.is-na { color: #94a3b8; }
 .acm-s2auth-one { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; }
@@ -831,25 +532,22 @@ body.po-supplier-teal .spi-mdl-backdrop.cam-layer {
 .acm-s2exp.is-warn::before { background: #f59e0b; box-shadow: 0 0 0 3px rgba(245,158,11,.18); }
 .acm-s2exp.is-bad { background: #fef2f2; border: 1px solid #fecaca; color: #dc2626; }
 .acm-s2exp.is-bad::before { background: #ef4444; box-shadow: 0 0 0 3px rgba(239,68,68,.16); }
-/* Requirement — Mandatory | Optional segmented tray, active half filled teal */
+/* Requirement: Mandatory | Optional segmented tray, active half filled teal */
 .acm-s2req { display: inline-flex; align-items: center; gap: 3px; padding: 3px; border-radius: 11px; background: linear-gradient(#f8fbfc, #eff5f8); border: 1px solid #e3edf1; box-shadow: inset 0 1px 3px rgba(15,58,77,.05); }
 .acm-s2req-b { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 11px; border-radius: 8px; font-size: 10.5px; font-weight: 800; color: #5f7d8b; white-space: nowrap; cursor: default; }
 .acm-s2req-b.is-on { background: linear-gradient(120deg, #0e7490, #0891b2 55%, #22d3ee); color: #fff; box-shadow: 0 6px 14px -6px rgba(15,58,77,.45), inset 0 1px 0 rgba(255,255,255,.2); }
-/* Actions — 40px buttons, upload filled teal */
+/* Actions: 40px buttons, upload filled teal */
 .acm-s2acts { display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
 .acm-s2act { width: 40px; min-width: 40px; height: 40px; padding: 0; border: 0; border-radius: 10px; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; text-decoration: none; background: linear-gradient(150deg, #fff 0%, #e6fafd 100%); color: #0e7490; box-shadow: 0 2px 6px -2px rgba(8,145,178,.35), inset 0 1px 0 #fff; transition: transform .15s, box-shadow .15s, background .15s; }
 .acm-s2act svg { width: 14px; height: 14px; }
 .acm-s2act--up { background: linear-gradient(140deg, #22d3ee 0%, #0891b2 55%, #0e7490 100%); color: #fff; box-shadow: 0 6px 12px -6px rgba(8,145,178,.75), inset 0 1px 0 rgba(255,255,255,.3); }
 .acm-s2act:hover { background: linear-gradient(140deg, #22d3ee 0%, #0891b2 55%, #0e7490 100%); color: #fff; transform: translateY(-1px); box-shadow: 0 8px 16px -6px rgba(8,145,178,.7); }
-/* View — prototype: filled teal like the upload action; download / replace stay light tiles */
+/* View / Edit: filled teal like upload; download / replace stay light tiles */
 .acm-s2act--view, .acm-s2act--edit { background: linear-gradient(140deg, #22d3ee 0%, #0891b2 55%, #0e7490 100%); color: #fff; box-shadow: 0 6px 12px -6px rgba(8,145,178,.75), inset 0 1px 0 rgba(255,255,255,.3); }
 .acm-s2act--view:hover, .acm-s2act--edit:hover { background: linear-gradient(140deg, #0891b2, #0e7490 60%, #0b4f63); }
 [data-bs-theme="dark"] .acm-s2act--view, [data-bs-theme="dark"] .acm-s2act--edit { color: #fff; background: linear-gradient(140deg, #22d3ee 0%, #0891b2 55%, #0e7490 100%); }
-.acm-s2act--del { color: #dc2626; background: linear-gradient(150deg, #fff 0%, #fef2f2 100%); box-shadow: 0 2px 6px -2px rgba(220,38,38,.3), inset 0 1px 0 #fff; }
-.acm-s2act--del:hover { background: linear-gradient(140deg, #f87171, #dc2626); color: #fff; box-shadow: 0 8px 16px -6px rgba(220,38,38,.6); }
 a.acm-s2link { display: inline-flex; align-items: center; height: 24px; padding: 0 10px; border-radius: 999px; background: #ecfeff; border: 1px solid #bfe9f1; color: #0e7490; font-size: 10.5px; font-weight: 800; text-decoration: none; }
 a.acm-s2link:hover { background: #0891b2; color: #fff; }
-/* Pager (only when the rows overflow one page) — teal, no violet band */
 [data-bs-theme="dark"] a.acm-s2link { background: rgba(34,211,238,.12); border-color: rgba(34,211,238,.3); color: #67e8f9; }
 [data-bs-theme="dark"] .acm-s2idate, [data-bs-theme="dark"] .acm-s2mono { color: #e2e8f0; }
 [data-bs-theme="dark"] .acm-s2auth { color: #cbd5e1; }
@@ -863,27 +561,14 @@ a.acm-s2link:hover { background: #0891b2; color: #fff; }
 [data-bs-theme="dark"] .acm-s2req-b.is-on { color: #fff; }
 [data-bs-theme="dark"] .acm-s2act { background: rgba(34,211,238,.1); color: #67e8f9; box-shadow: none; }
 [data-bs-theme="dark"] .acm-s2act--up, [data-bs-theme="dark"] .acm-s2act:hover { background: linear-gradient(140deg, #22d3ee 0%, #0891b2 55%, #0e7490 100%); color: #fff; }
-[data-bs-theme="dark"] .acm-s2act--del { background: rgba(239,68,68,.12); color: #fca5a5; }
-[data-bs-theme="dark"] .acm-s2act--del:hover { background: linear-gradient(140deg, #f87171, #dc2626); color: #fff; }
 
-/* Frame — same as the service master forms (mp-tealf): rounded, translucent white border + soft white ring.
-   Main Add / Edit Customer & Consignee card and its inner pop-ups (address & contact). Phones stay full-screen. */
+/* Frame: rounded, translucent white border + soft ring (main card and its popups). Phones stay full-screen. */
 @media (min-width: 641px) {
-  .acm-card, .acm-sub-card { border-radius: 26px !important; border: 1px solid rgba(255,255,255,.7) !important; box-shadow: 0 50px 120px -30px rgba(8,47,73,.7), 0 0 0 6px rgba(255,255,255,.12) !important; }
-  
-}
-/* Pop-ups (Same as Customer, Linked Customers, address & contact…): header + footer stay put, only the body scrolls. */
+  .acm-sub-modal .acm-sub-card { border-radius: 26px; border: 1px solid rgba(255,255,255,.7); box-shadow: 0 50px 120px -30px rgba(8,47,73,.7), 0 0 0 6px rgba(255,255,255,.12); }
 
-/* Dark mode: the same teal family as the shared popups and CLM Segment Master. A teal base with a soft glow
-   behind see-through panels, translucent teal fills, no navy, slate or indigo. */
-[data-bs-theme="dark"] .acm-root .acm-card {
-  background:
-    radial-gradient(900px 380px at 100% 0%, rgba(34,211,238,.10), transparent 62%),
-    radial-gradient(700px 320px at 0% 100%, rgba(8,145,178,.08), transparent 60%),
-    #0a171f;
-  border-color: rgba(34,211,238,.28);
 }
-[data-bs-theme="dark"] .acm-root :is(.acm-body, .acm-stepper, .acm-tabs) { background: transparent; }
+
+[data-bs-theme="dark"] .acm-root .acm-tabs { background: transparent; }
 [data-bs-theme="dark"] .acm-root .acm-body.is-scrolled :is(.acm-pin.is-pinned, .acm-pin:not(.is-pinned) > .mk-stabs) { background: #0a171f; }
 [data-bs-theme="dark"] .acm-root .acm-card > .mk-pop-ft { background: rgba(34,211,238,.04); border-top-color: rgba(34,211,238,.18); }
 [data-bs-theme="dark"] .acm-root :is(.acm-section, .acm-kyc-stage > .mk-pop-card) {
@@ -895,21 +580,14 @@ a.acm-s2link:hover { background: #0891b2; color: #fff; }
   background: linear-gradient(110deg, rgba(8,145,178,.18) 0%, rgba(34,211,238,.04) 100%);
   border-bottom-color: rgba(34,211,238,.2);
 }
-[data-bs-theme="dark"] .acm-root :is(.acm-step-incomplete, .acm-step-pending) { background: rgba(34,211,238,.05); border-color: rgba(34,211,238,.2); }
-[data-bs-theme="dark"] .acm-root :is(.acm-step-incomplete, .acm-step-pending) .acm-step-badge { background: rgba(34,211,238,.10); border-color: rgba(34,211,238,.3); color: #a5f3fc; }
-[data-bs-theme="dark"] .acm-root .acm-step-pending .acm-step-num { background: #0e2a35; color: #a5f3fc; border-color: #0a171f; }
-[data-bs-theme="dark"] .acm-root .acm-connector-line { background: rgba(34,211,238,.14); }
 
-/* The Stage 1 "+" quick-add (Master page teal Add form): a little wider, 8px round the field card and the footer. */
+/* Stage 1 "+" quick-add: a little wider, 8px around the field card and the footer. */
 .master-modal.mp-tealf.acm-qadd .modal-dialog { max-width: 620px; }
 .master-modal.mp-tealf.acm-qadd .modal-body.mp-tealf-body { padding: 8px; }
 .master-modal.mp-tealf.acm-qadd .spi-mdl-foot { padding: 8px; }
 
-/* Table rows: app.css slides every row up 12px as it appears. Inside a table box that scrolls, the
-   row pokes out below for that moment, a scrollbar flashes on and the table jumps 10px sideways.
-   Here rows only fade in, so the table sits still. */
+/* app.css slides rows up 12px on appear, which flashes a scrollbar in scrolling tables; fade only here. */
 .acm-root tbody tr { animation-name: fadeIn; }
 
-/* The Stage 2 upload pop-up is the Supplier form's (SegmentRefUploadPopup, a kit MasterPopup at 1095):
-   lifted above this form (10000), level with its other pop-ups. */
+/* Stage 2 upload popup (kit MasterPopup at 1095) lifted above this form (10000). */
 .mk-pop-ov:has(> .sup-map) { z-index: 10020; }

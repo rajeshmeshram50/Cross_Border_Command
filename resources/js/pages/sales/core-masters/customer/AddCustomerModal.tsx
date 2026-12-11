@@ -1,25 +1,22 @@
-import { Fragment, Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { CLM_CSS } from '../../../clm/shared/clmShared';
 import api from '../../../../api';
 import '../../../../components/ui/DataTable.css';
 import DeleteConfirmModal from '../../../../components/ui/DeleteConfirmModal';
 import { Shimmer } from '../../../../components/ui/Shimmer';
-import { ACM_SHELL_CSS, StepperShimmer, Stage1FormShimmer, acmShell, ICON_ADD_PARTY, ICON_CONSIGNEE } from './AddCustomerModalShimmer';
-/* The form's styles, read as text (?inline) and rendered in a <style> tag while the form is open:
-   a normal import would leave its body.po-supplier-teal rules on every P2P page after the first open,
-   and would move them ahead of sheets they currently override. */
+import { ACM_SHELL_CSS, Stage1FormShimmer, acmShell, ICON_ADD_PARTY, ICON_CONSIGNEE } from './AddCustomerModalShimmer';
+/* Injected via <style> only while open, so its body-level rules don't leak onto other P2P pages. */
 import SCOPED_CSS from './AddCustomerModal.css?inline';
 import { resolveFileUrl } from '../../../../utils/resolveFileUrl';
 import { useToast } from '../../../../contexts/ToastContext';
-/* The evidence-vault stylesheet (kept for the form's attachment pieces) - imported here, so the form
-   does not download the whole vault module (and the signing popups it brings) for it. */
+/* Imported directly so the form doesn't pull in the whole vault module (and its signing popups). */
 import '../../../p2p/p2p-master-management/supplier-management/supplier-evidence-vault.css';
 import { useConfirm } from '../../../../contexts/ConfirmContext';
 import { useRuledSegments, type SegDocType } from '../../../../hooks/useRuledSegments';
 import { useScrollLock } from '../../../../hooks/useScrollLock';
 import CustomerOriginPicker from './CustomerOriginPicker';
-import { MasterPopupHeader, MasterPopupFooter, MasterPopupNote, MasterRequiredMark, MasterPopupButton } from '../../../../components/master-kit';
+import { MasterPopupHeader, MasterPopupFooter, MasterPopupNote, MasterRequiredMark, MasterPopupButton, MasterStages, MasterStagesSkeleton, MasterPrevSummary, MasterFormOverlay, MasterFormBox, MasterFormBody } from '../../../../components/master-kit';
 import { isDomesticCountry } from '../partyOrigin';
 import {
   type Party, type LinkCust, type Origin, type KycSubTab, type MasterLists, type MasterOpt, type StateOpt, type StateCodeOpt,
@@ -36,8 +33,7 @@ import { readCustomerMasterBundle, writeCustomerMasterBundle, bustCustomerMaster
 import '../../../p2p/p2p-master-management/supplier-management/add-vendor-modal.css';
 import '../../../p2p/purchase-management/order/create-po/po-supplier-theme.css';
 
-/* The Stage 1 "+" quick-adds, loaded on the click: the Master page's teal Add form (Category,
-   Classification) and the CLM Add Segment popup the Supplier form uses. */
+/* Stage 1 "+" quick-add forms, lazy-loaded on click. */
 const loadMasterQuickAdd = () => import('../../../p2p/p2p-master-management/product-management/ProductQuickAdd');
 const MasterQuickAdd = lazy(loadMasterQuickAdd);
 const loadSegmentKit = () => import('../../../clm/compliance/ClmSegmentPage');
@@ -68,8 +64,7 @@ const contactOut = (r: ContactRow) => ({
   pin: cleanPinFor(r.pin, r.country),
   cp_name: r.cpName, cp_designation: r.cpDesignation, cp_contact: r.cpContact, cp_email: r.cpEmail, cp_whatsapp: r.cpWhatsapp,
 });
-/* 422 keys of the customer / consignee save -> form fields. contacts.N.* point at row N of the Address &
-   Contact Person list (row 1 = the primary fields, the rest = locations). */
+/* 422 keys -> form fields; contacts.N.* map to row N of Address & Contact (row 1 = primary). */
 const API_FIELD: Record<string, string> = {
   company_name: 'coName', legal_name: 'coLegal', type: 'coType', segment: 'coSeg', segment_ids: 'coSeg',
   classification: 'coClass', risk_level: 'coRisk', website: 'coWeb', gst_number: 'coGstNumber', tin: 'coTin', primary_email: 'cpEmail',
@@ -100,7 +95,7 @@ const formErrorsOf = (apiErrors: Record<string, unknown>, hasPrimary: boolean): 
 };
 const PRIMARY_ID = '__primary__';
 
-/* Stage 2 tab order (prototype): DD → Owner KYC → Trade Licence → Bank Details → GST Scrutiny (domestic only). */
+/* Stage 2 tab order; GST Scrutiny is domestic only. */
 const stage2Tabs = (domestic: boolean): KycSubTab[] =>
   ['company-dd', 'owner-kyc', 'trade-licence', 'bank', ...(domestic ? ['gst' as const] : [])];
 
@@ -141,7 +136,7 @@ interface Props {
   onSaved?: (savedId?: number | null) => void;
   leadCurrency?: string | null;
   initialStage?: Stage;
-  /* Origin already chosen on the list page (CustomerOriginPicker) — the form skips its own picker. */
+  /* Origin chosen on the list page; the form skips its own picker. */
   initialOrigin?: Origin | null;
   /* Consignee mode */
   party?: Party;
@@ -290,11 +285,9 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
     cpName:'', cpDesig:'', cpTel:'', cpEmail:'', cpWa:'yes',
     cpCardName:'', cpCardUrl:'',
   });
-  /* Domestic / International — picked before the form opens (prototype "Choose the customer's origin");
-     an existing customer's origin follows its country and cannot change. */
+  /* An existing customer's origin follows its country and cannot change. */
   const [originPick, setOriginPick] = useState<Origin | null>(null);
-  /* initialOrigin counts from the very first render, so a form opened with a known origin never
-     flashes the Domestic / International chooser first. */
+  /* Seeded from initialOrigin so the Domestic / International chooser never flashes first. */
   const origin: Origin | null = originPick
     ?? (isEdit ? (isDomesticCountry(form.country || rec?.country) ? 'domestic' : 'international') : (initialOrigin ?? null));
   const domesticOrigin = origin === 'domestic';
@@ -310,7 +303,7 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
   const [sameAsOwn, setSameAsOwn] = useState<number | null>(null); // the source saved on the server (on open, or by a save)
   const [consPop, setConsPop] = useState<'linked' | 'same' | null>(null);
   const [sameAsBusy, setSameAsBusy] = useState(false);
-  /* Linked Customers › Link Customer › Add New Customer — the nested customer form; its saved id is linked once. */
+  /* Nested Add New Customer form; its saved id is linked once. */
   const [newCustOpen, setNewCustOpen] = useState(false);
   const [linkReload, setLinkReload] = useState(0);
   const newCustLinkedRef = useRef<Set<number>>(new Set());
@@ -356,13 +349,12 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
   const setF: SetPartyField = (k, v) => setForm(prev => ({ ...prev, [k]: v }));
 
   const [locations, setLocations] = useState<ContactRow[]>([]);
-  /* Row 1 (the primary fields in form): its server contact id and business card. */
+  /* Row 1 (primary fields): its server contact id and business card. */
   const [primaryMeta, setPrimaryMeta] = useState<ContactMeta>({});
 
   const [errors, setErrors] = useState<Record<string, string>>({});
 
-  /* Stage 1 "+" quick-adds. Segment first reads every segment (its next SG code and the duplicate-name
-     check need all of them, not just the ones in this form's list). */
+  /* Segment quick-add loads every segment: next SG code and duplicate-name check need all of them. */
   const [quickAdd, setQuickAdd] = useState<PartyQuickAdd | null>(null);
   const [quickAddLoading, setQuickAddLoading] = useState<PartyQuickAdd | null>(null);
   const [segAdd, setSegAdd] = useState<{ nextCode: string; segments: { name: string; regulatory_status?: string }[] } | null>(null);
@@ -474,8 +466,7 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
     red_flags:               r.red_flags || null,
   });
 
-  /* GST Scrutiny: customers and consignees each have their own endpoint (BASE). Before the record
-     exists the rows wait in the form and are sent right after it is created (flushLocalGst). */
+  /* Before the record exists, GST rows wait locally and are sent right after create (flushLocalGst). */
   const addGstRow = async (draft: GstDraft): Promise<boolean | GstErrs> => {
     const id = rec?.db_id ?? savedDbId;
     const row = {
@@ -526,7 +517,7 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
     try {
       const { data } = await api.get(`${BASE}/${newId}/gst-scrutiny`);
       setGstRows(data.data ?? []);
-    } catch {  }
+    } catch { /* keep the rows already shown */ }
   };
 
   const inFlightRef = useRef(false);
@@ -546,8 +537,7 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
   type SegRefUpload = SegRefUploadEntry;
   const [segmentRefUploads, setSegmentRefUploads] = useState<Record<string, SegRefUpload>>({});
 
-  /* A Same-as consignee's documents are its linked customer's (the server serves them and refuses uploads).
-     Load them when Stage 2 opens, so a consignee just saved with Same as Customer shows them too. */
+  /* A Same-as consignee's documents are its customer's; load on Stage 2 so a fresh save shows them. */
   useEffect(() => {
     if (!C || !sameAs || stage !== 2 || !savedDbId) return;
     let cancelled = false;
@@ -592,7 +582,7 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
         setSegmentRefUploads(prev => {
           const existing = prev[refKey];
           if (existing?.url && existing.url.startsWith('blob:')) {
-            try { URL.revokeObjectURL(existing.url); } catch {}
+            URL.revokeObjectURL(existing.url);
           }
           return {
             ...prev,
@@ -680,7 +670,7 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
     setErrors({});
     setSavedDbId(rec?.db_id ?? null);
     setSegmentDocs(EMPTY_SEG_DOCS);
-    Object.values(segmentRefUploads).forEach(u => { try { URL.revokeObjectURL(u.url); } catch {} });
+    Object.values(segmentRefUploads).forEach(u => URL.revokeObjectURL(u.url));
     setSegmentRefUploads({});
     setLocModal({ open:false, editing:null });
     setHydrating(!!rec?.db_id);
@@ -703,7 +693,7 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
       .then(r => {
         if (cancelled) return;
         const d = r.data?.data ?? r.data ?? {};
-        /* contacts[] is the flat list, oldest first: row 1 fills the primary fields. Older payloads: primary_address + locations. */
+        /* contacts[] is flat, oldest first (row 1 = primary); older payloads use primary_address + locations. */
         const contacts: ApiContact[] = Array.isArray(d.contacts) ? d.contacts : [];
         const pa: ApiContact = contacts[0] ?? d.primary_address ?? {};
         setMapLeadLocked(d.isMapLead === 'Yes');
@@ -764,8 +754,7 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
     return () => { cancelled = true; };
   }, [open, rec?.db_id]);
 
-  /* The segment document rules load once Stage 2 is reached (or on edit) - a boolean, so moving between
-     Stage 1 and Stage 2 afterwards does not reload them. */
+  /* Boolean gate: the rules load once Stage 2 is reached, not on every stage switch. */
   const reachedStage2 = isEdit || stage >= 2 || maxStage >= 2;
   useEffect(() => {
     if (!open || !reachedStage2) return;
@@ -830,8 +819,7 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
 
   useScrollLock(open, '.acm-root');
 
-  /* Customer form theme = prototype teal. The shared vendor-form inputs (avm-*) read --sv-* variables;
-     po-supplier-theme.css maps them to teal on <body>, which also reaches the menus that portal there. */
+  /* Shared vendor inputs (avm-*) read --sv-* vars; po-supplier-theme.css maps them on <body> for portals. */
   useEffect(() => {
     if (!open) return;
     const b = document.body;
@@ -912,7 +900,7 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
         return null;
       }
       case 'coClass':
-        return !C && !f.coClass ? 'Select a classification' : null;   // same split as coType
+        return !C && !f.coClass ? 'Select a classification' : null;
       case 'coRisk':
         if (!f.coRisk) return 'Select a risk level';
         return null;
@@ -925,8 +913,7 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
         return gstNumberError((f.coGstNumber ?? '').trim(), f.stateCode) ?? null;
       case 'coTin': {
         if (domesticOrigin) return null;
-        // Required for every international customer / consignee, in Add and Edit — except a
-        // Same-as-Customer consignee, which takes its customer's TIN on the server.
+        // Required for international parties, except a Same-as consignee (server takes the customer's TIN).
         const t = (f.coTin ?? '').trim();
         if (!t) return (C && sameAs) ? null : 'Tax Identification Number (TIN) is required';
         return TIN_RE.test(t) ? null : 'TIN may contain only letters, digits, spaces, "/" and "-" (3–32 characters)';
@@ -950,8 +937,7 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
         if (!f.country) return 'Select a country';
         return null;
       case 'state':
-        /* Required only when the States master has states for the country (163 of 249 have none, e.g.
-           Antarctica or Bahamas); otherwise there is nothing to pick, so it is left empty. */
+        /* Required only if the country has states in the master (most don't). */
         if (!f.state && countryHasStates(masters, f.country)) return 'Select a state';
         return null;
       case 'city':
@@ -991,8 +977,7 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
     return null;
   };
 
-  /* Basic details are validated inline; the primary address + contact live in the Address & Contact
-     Person list (added through its popup), so their rules surface as one message on that list. */
+  /* Address / contact rules surface as one message on the Address & Contact list. */
   const BASIC_FIELD_KEYS = ['coName','coLegal','coType','coSeg','coClass','coRisk','coGstNumber','coTin','coWeb'];
   const PRIMARY_ADDR_KEYS = ['addrType','addr','country','state','city','pin','cpName','cpDesig','cpTel','cpEmail','cpWa'];
   const addressesError = (f: typeof form): string | null => {
@@ -1100,9 +1085,7 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
     contacts:       addressRows.map(contactOut),
   });
 
-  /* After a save: give each row its server contact id (by id, else the same email, else the same phone),
-     then upload newly picked business cards and remove cleared ones (the card has its own endpoint).
-     A Same-as-Customer consignee's cards come from its customer, so they are not sent. */
+  /* Match rows to server contact ids (id, email, phone), then sync business cards; Same-as cards skipped. */
   const syncContacts = async (dbId: number, saved: unknown) => {
     if (!Array.isArray(saved)) return;
     const key = (s?: string | null) => (s ?? '').trim().toLowerCase();
@@ -1133,7 +1116,7 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
           }
         } catch { cardFailed = true; }
       }
-      if (r.cardUrl?.startsWith('blob:') && card.url) { try { URL.revokeObjectURL(r.cardUrl); } catch { /* already gone */ } }
+      if (r.cardUrl?.startsWith('blob:') && card.url) URL.revokeObjectURL(r.cardUrl);
       return { ...r, dbId: c.id as number, cardFile: undefined, cardName: card.name, cardUrl: resolveFileUrl(card.url), cardSaved: card.url || undefined };
     }));
     if (cardFailed) toast.warning('Business card not saved', 'The details were saved, but a business card upload failed. Edit the contact to try again.');
@@ -1145,7 +1128,7 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
     setLocations(prev => prev.map(l => rest.find(x => x?.id === l.id) ?? l));
   };
 
-  /* GST Scrutiny is a Stage 2 tab now (domestic only); at least one entry is still needed before submit. */
+  /* At least one GST Scrutiny entry is required before submit (domestic only). */
   const gstScrutinyComplete = C || !domesticOrigin || gstRows.length > 0;
   const kycTabs = stage2Tabs(domesticOrigin);
 
@@ -1166,9 +1149,7 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
     return null;
   };
 
-  /* Stage 1 errors: open the tab that holds the first failing field (Country, State, Address and
-     contact fields live on Address & Contact, the rest on Identification), mark the fields red
-     and scroll to the first one, so a warning toast is never left without a highlighted field. */
+  /* Open the tab holding the first failing field, mark the fields red and scroll to the first one. */
   const ADDRESS_TAB_KEYS = new Set(['addrType', 'addr', 'country', 'state', 'city', 'pin', 'cpName', 'cpDesig', 'cpTel', 'cpEmail', 'cpWa']);
   const showStage1Errors = (raw: Record<string, string>) => {
     // Address / contact errors (primary or extra locations) belong to the Address & Contact Person list.
@@ -1294,8 +1275,7 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
       if (!validateStage1()) return;
       const id = await persistStage1();
       if (!id) return;
-      /* First arrival on Stage 2: show the table skeleton from the very first frame (the rules effect
-         only starts after this render), so an empty table never flashes before it. */
+      /* Show the skeleton from the first frame; the rules effect only starts after this render. */
       if (!reachedStage2 && (form.coSeg ?? []).some(Boolean)) setSegmentDocsLoading(true);
       setStage(2); setMaxStage(m => Math.max(m, 2) as Stage);
       setKycSub('company-dd');
@@ -1314,9 +1294,7 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
 
   const atStart = stage === 1;
   const onFinalTab = stage === 2 && kycSub === kycTabs[kycTabs.length - 1];
-  /* Edit mode, Stage 2: the prototype's footer is Previous + "Update Customer / Consignee" on every
-     document tab, and it saves straight away (submitCustomer) instead of stepping to the next tab;
-     the tabs are switched from the tab strip. */
+  /* Edit mode, Stage 2: Update saves immediately instead of stepping to the next tab. */
   const updateNow = isEdit && stage === 2;
   const nextLabel = updateNow
     ? `Update ${W.Noun}`
@@ -1381,8 +1359,7 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
   const markSameAsSaved = () => { if (C && sameAs) setSameAsOwn(primaryCustId ?? null); };
   const sameAsLocked = C && sameAs && sameAsOwn != null;
 
-  /* Same as Customer — copy the chosen linked customer's details, segments, addresses and contacts. Documents and
-     cards are not copied: the server serves the customer's own files for a Same-as consignee. */
+  /* Copy the linked customer's details; documents and cards aren't copied (server serves the customer's). */
   const applySameAs = async (custId: number) => {
     setSameAsBusy(true);
     try {
@@ -1402,8 +1379,7 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
         cpWa: pa.cp_whatsapp === 'no' ? 'no' : 'yes',
         cpCardName: pa.business_card_name ?? '', cpCardUrl: resolveFileUrl(pa.business_card_url),
       }));
-      /* The customer's contacts become new rows of this consignee: no ids. Their cards are shown read-only
-         (not saved by this form: the server copies them on save), so cardSaved stays unset. */
+      /* Copied contacts are new rows (no ids); their cards are copied server-side, so cardSaved stays unset. */
       const extra: ApiContact[] = contacts.length ? contacts.slice(1) : (Array.isArray(d.locations) ? d.locations : []);
       setPrimaryMeta({});
       setLocations(extra.map(a => ({ ...contactRowOf(a, newId('loc')), dbId: undefined, cardSaved: undefined })));
@@ -1439,11 +1415,11 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
 
   return createPortal((
     <PartyNameCtx.Provider value={form.coName || rec?.company || ''}>
-    <div className={`acm-root${settled ? ' acm-root--settled' : ''}`}>
+    <MasterFormOverlay className="acm-root" instant={settled}>
       <style>{ACM_SHELL_CSS}</style>
       <style>{SCOPED_CSS}</style>
       <style>{CLM_CSS}</style>
-      <div className={`acm-card${stage === 1 ? ' is-fit' : ''}`} ref={cardRef}>
+      <MasterFormBox className={`acm-card${stage === 1 ? ' is-fit' : ''}`} ref={cardRef}>
 
         <MasterPopupHeader form icon={C ? ICON_CONSIGNEE : ICON_ADD_PARTY} onClose={handleClose}
           title={isEdit ? `Edit ${W.Noun} — ${rec!.id || rec!.company}` : `Add ${W.Noun}`}
@@ -1464,33 +1440,17 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
         {showShimmer && <div className="acm-top-progress" role="progressbar" aria-label="Loading"><span /></div>}
 
         {showShimmer
-          ? <StepperShimmer />
+          ? <MasterStagesSkeleton />
           : <Stepper stage={stage} maxStage={maxStage} onGoto={gotoStage} complete={stageComplete} />}
 
 
-        <div className={`acm-body${bodyScrolled ? ' is-scrolled' : ''}${stage === 2 && historyOpen ? ' is-hist' : ''}`} onScroll={e => setBodyScrolled(e.currentTarget.scrollTop > 0)}>
-          {/* Inside the scrolling body, so opening it pushes the KYC tabs and table down
-              (scroll to reach them) instead of squeezing them into the space left below it.
-              Summary bar + Stage 2 tabs share one sticky block, so both stay in view while the form scrolls. */}
+        <MasterFormBody className={`acm-body${bodyScrolled ? ' is-scrolled' : ''}${stage === 2 && historyOpen ? ' is-hist' : ''}`} onScroll={e => setBodyScrolled(e.currentTarget.scrollTop > 0)}>
+          {/* Inside the scrolling body so it pushes the tabs down; summary + tabs share one sticky block. */}
           <div className={`acm-pin${stage === 2 && !showShimmer && !historyOpen ? ' is-pinned' : ''}`}>
           {stage > 1 && (
-          <div className={`acm-sum${historyOpen ? ' is-open' : ''}`}>
-            <div className="acm-sum__hd" role="button" aria-expanded={historyOpen} onClick={() => setHistoryOpen(o => !o)}>
-              <span className="acm-sum__ico">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round"><path d="M3 3v5h5"/><path d="M3.05 13A9 9 0 1 0 6 5.3L3 8"/><path d="M12 7v5l4 2"/></svg>
-              </span>
-              <div className="acm-sum__mid">
-                <div className="acm-sum__row"><span className="acm-sum__label">Summary</span><span className="acm-sum__sep" /><span className="acm-sum__title">What We Did in the Previous Stages</span></div>
-                <div className="acm-sum__sub">Read-only summary of all completed stages so far — {stage - 1} stage{stage - 1 === 1 ? '' : 's'} done.</div>
-              </div>
-              <span className="acm-sum__toggle"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round"><polyline points="6 9 12 15 18 9"/></svg></span>
-            </div>
-            {historyOpen && (
-              <div className="acm-sum__bd">
-                <HistoryStage1 form={form} locations={locations} customerId={rec?.id} segments={masters.segments} domestic={domesticOrigin} linked={C ? linkedRows : undefined} sameAs={sameAs} />
-              </div>
-            )}
-          </div>
+          <MasterPrevSummary open={historyOpen} onToggle={() => setHistoryOpen(o => !o)} done={stage - 1}>
+            <HistoryStage1 form={form} locations={locations} customerId={rec?.id} segments={masters.segments} domestic={domesticOrigin} linked={C ? linkedRows : undefined} sameAs={sameAs} />
+          </MasterPrevSummary>
           )}
           {stage === 2 && !showShimmer && <KycTabRail tabs={kycTabs} sub={effSub} setSub={(s) => { setKycSub(s); setKycSearch(''); }} />}
           </div>
@@ -1574,7 +1534,7 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
             />
           )}
           
-        </div>
+        </MasterFormBody>
 
         <MasterPopupFooter start={<MasterPopupNote>Fields marked with <MasterRequiredMark /> are required</MasterPopupNote>}>
           {!atStart && (
@@ -1605,7 +1565,7 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
           <div className="acm-save-lock" aria-busy="true" />
         )}
 
-      </div>
+      </MasterFormBox>
 
       {locModal.open && (() => {
         const editingId = locModal.editing;
@@ -1627,8 +1587,7 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
             onCountryLocked={() => toast.warning('Country is locked', 'This customer is already mapped to a lead. Opportunities, quotations and proforma invoices were raised against its current country, so it can no longer be changed.')}
             customerName={form.coName || (isEdit ? customer?.company : '') || 'this customer'}
             cardReadOnly={C && sameAs}
-            /* Consignee main contact: its email must be unique (the same rules as the save), so it is
-               checked when the popup saves instead of only on Save & Next. Same-as copies are exempt. */
+            /* Main contact email must be unique, so it's checked when the popup saves. Same-as copies are exempt. */
             checkEmail={C && !sameAs && isPrimary ? async (email) => {
               const r = await api.get<{ data?: { available?: boolean; message?: string | null } }>('/consignees/email-available', {
                 params: { email, ...((rec?.db_id ?? savedDbId) ? { ignore_id: rec?.db_id ?? savedDbId } : {}) },
@@ -1806,7 +1765,7 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
           <MasterQuickAdd slug={QUICK_ADD_MASTER[quickAdd].slug} zIndex={QUICK_ADD_Z} className="acm-qadd" onClose={() => setQuickAdd(null)} onSaved={masterAdded} />
         </Suspense>
       )}
-    </div>
+    </MasterFormOverlay>
     </PartyNameCtx.Provider>
   ), document.body);
 }
@@ -1815,50 +1774,14 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
 function Stepper({ stage, maxStage, onGoto, complete }: { stage: Stage; maxStage: Stage; onGoto: (s: Stage) => void; complete: [boolean, boolean, boolean] }) {
   const W = usePartyWords();
   const steps = [
-    /* Figma: a building for the legal identity stage. */
     { n:1 as Stage, title:`${W.Noun} Legal Identity`, sub:'Company, GST, PAN & contact',
       icon: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="4" y="2" width="16" height="20" rx="2"/><line x1="9" y1="6" x2="9.01" y2="6"/><line x1="15" y1="6" x2="15.01" y2="6"/><line x1="9" y1="10" x2="9.01" y2="10"/><line x1="15" y1="10" x2="15.01" y2="10"/><line x1="9" y1="14" x2="9.01" y2="14"/><line x1="15" y1="14" x2="15.01" y2="14"/><path d="M10 22v-4h4v4"/></svg> },
     { n:2 as Stage, title:'Standard Documentation', sub:'Due diligence, KYC, licence & bank',
       icon: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg> },
   ];
-  const CHECK_BADGE = <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><polyline points="20 6 9 17 4 12"/></svg>;
-  const CHECK_NUM = <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.5"><polyline points="20 6 9 17 4 12"/></svg>;
-
   return (
-    <div className="acm-stepper">
-      {steps.map((s, i) => {
-        const visited = s.n <= maxStage;
-        const isActive = s.n === stage;
-        const isDone = !isActive && visited && complete[s.n - 1];
-        const cls = isActive
-          ? 'acm-step-active'
-          : isDone
-            ? 'acm-step-done'
-            : visited
-              ? 'acm-step-incomplete'
-              : 'acm-step-pending';
-        const showCheck = isDone;
-        return (
-          <Fragment key={s.n}>
-            <div className={`acm-step ${cls}`} onClick={() => onGoto(s.n)}>
-              <div className="acm-step-badge-wrap">
-                <div className="acm-step-badge">{showCheck ? CHECK_BADGE : s.icon}</div>
-                <div className="acm-step-num">{showCheck ? CHECK_NUM : s.n}</div>
-              </div>
-              <div className="acm-step-text">
-                <div className="acm-step-title">{s.title}</div>
-                <div className="acm-step-sub">{s.sub}</div>
-              </div>
-              {isActive && <span className="acm-step-pill acm-step-pill-active">In Progress</span>}
-              {isDone && <span className="acm-step-pill acm-step-pill-done">Completed</span>}
-            </div>
-            {i < steps.length - 1 && (
-              <div className="acm-step-connector"><div className="acm-connector-line" data-done={s.n < maxStage ? '1' : '0'} /></div>
-            )}
-          </Fragment>
-        );
-      })}
-    </div>
+    <MasterStages current={stage} reached={maxStage} onGoto={n => onGoto(n as Stage)}
+      done={steps.map(st => st.n <= maxStage && complete[st.n - 1])} steps={steps} />
   );
 }
 

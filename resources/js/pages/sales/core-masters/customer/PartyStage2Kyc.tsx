@@ -1,14 +1,11 @@
-/* Stage 2 document tabs of the Customer / Consignee form (Company DD, Owner KYC, Trade Licence):
-   the segment-required document tables, their cells, the reference upload popup and the tab rail. */
+/* Stage 2 document tabs (Company DD, Owner KYC, Trade Licence): segment-required doc tables and upload popup. */
 import { useEffect, useMemo, useState } from 'react';
 import Tooltip from '../../../../components/ui/Tooltip';
 import { Shimmer } from '../../../../components/ui/Shimmer';
 import { useToast } from '../../../../contexts/ToastContext';
 import { downloadFile } from '../../../../utils/downloadFile';
 import { resolveFileUrl } from '../../../../utils/resolveFileUrl';
-/* The upload popup is the Supplier form's (SegmentRefUploadPopup), so both forms show the same one. Its
-   field styles are in supplier-wizard.css, switched on by body.apm-supplier-wizard-open while it is open
-   (as the Product and Service forms do). */
+/* Reuses the Supplier form's upload popup; its field styles turn on via body.apm-supplier-wizard-open. */
 import { SegmentRefUploadPopup } from '../../../p2p/p2p-master-management/supplier-management/SupplierSegmentDocs';
 import '../../../p2p/p2p-master-management/supplier-management/supplier-wizard.css';
 import {
@@ -50,7 +47,7 @@ export function segRefUploadsOf(payload: unknown): Record<string, SegRefUploadEn
   return out;
 }
 
-/* ═════ Stage 2 document tables — prototype sf-doc-table cells ═════ */
+/* ═════ Stage 2 document tables ═════ */
 /* MM/YYYY from an ISO, dd/mm/yyyy or mm/yyyy date — null when the value is not a date. */
 const s2MonthYear = (v?: string | null): string | null => {
   const t = String(v ?? '').trim();
@@ -63,8 +60,8 @@ const s2MonthYear = (v?: string | null): string | null => {
   return null;
 };
 
-/* Expiry pill — MM/YYYY coloured by the end of that month (expired red, ≤ 90 days amber, else green);
-   "Varies" amber; any other master text (e.g. Lifetime) grey; nothing at all → N/A. */
+/* Expiry pill: MM/YYYY coloured by month end (expired red, <= 90 days amber, else green);
+   "Varies" amber, other master text (e.g. Lifetime) grey, nothing -> N/A. */
 function S2Expiry({ value, fallback }: { value?: string | null; fallback?: string | null }) {
   const my = s2MonthYear(value) ?? (value ? null : s2MonthYear(fallback));
   if (!my) {
@@ -94,8 +91,7 @@ function S2Requirement({ mandatory }: { mandatory: boolean | null }) {
   );
 }
 
-/* Issuing authority as plain text — the first one, then a "+N" badge: hover lists them all, click opens
-   the Issuing Authorities popup (kit, over the form). */
+/* First issuing authority, then a "+N" badge: hover lists all, click opens the Issuing Authorities popup. */
 function S2Authority({ value, doc }: { value?: string | null; doc?: string }) {
   const [open, setOpen] = useState(false);
   const list = String(value ?? '').split(',').map(s => s.trim()).filter(s => s && s !== '—');
@@ -121,7 +117,7 @@ function S2Authority({ value, doc }: { value?: string | null; doc?: string }) {
   );
 }
 
-/* 40px action button (prototype sf-doc-act). `up` is the filled teal one. */
+/* 40px action button; `up` is the filled teal one. */
 function S2ActBtn({ kind, label, icon, onClick, href }: { kind?: 'up' | 'del' | 'view' | 'edit'; label: string; icon: React.ReactNode; onClick?: (e: React.MouseEvent) => void; href?: string }) {
   const cls = `acm-s2act${kind ? ` acm-s2act--${kind}` : ''}`;
   return (
@@ -133,7 +129,6 @@ function S2ActBtn({ kind, label, icon, onClick, href }: { kind?: 'up' | 'del' | 
   );
 }
 
-/* View button for a stored attachment — same cache-busting open as BustedLink. */
 function S2ViewBtn({ url, path, label = 'View attachment' }: { url?: string | null; path?: string | null; label?: string }) {
   const href = url || (path ? resolveFileUrl(path) : '');
   if (!href) return null;
@@ -177,7 +172,7 @@ function SegmentRefRowActions({ refKey, docName, docCode, authority, category, u
     setUploads(prev => {
       const existing = prev[refKey];
       if (existing?.url && existing.url.startsWith('blob:')) {
-        try { URL.revokeObjectURL(existing.url); } catch {}
+        URL.revokeObjectURL(existing.url);
       }
       return { ...prev, [refKey]: {
         file: f, url: URL.createObjectURL(f), name: f.name,
@@ -220,7 +215,6 @@ function SegmentRefRowActions({ refKey, docName, docCode, authority, category, u
   );
 }
 
-/* Tab icons: the same as the Supplier wizard's tabs (KYC_TAB_ICON). */
 const S2_TAB_ICON: Record<KycSubTab, React.ReactNode> = {
   'company-dd':    <><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /></>,
   'owner-kyc':     <><rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="9" cy="11" r="2.5" /><line x1="14" y1="10" x2="18" y2="10" /><line x1="14" y1="14" x2="18" y2="14" /><path d="M5.5 17a3.5 3.5 0 0 1 7 0" /></>,
@@ -231,7 +225,7 @@ const S2_TAB_ICON: Record<KycSubTab, React.ReactNode> = {
 export function KycTabRail({ tabs, sub, setSub }: { tabs: KycSubTab[]; sub: KycSubTab; setSub: (s: KycSubTab) => void }) {
   return <MasterSubTabs ariaLabel="Documents" tabs={tabs.map(s => ({ key: s, label: STAGE2_TAB_LABEL[s], icon: s2Ic(S2_TAB_ICON[s], 12) }))} value={sub} onChange={setSub} />;
 }
-/* Stage 2 card head (prototype sf-doc-head): icon · TITLE | note · filled "N documents" pill · optional add button. */
+/* Stage 2 card head: icon · TITLE | note · "N documents" pill · optional add button. */
 
 export function Stage2KYC({ sub, page, setPage, search, setSearch,  docs, owners, loading,  segmentDocs, segmentRefUploads, setSegmentRefUploads, persistSegmentRefUpload,  onEditDoc, onDeleteDoc, onEditOwner, onDeleteOwner }:
   { sub: DocSubTab;

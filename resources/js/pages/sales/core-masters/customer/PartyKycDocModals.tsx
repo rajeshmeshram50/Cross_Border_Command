@@ -1,10 +1,10 @@
-/* Stage 2 add / edit pop-ups of the Customer / Consignee form: a Company DD or Trade Licence document,
-   an owner's KYC, and the quick-add for a new document type. */
+/* Stage 2 add / edit popups: Company DD / Trade Licence document, owner KYC, and new document type. */
 import { useEffect, useRef, useState } from 'react';
 import api from '../../../../api';
 import Tooltip from '../../../../components/ui/Tooltip';
 import { useToast } from '../../../../contexts/ToastContext';
-import { MasterSelect, MasterDatePicker } from '../../../master/masterFormKit';
+import { MasterDatePicker } from '../../../master/masterFormKit';
+import { MasterSelectField } from '../../../../components/master-kit';
 import { type KycSubTab, type MasterLists, type MasterOpt, type FileKind, usePartyWords, optsWith, validateUpload, MAX_UPLOAD_MB, apiErrorOf, type KycDocRowApi, type KycOwnerRowApi } from './partyFormKit';
 import { bustCustomerMasterBundle } from './customerBundleCache';
 
@@ -312,7 +312,7 @@ export function DocumentSubModal({ sub, masters, customerId, editing, onClose, o
             <Field label="Document / License Name" required error={errs.name}>
               <div className="acm-doc-name-row">
                 <div style={{ flex: 1, minWidth: 0 }}>
-                  <MasterSelect
+                  <MasterSelectField
                     value={d.name}
                     options={docOptions}
                     placeholder="Select Document / License"
@@ -490,7 +490,7 @@ function AddDocumentTypeMasterModal({ onClose, onSaved }:
           </div>
           <div className="acm-row acm-row-1">
             <Field label="Applicable To" error={errs.applicable_to}>
-              <MasterSelect
+              <MasterSelectField
                 value={applicableTo}
                 options={[
                   { value: 'Customer', label: 'Customer' },
@@ -506,7 +506,7 @@ function AddDocumentTypeMasterModal({ onClose, onSaved }:
           </div>
           <div className="acm-row acm-row-1">
             <Field label="Is Mandatory" error={errs.is_mandatory}>
-              <MasterSelect
+              <MasterSelectField
                 value={isMandatory}
                 options={[{ value: 'Yes', label: 'Yes' }, { value: 'No', label: 'No' }]}
                 placeholder="Select…"
@@ -517,7 +517,7 @@ function AddDocumentTypeMasterModal({ onClose, onSaved }:
           </div>
           <div className="acm-row acm-row-1">
             <Field label="Status" required error={errs.status}>
-              <MasterSelect
+              <MasterSelectField
                 value={status}
                 options={[{ value: 'Active', label: 'Active' }, { value: 'Inactive', label: 'Inactive' }]}
                 placeholder="Select…"
@@ -716,7 +716,7 @@ export function OwnerDDSubModal({ masters, customerId, editing, onClose, onSaved
               <input className={`avm-input${errs.ownerName ? ' acm-input-error' : ''}`} value={d.ownerName} onChange={e => set('ownerName', e.target.value)} placeholder="Enter owner name" />
             </Field>
             <Field label="Designation" required error={errs.designation}>
-              <MasterSelect value={d.designation} options={optsWith(masters.designations, d.designation)} placeholder="Select designation" invalid={!!errs.designation} onChange={v => set('designation', v)} />
+              <MasterSelectField value={d.designation} options={optsWith(masters.designations, d.designation)} placeholder="Select designation" invalid={!!errs.designation} onChange={v => set('designation', v)} />
             </Field>
             <Field label="Official Email" required error={errs.officialEmail}>
               <input className={`avm-input${errs.officialEmail ? ' acm-input-error' : ''}`} type="email" value={d.officialEmail} onChange={e => set('officialEmail', e.target.value)} placeholder="name@company.com" />

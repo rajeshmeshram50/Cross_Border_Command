@@ -2,20 +2,17 @@ import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react
 import { useToast } from '../../../../contexts/ToastContext';
 import api from '../../../../api';
 import AddCustomerModalShimmer from './AddCustomerModalShimmer';
-import { FLAG_ICON, flagKind, compliantOf, riskOf, isHighReg, PartyInfoPopup, dmy, parseDate, type FlagKind, WA_GLYPH } from '../PartyListKit';
+import { compliantOf, riskOf, isHighReg, PartyInfoPopup, dmy, parseDate, WA_GLYPH, PartyFlagPill } from '../PartyListKit';
 import { isDomesticCountry as isIndia, mailComposeLink } from '../partyOrigin';
 import { ShimmerTable } from '../../../../components/ui/Shimmer';
 import DeleteConfirmModal from '../../../../components/ui/DeleteConfirmModal';
 import {
   MasterPopup, MasterPopupButton, MasterPopupNote, MasterPopupCard, MasterPopupSearch, MasterPopupAction, MasterPopupTableBox, MasterChoices, MasterChoice, MasterPopupEmpty,
-  MasterTable, MasterPager, MkSr, MkCode, MkTag, MkStack, MkId, MkRow, MkPill, MkBadge, MkEntity, MkPerson, MkLine, MkLineSep,
-  MkDash, MkActions, MkAction, MkClip, MkLoc, MasterField, MasterPicker, type MasterColumn, type MkTone, type MasterPickOption,
+  MasterTable, MasterPager, MkSr, MkCode, MkTag, MkStack, MkId, MkRow, MkPill, MkBadge, MkEntity, MkPerson, MkPlace, MkLine, MkLineSep,
+  MkDash, MkActions, MkAction, MkClip, MasterField, MasterPicker, type MasterColumn, type MasterPickOption,
 } from '../../../../components/master-kit';
 
-/* ══ Customer › "Map Consignee" (Kryptone_V2 prototype) ══
-   1. Mapped consignees of this customer (same origin) — search, pager, unmap.
-   2. "How do you want to map?" — Add New Consignee or Link Existing Consignees.
-   3. Link Existing — multi-select of the same-origin consignees not mapped yet. */
+/* Customer > Map Consignee: list mapped consignees, choose Add New or Link Existing (same origin only). */
 
 export interface CustomerLite {
   id: string;
@@ -44,14 +41,12 @@ interface CRow {
   raw: any;
 }
 
-/* The Add Consignee form (the full Customer / Consignee form) downloads only when it is needed - warmed when
-   the "How do you want to map?" step opens, so Continue shows it at once. */
+/* Lazy-loaded; warmed when the "How do you want to map?" step opens so Continue shows it at once. */
 const loadAddConsignee = () => import('../consignee/AddConsigneeModal');
 const AddConsigneeModal = lazy(loadAddConsignee);
 
 const PAGE = 5;
-/* Flag kind -> kit pill tone (same as the Customer list). */
-const FLAG_TONE: Record<FlagKind, MkTone> = { gold: 'gold', star: 'teal', highrisk: 'amber', blacklisted: 'crimson' };
+/* Flag kind -> kit pill tone. */
 
 const toRow = (d: any): CRow => ({
   id: String(d.id ?? ''), db_id: Number(d.db_id ?? 0),
@@ -70,15 +65,13 @@ const segsOf = (r: CRow): SegRow[] => r.segments.length
 const initials = (n: string) => String(n || '?').split(/\s+/).filter(w => /\w/.test(w)).map(w => w[0]).join('').slice(0, 2).toUpperCase() || '?';
 const statusOf = (r: CRow) => compliantOf(r.classification || '', riskOf(r.risk));
 
-/* Map / unmap 422s carry the reason in errors.customer_id (last customer, Same-as source, used on a
-   Lead / Quotation / PI); anything else falls back to the message. Shared with ConsigneeCustomersModal. */
+/* Map / unmap 422s carry the reason in errors.customer_id; else the message. Shared with ConsigneeCustomersModal. */
 export const mapErrorOf = (e: unknown): string => {
   const d = (e as { response?: { data?: { message?: string; errors?: Record<string, string[] | string> } } })?.response?.data;
   const errs = d?.errors ? Object.values(d.errors).flat().filter(Boolean) : [];
   return errs.length ? errs.join(' ') : d?.message ?? 'Please try again.';
 };
 
-/* ── icons ── */
 export const ic = (d: React.ReactNode, w = 14, sw = 2.2) => (
   <svg width={w} height={w} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round">{d}</svg>
 );
@@ -104,6 +97,16 @@ export const I = {
   edit:   <><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z"/></>,
 };
 
+/** Location cell of the Linked Customers popups: globe tile, country + code chip, state / city, PIN / ZIP. */
+export function PartyLocCell({ country, iso, place, pin }: { country: string; iso?: string; place?: string; pin?: string }) {
+  const domestic = isIndia(country);
+  const code = iso || (domestic ? 'IN' : '');
+  return (
+    <MkPlace icon={ic(I.globe, 15)} title={domestic ? 'India' : country || '—'} maxChars={16} extra={code ? <MkBadge title="Country code">{code}</MkBadge> : undefined}>
+      <MkLine icon={ic(I.pin, 11)}>{place ? <MkClip text={place} max={12} /> : '—'}<MkLineSep /><em>{domestic ? 'PIN' : 'ZIP'}</em>{pin ? <MkClip text={pin} max={10} /> : '—'}</MkLine>
+    </MkPlace>
+  );
+}
 
 
 export default function CustomerConsigneesModal({ open, customer, onClose, title = 'Map Consignee' }: Props) {
@@ -137,8 +140,7 @@ export default function CustomerConsigneesModal({ open, customer, onClose, title
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [customer?.db_id]);
 
-  /* The consignees that could be linked: only this customer's side (origin), read when the
-     "How do you want to map?" step opens - not with the popup, which only lists the mapped ones. */
+  /* Link candidates (this customer's origin only), loaded when the choose step opens, not with the popup. */
   const fetchAll = useCallback(async () => {
     setAllLoading(true);
     try {
@@ -263,25 +265,11 @@ export default function CustomerConsigneesModal({ open, customer, onClose, title
     },
     {
       key: 'flag', label: 'Classification & Flags', width: 115,
-      render: r => {
-        const fk = r.classification ? flagKind(r.classification) : null;
-        return fk ? <MkPill tone={FLAG_TONE[fk]} icon={ic(FLAG_ICON[fk], 11)}><MkClip text={r.classification} max={10} /></MkPill> : <MkDash />;
-      },
+      render: r => <PartyFlagPill flag={r.classification} />,
     },
     {
-      key: 'loc', label: 'Location', width: 145, align: 'left',
-      render: r => (isIndia(r.country)
-        ? <MkLoc place={r.state || r.city || '—'} region="India" sub={r.gst ? `GST ${r.gst}` : undefined} none="No GST state code" maxChars={14} />
-        : (
-          /* No icon tile in the compact popup: country + code on one line, state / ZIP under it. */
-          <MkPerson title={r.country || '—'} maxChars={12}
-            extra={r.iso ? <MkBadge title="Country code">{r.iso}</MkBadge> : undefined}>
-            <MkLine icon={ic(I.pin, 11)}>
-              <MkClip text={r.state || r.city || '—'} max={10} />
-              {r.pin && <><MkLineSep /><em>ZIP</em><MkClip text={r.pin} max={10} /></>}
-            </MkLine>
-          </MkPerson>
-        )),
+      key: 'loc', label: 'Location', width: 225, align: 'left',
+      render: r => <PartyLocCell country={r.country} iso={r.iso} place={r.state || r.city} pin={r.pin} />,
     },
     {
       key: 'contact', label: 'Contact Person', width: 155, align: 'left',
@@ -320,6 +308,8 @@ export default function CustomerConsigneesModal({ open, customer, onClose, title
       {step === 'list' && (
         <MasterPopup
           size="list"
+          formHeader
+          width={1400}
           icon={ic(I.truck, 22)}
           title={title}
           sub={custSub}
@@ -448,7 +438,7 @@ export default function CustomerConsigneesModal({ open, customer, onClose, title
   );
 }
 
-/* Step 3 — Link Existing Consignees: the kit's rich multi-select + selected preview (Figma cnlf). */
+/* Step 3 - Link Existing Consignees: multi-select + selected preview. */
 function LinkExisting({ customer, origin, available, loading, onBack, onMapped }: {
   customer: CustomerLite; origin: string; available: CRow[]; loading: boolean; onBack: () => void; onMapped: () => void;
 }) {

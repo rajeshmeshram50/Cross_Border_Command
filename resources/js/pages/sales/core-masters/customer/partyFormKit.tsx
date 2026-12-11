@@ -1,21 +1,18 @@
-/* Small pieces shared by the Customer / Consignee form and its panels: the party wording context,
-   the Stage 2 table cell helpers, the form icons and the attachment box. Kept apart from
-   AddCustomerModal so the panel files can use them without importing the form back. */
+/* Shared pieces of the Customer / Consignee form: party wording context, Stage 2 cell helpers, icons and
+   the attachment box. Kept apart from AddCustomerModal so the panels don't import the form back. */
 import { createContext, useContext, useRef, useState } from 'react';
 import axios from 'axios';
 import Tooltip from '../../../../components/ui/Tooltip';
 import AttachPicker from '../../../p2p/procurement-management/sourcing-tracker/AttachPicker';
 import { isDomesticCountry } from '../partyOrigin';
 
-/* A failed API call: the HTTP status and Laravel's error body ({ message, errors } on a 422, plus any
-   extra keys an endpoint adds, such as the 409 segment-documents confirmation). Anything that is not an
-   API error comes back empty, so each caller falls back to its own message. */
+/* A failed API call: HTTP status and Laravel's error body (plus extra keys like the 409 confirmation).
+   Non-API errors come back empty, so each caller falls back to its own message. */
 export type ApiErrorBody = { message?: string; errors?: Record<string, string[] | string>; [key: string]: unknown };
 export const apiErrorOf = (err: unknown): { status?: number; data?: ApiErrorBody } =>
   axios.isAxiosError<ApiErrorBody>(err) ? { status: err.response?.status, data: err.response?.data } : {};
 
-/* One form, two parties (prototype: Add Customer and Add Consignee are the same form, consignee mode
-   relabels it and adds the linked-customer steps). Sub-components read the wording from here. */
+/* One form, two parties: consignee mode relabels it and adds the linked-customer steps. */
 export type Party = 'customer' | 'consignee';
 export const PartyCtx = createContext<Party>('customer');
 /* The customer / consignee name, for pop-up subtitles ("Certificate of Incorporation — Gulf Star Trading LLC"). */
@@ -48,7 +45,7 @@ export const S2_I = {
 };
 export const s2Ic = (d: React.ReactNode, w = 14, sw = 2.2) => <svg width={w} height={w} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round">{d}</svg>;
 
-/* Issuing date — dd/mm/yyyy, or the prototype's "—". */
+/* Issuing date: dd/mm/yyyy, or "—". */
 export function S2IssueDate({ value }: { value?: string | null }) {
   return value
     ? <span className="acm-s2idate">{s2Dmy(value)}</span>
@@ -60,9 +57,7 @@ export const IC_USER = <svg width="14" height="14" viewBox="0 0 24 24" fill="non
 const IC_UP   = <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>;
 export const IC_INFO = <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>;
 
-/* Attachment box (business card, bank proof) — prototype upload area.
-   Click → "Add attachment" menu: Upload file / Take photo (the app's shared AttachPicker + live camera).
-   With a file: View · Download · Replace · Remove (same actions as the Service form attachment). */
+/* Attachment box (business card, bank proof): upload / take photo; with a file, view, download, replace, remove. */
 const DROP_I = {
   eye:     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z" /><circle cx="12" cy="12" r="3" /></svg>,
   dl:      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></svg>,
@@ -209,8 +204,7 @@ export interface LocationRow {
   /* Business card: cardName / cardUrl are what the row shows (a blob: preview for a newly picked file). */
   cardName?: string; cardUrl?: string;
 }
-/* A contact row's link to the server: its contact id, a picked card waiting for upload, and the stored
-   card url (a stored card cleared in the form is removed on save). */
+/* A contact row's server link: contact id, a picked card awaiting upload, and the stored card url. */
 export type ContactMeta = { dbId?: number; cardFile?: File; cardSaved?: string };
 export type ContactRow = LocationRow & ContactMeta;
 
@@ -265,8 +259,7 @@ export type PartyFormState = {
 /** Sets one form field, typed by its key. */
 export type SetPartyField = <K extends keyof PartyFormState>(k: K, v: PartyFormState[K]) => void;
 
-/* ── API rows, as the form reads them (fields are optional: older records and both parties' endpoints
-   do not always send every key). ── */
+/* ── API rows as the form reads them (optional fields: older records don't send every key) ── */
 
 /** One row of contacts[] (also the older primary_address / locations[]) of a customer or consignee. */
 export type ApiContact = {

@@ -1,7 +1,5 @@
-/* Import Bulk Customers / Consignees: the columns of the server's template (GET /customers|consignees/
-   import/template, PartyBulkSheet), its lists for the preview, and reading a filled file for the review
-   table. The server owns the template, the row checks (dry run) and the import; nothing here decides
-   whether a row is valid. */
+/* Import Bulk Customers / Consignees: template columns and lists for the preview, and file reading for review.
+   The server owns the template, row checks (dry run) and import; nothing here decides validity. */
 
 import type { PartyBundle } from '../PartyListKit';
 
@@ -34,7 +32,7 @@ export const SECN: Record<Party, Record<CSection, string>> = {
   consignee: { Core: 'Basic Consignee Details', Address: 'Address Details', Contact: 'Contact Person Details' },
 };
 
-/** Address + contact columns, the same for both parties (PartyBulkSheet::CONTACT). */
+/** Address + contact columns, the same for both parties. */
 const CONTACT_COLS: CCol[] = [
   { k: 'atype', h: 'Address Type', req: true, l: 'address_type', w: 22, s: 'Address', n: 'Pick from the list. More than one Registered Office is allowed.' },
   { k: 'address_line', h: 'Address', req: true, t: 'text', w: 40, s: 'Address', fmt: '4 to 75 characters', n: 'Building / street / area / landmark.' },
@@ -49,8 +47,8 @@ const CONTACT_COLS: CCol[] = [
   { k: 'cp_whatsapp', h: 'WhatsApp Enabled', req: false, l: 'yes_no', w: 14, s: 'Contact', n: 'Yes or No (blank = No).' },
 ];
 
-/** One sheet for every customer: Country decides Domestic / International. One row = one contact;
-    rows with the same Company Legal Name are one customer (same as the server's PartyBulkSheet). */
+/** One sheet for every customer: Country decides the origin. One row = one contact;
+    rows with the same Company Legal Name are one customer. */
 const CUSTOMER_COLS: CCol[] = [
   { k: 'company_name', h: 'Company Name', req: true, t: 'text', w: 30, s: 'Core', n: 'Display name of the customer (max 255).' },
   { k: 'legal_name', h: 'Company Legal Name', req: true, t: 'text', w: 34, s: 'Core', n: 'Registered legal name, unique in your branch. Repeat it on the next rows to add more contacts to the same customer.' },
@@ -64,8 +62,7 @@ const CUSTOMER_COLS: CCol[] = [
   ...CONTACT_COLS,
 ];
 
-/** Consignee: the customer code(s) it receives goods for first, no Segment, and Category /
-    Classification optional (PartyBulkSheet::COMPANY['consignee']). */
+/** Consignee: customer code(s) first, no Segment, Category / Classification optional. */
 const CONSIGNEE_COLS: CCol[] = [
   { k: 'customer_codes', h: 'Customer Codes', req: true, t: 'code', w: 20, s: 'Core', fmt: 'e.g. C-001 or C-001, C-004', n: 'Customer code(s) this consignee receives goods for. All must be on the same side of the India border as the consignee.' },
   { k: 'company_name', h: 'Company Name', req: true, t: 'text', w: 30, s: 'Core', n: 'Display name of the consignee (max 255).' },
@@ -79,12 +76,12 @@ const CONSIGNEE_COLS: CCol[] = [
   ...CONTACT_COLS,
 ];
 
-/** The template's columns for a party, in sheet order (headers exactly as the server writes them). */
+/** The template's columns for a party, in sheet order. */
 export const partyCols = (party: Party): CCol[] => (party === 'consignee' ? CONSIGNEE_COLS : CUSTOMER_COLS);
 
 const names = (list?: { name?: string | null }[]) => (list ?? []).map(x => (x.name ?? '').trim()).filter(Boolean);
 
-/** The template's dropdown lists, from the customer master bundle (the same masters the server uses). */
+/** The template's dropdown lists, from the customer master bundle. */
 export function buildLists(b: PartyBundle): CLists {
   return {
     type: names(b.customer_types),
@@ -97,8 +94,7 @@ export function buildLists(b: PartyBundle): CLists {
   };
 }
 
-/** The preview's example record: one Indian and one overseas customer. List columns that are not in
-    the user's masters are swapped for the list's first value in the preview. */
+/** The preview's example record: one Indian and one overseas customer. */
 const CUSTOMER_SAMPLE: Record<CustomerScope, Record<string, string>> = {
   domestic: {
     company_name: 'Shree Ganesh Traders', legal_name: 'Shree Ganesh Traders Pvt Ltd', type: 'Distributor', segment: 'Rice', classification: 'Standard', risk_level: 'Low',
@@ -121,7 +117,7 @@ const CONSIGNEE_SAMPLE: Record<CustomerScope, Record<string, string>> = {
 };
 export const partySample = (party: Party, scope: CustomerScope) => (party === 'consignee' ? CONSIGNEE_SAMPLE : CUSTOMER_SAMPLE)[scope];
 
-/** File names as the server sends them (SalesPartyBulkController::template). */
+/** File names as the server sends them. */
 export const TEMPLATE_FILE: Record<Party, string> = { customer: 'Customer_Import_Template.xlsx', consignee: 'Consignee_Import_Template.xlsx' };
 
 /* ══════════════ Reading a filled file (for the review table) ══════════════ */
@@ -131,8 +127,8 @@ export type CheckedRow = { line: number; v: Record<string, string>; issues: stri
 
 const norm = (s: unknown) => String(s ?? '').trim().replace(/\*+\s*$/, '').trim().replace(/\s+/g, ' ').toLowerCase();
 
-/** Reads the Customers / Consignees sheet (or the first sheet / the CSV): header on row 1, one contact
-    per row from row 2 (blank rows are left out, as the server does). Throws when no row is found. */
+/** Reads the Customers / Consignees sheet (or first sheet / CSV): header row 1, one contact per row.
+    Blank rows are skipped, as on the server. Throws when no row is found. */
 export async function readPartySheet(f: File, party: Party): Promise<CheckedRow[]> {
   const cols = partyCols(party);
   const sheet = party === 'consignee' ? 'Consignees' : 'Customers';
@@ -160,8 +156,7 @@ export async function readPartySheet(f: File, party: Party): Promise<CheckedRow[
   return rows;
 }
 
-/** One message per field: a value that breaks two rules of one field (e.g. a bad email fails both
-    "must be a valid email" and "format is invalid") counts as one issue, not two. */
+/** One message per field: a value breaking two rules of one field counts as one issue. */
 function onePerField(messages: string[]): string[] {
   const seen = new Set<string>();
   return messages.filter(m => {
@@ -173,8 +168,7 @@ function onePerField(messages: string[]): string[] {
   });
 }
 
-/** The server's row errors on the review rows. A record whose row fails is skipped as a whole,
-    so its other rows (same Company Legal Name) are marked too. */
+/** Server row errors on the review rows; a failing record is skipped whole, so all its rows are marked. */
 export function withServerErrors(rows: CheckedRow[], errors: { row: number; messages?: string[] }[], party: Party): CheckedRow[] {
   const byRow = new Map(errors.map(e => [e.row, onePerField(e.messages ?? [])]));
   const key = (r: CheckedRow) => norm(r.v.legal_name) || `#${r.line}`;

@@ -2,34 +2,19 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import api from '../../../../api';
 import { useToast } from '../../../../contexts/ToastContext';
 import Tooltip from '../../../../components/ui/Tooltip';
-import { colL, saveBlob } from '../../../p2p/p2p-master-management/product-management/importTemplate';
+import { saveBlob, type ImportCol } from '../../../p2p/p2p-master-management/product-management/importTemplate';
+import { TemplatePreview } from '../../../p2p/p2p-master-management/product-management/importPreview';
 import {
   SECN, TEMPLATE_FILE, buildLists, partyCols, partySample, readPartySheet, withServerErrors,
   type CCol, type CLists, type CSection, type CheckedRow, type CustomerScope, type Party,
 } from './customerImportTemplate';
 import { loadPartyBundle } from '../PartyListKit';
-import ImportBulkPopup, { ImportIssues, importFileProblem, plural } from '../../../p2p/p2p-master-management/product-management/ImportBulkPopup';
+import ImportBulkPopup, { ImportIssues, ImportScope, ImportTag, ImportTags, importFileProblem, plural } from '../../../p2p/p2p-master-management/product-management/ImportBulkPopup';
 import './ImportBulkCustomers.css';
 
-/* Import Bulk Customers / Consignees (prototype "cbi"; the Figma has no consignee import, so Consignee is
-   the same screen with its own template): the shared Import Bulk popup (ImportBulkPopup, the same as
-   Products and Suppliers); only the scope choice, the template preview and the review cells are its own.
-   Step 1: preview of the server's template + Download (GET /{customers|consignees}/import/template?scope=).
-   Domestic and International each have their own template: Domestic offers India only with GST Number,
-   International every other country with TIN, and the upload (sent with the same scope) rejects a row or a
-   file from the other side.
-   Step 2: upload -> the rows are read here for the review table and checked by the server
-   (POST /{customers|consignees}/import, dry_run) -> review table + error report.
-   Import: the same POST - the valid records only when some rows have errors (skip_invalid). */
+/* Import Bulk Customers / Consignees on the shared Import Bulk popup. Each scope (Domestic / International)
+   has its own server template and check; upload runs a dry run first, then imports (skip_invalid). */
 
-const Svg = ({ d, size = 14, w = 2.2 }: { d: string; size?: number; w?: number }) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={w}
-    strokeLinecap="round" strokeLinejoin="round" dangerouslySetInnerHTML={{ __html: d }} />
-);
-const INFO = '<circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/>';
-const CHECK = '<polyline points="20 6 9 17 4 12"/>';
-const GRID = '<rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="9" x2="9" y2="21"/>';
-const DOC = '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/>';
 const HOME = '<path d="M3 9l9-6 9 6v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/><polyline points="9 22 9 12 15 12 15 22"/>';
 const GLOBE = '<circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>';
 
@@ -55,8 +40,9 @@ const PARTY: Record<Party, { base: string; Noun: string; sheet: string; sub: str
   },
 };
 
-/** Left-aligned (free text) columns; the rest are centred (prototype LEFT). */
+/** Left-aligned (free text) columns; the rest are centred. */
 const LEFT = new Set(['customer_codes', 'company_name', 'legal_name', 'address_line', 'website', 'cp_email', 'cp_name', 'cp_designation', 'city', 'state']);
+const leftCol = (c: ImportCol) => LEFT.has(c.k);
 /** List values shown per column in the Instructions tab (Country is long: the template has them all). */
 const LIST_SHOWN = 14;
 /* The api client's default JSON header turns a FormData into JSON and drops the file: every import post is multipart. */
@@ -73,14 +59,7 @@ const importAnswer = (e: unknown): ImportAnswer | undefined => (e as { response?
 const rowErrors = (a?: ImportAnswer): RowError[] => (Array.isArray(a?.errors) ? a.errors : []);
 const fileError = (a?: ImportAnswer): string => (a?.errors && !Array.isArray(a.errors) ? a.errors.file?.[0] ?? '' : '');
 
-function colType(c: CCol): [string, 't' | 'l' | 'c'] {
-  if (c.l) return ['List', 'l'];
-  if (c.t === 'code') return ['Code', 'c'];
-  if (c.t === 'email') return ['Email', 'c'];
-  if (c.t === 'url') return ['URL', 'c'];
-  return ['Text', 't'];
-}
-const colWidth = (c: CCol) => Math.max(130, Math.min(280, c.w * 7.4));
+const colWidth = (c: ImportCol) => Math.max(130, Math.min(280, c.w * 7.4));
 const colPx = (c: CCol) => Math.max(110, Math.round(c.w * 7), Math.round(c.h.length * 7.6 + (c.req ? 12 : 0) + 30));
 
 const textTip = (s: string, bold?: boolean) => (
@@ -88,33 +67,26 @@ const textTip = (s: string, bold?: boolean) => (
     {bold ? <b className="ibp-cell">{s}</b> : <span className="ibp-cell">{s}</span>}
   </Tooltip>
 );
-/** First value as a tag + "+N" with the rest on hover (prototype review table). */
-const tags = (a: string[]) => (a.length
-  ? <div className="ibc-tags"><span className="ibp-tag ibp-tag--c">{a[0]}</span>{a.length > 1 && <span className="ibp-tag" title={a.slice(1).join(', ')}>+{a.length - 1}</span>}</div>
-  : '—');
 
 function reviewCell(k: string, val: string | undefined) {
   const s = String(val ?? '').trim();
   if (!s) return '—';
   switch (k) {
     case 'company_name': return textTip(s, true);
-    case 'customer_codes': return tags(s.split(/\s*,\s*/).filter(Boolean));
-    case 'type': return tags([s]);
-    case 'segment': return tags(s.split(/\s*,\s*/).filter(Boolean));
-    case 'classification': return <span className={`ibp-tag${/watch|black|hold/i.test(s) ? ' ibp-tag--w' : ''}`}>{s}</span>;
-    case 'risk_level': return <span className={`ibp-tag${/high|critical/i.test(s) ? ' ibp-tag--w' : ''}`}>{s}</span>;
-    case 'gst_number': case 'pin': return <span className="ibp-tag">{s}</span>;
-    case 'cp_whatsapp': return /^y/i.test(s) ? <span className="ibp-tag ibp-tag--c">Yes</span> : <span className="ibp-tag">No</span>;
+    case 'customer_codes': return <ImportTags values={s.split(/\s*,\s*/).filter(Boolean)} />;
+    case 'type': return <ImportTags values={[s]} />;
+    case 'segment': return <ImportTags values={s.split(/\s*,\s*/).filter(Boolean)} />;
+    case 'classification': return <ImportTag tone={/watch|black|hold/i.test(s) ? 'amber' : 'grey'}>{s}</ImportTag>;
+    case 'risk_level': return <ImportTag tone={/high|critical/i.test(s) ? 'amber' : 'grey'}>{s}</ImportTag>;
+    case 'gst_number': case 'pin': return <ImportTag>{s}</ImportTag>;
+    case 'cp_whatsapp': return /^y/i.test(s) ? <ImportTag tone="cyan">Yes</ImportTag> : <ImportTag>No</ImportTag>;
     default: return textTip(s);
   }
 }
 
-/** Step 1 preview: the Customers / Consignees sheet (section bands, header, one example row) and the
-    Instructions sheet. */
-function TemplatePreview({ party, scope, cols, lists }: { party: Party; scope: CustomerScope; cols: CCol[]; lists: CLists }) {
-  const [tab, setTab] = useState<'rows' | 'ins'>('rows');
-  /* Dropdown columns show a value from the user's own masters: a sample value that is not in the list
-     (e.g. a segment this client does not have) gives way to the list's first entry. */
+/** Step 1 preview: the shared template preview with this party's sheet, sections and example row. */
+function PartyTemplatePreview({ party, scope, cols, lists }: { party: Party; scope: CustomerScope; cols: CCol[]; lists: CLists }) {
+  /* A sample value not in the user's own masters falls back to the list's first entry. */
   const row = useMemo(() => {
     const out = { ...partySample(party, scope) };
     cols.forEach(c => {
@@ -124,99 +96,13 @@ function TemplatePreview({ party, scope, cols, lists }: { party: Party; scope: C
     });
     return out;
   }, [party, scope, cols, lists]);
-  const hint = tab === 'rows'
-    ? `Scroll sideways to see all ${cols.length} columns · 1 example record`
-    : 'What each column means, whether it is required and the values it accepts';
-
-  const bands = useMemo(() => {
-    const out: Array<{ s: CSection; n: number }> = [];
-    cols.forEach((c, i) => { if (i && cols[i - 1].s === c.s) out[out.length - 1].n++; else out.push({ s: c.s, n: 1 }); });
-    return out;
-  }, [cols]);
-
+  const sections = useMemo(
+    () => Object.fromEntries((Object.keys(SEC_ICO) as CSection[]).map(k => [k, { name: SECN[party][k], icon: SEC_ICO[k] }])),
+    [party],
+  );
   return (
-    <>
-      <div className="ibp-tabsrow">
-        <div className="ibp-tabs" role="tablist">
-          {([['rows', GRID, PARTY[party].sheet], ['ins', DOC, 'Instructions']] as const).map(([k, ico, lbl]) => (
-            <button key={k} type="button" role="tab" aria-selected={tab === k} className={`ibp-tab${tab === k ? ' is-on' : ''}`} onClick={() => setTab(k)}>
-              <span className="ibp-tab__ico"><Svg d={ico} size={12} /></span>{lbl}<span className="ibp-tab__n">{cols.length}</span>
-            </button>
-          ))}
-        </div>
-        <span className="ibp-hint"><Svg d={INFO} size={12} /><span>{hint}</span></span>
-      </div>
-
-      <div className="ibp-pv">
-        {tab === 'rows' ? (
-          <div className="ibp-scroll">
-            <table className="ibp-tbl">
-              <colgroup>{cols.map(c => <col key={c.k} style={{ width: colWidth(c) }} />)}</colgroup>
-              <thead>
-                <tr className="ibp-band">
-                  {bands.map((b, i) => (
-                    <th key={i} colSpan={b.n}><span><Svg d={SEC_ICO[b.s]} size={12} />{SECN[party][b.s]}<em>{b.n}</em></span></th>
-                  ))}
-                </tr>
-                <tr className="ibp-hdr">
-                  {cols.map((c, i) => {
-                    const [t, m] = colType(c);
-                    return (
-                      <th key={c.k} title={c.n}>
-                        <div className="ibp-h"><b className="ibp-l">{colL(i)}</b><span>{c.h}{c.req && <i>*</i>}</span><em className={`ibp-ty ibp-ty--${m}`}>{t}</em></div>
-                      </th>
-                    );
-                  })}
-                </tr>
-              </thead>
-              <tbody>
-                <tr className="ibp-row">
-                  {cols.map(c => {
-                    const v = row[c.k] ?? '';
-                    const body = c.t === 'code' && v
-                      ? <span className="ibp-code">{v}</span>
-                      : <span className="ibp-v">{v || <i>—</i>}</span>;
-                    return <td key={c.k} className={LEFT.has(c.k) ? undefined : 'c'}>{body}</td>;
-                  })}
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        ) : (
-          <div className="ibp-scroll ibp-scroll--v">
-            <table className="ibp-itbl">
-              <colgroup><col style={{ width: 72 }} /><col style={{ width: 250 }} /><col style={{ width: 200 }} /><col style={{ width: 120 }} /><col /><col style={{ width: 300 }} /></colgroup>
-              <thead><tr><th className="ibp-rn">Sr. No</th><th>Column</th><th>Form Section</th><th className="c">Required</th><th>Allowed Values / Format</th><th>Notes</th></tr></thead>
-              <tbody>
-                {cols.map((c, i) => {
-                  const cond = !c.req && /Required when/.test(c.n);
-                  return (
-                    <tr key={c.k}>
-                      <td className="ibp-rn">{i + 1}</td>
-                      <td><b>{c.h}</b>{c.req && <i className="ibp-star">*</i>}</td>
-                      <td><span className="ibp-secchip">{SECN[party][c.s]}</span></td>
-                      <td className="c"><span className={`ibp-req ibp-req--${c.req ? 'y' : cond ? 'c' : 'n'}`}>{c.req ? 'Required' : cond ? 'Conditional' : 'Optional'}</span></td>
-                      <td>
-                        <div className="ibp-vals">
-                          {c.l
-                            ? <>
-                                {lists[c.l].slice(0, LIST_SHOWN).map(v => <span key={v} className="ibp-chip2" title={v}>{v}</span>)}
-                                {lists[c.l].length > LIST_SHOWN && <span className="ibp-fmt">+{lists[c.l].length - LIST_SHOWN} more in the template</span>}
-                                {c.multi && <span className="ibp-fmt">· comma-separated for more than one</span>}
-                              </>
-                            : <span className="ibp-fmt">{c.fmt || 'Free text'}</span>}
-                        </div>
-                      </td>
-                      <td className="ibp-note">{c.n}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
-    </>
+    <TemplatePreview cols={cols} lists={lists} sample={row} sections={sections} sheet={PARTY[party].sheet}
+      left={leftCol} width={colWidth} listShown={LIST_SHOWN} />
   );
 }
 
@@ -288,13 +174,12 @@ function ImportBulkCustomersPopup({ party, onClose, initialScope, onImported }: 
   const importForm = (f: File, extra: Record<string, string>) => {
     const fd = new FormData();
     fd.append('file', f);
-    fd.append('scope', scope);   // the server rejects rows / a file from the other side
+    fd.append('scope', scope);
     Object.entries(extra).forEach(([k, val]) => fd.append(k, val));
     return fd;
   };
 
-  /** Reads the rows for the review table, then the server checks them (dry run); nothing is saved.
-      A newer pick or Remove cancels it. */
+  /** Reads rows for the review table, then the server dry-runs them; a newer pick or Remove cancels it. */
   const check = async (f: File) => {
     const req = ++reqRef.current;
     setPhase('checking'); setRows(null); setFileErr('');
@@ -390,23 +275,15 @@ function ImportBulkCustomersPopup({ party, onClose, initialScope, onImported }: 
       onClose={onClose}
       locked={locked}
       top={(
-        /* Domestic / International — each has its own template */
-        <div className="ibc-scope" role="radiogroup" aria-label={`${W.Noun} type`}>
-          {SCOPES.map(([k, lbl, ico, sub]) => (
-            <button key={k} type="button" role="radio" aria-checked={scope === k} className={`ibc-sc${scope === k ? ' is-on' : ''}`} onClick={() => switchScope(k)} disabled={locked && scope !== k}>
-              <span className="ibc-sc__ic"><Svg d={ico} size={16} /></span>
-              <span className="ibc-sc__t"><b>{lbl} {W.Noun}</b><small>{sub}</small></span>
-              {scope === k && <span className="ibc-sc__ck"><Svg d={CHECK} size={12} /></span>}
-            </button>
-          ))}
-        </div>
+        <ImportScope label={`${W.Noun} type`} value={scope} onChange={switchScope}
+          options={SCOPES.map(([k, lbl, ico, sub]) => ({ key: k, title: `${lbl} ${W.Noun}`, sub, icon: ico, disabled: locked && scope !== k }))} />
       )}
       step1Title={`Step 1 · Download ${W.Noun} Template`}
       step1Sub={`Download the template, fill one ${party} per row following the columns below, then upload it in Step 2`}
       downloaded={downloaded}
       downloading={downloading}
       onDownload={download}
-      preview={<TemplatePreview key={`${party}-${scope}`} party={party} scope={scope} cols={cols} lists={lists} />}
+      preview={<PartyTemplatePreview key={`${party}-${scope}`} party={party} scope={scope} cols={cols} lists={lists} />}
       step2Sub={`Upload the filled template · every row is checked with the same rules as the ${W.form} form and rows with errors are skipped`}
       dropWhat={`the filled ${W.Noun} template`}
       file={file}

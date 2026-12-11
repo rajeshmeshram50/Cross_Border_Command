@@ -1,40 +1,27 @@
-import { Fragment } from 'react';
 import { createPortal } from 'react-dom';
 import { Shimmer } from '../../../../components/ui/Shimmer';
-import { MasterPopupHeader } from '../../../../components/master-kit';
+import { MasterPopupHeader, MasterStagesSkeleton, MasterFormOverlay, MasterFormBox, MasterFormBody } from '../../../../components/master-kit';
 
-// Kept out of the AddCustomerModal chunk so the list page can show the form skeleton while that chunk downloads.
+// Kept out of the AddCustomerModal chunk so the list page can show the skeleton while that chunk loads.
 export const ACM_SHELL_CSS = `
-.acm-root {
-  position: fixed; inset: 0; z-index: 10000;
-  display: flex; align-items: center; justify-content: center;
-  padding: 16px;
-  background: rgba(40, 44, 52, .42);
-  -webkit-backdrop-filter: blur(7px) saturate(118%);
-          backdrop-filter: blur(7px) saturate(118%);
-  font-family: var(--font-sans);
-  animation: acmFadeIn .25s ease;
+/* Customer form frame: 1360px wide and a fixed height so stage 2's documents table has room. */
+.acm-root { --mk-form-z: 10000; --mk-form-pad: 16px; }
+.acm-card { --mk-form-w: min(1360px, calc(100vw - 40px)); --mk-form-h: min(92vh, calc(100vh - 24px)); --mk-form-max-h: none; }
+.acm-card.is-fit { --mk-form-h: auto; --mk-form-max-h: min(92vh, calc(100vh - 24px)); }
+.acm-body { display: flex; flex-direction: column; }
+@media (max-width: 1440px) {
+  .acm-root { --mk-form-pad: 10px; }
+  .acm-card { --mk-form-w: min(1224px, calc(100vw - 20px)); --mk-form-h: min(94vh, calc(100vh - 16px)); }
 }
-@keyframes acmFadeIn { from { opacity: 0; } to { opacity: 1; } }
-.acm-root.acm-root--settled, .acm-root--settled .acm-card { animation: none; }
-.acm-root *, .acm-root *::before, .acm-root *::after { box-sizing: border-box; }
-.acm-card {
-  /* Figma .sf-cust .sf-modal: the Customer / Consignee form is 1360px wide (narrower windows: full width - 40px). */
-  width: 100%; max-width: min(1360px, calc(100vw - 40px));
-  height: min(92vh, calc(100vh - 24px));
-  background:
-    radial-gradient(ellipse at 12% 0%, rgba(181,241,253,.25), transparent 45%),
-    radial-gradient(ellipse at 100% 8%, rgba(34,211,238,.22), transparent 50%),
-    linear-gradient(180deg, #f9feff 0%, #f1fcfe 55%, #e9fafd 100%);
-  border: 1.5px solid rgba(255, 255, 255, .65);
-  border-radius: 22px;
-  box-shadow: 0 30px 80px rgba(15, 23, 42, .45);
-  color: #0f2b3d;
-  overflow: hidden; display: flex; flex-direction: column;
-  position: relative;
-  /* Same smooth open as the kit popups (mkPopIn): no overshoot, so the form does not grow past its size and settle back. */
-  animation: acmSlideUp .24s cubic-bezier(.22, 1, .36, 1);
+@media (max-width: 1024px) {
+  .acm-root { --mk-form-pad: 8px; }
+  .acm-card { --mk-form-w: min(1224px, calc(100vw - 16px)); --mk-form-h: min(96vh, calc(100vh - 12px)); }
 }
+@media (max-width: 640px) {
+  .acm-root { --mk-form-pad: 0; }
+  .acm-card { --mk-form-r: 0; --mk-form-w: 100vw; --mk-form-h: 100vh; --mk-form-max-h: 100vh; }
+}
+
 .acm-top-progress {
   position: relative; height: 3px;
   background: rgba(8,145,178,.10);
@@ -50,24 +37,9 @@ export const ACM_SHELL_CSS = `
   0%   { left: -35%; }
   100% { left: 100%; }
 }
-/* Side insets = .acm-body: 22px, plus its 8px scrollbar gutter on the right. */
-.acm-stepper { padding: 14px 30px 2px 22px; display: flex; align-items: stretch; gap: 0; flex-shrink: 0; background: transparent; }
-.acm-step-connector { flex: 0 0 26px; align-self: center; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
-.acm-step {
-  flex: 1; min-width: 0;
-  display: flex; align-items: center; gap: 13px;
-  padding: 12px 16px;
-  background: linear-gradient(135deg, rgba(255,255,255,.7), rgba(241,252,254,.55));
-  border: 1.5px solid rgba(181,241,253,.5); border-radius: 15px;
-  box-shadow: 0 1px 3px rgba(8,145,178,.05);
-  position: relative; cursor: pointer;
-  transition: border-color .15s, background .15s, box-shadow .15s;
-}
-.acm-step-badge-wrap { position: relative; flex-shrink: 0; width: 38px; height: 38px; }
-.acm-step-text { min-width: 0; flex: 1; }
-.acm-step-pending { cursor: not-allowed; }
+
 .acm-tabs { margin: 12px 30px 0 22px; padding: 0; display: flex; gap: 6px; flex-shrink: 0; background: transparent; border-bottom: 1.5px solid #d4f4fa; }
-.acm-body { flex: 1; overflow-y: auto; scrollbar-gutter: stable; padding: 12px 22px 14px; background: transparent; scrollbar-width: thin; scrollbar-color: #bfeaf2 transparent; display: flex; flex-direction: column; }
+
 .acm-section { position: relative; background: #fff; border: 1px solid #e4f7fb; border-radius: 14px; margin-bottom: 8px; overflow: hidden; }
 .acm-section::before {
   content: ''; position: absolute; left: 0; top: 0; bottom: 0; z-index: 1;
@@ -85,38 +57,11 @@ export const ACM_SHELL_CSS = `
 .acm-row-1 { grid-template-columns: 1fr; }
 .acm-field { display: flex; flex-direction: column; min-width: 0; }
 
-/* ── Dark mode ──
-   These shell rules are the ONLY styling the skeleton has: it renders
-   before the AddCustomerModal chunk arrives, so that chunk's own dark
-   rules (in SCOPED_CSS) are not on the page yet. Without the block
-   below the skeleton painted a white card, white body and white
-   section panels in dark mode, and the .shimmer bars themselves ARE
-   dark-aware (app.css switches them to #3a4256) — so the placeholders
-   went dark-on-white and the modal flashed white until the form loaded.
-
-   Values are copied from the modal's own dark rules so the skeleton and
-   the real form are the same colour and the swap is invisible. The real
-   modal injects SCOPED_CSS after this sheet, so there it simply
-   re-states them and nothing here can override it. */
-[data-bs-theme="dark"] .acm-card {
-  background: linear-gradient(165deg, #0b1220 0%, #11182a 45%, #131c30 100%);
-  border-color: rgba(34,211,238,0.20);
-  box-shadow: 0 32px 80px -20px rgba(0,0,0,0.7), 0 12px 30px rgba(0,0,0,0.45);
-}
-[data-bs-theme="dark"] .acm-body {
-  background: #0c1322;
-  scrollbar-color: #164e63 #11182a;
-}
-[data-bs-theme="dark"] .acm-stepper,
 [data-bs-theme="dark"] .acm-tabs {
   background: #0c1322;
   border-bottom-color: rgba(34,211,238,0.18);
 }
-[data-bs-theme="dark"] .acm-step-pending {
-  background: rgba(40,52,70,0.75);
-  border-color: rgba(34,211,238,0.18);
-  opacity: 0.92;
-}
+
 [data-bs-theme="dark"] .acm-section {
   background: #1f2942;
   border-color: rgba(34,211,238,0.35);
@@ -127,55 +72,11 @@ export const ACM_SHELL_CSS = `
   border-bottom-color: rgba(34,211,238,0.28);
 }
 [data-bs-theme="dark"] .acm-top-progress { background: rgba(34,211,238,.14); }
-/* Loading bars: the app-wide dark shimmer is a blue-grey (#3a4256) that reads purple on this
-   teal form, so the form's bars take a translucent teal with a soft sheen. */
-[data-bs-theme="dark"] .acm-root .shimmer {
-  background-color: rgba(34,211,238,.10);
-  background-image: linear-gradient(90deg, rgba(255,255,255,0) 0%, rgba(165,243,252,.10) 50%, rgba(255,255,255,0) 100%);
-}
-/* header icon + close — prototype cpo-hd (same as the loaded form) */
-/* stepper — 8px under the header, same as the loaded form */
-.acm-root .acm-card > .acm-stepper { padding: 8px 12px 0 !important; margin: 0 !important; }
-.acm-root .acm-body { padding-top: 8px !important; }
-.acm-root .acm-card > .acm-stepper { padding-left: 8px !important; padding-right: 8px !important; }
-.acm-root .acm-body { padding-left: 8px !important; padding-right: 2px !important; scrollbar-gutter: stable; }
+
+
 `;
 
-/* ───── Stepper shimmer ─────
- * Skeleton variant rendered while the edit-mode hydration GET is in
- * flight. Mirrors the 3-stage layout (icon + 2 text rows + connector)
- * so the swap to the real Stepper once data lands is structurally
- * identical — no layout shift. */
-export function StepperShimmer() {
-  return (
-    <div className="acm-stepper acm-stepper-shimmer">
-      {[0, 1].map((i) => (
-        <Fragment key={i}>
-          <div className="acm-step acm-step-pending" style={{ pointerEvents: 'none' }}>
-            <div className="acm-step-badge-wrap">
-              <Shimmer width={38} height={38} radius={12} />
-            </div>
-            <div className="acm-step-text" style={{ flex: 1 }}>
-              <Shimmer height={11} width="70%" radius={4} style={{ marginBottom: 6 }} />
-              <Shimmer height={9}  width="55%" radius={4} />
-            </div>
-          </div>
-          {i < 1 && (
-            <div className="acm-step-connector">
-              <Shimmer height={2} width="100%" radius={2} />
-            </div>
-          )}
-        </Fragment>
-      ))}
-    </div>
-  );
-}
-
-/* ───── Stage 1 form skeleton ─────
- * Rendered while the edit-mode hydration fetch is in flight so the
- * user sees the section + field shape immediately instead of empty
- * inputs flickering into populated state. Layout mirrors the actual
- * Stage 1 form (Basic Company Details + Primary Address & Contact). */
+/* Stage 1 skeleton, shown while the edit-mode hydration fetch is in flight. */
 export function Stage1FormShimmer() {
   const FieldShim = ({ short }: { short?: boolean }) => (
     <div className="acm-field">
@@ -183,7 +84,7 @@ export function Stage1FormShimmer() {
       {short ? <Shimmer height={14} width={110} radius={4} style={{ margin: '11px 0' }} /> : <Shimmer height={36} radius={9} />}
     </div>
   );
-  // `n` = fields actually in the row (Basic Company Details' 2nd row has 3 in a 4-col grid); `short` = the WhatsApp radio row.
+  // `n` = fields actually in the row (one row has 3 in a 4-col grid); `short` = the WhatsApp radio row.
   const Section = ({ rows }: { rows: { cols: number; n?: number; short?: boolean }[] }) => (
     <div className="acm-section acm-section-purple">
       <div className="acm-section-head">
@@ -209,21 +110,17 @@ export function Stage1FormShimmer() {
   );
 }
 /** Suspense fallback: the customer form's own loading state, shown until the form chunk arrives. */
-/**
- * Set while this loading shell is on screen. The real modal reads it on mount
- * and skips its open animation, so the shell turns into the form in place
- * instead of a second popup sliding in on top (first open after a hard refresh).
- */
+/** Set while the loading shell is shown; the real modal skips its open animation so it swaps in place. */
 export const acmShell = { shown: false };
 
-/** Header icon of the Consignee form (Figma: a delivery truck). */
+/** Header icon of the Consignee form. */
 export const ICON_CONSIGNEE = (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     <rect x="1" y="3" width="15" height="13" rx="1" /><polygon points="16 8 20 8 23 11 23 16 16 16 16 8" /><circle cx="5.5" cy="18.5" r="2.5" /><circle cx="18.5" cy="18.5" r="2.5" />
   </svg>
 );
 
-/** Header icon of the Add Customer form (Figma: person with a plus). */
+/** Header icon of the Add Customer form. */
 export const ICON_ADD_PARTY = (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><line x1="19" y1="8" x2="19" y2="14" /><line x1="22" y1="11" x2="16" y2="11" />
@@ -233,18 +130,18 @@ export const ICON_ADD_PARTY = (
 export default function AddCustomerModalShimmer({ title }: { title: string }) {
   acmShell.shown = true;
   return createPortal((
-    <div className="acm-root">
+    <MasterFormOverlay className="acm-root">
       <style>{ACM_SHELL_CSS}</style>
-      <div className="acm-card">
+      <MasterFormBox className="acm-card">
         <MasterPopupHeader form busy icon={ICON_ADD_PARTY} title={title} sub="Loading…" onClose={() => {}} />
         <div className="acm-top-progress" role="progressbar" aria-label="Loading"><span /></div>
-        <StepperShimmer />
+        <MasterStagesSkeleton />
         <div className="acm-tabs">
           <Shimmer height={14} width={170} radius={4} style={{ margin: '0 14px 10px' }} />
           <Shimmer height={14} width={190} radius={4} style={{ margin: '0 14px 10px' }} />
         </div>
-        <div className="acm-body"><Stage1FormShimmer /></div>
-      </div>
-    </div>
+        <MasterFormBody className="acm-body"><Stage1FormShimmer /></MasterFormBody>
+      </MasterFormBox>
+    </MasterFormOverlay>
   ), document.body);
 }
