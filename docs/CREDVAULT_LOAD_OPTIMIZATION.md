@@ -17,7 +17,21 @@ Server-side time per request, read from the `X-Phase-*` response headers on dev 
 | Credential detail / activity | 10–21 queries (3–7 s on the sheet) | **~135 ms** |
 | Access Requests, Audit Logs, Recycle Bin, Backups | 3–5 s on the sheet | **126–162 ms** |
 | Team Vault, Shared By Me, Imports, next-code, share recipients | 2–4 s on the sheet | **94–113 ms** |
-| Password Health (3,000 own credentials) | ~1,150 ms (5 s on the sheet at 10k) | ~5x less PHP time, deployed in `9a8575f93`; re-measure on dev |
+| Password Health, all tabs / search / paging / summary (3,000 own credentials) | ~1,150 ms (5 s on the sheet at 10k) | **334–470 ms** (PHP ~390 → ~80 ms) |
+| Import preview, 2,000 rows vs 3,000 existing | HTTP 500 after 32 s | **651 ms** |
+
+**Full dev sweep: 34 / 34 read APIs under 500 ms, 0 over.**
+
+Writes on dev (warm workers, 3 rounds; a cold Apache worker adds ~100 ms boot once):
+
+| Write | Server time |
+|---|---|
+| View event | 129–137 ms |
+| Restore from bin | 265–304 ms |
+| Create | 275–341 ms |
+| Delete permanently | 265–399 ms |
+| Move to bin | 319–438 ms |
+| Update | 432–479 ms before the change in 3.11 (10 queries); 6 queries after it |
 
 Every changed endpoint returns the **same response as before** (verification in section 6).
 
@@ -147,6 +161,18 @@ narrows the page, the page total is the active tab's badge, so it isn't counted 
 and typed, so this is **not** emulated prepares. Measured on the VM: **113.9 → 33.9 ms per query**.
 Off switch: `DB_ONE_TRIP_QUERIES=false`, then `php artisan config:cache`.
 
+### 3.11 Password Health on plain rows, and lighter writes
+- `healthScopeRows()` reads the credentials as plain query rows. Owners, shares and exposure go in the same batch, and no
+  models are built. `accessMapRows()`, `issuesOfRow()`, `rotationStateRow()`, `issueCredentialRow()`, `exposureRows()`
+  and `healthSummaryRows()` hold the logic. The model-based versions (used by lists, detail, saves, policies,
+  dashboard) are wrappers that pass `getAttributes()`, so there is one implementation.
+- Dates on rows are read as the model's datetime cast reads them: `Credential::castDate()` calls `asDateTime()`. A plain
+  `Y-m-d H:i:s` value in a fixed-offset zone is turned into a timestamp directly.
+- `findCredential()` reads the row, owner and department in one query (`loadCredentialRow()`, sub-selects, extra
+  columns stripped and the original re-synced, so saving the model behaves as before).
+- `singleIssues()` reads share counts + share rows in one round trip, once per request. An update's before / after health
+  check reuses them (the save does not touch shares).
+
 ---
 
 ## 4. What was changed on the dev server
@@ -191,8 +217,10 @@ Effect: boot **~200 ms → ~65–75 ms**, query **~114 ms → ~29 ms**.
    audit rows), measured, then **rolled back**. Sequences were reset in a shutdown handler.
 3. **Old vs new side by side:** the committed controllers were loaded under a renamed namespace, and **old and new were
    called on the same seeded data in the same process**. Response bodies were compared byte for byte:
-   - reads: **396 / 396** identical (6 roles, all Health tabs, lists, detail, activity, backups, team, access requests)
-   - writes, each inside a savepoint: **65** identical (only the new request's sequence id differed)
+   - reads: **396 / 396** identical (6 roles, all Health tabs, lists, detail, activity, backups, team, access requests);
+     after the plain-rows change **399 / 402** (the 3 are the dashboard's `updated_at` = current time)
+   - writes, each inside a savepoint: **65** identical (only the new request's sequence id differed); update / bin /
+     view event after the one-query credential load: **72 / 72**
    - credential detail: **1,870 / 1,870** (10 users × 187 credentials)
    - `/api/me`: **39 / 39** users
    - one-trip queries: **222 GET APIs × 3 users**, all modules, setting off vs on, **658 / 666** identical (the 8 differ only by clock, sequence or PDF timestamp)
@@ -223,3 +251,5 @@ Effect: boot **~200 ms → ~65–75 ms**, query **~114 ms → ~29 ms**.
 | `bf0ecc6ed` | One-trip queries (`config/database.php`); `/api/me` 2 queries; `App\Support\FetchTogether` |
 | `ec1ff0ca7` | Import preview duplicate check (fixed the HTTP 500) |
 | `9a8575f93` | Password Health PHP time ~5x lower |
+| `5a9ab080d` | Password Health on plain rows (dev: 334–470 ms) |
+| (pending) | Credential row + owner + department in one query; update's share reads once (update 10 → 6 queries) |

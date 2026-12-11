@@ -510,6 +510,28 @@ class CredVaultController extends Controller
             ->limit(1);
     }
 
+    /**
+     * Credential::where(client)->with(['owner:id,name', 'department:id,name'])->find($id)
+     * in one query: owner / department read as sub-selects of the row, set as the same
+     * relations (id + name; null for a missing or deleted row), and stripped from the
+     * attributes with the original re-synced, so the model saves exactly as a plain find().
+     */
+    protected function loadCredentialRow(User $u, int $id): ?Credential
+    {
+        $c = $this->credentialRowQuery($u, $id)->first();
+        if (!$c) return null;
+        $attrs = $c->getAttributes();
+        $x = [];
+        foreach ($attrs as $k => $v) {
+            if (str_starts_with($k, '_pf_')) { $x[substr($k, 4)] = $v; unset($attrs[$k]); }
+        }
+        $c->setRawAttributes($attrs, true);
+        $c->setRelation('owner', $x['owner_id'] !== null ? (new User)->newFromBuilder(['id' => $x['owner_id'], 'name' => $x['owner_name']]) : null);
+        $c->setRelation('department', $c->department_id && $x['dept_id'] !== null ? (new Departments)->newFromBuilder(['id' => $x['dept_id'], 'name' => $x['dept_name']]) : null);
+
+        return $c;
+    }
+
     /** A credentialRowQuery() row as the model findCredential() would load; null when there is none. */
     protected function credentialFromRow(?array $row): ?Credential
     {
@@ -4433,7 +4455,21 @@ class CredVaultController extends Controller
             }
         }
 
-        return $this->issuesOf($c, $pol, $others, $this->shareBreakdown([$c->id])[$c->id] ?? [], $this->exposureSinceReset(collect([$c]))[$c->id] ?? 0);
+        // The credential's share counts and share rows in one round trip, read once per
+        // request: an update checks health before and after its save, and the save does
+        // not touch shares, so the second check reuses them.
+        $k = "pf.single:{$c->id}";
+        if (!isset($this->memo[$k])) {
+            $r = $this->fetchTogether([
+                'breakdown' => $this->shareBreakdownQuery([$c->id]),
+                'exposure'  => $this->whereIds(CredentialShare::query(), 'credential_id', [$c->id])
+                    ->select(['credential_id', 'recipient_type', 'recipient_user_id', 'recipient_department_id', 'revoked_at', 'expires_at']),
+            ]);
+            $this->memo[$k] = [$this->breakdownFrom($r['breakdown']), CredentialShare::hydrate($r['exposure'])];
+        }
+        [$breakdown, $shareRows] = $this->memo[$k];
+
+        return $this->issuesOf($c, $pol, $others, $breakdown[$c->id] ?? [], $this->exposureRows([$c->getAttributes()], $shareRows)[$c->id] ?? 0);
     }
 
     protected function issuesOf(Credential $c, array $pol, array $reusedWith, array $shares, int $exposed = 0): array
@@ -4587,16 +4623,17 @@ class CredVaultController extends Controller
         return $this->exposureRows($creds->map(fn ($c) => $c->getAttributes())->all());
     }
 
-    /** exposureSinceReset() from raw rows. */
-    protected function exposureRows(array $creds): array
+    /** exposureSinceReset() from raw rows; $shareRows: the share rows when already read. */
+    protected function exposureRows(array $creds, ?Collection $shareRows = null): array
     {
         $ids = array_values(array_column($creds, 'id'));
         if (!$ids) return [];
 
         $out = [];
         $set  = array_flip($ids);
-        $rows = isset($this->memo['pf.exposureRows'])
-            ? $this->memo['pf.exposureRows']->filter(fn ($s) => isset($set[$s->credential_id]))
+        $source = $shareRows ?? ($this->memo['pf.exposureRows'] ?? null);
+        $rows = $source !== null
+            ? $source->filter(fn ($s) => isset($set[$s->credential_id]))
             : $this->whereIds(CredentialShare::query(), 'credential_id', $ids)
                 ->get(['credential_id', 'recipient_type', 'recipient_user_id', 'recipient_department_id', 'revoked_at', 'expires_at']);
         if ($rows->isEmpty()) return [];
@@ -6022,8 +6059,9 @@ class CredVaultController extends Controller
     protected function findCredential(User $u, int $id, int $min = self::RANK_USE, string $message = 'You do not have permission for this.'): array
     {
         // show() reads the row (owner / department set) with the permission check: pf.cred.
+        // Otherwise the row, its owner and department come back in ONE query.
         $c   = ($this->memo["pf.cred:{$id}"] ?? null)
-            ?? Credential::where('client_id', $u->client_id)->with(['owner:id,name', 'department:id,name'])->find($id)
+            ?? $this->loadCredentialRow($u, $id)
             ?? $this->reject('Credential not found.', null, 404);
         // The owner always has Full Access — accessMap returns exactly this for an
         // owned row too. Short-circuit it so opening your OWN credential skips the
