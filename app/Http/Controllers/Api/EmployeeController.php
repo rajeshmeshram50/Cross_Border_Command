@@ -1026,10 +1026,27 @@ class EmployeeController extends Controller
         $this->authorize($request, 'can_view');
         $user = $request->user();
 
+        /* Eligible to manage: onboarding finished, OR a designation already on
+         * file.
+         *
+         * The gate was `stage >= 6` alone, so someone given a real designation
+         * — a Team Leader, an HOD — could not be picked as anyone's reporting
+         * manager until they had finished their OWN paperwork. Their position
+         * in the hierarchy is what the dropdown needs, and that is known the
+         * moment the designation is set; whether their documents are uploaded
+         * says nothing about who reports to them. (#283)
+         *
+         * A designation is required for the second arm rather than dropping
+         * the gate: half-created records carry no designation, rank as
+         * UNRANKED, and would clutter the list with placeholder names. On this
+         * data the change admits 6 more people, not 254.
+         */
         $eq = Employee::query()
             ->whereNotNull('id')
             ->where('status', 'Active')
-            ->where('onboarding_stage_completed', '>=', 6)
+            ->where(fn ($q) => $q
+                ->where('onboarding_stage_completed', '>=', 6)
+                ->orWhereNotNull('designation_id'))
             ->whereDoesntHave('exit', fn($q) => $q->whereNull('rehired_at'));
         $this->applyScope($eq, $user, $request->integer('branch_id') ?: null);
         $hodIds = \App\Support\DepartmentPermissionSync::hodDesignationIds();
