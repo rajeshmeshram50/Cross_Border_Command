@@ -3,16 +3,15 @@ import {
   MasterPopupButton, MasterPopupNote,
   MasterPopupHeader, MasterPopupHeadButton, MasterPopupFooter, MasterRequiredMark,
   MasterInput, MasterFieldNote,
-  MasterPopupTableBox, MasterPopupEmpty, MasterTable,
-  MkSr, MkEntity, MkClip, MkDash, MkLine, MkPill, MkActions, MkAction,
+  MasterPopupTableBox, MasterPopupEmpty, MasterTable, MasterPopupAction, MasterPopupCount,
+  MkSr, MkEntity, MkClip, MkDash, MkLine, MkPill, MkActions, MkAction, MasterStages, MasterPrevSummary, MasterPrevStage, MasterPrevGroup, MasterPrevCell, MasterFormOverlay, MasterFormBox, MasterFormBody,
 } from '../../../../components/master-kit';
-import { SEG_TAG_DARK, segmentLabel } from '../../../../components/ui/SegmentBadge';
+import { SegmentTypeBadge, segmentLabel } from '../../../../components/ui/SegmentBadge';
 import { createPortal } from 'react-dom';
 import api from '../../../../api';
 import { resolveFileUrl } from '../../../../utils/resolveFileUrl';
 import { useToast } from '../../../../contexts/ToastContext';
 import { useConfirm } from '../../../../contexts/ConfirmContext';
-import Tooltip from '../../../../components/ui/Tooltip';
 import { ShimmerTable } from '../../../../components/ui/Shimmer';
 import { useRuledSegments, type SegDocType } from '../../../../hooks/useRuledSegments';
 import type { SegmentForm } from '../../../clm/compliance/ClmSegmentPage';
@@ -29,13 +28,11 @@ import {
   takeVendorDetail,
 } from './vendorBundleCache';
 import './add-vendor-modal.css';
-/* Map Product / Map Service popups reuse the Product module's "Map Product Suppliers" popup
-   (.apm-sup-*): the same Figma design. supplier-map.css holds only what Supplier does differently. */
 import '../product-management/product-form.css';
-import '../product-management/product-list.css';   // .prd-tbl / .prd-lp / .prd-lseg / .prd-lact - the Map Products table
+import '../product-management/product-list.css';
 import './supplier-map.css';
-import './supplier-tabs.css';     // the underlined tab strip shared with the Supplier list
-import './supplier-wizard.css';   // the Add / Edit Supplier wizard frame: header, stage cards, footer
+import './supplier-tabs.css';
+import './supplier-wizard.css';
 import { serviceBucketOf } from './serviceMapping';
 import { lazyPage } from '../../../../utils/lazyPage';
 import {
@@ -56,20 +53,16 @@ import {
 import {
   CityField, ContactAddPopup, initialsOf, LockField, type PrimaryContactInput, ProductMappingTable,
   Step1ContactSkeleton, Step1IdentitySkeleton, SUPPLIER_TYPE_OPTS, SupplierTypeSelect,
-  validateContactNumber, WizardStage,
+  validateContactNumber,
 } from './supplier-wizard-fields';
 import { SupplierSegmentRefTable, validateVendorUpload } from './SupplierSegmentDocs';
-/* The map popups, the segment upload popup and the KYC / mapping types live in their own files;
-   re-exported here so every existing import of them (Supplier list, View drawer, Purchase History,
-   Evidence Vault) keeps loading this module and its CSS. */
+/* Re-exported so existing imports (list, View drawer, Purchase History, Vault) still load this module's CSS. */
 export { SegmentRefUploadPopup } from './SupplierSegmentDocs';
 export { MappedServicesPopup, MapCard, MappedProductsViewPopup, MappedProductsServicesPopup, SupplierInfoPopup } from './SupplierMapPopups';
 export type { ProductMappingRow, ProductMappingDraft, ProductMappingOpt } from './supplier-map-kit';
 export type { DueDiligenceRow, OwnerKycRow, TradeLicenseRow, BankRow, GstStatus, GstScrutinyRow } from './SupplierKyc';
 
-/* The "+" quick-add popups (a master record, a CLM segment) bring the Master page kit and the CLM
-   page styles - ~300 KB used only on that click. Loaded on demand; the segment kit is warmed in
-   the background once the form is ready (warmQuickAdds) so its click does not wait. */
+/* The "+" quick-add popups pull ~300 KB of Master / CLM kit, so they load on demand. */
 const MasterRecordModal = lazyPage(() => import('../../../master/MasterRecordModal').then(m => ({ default: m.MasterRecordModal })));
 const loadSegmentKit = () => Promise.all([
   import('../../../clm/compliance/ClmSegmentPage'),
@@ -79,7 +72,7 @@ type SegmentModalProps = ComponentProps<typeof import('../../../clm/compliance/C
 const SegmentModal = lazyPage(() => loadSegmentKit().then(([m, s]) => ({
   default: (p: SegmentModalProps) => <><style>{s.CLM_CSS}</style><m.SegmentModal {...p} /></>,
 })));
-// Only the segment "+" is reachable today (nothing opens quickAdd), so only its kit is warmed.
+// Only the segment "+" is reachable today, so only its kit is warmed.
 const warmQuickAdds = () => { void loadSegmentKit(); };
 
 export const SUPPLIER_CATEGORY_OPTS: { value: string; label: string }[] = [
@@ -168,8 +161,7 @@ const SEED_DD: DueDiligenceRow[] = [];
 
 const SEED_TRADE_LICENSE: TradeLicenseRow[] = [];
 
-/** A failed API call as the wizard reads it: HTTP status, the server's message and field errors, and
-    the 409 "documents are uploaded against a segment you removed" details. */
+/** A failed API call: HTTP status, server message, field errors and the 409 removed-segment details. */
 type ApiError = {
   response?: {
     status?: number;
@@ -194,8 +186,7 @@ type SegUploadRef = {
 
 const canonicalSupplierType = (name: string) =>
   SUPPLIER_TYPE_OPTS.find(o => o.value === name || squashType(o.value) === squashType(name))?.value ?? name;
-/** A 422's field errors renamed to a form's keys (API field -> form key; "x.0" counts as "x"). Fields the form
-    does not show are left out - the toast still carries the server's message. */
+/** A 422's field errors renamed to form keys ("x.0" counts as "x"); fields the form lacks are dropped. */
 const apiFieldErrors = (err: unknown, keys: Record<string, string>): FieldErrs => {
   const errors = (err as { response?: { data?: { errors?: Record<string, string[]> } } })?.response?.data?.errors ?? {};
   const out: FieldErrs = {};
@@ -242,7 +233,7 @@ const KYC_TAB_ICON: Record<KycTab, ReactNode> = {
   gst:     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 2l8 4v6c0 5-3.5 8-8 10-4.5-2-8-5-8-10V6z" /><path d="M9 12l2 2 4-4" /></svg>,
 };
 
-/* How long segment picking must pause before the segment document rules are fetched. */
+/* Debounce before the segment document rules are fetched. */
 const SEG_DOCS_DEBOUNCE_MS = 350;
 
 /* Step 2 tabs, in order; GST Scrutiny shows only for a GST-registered supplier. */
@@ -406,19 +397,17 @@ export default function AddVendorModal(props: {
   const [companyName, setCompanyName] = useState('');
   const [legalName,   setLegalName]   = useState('');
   const [vendorType,  setVendorType]  = useState(() => (!props.vendorId && props.initialSupplierType) || '');
-  /* Supplier Type is multi-select (Figma): vendorType is the first pick, extraVendorTypes the rest. Every pick
-     is saved (vendor_type_ids[]); savedVendorTypes is what the API holds, so mapping follows the saved types. */
+  /* Supplier Type is multi-select: vendorType is the first pick, extraVendorTypes the rest; mapping follows saved types. */
   const [extraVendorTypes, setExtraVendorTypes] = useState<string[]>([]);
   const [savedVendorTypes, setSavedVendorTypes] = useState<string[]>([]);
   const pickedTypes = vendorType ? [vendorType, ...extraVendorTypes] : extraVendorTypes;
   const typeKey = (list: string[]) => list.map(squashType).sort().join('|');
   const typeUnsaved = typeKey(pickedTypes) !== typeKey(savedVendorTypes);
   const isGoodsSupplier = savedVendorTypes.some(t => squashType(t) === squashType('Material/ Goods'));
-  /* The services bucket of the first saved service type (a supplier maps one bucket of services). */
+  /* A supplier maps one bucket of services: that of its first saved service type. */
   const serviceBucket = savedVendorTypes.map(serviceBucketOf).find(b => b !== null) ?? null;
   const canMapAnything = isGoodsSupplier || serviceBucket !== null;
-  /* Header button label from the types picked right now (Figma sfSyncMapBtn): Material/ Goods maps
-     products, a service type maps services, both = "Product / Service"; FFD / none hides the button. */
+  /* Goods types map products, service types map services, both = "Product / Service"; FFD / none hides it. */
   const picksGoods = pickedTypes.some(t => squashType(t) === squashType('Material/ Goods'));
   const picksService = pickedTypes.some(t => serviceBucketOf(t) !== null);
   const mapLabel = picksGoods && picksService ? 'Product / Service' : picksGoods ? 'Product' : 'Service';
@@ -503,7 +492,7 @@ export default function AddVendorModal(props: {
         setSegmentRefUploads(prev => {
           const existing = prev[refKey];
           if (existing?.url && existing.url.startsWith('blob:')) {
-            try { URL.revokeObjectURL(existing.url); } catch {}
+            URL.revokeObjectURL(existing.url);
           }
           return {
             ...prev,
@@ -525,7 +514,7 @@ export default function AddVendorModal(props: {
       setSegmentRefUploads(prev => {
         const existing = prev[refKey];
         if (existing?.url && existing.url.startsWith('blob:')) {
-          try { URL.revokeObjectURL(existing.url); } catch {}
+          URL.revokeObjectURL(existing.url);
         }
         const next = { ...prev };
         delete next[refKey];
@@ -542,10 +531,9 @@ export default function AddVendorModal(props: {
   const [stateCode, setStateCode] = useState('');
   const [stateLocked, setStateLocked] = useState(false);
   const [typeLock, setTypeLock] = useState<string | null>(null);
-  /* Supplier Types with a mapped service on this supplier: they cannot be unticked until those services are unmapped. */
+  /* Types with a mapped service on this supplier stay ticked until those services are unmapped. */
   const [serviceLockedTypes, setServiceLockedTypes] = useState<Record<string, { name: string; services: string[] }>>({});
-  // The picker's hover / toast text per locked type. The server keys the list by type id, the picker
-  // holds type names, so it is re-keyed by the type's name.
+  // The server keys locked types by id; the picker holds names, so it is re-keyed by name.
   const heldTypeHints = useMemo(() => Object.fromEntries(Object.values(serviceLockedTypes).map(t =>
     [canonicalSupplierType(t.name), `${t.services.join(', ')} ${t.services.length === 1 ? 'is' : 'are'} mapped under ${t.name} — unmap ${t.services.length === 1 ? 'it' : 'them'} first`])), [serviceLockedTypes]);
   const lockToast = () => toast.warning(
@@ -561,8 +549,7 @@ export default function AddVendorModal(props: {
   const [googleLocation, setGoogleLocation] = useState('');
   const mapsLinkOk = /^https?:\/\/[^\s]+$/i.test(googleLocation.trim());
 
-  /* The master bundle carries only the GST state-code countries' states (India); any other
-     country's states are read once, when that country is picked (or prefilled on edit). */
+  /* The master bundle holds only India's states; other countries' states load when the country is picked. */
   const [extraStateRows, setExtraStateRows] = useState<Record<string, Array<{ id: string; name: string; country_id: string }>>>({});
   const statesAsked = useRef<Set<string>>(new Set());
   useEffect(() => {
@@ -771,7 +758,6 @@ export default function AddVendorModal(props: {
   const [licDraft,   setLicDraft]   = useState<LicDraft>(EMPTY_LIC_DRAFT);
   const [bankDraft,  setBankDraft]  = useState<BankDraft>(EMPTY_BANK_DRAFT);
   const [gstDraft,   setGstDraft]   = useState<GstDraft>(EMPTY_GST_DRAFT);
-  /* The saved scrutiny row being edited (PUT), else null (a new one, POST). */
   /* The server's view of the scrutiny (is the latest one inside 3 months?), read on the GST tab and
      again after each add / edit / delete. */
   const [gstMeta, setGstMeta] = useState<GstScrutinyMeta | null>(null);
@@ -786,9 +772,7 @@ export default function AddVendorModal(props: {
   const [productOptsLoaded, setProductOptsLoaded] = useState(false);
   const [, setGstPctOpts] = useState<Opt[]>([]);
   const [productMappings, setProductMappings] = useState<ProductMappingRow[]>([]);
-  /* Header "Map Product / Service (N)": products and services together (Figma). */
-  /* The header button's count = exactly what its popup lists: products when the saved types map products,
-     services when they map services (the same rule the button uses to pick the popup). */
+  /* Count = exactly what the header popup lists (same rule the button uses to pick the popup). */
   const mapsServices = serviceBucket !== null;
   const mappedServicesCount = mappedServicesReady ? mappedServices.length : (props.mappedServicesHint ?? 0);
   const mappedTotal = (isGoodsSupplier ? productMappings.length : 0) + (mapsServices ? mappedServicesCount : 0);
@@ -900,8 +884,7 @@ export default function AddVendorModal(props: {
       );
     };
 
-    /* A fresh cached bundle (the list preloads it; every quick-add busts it) is used as is - no second
-       download on open. */
+    /* A fresh cached bundle (preloaded by the list, busted by quick-adds) is used as is. */
     const cached = readVendorMasterBundle<Bundle>();
     if (cached) {
       hydrate(cached);
@@ -933,7 +916,7 @@ export default function AddVendorModal(props: {
       const kept: Record<string, SegRefUpload> = {};
       for (const [k, u] of Object.entries(prev)) {
         if (u?.url && !u.url.startsWith('blob:')) { kept[k] = u; continue; }
-        try { URL.revokeObjectURL(u.url); } catch {}
+        URL.revokeObjectURL(u.url);
       }
       return kept;
     });
@@ -949,9 +932,7 @@ export default function AddVendorModal(props: {
 
     let cancelled = false;
     setSegmentDocsLoading(true);
-    /* Ticking segments one after another must not fire a request burst per click: wait until the
-       picking pauses, and reuse every segment's / library's answer already fetched (a failed one is
-       dropped from the cache so the next pass retries it). */
+    /* Debounce segment picks and reuse cached answers; a failed one is dropped so the next pass retries. */
     const cached = <T,>(key: string, load: () => Promise<T>): Promise<T> => {
       const hit = segDocsCacheRef.current.get(key) as Promise<T> | undefined;
       if (hit) return hit;
@@ -959,8 +940,7 @@ export default function AddVendorModal(props: {
       segDocsCacheRef.current.set(key, p);
       return p;
     };
-    /* Every segment's rules in one call (GET for-segments, at most 50 ids a call): only the segments not
-       fetched yet are asked, and each answer is cached per segment like before. */
+    /* One for-segments call (max 50 ids) for the segments not fetched yet; answers cached per segment. */
     type SegRules = Partial<Record<'kyc' | 'dd' | 'tl' | 'td' | 'qc', SegDocRow[]>>;
     const rulesKey = (id: number) => `rules:${id}:${supplierDocType}`;
     const segmentRules = () => {
@@ -1049,8 +1029,7 @@ export default function AddVendorModal(props: {
     return () => { live = false; };
   }, [vendorId, mapsServices, servicesTick]);
 
-  // Services mapped or unmapped during this edit change which Supplier Types are locked: re-read the
-  // server's list (it is only part of the vendor detail) once the Map Services popup closes.
+  // Mapped services change which Supplier Types are locked: re-read the list when Map Services closes.
   useEffect(() => {
     if (!vendorId || servicesTick === 0) return;
     let live = true;
@@ -1102,8 +1081,7 @@ export default function AddVendorModal(props: {
       gst_scrutiny?: ApiGst[];
       product_mappings?: ApiMapping[];
       supplier_category?: string | null;
-      /* Edit locks the server works out: segments / State / Supplier Type already in use on a deal, and
-         which required documents each segment asks for vs. those already uploaded. */
+      /* Edit locks from the server: segments / State / type in use on a deal, and required vs uploaded docs. */
       locked_segments?: Array<number | string> | null;
       locked_segment_reasons?: Record<string, string> | null;
       state_locked?: boolean | null;
@@ -1393,8 +1371,7 @@ export default function AddVendorModal(props: {
         gst_applicable: gstApplicable,
         gst_number: (isInternational || gstApplicable === 'Yes') ? (gstNumber.trim() || null) : null,
         ...(() => {
-          /* Every picked type as vendor_type_ids[]; the first also as vendor_type_id (the API's primary type).
-             A name missing from the master list falls back to vendor_type, as before. */
+          /* Every picked type as vendor_type_ids[]; the first also as vendor_type_id (the API's primary type). */
           const typeIds = pickedTypes.map(t => supplierTypeId(t, vendorTypeOpts)).filter((id): id is number => id !== null);
           return typeIds.length
             ? { vendor_type_ids: typeIds, vendor_type_id: typeIds[0], vendor_type: null }
@@ -1448,8 +1425,7 @@ export default function AddVendorModal(props: {
     } catch (err: unknown) {
       const res = (err as { response?: { data?: { message?: string; errors?: Record<string, string[]> } } })?.response?.data;
       const msg = res?.message || 'Could not save supplier identity';
-      /* Each server error goes on its field (e.g. "GST Number must start with the state code 27", a Supplier
-         Type that is on a PO and can't be removed); the toast carries the message too. */
+      /* Each server error goes on its field; the toast carries the message too. */
       const mapped = apiFieldErrors(err, IDENTITY_ERR_KEYS);
       if (Object.keys(mapped).length) {
         setFieldErrors(prev => ({ ...prev, ...mapped }));
@@ -1464,8 +1440,7 @@ export default function AddVendorModal(props: {
     }
   };
 
-  /** Saves the address and the primary contact. The primary contact comes from the Add Contact Person
-      popup (`primary`) or, on Save & Next, from the last saved values. */
+  /** Saves the address and primary contact (from the contact popup, or the last saved values). */
   const saveContacts = async (opts?: { outerSpinner?: boolean; primary?: PrimaryContactInput; onError?: (err: unknown) => void }): Promise<boolean> => {
     const useOuter = opts?.outerSpinner !== false;
     if (!vendorId) { toast.error('Step blocked', 'Save Identity information first.'); return false; }
@@ -2058,7 +2033,6 @@ export default function AddVendorModal(props: {
     finally { setProductOptsLoaded(true); }
     return [];
   };
-  const fetchGstPctOptsIfNeeded = async () => { };
 
   const reloadProductOpts = async (newId: number) => {
     setNewProductBusy(true);
@@ -2086,7 +2060,6 @@ export default function AddVendorModal(props: {
     setMapDraft(EMPTY_MAP_DRAFT);
     setMapPopupOpen(true);
     void fetchProductOptsIfNeeded();
-    void fetchGstPctOptsIfNeeded();
   };
 
   const onMapProductChange = (productIdStr: string) => {
@@ -2211,8 +2184,7 @@ export default function AddVendorModal(props: {
     }
   };
 
-  /* The product list (~65 KB) only adds HSN / segment to the step-3 mapped-products table, so it is
-     fetched when that step shows - not on every Edit open (the merge below fills the rows when it lands). */
+  /* The product list (~65 KB) only adds HSN / segment to step 3, so it loads when that step shows. */
   useEffect(() => {
     if (step === 3 && productMappings.length > 0) void fetchProductOptsIfNeeded();
   }, [step, productMappings.length]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -2249,12 +2221,10 @@ export default function AddVendorModal(props: {
     });
     setMapPopupOpen(true);
     void fetchProductOptsIfNeeded();
-    void fetchGstPctOptsIfNeeded();
   };
 
   const [contactEditingId, setContactEditingId] = useState<number | null>(null);
-  /* Figma: every contact is added in the Add Contact Person popup. The first one (and an edit of the
-     primary row) is the supplier's primary contact, saved with the address; the rest are extra contacts. */
+  /* The first contact (or an edit of the primary row) is the primary contact, saved with the address. */
   const openContactPopup = () => {
     setContactEditingId(null);
     setEditingPrimary(!savedPrimary);
@@ -2315,7 +2285,7 @@ export default function AddVendorModal(props: {
     };
   };
 
-  // Ignore repeat clicks while a contact save is in flight (double-click used to create duplicate contacts).
+  // Ignore repeat clicks while a contact save is in flight (prevents duplicate contacts).
   const contactSavingRef = useRef(false);
   const saveContactDraft = async (): Promise<FieldErrs | void> => {
     if (contactSavingRef.current) return;
@@ -2427,10 +2397,7 @@ export default function AddVendorModal(props: {
     }
   };
 
-  /* Deleting the first contact (the one saved with the address): the next contact takes its place.
-     The API keeps one contact on the address, so the swap is: copy the next contact's business card
-     (deleting a contact row also deletes its file), delete that row (its email must be free before it can
-     move), then save it onto the address. If that save fails, the contact is added back. */
+  /* Deleting the address contact promotes the next one: copy its card, delete its row (frees the email), save it. */
   const removeFirstContact = async () => {
     const next = extraContacts[0];
     if (!next || !vendorId) return;
@@ -2492,11 +2459,10 @@ export default function AddVendorModal(props: {
     kycTab === 'license' ? (licenseRows.length || segmentDocs.tl.length) :
     kycTab === 'bank'    ? bankRows.length :
                            gstRows.length;
-  /* Loading skeleton as many rows as the tab already knows it holds, so it is the same size as the table it turns into. */
+  /* Skeleton rows match the tab's known row count, so it is the same size as the table. */
   const kycSkelRows = kycDocCount > 0 ? Math.min(kycDocCount, 6) : 4;
 
-  /* The popup is as tall as its content and centred, so a step / tab change used to resize (and move)
-     it in one frame. Its last height is kept, and on a change it grows or shrinks to the new one. */
+  /* Keep the popup's last height and animate to the new one, so step / tab changes do not jump it. */
   const modalRef = useRef<HTMLDivElement>(null);
   const lastHeightRef = useRef(0);
   useEffect(() => {
@@ -2518,12 +2484,10 @@ export default function AddVendorModal(props: {
   }, [step, idTab, kycTab]);
 
   return createPortal((
-    <div className="avm-backdrop">
-      <div ref={modalRef} className="avm-modal" onClick={(e) => e.stopPropagation()} style={{ position: 'relative' }}>
+    <MasterFormOverlay className="avm-backdrop">
+      <MasterFormBox ref={modalRef} className="avm-modal" onClick={(e) => e.stopPropagation()}>
         {(saving || segAddLoading) && <div className="avm-busy-veil" aria-hidden />}
-        {/* Wizard frame (Figma supplierModalShell / renderSupplierStage): header, stage cards, footer - supplier-wizard.css. */}
-        {/* Wizard frame on the Master Kit (header and footer, as the Customer form); the stage strip and the
-            previous-stages summary stay the Supplier's own. */}
+        {/* Master Kit header and footer; the stage strip and previous-stages summary stay the Supplier's own. */}
         <MasterPopupHeader form icon={SVW_ICO.addUser} onClose={onClose}
           title={isEdit ? `Edit Supplier${vendorCode ? ` — ${vendorCode}` : ''}` : 'Add Supplier'}
           sub={isEdit ? 'Review, update, and modify this supplier profile, compliance, and product details.' : 'Capture, verify, and onboard suppliers with complete compliance and product readiness.'}
@@ -2546,13 +2510,12 @@ export default function AddVendorModal(props: {
             </MasterPopupHeadButton>
           ) : undefined} />
 
-        <div className="svw-stages">
-          <WizardStage n={1} title="Supplier Legal Identity" sub="Company, GST, PAN & contact" current={step} icon={SVW_ICO.building} />
-          <div className={`svw-stage-link${step > 1 ? ' is-done' : ''}`} aria-hidden />
-          <WizardStage n={2} title="Standard Documentation" sub="Due diligence, KYC, licence & bank" current={step} icon={SVW_ICO.shield} />
-        </div>
+        <MasterStages current={step} steps={[
+          { title: 'Supplier Legal Identity', sub: 'Company, GST, PAN & contact', icon: SVW_ICO.building },
+          { title: 'Standard Documentation', sub: 'Due diligence, KYC, licence & bank', icon: SVW_ICO.shield },
+        ]} />
 
-        <div className="avm-body">
+        <MasterFormBody className="avm-body">
           {step === 1 && (
             <div className="sup-kinds svw-tabs" role="tablist">
               <button
@@ -2572,8 +2535,7 @@ export default function AddVendorModal(props: {
           {(loadingEdit || mastersLoading) ? (
             <div className="avm-load-overlay avm-load-overlay-static" role="status" aria-live="polite" aria-label="Loading supplier form">
               <div style={{ width: '100%' }}>
-                {/* First load only. Save & Next keeps the current view under the busy veil while saving,
-                    then the next view shows its own skeleton, so only one skeleton is ever seen. */}
+                {/* First load only: Save & Next keeps the current view under the busy veil, so only one skeleton shows. */}
                 {step === 1
                   ? (idTab === 'identification' ? <Step1IdentitySkeleton /> : <Step1ContactSkeleton />)
                   : <ShimmerTable rows={4} cols={6} />}
@@ -2600,9 +2562,7 @@ export default function AddVendorModal(props: {
               name: string;
               groups: PrevGroup[];
             };
-            /* The summary grid draws its lines as 1px gaps over the line colour, so a row that ends early
-               would show a grey hole: the cell before the hole (a wide cell wraps to the next row, or the
-               last row is short) stretches to the end of its row. */
+            /* Grid lines are 1px gaps, so a short row would leave a hole: the last cell stretches to the row end. */
             const fillLastRow = (fields: PrevField[]): PrevField[] => {
               const out = fields.map(f => ({ ...f }));
               const widen = (f: PrevField, by: number) => { f.span = Math.min(4, (f.span ?? 1) + by) as PrevField['span']; };
@@ -2617,8 +2577,6 @@ export default function AddVendorModal(props: {
             };
             const prevStages: PrevStage[] = [];
             if (step > 1) {
-              /* Figma sfPrevSummary, stage 01: Basic Company Details, Address, Contact Persons, Product &
-                 Service Mapping - every field the stage captured, read-only. */
               const segNames = segment.map(id => segmentOpts.find(x => x.value === String(id))?.label ?? segText(id)).join(', ');
               const contacts = [contactName, ...extraContacts.map(c => c.name)].map(n => (n ?? '').trim()).filter(Boolean);
               const productNames = productMappings.map(m => m.productName).filter(Boolean);
@@ -2723,63 +2681,21 @@ export default function AddVendorModal(props: {
             if (prevStages.length === 0) return null;
 
             return (
-              /* "What We Did in the Previous Stages" (Figma sfPrevSummary): the Product module's summary
-                 strip (product-form.css .apm-prev-*) - Summary | title, note, chevron; numbered stage cards. */
-              <div className={`apm-prev svw-prev${prevOpen ? ' is-open' : ''}`}>
-                <div className="apm-prev-head" role="button" tabIndex={0} aria-expanded={prevOpen}
-                  onClick={() => setPrevOpen(o => !o)}
-                  onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setPrevOpen(o => !o); } }}>
-                  <span className="apm-prev-ico">{SVW_ICO.history}</span>
-                  <div className="apm-prev-headtext">
-                    <div className="apm-prev-row">
-                      <span className="apm-prev-label">Summary</span>
-                      <span className="apm-prev-sep" />
-                      <span className="apm-prev-title">What We Did in the Previous Stages</span>
-                    </div>
-                    <div className="apm-prev-sub">Read-only summary of all completed stages so far — {prevStages.length} stage{prevStages.length !== 1 ? 's' : ''} done.</div>
-                  </div>
-                  <span className="apm-prev-chev">{SVW_ICO.chevD}</span>
-                </div>
-                {prevOpen && (
-                  <div className="apm-prev-body">
-                    {prevStages.map((st, si) => (
-                      <div key={st.name} className="apm-prev-stage">
-                        <div className="apm-prev-stage-hd">
-                          <span className="apm-prev-stage-num">{String(si + 1).padStart(2, '0')}</span>
-                          <span className="apm-prev-stage-t">{st.name}</span>
-                          <span className="apm-prev-stage-done">{SVW_ICO.tick}Completed</span>
-                        </div>
-                        <div className="apm-prev-stage-bd">
-                          {st.groups.map(g => (
-                            <div key={g.label} className="apm-prev-grp">
-                              <div className="apm-prev-grp-t">{g.label}</div>
-                              <div className="apm-prev-sumgrid">
-                                {g.kind === 'grid' ? fillLastRow(g.fields).map((f, j) => {
-                                  const empty = !f.node && (!f.value || f.value === '—');
-                                  return (
-                                    <div key={`${f.label}-${j}`} className={`apm-prev-sumcell${f.span === 4 ? ' is-full' : f.span && f.span > 1 ? ` is-span${f.span}` : ''}`}>
-                                      <span className="apm-prev-sumk">{f.label}</span>
-                                      {empty ? <span className="apm-prev-sumv is-empty">— Not provided</span>
-                                        : f.href ? <Tooltip label={f.value}><a href={f.href} target="_blank" rel="noopener noreferrer" className="apm-prev-sumv svw-prev-link">{f.value}</a></Tooltip>
-                                        : <Tooltip label={f.tip ?? f.value}><span className="apm-prev-sumv">{f.node ?? f.value}{f.suffix ? <span className="svw-prev-suffix"> {f.suffix}</span> : null}</span></Tooltip>}
-                                    </div>
-                                  );
-                                }) : (
-                                  <div className="apm-prev-sumcell is-full">
-                                    {g.parts.length
-                                      ? <span className="apm-prev-sumv">{g.parts.join(' · ')}</span>
-                                      : <span className="apm-prev-sumv is-empty">— {g.empty}</span>}
-                                  </div>
-                                )}
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
+              <MasterPrevSummary className="svw-prev" open={prevOpen} onToggle={() => setPrevOpen(o => !o)} done={prevStages.length}>
+                {prevStages.map((st, si) => (
+                  <MasterPrevStage key={st.name} num={si + 1} title={st.name}>
+                    {st.groups.map(g => (
+                      <MasterPrevGroup key={g.label} title={g.label}>
+                        {g.kind === 'grid'
+                          ? fillLastRow(g.fields).map((f, j) => (
+                            <MasterPrevCell key={`${f.label}-${j}`} label={f.label} value={f.value} node={f.node} href={f.href} tip={f.tip} suffix={f.suffix} span={f.span} />
+                          ))
+                          : <MasterPrevCell full value={g.parts.join(' · ')} empty={g.empty} />}
+                      </MasterPrevGroup>
                     ))}
-                  </div>
-                )}
-              </div>
+                  </MasterPrevStage>
+                ))}
+              </MasterPrevSummary>
             );
           })()}
           {step === 2 && (
@@ -2845,16 +2761,13 @@ export default function AddVendorModal(props: {
                         extraBadges={(id) => {
                           const t = segTypesById.get(String(id));
                           if (!t || t.size === 0) return null;
-                          const badge = (text: string, title: string, color: string, bg: string, bd: string, onClick?: (e: React.MouseEvent) => void) => (
-                            <span className="seg-type-badge" title={title} onClick={onClick} style={{ fontSize: 9.5, fontWeight: 700, letterSpacing: '.02em', padding: '1px 6px', borderRadius: 10, whiteSpace: 'nowrap', color, background: bg, border: `1px solid ${bd}`, cursor: onClick ? 'pointer' : undefined, '--sb-dk': SEG_TAG_DARK[text] } as React.CSSProperties}>{text}</span>
-                          );
-                          const intl = () => badge('INT', 'International rule', '#3730a3', '#eef2ff', '#c7d2fe');
-                          const dom  = () => badge('DOM', 'Domestic rule', '#0f766e', '#ecfdf5', '#99f6e4');
+                          const intl = () => <SegmentTypeBadge tag="INT" title="International rule" />;
+                          const dom  = () => <SegmentTypeBadge tag="DOM" title="Domestic rule" />;
                           if (t.has('international') && t.has('domestic')) {
                             return expandedSegBadges.has(String(id))
                               ? <>{intl()}{dom()}</>
-                              : badge('+2', 'Both International & Domestic — click to show', '#6d28d9', '#f5f3ff', '#ddd6fe',
-                                  (e) => { e.stopPropagation(); toggleSegBadge(String(id)); });
+                              : <SegmentTypeBadge tag="+2" title="Both International & Domestic — click to show"
+                                  onClick={(e) => { e.stopPropagation(); toggleSegBadge(String(id)); }} />;
                           }
                           return t.has('international') ? intl() : dom();
                         }}
@@ -2952,7 +2865,7 @@ export default function AddVendorModal(props: {
 
               {idTab === 'identification' && (
                 <SectionCard icon={<i className="ri-map-pin-line" />} title="Supplier Address Details" subtitle="Registered office and location">
-                  <div className="avm-grid-2" style={{ gridTemplateColumns: '1fr' }}>
+                  <div className="avm-grid-1">
                     <Field label="Registered Office Address" required error={fieldErrors.registeredOffice}>
                       <MasterInput
                         placeholder="Plot 21, Industrial Area"
@@ -3026,7 +2939,7 @@ export default function AddVendorModal(props: {
                 <>
                   <SectionCard stacked icon={SVW_ICO.addUserSm} title="Contact Persons Details" subtitle="Points of contact for this supplier"
                     count={(savedPrimary ? 1 : 0) + extraContacts.length} headerAction={
-                    <button type="button" className="apm-sup-map" onClick={openContactPopup}>{MAP_ICO.plus}Add Contact Person</button>
+                    <MasterPopupAction onClick={openContactPopup}>{MAP_ICO.plus}Add Contact Person</MasterPopupAction>
                   }>
                     {(() => {
                       type Row = {
@@ -3115,12 +3028,12 @@ export default function AddVendorModal(props: {
             <SectionCard icon={<i className="ri-file-line" style={{ transform: 'scaleX(-1)' }} />} title={KYC_TAB_TITLE[kycTab] ?? 'KYC / Due Diligence'} subtitle={KYC_TAB_SUB[kycTab] ?? 'Upload statutory & identity proofs'} headerAction={
               <div className="d-inline-flex align-items-center gap-2">
                 {kycTab !== 'bank' && kycTab !== 'gst' && (
-                  <span className="apm-sup-card-count svw-count">{kycDocCount} document{kycDocCount === 1 ? '' : 's'}</span>
+                  <MasterPopupCount>{kycDocCount} document{kycDocCount === 1 ? '' : 's'}</MasterPopupCount>
                 )}
                 {(kycTab === 'bank' || kycTab === 'gst') && (
-                  <button type="button" className="apm-sup-map" onClick={kycTabAddMeta[kycTab].onClick}>
+                  <MasterPopupAction onClick={kycTabAddMeta[kycTab].onClick}>
                     {MAP_ICO.plus}{kycTabAddMeta[kycTab].label}
-                  </button>
+                  </MasterPopupAction>
                 )}
               </div>
             }>
@@ -3205,20 +3118,21 @@ export default function AddVendorModal(props: {
 
           {step === 3 && (
             <SectionCard icon={<i className="ri-box-3-line" />} title="Products Details" subtitle="Link products to this vendor with purchase price & GST" headerAction={
-              <button type="button" className="apm-sup-map" onClick={openMapPopup}>{MAP_ICO.plus}Add More Products</button>
+              <MasterPopupAction onClick={openMapPopup}>{MAP_ICO.plus}Add More Products</MasterPopupAction>
             }>
               <ProductMappingTable rows={productMappings} onRemove={removeMapRow} onEdit={openMapEdit} />
             </SectionCard>
           )}
           </>)}
-        </div>
+        </MasterFormBody>
 
         <MasterPopupFooter start={<MasterPopupNote>Fields marked with <MasterRequiredMark /> are required</MasterPopupNote>}>
           {!(step === 1 && idTab === 'identification') && (
             <MasterPopupButton onClick={goPrev}>{SVW_ICO.chevL}Previous</MasterPopupButton>
           )}
           {(() => {
-            const last = step === 2 && kycTabOrder.indexOf(kycTab) === kycTabOrder.length - 1;
+            /* Edit mode: "Update Supplier" saves the whole supplier from any tab. Add mode steps tab by tab. */
+            const last = step === 2 && (isEdit || kycTabOrder.indexOf(kycTab) === kycTabOrder.length - 1);
             return (
               <MasterPopupButton primary onClick={last ? finishSupplier : goNext}
                 disabled={saving || loadingEdit || mastersLoading} aria-busy={saving || undefined}>
@@ -3229,7 +3143,7 @@ export default function AddVendorModal(props: {
             );
           })()}
         </MasterPopupFooter>
-      </div>
+      </MasterFormBox>
 
       {contactPopupOpen && (
         <ContactAddPopup
@@ -3291,7 +3205,6 @@ export default function AddVendorModal(props: {
           supplierName={companyName.trim() || undefined}
         />
       )}
-      {/* Map Product / Service in the header: the same Figma Map popups as the Supplier list. */}
       {mappedListOpen && vendorId && (
         <MappedProductsViewPopup
           vendorId={Number(vendorId)}
@@ -3324,7 +3237,7 @@ export default function AddVendorModal(props: {
       )}
       {newProductOpen && (
         <Suspense fallback={null}>
-          <style>{'.apm-backdrop{z-index:1120;}.apm-sup-overlay:not(.sup-map-ov){z-index:1125;}.apm-gst-overlay{z-index:1180;}'}</style>
+          <style>{'.apm-backdrop{z-index:1120;}'}</style>
           <AddProductModal
             productId={newProductId}
             hideSupplierMapping
@@ -3457,7 +3370,7 @@ export default function AddVendorModal(props: {
         /></Suspense>
       )}
 
-    </div>
+    </MasterFormOverlay>
   ), document.body);
 }
 

@@ -1,8 +1,6 @@
 import type { VaultDoc } from './SupplierEvidenceVaultModal';
 
-/* How the Supplier Evidence Vault counts documents. The Supplier View reads the same tallies from the
-   server (GET /vendors/{id}?include=vault_summary), counted by these rules. Type-only import: the
-   vault's code is not pulled in. */
+/* Supplier Evidence Vault counting rules (the server's vault_summary uses the same). Type-only import. */
 
 /** A Standard document counts once a file is attached. */
 export const isVaultDocUploaded = (d: VaultDoc) => !!(d.attachment_url || (d.attachment && d.attachment !== '—'));

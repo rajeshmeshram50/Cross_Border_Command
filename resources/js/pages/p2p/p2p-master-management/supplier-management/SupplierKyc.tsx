@@ -1,9 +1,7 @@
-/* Supplier KYC (wizard step 2): the Company Due Diligence, Owner KYC, Trade Licence, Bank and GST
-   Scrutiny row types, their tables and Add / Edit popups, and the KYC input sanitizers.
-   Moved out of AddVendorModal.tsx as is; the wizard imports them from here. */
+/* Supplier KYC (wizard step 2): DD, Owner KYC, Trade Licence, Bank and GST Scrutiny tables, popups and sanitizers. */
 import { useRef, useState } from 'react';
 import {
-  MasterPopupButton, MasterPopupCard, MasterPopupTable, MasterInput, MasterDateField, MasterFile,
+  MasterPopupButton, MasterPopupCard, MasterPopupNote, MasterPopupTable, MasterInput, MasterDateField, MasterFile,
   MkSr, MkClip, MkDash, MkPill, MkTag, MkCodeChip, MkActions, MkAction, type MasterColumn,
 } from '../../../../components/master-kit';
 import { resolveFileUrl } from '../../../../utils/resolveFileUrl';
@@ -71,7 +69,7 @@ export type BankRow = {
   existingUrl?: string;
 };
 
-/* GST Status: the Figma's four values (the API takes all four). */
+/* GST Status values (the API takes all four). */
 export type GstStatus = 'Active' | 'Inactive' | 'Suspended' | 'Cancelled';
 export const GST_STATUSES: GstStatus[] = ['Active', 'Inactive', 'Suspended', 'Cancelled'];
 export const toGstStatus = (v?: string | null): GstStatus => GST_STATUSES.find(x => x.toLowerCase() === String(v ?? '').trim().toLowerCase()) ?? 'Active';
@@ -87,7 +85,7 @@ export type GstScrutinyRow = {
   redFlags: string;
 };
 
-/** Requirement (Figma sfStatusPill): Mandatory / Optional as a two-part switch, the segment's rule lit. */
+/** Requirement: Mandatory / Optional as a two-part switch, the segment's rule lit. */
 export function RequirementSwitch({ mandatory }: { mandatory: boolean }) {
   return (
     <span className="svw-reqs">
@@ -100,7 +98,7 @@ export function RequirementSwitch({ mandatory }: { mandatory: boolean }) {
 export const authorityList = (value?: string | string[] | null): string[] =>
   (Array.isArray(value) ? value : String(value ?? '').split(',')).map(s => String(s).trim()).filter(Boolean);
 
-/** Issuing authority cell (Figma sfAuthCell): the first authority, and a "+N" pill that opens the full list. */
+/** Issuing authority cell: the first authority, and a "+N" pill that opens the full list. */
 export function AuthorityCell({ value, code, docName }: { value?: string | string[] | null; code: string; docName: string }) {
   const [open, setOpen] = useState(false);
   const list = authorityList(value);
@@ -117,7 +115,7 @@ export function AuthorityCell({ value, code, docName }: { value?: string | strin
 }
 
 
-/** Issuing Authorities popup (Figma sfAuthModal). */
+/** Issuing Authorities popup. */
 export function AuthorityListPopup(props: { list: string[]; code: string; docName: string; onClose: () => void }) {
   return (
     <MapPopupFrame
@@ -127,7 +125,7 @@ export function AuthorityListPopup(props: { list: string[]; code: string; docNam
       sub={`${props.docName} — ${props.list.length} authorities can issue this document`}
       icon={SVW_ICO.building}
       onClose={props.onClose}
-      footerStart={<span className="apm-sup-foot-note">{MAP_ICO.info}Any one of these authorities can issue the document</span>}
+      footerStart={<MasterPopupNote icon={MAP_ICO.info}>Any one of these authorities can issue the document</MasterPopupNote>}
       footer={<MasterPopupButton primary onClick={props.onClose}>Close</MasterPopupButton>}
     >
       <MasterPopupCard icon={SVW_ICO.building} title="Issuing Authorities" count={props.list.length}>
@@ -168,7 +166,6 @@ export function DocRowActions(props: { name: string; hasFile: boolean; onAttach?
   return (
     <MkActions>
       {props.onAttach && <>
-        {/* Upload (no file yet) is the filled teal button; Replace is the light one. */}
         <MkAction soft={props.hasFile} label={props.hasFile ? 'Replace file' : 'Upload'}
           icon={props.hasFile ? MAP_ROW_ICO.reup : MAP_ROW_ICO.up} onClick={() => fileRef.current?.click()} />
         <input ref={fileRef} type="file" hidden accept={IMG_PDF_ACCEPT} aria-label={`${props.hasFile ? 'Replace' : 'Upload'} ${props.name}`}
@@ -188,7 +185,6 @@ export function DocRowActions(props: { name: string; hasFile: boolean; onAttach?
   );
 }
 
-/* Columns the Stage 2 tables share. */
 export const srCol = <R,>(): MasterColumn<R> => ({ key: 'sr', label: 'Sr No', width: 60, render: (_r, i) => <MkSr n={i + 1} pad /> });
 export const codeCol = <R,>(code: (r: R) => string, label = 'Document Code'): MasterColumn<R> =>
   ({ key: 'code', label, width: 120, render: r => code(r) ? <MkCodeChip>{code(r)}</MkCodeChip> : <MkDash /> });
@@ -296,11 +292,9 @@ export function RowRemove(props: { label: string; locked: boolean; lockedTip: st
   );
 }
 
-/* Bank Details table (Figma sfBankPanel): the proof is a file chip; Edit / Delete when allowed. */
 export function BankTable(props: { rows: BankRow[]; international?: boolean; onRemove?: (id: string) => void; onEdit?: (row: BankRow) => void; lockRemove?: boolean }) {
   const hasActions = !!props.onEdit || !!props.onRemove;
-  /* Editing a saved supplier (QA #99): it must keep one bank account, so the LAST one cannot be deleted -
-     its button stays visible but locked; extra accounts can be deleted. */
+  /* Editing a saved supplier: the last bank account cannot be deleted (its button stays, locked). */
   const lastLocked = !!props.lockRemove && props.rows.length <= 1;
   return (
     <KycTable<BankRow> rows={props.rows} rowKey={r => r.id}
@@ -329,7 +323,6 @@ export function BankTable(props: { rows: BankRow[]; international?: boolean; onR
   );
 }
 
-/* GST Scrutiny table (Figma sfGstPanel). */
 export function GstScrutinyTable(props: { rows: GstScrutinyRow[]; onRemove?: (id: string) => void; lockLast?: boolean }) {
   /* Editing a GST-applicable supplier: it keeps one GST record, so the last one cannot be removed. */
   const lastLocked = !!props.lockLast && props.rows.length <= 1;
@@ -756,7 +749,6 @@ export function BankAddPopup(props: {
     const err = validateAccountNumber(draft.accountNumber, 'Account Number', !!props.international);
     if (err) setErrors(prev => ({ ...prev, accountNumber: err }));
   };
-  /* Figma sfOpenBank: Bank Account Details, then Branch Address & Proof. */
   return (
     <PopupShell
       title={isEdit ? 'Edit Bank Details' : 'Add Bank Details'}
@@ -852,7 +844,6 @@ export function GstScrutinyAddPopup(props: {
     const serverErrs = await onSave();
     if (serverErrs && Object.keys(serverErrs).length) setErrors(prev => ({ ...prev, ...serverErrs }));
   };
-  /* Figma sfOpenGst: GST Scrutiny Details, then Remarks & Red Flags. The GSTIN comes from Stage 1. */
   return (
     <PopupShell
       title="Add GST Scrutiny"

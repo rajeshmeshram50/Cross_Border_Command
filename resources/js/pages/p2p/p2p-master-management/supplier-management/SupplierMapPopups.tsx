@@ -1,10 +1,9 @@
-/* Map Product / Map Service popups of Supplier Management (list, View drawer and wizard), the
-   Supplier Info popup and the Add / Edit product-mapping form. Moved out of AddVendorModal.tsx as is;
-   AddVendorModal re-exports them, so their callers and the CSS they rely on load exactly as before. */
+/* Map Product / Map Service popups, the Supplier Info popup and the product-mapping form. */
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   MasterPopup, MasterPopupButton, MasterPopupNote, MasterPopupCard, MasterPopupTable, MasterInput,
   MasterPopupTableBox, MasterPopupEmpty, MasterTable, MasterPopupSearch, MasterPopupAction, MkSr, MkDash, MkPill, MkClip,
+  MkEntity, MkLine, MkLineSep, MkCodeChip,
 } from '../../../../components/master-kit';
 import api from '../../../../api';
 import { useToast } from '../../../../contexts/ToastContext';
@@ -43,8 +42,7 @@ export function MappedServicesPopup(props: {
   const bucket: ServiceBucket = serverKind?.bucket ?? props.bucket;
   const international = serverKind ? serverKind.international : props.international;
   const servesNone = serverKind !== null && serverKind.bucket === null;
-  /* Map Service picker: GET /vendors/{id}/mappable-services - every type of the supplier, unmapped only
-     (the server decides). Read each time the form opens; null while loading. */
+  /* GET /vendors/{id}/mappable-services: unmapped services only; null while loading. */
   const [mappable, setMappable] = useState<ServiceListRow[] | null>(null);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [busyId, setBusyId] = useState<number | null>(null);
@@ -61,7 +59,7 @@ export function MappedServicesPopup(props: {
   const [tried, setTried] = useState(false);
   const [currencies, setCurrencies] = useState<CurrencyOpt[]>([]);
 
-  /* One call: each live mapping carries its service's SAC, segment, UOM and regulatory level (?status=active). */
+  /* One call: each live mapping carries its service's SAC, segment, UOM and regulatory level. */
   const load = useCallback(async () => {
     try {
       const mapRes = await api.get<{
@@ -124,7 +122,7 @@ export function MappedServicesPopup(props: {
     const q = search.trim().toLowerCase();
     return (rows ?? []).filter((_, i) => !q || haystacks[i].includes(q));
   }, [rows, haystacks, search]);
-  /* 5 rows a page (Figma upx); a new search starts again at page 1. */
+  /* 5 rows a page; a new search starts again at page 1. */
   const [svcPage, setSvcPage] = useState(1);
   useEffect(() => { setSvcPage(1); }, [search]);
   const svcPages = Math.max(1, Math.ceil(filtered.length / MAP_PAGE_SIZE));
@@ -134,8 +132,7 @@ export function MappedServicesPopup(props: {
 
   const mapped = useMemo(() => new Set((rows ?? []).map(r => r.serviceId)), [rows]);
   const editRow = editingId != null ? (rows ?? []).find(r => r.mapId === editingId) ?? null : null;
-  /* Unmapped services; in Edit the row's own service is added on top, so another one can be picked and the
-     original picked back. */
+  /* Unmapped services; in Edit the row's own service is added so it can be picked back. */
   const pickable = useMemo(() => {
     const free = (mappable ?? []).filter(s => !mapped.has(s.id));
     if (!editRow) return free;
@@ -148,7 +145,7 @@ export function MappedServicesPopup(props: {
     return [own, ...free];
   }, [mappable, mapped, editRow]);
   const picked = pickable.find(s => String(s.id) === serviceId) ?? null;
-  /* Edit with another service picked: saved as "map the new one, then unmap the old one" (see save). */
+  /* Edit with another service picked saves as "map the new one, then unmap the old one". */
   const swapped = !!editRow && serviceId !== String(editRow.serviceId);
 
   const p = Number(price) || 0;
@@ -258,9 +255,7 @@ export function MappedServicesPopup(props: {
           remarks: remarks.trim() || null,
         });
         if (editRow) {
-          /* Another service picked in Edit: the update API cannot change a mapping's service, so the new one is
-             mapped and then the old one unmapped. If the old one cannot go, the new mapping is taken back so
-             nothing changes, and the server's reason is shown. */
+          /* The update API cannot change a mapping's service: map the new one, unmap the old, roll back on failure. */
           try {
             await api.delete(`/vendors/${vendorId}/service-mappings/${editRow.mapId}`);
           } catch (delErr) {
@@ -282,7 +277,7 @@ export function MappedServicesPopup(props: {
     }
   };
 
-  // The card's note names the supplier type ("Trackable Services", Figma), else the bucket.
+  // The card's note names the supplier type, else the bucket.
   const bucketLabel = supplierTypeForBucket(bucket.serviceType, bucket.classification) ?? SERVICE_BUCKET_LABEL[bucket.serviceType];
 
   const card = (
@@ -318,19 +313,14 @@ export function MappedServicesPopup(props: {
             { key: 'svc', label: 'Service', width: 260, align: 'left', render: r => {
               const intl = r.origin === 'international';
               return (
-                <div className="prd-lp">
-                  <span className="prd-lthumb sup-map-svc-ico">{MAP_SVC_ROW_ICON}</span>
-                  <div className="prd-lpi">
-                    <b><MkClip text={r.name} max={20} /></b>
-                    {r.category && <span className="sup-map-svc-sub" title={r.category}>{r.category}</span>}
-                    <span className="prd-lpi-meta">
-                      <span className="prd-lpi-code">{r.code}</span>
-                      <span>SAC <em>{r.hsn}</em></span><i />
-                      {intl ? <span><em>{r.currency}</em> pricing</span> : <span>GST <em>{Number(r.gstPercentage.toFixed(2))}%</em></span>}
-                      {r.tds != null && <><i /><span>TDS <em>{Number(r.tds.toFixed(2))}%</em></span></>}
-                    </span>
-                  </div>
-                </div>
+                <MkEntity icon={MAP_SVC_ROW_ICON} title={r.name} maxChars={20}>
+                  {r.category && <MkLine><MkClip text={r.category} max={26} /></MkLine>}
+                  <MkLine>
+                    <MkCodeChip>{r.code}</MkCodeChip><em>SAC</em>{r.hsn}<MkLineSep />
+                    {intl ? <><em>{r.currency}</em>pricing</> : <><em>GST</em>{Number(r.gstPercentage.toFixed(2))}%</>}
+                    {r.tds != null && <><MkLineSep /><em>TDS</em>{Number(r.tds.toFixed(2))}%</>}
+                  </MkLine>
+                </MkEntity>
               );
             } },
             { key: 'type', label: 'Service Type', width: 195, render: r => {
@@ -380,7 +370,6 @@ export function MappedServicesPopup(props: {
             <div className="avm-grid-3">
               <div className="sup-map-span">
                 <Field label="Service Name" required error={err('service')}>
-                  {/* In Edit the row's own service is pre-selected and another one can be picked. */}
                   <ServicePicker value={serviceId} onChange={setServiceId}
                     services={pickable} typeName={bucketLabel}
                     placeholder={mappable === null ? 'Loading services…' : 'Select Service Name'}
@@ -390,7 +379,6 @@ export function MappedServicesPopup(props: {
               </div>
               <Field label="Service Code">{auto(picked?.code ?? editRow?.code ?? '', 'Auto-fills from service')}</Field>
               <Field label="HSN / SAC Code">{auto(picked?.hsn_code ?? (editRow && editRow.hsn !== '—' ? editRow.hsn : ''), 'Auto-fills from service')}</Field>
-              {/* Empty until a service is picked (Figma); then the supplier's service type. */}
               <Field label="Service Type">{auto(editRow && !swapped ? (editRow.category || bucketLabel) : picked ? bucketLabel : '', 'Auto-fills from service')}</Field>
             </div>
           </MapSection>
@@ -428,8 +416,7 @@ export function MappedServicesPopup(props: {
   );
 }
 
-/** A Map card (Figma svf-suphead + its table): the kit card - icon, title + count, the note under it, the
-    search (once there is something to search) and the card's action. Also the Supplier View's Purchase Orders card. */
+/** A Map card: icon, title + count, note, search and action. Also the Supplier View's Purchase Orders card. */
 export function MapCard(props: {
   icon: ReactNode;
   title: string;
@@ -487,8 +474,7 @@ export function MappedProductsViewPopup(props: {
   const [newProductBusy, setNewProductBusy] = useState(false);
   const [pricing, setPricing] = useState<MappingPricing | null>(null);
 
-  /* Each load takes a number; only the newest may fill the table, so a slow answer for an earlier
-     supplier (or one that lands after the popup closed) never overwrites the current list. */
+  /* Only the newest load may fill the table, so a slow earlier answer never overwrites the current list. */
   const loadSeq = useRef(0);
   const loadMappings = async (): Promise<ProductMappingRow[]> => {
     const seq = ++loadSeq.current;
@@ -500,7 +486,7 @@ export function MappedProductsViewPopup(props: {
       purchase_price?: number | string | null; gst_percentage?: number | string | null;
       gst_amount?: number | string | null; total_amount?: number | string | null;
       currency?: string | null; inr_amount?: number | string | null;
-      /* Not sent yet (VendorController::productMappings) - shown as soon as they are. */
+      /* Not sent yet by VendorController::productMappings; shown once they are. */
       generic_name?: string | null; primary_image_url?: string | null; haz_type?: string | null;
       hazardous_class?: string | null; uom?: string | null; segment_code?: string | null;
     };
@@ -553,8 +539,7 @@ export function MappedProductsViewPopup(props: {
   const { onCount, onRowsChange } = props;
   useEffect(() => { if (rows) { onCount?.(rows.length); onRowsChange?.(rows); } }, [rows, onCount, onRowsChange]);
 
-  /* The server already limits the list to this supplier's segments and leaves out mapped products. Editing a
-     row adds that row's own product back on top, so it stays pickable while another product is tried. */
+  /* The server limits the list to this supplier's segments and unmapped products; Edit adds the row's own back. */
   const editingRow = mapEditingId ? (rows ?? []).find(r => r.id === mapEditingId) ?? null : null;
   const mappableOpts = useMemo(() => {
     const row = editingRow;
@@ -637,17 +622,14 @@ export function MappedProductsViewPopup(props: {
     if (!mapDraft.purchasePrice)  { toast.error('Missing field', 'Enter a Purchase Price'); return; }
     setSaving(true);
     try {
-      /* One row at a time: add = POST, edit = PATCH (price / batch). The server takes GST from the product and,
-         for an international supplier, the currency and rate from its masters. */
+      /* One row at a time: add = POST, edit = PATCH. The server takes GST, currency and rate from its masters. */
       const body = { purchase_price: Number(mapDraft.purchasePrice || 0), batch_serial_lot: mapDraft.batchSerialLot || null };
       const old = editingRow;
       const swapped = !!old && String(old.productId ?? '') !== mapDraft.productId;
       if (old && !swapped) await api.patch(`/vendors/${props.vendorId}/product-mappings/${old.id}`, body);
       else {
         const res = await api.post<{ data?: { id: number | string }[] }>(`/vendors/${props.vendorId}/product-mappings`, { product_id: Number(mapDraft.productId), ...body });
-        /* Another product picked in Edit: the update API cannot change a mapping's product, so the new product
-           is mapped and then the old mapping removed. When the old one cannot go (e.g. it is on a Purchase
-           Order), the new mapping is taken back so nothing changes, and the server's reason is shown. */
+        /* The update API cannot change a mapping's product: map the new one, remove the old, roll back on failure. */
         if (old && swapped) {
           try {
             await api.delete(`/vendors/${props.vendorId}/product-mappings/${old.id}`);
@@ -677,8 +659,7 @@ export function MappedProductsViewPopup(props: {
     } finally { setSaving(false); }
   };
 
-  /* Unmap (the Figma's Delete): DELETE this one row. The server refuses (422, its message is shown) when the
-     product is on one of this supplier's Purchase Orders. */
+  /* Unmap = DELETE this row; the server refuses (422) when the product is on this supplier's POs. */
   const unmapProduct = async (row: ProductMappingRow) => {
     const ok = await confirm({
       title: 'Unmap this product?',
@@ -746,7 +727,7 @@ export function MappedProductsViewPopup(props: {
 
     {newProductOpen && (
       <Suspense fallback={null}>
-        <style>{'.apm-backdrop{z-index:1120;}.apm-sup-overlay:not(.sup-map-ov){z-index:1125;}.apm-gst-overlay{z-index:1180;}'}</style>
+        <style>{'.apm-backdrop{z-index:1120;}'}</style>
         <AddProductModal
           productId={newProductId}
           hideSupplierMapping
@@ -782,8 +763,7 @@ export function MappedProductsViewPopup(props: {
   );
 }
 
-/** A supplier with both a goods type and a service type (Figma slMapOpen, both books): one Map popup
-    with the Mapped Products card and the Mapped Services card, each saving on its own as in its own popup. */
+/** Goods + service supplier: one Map popup with both cards, each saving on its own. */
 export function MappedProductsServicesPopup(props: {
   vendorId: number;
   code: string;
@@ -814,11 +794,7 @@ export function MappedProductsServicesPopup(props: {
   );
 }
 
-/** A read-only list about one supplier (Figma slListModal: Supplier Types, Supplier Segments) on the
-    Map popup frame: one card with a count and a table, "Read-only" note, Close. */
-/** Read-only "+N" list (Supplier Types / Segments) from the Supplier list and the View popup: the Master
- *  Kit popup and table (as the Customer list's "+N" popups). The table keeps .sup-info-tbl so the supplier
- *  type pills keep their colours. */
+/** Read-only "+N" list (Supplier Types / Segments); .sup-info-tbl keeps the type pill colours. */
 export function SupplierInfoPopup(props: {
   title: string;
   sub: string;
@@ -865,7 +841,6 @@ export function AddProductMappingPopup(props: {
   const cur = pricing ? pricing.currency : '₹';
   const totalNum = parseFloat(draft.totalAmount);
   const inrNote = pricing?.rate && Number.isFinite(totalNum) ? ` · ≈ ${inrAmt(totalNum * pricing.rate)}` : '';
-  /* Figma sfOpenProductForm: Product Details (name, then code / HSN / segment) and Pricing & GST (4 across). */
   return (
     <MapFormFrame
       title={props.editing ? 'Edit Mapped Product' : 'Map Product'}

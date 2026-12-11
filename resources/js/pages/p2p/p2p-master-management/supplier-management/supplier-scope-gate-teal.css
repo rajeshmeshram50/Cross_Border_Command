@@ -78,8 +78,7 @@
 }
 :is(body.sup-list-on, body.sct-page-on, body.apm-supplier-wizard-open) .supch-btn-continue:disabled { background: var(--avmv-e2eef2, #e2eef2); color: #94a3b8; box-shadow: none; }
 
-/* ── Detailed cards (Add Supplier, SupplierScopeGate detailed) = Figma openSupplierTypeChoice:
-      820px; icon + origin tag, title, note, "who -> where" strip, Currency / GST / Tax ID rows, pills. ── */
+/* ── Detailed cards (Add Supplier) ── */
 :is(body.sup-list-on, body.sct-page-on, body.apm-supplier-wizard-open) .supch-box--detailed { width: min(820px, calc(100vw - 32px)); }
 :is(body.sup-list-on, body.sct-page-on, body.apm-supplier-wizard-open) .supch-box--detailed .supch-card { gap: 0; padding: 16px 16px 14px; }
 .supch-box--detailed .supch-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; padding-right: 30px; }
@@ -88,7 +87,6 @@
   display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 9px;
   border: 1px solid; border-radius: 999px;
   font: 800 10px/1 var(--font-sans); letter-spacing: .3px; text-transform: uppercase;
-  /* Same teal as the pills at the bottom of the card (.supch-pill), for both origins. */
   background: #fff; border-color: var(--avmv-bfe9f1, #bfe9f1); color: var(--avmv-0e7490, #0e7490);
 }
 :is(body.sup-list-on, body.sct-page-on, body.apm-supplier-wizard-open) .supch-box--detailed .supch-card-title { margin: 0 0 4px; font-size: 15px; line-height: 1.2; color: #0c2c3a; }

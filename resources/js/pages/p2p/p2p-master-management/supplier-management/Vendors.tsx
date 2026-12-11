@@ -16,7 +16,7 @@ import {
   MasterFilterButton, MasterFilterDrawer, type MasterFilterGroup, type MasterFilterOption, type MasterFilterValue, type MasterQuickFilter,
   MasterTable, MasterListEmpty, MasterPager,
   MasterPopup, MasterPopupButton, MasterPopupNote, MasterPopupCard, MasterPopupTable, MkTwoLine,
-  MkSr, MkCode, MkEntity, MkStack, MkTag, MkId, MkPill, MkDash, MkPerson, MkCount, MkActions, MkAction,
+  MkSr, MkCode, MkEntity, MkStack, MkTag, MkId, MkPill, MkDash, MkPerson, MkCount, MkSpin, MkActions, MkAction,
   MkClip, MkPlace, MkLoc, MkLine, MkLineSep, MkBadge, type MasterColumn,
 } from '../../../../components/master-kit';
 import {
@@ -26,10 +26,10 @@ import {
 } from './vendorBundleCache';
 import './supplier-management.css';
 import './supplier-scope-gate-teal.css';
-import '../../../sales/core-masters/customer/SalesCustomers.css';   // .smc-* - the Customer list's classes
-import '../product-management/product-list.css';   // .prd-toolbar / .prd-scope-tab / .prd-filter-btn / .prd-search - the Product list's toolbar
-import './supplier-list.css';   // only what the Supplier list does differently from the Product list
-import './supplier-tabs.css';   // the supplier type tab strip (shared with the Supplier wizard)
+import '../../../sales/core-masters/customer/SalesCustomers.css';
+import '../product-management/product-list.css';
+import './supplier-list.css';
+import './supplier-tabs.css';
 import { lazyPage } from '../../../../utils/lazyPage';
 import { saveBlob } from '../../../../utils/downloadFile';
 import { useBodyClass } from '../../../../utils/useBodyClass';
@@ -37,10 +37,7 @@ import { serviceBucketOf, mapBooksOf, supplierTypesOf } from './serviceMapping';
 import { supplierCategory, CategoryChip } from './supplierCategory';
 import { typeTone, supplierTypeRows, supplierSegmentRows } from './supplierTypes';
 
-/* A lazy popup that can be preloaded. React.lazy suspends on its first render even when the chunk is
-   already downloaded, and React holds a newly suspended popup back ~300 ms - so the first Edit / View
-   waited that long before even asking for its data. Once preloaded, the loaded component is rendered
-   directly; it is picked once per mount, so a popup opened before the preload finished stays on the lazy. */
+/* Preloadable lazy popup: once loaded it renders directly, skipping React.lazy's ~300 ms suspend hold. */
 // ComponentType<any> mirrors React.lazy's own declaration (see utils/lazyPage).
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function preloadable<T extends ComponentType<any>>(load: () => Promise<{ default: T }>) {
@@ -59,13 +56,11 @@ const AddVendorModal = preloadable(() => import('./AddVendorModal'));
 const SupplierViewModal = preloadable(() => import('./SupplierViewModal'));
 const MappedProductsViewPopup = preloadable(() =>
   import('./AddVendorModal').then(m => ({ default: m.MappedProductsViewPopup })));
-/* Mapped Services (a service-provider supplier's Map Product / Service), loaded with the modal's
-   chunk; the bucket is resolved from the type name there (serviceBucketOf). */
+/* Loaded with the modal's chunk; the service bucket is resolved there from the type name. */
 const MappedServicesViewPopup = preloadable(() =>
   import('./AddVendorModal').then(m => ({
     default: (p: { vendorId: number; typeName: string; international: boolean; code?: string; name?: string; onClose: () => void; onChanged?: () => void }) => {
       const bucket = serviceBucketOf(p.typeName);
-      // From the list: "Map New Service" in the header, like the list's Mapped Products popup.
       return bucket ? <m.MappedServicesPopup {...p} bucket={bucket} /> : null;
     },
   })));
@@ -150,8 +145,7 @@ export type ApiVendor = {
   /* Every saved Supplier Type (multi-select); vendor_type is only the main one. */
   vendor_types_list?: { id: number; name: string | null; kind?: string | null }[] | null;
   segment?: { id: number; name: string | null; code?: string | null; regulatory_status?: string | null } | null;
-  /* `code` (SEG-xxx) is shown under the name once the list API sends it; it does not yet
-     (VendorController::index loads segments:id,name,regulatory_status). */
+  /* code (SEG-xxx) shows under the name once the list API sends it. */
   segments?: { id: number; name: string | null; code?: string | null; regulatory_status?: string | null }[] | null;
   risk_level?: { id: number; name: string | null } | null;
   compliance_behaviour?: { id: number; name: string | null } | null;
@@ -160,9 +154,7 @@ export type ApiVendor = {
   product_mappings_count?: number | string | null;
   /* Active service mappings (VendorController::index withCount). */
   service_mappings_count?: number | string | null;
-  /* Correlated-subquery count from VendorController::index — drives the
-     Fresh / Recurring split. May arrive as a number or a numeric string
-     depending on the driver, so it's coerced on map. */
+  /* May arrive as a number or a numeric string depending on the DB driver; coerced on map. */
   opportunity_count?: number | string | null;
   primary_address?: {
     city: string | null;
@@ -171,10 +163,8 @@ export type ApiVendor = {
     country_id: number | null;
     state_id: number | null;
     state_code: string | null;
-    /* Resolved state name from the master_states relation (VendorController
-       index eager-loads primaryAddress.state:id,name). Falls back to code. */
+    /* State name from primaryAddress.state; falls back to the code. */
     state?: { id: number; name: string | null } | null;
-    /* Resolved country name (primaryAddress.country:id,name). */
     country?: { id: number; name: string | null } | null;
     contact_name: string | null;
     email: string | null;
@@ -190,12 +180,10 @@ export type ApiVendor = {
   }> | null;
 };
 
-/* Location cell icons (kit MkPlace / MkLine). */
 const GLOBE_ICO = <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5" /><line x1="2.5" y1="12" x2="21.5" y2="12" /><path d="M12 2.5c2.6 2.6 4 6 4 9.5s-1.4 6.9-4 9.5c-2.6-2.6-4-6-4-9.5s1.4-6.9 4-9.5z" /></svg>;
 const PIN_ICO = <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" /><circle cx="12" cy="10" r="3" /></svg>;
 
-/* Country name -> ISO code ("United Arab Emirates" -> "AE") from the countries master, loaded once per
-   session: the supplier list API sends the country name only. */
+/* Country name -> ISO code from the countries master, loaded once: the list API sends names only. */
 let countryIsoCache: Record<string, string> | null = null;
 let countryIsoLoad: Promise<Record<string, string>> | null = null;
 function loadCountryIso(): Promise<Record<string, string>> {
@@ -213,7 +201,6 @@ function loadCountryIso(): Promise<Record<string, string>> {
 
 
 
-/* Line icons used in the row cells (Figma SL_I), sized by CSS. */
 const svgProps = { viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2.2, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, 'aria-hidden': true };
 const IcoBuilding = <svg {...svgProps}><rect x="4" y="2" width="16" height="20" rx="2" /><line x1="9" y1="6" x2="9.01" y2="6" /><line x1="15" y1="6" x2="15.01" y2="6" /><line x1="9" y1="10" x2="9.01" y2="10" /><line x1="15" y1="10" x2="15.01" y2="10" /><line x1="9" y1="14" x2="9.01" y2="14" /><line x1="15" y1="14" x2="15.01" y2="14" /><path d="M10 22v-4h4v4" /></svg>;
 const IcoPin = <svg {...svgProps}><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" /><circle cx="12" cy="10" r="3" /></svg>;
@@ -227,10 +214,7 @@ const IcoShield = <svg {...svgProps}><path d="M12 2l8 4v6c0 5-3.5 8-8 10-4.5-2-8
 
 /** A real value, or nothing ('—' is the mapper's placeholder). */
 const real = (v?: string | null) => (v && v !== '—' ? v : '');
-/* Clicking a contact's email starts a new message to it, with no setup on the user's side:
-   - phone / tablet: mailto: opens the device's mail app (the Gmail app), as WhatsApp does;
-   - desktop: Gmail's compose page in a new tab. Most desktops have no mail app set for mailto:
-     links (Windows then only says "You'll need a new app"), so mailto: is not used there. */
+/* mailto: on phones; Gmail compose on desktop, where mailto: usually has no handler. */
 const IS_TOUCH_DEVICE = typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
 function MailLink({ email, max }: { email: string; max: number }) {
   const href = IS_TOUCH_DEVICE
@@ -244,47 +228,15 @@ function MailLink({ email, max }: { email: string; max: number }) {
 }
 const isHighReg = (reg?: string | null) => (reg ?? '').trim().toLowerCase().startsWith('high');
 
-/* ── Supplier Flag ────────────────────────────────────────────────────────
- * The Figma column reads "Genuine" / "High Risk". There is no dedicated flag
- * column on `vendors`; the field that actually carries this judgement is the
- * Risk Level master (Low / High) set on the supplier's Identity step. So the
- * pill is derived from it rather than from a new column nobody fills in.
- *
- * An unassessed supplier (risk_level_id null) renders a dash, NOT "Genuine" —
- * the prototype defaults to Genuine, but calling a supplier nobody has vetted
- * "Genuine" is exactly the claim this column exists to make carefully.
- * (Vendor Behaviour was the other candidate; its master holds performance
- * ratings — Excellent / Good / Delayed — not a trust flag.) */
-/* Supplier Category — the supplier's COMMERCIAL STANDING, read from the
-   stored vendors.supplier_category.
-   This column used to be "Supplier Flag", derived by sniffing the RISK LEVEL
-   string for "high"/"medium" — so it never showed anything the Risk Level
-   column did not already say, and it could not show Star or Blacklisted at
-   all because risk has no such value. It is a real field now. */
-/* ── Compliant Status ─────────────────────────────────────────────────────
- * The prototype renders a boolean (Compliant / Non Compliant). The real
- * Compliance Behaviour master is not boolean — it holds ten states (Compliant,
- * Cleared, Approved, Exempt, Conditionally Compliant, Under Review, Pending,
- * Flagged, Watchlist, Non-Compliant). Collapsing those to a yes/no pill would
- * report "Non Compliant" for a supplier who is merely still Under Review, so
- * the real value is shown and only the TONE is bucketed: green for settled-OK,
- * red for settled-bad, amber for still-in-flight. */
+/* The server derives Compliant / Non Compliant from the mandatory document set (SupplierCompliance). */
 function complianceTone(status?: string): { label: string; tone: 'green' | 'red' } | null {
   const s = (status || '').trim();
   if (!s) return null;
-  /* Two values now, and they arrive already decided: the server derives
-     Compliant / Non Compliant from the supplier's mandatory document set (see
-     App\Support\SupplierCompliance) instead of the ten-state Compliance
-     Behaviour master this used to bucket by keyword. Nothing is guessed from
-     the wording here any more — the label IS the answer. */
   const no = s.toLowerCase().startsWith('non');
   return { label: s, tone: no ? 'red' : 'green' };
 }
 
-/* ── Filter Suppliers (Figma right-side drawer) ─────────────────────────────
- * Picks are a DRAFT inside the drawer: the list changes only on Show Results.
- * x drops the draft. "N of M" is still the real answer from the server - a
- * count-only request for the draft. */
+/* Filter picks are a draft: the list changes only on Show Results. */
 const CAT_OPTS: Array<{ key: string; label: string }> = [
   { key: 'star',        label: 'Star Supplier' },
   { key: 'general',     label: 'General Supplier' },
@@ -292,14 +244,12 @@ const CAT_OPTS: Array<{ key: string; label: string }> = [
   { key: 'blacklisted', label: 'Blacklisted Supplier' },
 ];
 
-/* Compliant Status options, with the status dot the list's pill uses. */
 const COMP_OPTS: Array<{ key: string; label: string; dot: string }> = [
   { key: 'compliant',     label: 'Compliant',     dot: '#10b981' },
   { key: 'non_compliant', label: 'Non Compliant', dot: '#ef4444' },
 ];
 
-/* Every Filter Suppliers field and the /vendors param it sends (the list, the count and filter-options take
-   the same params). Values inside one field are OR, across fields AND (server side). */
+/* Filter fields and their /vendors params: OR within a field, AND across fields (server side). */
 type FilterKey = 'cat' | 'comp' | 'type' | 'segment' | 'reg' | 'country' | 'state' | 'mapped' | 'since';
 type SupplierFilters = Record<FilterKey, string[]>;
 const FILTER_KEYS: FilterKey[] = ['cat', 'comp', 'type', 'segment', 'reg', 'country', 'state', 'mapped', 'since'];
@@ -317,7 +267,7 @@ const FILTER_LABEL: Record<Exclude<FilterKey, 'cat' | 'comp'>, string> = {
   state: 'State / Region', mapped: 'Mapped Products / Services', since: 'Supplier Since',
 };
 const REG_DOT: Record<string, string> = { high: '#ef4444', low: '#10b981' };
-/* The API's fixed buckets, shown until GET /vendors/filter-options answers (it sends the same keys + counts). */
+/* Fixed buckets, shown until GET /vendors/filter-options answers. */
 const REG_OPTS = [{ key: 'high', label: 'High Regulatory' }, { key: 'low', label: 'Low Regulatory' }];
 const MAPPED_OPTS = [
   { key: 'none', label: 'Not mapped' }, { key: '1-3', label: '1 – 3 mapped' },
@@ -328,20 +278,17 @@ const SINCE_OPTS = [
   { key: '6-12', label: '6 – 12 months' }, { key: '12+', label: 'Over 12 months' },
 ];
 
-/* GET /vendors/filter-options: the drawer's options, each counted with every OTHER picked filter applied. */
-type FacetOpt = { key: string; label: string; count: number };
+type FacetOpt = { key: string; label: string };
 type SupplierFilterOptions = {
   total?: number;
-  types?: { id: number; name: string; kind?: string | null; count: number }[];
-  segments?: { id: number; code?: string | null; name: string; regulatory?: string | null; count: number }[];
+  types?: { id: number; name: string; kind?: string | null }[];
+  segments?: { id: number; code?: string | null; name: string; regulatory?: string | null }[];
   regulatory?: FacetOpt[]; categories?: FacetOpt[]; compliance?: FacetOpt[]; mapped?: FacetOpt[]; since?: FacetOpt[];
-  countries?: { id: number; name: string; count: number }[];
-  states?: { id: number; name: string; country_id?: number | null; count: number }[];
+  countries?: { id: number; name: string }[];
+  states?: { id: number; name: string; country_id?: number | null }[];
 };
 
-/* Filter Suppliers = the kit's MasterFilterDrawer (same drawer as Customer / Service). This wrapper only
-   says which fields Supplier has; options and counts come from GET /vendors/filter-options, and every field
-   reaches the list. */
+/* Supplier's fields for the kit's MasterFilterDrawer; options come from GET /vendors/filter-options. */
 const FX = {
   star: <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />,
   alert: <><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" /><line x1="12" y1="9" x2="12" y2="13" /><line x1="12" y1="17" x2="12.01" y2="17" /></>,
@@ -362,7 +309,7 @@ const FX = {
 function RefineSuppliers(props: {
   open: boolean;
   onOpenChange: (v: boolean) => void;
-  /** The list's own params (search, scope, tab, type tab): the options are counted inside them. */
+  /** The list's own params (search, scope, tab, type tab): the options are read inside them. */
   baseParams: Record<string, string>;
   /** Rows the current filters return: the N of "N of M suppliers match". */
   shown: number;
@@ -380,7 +327,7 @@ function RefineSuppliers(props: {
 }) {
   const { open, onOpenChange, applied, onApply, countFor, baseParams } = props;
 
-  /* Options + counts for the applied filters, read when the drawer opens (and again after Show Results). */
+  /* Options for the applied filters, read when the drawer opens (and again after Show Results). */
   const [opts, setOpts] = useState<SupplierFilterOptions | null>(null);
   const optsKey = JSON.stringify({ ...baseParams, ...filterParams(applied) });
   useEffect(() => {
@@ -395,10 +342,7 @@ function RefineSuppliers(props: {
 
   const showType = props.kindTab === 'all' || props.kindTab === 'services';
   const loading = open && !opts;
-  /* A facet's count for one key (undefined while loading). */
-  const countOf = (list: FacetOpt[] | undefined, k: string) => list?.find(o => o.key === k)?.count ?? (opts ? 0 : undefined);
-  /* The API's own list when it has one, else the fixed buckets (labels stay ours). The dropdown fields show no
-     counts; only Supplier Category, Compliant Status and the quick tiles do. */
+  /* The API's options when it has them, else the fixed buckets (labels stay ours). */
   const facetOptions = (list: FacetOpt[] | undefined, fixed: { key: string; label: string }[], dot?: Record<string, string>): MasterFilterOption[] =>
     fixed.map(o => ({ value: o.key, label: list?.find(x => x.key === o.key)?.label ?? o.label, dot: dot?.[o.key] }));
 
@@ -415,9 +359,9 @@ function RefineSuppliers(props: {
         seg: { code: g.code ?? undefined, reg: g.regulatory ? (isHighReg(g.regulatory) ? 'hi' as const : 'lo' as const) : undefined },
       })), { menuMinWidth: 380 }),
       field('reg', FX.shield, facetOptions(o.regulatory, REG_OPTS, REG_DOT), { noSearch: true }),
-      /* The last field of an odd row spans it (Figma). Category keeps our labels (Figma "General Supplier"). */
+      /* The last field of an odd row spans the row. */
       { key: 'cat', label: 'Supplier Category', icon: FX.star, noSearch: true, wide: !showType, loading,
-        options: CAT_OPTS.map(c => ({ value: c.key, label: c.label, count: countOf(o.categories, c.key) })) },
+        options: CAT_OPTS.map(c => ({ value: c.key, label: c.label })) },
     ];
     return [
       { key: 'cls', title: 'Classification', sub: 'Type, segment, regulation and category', icon: FX.grid, fields: classification },
@@ -427,7 +371,7 @@ function RefineSuppliers(props: {
       ] },
       { key: 'ready', title: 'Compliance & Readiness', sub: 'Documents, mapping and onboarding', icon: FX.shieldCheck, fields: [
         { key: 'comp', label: 'Compliant Status', icon: FX.checkCircle, noSearch: true, loading,
-          options: COMP_OPTS.map(c => ({ value: c.key, label: c.label, count: countOf(o.compliance, c.key), dot: c.dot })) },
+          options: COMP_OPTS.map(c => ({ value: c.key, label: c.label, dot: c.dot })) },
         field('mapped', FX.tagDot, facetOptions(o.mapped, MAPPED_OPTS), { noSearch: true }),
         field('since', FX.cal, facetOptions(o.since, SINCE_OPTS), { wide: true, noSearch: true }),
       ] },
@@ -436,10 +380,10 @@ function RefineSuppliers(props: {
   }, [opts, loading, props.kindTab, showType]);
 
   const quick: MasterQuickFilter[] = [
-    { key: 'q-star', title: 'Star suppliers', sub: 'Top-rated, high-volume', icon: FX.star, field: 'cat', value: 'star', count: countOf(opts?.categories, 'star') ?? null },
-    { key: 'q-risk', title: 'High risk only', sub: 'Flagged for closer review', icon: FX.alert, field: 'cat', value: 'high_risk', count: countOf(opts?.categories, 'high_risk') ?? null },
-    { key: 'q-nc', title: 'Non compliant', sub: 'KYC pending or failed', icon: FX.xCircle, field: 'comp', value: 'non_compliant', count: countOf(opts?.compliance, 'non_compliant') ?? null },
-    { key: 'q-reg', title: 'High regulatory', sub: 'Deals in high-regulatory segments', icon: FX.shieldAlert, field: 'reg', value: 'high', count: countOf(opts?.regulatory, 'high') ?? null },
+    { key: 'q-star', title: 'Star suppliers', sub: 'Top-rated, high-volume', icon: FX.star, field: 'cat', value: 'star' },
+    { key: 'q-risk', title: 'High risk only', sub: 'Flagged for closer review', icon: FX.alert, field: 'cat', value: 'high_risk' },
+    { key: 'q-nc', title: 'Non compliant', sub: 'KYC pending or failed', icon: FX.xCircle, field: 'comp', value: 'non_compliant' },
+    { key: 'q-reg', title: 'High regulatory', sub: 'Deals in high-regulatory segments', icon: FX.shieldAlert, field: 'reg', value: 'high' },
   ];
 
   const toFilters = (draft: MasterFilterValue): SupplierFilters =>
@@ -466,17 +410,14 @@ function RefineSuppliers(props: {
   );
 }
 
-/** The design's supplier-type tabs. They send `kind` to /vendors and read `facets.kind` counts
-    (VendorController::supplierKind uses the same rule as typeKind). */
+/** Supplier-type tabs: send kind to /vendors and read facets.kind counts. */
 type SupplierKind = 'all' | 'material' | 'logistics' | 'services';
-/* Tab glyphs as the Figma draws them: 12px line icons, stroke 2.2 (users / box / truck / wrench). */
 const KIND_ICON: Record<SupplierKind, ReactNode> = {
   all: <><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M23 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" /></>,
   material: <><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" /><polyline points="3.27 6.96 12 12.01 20.73 6.96" /><line x1="12" y1="22.08" x2="12" y2="12" /></>,
   logistics: <><rect x="1" y="3" width="15" height="13" /><polygon points="16 8 20 8 23 11 23 16 16 16 16 8" /><circle cx="5.5" cy="18.5" r="2.5" /><circle cx="18.5" cy="18.5" r="2.5" /></>,
   services: <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z" />,
 };
-/* The list's empty state (kit MasterListEmpty): what each type tab holds and how to add one. */
 const EMPTY_COPY: Record<SupplierKind, { title: string; lead: string; tail: ReactNode }> = {
   all: { title: 'No suppliers set up yet', lead: 'Suppliers will appear here once they are onboarded.', tail: <> to create the first one.</> },
   material: { title: 'No Material/ Goods suppliers set up yet', lead: 'Goods suppliers will appear here once they are onboarded.', tail: <> and choose the <b>Material/ Goods</b> supplier type.</> },
@@ -484,7 +425,6 @@ const EMPTY_COPY: Record<SupplierKind, { title: string; lead: string; tail: Reac
   services: { title: 'No Service suppliers set up yet', lead: 'Service providers will appear here once they are onboarded.', tail: <> and choose a <b>service</b> supplier type.</> },
 };
 
-/* Header icons and the "What We Are Doing Here" steps (Figma). */
 const SUP_SVG = (size: number, w: number, children: ReactNode) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={w} strokeLinecap="round" strokeLinejoin="round">{children}</svg>
 );
@@ -512,7 +452,7 @@ const SUPPLIER_KINDS: { key: SupplierKind; label: string }[] = [
   { key: 'services', label: 'Service Suppliers' },
 ] as const;
 
-/** The Domestic / International scope tabs (Figma slTabsHtml: home / globe glyphs). */
+/** The Domestic / International scope tabs. */
 const SCOPE_TABS: { key: 'domestic' | 'international'; label: string; icon: ReactNode }[] = [
   { key: 'domestic', label: 'Domestic Supplier', icon: <><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /><polyline points="9 22 9 12 15 12 15 22" /></> },
   { key: 'international', label: 'International Supplier', icon: <><circle cx="12" cy="12" r="9.5" /><line x1="2.5" y1="12" x2="21.5" y2="12" /><path d="M12 2.5a14.5 14.5 0 0 1 0 19M12 2.5a14.5 14.5 0 0 0 0 19" /></> },
@@ -539,40 +479,24 @@ const vaultTargetOf = (v: Vendor): SupplierVaultTarget => ({
 });
 
 export default function Vendors() {
-  useBodyClass('sup-list-on');   // page scope for this page's CSS (see utils/useBodyClass)
+  useBodyClass('sup-list-on');
   const { user } = useAuth();
   const toast = useToast();
 
   const [vendors, setVendors] = useState<Vendor[]>([]);
   const [search, setSearch] = useState('');
-  /* The facet Filter (the two-pane PartyFilterModal the Customer list uses)
-     was removed from this page. Search plus the Fresh/Recurring and
-     Domestic/International tabs are the whole narrowing story here now. */
-  // The list has no status tab any more: always the whole list.
   const tab: SupplierTab = 'all';
 
-  /* Refine Suppliers — two facet groups, both server-applied. The counts come
-     back with the list (VendorController::index) rather than being tallied from
-     the rows on screen: the list is ONE PAGE, so counting it would report "3
-     General" when the branch has thirty. */
+  /* Facet counts come from the server: the list is one page, so counting its rows would undercount. */
   const [filterOpen, setFilterOpen] = useState(false);
-  /* The applied Filter Suppliers picks (every field reaches /vendors). */
   const [filters, setFilters] = useState<SupplierFilters>(NO_FILTERS);
   const [facets,  setFacets]  = useState<SupplierFacets | null>(null);
   const filterQuery = useMemo(() => filterParams(filters), [filters]);
   const filterKey = JSON.stringify(filterQuery);
   const activeFilters = countFilters(filters);
-  /* Scope tabs on the "What We Are Doing Here" strip. Same split the Add
-     Supplier gate asks about, applied to the list: a supplier is domestic
-     when its country is India and international otherwise — the same rule the
-     form derives GST and State Code from.
-     Two tabs, no "All": the list is always looking at one side or the other,
-     and Domestic is the landing state because it is the larger book. */
+  /* Domestic = country India, else international (same rule the form derives GST from). No "All" tab. */
   const [scopeTab, setScopeTab] = useState<'domestic' | 'international'>('domestic');
-  /* International rows have no GST State Code: the Location cell leaves its
-     "GST nn" line out. */
   const isIntlScope = scopeTab === 'international';
-  /* ISO badge in the international Location cell. */
   const [isoMap, setIsoMap] = useState<Record<string, string>>(() => countryIsoCache ?? {});
   useEffect(() => {
     if (!isIntlScope) return;
@@ -586,35 +510,17 @@ export default function Vendors() {
   const [addOpen, setAddOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const closeImport = useCallback(() => setImportOpen(false), []);
-  /* Domestic / International is asked BEFORE the form opens, because the
-     answer changes what the form may OFFER — Country, and the GST block that
-     hangs off it — rather than being one more field inside it. Null while the
-     gate is up, set the moment a scope is chosen.
-     Only the Add path goes through the gate: an existing supplier's scope is
-     already settled by the country on record, and the deep-link path above
-     (opening a row by id) is an edit too. */
+  /* Scope is asked before the Add form opens: it limits Country and the GST block. Edits skip it. */
   const [scopeGateOpen, setScopeGateOpen] = useState(false);
   const [addScope, setAddScope] = useState<SupplierScope | null>(null);
-  /* Edit vs Add — same modal, just seeded with an existing vendor id.
-     Reset to null on close so the next "+ Add Vendor" click opens a
-     blank form. */
+  /* Edit vs Add share the modal; null opens a blank Add form. */
   const [editingId, setEditingId] = useState<number | null>(null);
-  /* When set, the wizard opens directly on that step — used by
-     "Map Products" so the user doesn't have to re-walk Steps 1-3
-     just to add a product mapping. */
-  // Supplier wizard is 3 steps now (Trade Document Management / Evidence
-  // Vault step removed): Identity → KYC → Map Products.
+  /* Opens the wizard directly on this step (e.g. Map Products). */
   const [editingStep, setEditingStep] = useState<1 | 2 | 3 | null>(null);
-  /* Deep-link: /suppliers?edit=<vendorId> opens that supplier's edit wizard
-     straight away. Used by the "Edit" action on a Master supplier in the Bulk
-     Sourcing → Mapped Suppliers popup, which redirects here. The param is
-     consumed once and stripped so a refresh/back doesn't reopen it. */
+  /* Deep-link: /suppliers?edit=<id> opens that supplier's edit wizard once (used by Bulk Sourcing). */
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
-  /* Where to send the user once the deep-linked edit is completed. Set from
-     the ?return=<path> param (e.g. Bulk Sourcing sends its own URL). Held in a
-     ref so it survives the wizard's step changes; consumed only on a real save
-     (handleSave), cleared on cancel so it can't leak into a later manual edit. */
+  /* From ?return=<path>; used only after a real save, cleared on cancel. */
   const returnToRef = useRef<string | null>(null);
   useEffect(() => {
     const editParam = searchParams.get('edit');
@@ -629,11 +535,7 @@ export default function Vendors() {
     setSearchParams(next, { replace: true });
 
     if (!Number.isFinite(id) || id <= 0) return;
-    // Validate the supplier is visible/editable in THIS branch catalog before
-    // opening the wizard. A mapped supplier from a sibling branch (or a deleted
-    // vendor) 404s on GET /vendors/{id} — without this guard the user lands on
-    // the supplier list with a raw "No query results for model Vendor" error
-    // instead of the edit form (Bulk Sourcing → Mapped Suppliers → Edit bug).
+    // Check the supplier is visible in this branch first: a sibling-branch or deleted vendor 404s.
     let cancelled = false;
     prefetchVendorDetail(id)
       .then(() => {
@@ -661,21 +563,18 @@ export default function Vendors() {
   const [viewTarget, setViewTarget] = useState<Vendor | null>(null);
   /* When set, the Mapped Products popup lists (and maps) this supplier's products. */
   const [mappedTarget, setMappedTarget] = useState<Vendor | null>(null);
-  /* A service-provider supplier's Mapped Services popup, and how many services each supplier
-     is mapped to. The vendor list has no service count, so it comes from ONE call: every
-     service with its active suppliers' names, counted per supplier name. */
+  /* Service counts per supplier come from one call (services with their suppliers): the vendor list has none. */
   const [servicesTarget, setServicesTarget] = useState<Vendor | null>(null);
   /* A goods + service supplier's popup: both cards in one Map popup. */
   const [bothTarget, setBothTarget] = useState<Vendor | null>(null);
-  /* The mapped count and the Map action open the same popup (Figma slMapOpen): services for a
-     service-provider supplier, products for every other type, both when it has both kinds. */
+  /* Count and Map open the same popup: services, products, or both, by supplier type. */
   const openMapped = (v: Vendor) => {
     const books = mapBooksOf(v.type);
     if (books.goods && books.bucket) setBothTarget(v);
     else if (books.bucket) setServicesTarget(v);
     else setMappedTarget(v);
   };
-  /* The Supplier Types / Supplier Segments popup a "+N" opens (Figma slListModal). */
+  /* The Supplier Types / Segments popup a "+N" opens. */
   const [infoPop, setInfoPop] = useState<{ kind: 'type' | 'seg'; v: Vendor } | null>(null);
 
   useEffect(() => {
@@ -698,8 +597,6 @@ export default function Vendors() {
   const [total, setTotal] = useState(0);
   const reqRef = useRef(0);
   const [debouncedSearch, setDebouncedSearch] = useState('');
-  /* Rows per page, as on the Product list: 10 by default and the panel is as tall as its rows
-     (pager right under the last row, the page scrolls) - no fitting to the screen height. */
   const [rpp, setRpp] = useState(10);
 
   const apiToVendor = (row: ApiVendor): Vendor => {
@@ -763,17 +660,14 @@ export default function Vendors() {
     return () => window.clearTimeout(t);
   }, [search]);
 
-  /* Filter Suppliers works on a draft: these are the filters the list uses (applied), and the
-     count a draft would return — same search / scope / tab as the list, one row, total only. */
-  /* The list's own params without the filters: the drawer counts its options inside them. */
+  /* List params without filters: the drawer counts its options inside them. */
   const listParams = useMemo<Record<string, string>>(() => ({
     ...(debouncedSearch ? { q: debouncedSearch } : {}),
     scope: scopeTab,
     tab,
     ...(kindTab !== 'all' ? { kind: kindTab } : {}),
   }), [debouncedSearch, scopeTab, tab, kindTab]);
-  /* Export: GET /vendors/export with the list's own params and filters (scope, type tab, search) - the
-     server builds the Excel file of every matching supplier, not just the page on screen. */
+  /* Export: the server builds the Excel of every matching supplier, not just this page. */
   const [exporting, setExporting] = useState(false);
   const exportList = async () => {
     if (exporting) return;
@@ -798,8 +692,7 @@ export default function Vendors() {
     return Number(b.total ?? b.meta?.total ?? 0) || 0;
   }, [listParams]);
 
-  /* One request per view: the page of rows plus every count (scope, category, compliance and the
-     type tabs in facets.kind). A type tab sends `kind` and is paged by the API like All. */
+  /* One request per view: the page of rows plus every count (facets.kind for the type tabs). */
   const refresh = useCallback(async (opts?: { silent?: boolean }) => {
     if (!opts?.silent) {
       if (bootedRef.current) setRefetching(true);
@@ -834,8 +727,7 @@ export default function Vendors() {
   }, [page, rpp, listParams, filterQuery]);
   const allowed = user?.user_type === 'branch_user' || user?.user_type === 'employee';
 
-  /* Domestic <-> International (CS-2321): the type-tab counts belong to the scope they were
-     taken in, so they read 0 until the new scope's counts arrive, never the old scope's numbers. */
+  /* Type-tab counts belong to their scope: show 0 until the new scope's counts arrive. */
   const switchScope = (next: 'domestic' | 'international') => {
     if (next === scopeTab) return;
     setKindCounts(null);
@@ -846,8 +738,7 @@ export default function Vendors() {
   useEffect(() => { void refresh(); }, [refresh]);
   useEffect(() => { setPage(1); }, [tab, debouncedSearch, scopeTab, kindTab, filterKey]);
 
-  /* The table area's real height (rows + pager) from the last rendered list, read when a swap
-     starts, so the swap shimmer holds the same height and the page does not jump. */
+  /* Last rendered table height, so the swap shimmer keeps it and the page does not jump. */
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const wrapHRef = useRef<number | null>(null);
   useEffect(() => {
@@ -856,11 +747,7 @@ export default function Vendors() {
     setSwapping(true);
   }, [scopeTab, kindTab, filterKey, debouncedSearch, page, tab, rpp]);
 
-  /* The page never scrolls: the table area is capped at the height left on screen (below it sit only
-     the card's and page's bottom padding), and its rows - pager after the last one - scroll inside it.
-     Few rows: the area is only as tall as its rows. Re-fitted when the screen or anything above
-     changes size (e.g. the "What We Are Doing Here" steps open or close). The cap never depends on
-     the area's own height, so re-fitting after the rows change settles at once. */
+  /* Page never scrolls: the table area is capped at the screen height left and scrolls inside. */
   useEffect(() => {
     const wrap = wrapRef.current;
     const main = wrap?.closest<HTMLElement>('.main-content');
@@ -929,10 +816,7 @@ export default function Vendors() {
     };
   }, [allowed, loading]);
 
-  /* QA #49: the Add / Edit form's code (~370 KB JS + CSS) used to download only on the first open
-     (Add warmed it on hover, row Edit never did), so that open waited for it. Once the list has
-     shown, fetch it - and the Add scope gate - while the browser is idle; opening is then instant.
-     Hashed build files, so the browser keeps them for later visits. */
+  /* Prefetch the Add / Edit form and scope gate when idle so the first open is instant. */
   useEffect(() => {
     if (!allowed || loading) return;
     const w = window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number; cancelIdleCallback?: (id: number) => void };
@@ -982,8 +866,7 @@ export default function Vendors() {
 
   const openAdd = () => { setEditingId(null); setEditingStep(null); setAddScope(null); setScopeGateOpen(true); };
 
-  /* List columns (Figma supplierListView), px widths from the design at full width. Cells = the Master Kit's,
-     except the supplier type pill and the category chip, which keep the Supplier's own colours. */
+  /* Master Kit cells, except the type pill and category chip, which keep the Supplier's own colours. */
   const columns: MasterColumn<Vendor>[] = [
     { key: 'sr', label: 'Sr. No', width: 58, render: (_v, i) => <MkSr n={start + i + 1} /> },
     { key: 'code', label: 'Supplier Code', width: 100, render: v => <MkCode code={v.code} date={v.createdOn} dateTitle="Supplier created on" /> },
@@ -1041,8 +924,7 @@ export default function Vendors() {
       key: 'loc', label: 'Location', width: 160, align: 'left',
       render: v => {
         const hasState = real(v.state) !== '';
-        /* The Customer list's Location cell: international = globe tile, country + ISO badge, pin + state / ZIP;
-           domestic = "State, India" with the GST state code under it. */
+        /* International: globe, country + ISO badge, state / ZIP. Domestic: state, India + GST state code. */
         return isIntlScope ? (
           <MkPlace icon={GLOBE_ICO} title={v.country || '—'} maxChars={12}
             extra={isoOf(v.country) ? <MkBadge title="Country code">{isoOf(v.country)}</MkBadge> : undefined}>
@@ -1081,7 +963,6 @@ export default function Vendors() {
     {
       key: 'act', label: 'Action', width: 290,
       render: v => (
-        /* Figma action set: Edit | Map | View + Evidence Vault. */
         <MkActions>
           <MkAction icon={IcoEdit} label="Edit Supplier" onClick={() => { void prefetchVendorDetail(v.id); setEditingId(v.id); setEditingStep(null); setAddOpen(true); }} />
           <MkAction soft icon={IcoTag} label="Map Product / Service" onClick={() => openMapped(v)} />
@@ -1094,8 +975,6 @@ export default function Vendors() {
 
   return (
     <>
-      {/* Master Kit page. The root keeps smc-root / sup-list / sup-fig: the Supplier wizard and popups are
-          styled from body.sup-list-on (set by useBodyClass above), and the filter drawer and chips under .sup-fig. */}
       <MasterPage className="smc-root sup-list sup-fig">
         <MasterHeader
           icon={SUP_ICO.users}
@@ -1105,7 +984,7 @@ export default function Vendors() {
             <MasterHeaderButton ghost onPointerEnter={warmImport} onFocus={warmImport} onClick={() => setImportOpen(true)}>{SUP_ICO.upload}Import Bulk Suppliers</MasterHeaderButton>
             <Tooltip label={total ? `Download the ${total} supplier${total === 1 ? '' : 's'} in this list as Excel` : 'No suppliers to export'}>
               <MasterHeaderButton onClick={exportList} disabled={exporting || !total} aria-busy={exporting || undefined}>
-                {exporting ? <span className="prd-btn-spinner" /> : SUP_ICO.download}
+                {exporting ? <MkSpin /> : SUP_ICO.download}
                 {exporting ? 'Exporting…' : 'Export All Suppliers'}
               </MasterHeaderButton>
             </Tooltip>
@@ -1116,7 +995,6 @@ export default function Vendors() {
             subtitle: 'Creating suppliers, verifying compliance, and mapping products for procurement.',
             icon: SUP_ICO.usersSm,
             steps: SUP_STEPS,
-            defaultOpen: false,
           }}
         />
 
@@ -1166,7 +1044,7 @@ export default function Vendors() {
             tabs={SUPPLIER_KINDS.map(k => ({
               key: k.key, label: k.label,
               icon: <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">{KIND_ICON[k.key]}</svg>,
-              /* 0 until the counts arrive (never a dash), like the Domestic / International tabs. */
+              /* 0 until the counts arrive (never a dash). */
               count: kindCounts?.[k.key] ?? (k.key === 'all' && kindTab === 'all' ? total : 0),
             }))}
           />
@@ -1253,7 +1131,6 @@ export default function Vendors() {
         );
       })()}
 
-      {/* "+N" contacts: the Master Kit popup and table (as the Customer list's contact popup). */}
       {contactsTarget && (
         <MasterPopup size="narrow" width={820} icon={SUP_ICO.contacts} title={`Contact Persons · ${contactsTarget.code}`}
           sub={`${contactsTarget.companyName} — ${contactsTarget.contacts.length} contact${contactsTarget.contacts.length === 1 ? '' : 's'}`}
@@ -1324,8 +1201,7 @@ export default function Vendors() {
           <SupplierEvidenceVaultModal
             open
             supplier={vaultTarget}
-            /* Re-read the list on close: uploads in the vault change the supplier's Compliant
-               status, which otherwise showed only after a page refresh (CS-2326). */
+            /* Re-read the list on close: vault uploads change the supplier's Compliant status. */
             onClose={() => { setVaultTarget(null); void refresh({ silent: true }); }}
           />
         </Suspense>

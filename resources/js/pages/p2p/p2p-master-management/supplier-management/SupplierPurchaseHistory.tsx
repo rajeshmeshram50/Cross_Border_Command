@@ -9,9 +9,7 @@ import { useToast } from '../../../../contexts/ToastContext';
 import { MasterPopupEmpty } from '../../../../components/master-kit';
 import { MapCard } from './AddVendorModal';
 
-/* Supplier View - Purchase History tab (Figma svdPOShell / svdPOListHtml): the Purchase Order list's own
-   table and row, read-only (its summary mode, as the Payment Request screen uses it), for this supplier.
-   Search and paging are server-side (GET /p2p/orders?vendor_id=). */
+/* Supplier View - Purchase History tab: the PO list's table in summary mode (GET /p2p/orders?vendor_id=). */
 
 const PAGE_SIZE = 10;
 /* Summary mode leaves out these cells, so their headers go too. */
@@ -34,7 +32,7 @@ export default function SupplierPurchaseHistory(props: { vendorId: number; suppl
   const [page, setPage] = useState(1);
   const [rows, setRows] = useState<OrderRow[] | null>(null);
   const [total, setTotal] = useState(0);
-  /* Every PO of the supplier (no search) - the header count; it also keeps the search box usable. */
+  /* Every PO of the supplier (no search) for the header count; it also keeps the search box usable. */
   const [allTotal, setAllTotal] = useState(0);
   const [loading, setLoading] = useState(true);
 

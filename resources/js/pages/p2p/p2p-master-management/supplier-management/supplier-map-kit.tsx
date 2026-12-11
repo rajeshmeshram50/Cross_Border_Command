@@ -1,16 +1,14 @@
-/* Supplier map kit: the pieces the Add / Edit Supplier wizard and the Map Product / Map Service
-   popups both use - mapping types and pricing maths, the map popup frames and sections, the
-   product / service pickers and the form field wrappers. Moved out of AddVendorModal.tsx as is. */
+/* Supplier map kit: mapping types, pricing maths, map popup frames, pickers and field wrappers. */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   MasterPopup, MasterPopupButton, MasterPopupCard, MasterField, MasterSelectField, MasterPopupTableBox,
   MasterPopupEmpty, MasterPopupNote, MasterTable, MasterPager, MkSr, MkDash, MkPill, MkTag, MkId, MkActions, MkAction,
-  MkStack, MkBadge,
+  MkStack, MkBadge, MkEntity, MkLine, MkLineSep, MkCodeChip, MkClip,
 } from '../../../../components/master-kit';
 import { segmentLabel } from '../../../../components/ui/SegmentBadge';
 import { createPortal } from 'react-dom';
 import api from '../../../../api';
-import './supplier-map.css'; // the map cells' own classes (UOM, service type)
+import './supplier-map.css';
 import { resolveFileUrl } from '../../../../utils/resolveFileUrl';
 import { formatProductCode } from '../../../../utils/formatProductCode';
 import type { ServiceBucket } from './serviceMapping';
@@ -32,8 +30,7 @@ export type ProductMappingRow = {
   gstPercentage: number;
   gstAmount: number;
   totalAmount: number;
-  /* Product details the Map Products table shows (Figma sfMapProdCard). Read from the
-     product-mappings API under the Product API's own field names; empty until it sends them. */
+  /* Product details for the Map Products table; empty until the product-mappings API sends them. */
   genericName?: string;
   imageUrl?: string;
   hazardous?: boolean | null;
@@ -70,10 +67,8 @@ export type ProductMappingOpt = {
   value: string; label: string; code: string; name: string;
   hsn: string; segment: string; segmentId: number | null; segmentName?: string; segmentReg?: string | null;
   basePrice: string; gstPercentage: string;
-  /* Shown in the Map Product picker rows (Figma sfPmItem). */
   genericName?: string; imageUrl?: string; active?: boolean;
-  /* GET mappable-products: false when the server would refuse the mapping (a domestic supplier and a
-     product with no GST rate), with the reason to show. */
+  /* GET mappable-products: false (with a reason) when the server would refuse the mapping. */
   canMap?: boolean; cannotMapReason?: string;
 };
 
@@ -85,13 +80,10 @@ export const productPickExtras = (r: ProductPickFields) => ({
   active: r.status == null ? undefined : String(r.status).toLowerCase() === 'active',
 });
 
-/** An international supplier's pricing (GET mappable-products meta): its currency and default INR rate. The
-    server prices the mapping in that currency with no GST, so the Map form shows the same. */
+/** An international supplier's currency and default INR rate; the mapping is priced in it with no GST. */
 export type MappingPricing = { currency: string; rate: number | null };
 
-/** The Map Product picker: the products this supplier may map (GET /vendors/{id}/mappable-products - in its
-    saved segments, not mapped yet; the server decides). One call: each row carries its thumbnail, generic
-    name, base price, the segment's regulatory level and whether it can be mapped. */
+/** The Map Product picker: the products this supplier may map (GET /vendors/{id}/mappable-products). */
 export async function loadMappableProducts(vendorId: number): Promise<{ opts: ProductMappingOpt[]; pricing: MappingPricing | null }> {
   type Mappable = {
     product_id: number; product_code?: string | null; product_name?: string | null; hsn_sac_code?: string | null;
@@ -231,7 +223,6 @@ export type ServiceMappingApiRow = {
   price: number | string; exchange_rate?: number | string | null; gst_percentage?: number | string | null;
   gst_amount?: number | string | null; total_amount?: number | string | null; inr_amount?: number | string | null;
   remarks?: string | null; status?: string | null; service_type?: ServiceBucket['serviceType'] | null;
-  /* The service's own SAC / segment / UOM (the service catalogue's fields). */
   hsn_code?: string | null; segment?: string | null; uom?: string | null;
   segment_code?: string | null; segment_regulatory_status?: string | null; tds_percentage?: number | string | null;
 };
@@ -241,9 +232,9 @@ export type MappedServiceRow = {
   origin: 'domestic' | 'international';
   currency: string; price: number; exchangeRate: number | null;
   gstPercentage: number; gstAmount: number; total: number; inr: number; remarks: string;
-  /* From the service catalog, for the Map Services table (Figma sfMapSvcCard). */
+  /* From the service catalog, for the Map Services table. */
   category: string; segment: string; uom: string; serviceType: ServiceBucket['serviceType'] | null;
-  /* Segment code + regulatory status and TDS % (Figma row), when the API sends them. */
+  /* Segment code + regulatory status and TDS %, when the API sends them. */
   segmentCode: string; segmentReg: string | null; tds: number | null;
 };
 export type CurrencyOpt = { code: string; name?: string; exchange_rate?: string | number | null };
@@ -262,12 +253,10 @@ export const svcApiError = (e: unknown, fallback: string) => {
   return first || d?.message || fallback;
 };
 
-/* Figma money: "₹ 37,800.00" - a space after the sign and always two decimals. */
+/* Money: a space after the sign and always two decimals. */
 export const INR_FMT = new Intl.NumberFormat('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 export const inrAmt = (n: number) => `₹ ${INR_FMT.format(Number.isFinite(n) ? n : 0)}`;
 
-/* Map Products table = the Figma's sfMapProdCard, drawn with the Product list's table classes
-   (product-list.css .prd-tbl / .prd-lp / .prd-lseg / .prd-lhaz / .prd-lact - the same Figma table). */
 export const MAP_ROW_ICO = {
   box: <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" /><polyline points="3.27 6.96 12 12.01 20.73 6.96" /><line x1="12" y1="22.08" x2="12" y2="12" /></svg>,
   tag: <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z" /><line x1="7" y1="7" x2="7.01" y2="7" /></svg>,
@@ -281,7 +270,7 @@ export const MAP_ROW_ICO = {
   reup: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><polyline points="23 4 23 10 17 10" /><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" /></svg>,
 };
 
-/* A mapped service's row icon by its supplier type (Figma: barcode for Trackable, and so on). */
+/* A mapped service's row icon by its supplier type. */
 export const SVC_ROW_ICON: Record<string, ReactNode> = {
   [squashType('Soft Service Provider')]: SVC_ICONS.soft, [squashType('Trackable Services')]: SVC_ICONS.trackable,
   [squashType('Consumable Services')]: SVC_ICONS.consumable, [squashType('Professional Services')]: SVC_ICONS.professional,
@@ -289,10 +278,10 @@ export const SVC_ROW_ICON: Record<string, ReactNode> = {
   [squashType('Maintenance Services')]: SVC_ICONS.maintenance, [squashType('Outsourcing Services')]: SVC_ICONS.outsourcing,
 };
 export const svcIconOf = (type: string) => SVC_ROW_ICON[squashType(type)] ?? SVC_ICONS.wrench;
-/** The Mapped Services table's row icon: the Figma's barcode-scan tile on every row. */
+/** The Mapped Services table's row icon: a barcode-scan tile on every row. */
 export const MAP_SVC_ROW_ICON = SVC_ICONS.trackable;
 
-/* Map Services table (Figma sfMapSvcCard): same table as Map Products, plus the service-type badge. */
+/* Map Services table: same as Map Products, plus the service-type badge. */
 export const SVC_TYPE_BADGE: Record<ServiceBucket['serviceType'], { label: string; tone: 'soft' | 'self' | 'ops' }> = {
   soft_digital: { label: 'Soft/ Digital Service', tone: 'soft' },
   self_consumable: { label: 'Self Consumable Service', tone: 'self' },
@@ -317,18 +306,14 @@ export function MappedProductsListCard(props: {
           { key: 'prod', label: 'Product', width: 260, align: 'left', render: r => {
             const code = formatProductCode(r.productCode) || r.productCode;
             return (
-              <div className="prd-lp">
-                <span className="prd-lthumb">{r.imageUrl ? <img src={r.imageUrl} alt="" loading="lazy" decoding="async" /> : MAP_ROW_ICO.box}</span>
-                <div className="prd-lpi">
-                  <b title={r.productName}>{r.productName}</b>
-                  {r.genericName && <span className="prd-lpi-gen" title={r.genericName}>{MAP_ROW_ICO.tag}<span>{r.genericName}</span></span>}
-                  <span className="prd-lpi-meta">
-                    {code && <span className="prd-lpi-code">{code}</span>}
-                    <span>HSN <em>{r.hsnSacCode || '—'}</em></span><i />
-                    <span>GST <em>{Number(r.gstPercentage.toFixed(2))}%</em></span>
-                  </span>
-                </div>
-              </div>
+              <MkEntity title={r.productName} maxChars={22}
+                icon={r.imageUrl ? <img src={r.imageUrl} alt="" loading="lazy" decoding="async" /> : MAP_ROW_ICO.box}>
+                {r.genericName && <MkLine teal icon={MAP_ROW_ICO.tag}><MkClip text={r.genericName} max={26} /></MkLine>}
+                <MkLine>
+                  {code && <MkCodeChip>{code}</MkCodeChip>}<em>HSN</em>{r.hsnSacCode || '—'}<MkLineSep />
+                  <em>GST</em>{Number(r.gstPercentage.toFixed(2))}%
+                </MkLine>
+              </MkEntity>
             );
           } },
           { key: 'seg', label: 'Segment', width: 170, render: r => mapSegCell(r.segment ? r.segment.split(' · ')[0] : '', r.segmentCode, r.segmentReg) },
@@ -350,8 +335,7 @@ export function MappedProductsListCard(props: {
   );
 }
 
-/* Map popups (Figma sfMapOpen): the Product module's popup frame (.apm-sup-*) at the Supplier
-   Figma's 1240px. Every map / edit is saved when it happens, so Save Mapping only closes. */
+/* Every map / edit saves when it happens, so Save Mapping only closes. */
 export const MAP_ICO = {
   tag: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z" /><line x1="7" y1="7" x2="7.01" y2="7" /></svg>,
   plus: <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>,
@@ -366,16 +350,15 @@ export const MAP_ICO = {
   globe: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10" /><line x1="2" y1="12" x2="22" y2="12" /><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" /></svg>,
 };
 
-/** The Map popups' frame: the kit MasterPopup. `sup-map` on the box keeps the Map cards' own styles
-    (search, tables, pager); `sup-map--form` the form-only ones (field spans, teal labels). */
+/** The Map popups' frame (kit MasterPopup); sup-map / sup-map--form keep the cards' and forms' own styles. */
 export function MapPopupFrame(props: {
   title: string;
   sub?: ReactNode;
   icon: ReactNode;
   busy?: boolean;
-  /** The 860px Map Product / Map Service form (Figma sfpm-modal); otherwise the 1240px list. */
+  /** The 860px Map Product / Map Service form; otherwise the 1240px list. */
   form?: boolean;
-  /** A 1040px form (the wizard's Contact / Document / Bank / GST popups - Figma sfpm-modal). */
+  /** A 1040px form (the wizard's Contact / Document / Bank / GST popups). */
   wide?: boolean;
   /** An exact width in px (the 640px Issuing Authorities popup). */
   width?: number;
@@ -409,12 +392,12 @@ export function MapPopupFrame(props: {
   );
 }
 
-/** List popups' footer note (Figma): "Changes apply to S-013". */
+/** List popups' footer note: "Changes apply to S-013". */
 export function MapChangesNote({ code }: { code?: string }) {
   return <MasterPopupNote icon={MAP_ICO.info}>{code ? <>Changes apply to <b>{code}</b></> : 'Changes apply to this supplier'}</MasterPopupNote>;
 }
 
-/** A form section (Figma whm-card + whm-sec) on the kit card: icon, uppercase title, note, then its fields. */
+/** A form section on the kit card: icon, uppercase title, note, then its fields. */
 export function MapSection(props: { icon: ReactNode; title: string; note: string; children: ReactNode }) {
   return (
     <MasterPopupCard icon={props.icon} title={props.title} sub={props.note}>
@@ -429,8 +412,7 @@ export const FORM_NOTE = {
   required: 'Fields marked * are required',
 };
 
-/** A popup form (Map Product / Map Service and the wizard's popups): a note on the left (AUTO by
-    default), Cancel + Save on the right. Save shows a spinner while it runs and blocks a second click. */
+/** A popup form footer: a note, Cancel + Save; Save shows a spinner and blocks a second click. */
 export function MapFormFrame(props: {
   title: string;
   sub?: ReactNode;
@@ -471,9 +453,8 @@ export function MapFormFrame(props: {
   );
 }
 
-/** A map card's header row (Figma svf-suphead): icon, title + count + subtitle, search, map button.
-    Also the Supplier View's Purchase Orders card header. */
-/* Rows per page in a Map card (Figma upx: "Showing a–b of n", Prev / pages / Next). */
+/** A map card's header row: icon, title + count + subtitle, search, map button. */
+/* Rows per page in a Map card. */
 export const MAP_PAGE_SIZE = 5;
 
 /** A Map card's footer: the kit pager (plain, dashed line on top) - "Showing 1–5 of 6", ‹ › - 5 rows a page. */
@@ -482,8 +463,7 @@ export function MapPager(props: { total: number; page: number; onPage: (n: numbe
   return <MasterPager plain unit={props.unit} total={props.total} page={props.page} pageSize={MAP_PAGE_SIZE} onPage={props.onPage} />;
 }
 
-/* Map table cells the products and services tables share. Segment = Figma pll-segc: name tag, the code
-   as plain bold text (no box, as in the Supplier list), regulatory badge. */
+/* Map table cells shared by the products and services tables. */
 export const mapSegCell = (name: string, code?: string | null, reg?: string | null) => {
   if (!name) return <MkDash />;
   const high = /^high/i.test(reg ?? '');
@@ -495,7 +475,6 @@ export const mapSegCell = (name: string, code?: string | null, reg?: string | nu
     </MkStack>
   );
 };
-/** UOM = Figma pll-txt (600 11.5px, slate). */
 export const mapUomCell = (uom?: string | null) => (uom ? <span className="sup-map-uom">{uom}</span> : <MkDash />);
 export const mapGstCell = (pct: number, amount: number) => (
   <><span className="sup-map-gst">{`${Number(pct.toFixed(2))}%`}</span><small className="sup-map-gv">{inrAmt(amount)}</small></>
@@ -507,16 +486,11 @@ export const mapActions = (busy: boolean, onEdit: () => void, onUnmap: () => voi
   </MkActions>
 );
 
-/* Map Product - Product Name picker (Figma sfPmToggle / sfPmItem): a search box and rich product rows
-   (image, name, generic name, code · HSN · GST · segment, status). MasterSelect can only draw a code +
-   label + badges, so this one form has its own small picker; the panel is portalled and placed
-   below (or above) the field like MasterSelect's. */
+/* MasterSelect can only draw code + label + badges, so the product picker has its own portalled panel. */
 export const PICK_MAX_H = 380;
 export const pickCode = (o: ProductMappingOpt) => formatProductCode(o.code) || o.code;
 
-/** A picker's portalled panel: placed below the trigger (above when there is no room), kept in place on
-    resize, closed by scrolling the form, an outside click or Escape. Shared by ProductPicker, SegmentPicker
-    and SupplierTypeSelect. */
+/** A picker's portalled panel: below the trigger (above if no room); closes on form scroll, outside click, Esc. */
 export function usePickerPanel(maxH: number, minWidth = 0) {
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState<{ left: number; width: number; top?: number; bottom?: number } | null>(null);
@@ -544,8 +518,8 @@ export function usePickerPanel(maxH: number, minWidth = 0) {
       if (frame) return;
       frame = requestAnimationFrame(() => { frame = 0; place(); });
     };
-    // Scrolling the form closes the panel, as MasterSelect does: not the panel's own list, not in the
-    // first 250ms (opening can scroll the field into view), and only once the field has really moved.
+    // Form scroll closes the panel, but not its own list scroll, not in the first 250ms, and only on real movement.
+    // (Opening can scroll the field into view.)
     const openedAt = Date.now();
     const anchorTop = trigRef.current?.getBoundingClientRect().top ?? 0;
     const onScroll = (e: Event) => {
@@ -578,8 +552,7 @@ export function usePickerPanel(maxH: number, minWidth = 0) {
   return { open, pos, trigRef, panelRef, show, close };
 }
 
-/** Map Service's service picker (Figma sfSvcPick): the Product picker's panel and rows - type icon, name,
-    the supplier type, code / SAC / GST / TDS / segment, and the service type badge. */
+/** Map Service's service picker: the product picker's panel with service rows and type badge. */
 export function ServicePicker(props: {
   value: string;
   services: ServiceListRow[];
@@ -699,8 +672,7 @@ export function ProductPicker(props: {
             {list.length === 0 ? (
               <div className="sup-pick-panel__empty">{q.trim() ? `No product matches "${q.trim()}"` : props.emptyText}</div>
             ) : list.map(o => {
-              /* The server says which products it would refuse (can_map, e.g. a domestic supplier and no GST
-                 rate); lists without that flag fall back to the no-GST-rate rule. */
+              /* The server flags refusals (can_map); lists without the flag fall back to the no-GST-rate rule. */
               const noGst = (o.canMap === undefined ? o.gstPercentage === '' : !o.canMap) && o.value !== props.value;
               return (
               <button key={o.value} type="button" role="option" aria-selected={o.value === props.value} aria-disabled={noGst || undefined}
@@ -731,12 +703,8 @@ export function ProductPicker(props: {
   );
 }
 
-/* Supplier Segment picker (Figma sfSegOpen / sfSegRender / sfSegPaint): the Product Name picker's trigger
-   and panel, multi-select - a checkbox, code chip, name and regulatory badge per row, "N selected" with
-   Clear / Done at the foot. The trigger shows the first two picks as tags and "+N" for the rest.
-   Used by the Supplier and the Customer / Consignee forms. */
-/** reason: why this one segment cannot be added (shown as its tooltip); disabledValues + disabledHint
-    do the same for a whole list with one message. */
+/* Supplier Segment picker (multi-select); used by the Supplier and Customer / Consignee forms. */
+/** reason: why one segment cannot be added (tooltip); disabledValues + disabledHint do it for a list. */
 export type SegmentPickOpt = { value: string; label: string; code?: string; reg?: string; reason?: string };
 export const SEG_PANEL_MAX_H = 340;
 export const SEG_PANEL_MIN_W = 420;
@@ -772,8 +740,7 @@ export function SegmentPicker(props: {
     () => (s ? props.options.filter(o => `${o.code ?? ''} ${o.label}`.toLowerCase().includes(s)) : props.options),
     [props.options, s]);
 
-  /* A row whose name is cut with "..." gets the full name as its title (drawn as the app's tooltip pill),
-     on the whole row so it shows wherever the pointer is. Blocked rows keep their reason. */
+  /* A row cut with "..." gets the full name as its title; blocked rows keep their reason. */
   useLayoutEffect(() => {
     if (!open) return;
     panelRef.current?.querySelectorAll<HTMLElement>('.sup-seg-opt:not(.is-off)').forEach(row => {

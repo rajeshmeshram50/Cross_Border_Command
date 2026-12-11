@@ -2,23 +2,17 @@ import type { ReactNode } from 'react';
 import Tooltip from '../../../../components/ui/Tooltip';
 import { MkSr, MkCodeChip, MkTag, MkBadge, MkDash } from '../../../../components/master-kit';
 
-/* Supplier Type helpers shared by the Supplier list and the Supplier View: the type's kind and badge
-   colour, its group, and the rows of the Supplier Types popup. */
+/* Supplier Type helpers for the list and View: kind, badge colour, group and Supplier Types popup rows. */
 
 export function typeKind(type: string): 'material' | 'logistics' | 'services' {
   const t = (type || '').toLowerCase();
-  /* Movement-of-goods types all take the teal pill Figma gives Logistics.
-     Matching 'logist' alone meant "FFD / Transporter" — a type tenants create
-     themselves — matched nothing and fell through to the material default, so
-     it rendered violet and was indistinguishable from Material / Goods.
-     'ffd' = Freight Forwarding Division. */
+  /* Movement-of-goods types take the teal pill; 'ffd' (Freight Forwarding Division) catches "FFD / Transporter". */
   if (t.includes('logist') || t.includes('transport') || t.includes('ffd') || t.includes('freight')) return 'logistics';
   if (t.includes('service')) return 'services';
   return 'material';
 }
 
-/* Supplier Type badge colour (Figma SL_SVC_GROUP): material teal, FFD violet, and the service
-   types green (soft), rose (trackable / consumable) or amber (every other service). */
+/* Badge colour: material teal, FFD violet, services green / rose (trackable, consumable) / amber. */
 export type TypeTone = 'mat' | 'ffd' | 'soft' | 'self' | 'other';
 const SERVICE_TONE: Record<string, TypeTone> = {
   'soft service provider': 'soft',
@@ -31,7 +25,6 @@ export function typeTone(type: string): TypeTone {
   if (kind === 'services') return SERVICE_TONE[type.trim().toLowerCase()] ?? 'other';
   return 'mat';
 }
-/** The type's group for the Supplier Types popup (Figma slTypeGroup). */
 const TYPE_GROUP: Record<TypeTone, string> = {
   mat: 'Material / Goods', ffd: 'FFD / Transporter', soft: 'Soft Service Provider',
   self: 'Self Consumable Service Provider', other: 'Other Operational Service Provider',
@@ -42,7 +35,7 @@ export const typeGroupOf = (type: string) => TYPE_GROUP[typeTone(type)];
 export function supplierTypeRows(types: string[]): ReactNode[][] {
   const clip25 = (text: string) => (text.length > 25 ? <Tooltip label={text}><span>{text.slice(0, 25).trimEnd()}…</span></Tooltip> : text);
   return types.map((t, i) => [
-    <span className="prd-sr">{i + 1}</span>,
+    <MkSr n={i + 1} />,
     <span className={`sup-type sup-type--${typeTone(t)}`}><i />{t}</span>,
     clip25(typeGroupOf(t)),
   ]);
@@ -54,8 +47,7 @@ export type SupplierSegmentItem = { id?: number; name: string; code?: string | n
 /** The segment's code (SG-001): GET /vendors and GET /vendors/{id} send it on every segment. */
 export const segmentCodeOf = (g: SupplierSegmentItem): string | null => g.code || null;
 
-/** Rows of the Supplier Segments popup (kit cells, as Customer's segment popup): Sr. No, Segment ID,
-    Segment Name, High / Low Regulatory. */
+/** Rows of the Supplier Segments popup: Sr. No, Segment ID, Name, High / Low Regulatory. */
 export function supplierSegmentRows(items: SupplierSegmentItem[]): ReactNode[][] {
   return items.map((g, i) => {
     const high = (g.reg ?? '').trim().toLowerCase().startsWith('high');

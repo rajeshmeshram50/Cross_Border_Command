@@ -1,7 +1,6 @@
 import type { ImportCol } from '../product-management/importTemplate';
 
-/* Import Bulk Suppliers - the template's columns (Figma "sbi"; they mirror the Add Supplier form).
-   Domestic and International differ only in the tax / state / bank columns. */
+/* Import Bulk Suppliers template columns; Domestic and International differ only in tax / state / bank. */
 
 export type SupplierImportScope = 'domestic' | 'international';
 export type SupplierCol = ImportCol & { s: SupplierSection; multi?: boolean };
@@ -41,7 +40,7 @@ export function supplierCols(scope: SupplierImportScope): SupplierCol[] {
     { k: 'addr', h: 'Registered Office Address', req: true, t: 'text', w: 40, s: 'Address', n: `Building / street / area / landmark, with ${I ? 'postal' : 'PIN'} code.` },
     { k: 'country', h: 'Country', req: true, l: 'country', w: 16, s: 'Address', n: I ? 'Supplier country (not India).' : 'Always India for domestic suppliers.' },
     { k: 'state', h: I ? 'State / Province' : 'State', req: true, t: 'text', w: 18, s: 'Address', n: I ? 'State, province or emirate.' : 'Indian state name.' },
-    /* Domestic only, as in the server template: the GST state code (= first 2 digits of the GSTIN). */
+    /* Domestic only: the GST state code (= first 2 digits of the GSTIN). */
     !I && { k: 'scode', h: 'State Code', req: true, t: 'code', w: 12, s: 'Address', fmt: '2 digits, e.g. 27', n: 'GST state code of the State — the first 2 digits of the GST Number.' },
     { k: 'city', h: 'City', req: true, t: 'text', w: 16, s: 'Address', n: 'City / town.' },
     { k: 'map', h: 'Google Location Link', req: false, t: 'url', w: 30, s: 'Address', n: 'Optional Google Maps share link.' },
@@ -64,8 +63,7 @@ export function supplierCols(scope: SupplierImportScope): SupplierCol[] {
 /* The user's masters (GET /vendors/master-bundle): the lists the server checks an import against. */
 export type SupplierMasterNames = { segments?: string[]; countries?: string[]; types?: string[]; risks?: string[]; behaviours?: string[] };
 
-/** Dropdown lists: the user's masters only - the same lists the server's template and import use (no
-    made-up fallback values). A list is empty until the masters load; the row check then skips it. */
+/** Dropdown lists: the user's masters only (no made-up fallbacks); empty lists are skipped by the row check. */
 export function supplierLists(scope: SupplierImportScope, m: SupplierMasterNames = {}): Record<string, string[]> {
   return {
     type: m.types ?? [],
@@ -78,8 +76,7 @@ export function supplierLists(scope: SupplierImportScope, m: SupplierMasterNames
   };
 }
 
-/** The preview's one example record per scope (Figma). Segment is left blank here: the preview fills in
-    the first of the user's segments, as the server's template does. */
+/** One example record per scope; Segment is filled from the user's first segment in the preview. */
 export const SUPPLIER_SAMPLE: Record<SupplierImportScope, Record<string, string>> = {
   domestic: {
     name: 'Shakti Agro Traders', legal: 'Shakti Agro Traders Pvt Ltd', type: 'Material/ Goods', web: 'https://shaktiagro.in', segment: '', risk: 'Low', behaviour: 'Genuine', category: 'Regular Supplier', gst: '27AAKCS4821M1Z5',

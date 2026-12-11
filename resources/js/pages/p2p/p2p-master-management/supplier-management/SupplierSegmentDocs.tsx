@@ -1,6 +1,4 @@
-/* Supplier segment reference documents (wizard step 2): the per-segment document table, its
-   upload popup (also used by the Evidence Vault) and the upload file checks.
-   Moved out of AddVendorModal.tsx as is; AddVendorModal re-exports SegmentRefUploadPopup. */
+/* Supplier segment reference documents (wizard step 2): table, upload popup (also used by the Vault), file checks. */
 import { useState } from 'react';
 import { MasterDateField, MasterPopupTableBox, MasterPopupEmpty, MasterTable, MkSr, MkDash, MkCodeChip, MkActions, MkAction, type MasterColumn } from '../../../../components/master-kit';
 import { Shimmer } from '../../../../components/ui/Shimmer';
@@ -46,8 +44,7 @@ export function SupplierSegmentRefTable(props: {
   uploads: Record<string, { file: File | null; url: string; name: string; expiry?: string; issue?: string }>;
   setUploads: React.Dispatch<React.SetStateAction<Record<string, { file: File | null; url: string; name: string; expiry?: string; issue?: string }>>>;
   persistUpload: (refKey: string, file: File, docName: string, expiryDate?: string, issueDate?: string) => Promise<void> | void;
-  /** Loading: this many rows of shimmer bars under the real search box and column header, so the
-      table keeps its shape when the documents arrive (as on the Customer / Consignee form). */
+  /** Loading: this many shimmer rows under the real search box and header, so the table keeps its shape. */
   loading?: number;
 }) {
   const { title, tabKey, rows, uploads, setUploads, persistUpload, loading } = props;
@@ -68,7 +65,7 @@ export function SupplierSegmentRefTable(props: {
     setUploads(prev => {
       const existing = prev[refKey];
       if (existing?.url && existing.url.startsWith('blob:')) {
-        try { URL.revokeObjectURL(existing.url); } catch {}
+        URL.revokeObjectURL(existing.url);
       }
       return { ...prev, [refKey]: { file: f, url: URL.createObjectURL(f), name: f.name, expiry: expiryDate || undefined, issue: issueDate || undefined } };
     });
@@ -84,7 +81,6 @@ export function SupplierSegmentRefTable(props: {
   const filtered = lo
     ? rows.filter(r => `${r.code} ${r.name} ${r.authority ?? ''}`.toLowerCase().includes(lo))
     : rows;
-  /* "DD DOCUMENT NAME" -> "Search DD document name…" (Figma). */
   const placeholder = `Search ${title.replace(/ NAME$/i, '').split(' ').map(w => (w.length <= 3 ? w.toUpperCase() : w.toLowerCase())).join(' ')} name…`;
   const columns: MasterColumn<SegRefRow>[] = [
     { key: 'sr', label: 'Sr No', width: 60, render: (_r, i) => <MkSr n={i + 1} pad /> },
@@ -121,15 +117,12 @@ export function SupplierSegmentRefTable(props: {
   const shimmerCols = columns.map(c => ({ ...c, render: () => <Shimmer height={12} width={c.key === 'sr' ? 28 : '70%'} radius={4} /> }));
   return (
     <>
-      {shimmerRows ? (
-        <Shimmer height={48} width="100%" radius={12} />
-      ) : (
-        <label className="sup-map-search svw-search">
-          {MAP_ICO.search}
-          <input type="text" autoComplete="off" data-lpignore="true" value={q} onChange={e => setQ(e.target.value)} placeholder={placeholder} aria-label={placeholder} />
-          {q && <button type="button" className="sup-map-search__x" aria-label="Clear search" onClick={() => setQ('')}>{MAP_ICO.close}</button>}
-        </label>
-      )}
+      {/* The search bar stays (locked) while rows load; a grey block in its place looked too heavy. */}
+      <label className="sup-map-search svw-search">
+        {MAP_ICO.search}
+        <input type="text" autoComplete="off" data-lpignore="true" value={q} onChange={e => setQ(e.target.value)} placeholder={placeholder} aria-label={placeholder} disabled={!!shimmerRows} />
+        {q && !shimmerRows && <button type="button" className="sup-map-search__x" aria-label="Clear search" onClick={() => setQ('')}>{MAP_ICO.close}</button>}
+      </label>
       {shimmerRows ? (
         <MasterPopupTableBox>
           <MasterTable<SegRefRow> rows={shimmerRows} rowKey={r => r.code} empty="" maxRows={WIZARD_TABLE_ROWS} columns={shimmerCols} />
@@ -197,7 +190,6 @@ export function SegmentRefUploadPopup(props: {
   };
   const today = todayIso();
   const authorities = authorityList(row.authority_list?.length ? row.authority_list : row.authority).join(', ') || '—';
-  /* Figma sfDocOpen: Document Details (fetched from the checklist, locked) and Validity & Attachment. */
   return (
     <PopupShell
       title={`${existing ? 'Re-upload' : 'Upload'} ${catLabel} Document`}

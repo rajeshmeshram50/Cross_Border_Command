@@ -1,17 +1,12 @@
-/* Supplier Map Product / Map Service popups (AddVendorModal.tsx MapPopupFrame).
-   Built on the Product module's "Map Product Suppliers" popup (product-form.css .apm-sup-*):
-   this file holds ONLY what the Supplier Figma (sfMapOpen) does differently. */
+/* Supplier Map Product / Map Service popups: only what differs from the Product module's .apm-sup-* popup. */
 
-/* The frame (sizes, header, footer, z-index) is the kit MasterPopup; MapPopupFrame passes .sup-map. */
-/* Supplier Types / Segments popups: a short table, so no fixed table width. */
 .sup-map .sup-map-tbl.sup-info-tbl { min-width: 0; }
-/* A header icon given as an icon-font glyph (PopupShell callers). */
+/* A header icon given as an icon-font glyph. */
 .sup-map .mk-pop-hd__ico i { font-size: 20px; line-height: 1; }
-/* Its first field spans the row. Field style (labels, 42px inputs, AUTO pill, 8px / 14px gaps) is the
-   shared Supplier field set in supplier-wizard.css. */
+/* Its first field spans the row. */
 .sup-map--form .sup-map-span { grid-column: 1 / -1; min-width: 0; }
 
-/* ── Product Name picker (AddVendorModal.tsx ProductPicker = Figma sfpm-trig / sfseg-panel / sfpm-opt). ── */
+/* ── Product Name picker ── */
 .sup-pick {
   width: 100%;
   min-height: 42px;
@@ -46,11 +41,9 @@
   color: #0e7490;
   font: 800 9.5px/1 var(--font-sans);
 }
-/* The arrow tile (.sup-pick__chev) is the one Supplier dropdown arrow in supplier-wizard.css. */
 .sup-pick.is-invalid { border-color: #f87171; }
 
-/* ── Supplier Segment picker (SegmentPicker = Figma sfseg__trig / sfseg-panel / sfseg-opt / sfseg-ft):
-      the picker above, multi-select. ── */
+/* ── Supplier Segment picker: the picker above, multi-select ── */
 .sup-seg .sup-pick__val { gap: 6px; overflow: hidden; }
 .sup-seg__tag {
   display: inline-flex;
@@ -69,9 +62,7 @@
 }
 .sup-seg__tag:has(b) { padding-left: 4px; }
 .sup-seg__tag span { overflow: hidden; text-overflow: ellipsis; }
-/* A long name is capped on its text, not on the tag: capped on the tag, the browser still shares the
-   squeeze by the full name length, so a short tag beside it shrank under its own code chip. Clipped
-   so a squeezed tag can never draw over the next one. */
+/* Cap the name, not the tag: a capped tag still shrinks by full name length and squeezes its code chip. */
 .sup-seg__tag { overflow: hidden; }
 .sup-seg__tag b + span { max-width: 110px; }
 .sup-seg__tag b {
@@ -117,7 +108,7 @@
 /* A picked Supplier Type that serves a mapped service: stays ticked, cannot be unticked. */
 .sup-seg-opt.is-held { cursor: not-allowed; }
 .sup-seg-opt.is-held .sup-seg-box { opacity: .6; }
-.sup-seg-opt.is-sub { padding-left: 22px; } /* Supplier Type: a sub-type under its group heading */
+.sup-seg-opt.is-sub { padding-left: 22px; }
 .sup-seg-box {
   width: 18px;
   height: 18px;
@@ -207,7 +198,7 @@
 .sup-pick-panel__list { flex: 1; overflow: auto; padding: 0 6px 6px; scrollbar-width: thin; }
 .sup-pick-panel__empty { padding: 16px; text-align: center; color: #94a3b8; font: 600 12px var(--font-sans); }
 
-/* Picker rows (Figma sfpm-opt): plain rows with a divider; a light tint on hover and on the picked row. */
+/* Picker rows: divider, light tint on hover and on the picked row. */
 .sup-pick-opt {
   width: 100%;
   display: flex;
@@ -280,13 +271,9 @@
 [data-bs-theme="dark"] .sup-pick-opt__st { border-color: rgba(16, 185, 129, .32); background: rgba(16, 185, 129, .14); color: #6ee7b7; }
 [data-bs-theme="dark"] .sup-pick-opt__st.is-off { border-color: rgba(255, 255, 255, .12); background: rgba(255, 255, 255, .06); color: #94a8bb; }
 
-/* A goods + service supplier: the Mapped Products card above the Mapped Services card. */
 .sup-map-both { display: flex; flex-direction: column; gap: 8px; }
 
-.sup-map .apm-sup-empty__ico svg { width: 22px; height: 22px; }
-
-/* Search box (Figma .sfm-search / .sf-doc-search), 48px like every list search: in a map card header it is
-   a 500px box right of the title, next to the Map button; the wizard's document tables use it full width. */
+/* Search box: 500px beside the Map button in a card header; full width in the wizard's document tables. */
 .sup-map-search {
   display: inline-flex;
   align-items: center;
@@ -294,7 +281,7 @@
   flex: 0 1 500px;
   min-width: 200px;
   height: 48px;
-  /* A <label>: the base styles give labels a bottom margin, which lifted the box above the button's centre. */
+  /* A label: undo the base label bottom margin that lifted the box off-centre. */
   margin: 0 0 0 auto;
   padding: 0 10px 0 13px;
   border: 1px solid #d8eef4;
@@ -332,55 +319,28 @@
   cursor: pointer;
 }
 .sup-map-search__x svg { width: 12px; height: 12px; }
-/* Map Product / Map Service sits right after the search, not pushed away by Product's margin-left: auto. */
-.sup-map .sup-map-search + .apm-sup-map { margin-left: 0; }
 
-/* ── Mapped table: the Product list's .prd-tbl (Figma pll-tbl); Edit and Delete are its .prd-lact tiles.
-      Only the money cells are Supplier's own (Figma sfm-amt / svms-gst / sfm-gv / sfm-tot). ── */
-/* The table fits the card - no sideways scroll: the Product / Service column takes a third of the width
-   (max-width: 0 lets its long name end in "…") and the other columns size to their content. */
+/* ── Mapped table: product cell from product-list.css; only the money cells are Supplier's own ── */
+/* Fits the card: the name column takes a third (max-width: 0 lets it end in an ellipsis), others fit content. */
 .sup-map .sup-map-tbl { min-width: 0; }
-.sup-map .sup-map-tbl .prd-td-prod { width: 34%; max-width: 0; }
+
 .sup-map .sup-map-tbl .prd-lp { min-width: 0; gap: 12px; }
-/* Product / service cell at the Figma Map table's sizes (sfpm-th / sfpm-tx / sfpm-meta, measured):
-   42px icon tile, lines 4px apart, 13px name, a 20px meta line with 8px between its items. */
 .sup-map .sup-map-tbl .prd-lthumb { width: 42px; height: 42px; border-radius: 12px; }
 .sup-map .sup-map-tbl .prd-lpi { gap: 4px; }
 .sup-map .sup-map-tbl .prd-lpi b { font: 800 13px/1.25 var(--font-sans); color: #0b2a36; }
 .sup-map .sup-map-tbl .prd-lpi-gen { font-size: 11px; }
 .sup-map .sup-map-tbl .prd-lpi-meta { height: 20px; gap: 8px; font: 600 10.5px/1 var(--font-sans); color: #64748b; }
-/* Values a softer dark, not heavy black (Figma product picker meta). */
 .sup-map .sup-map-tbl .prd-lpi-meta em { font-weight: 700; color: #334155; }
 .sup-map .sup-map-tbl .prd-lpi-code { height: 20px; padding: 0 7px; border-radius: 6px; border-color: #bfe9f1; }
 [data-bs-theme="dark"] .sup-map .sup-map-tbl .prd-lpi b { color: #e2e8f0; }
 [data-bs-theme="dark"] .sup-map .sup-map-tbl .prd-lpi-meta { color: #94a8bb; }
 [data-bs-theme="dark"] .sup-map .sup-map-tbl .prd-lpi-meta em { color: #cbd5e1; }
-/* Dark mode: the code badge keeps its fill but drops the outline (transparent keeps the 20px box). */
+/* Dark: the code badge drops its outline (transparent keeps the 20px box). */
 [data-bs-theme="dark"] .sup-map .sup-map-tbl .prd-lpi-code { border-color: transparent; }
-/* The rows scroll under the sticky header, so the scrollbar starts BELOW the header (track margin =
-   the header row's height) - the Product list's thin teal bar. scrollbar-width / -color are reset
-   because Product's map table (and app.css) set them, which makes Chrome ignore ::-webkit-scrollbar. */
-/* The wrapper's top band carries the header gradient (.prd-tbl th), so the scrollbar gutter beside the
-   header is header-coloured instead of a white strip. */
-.sup-map .apm-sup-tablewrap {
-  scrollbar-width: auto;
-  scrollbar-color: auto;
-  background: linear-gradient(#f0fdff, #e3f7fb) 0 0 / 100% 35px no-repeat;
-}
-[data-bs-theme="dark"] .sup-map .apm-sup-tablewrap { background: linear-gradient(rgba(8, 145, 178, .18), rgba(8, 145, 178, .18)) 0 0 / 100% 35px no-repeat, linear-gradient(#10222b, #10222b) 0 0 / 100% 35px no-repeat; }
-.sup-map .apm-sup-tablewrap::-webkit-scrollbar { width: 5px; height: 5px; }
-.sup-map .apm-sup-tablewrap::-webkit-scrollbar-track { margin-top: 35px; background: transparent; }
-.sup-map .apm-sup-tablewrap::-webkit-scrollbar-thumb { border-radius: 99px; background: #bfe6ef; }
-.sup-map .apm-sup-tablewrap::-webkit-scrollbar-thumb:hover { background: #a9dce8; }
-.sup-map .apm-sup-tablewrap::-webkit-scrollbar-button,
-.sup-map .apm-sup-tablewrap::-webkit-scrollbar-corner { display: none; background: transparent; }
-[data-bs-theme="dark"] .sup-map .apm-sup-tablewrap::-webkit-scrollbar-thumb { background: rgba(34, 211, 238, .3); }
-@supports not selector(::-webkit-scrollbar) {
-  .sup-map .apm-sup-tablewrap { scrollbar-width: thin; scrollbar-color: #bfe6ef transparent; }
-}
+/* Scrollbar starts below the sticky header; width / color reset so Chrome honours ::-webkit-scrollbar. */
+/* The wrapper's top band carries the header gradient, so the gutter beside the header is not white. */
 .sup-map .sup-map-amt { color: #0f172a; font: 700 12px/1.2 var(--font-sans); white-space: nowrap; }
 .sup-map .sup-map-tot { color: #0e7490; font: 800 12.5px/1.2 var(--font-sans); white-space: nowrap; }
-/* GST % pill: teal with an edge (Figma svms-gst). */
 .sup-map .sup-map-gst {
   display: inline-flex;
   padding: 3px 9px;
@@ -390,23 +350,10 @@
   color: #0e7490;
   font: 700 11px/1 var(--font-sans);
 }
-/* Hazardous badge: red in the Map tables (Figma sfm-haz); the Product list keeps its amber. */
-.sup-map .prd-lhaz--yes { color: #dc2626; background: #fef2f2; border-color: #fecaca; }
-[data-bs-theme="dark"] .sup-map .prd-lhaz--yes { color: #fca5a5; background: rgba(220, 38, 38, .14); border-color: rgba(248, 113, 113, .35); }
+/* Hazardous badge: red in the Map tables; the Product list keeps its amber. */
 .sup-map .sup-map-gv { display: block; margin-top: 4px; color: #64748b; font: 600 10.5px/1 var(--font-sans); white-space: nowrap; }
-/* Action icons in the Map popups and the wizard's tables (15.5px inside a 40px button). */
 .sup-map .prd-lact svg { width: 15.5px; height: 15.5px; }
 
-/* Service icon in the Product thumb tile. */
-.sup-map .sup-map-svc-ico svg { width: 20px; height: 20px; }
-/* Mapped service icon tile: the Figma's deeper 3-stop teal (sfsv-th) - the same tile as the service picker rows. */
-.sup-map .sup-map-tbl .sup-map-svc-ico {
-  border-radius: 12px;
-  background: linear-gradient(135deg, #22d3ee 0%, #0891b2 60%, #0e7490 100%);
-  box-shadow: 0 8px 18px -8px rgba(8, 145, 178, .75), inset 0 1px 0 rgba(255, 255, 255, .35);
-}
-
-/* Service type badge (Figma .sfsv-grpb: soft teal, self green-teal, operational blue). */
 :is(.sup-map, .sup-pick-panel) .sup-map-svctype {
   display: inline-flex;
   align-items: center;
@@ -420,7 +367,6 @@
 }
 :is(.sup-map, .sup-pick-panel) .sup-map-svctype i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 :is(.sup-map, .sup-pick-panel) .sup-map-svctype--soft { background: #ecfeff; border-color: #a5f3fc; color: #0e7490; }
-/* Self Consumable Service: the Figma's cyan-teal badge (not the greener teal). */
 :is(.sup-map, .sup-pick-panel) .sup-map-svctype--self { background: #ecfeff; border-color: #a5f3fc; color: #0e7490; }
 :is(.sup-map, .sup-pick-panel) .sup-map-svctype--ops  { background: #eff6ff; border-color: #bfdbfe; color: #1d4ed8; }
 
@@ -431,24 +377,16 @@
 [data-bs-theme="dark"] .sup-map .sup-map-tot { color: #67e8f9; }
 [data-bs-theme="dark"] .sup-map .sup-map-gst { border-color: rgba(34, 211, 238, .3); background: rgba(34, 211, 238, .12); color: #67e8f9; }
 [data-bs-theme="dark"] .sup-map .sup-map-gv { color: #94a8bb; }
-/* Product darkens the note pill but not its code chip ("S-030"), which stayed white. */
-[data-bs-theme="dark"] .sup-map .apm-sup-foot-note b { border-color: rgba(34, 211, 238, .3); background: rgba(34, 211, 238, .1); color: #67e8f9; }
 [data-bs-theme="dark"] .sup-map-search { background: #0f1b24; border-color: rgba(34, 211, 238, .22); color: #64748b; }
 [data-bs-theme="dark"] .sup-map-search input { color: #e2e8f0; }
 [data-bs-theme="dark"] .sup-map-search input::placeholder { color: #64748b; }
 [data-bs-theme="dark"] .sup-map-search__x { background: rgba(34, 211, 238, .12); color: #67e8f9; }
 
-/* Mapped service row: the supplier type under the name, plain (Figma sfMapSvcCard). */
 :is(.sup-map, .sup-pick-panel) .sup-map-svc-sub { color: #64748b; font: 600 11.5px/1.2 var(--font-sans); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 [data-bs-theme="dark"] :is(.sup-map, .sup-pick-panel) .sup-map-svc-sub { color: #94a3b8; }
 
 
-/* Map cards are paged (5 rows, Figma upx), so the table shows its page in full - no inner scroll. */
-.sup-map .apm-sup-tablewrap,
-.apm-sup--map.sup-map .apm-sup-tablewrap { max-height: none; }
-
-/* Service picker rows (Map Service, Figma sfsv-th): a 46px filled teal icon tile. The panel opens in a
-   portal, outside .sup-map, so the badge and type-line rules above also name .sup-pick-panel. */
+/* The picker panel is portalled outside .sup-map, so these rules also name .sup-pick-panel. */
 .sup-pick-opt--svc .sup-pick-opt__th {
   width: 46px;
   height: 46px;
@@ -459,9 +397,7 @@
   box-shadow: 0 8px 18px -8px rgba(8, 145, 178, .75), inset 0 1px 0 rgba(255, 255, 255, .35);
 }
 .sup-pick-opt--svc .sup-pick-opt__th svg { width: 21px; height: 21px; }
-/* Service picker panel (Figma #sfSvPanel, its own CSS): rounded rows 3px apart, each with a divider. Hover
-   lifts the row 1px with a light teal gradient, a cyan edge, a soft shadow and the teal bar at its left;
-   the picked row keeps the tint, edge and bar. */
+/* Service picker panel: rounded rows; hover lifts the row with a teal tint, edge and left bar. */
 .sup-pick-panel--svc .sup-pick-panel__list { padding: 4px 8px 8px; }
 .sup-pick-opt.sup-pick-opt--svc {
   position: relative;
@@ -501,8 +437,6 @@
 [data-bs-theme="dark"] .sup-pick-opt--svc .sup-pick-opt__code { background: rgba(34, 211, 238, .1); }
 .sup-pick-opt--svc .sup-map-svctype { flex-shrink: 0; }
 
-/* Segment / type picker (Supplier form): hover on Clear / Done and the light cyan focus on the search
-   box - the same as the Customer segment picker and every other field. */
 .sup-seg-ft button { transition: background .15s, border-color .15s, box-shadow .15s, transform .15s; }
 .sup-seg-ft__clr:hover:not(:disabled) { border-color: #a5e8f2; background: #ecfeff; }
 .sup-seg-ft__done:hover:not(:disabled) { transform: translateY(-1px); background: linear-gradient(135deg, #0b5f75, #0e7490 60%, #0891b2); box-shadow: 0 10px 18px -8px rgba(8, 145, 178, .85); }
@@ -511,6 +445,5 @@
 [data-bs-theme="dark"] .sup-seg-ft__clr:hover:not(:disabled) { border-color: rgba(34, 211, 238, .5); background: rgba(34, 211, 238, .12); }
 [data-bs-theme="dark"] .sup-pick-panel__search:focus-within { border-color: #22d3ee; background: rgba(255, 255, 255, .06); }
 
-/* Map Products / Services UOM cell (supplier-map-kit mapUomCell) = Figma pll-txt. */
 .sup-map-uom { font: 600 11.5px/1.3 'DM Sans', sans-serif; color: #334155; }
 [data-bs-theme="dark"] .sup-map-uom { color: #cbd5e1; }

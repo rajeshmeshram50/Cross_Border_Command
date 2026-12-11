@@ -1,9 +1,6 @@
 import type { SupplierCol, SupplierImportScope } from './supplierImportTemplate';
 
-/* Import Bulk Suppliers - reads the filled template in the browser and checks every row with the
-   Add Supplier form's rules (Figma sbi validate). There is no import endpoint yet, so this is the only
-   check; the server should run the same rules when it exists (and the existing-supplier name / GST
-   duplicates, which need the server). */
+/* Import Bulk Suppliers: checks every template row in the browser with the Add Supplier form's rules. */
 
 export type CheckedRow = { line: number; v: Record<string, string>; issues: string[] };
 export type CheckResult = { rows: CheckedRow[]; fileError: string };
@@ -62,8 +59,7 @@ export function checkSupplierRows(
     const E: string[] = [];
     cols.forEach(c => { if (c.req && !v[c.k]) E.push(`${c.h} is required`); });
 
-    // Multi-select lists: comma (or ;) separated, each value from the list. A list not loaded yet is
-    // skipped here; the server's dry run checks it against the masters.
+    // Multi-select lists: comma / semicolon separated. A list not loaded yet is skipped (server dry run checks it).
     (['type', 'segment'] as const).forEach(k => {
       if (!v[k] || !lists[k]?.length) return;
       const out: string[] = [], bad: string[] = [];
@@ -80,7 +76,6 @@ export function checkSupplierRows(
     if (!I && v.country && !/^india$/i.test(v.country)) E.push('Country must be India for domestic suppliers');
     if (I && /^india$/i.test(v.country)) E.push('International suppliers cannot be in India — use the Domestic template');
 
-    // Tax number.
     if (I) {
       v.tin = v.tin.toUpperCase().replace(/\s/g, '');
       if (v.tin && !/^[A-Z0-9-]{5,20}$/.test(v.tin)) E.push('TIN must be 5–20 letters / digits');
@@ -98,7 +93,6 @@ export function checkSupplierRows(
       if (first) E.push(`${I ? 'TIN' : 'GST Number'} duplicates row ${first}`); else seenTax.set(tax, line);
     }
 
-    // Contact.
     if (v.phone) {
       let ph = v.phone.replace(/[\s\-().]/g, '').replace(/\.0+$/, '');
       if (I) { if (/^\+\d{8,15}$/.test(ph)) v.phone = ph; else E.push('Contact No must start with + and the country code'); }

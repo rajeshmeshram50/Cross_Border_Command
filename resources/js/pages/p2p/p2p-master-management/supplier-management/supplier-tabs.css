@@ -1,17 +1,12 @@
-/* Underlined tab strip with an icon tile and an optional count (Figma .p2p-sub2tab, #slSubTabs):
-   the Supplier list's type tabs and the Supplier wizard's tabs. */
+/* Underlined tab strip with icon tile and count: the Supplier list's type tabs and the wizard's tabs. */
 
-/* ── Supplier type tabs (All / Material / FFD / Service) = Figma #slSubTabs .p2p-sub2tab:
-      underlined text tabs with an icon tile and a count pill. ── */
 .sup-kinds {
   display: flex;
   gap: 8px;
   padding: 8px 20px 0;
   overflow-x: auto;
   scrollbar-width: none;
-  /* The bottom line is an inset shadow, not a border: the strip scrolls sideways (overflow), which
-     clips anything outside its padding box, and a border there cut the selected tab's underline
-     (which sits on this line) down to 1px. */
+  /* Bottom line is an inset shadow: the strip scrolls sideways, and a border would clip the selected underline. */
   box-shadow: inset 0 -1.5px 0 #e2eef3;
 }
 
@@ -32,7 +27,6 @@
   transition: color .18s ease;
 }
 
-/* Underline of the selected tab, sitting on the strip's bottom border. */
 .sup-kind::after {
   content: '';
   position: absolute;
@@ -73,7 +67,7 @@
 }
 
 
-/* :not(.is-on) - the selected tab keeps its teal icon tile in dark mode too. */
+/* The selected tab keeps its teal icon tile in dark mode. */
 [data-bs-theme="dark"] .sup-kinds { box-shadow: inset 0 -1.5px 0 rgba(34, 211, 238, .14); }
 [data-bs-theme="dark"] .sup-kind { color: #6b86a0; }
 [data-bs-theme="dark"] .sup-kind:hover { color: #a5f3fc; }

@@ -1,31 +1,7 @@
-/* Supplier View drawer (SupplierViewModal.tsx = Figma svdRender: .vd / .ssd-hd / #svdOv .svd-*).
-   Prefix spv- (supplier view); every value is the Figma's final one. */
+/* Supplier View drawer (SupplierViewModal.tsx), prefix spv-. */
 
-/* ── Overlay, scrim and the drawer ── */
-.spv {
-  position: absolute;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  width: 85vw;
-  max-width: 100vw;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  border-radius: 22px 0 0 22px;
-  background: linear-gradient(180deg, #f4fbfd, #eef7fa);
-  box-shadow: -30px 0 70px -20px rgba(8, 40, 60, .5);
-  animation: spv-slide .32s cubic-bezier(.22, 1, .36, 1) both;
-}
-@keyframes spv-fade { from { opacity: 0; } }
-@keyframes spv-slide { from { transform: translateX(100%); } }
-@media (prefers-reduced-motion: reduce) {
-  .spv { animation: none; }
-}
 
-/* ── Header chips (the kit drawer's .mk-vw-hd__chips): the category chip is a step lighter than the
-      list's (600, no shadow), and DM Sans sits about 1px high in the 24px pill, so 2px of top padding
-      centres the text (Figma svd header). Loaded after supplier-list.css, so these win. ── */
+/* Header chips: DM Sans sits ~1px high in the 24px pill, so 2px top padding centres it. Loaded after supplier-list.css. */
 .mk-vw-hd__chips .sup-flag { padding-top: 2px; font-weight: 600; box-shadow: none; }
 
 /* ── Supplier details (left) and Legal Status (right) panels on the header ── */
@@ -38,7 +14,7 @@
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .15);
 }
 
-/* ── Supplier Legal Status (Figma svd-legal2 / svd-legal3 / svd-ring3 / svd-lc / svd-gst) ── */
+/* ── Supplier Legal Status ── */
 .spv-legal {
   display: flex;
   flex-direction: column;
@@ -145,9 +121,8 @@
 .spv-lc__t b { overflow: hidden; color: #0c4a6e; font: 800 11px/1.3 'DM Sans', sans-serif; text-overflow: ellipsis; white-space: nowrap; }
 .spv-lc__t span { color: #6a869c; font: 500 10px/1.3 'DM Sans', sans-serif; }
 .spv-lc__t span em { color: #0e7490; font-style: normal; font-weight: 800; }
-.spv-lc__t--sh { gap: 5px; } /* shimmer lines of a loading card */
-/* The header's shimmers are white glass for the teal band; on the white document card they would vanish,
-   so a loading card uses the card shimmer (soft teal-grey, the same tone as an empty progress slot). */
+.spv-lc__t--sh { gap: 5px; }
+/* The header's white-glass shimmers vanish on the white document card, so it uses the card shimmer. */
 .spv-legal .spv-lc .shimmer { background-color: #e2eef2; }
 .spv-lc__pc { color: #0e7490; font: 800 16px/1 'DM Sans', sans-serif; }
 .spv-lc__pc small { font-size: 9px; }
@@ -190,17 +165,12 @@
 /* Purchase History: the PO list's table in the card, framed like the Map card's table. */
 .spv-po-scroll { border: 1px solid #dcedf2; border-radius: 14px; transition: opacity .15s; }
 .spv-po-scroll.is-loading { opacity: .6; pointer-events: none; }
-/* Figma #svdOv .svd-po .p2p-pag: the same dashed line under the purchase orders table. */
+/* Dashed line under the purchase orders table. */
 .spv-po .spv-po-pag { margin-top: 10px; padding: 10px 4px 2px; border-top: 1px dashed #d8eef4; }
 [data-bs-theme="dark"] .spv-po .spv-po-pag { border-top-color: rgba(34, 211, 238, .22); }
 [data-bs-theme="dark"] .spv-po-scroll { border-color: rgba(34, 211, 238, .16); }
 
-@media (max-width: 900px) {
-  .spv { width: 100vw; border-radius: 0; }
-}
-
 /* ── Dark: the header keeps its teal; the drawer body goes dark. ── */
-[data-bs-theme="dark"] .spv { background: linear-gradient(180deg, #0f1d25, #0b161c); box-shadow: -30px 0 70px -20px rgba(0, 0, 0, .7); }
 [data-bs-theme="dark"] .spv-lc { background: #10222b; box-shadow: none; }
 [data-bs-theme="dark"] .spv-lc__t b { color: #e2f3f7; }
 [data-bs-theme="dark"] .spv-lc__t span { color: #94b4bf; }
@@ -218,6 +188,5 @@
 /* Hover lights the edge cyan, never white. */
 [data-bs-theme="dark"] .spv-vault-btn { border-color: rgba(165, 243, 252, .35); background: rgba(4, 30, 42, .35); }
 [data-bs-theme="dark"] .spv-vault-btn:hover { border-color: rgba(103, 232, 249, .65); background: rgba(34, 211, 238, .16); }
-/* Segment chip name: the code already cuts it at 10 characters; this caps the width too, so a name
-   can never push the code badge out of the card. */
+/* Caps the segment name's width so it never pushes the code badge out of the card. */
 .spv-seg-name { max-width: 12ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

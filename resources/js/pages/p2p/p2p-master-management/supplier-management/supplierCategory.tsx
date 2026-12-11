@@ -1,5 +1,4 @@
-/* Supplier Category - the supplier's commercial standing (vendors.supplier_category), shown as a chip
-   in the Supplier list and the Supplier View. One place for the label, tone class and glyph. */
+/* Supplier Category chip (vendors.supplier_category): label, tone class and glyph in one place. */
 
 export type CatIcon = 'star' | 'medal' | 'warn' | 'ban';
 
@@ -13,7 +12,6 @@ export function supplierCategory(cat?: string | null): { label: string; cls: str
   }
 }
 
-/* One glyph per category, drawn inline so the chip looks the same wherever it is used. */
 export function CatIconSvg({ kind }: { kind: CatIcon }) {
   const common = { width: 11, height: 11, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2.2, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const };
   if (kind === 'star')  return <svg {...common}><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" /></svg>;

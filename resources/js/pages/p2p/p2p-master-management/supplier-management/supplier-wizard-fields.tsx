@@ -1,8 +1,6 @@
-/* Add / Edit Supplier wizard form pieces: the contact number input and Add Contact Person popup, the
-   Supplier Type and Segment pickers, City, the locked-field wrapper, the stage header, the step
-   skeletons and the step-3 product table. Moved out of AddVendorModal.tsx as is. */
-import { useMemo, useState, type ReactNode } from 'react';
-import { MasterInput, MkSr, MkDash, MkTag, MkCodeChip, MkActions, MkAction, MkRow } from '../../../../components/master-kit';
+/* Add / Edit Supplier wizard form pieces: contact popup, type / segment pickers, locked fields, skeletons. */
+import { useMemo, useState } from 'react';
+import { MasterInput, MasterFieldSkeleton, MkSr, MkDash, MkTag, MkCodeChip, MkActions, MkAction, MkRow } from '../../../../components/master-kit';
 import SegmentBadge, { SegmentNameBadge } from '../../../../components/ui/SegmentBadge';
 import { createPortal } from 'react-dom';
 import { useConfirm } from '../../../../contexts/ConfirmContext';
@@ -27,7 +25,7 @@ export function validateContactNumber(value: string, label = 'Contact No', isInd
 
 export const digitsOnly = (raw: string, max = 15): string => (raw || '').replace(/\D/g, '').slice(0, max);
 
-/** Contact number (Figma: one plain box). Digits only - 10 for an Indian supplier, up to 15 otherwise. */
+/** Contact number: digits only - 10 for an Indian supplier, up to 15 otherwise. */
 export function ContactNoInput(props: { value: string; onChange: (next: string) => void; isIndia: boolean }) {
   const max = props.isIndia ? 10 : 15;
   return (
@@ -137,7 +135,6 @@ export function ContactAddPopup(props: {
     }
     setDraft({ ...draft, attachmentFile: f, attachmentName: f?.name ?? '', attachmentPath: f ? draft.attachmentPath : undefined });
   };
-  /* Figma: Contact Person Details (name, designation, number / email, WhatsApp) and Business Card. */
   return (
     <MapFormFrame
       wide
@@ -192,35 +189,6 @@ export function ContactAddPopup(props: {
 export const initialsOf = (name: string) =>
   name.trim().split(/\s+/).map(w => w[0] ?? '').join('').slice(0, 2).toUpperCase() || '?';
 
-/** One stage card of the wizard (Figma sf-stage-card): current = teal, done = green with a tick. */
-export function WizardStage(props: { n: number; title: string; sub: string; current: number; icon: ReactNode }) {
-  const done = props.current > props.n;
-  const current = props.current === props.n;
-  return (
-    <div className={`svw-stage${current ? ' is-current' : ''}${done ? ' is-done' : ''}`}>
-      <div className="svw-stage-ico">
-        {done ? SVW_ICO.check : props.icon}
-        <span className="svw-stage-num">{done ? '✓' : props.n}</span>
-      </div>
-      <div className="svw-stage-txt">
-        <div className="svw-stage-name">{props.title}</div>
-        <div className="svw-stage-desc">{props.sub}</div>
-      </div>
-      {current && <span className="svw-stage-flag">In Progress</span>}
-      {done && <span className="svw-stage-flag svw-stage-flag--done">Completed</span>}
-    </div>
-  );
-}
-
-export function SkelField({ label = 60 }: { label?: number }) {
-  return (
-    <div className="mk-f">
-      <Shimmer width={`${label}%`} height={10} radius={4} />
-      <Shimmer width="100%" height={38} radius={10} />
-    </div>
-  );
-}
-
 export function Step1ContactSkeleton() {
   return (
     <>
@@ -243,16 +211,16 @@ export function Step1IdentitySkeleton() {
     <>
       <SectionCard icon={<i className="ri-home-line" />} title="Basic Company Details" subtitle="Supplier identity, type, and risk classification">
         <div className="avm-grid-3">
-          {[52, 62, 46, 50, 58, 40, 56, 60, 64].map((w, i) => <SkelField key={i} label={w} />)}
+          {[52, 62, 46, 50, 58, 40, 56, 60, 64].map((w, i) => <MasterFieldSkeleton key={i} label={w} />)}
         </div>
       </SectionCard>
       <SectionCard icon={<i className="ri-map-pin-line" />} title="Supplier Address Details" subtitle="Registered office and location">
-        <div className="avm-grid-2" style={{ gridTemplateColumns: '1fr' }}><SkelField label={28} /></div>
+        <div className="avm-grid-1"><MasterFieldSkeleton label={28} /></div>
         <div className="avm-grid-4">
-          {[42, 38, 52, 30].map((w, i) => <SkelField key={i} label={w} />)}
+          {[42, 38, 52, 30].map((w, i) => <MasterFieldSkeleton key={i} label={w} />)}
         </div>
         <div className="avm-grid-2">
-          {[46, 40].map((w, i) => <SkelField key={i} label={w} />)}
+          {[46, 40].map((w, i) => <MasterFieldSkeleton key={i} label={w} />)}
         </div>
       </SectionCard>
     </>
@@ -268,9 +236,7 @@ export function LockField({ locked, onLockClick, children }: { locked: boolean; 
   );
 }
 
-/* Supplier Type (Figma sfTypeOpen / sfTypeRender / sfTypePaint): the Segment picker's trigger, panel and
-   rows - checkboxes, group headings with indented sub-types, "N selected" with Clear / Done. The trigger
-   shows the first two picks as plain tags and "+N" for the rest. */
+/* Supplier Type picker: the Segment picker's panel with grouped, indented sub-types. */
 export const TYPE_PANEL_MAX_H = 400;
 export const TYPE_PANEL_MIN_W = 300;
 

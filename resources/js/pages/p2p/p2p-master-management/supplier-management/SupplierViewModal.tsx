@@ -8,20 +8,17 @@ import { lazyPage } from '../../../../utils/lazyPage';
 import { ShimmerTable } from '../../../../components/ui/Shimmer';
 import { mapBooksOf } from './serviceMapping';
 import { supplierTypeRows, supplierSegmentRows, segmentCodeOf } from './supplierTypes';
-import '../product-management/product-list.css';   // .prd-scope-tabs - the pill tabs
+import '../product-management/product-list.css';
 import type { Vendor } from './Vendors';
 import { CategoryChip, supplierCategory } from './supplierCategory';
 import type { VaultTally } from './vaultCounts';
 import { Shimmer } from '../../../../components/ui/Shimmer';
 import { useToast } from '../../../../contexts/ToastContext';
-import './supplier-list.css';   // .sup-flag category chip
-import './supplier-wizard.css'; // .svw-btn - the wizard footer's 40px buttons
+import './supplier-list.css';
+import './supplier-wizard.css';
 import './supplier-view.css';
 
-/* Supplier View (Figma svdRender): a right-side drawer opened from the list's eye icon.
-   Header: code, name, legal name, category, risk; the Supplier details panel; the Legal Status panel.
-   It draws at once from the list row and fills in GSTIN, address line and designation from the
-   lite detail call. */
+/* Supplier View: right-side drawer from the list's eye icon; draws from the row, then fills from the lite detail. */
 
 type LiteDetail = {
   legal_name?: string | null;
@@ -35,8 +32,7 @@ type LiteDetail = {
     designation?: string | null;
   } | null;
   gst_scrutiny?: { status?: string | null; scrutiny_date?: string | null; last_filing_date?: string | null }[] | null;
-  /* ?include=po_count,vault_summary: the PO total (the Purchase History "All" tab) and the Evidence Vault
-     tallies, counted on the server exactly like vaultLegalCounts. */
+  /* ?include=po_count,vault_summary: the PO total and Evidence Vault tallies, counted server-side. */
   po_count?: number | null;
   vault_summary?: { standard?: VaultTally | null; case_to_case?: VaultTally | null } | null;
 };
@@ -60,16 +56,13 @@ const SPV_ICO = {
 };
 
 const dash = (v?: string | null) => (v && v.trim() && v.trim() !== '—' ? v.trim() : '');
-/* Risk pill tone (Figma svd-st): High red, Medium amber, anything else green. */
 const riskTone = (risk: string) => (/high|critical/i.test(risk) ? 'bad' : /medium/i.test(risk) ? 'warn' : 'ok');
 
-/* The Map Product / Map Service cards, inline (no popup frame) - the same card, forms and saves as the
-   list's Map popups. Loaded with that code so the drawer's header appears at once. */
+/* Map Product / Service cards, inline; loaded with that code so the drawer header appears at once. */
 const MappedProductsCard = lazyPage(() => import('./AddVendorModal').then(m => ({ default: m.MappedProductsViewPopup })));
 const MappedServicesCard = lazyPage(() => import('./AddVendorModal').then(m => ({ default: m.MappedServicesPopup })));
 const PurchaseHistory = lazyPage(() => import('./SupplierPurchaseHistory'));
 const SupplierInfoPopup = lazyPage(() => import('./AddVendorModal').then(m => ({ default: m.SupplierInfoPopup })));
-/* Supplier types shown in the header; the rest open in the Supplier Types popup (as in the list). */
 /* Supplier Type and Supplier Segment show two chips, then "+N more" (opens the full list). */
 const CHIPS_SHOWN = 2;
 /* A segment chip shows at most 10 characters of the name ("…" after); the full name is on hover. */
@@ -79,7 +72,7 @@ const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s
 /** The tab card while its code loads: header bar (icon, title, search, button) and table rows. */
 function CardShimmer() {
   return (
-    <div className="apm-sup-card spv-cardsh" aria-busy="true" aria-label="Loading">
+    <div className="mk-pop-card spv-cardsh" aria-busy="true" aria-label="Loading">
       <div className="spv-cardsh__bar">
         <Shimmer width={32} height={32} radius={10} />
         <span className="spv-cardsh__t"><Shimmer width={160} height={12} radius={5} /><Shimmer width={220} height={9} radius={5} /></span>
@@ -97,8 +90,7 @@ const TAB_ICO = {
   po: ico(<><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /><line x1="8" y1="13" x2="16" y2="13" /><line x1="8" y1="17" x2="13" y2="17" /></>),
 };
 
-/* ── Export to Excel (Figma svdExport): the supplier's details and its mapped products or services,
-      one sheet each. xlsx is loaded only when the button is used. ── */
+/* Export to Excel: details and mapped products or services, one sheet each. xlsx loads on demand. */
 type ExportRows = { details: [string, string][]; mapped: { sheet: string; head: string[]; rows: (string | number)[][] } | null };
 
 async function loadMappedForExport(vendorId: number, services: boolean): Promise<ExportRows['mapped']> {
@@ -136,7 +128,6 @@ async function exportToExcel(fileBase: string, data: ExportRows) {
   XLSX.writeFile(wb, `${fileBase}_Supplier_Details.xlsx`);
 }
 
-/* ── Supplier Legal Status (Figma svdHdrDetails right panel) ── */
 type Level = 'ok' | 'warn' | 'bad';
 const levelOf = (pct: number): Level => (pct === 100 ? 'ok' : pct >= 60 ? 'warn' : 'bad');
 const pctOf = (t: VaultTally) => (t.total ? Math.round((t.done / t.total) * 100) : 0);
@@ -177,8 +168,7 @@ function LegalCard(props: { icon: ReactNode; name: string; tally: VaultTally }) 
   );
 }
 
-/** A document group card while the vault loads: the card's own frame (icon, name, docs, %, bar,
-    status) in shimmer, so the panel keeps its final shape and the placeholders read on the teal. */
+/** Shimmer document group card, so the panel keeps its final shape while the vault loads. */
 function LegalCardShimmer() {
   return (
     <div className="spv-lc" aria-hidden>
@@ -290,8 +280,7 @@ export default function SupplierViewModal(props: { supplier: Vendor; onClose: ()
     ? null
     : (books.goods ? counts.p ?? 0 : 0) + (bucket ? counts.s ?? 0 : 0);
 
-  /* One call for the header, the Legal Status panel and the Purchase History count:
-     the lite detail with the PO total and the vault tallies (include=po_count,vault_summary). */
+  /* One call for the header, Legal Status panel and Purchase History count (lite detail + includes). */
   useEffect(() => {
     let live = true;
     api.get<{ data: LiteDetail }>(`/vendors/${s.id}`, { params: { lite: 1, include: 'po_count,vault_summary' } })
@@ -301,7 +290,7 @@ export default function SupplierViewModal(props: { supplier: Vendor; onClose: ()
         setDetail(d);
         if (typeof d?.po_count === 'number') setPoCount(d.po_count);
       })
-      .catch(() => { /* the header still shows what the list row has */ })
+      .catch(() => { })
       .finally(() => { if (live) setDetailDone(true); });
     return () => { live = false; };
   }, [s.id]);
@@ -319,7 +308,7 @@ export default function SupplierViewModal(props: { supplier: Vendor; onClose: ()
   const types = (detailTypes || dash(s.type) || dash(detail?.vendor_type_name)).split(',').map(t => t.trim()).filter(Boolean);
   const segments = s.segmentItems ?? [];
   const address = dash(pa?.address_line);
-  /* "Maharashtra · India" under the address line (Figma; the state code is no longer shown). */
+  /* "State · Country" under the address line. */
   const place = [dash(pa?.state_name) || dash(s.state), country].filter(Boolean).join(' · ');
   const taxId = dash(detail?.gst_number);
   const contact = dash(s.contactName);
@@ -358,8 +347,7 @@ export default function SupplierViewModal(props: { supplier: Vendor; onClose: ()
     poCount != null ? `${poCount} purchase order${poCount === 1 ? '' : 's'}` : '',
   ].filter(Boolean).join(' · ');
 
-  /* The Master Kit's view drawer (the frame, header, tabs and footer); the Legal Status panel and the tab
-     content are the Supplier's own. */
+  /* Master Kit view drawer; the Legal Status panel and tab content are the Supplier's own. */
   return (
     <>
       <MasterViewDrawer<ViewTab>
@@ -421,7 +409,6 @@ export default function SupplierViewModal(props: { supplier: Vendor; onClose: ()
         )}
         onClose={props.onClose}
       >
-        {/* .sup-map: the Map popups' card styles (search box, table, money cells). */}
         <div className="sup-map">
           {tab === 'map' && (
             <Suspense fallback={<CardShimmer />}>

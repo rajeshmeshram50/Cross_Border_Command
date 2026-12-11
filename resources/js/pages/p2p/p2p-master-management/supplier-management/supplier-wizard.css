@@ -1,154 +1,8 @@
 @import '../../../../components/master-kit/tokens.css';
-/* Add / Edit Supplier wizard frame (AddVendorModal.tsx): header, the two stage cards, footer.
-   Figma: supplierModalShell + renderSupplierStage (.sf-head / .sf-stage-card / .sf-footer, teal). */
+/* Add / Edit Supplier wizard (AddVendorModal.tsx): footer and form pieces. */
 
-/* ── Stage cards ── */
-.svw-stages { flex-shrink: 0; display: flex; align-items: stretch; padding: 8px 18px 0; background: linear-gradient(#f6fdfe, #fff); } /* Figma .sf-stages */
-.svw-stage {
-  position: relative;
-  overflow: hidden;
-  flex: 1;
-  display: flex;
-  align-items: center;
-  gap: 13px;
-  padding: 12px 16px;
-  border: 1.5px solid #e2eef2;
-  border-radius: 14px;
-  background: #fff;
-  transition: background .25s, border-color .25s, box-shadow .25s;
-}
-.svw-stage::after {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 50%;
-  pointer-events: none;
-  background: linear-gradient(180deg, rgba(255, 255, 255, .5), transparent);
-}
-.svw-stage.is-current {
-  border: 1px solid #67e8f9;
-  border-radius: 15px;
-  background: linear-gradient(135deg, #f0fdff, #e0f7fb);
-  box-shadow: 0 10px 26px -10px rgba(8, 145, 178, .35), 0 0 0 3px rgba(34, 211, 238, .12);
-}
-.svw-stage.is-done {
-  border: 1px solid #86efac;
-  background: linear-gradient(135deg, #f0fdf4, #dcfce7);
-  box-shadow: 0 8px 22px rgba(34, 197, 94, .14);
-}
 
-.svw-stage-ico {
-  position: relative;
-  width: 38px;
-  height: 38px;
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid #c4ecf4;
-  border-radius: 12px;
-  background: #e0f7fb;
-  color: #0891b2;
-}
-.svw-stage.is-current .svw-stage-ico {
-  border: 0;
-  background: linear-gradient(135deg, #22d3ee, #0891b2 60%, #0e7490);
-  color: #fff;
-  box-shadow: 0 6px 16px rgba(8, 145, 178, .45), inset 0 1px 0 rgba(255, 255, 255, .4);
-}
-.svw-stage.is-done .svw-stage-ico {
-  border: 0;
-  background: linear-gradient(135deg, #22c55e, #16a34a);
-  color: #fff;
-  box-shadow: 0 6px 16px rgba(34, 197, 94, .4);
-}
-.svw-stage-num {
-  position: absolute;
-  right: -4px;
-  bottom: -4px;
-  min-width: 16px;
-  height: 16px;
-  padding: 0 4px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border: 1.5px solid #d4f4fa;
-  border-radius: 8px;
-  background: #fff;
-  color: #0891b2;
-  font: 800 9px/1 var(--font-sans);
-  box-shadow: 0 2px 5px rgba(15, 118, 110, .25);
-}
-.svw-stage.is-current .svw-stage-num { border-color: #bfe9f1; background: #fff; color: #0e7490; }
-.svw-stage.is-done .svw-stage-num { border-color: #fff; background: linear-gradient(135deg, #16a34a, #15803d); color: #fff; }
-
-.svw-stage-txt { position: relative; z-index: 1; flex: 1; min-width: 0; }
-.svw-stage-name { color: #0c2c3a; font: 800 13.5px/1.3 var(--font-sans); letter-spacing: -.2px; }
-.svw-stage-desc { margin-top: 1px; color: #64748b; font: 500 10px/1.3 var(--font-sans); }
-.svw-stage.is-current .svw-stage-desc { color: #0e7490; }
-.svw-stage.is-done .svw-stage-name { color: #14532d; }
-.svw-stage.is-done .svw-stage-desc { color: #15803d; }
-
-.svw-stage-flag {
-  position: relative;
-  z-index: 1;
-  flex-shrink: 0;
-  padding: 4px 10px;
-  border-radius: 20px;
-  background: linear-gradient(135deg, #22d3ee, #0891b2);
-  color: #fff;
-  font: 800 8.5px/1.2 var(--font-sans);
-  letter-spacing: .05em;
-  text-transform: uppercase;
-  box-shadow: 0 3px 8px rgba(8, 145, 178, .35);
-}
-.svw-stage-flag--done { background: linear-gradient(135deg, #22c55e, #16a34a); box-shadow: 0 3px 8px rgba(34, 197, 94, .35); }
-
-/* The line between the two cards; green once stage 1 is done. */
-.svw-stage-link { flex-shrink: 0; align-self: center; width: 36px; height: 3px; border-radius: 3px; background: linear-gradient(90deg, #cbf0f7, #b5f1fd); }
-.svw-stage-link.is-done { background: linear-gradient(90deg, #22c55e, #86efac); }
-
-/* ── Footer ── */
-.svw-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-  height: 40px;
-  padding: 0 22px;
-  border-radius: 13px;
-  font: 800 13px/1 var(--font-sans);
-  cursor: pointer;
-  transition: transform .15s, box-shadow .15s, background .15s, border-color .15s;
-}
-
-@media (max-width: 720px) {
-  .svw-stages { flex-direction: column; gap: 8px; }
-  .svw-stage-link { display: none; }
-}
-
-/* ── Dark ── */
-[data-bs-theme="dark"] .svw-stage { border-color: rgba(103, 232, 249, .16); background: #10222b; }
-[data-bs-theme="dark"] .svw-stage::after { display: none; }
-[data-bs-theme="dark"] .svw-stage.is-current { border-color: rgba(34, 211, 238, .55); background: linear-gradient(135deg, rgba(8, 145, 178, .22), #10222b); box-shadow: 0 0 0 3px rgba(34, 211, 238, .1); }
-[data-bs-theme="dark"] .svw-stage.is-done { border-color: rgba(74, 222, 128, .35); background: linear-gradient(135deg, rgba(34, 197, 94, .16), #10222b); box-shadow: none; }
-[data-bs-theme="dark"] .svw-stage-ico { border-color: rgba(34, 211, 238, .3); background: rgba(34, 211, 238, .1); color: #67e8f9; }
-[data-bs-theme="dark"] .svw-stage-num { border-color: rgba(34, 211, 238, .3); background: #0c1a22; color: #67e8f9; }
-[data-bs-theme="dark"] .svw-stage-name { color: #e2f3f7; }
-[data-bs-theme="dark"] .svw-stage-desc { color: #94b4bf; }
-[data-bs-theme="dark"] .svw-stage.is-current .svw-stage-desc { color: #67e8f9; }
-[data-bs-theme="dark"] .svw-stage.is-done .svw-stage-name { color: #bbf7d0; }
-[data-bs-theme="dark"] .svw-stage.is-done .svw-stage-desc { color: #86efac; }
-[data-bs-theme="dark"] .svw-stage-link { background: rgba(103, 232, 249, .2); }
-[data-bs-theme="dark"] .svw-stages { background: transparent; }
-[data-bs-theme="dark"] .svw-stage.is-current .svw-stage-num { border-color: rgba(34, 211, 238, .45); background: #0c1a22; color: #67e8f9; }
-
-/* ══ Supplier form fields - the wizard and every Supplier popup (Figma .cpo-f / .cpo-in / .whm-auto).
-      ONE set: it replaces the page-level teal field layers that add-vendor-modal.css used to stack.
-      The page prefix keeps it on the Supplier / Sourcing / Service pages; the wizard opened from other
-      modules keeps the base field style. ══ */
+/* ══ Supplier form fields: the wizard and every Supplier popup (page-scoped; other modules keep the base style) ══ */
 /* Every Supplier form: 8px between fields, across and down. */
 :is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) :is(.avm-grid-1, .avm-grid-2, .avm-grid-3, .avm-grid-4) { gap: 8px; }
 :is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .avm-field { gap: 5px; }
@@ -164,11 +18,11 @@
   letter-spacing: .07em;
   text-transform: uppercase;
 }
-/* In a popup form the labels are teal (Figma .sfdoc-ov .cpo-f > label). */
+/* In a popup form the labels are teal. */
 :is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .sup-map--form :is(.avm-field-label, .mk-f__label) { color: #0e7490; }
 :is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .avm-req { margin-left: 0; color: #e11d48; }
 
-/* On / off switch in a field box - WhatsApp Enabled?, Expiry (Figma .sfdoc-tg + .whm-toggle). */
+/* On / off switch in a field box (WhatsApp Enabled?, Expiry). */
 .avm-wa-switch {
   width: 100%;
   height: 42px;
@@ -216,9 +70,7 @@
 .avm-wa-switch.is-on .avm-wa-switch__knob { transform: translateX(18px); }
 .avm-wa-switch.is-on .avm-wa-switch__knob::after { background: #0891b2; }
 
-/* Upload strip (Figma .sfdoc-drop): icon tile, prompt, and the allowed files on the right. */
-/* The empty strip and the uploaded file's chip (.svw-card--field) share one box size, so picking a
-   file does not change the field's height. */
+/* The empty strip and the uploaded file chip share one box size, so picking a file keeps the field height. */
 .avm-doc-upload,
 .svw-card.svw-card--field { box-sizing: border-box; height: 56px; min-height: 56px; }
 .avm-doc-upload {
@@ -264,9 +116,8 @@
 [data-bs-theme="dark"] .avm-doc-upload-txt b { color: #67e8f9; }
 [data-bs-theme="dark"] .avm-doc-upload-txt small { color: #94a3b8; }
 
-/* Inputs, the phone prefix and the dropdown box share one 42px box. */
-:is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .avm-input,
-:is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .avm-master-select .master-select-wrap .master-select-toggle {
+/* Inputs and the phone prefix: one 42px box, as the kit field (the dropdowns are the kit's). */
+:is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .avm-input {
   height: 42px;
   min-height: 42px;
   border: 1.5px solid #dfeaf0;
@@ -277,29 +128,21 @@
   box-shadow: inset 0 1px 2px rgba(15, 23, 42, .04);
 }
 :is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .avm-input { padding: 0 13px; }
-:is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .avm-master-select .master-select-wrap .master-select-toggle { padding: 0 8px 0 13px; }
 :is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) textarea.avm-input { height: auto; min-height: 74px; padding: 10px 13px; line-height: 1.5; resize: vertical; }
 :is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) :is(.avm-input, .avm-modal input, .avm-modal textarea)::placeholder,
 :is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .master-select-placeholder { color: #9fb0bf; font-size: 12.5px; font-weight: 600; opacity: 1; }
-:is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .avm-input:hover:not(:disabled):not([readonly]):not(:focus),
-:is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .avm-master-select .master-select-toggle:hover:not(:disabled) { border-color: var(--mk-field-hover); background: #fff; }
+:is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .avm-input:hover:not(:disabled):not([readonly]):not(:focus) { border-color: var(--mk-field-hover); background: #fff; }
 :is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .avm-input:focus { border-color: var(--mk-field-focus); background: #fff; box-shadow: var(--mk-field-focus-ring); }
 /* A locked field (e.g. Country once a PO exists): greyed, no hover. */
-:is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) :is(.avm-input:disabled, .avm-master-select .master-select-toggle:disabled, .avm-master-select .master-select-wrap.disabled .master-select-toggle) {
+:is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .avm-input:disabled {
   background: #eef2f6;
   color: #94a3b8;
   opacity: 1;
   box-shadow: none;
   cursor: not-allowed;
 }
-/* ONE dropdown arrow for every Supplier dropdown (Figma sfseg__trig::after): a 26px light cyan tile
-   with a thin 12px chevron,
-deeper on hover,
-turned up while open. Used by the pickers (.sup-pick__chev),
-Supplier Type (.avm-tsel-chev) and MasterSelect,
-whose font-icon glyph is redrawn as the same chevron. */
-.sup-pick__chev,
-:is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .avm-master-select .master-select-chev {
+/* The Supplier pickers' arrow: the same tile as the kit dropdown arrow. */
+.sup-pick__chev {
   width: 26px;
   height: 26px;
   flex-shrink: 0;
@@ -313,17 +156,7 @@ whose font-icon glyph is redrawn as the same chevron. */
   transition: transform .2s ease, background-color .2s ease;
 }
 .sup-pick__chev svg { width: 12px; height: 12px; }
-:is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .avm-master-select .master-select-chev { font-size: 0; }
-:is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .avm-master-select .master-select-chev::before {
-  content: '';
-  width: 12px;
-  height: 12px;
-  background: currentColor;
-  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E") center / 12px no-repeat;
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E") center / 12px no-repeat;
-}
-.sup-pick:hover:not(:disabled) .sup-pick__chev,
-:is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .avm-master-select .master-select-toggle:hover:not(:disabled) .master-select-chev { background: #cffafe; }
+.sup-pick:hover:not(:disabled) .sup-pick__chev { background: #cffafe; }
 /* MasterSelect turns its own arrow while open. */
 .sup-pick.is-open .sup-pick__chev { transform: rotate(180deg); }
 
@@ -349,21 +182,17 @@ whose font-icon glyph is redrawn as the same chevron. */
 /* Dark */
 [data-bs-theme="dark"] :is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .avm-field-label { color: #8fb1bf; }
 [data-bs-theme="dark"] :is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .sup-map--form :is(.avm-field-label, .mk-f__label) { color: #67e8f9; }
-[data-bs-theme="dark"] :is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .avm-input,
-[data-bs-theme="dark"] :is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .avm-master-select .master-select-wrap .master-select-toggle { border-color: rgba(34, 211, 238, .22); background: #0f1b24; color: #e2e8f0; box-shadow: none; }
+[data-bs-theme="dark"] :is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .avm-input { border-color: rgba(34, 211, 238, .22); background: #0f1b24; color: #e2e8f0; box-shadow: none; }
 /* Hover, focus and read-only in dark: stay dark (the light rules turn the box white). */
-[data-bs-theme="dark"] :is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .avm-input:hover:not(:disabled):not([readonly]):not(:focus),
-[data-bs-theme="dark"] :is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .avm-master-select .master-select-toggle:hover:not(:disabled) { border-color: rgba(34, 211, 238, .4); background: #13232d; }
+[data-bs-theme="dark"] :is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .avm-input:hover:not(:disabled):not([readonly]):not(:focus) { border-color: rgba(34, 211, 238, .4); background: #13232d; }
 [data-bs-theme="dark"] :is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .avm-input:focus { border-color: #22d3ee; background: #0f1b24; box-shadow: 0 0 0 4px rgba(34, 211, 238, .16); }
-[data-bs-theme="dark"] :is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) :is(.avm-input:disabled, .avm-master-select .master-select-toggle:disabled, .avm-master-select .master-select-wrap.disabled .master-select-toggle) {
+[data-bs-theme="dark"] :is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .avm-input:disabled {
   border-color: rgba(34, 211, 238, .12);
   background: rgba(255, 255, 255, .03);
   color: #64748b;
 }
-[data-bs-theme="dark"] .sup-pick__chev,
-[data-bs-theme="dark"] :is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .avm-master-select .master-select-chev { background: rgba(34, 211, 238, .12); color: #67e8f9; }
-[data-bs-theme="dark"] .sup-pick:hover:not(:disabled) .sup-pick__chev,
-[data-bs-theme="dark"] :is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .avm-master-select .master-select-toggle:hover:not(:disabled) .master-select-chev { background: rgba(34, 211, 238, .2); }
+[data-bs-theme="dark"] .sup-pick__chev { background: rgba(34, 211, 238, .12); color: #67e8f9; }
+[data-bs-theme="dark"] .sup-pick:hover:not(:disabled) .sup-pick__chev { background: rgba(34, 211, 238, .2); }
 [data-bs-theme="dark"] :is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .avm-auto .avm-input.avm-auto-input { border-color: rgba(34, 211, 238, .3); background: rgba(34, 211, 238, .08); color: #a5f3fc; }
 [data-bs-theme="dark"] :is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .avm-auto .avm-input.avm-auto-input:placeholder-shown { border-color: rgba(34, 211, 238, .16); background: rgba(255, 255, 255, .03); }
 [data-bs-theme="dark"] :is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .avm-auto:has(.avm-auto-input:placeholder-shown) .avm-auto-pill { background: rgba(255, 255, 255, .14); }
@@ -372,21 +201,19 @@ whose font-icon glyph is redrawn as the same chevron. */
 .mk-input.svw-code-input { color: #d97706; font-family: var(--font-mono, monospace); }
 [data-bs-theme="dark"] .mk-input.svw-code-input { color: #fbbf24; }
 
-/* ══ Section cards (SectionCard = Figma whm-card + whm-sec, drawn with the kit MasterPopupCard). ══ */
+/* ══ Section cards ══ */
 .avm-body .mk-pop-card__ico i { font-size: 14px; line-height: 1; }
 .svw-sec-body { display: flex; flex-direction: column; gap: 8px; }
-.avm-body .mk-pop-card + .mk-pop-card { margin-top: 8px; }
 
-/* The wizard's tab strip (supplier-tabs.css): 40px tabs straight under the body's 8px, 22px apart,
-   with the first card joined right under the tab line (no gap). */
+/* The wizard's tab strip: 40px tabs, 22px apart, the first card joined right under the tab line. */
 .svw-tabs.sup-kinds { gap: 22px; margin-bottom: 0; padding: 0; box-shadow: inset 0 -1px 0 #e2eef3; }
 [data-bs-theme="dark"] .svw-tabs.sup-kinds { box-shadow: inset 0 -1px 0 rgba(34, 211, 238, .14); }
 .svw-tabs .sup-kind { height: 40px; padding-bottom: 0; }
-/* Figma .sf-subtab: no letter-spacing, slate text when not selected (hover keeps the strip's teal). */
+/* Slate text when not selected (hover keeps the strip's teal). */
 .svw-tabs .sup-kind { letter-spacing: 0; }
 .svw-tabs .sup-kind:not(.is-on):not(:hover) { color: #64748b; }
 [data-bs-theme="dark"] .svw-tabs .sup-kind:not(.is-on):not(:hover) { color: #6b86a0; }
-/* Figma .sf-modal .sf-subtab::after: a 3px underline, dark to bright (the list's type tabs keep theirs). */
+/* A 3px underline, dark to bright (the list's type tabs keep theirs). */
 .svw-tabs .sup-kind::after { height: 3px; }
 .svw-tabs .sup-kind.is-on::after { background: linear-gradient(90deg, #0e7490, #0891b2 50%, #22d3ee); }
 
@@ -436,8 +263,7 @@ whose font-icon glyph is redrawn as the same chevron. */
 .svw-card__b--dl { background: linear-gradient(135deg, #0e7490, #123f55); box-shadow: 0 4px 10px -4px rgba(18, 63, 85, .6); }
 .svw-card__b:hover:not(:disabled) { filter: brightness(1.1); transform: translateY(-1px); }
 .svw-card__b:disabled { opacity: .6; cursor: progress; }
-/* The same chip as a form field's uploaded file: full width, as tall as the upload strip, the table's
-   40px action tiles on the right. */
+/* The same chip as a form field's uploaded file: full width, as tall as the upload strip. */
 .svw-card--field { width: 100%; padding: 0 8px 0 14px; border-width: 1.5px; }
 .svw-card--field .svw-card__ico { flex-basis: 36px; width: 36px; height: 36px; border-radius: 10px; }
 .svw-card--field .svw-card__n { font-size: 12.5px; }
@@ -459,26 +285,9 @@ whose font-icon glyph is redrawn as the same chevron. */
 [data-bs-theme="dark"] .svw-card__acts { border-left-color: rgba(34, 211, 238, .18); }
 [data-bs-theme="dark"] .svw-card--none { border-color: rgba(255, 255, 255, .1); background: rgba(255, 255, 255, .04); color: #94a3b8; }
 
-/* ══ Standard Documentation tables (Figma sfDocPanel: .sf-doc-*) ══ */
-/* "N documents" in the section header: Product's count pill, a little wider. */
-.svw-count.apm-sup-card-count { height: 22px; margin-left: 0; padding: 0 10px; font-size: 10px; font-weight: 800; box-shadow: 0 4px 10px -4px rgba(8, 145, 178, .6); }
-/* The shared search box (supplier-map.css), full width above the table. */
+/* ══ Standard Documentation tables ══ */
 .svw-search.sup-map-search { flex: none; width: 100%; margin: 0; }
-/* Only the name and the issuing authority read left; every other column is centred (Figma sfDocAlign). */
-
-.svw-code {
-  display: inline-flex;
-  align-items: center;
-  height: 26px;
-  padding: 0 9px;
-  border: 1px solid #bfe9f1;
-  border-radius: 7px;
-  background: #ecfeff;
-  color: #0e7490;
-  font: 600 10.5px/1 "Geist Mono", ui-monospace, monospace;
-  letter-spacing: .1px;
-  white-space: nowrap;
-}
+/* Only the name and issuing authority read left; every other column is centred. */
 .svw-doc-name {
   display: block;
   max-width: 300px;
@@ -493,7 +302,7 @@ whose font-icon glyph is redrawn as the same chevron. */
 .svw-file { display: inline-block; max-width: 220px; overflow: hidden; color: #334155; font: 600 12px/1.3 var(--font-sans); text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; }
 .svw-file.is-link { color: #0891b2; text-decoration: underline; text-underline-offset: 2px; }
 
-/* Issuing authority: the first one, then a "+N" pill that opens the list (Figma sfAuthCell). */
+/* Issuing authority: the first one, then a "+N" pill that opens the list. */
 .svw-auth { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; }
 .svw-auth-t { min-width: 0; max-width: 180px; overflow: hidden; color: #475569; font: 600 12px/1.3 var(--font-sans); text-overflow: ellipsis; white-space: nowrap; }
 .svw-auth-more {
@@ -512,7 +321,7 @@ whose font-icon glyph is redrawn as the same chevron. */
 }
 .svw-auth-more:hover { transform: translateY(-1px); box-shadow: 0 6px 14px -4px rgba(8, 145, 178, .75); }
 
-/* Expiry / status chips: a dot and a label (Figma .sf-exp + sfDocBadges tones). */
+/* Expiry / status chips: a dot and a label. */
 .svw-exp {
   display: inline-flex;
   align-items: center;
@@ -536,7 +345,7 @@ whose font-icon glyph is redrawn as the same chevron. */
 .svw-exp--bad { border-color: #fecaca; background: #fef2f2; color: #dc2626; }
 .svw-exp--bad::before { background: #ef4444; box-shadow: 0 0 0 3px rgba(239, 68, 68, .16); }
 
-/* Requirement: Mandatory / Optional, the segment's rule lit (Figma .sf-st-wrap). */
+/* Requirement: Mandatory / Optional, the segment's rule lit. */
 .svw-reqs {
   display: inline-flex;
   align-items: center;
@@ -564,8 +373,6 @@ whose font-icon glyph is redrawn as the same chevron. */
   box-shadow: 0 6px 14px -6px rgba(15, 58, 77, .45), inset 0 1px 0 rgba(255, 255, 255, .2);
 }
 .svw-reqs svg { width: 10px; height: 10px; }
-
-[data-bs-theme="dark"] .svw-code { border-color: rgba(34, 211, 238, .22); background: rgba(34, 211, 238, .08); color: #67e8f9; }
 [data-bs-theme="dark"] :is(.svw-doc-name, .svw-idate) { color: #e2e8f0; }
 [data-bs-theme="dark"] :is(.svw-auth-t, .svw-mono, .svw-file) { color: #cbd5e1; }
 [data-bs-theme="dark"] .svw-file.is-link { color: #67e8f9; }
@@ -578,41 +385,17 @@ whose font-icon glyph is redrawn as the same chevron. */
 [data-bs-theme="dark"] .svw-reqs > span { color: #94b4bf; }
 [data-bs-theme="dark"] .svw-reqs > .is-on { color: #fff; }
 
-/* ══ "What We Did in the Previous Stages" - Product's summary strip (.apm-prev-*); only spacing and the
-      link / suffix inside a value are Supplier's own. ══ */
+/* Previous-stages summary: 8px under it. */
 .svw-prev { margin-bottom: 8px; }
-.svw-prev-link { color: #0e7490; text-decoration: underline; text-underline-offset: 2px; }
-.svw-prev-suffix { color: #64748b; font-weight: 600; }
-[data-bs-theme="dark"] .svw-prev-link { color: #67e8f9; }
-[data-bs-theme="dark"] .svw-prev-suffix { color: #94a8bb; }
 
-/* Every summary value is one line (Figma sfPrevSummary): a long one (a segment list, all contact
-   persons) ends in "…" and its cell tooltip has the whole text, so no row grows taller than the others. */
-.svw-prev .apm-prev-sumv { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; overflow-wrap: normal; line-height: 1.35; }
-
-/* The Customer form's summary grid (AddCustomerModal.css .acm-sum-grid): cell lines are a 1px gap over
-   the line colour, so every cell is boxed (the cell borders did not show here) and rows are as compact. */
-.svw-prev .apm-prev-sumgrid { gap: 1px; border-color: #e8eff3; background: #e8eff3; }
-.svw-prev .apm-prev-sumcell { margin: 0; padding: 9px 12px; border: 0; background: #fcfdff; }
-.svw-prev .apm-prev-sumk { line-height: 1.2; }
-[data-bs-theme="dark"] .svw-prev .apm-prev-sumgrid { background: rgba(34, 211, 238, .12); border-color: rgba(34, 211, 238, .12); }
-[data-bs-theme="dark"] .svw-prev .apm-prev-sumcell { background: #0f1d26; }
-
-/* Previous-stages summary: a cell can span 2 or 3 of the 4 columns (Google Location Link). */
-.svw-prev .apm-prev-sumcell.is-span2 { grid-column: span 2; }
-.svw-prev .apm-prev-sumcell.is-span3 { grid-column: span 3; }
-@media (max-width: 900px) { .svw-prev .apm-prev-sumcell:is(.is-span2, .is-span3) { grid-column: 1 / -1; } }
-
-/* An upload field in a row with text fields (Bank: Branch Address | Cancelled Cheque) is one compact line
-   at the input's 42px height, as in the Figma: a 28px icon tile, and 32px file buttons once a file is on.
-   A full-width upload (Business Card) keeps the large strip. */
+/* An upload beside text fields is one compact 42px line; a full-width upload keeps the large strip. */
 :is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) :is(.avm-grid-2, .avm-grid-3, .avm-grid-4):has(input.mk-input) :is(.avm-doc-upload, .svw-card.svw-card--field) {
   height: 42px;
   min-height: 42px;
 }
 :is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) :is(.avm-grid-2, .avm-grid-3, .avm-grid-4):has(input.mk-input) .avm-doc-upload { padding: 0 12px 0 7px; gap: 10px; }
 :is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) :is(.avm-grid-2, .avm-grid-3, .avm-grid-4):has(input.mk-input) .avm-doc-upload-ico { flex-basis: 28px; width: 28px; height: 28px; border-radius: 8px; font-size: 14px; }
-/* Once a file is on, its clip tile matches the upload tile above: 28px, 14px glyph, same 7px left inset. */
+/* Once a file is on, its clip tile matches the upload tile above. */
 :is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) :is(.avm-grid-2, .avm-grid-3, .avm-grid-4):has(input.mk-input) .svw-card--field { padding-left: 7px; }
 :is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) :is(.avm-grid-2, .avm-grid-3, .avm-grid-4):has(input.mk-input) .svw-card--field .svw-card__ico { flex-basis: 28px; width: 28px; height: 28px; border-radius: 8px; }
 :is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) :is(.avm-grid-2, .avm-grid-3, .avm-grid-4):has(input.mk-input) .svw-card--field .svw-card__ico svg { width: 14px; height: 14px; }
@@ -620,9 +403,7 @@ whose font-icon glyph is redrawn as the same chevron. */
 :is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) :is(.avm-grid-2, .avm-grid-3, .avm-grid-4):has(input.mk-input) .svw-card--field .prd-lact { width: 28px; min-width: 28px; height: 28px; border-radius: 8px; }
 :is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) :is(.avm-grid-2, .avm-grid-3, .avm-grid-4):has(input.mk-input) .svw-card--field .prd-lact svg { width: 14px; height: 14px; }
 
-/* ── Attached file in a form field — same as the Customer / Consignee form (.acm-drop.has-file):
-      a solid teal clip tile (no border), name + "PNG · Attached", a dashed divider, then View · Download ·
-      Replace · Remove. ── */
+/* ── Attached file in a form field: clip tile, name + type, dashed divider, then the actions ── */
 .svw-card--attached { border-color: #a5e9f3; background: #fff; }
 .svw-card--attached .svw-card__ico { border: 0; color: #fff; background: linear-gradient(140deg, #22d3ee, #0891b2 60%, #0e7490); box-shadow: 0 4px 10px -4px rgba(8, 145, 178, .6); }
 .svw-card__info { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; text-align: left; }
@@ -635,32 +416,11 @@ whose font-icon glyph is redrawn as the same chevron. */
 [data-bs-theme="dark"] .svw-card__info small { color: #94a3b8; }
 [data-bs-theme="dark"] .svw-card__acts2 { border-left-color: rgba(34, 211, 238, .3); }
 
-/* The wizard's tab strip stays in view: header and stage cards sit outside the scrolling body, and the
-   tabs stick to its top, so only the form under them scrolls. top / margin -8px cover the body's 8px
-   padding, so no row peeks out above the tabs; the background is the body's top colour. */
+/* The tab strip sticks to the top of the scrolling body; -8px covers the body's padding so nothing peeks above. */
 .avm-body > .svw-tabs.sup-kinds,
 .avm-body > .svw-pin.is-free > .svw-tabs.sup-kinds,
 .avm-body > .svw-pin.is-pinned { position: sticky; top: -8px; z-index: 6; margin-top: -8px; padding-top: 8px; background: #f3fafc; } /* the body tint at the top, opaque so cards scroll under it */
 [data-bs-theme="dark"] :is(.avm-body > .svw-tabs.sup-kinds, .avm-body > .svw-pin.is-free > .svw-tabs.sup-kinds, .avm-body > .svw-pin.is-pinned) { background: #0c1a22; }
-/* Stage 2: the summary bar and the tabs stick together. Opened, the summary is too tall to pin, so the
-   wrapper steps aside (display: contents) and only the tabs stick, as in Stage 1. */
+/* Stage 2: summary bar and tabs stick together; opened, the summary is too tall to pin, so only the tabs stick. */
 .svw-pin.is-free { display: contents; }
 
-/* Kit header and footer (MasterPopupHeader / MasterPopupFooter) in the wizard's column: fixed bands, only
-   the body scrolls between them. */
-.avm-modal > :is(.mk-pop-hd, .mk-pop-ft) { flex: 0 0 auto; }
-
-/* Add / Edit Supplier wizard backdrop (Supplier pages only - add-vendor-modal.css is shared): the Figma
-   supplier form overlay (.slm-teal .sf-overlay) - a neutral navy veil, no teal-green tint - plus blur. */
-:is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .avm-backdrop {
-  background: rgba(8, 47, 73, .42);
-  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
-}
-/* A master-kit popup (Map Product etc.) opened over the wizard: the wizard backdrop already tints and
-   blurs, so the popup only dims lightly (same as one master-kit popup over another). */
-.avm-backdrop ~ .mk-pop-ov {
-  background: rgba(4, 30, 46, .26);
-  -webkit-backdrop-filter: blur(5px);
-  backdrop-filter: blur(5px);
-}
-:is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .avm-body { will-change: scroll-position; overflow-anchor: none; }

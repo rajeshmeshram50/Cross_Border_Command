@@ -2,23 +2,16 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import api from '../../../../api';
 import { useToast } from '../../../../contexts/ToastContext';
 import { saveBlob } from '../product-management/importTemplate';
-import { ICO, Svg, TemplatePreview } from '../product-management/importPreview';
-import ImportBulkPopup, { ImportIssues, importFileProblem, plural } from '../product-management/ImportBulkPopup';
+import { TemplatePreview } from '../product-management/importPreview';
+import ImportBulkPopup, { ImportIssues, ImportScope, ImportTag, ImportTags, importFileProblem, plural } from '../product-management/ImportBulkPopup';
 import { readVendorMasterBundle, writeVendorMasterBundle } from './vendorBundleCache';
 import { checkSupplierRows, readSupplierSheet, supplierErrorCsv, type CheckedRow } from './supplierImportCheck';
 import {
   SUPPLIER_SAMPLE, SUPPLIER_SECTIONS, buildSupplierTemplate, supplierCols, supplierLists,
   type SupplierImportScope, type SupplierMasterNames,
 } from './supplierImportTemplate';
-import './supplier-import.css';
 
-/* Import Bulk Suppliers (Figma "sbi"): the shared Import Bulk popup (ImportBulkPopup) with a Domestic /
-   International choice on top. Only the scope cards and the review table are this module's own.
-   Step 1: preview + Download Template (the server's template, GET /vendors/import/template; the browser
-   builds the same sheet if that fails).
-   Step 2: upload -> every row checked in the browser (supplierImportCheck), then by the server (dry run:
-   unique GST / name / email, its lists) -> review table + error report.
-   Import: POST /vendors/import - the valid rows only when some rows have errors (skip_invalid). */
+/* Import Bulk Suppliers: the shared ImportBulkPopup plus a Domestic / International choice and review table. */
 
 const HOME = '<path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/>';
 const GLOBE = '<circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>';
@@ -27,24 +20,12 @@ const SCOPES: Array<{ k: SupplierImportScope; t: string; s: string; ico: string 
   { k: 'international', t: 'International Supplier', s: 'TIN · Country · SWIFT', ico: GLOBE },
 ];
 const LABEL: Record<SupplierImportScope, string> = { domestic: 'Domestic', international: 'International' };
-/* The api client's default JSON header turns a FormData into JSON and drops the file: every import post is multipart. */
+/* The api client's default JSON header would drop the file: every import post is multipart. */
 const MULTIPART = { headers: { 'Content-Type': 'multipart/form-data' } };
-/* A browser and a server message are the same issue when they differ only in case, spaces or a final full stop. */
+/* Browser and server messages are the same issue when they differ only in case, spaces or a final stop. */
 const sameMsg = (m: string) => m.trim().replace(/\.$/, '').replace(/\s+/g, ' ').toLowerCase();
 
-/** First value as a tag, the rest as "+N" (full list on hover). */
-const firstPlus = (s: string) => {
-  const a = s ? s.split(', ') : [];
-  if (!a.length) return '—';
-  return (
-    <div className="sbi-tags">
-      <span className="ibp-tag ibp-tag--c" title={a[0]}>{a[0]}</span>
-      {a.length > 1 && <span className="ibp-tag" title={a.slice(1).join(', ')}>+{a.length - 1}</span>}
-    </div>
-  );
-};
 
-/* Review table: every template column, as in the Step 1 preview (and the Customer import). */
 type Col = ReturnType<typeof supplierCols>[number];
 const LEFT = new Set(['name', 'legal', 'web', 'addr', 'state', 'city', 'map', 'cname', 'desig', 'email', 'bank', 'branch', 'baddr']);
 const TAGGED = new Set(['gst', 'tin', 'phone', 'acc', 'ifsc', 'swift']);
@@ -54,11 +35,11 @@ const SR_W = 64, STATUS_W = 320;
 function reviewCell(k: string, val: string | undefined) {
   const s = String(val ?? '').trim();
   if (!s) return '—';
-  if (k === 'type' || k === 'segment') return firstPlus(s);
-  if (k === 'risk') return <span className={`ibp-tag${/high|critical/i.test(s) ? ' ibp-tag--w' : ''}`}>{s}</span>;
-  if (k === 'category') return <span className={`ibp-tag${/high|black/i.test(s) ? ' ibp-tag--w' : ''}`}>{s}</span>;
-  if (k === 'wa') return /^y/i.test(s) ? <span className="ibp-tag ibp-tag--c">Yes</span> : <span className="ibp-tag">No</span>;
-  if (TAGGED.has(k)) return <span className="ibp-tag">{s}</span>;
+  if (k === 'type' || k === 'segment') return <ImportTags values={s.split(', ')} />;
+  if (k === 'risk') return <ImportTag tone={/high|critical/i.test(s) ? 'amber' : 'grey'}>{s}</ImportTag>;
+  if (k === 'category') return <ImportTag tone={/high|black/i.test(s) ? 'amber' : 'grey'}>{s}</ImportTag>;
+  if (k === 'wa') return /^y/i.test(s) ? <ImportTag tone="cyan">Yes</ImportTag> : <ImportTag>No</ImportTag>;
+  if (TAGGED.has(k)) return <ImportTag>{s}</ImportTag>;
   return k === 'name' ? <b className="ibp-cell" title={s}>{s}</b> : <span className="ibp-cell" title={s}>{s}</span>;
 }
 
@@ -99,7 +80,7 @@ export default function ImportBulkSuppliers({ initialScope = 'domestic', onClose
   const [importing, setImporting] = useState(false);
   const reqRef = useRef(0);
 
-  // Segment / Country lists come from the supplier masters (shared 5-min cache with the Add form).
+  // Segment / Country lists come from the supplier masters (5-min cache shared with the Add form).
   useEffect(() => {
     if (masters) return;
     let live = true;
@@ -110,7 +91,7 @@ export default function ImportBulkSuppliers({ initialScope = 'domestic', onClose
   }, [masters]);
 
   const cols = useMemo(() => supplierCols(scope), [scope]);
-  /* Review table: the template's columns less State Code (the template and the import still use it). */
+  /* Review table: the template's columns less State Code. */
   const reviewCols = useMemo(() => cols.filter(c => c.k !== 'scode'), [cols]);
   const lists = useMemo(() => supplierLists(scope, masterNames(masters)), [scope, masters]);
   /* The example record shows the user's first segment, as the server's template does. */
@@ -148,7 +129,7 @@ export default function ImportBulkSuppliers({ initialScope = 'domestic', onClose
     Object.entries(extra).forEach(([k, val]) => fd.append(k, val));
     return fd;
   };
-  /* The server's row errors added to the review rows (by Excel row; the same message is not repeated). */
+  /* Merge the server's row errors into the review rows by Excel row, without repeating a message. */
   const withServerErrors = (list: CheckedRow[], answer?: ImportAnswer) => {
     const byRow = new Map((answer?.errors ?? []).map(e => [e.row, e.messages ?? []]));
     return list.map(r => {
@@ -175,7 +156,7 @@ export default function ImportBulkSuppliers({ initialScope = 'domestic', onClose
       if (req === reqRef.current) setChecking(false);
     }
     if (!local || req !== reqRef.current) return;
-    // The server's own rules (unique GST / name / email, its master lists, wrong template for the tab).
+    // The server's own rules (unique GST / name / email, master lists, wrong template for the tab).
     setServerChecking(true);
     try {
       const r = await api.post<ImportAnswer>('/vendors/import', importForm(f, { dry_run: '1' }), MULTIPART);
@@ -236,15 +217,8 @@ export default function ImportBulkSuppliers({ initialScope = 'domestic', onClose
       onClose={onClose}
       locked={downloading || importing}
       top={(
-        <div className="sbi-scope" role="radiogroup" aria-label="Supplier scope">
-          {SCOPES.map(o => (
-            <button key={o.k} type="button" role="radio" aria-checked={scope === o.k} className={`sbi-sc${scope === o.k ? ' is-on' : ''}`} onClick={() => switchScope(o.k)} disabled={downloading}>
-              <span className="sbi-sc__ic"><Svg d={o.ico} size={16} /></span>
-              <span className="sbi-sc__t"><b>{o.t}</b><small>{o.s}</small></span>
-              {scope === o.k && <span className="sbi-sc__ck"><Svg d={ICO.check} size={12} w={2.6} /></span>}
-            </button>
-          ))}
-        </div>
+        <ImportScope label="Supplier scope" value={scope} onChange={switchScope}
+          options={SCOPES.map(o => ({ key: o.k, title: o.t, sub: o.s, icon: o.ico, disabled: downloading && scope !== o.k }))} />
       )}
       step1Title={`Step 1 · Download ${LABEL[scope]} Template`}
       step1Sub="Download the template, fill one supplier per row following the columns below, then upload it in Step 2"
@@ -283,7 +257,6 @@ export default function ImportBulkSuppliers({ initialScope = 'domestic', onClose
             <tbody>
               {rows.map((r, idx) => (
                 <tr key={r.line} className={r.issues.length ? 'is-bad' : undefined}>
-                  {/* 1, 2, 3… on screen; the Excel row stays in the hint and the error report */}
                   <td className="c"><span className="ibp-sr" title={`Excel row ${r.line}`}>{idx + 1}</span></td>
                   {reviewCols.map(c => <td key={c.k} className={LEFT.has(c.k) ? undefined : 'c'}>{reviewCell(c.k, r.v[c.k])}</td>)}
                   <td><ImportIssues issues={r.issues} row={idx + 1} /></td>

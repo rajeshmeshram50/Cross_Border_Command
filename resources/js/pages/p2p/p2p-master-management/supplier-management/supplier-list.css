@@ -1,23 +1,8 @@
-/* Supplier list (Vendors.tsx).
-   The list is built on the Product list's classes (product-list.css: .prd-toolbar, .prd-scope-tab,
-   .prd-filter-btn, .prd-search). This file holds ONLY what the Supplier list does differently. */
+/* Supplier list (Vendors.tsx): only what differs from the master-kit list. */
 
-/* Toolbar: 8px between the scope tabs, the Filters button and the search. */
-.sup-list .prd-toolbar,
-.sup-list .prd-toolbar-find { gap: 8px; }
-/* The type tabs sit right under the toolbar; their own 8px top padding is the only gap. */
-.sup-list .prd-toolbar { margin-bottom: 0; }
-
-/* Icons inside the tab and Filters tiles: 15.5px. */
-.sup-list :is(.prd-scope-tab__ico, .prd-filter-btn__ico) svg { width: 15.5px; height: 15.5px; }
-
-/* The page itself never scrolls: Vendors.tsx caps this wrapper at the height left on screen
-   (max-height), and the rows - with the pager after the last one - scroll inside it. With few rows
-   the wrapper is only as tall as its rows. The column header stays on top while the rows scroll. */
-/* scrollbar-width / -color are reset so the thin teal bar below applies (as in the popups); it
-   starts under the column header (--sup-hd, set by Vendors.tsx). */
-/* will-change: scroll-position makes Chrome scroll it as a ready-made layer; without it the rows
-   were repainted on every scroll step (~36 dropped frames per test scroll, 0 with it). */
+/* The page never scrolls: Vendors.tsx caps this wrapper's height and the rows + pager scroll inside it. */
+/* scrollbar-width / -color are reset so the teal ::-webkit-scrollbar applies; it starts below --sup-hd. */
+/* will-change: scroll-position keeps Chrome from repainting the rows on every scroll step. */
 .sup-list .sup-table-wrap { display: flex; flex-direction: column; min-height: 0; overflow: auto; will-change: scroll-position; scrollbar-width: auto; scrollbar-color: auto; }
 .sup-list .sup-table-wrap > * { flex-shrink: 0; }
 .sup-list .sup-table-wrap .mk-tblwrap { overflow: visible; }
@@ -28,14 +13,7 @@
 [data-bs-theme="dark"] .sup-list .sup-table-wrap::-webkit-scrollbar-thumb { background: rgba(103, 232, 249, .3); }
 .sup-list .is-refetching { opacity: .5; pointer-events: none; transition: opacity .14s ease; }
 
-/* ── Row cells (Figma supplierRows). Reused from the Product list as they are: .prd-sr (Sr. No),
-      .prd-lseg / .prd-lreg (segment) and .prd-lcnt (mapped count). ── */
-
-/* Mapped count is a button: 40px like every button. */
-.sup-list .prd-lcnt { min-width: 40px; height: 40px; border-radius: 11px; }
-
-/* Shared pill shape: supplier type, category and compliance (Figma: 24px, 10.5px / 700) - in the list
-   and, for the category chip, the Supplier View header (the kit drawer's .mk-vw-hd__chips). */
+/* Shared pill shape: supplier type, category and compliance (list and the View header chips). */
 :is(.sup-list, .mk-vw-hd__chips, .sup-info-tbl) :is(.sup-type, .sup-flag) {
   display: inline-flex;
   align-items: center;
@@ -62,11 +40,7 @@
 :is(.sup-list, .mk-vw-hd__chips) .sup-flag--risk  { color: #b45309; background: #fffbeb; border-color: #fde68a; }
 :is(.sup-list, .mk-vw-hd__chips) .sup-flag--black { color: #b91c1c; background: #fef2f2; border-color: #fecaca; }
 
-/* Actions: Edit / Map / View are the Product list's .prd-lacts / .prd-lact (40px tiles);
-   Evidence Vault is the Figma's text button (rkm-shelfbtn) at the app's 40px / 12.5px. */
-.sup-list .prd-lacts { flex-wrap: nowrap; }
-
-/* Row cells, dark: translucent tints of the same colours (the Product list's dark recipe). */
+/* Row cells, dark: translucent tints of the same colours. */
 
 [data-bs-theme="dark"] :is(.sup-list, .sup-info-tbl) .sup-type--mat   { color: #67e8f9; background: rgba(34, 211, 238, .12); border-color: rgba(34, 211, 238, .32); }
 [data-bs-theme="dark"] :is(.sup-list, .sup-info-tbl) .sup-type--ffd   { color: #c4b5fd; background: rgba(139, 92, 246, .14); border-color: rgba(167, 139, 250, .34); }
@@ -79,10 +53,7 @@
 [data-bs-theme="dark"] :is(.sup-list, .mk-vw-hd__chips) .sup-flag--risk  { color: #fcd34d; background: rgba(245, 158, 11, .14); border-color: rgba(251, 191, 36, .34); }
 [data-bs-theme="dark"] :is(.sup-list, .mk-vw-hd__chips) .sup-flag--black { color: #fca5a5; background: rgba(239, 68, 68, .14); border-color: rgba(239, 68, 68, .32); }
 
-
-/* Supplier type pill with "+N" for a supplier with several types (all of them on hover). */
 .sup-list .sup-types { display: inline-flex; align-items: center; gap: 4px; }
 
-/* "What We Are Doing Here" strip (collapsed): 49px in all - a 47px header inside its 1px border - with the
-   8px gap of .sup-fig / .smc-root above and below. Supplier page only (the Product page shares .bref-box). */
+/* "What We Are Doing Here" strip: 47px header inside a 1px border. Supplier page only. */
 .sup-list .bref-box__header { box-sizing: border-box; height: 47px; min-height: 47px; padding-top: 0; padding-bottom: 0; }

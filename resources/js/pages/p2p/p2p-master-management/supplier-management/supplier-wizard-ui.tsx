@@ -1,6 +1,4 @@
-/* Supplier wizard UI pieces shared by the Add / Edit Supplier wizard and its KYC popups: line
-   icons, section cards, file chips, the upload field and its file rules, the KYC table wrapper,
-   date / expiry helpers and the popup shell. Moved out of AddVendorModal.tsx as is. */
+/* Supplier wizard UI pieces: icons, section cards, file chips, upload field, KYC table, date helpers, popup shell. */
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   MasterPopupCard, MasterPopupTableBox, MasterPopupEmpty, MasterTable, type MasterColumn,
@@ -16,7 +14,6 @@ import { FORM_NOTE, MAP_ROW_ICO, MapFormFrame } from './supplier-map-kit';
 /** A form's field errors, by the form's own field keys. */
 export type FieldErrs = Record<string, string>;
 
-/* Wizard frame icons (Figma supplierModalShell / renderSupplierStage). */
 export const svwSvg = (d: ReactNode, size: number, width = 2.2) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={width} strokeLinecap="round" strokeLinejoin="round" aria-hidden>{d}</svg>
 );
@@ -39,20 +36,15 @@ export const SVW_ICO = {
   clip: svwSvg(<path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" />, 14),
   tag: svwSvg(<><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z" /><line x1="7" y1="7" x2="7.01" y2="7" /></>, 14),
   close: svwSvg(<><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></>, 16, 2.6),
-  /* Save (floppy disk), as on the Customer / Consignee form's Save & Next. */
   save: svwSvg(<><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v13a2 2 0 0 1-2 2z" /><polyline points="17 21 17 13 7 13 7 21" /><polyline points="7 3 7 8 15 8" /></>, 15),
   chevL: svwSvg(<polyline points="15 18 9 12 15 6" />, 14, 2.4),
   chevR: svwSvg(<polyline points="9 18 15 12 9 6" />, 14, 2.4),
-  chevD: svwSvg(<polyline points="6 9 12 15 18 9" />, 10, 2.8),
-  tick: svwSvg(<polyline points="20 6 9 17 4 12" />, 10, 3.2),
-  history: svwSvg(<><path d="M3 3v5h5" /><path d="M3.05 13A9 9 0 1 0 6 5.3L3 8" /><path d="M12 7v5l4 2" /></>, 14, 2.3),
   file: svwSvg(<><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /></>, 14),
   cal: svwSvg(<><rect x="3" y="4" width="18" height="18" rx="2" /><line x1="16" y1="2" x2="16" y2="6" /><line x1="8" y1="2" x2="8" y2="6" /><line x1="3" y1="10" x2="21" y2="10" /></>, 14),
   upload: svwSvg(<><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="17 8 12 3 7 8" /><line x1="12" y1="3" x2="12" y2="15" /></>, 22),
 };
 
-/** A table's file cell (Figma sfContactList business card / bank proof): the file with View / Download,
-    or a grey "Not attached". */
+/** A table's file cell: the file with View / Download, or a grey "Not attached". */
 export function FileChip({ name, href, none = 'Not attached' }: { name: string; href: string; none?: string }) {
   const toast = useToast();
   const [busy, setBusy] = useState(false);
@@ -79,8 +71,7 @@ export function FileChip({ name, href, none = 'Not attached' }: { name: string; 
   );
 }
 
-/** A form section (Figma whm-card + whm-sec) on the kit card: icon tile, uppercase title with its note on
-    the same line (`stacked`: note under the title), an optional action on the right, then the fields. */
+/** A form section on the kit card: icon tile, title + note (stacked: note below), optional action, fields. */
 export function SectionCard(props: {
   icon: ReactNode;
   title: string;
@@ -109,8 +100,7 @@ export const FILE_DENY_EXT_RE = /\.(exe|bat|cmd|com|scr|msi|js|jse|vbs|vbe|ws[hf
 /** Wizard tables show this many rows; the rest scroll inside the table under its fixed header. */
 export const WIZARD_TABLE_ROWS = 5;
 
-/** A Stage 2 table (documents, bank, GST): the kit table in its box, or the card's empty line.
-    A `false` column is left out (e.g. Actions on a read-only table). */
+/** A Stage 2 table, or the card's empty line. A false column is left out. */
 export function KycTable<R>(props: { rows: R[]; rowKey: (r: R) => string; empty: string; columns: (MasterColumn<R> | false)[] }) {
   if (!props.rows.length) return <MasterPopupEmpty>{props.empty}</MasterPopupEmpty>;
   return (
@@ -130,8 +120,7 @@ export function fmtDMY(iso?: string | null): string {
   return isNaN(d.getTime()) ? String(iso) : `${String(d.getDate()).padStart(2, '0')}-${DMY_MONTHS[d.getMonth()]}-${d.getFullYear()}`;
 }
 
-/* Expiry chip tone (Figma sfDocBadges): an uploaded date is red once expired, amber within 90 days,
-   green after that. Without an upload the segment's rule shows: N/A grey, Varies amber, other text teal. */
+/* No upload: the segment's rule shows (N/A grey, Varies amber, other text teal). */
 export type ExpiryTone = 'na' | 'info' | 'ok' | 'warn' | 'bad';
 export const EXPIRY_WARN_DAYS = 90;
 /** A date written in the document rule: "12/2026" (the end of that month), "31/12/2026" or "2026-12-31". */
@@ -146,8 +135,7 @@ export function ruleExpiryDate(rule: string): Date | null {
   return null;
 }
 
-/* Expiry pill tone (Figma): red once expired, yellow when it runs out within EXPIRY_WARN_DAYS, green after
-   that - for an uploaded expiry date and for a date written in the rule ("12/2026"). */
+/* Expiry tone: red once expired, amber within EXPIRY_WARN_DAYS, else green; also for rule dates. */
 export function expiryTone(uploadedIso?: string, rule?: string | null): ExpiryTone {
   const byDate = (d: Date): ExpiryTone => {
     const days = (d.getTime() - Date.now()) / 864e5;
@@ -174,8 +162,7 @@ export function ClippedName({ text }: { text: string }) {
   );
 }
 
-/** Image / PDF upload area (Figma): a dashed strip that opens Upload file / Take photo (AttachPicker);
-    once a file is chosen it shows as a file chip with the table's action tiles - View, Replace, Delete. */
+/** Image / PDF upload area; once a file is chosen it shows as a file chip with View / Replace / Delete. */
 export const IMG_PDF_HINT = 'JPG, PNG, WEBP or PDF · max 2 MB';
 /** A stored path's file name without the upload prefix ("1712__card.jpg" -> "card.jpg"). */
 export const storedFileName = (path: string) => {
@@ -212,8 +199,6 @@ export function UploadField(props: {
   return (
     <>
       {hasFile ? (
-        /* The attached file — same as the Customer / Consignee form: clip tile, name + "PNG · Attached",
-           then View · Download · Replace · Remove. */
         <div ref={fileRef} className="svw-card svw-card--field svw-card--attached">
           <span className="svw-card__ico">{SVW_ICO.clip}</span>
           <span className="svw-card__info">
@@ -252,9 +237,7 @@ export function UploadField(props: {
   );
 }
 
-/** The wizard's popups (Due Diligence / Owner KYC / Trade Licence / Bank / GST / Upload Document) on the
-    shared Figma form frame (MapFormFrame): teal header, section cards, "Fields marked * are required",
-    Cancel + Save. */
+/** The wizard's KYC popups on the shared MapFormFrame. */
 export function PopupShell(props: {
   title: string;
   icon: string | ReactNode;
