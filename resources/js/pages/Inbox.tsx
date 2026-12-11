@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Card, CardBody, Col, Row } from 'reactstrap';
 import api from '../api';
@@ -20,6 +20,7 @@ import PoApprovalInboxSection from './p2p/purchase-management/order/gst-approval
 import { poApprovalApi } from './p2p/purchase-management/order/api/po-api';
 import '../../css/recruitment.css';
 import './Inbox.css';
+import ComingSoon from '../components/ui/ComingSoon';
 
 type SignerState = {
   index: number; role_name: string; action: string; days: number;
@@ -68,6 +69,48 @@ function hexA(hex: string, a: number): string {
   const f = h.length === 3 ? h.split('').map(c => c + c).join('') : h;
   const n = parseInt(f, 16);
   return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${a})`;
+}
+
+/* The Inbox with nothing in it for this person: the shared ComingSoon panel
+   (the dashboards' placeholder - soft colour in the corners, the wave mesh,
+   the accent bar, the gradient line), so an empty Inbox reads as a finished
+   screen and not a small card on a grey page. No logo: this is a state of the
+   user's own inbox, not the product announcing a module.
+
+   It fills what is left of the window above the footer. That height is
+   measured, not a fixed calc: the header strip and the tab card above it wrap
+   to different heights on narrow screens, and a panel taller than the space
+   gives the page a scrollbar with nothing to scroll. */
+function InboxBlank({ history }: { history: boolean }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [h, setH] = useState<number>();
+  useLayoutEffect(() => {
+    const measure = () => {
+      const el = ref.current;
+      if (!el) return;
+      const footer = document.querySelector('footer.footer') as HTMLElement | null;
+      const reserve = footer && footer.offsetHeight > 0 ? footer.offsetHeight + 16 : 16;
+      setH(Math.max(320, Math.floor(window.innerHeight - el.getBoundingClientRect().top - reserve)));
+    };
+    measure();
+    const t = window.setTimeout(measure, 150);
+    window.addEventListener('resize', measure);
+    return () => { window.clearTimeout(t); window.removeEventListener('resize', measure); };
+  }, []);
+  return (
+    <div ref={ref} style={{ ['--ib-blank-h' as any]: h ? `${h}px` : undefined }}>
+      <ComingSoon
+        className="ib-blank"
+        logo={null}
+        tagline="Inbox"
+        title={history ? 'No notifications found' : 'No new notifications'}
+        status={history ? 'Nothing here yet' : "You're all caught up"}
+        subtitle={history
+          ? 'Requests and documents you act on will be listed here.'
+          : 'Approvals, claims and documents that need you will appear here.'}
+      />
+    </div>
+  );
 }
 
 export default function Inbox() {
@@ -498,6 +541,28 @@ export default function Inbox() {
 
   const histLoading = loading || leaveLoading || expenseLoading;
 
+  /* Which sections this person sees. A section shows when they hold its
+     module's view permission, OR when it actually has something of theirs in
+     it. The second half matters: a reporting manager approves their team's
+     leave and claims, and anyone can be named as a document signer, without
+     holding the HR module's permission - hiding the section on permission
+     alone would take their pending work away. So: no permission and nothing
+     to act on -> no section; no section at all -> the blank state. */
+  const canSection = (slug: string) => user?.user_type === 'super_admin' || !!user?.permissions?.[slug]?.can_view;
+  const canLeave   = canSection('hr.leave');
+  const canExpense = canSection('hr.expense');
+  const canDocs    = canSection('hr.documents') || canSection('hr.doc_templates');
+  const showLeaveNew    = canLeave   || leaveRows.length > 0;
+  const showExpenseNew  = canExpense || expenseRows.length > 0;
+  const showDocsNew     = canDocs    || rows.length > 0;
+  const showLeaveHist   = canLeave   || histLeave.length > 0;
+  const showExpenseHist = canExpense || histExpense.length > 0;
+  const showDocsHist    = canDocs    || histDocs.length > 0;
+  const showUpdates     = canExpense || myUpdates.length > 0;
+  const anyNew  = showLeaveNew || showExpenseNew || showDocsNew || canSeePo;
+  const anyHist = showLeaveHist || showExpenseHist || showDocsHist || showUpdates || canSeePo;
+  const inboxLoaded = !(loading || leaveLoading || expenseLoading || myUpdatesLoading);
+
   const paginate = <T,>(arr: T[], page: number): T[] => arr.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
   const Pager = ({ total, page, onChange }: { total: number; page: number; onChange: (n: number) => void }) => {
     if (total <= PAGE_SIZE) return null;
@@ -693,7 +758,7 @@ export default function Inbox() {
               );
             };
             return (
-              <Card className="mb-3 ep-section-card-flat">
+              <Card className="mb-3 ep-section-card-flat ib-tab-card">
                 <CardBody className="ib-tab-cardbody">
                   <div className="d-flex align-items-center gap-2 flex-wrap">
                     <TabBtn id="new" label="New" icon="ri-inbox-unarchive-line" count={newCount} tone="#f59e0b" />
@@ -704,7 +769,12 @@ export default function Inbox() {
             );
           })()}
 
-          {tab === 'new' && (
+          {/* Nothing this person may see, on this tab: one quiet card instead of a
+              stack of empty tables. Held back until every list has answered, so it
+              cannot flash before a section that is about to appear. */}
+          {!(tab === 'new' ? anyNew : anyHist) && inboxLoaded && <InboxBlank history={tab === 'updated'} />}
+
+          {tab === 'new' && showLeaveNew && (
           <Card className="mb-3 ep-section-card-flat">
             <CardBody className="ib-cardbody-0">
               <div className="d-flex align-items-center justify-content-between ib-section-head">
@@ -748,7 +818,7 @@ export default function Inbox() {
           </Card>
           )}
 
-          {tab === 'new' && (
+          {tab === 'new' && showExpenseNew && (
           <Card className="mb-3 ep-section-card-flat">
             <CardBody className="ib-cardbody-0">
               <div className="d-flex align-items-center justify-content-between ib-section-head">
@@ -898,6 +968,7 @@ export default function Inbox() {
             }
             return (
               <>
+                {showLeaveHist && (
                 <Card className="mb-3 ep-section-card-flat">
                   <CardBody className="ib-cardbody-0">
                     <HistHead icon="ri-calendar-2-line" bg="#ede9fe" fg="#5a3fd1" darkFg="#c4b5fd" title="Leave Requests" sub="Requests you've approved or rejected." count={histLeave.length} />
@@ -924,7 +995,9 @@ export default function Inbox() {
                     <Pager total={histLeave.length} page={histLeavePage} onChange={setHistLeavePage} />
                   </CardBody>
                 </Card>
+                )}
 
+                {showExpenseHist && (
                 <Card className="mb-3 ep-section-card-flat">
                   <CardBody className="ib-cardbody-0">
                     <HistHead icon="ri-bill-line" bg="#fef3c7" fg="#a16207" darkFg="#fcd34d" title="Expense & Advance Requests" sub="Requests you've approved or rejected at your stage." count={histExpense.length} />
@@ -952,7 +1025,9 @@ export default function Inbox() {
                     <Pager total={histExpense.length} page={histExpensePage} onChange={setHistExpensePage} />
                   </CardBody>
                 </Card>
+                )}
 
+                {showDocsHist && (
                 <Card className="mb-3 ep-section-card-flat">
                   <CardBody className="ib-cardbody-0">
                     <HistHead icon="ri-file-text-line" bg="#e0e7ff" fg="#4338ca" darkFg="#a5b4fc" title="Documents" sub="Documents you've signed, approved or acknowledged." count={histDocs.length} />
@@ -977,11 +1052,12 @@ export default function Inbox() {
                     />
                   </CardBody>
                 </Card>
+                )}
               </>
             );
           })()}
 
-          {tab === 'updated' && (
+          {tab === 'updated' && showUpdates && (
           <Card className="mb-3 ep-section-card-flat">
             <CardBody className="ib-cardbody-0">
               <div className="d-flex align-items-center justify-content-between ib-section-head">
@@ -1083,7 +1159,7 @@ export default function Inbox() {
           </Card>
           )}
 
-          {tab === 'new' && (
+          {tab === 'new' && showDocsNew && (
           <Card className="ep-section-card-flat">
             <CardBody className="ib-cardbody-0">
               <div className="d-flex align-items-center justify-content-between ib-section-head">
