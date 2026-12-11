@@ -31,7 +31,7 @@ Writes on dev (warm workers, 3 rounds; a cold Apache worker adds ~100 ms boot on
 | Create | 275–341 ms |
 | Delete permanently | 265–399 ms |
 | Move to bin | 319–438 ms |
-| Update | 432–479 ms before the change in 3.11 (10 queries); 6 queries after it |
+| Update | 432–479 ms before the change in 3.11 (9 queries on dev); **309–341 ms** after it (5 queries) |
 
 Every changed endpoint returns the **same response as before** (verification in section 6).
 
