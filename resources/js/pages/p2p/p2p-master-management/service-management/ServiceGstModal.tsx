@@ -118,7 +118,7 @@ export default function ServiceGstModal({
     onClose();
   };
 
-  /* Kit popups: Map GST, and the GST (%) Master over it. Escape closes the top one only. */
+  /* Map GST with the GST (%) Master over it; Escape closes the top one only. */
   return (
     <>
       <MasterPopup size="form" width={560} icon={SVC_ICONS.pct} title={`Map GST (%)${code ? ` · ${code}` : ''}`}
@@ -169,9 +169,7 @@ export default function ServiceGstModal({
   );
 }
 
-/** GST % picker (prototype #pfGstOv, same as the Product form): each row has a % tile, "GST 5%" with the
- *  CGST / SGST split, and the rate / IGST chips; the picked row is ticked. The menu is portalled and fixed
- *  under the field so the popup's rounded clip doesn't cut it off. */
+/** GST % picker; the menu is portalled so the popup's rounded clip doesn't cut it off. */
 function GstRatePicker(props: { value: string; onChange: (v: string) => void; rates: GstRate[]; loading?: boolean }) {
   const [open, setOpen] = useState(false);
   const [hl, setHl] = useState(-1);

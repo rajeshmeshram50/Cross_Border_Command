@@ -6,7 +6,7 @@ import {
   MasterPopup, MasterPopupButton, MasterPopupNote, MasterPopupCard, MasterPopupSearch, MasterPopupAction, MasterPopupTableBox, MasterPopupEmpty, MasterTable,
   MasterPager, MasterOriginCards, MasterOriginCard,
   MkSr, MkLine, MkClip, MkTwoLine, MkPill, MkDash, MkActions, MkAction,
-  type MasterColumn,
+  MasterInput, type MasterColumn,
 } from '../../../../components/master-kit';
 import { lazyPage } from '../../../../utils/lazyPage';
 import type { SupplierScope } from '../supplier-management/SupplierScopeGate';
@@ -25,13 +25,12 @@ import './service-suppliers.css';
 
 const AddVendorModal = lazyPage(() => import('../supplier-management/AddVendorModal'));
 
-/** Rows per page in the mapped suppliers table (Customer link popups use a fixed size too). */
+/** Rows per page in the mapped suppliers table. */
 const SUP_PAGE = 10;
 
-/** True when no other layer (a nested kit popup, the Supplier form) is open above this popup:
- *  Escape then belongs to the top one only. */
+/** True when no nested popup or Supplier form is above this one, so Escape closes only the top layer. */
 const isTopLayer = (nested: boolean) =>
-  !document.querySelector('.avm-backdrop, .apm-mv-backdrop') && (!nested || document.querySelectorAll('.mk-pop-ov').length <= 1);
+  !document.querySelector('.avm-backdrop') && (!nested || document.querySelectorAll('.mk-pop-ov').length <= 1);
 
 type VendorOpt = {
   id: string; code: string; name: string; type: string; state: string; contact: string;
@@ -92,11 +91,10 @@ const FLAG = (
 const GLOBE = (
   <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10" /><line x1="2" y1="12" x2="22" y2="12" /><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" /></svg>
 );
-/* Delete: the Supplier module's Map Products remove icon (bin with two lines inside). */
 const DEL = (
   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6" /><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" /><path d="M10 11v6M14 11v6" /><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" /></svg>
 );
-/* Origin card icons and content: the Supplier module's "Add Supplier" origin picker. */
+/* Origin card icons and content. */
 const osv = (children: ReactNode) => (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{children}</svg>
 );
@@ -123,8 +121,7 @@ const ORIGIN_CARDS = [
     pills: ['Price in Currency', 'Exchange Rate', 'INR Equivalent'] },
 ];
 
-/** An amount cut after its first 8 digits (₹ / currency signs, spaces and commas are not counted),
- *  e.g. "₹ 9,99,99,99,999.99" shows "₹ 9,99,99,99…"; the full amount is in the tooltip. */
+/** Amount cut after 8 digits (signs, spaces and commas not counted); full amount in the tooltip. */
 const AMOUNT_DIGITS = 8;
 function Amount({ text }: { text: string }) {
   let digits = 0, cut = -1;
@@ -146,8 +143,7 @@ export function SupplierMapPanel({
   loading?: boolean;
   defaultGst?: number;
   bucket?: SupplierBucket | null;
-  /** Show the search box in the card header (the Map Service Suppliers popup); the Add / Edit Service
-   *  form's Stage 2 hides it. */
+  /** Show the search box in the card header (off in the Service form's Stage 2). */
   searchable?: boolean;
 }) {
   const toast = useToast();
@@ -174,8 +170,7 @@ export function SupplierMapPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [toast, bKey]);
 
-  /* Search (kit MasterPopupSearch, as in the Customer / Consignee link popups): name, code, origin,
-     state / country, contact or currency. Rows keep their index in `suppliers` for Edit / Unmap. */
+  /* Rows keep their index in suppliers for Edit / Unmap. */
   const [q, setQ] = useState('');
   const needle = q.trim().toLowerCase();
   const shown = useMemo(() => suppliers
@@ -285,8 +280,7 @@ export function SupplierMapPanel({
     setStep('form');
   };
 
-  // The supplier form is the Product popup (not a kit popup), so it closes on Escape here,
-  // unless the Supplier form opened from its "+" / edit is on top.
+  // The form step isn't a kit popup, so handle Escape here unless the Supplier form is on top.
   useEffect(() => {
     if (step !== 'form') return;
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !document.querySelector('.avm-backdrop')) close(); };
@@ -353,7 +347,6 @@ export function SupplierMapPanel({
   const svc = serviceName || 'this service';
   const [chosen, setChosen] = useState<SupplierOrigin | null>(null);
 
-  /* Figma svmsListHtml: plain cells (name + teal code, bold text, amber GST pill, teal total). */
   const cols: MasterColumn<{ s: MappedSupplier; i: number }>[] = [
     { key: 'sr', label: 'Sr. No', width: 60, render: ({ i }) => <MkSr n={i + 1} /> },
     {
@@ -427,7 +420,7 @@ export function SupplierMapPanel({
         )}
       </MasterPopupCard>
 
-      {/* Step 1: Domestic or International: the Supplier "Add Supplier" origin cards (kit MasterOriginCards). */}
+      {/* Step 1: Domestic or International. */}
       {step === 'choose' && (
         <MasterPopup size="form" width={820} className="mk-pop--plainhd" icon={SVC_ICONS.mapUser} title="Map Supplier"
           sub={<>Choose the supplier type for <b>{svc}</b></>} onClose={() => { if (isTopLayer(false)) close(); }}
@@ -448,28 +441,24 @@ export function SupplierMapPanel({
         </MasterPopup>
       )}
 
-      {/* Step 2: the supplier and its price: the Product module's Map Supplier popup (apm-mv-popup,
-          product-form.css) with its shared Field / SelectInput, so both modules look and behave the same. */}
-      {step === 'form' && createPortal((
-        <div className="apm-mv-backdrop">
-          <div className="apm-mv-popup" role="dialog" aria-modal="true" aria-label={editRow ? 'Edit Supplier' : 'Map Supplier'}>
-            <div className="apm-mv-popup-head">
-              <div className="apm-mv-popup-title">
-                <span className="apm-mv-popup-ico">{SVC_ICONS.mapUser}</span>
-                <div className="apm-mv-popup-htxt">
-                  <div className="apm-mv-popup-title-main">
-                    {editRow ? 'Edit Mapped Supplier' : 'Map Supplier'}
-                    <span className={`apm-mv-origin ${intl ? 'is-intl' : 'is-dom'}`}>{intl ? GLOBE : FLAG}{intl ? 'International' : 'Domestic'}</span>
-                  </div>
-                  <div className="apm-mv-popup-title-sub">
-                    {intl ? 'Link an overseas supplier with its price in foreign currency for ' : 'Link an Indian supplier with price & GST for '}<b>{svc}</b>
-                  </div>
-                </div>
-              </div>
-              <button type="button" className="apm-close apm-mv-close" onClick={close} aria-label="Close">{SVC_ICONS.x}</button>
-            </div>
-
-            <div className="apm-mv-popup-body">
+      {/* Step 2: the supplier and its price (reuses the Product module's Map Supplier fields). */}
+      {step === 'form' && (
+        <MasterPopup size="wide" width={1240} className="apm-mv-pop" icon={SVC_ICONS.mapUser}
+          title={editRow ? 'Edit Mapped Supplier' : 'Map Supplier'}
+          titleTag={<span className={`apm-mv-origin ${intl ? 'is-intl' : 'is-dom'}`}>{intl ? GLOBE : FLAG}{intl ? 'International' : 'Domestic'}</span>}
+          sub={<>{intl ? 'Link an overseas supplier with its price in foreign currency for ' : 'Link an Indian supplier with price & GST for '}<b>{svc}</b></>}
+          onClose={() => { if (isTopLayer(false)) close(); }}
+          footerStart={!editRow ? (
+            <MasterPopupButton onClick={() => { setChosen(origin); setStep('choose'); }}>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><polyline points="15 6 9 12 15 18" /></svg>
+              Back
+            </MasterPopupButton>
+          ) : undefined}
+          footer={<>
+            <MasterPopupButton onClick={close}>Cancel</MasterPopupButton>
+            <MasterPopupButton primary onClick={saveDraft}>{SVC_ICONS.check}{editRow ? 'Save Changes' : 'Save'}</MasterPopupButton>
+          </>}>
+            <div>
               <div className="apm-mv-sec">{intl ? GLOBE : FLAG}Supplier Details</div>
               <div className="apm-mv-grid apm-mv-grid-sup">
                 <Field label="Supplier Name" required error={errors.supplier}
@@ -482,31 +471,31 @@ export function SupplierMapPanel({
                     emptyText={bucket ? 'No suppliers of this service type — add one, or set its Supplier Type.' : 'No suppliers available'}
                     options={pickVendors.map(v => ({
                       value: v.code, code: formatSupplierCode(v.code), label: intl && v.country ? `${v.name} · ${v.country}` : v.name,
-                      badges: v.type ? [{ text: v.type, tone: 'gray' as const }] : [],
+                      badges: v.type ? [{ text: v.type, tone: 'cyan' as const }] : [],
                     }))} />
                 </Field>
                 <Field label="Supplier Code" auto>
-                  <input className="apm-input apm-readonly" value={selCode ? formatSupplierCode(selCode) : ''} readOnly placeholder="Auto-fills from supplier" />
+                  <MasterInput className="apm-readonly" value={selCode ? formatSupplierCode(selCode) : ''} readOnly placeholder="Auto-fills from supplier" />
                 </Field>
                 <Field label="Supplier Type" auto>
-                  <input className="apm-input apm-readonly" value={auto(selVendor?.type)} readOnly placeholder="—" />
+                  <MasterInput className="apm-readonly" value={auto(selVendor?.type)} readOnly placeholder="—" />
                 </Field>
                 {intl ? (
                   <>
                     <Field label="Country" auto>
-                      <input className="apm-input apm-readonly" value={auto(intlSel?.country)} readOnly placeholder="—" />
+                      <MasterInput className="apm-readonly" value={auto(intlSel?.country)} readOnly placeholder="—" />
                     </Field>
                     <Field label="City / Region" auto>
-                      <input className="apm-input apm-readonly" value={auto(intlSel?.city)} readOnly placeholder="—" />
+                      <MasterInput className="apm-readonly" value={auto(intlSel?.city)} readOnly placeholder="—" />
                     </Field>
                   </>
                 ) : (
                   <Field label="State" auto>
-                    <input className="apm-input apm-readonly" value={auto(domSel?.state)} readOnly placeholder="—" />
+                    <MasterInput className="apm-readonly" value={auto(domSel?.state)} readOnly placeholder="—" />
                   </Field>
                 )}
                 <Field label="Contact Person" auto>
-                  <input className="apm-input apm-readonly" value={auto(selVendor?.contact)} readOnly placeholder="—" />
+                  <MasterInput className="apm-readonly" value={auto(selVendor?.contact)} readOnly placeholder="—" />
                 </Field>
               </div>
 
@@ -523,27 +512,27 @@ export function SupplierMapPanel({
                         options={currencies.map(c => ({ value: c.code, label: c.code }))} />
                     </Field>
                     <Field label={`Price (${currency})`} required error={errors.price}>
-                      <input className="apm-input" type="number" min={0} step={0.01} placeholder="Price in supplier currency"
+                      <MasterInput type="number" min={0} step={0.01} placeholder="Price in supplier currency"
                         value={price} onChange={e => { setPrice(e.target.value); setErrors(er => ({ ...er, price: undefined })); }} />
                     </Field>
                     <Field label={`Exchange Rate (₹ per ${currency})`} required error={errors.fx}>
-                      <input className="apm-input" type="number" min={0} step={0.0001} placeholder="e.g. 83.50"
+                      <MasterInput type="number" min={0} step={0.0001} placeholder="e.g. 83.50"
                         value={fx} onChange={e => { setFx(e.target.value); setErrors(er => ({ ...er, fx: undefined })); }} />
                     </Field>
                     <Field label="INR Equivalent (₹)" auto>
-                      <input className="apm-input apm-readonly" readOnly placeholder="Auto-computed"
+                      <MasterInput className="apm-readonly" readOnly placeholder="Auto-computed"
                         value={price.trim() === '' || !(fxNum > 0) ? '' : (priceNum * fxNum).toFixed(2)} />
                     </Field>
                   </>
                 ) : (
                   <>
                     <Field label="Price (₹)" required error={errors.price}>
-                      <input className="apm-input" type="number" min={0} step={0.01} placeholder="Enter service price"
+                      <MasterInput type="number" min={0} step={0.01} placeholder="Enter service price"
                         value={price} onChange={e => { setPrice(e.target.value); setErrors(er => ({ ...er, price: undefined })); }} />
                     </Field>
                     {defaultGst != null ? (
                       <Field label="GST %" auto autoLabel="Mapped">
-                        <input className="apm-input apm-readonly" value={`${defaultGst}%`} readOnly title="GST % comes from the GST mapped on this service" />
+                        <MasterInput className="apm-readonly" value={`${defaultGst}%`} readOnly title="GST % comes from the GST mapped on this service" />
                       </Field>
                     ) : (
                       <Field label="GST %" required>
@@ -551,34 +540,17 @@ export function SupplierMapPanel({
                       </Field>
                     )}
                     <Field label="GST Amount (₹)" auto>
-                      <input className="apm-input apm-readonly" value={price.trim() === '' ? '' : gstAmt.toFixed(2)} readOnly placeholder="Auto-computed" />
+                      <MasterInput className="apm-readonly" value={price.trim() === '' ? '' : gstAmt.toFixed(2)} readOnly placeholder="Auto-computed" />
                     </Field>
                     <Field label="Total Amount (₹)" auto>
-                      <input className="apm-input apm-readonly" value={price.trim() === '' ? '' : domTotal.toFixed(2)} readOnly placeholder="Auto-computed" />
+                      <MasterInput className="apm-readonly" value={price.trim() === '' ? '' : domTotal.toFixed(2)} readOnly placeholder="Auto-computed" />
                     </Field>
                   </>
                 )}
               </div>
             </div>
-
-            <div className="apm-mv-popup-foot">
-              {!editRow && (
-                <button type="button" className="apm-btn-back" onClick={() => { setChosen(origin); setStep('choose'); }}>
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><polyline points="15 6 9 12 15 18" /></svg>
-                  Back
-                </button>
-              )}
-              <div className="apm-mv-foot-right">
-                <button type="button" className="apm-btn-ghost" onClick={close}>Cancel</button>
-                <button type="button" className="apm-btn-primary" onClick={saveDraft}>
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" className="apm-btn-tick"><polyline points="20 6 9 17 4 12" /></svg>
-                  {editRow ? 'Save Changes' : 'Save'}
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      ), document.body)}
+        </MasterPopup>
+      )}
 
       {addScope !== null && createPortal((
         <Suspense fallback={null}>
@@ -614,9 +586,7 @@ export function SupplierMapPanel({
   );
 }
 
-/* Map Service Suppliers (Figma svmMap): the kit popup with the Mapped Service Suppliers card.
-   Map / Edit / Unmap change a draft; Save Mapping sends it (the page works out what was added,
-   changed or removed), Cancel drops it. */
+/* Map Service Suppliers: Map / Edit / Unmap change a draft; Save Mapping sends it, Cancel drops it. */
 export default function ServiceSupplierModal({
   code, serviceName, suppliers, onClose, onChange, defaultGst, loading = false, busy = false, bucket = null,
 }: {

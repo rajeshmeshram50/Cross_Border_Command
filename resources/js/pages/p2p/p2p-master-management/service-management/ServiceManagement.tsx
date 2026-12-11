@@ -29,8 +29,7 @@ import { lazyPage } from '../../../../utils/lazyPage';
 import { useBodyClass } from '../../../../utils/useBodyClass';
 import ServiceFilterDrawer, { defsFor, filterCount, type FilterKey, type ServiceFilters } from './ServiceFilterDrawer';
 
-/* The popups load on first open (like the Customer form), not with the list: the Add Service form
-   brings the CLM segment popup and the supplier mapping with it. */
+/* Popups load on first open: the Add Service form pulls in the CLM segment popup and supplier mapping. */
 const ServiceTypeGate = lazyPage(() => import('./ServiceTypeGate'));
 const ServiceFormModal = lazyPage(() => import('./ServiceFormModal'));
 const ServiceSupplierModal = lazyPage(() => import('./ServiceSupplierModal'));
@@ -57,9 +56,7 @@ const TABS: Array<{ key: ServiceTab; label: string; icon: ReactNode }> = [
   { key: 'other', label: SVC_TYPES.other.l, icon: SVC_ICONS.other },
 ];
 
-/* Table columns per service tab (Figma svmListHtml). Width in px; name / description read left.
-   Every tab adds up to about 1480px, so the list fits a 1536px screen (1920 at 125%) with no side scroll;
-   long headers wrap to two lines (svm-tbl). */
+/* Table columns per service tab (px). Each tab totals ~1480px so it fits a 1536px screen without side scroll. */
 type ColKey =
   | 'sr' | 'code' | 'name' | 'desc' | 'kind' | 'category' | 'ctype' | 'hsn' | 'provider'
   | 'segment' | 'delivery' | 'billing' | 'uom' | 'condition' | 'mapped' | 'action';
@@ -107,12 +104,11 @@ const subsFor = (tab: ServiceTab, sub: string, f: ServiceFilters) => {
 };
 
 const isBlank = (v?: string) => !v || /^select\b/i.test(v.trim());
-/** Figma cells the kit has no piece for: description (2 lines, grey) and a bold value (provider,
- *  UOM, delivery, billing; 2 lines). Longer text ends in "..." with the full text in a tooltip. */
+/** 2-line clamped cell with the full text in a tooltip. */
 const clamp = (v: string | undefined, cls: 'svl-desc' | 'svl-b') => (isBlank(v)
   ? <MkDash />
   : <Tooltip label={v!}><span className={cls}>{v}</span></Tooltip>);
-/** Created date as in the Figma: dd/mm/yyyy. */
+/** Created date as dd/mm/yyyy. */
 const dmy = (iso?: string) => {
   const d = iso ? new Date(iso) : null;
   return d && !Number.isNaN(d.getTime()) ? d.toLocaleDateString('en-GB') : undefined;
@@ -121,7 +117,7 @@ const dmy = (iso?: string) => {
 const tag = (v: string | undefined) => (isBlank(v) ? <MkDash /> : <MkTag title={v}>{v}</MkTag>);
 
 export default function ServiceManagement() {
-  useBodyClass('svm-page-on');   // page scope for this page's CSS (see utils/useBodyClass)
+  useBodyClass('svm-page-on');   // page scope for this page's CSS
   const toast = useToast();
 
   const [rows, setRows] = useState<ServiceRecord[]>([]);
@@ -140,7 +136,6 @@ export default function ServiceManagement() {
   const [gateOpen, setGateOpen] = useState(false);
   const [formFor, setFormFor] = useState<ServiceFormInput | null>(null);
   const [mapFor, setMapFor] = useState<ServiceRecord | null>(null);
-  /* Activate / Deactivate popup: the row and whether it is being activated. */
   const [statusFor, setStatusFor] = useState<{ row: ServiceRecord; next: boolean } | null>(null);
   const [statusBusy, setStatusBusy] = useState(false);
   const [mapLoading, setMapLoading] = useState(false);
@@ -473,7 +468,6 @@ export default function ServiceManagement() {
       <ServiceFilterDrawer
         open={drawerOpen}
         tab={tab}
-        subCounts={subCounts}
         total={subCounts.all ?? 0}
         results={total}
         filters={filters}
@@ -544,7 +538,7 @@ function renderCell(key: ColKey, r: ServiceRecord, index: number, act: Actions, 
     case 'desc':
       return clamp(v.desc, 'svl-desc');
     case 'kind': {
-      const tone = sub === 'trackable' ? 'aqua' : 'teal';
+      const tone = sub === 'trackable' ? 'cyan' : 'mint';
       return <MkPill tone={tone} icon={SVC_ICONS[sub as keyof typeof SVC_ICONS]}>{subLabel(tab, sub)}</MkPill>;
     }
     case 'category':

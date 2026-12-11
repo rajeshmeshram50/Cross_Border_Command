@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import {
   MasterPopupHeader, MasterPopupHeadButton, MasterPopupFooter, MasterPopupNote, MasterRequiredMark, MasterPopupButton,
-  MasterPopupCard, MasterField, MasterInput, MasterTextarea, MasterSelectField,
+  MasterPopupCard, MasterField, MasterInput, MasterTextarea, MasterSelectField, MasterStages, MasterPrevSummary, MasterPrevStage, MasterPrevGroup, MasterPrevCell, MasterFormOverlay, MasterFormBox, MasterFormBody,
 } from '../../../../components/master-kit';
 import { useToast } from '../../../../contexts/ToastContext';
 import Tooltip from '../../../../components/ui/Tooltip';
@@ -26,12 +26,11 @@ import { bustAllMasterBundles } from '../../../../utils/bustMasterBundles';
 import api from '../../../../api';
 import { SavingLock, ShimServiceForm } from './serviceLoading';
 import { Shimmer } from '../../../../components/ui/Shimmer';
-import AttachPicker from '../../procurement-management/sourcing-tracker/AttachPicker';
+import { ImageDrop, FileDrop } from '../product-management/MediaDrop';
 import '../../../../../css/master.css';
 import '../../../inventory-management/warehouse/warehouse-master.css';
 import './service-form.css';
 import '../../p2p-detail.css';
-import { IcoCheck, IcoChevron, IcoHistory } from '../../icons';
 
 /** Segment names are cut after this many characters in the dropdown; the whole name is in the tooltip. */
 const SEG_NAME_MAX = 20;
@@ -100,7 +99,7 @@ const buildOpts = (b: ServiceBundle | null, kind: ServiceKind, otype?: OtherType
       return {
         value: String(r.id), label: cut ? `${r.name.slice(0, SEG_NAME_MAX).trimEnd()}…` : r.name, code,
         ...(cut ? { fullLabel: r.name } : {}),
-        ...(reg ? { badges: [{ text: reg === 'highly' ? 'High Regulatory' : 'Low Regulatory', pillText: reg === 'highly' ? 'High' : 'Low', tone: reg === 'highly' ? 'red' as const : 'green' as const }] } : {}),
+        ...(reg ? { badges: [{ text: reg === 'highly' ? 'High Regulatory' : 'Low Regulatory', pillText: reg === 'highly' ? 'High' : 'Low', tone: reg === 'highly' ? 'red' as const : 'green' as const, listOutline: true }] } : {}),
       };
     }),
     hsn: o(b?.hsn_codes, r => r.id, r => (r.description ? `${r.hsn_code} · ${r.description}` : r.hsn_code)),
@@ -276,7 +275,7 @@ export default function ServiceFormModal({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
-      if (document.querySelector('.mk-pop-ov, .apm-mv-backdrop, .supch-ov, .avm-backdrop, .apm-gst-overlay, .clm-modal-bd, .master-modal.show, .svf-imgmodal-backdrop, .cam-layer, .sta-att')) return;
+      if (document.querySelector('.mk-pop-ov, .supch-ov, .avm-backdrop, .clm-modal-bd, .master-modal.show, .cam-layer, .sta-att')) return;
       onClose();
     };
     window.addEventListener('keydown', onKey);
@@ -439,8 +438,8 @@ export default function ServiceFormModal({
       : 'Identity, classification & general info';
 
   return createPortal((
-    <div className={`svf-backdrop${input.instant ? ' is-instant' : ''}`}>
-      <div className="svf-modal" role="dialog" aria-modal="true" aria-label={title}>
+    <MasterFormOverlay className="svf-backdrop" instant={input.instant}>
+      <MasterFormBox className="svf-modal" aria-label={title}>
         {supBusy && !saving && <SavingLock label="Saving suppliers…" />}
         {saving && <SavingLock label={stage === 1 ? (serviceId != null ? 'Saving changes…' : 'Saving…') : (isEdit ? 'Updating service…' : 'Submitting service…')} />}
         <MasterPopupHeader form icon={SVC_ICONS.wrench} onClose={onClose} busy={saving}
@@ -465,13 +464,12 @@ export default function ServiceFormModal({
             </Tooltip>
           </>} />
 
-        <div className="svf-stepper">
-          <Step n={1} current={stage} title="Service Core Information" sub={stage1Sub} icon={SVC_ICONS[kind]} />
-          <div className={`svf-step-connector${stage > 1 ? ' done' : ''}`} />
-          <Step n={2} current={stage} title="Map Service Suppliers" sub="Link suppliers with price & GST" icon={SVC_ICONS.mapUser} />
-        </div>
+        <MasterStages current={stage} steps={[
+          { title: 'Service Core Information', sub: stage1Sub, icon: SVC_ICONS[kind] },
+          { title: 'Map Service Suppliers', sub: 'Link suppliers with price & GST', icon: SVC_ICONS.mapUser },
+        ]} />
 
-        <div className="svf-body" ref={bodyRef}>
+        <MasterFormBody className="svf-body" ref={bodyRef}>
           {stage === 1 && formLoading && (
             <ShimServiceForm sections={kind === 'soft' || kind === 'other' ? [9, 2] : [6, 6, 2]} />
           )}
@@ -488,7 +486,7 @@ export default function ServiceFormModal({
               suppliers={suppliers.map(s => s.name).filter(Boolean)} />
           )}
           {stage === 2 && (
-            <div className="svs-teal svf-sup-panel">
+            <div className="svf-sup-panel">
               <SupplierMapPanel searchable={false} serviceName={vals.name} suppliers={suppliers} onChange={(next) => { void mapSuppliers(next); }} defaultGst={vals.gstPct}
                 bucket={{
                   service_type: kind === 'soft' ? 'soft_digital' : kind === 'other' ? 'other_operational' : 'self_consumable',
@@ -496,9 +494,9 @@ export default function ServiceFormModal({
                 }} />
             </div>
           )}
-        </div>
+        </MasterFormBody>
 
-        <MasterPopupFooter start={<MasterPopupNote icon={SVC_ICONS.info}>Fields marked <MasterRequiredMark /> are required <b>{code}</b></MasterPopupNote>}>
+        <MasterPopupFooter start={<MasterPopupNote>Fields marked with <MasterRequiredMark /> are required <b>{code}</b></MasterPopupNote>}>
           {stage === 1 ? (
             <>
               <MasterPopupButton onClick={onClose}>Cancel</MasterPopupButton>
@@ -517,12 +515,11 @@ export default function ServiceFormModal({
             </>
           )}
         </MasterPopupFooter>
-      </div>
+      </MasterFormBox>
 
       {quickAdd?.slug === 'segments' && (
         <>
           <style>{CLM_CSS}</style>
-          {/* Same popup and next code (SG-0xx, from every segment's code) as the Supplier form's segment "+". */}
           <SegmentModal
             existing={null}
             nextCode={nextSegmentCode(Object.values(segCodes).map(code => ({ code })))}
@@ -544,6 +541,7 @@ export default function ServiceFormModal({
       {quickAdd && quickAdd.slug !== 'segments' && (
         <MasterQuickAddForm
           slug={quickAdd.slug}
+          className="svf-qadd"
           defaults={quickAdd.slug === 'service_categories'
             ? (kind === 'other'
               ? { service_type: 'other_operational', classification: vals.otype ?? 'professional' }
@@ -575,7 +573,7 @@ export default function ServiceFormModal({
           onClear={() => setVals(p => ({ ...p, tdsSec: undefined, tdsPct: undefined }))}
         />
       )}
-    </div>
+    </MasterFormOverlay>
   ), document.body);
 }
 
@@ -596,7 +594,7 @@ type GroupProps = {
 function AttachmentField({ errors, att, span }: Pick<GroupProps, 'errors' | 'att'> & { span?: '2' }) {
   return (
     <Field label="Service Attachment" error={errors.att} span={span}>
-      <MultiFilePick att={att} invalid={!!errors.att} />
+      <MultiFilePick att={att} />
     </Field>
   );
 }
@@ -730,7 +728,7 @@ function MaterialFields({ o: opts, addMaster, att, kind, vals, set, errors, file
           </Field>
           <div className="mk-grid-2 mk-span-full">
             <Field label="Service Images" required error={errors.img1}>
-              <ImageUpload label="Service Images" files={files.img1 ?? []} invalid={!!errors.img1}
+              <ImageUpload label="Service Images" files={files.img1 ?? []}
                 saved={savedImages} mainFromNew={!mainKept} onRemoveSaved={onRemoveSaved} main={main} onSetMain={onSetMain}
                 hint="Click to upload — you can add multiple images" onChange={setImages} />
             </Field>
@@ -818,76 +816,19 @@ function PrevStageSummary({ kind, vals, opts, editRef, images, attachment, suppl
   ];
 
   return (
-    <div className={`spi-dt-sec svf-prevsum${open ? '' : ' is-collapsed'}`}>
-      <div className="spi-dt-sec-head" role="button" tabIndex={0} aria-expanded={open}
-        onClick={() => setOpen(o => !o)}
-        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOpen(o => !o); } }}>
-        <div className="spi-dt-sec-ico"><IcoHistory /></div>
-        <div className="spi-dt-sec-mid">
-          <div className="spi-dt-sec-row">
-            <span className="spi-dt-sec-lbl">Summary</span>
-            <span className="spi-dt-sec-sep" />
-            <span className="spi-dt-sec-title">What We Did in the Previous Stages</span>
-          </div>
-          <div className="spi-dt-sec-sub">Read-only summary of all completed stages so far — 1 stage done.</div>
-        </div>
-        <span className={`svf-prevsum-chev${open ? '' : ' is-closed'}`}><IcoChevron /></span>
-      </div>
-      <div className="spi-dt-sec-body">
-        <div className="spi-dt-sumstep">
-          <div className="spi-dt-sumstep-hd">
-            <div className="spi-dt-sumstep-hd-l">
-              <span className="spi-dt-sumstep-num">01</span>
-              <span className="spi-dt-sumstep-title">Service Core Information</span>
-            </div>
-            <span className="spi-dt-sumstep-done"><IcoCheck size={11} /> Completed</span>
-          </div>
-          <div className="spi-dt-sumstep-body">
-            {groups.map(([title, rows]) => (
-              <div key={title}>
-                <div className="spi-dt-rogroup-hd">{title}</div>
-                <div className="spi-dt-robox"><div className="spi-dt-rogrid">
-                  {rows.map(([k, v, full]) => {
-                    const val = v?.trim() ? v : '— Not provided';
-                    return (
-                      <div key={k} className={`spi-dt-ro${full ? ' spi-dt-ro-full' : ''}`}>
-                        <div className="spi-dt-ro-lbl">{k}</div>
-                        <div className={`spi-dt-ro-val${v?.trim() ? '' : ' is-muted'}`}>{val}</div>
-                      </div>
-                    );
-                  })}
-                </div></div>
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
-    </div>
+    <MasterPrevSummary className="svf-prevsum" open={open} onToggle={() => setOpen(o => !o)} done={1}>
+      <MasterPrevStage num={1} title="Service Core Information">
+        {groups.map(([title, rows]) => (
+          <MasterPrevGroup key={title} title={title}>
+            {rows.map(([k, v, full]) => <MasterPrevCell key={k} label={k} value={v} full={full} />)}
+          </MasterPrevGroup>
+        ))}
+      </MasterPrevStage>
+    </MasterPrevSummary>
   );
 }
 
-function Step({ n, current, title, sub, icon }: { n: number; current: number; title: string; sub: string; icon: ReactNode }) {
-  const state = current > n ? 'done' : current === n ? 'active' : 'idle';
-  return (
-    <div className={`svf-step svf-step-${state}`}>
-      <div className="svf-step-icon-wrap">
-        <span className="svf-step-icon">{state === 'done' ? SVC_ICONS.check : icon}</span>
-        <span className="svf-step-num">{state === 'done' ? SVC_ICONS.check : n}</span>
-      </div>
-      <div className="svf-step-text">
-        <div className="svf-step-title">{title}</div>
-        <div className="svf-step-sub">{sub}</div>
-      </div>
-      {state === 'active' && <span className="svf-step-flag">In Progress</span>}
-      {state === 'done' && <span className="svf-step-flag svf-step-flag-done">Completed</span>}
-    </div>
-  );
-}
-
-/* Form pieces = the Master Kit (MasterPopupCard / MasterField / MasterInput / MasterSelectField), the
-   same as the Customer and Supplier forms: 8px gaps, kit labels, "+" quick-add, counters and errors. */
 function Section({ icon, title, sub, extra, children }: { icon: ReactNode; title: string; sub?: string; extra?: ReactNode; children: ReactNode }) {
-  /* Heading as in the Supplier wizard: "TITLE | sub" on one line. */
   return <MasterPopupCard icon={icon} title={title} sub={sub} subInline actions={extra}>{children}</MasterPopupCard>;
 }
 
@@ -935,28 +876,18 @@ function Select({ value, options, label, onChange, invalid, disabled, placeholde
   );
 }
 
-const STAR_ICON = (
-  <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" aria-hidden="true">
-    <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
-  </svg>
-);
-
-function ImageUpload({ label, files, hint, invalid, onChange, saved = [], onRemoveSaved, mainFromNew = false, main = null, onSetMain }: {
-  label: string; files: File[]; hint: string; invalid?: boolean; onChange: (list: File[]) => void;
+function ImageUpload({ label, files, hint, onChange, saved = [], onRemoveSaved, mainFromNew = false, main = null, onSetMain }: {
+  label: string; files: File[]; hint: string; onChange: (list: File[]) => void;
   saved?: ShownImage[]; onRemoveSaved?: (id: number) => void;
   main?: MainRef | null; onSetMain?: (r: MainRef) => void;
   mainFromNew?: boolean;
 }) {
-  const multiple = true;
-  const [pickOpen, setPickOpen] = useState(false);
-  const dropRef = useRef<HTMLButtonElement>(null);
   const fileUrls = useMemo(() => files.map(f => URL.createObjectURL(f)), [files]);
   useEffect(() => () => fileUrls.forEach(u => URL.revokeObjectURL(u)), [fileUrls]);
 
   const add = (list: File[]) => {
     const picked = list.filter(f => f.type.startsWith('image/'));
-    if (!picked.length) return;
-    onChange(multiple ? [...files, ...picked] : [picked[0]]);
+    if (picked.length) onChange([...files, ...picked]);
   };
   const removeFile = (i: number) => onChange(files.filter((_, k) => k !== i));
 
@@ -967,225 +898,62 @@ function ImageUpload({ label, files, hint, invalid, onChange, saved = [], onRemo
   const pickedIdx = main ? base.findIndex(it => isPicked(it.ref)) : -1;
   const items = pickedIdx > 0 ? [base[pickedIdx], ...base.filter((_, k) => k !== pickedIdx)] : base;
   const mainIdx = pickedIdx >= 0 || (mainFromNew ? newItems.length > 0 : !!saved[0]?.isPrimary) ? 0 : -1;
-  const total = items.length;
-  const trackRef = useRef<HTMLDivElement>(null);
-  const [fit, setFit] = useState(6);
-  useEffect(() => {
-    const el = trackRef.current;
-    if (!el) return;
-    const measure = () => setFit(Math.max(1, Math.floor((el.clientWidth + 8) / 66)));
-    measure();
-    const ro = new ResizeObserver(measure);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [total > 0]);
-  const overflow = total > fit;
-  const visible = overflow ? items.slice(0, Math.max(0, fit - 1)) : items;
-  const more = total - visible.length;
-  const [showAll, setShowAll] = useState(false);
-  useEffect(() => { if (!total) setShowAll(false); }, [total]);
-  useEffect(() => {
-    if (!showAll) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopImmediatePropagation(); setShowAll(false); } };
-    window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
-  }, [showAll]);
-  const tile = (it: typeof items[number], i: number, lg = false) => {
-    const isMain = i === mainIdx;
-    return (
-      <span key={it.key} className={`svf-imgth${isMain ? ' is-main' : ''}${lg ? ' svf-imgth--lg' : ''}`}>
-        {it.src ? <img src={it.src} alt={it.name} /> : <span className="svf-thumb-load" />}
-        {isMain && <em>Main</em>}
-        {!isMain && onSetMain && (
-          <Tooltip label="Set as main image">
-            <button type="button" className="svf-imgth-star" aria-label={`Set ${it.name} as the main image`}
-              onClick={(e) => { e.preventDefault(); e.stopPropagation(); onSetMain(it.ref); }}>
-              {STAR_ICON}
-            </button>
-          </Tooltip>
-        )}
-        <button type="button" className="svf-imgth-x" aria-label={`Remove ${it.name}`}
-          onClick={(e) => { e.preventDefault(); e.stopPropagation(); it.remove(); }}>
-          {SVC_ICONS.x}
-        </button>
-      </span>
-    );
-  };
-  const picker = (
-    <AttachPicker anchorRef={dropRef} open={pickOpen} onClose={() => setPickOpen(false)} accept="image/png,image/jpeg,image/webp"
-      multiple={multiple} onFiles={add}
-      camera={{ title: 'Take service image', subject: label, namePrefix: 'service-image' }} />
-  );
-
-  if (!total) {
-    return (
-      <>
-        <button type="button" ref={dropRef} className={`svf-drop${invalid ? ' is-invalid' : ''}`} aria-haspopup="menu" aria-expanded={pickOpen}
-          onClick={() => setPickOpen(o => !o)}>
-          <span className="svf-file-ico">{SVC_ICONS.upload}</span>
-          <span className="svf-drop-txt">
-            <b>{hint}</b>
-            <span>PNG, JPG or WEBP · {IMG_MAX_MB} MB each</span>
-          </span>
-        </button>
-        {picker}
-      </>
-    );
-  }
 
   return (
-    <>
-      <div className={`svf-drop svf-drop--imgs${invalid ? ' is-invalid' : ''}`}
-        onClick={(e) => { if (e.target === e.currentTarget) setPickOpen(o => !o); }}>
-        <div className="svf-imgstrip">
-          <div className="svf-imgtrack" ref={trackRef}>
-            {visible.map((it, i) => tile(it, i))}
-            {overflow && (
-              <Tooltip label={`View all ${total} images`}>
-                <button type="button" className="svf-imgth svf-imgmore" aria-label={`View all ${total} images`}
-                  onClick={(e) => { e.stopPropagation(); setShowAll(true); }}>
-                  {items[visible.length]?.src ? <img src={items[visible.length].src} alt="" /> : <span className="svf-thumb-load" />}
-                  <span>+{more}</span>
-                </button>
-              </Tooltip>
-            )}
-          </div>
-          <div className="svf-imgside">
-            <Tooltip label="Add more images">
-              <button type="button" ref={dropRef} className="svf-imgadd" aria-haspopup="menu" aria-expanded={pickOpen}
-                aria-label="Add more images" onClick={() => setPickOpen(o => !o)}>
-                {SVC_ICONS.plus}
-                <small>Add</small>
-              </button>
-            </Tooltip>
-          </div>
-        </div>
-      </div>
-      {picker}
-
-      {showAll && createPortal((
-        <div className="svf-imgmodal-backdrop">
-          <div className="svf-imgmodal" role="dialog" aria-modal="true" aria-label={label}>
-            <div className="svf-imgmodal-head">
-              <span className="svf-imgmodal-ico" aria-hidden>
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="8.5" cy="8.5" r="1.5" /><polyline points="21 15 16 10 5 21" /></svg>
-              </span>
-              <div className="svf-imgmodal-titles">
-                <div className="svf-imgmodal-title">
-                  {label}
-                  <span className="svf-imgmodal-count">{total} image{total !== 1 ? 's' : ''}</span>
-                </div>
-                {mainIdx >= 0 && <div className="svf-imgmodal-sub">The first image is the main service image</div>}
-              </div>
-              <button type="button" className="svf-imgmodal-close" aria-label="Close" onClick={() => setShowAll(false)}>{SVC_ICONS.x}</button>
-            </div>
-            <div className="svf-imgmodal-grid">
-              {items.map((it, i) => tile(it, i, true))}
-            </div>
-          </div>
-        </div>
-      ), document.body)}
-    </>
+    <ImageDrop label={label} items={items} mainIndex={mainIdx} mainSub="The first image is the main service image"
+      hint={hint} sub={`PNG, JPG or WEBP · ${IMG_MAX_MB} MB each`}
+      accept="image/png,image/jpeg,image/webp" camera={{ title: 'Take service image', subject: label, namePrefix: 'service-image' }}
+      onPick={add} onRemove={i => items[i]?.remove()} onMakeMain={onSetMain ? i => onSetMain(items[i].ref) : undefined} />
   );
 }
 
 const fileSize = (n: number) =>
   n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`;
 
-function MultiFilePick({ att, invalid }: { att: AttProps; invalid?: boolean }) {
+function MultiFilePick({ att }: { att: AttProps }) {
   const toast = useToast();
-  const [busy, setBusy] = useState<string | null>(null);
-  const [pickOpen, setPickOpen] = useState(false);
-  const btnRef = useRef<HTMLButtonElement>(null);
+  const [busy, setBusy] = useState<'view' | 'download' | null>(null);
   const rows = [
-    ...att.saved.map(s => ({ key: `s-${s.id}`, name: s.name, size: s.size, file: undefined as File | undefined, remote: s as SavedAttachment | undefined, remove: () => att.removeSaved(s.id) })),
-    ...att.files.map((x, k) => ({ key: `f-${k}-${x.name}`, name: x.name, size: x.size as number | undefined, file: x as File | undefined, remote: undefined as SavedAttachment | undefined, remove: () => att.removeNew(k) })),
+    ...att.saved.map(s => ({ name: s.name, size: s.size, file: undefined as File | undefined, remote: s as SavedAttachment | undefined, remove: () => att.removeSaved(s.id) })),
+    ...att.files.map((x, k) => ({ name: x.name, size: x.size as number | undefined, file: x as File | undefined, remote: undefined as SavedAttachment | undefined, remove: () => att.removeNew(k) })),
   ];
-  const total = rows.length;
   const cur = rows[0];
-  const ext = cur ? extOf({ name: cur.name } as File) : '';
 
-  const withUrl = (row: typeof rows[number], mode: 'view' | 'download') => {
+  const withUrl = (mode: 'view' | 'download') => {
     const run = (url: string) => {
       if (mode === 'view') window.open(url, '_blank', 'noopener');
       else {
         const el = document.createElement('a');
-        el.href = url; el.download = row.name;
+        el.href = url; el.download = cur.name;
         document.body.appendChild(el); el.click(); el.remove();
       }
       setTimeout(() => URL.revokeObjectURL(url), 60_000);
     };
-    if (busy) return;
-    if (row.file) {
-      setBusy(`${row.key}:${mode}`);
-      run(URL.createObjectURL(row.file));
+    if (busy || !cur) return;
+    if (cur.file) {
+      setBusy(mode);
+      run(URL.createObjectURL(cur.file));
       setTimeout(() => setBusy(null), 700);
       return;
     }
-    if (!row.remote) return;
-    setBusy(`${row.key}:${mode}`);
-    loadServiceFile(row.remote.path)
+    if (!cur.remote) return;
+    setBusy(mode);
+    loadServiceFile(cur.remote.path)
       .then(run)
       .catch(() => toast.error('Could not open the attachment', 'Please try again.'))
       .finally(() => setBusy(null));
   };
 
-  const picker = (
-    <AttachPicker anchorRef={btnRef} open={pickOpen} onClose={() => setPickOpen(false)} accept={ATT_ACCEPT}
-      multiple={false} onFiles={att.add}
-      camera={{ title: 'Take attachment photo', subject: 'Attachment', namePrefix: 'attachment' }} />
-  );
-
-  if (!cur) {
-    return (
-      <div className={`svf-mfile${invalid ? ' is-invalid' : ''}`}>
-        <button type="button" ref={btnRef} className="svf-file-btn svf-mfile-add" aria-haspopup="menu" aria-expanded={pickOpen}
-          onClick={() => setPickOpen(o => !o)}>
-          <span className="svf-file-ico">{SVC_ICONS.upload}</span>
-          <span className="svf-file-txt">
-            <b>Click to upload</b>
-            <span>One PDF, PNG or JPG file · up to {ATT_MAX_MB} MB</span>
-          </span>
-        </button>
-        {picker}
-      </div>
-    );
-  }
-
-  const viewable = VIEWABLE_EXT.includes(ext);
+  const meta = cur && [cur.size != null ? fileSize(cur.size) : '', cur.remote ? 'Saved' : 'Ready to upload', rows.length > 1 ? `+${rows.length - 1} more` : '']
+    .filter(Boolean).join(' · ');
   return (
-    <div className={`svf-drop svf-drop--file${invalid ? ' is-invalid' : ''}`}>
-      <span className="svf-attth" aria-hidden="true">
-        {SVC_ICONS.clip}
-      </span>
-      <span className="svf-attinfo">
-        <b title={cur.name}>{cur.name}</b>
-        <span>{cur.size != null ? fileSize(cur.size) : ''}{cur.size != null ? ' · ' : ''}{cur.remote ? 'Saved' : 'Ready to upload'}{total > 1 ? ` · +${total - 1} more` : ''}</span>
-      </span>
-      <span className="svf-attacts">
-        {viewable && (
-          <Tooltip label="View file">
-            <button type="button" className="svf-attact" aria-label={`View ${cur.name}`} disabled={!!busy} onClick={() => withUrl(cur, 'view')}>
-              {busy === `${cur.key}:view` ? <i className="ri-loader-4-line ri-spin svf-file-spin" aria-hidden="true" /> : SVC_ICONS.eye}
-            </button>
-          </Tooltip>
-        )}
-        <Tooltip label="Download file">
-          <button type="button" className="svf-attact" aria-label={`Download ${cur.name}`} disabled={!!busy} onClick={() => withUrl(cur, 'download')}>
-            {busy === `${cur.key}:download` ? <i className="ri-loader-4-line ri-spin svf-file-spin" aria-hidden="true" /> : SVC_ICONS.download}
-          </button>
-        </Tooltip>
-        <Tooltip label="Replace file">
-          <button type="button" ref={btnRef} className="svf-attact" aria-label="Replace file" aria-haspopup="menu" aria-expanded={pickOpen}
-            onClick={() => setPickOpen(o => !o)}>
-            {SVC_ICONS.replace}
-          </button>
-        </Tooltip>
-        <Tooltip label="Remove file">
-          <button type="button" className="svf-attact svf-attact--del" aria-label={`Remove ${cur.name}`} onClick={cur.remove}>{SVC_ICONS.trash}</button>
-        </Tooltip>
-      </span>
-      {picker}
-    </div>
+    <FileDrop hint="Click to upload" sub={`One PDF, PNG or JPG file · up to ${ATT_MAX_MB} MB`}
+      file={cur ? {
+        name: cur.name, meta,
+        noView: !VIEWABLE_EXT.includes(extOf({ name: cur.name } as File)),
+        onView: () => withUrl('view'), onDownload: () => withUrl('download'),
+      } : null}
+      busy={busy} accept={ATT_ACCEPT} camera={{ title: 'Take attachment photo', subject: 'Attachment', namePrefix: 'attachment' }}
+      onPick={att.add} onRemove={() => cur?.remove()} />
   );
 }

@@ -1,5 +1,4 @@
-/* Activate / Deactivate a service: the kit popup (teal header, one card, 40px footer buttons) in place
-   of the app-wide confirm dialog, so it matches the rest of Service Management. */
+/* Activate / Deactivate confirm popup for a service. */
 import {
   MasterPopup, MasterPopupButton, MasterPopupCard, MasterPopupInfo, MasterPopupInfoItem,
 } from '../../../../components/master-kit';

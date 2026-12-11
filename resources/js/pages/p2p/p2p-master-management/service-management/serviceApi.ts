@@ -84,7 +84,7 @@ type ApiFacet = { value: string | number; label: string; count?: number };
 export async function fetchServiceFilterOptions(signal?: AbortSignal): Promise<ServiceFilterOptions> {
   const res = await api.get<{ data: Record<string, ApiFacet[] | number> }>('/p2p/services/filter-options', { signal });
   const d = res.data?.data ?? {};
-  /* filter-options sends no counts today: only real numbers are passed on, never a made-up 0. */
+  /* Only real counts are passed on, never a made-up 0. */
   const out = { total: d.total != null ? Number(d.total) : undefined } as ServiceFilterOptions;
   (Object.keys(FACET_PARAM) as FacetKey[]).forEach(k => {
     const list = Array.isArray(d[k]) ? (d[k] as ApiFacet[]) : [];

@@ -1,16 +1,3 @@
-@keyframes svsPop {
-  from { transform: scale(.97); opacity: 0; }
-  to { transform: none; opacity: 1; }
-}
-
-.svs-teal .apm-btn-ghost,
-.svs-teal .apm-btn-primary { height: 40px; font-size: 11.5px; }
-
-/* Map Supplier step: 8px between fields, across and down. */
-/* Map Supplier type picker (Domestic / International): 8px body padding and 8px between the cards. */
-/* Map Service Suppliers popup: 8px body padding; the card 8px around its content (12px on the left =
-   4px strip + 8px), 8px header padding and 8px from the header line to the table / empty box. */
-
-/* Total Cost in the mapped suppliers table: teal, bold (Figma .svms-tot). */
+/* Total Cost in the mapped suppliers table. */
 .svm-tot { color: #0e7490; font-weight: 800; }
 [data-bs-theme="dark"] .svm-tot { color: #67e8f9; }

@@ -4,9 +4,7 @@ import { SVC_TYPES, type ServiceTab } from './serviceData';
 import { apiError, fetchServiceFilterOptions, loadSegmentInfo, type FacetKey, type ServiceFilterOptions, type SegmentInfo } from './serviceApi';
 import { useToast } from '../../../../contexts/ToastContext';
 
-/* Service filter drawer = the kit's MasterFilterDrawer (the Supplier / Customer filter, Figma
-   "SERVICE FILTER DRAWER (same design as the Product filter drawer)"). This file only says which
-   fields each service tab has and where their options come from. */
+/* Service filter drawer on the kit MasterFilterDrawer: the fields per service tab and their options. */
 
 export type FilterKey = FacetKey | 'stype' | 'tds';
 export type ServiceFilters = Partial<Record<FilterKey, string[]>>;
@@ -14,7 +12,7 @@ export type ServiceFilters = Partial<Record<FilterKey, string[]>>;
 type Tabs = 'm' | 's' | 'o';
 const TAB_KEY: Record<ServiceTab, Tabs> = { material: 'm', soft: 's', other: 'o' };
 
-/* Field icons: svg children, drawn by the drawer at the Supplier sizes. */
+/* Field icons: svg children; the drawer supplies the <svg> wrapper. */
 const P = {
   grid: <><rect x="3" y="3" width="7" height="7" /><rect x="14" y="3" width="7" height="7" /><rect x="14" y="14" width="7" height="7" /><rect x="3" y="14" width="7" height="7" /></>,
   user: <><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" /></>,
@@ -74,11 +72,10 @@ export const defsFor = (tab: ServiceTab) => FILTER_DEFS.filter(d => d.tabs.inclu
 export const filterCount = (f: ServiceFilters) => Object.values(f).reduce((n, v) => n + (v?.length ?? 0), 0);
 
 export default function ServiceFilterDrawer({
-  open, tab, subCounts, total, results, filters, onApply, countFor, onClose,
+  open, tab, total, results, filters, onApply, countFor, onClose,
 }: {
   open: boolean;
   tab: ServiceTab;
-  subCounts: Record<string, number>;
   /** Services of this type: M in "N of M". */
   total: number;
   /** Rows the applied filters return. */
@@ -106,14 +103,14 @@ export default function ServiceFilterDrawer({
 
   const groups = useMemo<MasterFilterGroup[]>(() => {
     const optionsOf = (k: FilterKey): MasterFilterOption[] => {
-      if (k === 'stype') return SVC_TYPES[tab].subs.map(s => ({ value: s.k, label: s.full, count: subCounts[s.k] ?? 0 }));
-      if (k === 'tds') return opts ? [{ value: '0', label: '0%', count: opts.total }] : [];
+      if (k === 'stype') return SVC_TYPES[tab].subs.map(s => ({ value: s.k, label: s.full }));
+      if (k === 'tds') return opts ? [{ value: '0', label: '0%' }] : [];
       const list = opts?.[k] ?? [];
       if (k === 'segment') return list.map(o => {
         const s = segInfo?.[o.value];
-        return { value: o.value, label: o.label, count: o.count, seg: s ? { code: s.code || undefined, reg: s.reg === 'highly' ? 'hi' : s.reg === 'less' ? 'lo' : undefined } : undefined };
+        return { value: o.value, label: o.label, seg: s ? { code: s.code || undefined, reg: s.reg === 'highly' ? 'hi' : s.reg === 'less' ? 'lo' : undefined } : undefined };
       });
-      return list.map(o => ({ value: o.value, label: o.label, count: o.count, mono: k === 'hsn' }));
+      return list.map(o => ({ value: o.value, label: o.label, mono: k === 'hsn' }));
     };
     const loadingOf = (k: FilterKey) => (k === 'stype' ? false : k === 'segment' ? !opts || !segInfo : !opts);
     const defs = defsFor(tab);
@@ -128,7 +125,7 @@ export default function ServiceFilterDrawer({
         })),
       };
     }).filter(g => g.fields.length > 0);
-  }, [tab, subCounts, opts, segInfo]);
+  }, [tab, opts, segInfo]);
 
   return (
     <MasterFilterDrawer

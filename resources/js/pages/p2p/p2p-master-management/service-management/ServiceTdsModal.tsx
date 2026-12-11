@@ -61,7 +61,6 @@ export default function ServiceTdsModal({
     onClose();
   };
 
-  /* Kit form popup (Escape, scroll lock, header, footer from MasterPopup). */
   return (
     <MasterPopup size="form" width={640} icon={SVC_ICONS.tdsDoc} title={`Map TDS (%)${code ? ` · ${code}` : ''}`}
       sub={`${serviceName ? `${serviceName} — map` : 'Map'} the TDS to deduct on payments for this service. Optional.`}

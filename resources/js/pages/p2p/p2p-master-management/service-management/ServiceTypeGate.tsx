@@ -29,10 +29,9 @@ export default function ServiceTypeGate({
   ];
   const T = open ? SVC_TYPES[open] : null;
 
-  /* Figma svGate: the kit popup frame (940 wide) with the Service type cards inside; the
-     classification panel opens under the picked card. Escape, scroll lock and close come from MasterPopup. */
+  /* Service type cards; the classification panel opens under the picked card. */
   return (
-    <MasterPopup size="form" width={940} icon={SVC_ICONS.wrench} title="Add Service"
+    <MasterPopup size="form" width={1180} icon={SVC_ICONS.wrench} title="Add Service"
       sub="Choose the primary service type, then its classification." onClose={onClose}
       footerStart={(
         <span className="stg-progress">
