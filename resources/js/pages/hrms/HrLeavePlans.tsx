@@ -41,7 +41,11 @@ interface LeavePlan {
   startDate?: string;
   showSystemPolicy: boolean;
   customPolicyFile?: string;
+  /** Empty on the LIST: with_detail no longer ships the roster, because every
+   *  read of it here is a count. show() still returns it for a single plan. */
   employees: PlanEmployee[];
+  /** The assigned headcount, straight from the API's employees_count. */
+  employeeCount: number;
   leaveTypes: LeaveTypeRow[];
   unlocked?: boolean;
   inactive?: boolean;
@@ -381,6 +385,7 @@ function apiPlanToFrontend(api: ApiLeavePlan): LeavePlan {
     showSystemPolicy: api.policy_explanation_mode !== 'Custom',
     customPolicyFile: api.policy_doc_path ?? undefined,
     employees: (api.employees ?? []).map(apiEmployeeToPlanEmployee),
+    employeeCount: api.employees_count ?? (api.employees?.length ?? 0),
     leaveTypes: (api.leave_types ?? []).map(apiTypeToAssigned),
     unlocked: !!api.unlocked,
     inactive: String(api.status ?? '').toLowerCase() === 'inactive',
@@ -445,7 +450,17 @@ export default function HrLeavePlans() {
   const [editingTypeId, setEditingTypeId] = useState<string | null>(null);
   const [viewingTypeId, setViewingTypeId] = useState<string | null>(null);
   const [showGuide, setShowGuide] = useState(false);
+  /* `catalog` is ONE PAGE of the Leave Types grid, not the whole catalogue.
+     It used to be every type, fetched in one request and paged in the browser.
+     The rows the find()s below resolve are rows the user has just clicked, so
+     they are always on the page in hand. The Assign picker no longer reads
+     this at all — it pages the master endpoint itself. */
   const [catalog, setCatalog] = useState<CatalogType[]>([]);
+  const [catalogTotal, setCatalogTotal] = useState(0);
+  const [catalogPage, setCatalogPage] = useState(0);      // zero-based, DataTable's convention
+  const [catalogPerPage, setCatalogPerPage] = useState(10);
+  const [catalogSearch, setCatalogSearch] = useState('');
+  const [catalogLoading, setCatalogLoading] = useState(false);
   const [loading, setLoading] = useState(true);
   /* Make-default / delete / clone close the menu and then run for a second or
      two with nothing on screen. Holds the veil's label while one is in flight. */
@@ -551,22 +566,53 @@ export default function HrLeavePlans() {
   }, [hasMorePlans, loadPlans]);
 
   const loadCatalog = useCallback(async () => {
+    setCatalogLoading(true);
     try {
-      const list = await leaveTypesApi.list();
-      setCatalog(list.map(apiTypeToCatalog));
+      /* activeOnly:false — this grid lists inactive types too, with a status
+         chip; only the Assign picker restricts itself to assignable ones. */
+      const { rows, total } = await leaveTypesApi.page(
+        catalogPage + 1, catalogPerPage,
+        { search: catalogSearch.trim() || undefined, activeOnly: false },
+      );
+      setCatalog(rows.map(apiTypeToCatalog));
+      setCatalogTotal(total);
     } catch (err) {
       console.warn('[HrLeavePlans] failed to load leave-type catalog', err);
+    } finally {
+      setCatalogLoading(false);
     }
-  }, []);
+  }, [catalogPage, catalogPerPage, catalogSearch]);
+
+  // A narrower search starts again at page one — the old page number means
+  // nothing against a different result set.
+  useEffect(() => { setCatalogPage(0); }, [catalogSearch]);
+
+  /* Page size is CLAMPED, not reset.
+   *
+   * DataTable reports a size change from two places: the rows-per-page picker
+   * and autoFitRows re-measuring. Resetting to page one on either sent the
+   * reader back to the start the moment they opened page 2 — the shorter last
+   * page re-measured, reported a new size, and the reset fired. Clamping keeps
+   * the page they asked for and only pulls it in when it no longer exists. */
+  useEffect(() => {
+    const lastPage = Math.max(0, Math.ceil(catalogTotal / Math.max(1, catalogPerPage)) - 1);
+    setCatalogPage(p => Math.min(p, lastPage));
+  }, [catalogTotal, catalogPerPage]);
 
   useEffect(() => {
     let alive = true;
     (async () => {
-      await Promise.allSettled([loadPlans(), loadCatalog()]);
+      await loadPlans();
       if (alive) setLoading(false);
     })();
     return () => { alive = false; };
-  }, [loadPlans, loadCatalog]);
+  }, [loadPlans]);
+
+  /* The catalogue reloads on its own, keyed to its page / size / search.
+     It used to share the effect above, whose deps then included loadCatalog —
+     so every page turn re-ran loadPlans as well, which is the second
+     leave-plans request a paging click fired. */
+  useEffect(() => { void loadCatalog(); }, [loadCatalog]);
 
   const editingType = catalog.find(t => t.id === editingTypeId) ?? null;
 
@@ -642,8 +688,14 @@ export default function HrLeavePlans() {
     try {
       await leaveTypesApi.remove(Number(id));
       toast.success('Leave type deleted', `"${row ? row.name : 'Leave type'}" deleted successfully!`);
+      /* Only the type list is re-read.
+       *
+       * This also awaited loadPlans() — the with_detail call, the heaviest on
+       * the screen — in series behind the delete and this refetch, with the
+       * busy veil up for all three. It cannot tell us anything new: a type
+       * that is assigned to a plan is REFUSED server-side (#108), so a delete
+       * that succeeded was on no plan and left every plan untouched. */
       await loadCatalog();
-      await loadPlans();
     } catch (err: any) {
       const msg = err?.response?.data?.message || err?.message || 'Delete failed';
       toast.error('Delete failed', msg);
@@ -772,7 +824,7 @@ export default function HrLeavePlans() {
   const activePlanLocked = false;
 
   const onSavePlan = async (
-    plan: Omit<LeavePlan, 'id' | 'employees' | 'leaveTypes'>,
+    plan: Omit<LeavePlan, 'id' | 'employees' | 'employeeCount' | 'leaveTypes'>,
   ): Promise<Record<string, string> | null> => {
     const isEdit = !!editingPlanId;
     try {
@@ -928,7 +980,7 @@ export default function HrLeavePlans() {
                           )}
                         </div>
                         <div className="lp-plan-count">
-                          {p.employees.length} {p.employees.length === 1 ? 'Employee' : 'Employees'}
+                          {p.employeeCount} {p.employeeCount === 1 ? 'Employee' : 'Employees'}
                         </div>
                       </button>
                     ))}
@@ -1012,8 +1064,8 @@ export default function HrLeavePlans() {
                             </Tooltip>
                           )}
                           {canDelete && (
-                            <Tooltip label={activePlan.isDefault ? "Default plan can't be deleted" : (activePlan.employees?.length ?? 0) > 0 ? "Employees are assigned — can't delete this plan" : 'Delete plan'}>
-                              <button type="button" className="hr-act" aria-label="Delete plan" onClick={onDeletePlan} disabled={activePlan.isDefault || (activePlan.employees?.length ?? 0) > 0}>
+                            <Tooltip label={activePlan.isDefault ? "Default plan can't be deleted" : activePlan.employeeCount > 0 ? "Employees are assigned — can't delete this plan" : 'Delete plan'}>
+                              <button type="button" className="hr-act" aria-label="Delete plan" onClick={onDeletePlan} disabled={activePlan.isDefault || activePlan.employeeCount > 0}>
                                 <ActionIcon icon="trash-svg" />
                               </button>
                             </Tooltip>
@@ -1041,6 +1093,14 @@ export default function HrLeavePlans() {
             ) : topTab === 'types' ? (
               <LeaveTypesTab
                 catalog={catalog}
+                total={catalogTotal}
+                pageIndex={catalogPage}
+                pageSize={catalogPerPage}
+                loading={catalogLoading}
+                search={catalogSearch}
+                onSearchChange={setCatalogSearch}
+                onPageChange={setCatalogPage}
+                onPageSizeChange={setCatalogPerPage}
                 onView={onViewLeaveType}
                 onEdit={onEditLeaveType}
                 onDelete={onDeleteLeaveType}
@@ -1074,7 +1134,6 @@ export default function HrLeavePlans() {
         isOpen={showAssignTypes}
         planName={activePlan?.name ?? ''}
         existingTypeIds={new Set(activePlan?.leaveTypes.map(t => t.id) ?? [])}
-        catalog={catalog}
         onClose={() => setShowAssignTypes(false)}
         onSave={onAssignTypes}
       />
@@ -1084,7 +1143,7 @@ export default function HrLeavePlans() {
         readOnly={activePlanLocked}
         leaveType={activePlan?.leaveTypes.find(t => t.id === setupTypeId) ?? null}
         raisedYears={setupTypeId && activePlan ? (raisedYears[`${activePlan.id}::${setupTypeId}`] ?? []) : []}
-        mapped={(activePlan?.employees.length ?? 0) > 0}
+        mapped={(activePlan?.employeeCount ?? 0) > 0}
         config={
           setupTypeId && activePlan
             ? typeConfigs[`${activePlan.id}::${setupTypeId}`] ?? defaultLeaveTypeConfig()
@@ -1338,9 +1397,18 @@ type CatalogType = {
 };
 
 function LeaveTypesTab({
-  catalog, onView, onEdit, onDelete, onShowGuide, canEdit, canDelete,
+  catalog, total, pageIndex, pageSize, loading, search, onSearchChange, onPageChange, onPageSizeChange,
+  onView, onEdit, onDelete, onShowGuide, canEdit, canDelete,
 }: {
   catalog: CatalogType[];
+  total: number;
+  pageIndex: number;
+  pageSize: number;
+  loading: boolean;
+  search: string;
+  onSearchChange: (v: string) => void;
+  onPageChange: (i: number) => void;
+  onPageSizeChange: (n: number) => void;
   onView: (id: string) => void;
   onEdit: (id: string) => void;
   onDelete: (id: string) => void;
@@ -1348,14 +1416,12 @@ function LeaveTypesTab({
   canEdit: boolean;
   canDelete: boolean;
 }) {
-  const [search, setSearch] = useState('');
-  const filter = (rows: CatalogType[]) => {
-    const q = search.trim().toLowerCase();
-    if (!q) return rows;
-    return rows.filter(r => [r.name, r.type, r.code].some(v => v.toLowerCase().includes(q)));
-  };
-  const regular     = filter(catalog.filter(t => t.group === 'regular'));
-  const incidental  = filter(catalog.filter(t => t.group === 'incidental'));
+  /* `catalog` is already the page the server returned for this search, so the
+     grouping below only orders what is in hand — it no longer filters. Search
+     runs server-side: filtering here would have searched the current page
+     only, which reads as "the type exists but cannot be found". */
+  const regular     = catalog.filter(t => t.group === 'regular');
+  const incidental  = catalog.filter(t => t.group === 'incidental');
   /* Paged over both groups at once. The divider is not a row in here — it is
      drawn from the page's own contents below, so it travels with the first
      incidental type wherever that lands. */
@@ -1493,9 +1559,19 @@ function LeaveTypesTab({
         fitToViewport
         autoFitRows
         fillToFooter
-        pageSize={10}
+        pageSize={pageSize}
+        loading={loading}
+        /* One page per request. The grid showed ten rows and the screen had
+           fetched every type to do it; the master endpoint pages, so it asks
+           for the ten it draws. */
+        serverPagination={{
+          total,
+          pageIndex,
+          onPageChange,
+          onPageSizeChange,
+        }}
         searchValue={search}
-        onSearchChange={setSearch}
+        onSearchChange={onSearchChange}
         searchPlaceholder="Search leave types..."
         emptyMessage="No leave types match your search"
       />
@@ -1514,34 +1590,46 @@ function LeaveBalancesTab() {
   const [location, setLocation] = useState('All');
   // Balances reset each calendar year; default to the current one, selectable.
   const [year, setYear] = useState<number>(() => new Date().getFullYear());
+  /* Server-side paging. The grid shows ten rows and the endpoint used to
+     return EVERY employee on every plan, balances computed for all of them,
+     on each open, year change, refresh and search keystroke. Department moved
+     to the server with it: filtering by name in the browser only worked while
+     the browser held the whole roster. (#173 / #184-186) */
+  const [pageIndex, setPageIndex] = useState(0);
+  const [pageSize, setPageSize] = useState(10);
+
+  // Any change to what is being asked for starts again at the first page,
+  // otherwise a narrower filter can land on a page that no longer exists.
+  useEffect(() => { setPageIndex(0); }, [location, department, search, year, pageSize]);
 
   const refetch = useCallback(async () => {
     setLoading(true);
     try {
       const resp = await leaveBalancesApi.fetch({
+        department: department === 'All' ? undefined : department,
         location: location === 'All' ? undefined : location,
         search: search.trim() || undefined,
         year,
+        page: pageIndex + 1,
+        per_page: pageSize,
       });
       setData(resp);
     } catch (err) {
       console.warn('[LeaveBalancesTab] fetch failed', err);
-      setData({ columns: [], employees: [], filters: { departments: [], locations: [] } });
+      setData({ columns: [], employees: [], total: 0, filters: { departments: [], locations: [] } });
     } finally {
       setLoading(false);
     }
-  }, [location, search, year]);
+  }, [department, location, search, year, pageIndex, pageSize]);
 
   useEffect(() => { refetch(); }, [refetch]);
 
+  /* The server already filtered and paged; this is one page, in Employee ID
+     order (bug #10). Sorting here would only reorder the page, not the list. */
   const filteredRows = useMemo(() => {
     if (!data) return [];
-    const rows = department === 'All'
-      ? data.employees
-      : data.employees.filter(e => e.department === department);
-    // Always display in a stable sequence by Employee ID (bug #10).
-    return [...rows].sort((a, b) => a.id - b.id);
-  }, [data, department]);
+    return [...data.employees].sort((a, b) => a.id - b.id);
+  }, [data]);
 
   const accentFor = (id: number) => {
     const palette = ['#7c5cfc', '#0ab39c', '#f7b84b', '#f06548', '#0ea5e9', '#e83e8c', '#0c63b0', '#22c55e'];
@@ -1719,7 +1807,17 @@ function LeaveBalancesTab() {
         fitToViewport
         autoFitRows
         fillToFooter
-        pageSize={10}
+        pageSize={pageSize}
+        /* One page per request. autoFitRows also reports its measured size
+           through onPageSizeChange, so resizing the window refetches at the
+           size it can actually show rather than re-slicing a roster the
+           browser no longer holds. */
+        serverPagination={{
+          total: data?.total ?? filteredRows.length,
+          pageIndex,
+          onPageChange: setPageIndex,
+          onPageSizeChange: setPageSize,
+        }}
         /* 3 identity columns + a variable number of leave-type columns; below
            this the wrapper scrolls sideways rather than crushing the bars. */
         /* Base drops with the fixed columns the CSS hides below (see
@@ -1940,7 +2038,7 @@ function AddLeavePlanModal({
   isOpen: boolean;
   editing: LeavePlan | null;
   onClose: () => void;
-  onSave: (plan: Omit<LeavePlan, 'id' | 'employees' | 'leaveTypes'>) => Promise<Record<string, string> | null | void>;
+  onSave: (plan: Omit<LeavePlan, 'id' | 'employees' | 'employeeCount' | 'leaveTypes'>) => Promise<Record<string, string> | null | void>;
 }) {
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
@@ -2453,23 +2551,86 @@ const CATEGORY_META: Record<AssignableType['category'], { label: string; color: 
 };
 
 function AssignLeaveTypesModal({
-  isOpen, planName, existingTypeIds, catalog, onClose, onSave,
+  isOpen, planName, existingTypeIds, onClose, onSave,
 }: {
   isOpen: boolean;
   planName: string;
   existingTypeIds: Set<string>;
-  catalog: CatalogType[];
+
   onClose: () => void;
   onSave: (types: LeaveTypeRow[]) => void | Promise<void>;
 }) {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [saving, setSaving] = useState(false);
   const visibleSelectedCount = selected.size;
-  useEffect(() => { if (isOpen) setSaving(false); }, [isOpen]);
+
+  /* The list pages in as it is scrolled, ten at a time.
+   *
+   * It rendered the whole leave-type catalogue the screen had already loaded
+   * in one request. That is fine at a dozen types and not at a few hundred:
+   * the master endpoint pages, so the picker asks for a page at a time and
+   * fetches the next when the end of the list comes into view. The server
+   * filters to active, so every row that arrives is assignable — filtering
+   * inactive here would make pages land short and the count drift. */
+  const PAGE_SIZE = 10;
+  const [loaded, setLoaded] = useState<CatalogType[]>([]);
+  const [typeTotal, setTypeTotal] = useState(0);
+  const [nextPage, setNextPage] = useState(1);
+  const [hasMore, setHasMore] = useState(true);
+  const [loadingTypes, setLoadingTypes] = useState(false);
+  const loadingRef = useRef(false);
+  const scrollRef = useRef<HTMLDivElement>(null);
+
+  const loadPage = useCallback(async (page: number) => {
+    if (loadingRef.current) return;
+    loadingRef.current = true;
+    setLoadingTypes(true);
+    try {
+      const { rows, total, lastPage } = await leaveTypesApi.page(page, PAGE_SIZE);
+      const mapped = rows.map(apiTypeToCatalog);
+      setLoaded(prev => {
+        // Keyed, not concatenated: a type added or renamed between two pages
+        // shifts the ordering and the same row can arrive twice.
+        if (page <= 1) return mapped;
+        const seen = new Set(prev.map(t => t.id));
+        return [...prev, ...mapped.filter(t => !seen.has(t.id))];
+      });
+      setTypeTotal(total);
+      setNextPage(page + 1);
+      setHasMore(page < lastPage);
+    } catch (err) {
+      console.warn('[AssignLeaveTypesModal] failed to load leave types', err);
+      setHasMore(false);
+    } finally {
+      loadingRef.current = false;
+      setLoadingTypes(false);
+    }
+  }, []);
+
+  // Fresh each open, so a type created since last time shows up.
+  useEffect(() => {
+    if (!isOpen) return;
+    setSaving(false);
+    setLoaded([]); setNextPage(1); setHasMore(true); setTypeTotal(0);
+    void loadPage(1);
+  }, [isOpen, loadPage]);
+
+  /* Sentinel at the foot of the list. `root` is the modal body, not the
+     viewport — the list scrolls inside the dialog, so a viewport-rooted
+     observer would never fire. */
+  const sentinelRef = useCallback((node: HTMLDivElement | null) => {
+    if (!node || !hasMore || loadingRef.current) return;
+    const io = new IntersectionObserver(entries => {
+      if (entries[0]?.isIntersecting) void loadPage(nextPage);
+    }, { root: scrollRef.current, rootMargin: '120px' });
+    io.observe(node);
+    return () => io.disconnect();
+  }, [hasMore, nextPage, loadPage]);
 
   // Inactive leave types (frozen in the Leave Type master) must not be offered
-  // for assignment — they should not appear in this picker dropdown.
-  const assignableTypes: AssignableType[] = useMemo(() => catalog.filter(c => !c.inactive).map(c => {
+  // for assignment — they should not appear in this picker dropdown. The server
+  // already excludes them; this keeps the guard if a stale row is ever seeded.
+  const assignableTypes: AssignableType[] = useMemo(() => loaded.filter(c => !c.inactive).map(c => {
     const category: AssignableType['category'] =
       c.type === 'Compensatory offs' ? 'compoff'
       : c.type === 'Incident based' ? 'incident'
@@ -2481,7 +2642,7 @@ function AssignLeaveTypesModal({
       : category === 'unpaid' ? '#dc2626'
       : '#7c5cfc';
     return { id: c.id, name: c.name, description: c.type, category, color };
-  }), [catalog]);
+  }), [loaded]);
 
   const toggle = (id: string) => {
     if (existingTypeIds.has(id)) return;
@@ -2518,7 +2679,10 @@ function AssignLeaveTypesModal({
   const grouped = (cat: AssignableType['category']) =>
     assignableTypes.filter(t => t.category === cat);
 
-  const assignablePool = assignableTypes.filter(t => !existingTypeIds.has(t.id)).length || assignableTypes.length || 1;
+  /* Against the server's total, not the rows loaded so far — the bar used to
+     jump backwards as scrolling pulled in another page and grew its own
+     denominator. */
+  const assignablePool = Math.max(1, (typeTotal || assignableTypes.length) - existingTypeIds.size);
   const progressPct = Math.min(100, Math.round((visibleSelectedCount / assignablePool) * 100));
 
   return (
@@ -2583,7 +2747,7 @@ function AssignLeaveTypesModal({
           </div>
         </div>
 
-        <div className="rec-form-body" style={{ paddingTop: 14 }}>
+        <div className="rec-form-body alt-scrollbody" style={{ paddingTop: 14 }} ref={scrollRef}>
           <div className="text-muted mb-2" style={{ fontSize: 12.5 }}>
             Select the leave types from below to add to the leave plan
           </div>
@@ -2650,6 +2814,27 @@ function AssignLeaveTypesModal({
             );
           })}
           </fieldset>
+
+          {/* Foot of the list: trips the observer above and shows why the
+              list paused. Rendered only while more pages exist, so the
+              observer is not re-created once everything is in. */}
+          {hasMore && (
+            <div ref={sentinelRef} className="d-flex justify-content-center py-3 text-muted" style={{ fontSize: 12 }}>
+              {loadingTypes
+                ? <><span className="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true" />Loading more…</>
+                : 'Scroll for more'}
+            </div>
+          )}
+          {!hasMore && loadingTypes && (
+            <div className="d-flex justify-content-center py-3 text-muted" style={{ fontSize: 12 }}>
+              <span className="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true" />Loading…
+            </div>
+          )}
+          {!hasMore && !loadingTypes && assignableTypes.length === 0 && (
+            <div className="text-center py-4 text-muted" style={{ fontSize: 12.5 }}>
+              No active leave types to assign. Create one under Leave Types.
+            </div>
+          )}
         </div>
 
         <div className="rec-form-footer">

@@ -167,11 +167,23 @@ export interface ApiLeaveBalancesResponse {
   year?: number;
   columns: ApiLeaveBalanceColumn[];
   employees: ApiLeaveBalanceRow[];
+  /** Rows matching the filters, across all pages. Null when per_page was not
+   *  sent, i.e. `employees` is already everything. */
+  total?: number | null;
   filters: { departments: string[]; locations: string[] };
 }
 
 export const leaveBalancesApi = {
-  fetch: (params: { department_id?: number; location?: string; search?: string; year?: number } = {}) =>
+  /* per_page makes the server return ONE page. Omitting it keeps the whole
+     roster, which is what every other caller (and an export) still wants —
+     the grid shows ten rows and used to receive every assigned employee,
+     balances computed for all of them, on each search keystroke. */
+  fetch: (
+    params: {
+      department?: string; department_id?: number; location?: string;
+      search?: string; year?: number; page?: number; per_page?: number;
+    } = {},
+  ) =>
     api.get<{ data: ApiLeaveBalancesResponse }>('/leave-balances', { params }).then(r => r.data.data),
 };
 
@@ -183,6 +195,31 @@ export const leaveTypesApi = {
       if (Array.isArray(body?.data)) return body.data as ApiLeaveType[];
       return [] as ApiLeaveType[];
     }),
+
+  /* One page of ACTIVE types, for the Assign Leave Types picker.
+     Separate from list() deliberately, the same split leavePlansApi already
+     uses: list() must stay whole because other callers resolve a single type
+     out of it and would break silently if the default became a page.
+     status_tab filters server-side, so a page of 10 is 10 assignable rows —
+     filtering inactive in the browser would make pages arrive short. */
+  page: (page: number, perPage = 10, opts: { search?: string; activeOnly?: boolean } = {}) =>
+    api.get<{ data?: ApiLeaveType[]; total?: number; last_page?: number }>(
+      '/master/leave_type',
+      {
+        params: {
+          page,
+          per_page: perPage,
+          // The picker only offers assignable types; the Leave Types grid
+          // lists active and inactive alike, so it opts out.
+          ...(opts.activeOnly === false ? {} : { status_tab: 'active' }),
+          ...(opts.search ? { search: opts.search } : {}),
+        },
+      },
+    ).then(r => ({
+      rows: r.data?.data ?? [],
+      total: Number(r.data?.total ?? 0),
+      lastPage: Number(r.data?.last_page ?? 1),
+    })),
 
   create: (payload: Partial<ApiLeaveType>) =>
     api.post<{ data: ApiLeaveType }>('/master/leave_type', payload).then(r => r.data.data ?? (r.data as any)),

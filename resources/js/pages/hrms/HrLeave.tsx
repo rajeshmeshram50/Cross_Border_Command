@@ -1356,14 +1356,18 @@ function HolidayListModal({ open, onClose }: { open: boolean; onClose: () => voi
   const dark = theme === 'dark';
   const [rows, setRows] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
-  useEffect(() => {
-    if (!open) return;
-    setLoading(true);
-    api.get('/holidays')
-      .then(res => setRows(Array.isArray(res.data) ? res.data : []))
-      .catch(() => setRows([]))
-      .finally(() => setLoading(false));
-  }, [open]);
+  /* One page at a time. The modal fetched the entire calendar and paged it in
+     the browser — fine at 28 holidays, not at several years of them. Search
+     and the three facets travel with the request, because filtering a single
+     page in the browser would hide matches that live on another page. (#172) */
+  const [total, setTotal] = useState(0);
+  const [pageIndex, setPageIndex] = useState(0);
+  const [pageSize, setPageSize] = useState(10);
+  const [search, setSearch] = useState('');
+  type Facet = { value: string; count: number };
+  const [serverFacets, setServerFacets] = useState<{ group: Facet[]; type: Facet[]; year: Facet[] }>(
+    { group: [], type: [], year: [] },
+  );
 
   const WK = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
   const fmt = (raw: any) => {
@@ -1380,6 +1384,52 @@ function HolidayListModal({ open, onClose }: { open: boolean; onClose: () => voi
      has to be fetched a second time when a tile is pressed. */
   const [facets, setFacets] = useState<HolidayFilterValues>({ group: [], year: [], type: [] });
   const [filterOpen, setFilterOpen] = useState(false);
+
+  /* The sheet's options and counts come from the server now, tallied over the
+     whole calendar. They were counted off `rows`, which only held every
+     holiday because every holiday was sent. Asked for once per open — turning
+     a page must not re-pay for a sheet that has not changed. */
+  useEffect(() => {
+    if (!open) return;
+    let alive = true;
+    setLoading(true);
+    const wantFacets = serverFacets.group.length + serverFacets.type.length + serverFacets.year.length === 0;
+    api.get('/holidays', {
+      params: {
+        page: pageIndex + 1,
+        per_page: pageSize,
+        ...(search.trim() ? { search: search.trim() } : {}),
+        ...(facets.group.length ? { group: facets.group.join(',') } : {}),
+        ...(facets.type.length ? { type: facets.type.join(',') } : {}),
+        ...(facets.year.length ? { year: facets.year.join(',') } : {}),
+        ...(wantFacets ? { with_facets: 1 } : {}),
+      },
+    })
+      .then(res => {
+        if (!alive) return;
+        const body: any = res.data ?? {};
+        setRows(Array.isArray(body.data) ? body.data : Array.isArray(body) ? body : []);
+        setTotal(Number(body.total ?? (Array.isArray(body) ? body.length : 0)));
+        if (body.facets) setServerFacets(body.facets);
+      })
+      .catch(() => { if (alive) { setRows([]); setTotal(0); } })
+      .finally(() => { if (alive) setLoading(false); });
+    return () => { alive = false; };
+    // serverFacets is read for the "already have them" check only; including
+    // it would refetch the moment they arrive.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, pageIndex, pageSize, search, facets.type, facets.year, facets.group]);
+
+  // A different question starts at the first page; the old page number means
+  // nothing against a new result set.
+  useEffect(() => { setPageIndex(0); }, [search, facets.group, facets.type, facets.year]);
+
+  // Closing drops the facet cache so a reopen reflects holidays added since.
+  useEffect(() => {
+    if (open) return;
+    setServerFacets({ group: [], type: [], year: [] });
+    setPageIndex(0); setSearch(''); setRows([]); setTotal(0);
+  }, [open]);
   /* All three facets are multi-select: an empty array means "All", so it is
      NOT a filter. This counted year and type as strings, and an empty array is
      truthy — so Reset All left the button reading "2" with nothing applied. */
@@ -1388,29 +1438,19 @@ function HolidayListModal({ open, onClose }: { open: boolean; onClose: () => voi
   const yearOf = (raw: any) => { const d = new Date(String(raw)); return isNaN(d.getTime()) ? '' : String(d.getFullYear()); };
 
   const filterGroups = useMemo(() => {
-    const tally = (pick: (r: any) => string) => {
-      const m = new Map<string, number>();
-      rows.forEach(r => { const v = pick(r); if (v) m.set(v, (m.get(v) ?? 0) + 1); });
-      return m;
-    };
-    const groups = tally(r => r.group?.name ?? '');
-    const years  = tally(r => yearOf(r.date));
-    const types  = tally(r => r.type ?? '');
-    const opts = (m: Map<string, number>, icon: string, sort?: (a: string, b: string) => number) =>
-      [...m.keys()].sort(sort ?? ((a, b) => a.localeCompare(b)))
-        .map(v => ({ value: v, label: v, count: m.get(v) ?? 0, icon }));
+    const opts = (list: Facet[], icon: string) =>
+      list.map(o => ({ value: o.value, label: o.value, count: o.count, icon }));
     return [
-      { key: 'group', label: 'Holiday Group', cols: 2 as const, options: opts(groups, 'ri-group-line') },
-      { key: 'year',  label: 'Year',          cols: 3 as const, options: opts(years, 'ri-calendar-line', (a, b) => a.localeCompare(b)) },
-      { key: 'type',  label: 'Type',          cols: 2 as const, options: opts(types, 'ri-price-tag-3-line') },
+      { key: 'group', label: 'Holiday Group', cols: 2 as const, options: opts(serverFacets.group, 'ri-group-line') },
+      { key: 'year',  label: 'Year',          cols: 3 as const, options: opts(serverFacets.year, 'ri-calendar-line') },
+      { key: 'type',  label: 'Type',          cols: 2 as const, options: opts(serverFacets.type, 'ri-price-tag-3-line') },
     ].filter(g => g.options.length > 1);
-  }, [rows]);
+  }, [serverFacets]);
 
-  const sorted = rows
-    .filter(r => (!facets.group.length || facets.group.includes(r.group?.name ?? ''))
-              && (!facets.year.length  || facets.year.includes(yearOf(r.date)))
-              && (!facets.type.length  || facets.type.includes(r.type ?? '')))
-    .sort((a, b) => String(a.date).localeCompare(String(b.date)));
+  /* The server filtered, ordered and paged this already. Nothing is
+     re-filtered here: doing so would drop rows out of a page the server had
+     already counted, so the footer's total would stop matching the list. */
+  const sorted = rows;
 
   /* Columns for the shared <DataTable>. The group name rides under the
      holiday rather than taking a column of its own — it is context for the
@@ -1525,7 +1565,15 @@ function HolidayListModal({ open, onClose }: { open: boolean; onClose: () => voi
             title="Configured holidays"
             loading={loading}
             paginate
-            pageSize={10}
+            pageSize={pageSize}
+            serverPagination={{
+              total,
+              pageIndex,
+              onPageChange: setPageIndex,
+              onPageSizeChange: setPageSize,
+            }}
+            searchValue={search}
+            onSearchChange={setSearch}
             /* The same .lfm-backdrop sheet the Leave table behind this modal
                opens — it used to be the small ToolbarFilter popover, so one
                screen offered two different filter UIs. */

@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Employee;
 use App\Models\Holiday;
+use App\Models\HolidayGroup;
 use App\Models\Module;
 use App\Models\Permission;
 use Illuminate\Http\Request;
@@ -43,6 +44,14 @@ class HolidayController extends Controller
                     ->orWhere('description', 'ilike', "%{$search}%");
             });
         }
+        /* By NAME as well as id: the filter sheet is built from the distinct
+           group names returned in `facets`, so names are what the client can
+           send back. Filtering them in the browser would drop rows out of a
+           page the server had already counted. */
+        if ($group = trim((string) $request->query('group', ''))) {
+            $names = array_values(array_filter(array_map('trim', explode(',', $group))));
+            if ($names) $q->whereHas('group', fn ($g) => $g->whereIn('name', $names));
+        }
         if ($type = $request->query('type')) {
             $types = array_values(array_filter(array_map('trim', explode(',', (string) $type))));
             if ($types) $q->whereIn('type', $types);
@@ -69,6 +78,16 @@ class HolidayController extends Controller
 
             $payload = $page->toArray();
             $payload['years'] = $this->yearOptions($request);
+            /* The filter sheet's options and counts, on request only.
+             *
+             * They were tallied in the browser from the whole calendar, which
+             * only worked while the whole calendar was sent. Computed here
+             * they stay exact once the list pages — and gated behind the flag
+             * so turning a page does not re-pay for a sheet that has not
+             * changed. (#172) */
+            if ($request->boolean('with_facets')) {
+                $payload['facets'] = $this->facetOptions($request);
+            }
 
             return response()->json($payload);
         }
@@ -77,6 +96,49 @@ class HolidayController extends Controller
         $this->stripGroupCounts($rows);
 
         return response()->json($rows);
+    }
+
+    /**
+     * Group / type / year counts for the filter sheet, in one grouped read.
+     *
+     * Tallied over the WHOLE calendar, not the page and not the facets already
+     * chosen — picking a group must not make the other groups vanish from the
+     * sheet, which is how it behaved when the client held every row.
+     */
+    private function facetOptions(Request $request): array
+    {
+        $q = Holiday::query();
+        $this->applyScope($q, $request->user(), $request->integer('branch_id') ?: null);
+
+        $rows = $q->selectRaw('holiday_group_id, type, EXTRACT(YEAR FROM date)::int AS y, COUNT(*) AS c')
+            ->groupBy('holiday_group_id', 'type', DB::raw('EXTRACT(YEAR FROM date)'))
+            ->get();
+
+        $groupNames = HolidayGroup::whereIn(
+            'id',
+            $rows->pluck('holiday_group_id')->filter()->unique()->values()->all() ?: [0],
+        )->pluck('name', 'id');
+
+        $tally = function (callable $key) use ($rows): array {
+            $m = [];
+            foreach ($rows as $r) {
+                $v = $key($r);
+                if ($v === null || $v === '') continue;
+                $m[$v] = ($m[$v] ?? 0) + (int) $r->c;
+            }
+            return $m;
+        };
+
+        $shape = function (array $m, bool $desc = false): array {
+            $desc ? krsort($m) : ksort($m);
+            return array_map(fn ($v, $c) => ['value' => (string) $v, 'count' => $c], array_keys($m), $m);
+        };
+
+        return [
+            'group' => $shape($tally(fn ($r) => $groupNames[$r->holiday_group_id] ?? null)),
+            'type'  => $shape($tally(fn ($r) => $r->type)),
+            'year'  => $shape($tally(fn ($r) => (string) $r->y)),
+        ];
     }
 
     private function yearOptions(Request $request): array
@@ -188,6 +250,13 @@ class HolidayController extends Controller
 
         DB::transaction(function () use ($payload, $clientId, $branchId, $groupId, $groupMap, $auth, &$created, &$skipped, &$errors, $existing, $today) {
             $seenInBatch = [];
+            // Read the code sequence once, under the transaction's lock.
+            $nextCode = $this->codeAllocator($clientId, $branchId);
+            // Collected and written in one statement at the end, rather than
+            // an INSERT per row — on a database a network hop away the round
+            // trips were the import, not the work.
+            $toInsert = [];
+            $now = now();
 
             foreach ($payload['rows'] as $i => $raw) {
                 $line = $i + 1;
@@ -241,22 +310,32 @@ class HolidayController extends Controller
                 $type = ucfirst(strtolower(trim((string) ($raw['type'] ?? 'Public'))));
                 if (!in_array($type, self::TYPES, true)) $type = 'Public';
 
-                Holiday::create([
+                $toInsert[] = [
                     'client_id'        => $clientId,
                     'branch_id'        => $branchId,
                     'holiday_group_id' => $rowGroupId,
                     'created_by'       => $auth?->id,
                     'updated_by'       => $auth?->id,
-                    'code'             => $this->allocateCode($clientId, $branchId),
+                    'code'             => $nextCode(),
                     'name'         => mb_substr($name, 0, 191),
                     'date'         => $date,
                     'type'         => $type,
                     'is_recurring' => $recurring,
                     'description'  => ($d = trim((string) ($raw['description'] ?? ''))) !== '' ? $d : null,
-                ]);
+                    // insert() bypasses Eloquent, so the timestamps it would
+                    // have filled in are set here.
+                    'created_at'   => $now,
+                    'updated_at'   => $now,
+                ];
 
                 $seenInBatch[$dupeKey] = true;
                 $created++;
+            }
+
+            // Chunked: one statement is the goal, but a 1000-row file would
+            // otherwise build a single query with ~14,000 bound parameters.
+            foreach (array_chunk($toInsert, 200) as $chunk) {
+                Holiday::insert($chunk);
             }
         });
 
@@ -409,6 +488,38 @@ class HolidayController extends Controller
             ->where($perm, true)
             ->exists();
         if (!$allowed) abort(403, "Missing {$perm} on " . self::MODULE_SLUG);
+    }
+
+    /**
+     * A code sequence read once, then handed out from memory.
+     *
+     * allocateCode() below re-reads EVERY code for the tenant — with a row
+     * lock — and scans them in PHP to find the highest. Called once per row of
+     * an import that is N full locked table scans plus N inserts, so the cost
+     * grows with the file AND with the calendar already on file. That is the
+     * eight seconds. (#167)
+     *
+     * Must be built INSIDE the transaction: the lock it takes is what stops a
+     * second import allocating the same numbers, and it has to be held until
+     * the inserts land.
+     */
+    private function codeAllocator($clientId, $branchId): \Closure
+    {
+        $q = Holiday::query()->withTrashed()->lockForUpdate();
+        $clientId === null ? $q->whereNull('client_id') : $q->where('client_id', $clientId);
+        $branchId === null ? $q->whereNull('branch_id') : $q->where('branch_id', $branchId);
+
+        $max = 0;
+        foreach ($q->pluck('code') as $c) {
+            if (preg_match('/^HOL-(\d+)$/i', (string) $c, $m)) {
+                $max = max($max, (int) $m[1]);
+            }
+        }
+
+        return function () use (&$max): string {
+            $max++;
+            return 'HOL-' . str_pad((string) $max, 3, '0', STR_PAD_LEFT);
+        };
     }
 
     private function allocateCode($clientId, $branchId): string

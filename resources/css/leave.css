@@ -869,6 +869,12 @@
   background: linear-gradient(90deg, #7c5cfc, #5a3fd1);
   transition: width .25s ease;
 }
+/* Assign Leave Types: about five rows, the rest behind the scrollbar.
+   The dialog grew with the catalogue, so a tenant with many types got a modal
+   taller than the viewport and the Save button fell off the bottom. Capping it
+   also gives the paged list something to scroll, which is what pulls the next
+   ten. Two classes, so it beats .rec-form-body's own max-height. */
+.rec-form-body.alt-scrollbody { max-height: 320px; }
 .alt-category { margin-bottom: 16px; }
 .alt-category-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
 .alt-category-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }

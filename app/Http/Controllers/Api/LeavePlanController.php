@@ -29,6 +29,21 @@ class LeavePlanController extends Controller
         ]);
     }
 
+    /**
+     * What the LIST needs: the assigned types, and nothing else.
+     *
+     * with_detail used to pull each plan's employees too — the roster, plus a
+     * department, designation and reporting manager for every one of them.
+     * Four of the endpoint's eleven queries and most of its payload, for data
+     * the list only ever counted: every read of it on the screen is
+     * `.length`, and `employees_count` already carries that. A single plan
+     * still gets the roster through show(), which keeps detailWith().
+     */
+    private static function listDetailWith(): array
+    {
+        return ['leaveTypes' => fn ($q) => $q->orderBy('master_leave_types.name')];
+    }
+
     /** Attach, per assigned leave type, the calendar years in which any employee
      *  has raised leave (pivot.raised_years). The config UI blocks removing a
      *  year that already has leave against it. */
@@ -79,7 +94,7 @@ class LeavePlanController extends Controller
             ->withCount(['employees', 'leaveTypes']);
 
         if ($request->boolean('with_detail')) {
-            $q->with(self::detailWith());
+            $q->with(self::listDetailWith());
         }
 
         $this->applyScope($q, $user, $branchFilter);
@@ -762,9 +777,19 @@ class LeavePlanController extends Controller
         // Roster balances are per calendar year; default current, ?year= to switch.
         $rosterYear = \App\Support\LeaveYear::sanitize($request->input('year', \App\Support\LeaveYear::current()));
 
+        /* One read of the plans table, not three.
+         *
+         * The ids, the names and the accrual meta were each fetched
+         * separately — same table, same scope, same rows, three round trips.
+         * On a database that is a network hop away that is the cost, not the
+         * rows: the tables here are tiny and fully indexed, yet the endpoint
+         * spent 911ms of its 1116ms in the driver across 11 queries while PHP
+         * used 8ms. Fewer trips is the whole lever. (#173 / #184-186) */
         $planQ = LeavePlans::query();
         $this->applyScope($planQ, $user, $branchFilter);
-        $planIds = $planQ->pluck('id')->all();
+        $plans     = $planQ->get(['id', 'plan_name', 'from_month', 'calendar_year']);
+        $planIds   = $plans->pluck('id')->all();
+        $planNames = $plans->pluck('plan_name', 'id')->all();
 
         $planTypeRows = empty($planIds) ? collect() : DB::table('leave_plan_leave_types as lplt')
             ->join('master_leave_types as lt', 'lt.id', '=', 'lplt.leave_type_id')
@@ -792,9 +817,8 @@ class LeavePlanController extends Controller
                 'paid_unpaid' => $r->paid_unpaid,
             ])->all();
 
-        $planMeta = empty($planIds) ? collect() : LeavePlans::whereIn('id', $planIds)
-            ->get(['id', 'from_month', 'calendar_year'])
-            ->keyBy('id');
+        // Same rows already read above — keyed, not re-queried.
+        $planMeta = $plans->keyBy('id');
 
         $quotaByPlanType = [];
         foreach ($planTypeRows as $row) {
@@ -820,17 +844,28 @@ class LeavePlanController extends Controller
                 'employees.display_name', 'employees.location', 'employees.department_id',
                 'employees.designation_id', 'employees.client_id', 'employees.branch_id',
                 'lpe.leave_plan_id',
+                // Joined, not eager-loaded: two names per row did not justify
+                // two more round trips to a remote database.
+                'dept.name as department_name',
+                'desig.name as designation_name',
             ])
             ->join('leave_plan_employees as lpe', 'lpe.employee_id', '=', 'employees.id')
+            ->leftJoin('master_departments as dept', 'dept.id', '=', 'employees.department_id')
+            ->leftJoin('master_designations as desig', 'desig.id', '=', 'employees.designation_id')
             ->whereIn('lpe.leave_plan_id', $planIds)
-            ->whereRaw('(employees.status IS NULL OR LOWER(employees.status) NOT IN (?, ?, ?, ?))', ['inactive', 'resigned', 'terminated', 'exited'])
-            ->with([
-                'department:id,name',
-                'designation:id,name',
-            ]);
+            ->whereRaw('(employees.status IS NULL OR LOWER(employees.status) NOT IN (?, ?, ?, ?))', ['inactive', 'resigned', 'terminated', 'exited']);
 
         if ($departmentId = $request->integer('department_id')) {
             $empQ->where('employees.department_id', $departmentId);
+        }
+        /* By NAME as well as id: the roster's dropdown is built from the
+           distinct names below, so that is what the client can send back. It
+           filtered on the client before, which only worked because the whole
+           roster was in the browser. */
+        if ($departmentName = trim((string) $request->input('department', ''))) {
+            if ($departmentName !== '' && $departmentName !== 'All') {
+                $empQ->where('dept.name', $departmentName);
+            }
         }
         if ($location = trim((string) $request->input('location', ''))) {
             if ($location !== '') $empQ->where('employees.location', $location);
@@ -847,9 +882,29 @@ class LeavePlanController extends Controller
             }
         }
 
-        $employees = $empQ->orderBy('employees.id')->get();
+        /* One page, not the whole roster.
+         *
+         * The grid shows ten rows, and this returned every employee assigned
+         * to any plan — each one's balances computed and serialised — so a
+         * client with a few hundred staff paid for all of them on every open,
+         * every year change, every refresh and every search keystroke. Paging
+         * here is what the other leave tabs already do. (#173 / #184-186)
+         *
+         * per_page=0 keeps the old whole-roster answer, for any caller that
+         * genuinely wants it (an export) and so a client that has not been
+         * rebuilt yet does not silently lose rows. */
+        $empQ->orderBy('employees.id');
+        $perPage = $request->has('per_page') ? (int) $request->integer('per_page') : 0;
+        $totalEmployees = null;
+        if ($perPage > 0) {
+            $perPage = min($perPage, 200);
+            $page    = max(1, (int) $request->integer('page'));
+            $totalEmployees = (clone $empQ)->reorder()->toBase()->getCountForPagination();
+            $employees = $empQ->forPage($page, $perPage)->get();
+        } else {
+            $employees = $empQ->get();
+        }
 
-        $planNames = LeavePlans::whereIn('id', $planIds)->pluck('plan_name', 'id')->all();
 
         $empIds = $employees->pluck('id')->all();
         $usedByEmpType = [];
@@ -900,8 +955,8 @@ class LeavePlanController extends Controller
                 'id' => $e->id,
                 'emp_code' => $e->emp_code,
                 'name' => $fullName,
-                'department' => $e->department?->name,
-                'designation' => $e->designation?->name,
+                'department' => $e->department_name,
+                'designation' => $e->designation_name,
                 'location' => $e->location,
                 'plan_id' => $planId,
                 'plan_name' => $planNames[$planId] ?? null,
@@ -909,24 +964,33 @@ class LeavePlanController extends Controller
             ];
         });
 
-        $filterBaseQ = Employee::query()
-            ->select(['employees.id', 'employees.location', 'employees.department_id'])
+        /* ONE distinct read for both dropdowns.
+         *
+         * They were built by loading the whole assigned roster a SECOND time
+         * — every Employee model hydrated, plus its department relation —
+         * only to collect distinct names and throw the rows away. The pair is
+         * selected distinct in the database instead: at most one row per
+         * department-and-location combination, split in PHP. (#173 / #184-186) */
+        $pairs = empty($planIds) ? collect() : Employee::query()
+            ->select(['d.name as department_name', 'employees.location'])
             ->join('leave_plan_employees as lpe2', 'lpe2.employee_id', '=', 'employees.id')
+            ->leftJoin('master_departments as d', 'd.id', '=', 'employees.department_id')
             ->whereIn('lpe2.leave_plan_id', $planIds)
             ->whereRaw('(employees.status IS NULL OR LOWER(employees.status) NOT IN (?, ?, ?, ?))', ['inactive', 'resigned', 'terminated', 'exited'])
-            ->with(['department:id,name']);
-        $filterPool = $filterBaseQ->get();
+            ->distinct()
+            ->get();
 
-        $departments = $filterPool
-            ->pluck('department.name')->filter()->unique()->sort()->values()->all();
-        $locations = $filterPool
-            ->pluck('location')->filter()->unique()->sort()->values()->all();
+        $departments = $pairs->pluck('department_name')->filter()->unique()->sort()->values()->all();
+        $locations   = $pairs->pluck('location')->filter()->unique()->sort()->values()->all();
 
         return response()->json([
             'data' => [
                 'year' => $rosterYear,
                 'columns' => $columns,
                 'employees' => $rows,
+                // Null when the caller asked for everything, so the client can
+                // tell "no paging" from "one page that happens to be all of it".
+                'total' => $totalEmployees,
                 'filters' => [
                     'departments' => $departments,
                     'locations' => $locations,
