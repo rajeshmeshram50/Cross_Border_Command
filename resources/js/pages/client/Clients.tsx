@@ -810,6 +810,35 @@ export default function Clients({ onNavigate }: Props) {
     donut was 76px — the cards all measure the same height, but an
     ornament nearly twice the size of its neighbours made this one
     read as the bigger card. Radii scale with it. */}
+                    {/* The app's own Tooltip, not a hand-placed box: that one was
+                        centred above a donut sitting at the card's right edge,
+                        so it ran off the screen ("Starter 20" cut mid-number)
+                        and looked like nothing else in the product. This one
+                        is portalled and clamped to the viewport. It lists
+                        every plan, so its size is the same whichever slice is
+                        under the pointer (the Tooltip places itself once, on
+                        open); the hovered slice is the one at full strength. */}
+                    <Tooltip
+                      maxWidth={260}
+                      label={stats.plan_breakdown.length === 0 ? undefined : (
+                        <div style={{ display: 'grid', gap: 4, textAlign: 'left', minWidth: 120 }}>
+                          {stats.plan_breakdown.map((p, i) => (
+                            <div
+                              key={i}
+                              style={{
+                                display: 'flex', alignItems: 'center', gap: 7,
+                                opacity: hoveredPlan && hoveredPlan.name !== p.plan_name ? 0.5 : 1,
+                                transition: 'opacity .12s',
+                              }}
+                            >
+                              <span style={{ width: 8, height: 8, borderRadius: '50%', flexShrink: 0, background: PLAN_COLORS[i % PLAN_COLORS.length] }} />
+                              <span style={{ flex: 1 }}>{p.plan_name}</span>
+                              <strong style={{ fontWeight: 800 }}>{p.count}</strong>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    >
                     <div style={{ width: 38, height: 38, flexShrink: 0, position: 'relative' }}>
                       {stats.plan_breakdown.length === 0 ? (
                         <div style={{
@@ -849,46 +878,8 @@ export default function Clients({ onNavigate }: Props) {
                         </ResponsiveContainer>
                       )}
 
-                      {/* Custom tooltip — anchored above the donut, never clipped */}
-                      {hoveredPlan && (
-                        <div
-                          style={{
-                            position: 'absolute',
-                            bottom: 'calc(100% + 6px)',
-                            left: '50%',
-                            transform: 'translateX(-50%)',
-                            background: '#1e2a3a',
-                            color: '#fff',
-                            fontSize: 11.5,
-                            fontWeight: 600,
-                            padding: '5px 10px',
-                            borderRadius: 8,
-                            whiteSpace: 'nowrap',
-                            boxShadow: '0 4px 14px rgba(0,0,0,0.2)',
-                            pointerEvents: 'none',
-                            zIndex: 1050,
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: 6,
-                          }}
-                        >
-                          <span style={{ width: 8, height: 8, borderRadius: '50%', background: hoveredPlan.color }} />
-                          {hoveredPlan.name}
-                          <strong style={{ fontWeight: 800 }}>{hoveredPlan.count}</strong>
-                          {/* Pointer arrow */}
-                          <span style={{
-                            position: 'absolute',
-                            top: '100%',
-                            left: '50%',
-                            transform: 'translateX(-50%)',
-                            width: 0, height: 0,
-                            borderLeft: '5px solid transparent',
-                            borderRight: '5px solid transparent',
-                            borderTop: '5px solid #1e2a3a',
-                          }} />
-                        </div>
-                      )}
                     </div>
+                    </Tooltip>
                   </div>
                 </div>
               </Col>

@@ -1492,7 +1492,7 @@ export default function BranchForm({ onBack, editId }: Props) {
             <Row className="g-2 mb-3">
               <Col md={4}>
                 <Lbl>Branch Name <span className="text-danger">*</span></Lbl>
-                <Input name="name" style={css.input} value={form.name} invalid={fieldInvalid('name')}
+                <Input name="name" style={css.input} value={form.name} invalid={fieldInvalid('name')} maxLength={100}
                   onChange={e => set('name', e.target.value)} onBlur={() => touch('name')}
                   placeholder="e.g., Head Office" />
                 <FormFeedback style={css.formFeedback}>{fieldError('name')}</FormFeedback>
@@ -2034,17 +2034,17 @@ export default function BranchForm({ onBack, editId }: Props) {
               </Col>
               <Col md={4}>
                 <Lbl>City</Lbl>
-                <Input style={css.input} value={form.city} onChange={e => set('city', e.target.value)}
+                <Input style={css.input} value={form.city} maxLength={100} onChange={e => set('city', e.target.value)}
                   placeholder="e.g., Mumbai" />
               </Col>
               <Col md={4}>
                 <Lbl>District</Lbl>
-                <Input style={css.input} value={form.district} onChange={e => set('district', e.target.value)}
+                <Input style={css.input} value={form.district} maxLength={100} onChange={e => set('district', e.target.value)}
                   placeholder="e.g., Mumbai" />
               </Col>
               <Col md={4}>
                 <Lbl>Taluka</Lbl>
-                <Input style={css.input} value={form.taluka} onChange={e => set('taluka', e.target.value)} />
+                <Input style={css.input} value={form.taluka} maxLength={100} onChange={e => set('taluka', e.target.value)} />
               </Col>
               <Col md={4}>
                 <Lbl>Pincode</Lbl>
@@ -2327,7 +2327,11 @@ export default function BranchForm({ onBack, editId }: Props) {
                 boxShadow: '0 -4px 12px rgba(15,23,42,0.04)',
               }}
             >
-              <div className="d-flex align-items-center gap-2">
+              {/* min-width 0 all the way down: a long branch name (one unbroken
+                  word) used to size this block to its full text, overflow the
+                  card and drop the buttons to a second row. Now it is cut with
+                  an ellipsis; the full name is on hover. */}
+              <div className="d-flex align-items-center gap-2" style={{ flex: '1 1 240px', minWidth: 0 }}>
                 <div
                   className="d-inline-flex align-items-center justify-content-center rounded-2 flex-shrink-0"
                   style={{
@@ -2338,8 +2342,12 @@ export default function BranchForm({ onBack, editId }: Props) {
                 >
                   <i className="ri-information-line" style={{ color: '#fff', fontSize: 14 }} />
                 </div>
-                <div>
-                  <div className="fw-semibold" style={{ fontSize: 12.5, color: 'var(--vz-heading-color, var(--vz-body-color))' }}>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div
+                    className="fw-semibold"
+                    title={form.name || undefined}
+                    style={{ fontSize: 12.5, color: 'var(--vz-heading-color, var(--vz-body-color))', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}
+                  >
                     {isEdit ? 'Review changes before saving' : 'Ready to create branch'}
                     {form.name && <> · <span style={{ color: '#6366f1' }}>{form.name}</span></>}
                   </div>
@@ -2350,7 +2358,7 @@ export default function BranchForm({ onBack, editId }: Props) {
                   </div>
                 </div>
               </div>
-              <div className="d-flex gap-2 flex-wrap">
+              <div className="d-flex gap-2 flex-shrink-0">
                 <button
                   type="button"
                   onClick={onBack}

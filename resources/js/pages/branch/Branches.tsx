@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Col, Row, Spinner } from 'reactstrap';
-import DataTable, { ActionIcon } from '../../components/ui/DataTable';
+import DataTable, { ActionIcon, type DataTableColumn } from '../../components/ui/DataTable';
 import DeleteConfirmModal from '../../components/ui/DeleteConfirmModal';
 import Tooltip from '../../components/ui/Tooltip';
 import { Shimmer } from '../../components/ui/Shimmer';
@@ -345,15 +345,19 @@ export default function Branches({ onNavigate }: Props) {
     </Tooltip>
   );
 
-  const columns = useMemo(() => [
+  const columns = useMemo<DataTableColumn<any>[]>(() => [
     {
       header: 'Branch',
       accessorKey: 'name',
+      /* Wider than an equal share: the table is fixed-layout (Actions sets a
+         width), so without this the name got the same ~185px as Code or Type
+         and a normal branch name was already cut. */
+      meta: { width: 300 },
       cell: (info: any) => {
         const b: any = info.row.original;
         const photo = b.profile_photo_url || b.profile_photo;
         return (
-          <div className="d-flex align-items-center gap-2">
+          <div className="d-flex align-items-center gap-2" style={{ minWidth: 0 }}>
             {photo ? (
               <img
                 src={photo}
@@ -374,8 +378,11 @@ export default function Branches({ onNavigate }: Props) {
               </div>
             )}
             <div className="min-w-0">
-              <Tooltip label={b.name}>
-                <div className="fw-semibold fs-13 d-flex align-items-center gap-1 text-truncate">
+              {/* A plain block, not d-flex: text-overflow does not apply to a
+                  flex container's text, so a long name was clipped mid-letter
+                  with no ellipsis. The tooltip carries the full name. */}
+              <Tooltip label={b.name} maxWidth={360}>
+                <div className="fw-semibold fs-13 text-truncate">
                   {b.name}
                 </div>
               </Tooltip>
@@ -392,6 +399,7 @@ export default function Branches({ onNavigate }: Props) {
     {
       header: 'Code',
       accessorKey: 'code',
+      meta: { width: 110 },
       cell: (info: any) => info.row.original.code
         ? <span className="fw-medium text-primary font-monospace fs-13">{info.row.original.code}</span>
         : <span className="text-muted fs-13">—</span>,
@@ -419,7 +427,7 @@ export default function Branches({ onNavigate }: Props) {
       cell: (info: any) => {
         const b: Branch = info.row.original;
         return b.contact_person
-          ? <span className="fw-semibold fs-13" style={{ color: 'var(--vz-heading-color, var(--vz-body-color))' }}>{b.contact_person}</span>
+          ? <Tooltip label={b.contact_person} maxWidth={360}><div className="fw-semibold fs-13 text-truncate" style={{ color: 'var(--vz-heading-color, var(--vz-body-color))' }}>{b.contact_person}</div></Tooltip>
           : <span className="text-muted fs-13">—</span>;
       },
     },
@@ -469,12 +477,16 @@ export default function Branches({ onNavigate }: Props) {
       cell: (info: any) => {
         const b: Branch = info.row.original;
         const loc = [b.city, b.state].filter(Boolean).join(', ');
-        return loc ? <span className="fs-13">{loc}</span> : <span className="text-muted fs-13">—</span>;
+        // Block + text-truncate so a long city is cut with an ellipsis; the tooltip has the full text.
+        return loc
+          ? <Tooltip label={loc} maxWidth={360}><div className="fs-13 text-truncate">{loc}</div></Tooltip>
+          : <span className="text-muted fs-13">—</span>;
       },
     },
     {
       header: 'Users',
       accessorKey: 'users_count',
+      meta: { width: 90 },
       cell: (info: any) => (
         <span className="d-inline-flex align-items-center gap-1 fs-13">
           <i className="ri-team-line text-muted" />

@@ -86,6 +86,7 @@ function validateClientForm(form: FormState, isEdit: boolean): Record<string, st
   const e: Record<string, string> = {};
   if (!form.org_name?.trim()) e.org_name = 'Organization name is required';
   else if (form.org_name.length < 3) e.org_name = 'Minimum 3 characters';
+  else if (form.org_name.length > 150) e.org_name = 'Maximum 150 characters';
   if (!form.org_type) e.org_type = 'Organization type is required';
   if (!form.email?.trim()) e.email = 'Email is required';
   else if (!/^(?=[^@\s]*[A-Za-z0-9])[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email)) e.email = 'Invalid email format';
@@ -1115,7 +1116,7 @@ export default function ClientForm({ onBack, editId }: Props) {
             <Row className="g-2 mb-3">
               <Col md={4}>
                 <Lbl>Org. Name <span className="text-danger">*</span></Lbl>
-                <Input style={css.input} value={form.org_name} invalid={fieldInvalid('org_name')}
+                <Input style={css.input} value={form.org_name} invalid={fieldInvalid('org_name')} maxLength={150}
                   onChange={e => set('org_name', e.target.value)} onBlur={() => touch('org_name')}
                   placeholder="e.g., Inorbvict Technologies" />
                 <FormFeedback style={css.formFeedback}>{fieldError('org_name')}</FormFeedback>
@@ -1154,7 +1155,7 @@ export default function ClientForm({ onBack, editId }: Props) {
               <Col md={4}>
                 <Lbl>Email <span className="text-danger">*</span></Lbl>
                 <Input style={css.input} type="email" value={form.email} invalid={fieldInvalid('email')}
-                  onChange={e => set('email', e.target.value)} onBlur={() => touch('email')}
+                  onChange={e => set('email', e.target.value.toLowerCase())} onBlur={() => touch('email')}
                   placeholder="contact@company.com" />
                 <FormFeedback style={css.formFeedback}>{fieldError('email')}</FormFeedback>
               </Col>
@@ -1203,17 +1204,17 @@ export default function ClientForm({ onBack, editId }: Props) {
               </Col>
               <Col md={4}>
                 <Lbl>City <span className="text-danger">*</span></Lbl>
-                <Input style={css.input} value={form.city} invalid={fieldInvalid('city')}
+                <Input style={css.input} value={form.city} invalid={fieldInvalid('city')} maxLength={100}
                   onChange={e => set('city', e.target.value)} onBlur={() => touch('city')} placeholder="e.g., Nagpur" />
                 <FormFeedback style={css.formFeedback}>{fieldError('city')}</FormFeedback>
               </Col>
               <Col md={4}>
                 <Lbl>District</Lbl>
-                <Input style={css.input} value={form.district} onChange={e => set('district', e.target.value)} placeholder="e.g., Nagpur" />
+                <Input style={css.input} value={form.district} maxLength={100} onChange={e => set('district', e.target.value)} placeholder="e.g., Nagpur" />
               </Col>
               <Col md={4}>
                 <Lbl>Taluka</Lbl>
-                <Input style={css.input} value={form.taluka} onChange={e => set('taluka', e.target.value)} placeholder="e.g., Nagpur" />
+                <Input style={css.input} value={form.taluka} maxLength={100} onChange={e => set('taluka', e.target.value)} placeholder="e.g., Nagpur" />
               </Col>
               <Col md={4}>
                 <Lbl>Pincode</Lbl>
@@ -1302,7 +1303,7 @@ export default function ClientForm({ onBack, editId }: Props) {
                 <Lbl>Email <span className="text-danger">*</span></Lbl>
                 <div style={{ position: 'relative' }}>
                   <Input style={{ ...css.input, paddingRight: 36 }} type="email" value={form.admin_email} invalid={fieldInvalid('admin_email')}
-                    onChange={e => set('admin_email', e.target.value)} onBlur={() => touch('admin_email')}
+                    onChange={e => set('admin_email', e.target.value.toLowerCase())} onBlur={() => touch('admin_email')}
                     placeholder="admin@company.com" />
                   <button type="button" onClick={() => copyToClipboard(form.admin_email, 'Email')}
                     aria-label="Copy email" title="Copy email"
@@ -1528,7 +1529,12 @@ export default function ClientForm({ onBack, editId }: Props) {
                 boxShadow: '0 -4px 12px rgba(15,23,42,0.04)',
               }}
             >
-              <div className="d-flex align-items-center gap-2">
+              {/* min-width 0 all the way down: without it a long organisation
+                  name (one unbroken word) sized this block to its full text,
+                  overflowed the card and dropped the buttons to a second row.
+                  Now the name is cut with an ellipsis and the buttons keep
+                  their place; the full name is on hover. */}
+              <div className="d-flex align-items-center gap-2" style={{ flex: '1 1 240px', minWidth: 0 }}>
                 <div
                   className="d-inline-flex align-items-center justify-content-center rounded-2 flex-shrink-0"
                   style={{
@@ -1539,8 +1545,12 @@ export default function ClientForm({ onBack, editId }: Props) {
                 >
                   <i className="ri-information-line" style={{ color: '#fff', fontSize: 14 }} />
                 </div>
-                <div>
-                  <div className="fw-semibold" style={{ fontSize: 12.5, color: 'var(--vz-heading-color, var(--vz-body-color))' }}>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div
+                    className="fw-semibold"
+                    title={form.org_name || undefined}
+                    style={{ fontSize: 12.5, color: 'var(--vz-heading-color, var(--vz-body-color))', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}
+                  >
                     {isEdit ? 'Review changes before saving' : 'Ready to create client'}
                     {form.org_name && <> · <span style={{ color: '#6366f1' }}>{form.org_name}</span></>}
                   </div>
@@ -1551,7 +1561,7 @@ export default function ClientForm({ onBack, editId }: Props) {
                   </div>
                 </div>
               </div>
-              <div className="d-flex gap-2 flex-wrap">
+              <div className="d-flex gap-2 flex-shrink-0">
                 <button
                   type="button"
                   onClick={onBack}

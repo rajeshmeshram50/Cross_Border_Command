@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Card, CardBody, CardHeader, Col, Row, Badge, Button, Spinner, Alert } from 'reactstrap';
 import SearchableSelect from '../../components/ui/SearchableSelect';
+import Tooltip from '../../components/ui/Tooltip';
 import api from '../../api';
 import { useAuth } from '../../contexts/AuthContext';
 import { useToast } from '../../contexts/ToastContext';
@@ -506,13 +507,23 @@ export default function Permissions() {
                         ? 'ri-user-3-line'
                         : isSuperAdmin ? 'ri-building-line' : 'ri-git-branch-line';
                       return (
-                        <span className="d-inline-flex align-items-center gap-2 text-truncate">
-                          <i className={`${titleIcon} text-primary`} />
-                          <span className="fw-bold" style={{ fontSize: 13 }}>{title}</span>
-                          <span className="badge bg-primary-subtle text-primary text-capitalize" style={{ fontSize: 10 }}>
+                        /* A flex row whose parts can shrink. It was
+                           d-inline-flex + text-truncate, which cannot draw an
+                           ellipsis (text-overflow skips a flex container's
+                           text): a long name ran to the edge, clipped
+                           mid-letter and pushed the role badge out of the box.
+                           Now the name is cut with an ellipsis, the badge
+                           always stays, and the trailing text gives way first.
+                           The full name is on hover. */
+                        <span className="d-flex align-items-center gap-2" style={{ minWidth: 0, maxWidth: '100%' }}>
+                          <i className={`${titleIcon} text-primary flex-shrink-0`} />
+                          <Tooltip label={title} maxWidth={420}>
+                            <span className="fw-bold text-truncate" style={{ fontSize: 13, minWidth: 0, flex: '0 1 auto' }}>{title}</span>
+                          </Tooltip>
+                          <span className="badge bg-primary-subtle text-primary text-capitalize flex-shrink-0" style={{ fontSize: 10 }}>
                             {roleLabel}
                           </span>
-                          <span className="text-muted" style={{ fontSize: 12 }}>
+                          <span className="text-muted text-truncate" style={{ fontSize: 12, minWidth: 0, flex: '0 100 auto' }}>
                             {personFirst ? (u.department || 'No Department') : u.name}
                           </span>
                         </span>
@@ -561,9 +572,11 @@ export default function Permissions() {
                           </div>
                           <div className="flex-grow-1 min-w-0">
                             <div className="d-flex align-items-center gap-2">
-                              <span className="fw-bold text-truncate" style={{ fontSize: 13.5 }}>
-                                {title}
-                              </span>
+                              <Tooltip label={title} maxWidth={420}>
+                                <span className="fw-bold text-truncate" style={{ fontSize: 13.5, minWidth: 0 }}>
+                                  {title}
+                                </span>
+                              </Tooltip>
                               {/* Person-first rows carry the DEPARTMENT here.
                                   The status badge it replaces said ACTIVE on
                                   every row — the picker only ever returns
@@ -620,7 +633,11 @@ export default function Permissions() {
                               {/* Name omitted on person-first rows — it's the
                                   heading above, and repeating it just crowds
                                   the badge. Admin views still need it here. */}
-                              {!personFirst && <span className="fw-medium text-truncate">{u.name}</span>}
+                              {!personFirst && (
+                                <Tooltip label={u.name} maxWidth={420}>
+                                  <span className="fw-medium text-truncate" style={{ minWidth: 0 }}>{u.name}</span>
+                                </Tooltip>
+                              )}
                             </div>
                             <div className="d-flex align-items-center gap-2 text-truncate" style={{ fontSize: 10.5, marginTop: 1, color: muted }}>
                               <span className="d-inline-flex align-items-center gap-1 text-truncate">
