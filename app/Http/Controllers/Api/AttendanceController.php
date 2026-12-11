@@ -200,6 +200,7 @@ class AttendanceController extends Controller
             ->where('employee_id', $emp->id)
             ->whereDate('attendance_date', self::todayLocal())
             ->first();
+        $today?->setRelation('employee', $emp)->makeHidden('employee');
 
         $history = Attendance::with('punches')
             ->where('employee_id', $emp->id)
@@ -207,13 +208,19 @@ class AttendanceController extends Controller
             ->orderByDesc('attendance_date')
             ->get();
 
+        // shiftWindow() reads the branch's shift list; without this it refetched
+        // the branch for every row and every append (173 queries for one month).
+        $emp->loadMissing('branch');
+
         [$shiftStart, $shiftEnd] = $emp->resolveShiftWindow();
         $shiftStart = $shiftStart ?: '09:30';
         $shiftEnd   = $shiftEnd   ?: '18:30';
         $todayStr = self::todayLocal();
         $present  = 0; $late = 0; $missingBio = 0; $leaveDays = 0;
         foreach ($history as $row) {
-            $row->setRelation('employee', $emp);
+            // Attached so shiftWindow() resolves the row's shift without a query per
+            // row; hidden because the response already carries one employee block.
+            $row->setRelation('employee', $emp)->makeHidden('employee');
             [$rowShiftStart] = $row->shiftWindow();
             $rowShiftStart = $rowShiftStart ?: $shiftStart;
             $status = (string) ($row->status ?? '');

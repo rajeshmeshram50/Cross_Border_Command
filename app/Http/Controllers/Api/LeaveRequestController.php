@@ -33,7 +33,8 @@ class LeaveRequestController extends Controller
         if (!$employeeId) {
             $own = Employee::find($user->employee_id);
             if (!$own) {
-                return response()->json(['data' => []]);
+                return response()->json(['data' => []]
+                    + ($request->integer('per_page') > 0 ? ['total' => 0] : []));
             }
             $employeeId = $own->id;
         }
@@ -46,18 +47,126 @@ class LeaveRequestController extends Controller
         }
 
         $status = $request->input('status');
+        $with = [
+            'leaveType:id,name,short_code,type,paid_unpaid',
+            'leavePlan:id,plan_name',
+            'coverPerson:id,first_name,last_name,display_name',
+            'approver:id,name',
+        ];
         $q = LeaveRequest::query()
             ->where('employee_id', $employeeId)
-            ->with([
-                'leaveType:id,name,short_code,type,paid_unpaid',
-                'leavePlan:id,plan_name',
-                'coverPerson:id,first_name,last_name,display_name',
-                'approver:id,name',
-            ])
+            ->with($with)
             ->orderByDesc('from_date');
-        if ($status) $q->where('status', $status);
 
-        return response()->json(['data' => $q->get()]);
+        /* Unpaged unless the caller asks (per_page), so this stays a drop-in
+           for anything reading the whole history. */
+        $perPage = (int) $request->integer('per_page');
+        if ($perPage <= 0) {
+            if ($status) $q->where('status', $status);
+
+            return response()->json(['data' => $q->get()]);
+        }
+
+        $perPage = min($perPage, 100);
+        $page    = max(1, (int) $request->integer('page'));
+
+        /* Search and sort run HERE, not in the client. The table they feed is
+           now showing one page, so a client-side box would quietly search and
+           sort that page alone and report it as the whole history. */
+        if ($search = trim((string) $request->input('search', ''))) {
+            $like = '%' . $search . '%';
+            $q->where(function ($w) use ($like) {
+                $w->where('status', 'ilike', $like)
+                    ->orWhere('reason', 'ilike', $like)
+                    ->orWhere('day_type', 'ilike', $like)
+                    ->orWhereRaw('from_date::text ILIKE ?', [$like])
+                    ->orWhereRaw('to_date::text ILIKE ?', [$like])
+                    ->orWhereRaw("to_char(from_date, 'FMDD FMMon YYYY') ILIKE ?", [$like])
+                    ->orWhereRaw("to_char(to_date, 'FMDD FMMon YYYY') ILIKE ?", [$like])
+                    ->orWhereIn('leave_type_id', function ($sub) use ($like) {
+                        $sub->select('id')->from('master_leave_types')
+                            ->where('name', 'ilike', $like)
+                            ->orWhere('short_code', 'ilike', $like);
+                    })
+                    ->orWhereIn('approved_by', function ($sub) use ($like) {
+                        $sub->select('id')->from('users')->where('name', 'ilike', $like);
+                    });
+            });
+        }
+
+        /* Only the columns the table offers, matched by their column id. An id
+           not in this list falls through to the default order rather than
+           reaching the database. */
+        $dir = strtolower((string) $request->input('dir')) === 'asc' ? 'asc' : 'desc';
+        switch ((string) $request->input('sort')) {
+            case 'dates':
+                $q->reorder()->orderBy('from_date', $dir);
+                break;
+            case 'leave_type':
+                $q->reorder()->orderBy(
+                    \App\Models\Masters\LeaveTypes::select('name')
+                        ->whereColumn('id', 'leave_requests.leave_type_id')
+                        ->limit(1),
+                    $dir,
+                );
+                break;
+            case 'approver':
+                $q->reorder()->orderBy(
+                    \App\Models\User::select('name')
+                        ->whereColumn('id', 'leave_requests.approved_by')
+                        ->limit(1),
+                    $dir,
+                );
+                break;
+            case 'days':
+                $q->reorder()->orderBy('days', $dir);
+                break;
+            case 'status':
+                $q->reorder()->orderBy('status', $dir);
+                break;
+        }
+
+        /* Counted BEFORE the status filter: the tab strip shows every status's
+           total, so counting the filtered set would make each tab report its
+           own number as the total for all of them. */
+        $counts = null;
+        if ($request->boolean('with_counts')) {
+            $byStatus = (clone $q)->reorder()
+                ->select('status', DB::raw('count(*) as n'))
+                ->groupBy('status')
+                ->pluck('n', 'status');
+            $counts = [
+                'All'       => (int) $byStatus->sum(),
+                'Pending'   => (int) ($byStatus['Pending']   ?? 0),
+                'Approved'  => (int) ($byStatus['Approved']  ?? 0),
+                'Rejected'  => (int) ($byStatus['Rejected']  ?? 0),
+                'Cancelled' => (int) ($byStatus['Cancelled'] ?? 0),
+            ];
+        }
+
+        /* The pending cards above the history are a different set from the page
+           below them, and an employee cannot hold an unbounded number of
+           OPEN requests — so they ride along here rather than costing a second
+           round trip. */
+        $pending = null;
+        if ($request->boolean('with_pending')) {
+            $pending = LeaveRequest::query()
+                ->where('employee_id', $employeeId)
+                ->where('status', 'Pending')
+                ->with($with)
+                ->orderByDesc('from_date')
+                ->limit(100)
+                ->get();
+        }
+
+        if ($status) $q->where('status', $status);
+        $total = (clone $q)->reorder()->count();
+
+        return response()->json(
+            ['data' => $q->forPage($page, $perPage)->get(), 'total' => $total]
+            + ($counts !== null  ? ['counts'  => $counts]  : [])
+            + ($pending !== null ? ['pending' => $pending] : [])
+        );
     }
 
     /**

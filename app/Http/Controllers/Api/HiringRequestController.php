@@ -154,9 +154,20 @@ class HiringRequestController extends Controller
             $orgName = Client::find($hr->client_id)?->org_name
                 ?? config('mail.from.name', 'Cross Border Command');
 
-            Mail::to($managerEmail)->send(new HiringRequestCreatedMail(
-                $hr, $managerName, $creatorName, $orgName,
-            ));
+            /* Queued, and afterCommit.
+             *
+             * store() runs inside DB::transaction, so sending inline did the
+             * whole SMTP handshake with a database transaction open — the
+             * requester waited for a third party, and so did every row the
+             * transaction had locked.
+             *
+             * afterCommit() because the job is dispatched from inside that
+             * transaction: without it a worker can pick the job up before the
+             * commit, or after a rollback, and look for a hiring request that
+             * does not exist (SerializesModels re-fetches $hr by id). */
+            Mail::to($managerEmail)->queue(
+                (new HiringRequestCreatedMail($hr, $managerName, $creatorName, $orgName))->afterCommit(),
+            );
         } catch (\Throwable $e) {
             Log::warning('Hiring request manager mail failed', [
                 'hiring_request_id' => $hr->id,

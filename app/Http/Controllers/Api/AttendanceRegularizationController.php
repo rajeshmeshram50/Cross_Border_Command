@@ -31,7 +31,10 @@ class AttendanceRegularizationController extends Controller
         $employeeId = $request->integer('employee_id') ?: null;
         if (!$employeeId) {
             $own = Employee::find($user->employee_id);
-            if (!$own) return response()->json(['data' => []]);
+            if (!$own) {
+                return response()->json(['data' => []]
+                    + ($request->integer('per_page') > 0 ? ['total' => 0] : []));
+            }
             $employeeId = $own->id;
         }
 
@@ -79,6 +82,21 @@ class AttendanceRegularizationController extends Controller
         }
         if ($mode = $request->input('mode')) {
             $q->where('mode', $mode);
+        }
+
+        /* Paged only when the caller asks (per_page), exactly as approvals()
+           does: the regularize modal narrows by date and wants every match,
+           while the profile Attendance tab reads one page of a long history. */
+        $perPage = (int) $request->integer('per_page');
+        if ($perPage > 0) {
+            $perPage = min($perPage, 100);
+            $page    = max(1, (int) $request->integer('page'));
+            $total   = (clone $q)->reorder()->count();
+
+            return response()->json([
+                'data'  => $q->forPage($page, $perPage)->get(),
+                'total' => $total,
+            ]);
         }
 
         return response()->json(['data' => $q->get()]);

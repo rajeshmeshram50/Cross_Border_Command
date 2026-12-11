@@ -331,6 +331,26 @@ export const leaveRequestsApi = {
   list: (params: { employee_id?: number; status?: 'Pending' | 'Approved' | 'Rejected' | 'Cancelled' } = {}) =>
     api.get<{ data: ApiLeaveRequest[] }>('/leave-requests', { params }).then(r => r.data.data),
 
+  /* Paged: one page of history, the total for the status in force, and
+     optionally the per-status counts for the tab strip plus the full set of
+     PENDING requests (the cards above the table are a different set from the
+     page below them, and ride along to save a second round trip). */
+  listPage: (params: {
+    employee_id?: number;
+    status?: 'Pending' | 'Approved' | 'Rejected' | 'Cancelled';
+    page: number; per_page: number;
+    with_counts?: boolean; with_pending?: boolean;
+  }) =>
+    api.get<{
+      data: ApiLeaveRequest[]; total?: number;
+      counts?: Record<string, number>; pending?: ApiLeaveRequest[];
+    }>('/leave-requests', { params }).then(r => ({
+      data:    Array.isArray(r.data?.data)    ? r.data.data    : [],
+      total:   Number(r.data?.total ?? 0),
+      counts:  r.data?.counts,
+      pending: Array.isArray(r.data?.pending) ? r.data.pending : [],
+    })),
+
   show: (id: number) =>
     api.get<{ data: ApiLeaveRequest }>(`/leave-requests/${id}`).then(r => r.data.data),
 

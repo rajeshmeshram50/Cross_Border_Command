@@ -535,10 +535,22 @@ class AuthController extends Controller
 
         if (Settings::shouldSendMail()) {
             try {
-                Mail::to($user->email)->send(new PasswordChangedMail(
+                /* Queued, not sent inline: the SMTP handshake ran inside the
+                   request, on top of the five bcrypt operations this endpoint
+                   already needs, and the user sat through all of it.
+
+                   The password is deliberately NOT passed. On an admin reset
+                   the employee has to be told the generated password, but here
+                   they just typed it themselves — mailing it back in clear text
+                   buys nothing and puts it in a mailbox. The template already
+                   guards the credentials block with @if (!empty($newPassword)),
+                   so the notice still sends, without it. That omission is also
+                   what makes queueing safe: nothing secret is written to the
+                   jobs table while the mail waits for a worker. */
+                Mail::to($user->email)->queue(new PasswordChangedMail(
                     $user->name,
                     $user->email,
-                    $newPassword,
+                    '',
                     PasswordChangedMail::resolveLoginUrl($request),
                     BrandingResolver::forUser($user),
                 ));

@@ -13604,3 +13604,13 @@
 .rec-form-modal-create .rec-form-section > .row {
   padding-left: 0;
 }
+
+/* Attendance tab: a month change no longer unmounts the tab, so the figures
+   from the month being replaced stay on screen. Dim them so it is visible
+   that they are not yet the month in the header. */
+.att-tab-busy { opacity: 0.55; transition: opacity 0.12s ease; pointer-events: none; }
+
+/* Ends of the employment window — see monthBounds in AttendanceLogsView. */
+.att-cal-nav:disabled { opacity: 0.4; cursor: default; }
+.att-cal-nav:disabled:hover { background: #f3f4f6; }
+[data-bs-theme="dark"] .att-cal-nav:disabled:hover { background: rgba(255,255,255,0.05); }

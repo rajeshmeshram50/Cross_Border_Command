@@ -134,6 +134,7 @@ export default function AttendanceTab({ employeeId }: { employeeId: string }) {
   // same 5-per-page default as the Logs & Requests table above it.
   const [regPageSize, setRegPageSize] = useState(5);
   const [regPage, setRegPage]         = useState(1);
+  const [regTotal, setRegTotal]       = useState(0);
   const numericEmployeeId = data?.employee?.id ?? null;
   /* Which month the tab OPENS on, for an employee who has already left. (#87)
    *
@@ -157,6 +158,9 @@ export default function AttendanceTab({ employeeId }: { employeeId: string }) {
   useEffect(() => {
     monthPinnedRef.current = false;
     setData(null);
+    setRegPage(1);
+    setRegTotal(0);
+    setMyRegs([]);
     const d = new Date();
     setMonth(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
   }, [employeeId]);
@@ -185,12 +189,22 @@ export default function AttendanceTab({ employeeId }: { employeeId: string }) {
     return () => { cancelled = true; };
   }, [employeeId, month]);
 
+  /* One page from the server, not the whole history: this list had no paging at
+     all on the API side, so a long-serving employee's every request came down
+     to render five rows. */
   const loadRegs = useCallback(() => {
     if (!numericEmployeeId) return;
-    regularizationApi.list({ employee_id: numericEmployeeId })
-      .then(setMyRegs)
+    regularizationApi.listPage({ employee_id: numericEmployeeId, page: regPage, per_page: regPageSize })
+      .then(r => {
+        setMyRegs(r.data);
+        setRegTotal(r.total);
+        // The list shrank under us (a cancel, or a smaller page size): step
+        // back rather than sit on a page the server has no rows for.
+        const pages = Math.max(1, Math.ceil(r.total / regPageSize));
+        if (regPage > pages) setRegPage(pages);
+      })
       .catch(() => { /* non-blocking — history just stays empty */ });
-  }, [numericEmployeeId]);
+  }, [numericEmployeeId, regPage, regPageSize]);
 
   useEffect(() => { loadRegs(); }, [loadRegs]);
 
@@ -217,7 +231,12 @@ export default function AttendanceTab({ employeeId }: { employeeId: string }) {
     setRegOpen(true);
   };
 
-  if (loading) {
+  /* Only the FIRST load blanks the tab. A month change used to hit this too,
+     which unmounted the whole tab — so the Logs & Requests view lost its own
+     state and came back in Attendance Log view even when the arrow that
+     triggered it was the Calendar's. The month's figures below stay on screen,
+     dimmed, until the new ones land. */
+  if (loading && !data) {
     return (
       <div className="att-loading-root">
         <div className="att-loading-grid">
@@ -292,10 +311,9 @@ export default function AttendanceTab({ employeeId }: { employeeId: string }) {
   // Regularization list paging. safePage is clamped rather than reset in state
   // so a shrinking list (or a page-size bump) can't strand the table on an
   // out-of-range page showing zero rows.
-  const regTotalPages = Math.max(1, Math.ceil(myRegs.length / regPageSize));
+  const regTotalPages = Math.max(1, Math.ceil(regTotal / regPageSize));
   const regSafePage   = Math.min(regPage, regTotalPages);
-  const regPageStart  = (regSafePage - 1) * regPageSize;
-  const visibleRegs   = myRegs.slice(regPageStart, regPageStart + regPageSize);
+  const visibleRegs   = myRegs;
 
   const G_SUCCESS = 'linear-gradient(135deg, #0ab39c 0%, #30d5b5 100%)';
   const G_WARNING = 'linear-gradient(135deg, #f7b84b 0%, #ffd47a 100%)';
@@ -305,7 +323,11 @@ export default function AttendanceTab({ employeeId }: { employeeId: string }) {
     // Fill the content pane's full height (it's a flex item of the fixed-height
     // profile overlay) so the cards stretch to the bottom instead of leaving a
     // large empty area below — the two content rows below grow to share it.
-    <div className="att-tab-fill d-flex flex-column" style={{ minHeight: '100%' }}>
+    <div
+      className={`att-tab-fill d-flex flex-column${loading ? ' att-tab-busy' : ''}`}
+      aria-busy={loading}
+      style={{ minHeight: '100%' }}
+    >
       {/* KPI strip. .rec-page-kpis is what makes this the MODULE's strip
           rather than four plain KPI cards — see recruitment.css. */}
       <Row className="g-1 mb-3 align-items-stretch rec-page-kpis">
@@ -440,7 +462,7 @@ export default function AttendanceTab({ employeeId }: { employeeId: string }) {
       </Row>
 
       {/* My Regularization Requests — the employee's own history + live status */}
-      {myRegs.length > 0 && (
+      {regTotal > 0 && (
         <Row className="g-3 mt-1">
           <Col xs={12}>
             {/* Same shell as the Logs & Requests card above — att-logs-card +
@@ -504,7 +526,7 @@ export default function AttendanceTab({ employeeId }: { employeeId: string }) {
                 </div>
 
                 <WorklistPager
-                  total={myRegs.length}
+                  total={regTotal}
                   page={regSafePage}
                   pageSize={regPageSize}
                   onPage={setRegPage}
@@ -534,11 +556,15 @@ export default function AttendanceTab({ employeeId }: { employeeId: string }) {
              OLDER day lands where the server would have put it. (QA #148) */
           onSubmitted={(row) => {
             setRegPage(1);
+            setRegTotal(t => t + 1);
+            // Trimmed to the page size, since the rows held are now one page
+            // rather than the whole history. Off page 1 the page change above
+            // refetches anyway and this merge is simply overwritten.
             setMyRegs(prev => [row, ...prev.filter(r => r.id !== row.id)].sort((a, b) => {
               const d = String(b.regularization_date).slice(0, 10)
                 .localeCompare(String(a.regularization_date).slice(0, 10));
               return d !== 0 ? d : b.id - a.id;
-            }));
+            }).slice(0, regPageSize));
           }}
         />
       )}

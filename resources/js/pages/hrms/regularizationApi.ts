@@ -80,14 +80,28 @@ export interface ApiRegularizationApprover {
 }
 
 export const regularizationApi = {
-  /* `date` and `mode` are optional narrowing: the regularize modal wants only
-     the requests clashing with the day it is filing for, while the profile
-     Attendance tab still asks for the employee's whole history. */
+  /* Unpaged: every matching row. `date` and `mode` narrow it — the regularize
+     modal wants only the requests clashing with the day it is filing for.
+     Callers rendering a long list want listPage() below instead. */
   list: (params: {
     employee_id?: number; status?: RegularizationStatus;
     date?: string; mode?: RegularizationMode;
   } = {}) =>
     api.get<{ data: ApiRegularization[] }>('/regularizations', { params }).then(r => r.data.data),
+
+  /* Paged: one page plus the matching total. A separate method rather than an
+     optional flag on list(), because the two resolve to different shapes and a
+     caller that forgot to unwrap would silently render an object as a list. */
+  listPage: (params: {
+    employee_id?: number; status?: RegularizationStatus;
+    date?: string; mode?: RegularizationMode;
+    page: number; per_page: number;
+  }) =>
+    api.get<{ data: ApiRegularization[]; total?: number }>('/regularizations', { params })
+      .then(r => ({
+        data: Array.isArray(r.data?.data) ? r.data.data : [],
+        total: Number(r.data?.total ?? 0),
+      })),
 
   show: (id: number) =>
     api.get<{ data: ApiRegularization }>(`/regularizations/${id}`).then(r => r.data.data),

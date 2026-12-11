@@ -389,14 +389,23 @@ export default function EmployeeProfile({ employeeId, employee, onBack }: Props)
   // sample numbers this tab used to hardcode.
   const [salaryStruct, setSalaryStruct] = useState<any>(null);
   const [salaryModalOpen, setSalaryModalOpen] = useState(false);
+  /* Re-read after a revision is saved. No longer bound to an effect of its
+     own: the payslip effect below already fetches every version on open and
+     picks the active one out, so running this on mount too was the same
+     employee's structures fetched twice. Kept because saving a revision has
+     to refresh both lists, and it now updates both rather than leaving the
+     version history showing the state before the save. */
   const reloadSalaryStruct = () => {
     const empId = empDetail?.id;
     if (!empId) return;
-    api.get('/salary-structures', { params: { employee_id: empId, active_only: 1 } })
-      .then(res => setSalaryStruct((Array.isArray(res.data?.data) ? res.data.data : [])[0] ?? null))
-      .catch(() => setSalaryStruct(null));
+    api.get('/salary-structures', { params: { employee_id: empId } })
+      .then(res => {
+        const all = Array.isArray(res.data?.data) ? res.data.data : [];
+        setSalaryVersions(all);
+        setSalaryStruct(all.find((s: any) => s?.status === 'active') ?? null);
+      })
+      .catch(() => { setSalaryVersions([]); setSalaryStruct(null); });
   };
-  useEffect(() => { if (empDetail?.id) reloadSalaryStruct(); /* eslint-disable-next-line */ }, [empDetail?.id]);
 
   // Real compensation derived from the structure (falls back to the employee's
   // annual_salary, then to 0). Drives the Current Compensation card.
@@ -442,9 +451,23 @@ export default function EmployeeProfile({ employeeId, employee, onBack }: Props)
     api.get(`/payroll/employee/${empId}/payslips`)
       .then(res => setPayslipHistory(Array.isArray(res.data?.data) ? res.data.data : []))
       .catch(() => setPayslipHistory([]));
+    /* One read of the structures, not two.
+     *
+     * reloadSalaryStruct() above asked the same endpoint for the SAME employee
+     * with active_only=1, which is `where status = active` server-side — a
+     * strict subset of what this call already returns. Two requests, and on a
+     * server each one costs a framework boot before it does any work.
+     *
+     * The active row is picked out here instead. The endpoint orders by id
+     * descending and nothing else, so filtering the full list preserves the
+     * order and [0] is the same row active_only=1 would have given. */
     api.get('/salary-structures', { params: { employee_id: empId } })
-      .then(res => setSalaryVersions(Array.isArray(res.data?.data) ? res.data.data : []))
-      .catch(() => setSalaryVersions([]));
+      .then(res => {
+        const all = Array.isArray(res.data?.data) ? res.data.data : [];
+        setSalaryVersions(all);
+        setSalaryStruct(all.find((s: any) => s?.status === 'active') ?? null);
+      })
+      .catch(() => { setSalaryVersions([]); setSalaryStruct(null); });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [empDetail?.id]);
 
@@ -2117,9 +2140,13 @@ export default function EmployeeProfile({ employeeId, employee, onBack }: Props)
     // table can show "Recruitment Created" once HR converts a request
     // into a recruitment row (hiring_request_id back-pointer). Mirrors
     // the cross-reference HiringRequestsListModal builds for its tabs.
+    /* The second call asks ONLY for the hiring-request ids that already have a
+       recruitment, which is all the annotation below uses. It used to pull the
+       whole recruitment list — 53 rows and 117KB — to reduce it to that same
+       set of ids, and discard the rest. */
     Promise.all([
       api.get('/hiring-requests'),
-      api.get('/recruitments').catch(() => ({ data: [] })),
+      api.get('/recruitments/linked-hiring-requests').catch(() => ({ data: [] })),
     ])
       .then(([reqRes, recRes]: any[]) => {
         if (cancelled) return;
@@ -2139,11 +2166,12 @@ export default function EmployeeProfile({ employeeId, employee, onBack }: Props)
           : (myUserId ? rows.filter(r => Number(r.created_by) === Number(myUserId)) : rows);
         // Annotate each row with `_hasRecruitment` so the table can render
         // a "Recruitment Created" pill that supersedes the raw status.
-        const recs: any[] = Array.isArray(recRes.data) ? recRes.data : [];
+        // A bare array of hiring_request_id values, already de-duplicated server-side.
+        const linked: any[] = Array.isArray(recRes.data) ? recRes.data : [];
         const linkedHrIds = new Set<number>();
-        for (const r of recs) {
-          const id = Number(r?.hiring_request_id);
-          if (id) linkedHrIds.add(id);
+        for (const id of linked) {
+          const n = Number(id);
+          if (n) linkedHrIds.add(n);
         }
         setHiringRequests(visible.map((r: any) => ({
           ...r,
@@ -2195,19 +2223,25 @@ export default function EmployeeProfile({ employeeId, employee, onBack }: Props)
     g.busy = true;
     setLoadingClaims(true);
     try {
-      // Pass both forms — the backend accepts whichever resolves first.
-      const mineRes = await api.get('/expense-claims', {
-        params: {
-          scope: 'mine',
-          ...(profileEmployeeId !== null
-            ? { employee_id: profileEmployeeId }
-            : { employee_code: profileEmpCode }),
-        },
-      });
+      /* Concurrent. Neither needs the other's result, and awaiting them in turn
+         made the Expense tab — and every submit that refreshes it — pay two
+         round trips where one would do. `team` is the expensive half.
+
+         Pass both id forms — the backend accepts whichever resolves first.
+         Team claims are always fetched for the current user; the strip only
+         renders when the result is non-empty AND this is their own profile. */
+      const [mineRes, teamRes] = await Promise.all([
+        api.get('/expense-claims', {
+          params: {
+            scope: 'mine',
+            ...(profileEmployeeId !== null
+              ? { employee_id: profileEmployeeId }
+              : { employee_code: profileEmpCode }),
+          },
+        }),
+        api.get('/expense-claims', { params: { scope: 'team' } }),
+      ]);
       setApiClaims(Array.isArray(mineRes.data) ? mineRes.data : []);
-      // Always fetch team claims for the current user — the strip only renders
-      // when the result is non-empty AND this is their own profile.
-      const teamRes = await api.get('/expense-claims', { params: { scope: 'team' } });
       setTeamClaims(Array.isArray(teamRes.data) ? teamRes.data : []);
       claimsFetch.current.key = expenseKey;
       claimsFetch.current.at = Date.now();
@@ -2254,16 +2288,21 @@ export default function EmployeeProfile({ employeeId, employee, onBack }: Props)
     g.busy = true;
     setLoadingAdvances(true);
     try {
-      const mineRes = await api.get('/advance-requests', {
-        params: {
-          scope: 'mine',
-          ...(profileEmployeeId !== null
-            ? { employee_id: profileEmployeeId }
-            : { employee_code: profileEmpCode }),
-        },
-      });
+      // Concurrent, for the same reason as refreshClaims above — and this one
+      // also runs straight after submitting an advance, so the serial pair sat
+      // in front of the user every time.
+      const [mineRes, teamRes] = await Promise.all([
+        api.get('/advance-requests', {
+          params: {
+            scope: 'mine',
+            ...(profileEmployeeId !== null
+              ? { employee_id: profileEmployeeId }
+              : { employee_code: profileEmpCode }),
+          },
+        }),
+        api.get('/advance-requests', { params: { scope: 'team' } }),
+      ]);
       setApiAdvances(Array.isArray(mineRes.data) ? mineRes.data : []);
-      const teamRes = await api.get('/advance-requests', { params: { scope: 'team' } });
       setTeamAdvances(Array.isArray(teamRes.data) ? teamRes.data : []);
       advancesFetch.current.key = expenseKey;
       advancesFetch.current.at = Date.now();

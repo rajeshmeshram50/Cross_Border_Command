@@ -918,7 +918,10 @@ class PayrollController extends Controller
 
     public function payslip(Request $request, int $id)
     {
-        $slip = Payslip::with('run:id,status')->find($id);
+        /* employee and period are loaded here because slipNotices(), payBasisNotices()
+           and salaryVersionFor() each resolve them again otherwise — none caches the
+           relation, so one slip cost three employee reads and two period reads. */
+        $slip = Payslip::with(['run:id,status', 'employee', 'period'])->find($id);
         if (!$slip || !$this->ownsRow($request, $slip)) {
             return response()->json(['message' => 'Payslip not found.'], 404);
         }
@@ -1499,6 +1502,12 @@ class PayrollController extends Controller
 
     private function periodLabelFor(Payslip $slip): string
     {
+        // Use the period when it is already loaded: callers that read the label more
+        // than once per slip were each paying their own round trip for it.
+        if ($slip->relationLoaded('period')) {
+            return (string) ($slip->getRelation('period')?->label ?: now()->format('M Y'));
+        }
+
         return DB::table('payroll_periods')->where('id', $slip->payroll_period_id)->value('label') ?: now()->format('M Y');
     }
 
