@@ -245,7 +245,17 @@ class Credential extends Model
         'license' => 'both', 'cert' => 'both', 'medical' => 'both', 'govid' => 'both'];
     private const XT_KEY = ['login', 'password', 'email', 'passkey', 'bank', 'rewards', 'membership'];
 
+    /** typeDef() per type: built from constants only, so one build per process is the same answer. */
+    private static array $typeDefs = [];
+
     public static function typeDef(string $type): ?array
+    {
+        if (!array_key_exists($type, self::$typeDefs)) self::$typeDefs[$type] = self::buildTypeDef($type);
+
+        return self::$typeDefs[$type];
+    }
+
+    private static function buildTypeDef(string $type): ?array
     {
         $t = self::TYPES[$type] ?? null;
         if (!$t) return null;
