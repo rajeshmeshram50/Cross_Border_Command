@@ -498,11 +498,11 @@ export default function Settings() {
                       <Row className="g-3">
                         <Col md={6}>
                           <Label className="fw-semibold mb-1" style={{ fontSize: 12 }}><i className="ri-mail-send-line me-1" style={{ color: '#299cdb' }} />Support Email</Label>
-                          <Input type="email" value={data.general.support_email} onChange={e => patch('general', { support_email: e.target.value })} disabled={!isSuper} style={{ fontSize: 13 }} />
+                          <Input type="email" value={data.general.support_email} onChange={e => patch('general', { support_email: e.target.value.replace(/\s/g, '').toLowerCase() })} disabled={!isSuper} style={{ fontSize: 13 }} />
                         </Col>
                         <Col md={6}>
                           <Label className="fw-semibold mb-1" style={{ fontSize: 12 }}><i className="ri-mail-star-line me-1" style={{ color: '#299cdb' }} />Admin Email</Label>
-                          <Input type="email" value={data.general.admin_email} onChange={e => patch('general', { admin_email: e.target.value })} disabled={!isSuper} style={{ fontSize: 13 }} />
+                          <Input type="email" value={data.general.admin_email} onChange={e => patch('general', { admin_email: e.target.value.replace(/\s/g, '').toLowerCase() })} disabled={!isSuper} style={{ fontSize: 13 }} />
                         </Col>
                         <Col md={6}>
                           <Label className="fw-semibold mb-1" style={{ fontSize: 12 }}><i className="ri-phone-line me-1" style={{ color: '#0ab39c' }} />Contact Phone</Label>

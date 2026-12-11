@@ -1005,7 +1005,11 @@ function EditEmployeeModal({ isOpen, onClose, emp }: { isOpen: boolean; onClose:
               </Col>
               <Col md={4}>
                 <label className="onb-ee-label">Work Email <span className="req">*</span></label>
-                <input className="onb-ee-input" value={workEmail} onChange={e => setWorkEmail(e.target.value)} />
+                {/* Through normaliseEmail, like the Stage 1 Work Email field
+                    and the Official Email below. This is the same address on
+                    the same record, and it was the one input here that kept
+                    whatever case was typed. */}
+                <input className="onb-ee-input" value={workEmail} onChange={e => setWorkEmail(normaliseEmail(e.target.value))} />
               </Col>
               <Col md={4}>
                 <label className="onb-ee-label">Mobile Number</label>
@@ -5944,7 +5948,7 @@ const Stage2Documents = forwardRef<Stage2DocumentsHandle, {
                     className={`onb-init-input${(EMAIL_INVALID(c.hr_email_1) || compErrors[`${c._localKey}:hr_email_1`]) ? ' is-invalid' : ''}`}
                     placeholder="hr@company.com"
                     value={c.hr_email_1}
-                    onChange={e => updateCompany(c._localKey, { hr_email_1: e.target.value })}
+                    onChange={e => updateCompany(c._localKey, { hr_email_1: normaliseEmail(e.target.value) })}
                     onBlur={() => persistCompany(c._localKey)}
                     disabled={c._busy}
                   />
@@ -5956,7 +5960,7 @@ const Stage2Documents = forwardRef<Stage2DocumentsHandle, {
                     className={`onb-init-input${EMAIL_INVALID(c.hr_email_2) ? ' is-invalid' : ''}`}
                     placeholder="hr2@company.com"
                     value={c.hr_email_2}
-                    onChange={e => updateCompany(c._localKey, { hr_email_2: e.target.value })}
+                    onChange={e => updateCompany(c._localKey, { hr_email_2: normaliseEmail(e.target.value) })}
                     onBlur={() => persistCompany(c._localKey)}
                     disabled={c._busy}
                   />
