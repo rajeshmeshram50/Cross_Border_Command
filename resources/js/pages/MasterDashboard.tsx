@@ -414,6 +414,11 @@ export default function MasterDashboard() {
       import('./clm/shared/clmShared').then(m => m.prefetchClmList(clmList.url, clmList.paged)).catch(() => {});
       return;
     }
+    if (leaf.id === 'sales.lead_ack_master') {
+      // Its own page and endpoint: warm both, as the generic masters' cards do.
+      import('./sales/core-masters/lead-ack/SalesLeadAckMaster').then(m => m.prefetchLeadAckReasons()).catch(() => {});
+      return;
+    }
     if (INVENTORY_MASTER_PAGES[leaf.id] || !leaf.id.startsWith('master.')) return;
     const slug = leaf.id.replace('master.', '');
     import('./master/MasterPage').then(m => m.prefetchMasterPage(slug)).catch(() => {});
