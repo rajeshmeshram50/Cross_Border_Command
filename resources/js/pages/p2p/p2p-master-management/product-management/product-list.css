@@ -352,6 +352,8 @@
   border: 1px solid #eef1f6;
   border-radius: 10px;
   padding: 7px 0;
+  /* Figma's strip sits 13px in from the card edge (body pads 8px). */
+  margin: 0 5px;
   overflow: hidden;
 }
 
@@ -399,20 +401,16 @@
 }
 
 .prd-pcard-info-item--link {
+  /* Same height as the HSN / GST cells, as in Figma: no padding or border of its own. */
   font-family: inherit;
-  padding: 2px 6px;
-  border: 1px solid transparent;
+  border: 0;
   border-radius: 7px;
   background: none;
   cursor: pointer;
-  transition: background .15s ease, border-color .15s ease, color .15s ease;
+  transition: color .15s ease;
 }
 
-.prd-pcard-info-item--link:hover {
-  color: #1a8095;
-  background: #eefcff;
-  border-color: #d0f4fb;
-}
+.prd-pcard-info-item--link:hover { color: #1a8095; }
 
 .prd-pcard-info-item--link:active { transform: translateY(1px); }
 
@@ -754,11 +752,7 @@
   box-shadow: 0 14px 34px rgba(0, 0, 0, .55), 0 28px 60px -22px rgba(8, 145, 178, .35);
 }
 
-[data-bs-theme="dark"] .prd-pcard-info-item--link:hover {
-  color: #a5f3fc;
-  background: rgba(34, 211, 238, .18);
-  border-color: rgba(34, 211, 238, .34);
-}
+[data-bs-theme="dark"] .prd-pcard-info-item--link:hover { color: #a5f3fc; }
 
 /* Keep the light thumb background from painting under the see-through dark border. */
 [data-bs-theme="dark"] .prd-pcard-thumb {
@@ -814,7 +808,7 @@
 
 [data-bs-theme="dark"] .prd-pcard-cta--wish {
   background: rgba(8, 145, 178, .16);
-  color: #d6c9f5;
+  color: #a5f3fc;
   border-color: rgba(34, 211, 238, .32);
   box-shadow: none;
 }
