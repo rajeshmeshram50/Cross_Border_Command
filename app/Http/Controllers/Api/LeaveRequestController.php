@@ -1442,8 +1442,25 @@ class LeaveRequestController extends Controller
                set is small — unread leave notifications only. */
             /* Read or unread: the badge comes from `kind`, so an approver who
                opened the notification before acting must still see it settle. */
+            /* Narrowed in SQL first, then matched in PHP exactly as before.
+             *
+             * This read EVERY notification of this type ever written, for
+             * every client, and threw nearly all of them away in PHP. Harmless
+             * at a few dozen rows; on a live database it is both slow and a
+             * cross-tenant read.
+             *
+             * The two filters below can only ever EXCLUDE rows the PHP check
+             * would have rejected anyway, so the outcome is unchanged:
+             *   - a notification about this request cannot predate it;
+             *   - its `data` must contain this request_id somewhere.
+             * The LIKE is deliberately loose (it also matches 5050 for 505)
+             * and stays a pre-filter only — the decisive comparison is still
+             * the integer check below, which is why `data` being TEXT on some
+             * drivers does not matter. */
             \Illuminate\Notifications\DatabaseNotification::query()
                 ->where('type', LeaveRequestNotification::class)
+                ->where('created_at', '>=', $row->created_at)
+                ->where('data', 'like', '%"request_id":' . (int) $row->id . '%')
                 ->get()
                 ->each(function ($note) use ($row, $outcome) {
                     $data = is_array($note->data) ? $note->data : (json_decode((string) $note->data, true) ?: []);
