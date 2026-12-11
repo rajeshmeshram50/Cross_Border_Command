@@ -1797,12 +1797,23 @@ class CredVaultController extends Controller
         $passed  = $total - $failed;
         $score   = $total ? (int) round($passed / $total * 100) : 100;
         $pct     = fn ($n, $of) => $of ? (int) round($n / $of * 100) : 0;
-        $withPw  = $creds->where('has_password', true);
+        // One pass over the raw rows for the three credential counts (were three
+        // collection scans through the model's attribute lookup). has_password and
+        // rotation_days get their boolean / integer casts as before.
+        $withPwN = 0; $twofaOf = 0; $rotationOf = 0;
+        foreach ($creds as $c) {
+            $a = $c->getAttributes();
+            if (isset($a['has_password']) && (bool) $a['has_password']) {
+                $withPwN++;
+                if ((int) ($a['rotation_days'] ?? 0) > 0) $rotationOf++;
+            }
+            if (($a['twofa'] ?? null) !== 'na' && in_array($a['risk'] ?? null, $pol['twofa_risks'], true)) $twofaOf++;
+        }
         $of = [
-            'weak'     => $withPw->count(),
-            'reused'   => $withPw->count(),
-            'twofa'    => $creds->filter(fn ($c) => $c->twofa !== 'na' && in_array($c->risk, $pol['twofa_risks'], true))->count(),
-            'rotation' => $withPw->filter(fn ($c) => (int) $c->rotation_days > 0)->count(),
+            'weak'     => $withPwN,
+            'reused'   => $withPwN,
+            'twofa'    => $twofaOf,
+            'rotation' => $rotationOf,
             'shared'   => $total,
         ];
         $card = [
@@ -1838,7 +1849,7 @@ class CredVaultController extends Controller
             'total'           => $total,
             'passed'          => $passed,
             'failed'          => $failed,
-            'with_passwords'  => $withPw->count(),
+            'with_passwords'  => $withPwN,
             'open_issues'     => $issues->count(),
             'at_risk'         => $failed,
             'critical_issues' => $issues->where('severity', 'critical')->count(),
@@ -1846,7 +1857,7 @@ class CredVaultController extends Controller
             'pct'             => [
                 'passed'          => $pct($passed, $total),
                 'failed'          => $pct($failed, $total),
-                'with_passwords'  => $pct($withPw->count(), $total),
+                'with_passwords'  => $pct($withPwN, $total),
                 'at_risk'         => $pct($failed, $total),
                 'critical_issues' => $pct($issues->where('severity', 'critical')->count(), $issues->count()),
                 'safe'            => $pct($passed, $total),
@@ -4309,11 +4320,18 @@ class CredVaultController extends Controller
                 'owner' => '', 'strength' => null, 'has_password' => null];
         }
 
+        // Plain columns read straight from the row (no casts or accessors on them);
+        // strength / has_password get their integer / boolean casts as before.
+        $a = $c->getAttributes();
+        $strength = isset($a['strength']) ? (int) $a['strength'] : null;
+        $type = $a['type'] ?? null;
+
         return [
-            'id' => $c->id, 'code' => $c->code, 'name' => $c->name, 'type' => $c->type,
-            'type_label' => Credential::typeDef($c->type)['label'] ?? $c->type, 'category_group' => $c->category_group,
-            'url' => $c->url, 'risk' => $c->risk, 'scope' => $c->scope, 'owner' => $c->owner?->name ?? '',
-            'strength' => $c->strength, 'strength_label' => (Credential::STRENGTH_LABELS[$c->strength] ?? '') ?: null, 'has_password' => $c->has_password,
+            'id' => $a['id'] ?? null, 'code' => $a['code'] ?? null, 'name' => $a['name'] ?? null, 'type' => $type,
+            'type_label' => ($type !== null ? (Credential::typeDef($type)['label'] ?? null) : null) ?? $type, 'category_group' => $a['category_group'] ?? null,
+            'url' => $a['url'] ?? null, 'risk' => $a['risk'] ?? null, 'scope' => $a['scope'] ?? null, 'owner' => $c->owner?->name ?? '',
+            'strength' => $strength, 'strength_label' => (Credential::STRENGTH_LABELS[$strength] ?? '') ?: null,
+            'has_password' => isset($a['has_password']) ? (bool) $a['has_password'] : null,
         ];
     }
 
@@ -4347,15 +4365,20 @@ class CredVaultController extends Controller
 
     protected function issuesOf(Credential $c, array $pol, array $reusedWith, array $shares, int $exposed = 0): array
     {
-        $crit = $c->risk === 'critical';
+        $a = $c->getAttributes();   // read once: risk / twofa have no cast; strength, has_password, rotation_days get their int / bool casts
+        $risk = $a['risk'] ?? null; $twofa = $a['twofa'] ?? null;
+        $hasPw = isset($a['has_password']) ? (bool) $a['has_password'] : null;
+        $strength = isset($a['strength']) ? (int) $a['strength'] : null;
+        $rotDays = isset($a['rotation_days']) ? (int) $a['rotation_days'] : null;
+        $crit = $risk === 'critical';
         $out  = [];
 
-        if ($c->has_password && $c->strength < $pol['min_strength']) {
-            $label = Credential::STRENGTH_LABELS[$c->strength] ?? '';
-            $out[] = ['type' => 'weak', 'severity' => ($crit || $c->strength <= 2) ? 'critical' : 'high',
-                'issue' => $c->strength <= 2 ? 'Weak password' : 'Password below the policy minimum',
+        if ($hasPw && $strength < $pol['min_strength']) {
+            $label = Credential::STRENGTH_LABELS[$strength] ?? '';
+            $out[] = ['type' => 'weak', 'severity' => ($crit || $strength <= 2) ? 'critical' : 'high',
+                'issue' => $strength <= 2 ? 'Weak password' : 'Password below the policy minimum',
                 'detail' => "Strength {$label} — the policy needs " . Credential::STRENGTH_LABELS[$pol['min_strength']] . ' or stronger',
-                'details' => ['strength' => $c->strength, 'strength_label' => $label, 'policy_minimum' => Credential::STRENGTH_LABELS[$pol['min_strength']]],
+                'details' => ['strength' => $strength, 'strength_label' => $label, 'policy_minimum' => Credential::STRENGTH_LABELS[$pol['min_strength']]],
                 'action' => 'Replace with a generated password (20 characters)'];
         }
         if ($reusedWith) {
@@ -4363,22 +4386,22 @@ class CredVaultController extends Controller
                 'detail' => $this->reuseDetail($reusedWith),
                 'details' => ['same_as' => $reusedWith], 'action' => 'Change to a unique password'];
         }
-        if ($c->twofa === 'no' && in_array($c->risk, $pol['twofa_risks'], true)) {
-            $out[] = ['type' => 'twofa', 'severity' => ($crit || $c->risk === 'high') ? 'critical' : 'high', 'issue' => '2FA not enabled',
+        if ($twofa === 'no' && in_array($risk, $pol['twofa_risks'], true)) {
+            $out[] = ['type' => 'twofa', 'severity' => ($crit || $risk === 'high') ? 'critical' : 'high', 'issue' => '2FA not enabled',
                 'detail' => 'Password-only sign-in — anyone with the password can get in',
-                'details' => ['risk' => $c->risk], 'action' => 'Enable two-factor authentication'];
+                'details' => ['risk' => $risk], 'action' => 'Enable two-factor authentication'];
         }
         $rot = $this->rotationState($c, $pol);
         if ($rot['state'] === 'over') {
-            $over = $rot['age'] - $c->rotation_days;
+            $over = $rot['age'] - $rotDays;
             $out[] = ['type' => 'rotation', 'severity' => $crit ? 'critical' : 'high', 'issue' => 'Rotation overdue',
-                'detail' => "{$rot['age']} days old · Policy {$c->rotation_days} days · overdue by {$over} days",
-                'details' => ['age_days' => $rot['age'], 'policy_days' => $c->rotation_days, 'overdue_days' => $over, 'due_at' => $rot['due']],
+                'detail' => "{$rot['age']} days old · Policy {$rotDays} days · overdue by {$over} days",
+                'details' => ['age_days' => $rot['age'], 'policy_days' => $rotDays, 'overdue_days' => $over, 'due_at' => $rot['due']],
                 'action' => 'Rotate the password now'];
         } elseif ($rot['state'] === 'soon') {
             $out[] = ['type' => 'rotation', 'severity' => 'medium', 'issue' => 'Rotation due soon',
-                'detail' => "{$rot['age']} days old · Policy {$c->rotation_days} days · due " . Carbon::parse($rot['due'])->format('d M Y'),
-                'details' => ['age_days' => $rot['age'], 'policy_days' => $c->rotation_days, 'overdue_days' => 0, 'due_at' => $rot['due']],
+                'detail' => "{$rot['age']} days old · Policy {$rotDays} days · due " . Carbon::parse($rot['due'])->format('d M Y'),
+                'details' => ['age_days' => $rot['age'], 'policy_days' => $rotDays, 'overdue_days' => 0, 'due_at' => $rot['due']],
                 'action' => 'Rotate the password before the due date'];
         }
         $live = array_sum($shares);
@@ -4401,14 +4424,35 @@ class CredVaultController extends Controller
 
     protected function rotationState(Credential $c, array $pol): array
     {
-        if (!$c->has_password || !$c->rotation_days) return ['state' => null, 'due' => null, 'age' => null];
+        $a = $c->getAttributes();   // read once, with the boolean / integer casts
+        $hasPw = isset($a['has_password']) ? (bool) $a['has_password'] : null;
+        $rotDays = isset($a['rotation_days']) ? (int) $a['rotation_days'] : null;
+        if (!$hasPw || !$rotDays) return ['state' => null, 'due' => null, 'age' => null];
 
         $since = $c->password_changed_at ?? $c->updated_at ?? now();
-        $age   = (int) $since->diffInDays(now());
-        $due   = $since->copy()->addDays($c->rotation_days);
-        $state = $age > $c->rotation_days ? 'over' : ($c->rotation_days - $age <= $pol['rotation_warn'] ? 'soon' : 'ok');
+        $now   = now();
+        $days  = (int) $rotDays;
+        if ($this->fixedOffset($since) && $this->fixedOffset($now)) {
+            // Every day is 86,400 s in a zone without offset changes (UTC here), so
+            // this is the number Carbon's calendar walk returns (~200 us a call; it
+            // ran for every credential on every Password Health request).
+            $age = (int) ((($now->getTimestamp() - $since->getTimestamp()) + ((int) $now->format('u') - (int) $since->format('u')) / 1e6) / 86400);
+            $due = gmdate('Y-m-d\TH:i:s', $since->getTimestamp() + $since->getOffset() + $days * 86400) . $since->format('P');
+        } else {
+            $age = (int) $since->diffInDays($now);
+            $due = $since->copy()->addDays($rotDays)->toIso8601String();
+        }
+        $state = $age > $rotDays ? 'over' : ($rotDays - $age <= $pol['rotation_warn'] ? 'soon' : 'ok');
 
-        return ['state' => $state, 'due' => $due->toIso8601String(), 'age' => $age];
+        return ['state' => $state, 'due' => $due, 'age' => $age];
+    }
+
+    /** True when the date's zone never changes its UTC offset (no DST), checked once per zone. */
+    protected function fixedOffset(\DateTimeInterface $d): bool
+    {
+        $name = $d->getTimezone()->getName();
+
+        return $this->memo["fixedtz:{$name}"] ??= count($d->getTimezone()->getTransitions(strtotime('-60 years'), strtotime('+60 years')) ?: []) <= 1;
     }
 
     protected function liveShareCounts(array $ids): array
@@ -4420,7 +4464,6 @@ class CredVaultController extends Controller
     {
         $ids = $creds->pluck('id')->all();
         if (!$ids) return [];
-        $since = $creds->mapWithKeys(fn ($c) => [$c->id => $c->password_changed_at ?? $c->created_at]);
 
         $out = [];
         $set  = array_flip($ids);
@@ -4428,8 +4471,20 @@ class CredVaultController extends Controller
             ? $this->memo['pf.exposureRows']->filter(fn ($s) => isset($set[$s->credential_id]))
             : $this->whereIds(CredentialShare::query(), 'credential_id', $ids)
                 ->get(['credential_id', 'recipient_type', 'recipient_user_id', 'recipient_department_id', 'revoked_at', 'expires_at']);
+        if ($rows->isEmpty()) return [];
+        // "Since the last password change" only for credentials that have share rows
+        // (was a date object built for every credential in the set).
+        $byId = $creds->keyBy('id');
+        $sinceCache = [];
+        $since = function ($id) use ($byId, &$sinceCache) {
+            if (!array_key_exists($id, $sinceCache)) {
+                $c = $byId[$id] ?? null;
+                $sinceCache[$id] = $c ? ($c->password_changed_at ?? $c->created_at) : null;
+            }
+            return $sinceCache[$id];
+        };
         $rows->each(function ($s) use (&$out, $since) {
-                $from = $since[$s->credential_id] ?? null;
+                $from = $since($s->credential_id);
                 if ($from && (($s->revoked_at && $s->revoked_at->lte($from)) || ($s->expires_at && $s->expires_at->lte($from)))) return;
                 $out[$s->credential_id][$s->recipient_type . ':' . ($s->recipient_user_id ?? $s->recipient_department_id)] = true;
             });
@@ -5748,10 +5803,25 @@ class CredVaultController extends Controller
         $branch = $this->adminBranchOf($u);
         $critBranch = $admin ? null : ($branch ?? ($u->branch_id ? (int) $u->branch_id : null));
         $down   = array_flip($this->downlineIds($u));
-        $overseen = $creds->contains(fn ($c) => $c->scope !== 'team' && $c->vault !== 'critical' && $c->owner_id !== $u->id)
-            ? array_flip($this->overseenUserIds($u)) : [];
+        // The columns read below, once per credential, straight from the row (none of
+        // them has a cast or accessor): a large set (Password Health reads thousands)
+        // paid the model's attribute lookup several times per credential.
+        $rows = [];
+        foreach ($creds as $k => $c) {
+            $a = $c->getAttributes();
+            $rows[$k] = ['id' => $a['id'] ?? null, 'owner_id' => $a['owner_id'] ?? null, 'scope' => $a['scope'] ?? null, 'vault' => $a['vault'] ?? null,
+                'branch_id' => $a['branch_id'] ?? null, 'department_id' => $a['department_id'] ?? null];
+        }
+        $needOverseen = false;
+        foreach ($rows as $a) {
+            if ($a['scope'] !== 'team' && $a['vault'] !== 'critical' && $a['owner_id'] !== $u->id) { $needOverseen = true; break; }
+        }
+        $overseen = $needOverseen ? array_flip($this->overseenUserIds($u)) : [];
         $myRank = min(self::LEVEL_ORDER[$this->levelOfUser($u)], $heads ? self::LEVEL_ORDER['hod'] : PHP_INT_MAX);
-        $teamOwners = $creds->where('scope', 'team')->pluck('owner_id')->unique()->all();
+        // As $creds->where('scope', 'team')->pluck('owner_id')->unique()->all() (same order, same keys).
+        $teamOwners = [];
+        foreach ($rows as $k => $a) if ($a['scope'] == 'team') $teamOwners[$k] = $a['owner_id'];
+        $teamOwners = array_unique($teamOwners, SORT_REGULAR);
         $owners = $teamOwners && !$admin
             ? ($this->memo['pf.owners:' . implode(',', $teamOwners)] ?? User::whereIn('id', $teamOwners)
                 ->get(self::TEAM_OWNER_COLUMNS)->keyBy('id'))
@@ -5760,7 +5830,7 @@ class CredVaultController extends Controller
         // one batch (4 queries total) instead of 4 queries per owner.
         if ($owners->isNotEmpty()) $this->userInfo($owners->keys()->map(fn ($i) => (int) $i)->all());
         $shareRank = [];
-        $credIds  = $creds->pluck('id')->all();
+        $credIds  = array_values(array_column($rows, 'id'));
         $myShares = $this->memo[$this->mySharesKey($credIds, $dept, $primeSharers)]
             ?? $this->mySharesQuery($credIds, $u, $dept, $primeSharers)->get();
         $myShares->each(function ($s) use (&$shareRank) {
@@ -5768,26 +5838,26 @@ class CredVaultController extends Controller
         });
 
         $out = [];
-        foreach ($creds as $c) {
-            if ($c->owner_id === $u->id) { $out[$c->id] = [self::RANK_FULL, 'owner']; continue; }
+        foreach ($rows as $c) {
+            if ($c['owner_id'] === $u->id) { $out[$c['id']] = [self::RANK_FULL, 'owner']; continue; }
             $best = null;
-            if ($c->scope === 'team') {
-                $owner = $owners->get($c->owner_id);
+            if ($c['scope'] === 'team') {
+                $owner = $owners->get($c['owner_id']);
                 $below = $owner && self::LEVEL_ORDER[$this->levelOfUser($owner)] > $myRank;
                 if ($admin) $best = [self::RANK_FULL, 'admin'];
                 elseif ($branch && $owner && !in_array($owner->user_type, self::ADMIN_TYPES, true)
-                    && ((int) $owner->branch_id === $branch || (int) $c->branch_id === $branch)) $best = [self::RANK_FULL, 'branch'];
-                elseif (isset($down[$c->owner_id])) $best = [self::RANK_FULL, 'manager'];
-                elseif ($c->department_id && in_array($c->department_id, $heads, true)) $best = $below ? [self::RANK_FULL, 'hod'] : [self::RANK_COPY, 'team'];
+                    && ((int) $owner->branch_id === $branch || (int) $c['branch_id'] === $branch)) $best = [self::RANK_FULL, 'branch'];
+                elseif (isset($down[$c['owner_id']])) $best = [self::RANK_FULL, 'manager'];
+                elseif ($c['department_id'] && in_array($c['department_id'], $heads, true)) $best = $below ? [self::RANK_FULL, 'hod'] : [self::RANK_COPY, 'team'];
             }
-            if (!$best && $c->scope !== 'team' && $c->vault !== 'critical' && isset($overseen[$c->owner_id])) {
+            if (!$best && $c['scope'] !== 'team' && $c['vault'] !== 'critical' && isset($overseen[$c['owner_id']])) {
                 $best = [self::RANK_VIEW, 'oversee'];
             }
-            if (!$best && $critBranch && $c->vault === 'critical' && (int) $c->branch_id === $critBranch) {
+            if (!$best && $critBranch && $c['vault'] === 'critical' && (int) $c['branch_id'] === $critBranch) {
                 $best = [self::RANK_VIEW, 'branch_critical'];
             }
-            if (isset($shareRank[$c->id]) && (!$best || $shareRank[$c->id] > $best[0])) $best = [$shareRank[$c->id], 'share'];
-            if ($best) $out[$c->id] = $best;
+            if (isset($shareRank[$c['id']]) && (!$best || $shareRank[$c['id']] > $best[0])) $best = [$shareRank[$c['id']], 'share'];
+            if ($best) $out[$c['id']] = $best;
         }
 
         // Fill primeSharedToMeBy()'s memo from the rows just read: it asked the same
