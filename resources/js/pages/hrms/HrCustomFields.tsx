@@ -119,7 +119,19 @@ export default function HrCustomFields() {
         const desc = (r.description || '').toLowerCase();
         const hint = (r.used_in_hint || '').toLowerCase();
         const usedIn = (r.used_in || []).map(t => `${t.code || ''} ${t.name || ''}`).join(' ').toLowerCase();
-        return r.name.toLowerCase().includes(needle) || desc.includes(needle) || hint.includes(needle) || usedIn.includes(needle);
+        /* The Variable and Type columns are searchable too. Both are on screen,
+           and neither was matchable: copying "{{employee_name}}" out of the
+           Variable column and pasting it into the box found nothing, because
+           only the bare name was compared, and typing a type ("date") found
+           nothing at all. */
+        const variable = `{{${r.name}}}`.toLowerCase();
+        const type = (TYPE_TONES[r.type]?.label || r.type || '').toLowerCase();
+        return r.name.toLowerCase().includes(needle)
+          || variable.includes(needle)
+          || type.includes(needle)
+          || desc.includes(needle)
+          || hint.includes(needle)
+          || usedIn.includes(needle);
       });
   }, [rows, typeFilter, search]);
 

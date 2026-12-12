@@ -995,13 +995,42 @@ export default function HrExpenseManagement() {
     if (isOwnRow(row)) { ownToast(); return false; }
     return true;
   };
+  /* The row actions are deliberately NOT in the memo's dependencies — rebuilding
+     the columns on every render would churn the table. That makes every callback
+     below a closure over the render that first built them, so they must be
+     reached through a ref that each render refreshes, never captured directly.
+     (#192) Captured directly, a row action ran against the FIRST render's state:
+     emailing a reimbursement from the Approved tab called a refresh() that still
+     believed the filter was 'all', so it reloaded every claim into a table whose
+     tab strip — driven by live state — still read "Approved". Pending and
+     Rejected rows appeared under it. Approving and rejecting shared the fault. */
+  const actionsRef = useRef({ onAct, onActAdvance, emailReimbursement, payGate, reviewGate });
+  actionsRef.current = { onAct, onActAdvance, emailReimbursement, payGate, reviewGate };
+
   const claimColumns = useMemo(
-    () => expenseClaimColumns({ mode: 'hr', canHrApprove, currentEmployeeId: user?.employee_id ?? null, onAct, onRecordPayment: (row) => { if (payGate(row)) setSettleClaimId(row.id); }, onReview: (row) => { if (reviewGate(row, 'expense')) setReviewClaimId(row.id); }, onEmailReimbursement: (row) => emailReimbursement(row.id) }),
+    () => expenseClaimColumns({
+      mode: 'hr',
+      canHrApprove,
+      currentEmployeeId: user?.employee_id ?? null,
+      onAct: (...args: Parameters<typeof onAct>) => actionsRef.current.onAct(...args),
+      onRecordPayment: (row) => { if (actionsRef.current.payGate(row)) setSettleClaimId(row.id); },
+      onReview: (row) => { if (actionsRef.current.reviewGate(row, 'expense')) setReviewClaimId(row.id); },
+      onEmailReimbursement: (row) => actionsRef.current.emailReimbursement(row.id),
+    }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [canHrApprove, user?.employee_id],
   );
   const advanceColumns = useMemo(
-    () => advanceRequestColumns({ mode: 'hr', canHrApprove, currentEmployeeId: user?.employee_id ?? null, usedFor: advUsedFor, onAct: onActAdvance, onRecordPayment: (row) => { if (payGate(row)) setSettleAdvId(row.id); }, onReview: (row) => { if (reviewGate(row, 'advance')) setReviewAdvId(row.id); }, onShowRemark: setRemarkAdv }),
+    () => advanceRequestColumns({
+      mode: 'hr',
+      canHrApprove,
+      currentEmployeeId: user?.employee_id ?? null,
+      usedFor: advUsedFor,
+      onAct: (...args: Parameters<typeof onActAdvance>) => actionsRef.current.onActAdvance(...args),
+      onRecordPayment: (row) => { if (actionsRef.current.payGate(row)) setSettleAdvId(row.id); },
+      onReview: (row) => { if (actionsRef.current.reviewGate(row, 'advance')) setReviewAdvId(row.id); },
+      onShowRemark: setRemarkAdv,
+    }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [canHrApprove, user?.employee_id, advUsedFor],
   );
