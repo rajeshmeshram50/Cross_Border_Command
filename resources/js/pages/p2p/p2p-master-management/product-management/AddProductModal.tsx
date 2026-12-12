@@ -9,6 +9,7 @@ import { useToast } from '../../../../contexts/ToastContext';
 import { useConfirm } from '../../../../contexts/ConfirmContext';
 import { useAuth } from '../../../../contexts/AuthContext';
 import Tooltip from '../../../../components/ui/Tooltip';
+import TableFooter from '../../../../components/ui/TableFooter';
 import {
   MasterPopup, MasterPopupHeader, MasterPopupHeadButton, MasterPopupFooter, MasterPopupNote, MasterRequiredMark, MasterPopupButton,
   MasterPopupCard, MasterPopupAction, MasterPopupSearch, MasterPopupTableBox, MasterPopupEmpty, MasterPopupTable, MasterTable, MasterField, MasterFieldSkeleton, MasterInput, MasterTextarea,
@@ -150,7 +151,10 @@ const INTL_CURRENCIES = ['USD', 'EUR', 'GBP', 'AED', 'SGD', 'JPY', 'CNY', 'AUD',
 
 /* ── Map Product Suppliers popup ── */
 /* Wide enough for every column so the table never scrolls sideways. */
-const MAP_POP_W = 1400;
+/* Figma: the Map Product Suppliers popup is 1100px; the segment-change popup adds a Type column. */
+const MAP_POP_W = 1100;
+const SEG_GATE_W = 1220;
+const SUP_PER_PAGE = 5;
 const SEG_WARN_ICO = (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" /><line x1="12" y1="9" x2="12" y2="13" /><line x1="12" y1="17" x2="12.01" y2="17" /></svg>
 );
@@ -171,46 +175,46 @@ const mapPopupIsTop = () => !document.querySelector('.avm-backdrop');
 type MapRow = { v: VendorEntry; opt?: VendorOpt | null };
 const inr = (n: number) => `₹ ${money(n)}`;   // no-break space: "₹" never wraps away from the amount
 /** Mapped-suppliers columns, for the Map popup (edit + unmap) and the segment-change popup (unmap only). */
-function mapColumns(ctx: { busy: boolean; onEdit?: (v: VendorEntry) => void; onUnmap: (v: VendorEntry) => void; withType?: boolean }): MasterColumn<MapRow>[] {
+function mapColumns(ctx: { busy: boolean; onEdit?: (v: VendorEntry) => void; onUnmap: (v: VendorEntry) => void; withType?: boolean; start?: number }): MasterColumn<MapRow>[] {
   const cols: MasterColumn<MapRow>[] = [
-    { key: 'sr', label: 'Sr. No', width: 60, render: (_r, i) => <MkSr n={i + 1} /> },
+    { key: 'sr', label: 'Sr. No', width: 62, render: (_r, i) => <MkSr n={(ctx.start ?? 0) + i + 1} /> },
     {
-      key: 'sup', label: 'Supplier', width: 210, align: 'left',
-      render: ({ v }) => <MkTwoLine title={v.vendorName ? <MkClip text={v.vendorName} max={26} /> : '—'}><MkLine teal>{formatSupplierCode(v.vendorCode)}</MkLine></MkTwoLine>,
+      key: 'sup', label: 'Supplier', width: 170, align: 'left',
+      render: ({ v }) => <MkTwoLine title={v.vendorName ? <MkClip text={v.vendorName} max={15} /> : '—'}><MkLine teal>{formatSupplierCode(v.vendorCode)}</MkLine></MkTwoLine>,
     },
     ...(ctx.withType ? [{ key: 'type', label: 'Type', width: 110, align: 'left' as const, render: ({ opt }: MapRow) => <MkTwoLine title={opt?.type || '—'} /> }] : []),
     {
-      key: 'org', label: 'Supplier Origin', width: 120,
+      key: 'org', label: 'Supplier Origin', width: 112,
       render: ({ v }) => (isIntlEntry(v)
         ? <MkPill tone="aqua" icon={<IcoGlobe />}>International</MkPill>
         : <MkPill tone="green" icon={<IcoFlag />}>Domestic</MkPill>),
     },
     {
-      key: 'loc', label: 'State / Country', width: 125, align: 'left',
+      key: 'loc', label: 'State / Country', width: 124, align: 'left',
       render: ({ v, opt }) => (isIntlEntry(v)
         ? <MkTwoLine title={opt?.country || '—'} sub={opt?.city || undefined} />
         : <MkTwoLine title={opt?.state || '—'} />),
     },
-    { key: 'ct', label: 'Contact Person', width: 140, align: 'left', render: ({ v }) => <MkTwoLine title={v.contactPerson ? <MkClip text={v.contactPerson} max={12} /> : '—'} /> },
+    { key: 'ct', label: 'Contact Person', width: 120, align: 'left', render: ({ v }) => <MkTwoLine title={v.contactPerson ? <MkClip text={v.contactPerson} max={12} /> : '—'} /> },
     {
-      key: 'price', label: 'Price', width: 120, align: 'left',
+      key: 'price', label: 'Price', width: 100, align: 'left',
       render: ({ v }) => (isIntlEntry(v)
         ? <MkTwoLine title={`${v.currency ?? ''} ${money(v.purchasePrice)}`} sub={v.exchangeRate ? `@ ₹${v.exchangeRate} / ${v.currency}` : undefined} />
         : <MkTwoLine title={inr(v.purchasePrice)} />),
     },
     {
-      key: 'gst', label: 'GST (%)', width: 75, align: 'left',
+      key: 'gst', label: 'GST (%)', width: 70, align: 'left',
       render: ({ v }) => (isIntlEntry(v) ? <MkPill tone="grey">No GST</MkPill> : <MkPill tone="amber">{String(Number(v.gstPct.toFixed(2)))}%</MkPill>),
     },
-    { key: 'gv', label: 'GST Value', width: 105, align: 'left', render: ({ v }) => (isIntlEntry(v) ? <MkDash /> : <MkTwoLine title={inr(v.gstAmt)} />) },
+    { key: 'gv', label: 'GST Value', width: 88, align: 'left', render: ({ v }) => (isIntlEntry(v) ? <MkDash /> : <MkTwoLine title={inr(v.gstAmt)} />) },
     {
-      key: 'tot', label: 'Total Cost', width: 120, align: 'left',
+      key: 'tot', label: 'Total Cost', width: 104, align: 'left',
       render: ({ v }) => (isIntlEntry(v)
         ? <MkTwoLine title={<span className="apm-map-tot">{v.currency ?? ''} {money(v.totalAmt)}</span>} sub={v.inrAmount ? `≈ ₹${money(v.inrAmount)}` : undefined} />
         : <MkTwoLine title={<span className="apm-map-tot">{inr(v.totalAmt)}</span>} />),
     },
     {
-      key: 'act', label: 'Action', width: 110,
+      key: 'act', label: 'Action', width: 100,
       render: ({ v }) => (
         <MkActions>
           {ctx.onEdit && <MkAction icon={SVC_ICONS.edit} label="Edit supplier" disabled={ctx.busy} onClick={() => ctx.onEdit?.(v)} />}
@@ -488,6 +492,9 @@ export default function AddProductModal(props: {
   // Search in the Map Product Suppliers popup: name, code, place, contact or origin.
   const [supQ, setSupQ] = useState('');
   useEffect(() => { if (!supplierPopupOpen) setSupQ(''); }, [supplierPopupOpen]);
+  // Figma: 5 suppliers per page, back to page 1 on a new search.
+  const [supPage, setSupPage] = useState(1);
+  useEffect(() => { setSupPage(1); }, [supQ, supplierPopupOpen]);
   const supShown = useMemo(() => {
     const q = supQ.trim().toLowerCase();
     if (!q) return supRows;
@@ -496,6 +503,10 @@ export default function AddProductModal(props: {
         isIntlEntry(v) ? 'international' : 'domestic']
         .some(x => String(x ?? '').toLowerCase().includes(q)));
   }, [supRows, supQ]);
+  // Clamped, so unmapping the last row of a page falls back to the page before.
+  const supPageSafe = Math.min(supPage, Math.max(1, Math.ceil(supShown.length / SUP_PER_PAGE)));
+  const supStart = (supPageSafe - 1) * SUP_PER_PAGE;
+  const supPaged = useMemo(() => supShown.slice(supStart, supStart + SUP_PER_PAGE), [supShown, supStart]);
 
   const mappedVendorKeys = useMemo(() => {
     const ids = new Set<string>();
@@ -892,7 +903,7 @@ export default function AddProductModal(props: {
     setSupplierPopupOpen(false);
     if (supplierOnly) onClose();
   };
-  const mapCols = mapColumns({ busy: saving, onEdit: openVendorEdit, onUnmap: v => { void unmapVendor(v); } });
+  const mapCols = mapColumns({ busy: saving, onEdit: openVendorEdit, onUnmap: v => { void unmapVendor(v); }, start: supStart });
   const segGateCols = mapColumns({ busy: saving, withType: true, onUnmap: v => { void unmapForSegmentChange(v); } });
 
   // Kit popups sit above the form's layer: the Supplier wizard can lift the form above the kit's z-index.
@@ -1946,10 +1957,11 @@ export default function AddProductModal(props: {
                 <MasterPopupButton onClick={closeSupplierPopup} disabled={saving}>Cancel</MasterPopupButton>
                 {/* In edit mode each change is saved as it happens, so this just closes. */}
                 <MasterPopupButton primary onClick={persistsImmediately ? closeSupplierPopup : saveVendorsAndFinish} disabled={saving}>
-                  {SVC_ICONS.check}{saving ? 'Saving…' : 'Save Suppliers'}
+                  {SVC_ICONS.check}{saving ? 'Saving…' : 'Save Mapping'}
                 </MasterPopupButton>
               </>}>
               <MasterPopupCard icon={SVC_ICONS.mapUser} title="Mapped Product Suppliers" count={supRows.length || undefined}
+                sub="Suppliers who can supply this product, with price & GST"
                 actions={<>
                   {supRows.length > 0 && <MasterPopupSearch value={supQ} onChange={setSupQ} placeholder="Search supplier, code, state or contact..." />}
                   <Tooltip label="Select a GST rate for this product (Sales Config) before mapping a supplier." disabled={canMapSupplier}>
@@ -1963,9 +1975,14 @@ export default function AddProductModal(props: {
                     Use <em>Map Supplier</em> to link a <em>Domestic</em> supplier (price with GST) or an <em>International</em> supplier (price in its currency) to this product.
                   </MasterPopupEmpty>
                 ) : (
-                  <MasterPopupTableBox>
-                    <MasterTable columns={mapCols} rows={supShown} rowKey={r => r.v.id} empty="No mapped supplier matches your search." />
-                  </MasterPopupTableBox>
+                  <>
+                    <MasterPopupTableBox>
+                      <MasterTable columns={mapCols} rows={supPaged} rowKey={r => r.v.id} empty="No mapped supplier matches your search." />
+                    </MasterPopupTableBox>
+                    {supShown.length > 0 && (
+                      <TableFooter plain total={supShown.length} page={supPageSafe} pageSize={SUP_PER_PAGE} onPage={setSupPage} unit="suppliers" />
+                    )}
+                  </>
                 )}
               </MasterPopupCard>
 
@@ -2121,8 +2138,8 @@ export default function AddProductModal(props: {
                   {vendorMapGateOpen && (
                     <Suspense fallback={null}>
                       <SupplierScopeGate
-                        noOutsideClose
-                        overlayClassName="apm-supch-ov"
+                        detailed
+                        zIndex={aboveFormZ}
                         title="Map Existing Supplier"
                         subtitle="Choose the supplier&rsquo;s origin to continue"
                         onClose={() => setVendorMapGateOpen(false)}
@@ -2185,7 +2202,7 @@ export default function AddProductModal(props: {
       </MasterFormBox>
 
       {segGatePending && (
-        <MasterPopup width={MAP_POP_W} zIndex={aboveFormZ} busy={saving} icon={SEG_WARN_ICO}
+        <MasterPopup width={SEG_GATE_W} zIndex={aboveFormZ} busy={saving} icon={SEG_WARN_ICO}
           title="Suppliers are mapped to this segment" sub="Unmap them before moving this product to another segment"
           onClose={() => setSegGatePending('')}
           footer={<MasterPopupButton onClick={() => setSegGatePending('')} disabled={saving}><span>Keep “<MkClip text={labelOf(optSegments, segmentId)} />”</span></MasterPopupButton>}>

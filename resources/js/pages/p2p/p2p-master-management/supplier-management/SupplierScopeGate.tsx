@@ -17,6 +17,8 @@ type Props = {
   detailed?: boolean;
   /** Extra class on the compact chooser's overlay, for a caller's own backdrop (e.g. over the Product popup). */
   overlayClassName?: string;
+  /** Detailed chooser only: stack above a caller's own popup layer. */
+  zIndex?: number;
 };
 
 const SCOPED_CSS = `
@@ -265,10 +267,10 @@ export default function SupplierScopeGate(props: Props) {
   return props.detailed ? <DetailedScopeGate {...props} /> : <CompactScopeGate {...props} />;
 }
 
-function DetailedScopeGate({ onChoose, onClose, title, subtitle }: Props) {
+function DetailedScopeGate({ onChoose, onClose, title, subtitle, zIndex }: Props) {
   const [selected, setSelected] = useState<SupplierScope | null>(null);
   return (
-    <MasterPopup size="form" width={820} className="mk-pop--plainhd" title={title ?? 'Add Supplier'}
+    <MasterPopup size="form" width={820} zIndex={zIndex} className="mk-pop--plainhd" title={title ?? 'Add Supplier'}
       sub={subtitle ?? <>Choose the supplier&rsquo;s origin to continue</>}
       icon={<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><line x1="19" y1="8" x2="19" y2="14" /><line x1="22" y1="11" x2="16" y2="11" /></svg>}
       onClose={onClose}
