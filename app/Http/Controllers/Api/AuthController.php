@@ -105,7 +105,9 @@ class AuthController extends Controller
             ]);
         }
 
-        $candidates = $this->withBranchClient(User::with(['client', 'branch'])->where('email', $request->email)->get());
+        // One query for the accounts with their client and branch; Eloquent's three if it cannot.
+        $candidates = \App\Models\PersonalAccessToken::usersByEmail((string) $request->email)
+            ?? $this->withBranchClient(User::with(['client', 'branch'])->where('email', $request->email)->get());
         $matches = $candidates->filter(fn ($u) => Hash::check($request->password, $u->password))->values();
 
         // Same email may hold accounts in several organisations / branches.
@@ -159,8 +161,8 @@ class AuthController extends Controller
             'login_source' => 'web',
         ]);
 
-        $user->tokens()->delete();
-        $token = $user->createToken('cbc-token')->plainTextToken;
+        // Old tokens out and the new one in, in one statement.
+        $token = \App\Models\PersonalAccessToken::replaceFor($user, 'cbc-token');
 
         return response()->json([
             'token' => $token,

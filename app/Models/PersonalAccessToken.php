@@ -113,6 +113,101 @@ class PersonalAccessToken extends SanctumPersonalAccessToken
     }
 
     /**
+     * Sign-in: every account that owns this email, each with its client, its branch
+     * and the branch's client already attached, in ONE query (was 3, or 4 when a
+     * branch belongs to another organisation than the user row). Same join and same
+     * hydration as findToken(), so each model is exactly what Eloquent would build.
+     *
+     * Matches User::with(['client', 'branch'])->where('email', ..)->get(): both
+     * relations are always set (null when the row is missing or soft-deleted), and
+     * the branch's client is the user's own client when they are the same row.
+     *
+     * Returns null when the column list cannot be read; the caller then uses Eloquent.
+     */
+    public static function usersByEmail(string $email): ?\Illuminate\Database\Eloquent\Collection
+    {
+        try {
+            $cols = self::columns();
+        } catch (\Throwable $e) {
+            return null;
+        }
+
+        $parts = array_diff_key(self::PARTS, ['u' => true]);
+        $select = [];
+        foreach ($cols['users'] as $c) $select[] = "u.\"{$c}\"";
+        foreach ($parts as $a => $table) {
+            foreach ($cols[$table] as $c) $select[] = "{$a}.\"{$c}\" as \"{$a}__{$c}\"";
+        }
+        $sql = 'select ' . implode(', ', $select) . ' from users u'
+            . ' left join clients c on c.id = u.client_id and c.deleted_at is null'
+            . ' left join branches b on b.id = u.branch_id and b.deleted_at is null'
+            . ' left join clients bc on bc.id = b.client_id and bc.deleted_at is null'
+            // Oldest account first. The Eloquent query had no ORDER BY, so the picker's
+            // order followed where the rows physically sat and moved after any update.
+            . ' where u.email = ? and u.deleted_at is null order by u.id';
+
+        $instance = new static;
+        // The name Eloquent stamps on a model it loads (not null), so the rows are indistinguishable.
+        $connName = $instance->getConnection()->getName();
+        $users = [];
+        foreach ($instance->getConnection()->select($sql, [$email]) as $row) {
+            $split = ['u' => []];
+            foreach ((array) $row as $k => $v) {
+                $p = strpos($k, '__');
+                if ($p === false) { $split['u'][$k] = $v; continue; }
+                $split[substr($k, 0, $p)][substr($k, $p + 2)] = $v;
+            }
+            $hydrate = fn (string $a, string $class) => ($split[$a]['id'] ?? null) === null
+                ? null
+                : (new $class)->setConnection($connName)->newFromBuilder($split[$a]);
+
+            $user = $hydrate('u', User::class);
+            $client = $hydrate('c', Client::class);
+            $branch = $hydrate('b', Branch::class);
+            if ($branch) {
+                $same = $client && (int) $branch->client_id === (int) $client->id;
+                $branch->setRelation('client', $same ? $client : $hydrate('bc', Client::class));
+            }
+            $user->setRelation('client', $client);
+            $user->setRelation('branch', $branch);
+            $users[] = $user;
+        }
+
+        return new \Illuminate\Database\Eloquent\Collection($users);
+    }
+
+    /**
+     * Sign-in: drop the user's old tokens and issue the new one in ONE statement
+     * (was a delete and an insert). The row is what createToken() writes: same
+     * name, sha256 of the plain token, abilities ["*"], no expiry. Returns the
+     * "id|plain" string the browser stores. Any failure falls back to the two calls.
+     */
+    public static function replaceFor(User $user, string $name): string
+    {
+        try {
+            $plain = $user->generateTokenString();
+            $instance = new static;
+            $now = $instance->freshTimestampString();
+            $morph = $user->getMorphClass();
+            $rows = $instance->getConnection()->select(
+                'with gone as (delete from personal_access_tokens where tokenable_type = ? and tokenable_id = ?)'
+                . ' insert into personal_access_tokens (name, token, abilities, expires_at, tokenable_id, tokenable_type, updated_at, created_at)'
+                . ' values (?, ?, ?, null, ?, ?, ?, ?) returning id',
+                [$morph, $user->getKey(), $name, hash('sha256', $plain), json_encode(['*']), $user->getKey(), $morph, $now, $now],
+                false
+            );
+            $id = $rows[0]->id ?? null;
+            if ($id) return $id . '|' . $plain;
+        } catch (\Throwable $e) {
+            // fall through
+        }
+
+        $user->tokens()->delete();
+
+        return $user->createToken($name)->plainTextToken;
+    }
+
+    /**
      * Column names of the joined tables (one information_schema read, then cached on
      * disk). The key changes whenever a migration file is added, so a new column is
      * picked up on the next request after a deploy.
