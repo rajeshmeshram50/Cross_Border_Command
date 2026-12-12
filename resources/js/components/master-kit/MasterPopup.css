@@ -183,6 +183,8 @@
   color: #0891b2; background: #e0f7fb; border: 1px solid #c4ecf4;
 }
 .mk-pop-card__ico svg { width: 14px; height: 14px; }
+/* Table footer in a card: 8px to the line, 8px to the buttons, and the card's own 8px under them. */
+.mk-pop-card .wl-pg.is-plain { margin-top: 8px; padding-bottom: 0; }
 .mk-pop-card__title { font-size: 11.5px; font-weight: 800; line-height: 1.5; letter-spacing: .09em; text-transform: uppercase; color: #0e7490; }
 .mk-pop-card__count {
   display: inline-flex; align-items: center; justify-content: center;
@@ -407,9 +409,10 @@
 /* Header action button (MasterPopupHeadButton) */
 .mk-pop-hd__btn { display: inline-flex; align-items: center; gap: 7px; height: 40px; padding: 0 14px; border: 1px solid rgba(255, 255, 255, .38); border-radius: 12px; background: rgba(255, 255, 255, .16); color: #fff; font: 700 12px/1 var(--font-sans); white-space: nowrap; cursor: pointer; transition: background .15s; }
 .mk-pop-hd__btn svg { width: 14px; height: 14px; flex-shrink: 0; }
-.mk-pop-hd__btn:hover:not(:disabled) { background: rgba(255, 255, 255, .24); }
+.mk-pop-hd__btn:hover:not(:disabled, [aria-disabled="true"], .is-on) { background: rgba(255, 255, 255, .24); }
 .mk-pop-hd__btn.is-on { border-color: #fff; background: #fff; color: #1986a5; box-shadow: 0 4px 12px rgba(0, 0, 0, .18); }
-.mk-pop-hd__btn:disabled { cursor: not-allowed; opacity: .7; }
+/* aria-disabled: looks disabled but still clicks (e.g. to explain why in a toast). */
+.mk-pop-hd__btn:is(:disabled, [aria-disabled="true"]) { cursor: not-allowed; opacity: .7; }
 
 /* Plain header (className="mk-pop--plainhd"): no decorative ring at the top-right. */
 .mk-pop--plainhd .mk-pop-hd::after { content: none; }

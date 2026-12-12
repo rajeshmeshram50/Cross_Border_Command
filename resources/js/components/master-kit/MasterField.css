@@ -75,7 +75,9 @@ textarea.mk-input { height: auto; min-height: 74px; padding: 10px 13px; line-hei
 .mk-input:hover:not(:disabled):not([readonly]):not(:focus) { border-color: var(--mk-field-hover); background: #fff; box-shadow: 0 2px 6px rgba(8, 145, 178, .08); }
 .mk-input:focus { border-color: var(--mk-field-focus); background: #fff; box-shadow: var(--mk-field-focus-ring); }
 /* Read-only look (a value the form fills itself) */
-.mk-input.mk-input--ro { background: #f6fafb; color: #475569; caret-color: transparent; user-select: none; cursor: not-allowed; }
+/* Every read-only (locked / auto) input: no caret, no selection, a not-allowed pointer. */
+.mk-input[readonly] { caret-color: transparent; user-select: none; cursor: not-allowed; }
+.mk-input.mk-input--ro { background: #f6fafb; color: #475569; }
 .mk-input.mk-input--ro:focus { border-color: #cfe3ea; box-shadow: none; outline: 0; }
 .mk-input:disabled { background: #eef2f6; color: #94a3b8; opacity: 1; box-shadow: none; cursor: not-allowed; }
 /* Paint over Chrome's autofill fill and text colour. */

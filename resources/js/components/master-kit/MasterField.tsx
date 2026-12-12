@@ -71,13 +71,20 @@ export function MasterField({ label, required, hint, badge, error, onAdd, addTit
   );
 }
 
-/** Text input. `readOnlyLook`: value filled by the form. `tone`: green ok / red error border. */
+/** Text input. `readOnlyLook`: value filled by the form. `tone`: green ok / red error border.
+ *  A read-only (locked / auto) input never takes focus: no tab stop, and a click does not place a cursor. */
 export function MasterInput({ readOnlyLook, tone, prefix, className, ...rest }: Omit<InputHTMLAttributes<HTMLInputElement>, 'prefix'> & {
   readOnlyLook?: boolean; tone?: 'ok' | 'error';
   /** Fixed text before the value. */
   prefix?: ReactNode;
 }) {
-  const input = <input {...rest} readOnly={readOnlyLook || rest.readOnly} className={cx('mk-input', readOnlyLook && 'mk-input--ro', tone && `is-${tone}`, className)} />;
+  const ro = readOnlyLook || rest.readOnly;
+  const input = (
+    <input {...rest} readOnly={ro}
+      tabIndex={ro ? -1 : rest.tabIndex}
+      onMouseDown={ro ? (e) => { e.preventDefault(); rest.onMouseDown?.(e); } : rest.onMouseDown}
+      className={cx('mk-input', readOnlyLook && 'mk-input--ro', tone && `is-${tone}`, className)} />
+  );
   return prefix == null ? input : <div className="mk-input-pre"><span className="mk-input-pre__t">{prefix}</span>{input}</div>;
 }
 
