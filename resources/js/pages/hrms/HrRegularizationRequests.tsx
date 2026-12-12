@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Col, Row } from 'reactstrap';
 import RegularizationApprovals from './RegularizationApprovals';
@@ -18,10 +17,6 @@ import '../../../css/recruitment.css';
  * This file is the page chrome around it and nothing more.
  */
 export default function HrRegularizationRequests() {
-  /* The component refetches when this changes. Nothing on this page writes
-     attendance, so it only ever moves when the list asks it to — kept so the
-     prop contract matches the embedded use and the two cannot drift. */
-  const [version, setVersion] = useState(0);
   const navigate = useNavigate();
 
   return (
@@ -51,10 +46,11 @@ export default function HrRegularizationRequests() {
             </div>
           </div>
 
-          <RegularizationApprovals
-            refreshKey={version}
-            onActed={() => setVersion(v => v + 1)}
-          />
+          {/* No onActed: the queue already self-refreshes after each approve/
+              reject via its own load(). Wiring it back to refreshKey here made
+              every action fetch the page twice (QA 238/239). This page has no
+              other data to refresh. */}
+          <RegularizationApprovals />
         </Col>
       </Row>
     </div>

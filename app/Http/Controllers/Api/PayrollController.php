@@ -1431,25 +1431,33 @@ class PayrollController extends Controller
             return response()->json(['message' => 'No payslips to email — generate payroll first.'], 422);
         }
 
-        @set_time_limit(max(120, $slips->count() * 4));
-        $this->pdf->warm($slips);
+        // Rendering a PDF and sending SMTP per slip is seconds each — a whole
+        // run used to run inline and time out past a minute. Resolve who has an
+        // email in one query (so "skipped" is still reported synchronously) and
+        // hand the slow render+send to the queue.
+        $emailByEmp = \App\Models\Employee::whereIn('id', $slips->pluck('employee_id')->filter()->unique())
+            ->get(['id', 'official_email', 'email'])
+            ->mapWithKeys(fn ($e) => [(int) $e->id => $e->official_email ?: ($e->email ?: null)]);
 
-        $sent = 0; $skipped = []; $failed = [];
+        $queued = 0; $skipped = [];
         foreach ($slips as $slip) {
             if (!$this->isFinalSlip($slip)) { $skipped[] = $slip->employee_name . ' (not finalized)'; continue; }
-            $r = $this->sendPayslipMail($slip);
-            if ($r['ok']) $sent++;
-            elseif (str_contains($r['message'], 'no email')) $skipped[] = $slip->employee_name . ' (no email)';
-            else $failed[] = $slip->employee_name;
+            $to = $emailByEmp[(int) $slip->employee_id] ?? null;
+            if (!$to || !filter_var($to, FILTER_VALIDATE_EMAIL)) {
+                $skipped[] = $slip->employee_name . ' (no email)';
+                continue;
+            }
+            \App\Jobs\SendPayslipEmail::dispatch((int) $slip->id);
+            $queued++;
         }
 
-        $this->audit($request, 'email_payslips_bulk', $period, "Bulk payslip email for {$period->label}: {$sent} sent, " . count($skipped) . " skipped, " . count($failed) . " failed");
+        $this->audit($request, 'email_payslips_bulk', $period, "Bulk payslip email for {$period->label}: {$queued} queued, " . count($skipped) . " skipped");
 
         return response()->json([
-            'message' => "Emailed {$sent} payslip" . ($sent === 1 ? '' : 's')
+            'message' => "Queued {$queued} payslip" . ($queued === 1 ? '' : 's') . " for emailing"
                 . (count($skipped) ? ', ' . count($skipped) . ' skipped' : '')
-                . (count($failed) ? ', ' . count($failed) . ' failed' : '') . '.',
-            'data' => ['sent' => $sent, 'skipped' => $skipped, 'failed' => $failed],
+                . '. Delivery runs in the background.',
+            'data' => ['queued' => $queued, 'skipped' => $skipped],
         ]);
     }
 

@@ -18,9 +18,12 @@ class ExitDocumentBundleController extends Controller
 
         $exit = new ExitController();
 
+        // F&F (fnfSummary) runs a full single-employee payroll computation —
+        // ~33 queries — but it is only shown in the F&F stage, which fetches it
+        // from its own endpoint. Bundling it here made every exit-screen open
+        // (stages 1–3 included) pay that cost up front (QA 292/297/309).
         return response()->json([
             'exit'           => $json($exit->show($sub([]), $employee)),
-            'fnf_summary'    => $json($exit->fnfSummary($sub([]), $employee)),
             'direct_reports' => $json($exit->directReports($sub(['count_only' => 1]), $employee)),
             'notice_payment' => $json((new ExitNoticePaymentController())->summary($sub([]), $employee)),
         ]);

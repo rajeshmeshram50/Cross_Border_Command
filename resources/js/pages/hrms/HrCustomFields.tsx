@@ -237,17 +237,23 @@ export default function HrCustomFields() {
 
   const handleSave = async (payload: CustomFieldFormPayload) => {
     try {
+      // Patch the saved row in place instead of refetching the whole list:
+      // /hr-custom-fields re-scans every template's HTML for every field on
+      // each read, and one add/edit doesn't change any other field's usage.
       if (payload.id) {
-        await api.put(`/hr-custom-fields/${payload.id}`, payload);
+        const res = await api.put(`/hr-custom-fields/${payload.id}`, payload);
+        const saved = res.data as CustomFieldRow;
+        setRows(prev => prev.map(r => (r.id === saved.id ? saved : r)));
         toast.success('Field updated', `{{${payload.name}}} saved.`);
       } else {
-        await api.post('/hr-custom-fields', payload);
+        const res = await api.post('/hr-custom-fields', payload);
+        const saved = res.data as CustomFieldRow;
+        setRows(prev => [...prev, saved].sort((a, b) => a.name.localeCompare(b.name)));
         toast.success('Field added', `{{${payload.name}}} is now available in templates.`);
       }
       setModalOpen(false);
       setEditing(null);
       setPrefillName('');
-      fetchAll();
     } catch (err: any) {
       // A duplicate-name / validation error on `name` is thrown back to the
       // modal so it renders inline under the Field Name input. Only genuinely
@@ -263,9 +269,11 @@ export default function HrCustomFields() {
     setDeleting(true);
     try {
       await api.delete(`/hr-custom-fields/${deleteTarget.id}`);
+      // Drop the row locally — deleting one field leaves every other field's
+      // usage untouched, so a full refetch (and its per-template scan) is waste.
+      setRows(prev => prev.filter(r => r.id !== deleteTarget.id));
       toast.success('Deleted', `{{${deleteTarget.name}}} removed.`);
       setDeleteTarget(null);
-      fetchAll();
     } catch (err: any) {
       // 422 from the controller when the field is still referenced by templates
       toast.error('Cannot delete', err?.response?.data?.message || 'This field may still be referenced by templates.');

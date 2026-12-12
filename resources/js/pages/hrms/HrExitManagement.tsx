@@ -1561,14 +1561,12 @@ function ExitProcessModal({ employee, onClose, onCompleted }: { employee: Employ
     if (duesFetchedForRef.current === String(employee.id)) return;
     duesFetchedForRef.current = String(employee.id);
     setDuesLoading(true);
-    /* The shared overview the FIRST time, the endpoint itself after that.
-       duesFetchedForRef resets on leaving the F&F stage, so re-entering is
-       meant to pick up anything settled since — and the memoised bundle would
-       hand back the figures the screen opened with. The saving is on the
-       initial load, which is where it was measured. (QA #13) */
-    const dues: Promise<any> = duesUsedBundleRef.current
-      ? api.get(`/employees/${employee.id}/exit/fnf-summary`).then(r => r.data)
-      : getExitOverview(employee.id).then((b) => { duesUsedBundleRef.current = true; return b?.fnf_summary; });
+    /* F&F is no longer bundled into the opening overview — it ran a full
+       payroll computation that stages 1–3 never show (QA 292). It is fetched
+       from its own endpoint when the F&F stage is actually opened, which also
+       means the figures are always fresh rather than those the screen opened
+       with. */
+    const dues: Promise<any> = api.get(`/employees/${employee.id}/exit/fnf-summary`).then(r => r.data);
     dues
       .then((d) => setFnfDues(d?.data ?? null))
       .catch(() => setFnfDues(null))

@@ -723,8 +723,13 @@ class LeaveRequestController extends Controller
             ];
         }
 
+        // The per-tab counts are computed by PHP-filtering a second fetch of the
+        // whole set. That fetch only needs status + the one employee column
+        // visibleToViewer reads — not the display relations (department, photos,
+        // leave type, manager user), which were a wasted ~6 queries on every
+        // approver's list (QA 267-269).
         $countQuery = ($request->boolean('with_counts') && !$isAdminScope)
-            ? (clone $q)->reorder()
+            ? (clone $q)->reorder()->setEagerLoads([])->with('employee:id,reporting_manager_id')
             : null;
 
         if ($status && $status !== 'All') {

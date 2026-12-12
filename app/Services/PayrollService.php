@@ -339,35 +339,71 @@ class PayrollService
                 return ['paid' => 0, 'held' => 0];
             }
             $unpaid = Payslip::where('payroll_run_id', $run->id)->where('status', '!=', 'Paid')->get();
+
+            // Batch-load employees once (was Employee::find() per slip) and apply
+            // the status changes as a few grouped bulk updates instead of one
+            // save() per payslip (QA 165): a 172-row run went from ~300 queries
+            // to a handful. Each slip's decision is identical to before; the
+            // same rows land in the same state, just written in bulk. Payslip
+            // has no model events, so no save() hook is skipped.
+            $employees = Employee::whereIn(
+                'id', $unpaid->pluck('employee_id')->filter()->unique()->all()
+            )->get()->keyBy('id');
+
             $paid = 0;
             $held = 0;
+            $groups  = [];   // target state => ['status','bank_verified','hold_reason','ids']
+            $bankFix = [];   // slip id => [account, ifsc] only when it actually changes
             foreach ($unpaid as $slip) {
                 if ((float) $slip->net_pay <= 0) {
                     continue;
                 }
-                $emp = Employee::find($slip->employee_id);
+                $emp = $employees->get($slip->employee_id);
                 $bankOk = (bool) $emp && \App\Support\BankDetails::isValid(
                     $emp->ifsc_code ?? null,
                     $emp->bank_account_number ?? null,
                 );
-                $slip->bank_account_number = $emp->bank_account_number ?? $slip->bank_account_number;
-                $slip->ifsc_code = $emp->ifsc_code ?? $slip->ifsc_code;
-                $slip->bank_verified = $bankOk;
+
+                $newAccount = $emp?->bank_account_number ?? $slip->bank_account_number;
+                $newIfsc    = $emp?->ifsc_code ?? $slip->ifsc_code;
+                if ((string) $newAccount !== (string) $slip->bank_account_number
+                    || (string) $newIfsc !== (string) $slip->ifsc_code) {
+                    $bankFix[$slip->id] = [$newAccount, $newIfsc];
+                }
 
                 $hasOtherBlock = collect((array) $slip->exceptions)
                     ->contains(fn($e) => ($e['type'] ?? null) === 'blocking'
                         && stripos((string) ($e['reason'] ?? ''), 'bank') === false);
 
                 if ($bankOk && !$hasOtherBlock) {
-                    $slip->status = 'Paid';
-                    $slip->hold_reason = null;
+                    $status = 'Paid';
+                    $holdReason = null;
                     $paid++;
                 } else {
-                    $slip->status = 'On Hold';
-                    $slip->hold_reason = $hasOtherBlock ? ($slip->hold_reason ?: 'Blocking issue unresolved') : 'Bank details missing/invalid';
+                    $status = 'On Hold';
+                    $holdReason = $hasOtherBlock ? ($slip->hold_reason ?: 'Blocking issue unresolved') : 'Bank details missing/invalid';
                     $held++;
                 }
-                $slip->save();
+
+                $key = $status . '|' . ($bankOk ? '1' : '0') . '|' . md5((string) $holdReason);
+                if (!isset($groups[$key])) {
+                    $groups[$key] = ['status' => $status, 'bank_verified' => $bankOk, 'hold_reason' => $holdReason, 'ids' => []];
+                }
+                $groups[$key]['ids'][] = $slip->id;
+            }
+
+            foreach ($groups as $g) {
+                Payslip::whereIn('id', $g['ids'])->update([
+                    'status'        => $g['status'],
+                    'bank_verified' => $g['bank_verified'],
+                    'hold_reason'   => $g['hold_reason'],
+                ]);
+            }
+            foreach ($bankFix as $slipId => [$account, $ifsc]) {
+                Payslip::whereKey($slipId)->update([
+                    'bank_account_number' => $account,
+                    'ifsc_code'           => $ifsc,
+                ]);
             }
             if ($held === 0) {
                 $run->forceFill(['status' => 'paid', 'paid_by' => $userId, 'paid_at' => now()])->save();

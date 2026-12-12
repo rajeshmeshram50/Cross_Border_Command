@@ -1038,8 +1038,10 @@ class AttendanceRegularizationController extends Controller
     private function refreshPayslipsAfterApply(AttendanceRegularization $row, int $employeeId): void
     {
         try {
-            $recomputed = app(\App\Services\PayrollService::class)->recomputeEmployeePayslips($employeeId);
-
+            // The frozen-cycle check is one cheap query and drives the warning
+            // the approver needs to see, so it stays inline. The recompute
+            // itself rebuilds every draft payslip for the employee and was the
+            // multi-second cost on the approve click — queue it.
             $date = $row->regularization_date;
             $frozen = $date
                 ? \App\Models\Payslip::where('employee_id', $employeeId)
@@ -1053,11 +1055,13 @@ class AttendanceRegularizationController extends Controller
                     ->filter()->unique()->values()
                 : collect();
 
+            \App\Jobs\RecomputeEmployeePayslips::dispatch($employeeId);
+
             $this->payslipRefreshNotice = $frozen->isNotEmpty()
                 ? 'Attendance updated, but payroll for ' . $frozen->implode(', ')
                     . ' is already approved and keeps its original figures — reopen that cycle'
                     . ' and re-run payroll for the correction to reach the salary.'
-                : ($recomputed > 0 ? "{$recomputed} draft payslip(s) updated." : null);
+                : 'Attendance updated — draft payslips will refresh in the background.';
         } catch (\Throwable $e) {
             Log::warning('[regularization] payslip recompute after apply failed', [
                 'request_id' => $row->id,

@@ -200,9 +200,11 @@ class MyTeamController extends Controller
         if (!$user) abort(401);
 
         if ($request->query('view') === 'inbox') {
-            $pending = array_merge($this->pendingExpenseClaims($user), $this->pendingAdvanceRequests($user));
+            // Light mode: the inbox never renders the manager/creator chain, so
+            // skip those relations — ~4 fewer queries per helper (QA 275).
+            $pending = array_merge($this->pendingExpenseClaims($user, true), $this->pendingAdvanceRequests($user, true));
             Employee::primeAppends($this->employeesIn(array_column($pending, 'raw')));
-            $history = array_merge($this->actedExpenseClaims($user), $this->actedAdvanceRequests($user));
+            $history = array_merge($this->actedExpenseClaims($user, true), $this->actedAdvanceRequests($user, true));
             usort($history, fn ($a, $b) => strcmp((string) ($b['acted_at'] ?? ''), (string) ($a['acted_at'] ?? '')));
             return response()->json([
                 'scope'     => $this->describeScope($user),
@@ -388,22 +390,28 @@ class MyTeamController extends Controller
         return $items;
     }
 
-    private function pendingExpenseClaims($user): array
+    private function pendingExpenseClaims($user, bool $light = false): array
     {
         $myEmployeeId = $user->employee_id;
         $canHrApprove = $this->userCanHrApproveExpense($user);
         if (!$myEmployeeId && !$canHrApprove) return [];
 
+        // The inbox renders only name + department + category + amount; the
+        // manager/creator relations it never shows are a wasted ~4 queries per
+        // helper (QA 275). The full My Team page keeps them ($light = false).
+        $with = [
+            'employee:id,display_name,first_name,last_name,emp_code,department_id,branch_id,client_id,reporting_manager_id,reporting_manager_user_id',
+            'employee.department:id,name',
+            'category:id,name',
+        ];
+        if (!$light) {
+            $with[] = 'employee.reportingManager:id,display_name,first_name,last_name';
+            $with[] = 'employee.reportingManagerUser:id,name';
+            $with[] = 'manager:id,display_name,first_name,last_name,emp_code';
+            $with[] = 'creator:id,name';
+        }
         $q = ExpenseClaim::query()
-            ->with([
-                'employee:id,display_name,first_name,last_name,emp_code,department_id,branch_id,client_id,reporting_manager_id,reporting_manager_user_id',
-                'employee.department:id,name',
-                'employee.reportingManager:id,display_name,first_name,last_name',
-                'employee.reportingManagerUser:id,name',
-                'category:id,name',
-                'manager:id,display_name,first_name,last_name,emp_code',
-                'creator:id,name',
-            ])
+            ->with($with)
             ->where('status', 'pending')
             ->where(function ($w) use ($myEmployeeId, $canHrApprove) {
                 if ($myEmployeeId) {
@@ -460,7 +468,7 @@ class MyTeamController extends Controller
                 'title'         => $row->title ?: 'Expense Claim',
                 'subject_name'  => $employeeName ?: '—',
                 'subject_dept'  => $emp?->department?->name ?? '—',
-                'subject_manager' => $this->reportsToName($emp) ?? '—',
+                'subject_manager' => $light ? '—' : ($this->reportsToName($emp) ?? '—'),
                 'action'        => 'Approve',
                 'status'        => $row->status,
                 'days_left'     => null,
@@ -477,35 +485,40 @@ class MyTeamController extends Controller
                     'purpose'        => $row->purpose,
                     'manager_status' => $row->manager_status,
                     'hr_status'      => $row->hr_status,
-                    'manager_name'   => $this->reportsToName($emp)
+                    'manager_name'   => $light ? null : ($this->reportsToName($emp)
                         ?: ($row->manager
                             ? ($row->manager->display_name
                                 ?: trim(($row->manager->first_name ?? '') . ' ' . ($row->manager->last_name ?? '')))
-                            : null),
+                            : null)),
                     'employee_name'  => $employeeName,
                     'employee_code'  => $emp?->emp_code,
                     'department_name'=> $emp?->department?->name,
-                    'creator_name'   => $row->creator?->name,
+                    'creator_name'   => $light ? null : $row->creator?->name,
                 ],
             ];
         }
         return $out;
     }
 
-    private function actedExpenseClaims($user): array
+    private function actedExpenseClaims($user, bool $light = false): array
     {
         $myEmployeeId = $user->employee_id;
         $uid = (int) $user->id;
 
+        // History rows render only name + category + amount, so the inbox
+        // ($light) skips the manager chain it never shows (QA 275).
+        $with = [
+            'employee:id,display_name,first_name,last_name,emp_code,department_id,branch_id,client_id,reporting_manager_id,reporting_manager_user_id',
+            'employee.department:id,name',
+            'category:id,name',
+        ];
+        if (!$light) {
+            $with[] = 'employee.reportingManager:id,display_name,first_name,last_name';
+            $with[] = 'employee.reportingManagerUser:id,name';
+            $with[] = 'manager:id,display_name,first_name,last_name,emp_code';
+        }
         $q = ExpenseClaim::query()
-            ->with([
-                'employee:id,display_name,first_name,last_name,emp_code,department_id,branch_id,client_id,reporting_manager_id,reporting_manager_user_id',
-                'employee.department:id,name',
-                'employee.reportingManager:id,display_name,first_name,last_name',
-                'employee.reportingManagerUser:id,name',
-                'category:id,name',
-                'manager:id,display_name,first_name,last_name,emp_code',
-            ])
+            ->with($with)
             ->where(function ($w) use ($myEmployeeId, $uid) {
                 if ($myEmployeeId) {
                     $w->orWhere(function ($wm) use ($myEmployeeId) {
@@ -543,7 +556,7 @@ class MyTeamController extends Controller
                 'title'        => $row->title ?: 'Expense Claim',
                 'subject_name' => $employeeName ?: '—',
                 'subject_dept' => $emp?->department?->name ?? '—',
-                'subject_manager' => $this->reportsToName($emp) ?? '—',
+                'subject_manager' => $light ? '—' : ($this->reportsToName($emp) ?? '—'),
                 'verdict'      => $verdict,
                 'acted_at'     => optional($row->updated_at)->toIso8601String(),
                 'status'       => $row->status,
@@ -565,21 +578,24 @@ class MyTeamController extends Controller
         return $out;
     }
 
-    private function pendingAdvanceRequests($user): array
+    private function pendingAdvanceRequests($user, bool $light = false): array
     {
         $myEmployeeId = $user->employee_id;
         $canHrApprove = $this->userCanHrApproveExpense($user);
         if (!$myEmployeeId && !$canHrApprove) return [];
 
+        $with = [
+            'employee:id,display_name,first_name,last_name,emp_code,department_id,branch_id,client_id,reporting_manager_id,reporting_manager_user_id',
+            'employee.department:id,name',
+        ];
+        if (!$light) {
+            $with[] = 'employee.reportingManager:id,display_name,first_name,last_name';
+            $with[] = 'employee.reportingManagerUser:id,name';
+            $with[] = 'manager:id,display_name,first_name,last_name,emp_code';
+            $with[] = 'creator:id,name';
+        }
         $q = AdvanceRequest::query()
-            ->with([
-                'employee:id,display_name,first_name,last_name,emp_code,department_id,branch_id,client_id,reporting_manager_id,reporting_manager_user_id',
-                'employee.department:id,name',
-                'employee.reportingManager:id,display_name,first_name,last_name',
-                'employee.reportingManagerUser:id,name',
-                'manager:id,display_name,first_name,last_name,emp_code',
-                'creator:id,name',
-            ])
+            ->with($with)
             ->where('status', 'pending')
             ->where(function ($w) use ($myEmployeeId, $canHrApprove) {
                 if ($myEmployeeId) {
@@ -639,7 +655,7 @@ class MyTeamController extends Controller
                 'title'         => $typeLabel,
                 'subject_name'  => $employeeName ?: '—',
                 'subject_dept'  => $emp?->department?->name ?? '—',
-                'subject_manager' => $this->reportsToName($emp) ?? '—',
+                'subject_manager' => $light ? '—' : ($this->reportsToName($emp) ?? '—'),
                 'action'        => 'Approve',
                 'status'        => $row->status,
                 'days_left'     => null,
@@ -653,34 +669,37 @@ class MyTeamController extends Controller
                     'reason'         => $row->reason,
                     'manager_status' => $row->manager_status,
                     'hr_status'      => $row->hr_status,
-                    'manager_name'   => $this->reportsToName($emp)
+                    'manager_name'   => $light ? null : ($this->reportsToName($emp)
                         ?: ($row->manager
                             ? ($row->manager->display_name
                                 ?: trim(($row->manager->first_name ?? '') . ' ' . ($row->manager->last_name ?? '')))
-                            : null),
+                            : null)),
                     'employee_name'  => $employeeName,
                     'employee_code'  => $emp?->emp_code,
                     'department_name'=> $emp?->department?->name,
-                    'creator_name'   => $row->creator?->name,
+                    'creator_name'   => $light ? null : $row->creator?->name,
                 ],
             ];
         }
         return $out;
     }
 
-    private function actedAdvanceRequests($user): array
+    private function actedAdvanceRequests($user, bool $light = false): array
     {
         $myEmployeeId = $user->employee_id;
         $uid = (int) $user->id;
 
+        $with = [
+            'employee:id,display_name,first_name,last_name,emp_code,department_id,branch_id,client_id,reporting_manager_id,reporting_manager_user_id',
+            'employee.department:id,name',
+        ];
+        if (!$light) {
+            $with[] = 'employee.reportingManager:id,display_name,first_name,last_name';
+            $with[] = 'employee.reportingManagerUser:id,name';
+            $with[] = 'manager:id,display_name,first_name,last_name,emp_code';
+        }
         $q = AdvanceRequest::query()
-            ->with([
-                'employee:id,display_name,first_name,last_name,emp_code,department_id,branch_id,client_id,reporting_manager_id,reporting_manager_user_id',
-                'employee.department:id,name',
-                'employee.reportingManager:id,display_name,first_name,last_name',
-                'employee.reportingManagerUser:id,name',
-                'manager:id,display_name,first_name,last_name,emp_code',
-            ])
+            ->with($with)
             ->where(function ($w) use ($myEmployeeId, $uid) {
                 if ($myEmployeeId) {
                     $w->orWhere(function ($wm) use ($myEmployeeId) {
@@ -720,7 +739,7 @@ class MyTeamController extends Controller
                     : 'Advance Request',
                 'subject_name' => $employeeName ?: '—',
                 'subject_dept' => $emp?->department?->name ?? '—',
-                'subject_manager' => $this->reportsToName($emp) ?? '—',
+                'subject_manager' => $light ? '—' : ($this->reportsToName($emp) ?? '—'),
                 'verdict'      => $verdict,
                 'acted_at'     => optional($row->updated_at)->toIso8601String(),
                 'status'       => $row->status,

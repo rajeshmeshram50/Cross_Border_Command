@@ -1003,9 +1003,11 @@ class AdvanceRequestController extends Controller
                     : 'Settlement completed — raise the expense for the extra ₹' . number_format($balance, 2) . '.'));
         }
         return response()->json([
-            'status'  => true,
-            'message' => $msg,
-            'data'    => $this->serialize($row),
+            'status'     => true,
+            'message'    => $msg,
+            'data'       => $this->serialize($row),
+            // Inline so the modal skips the follow-up GET /settlement (QA 223–225).
+            'settlement' => $this->buildSettlementPayload($row),
         ]);
     }
 
@@ -1151,9 +1153,11 @@ class AdvanceRequestController extends Controller
 
         $row->load(['employee.department', 'manager', 'creator', 'hrUser']);
         return response()->json([
-            'status'  => true,
-            'message' => 'Reimbursement ' . $claim->claim_no . ' raised for ₹' . number_format($balance, 2) . '.',
-            'data'    => $this->serialize($row),
+            'status'     => true,
+            'message'    => 'Reimbursement ' . $claim->claim_no . ' raised for ₹' . number_format($balance, 2) . '.',
+            'data'       => $this->serialize($row),
+            // Inline so the modal skips the follow-up GET /settlement (QA 226).
+            'settlement' => $this->buildSettlementPayload($row),
         ]);
     }
 
@@ -1411,9 +1415,16 @@ class AdvanceRequestController extends Controller
     public function settlement(Request $request, $id)
     {
         $user = $request->user();
-        $row  = AdvanceRequest::with(['payments.payer', 'employee', 'manager'])->findOrFail($id);
+        $row  = AdvanceRequest::findOrFail($id);
         $this->ensureTenantAccess($row, $user);
+        return response()->json($this->buildSettlementPayload($row));
+    }
 
+    /** The full settlement Summary the modal renders. Returned inline by the
+     *  settle actions too, so the modal need not refetch after each click. */
+    private function buildSettlementPayload(AdvanceRequest $row): array
+    {
+        $row->load(['payments.payer', 'employee', 'manager']);
         $employee     = $row->employee;
         $employeeName = ($employee
             ? ($employee->display_name ?: trim(($employee->first_name ?? '') . ' ' . ($employee->last_name ?? '')))
@@ -1428,7 +1439,7 @@ class AdvanceRequestController extends Controller
         $emiOngoing    = $this->ongoingEmiTotal($row->employee_id, $row->id);
         $selfRecovered = $this->selfRecoveredTotal($row);
 
-        return response()->json([
+        return [
             'id'                => $row->id,
             'claim_no'          => $row->advance_no ?: ('#' . $row->id),
             'title'             => $row->advance_type === 'Other' && $row->advance_type_other
@@ -1593,7 +1604,7 @@ class AdvanceRequestController extends Controller
             'emi_available' => $monthlySalary === null
                 ? null
                 : max(0, round($monthlySalary * self::EMI_HEADROOM_PCT - $emiOngoing, 2)),
-        ]);
+        ];
     }
 
     private function employeeMonthlySalary($employeeId): ?float
