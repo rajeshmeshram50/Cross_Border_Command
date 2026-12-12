@@ -16,7 +16,7 @@ import { useConfirm } from '../../../../contexts/ConfirmContext';
 import { useRuledSegments, type SegDocType } from '../../../../hooks/useRuledSegments';
 import { useScrollLock } from '../../../../hooks/useScrollLock';
 import CustomerOriginPicker from './CustomerOriginPicker';
-import { MasterPopupHeader, MasterPopupFooter, MasterPopupNote, MasterRequiredMark, MasterPopupButton, MasterStages, MasterStagesSkeleton, MasterPrevSummary, MasterFormOverlay, MasterFormBox, MasterFormBody } from '../../../../components/master-kit';
+import { MasterPopupHeader, MasterPopupHeadButton, MasterPopupFooter, MasterPopupNote, MasterRequiredMark, MasterPopupButton, MasterStages, MasterStagesSkeleton, MasterPrevSummary, MasterFormOverlay, MasterFormBox, MasterFormBody } from '../../../../components/master-kit';
 import { isDomesticCountry } from '../partyOrigin';
 import {
   type Party, type LinkCust, type Origin, type KycSubTab, type MasterLists, type MasterOpt, type StateOpt, type StateCodeOpt,
@@ -1428,13 +1428,13 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
               : 'Review, update, and modify this customer profile, addresses, contacts, and compliance details.')
             : C ? 'Capture, verify, and onboard consignees with complete compliance and delivery readiness.' : 'Capture, verify, and onboard customers with complete compliance and sales readiness.'}
           actions={C ? (<>
-            <button type="button" className={`acm-hd-btn${sameAs ? ' is-on' : ''}`} disabled={sameAsLocked} onClick={() => setConsPop('same')}
+            <MasterPopupHeadButton on={sameAs} disabled={sameAsLocked} onClick={() => setConsPop('same')}
               title={sameAsLocked ? 'Same as Customer is saved for this consignee and cannot be changed' : "Copy a linked customer's details into this consignee"}>
               {lcIc(sameAsLocked ? LC_I.lock : LC_I.copy, 14)}<span>Same as Customer</span>
-            </button>
-            <button type="button" className="acm-hd-btn" onClick={() => setConsPop('linked')} title="View and manage customers linked to this consignee">
+            </MasterPopupHeadButton>
+            <MasterPopupHeadButton onClick={() => setConsPop('linked')} title="View and manage customers linked to this consignee">
               {lcIc(LC_I.users, 14)}<span>Linked Customers</span><b className="acm-hd-cnt">{linkedIds.length}</b>
-            </button>
+            </MasterPopupHeadButton>
           </>) : undefined} />
 
         {showShimmer && <div className="acm-top-progress" role="progressbar" aria-label="Loading"><span /></div>}

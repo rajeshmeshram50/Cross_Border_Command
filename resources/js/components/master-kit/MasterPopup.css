@@ -413,6 +413,9 @@
 .mk-pop-hd__btn.is-on { border-color: #fff; background: #fff; color: #1986a5; box-shadow: 0 4px 12px rgba(0, 0, 0, .18); }
 /* aria-disabled: looks disabled but still clicks (e.g. to explain why in a toast). */
 .mk-pop-hd__btn:is(:disabled, [aria-disabled="true"]) { cursor: not-allowed; opacity: .7; }
+/* Dark: soft teal glass on the dark header; the hover lifts the teal, the text stays white (no white flash). */
+[data-bs-theme="dark"] .mk-pop-hd__btn { border-color: rgba(103, 232, 249, .26); background: rgba(255, 255, 255, .06); color: #e0f7fb; }
+[data-bs-theme="dark"] .mk-pop-hd__btn:hover:not(:disabled, [aria-disabled="true"], .is-on) { border-color: rgba(103, 232, 249, .5); background: rgba(34, 211, 238, .16); color: #fff; }
 
 /* Plain header (className="mk-pop--plainhd"): no decorative ring at the top-right. */
 .mk-pop--plainhd .mk-pop-hd::after { content: none; }

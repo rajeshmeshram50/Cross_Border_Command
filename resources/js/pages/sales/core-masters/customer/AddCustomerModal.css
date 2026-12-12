@@ -461,10 +461,6 @@ body.po-supplier-teal .spi-mdl-backdrop.cam-layer {
 
 /* ═════ Consignee mode ═════ */
 /* Header buttons: 40px, translucent; .is-on = white with teal text. */
-.acm-hd-btn { display: inline-flex; align-items: center; gap: 7px; height: 40px; padding: 0 14px; border-radius: 12px; border: 1px solid rgba(255,255,255,.38); background: rgba(255,255,255,.16); color: #fff; font: 700 12px/1 'DM Sans', sans-serif; cursor: pointer; white-space: nowrap; transition: background .15s; }
-.acm-hd-btn:hover:not(:disabled) { background: rgba(255,255,255,.24); }
-.acm-hd-btn:disabled { cursor: not-allowed; opacity: .75; }
-.acm-hd-btn.is-on { background: #fff; color: #1986a5; border-color: #fff; box-shadow: 0 4px 12px rgba(0,0,0,.18); }
 .acm-hd-cnt { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 18px; padding: 0 6px; border-radius: 999px; background: #fff; color: #0e7490; font: 800 10.5px/1 'DM Sans', sans-serif; }
 .acm-wait { display: flex; align-items: center; justify-content: center; }
 .acm-wait__spin { width: 34px; height: 34px; border-radius: 50%; border: 3px solid rgba(255,255,255,.35); border-top-color: #fff; animation: acmSpin .8s linear infinite; }
