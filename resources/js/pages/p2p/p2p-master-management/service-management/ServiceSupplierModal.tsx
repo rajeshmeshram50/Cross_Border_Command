@@ -3,8 +3,7 @@ import { createPortal } from 'react-dom';
 import { useToast } from '../../../../contexts/ToastContext';
 import { useConfirm } from '../../../../contexts/ConfirmContext';
 import {
-  MasterPopup, MasterPopupButton, MasterPopupNote, MasterPopupCard, MasterPopupSearch, MasterPopupAction, MasterPopupTableBox, MasterPopupEmpty, MasterTable,
-  TableFooter, MasterOriginCards, MasterOriginCard,
+  MasterPopup, MasterPopupButton, MasterPopupAction, MasterMapCard, MasterMapFrame, MasterOriginCards, MasterOriginCard,
   MkSr, MkLine, MkClip, MkTwoLine, MkPill, MkDash, MkActions, MkAction,
   MasterInput, type MasterColumn,
 } from '../../../../components/master-kit';
@@ -16,7 +15,6 @@ import {
 } from './serviceData';
 import { loadServiceBundle, loadSupplierPool, type ApiServiceType, type BundleVendor, type ServiceBundle, type SupplierBucket } from './serviceApi';
 import { SVC_ICONS } from './serviceIcons';
-import { ShimmerTable } from '../../../../components/ui/Shimmer';
 import Tooltip from '../../../../components/ui/Tooltip';
 import { supplierTypeForBucket } from '../supplier-management/serviceMapping';
 import { Field, SelectInput } from '../product-management/productFields';
@@ -25,8 +23,10 @@ import './service-suppliers.css';
 
 const AddVendorModal = lazyPage(() => import('../supplier-management/AddVendorModal'));
 
-/** Rows per page in the mapped suppliers table. */
-const SUP_PAGE = 10;
+/** Map popup search: name, code, origin, place, contact or currency. */
+const matchSupplierRow = ({ s }: { s: MappedSupplier }, q: string) =>
+  [s.name, s.code, formatSupplierCode(s.code), isIntl(s) ? 'international' : 'domestic', s.state, s.country, s.contact, s.currency]
+    .some(v => String(v ?? '').toLowerCase().includes(q));
 
 /** True when no nested popup or Supplier form is above this one, so Escape closes only the top layer. */
 const isTopLayer = (nested: boolean) =>
@@ -170,20 +170,8 @@ export function SupplierMapPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [toast, bKey]);
 
-  /* Rows keep their index in suppliers for Edit / Unmap. */
-  const [q, setQ] = useState('');
-  const needle = q.trim().toLowerCase();
-  const shown = useMemo(() => suppliers
-    .map((s, i) => ({ s, i }))
-    .filter(({ s }) => !needle || [
-      s.name, s.code, formatSupplierCode(s.code), isIntl(s) ? 'international' : 'domestic', s.state, s.country, s.contact, s.currency,
-    ].some(v => String(v ?? '').toLowerCase().includes(needle))), [suppliers, needle]);
-
-  const [supPage, setSupPage] = useState(1);
-  const supPages = Math.max(1, Math.ceil(shown.length / SUP_PAGE));
-  const supPageSafe = Math.min(supPage, supPages);
-  const supStart = (supPageSafe - 1) * SUP_PAGE;
-  const pageSuppliers = shown.slice(supStart, supStart + SUP_PAGE);
+  /* Rows keep their index in suppliers for Edit / Unmap (search and paging live in the kit card). */
+  const rows = useMemo(() => suppliers.map((s, i) => ({ s, i })), [suppliers]);
 
   const [step, setStep] = useState<'closed' | 'choose' | 'form'>('closed');
   const [origin, setOrigin] = useState<SupplierOrigin>('domestic');
@@ -347,44 +335,45 @@ export function SupplierMapPanel({
   const svc = serviceName || 'this service';
   const [chosen, setChosen] = useState<SupplierOrigin | null>(null);
 
+  /* Same widths as the Product map popup (fit Figma 1100). */
   const cols: MasterColumn<{ s: MappedSupplier; i: number }>[] = [
-    { key: 'sr', label: 'Sr. No', width: 60, render: ({ i }) => <MkSr n={i + 1} /> },
+    { key: 'sr', label: 'Sr. No', width: 62, render: ({ i }) => <MkSr n={i + 1} /> },
     {
-      key: 'sup', label: 'Supplier', width: 210, align: 'left',
-      render: ({ s }) => <MkTwoLine title={s.name ? <MkClip text={s.name} max={20} /> : '—'}><MkLine teal>{formatSupplierCode(s.code)}</MkLine></MkTwoLine>,
+      key: 'sup', label: 'Supplier', width: 170, align: 'left',
+      render: ({ s }) => <MkTwoLine title={s.name ? <MkClip text={s.name} max={15} /> : '—'}><MkLine teal>{formatSupplierCode(s.code)}</MkLine></MkTwoLine>,
     },
     {
-      key: 'org', label: 'Supplier Origin', width: 120,
+      key: 'org', label: 'Supplier Origin', width: 112,
       render: ({ s }) => (isIntl(s)
         ? <MkPill tone="aqua" icon={GLOBE}>International</MkPill>
         : <MkPill tone="green" icon={FLAG}>Domestic</MkPill>),
     },
     {
-      key: 'loc', label: 'State / Country', width: 125, align: 'left',
+      key: 'loc', label: 'State / Country', width: 124, align: 'left',
       render: ({ s }) => (isIntl(s)
-        ? <MkTwoLine title={s.country || '—'} sub={s.state || undefined} />
-        : <MkTwoLine title={s.state && s.state !== '—' ? s.state : '—'} />),
+        ? <MkTwoLine title={s.country ? <MkClip text={s.country} max={12} /> : '—'} sub={s.state ? <MkClip text={s.state} max={12} /> : undefined} />
+        : <MkTwoLine title={s.state && s.state !== '—' ? <MkClip text={s.state} max={12} /> : '—'} />),
     },
-    { key: 'ct', label: 'Contact Person', width: 125, align: 'left', render: ({ s }) => <MkTwoLine title={s.contact || '—'} /> },
+    { key: 'ct', label: 'Contact Person', width: 120, align: 'left', render: ({ s }) => <MkTwoLine title={s.contact ? <MkClip text={s.contact} max={12} /> : '—'} /> },
     {
-      key: 'price', label: 'Price', width: 95, align: 'left',
+      key: 'price', label: 'Price', width: 100, align: 'left',
       render: ({ s }) => (isIntl(s)
         ? <MkTwoLine title={<Amount text={fmtCurrency(s.currency ?? 'USD', s.price)} />} sub={`@ ₹${(s.fx ?? 0).toLocaleString('en-IN', { maximumFractionDigits: 4 })} / ${s.currency}`} />
         : <MkTwoLine title={<Amount text={money(s.price)} />} />),
     },
     {
-      key: 'gst', label: 'GST (%)', width: 75, align: 'left',
+      key: 'gst', label: 'GST (%)', width: 70, align: 'left',
       render: ({ s }) => (isIntl(s) ? <MkPill tone="grey">No GST</MkPill> : <MkPill tone="amber">{String(Number(s.gst.toFixed(2)))}%</MkPill>),
     },
-    { key: 'gv', label: 'GST Value', width: 95, align: 'left', render: ({ s }) => (isIntl(s) ? <MkDash /> : <MkTwoLine title={<Amount text={money(s.gstAmt)} />} />) },
+    { key: 'gv', label: 'GST Value', width: 88, align: 'left', render: ({ s }) => (isIntl(s) ? <MkDash /> : <MkTwoLine title={<MkClip text={money(s.gstAmt)} max={12} />} />) },
     {
-      key: 'tot', label: 'Total Cost', width: 110, align: 'left',
+      key: 'tot', label: 'Total Cost', width: 104, align: 'left',
       render: ({ s }) => (isIntl(s)
         ? <MkTwoLine title={<span className="svm-tot"><Amount text={fmtCurrency(s.currency ?? 'USD', s.total)} /></span>} sub={`≈ ${money(s.inr ?? 0)}`} />
         : <MkTwoLine title={<span className="svm-tot"><Amount text={money(s.total)} /></span>} />),
     },
     {
-      key: 'act', label: 'Action', width: 110,
+      key: 'act', label: 'Action', width: 100,
       render: ({ s, i }) => (
         <MkActions>
           <MkAction icon={SVC_ICONS.edit} label={`Edit price · ${s.name}`} onClick={() => openEdit(i)} />
@@ -396,29 +385,14 @@ export function SupplierMapPanel({
 
   return (
     <>
-      <MasterPopupCard icon={SVC_ICONS.mapUser} title="Mapped Service Suppliers" count={!loading && suppliers.length ? suppliers.length : undefined}
-        sub="Suppliers who can deliver this service, with price & GST"
-        actions={<>
-          {searchable && <MasterPopupSearch value={q} onChange={v => { setQ(v); setSupPage(1); }} placeholder="Search supplier, code, state or contact..." />}
-          <MasterPopupAction onClick={() => { setChosen(null); openChooser(); }} disabled={loading}>{SVC_ICONS.plus}Map Supplier</MasterPopupAction>
-        </>}>
-        {loading ? (
-          <MasterPopupTableBox><ShimmerTable rows={3} cols={10} /></MasterPopupTableBox>
-        ) : suppliers.length === 0 ? (
-          <MasterPopupEmpty icon={SVC_ICONS.mapUser} title="No suppliers mapped yet">
-            Use <em>Map Supplier</em> to link a Domestic supplier (price with GST) or an International supplier (price in its currency) to this service.
-          </MasterPopupEmpty>
-        ) : shown.length === 0 ? (
-          <MasterPopupEmpty>No mapped supplier matches “{q.trim()}”.</MasterPopupEmpty>
-        ) : (
-          <>
-            <MasterPopupTableBox>
-              <MasterTable columns={cols} rows={pageSuppliers} rowKey={({ s, i }) => `${s.code}-${i}`} empty="" />
-            </MasterPopupTableBox>
-            <TableFooter plain hideNavWhenSinglePage unit={shown.length === 1 ? 'supplier' : 'suppliers'} total={shown.length} page={supPageSafe} pageSize={SUP_PAGE} onPage={setSupPage} />
-          </>
-        )}
-      </MasterPopupCard>
+      <MasterMapCard icon={SVC_ICONS.mapUser} cardTitle="Mapped Service Suppliers"
+        cardSub="Suppliers who can deliver this service, with price & GST"
+        action={<MasterPopupAction onClick={() => { setChosen(null); openChooser(); }} disabled={loading}>{SVC_ICONS.plus}Map Supplier</MasterPopupAction>}
+        rows={rows} rowKey={({ s, i }) => `${s.code}-${i}`} columns={cols}
+        searchable={searchable} searchPlaceholder="Search supplier, code, state or contact..." match={matchSupplierRow}
+        unit="suppliers" loading={loading}
+        emptyTitle="No suppliers mapped yet"
+        emptyText={<>Use <em>Map Supplier</em> to link a Domestic supplier (price with GST) or an International supplier (price in its currency) to this service.</>} />
 
       {/* Step 1: Domestic or International. */}
       {step === 'choose' && (
@@ -446,7 +420,7 @@ export function SupplierMapPanel({
         <MasterPopup size="wide" width={1240} className="apm-mv-pop" icon={SVC_ICONS.mapUser}
           title={editRow ? 'Edit Mapped Supplier' : 'Map Supplier'}
           titleTag={<span className={`apm-mv-origin ${intl ? 'is-intl' : 'is-dom'}`}>{intl ? GLOBE : FLAG}{intl ? 'International' : 'Domestic'}</span>}
-          sub={<>{intl ? 'Link an overseas supplier with its price in foreign currency for ' : 'Link an Indian supplier with price & GST for '}<b>{svc}</b></>}
+          sub={<>{intl ? 'Link an overseas supplier with its price in foreign currency for ' : 'Link an Indian supplier with price & GST for '}<b><MkClip text={svc} max={15} /></b></>}
           onClose={() => { if (isTopLayer(false)) close(); }}
           footerStart={!editRow ? (
             <MasterPopupButton onClick={() => { setChosen(origin); setStep('choose'); }}>
@@ -606,15 +580,13 @@ export default function ServiceSupplierModal({
   const save = async () => { await onChange(draft); onClose(); };
 
   return (
-    <MasterPopup icon={SVC_ICONS.mapUser} title={`Map Service Suppliers · ${code}`} busy={busy}
+    <MasterMapFrame icon={SVC_ICONS.mapUser} title={`Map Service Suppliers · ${code}`} busy={busy}
       sub={`${serviceName} — link suppliers with price & GST.`}
       onClose={() => { if (isTopLayer(true)) onClose(); }}
-      footerStart={<MasterPopupNote icon={SVC_ICONS.info}>Changes apply to <b>{code}</b></MasterPopupNote>}
-      footer={<>
-        <MasterPopupButton onClick={onClose}>Cancel</MasterPopupButton>
-        <MasterPopupButton primary disabled={!dirty || loading || busy} onClick={() => { void save(); }}>{SVC_ICONS.check}Save Mapping</MasterPopupButton>
-      </>}>
+      note={<>Changes apply to <b>{code}</b></>}
+      /* Save sends the draft, so it waits for a change. */
+      onSave={() => { void save(); }} saveDisabled={!dirty} loading={loading}>
       <SupplierMapPanel serviceName={serviceName} suppliers={draft} onChange={setDraft} defaultGst={defaultGst} loading={loading} bucket={bucket} />
-    </MasterPopup>
+    </MasterMapFrame>
   );
 }

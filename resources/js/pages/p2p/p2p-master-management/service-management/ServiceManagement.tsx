@@ -12,7 +12,6 @@ import {
 import { ShimmerTable } from '../../../../components/ui/Shimmer';
 import Tooltip from '../../../../components/ui/Tooltip';
 import { useToast } from '../../../../contexts/ToastContext';
-import { ServiceStatusPopup } from './ServiceStatusPopup';
 import api from '../../../../api';
 import {
   subLabel, subOf, SVC_TYPES, tabOfKind,
@@ -136,7 +135,6 @@ export default function ServiceManagement() {
   const [gateOpen, setGateOpen] = useState(false);
   const [formFor, setFormFor] = useState<ServiceFormInput | null>(null);
   const [mapFor, setMapFor] = useState<ServiceRecord | null>(null);
-  const [statusFor, setStatusFor] = useState<{ row: ServiceRecord; next: boolean } | null>(null);
   const [statusBusy, setStatusBusy] = useState(false);
   const [mapLoading, setMapLoading] = useState(false);
   const [mapBusy, setMapBusy] = useState(false);
@@ -338,25 +336,19 @@ export default function ServiceManagement() {
     }
   };
 
-  const toggleActive = (r: ServiceRecord) => {
-    if (r.status === 'draft') return;
-    setStatusFor({ row: r, next: r.status ? r.status !== 'active' : !r.active });
-  };
-
-  const applyStatus = async () => {
-    if (!statusFor) return;
-    const { row: r, next } = statusFor;
+  /* The toggle switches the status straight away, no confirm popup. */
+  const toggleActive = async (r: ServiceRecord) => {
+    if (r.status === 'draft' || statusBusy) return;
+    const next = r.status ? r.status !== 'active' : !r.active;
     if (r.id == null) {
       setRows(prev => prev.map(x => (x.code === r.code ? { ...x, active: next } : x)));
       toast.success(`Service ${r.code} ${next ? 'activated' : 'deactivated'}`, r.vals.name);
-      setStatusFor(null);
       return;
     }
     setStatusBusy(true);
     try {
       await setServiceStatus(r.id, next ? 'active' : 'inactive');
       toast.success(`Service ${r.code} ${next ? 'activated' : 'deactivated'}`, r.vals.name);
-      setStatusFor(null);
       reload();
     } catch (e) {
       toast.error(`Could not ${next ? 'activate' : 'deactivate'} ${r.code}`, apiError(e, 'Please try again.'));
@@ -410,7 +402,6 @@ export default function ServiceManagement() {
             value={query}
             onChange={v => { setQuery(v); setPage(1); }}
             placeholder="Search by service ID, name, category or supplier..."
-            result={`${total} result${total === 1 ? '' : 's'}`}
           />
         </MasterToolbar>
 
@@ -499,10 +490,6 @@ export default function ServiceManagement() {
           bucket={bucketOf(mapFor)}
         />
         </Suspense>
-      )}
-      {statusFor && (
-        <ServiceStatusPopup code={statusFor.row.code} name={statusFor.row.vals.name} activate={statusFor.next}
-          busy={statusBusy} onConfirm={applyStatus} onClose={() => { if (!statusBusy) setStatusFor(null); }} />
       )}
     </MasterPage>
   );

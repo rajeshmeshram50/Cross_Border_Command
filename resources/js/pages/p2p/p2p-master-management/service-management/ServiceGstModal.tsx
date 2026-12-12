@@ -4,7 +4,7 @@ import api from '../../../../api';
 import { useToast } from '../../../../contexts/ToastContext';
 import {
   MasterPopup, MasterPopupButton, MasterPopupCard, MasterPopupAction, MasterPopupTable, MasterPopupEmpty,
-  MasterField, MasterInput, MkSr, MkPill, MkActions, MkAction,
+  MasterField, MasterInput, MkSr, MkPill, MkActions, MkAction, MkClip,
 } from '../../../../components/master-kit';
 import '../product-management/product-form.css';
 import { SVC_ICONS } from './serviceIcons';
@@ -122,7 +122,9 @@ export default function ServiceGstModal({
   return (
     <>
       <MasterPopup size="form" width={560} icon={SVC_ICONS.pct} title={`Map GST (%)${code ? ` · ${code}` : ''}`}
-        sub={`${serviceName ? `${serviceName} — select` : 'Select'} the GST percentage to map for this service.`}
+        sub={serviceName
+          ? <><MkClip text={serviceName} max={30} /> — select the GST percentage to map for this service.</>
+          : 'Select the GST percentage to map for this service.'}
         onClose={() => { if (!masterOpen) onClose(); }}
         footer={<>
           <MasterPopupButton onClick={onClose}>Cancel</MasterPopupButton>

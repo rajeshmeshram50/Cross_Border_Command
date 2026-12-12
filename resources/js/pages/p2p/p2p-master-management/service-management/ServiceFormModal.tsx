@@ -454,12 +454,11 @@ export default function ServiceFormModal({
                 {vals.gstPct != null ? `GST ${vals.gstPct}%` : 'GST (%)'}
               </MasterPopupHeadButton>
             </Tooltip>
-            <Tooltip label={vals.tdsPct != null
-              ? `TDS ${vals.tdsPct}%${vals.tdsSec ? ` · Sec ${vals.tdsSec}` : ''} — click to change`
-              : 'Map TDS (optional)'}>
-              <MasterPopupHeadButton on={vals.tdsPct != null} onClick={() => setTdsOpen(true)}>
+            {/* TDS mapping is not live yet: the button stays visible but only says so. */}
+            <Tooltip label="TDS mapping — coming soon">
+              <MasterPopupHeadButton aria-disabled="true" onClick={() => toast.info('Coming soon', 'TDS mapping will be available soon.')}>
                 {SVC_ICONS.tdsDoc}
-                {vals.tdsPct != null ? `TDS ${vals.tdsPct}%` : 'TDS (%)'}
+                TDS (%)
               </MasterPopupHeadButton>
             </Tooltip>
           </>} />
