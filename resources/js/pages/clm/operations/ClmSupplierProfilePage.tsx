@@ -5,6 +5,7 @@ import SupplierEvidenceVaultModal, { type SupplierVaultTarget } from '../../p2p/
 import ClmDocsPopup, { type DocCategory } from '../shared/ClmDocsPopup';
 import Tooltip from '../../../components/ui/Tooltip';
 import SearchClear from '../../../components/ui/SearchClear';
+import TableFooter from '../../../components/ui/TableFooter';
 
 /*
  * CLM → Supplier Profile.
@@ -259,7 +260,6 @@ const CSS = `
 /* Class-based fallbacks for the tab/sub-tab/pager strips (inline-styled, so
  * attribute selectors are unreliable — these win reliably). */
 [data-bs-theme="dark"] .seg-page .sp-bar { background: #16263a !important; border-bottom-color: rgba(6,182,212,.22) !important; }
-[data-bs-theme="dark"] .seg-page .sp-pg  { background: #16263a !important; border-top-color: rgba(6,182,212,.14) !important; }
 [data-bs-theme="dark"] .seg-page .sp-search { background: #0f172a !important; border-color: rgba(6,182,212,.25) !important; }
 [data-bs-theme="dark"] .seg-page .sp-search input { color: #e2e8f0 !important; }
 `;
@@ -343,8 +343,6 @@ const thC = (minWidth?: number): CSSProperties => th({ textAlign: 'center', ...(
 const thL = (minWidth?: number): CSSProperties => th({ textAlign: 'left', ...(minWidth ? { minWidth } : {}) });
 
 const HEADTR: CSSProperties = { background: 'linear-gradient(110deg,#f0fdff,#e8fafb)', borderBottom: '1.5px solid #A5F3FC' };
-const PG_WRAP: CSSProperties = { padding: '10px 16px', background: '#f8feff', borderTop: '1px solid rgba(6,182,212,.08)' };
-
 /* ───────────────────────── Helper components ───────────────────────── */
 
 // Party-wise progress cell — larger size variant (58px bar)
@@ -488,48 +486,6 @@ function SupBlock({ name, grad = 'linear-gradient(135deg,#0891b2,#06b6d4)', maxW
   );
 }
 
-/* ───────────────────────── Pagination ───────────────────────── */
-function Pagination({ total, page, onPage, label }: { total: number; page: number; onPage: (p: number) => void; label: string }) {
-  const totalPages = Math.max(1, Math.ceil(total / PER_PAGE));
-  const start = (page - 1) * PER_PAGE;
-  const fromR = total === 0 ? 0 : start + 1;
-  const toR = Math.min(start + PER_PAGE, total);
-  const arrowBtn: CSSProperties = { width: '28px', height: '28px', borderRadius: '7px', border: '1.5px solid rgba(6,182,212,.22)', background: '#fff', color: '#0891b2', fontFamily: 'inherit', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', transition: 'all .15s' };
-  return (
-    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 16px', background: 'linear-gradient(110deg,#f0fdff,#e8fafb)', borderTop: '1.5px solid #A5F3FC' }}>
-      <span style={{ fontSize: '10px', fontWeight: 600, color: '#0891b2' }}>
-        Showing <strong>{fromR}–{toR}</strong> of <strong>{total}</strong> {label}
-      </span>
-      <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
-        <button onClick={() => { if (page > 1) onPage(page - 1); }} style={{ ...arrowBtn, ...(page === 1 ? { opacity: 0.4, cursor: 'default' } : { cursor: 'pointer' }) }}>
-          <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="#0891b2" strokeWidth="2.5" strokeLinecap="round"><polyline points="15 18 9 12 15 6" /></svg>
-        </button>
-        {Array.from({ length: totalPages }, (_, i) => i + 1).map((p) => {
-          const isA = p === page;
-          return (
-            <button
-              key={p}
-              onClick={() => onPage(p)}
-              style={{
-                width: '28px', height: '28px', borderRadius: '7px', fontSize: '10.5px', cursor: 'pointer', fontFamily: 'inherit', transition: 'all .15s',
-                border: isA ? '1.5px solid #0891b2' : '1.5px solid rgba(6,182,212,.2)',
-                background: isA ? 'linear-gradient(135deg,#06b6d4,#0891b2)' : '#fff',
-                color: isA ? '#fff' : '#0891b2',
-                fontWeight: isA ? 800 : 600,
-              }}
-            >
-              {p}
-            </button>
-          );
-        })}
-        <button onClick={() => { if (page < totalPages) onPage(page + 1); }} style={{ ...arrowBtn, ...(page === totalPages ? { opacity: 0.4, cursor: 'default' } : { cursor: 'pointer' }) }}>
-          <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="#0891b2" strokeWidth="2.5" strokeLinecap="round"><polyline points="9 18 15 12 9 6" /></svg>
-        </button>
-      </div>
-    </div>
-  );
-}
-
 function usePage() {
   return useState(1);
 }
@@ -594,9 +550,7 @@ function PartyTable({ data, label, onVault, onDocs }: { data: PartyRow[]; label:
           })}
         </tbody>
       </table>
-      <div className="sp-pg" style={PG_WRAP}>
-        <Pagination total={data.length} page={page} onPage={setPage} label={label} />
-      </div>
+      <TableFooter className="sp-pg" total={data.length} page={page} pageSize={PER_PAGE} onPage={setPage} unit={label} />
     </div>
   );
 }
@@ -648,9 +602,7 @@ function TxnWithTable({ data, onDocs, onVault }: { data: TxnRow[]; onDocs?: (row
           })}
         </tbody>
       </table>
-      <div className="sp-pg" style={PG_WRAP}>
-        <Pagination total={data.length} page={page} onPage={setPage} label="records" />
-      </div>
+      <TableFooter className="sp-pg" total={data.length} page={page} pageSize={PER_PAGE} onPage={setPage} unit="records" />
     </div>
   );
 }
@@ -698,9 +650,7 @@ function TxnWosSvcTable({ data, onDocs, onVault }: { data: TxnSvcRow[]; onDocs?:
           })}
         </tbody>
       </table>
-      <div className="sp-pg" style={PG_WRAP}>
-        <Pagination total={data.length} page={page} onPage={setPage} label="records" />
-      </div>
+      <TableFooter className="sp-pg" total={data.length} page={page} pageSize={PER_PAGE} onPage={setPage} unit="records" />
     </div>
   );
 }
@@ -750,9 +700,7 @@ function TxnWosProcTable({ data, onDocs, onVault }: { data: TxnProcRow[]; onDocs
           })}
         </tbody>
       </table>
-      <div className="sp-pg" style={PG_WRAP}>
-        <Pagination total={data.length} page={page} onPage={setPage} label="records" />
-      </div>
+      <TableFooter className="sp-pg" total={data.length} page={page} pageSize={PER_PAGE} onPage={setPage} unit="records" />
     </div>
   );
 }

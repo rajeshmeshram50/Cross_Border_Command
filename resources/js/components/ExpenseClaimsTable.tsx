@@ -552,7 +552,7 @@ export default function ExpenseClaimsTable({
       <style>{EXPENSE_CLAIM_BADGE_CSS}</style>
       {/* Search and paging stay OFF here: the callers (employee profile expense
           tab) already own the sub-tabs, filter chips and their own
-          WorklistPager, and hand this component the page slice. */}
+          TableFooter, and hand this component the page slice. */}
       <DataTable<ExpenseClaimRow>
         data={rows}
         columns={columns}

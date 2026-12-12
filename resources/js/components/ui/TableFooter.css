@@ -56,6 +56,23 @@
   --wl-pg-line-dark: rgba(167, 139, 250, .18);
 }
 
+/* Green accent (Sign Tracker): accent="green". */
+.wl-pg--green {
+  --tcwl-accent: #10b981;
+  --tcwl-text: #047857;
+  --tcwl-border: #d1fae5;
+  --tcwl-range-bg: linear-gradient(135deg, #10b981 0%, #059669 55%, #047857 100%);
+  --tcwl-glow: rgba(16, 185, 129, .45);
+  --tcwl-text-dark: #6ee7b7;
+  --tcwl-border-dark: rgba(52, 211, 153, .35);
+  --wl-pg-line: #e6f7f0;
+  --wl-pg-band: linear-gradient(180deg, #f0fdf9, #fff);
+  --wl-pg-num-border: #d1fae5;
+  --wl-pg-plain-line: #c6f0de;
+  --wl-pg-band-dark: rgba(16, 185, 129, .07);
+  --wl-pg-line-dark: rgba(52, 211, 153, .18);
+}
+
 @media (max-width: 820px) {
   .wl-pg { justify-content: center; padding: 8px 12px; }
   .wl-pg__info { flex: 1 1 100%; text-align: center; }

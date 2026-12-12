@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import WorklistPager from "../../../components/ui/WorklistPager";
+import TableFooter from "../../../components/ui/TableFooter";
 import { createPortal } from 'react-dom';
 import api from '../../../api';
 import { ShimmerClmMaster } from '../../../components/ui/Shimmer';
@@ -234,7 +234,7 @@ function TypesPane({ rows, loading, reload }: { rows: AgrType[]; loading: boolea
               </div>
             )}
             {!loading && (
-              <WorklistPager total={filtered.length} page={safePage} pageSize={rpp} onPage={setPage} onPageSize={(n) => { autoFitRef.current = false; setRpp(n); setPage(1); }} />
+              <TableFooter total={filtered.length} page={safePage} pageSize={rpp} onPage={setPage} onPageSize={(n) => { autoFitRef.current = false; setRpp(n); setPage(1); }} />
             )}
           </div>
       </div>
@@ -300,7 +300,7 @@ function LibraryPane({ rows, types, segs, loading, reload }: { rows: AgrLib[]; t
       const ROW = 49;
       const fh = clmFillHeight(el);
       const theadH = (el.querySelector('thead') as HTMLElement | null)?.offsetHeight || 40;
-      const pagerH = (el.querySelector('.wl-pager, .tc-wl-pag') as HTMLElement | null)?.offsetHeight || 58;
+      const pagerH = (el.querySelector('.wl-pg') as HTMLElement | null)?.offsetHeight || 58;
       const fit = Math.max(4, Math.floor((fh - theadH - pagerH) / ROW));
       if (autoFitRef.current) setRpp(prev => (prev === fit ? prev : fit));
       setFillH(prev => (prev === fh ? prev : fh));
@@ -625,7 +625,7 @@ function LibraryPane({ rows, types, segs, loading, reload }: { rows: AgrLib[]; t
               </div>
             )}
             {!loading && (
-              <WorklistPager total={filtered.length} page={safePage} pageSize={rpp} onPage={setPage} onPageSize={(n) => { autoFitRef.current = false; setRpp(n); setPage(1); }} />
+              <TableFooter total={filtered.length} page={safePage} pageSize={rpp} onPage={setPage} onPageSize={(n) => { autoFitRef.current = false; setRpp(n); setPage(1); }} />
             )}
           </div>
       </div>

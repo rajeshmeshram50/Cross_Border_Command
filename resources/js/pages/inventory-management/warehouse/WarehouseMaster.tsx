@@ -7,7 +7,7 @@ import '../../p2p/purchase-management/order/po-list/order.css';
 import './warehouse-master.css';
 import SearchClear from '../../../components/ui/SearchClear';
 import { Shimmer, ShimmerTableRows } from '../../../components/ui/Shimmer';
-import WorklistPager from '../../../components/ui/WorklistPager';
+import TableFooter from '../../../components/ui/TableFooter';
 import { useFitPageSize } from '../../../hooks/useFitPageSize';
 import { useCardFloor } from '../../../hooks/useCardFloor';
 import { useToast } from '../../../contexts/ToastContext';
@@ -379,7 +379,7 @@ export default function WarehouseMaster() {
           </div>
         )}
 
-        <WorklistPager
+        <TableFooter
           loading={loading}
           className="wl-teal"
           total={total}

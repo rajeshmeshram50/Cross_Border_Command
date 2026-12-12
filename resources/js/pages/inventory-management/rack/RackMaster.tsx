@@ -7,7 +7,7 @@ import '../zone/zone.css';
 import './rack.css';
 import SearchClear from '../../../components/ui/SearchClear';
 import { Shimmer, ShimmerTableRows } from '../../../components/ui/Shimmer';
-import WorklistPager from '../../../components/ui/WorklistPager';
+import TableFooter from '../../../components/ui/TableFooter';
 import Tooltip from '../../../components/ui/Tooltip';
 import { useIsClipped } from '../../../components/ui/DataTable';
 import { useFitPageSize } from '../../../hooks/useFitPageSize';
@@ -359,7 +359,7 @@ export default function RackMaster() {
           </div>
         )}
 
-        <WorklistPager
+        <TableFooter
           loading={loading}
           className="wl-teal"
           total={total}

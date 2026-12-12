@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useToast } from '../../../contexts/ToastContext';
 import api from '../../../api';
-import WorklistPager from '../../../components/ui/WorklistPager';
+import TableFooter from '../../../components/ui/TableFooter';
 import Tooltip from '../../../components/ui/Tooltip';
 import { resolveFileUrl } from '../../../utils/resolveFileUrl';
 import SearchClear from '../../../components/ui/SearchClear';
@@ -448,7 +448,7 @@ export default function ClmRegulatoryDefenseFilePage() {
           {pageRows.length === 0 && <div className="rdf-empty">{loading ? 'Loading…' : 'No RDF records match your search.'}</div>}
         </div>
 
-        <WorklistPager
+        <TableFooter
           total={rows.length}
           page={safePage}
           pageSize={pageSize}
@@ -506,7 +506,7 @@ const SCOPED_CSS = `
 .rdf-search input:focus { border-color:#0891b2; box-shadow:0 0 0 3.5px rgba(8,145,178,.14); }
 .rdf-rec-badge { font-size:10px; font-weight:700; color:#0e7490; background:rgba(6,182,212,.12); border:1px solid rgba(6,182,212,.28); border-radius:20px; padding:5px 12px; white-space:nowrap; }
 
-/* Recolor the shared WorklistPager to the cyan table-head palette (scoped to
+/* Recolor the shared TableFooter to the cyan table-head palette (scoped to
    this page so the global violet pager used elsewhere is untouched). */
 .rdf-card .wl-pager { background:linear-gradient(90deg,#f0fdff 0%,#e8fbfd 40%,#f0fdff 100%); border-top:2px solid #a5f3fc; }
 .rdf-card .tc-wl-info, .rdf-card .tc-wl-rows, .rdf-card .tc-wl-btn { color:#0e7490; border-color:#a5f3fc; background:rgba(255,255,255,.85); }

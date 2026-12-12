@@ -8,7 +8,7 @@ import '../../../../components/ui/DataTable.css';
    the link opened the file instead of saving it. */
 import { downloadFile, saveApiBlob } from '../../../../utils/downloadFile';import { resolveFileUrl } from '../../../../utils/resolveFileUrl';import { useToast } from '../../../../contexts/ToastContext';
 import Tooltip from '../../../../components/ui/Tooltip';
-import WorklistPager from '../../../../components/ui/WorklistPager';
+import TableFooter from '../../../../components/ui/TableFooter';
 import { SigningTrackerModal } from '../SigningTrackerModal';
 import SalesDocSendForSignatureModal from './stages/SalesDocSendForSignatureModal';
 import SalesCustomerSendForSignatureModal, {
@@ -279,7 +279,7 @@ export default function LeadAgreementSendModal({ open, leadId, view, onClose, da
    * Agreements tables (matches the Evidence Vault pager). */
   const [tdPage, setTdPage] = useState(1);
   const [agrPage, setAgrPage] = useState(1);
-  // Rows-per-page (WorklistPager selector), same style as the customer / master
+  // Rows-per-page (TableFooter selector), same style as the customer / master
   // lists. Default 5 (Evidence-Vault feel); user can bump it.
   const [tdPerPage, setTdPerPage] = useState(5);
   const [agrPerPage, setAgrPerPage] = useState(5);
@@ -1951,10 +1951,10 @@ export default function LeadAgreementSendModal({ open, leadId, view, onClose, da
                     </table>
                     </div>
 
-                    {/* Pagination footer — same WorklistPager (Rows-per-page +
+                    {/* Pagination footer — same TableFooter (Rows-per-page +
                         page/total + arrows) used on the Customer / master lists. */}
                     {tdTotal > 0 && (
-                      <WorklistPager
+                      <TableFooter accent="violet"
                         total={tdTotal}
                         page={tdSafePage}
                         pageSize={tdPerPage}
@@ -2353,10 +2353,10 @@ export default function LeadAgreementSendModal({ open, leadId, view, onClose, da
                   </div>
                 )}
                 </div>
-                {/* Pagination footer — same WorklistPager (Rows-per-page +
+                {/* Pagination footer — same TableFooter (Rows-per-page +
                     page/total + arrows) used on the Customer / master lists. */}
                 {activeAgreements.length > 0 && (
-                  <WorklistPager
+                  <TableFooter accent="violet"
                     total={activeAgreements.length}
                     page={agrSafePage}
                     pageSize={agrPerPage}
@@ -2875,7 +2875,7 @@ const LASM_CSS = `
 .lasm-td-head { display: flex; align-items: center; gap: 7px; padding: 9px 12px; background: #f5f3ff; color: #4c1d95; font-size: 11.5px; font-weight: 800; letter-spacing: .02em; border-bottom: 1px solid #e2e8f0; }
 .lasm-td-empty { padding: 14px 12px; color: #94a3b8; font-size: 11.5px; font-style: italic; }
 /* Table pager — mirrors the Evidence Vault's lev-pager look. */
-/* Only pin the WorklistPager to the panel bottom — its own .wl-pager band
+/* Only pin the TableFooter to the panel bottom — its own .wl-pager band
    provides the padding / background / border (Customer-list reference style). */
 .lasm-pager { flex-shrink: 0; }
 .lasm-pager-info { font-size: 12px; font-weight: 600; color: #64748B; }

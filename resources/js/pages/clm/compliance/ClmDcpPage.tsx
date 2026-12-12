@@ -1,6 +1,6 @@
 import { Suspense, type ComponentProps, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import WorklistPager from "../../../components/ui/WorklistPager";
+import TableFooter from "../../../components/ui/TableFooter";
 import { createPortal } from 'react-dom';
 import api from '../../../api';
 import { ShimmerClmMaster } from '../../../components/ui/Shimmer';
@@ -541,7 +541,7 @@ export default function ClmDcpPage() {
                 </div>
               )}
               {!loading && (
-                <WorklistPager total={filtered.length} page={safePage} pageSize={rpp} onPage={setPage} onPageSize={(n) => { autoFitRef.current = false; setRpp(n); setPage(1); }} />
+                <TableFooter total={filtered.length} page={safePage} pageSize={rpp} onPage={setPage} onPageSize={(n) => { autoFitRef.current = false; setRpp(n); setPage(1); }} />
               )}
             </div>
         </div>

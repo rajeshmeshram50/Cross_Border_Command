@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type
 import { useDebouncedValue } from '../../../../hooks/useDebouncedValue';
 import { useToast } from '../../../../contexts/ToastContext';
 import { PoApiError, type PayRequestListMeta } from '../../purchase-management/order/api/po-api';
-import WorklistPager from '../../../../components/ui/WorklistPager';
+import TableFooter from '../../../../components/ui/TableFooter';
 import SearchClear from '../../../../components/ui/SearchClear';
 import { useFitPageSize } from '../../../../hooks/useFitPageSize';
 import Badge, { type BadgeVariant } from '../../../../components/ui/Badge';
@@ -376,7 +376,7 @@ export default function PaymentRequestManagement() {
         )}
 
         {total > 0 && (
-          <WorklistPager
+          <TableFooter
             className="wl-teal"
             total={total}
             page={page}

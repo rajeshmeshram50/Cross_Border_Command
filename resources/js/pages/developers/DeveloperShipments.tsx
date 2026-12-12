@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import * as XLSX from 'xlsx';
 import { saveAs } from 'file-saver';
 import api from '../../api';
-import WorklistPager from '../../components/ui/WorklistPager';
+import TableFooter from '../../components/ui/TableFooter';
 import Tooltip from '../../components/ui/Tooltip';
 import { useToast } from '../../contexts/ToastContext';
 import './shipment-360.css';
@@ -481,7 +481,7 @@ export default function DeveloperShipments() {
               </table>
             </div>
             {!loading && (
-              <WorklistPager
+              <TableFooter
                 total={filtered.length}
                 page={safePage}
                 pageSize={rpp}
@@ -575,7 +575,7 @@ export default function DeveloperShipments() {
               </table>
             </div>
             {!loading && (
-              <WorklistPager
+              <TableFooter
                 total={filtered.length}
                 page={safePage}
                 pageSize={rpp}

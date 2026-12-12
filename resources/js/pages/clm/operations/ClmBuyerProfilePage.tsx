@@ -8,7 +8,7 @@ import ClmDocsPopup, { type DocCategory } from '../shared/ClmDocsPopup';
 import Tooltip from '../../../components/ui/Tooltip';
 import { useScrollLock } from '../../../hooks/useScrollLock';
 import { ShimmerTableRows } from '../../../components/ui/Shimmer';
-import WorklistPager from '../../../components/ui/WorklistPager';
+import TableFooter from '../../../components/ui/TableFooter';
 import { PER_PAGE } from '../shared/clmShared';
 import { PopName } from '../shared/clmCommon';
 import useDismissPopover from '../shared/useDismissPopover';
@@ -73,7 +73,7 @@ function useDynamicPerPage(
 
       /* Less the table's own pager too: it sits under the table inside the
          card, and leaving it out fitted a row or two more than the card holds. */
-      const pagerEl = el.parentElement?.querySelector('.wl-pager') as HTMLElement | null;
+      const pagerEl = el.parentElement?.querySelector('.wl-pg') as HTMLElement | null;
       const pagerH = pagerEl ? pagerEl.offsetHeight : 58;
       const avail = window.innerHeight - top - footerH - gap - pagerH;
       const rows = Math.floor(avail / rowH);
@@ -154,7 +154,7 @@ function useExactFitRows(
         ? (el.offsetHeight - wrap.clientHeight) + (table.offsetHeight - tbody.offsetHeight) + 1
         : ((el.firstElementChild as HTMLElement | null)?.offsetHeight || 0)
           + ((el.querySelector('thead') as HTMLElement | null)?.offsetHeight || 40)
-          + ((el.querySelector('.wl-pager') as HTMLElement | null)?.offsetHeight || 56) + 4;
+          + ((el.querySelector('.wl-pg') as HTMLElement | null)?.offsetHeight || 56) + 4;
       /* Fit as many whole rows as the space holds (at least 3). It forced at
          least 5 into a fixed-height card, so on a short / zoomed screen the
          5th row was cut off behind an inner scrollbar. When even 3 rows do not
@@ -1529,7 +1529,7 @@ export default function ClmBuyerProfilePage() {
                       </div>
                     )}
                     <div className="bpx-52">
-                      <WorklistPager page={wsEqPageSafe} total={wsEqRows.length} pageSize={txnPerPage} onPage={setWsEqPage} onPageSize={(n) => { setTxnManualSize(n); setWsEqPage(1); }} className="bp-wl" />
+                      <TableFooter page={wsEqPageSafe} total={wsEqRows.length} pageSize={txnPerPage} onPage={setWsEqPage} onPageSize={(n) => { setTxnManualSize(n); setWsEqPage(1); }} className="bp-wl" />
                     </div>
                   </div>
                 )}
@@ -1576,7 +1576,7 @@ export default function ClmBuyerProfilePage() {
                       </div>
                     )}
                     <div className="bpx-52">
-                      <WorklistPager page={wsNeqPageSafe} total={wsNeqRows.length} pageSize={txnPerPage} onPage={setWsNeqPage} onPageSize={(n) => { setTxnManualSize(n); setWsNeqPage(1); }} className="bp-wl" />
+                      <TableFooter page={wsNeqPageSafe} total={wsNeqRows.length} pageSize={txnPerPage} onPage={setWsNeqPage} onPageSize={(n) => { setTxnManualSize(n); setWsNeqPage(1); }} className="bp-wl" />
                     </div>
                   </div>
                 )}
@@ -1618,7 +1618,7 @@ export default function ClmBuyerProfilePage() {
                       </tbody>
                     </table>
                     <div className="bpx-52">
-                      <WorklistPager page={wosEqPageSafe} total={wosEqRows.length} pageSize={txnPerPage} onPage={setWosEqPage} onPageSize={(n) => { setTxnManualSize(n); setWosEqPage(1); }} className="bp-wl" />
+                      <TableFooter page={wosEqPageSafe} total={wosEqRows.length} pageSize={txnPerPage} onPage={setWosEqPage} onPageSize={(n) => { setTxnManualSize(n); setWosEqPage(1); }} className="bp-wl" />
                     </div>
                   </div>
                 )}
@@ -1662,7 +1662,7 @@ export default function ClmBuyerProfilePage() {
                       </tbody>
                     </table>
                     <div className="bpx-52">
-                      <WorklistPager page={wosNeqPageSafe} total={wosNeqRows.length} pageSize={txnPerPage} onPage={setWosNeqPage} onPageSize={(n) => { setTxnManualSize(n); setWosNeqPage(1); }} className="bp-wl" />
+                      <TableFooter page={wosNeqPageSafe} total={wosNeqRows.length} pageSize={txnPerPage} onPage={setWosNeqPage} onPageSize={(n) => { setTxnManualSize(n); setWosNeqPage(1); }} className="bp-wl" />
                     </div>
                   </div>
                 )}
@@ -1817,7 +1817,7 @@ export default function ClmBuyerProfilePage() {
                     </div>
                   )}
                 </div>
-                <WorklistPager total={buyerListTotal} page={buyerPageSafe} pageSize={bpPerPage} onPage={setBuyerPage} onPageSize={(n) => { buyerAutoFitRef.current = false; setBpManualSize(n); setBuyerPage(1); }} pageSizeOptions={[5, 10, 15, 25, 50]} className="bp-wl" />
+                <TableFooter total={buyerListTotal} page={buyerPageSafe} pageSize={bpPerPage} onPage={setBuyerPage} onPageSize={(n) => { buyerAutoFitRef.current = false; setBpManualSize(n); setBuyerPage(1); }} pageSizeOptions={[5, 10, 15, 25, 50]} className="bp-wl" />
               </div>
             </div>
           )}
@@ -1887,7 +1887,7 @@ export default function ClmBuyerProfilePage() {
                     </div>
                   )}
                 </div>
-                <WorklistPager total={consListTotal} page={consPageSafe} pageSize={consPerPage} onPage={setConsPage} onPageSize={(n) => { consAutoFitRef.current = false; setConsManualSize(n); setConsPage(1); }} pageSizeOptions={[5, 10, 15, 25, 50]} className="bp-wl" />
+                <TableFooter total={consListTotal} page={consPageSafe} pageSize={consPerPage} onPage={setConsPage} onPageSize={(n) => { consAutoFitRef.current = false; setConsManualSize(n); setConsPage(1); }} pageSizeOptions={[5, 10, 15, 25, 50]} className="bp-wl" />
               </div>
             </div>
           )}
@@ -2081,7 +2081,7 @@ function BuyerConsigneesModal({ buyer, rows, onClose }: { buyer: BuyerRow; rows:
               ))}
             </tbody>
           </table>
-          <WorklistPager
+          <TableFooter
             total={rows.length}
             page={safePage}
             pageSize={pageSize}

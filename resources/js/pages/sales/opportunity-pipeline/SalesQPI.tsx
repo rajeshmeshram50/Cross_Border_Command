@@ -15,7 +15,7 @@ import { useScrollLock } from '../../../hooks/useScrollLock';
 import { useSelectionLock } from '../../../hooks/useSelectionLock';
 import Tooltip from '../../../components/ui/Tooltip';
 import { MasterSelect, OptBadge } from '../../../components/ui/MasterSelect';
-import WorklistPager from '../../../components/ui/WorklistPager';
+import TableFooter from '../../../components/ui/TableFooter';
 import TableContainer from '../../../velzon/Components/Common/TableContainerReactTable';
 import DeleteConfirmModal from '../../../components/ui/DeleteConfirmModal';
 import SalesDocSendForSignatureModal from './matrix/stages/SalesDocSendForSignatureModal';
@@ -640,7 +640,7 @@ export default function SalesQPI() {
       const theadEl  = host.querySelector('thead') as HTMLElement | null;
       const theadBot = theadEl ? theadEl.getBoundingClientRect().bottom : top + 14 + 44;
       const rowH     = (host.querySelector('tbody tr') as HTMLElement | null)?.getBoundingClientRect().height || 48;
-      const pagerH   = (cardEl?.querySelector('.wl-pager') as HTMLElement | null)?.offsetHeight ?? 56;
+      const pagerH   = (cardEl?.querySelector('.wl-pg') as HTMLElement | null)?.offsetHeight ?? 56;
       const scroller = host.querySelector('.table-responsive') as HTMLElement | null;
       const sbH      = scroller ? scroller.offsetHeight - scroller.clientHeight : 0;
       const avail    = limit - theadBot - pagerH - sbH - 2;
@@ -1482,11 +1482,11 @@ export default function SalesQPI() {
               data={pageRows as Quotation[]}
               isGlobalFilter={false}
               customPageSize={rpp}
+              hideFooter
               tableClass="table align-middle table-nowrap mb-0 dt-table"
               theadClass="table-light"
               divClass="table-responsive table-card"
               SearchPlaceholder="Search quotations..."
-              condensedPagination
               rowClassName={(row: any) => {
                 const rid = Number(row.original?.id);
                 const busy = (pdfBusyRowId != null && rid === pdfBusyRowId) || isEmailing('quotation', rid);
@@ -1499,11 +1499,11 @@ export default function SalesQPI() {
               data={pageRows as PI[]}
               isGlobalFilter={false}
               customPageSize={rpp}
+              hideFooter
               tableClass="table align-middle table-nowrap mb-0 dt-table"
               theadClass="table-light"
               divClass="table-responsive table-card"
               SearchPlaceholder="Search PIs..."
-              condensedPagination
               rowClassName={(row: any) => {
                 const rid = Number(row.original?.id);
                 const busy = (pdfBusyRowId != null && rid === pdfBusyRowId) || isEmailing('pi', rid);
@@ -1516,11 +1516,11 @@ export default function SalesQPI() {
               data={pageRows as PI[]}
               isGlobalFilter={false}
               customPageSize={rpp}
+              hideFooter
               tableClass="table align-middle table-nowrap mb-0 dt-table"
               theadClass="table-light"
               divClass="table-responsive table-card"
               SearchPlaceholder="Search PIs..."
-              condensedPagination
               rowClassName={(row: any) => {
                 const rid = Number(row.original?.id);
                 const busy = (pdfBusyRowId != null && rid === pdfBusyRowId) || isEmailing('pi', rid);
@@ -1537,7 +1537,7 @@ export default function SalesQPI() {
         </div>
 
         {!(tab === 'quotation' ? loadingQt : loadingPi) && (
-          <WorklistPager
+          <TableFooter
             total={totalRows}
             page={safePage}
             pageSize={rpp}
@@ -4310,79 +4310,6 @@ const SCOPED_CSS = `
 }
 [data-bs-theme="dark"] .qpi-table-host .table tbody tr:nth-child(even):hover td:last-child {
   background: color-mix(in srgb, #865ce2 8%, var(--qpi-row-even)) !important;
-}
-
-.qpi-table-host > .row { display: none !important; }
-.qpi-table-host > .row > [class^="col-"] { padding: 0; width: auto; flex: 0 0 auto; }
-.qpi-table-host .text-muted {
-  display: inline-flex; align-items: center; gap: 4px;
-  color: var(--vz-secondary-color, #878a99) !important;
-  font-size: 12.5px; font-weight: 500;
-  font-variant-numeric: tabular-nums;
-}
-.qpi-table-host .text-muted .fw-semibold {
-  color: var(--vz-body-color, #212529) !important;
-  font-weight: 700;
-}
-.qpi-table-host .pagination { align-items: center; margin: 0; gap: 4px; }
-.qpi-table-host .pagination .page-item { display: inline-flex; }
-.qpi-table-host .pagination .page-link {
-  border-radius: 8px !important;
-  min-width: 32px; height: 32px;
-  padding: 0 8px !important;
-  display: inline-flex; align-items: center; justify-content: center;
-  color: #6d28d9 !important;
-  background: var(--vz-card-bg, #fff) !important;
-  border: 1px solid rgba(124,58,237,0.20) !important;
-  font-weight: 600; font-size: 13px; line-height: 1; margin: 0 !important;
-  transition: all .15s;
-}
-.qpi-table-host .pagination .page-link:hover {
-  background: rgba(124,58,237,0.08) !important;
-  border-color: rgba(124,58,237,0.40) !important;
-  color: #5b21b6 !important;
-}
-.qpi-table-host .pagination .page-item.active .page-link,
-.qpi-table-host .pagination .page-link.active {
-  background: linear-gradient(135deg, #7c3aed, #6d28d9) !important;
-  border-color: transparent !important;
-  color: #fff !important;
-  box-shadow: 0 2px 8px rgba(124,58,237,0.30);
-}
-.qpi-table-host .pagination .page-item.disabled .page-link {
-  color: #c4b5fd !important;
-  opacity: .6;
-}
-.qpi-table-host .pagination .page-item:first-child .page-link,
-.qpi-table-host .pagination .page-item:last-child  .page-link {
-  min-width: 32px; padding: 0;
-}
-.qpi-table-host .pagination .page-item:first-child .page-link i,
-.qpi-table-host .pagination .page-item:last-child  .page-link i {
-  font-size: 16px;
-  line-height: 1;
-}
-[data-bs-theme="dark"] .qpi-table-host > .row,
-[data-layout-mode="dark"] .qpi-table-host > .row {
-  border-top: none;
-  background: transparent;
-}
-[data-bs-theme="dark"] .qpi-table-host .pagination .page-link,
-[data-layout-mode="dark"] .qpi-table-host .pagination .page-link {
-  background: rgba(255,255,255,0.04) !important;
-  border-color: rgba(167,139,250,0.25) !important;
-  color: #c4b5fd !important;
-}
-[data-bs-theme="dark"] .qpi-table-host .pagination .page-link:hover,
-[data-layout-mode="dark"] .qpi-table-host .pagination .page-link:hover {
-  background: rgba(124,58,237,0.20) !important;
-  border-color: rgba(167,139,250,0.45) !important;
-}
-[data-bs-theme="dark"] .qpi-table-host .pagination .page-item.active .page-link,
-[data-layout-mode="dark"] .qpi-table-host .pagination .page-item.active .page-link {
-  background: linear-gradient(135deg, #7c3aed, #6d28d9) !important;
-  border-color: transparent !important;
-  color: #fff !important;
 }
 
 .qpi-empty {

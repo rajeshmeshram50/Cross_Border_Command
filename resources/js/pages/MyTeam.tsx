@@ -6,7 +6,7 @@ import { useToast } from '../contexts/ToastContext';
 import { useConfirm } from '../contexts/ConfirmContext';
 import { ShimmerTableRows } from '../components/ui/Shimmer';
 import Tooltip from '../components/ui/Tooltip';
-import WorklistPager from '../components/ui/WorklistPager';
+import TableFooter from '../components/ui/TableFooter';
 import DataTable, { type DataTableColumn } from '../components/ui/DataTable';
 import ExpenseSettlementModal from '../components/ExpenseSettlementModal';
 import SignaturePad, { consentLabel } from '../components/ui/SignaturePad';
@@ -646,7 +646,7 @@ function EmployeesPanel({
   rows: TeamEmployee[]; loading: boolean;
   search: string; setSearch: (v: string) => void;
 }) {
-  // Dynamic pagination — same WorklistPager the recruitment table uses.
+  // Dynamic pagination — same TableFooter the recruitment table uses.
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const pageCount = Math.max(1, Math.ceil(rows.length / pageSize));
@@ -723,9 +723,9 @@ function EmployeesPanel({
             </tbody>
           </table>
         </div>
-        {/* Pagination — same WorklistPager (dynamic rows-per-page) as the
+        {/* Pagination — same TableFooter (dynamic rows-per-page) as the
             recruitment table. */}
-        <WorklistPager
+        <TableFooter
           total={rows.length}
           page={safePage}
           pageSize={pageSize}

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import api from '../../../../api';
-import WorklistPager from '../../../../components/ui/WorklistPager';
+import TableFooter from '../../../../components/ui/TableFooter';
 import Tooltip from '../../../../components/ui/Tooltip';
 import AssignSourcingTargetModal from './AssignSourcingTargetModal';
 import SourcingReportModal from './SourcingReportModal';
@@ -301,7 +301,7 @@ export default function P2pBulkSourcing() {
                       </div>
                     ))}
                   </div>
-                  <WorklistPager total={total} page={safePage} pageSize={rpp} onPage={setPage} />
+                  <TableFooter total={total} page={safePage} pageSize={rpp} onPage={setPage} />
                 </>
               )}
             </div>

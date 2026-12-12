@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import WorklistPager from "../../../components/ui/WorklistPager";
+import TableFooter from "../../../components/ui/TableFooter";
 import { createPortal } from 'react-dom';
 import api from '../../../api';
 import { ShimmerClmMaster } from '../../../components/ui/Shimmer';
@@ -424,7 +424,7 @@ export default function ClmSegmentPage() {
                   </div>
                 )}
                 {!firstLoad && (
-                  <WorklistPager total={total} page={page} pageSize={rpp} onPage={setPage} onPageSize={(n) => { autoFitRef.current = false; setRpp(n); setPage(1); }} />
+                  <TableFooter total={total} page={page} pageSize={rpp} onPage={setPage} onPageSize={(n) => { autoFitRef.current = false; setRpp(n); setPage(1); }} />
                 )}
               </div>
           </div>

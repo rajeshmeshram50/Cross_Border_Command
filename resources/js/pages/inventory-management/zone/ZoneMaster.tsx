@@ -8,7 +8,7 @@ import '../warehouse/warehouse-master.css';
 import './zone.css';
 import SearchClear from '../../../components/ui/SearchClear';
 import { Shimmer, ShimmerTableRows } from '../../../components/ui/Shimmer';
-import WorklistPager from '../../../components/ui/WorklistPager';
+import TableFooter from '../../../components/ui/TableFooter';
 import Tooltip from '../../../components/ui/Tooltip';
 import { useFitPageSize } from '../../../hooks/useFitPageSize';
 import { useCardFloor } from '../../../hooks/useCardFloor';
@@ -360,7 +360,7 @@ export default function ZoneMaster() {
           </div>
         )}
 
-        <WorklistPager
+        <TableFooter
           loading={loading}
           className="wl-teal"
           total={total}

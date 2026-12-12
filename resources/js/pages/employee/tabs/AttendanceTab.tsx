@@ -7,7 +7,7 @@ import RegularizationModal, { type RegPrefillPunch } from '../../hrms/Regulariza
 import { to12h } from '../../../utils/timeFormat';
 import { regularizationApi, type ApiRegularization } from '../../hrms/regularizationApi';
 import AttendanceLogsView, { type AttLog } from './AttendanceLogsView';
-import WorklistPager from '../../../components/ui/WorklistPager';
+import TableFooter from '../../../components/ui/TableFooter';
 
 interface AttendancePanelPunch {
   id: number;
@@ -130,7 +130,7 @@ export default function AttendanceTab({ employeeId }: { employeeId: string }) {
   const [regDate, setRegDate]     = useState<string>('');
   const [regPunches, setRegPunches] = useState<RegPrefillPunch[]>([]);
   const [myRegs, setMyRegs]       = useState<ApiRegularization[]>([]);
-  // Pagination for "My Regularization Requests" — same WorklistPager and the
+  // Pagination for "My Regularization Requests" — same TableFooter and the
   // same 5-per-page default as the Logs & Requests table above it.
   const [regPageSize, setRegPageSize] = useState(5);
   const [regPage, setRegPage]         = useState(1);
@@ -503,7 +503,7 @@ export default function AttendanceTab({ employeeId }: { employeeId: string }) {
                   </table>
                 </div>
 
-                <WorklistPager
+                <TableFooter
                   total={myRegs.length}
                   page={regSafePage}
                   pageSize={regPageSize}

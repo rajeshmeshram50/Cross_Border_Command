@@ -19,7 +19,7 @@ import PutawayReviewBox from './PutawayReviewBox';
 import PutawayConfirmPlacement, { findSpot } from './PutawayConfirmPlacement';
 import PutawayScanTask from './PutawayScanTask';
 import InspectionProductView from '../../order/physical-inspection/InspectionProductView';
-import WorklistPager from '../../../../../components/ui/WorklistPager';
+import TableFooter from '../../../../../components/ui/TableFooter';
 import { PoApiError } from '../../order/api/po-api';
 import { useToast } from '../../../../../contexts/ToastContext';
 
@@ -2404,7 +2404,7 @@ export default function Step4PutawayAllocation({ draft, boxes, board: boardFromF
               )}
 
               {products.length > PRODUCTS_PER_PAGE && (
-                <WorklistPager
+                <TableFooter
                   className="s4vp-pager"
                   total={products.length}
                   page={prodPage}

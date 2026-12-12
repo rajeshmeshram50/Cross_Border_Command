@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useToast } from '../../../contexts/ToastContext';
 import api from '../../../api';
 import SearchClear from '../../../components/ui/SearchClear';
+import TableFooter from '../../../components/ui/TableFooter';
 
 /* ─────────────────────────────────────────────────────────────────────────
  * CLM Command Center → Diagnosis & Resolution Center
@@ -162,8 +163,7 @@ export default function ClmDiagnosisResolutionPage() {
   }, [search, ctcRows]);
 
   const rowsForPage = tab === 'ctc' ? ctcFiltered : filtered;
-  const totalPages = Math.max(1, Math.ceil(rowsForPage.length / PER_PAGE));
-  const safePage = Math.min(page, totalPages);
+  const safePage = Math.min(page, Math.max(1, Math.ceil(rowsForPage.length / PER_PAGE)));
   const pageRows = rowsForPage.slice((safePage - 1) * PER_PAGE, safePage * PER_PAGE);
 
   const switchTab = (t: SubTab) => { setTab(t); setPage(1); setSearch(''); setCardFilter('all'); };
@@ -302,16 +302,7 @@ export default function ClmDiagnosisResolutionPage() {
           {pageRows.length === 0 && <div className="dr-empty">{loading ? 'Loading…' : 'No records match your search.'}</div>}
         </div>
 
-        <div className="dr-foot">
-          <span>Showing {rowsForPage.length === 0 ? 0 : (safePage - 1) * PER_PAGE + 1}–{Math.min(safePage * PER_PAGE, rowsForPage.length)} of {rowsForPage.length} records</span>
-          <div className="dr-pager">
-            <button disabled={safePage === 1} onClick={() => setPage(safePage - 1)}>Prev</button>
-            {Array.from({ length: totalPages }, (_, i) => i + 1).map((p) => (
-              <button key={p} className={p === safePage ? 'active' : ''} onClick={() => setPage(p)}>{p}</button>
-            ))}
-            <button disabled={safePage === totalPages} onClick={() => setPage(safePage + 1)}>Next</button>
-          </div>
-        </div>
+        <TableFooter total={rowsForPage.length} page={safePage} pageSize={PER_PAGE} onPage={setPage} unit="records" />
       </div>
 
       {diag && <DiagnosisModal row={diag.row} compliant={isCompliant(diag.row)} onClose={() => setDiag(null)} onEscalate={() => { setEscalate({ name: diag.row.name, ref: diag.row.id }); setDiag(null); }} />}
@@ -579,12 +570,6 @@ const SCOPED_CSS = `
 .dr-prog-bar i { display:block; height:100%; border-radius:3px; }
 
 .dr-empty { padding:28px; text-align:center; color:#64748b; font-size:12px; }
-.dr-foot { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:11px 16px; border-top:1px solid #eef6f9; background:#fafdff; flex-wrap:wrap; }
-.dr-foot > span { font-size:10.5px; color:#64748b; }
-.dr-pager { display:flex; gap:5px; }
-.dr-pager button { min-width:28px; height:28px; padding:0 9px; border:1.5px solid rgba(6,182,212,.2); border-radius:7px; background:#fff; color:#0891b2; font-family:inherit; font-size:11px; font-weight:700; cursor:pointer; }
-.dr-pager button:disabled { opacity:.45; cursor:not-allowed; }
-.dr-pager button.active { background:linear-gradient(135deg,#06b6d4,#0891b2); color:#fff; border-color:transparent; box-shadow:0 2px 8px rgba(8,145,178,.3); }
 
 /* modals */
 .dr-overlay { position:fixed; inset:0; z-index:100001; background:rgba(15,23,42,.55); display:flex; align-items:center; justify-content:center; padding:24px; }
@@ -683,8 +668,4 @@ const SCOPED_CSS = `
 [data-bs-theme="dark"] .dr-pill.purple { background:rgba(124,58,237,.18); border-color:rgba(124,58,237,.42); color:#c4b5fd; }
 [data-bs-theme="dark"] .dr-prog-bar { background:rgba(148,163,184,.15); }
 [data-bs-theme="dark"] .dr-empty { color:#94a3b8; }
-[data-bs-theme="dark"] .dr-foot { background:rgba(255,255,255,.03); border-top-color:rgba(148,163,184,.18); }
-[data-bs-theme="dark"] .dr-foot > span { color:#94a3b8; }
-[data-bs-theme="dark"] .dr-pager button { background:rgba(255,255,255,.05); border-color:rgba(148,163,184,.22); color:#67e8f9; }
-[data-bs-theme="dark"] .dr-pager button.active { background:linear-gradient(135deg,#06b6d4,#0891b2); color:#fff; border-color:transparent; }
 `;

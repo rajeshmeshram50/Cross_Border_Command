@@ -7,7 +7,7 @@ import { useToast } from '../../../contexts/ToastContext';
 import { useAuth } from '../../../contexts/AuthContext';
 import { useConfirm } from '../../../contexts/ConfirmContext';
 import Tooltip from '../../../components/ui/Tooltip';
-import { RowsPerPageSelect } from '../../../components/ui/TablePager';
+import TableFooter from '../../../components/ui/TableFooter';
 import { MasterSelect } from '../../../components/ui/MasterSelect';
 import { MasterDatePicker } from '../../../components/ui/MasterDatePicker';
 import { MasterTimePicker } from '../../../components/ui/MasterTimePicker';
@@ -1154,32 +1154,9 @@ export default function SalesTodo() {
           )}
         </div>
 
-        <div className="tc-wl-pag">
-          <span className="tc-wl-info">
-            {total === 0
-              ? 'No records'
-              : <>Showing <span className="tc-wl-hl">{startIdx + 1}–{Math.min(startIdx + rpp, total)}</span> of <span className="tc-wl-hl">{total}</span></>}
-          </span>
-          <div className="tc-wl-right">
-            <span className="tc-wl-rows">
-              Rows per page:
-              <RowsPerPageSelect
-                pageSize={rpp}
-                options={ROWS_OPTIONS}
-                onChange={n => { autoFitRef.current = false; setRpp(n); setPage(1); }}
-              />
-            </span>
-            <span className="tc-wl-range">{safePage} / {pages}</span>
-            <div className="tc-wl-nav">
-              <button type="button" className="tc-wl-btn" disabled={safePage <= 1} onClick={() => setPage(p => Math.max(1, p - 1))} aria-label="Previous page">
-                <i className="ri-arrow-left-s-line"></i>
-              </button>
-              <button type="button" className="tc-wl-btn" disabled={safePage >= pages || total === 0} onClick={() => setPage(p => Math.min(pages, p + 1))} aria-label="Next page">
-                <i className="ri-arrow-right-s-line"></i>
-              </button>
-            </div>
-          </div>
-        </div>
+        <TableFooter total={total} page={safePage} pageSize={rpp} onPage={setPage}
+          onPageSize={n => { autoFitRef.current = false; setRpp(n); setPage(1); }}
+          pageSizeOptions={ROWS_OPTIONS} />
       </div>
       )}
 

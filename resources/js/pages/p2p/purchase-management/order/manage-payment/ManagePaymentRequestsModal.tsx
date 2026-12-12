@@ -5,7 +5,7 @@ import type { OrderRow } from '../po-list/Order';
 import type { NewRequest } from './RaisePaymentRequestModal';
 import type { ReleasePayment } from './MakePoPaymentModal';
 import { useToast } from '../../../../../contexts/ToastContext';
-import WorklistPager from '../../../../../components/ui/WorklistPager';
+import TableFooter from '../../../../../components/ui/TableFooter';
 import { PoApiError, poPaymentApi, type PoPaymentBody, type PoPaymentsPayload, type PoPayRequest } from '../api/po-api';
 import {
   Box, HeroRefChips, ICON_X, PoSummaryCards, STAT_ICONS, Stat, TdsStrip,
@@ -629,7 +629,7 @@ export default function ManagePaymentRequestsModal({ row, startWithRaise = false
                   <RequestRow key={q.rid} q={q} index={(reqPage - 1) * reqPageSize + i}
                     net={live.net} onPay={openPay} ccy={row.currency} />
                 ))}
-                <WorklistPager
+                <TableFooter
                   className="wl-teal"
                   total={list.length}
                   page={reqPage}

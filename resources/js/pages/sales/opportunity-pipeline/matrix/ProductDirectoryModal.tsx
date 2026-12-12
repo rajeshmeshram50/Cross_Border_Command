@@ -8,6 +8,7 @@ import { useConfirm } from '../../../../contexts/ConfirmContext';
 import { MasterSelect } from '../../../../components/ui/MasterSelect';
 import Tooltip from '../../../../components/ui/Tooltip';
 import DeleteConfirmModal from '../../../../components/ui/DeleteConfirmModal';
+import TableFooter from '../../../../components/ui/TableFooter';
 
 /* ─────────────────────────────────────────────────────────────────────────
  * Product Directory — lists every product mapped to the current
@@ -774,39 +775,7 @@ export default function ProductDirectoryModal({ open, leadId, onClose, onAddProd
 
           {/* Pagination — only when there's more than one page of products. */}
           {!loading && rows.length > PER_PAGE && (
-            <div className="pdm-pager">
-              <span className="pdm-pager-info">
-                Showing {pageStart + 1}–{Math.min(pageStart + PER_PAGE, rows.length)} of {rows.length}
-              </span>
-              <div className="pdm-pager-ctrls">
-                <button
-                  type="button"
-                  className="pdm-pager-btn"
-                  disabled={safePage <= 1}
-                  onClick={() => setPage(p => Math.max(1, p - 1))}
-                  aria-label="Previous page"
-                >
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="15 18 9 12 15 6" /></svg>
-                </button>
-                {Array.from({ length: pageCount }, (_, i) => i + 1).map(p => (
-                  <button
-                    key={p}
-                    type="button"
-                    className={`pdm-pager-num ${p === safePage ? 'on' : ''}`}
-                    onClick={() => setPage(p)}
-                  >{p}</button>
-                ))}
-                <button
-                  type="button"
-                  className="pdm-pager-btn"
-                  disabled={safePage >= pageCount}
-                  onClick={() => setPage(p => Math.min(pageCount, p + 1))}
-                  aria-label="Next page"
-                >
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="9 18 15 12 9 6" /></svg>
-                </button>
-              </div>
-            </div>
+            <TableFooter plain total={rows.length} page={safePage} pageSize={PER_PAGE} onPage={setPage} />
           )}
         </div>
 

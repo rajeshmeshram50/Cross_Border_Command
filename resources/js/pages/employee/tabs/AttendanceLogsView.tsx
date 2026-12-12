@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Card, CardBody } from 'reactstrap';
 import { Turtle } from 'lucide-react';
-import WorklistPager from '../../../components/ui/WorklistPager';
+import TableFooter from '../../../components/ui/TableFooter';
 import '../../../../css/recruitment.css';
 
 // ─────────────────────────────────────────────────────────────────────────
@@ -643,7 +643,7 @@ export default function AttendanceLogsView({ employee, month, onMonthChange, onR
               </table>
             </div>
 
-            <WorklistPager
+            <TableFooter
               total={filteredLogs.length}
               page={safePage}
               pageSize={pageSize}

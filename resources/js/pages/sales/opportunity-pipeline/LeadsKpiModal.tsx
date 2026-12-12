@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom';
 import api from '../../../api';
 import { useToast } from '../../../contexts/ToastContext';
 import { FitTip } from '../../p2p/purchase-management/order/create-po/form-fields';
-import { RowsPerPageSelect } from '../../../components/ui/TablePager';
+import TableFooter from '../../../components/ui/TableFooter';
 
 
 type ServerLead = {
@@ -128,7 +128,6 @@ export default function LeadsKpiModal(props: {
   const pages    = Math.max(1, Math.ceil(total / pageSize));
   const safePage = Math.min(page, pages);
   const startIdx = (safePage - 1) * pageSize;
-  const endIdx   = Math.min(startIdx + leads.length, total);
 
   useEffect(() => {
     if (!open) return;
@@ -238,38 +237,8 @@ export default function LeadsKpiModal(props: {
           </table>
         </div>
 
-        <div className="lkm-pag">
-          <span className="lkm-pag-info">
-            {loading
-              ? 'Loading…'
-              : total === 0
-                ? 'No records'
-                : <>Showing <strong>{startIdx + 1}–{endIdx}</strong> of <strong>{total}</strong></>}
-          </span>
-          <div className="lkm-pag-ctrl">
-            <span className="lkm-rows-per-page">
-              <span>Rows per page:</span>
-              <RowsPerPageSelect pageSize={pageSize} options={[10, 15, 25, 50]} onChange={n => { setPageSize(n); setPage(1); }} />
-            </span>
-            <span className="lkm-pag-range">{safePage}/{pages}</span>
-            <button
-              className="lkm-pag-btn"
-              disabled={safePage <= 1}
-              onClick={() => setPage(Math.max(1, safePage - 1))}
-              aria-label="Previous page"
-            >
-              <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="15 18 9 12 15 6" /></svg>
-            </button>
-            <button
-              className="lkm-pag-btn"
-              disabled={safePage >= pages || total === 0}
-              onClick={() => setPage(Math.min(pages, safePage + 1))}
-              aria-label="Next page"
-            >
-              <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="9 18 15 12 9 6" /></svg>
-            </button>
-          </div>
-        </div>
+        <TableFooter total={total} page={safePage} pageSize={pageSize} onPage={setPage} loading={loading}
+          onPageSize={n => { setPageSize(n); setPage(1); }} pageSizeOptions={[10, 15, 25, 50]} />
       </div>
     </div>
   ), document.body);

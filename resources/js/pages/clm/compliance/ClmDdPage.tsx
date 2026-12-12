@@ -1,7 +1,7 @@
 import { Suspense, useEffect, useRef, useState } from 'react';
 
 const DdModal = lazyPage(() => import('./ClmDdModal'));
-import WorklistPager from "../../../components/ui/WorklistPager";
+import TableFooter from "../../../components/ui/TableFooter";
 import api from '../../../api';
 import ClmDocImportExport from '../shared/ClmDocImportExport';
 import { ShimmerClmMaster } from '../../../components/ui/Shimmer';
@@ -211,7 +211,7 @@ export default function ClmDdPage() {
                 </div>
               )}
               {booted && (
-                <WorklistPager total={count} page={page} pageSize={rpp} onPage={setPage} onPageSize={(n) => { autoFitRef.current = false; setRpp(n); setPage(1); }} />
+                <TableFooter total={count} page={page} pageSize={rpp} onPage={setPage} onPageSize={(n) => { autoFitRef.current = false; setRpp(n); setPage(1); }} />
               )}
             </div>
         </div>

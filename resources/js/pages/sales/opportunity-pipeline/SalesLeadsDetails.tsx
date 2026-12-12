@@ -5,7 +5,7 @@ import api from '../../../api';
 import { useToast } from '../../../contexts/ToastContext';
 import { useNavigateContext } from '../../../components/App';
 import SearchClear from '../../../components/ui/SearchClear';
-import { RowsPerPageSelect } from '../../../components/ui/TablePager';
+import TableFooter from '../../../components/ui/TableFooter';
 import { Shimmer, ShimmerTableRows } from '../../../components/ui/Shimmer';
 
 type ServerLead = {
@@ -134,7 +134,6 @@ export default function SalesLeadsDetails() {
   const pages = Math.max(1, Math.ceil(total / pageSize));
   const safePage = Math.min(page, pages);
   const startIdx = (safePage - 1) * pageSize;
-  const endIdx   = Math.min(startIdx + leads.length, total);
 
   return (
     <div className="ldd-page">
@@ -281,34 +280,8 @@ export default function SalesLeadsDetails() {
           )}
         </div>
 
-        <div className="ldd-pag">
-          <span className="ldd-pag-info">
-            {total === 0
-              ? 'No records'
-              : <>Showing <strong>{startIdx + 1}–{endIdx}</strong> of <strong>{total}</strong></>}
-          </span>
-          <div className="ldd-pag-ctrl">
-            <span className="ldd-rows-per-page">
-              <span>Rows per page:</span>
-              <RowsPerPageSelect pageSize={pageSize} options={[10, 15, 25, 50]} onChange={n => { setPageSize(n); setPage(1); }} />
-            </span>
-            <span className="ldd-pag-range">{safePage}/{pages}</span>
-            <button
-              className="ldd-pag-btn"
-              disabled={safePage <= 1}
-              onClick={() => setPage(Math.max(1, safePage - 1))}
-            >
-              <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><polyline points="15 18 9 12 15 6"/></svg>
-            </button>
-            <button
-              className="ldd-pag-btn"
-              disabled={safePage >= pages || total === 0}
-              onClick={() => setPage(Math.min(pages, safePage + 1))}
-            >
-              <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><polyline points="9 18 15 12 9 6"/></svg>
-            </button>
-          </div>
-        </div>
+        <TableFooter total={total} page={safePage} pageSize={pageSize} onPage={setPage}
+          onPageSize={n => { setPageSize(n); setPage(1); }} pageSizeOptions={[10, 15, 25, 50]} />
       </div>
     </div>
   );

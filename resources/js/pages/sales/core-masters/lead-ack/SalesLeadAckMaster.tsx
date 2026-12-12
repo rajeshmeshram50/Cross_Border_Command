@@ -11,7 +11,7 @@ import { LEAD_ACK_CSS, LEAD_ACK_CSS_TEAL } from './leadAckStyles';
 import '../../../p2p/p2p-common.css';
 import LeadAckReasonModal, { LEAD_ACK_TYPE_LABELS, type OppType, type LeadAckReason as Reason } from './LeadAckReasonModal';
 import MasterBackButton from '../../../../components/ui/MasterBackButton';
-import { RowsPerPageSelect } from '../../../../components/ui/TablePager';
+import TableFooter from '../../../../components/ui/TableFooter';
 
 type GroupedReasons = {
   qualified: Reason[];
@@ -420,49 +420,9 @@ export default function SalesLeadAckMaster({ variant = 'violet' }: { variant?: '
           </table>
         </div>
 
-        {/* Pagination — identical to the Customers module footer
-            (TableContainerReactTable's `worklistPagination` band, global
-            .tc-wl-* styles): "Showing X–Y of Z" pill, Rows-per-page select
-            with the same 5/10/15/25/50 options, "page / pages" pill and
-            prev/next arrows always visible (disabled at the bounds). */}
-        <div className="tc-wl-pag">
-          <span className="tc-wl-info">
-            {total === 0
-              ? 'No records'
-              : <>Showing <span className="tc-wl-hl">{startIdx + 1}–{Math.min(startIdx + rpp, total)}</span> of <span className="tc-wl-hl">{total}</span></>}
-          </span>
-          <div className="tc-wl-right">
-            <span className="tc-wl-rows">
-              Rows per page:
-              <RowsPerPageSelect
-                pageSize={rpp}
-                options={[5, 10, 15, 25, 50]}
-                onChange={n => { autoFitRef.current = false; setRpp(n); setPage(1); }}
-              />
-            </span>
-            <span className="tc-wl-range">{safePage} / {pages}</span>
-            <div className="tc-wl-nav">
-              <button
-                type="button"
-                className="tc-wl-btn"
-                disabled={safePage <= 1}
-                onClick={() => setPage(p => Math.max(1, p - 1))}
-                aria-label="Previous page"
-              >
-                <i className="ri-arrow-left-s-line"></i>
-              </button>
-              <button
-                type="button"
-                className="tc-wl-btn"
-                disabled={safePage >= pages}
-                onClick={() => setPage(p => Math.min(pages, p + 1))}
-                aria-label="Next page"
-              >
-                <i className="ri-arrow-right-s-line"></i>
-              </button>
-            </div>
-          </div>
-        </div>
+        <TableFooter accent="violet" total={total} page={safePage} pageSize={rpp} onPage={setPage}
+          onPageSize={n => { autoFitRef.current = false; setRpp(n); setPage(1); }}
+          pageSizeOptions={[5, 10, 15, 25, 50]} />
       </div>
 
       {/* ── Add / Edit Reason popup (shared with Sales Matrix Stage 2) ── */}

@@ -19,6 +19,7 @@ import {
 } from '@tanstack/react-table';
 import './DataTable.css';
 import { ShimmerTableRows } from './Shimmer';
+import TableFooter from './TableFooter';
 import Tooltip from './Tooltip';
 import { fillHeight } from '../../utils/fillHeight';
 export type DataTableAlign = 'left' | 'start' | 'center' | 'right' | 'end';
@@ -274,28 +275,6 @@ export default function DataTable<T extends object>({
   const [manualSize, setManualSize] = useState<number | null>(null);
   const pageSize = manualSize ?? pageSizeProp ?? autoSize ?? DEFAULT_PAGE_SIZE;
 
-  /* Rows-per-page is a listbox we draw ourselves, not a native <select>.
-     The native one hands its option list to the OS: it is unstyled, ignores
-     the dark theme, and — because the pager sits on the last line of the card
-     — the list dropped over the rows at whatever offset the platform chose,
-     never lined up with the field it belongs to (#19). Drawn here it opens
-     UPWARDS from the field, left edges flush, inside the card's own chrome. */
-  const [sizeOpen, setSizeOpen] = useState(false);
-  const sizeRef = useRef<HTMLSpanElement | null>(null);
-  useEffect(() => {
-    if (!sizeOpen) return;
-    const onDown = (e: MouseEvent) => {
-      if (!sizeRef.current?.contains(e.target as Node)) setSizeOpen(false);
-    };
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setSizeOpen(false); };
-    document.addEventListener('mousedown', onDown);
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('mousedown', onDown);
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [sizeOpen]);
-
   const [sorting, setSorting] = useState<SortingState>(initialSort ?? []);
   const [globalFilter, setGlobalFilter] = useState('');
   useEffect(() => { if (!isSearchControlled) setGlobalFilter(ownQuery); }, [ownQuery, isSearchControlled]);
@@ -421,7 +400,7 @@ export default function DataTable<T extends object>({
      * cutting through the header band was really a row-counting bug. */
     const scrollBox = el.querySelector('.dt-scroll') as HTMLElement | null;
     const hBar = scrollBox ? Math.max(0, scrollBox.offsetHeight - scrollBox.clientHeight) : 0;
-    const avail = h - px('.dt-toolbar') - px('.dt-chipbar') - px('.dt-table thead') - px('.tc-wl-pag') - px('.dt-below-rows') - hBar - 8;
+    const avail = h - px('.dt-toolbar') - px('.dt-chipbar') - px('.dt-table thead') - px('.wl-pg') - px('.dt-below-rows') - hBar - 8;
     /* Floor of 2, not 5. On a short window five rows do not fit, and forcing
      * them back in is what puts the scrollbar there in the first place — the
      * page control below already exists to reach the rest. Never 0: a page must
@@ -942,68 +921,12 @@ export default function DataTable<T extends object>({
 
         {belowRows}
 
-        {/* Footer reuses the app-wide `.tc-wl-*` pager (resources/css/app.css)
-            so this table's pagination is pixel-identical to the Customer /
-            Consignee / Worklist ones and re-themes from the same vars. */}
+        {/* The app's one table footer; it takes this table's accent from the --tcwl-* variables. */}
         {paginate && (
-          <div className="tc-wl-pag">
-            <span className="tc-wl-info">
-              {filteredCount === 0
-                ? 'No records'
-                : <>Showing <span className="tc-wl-hl">{shownFrom}–{shownTo}</span> of <span className="tc-wl-hl">{filteredCount}</span></>}
-            </span>
-            <div className="tc-wl-right">
-              <span className="tc-wl-rows">
-                Rows per page:
-                <span className="tc-wl-rows-sel" ref={sizeRef}>
-                  <button
-                    type="button"
-                    className="tc-wl-rows-btn"
-                    aria-haspopup="listbox"
-                    aria-expanded={sizeOpen}
-                    aria-label={`Rows per page: ${pageSize}`}
-                    onClick={() => setSizeOpen(o => !o)}
-                  >
-                    {pageSize}
-                    <i className={sizeOpen ? 'ri-arrow-down-s-line' : 'ri-arrow-up-s-line'} />
-                  </button>
-                  {sizeOpen && (
-                    <span className="tc-wl-rows-menu" role="listbox" aria-label="Rows per page">
-                      {[...new Set([pageSize, ...pageSizeOptions])].sort((a, b) => a - b).map(n => (
-                        <button
-                          key={n}
-                          type="button"
-                          role="option"
-                          aria-selected={n === pageSize}
-                          className={n === pageSize ? 'is-on' : undefined}
-                          onClick={() => { setManualSize(n); setPageIndex(0); setSizeOpen(false); }}
-                        >
-                          {n}
-                        </button>
-                      ))}
-                    </span>
-                  )}
-                </span>
-              </span>
-              <span className="tc-wl-range">{pageIndex + 1} / {pageCount}</span>
-              <div className="tc-wl-nav">
-                <button
-                  type="button" className="tc-wl-btn" aria-label="Previous page"
-                  disabled={pageIndex === 0}
-                  onClick={() => setPageIndex(p => Math.max(0, p - 1))}
-                >
-                  <i className="ri-arrow-left-s-line" />
-                </button>
-                <button
-                  type="button" className="tc-wl-btn" aria-label="Next page"
-                  disabled={pageIndex >= pageCount - 1}
-                  onClick={() => setPageIndex(p => Math.min(pageCount - 1, p + 1))}
-                >
-                  <i className="ri-arrow-right-s-line" />
-                </button>
-              </div>
-            </div>
-          </div>
+          <TableFooter total={filteredCount} page={pageIndex + 1} pageSize={pageSize}
+            onPage={p => setPageIndex(p - 1)}
+            onPageSize={n => { setManualSize(n); setPageIndex(0); }}
+            pageSizeOptions={pageSizeOptions} />
         )}
       </div>
     </div>

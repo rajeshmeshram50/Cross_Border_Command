@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
-import WorklistPager from '../../../../../components/ui/WorklistPager';
+import TableFooter from '../../../../../components/ui/TableFooter';
 import SearchClear from '../../../../../components/ui/SearchClear';
 import Badge, { type BadgeVariant } from '../../../../../components/ui/Badge';
 import CreatePoModal from '../create-po/CreatePoModal';
@@ -1614,7 +1614,7 @@ export default function Order() {
         )}
 
         {!isPhone && (
-          <WorklistPager
+          <TableFooter
             className="wl-teal"
             total={total}
             page={list.page}

@@ -7,7 +7,7 @@ import {
 import { InvoiceHeroChips } from './payment-chips';
 import { downloadFile } from '../../../../utils/downloadFile';
 import { useToast } from '../../../../contexts/ToastContext';
-import WorklistPager from '../../../../components/ui/WorklistPager';
+import TableFooter from '../../../../components/ui/TableFooter';
 import type { InvoiceRow } from './types';
 import type { InvoicePaymentRequest, SpiPayFigures } from './InvoicePaymentsModal';
 import type { ReleasePayment } from '../order/manage-payment/MakePoPaymentModal';
@@ -408,7 +408,7 @@ export default function InvoicePaymentModal({
                 </div>
               ))}
               {!loading && (
-                <WorklistPager
+                <TableFooter
                   className="wl-teal"
                   total={releases.length}
                   page={payPage}

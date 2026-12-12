@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import WorklistPager from "../../../components/ui/WorklistPager";
+import TableFooter from "../../../components/ui/TableFooter";
 import { createPortal } from 'react-dom';
 import * as XLSX from 'xlsx';
 import api from '../../../api';
@@ -418,7 +418,7 @@ export default function ClmAuthorityPage() {
               {/* Outside the scroll box — the pager is how you leave a page, so
                   it must not scroll away with the rows it pages through. */}
               {booted && (
-                <WorklistPager total={count} page={safePage} pageSize={rpp} onPage={setPage} onPageSize={(n) => { autoFitRef.current = false; setRpp(n); setPage(1); }} />
+                <TableFooter total={count} page={safePage} pageSize={rpp} onPage={setPage} onPageSize={(n) => { autoFitRef.current = false; setRpp(n); setPage(1); }} />
               )}
             </div>
         </div>

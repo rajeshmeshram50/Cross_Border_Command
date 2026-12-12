@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import WorklistPager from '../../../components/ui/WorklistPager';
+import TableFooter from '../../../components/ui/TableFooter';
 import { Card, CardBody, Input } from 'reactstrap';
 import { useNavigate, useParams } from 'react-router-dom';
 import api from '../../../api';
@@ -1324,7 +1324,7 @@ function Step1(props: {
             of Z", a Rows-per-page selector and the page pills — rather than a
             second hand-rolled pager that drifts from it. Every control here
             re-queries the server. (QA #22) */}
-        <WorklistPager
+        <TableFooter
           total={totalRows}
           page={safePage}
           pageSize={PER_PAGE}

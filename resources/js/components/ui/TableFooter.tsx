@@ -37,7 +37,7 @@ export interface TableFooterProps {
   /** Dims the footer while the next page loads. */
   refetching?: boolean;
   /** Module colour; teal when not set (or the --tcwl-* variables a parent sets). */
-  accent?: 'violet';
+  accent?: 'violet' | 'green';
 }
 
 /** Two page numbers: the current page and the next one (the last page pairs with the one before it). */
