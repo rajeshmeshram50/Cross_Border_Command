@@ -1235,10 +1235,15 @@ class CredVaultController extends Controller
         if (!empty($f['recipient_id']) && empty($f['recipient_type'])) $this->reject('Say whether recipient_id is a user or a team (recipient_type).', 'recipient_type');
         $tz = $f['tz'] ?? config('app.timezone');
 
-        $mine = Credential::where('client_id', $u->client_id)->where('owner_id', $u->id)->select('id');
+        // Shares of the company's live credentials that I own, or that I made: one EXISTS on
+        // the credential (its primary key) instead of two `credential_id in (<every
+        // credential>)` lists. With 400,000 credentials those lists did not fit in work_mem,
+        // and Postgres scanned them once per share (dev: past 120 s). Same rows.
         $base = CredentialShare::where('client_id', $u->client_id)
-            ->whereIn('credential_id', Credential::where('client_id', $u->client_id)->select('id'))
-            ->where(fn ($w) => $w->whereIn('credential_id', $mine)->orWhere('shared_by', $u->id));
+            ->whereExists(fn ($q) => $q->select(DB::raw(1))->from('credvault_credentials as cv_own')
+                ->whereColumn('cv_own.id', 'credvault_shares.credential_id')
+                ->where('cv_own.client_id', $u->client_id)->whereNull('cv_own.deleted_at')
+                ->where(fn ($w) => $w->where('cv_own.owner_id', $u->id)->orWhere('credvault_shares.shared_by', $u->id)));
         if (!empty($f['credential_id'])) $base->where('credential_id', $f['credential_id']);
 
         $soon = now()->addDays(3);
