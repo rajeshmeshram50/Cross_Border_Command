@@ -2,7 +2,7 @@
  * MasterToolbar: the row above a list table. Pass <MasterTabs> as `tabs` and
  * <MasterFilterButton> / <MasterSearch> (or any node) as children.
  */
-import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from 'react';
+import { forwardRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import Tooltip from '../ui/Tooltip';
 import './tokens.css';
 import './MasterToolbar.css';
@@ -121,13 +121,19 @@ export function MasterSearch({ value, onChange, placeholder, result, name = 'mas
   /** Unique per page, so browsers don't autofill one list's search into another. */
   name?: string;
 }) {
+  /* Chrome ignores autoComplete="off" on a field it takes for an email (the placeholder mentions one) and drops
+     the email just saved in a form into it. A search input that stays read-only until focused is never autofilled. */
+  const [armed, setArmed] = useState(false);
   return (
     <div className="mk-search">
       <span className="mk-search__ico">{ICON_SEARCH}</span>
       <input
-        type="text"
+        type="search"
         className="mk-search__input"
         name={name}
+        readOnly={!armed}
+        onFocus={() => setArmed(true)}
+        onBlur={() => setArmed(false)}
         autoComplete="off"
         data-lpignore="true"
         data-form-type="other"

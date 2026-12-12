@@ -451,11 +451,16 @@ const SUPPLIER_KINDS: { key: SupplierKind; label: string }[] = [
   { key: 'services', label: 'Service Suppliers' },
 ] as const;
 
-/** The Domestic / International scope tabs. */
-const SCOPE_TABS: { key: 'domestic' | 'international'; label: string; icon: ReactNode }[] = [
+/** The scope tabs. 'all' sends no scope: the server then lists both sides. */
+type ScopeTab = 'domestic' | 'international' | 'all';
+const SCOPE_TABS: { key: ScopeTab; label: string; icon: ReactNode }[] = [
   { key: 'domestic', label: 'Domestic Supplier', icon: <><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /><polyline points="9 22 9 12 15 12 15 22" /></> },
   { key: 'international', label: 'International Supplier', icon: <><circle cx="12" cy="12" r="9.5" /><line x1="2.5" y1="12" x2="21.5" y2="12" /><path d="M12 2.5a14.5 14.5 0 0 1 0 19M12 2.5a14.5 14.5 0 0 0 0 19" /></> },
+  { key: 'all', label: 'Domestic + International', icon: <><polygon points="12 2 2 7 12 12 22 7 12 2" /><polyline points="2 17 12 22 22 17" /><polyline points="2 12 12 17 22 12" /></> },
 ];
+const SCOPE_LABEL: Record<ScopeTab, string> = { domestic: 'Domestic Suppliers', international: 'International Suppliers', all: 'Domestic + International Suppliers' };
+/** A supplier outside India (the same rule the scope tabs use). */
+const isIntlRow = (v: { country?: string }) => !!v.country && v.country.trim().toLowerCase() !== 'india';
 
 
 /** "State, Country" for the supplier cell (either may be missing). */
@@ -493,16 +498,16 @@ export default function Vendors() {
   const filterQuery = useMemo(() => filterParams(filters), [filters]);
   const filterKey = JSON.stringify(filterQuery);
   const activeFilters = countFilters(filters);
-  /* Domestic = country India, else international (same rule the form derives GST from). No "All" tab. */
-  const [scopeTab, setScopeTab] = useState<'domestic' | 'international'>('domestic');
-  const isIntlScope = scopeTab === 'international';
+  /* Domestic = country India, else international (same rule the form derives GST from); 'all' = both. */
+  const [scopeTab, setScopeTab] = useState<ScopeTab>('domestic');
+  const needsIso = scopeTab !== 'domestic';
   const [isoMap, setIsoMap] = useState<Record<string, string>>(() => countryIsoCache ?? {});
   useEffect(() => {
-    if (!isIntlScope) return;
+    if (!needsIso) return;
     let live = true;
     loadCountryIso().then(m => { if (live) setIsoMap(m); });
     return () => { live = false; };
-  }, [isIntlScope]);
+  }, [needsIso]);
   const isoOf = (name?: string) => (name ? isoMap[name.trim().toLowerCase()] : undefined);
   const [kindTab, setKindTab] = useState<SupplierKind>('all');
   const [kindCounts, setKindCounts] = useState<Record<SupplierKind, number> | null>(null);
@@ -662,7 +667,7 @@ export default function Vendors() {
   /* List params without filters: the drawer counts its options inside them. */
   const listParams = useMemo<Record<string, string>>(() => ({
     ...(debouncedSearch ? { q: debouncedSearch } : {}),
-    scope: scopeTab,
+    ...(scopeTab !== 'all' ? { scope: scopeTab } : {}),
     tab,
     ...(kindTab !== 'all' ? { kind: kindTab } : {}),
   }), [debouncedSearch, scopeTab, tab, kindTab]);
@@ -727,7 +732,7 @@ export default function Vendors() {
   const allowed = user?.user_type === 'branch_user' || user?.user_type === 'employee';
 
   /* Type-tab counts belong to their scope: show 0 until the new scope's counts arrive. */
-  const switchScope = (next: 'domestic' | 'international') => {
+  const switchScope = (next: ScopeTab) => {
     if (next === scopeTab) return;
     setKindCounts(null);
     setTotal(0);
@@ -893,8 +898,9 @@ export default function Vendors() {
       key: 'loc', label: 'Location', width: 160, align: 'left',
       render: v => {
         const hasState = real(v.state) !== '';
-        /* International: globe, country + ISO badge, state / ZIP. Domestic: state, India + GST state code. */
-        return isIntlScope ? (
+        /* International: globe, country + ISO badge, state / ZIP. Domestic: state, India + GST state code.
+           Decided per row, so the Domestic + International tab shows each in its own style. */
+        return (scopeTab === 'international' || (scopeTab === 'all' && isIntlRow(v))) ? (
           <MkPlace icon={GLOBE_ICO} title={v.country || '—'} maxChars={12}
             extra={isoOf(v.country) ? <MkBadge title="Country code">{isoOf(v.country)}</MkBadge> : undefined}>
             <MkLine icon={PIN_ICO}>
@@ -970,11 +976,12 @@ export default function Vendors() {
         <MasterPanel>
           <MasterToolbar
             tabs={(
-              <MasterTabs<'domestic' | 'international'>
+              <MasterTabs<ScopeTab>
                 ariaLabel="Supplier scope"
                 value={scopeTab}
                 onChange={switchScope}
-                tabs={SCOPE_TABS.map(t => ({ key: t.key, label: t.label, icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">{t.icon}</svg>, count: facets?.scope?.[t.key] ?? 0 }))}
+                tabs={SCOPE_TABS.map(t => ({ key: t.key, label: t.label, icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">{t.icon}</svg>,
+                  count: t.key === 'all' ? (facets?.scope ? facets.scope.domestic + facets.scope.international : 0) : facets?.scope?.[t.key] ?? 0 }))}
               />
             )}
           >
@@ -995,7 +1002,7 @@ export default function Vendors() {
                 window.setTimeout(() => { if (applyWaitRef.current?.resolve === resolve) { applyWaitRef.current = null; resolve(); } }, 15000);
               })}
               countFor={countSuppliersFor}
-              scopeLabel={isIntlScope ? 'International Suppliers' : 'Domestic Suppliers'}
+              scopeLabel={SCOPE_LABEL[scopeTab]}
             />
             <MasterSearch
               name="supplier-list-search"
@@ -1058,7 +1065,7 @@ export default function Vendors() {
 
       {importOpen && (
         <Suspense fallback={null}>
-          <ImportBulkSuppliers initialScope={scopeTab} onClose={closeImport} onImported={() => { void refresh(); }} />
+          <ImportBulkSuppliers initialScope={scopeTab === 'all' ? 'domestic' : scopeTab} onClose={closeImport} onImported={() => { void refresh(); }} />
         </Suspense>
       )}
 
