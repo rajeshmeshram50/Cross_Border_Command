@@ -4,11 +4,10 @@ import api from '../../../../api';
 import AddCustomerModalShimmer from './AddCustomerModalShimmer';
 import { compliantOf, riskOf, isHighReg, PartyInfoPopup, dmy, parseDate, WA_GLYPH, PartyFlagPill } from '../PartyListKit';
 import { isDomesticCountry as isIndia, mailComposeLink } from '../partyOrigin';
-import { ShimmerTable } from '../../../../components/ui/Shimmer';
 import DeleteConfirmModal from '../../../../components/ui/DeleteConfirmModal';
 import {
-  MasterPopup, MasterPopupButton, MasterPopupNote, MasterPopupCard, MasterPopupSearch, MasterPopupAction, MasterPopupTableBox, MasterChoices, MasterChoice, MasterPopupEmpty,
-  MasterTable, TableFooter, MkSr, MkCode, MkTag, MkStack, MkId, MkRow, MkPill, MkBadge, MkEntity, MkPerson, MkPlace, MkLine, MkLineSep,
+  MasterPopup, MasterPopupButton, MasterPopupNote, MasterPopupCard, MasterPopupAction, MasterChoices, MasterChoice, MasterMapPopup,
+  MkSr, MkCode, MkTag, MkStack, MkId, MkRow, MkPill, MkBadge, MkEntity, MkPerson, MkPlace, MkLine, MkLineSep,
   MkDash, MkActions, MkAction, MkClip, MasterField, MasterPicker, type MasterColumn, type MasterPickOption,
 } from '../../../../components/master-kit';
 
@@ -45,7 +44,6 @@ interface CRow {
 const loadAddConsignee = () => import('../consignee/AddConsigneeModal');
 const AddConsigneeModal = lazy(loadAddConsignee);
 
-const PAGE = 5;
 /* Flag kind -> kit pill tone. */
 
 const toRow = (d: any): CRow => ({
@@ -113,9 +111,7 @@ export default function CustomerConsigneesModal({ open, customer, onClose, title
   const toast = useToast();
   const [rows, setRows] = useState<CRow[]>([]);
   const [loading, setLoading] = useState(false);
-  const [q, setQ] = useState('');
   const [segPop, setSegPop] = useState<{ code: string; name: string; segs: { name: string; code: string; reg: 'hi' | 'lo' | null }[] } | null>(null);
-  const [page, setPage] = useState(1);
   const [step, setStep] = useState<'list' | 'choose' | 'link'>('list');
   const [choice, setChoice] = useState<'new' | 'link'>('new');
   const [all, setAll] = useState<CRow[]>([]);
@@ -157,7 +153,7 @@ export default function CustomerConsigneesModal({ open, customer, onClose, title
 
   useEffect(() => {
     if (open) { fetchRows(); setStep('list'); }
-    else { setQ(''); setRows([]); setStep('list'); setPage(1); }
+    else { setRows([]); setStep('list'); }
   }, [open, fetchRows]);
 
   /* Choose step: fresh link candidates, and the Add Consignee form starts downloading. */
@@ -182,23 +178,19 @@ export default function CustomerConsigneesModal({ open, customer, onClose, title
   /* This customer is the consignee's Same-as source (not just one of its linked customers). */
   const isCopyOfThis = (r: { sameAs: boolean; primaryCustomerId: number | null }) => r.sameAs && r.primaryCustomerId === customer?.db_id;
 
-  const ql = q.trim().toLowerCase();
-  const filtered = useMemo(() => !ql ? rows : rows.filter(r =>
+  /* Map list search (the kit card pages and filters): code, name, segments, place, contact, origin. */
+  const matchRow = (r: CRow, q: string) =>
     [r.id, r.company, r.type, r.classification, r.segment, segsOf(r).map(s => `${s.code ?? ''} ${s.name}`).join(' '),
       r.country, r.state, r.city, r.contact, r.email, r.phone, statusOf(r), isCopyOfThis(r) ? 'same as customer' : r.sameAs ? 'linked' : 'independent']
-      .join(' ').toLowerCase().includes(ql)), [rows, ql]);
-  const pages = Math.max(1, Math.ceil(filtered.length / PAGE));
-  const pg = Math.min(page, pages);
-  const slice = filtered.slice((pg - 1) * PAGE, pg * PAGE);
-  useEffect(() => { setPage(1); }, [ql]);
+      .join(' ').toLowerCase().includes(q);
 
   if (!open || !customer) return null;
 
   const custSub = <>{customer.company} · {customer.id} · {origin} customer</>;
   const custById = (id: number | null) => rows.flatMap(r => r.customers).find(c => c.id === id) ?? null;
 
-  const mapCols: MasterColumn<CRow>[] = [
-    { key: 'sr', label: 'Sr. No', width: 42, render: (_, i) => <MkSr n={(pg - 1) * PAGE + i + 1} /> },
+  const mapCols = (start: number): MasterColumn<CRow>[] => [
+    { key: 'sr', label: 'Sr. No', width: 42, render: (_, i) => <MkSr n={start + i + 1} /> },
     { key: 'code', label: 'Consignee Code', width: 86, render: r => <MkCode code={r.id} date={dmy(parseDate(r.raw?.created_at ?? r.raw?.createdAt))} dateTitle="Consignee created on" /> },
     {
       key: 'name', label: 'Consignee', width: 175, align: 'left', indent: true,
@@ -306,48 +298,26 @@ export default function CustomerConsigneesModal({ open, customer, onClose, title
   return (
     <>
       {step === 'list' && (
-        <MasterPopup
-          size="list"
-          formHeader
+        <MasterMapPopup
+          /* Wider than the kit's 1100: the consignee table has origin, segment and location columns. */
           width={1400}
           icon={ic(I.truck, 22)}
           title={title}
           sub={custSub}
           onClose={onClose}
-          footerStart={<MasterPopupNote icon={ic(I.info, 13)}>Changes apply to <MkCode code={customer.id} /> · only {origin} consignees can be mapped</MasterPopupNote>}
-          footer={<>
-            <MasterPopupButton onClick={onClose}>Cancel</MasterPopupButton>
-            <MasterPopupButton primary onClick={onClose}>{ic(I.check)}Save Mapping</MasterPopupButton>
-          </>}
-        >
-          <MasterPopupCard
-            icon={ic(I.truck)}
-            title="Mapped Consignees"
-            count={rows.length}
-            sub={<>Consignees that receive goods for {customer.company}</>}
-            actions={<>
-              <MasterPopupSearch value={q} onChange={setQ} placeholder="Search consignee, code, segment or country..." />
-              <MasterPopupAction onClick={() => { setChoice('new'); setStep('choose'); }}>{ic(I.plus, 13)}Map Consignee</MasterPopupAction>
-            </>}
-          >
-            {loading ? (
-              <MasterPopupTableBox><ShimmerTable rows={3} cols={10} /></MasterPopupTableBox>
-            ) : rows.length === 0 ? (
-              <MasterPopupEmpty icon={ic(I.truck)} title="No consignees mapped yet">
-                Use <em>Map Consignee</em> to add a new {origin} consignee or link existing ones to {customer.company}.
-              </MasterPopupEmpty>
-            ) : filtered.length === 0 ? (
-              <MasterPopupEmpty>No mapped consignee matches “{q.trim()}”.</MasterPopupEmpty>
-            ) : (
-              <>
-                <MasterPopupTableBox>
-                  <MasterTable columns={mapCols} rows={slice} rowKey={r => r.db_id || r.id} empty="" />
-                </MasterPopupTableBox>
-                <TableFooter plain hideNavWhenSinglePage unit={filtered.length === 1 ? 'consignee' : 'consignees'} total={filtered.length} page={pg} pageSize={PAGE} onPage={setPage} />
-              </>
-            )}
-          </MasterPopupCard>
-        </MasterPopup>
+          note={<>Changes apply to <MkCode code={customer.id} /> · only {origin} consignees can be mapped</>}
+          /* Map and unmap save as they happen, so Save Mapping only closes. */
+          onSave={onClose}
+          cardIcon={ic(I.truck)}
+          cardTitle="Mapped Consignees"
+          cardSub={<>Consignees that receive goods for {customer.company}</>}
+          action={<MasterPopupAction onClick={() => { setChoice('new'); setStep('choose'); }}>{ic(I.plus, 13)}Map Consignee</MasterPopupAction>}
+          rows={rows} rowKey={r => r.db_id || r.id} columns={mapCols} loading={loading}
+          searchPlaceholder="Search consignee, code, segment or country..." match={matchRow}
+          unit="consignees"
+          emptyTitle="No consignees mapped yet"
+          emptyText={<>Use <em>Map Consignee</em> to add a new {origin} consignee or link existing ones to {customer.company}.</>}
+        />
       )}
 
       {step === 'choose' && (

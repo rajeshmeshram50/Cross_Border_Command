@@ -16,7 +16,7 @@ import {
   sinceDates, waParam, plainOpt, withSeed, segOptions, loadPartyBundle, statesOf, PartyExportButton, type Facet, type SegFacet, PartyFlagPill } from '../PartyListKit';
 import {
   MasterPage, MasterHeader, MasterHeaderButton, MasterToolbar, MasterTabs, MasterFilterButton, MasterSearch,
-  MasterPanel, MasterScrollArea, MasterTable, MasterListEmpty, MasterListEmptyAction, TableFooter, MasterFilterDrawer,
+  MasterPanel, MasterScrollArea, MasterTable, MasterListEmpty, TableFooter, MasterFilterDrawer,
   MkSr, MkCode, MkTag, MkStack, MkId, MkPill, MkBadge, MkEntity, MkPlace, MkPerson, MkClip, MkLoc, MkDash, MkLine, MkLineSep, MkCount, MkActions, MkAction,
   type MasterColumn, type MasterFilterValue, type MasterFilterOption, type MkTone,
 } from '../../../../components/master-kit';
@@ -449,7 +449,7 @@ export default function SalesCustomers() {
               title={needle || nFilt ? 'No customers match' : `No ${scope} customers set up yet`}>
               {needle || nFilt
                 ? <>Try another name, code, segment, contact or place, or clear the search and filters.</>
-                : <>{scope === 'international' ? 'Customers based outside India' : 'Customers based in India'} will appear here once they are onboarded. Use <MasterListEmptyAction onClick={() => { setEditing(null); setOriginOpen(true); }}>Add Customer</MasterListEmptyAction> to create the first one.</>}
+                : <>{scope === 'international' ? 'Customers based outside India' : 'Customers based in India'} will appear here once they are onboarded. Use <b>Add Customer</b> to create the first one.</>}
             </MasterListEmpty>
           ) : (
             <MasterTable
