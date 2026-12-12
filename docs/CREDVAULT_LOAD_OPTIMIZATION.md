@@ -173,6 +173,35 @@ Off switch: `DB_ONE_TRIP_QUERIES=false`, then `php artisan config:cache`.
 - `singleIssues()` reads share counts + share rows in one round trip, once per request. An update's before / after health
   check reuses them (the save does not touch shares).
 
+### 3.12 Large vaults (200,000 credentials for one user)
+QA's second round used an account with **200,000 credentials and 100,000 shares**. On dev, the list took 4–33 s
+(all database time), search took 15 s, and Password Health dropped the connection after ~5 s (the PHP process ran out of memory).
+The same data was rebuilt on a local copy of the database (`perf_db`: 220,000 credentials, 100,000 shares) to find out why.
+
+- **Covering index** `cv_cred_search_cover` (migration `credvault/2026_12_12_000001`). The tab counts and the page
+  search read the wide table rows (about 1 KB each, 213 MB in total). The index holds only the filter, sort and search
+  columns (51 MB), so these queries become index-only scans. It is built `CONCURRENTLY`.
+- **Page in two steps** (`pageRowsQuery()`, `credentialPage()`). The page's ids come from the index (newest first), then
+  only those rows are read. Before, a tab with few or no matches (Team, Shared) walked the whole table. Tab switch and
+  paging (`with_counts=0`) used `count(*) over ()`, which read and sorted every matching row to return ten. That is now
+  a plain count.
+- **Search**: the date match (`to_char` on two timestamps for every row) runs only when the term could be part of a shown
+  date (`couldBeShownDate()`). The results are exactly the same.
+- **Password Health engine** (`healthIndex()`, `healthKindsOfRow()`, `healthRotation()`, `healthPageIssues()`,
+  `healthSummaryIndex()`). Each issue is kept as a few integers, sorted the same way as before, and full issues are
+  built only for the page shown.
+  - The access check skips the viewer's own credentials (always "owner") and runs on 20,000 rows at a time.
+  - Share counts and exposure are counted in SQL, and only for credentials that can reach the over-share limit.
+  - At 220,000 credentials: **47–97 s and 1.3 GB → 6.5–8 s and 369 MB**.
+
+  The old functions are kept for the other callers: policies, import preview and dashboard.
+
+Verified old against new on the same data (old code loaded from `HEAD` in the same harness):
+- lists: **20 / 20** responses identical;
+- Health: **4 users × 13 calls** on a 15,000-credential cut, plus **5 calls** at full size. These are identical except
+  for one thing: the "Same password as …" list is now sorted by id. Before, it followed the database's row order, which
+  is not defined.
+
 ---
 
 ## 4. What was changed on the dev server
@@ -206,6 +235,8 @@ Effect: boot **~200 ms → ~65–75 ms**, query **~114 ms → ~29 ms**.
 | **Move Postgres into eastus2** (same region / VNet as the VM) | Each query ~29 ms → ~1–2 ms, and the ~284 ms new connection mostly disappears. Every module gets faster | ~half a day, 5–30 min downtime (read replica + promote) |
 | CredVault import writes one row per query | 1,000 rows = 37 s. Works, but could batch | medium |
 | Production server | Apply section 4 there too (caches, Telescope off, cache store, worker cap) | 1 h |
+| Password Health at 200,000 credentials | Still ~7 s locally after 3.12. Faster needs the issue check in SQL or a cached result | medium |
+| HTTP/2 | The browser sends at most 6 requests at a time over HTTP/1.1. Dev answers HTTP/1.1 only (ALPN `http/1.1`). `mod_http2` does not run with the prefork MPM, so this needs `mpm_event` + PHP-FPM. It does not change how long each API takes | ~half a day, test first |
 
 ---
 

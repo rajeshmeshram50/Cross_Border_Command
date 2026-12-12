@@ -232,7 +232,7 @@ class CredVaultController extends Controller
                 // member picked). The active tab's badge IS the page total (same view
                 // query), as paginate() was given.
                 [$countQueries, $read] = $counted;
-                $r = $this->fetchTogether($countQueries + ['page' => (clone $q)->forPage($pg, $per)]);
+                $r = $this->fetchTogether($countQueries + ['page' => $this->pageRowsQuery($views[$tab](), $pg, $per)]);
                 $tabs = $read($r, $base);
                 $total = $tabs[$tab] ?? 0;
                 $page = new \Illuminate\Pagination\LengthAwarePaginator($total ? $this->hydrateRows(Credential::class, $r['page']) : collect(), $total, $per, $pg, [
@@ -245,7 +245,7 @@ class CredVaultController extends Controller
 
         $page ??= $withCounts
             ? $q->paginate($per, ['*'], 'page', $pg, $tabs[$tab] ?? null)
-            : $this->paginateWithTotal($q, $per, $pg);
+            : $this->credentialPage($views[$tab](), $pg, $per);
 
         $items  = collect($page->items());
         // Owner + department (the eager loads) and the page's share reads, in one round trip.
@@ -391,7 +391,11 @@ class CredVaultController extends Controller
         $levels = array_keys(array_filter(Credential::STRENGTH_LABELS, fn ($l) => $l !== '' && str_contains(mb_strtolower($l), $needle)));
         $twofa  = array_keys(array_filter(['yes' => 'enabled', 'no' => 'disabled', 'na' => 'n/a'], fn ($l) => str_contains($l, $needle)));
         $scopes = array_values(array_filter(['personal', 'team'], fn ($s) => str_contains($s, $needle)));
-        $dates  = array_map(fn ($col) => $this->shownDateSql("credvault_credentials.{$col}", $tz ?? self::AUDIT_TZ), ['created_at', 'updated_at']);
+        // The date match formats two timestamps on every row, the costliest part of a search
+        // on a large vault, so it runs only when the term could appear in a shown date at all.
+        $dates  = $this->couldBeShownDate($needle)
+            ? array_map(fn ($col) => $this->shownDateSql("credvault_credentials.{$col}", $tz ?? self::AUDIT_TZ), ['created_at', 'updated_at'])
+            : [];
 
         $q->where(function ($w) use ($like, $types, $risks, $levels, $twofa, $scopes, $dates, $u) {
             foreach (['name', 'code', 'username', 'url', 'category_group'] as $col) {
@@ -405,6 +409,26 @@ class CredVaultController extends Controller
             if ($scopes) $w->orWhereIn('credvault_credentials.scope', $scopes);
             $w->orWhereIn('owner_id', User::where('client_id', $u->client_id)->whereRaw('lower(name) like ?', [$like])->select('id'));
         });
+    }
+
+    /**
+     * Whether $needle (lower-cased) can be part of a date as shownDateSql() renders it
+     * ("13/11/2026 13 nov 2026 12:18"): only digits, '/', ':', spaces and the letters of
+     * one three-letter month. False means no row's date can match, so the date clause is
+     * skipped and the search returns exactly what it did with it.
+     */
+    protected function couldBeShownDate(string $needle): bool
+    {
+        if ($needle === '' || preg_match('~[^0-9/: a-z]~', $needle)) return false;
+        $months = 'jan feb mar apr may jun jul aug sep oct nov dec';
+        foreach (preg_split('~[^a-z]+~', $needle, -1, PREG_SPLIT_NO_EMPTY) as $run) {
+            if (strlen($run) > 3) return false;
+            $hit = false;
+            foreach (explode(' ', $months) as $m) if (str_contains($m, $run)) { $hit = true; break; }
+            if (!$hit) return false;
+        }
+
+        return true;
     }
 
     /** A UTC timestamp column as the table shows it in the viewer's zone, lower-cased:
@@ -1698,22 +1722,21 @@ class CredVaultController extends Controller
         $f = $request->validate($this->listRules(['all', 'weak', 'reused', 'twofa', 'rotation', 'shared', 'fixed']));
         $pol = Policy::for($u->client_id);
 
-        $creds  = $this->healthScopeRows($u);
-        $issues = collect($this->healthIssuesRows($creds, $pol, $u, true));
-
         $tab  = $f['tab'] ?? 'all';
         $per  = $f['per_page'] ?? self::PAGE_SIZE;
         $pg   = $f['page'] ?? 1;
         $term = mb_strtolower(trim((string) ($f['q'] ?? '')));
 
-        $matched = $term === '' ? $issues : $issues->filter(fn ($i) => str_contains(mb_strtolower(implode(' ', [
-            $i['credential']['code'], $i['credential']['name'], $i['credential']['type_label'], $i['credential']['category_group'],
-            $i['credential']['owner'], $i['issue'],
-        ])), $term))->values();
-        $tabs = ['all' => $matched->count()];
-        foreach (self::HEALTH_TYPES as $t) $tabs[$t] = $matched->where('type', $t)->count();
+        // The issues as compact entries (healthIndex); full issue arrays are built only
+        // for the page returned. Same counts, order and rows as building every issue.
+        $hx = $this->healthIndex($u, $pol, $term !== '');
+        $matched = $term === '' ? $hx['order'] : array_values(array_filter($hx['order'],
+            fn ($s) => str_contains($hx['text'][$hx['cred'][$s]] . ' ' . mb_strtolower(self::HEALTH_TITLES[$hx['title'][$s]]), $term)));
+        $tabs = ['all' => count($matched)];
+        foreach (self::HEALTH_TYPES as $t) $tabs[$t] = 0;
+        foreach ($matched as $s) $tabs[self::HEALTH_TYPES[$hx['type'][$s]]]++;
         $resolved = AuditLog::where('client_id', $u->client_id)->where('action', 'health_fixed')
-            ->where(fn ($w) => $this->whereIds($w->where('user_id', $u->id), 'credential_id', array_column($creds, 'id'), 'or'));
+            ->where(fn ($w) => $this->whereIds($w->where('user_id', $u->id), 'credential_id', $hx['ids'], 'or'));
         if ($term !== '') {
             $like = $this->likeTerm($term);
             $resolved->where(fn ($w) => $w->whereRaw('lower(coalesce(credential_name, \'\')) like ?', [$like])
@@ -1740,14 +1763,15 @@ class CredVaultController extends Controller
             });
             $meta = $this->pageMeta($page);
         } else {
-            $list = $matched->when($tab !== 'all', fn ($c) => $c->where('type', $tab))->values();
-            $data = $list->slice(($pg - 1) * $per, $per)->values()->map(fn ($i) => $this->withReuse($i));
-            $meta = ['current_page' => $pg, 'per_page' => $per, 'total' => $list->count(), 'last_page' => max(1, (int) ceil($list->count() / $per))];
+            $ti   = array_search($tab, self::HEALTH_TYPES, true);
+            $list = $tab === 'all' ? $matched : array_values(array_filter($matched, fn ($s) => $hx['type'][$s] === $ti));
+            $data = collect($this->healthPageIssues($u, $pol, $hx, array_slice($list, ($pg - 1) * $per, $per)));
+            $meta = ['current_page' => $pg, 'per_page' => $per, 'total' => count($list), 'last_page' => max(1, (int) ceil(count($list) / $per))];
         }
 
         return response()->json([
             'status'  => true,
-            'summary' => $this->healthSummaryRows($creds, $issues, $pol),
+            'summary' => $this->healthSummaryIndex($hx),
             'data'    => $data,
             'tabs'    => $tabs,
             'meta'    => $meta,
@@ -1758,9 +1782,315 @@ class CredVaultController extends Controller
     {
         $u = $this->tenantUser($request);
         $pol = Policy::for($u->client_id);
-        $creds = $this->healthScopeRows($u);
 
-        return response()->json(['status' => true, 'data' => $this->healthSummaryRows($creds, collect($this->healthIssuesRows($creds, $pol, $u, true)), $pol)], 200);
+        return response()->json(['status' => true, 'data' => $this->healthSummaryIndex($this->healthIndex($u, $pol, false))], 200);
+    }
+
+    protected const HEALTH_TITLES = ['Weak password', 'Password below the policy minimum', 'Password reused', '2FA not enabled',
+        'Rotation overdue', 'Rotation due soon', 'Shared too widely'];
+    protected const HEALTH_SLIM_COLUMNS = ['id', 'client_id', 'branch_id', 'code', 'vault', 'type', 'scope', 'owner_id', 'department_id', 'risk',
+        'strength', 'has_password', 'twofa', 'rotation_days', 'password_changed_at', 'secret_hash', 'created_at', 'updated_at'];
+
+    /**
+     * Password Health as compact entries, for a vault of any size. What healthScopeRows()
+     * + healthIssuesRows() decide — the same credentials in scope (the same access check,
+     * run on 20,000 rows at a time), the same issues with the same severity and title, in
+     * the same order — but each issue is a few integers instead of a full array with its
+     * credential card, and share counts / exposure are counted by the database. 220,000
+     * credentials took 37 s and 1.3 GB that way; the page's full issues are built by
+     * healthPageIssues(), the summary by healthSummaryIndex().
+     *
+     * Returns: 'ids' (credentials in scope), 'order' (issue keys, sorted as before),
+     * per issue key 'cred' (credential index) / 'type' (HEALTH_TYPES index) / 'sev'
+     * (SEVERITY_RANK) / 'title' (HEALTH_TITLES index), per credential index 'cid', 'hash',
+     * 'fix' (can_fix) and, with $withText, 'text' (the card fields search reads), plus the
+     * summary counts.
+     */
+    protected function healthIndex(User $u, array $pol, bool $withText): array
+    {
+        $scope = $this->visibleQuery($u)->where(fn ($w) => $w->where('credvault_credentials.owner_id', $u->id)->orWhere('credvault_credentials.scope', 'team'));
+        // Share counts only where they can raise "Shared too widely": at least the policy's
+        // limit of live shares, or a Full Access one (critical credentials). Any other
+        // credential's counts cannot reach the limit, so they are read as 0, as before in effect.
+        $limit = (int) $pol['overshare_limit'];
+        $live = CredentialShare::live()->where('client_id', $u->client_id)
+            ->selectRaw("credential_id, count(*) as n, count(*) filter (where permission = 'full') as f")->groupBy('credential_id')
+            ->havingRaw("count(*) >= ? or count(*) filter (where permission = 'full') > 0", [$limit]);
+        // exposureRows(): distinct recipients whose share was not revoked / expired before
+        // the password's last change (password_changed_at, else created_at) — for the
+        // credentials with at least $limit share rows, the only ones it can reach the limit on.
+        $since = 'coalesce(c.password_changed_at, c.created_at)';
+        $expo = DB::table('credvault_shares as s')->join('credvault_credentials as c', 'c.id', '=', 's.credential_id')
+            ->whereIn('s.credential_id', DB::table('credvault_shares')->where('client_id', $u->client_id)
+                ->groupBy('credential_id')->havingRaw('count(*) >= ?', [$limit])->select('credential_id'))
+            ->whereRaw("not ({$since} is not null and ((s.revoked_at is not null and s.revoked_at <= {$since}) or (s.expires_at is not null and s.expires_at <= {$since})))")
+            ->selectRaw("s.credential_id, count(distinct s.recipient_type || ':' || coalesce(s.recipient_user_id::text, s.recipient_department_id::text, '')) as n")
+            ->groupBy('s.credential_id');
+        $r = $this->fetchTogether(['live' => $live, 'expo' => $expo]);
+        $sh = []; foreach ($r['live'] as $x) $sh[(int) $x['credential_id']] = [(int) $x['n'], (int) $x['f']];
+        $ex = []; foreach ($r['expo'] as $x) $ex[(int) $x['credential_id']] = (int) $x['n'];
+        unset($r);
+
+        $cols = self::HEALTH_SLIM_COLUMNS;
+        if ($withText) array_push($cols, 'name', 'category_group');
+        $auth = ['owner' => 1, 'admin' => 1, 'branch' => 1, 'manager' => 1, 'hod' => 1, 'team' => 1];
+        $hx = ['ids' => [], 'cid' => [], 'code' => [], 'hash' => [], 'fix' => [], 'text' => [], 'owner' => [], 'kinds' => [],
+            'total' => 0, 'with_pw' => 0, 'twofa_of' => 0, 'rotation_of' => 0];
+        $hashN = [];
+        $names = $withText ? [] : null;
+
+        // $acc: the row's access, [rank, via] as accessMapRows() gives it.
+        $add = function (array $a, array $acc) use (&$hx, &$hashN, &$names, $pol, $sh, $ex, $withText) {
+                $k = count($hx['cid']);
+                $id = (int) $a['id'];
+                $hasPw = isset($a['has_password']) && (bool) $a['has_password'];
+                $hx['cid'][$k]  = $id;
+                $hx['code'][$k] = $a['code'] ?? null;
+                $hx['fix'][$k]  = ($acc[0] ?? self::RANK_FULL) >= self::RANK_FULL;
+                $hx['hash'][$k] = $hasPw && ($a['secret_hash'] ?? null) ? $a['secret_hash'] : null;
+                if ($hx['hash'][$k] !== null) $hashN[$hx['hash'][$k]] = ($hashN[$hx['hash'][$k]] ?? 0) + 1;
+                // healthSummaryRows()' three credential counts.
+                $hx['total']++;
+                if ($hasPw) { $hx['with_pw']++; if ((int) ($a['rotation_days'] ?? 0) > 0) $hx['rotation_of']++; }
+                if (($a['twofa'] ?? null) !== 'na' && in_array($a['risk'] ?? null, $pol['twofa_risks'], true)) $hx['twofa_of']++;
+                [$n, $f] = $sh[$id] ?? [0, 0];
+                $hx['kinds'][$k] = $this->healthKindsOfRow($a, $pol, $n, $f, $ex[$id] ?? 0);
+                if ($withText) {
+                    $type = $a['type'] ?? null;
+                    $hx['text'][$k] = [$a['code'] ?? null, $a['name'] ?? null, ($type !== null ? (Credential::typeDef($type)['label'] ?? null) : null) ?? $type, $a['category_group'] ?? null];
+                    $hx['owner'][$k] = $a['owner_id'] ?? null;
+                    if ($a['owner_id'] ?? null) $names[(int) $a['owner_id']] = true;
+                }
+        };
+        // accessMapRows() answers [RANK_FULL, 'owner'] for the viewer's own credential before
+        // anything else, so only other people's rows go through it, 20,000 at a time (its
+        // per-row decision does not depend on the other rows it is given).
+        $own = [self::RANK_FULL, 'owner'];
+        $take = function (array $chunk) use ($add, $u, $auth, $own) {
+            $others = array_filter($chunk, fn ($a) => ($a['owner_id'] ?? null) !== $u->id);
+            $acc = $others ? $this->accessMapRows($others, $u) : [];
+            foreach ($chunk as $a) {
+                $x = ($a['owner_id'] ?? null) === $u->id ? $own : ($acc[$a['id']] ?? null);
+                if ($x && isset($auth[$x[1]])) $add($a, $x);
+            }
+        };
+        $chunk = [];
+        foreach ((clone $scope)->select($cols)->toBase()->cursor() as $row) {
+            $chunk[] = (array) $row;
+            if (count($chunk) === 20000) { $take($chunk); $chunk = []; }
+        }
+        if ($chunk) $take($chunk);
+        unset($chunk, $sh, $ex);
+        $hx['ids'] = $hx['cid'];
+
+        // Issues in insertion order (credential, then weak / reused / twofa / rotation /
+        // shared), sorted by severity then credential code; ties keep insertion order.
+        $keys = []; $hx['cred'] = []; $hx['type'] = []; $hx['sev'] = []; $hx['title'] = [];
+        foreach ($hx['cid'] as $k => $id) {
+            $reused = $hx['hash'][$k] !== null && $hashN[$hx['hash'][$k]] > 1;
+            foreach ($hx['kinds'][$k] as [$t, $sev, $title]) {
+                if ($t === 1 && !$reused) continue;
+                $s = count($hx['cred']);
+                $hx['cred'][$s] = $k; $hx['type'][$s] = $t; $hx['sev'][$s] = $sev; $hx['title'][$s] = $title;
+                $keys[$s] = $sev . "\0" . $hx['code'][$k] . "\0" . sprintf('%010d', $s);
+            }
+            if ($reused === false) unset($hx['hash'][$k]);
+        }
+        unset($hx['kinds']);
+        asort($keys, SORT_STRING);
+        $hx['order'] = array_keys($keys);
+        unset($keys);
+
+        if ($withText) {
+            $owners = $names ? User::whereIn('id', array_keys($names))->pluck('name', 'id')->all() : [];
+            foreach ($hx['text'] as $k => $parts) {
+                $o = $hx['owner'][$k];
+                $parts[] = $o ? ($owners[$o] ?? '') : '';
+                $hx['text'][$k] = mb_strtolower(implode(' ', $parts));
+            }
+        }
+
+        return $hx;
+    }
+
+    /**
+     * issuesOfRow()'s issues for one credential as [type index, severity rank, title
+     * index] — the same conditions, severities and titles. A 'reused' entry is listed when
+     * the password has one, and kept only when another credential in scope shares it.
+     */
+    protected function healthKindsOfRow(array $a, array $pol, int $live, int $full, int $exposed): array
+    {
+        $risk = $a['risk'] ?? null; $twofa = $a['twofa'] ?? null;
+        $hasPw = isset($a['has_password']) ? (bool) $a['has_password'] : null;
+        $strength = isset($a['strength']) ? (int) $a['strength'] : null;
+        $crit = $risk === 'critical';
+        $sv = self::SEVERITY_RANK;
+        $out = [];
+
+        if ($hasPw && $strength < $pol['min_strength']) {
+            $out[] = [0, ($crit || $strength <= 2) ? $sv['critical'] : $sv['high'], $strength <= 2 ? 0 : 1];
+        }
+        if ($hasPw && ($a['secret_hash'] ?? null)) $out[] = [1, $crit ? $sv['critical'] : $sv['high'], 2];
+        if ($twofa === 'no' && in_array($risk, $pol['twofa_risks'], true)) {
+            $out[] = [2, ($crit || $risk === 'high') ? $sv['critical'] : $sv['high'], 3];
+        }
+        $rot = $this->healthRotation($a, $pol);
+        if ($rot === 'over') $out[] = [3, $crit ? $sv['critical'] : $sv['high'], 4];
+        elseif ($rot === 'soon') $out[] = [3, $sv['medium'], 5];
+        $exposed = max($exposed, $live);
+        if ($exposed >= $pol['overshare_limit'] || ($crit && $full > 0)) $out[] = [4, $crit ? $sv['high'] : $sv['medium'], 6];
+
+        return $out;
+    }
+
+    /**
+     * rotationStateRow()'s 'state' only: the same age (whole days since password_changed_at,
+     * else updated_at) and thresholds, with "now" read once per request and without the due
+     * date it formats. A value its fast path does not take goes to rotationStateRow().
+     */
+    protected function healthRotation(array $a, array $pol): ?string
+    {
+        $hasPw = isset($a['has_password']) ? (bool) $a['has_password'] : null;
+        $rotDays = isset($a['rotation_days']) ? (int) $a['rotation_days'] : null;
+        if (!$hasPw || !$rotDays) return null;
+
+        $raw = $a['password_changed_at'] ?? null;
+        if ($raw === null) $raw = $a['updated_at'] ?? null;
+        $ctx = $this->memo['health.now'] ??= (function () {
+            $now = now(); $zone = $this->appZone();
+            return ['fast' => $zone['fixed'] && $this->fixedOffset($now), 'offset' => $zone['offset'],
+                'sec' => $now->getTimestamp(), 'micro' => (int) $now->format('u') / 1e6];
+        })();
+        if (!$ctx['fast'] || !is_string($raw) || !preg_match('/^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2})$/', $raw, $m)) {
+            return $this->rotationStateRow($a, $pol)['state'];
+        }
+        $ts  = gmmktime((int) $m[4], (int) $m[5], (int) $m[6], (int) $m[2], (int) $m[3], (int) $m[1]) - $ctx['offset'];
+        $age = (int) ((($ctx['sec'] - $ts) + $ctx['micro']) / 86400);
+
+        return $age > $rotDays ? 'over' : ($rotDays - $age <= $pol['rotation_warn'] ? 'soon' : 'ok');
+    }
+
+    /**
+     * The full issues (as healthIssuesRows() + withReuse() return them) for the given
+     * issue keys of a healthIndex(): their credentials' rows, owners, share breakdown,
+     * exposure and reuse lists are read for those credentials only.
+     */
+    protected function healthPageIssues(User $u, array $pol, array $hx, array $keys): array
+    {
+        if (!$keys) return [];
+        $ks  = array_values(array_unique(array_map(fn ($s) => $hx['cred'][$s], $keys)));
+        $ids = array_map(fn ($k) => $hx['cid'][$k], $ks);
+        $rows = Credential::whereIn('id', $ids)->select(self::LIGHT_COLUMNS)->toBase()->get()->keyBy('id')->map(fn ($r) => (array) $r)->all();
+        $ownerIds = array_values(array_unique(array_filter(array_map(fn ($r) => $r['owner_id'] ?? null, $rows))));
+        $owners = $ownerIds ? User::whereIn('id', $ownerIds)->pluck('name', 'id')->all() : [];
+        $breakdown = $this->breakdownFrom($this->shareBreakdownQuery($ids)->get());
+        $exposure  = $this->exposureRows(array_values($rows));
+
+        // The other credentials in scope with the same password (reuseOthers()).
+        $hashes = array_values(array_unique(array_filter(array_map(fn ($k) => $hx['hash'][$k] ?? null, $ks))));
+        $groups = [];
+        if ($hashes) {
+            $inScope = array_flip($hx['cid']);
+            foreach ($this->visibleQuery($u)->where(fn ($w) => $w->where('credvault_credentials.owner_id', $u->id)->orWhere('credvault_credentials.scope', 'team'))
+                ->whereIn('credvault_credentials.secret_hash', $hashes)->where('credvault_credentials.has_password', true)
+                ->orderBy('credvault_credentials.id')->toBase()->get(['credvault_credentials.id', 'credvault_credentials.code', 'credvault_credentials.name', 'credvault_credentials.secret_hash']) as $o) {
+                if (isset($inScope[(int) $o->id])) $groups[$o->secret_hash][] = ['id' => $o->id, 'code' => $o->code, 'name' => $o->name];
+            }
+        }
+
+        $out = [];
+        foreach ($keys as $s) {
+            $k = $hx['cred'][$s]; $id = $hx['cid'][$k]; $a = $rows[$id] ?? null;
+            if (!$a) continue;
+            $hash = $hx['hash'][$k] ?? null;
+            $others = $hash ? array_values(array_filter($groups[$hash] ?? [], fn ($o) => $o['id'] != $id)) : [];
+            $type = self::HEALTH_TYPES[$hx['type'][$s]];
+            foreach ($this->issuesOfRow($a, $pol, $others, $breakdown[$id] ?? [], $exposure[$id] ?? 0) as $i) {
+                if ($i['type'] !== $type) continue;
+                $owner = $a['owner_id'] ? ($owners[$a['owner_id']] ?? null) : null;
+                $out[] = $i + ['credential' => $this->issueCredentialRow($a, $owner), 'can_fix' => $hx['fix'][$k]];
+                break;
+            }
+        }
+
+        return $out;
+    }
+
+    /** healthSummaryRows() from a healthIndex(): the same structure and numbers. */
+    protected function healthSummaryIndex(array $hx): array
+    {
+        $total = $hx['total'];
+        $pct = fn ($n, $of) => $of ? (int) round($n / $of * 100) : 0;
+        $perCred = []; $byType = []; $critByType = []; $credsByType = []; $critical = 0;
+        foreach ($hx['cred'] as $s => $k) {
+            $t = self::HEALTH_TYPES[$hx['type'][$s]];
+            $perCred[$k] = ($perCred[$k] ?? 0) + 1;
+            $byType[$t] = ($byType[$t] ?? 0) + 1;
+            $credsByType[$t][$k] = true;
+            if ($hx['sev'][$s] === self::SEVERITY_RANK['critical']) { $critByType[$t] = ($critByType[$t] ?? 0) + 1; $critical++; }
+        }
+        $failed = count($perCred);
+        $passed = $total - $failed;
+        $score  = $total ? (int) round($passed / $total * 100) : 100;
+        $issuesN = count($hx['cred']);
+        $of = ['weak' => $hx['with_pw'], 'reused' => $hx['with_pw'], 'twofa' => $hx['twofa_of'], 'rotation' => $hx['rotation_of'], 'shared' => $total];
+        $card = [
+            'weak'     => ['Weak passwords', 'passwords below policy'],
+            'reused'   => ['Reused passwords', 'share a password'],
+            'twofa'    => ['Missing 2FA', 'credentials that need 2FA have it off'],
+            'rotation' => ['Rotation due', 'passwords past or near policy age'],
+            'shared'   => ['Over-shared', 'credentials shared too widely'],
+        ];
+        $cards = [];
+        foreach (self::HEALTH_TYPES as $t) {
+            $n = count($credsByType[$t] ?? []);
+            $cards[$t] = [
+                'key' => $t, 'label' => $card[$t][0],
+                'failed'      => $n,
+                'passed'      => max(0, $of[$t] - $n),
+                'of'          => $of[$t],
+                'pct'         => $pct($n, $of[$t]),
+                'issues'      => $byType[$t] ?? 0,
+                'critical'    => $critByType[$t] ?? 0,
+                'sub'         => "{$n} of {$of[$t]} {$card[$t][1]}",
+                'pct_of_attention' => $pct($n, $failed),
+            ];
+        }
+        $multiple = count(array_filter($perCred, fn ($n) => $n > 1));
+
+        return [
+            'score'           => $score,
+            'level'           => $score >= 80 ? 'Good' : ($score >= 60 ? 'Fair' : 'At risk'),
+            'checked'         => $total,
+            'total'           => $total,
+            'passed'          => $passed,
+            'failed'          => $failed,
+            'with_passwords'  => $hx['with_pw'],
+            'open_issues'     => $issuesN,
+            'at_risk'         => $failed,
+            'critical_issues' => $critical,
+            'safe'            => $passed,
+            'pct'             => [
+                'passed'          => $pct($passed, $total),
+                'failed'          => $pct($failed, $total),
+                'with_passwords'  => $pct($hx['with_pw'], $total),
+                'at_risk'         => $pct($failed, $total),
+                'critical_issues' => $pct($critical, $issuesN),
+                'safe'            => $pct($passed, $total),
+            ],
+            'attention'       => [
+                'total'      => $failed,
+                'issues'     => $issuesN,
+                'single'     => count(array_filter($perCred, fn ($n) => $n === 1)),
+                'multiple'   => $multiple,
+                'by_type'    => collect($cards)->mapWithKeys(fn ($c, $t) => [$t => $c['failed']])->all(),
+                'label'      => "{$failed} need attention",
+                'note'       => $failed && $multiple
+                    ? 'A credential can have more than one issue, so the five counts add up to more than ' . $failed . '.'
+                    : null,
+            ],
+            'cards'           => array_values($cards),
+        ];
     }
 
     public function healthAttention(Request $request)
@@ -4705,6 +5035,42 @@ class CredVaultController extends Controller
      * the count paginate() would have run). A page past the end returns no rows
      * and so no total; only then is the count read as before.
      */
+    /**
+     * A credential list page in two steps: the page's ids first (newest first), then
+     * only those rows. The id step reads nothing but the list's covering index
+     * (cv_cred_list_cover: client, vault, updated_at, id + the visibility columns), so
+     * a tab with few matches, or a deep page, no longer reads the wide table row by
+     * row to find them. Same rows, same order (updated_at desc, id desc) as before.
+     */
+    protected function pageRowsQuery(Builder $view, int $page, int $perPage): Builder
+    {
+        $ids = (clone $view)->toBase()->select('credvault_credentials.id')
+            ->orderByDesc('credvault_credentials.updated_at')->orderByDesc('credvault_credentials.id')
+            ->forPage($page, $perPage);
+
+        return Credential::query()->select(self::LIGHT_COLUMNS)
+            ->whereIn('credvault_credentials.id', $ids)
+            ->orderByDesc('updated_at')->orderByDesc('id');
+    }
+
+    /**
+     * A credential list page with its total, in one round trip: the rows (pageRowsQuery)
+     * and a plain count of the view. Was `count(*) over ()` on the page query, which made
+     * the database read and sort every matching row (all columns) to return ten.
+     */
+    protected function credentialPage(Builder $view, int $page, int $perPage): \Illuminate\Pagination\LengthAwarePaginator
+    {
+        $r = $this->fetchTogether([
+            'page'  => $this->pageRowsQuery($view, $page, $perPage),
+            'total' => (clone $view)->toBase()->selectRaw('count(*) as n'),
+        ]);
+        $total = (int) ($r['total'][0]['n'] ?? 0);
+
+        return new \Illuminate\Pagination\LengthAwarePaginator($total ? $this->hydrateRows(Credential::class, $r['page']) : collect(), $total, $perPage, $page, [
+            'path' => \Illuminate\Pagination\Paginator::resolveCurrentPath(), 'pageName' => 'page',
+        ]);
+    }
+
     protected function paginateWithTotal(Builder $q, int $perPage, int $page): \Illuminate\Pagination\LengthAwarePaginator
     {
         $rows = (clone $q)->selectRaw('count(*) over () as cv_page_total')->forPage($page, $perPage)->get();
