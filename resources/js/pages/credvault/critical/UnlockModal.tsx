@@ -3,7 +3,7 @@ import QRCode from 'qrcode';
 import { Shimmer } from '../../../components/ui/Shimmer';
 import Tooltip from '../../../components/ui/Tooltip';
 import { useToast } from '../../../contexts/ToastContext';
-import { CvApiError, type AccessRequestRow, type CredentialDetail, type LockStep, type UnlockState } from '../cvApi';
+import { CvApiError, unlockedHandoff, type AccessRequestRow, type CredentialDetail, type LockStep, type UnlockState } from '../cvApi';
 import { CvPortal, IC, Svg, copyText, errMsg, fmtTime, initials, mmss, useCvMeta, useNow } from '../shared';
 import OtpDigits from './OtpDigits';
 import { cvData, type OtpSetup } from './cvData';
@@ -463,6 +463,7 @@ export default function UnlockModal({ credentialId, onClose, onChanged, onFullDe
 
   function fullDetails() {
     if (!d) return;
+    if (!d.locked) unlockedHandoff.set(d.id, { d, at: Date.now() });
     // The parent swaps this modal for the details itself; closing as well would unmount a host drawer.
     if (onFullDetails) onFullDetails(d.id);
     else onClose();

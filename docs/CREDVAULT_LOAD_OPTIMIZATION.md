@@ -197,6 +197,21 @@ The same data was rebuilt on a local copy of the database (`perf_db`: 220,000 cr
 
   The old functions are kept for the other callers: policies, import preview and dashboard.
 
+- **Backups page** (`fileScopeCountsViewer()`): for a viewer who is not a Vault Admin, the mine / team / all counts loaded
+  every own + team credential as a model plus its access map. Own credentials are now counted in SQL, and only other
+  people's team credentials go through the access check. 220,000: **45 s → 0.8 s**, 4 users identical.
+- **Shared By Me** (`/shares`): the five badges are FILTERs on one scan (they were five sub-queries, each re-reading
+  shares and credentials). The page's credential / user / branch / team are read by the page's ids in a second round
+  trip (they were sub-queries that re-sorted all 100,000 shares 4 more times). **3.8–7.5 s → 0.4–1.7 s**, and a page
+  past the end **54 s → 1 s**. 4 users × 6 calls identical.
+- **Recycle Bin**: "next deletion" is the database's `order by deleted_at + retention days limit 1`. Before, every item
+  in the bin was sent to PHP and sorted there, which ran out of memory on a large bin (the 500 on dev). The 12
+  badge / summary counts are FILTERs on one scan (`countFiltersQuery()`). Bin of ~200,000: **out of memory / 7–16 s →
+  1.3–4.3 s**. Counts, summary and next deletion identical; small bins: 4 users × 5 calls identical.
+- **Unlock → Full details** (`UnlockModal.tsx`, `ViewDrawer.tsx`, `cvApi.ts`): the drawer takes the unlocked detail the
+  dialog has just loaded (a one-time handoff, at most 30 s old) and reads the activity at the same time. Before, it
+  loaded the detail again and then the activity after it (QA: 4.3 s).
+
 Verified old against new on the same data (old code loaded from `HEAD` in the same harness):
 - lists: **20 / 20** responses identical;
 - Health: **4 users × 13 calls** on a 15,000-credential cut, plus **5 calls** at full size. These are identical except

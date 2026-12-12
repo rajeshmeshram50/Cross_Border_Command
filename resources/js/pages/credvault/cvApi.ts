@@ -332,6 +332,16 @@ const forgetNextCodes = <R,>(p: Promise<R>): Promise<R> => { nextCodes.clear(); 
    "Edit Login Credentials", the name and the code, instead of a generic
    "Edit Credential" that then jumps to the real header. */
 export const rowHints = new Map<number, CredentialRow>();
+
+/* "Full details" from the unlock dialog: the unlocked detail the dialog showed a moment ago.
+   The details drawer that opens next takes it (once) instead of asking the server again, and
+   reads the activity at the same time instead of after the detail. */
+export const unlockedHandoff = new Map<number, { d: CredentialDetail; at: number }>();
+export function takeUnlockedHandoff(id: number, maxAgeMs = 30_000): CredentialDetail | null {
+  const h = unlockedHandoff.get(id);
+  unlockedHandoff.delete(id);
+  return h && !h.d.locked && Date.now() - h.at <= maxAgeMs ? h.d : null;
+}
 function rememberRows<R extends { data?: CredentialRow[] }>(r: R): R {
   ensureSessionCaches();
   if (Array.isArray(r?.data)) r.data.forEach(x => { if (x && typeof x.id === 'number') rowHints.set(x.id, x); });
