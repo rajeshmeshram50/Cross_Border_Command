@@ -126,7 +126,7 @@ function ImportBulkCustomersPopup({ party, onClose, initialScope, onImported }: 
   const W = PARTY[party];
   const [scope, setScope] = useState<CustomerScope>(initialScope);
   // Each scope's template drops the other side's tax column (Domestic: no TIN, International: no GST).
-  const cols = partyCols(party).filter(c => c.k !== (scope === 'domestic' ? 'tin' : 'gst_number'));
+  const cols = useMemo(() => partyCols(party).filter(c => c.k !== (scope === 'domestic' ? 'tin' : 'gst_number')), [party, scope]);
   // The template's lists come from the customer masters (the shared 5-min bundle cache).
   const [lists, setLists] = useState<CLists>(() => buildLists({}));
   useEffect(() => {
@@ -267,6 +267,39 @@ function ImportBulkCustomersPopup({ party, onClose, initialScope, onImported }: 
     : '';
   const busy = phase === 'checking' || phase === 'importing';
   const reviewWidth = 64 + cols.reduce((t, c) => t + colPx(c), 0) + 320;
+  /* Built only when the rows change: a 500-row table rebuilt on every state change (Import → Importing…)
+     held the button for seconds. The same element on a re-render lets React skip it. */
+  const reviewTable = useMemo(() => (rows && rows.length > 0 ? (
+    <div className="ibp-tw ibp-tw--wide">
+      <table className="ibp-rtbl ibp-rtbl--wide" style={{ width: reviewWidth }}>
+        <colgroup>
+          <col style={{ width: 64 }} />
+          {cols.map(c => <col key={c.k} style={{ width: colPx(c) }} />)}
+          <col style={{ width: 320 }} />
+        </colgroup>
+        <thead>
+          <tr>
+            <th className="c">Sr. No</th>
+            {cols.map(c => <th key={c.k} className={LEFT.has(c.k) ? undefined : 'c'}>{c.h}{c.req && <i className="ibp-star">*</i>}</th>)}
+            <th>Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r, idx) => (
+            <tr key={r.line} className={r.issues.length ? 'is-bad' : undefined}>
+              <td className="c"><span className="ibp-sr" title={`Row ${r.line} of the file (blank rows not counted)`}>{idx + 1}</span></td>
+              {cols.map(c => <td key={c.k} className={LEFT.has(c.k) ? undefined : 'c'}>{reviewCell(c.k, r.v[c.k])}</td>)}
+              <td><ImportIssues issues={r.issues} row={idx + 1} /></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  ) : undefined), [rows, cols, reviewWidth]);
+  const preview = useMemo(
+    () => <PartyTemplatePreview key={`${party}-${scope}`} party={party} scope={scope} cols={cols} lists={lists} />,
+    [party, scope, cols, lists],
+  );
 
   return (
     <ImportBulkPopup
@@ -285,7 +318,7 @@ function ImportBulkCustomersPopup({ party, onClose, initialScope, onImported }: 
       downloaded={downloaded}
       downloading={downloading}
       onDownload={download}
-      preview={<PartyTemplatePreview key={`${party}-${scope}`} party={party} scope={scope} cols={cols} lists={lists} />}
+      preview={preview}
       step2Sub={`Upload the filled template · every row is checked with the same rules as the ${W.form} form and rows with errors are skipped`}
       dropWhat={`the filled ${W.Noun} template`}
       file={file}
@@ -300,33 +333,7 @@ function ImportBulkCustomersPopup({ party, onClose, initialScope, onImported }: 
       onClear={clear}
       onErrorReport={() => { void errorReport(); }}
       reporting={reporting}
-      table={rows && rows.length > 0 ? (
-        <div className="ibp-tw ibp-tw--wide">
-          <table className="ibp-rtbl ibp-rtbl--wide" style={{ width: reviewWidth }}>
-            <colgroup>
-              <col style={{ width: 64 }} />
-              {cols.map(c => <col key={c.k} style={{ width: colPx(c) }} />)}
-              <col style={{ width: 320 }} />
-            </colgroup>
-            <thead>
-              <tr>
-                <th className="c">Sr. No</th>
-                {cols.map(c => <th key={c.k} className={LEFT.has(c.k) ? undefined : 'c'}>{c.h}{c.req && <i className="ibp-star">*</i>}</th>)}
-                <th>Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((r, idx) => (
-                <tr key={r.line} className={r.issues.length ? 'is-bad' : undefined}>
-                  <td className="c"><span className="ibp-sr" title={`Row ${r.line} of the file (blank rows not counted)`}>{idx + 1}</span></td>
-                  {cols.map(c => <td key={c.k} className={LEFT.has(c.k) ? undefined : 'c'}>{reviewCell(c.k, r.v[c.k])}</td>)}
-                  <td><ImportIssues issues={r.issues} row={idx + 1} /></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      ) : undefined}
+      table={reviewTable}
       onImport={() => { void importNow(); }}
       importing={phase === 'importing'}
       importDisabled={!valid || busy || locked || !!fileErr}

@@ -209,6 +209,39 @@ export default function ImportBulkSuppliers({ initialScope = 'domestic', onClose
     : rows ? { cls: !valid ? ' ibp-st--bad' : invalid ? ' ibp-st--warn' : ' ibp-st--ok', txt: `${valid} ready${invalid ? ` · ${invalid} skipped` : ''}` }
     : { cls: '', txt: 'Awaiting file' };
   const fileLine = checking ? 'checking every row…' : serverChecking ? 'checking with the server…' : fileErr || (rows ? `${plural(rows.length, 'supplier row')} read` : '');
+  /* Built only when the rows change: a 500-row table rebuilt on every state change (Import → Importing…)
+     held the button for seconds. The same element on a re-render lets React skip it. */
+  const reviewTable = useMemo(() => (rows && rows.length > 0 ? (
+    <div className="ibp-tw ibp-tw--wide">
+      <table className="ibp-rtbl ibp-rtbl--wide" style={{ width: SR_W + reviewCols.reduce((t, c) => t + colPx(c), 0) + STATUS_W }}>
+        <colgroup>
+          <col style={{ width: SR_W }} />
+          {reviewCols.map(c => <col key={c.k} style={{ width: colPx(c) }} />)}
+          <col style={{ width: STATUS_W }} />
+        </colgroup>
+        <thead>
+          <tr>
+            <th className="c">Sr. No</th>
+            {reviewCols.map(c => <th key={c.k} className={LEFT.has(c.k) ? undefined : 'c'}>{c.h}{c.req && <i className="ibp-star">*</i>}</th>)}
+            <th>Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r, idx) => (
+            <tr key={r.line} className={r.issues.length ? 'is-bad' : undefined}>
+              <td className="c"><span className="ibp-sr" title={`Excel row ${r.line}`}>{idx + 1}</span></td>
+              {reviewCols.map(c => <td key={c.k} className={LEFT.has(c.k) ? undefined : 'c'}>{reviewCell(c.k, r.v[c.k])}</td>)}
+              <td><ImportIssues issues={r.issues} row={idx + 1} /></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  ) : undefined), [rows, reviewCols]);
+  const preview = useMemo(
+    () => <TemplatePreview key={scope} cols={cols} lists={lists} sample={sample} sections={SUPPLIER_SECTIONS} sheet="Suppliers" />,
+    [scope, cols, lists, sample],
+  );
   const errorReport = () => { if (rows) saveBlob(supplierErrorCsv(rows, cols), 'Supplier_Import_Errors.csv'); };
 
   return (
@@ -227,7 +260,7 @@ export default function ImportBulkSuppliers({ initialScope = 'domestic', onClose
       downloaded={downloaded}
       downloading={downloading}
       onDownload={download}
-      preview={<TemplatePreview key={scope} cols={cols} lists={lists} sample={sample} sections={SUPPLIER_SECTIONS} sheet="Suppliers" />}
+      preview={preview}
       step2Sub="Upload the filled template · every row is checked with the same rules as the Add Supplier form and rows with errors are skipped"
       dropWhat={`the filled ${LABEL[scope]} template`}
       file={file}
@@ -241,33 +274,7 @@ export default function ImportBulkSuppliers({ initialScope = 'domestic', onClose
       onPick={pick}
       onClear={clear}
       onErrorReport={errorReport}
-      table={rows && rows.length > 0 ? (
-        <div className="ibp-tw ibp-tw--wide">
-          <table className="ibp-rtbl ibp-rtbl--wide" style={{ width: SR_W + reviewCols.reduce((t, c) => t + colPx(c), 0) + STATUS_W }}>
-            <colgroup>
-              <col style={{ width: SR_W }} />
-              {reviewCols.map(c => <col key={c.k} style={{ width: colPx(c) }} />)}
-              <col style={{ width: STATUS_W }} />
-            </colgroup>
-            <thead>
-              <tr>
-                <th className="c">Sr. No</th>
-                {reviewCols.map(c => <th key={c.k} className={LEFT.has(c.k) ? undefined : 'c'}>{c.h}{c.req && <i className="ibp-star">*</i>}</th>)}
-                <th>Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((r, idx) => (
-                <tr key={r.line} className={r.issues.length ? 'is-bad' : undefined}>
-                  <td className="c"><span className="ibp-sr" title={`Excel row ${r.line}`}>{idx + 1}</span></td>
-                  {reviewCols.map(c => <td key={c.k} className={LEFT.has(c.k) ? undefined : 'c'}>{reviewCell(c.k, r.v[c.k])}</td>)}
-                  <td><ImportIssues issues={r.issues} row={idx + 1} /></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      ) : undefined}
+      table={reviewTable}
       onImport={() => { void runImport(); }}
       importing={importing}
       importDisabled={!rows || !valid || checking || serverChecking || importing}

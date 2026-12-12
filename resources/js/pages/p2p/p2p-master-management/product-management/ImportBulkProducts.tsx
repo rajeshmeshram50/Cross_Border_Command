@@ -233,6 +233,43 @@ export default function ImportBulkProducts({ onClose, onImported }: Props) {
     : '';
   const busy = phase === 'checking' || phase === 'importing';
   const locked = downloading || reporting || phase === 'importing';
+  /* Built only when the rows change: a 500-row table rebuilt on every state change (Import → Importing…)
+     held the button for seconds. The same element on a re-render lets React skip it. */
+  const reviewTable = useMemo(() => (rows.length > 0 ? (
+    <div className="ibp-tw ibp-tw--wide">
+      <table className="ibp-rtbl ibp-rtbl--wide" style={{ width: REVIEW_WIDTH }}>
+        <colgroup>
+          <col style={{ width: 64 }} />
+          {REVIEW_COLS.map(c => <col key={c.k} style={{ width: colPx(c) }} />)}
+          <col style={{ width: 320 }} />
+        </colgroup>
+        <thead>
+          <tr>
+            <th className="c">Sr. No</th>
+            {REVIEW_COLS.map(c => <th key={c.k} className={TEXT_COLS.has(c.k) ? undefined : 'c'}>{c.h}{c.req && <i className="ibp-star">*</i>}</th>)}
+            <th>Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r, idx) => {
+            const v = sheetRows[r.row] ?? {};
+            return (
+            <tr key={r.row} className={r.issues.length ? 'is-bad' : undefined}>
+              {/* Shows 1, 2, 3…; the real Excel row is in the hint and the error report */}
+              <td className="c"><span className="ibp-sr" title={`Excel row ${r.row}`}>{idx + 1}</span></td>
+              {REVIEW_COLS.map(c => <td key={c.k} className={TEXT_COLS.has(c.k) ? undefined : 'c'}>{reviewCell(c.k, c.k === 'name' ? (r.name || v.name) : v[c.k], v)}</td>)}
+              <td><ImportIssues issues={r.issues} row={idx + 1} /></td>
+            </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  ) : undefined), [rows, sheetRows]);
+  const preview = useMemo(
+    () => <TemplatePreview cols={COLS} lists={LISTS} sample={SAMPLE} sections={SECTIONS} sheet="Products" showVal={showVal} />,
+    [],   // module-level data: built once
+  );
 
   return (
     <ImportBulkPopup
@@ -246,7 +283,7 @@ export default function ImportBulkProducts({ onClose, onImported }: Props) {
       downloaded={downloaded}
       downloading={downloading}
       onDownload={download}
-      preview={<TemplatePreview cols={COLS} lists={LISTS} sample={SAMPLE} sections={SECTIONS} sheet="Products" showVal={showVal} />}
+      preview={preview}
       step2Sub="Upload the filled template · every row is checked with the same rules as the Add Product form and rows with errors are skipped"
       file={file}
       fileErr={fileErr}
@@ -260,37 +297,7 @@ export default function ImportBulkProducts({ onClose, onImported }: Props) {
       onClear={clear}
       onErrorReport={errorReport}
       reporting={reporting}
-      table={rows.length > 0 && (
-        <div className="ibp-tw ibp-tw--wide">
-          <table className="ibp-rtbl ibp-rtbl--wide" style={{ width: REVIEW_WIDTH }}>
-            <colgroup>
-              <col style={{ width: 64 }} />
-              {REVIEW_COLS.map(c => <col key={c.k} style={{ width: colPx(c) }} />)}
-              <col style={{ width: 320 }} />
-            </colgroup>
-            <thead>
-              <tr>
-                <th className="c">Sr. No</th>
-                {REVIEW_COLS.map(c => <th key={c.k} className={TEXT_COLS.has(c.k) ? undefined : 'c'}>{c.h}{c.req && <i className="ibp-star">*</i>}</th>)}
-                <th>Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((r, idx) => {
-                const v = sheetRows[r.row] ?? {};
-                return (
-                <tr key={r.row} className={r.issues.length ? 'is-bad' : undefined}>
-                  {/* Shows 1, 2, 3…; the real Excel row is in the hint and the error report */}
-                  <td className="c"><span className="ibp-sr" title={`Excel row ${r.row}`}>{idx + 1}</span></td>
-                  {REVIEW_COLS.map(c => <td key={c.k} className={TEXT_COLS.has(c.k) ? undefined : 'c'}>{reviewCell(c.k, c.k === 'name' ? (r.name || v.name) : v[c.k], v)}</td>)}
-                  <td><ImportIssues issues={r.issues} row={idx + 1} /></td>
-                </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
+      table={reviewTable}
       onImport={importNow}
       importing={phase === 'importing'}
       importDisabled={!valid || busy || locked || !!fileErr}
