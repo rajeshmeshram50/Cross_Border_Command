@@ -1025,23 +1025,23 @@ export default function Vendors() {
                 <ShimmerTable rows={Math.min(rpp, 12)} cols={11} />
               </div>
             ) : (
-              <>
-                {pageRows.length === 0 ? (
-                  <MasterListEmpty icon={<svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">{KIND_ICON[kindTab]}</svg>}
-                    title={debouncedSearch || activeFilters ? 'No suppliers match' : EMPTY_COPY[kindTab].title}>
-                    {debouncedSearch || activeFilters
-                      ? <>Try another name, code, contact or place, or clear the search and filters.</>
-                      : <>{EMPTY_COPY[kindTab].lead} Use <b>Add Supplier</b>{EMPTY_COPY[kindTab].tail}</>}
-                  </MasterListEmpty>
-                ) : (
-                  <div>
-                    <MasterTable columns={columns} rows={pageRows} rowKey={v => v.id} refetching={refetching} empty="" />
-                  </div>
-                )}
-                <TableFooter unit={total === 1 ? 'supplier' : 'suppliers'} total={total} page={curPage} pageSize={rpp} onPage={setPage} onPageSize={n => { setRpp(n); setPage(1); }} refetching={refetching} />
-              </>
+              pageRows.length === 0 ? (
+                <MasterListEmpty icon={<svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">{KIND_ICON[kindTab]}</svg>}
+                  title={debouncedSearch || activeFilters ? 'No suppliers match' : EMPTY_COPY[kindTab].title}>
+                  {debouncedSearch || activeFilters
+                    ? <>Try another name, code, contact or place, or clear the search and filters.</>
+                    : <>{EMPTY_COPY[kindTab].lead} Use <b>Add Supplier</b>{EMPTY_COPY[kindTab].tail}</>}
+                </MasterListEmpty>
+              ) : (
+                <div>
+                  <MasterTable columns={columns} rows={pageRows} rowKey={v => v.id} refetching={refetching} empty="" />
+                </div>
+              )
             )}
           </MasterScrollArea>
+          {/* Pinned under the rows: only the rows scroll, the pager stays at the bottom of the screen. */}
+          <TableFooter unit={total === 1 ? 'supplier' : 'suppliers'} total={total} page={curPage} pageSize={rpp} onPage={setPage} onPageSize={n => { setRpp(n); setPage(1); }}
+            refetching={refetching} loading={loading && total === 0} />
         </MasterPanel>
       </MasterPage>
 

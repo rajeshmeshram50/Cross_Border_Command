@@ -1108,7 +1108,7 @@ export default function AddProductModal(props: {
         setBrand(p.brand ?? '');
         setSegmentId(p.segment_id ? String(p.segment_id) : '');
         setHazType(p.haz_type ?? '');
-        setHazClassId(p.haz_class_id ? String(p.haz_class_id) : '');
+        setHazClassId(p.haz_class_id && p.haz_type !== 'Non-Haz' ? String(p.haz_class_id) : '');   // Non-Haz has no class
         setUomId(p.uom_id ? String(p.uom_id) : '');
         setHsnId(p.hsn_id ? String(p.hsn_id) : '');
         setConditionId(p.condition_id ? String(p.condition_id) : '');
@@ -1175,7 +1175,7 @@ export default function AddProductModal(props: {
     brand: brand.trim(),
     segment_id: segmentId ? Number(segmentId) : null,
     haz_type: hazType || null,
-    haz_class_id: hazClassId ? Number(hazClassId) : null,
+    haz_class_id: hazClassId && hazType !== 'Non-Haz' ? Number(hazClassId) : null,
     uom_id: uomId ? Number(uomId) : null,
     hsn_id: hsnId ? Number(hsnId) : null,
     condition_id: conditionId ? Number(conditionId) : null,
@@ -1294,7 +1294,7 @@ export default function AddProductModal(props: {
       put('brand', brand);
       put('segment_id', segmentId ? Number(segmentId) : null);
       put('haz_type', hazType || null);
-      put('haz_class_id', hazClassId ? Number(hazClassId) : null);
+      put('haz_class_id', hazClassId && hazType !== 'Non-Haz' ? Number(hazClassId) : null);
       put('uom_id', uomId ? Number(uomId) : null);
       put('hsn_id', hsnId ? Number(hsnId) : null);
       put('condition_id', conditionId ? Number(conditionId) : null);
@@ -1737,22 +1737,23 @@ export default function AddProductModal(props: {
                           options={HAZ_TYPES}
                         />
                       </Field>
-                      {/* Always enabled: picking a class marks the product Haz; Non-Haz clears it. */}
+                      {/* Locked (and cleared) for Non-Haz; until a type is chosen, picking a class marks the product Haz. */}
                       <Field
                         label="Haz Class"
                         required={hazType === 'Haz'}
-                        addNew
+                        addNew={hazType !== 'Non-Haz'}
                         onAdd={() => setQuickAdd('haz_class')}
                         error={fieldErrors.hazClassId}
                       >
                         <SelectInput
                           value={hazClassId}
+                          disabled={hazType === 'Non-Haz'}
                           onChange={(v) => {
                             setHazClassId(v);
                             clearFieldError('hazClassId');
                             if (v && hazType !== 'Haz') { setHazType('Haz'); clearFieldError('hazType'); }
                           }}
-                          placeholder="Select Haz Class"
+                          placeholder={hazType === 'Non-Haz' ? 'Not needed for Non-Haz' : 'Select Haz Class'}
                           options={optHazClasses}
                         />
                       </Field>

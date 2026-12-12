@@ -473,7 +473,8 @@ body div.supch-ov.apm-supch-ov {
 /* Form frame: kit MasterForm with the Product sizes and body layout. */
 .apm-backdrop { --mk-form-pad: 16px 20px; }
 .apm-modal { --mk-form-max-h: calc(100vh - 32px); }
-.apm-body { display: flex; flex-direction: column; gap: 8px; }
+/* The kit spaces the cards 8px apart; a gap here would double it. */
+.apm-body { display: flex; flex-direction: column; }
 @media (max-width: 1440px) {
   .apm-backdrop { --mk-form-pad: 10px; }
   .apm-modal { --mk-form-w: min(1240px, calc(100vw - 20px)); --mk-form-max-h: min(94vh, calc(100vh - 16px)); }
@@ -816,4 +817,5 @@ body div.supch-ov.apm-supch-ov {
 [data-bs-theme="dark"] .apm-f .mk-select .master-select-wrap.disabled .master-select-toggle { background: color-mix(in srgb, #22d3ee 12%, #0a161c); border-color: #1f4655; color: #6b8f9c; box-shadow: inset 0 1px 2px rgba(15, 23, 42, .04); }
 [data-bs-theme="dark"] .apm-modal .mk-input::placeholder,
 [data-bs-theme="dark"] :is(.apm-modal, .apm-mv-pop) .mk-select .master-select-placeholder { color: #6b8f9c; }
-[data-bs-theme="dark"] .apm-mv-pop .mk-input:focus { background: #0c1a22; box-shadow: 0 0 0 3px rgba(34, 211, 238, .18); }
+/* Read-only (locked) fields keep their lock icon: no focus fill on them. */
+[data-bs-theme="dark"] .apm-mv-pop .mk-input:focus:not([readonly]) { background-color: #0c1a22; box-shadow: 0 0 0 3px rgba(34, 211, 238, .18); }

@@ -459,9 +459,9 @@ export default function SalesCustomers() {
               empty={nFilt ? 'No customers match the selected filters.' : 'No customers match your search.'}
             />
           )}
-
-          <TableFooter unit={total === 1 ? 'customer' : 'customers'} total={total} page={page} pageSize={pageSize} onPage={setPage} onPageSize={n => { setPageSize(n); setPage(1); }} loading={loading && rows.length === 0} />
         </MasterScrollArea>
+        {/* Pinned under the rows: only the rows scroll, the pager stays at the bottom of the screen. */}
+        <TableFooter unit={total === 1 ? 'customer' : 'customers'} total={total} page={page} pageSize={pageSize} onPage={setPage} onPageSize={n => { setPageSize(n); setPage(1); }} loading={loading && rows.length === 0} />
       </MasterPanel>
 
       <MasterFilterDrawer

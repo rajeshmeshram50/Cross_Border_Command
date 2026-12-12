@@ -53,7 +53,8 @@
 }
 /* A section card in a flex-column body keeps its full height; the body scrolls instead. */
 .mk-form-bd > .mk-pop-card { flex-shrink: 0; }
-.mk-form-bd > .mk-pop-card + .mk-pop-card { margin-top: 8px; }
+/* 8px between section cards, and below the previous-stages summary. */
+.mk-form-bd > :is(.mk-pop-card, .mk-prev) + .mk-pop-card { margin-top: 8px; }
 /* Chrome / Edge only apply these while scrollbar-width / -color are unset. */
 .mk-form-bd::-webkit-scrollbar { width: 6px; }
 .mk-form-bd::-webkit-scrollbar-track { background: transparent; }

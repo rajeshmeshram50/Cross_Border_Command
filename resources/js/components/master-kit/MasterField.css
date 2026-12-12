@@ -22,9 +22,9 @@
 .mk-f__req { margin-left: 0; font-weight: 600; color: #e11d48; }
 /* Hint after a label: normal case, small grey. */
 .mk-f__hint { margin-left: 2px; font: 600 9.5px/1 var(--font-sans); letter-spacing: 0; text-transform: none; color: #94a3b8; }
-/* "+" quick-add next to a label */
+/* "+" quick-add next to a label; the -1px margins keep the label row at 18px, so its box lines up with its neighbours. */
 .mk-f__plus {
-  width: 20px; height: 20px; padding: 0;
+  width: 20px; height: 20px; padding: 0; margin: -1px 0;
   display: inline-flex; align-items: center; justify-content: center;
   border: none; border-radius: 6px; cursor: pointer;
   font-size: 15px; font-weight: 600; line-height: 1; color: #fff;

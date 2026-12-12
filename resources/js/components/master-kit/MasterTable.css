@@ -41,8 +41,23 @@
 /* will-change: scroll-position keeps Chrome from repainting the rows on every scroll step. */
 .mk-scroll { display: flex; flex-direction: column; min-height: 0; overflow: auto; will-change: scroll-position; }
 .mk-scroll > * { flex-shrink: 0; }
-.mk-scroll .mk-tblwrap { overflow: visible; }
+.mk-scroll .mk-tblwrap { overflow: visible; border-top: 0; }
 .mk-scroll .mk-tbl thead th { position: sticky; top: 0; z-index: 2; }
+/* With a table: its top line sits on the scroll box (so the sticky header starts at 0 and never shifts),
+   and the header band is painted on the box, which stays put, so it also spans the scrollbar lane. */
+.mk-scroll:has(.mk-tbl) {
+  border-top: 1px solid #e3f2f6;
+  background:
+    linear-gradient(#c9ebf2, #c9ebf2) 0 calc(var(--mk-scroll-hd, 44px) - 1px) / 100% 1px no-repeat,
+    linear-gradient(#f0fdff, #e3f7fb) 0 0 / 100% var(--mk-scroll-hd, 44px) no-repeat;
+}
+[data-bs-theme="dark"] .mk-scroll:has(.mk-tbl) {
+  border-top-color: rgba(34, 211, 238, .14);
+  background:
+    linear-gradient(rgba(34, 211, 238, .22), rgba(34, 211, 238, .22)) 0 calc(var(--mk-scroll-hd, 44px) - 1px) / 100% 1px no-repeat,
+    linear-gradient(rgba(8, 145, 178, .18), rgba(8, 145, 178, .18)) 0 0 / 100% var(--mk-scroll-hd, 44px) no-repeat,
+    linear-gradient(#10222b, #10222b) 0 0 / 100% var(--mk-scroll-hd, 44px) no-repeat;
+}
 /* Teal bar, starting under the column header (reset app.css so ::-webkit-scrollbar applies). */
 .mk-scroll, [data-bs-theme="dark"] .mk-scroll { scrollbar-width: auto; scrollbar-color: auto; }
 .mk-scroll::-webkit-scrollbar { width: 6px; height: 6px; }

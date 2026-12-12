@@ -13,7 +13,6 @@ export {
   MkEntity, MkPlace, MkPerson, MkClip, MkLoc, MkDash, MkLine, MkLineSep, MkCount, MkSpin, MkSwitch, MkActions, MkAction, MkFile,
 } from './MasterCells';
 export type { MkTone } from './MasterCells';
-export { MasterPager } from './MasterPager';
 export { default as TableFooter } from '../ui/TableFooter';
 export { MasterFilterDrawer } from './MasterFilterDrawer';
 export type { MasterFilterValue, MasterFilterOption, MasterFilterField, MasterFilterGroup, MasterQuickFilter } from './MasterFilterDrawer';

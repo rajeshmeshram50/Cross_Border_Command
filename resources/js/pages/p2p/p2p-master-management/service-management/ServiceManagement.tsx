@@ -454,17 +454,17 @@ export default function ServiceManagement() {
               empty=""
             />
           )}
-
-          <TableFooter unit={total === 1 ? 'service' : 'services'}
-            total={total}
-            page={page}
-            pageSize={pageSize}
-            onPage={setPage}
-            onPageSize={n => { setPageSize(n); setPage(1); }}
-            pageSizeOptions={PAGE_SIZE_OPTIONS}
-            loading={loading && rows.length === 0}
-          />
         </MasterScrollArea>
+        {/* Pinned under the rows: only the rows scroll, the pager stays at the bottom of the screen. */}
+        <TableFooter unit={total === 1 ? 'service' : 'services'}
+          total={total}
+          page={page}
+          pageSize={pageSize}
+          onPage={setPage}
+          onPageSize={n => { setPageSize(n); setPage(1); }}
+          pageSizeOptions={PAGE_SIZE_OPTIONS}
+          loading={loading && rows.length === 0}
+        />
       </MasterPanel>
 
       <ServiceFilterDrawer

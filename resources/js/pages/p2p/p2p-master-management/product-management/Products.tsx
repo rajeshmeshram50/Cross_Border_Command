@@ -688,15 +688,17 @@ export default function Products() {
         ) : (
           <MasterTable columns={columns} rows={products} rowKey={p => p.apiId} className="prd-mtbl" empty="" />
         )}
-        <TableFooter unit={total === 1 ? 'product' : 'products'}
-          total={total}
-          page={page}
-          pageSize={pageSize}
-          onPage={setPage}
-          onPageSize={n => { setPageSize(n); setPage(1); }}
-          pageSizeOptions={PAGE_SIZE_OPTIONS}
-        />
       </MasterScrollArea>
+      {/* Pinned under the rows: only the rows scroll, the pager stays at the bottom of the screen. */}
+      <TableFooter unit={total === 1 ? 'product' : 'products'}
+        total={total}
+        page={page}
+        pageSize={pageSize}
+        onPage={setPage}
+        onPageSize={n => { setPageSize(n); setPage(1); }}
+        pageSizeOptions={PAGE_SIZE_OPTIONS}
+        loading={loading && products.length === 0}
+      />
       </MasterPanel>
 
       {addOpen && (
