@@ -12,7 +12,7 @@ import {
   sinceDates, waParam, plainOpt, withSeed, segOptions, loadPartyBundle, statesOf, PartyExportButton, type Facet, type SegFacet, PartyFlagPill } from '../PartyListKit';
 import {
   MasterPage, MasterHeader, MasterHeaderButton, MasterToolbar, MasterTabs, MasterFilterButton, MasterSearch,
-  MasterPanel, MasterScrollArea, MasterTable, MasterListEmpty, MasterListEmptyAction, TableFooter, MasterFilterDrawer,
+  MasterPanel, MasterScrollArea, MasterTable, MasterListEmpty, TableFooter, MasterFilterDrawer,
   MkSr, MkCode, MkTag, MkStack, MkId, MkRow, MkTwoLine, MkPill, MkBadge, MkEntity, MkPlace, MkPerson, MkClip, MkLoc, MkDash, MkLine, MkLineSep, MkCount, MkActions, MkAction,
   type MasterColumn, type MasterFilterValue, type MasterFilterOption,
 } from '../../../../components/master-kit';
@@ -484,7 +484,7 @@ export default function SalesConsignee() {
               title={needle || nFilt ? 'No consignees match' : `No ${scope} consignees set up yet`}>
               {needle || nFilt
                 ? <>Try another name, code, linked customer, segment, contact or place, or clear the search and filters.</>
-                : <>{scope === 'international' ? 'Consignees based outside India' : 'Consignees based in India'} will appear here once they are onboarded.{canAdd && <> Use <MasterListEmptyAction onClick={openAdd}>Add Consignee</MasterListEmptyAction> to create the first one.</>}</>}
+                : <>{scope === 'international' ? 'Consignees based outside India' : 'Consignees based in India'} will appear here once they are onboarded.{canAdd && <> Use <b>Add Consignee</b> to create the first one.</>}</>}
             </MasterListEmpty>
           ) : (
             <MasterTable columns={columns} rows={rows} rowKey={(r, i) => r.code + i} empty="No consignees match your search." />

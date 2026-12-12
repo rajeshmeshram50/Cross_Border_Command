@@ -1,15 +1,14 @@
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { useToast } from '../../../../contexts/ToastContext';
 import api from '../../../../api';
-import { ShimmerTable } from '../../../../components/ui/Shimmer';
 import { ic, I, mapErrorOf, PartyLocCell } from '../customer/CustomerConsigneesModal';
 import DeleteConfirmModal from '../../../../components/ui/DeleteConfirmModal';
 import { compliantOf, riskOf, isHighReg, PartyInfoPopup, dmy, parseDate, contactsOf, WA_GLYPH, type PartyContact, PartyFlagPill } from '../PartyListKit';
 import { isDomesticCountry as isIndia, mailComposeLink } from '../partyOrigin';
 import AddCustomerModalShimmer from '../customer/AddCustomerModalShimmer';
 import {
-  MasterPopup, MasterPopupButton, MasterPopupNote, MasterPopupCard, MasterPopupSearch, MasterPopupAction, MasterPopupTableBox, MasterChoices, MasterChoice, MasterPopupEmpty,
-  MasterTable, TableFooter, MasterField, MasterPicker, MkSr, MkCode, MkTag, MkStack, MkId, MkPill, MkBadge, MkEntity, MkPerson, MkLine,
+  MasterPopup, MasterPopupButton, MasterPopupNote, MasterPopupCard, MasterPopupAction, MasterChoices, MasterChoice, MasterMapPopup,
+  MasterField, MasterPicker, MkSr, MkCode, MkTag, MkStack, MkId, MkPill, MkBadge, MkEntity, MkPerson, MkLine,
   MkDash, MkActions, MkAction, MkClip, type MasterColumn, type MasterPickOption,
 } from '../../../../components/master-kit';
 
@@ -41,7 +40,6 @@ interface CuRow {
 const loadAddCustomer = () => import('../customer/AddCustomerModal');
 const AddCustomerModal = lazy(loadAddCustomer);
 
-const PAGE = 5;
 /* eslint-disable-next-line @typescript-eslint/no-explicit-any */
 const toRow = (d: any): CuRow => ({
   id: String(d.id ?? ''), db_id: Number(d.db_id ?? 0),
@@ -67,9 +65,7 @@ export default function ConsigneeCustomersModal({ open, consignee, onClose, onCh
   const [all, setAll] = useState<CuRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [linkedIds, setLinkedIds] = useState<number[]>([]);
-  const [q, setQ] = useState('');
   const [listPop, setListPop] = useState<{ kind: 'seg' | 'contact'; code: string; name: string; segs: ReturnType<typeof segInfo>[]; contacts: PartyContact[] } | null>(null);
-  const [page, setPage] = useState(1);
   const [step, setStep] = useState<'list' | 'choose' | 'link'>('list');
   const [choice, setChoice] = useState<'new' | 'link'>('new');
   const [addOpen, setAddOpen] = useState(false);
@@ -107,7 +103,7 @@ export default function ConsigneeCustomersModal({ open, consignee, onClose, onCh
   };
 
   useEffect(() => {
-    if (!open) { setQ(''); setPage(1); setStep('list'); setChoice('new'); setAddOpen(false); return; }
+    if (!open) { setStep('list'); setChoice('new'); setAddOpen(false); return; }
     setLinkedIds((consignee?.customers ?? []).map(c => Number(c.id)));
     loadAll();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -123,22 +119,18 @@ export default function ConsigneeCustomersModal({ open, consignee, onClose, onCh
     .filter(c => isIndia(c.country) === !intl && !linkedIds.includes(c.db_id))
     .sort((a, b) => a.company.localeCompare(b.company)), [all, linkedIds, intl]);
 
-  const ql = q.trim().toLowerCase();
-  const filtered = useMemo(() => !ql ? rows : rows.filter(r =>
+  /* Map list search (the kit card pages and filters): code, name, segments, place, contact, status. */
+  const matchRow = (r: CuRow, q: string) =>
     [r.id, r.company, r.type, r.classification, r.segment, segsOf(r).map(s => `${s.code ?? ''} ${s.name}`).join(' '),
       r.country, r.state, r.city, r.contact, r.email, r.phone, statusOf(r)]
-      .join(' ').toLowerCase().includes(ql)), [rows, ql]);
-  const pages = Math.max(1, Math.ceil(filtered.length / PAGE));
-  const pg = Math.min(page, pages);
-  const slice = filtered.slice((pg - 1) * PAGE, pg * PAGE);
-  useEffect(() => { setPage(1); }, [ql]);
+      .join(' ').toLowerCase().includes(q);
 
   if (!open || !consignee) return null;
   // Customer this consignee copied its profile from - tagged "Used for Consignee".
   const sourceId = consignee.same_as_customer ? Number(consignee.customer_db_id ?? consignee.customers?.[0]?.id ?? 0) || null : null;
 
-  const cols: MasterColumn<CuRow>[] = [
-    { key: 'sr', label: 'Sr. No', width: 60, render: (_, i) => <MkSr n={(pg - 1) * PAGE + i + 1} /> },
+  const cols = (start: number): MasterColumn<CuRow>[] => [
+    { key: 'sr', label: 'Sr. No', width: 60, render: (_, i) => <MkSr n={start + i + 1} /> },
     { key: 'code', label: 'Customer Code', width: 110, render: r => <MkCode code={r.id} date={dmy(parseDate(r.raw?.created_at ?? r.raw?.createdAt))} dateTitle="Customer created on" /> },
     {
       key: 'name', label: 'Customer', width: 255, align: 'left', indent: true,
@@ -215,48 +207,26 @@ export default function ConsigneeCustomersModal({ open, consignee, onClose, onCh
   return (
     <>
       {step === 'list' && (
-        <MasterPopup
-          size="list"
-          formHeader
+        <MasterMapPopup
+          /* Wider than the kit's 1100: the customer table has segment, flags and location columns. */
           width={1400}
           icon={ic(USERS, 22)}
           title="Linked Customers"
           sub={<>{consignee.company} · {consignee.id} · {origin} consignee</>}
           onClose={onClose}
-          footerStart={<MasterPopupNote icon={ic(I.info, 13)}>Changes apply to <MkCode code={consignee.id} /> · only {origin} customers can be linked</MasterPopupNote>}
-          footer={<>
-            <MasterPopupButton onClick={onClose}>Cancel</MasterPopupButton>
-            <MasterPopupButton primary onClick={onClose}>{ic(I.check)}Save Mapping</MasterPopupButton>
-          </>}
-        >
-          <MasterPopupCard
-            icon={ic(USERS)}
-            title="Linked Customers"
-            count={rows.length}
-            sub="Customers this consignee receives goods for"
-            actions={<>
-              <MasterPopupSearch value={q} onChange={setQ} placeholder="Search customer, code, segment or country..." />
-              <MasterPopupAction onClick={() => { setChoice('new'); setStep('choose'); }} disabled={!consignee.db_id}>{ic(I.plus, 13)}Link Customer</MasterPopupAction>
-            </>}
-          >
-            {loading ? (
-              <MasterPopupTableBox><ShimmerTable rows={3} cols={9} /></MasterPopupTableBox>
-            ) : rows.length === 0 ? (
-              <MasterPopupEmpty icon={ic(USERS)} title="No customers linked yet">
-                Use <em>Link Customer</em> to add a new {origin} customer or link existing ones to {consignee.company}.
-              </MasterPopupEmpty>
-            ) : filtered.length === 0 ? (
-              <MasterPopupEmpty>No linked customer matches “{q.trim()}”.</MasterPopupEmpty>
-            ) : (
-              <>
-                <MasterPopupTableBox>
-                  <MasterTable columns={cols} rows={slice} rowKey={r => r.db_id || r.id} empty="" />
-                </MasterPopupTableBox>
-                <TableFooter plain hideNavWhenSinglePage unit={filtered.length === 1 ? 'customer' : 'customers'} total={filtered.length} page={pg} pageSize={PAGE} onPage={setPage} />
-              </>
-            )}
-          </MasterPopupCard>
-        </MasterPopup>
+          note={<>Changes apply to <MkCode code={consignee.id} /> · only {origin} customers can be linked</>}
+          /* Link and unlink save as they happen, so Save Mapping only closes. */
+          onSave={onClose}
+          cardIcon={ic(USERS)}
+          cardTitle="Linked Customers"
+          cardSub="Customers this consignee receives goods for"
+          action={<MasterPopupAction onClick={() => { setChoice('new'); setStep('choose'); }} disabled={!consignee.db_id}>{ic(I.plus, 13)}Link Customer</MasterPopupAction>}
+          rows={rows} rowKey={r => r.db_id || r.id} columns={cols} loading={loading}
+          searchPlaceholder="Search customer, code, segment or country..." match={matchRow}
+          unit="customers"
+          emptyTitle="No customers linked yet"
+          emptyText={<>Use <em>Link Customer</em> to add a new {origin} customer or link existing ones to {consignee.company}.</>}
+        />
       )}
 
       {step === 'choose' && (
