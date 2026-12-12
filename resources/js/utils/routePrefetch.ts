@@ -1,3 +1,5 @@
+import { pendingCount } from '../api';
+
 const ROUTES: Record<string, () => Promise<unknown>> = {
   '/branches/users':                        () => import('../pages/UsersPage'),
   '/clients/users':                         () => import('../pages/UsersPage'),
@@ -143,21 +145,39 @@ function networkIsCheap(): boolean {
   }
 }
 
-export function prefetchRoute(path?: string | null): void {
-  if (!path) return;
+function loadRoute(path?: string | null): Promise<void> {
+  if (!path) return Promise.resolve();
   const clean = path.split('?')[0].split('#')[0].replace(/\/+$/, '') || '/';
 
   let key = clean;
   let load = ROUTES[clean];
   if (!load) {
     const hit = PATTERNS.find(([re]) => re.test(clean));
-    if (!hit) return;
+    if (!hit) return Promise.resolve();
     key = 'pattern:' + hit[1];
     load = hit[2];
   }
-  if (done.has(key)) return;
+  if (done.has(key)) return Promise.resolve();
   done.add(key);
-  try { void load().catch(() => { done.delete(key); }); } catch { done.delete(key); }
+  try { return load().then(() => {}, () => { done.delete(key); }); } catch { done.delete(key); return Promise.resolve(); }
+}
+
+export function prefetchRoute(path?: string | null): void {
+  void loadRoute(path);
+}
+
+/* Idle prefetch must never get in the way of the screen that is open.
+   The server speaks HTTP/1.1, so the browser has six connections to it in all;
+   a page chunk and the chunks it pulls in can take every one of them, and the
+   open screen's own data call then waits for a free connection (a master list
+   took twice as long as the calls beside it after a hard refresh). So a chunk
+   is fetched only while no API read is outstanding. The cap is there so a
+   long-running request cannot hold the queue for ever. */
+const API_QUIET_POLL_MS = 250;
+const API_QUIET_MAX_WAIT_MS = 10000;
+function whenApiQuiet(fn: () => void, waited = 0): void {
+  if (pendingCount() === 0 || waited >= API_QUIET_MAX_WAIT_MS) { fn(); return; }
+  window.setTimeout(() => whenApiQuiet(fn, waited + API_QUIET_POLL_MS), API_QUIET_POLL_MS);
 }
 
 const whenIdle: (fn: () => void) => void =
@@ -171,13 +191,14 @@ export function startIdlePrefetch(paths?: string[]): void {
     .map((p) => p.split('?')[0].replace(/\/+$/, '') || '/')
     .filter((p) => ROUTES[p] && !done.has(p));
 
+  // One chunk at a time: the next starts only after this one has landed, and
+  // only once the open screen has no data call outstanding.
   const step = () => {
     const next = queue.shift();
     if (!next) return;
-    prefetchRoute(next);
-    if (queue.length) whenIdle(step);
+    void loadRoute(next).then(() => { if (queue.length) whenIdle(() => whenApiQuiet(step)); });
   };
-  whenIdle(step);
+  whenIdle(() => whenApiQuiet(step));
 }
 
 export function prefetchGroup(items?: { link?: string | null }[] | null): void {

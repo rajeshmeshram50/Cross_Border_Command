@@ -57,18 +57,7 @@ export default function ClientView({ clientId, onBack, onNavigate }: Props) {
   const initials = `${client.org_name.charAt(0)}${client.org_name.split(' ')[1]?.charAt(0) || ''}`.toUpperCase();
 
   return (
-    /* One wrapper, and it is load-bearing. app.css zeroes the gutters on the
-       page's OUTERMOST row so content sits flush at the 8px page edge; the side
-       effect, documented there as #213, is that two cards sharing that row end
-       up touching — which is what every pair on this page was doing. Nesting
-       the rows one level deeper restores Bootstrap's gutters so .cv-page below
-       can set them to the page's own 8px. */
     <div className="cv-page">
-      {/* Compact info-table + dark-mode-friendly card surfaces.
-          Labels shrink to their own content width so the value sits right
-          next to the label instead of being pushed to the far right by
-          auto column-sizing. All colors use Velzon CSS vars so the cards
-          look correct in both light and dark themes. */}
       <style>{`
         /* ── One gap on this page: 8px ──────────────────────────────────────
            The page edge is 8px, so every gap inside it is 8px too. Before this
@@ -242,15 +231,6 @@ export default function ClientView({ clientId, onBack, onNavigate }: Props) {
           mix-blend-mode: overlay;
         }
       `}</style>
-
-      {/* ── Page title + back button + Edit Profile ── */}
-      {/* No page-title strip. It repeated the heading the hero already carries
-          and parked the page's two actions in a band of their own above it;
-          they now sit ON the hero, where the eye already is. */}
-
-      {/* ── Page header strip — the standard app header (like the Employee page),
-          not a saturated colour hero. Carries the org identity, the two key
-          counts, and the Back action. ── */}
       <div className="frm-cstrip hr-cstrip mb-3">
         <span className="frm-cstrip-accent" />
         <div className="frm-cstrip-left">
@@ -329,11 +309,6 @@ export default function ClientView({ clientId, onBack, onNavigate }: Props) {
 
               return (
               <>
-                {/* ── ROW 1 — Complete Your Profile (narrow) + About (wide).
-                       Cards stretched to the same height; the left card
-                       fills its space with big % readout + progress bar
-                       + missing-fields summary + CTA so it doesn't read
-                       as half-empty next to About. ── */}
                 <Row className="mt-2 g-2 align-items-stretch">
                   <Col xxl={4} lg={5}>
                     <Card className="mb-0 h-100" style={cardStyle} onMouseEnter={onCardEnter} onMouseLeave={onCardLeave}>
@@ -369,8 +344,9 @@ export default function ClientView({ clientId, onBack, onNavigate }: Props) {
                         <Progress
                           value={completionPct}
                           color={completionPct === 100 ? 'success' : 'danger'}
-                          className="animated-progess custom-progress mb-3"
+                          className="animated-progress mb-3"
                           style={{ height: 8, borderRadius: 999 }}
+                          barStyle={{ borderRadius: 999 }}
                         />
 
                         {/* Missing-fields summary or done-state */}
