@@ -37,6 +37,19 @@
     linear-gradient(#10222b, #10222b) 0 0 / 100% var(--mk-hd, 44px) no-repeat;
 }
 
+/* ── MasterScrollArea: rows + pager scroll here, never the page ── */
+/* will-change: scroll-position keeps Chrome from repainting the rows on every scroll step. */
+.mk-scroll { display: flex; flex-direction: column; min-height: 0; overflow: auto; will-change: scroll-position; }
+.mk-scroll > * { flex-shrink: 0; }
+.mk-scroll .mk-tblwrap { overflow: visible; }
+.mk-scroll .mk-tbl thead th { position: sticky; top: 0; z-index: 2; }
+/* Teal bar, starting under the column header (reset app.css so ::-webkit-scrollbar applies). */
+.mk-scroll, [data-bs-theme="dark"] .mk-scroll { scrollbar-width: auto; scrollbar-color: auto; }
+.mk-scroll::-webkit-scrollbar { width: 6px; height: 6px; }
+.mk-scroll::-webkit-scrollbar-track { margin-top: var(--mk-scroll-hd, 44px); background: transparent; }
+.mk-scroll::-webkit-scrollbar-thumb { border-radius: 99px; background: #b6e3ec; }
+[data-bs-theme="dark"] .mk-scroll::-webkit-scrollbar-thumb { background: rgba(103, 232, 249, .3); }
+
 .mk-tbl {
   width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 0;
   font-size: 11.5px; font-weight: 400; line-height: 1.3; color: #1e293b;

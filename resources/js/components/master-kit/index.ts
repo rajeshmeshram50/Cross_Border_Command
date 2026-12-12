@@ -6,7 +6,7 @@ export { MasterPage, MasterHeader, MasterHeaderButton } from './MasterHeader';
 export type { MasterHeaderProps, MasterBrief, MasterStep } from './MasterHeader';
 export { MasterToolbar, MasterTabs, MasterSubTabs, MasterFilterButton, MasterSearch } from './MasterToolbar';
 export type { MasterTab } from './MasterToolbar';
-export { MasterPanel, MasterTable, MasterListEmpty, MasterListEmptyAction } from './MasterTable';
+export { MasterPanel, MasterTable, MasterScrollArea, MasterListEmpty, MasterListEmptyAction } from './MasterTable';
 export type { MasterColumn } from './MasterTable';
 export {
   MkSr, MkCode, MkCodeChip, MkTwoLine, MkTag, MkStack, MkId, MkRow, MkPill, MkBadge,

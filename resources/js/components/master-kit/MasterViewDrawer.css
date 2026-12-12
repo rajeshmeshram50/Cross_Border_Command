@@ -9,6 +9,7 @@
   -webkit-backdrop-filter: blur(6px);
   animation: mkVw-fade .25s ease both;
 }
+[data-bs-theme="dark"] .mk-vw-scrim { background: rgba(1, 4, 9, .8); }
 .mk-vw {
   position: absolute;
   top: 0;
