@@ -9,13 +9,11 @@ import { useToast } from '../../../../contexts/ToastContext';
 import { useConfirm } from '../../../../contexts/ConfirmContext';
 import { useAuth } from '../../../../contexts/AuthContext';
 import Tooltip from '../../../../components/ui/Tooltip';
-import TableFooter from '../../../../components/ui/TableFooter';
 import {
   MasterPopup, MasterPopupHeader, MasterPopupHeadButton, MasterPopupFooter, MasterPopupNote, MasterRequiredMark, MasterPopupButton,
-  MasterPopupCard, MasterPopupAction, MasterPopupSearch, MasterPopupTableBox, MasterPopupEmpty, MasterPopupTable, MasterTable, MasterField, MasterFieldSkeleton, MasterInput, MasterTextarea,
-  MkSr, MkTwoLine, MkClip, MkLine, MkPill, MkDash, MkActions, MkAction, MasterStages, MasterPrevSummary, MasterPrevStage, MasterPrevGroup, MasterPrevCell, MasterFormOverlay, MasterFormBox, MasterFormBody, type MasterColumn,
+  MasterPopupCard, MasterPopupAction, MasterPopupTableBox, MasterPopupEmpty, MasterPopupTable, MasterTable, MasterField, MasterFieldSkeleton, MasterInput, MasterTextarea,
+  MkSr, MkTwoLine, MkClip, MkLine, MkPill, MkDash, MkActions, MkAction, MasterStages, MasterPrevSummary, MasterPrevStage, MasterPrevGroup, MasterPrevCell, MasterFormOverlay, MasterFormBox, MasterFormBody, MasterMapPopup, type MasterColumn,
 } from '../../../../components/master-kit';
-import { ShimmerTable } from '../../../../components/ui/Shimmer';
 import type { SegmentForm } from './ProductSegmentQuickAdd';
 import { readProductMasterBundle,  writeProductMasterBundle,} from './productBundleCache';
 import { COLD_CHAIN_PRESETS } from './coldChain';
@@ -149,12 +147,9 @@ type Tab = 'core' | 'sales';
 
 const INTL_CURRENCIES = ['USD', 'EUR', 'GBP', 'AED', 'SGD', 'JPY', 'CNY', 'AUD', 'CAD', 'CHF'];
 
-/* ── Map Product Suppliers popup ── */
-/* Wide enough for every column so the table never scrolls sideways. */
-/* Figma: the Map Product Suppliers popup is 1100px; the segment-change popup adds a Type column. */
-const MAP_POP_W = 1100;
+/* ── Map Product Suppliers popup (the kit MasterMapPopup, Figma 1100px) ── */
+/* The segment-change popup lists the same suppliers plus a Type column, so it is wider. */
 const SEG_GATE_W = 1220;
-const SUP_PER_PAGE = 5;
 const SEG_WARN_ICO = (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" /><line x1="12" y1="9" x2="12" y2="13" /><line x1="12" y1="17" x2="12.01" y2="17" /></svg>
 );
@@ -174,6 +169,11 @@ const GENERAL_SEC = {
 const mapPopupIsTop = () => !document.querySelector('.avm-backdrop');
 type MapRow = { v: VendorEntry; opt?: VendorOpt | null };
 const inr = (n: number) => `₹ ${money(n)}`;   // no-break space: "₹" never wraps away from the amount
+/** Map popup search: name, code, place, contact or origin. */
+const matchMapRow = ({ v, opt }: MapRow, q: string) =>
+  [v.vendorName, v.vendorCode, formatSupplierCode(v.vendorCode), opt?.state, opt?.country, opt?.city, v.contactPerson,
+    isIntlEntry(v) ? 'international' : 'domestic']
+    .some(x => String(x ?? '').toLowerCase().includes(q));
 /** Mapped-suppliers columns, for the Map popup (edit + unmap) and the segment-change popup (unmap only). */
 function mapColumns(ctx: { busy: boolean; onEdit?: (v: VendorEntry) => void; onUnmap: (v: VendorEntry) => void; withType?: boolean; start?: number }): MasterColumn<MapRow>[] {
   const cols: MasterColumn<MapRow>[] = [
@@ -192,8 +192,8 @@ function mapColumns(ctx: { busy: boolean; onEdit?: (v: VendorEntry) => void; onU
     {
       key: 'loc', label: 'State / Country', width: 124, align: 'left',
       render: ({ v, opt }) => (isIntlEntry(v)
-        ? <MkTwoLine title={opt?.country || '—'} sub={opt?.city || undefined} />
-        : <MkTwoLine title={opt?.state || '—'} />),
+        ? <MkTwoLine title={opt?.country ? <MkClip text={opt.country} max={12} /> : '—'} sub={opt?.city ? <MkClip text={opt.city} max={12} /> : undefined} />
+        : <MkTwoLine title={opt?.state ? <MkClip text={opt.state} max={12} /> : '—'} />),
     },
     { key: 'ct', label: 'Contact Person', width: 120, align: 'left', render: ({ v }) => <MkTwoLine title={v.contactPerson ? <MkClip text={v.contactPerson} max={12} /> : '—'} /> },
     {
@@ -206,7 +206,7 @@ function mapColumns(ctx: { busy: boolean; onEdit?: (v: VendorEntry) => void; onU
       key: 'gst', label: 'GST (%)', width: 70, align: 'left',
       render: ({ v }) => (isIntlEntry(v) ? <MkPill tone="grey">No GST</MkPill> : <MkPill tone="amber">{String(Number(v.gstPct.toFixed(2)))}%</MkPill>),
     },
-    { key: 'gv', label: 'GST Value', width: 88, align: 'left', render: ({ v }) => (isIntlEntry(v) ? <MkDash /> : <MkTwoLine title={inr(v.gstAmt)} />) },
+    { key: 'gv', label: 'GST Value', width: 88, align: 'left', render: ({ v }) => (isIntlEntry(v) ? <MkDash /> : <MkTwoLine title={<MkClip text={inr(v.gstAmt)} max={12} />} />) },
     {
       key: 'tot', label: 'Total Cost', width: 104, align: 'left',
       render: ({ v }) => (isIntlEntry(v)
@@ -489,24 +489,6 @@ export default function AddProductModal(props: {
       opt: vendorOpts.find(o => (v.vendorId && o.id === String(v.vendorId)) || (v.vendorCode && o.code === v.vendorCode)),
     })), [vendors, vendorOpts]);
 
-  // Search in the Map Product Suppliers popup: name, code, place, contact or origin.
-  const [supQ, setSupQ] = useState('');
-  useEffect(() => { if (!supplierPopupOpen) setSupQ(''); }, [supplierPopupOpen]);
-  // Figma: 5 suppliers per page, back to page 1 on a new search.
-  const [supPage, setSupPage] = useState(1);
-  useEffect(() => { setSupPage(1); }, [supQ, supplierPopupOpen]);
-  const supShown = useMemo(() => {
-    const q = supQ.trim().toLowerCase();
-    if (!q) return supRows;
-    return supRows.filter(({ v, opt }) =>
-      [v.vendorName, v.vendorCode, formatSupplierCode(v.vendorCode), opt?.state, opt?.country, opt?.city, v.contactPerson,
-        isIntlEntry(v) ? 'international' : 'domestic']
-        .some(x => String(x ?? '').toLowerCase().includes(q)));
-  }, [supRows, supQ]);
-  // Clamped, so unmapping the last row of a page falls back to the page before.
-  const supPageSafe = Math.min(supPage, Math.max(1, Math.ceil(supShown.length / SUP_PER_PAGE)));
-  const supStart = (supPageSafe - 1) * SUP_PER_PAGE;
-  const supPaged = useMemo(() => supShown.slice(supStart, supStart + SUP_PER_PAGE), [supShown, supStart]);
 
   const mappedVendorKeys = useMemo(() => {
     const ids = new Set<string>();
@@ -903,7 +885,7 @@ export default function AddProductModal(props: {
     setSupplierPopupOpen(false);
     if (supplierOnly) onClose();
   };
-  const mapCols = mapColumns({ busy: saving, onEdit: openVendorEdit, onUnmap: v => { void unmapVendor(v); }, start: supStart });
+  const mapCols = (start: number) => mapColumns({ busy: saving, onEdit: openVendorEdit, onUnmap: v => { void unmapVendor(v); }, start });
   const segGateCols = mapColumns({ busy: saving, withType: true, onUnmap: v => { void unmapForSegmentChange(v); } });
 
   // Kit popups sit above the form's layer: the Supplier wizard can lift the form above the kit's z-index.
@@ -1948,44 +1930,28 @@ export default function AddProductModal(props: {
           )}
 
           {supplierPopupOpen && (
-            <MasterPopup width={MAP_POP_W} zIndex={aboveFormZ} busy={saving}
+            <MasterMapPopup zIndex={aboveFormZ} busy={saving}
               icon={SVC_ICONS.mapUser}
               title={`Map Product Suppliers${headerProductCode ? ` · ${headerProductCode}` : ''}`}
-              sub={name ? `${name.length > 60 ? `${name.slice(0, 60)}…` : name} — link suppliers with price & GST.` : 'Link suppliers with price & GST.'}
+              sub={name ? <><MkClip text={name} max={60} /> — link suppliers with price & GST.</> : 'Link suppliers with price & GST.'}
               onClose={() => { if (mapPopupIsTop()) closeSupplierPopup(); }}
-              footerStart={<MasterPopupNote icon={SVC_ICONS.info}>{headerProductCode ? <>Changes apply to <b>{headerProductCode}</b></> : 'Changes apply to this product'}</MasterPopupNote>}
-              footer={<>
-                <MasterPopupButton onClick={closeSupplierPopup} disabled={saving}>Cancel</MasterPopupButton>
-                {/* In edit mode each change is saved as it happens, so this just closes. */}
-                <MasterPopupButton primary onClick={persistsImmediately ? closeSupplierPopup : saveVendorsAndFinish} disabled={saving}>
-                  {SVC_ICONS.check}{saving ? 'Saving…' : 'Save Mapping'}
-                </MasterPopupButton>
-              </>}>
-              <MasterPopupCard icon={SVC_ICONS.mapUser} title="Mapped Product Suppliers" count={supRows.length || undefined}
-                sub="Suppliers who can supply this product, with price & GST"
-                actions={<>
-                  {supRows.length > 0 && <MasterPopupSearch value={supQ} onChange={setSupQ} placeholder="Search supplier, code, state or contact..." />}
-                  <Tooltip label="Select a GST rate for this product (Sales Config) before mapping a supplier." disabled={canMapSupplier}>
-                    <MasterPopupAction disabled={!canMapSupplier || saving} onClick={() => setVendorMapGateOpen(true)}>
-                      {SVC_ICONS.plus}Map Supplier
-                    </MasterPopupAction>
-                  </Tooltip>
-                </>}>
-                {supRows.length === 0 ? (
-                  <MasterPopupEmpty icon={SVC_ICONS.mapUser} title="No suppliers mapped yet">
-                    Use <em>Map Supplier</em> to link a <em>Domestic</em> supplier (price with GST) or an <em>International</em> supplier (price in its currency) to this product.
-                  </MasterPopupEmpty>
-                ) : (
-                  <>
-                    <MasterPopupTableBox>
-                      <MasterTable columns={mapCols} rows={supPaged} rowKey={r => r.v.id} empty="No mapped supplier matches your search." />
-                    </MasterPopupTableBox>
-                    {supShown.length > 0 && (
-                      <TableFooter plain total={supShown.length} page={supPageSafe} pageSize={SUP_PER_PAGE} onPage={setSupPage} unit="suppliers" />
-                    )}
-                  </>
-                )}
-              </MasterPopupCard>
+              cardTitle="Mapped Product Suppliers"
+              cardSub="Suppliers who can supply this product, with price & GST"
+              action={(
+                <Tooltip label="Select a GST rate for this product (Sales Config) before mapping a supplier." disabled={canMapSupplier}>
+                  <MasterPopupAction disabled={!canMapSupplier || saving} onClick={() => setVendorMapGateOpen(true)}>
+                    {SVC_ICONS.plus}Map Supplier
+                  </MasterPopupAction>
+                </Tooltip>
+              )}
+              rows={supRows} rowKey={r => r.v.id} columns={mapCols}
+              searchPlaceholder="Search supplier, code, state or contact..." match={matchMapRow}
+              unit="suppliers"
+              emptyTitle="No suppliers mapped yet"
+              emptyText={<>Use <em>Map Supplier</em> to link a <em>Domestic</em> supplier (price with GST) or an <em>International</em> supplier (price in its currency) to this product.</>}
+              note={headerProductCode ? <>Changes apply to <b>{headerProductCode}</b></> : 'Changes apply to this product'}
+              /* In edit mode each change is saved as it happens, so Save just closes. */
+              onSave={persistsImmediately ? closeSupplierPopup : saveVendorsAndFinish}>
 
               {vendorDraftOpen && (
                 <MasterPopup size="wide" width={1240} zIndex={aboveFormZ} className="apm-mv-pop" busy={saving}
@@ -1999,7 +1965,7 @@ export default function AddProductModal(props: {
                   }
                   sub={<>
                     {vendorIsIntl ? 'Link an overseas supplier with its price in foreign currency for ' : 'Link an Indian supplier with price & GST for '}
-                    {name ? <b>{name.length > 70 ? `${name.slice(0, 70)}…` : name}</b> : 'this product'}
+                    {name ? <b><MkClip text={name} max={15} /></b> : 'this product'}
                   </>}
                   onClose={closeVendorDraft}
                   footerStart={!vendorEditingId ? (
@@ -2172,7 +2138,7 @@ export default function AddProductModal(props: {
                 </>
               ), document.body)}
 
-            </MasterPopup>
+            </MasterMapPopup>
           )}
         </MasterFormBody>
 
@@ -2225,7 +2191,9 @@ export default function AddProductModal(props: {
       {gstMapOpen && (
         <MasterPopup size="form" width={560} zIndex={aboveFormZ} busy={saving} icon={SVC_ICONS.pct}
           title={`Map GST (%)${headerProductCode ? ` · ${headerProductCode}` : ''}`}
-          sub={`${name.trim() ? `${name.trim()} — select` : 'Select'} the GST percentage to map for this product.`}
+          sub={name.trim()
+            ? <><MkClip text={name.trim()} max={30} /> — select the GST percentage to map for this product.</>
+            : 'Select the GST percentage to map for this product.'}
           onClose={closeGstMap}
           footer={<>
             <MasterPopupButton onClick={closeGstMap} disabled={saving}>Cancel</MasterPopupButton>
@@ -2322,16 +2290,15 @@ function SectionCard({ icon, title, badge, children }: { icon: ReactNode; title:
   );
 }
 
+/** The Map popup's columns, only counted by its loading shimmer. */
+const SKELETON_COLS = mapColumns({ busy: true, onUnmap: () => {} });
 /** Supplier-only mode, while the product loads: the Map Product Suppliers popup with shimmer rows. */
 function SupplierSkeleton({ onClose, zIndex }: { onClose: () => void; zIndex?: number }) {
   return (
-    <MasterPopup width={MAP_POP_W} zIndex={zIndex} icon={SVC_ICONS.mapUser} title="Map Product Suppliers" sub="Link suppliers with price & GST."
-      onClose={onClose} footer={<MasterPopupButton onClick={onClose}>Cancel</MasterPopupButton>}>
-      <MasterPopupCard icon={SVC_ICONS.mapUser} title="Mapped Product Suppliers"
-        actions={<MasterPopupAction disabled>{SVC_ICONS.plus}Map Supplier</MasterPopupAction>}>
-        <MasterPopupTableBox><ShimmerTable rows={3} cols={10} /></MasterPopupTableBox>
-      </MasterPopupCard>
-    </MasterPopup>
+    <MasterMapPopup loading zIndex={zIndex} icon={SVC_ICONS.mapUser} title="Map Product Suppliers" sub="Link suppliers with price & GST."
+      onClose={onClose} cardTitle="Mapped Product Suppliers" cardSub="Suppliers who can supply this product, with price & GST"
+      action={<MasterPopupAction disabled>{SVC_ICONS.plus}Map Supplier</MasterPopupAction>}
+      rows={[] as MapRow[]} rowKey={r => r.v.id} columns={SKELETON_COLS} unit="suppliers" emptyTitle="" />
   );
 }
 
