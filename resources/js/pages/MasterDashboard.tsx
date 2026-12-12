@@ -77,6 +77,36 @@ const MASTER_PERM_ALIAS: Record<string, string> = {
 
 type CountEntry = { active: number; inactive: number; total: number };
 
+const SUPER_ADMIN_ONLY_MASTERS = new Set<string>(['master.organization_types']);
+
+/* The masters this login is shown, by group. One rule, used by the page itself and
+   by the count request, so the server is asked to count exactly the cards that
+   will be drawn: five for a super admin, and for a client or branch only what its
+   permissions and tier leave visible. */
+function visibleMasterGroups(user: any): MenuGroup[] {
+  if (!user) return [];
+  if (user.user_type === 'super_admin') {
+    return MASTER_GROUPS
+      .map(g => ({ ...g, children: g.children.filter(c => SUPER_ADMIN_MASTERS.has(c.id)) }))
+      .filter(g => g.children.length > 0);
+  }
+  const isClientTier = user.user_type === 'client_admin' || user.user_type === 'client_user';
+  const perms = user.permissions || {};
+  return MASTER_GROUPS
+    .map(g => ({ ...g, children: g.children.filter(c => !SUPER_ADMIN_ONLY_MASTERS.has(c.id)
+      && !(isClientTier && BRANCH_ONLY_MASTERS.has(c.id))
+      && !!perms[MASTER_PERM_ALIAS[c.id] ?? c.id]?.can_view) }))
+    .filter(g => g.children.length > 0);
+}
+
+/* Those masters as /master-counts names them (the key each card reads back). */
+const countSlugsOf = (groups: MenuGroup[]): string[] =>
+  [...new Set(groups.flatMap(g => g.children.map(c => c.id.replace('master.', ''))))].sort();
+
+const storedUser = (): any => {
+  try { return JSON.parse(localStorage.getItem('cbc_user') || 'null'); } catch { return null; }
+};
+
 const MC_TTL_MS = 60 * 1000;
 let mcCache: { ctx: string; data: Record<string, CountEntry>; ts: number } | null = null;
 let mcInflight: { ctx: string; p: Promise<Record<string, CountEntry>> } | null = null;
@@ -93,22 +123,24 @@ api.interceptors.response.use(res => {
   return res;
 });
 
-const mcCtx = () => {
+// The list of masters asked for is part of the key: a permission change shows
+// different cards, and their counts must not come from the earlier answer.
+const mcCtx = (only: string[]) => {
   try {
     const uid = JSON.parse(localStorage.getItem('cbc_user') || 'null')?.id ?? '';
-    return JSON.stringify([localStorage.getItem('cbc_token') || '', localStorage.getItem(`cbc_selected_branch_id_${uid}`) || '']);
+    return JSON.stringify([localStorage.getItem('cbc_token') || '', localStorage.getItem(`cbc_selected_branch_id_${uid}`) || '', only.join(',')]);
   } catch { return ''; }
 };
 
 try {
   const saved = JSON.parse(sessionStorage.getItem(MC_STORE_KEY) || 'null');
-  if (saved && typeof saved.ctx === 'string' && saved.data && saved.ctx === mcCtx()) mcCache = { ctx: saved.ctx, data: saved.data, ts: 0 };
+  if (saved && typeof saved.ctx === 'string' && saved.data && saved.ctx === mcCtx(countSlugsOf(visibleMasterGroups(storedUser())))) mcCache = { ctx: saved.ctx, data: saved.data, ts: 0 };
 } catch { /* ignore */ }
 
-function loadMasterCounts(ctx: string): Promise<Record<string, CountEntry>> {
+function loadMasterCounts(ctx: string, only: string[]): Promise<Record<string, CountEntry>> {
   if (mcInflight && mcInflight.ctx === ctx) return mcInflight.p;
   const epoch = mcEpoch;
-  const p = api.get('/master-counts').then(res => {
+  const p = api.get('/master-counts', { params: { only: only.join(',') } }).then(res => {
     const data: Record<string, CountEntry> = res.data || {};
     if (epoch === mcEpoch) {
       mcCache = { ctx, data, ts: Date.now() };
@@ -122,12 +154,13 @@ function loadMasterCounts(ctx: string): Promise<Record<string, CountEntry>> {
 
 export function prefetchMasterCounts(): void {
   if (!localStorage.getItem('cbc_token')) return;
-  const ctx = mcCtx();
+  const only = countSlugsOf(visibleMasterGroups(storedUser()));
+  if (only.length === 0) return;
+  const ctx = mcCtx(only);
   if (mcCache && mcCache.ctx === ctx && Date.now() - mcCache.ts < MC_TTL_MS) return;
-  loadMasterCounts(ctx).catch(() => {});
+  loadMasterCounts(ctx, only).catch(() => {});
 }
 
-const SUPER_ADMIN_ONLY_MASTERS = new Set<string>(['master.organization_types']);
 
 
 interface CategoryStyle { color: string; icon: string; gradient: string; }
@@ -247,18 +280,9 @@ export default function MasterDashboard() {
   const [search, setSearch] = useState('');
   const [anaOpen, setAnaOpen] = useState(true);
 
-  const groups = useMemo<MenuGroup[]>(() => {
-    if (isSuperAdmin) {
-      return MASTER_GROUPS
-        .map(g => ({ ...g, children: g.children.filter(c => SUPER_ADMIN_MASTERS.has(c.id)) }))
-        .filter(g => g.children.length > 0);
-    }
-    return MASTER_GROUPS
-      .map(g => ({ ...g, children: g.children.filter(c => !SUPER_ADMIN_ONLY_MASTERS.has(c.id)
-        && !(isClientTier && BRANCH_ONLY_MASTERS.has(c.id))
-        && !!perms[MASTER_PERM_ALIAS[c.id] ?? c.id]?.can_view) }))
-      .filter(g => g.children.length > 0);
-  }, [isSuperAdmin, isClientTier, perms]);
+  const groups = useMemo<MenuGroup[]>(
+    () => visibleMasterGroups(user ? { user_type: user.user_type, permissions: perms } : null),
+    [isSuperAdmin, isClientTier, perms]);
 
   const q = search.trim().toLowerCase();
   const hasSearch = q.length > 0;
@@ -319,14 +343,15 @@ export default function MasterDashboard() {
     };
 
     const runBatch = async () => {
-      const ctx = mcCtx();
+      const only = countSlugsOf(groupsRef.current);
+      const ctx = mcCtx(only);
       const hit = mcCache && mcCache.ctx === ctx ? mcCache : null;
       if (hit) {
         applyMap(hit.data, true);
         if (Date.now() - hit.ts < MC_TTL_MS) return true;
       }
       try {
-        const map = await loadMasterCounts(ctx);
+        const map = await loadMasterCounts(ctx, only);
         if (cancelled) return true;
         applyMap(map, !hit);
         return true;

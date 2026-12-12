@@ -41,6 +41,13 @@ class MasterController extends Controller
         'product_flags' => 'warehouse_master',
     ];
 
+    /* Slug => model for the generic master API and the Master page counts.
+       The 16 entries commented out below are masters the frontend no longer lists
+       (no card on the Master page, no menu link, and no other screen or controller
+       reads them). Their tables, models and SCHEMAS entries are untouched, so
+       un-commenting a line here brings that master back as it was.
+       Still listed although they have no card: document_type, license_name,
+       vendor_directory, pt_slabs and supplier_category - other modules use them. */
     private const MODELS = [
         'organization_types' => \App\Models\OrganizationType::class,
         'company' => \App\Models\Masters\Company::class,
@@ -48,7 +55,7 @@ class MasterController extends Controller
         'departments' => \App\Models\Masters\Departments::class,
         'roles' => \App\Models\Masters\Roles::class,
         'designations' => \App\Models\Masters\Designations::class,
-        'kpis' => \App\Models\Masters\Kpis::class,
+        // 'kpis' => \App\Models\Masters\Kpis::class,
         'countries' => \App\Models\Masters\Countries::class,
         'states' => \App\Models\Masters\States::class,
         'state_codes' => \App\Models\Masters\StateCodes::class,
@@ -69,7 +76,7 @@ class MasterController extends Controller
         'vendor_behaviour' => \App\Models\Masters\VendorBehaviour::class,
         'supplier_category' => \App\Models\Masters\SupplierCategory::class,
         'service_categories' => \App\Models\Masters\ServiceCategory::class,
-        'applicable_types' => \App\Models\Masters\ApplicableTypes::class,
+        // 'applicable_types' => \App\Models\Masters\ApplicableTypes::class,
         'license_name' => \App\Models\Masters\LicenseName::class,
         'risk_levels' => \App\Models\Masters\RiskLevels::class,
         'document_type' => \App\Models\Masters\DocumentType::class,
@@ -78,24 +85,24 @@ class MasterController extends Controller
         'assets' => \App\Models\Masters\Assets::class,
         'asset_categories' => \App\Models\Masters\AssetCategories::class,
         'expense_category' => \App\Models\Masters\ExpenseCategories::class,
-        'payment_terms' => \App\Models\Masters\PaymentTerms::class,
-        'approval_authority' => \App\Models\Masters\ApprovalAuthority::class,
-        'procurement_category' => \App\Models\Masters\ProcurementCategory::class,
-        'sourcing_type' => \App\Models\Masters\SourcingType::class,
-        'deviation_reason' => \App\Models\Masters\DeviationReason::class,
-        'match_exception' => \App\Models\Masters\MatchException::class,
-        'advance_payment_rules' => \App\Models\Masters\AdvancePaymentRules::class,
-        'exchange_rate_log' => \App\Models\Masters\ExchangeRateLog::class,
-        'goods_service_flag' => \App\Models\Masters\GoodsServiceFlag::class,
+        // 'payment_terms' => \App\Models\Masters\PaymentTerms::class,
+        // 'approval_authority' => \App\Models\Masters\ApprovalAuthority::class,
+        // 'procurement_category' => \App\Models\Masters\ProcurementCategory::class,
+        // 'sourcing_type' => \App\Models\Masters\SourcingType::class,
+        // 'deviation_reason' => \App\Models\Masters\DeviationReason::class,
+        // 'match_exception' => \App\Models\Masters\MatchException::class,
+        // 'advance_payment_rules' => \App\Models\Masters\AdvancePaymentRules::class,
+        // 'exchange_rate_log' => \App\Models\Masters\ExchangeRateLog::class,
+        // 'goods_service_flag' => \App\Models\Masters\GoodsServiceFlag::class,
         'vendor_directory' => \App\Models\Masters\VendorDirectory::class,
         'warehouse_master' => \App\Models\Masters\WarehouseMaster::class,
         'zone_master' => \App\Models\Masters\ZoneMaster::class,
-        'rack_type_master' => \App\Models\Masters\RackTypeMaster::class,
-        'temp_class_master' => \App\Models\Masters\TempClassMaster::class,
+        // 'rack_type_master' => \App\Models\Masters\RackTypeMaster::class,
+        // 'temp_class_master' => \App\Models\Masters\TempClassMaster::class,
         'racks' => \App\Models\Masters\Racks::class,
-        'shelf_master' => \App\Models\Masters\ShelfMaster::class,
-        'digital_twin' => \App\Models\Masters\DigitalTwin::class,
-        'freezers' => \App\Models\Masters\Freezers::class,
+        // 'shelf_master' => \App\Models\Masters\ShelfMaster::class,
+        // 'digital_twin' => \App\Models\Masters\DigitalTwin::class,
+        // 'freezers' => \App\Models\Masters\Freezers::class,
         'leave_type' => \App\Models\Masters\LeaveTypes::class,
         'leave_plan' => \App\Models\Masters\LeavePlans::class,
         'overtime_rates' => \App\Models\Masters\OvertimeRates::class,
@@ -199,11 +206,30 @@ class MasterController extends Controller
             fn (string $w) => method_exists($model, explode('.', explode(':', $w)[0])[0])));
     }
 
+    /** Masters that are one shared list for the whole platform (no client_id / branch_id). */
+    private const GLOBAL_COUNT_SLUGS = ['organization_types'];
+
     public function counts(Request $request)
     {
         $user = $request->user();
         if (!$user) abort(401);
         $branchFilter = $request->integer('branch_id') ?: null;
+
+        // ?only=a,b,c : the cards the screen is actually going to draw. A super admin
+        // sees five masters, a client or branch only what its permissions and tier
+        // show, so there is no reason to count the other sixty. A slug that was not
+        // asked for comes back as zero, exactly like one the caller may not view.
+        // Without the parameter every master is counted, as before.
+        $only = null;
+        $rawOnly = $request->query('only');
+        if (is_string($rawOnly) && $rawOnly !== '') {
+            $only = [];
+            foreach (array_slice(explode(',', $rawOnly), 0, 300) as $s) {
+                $s = trim($s);
+                if ($s !== '' && strlen($s) <= 80) $only[$s] = true;
+            }
+        }
+        $wanted = fn (string $slug): bool => $only === null || isset($only[$slug]);
 
         $allowedSlugs = null;
         $allowedClm   = null;
@@ -233,13 +259,18 @@ class MasterController extends Controller
         $builders = [];
 
         foreach (self::MODELS as $slug => $modelClass) {
-            if ($allowedSlugs !== null && !isset($allowedSlugs[$slug])) {
+            if (!$wanted($slug) || ($allowedSlugs !== null && !isset($allowedSlugs[$slug]))) {
                 $out[$slug] = $zero;
                 continue;
             }
             $inventoryModel = self::INVENTORY_COUNT_MODELS[$slug] ?? null;
             $q = ($inventoryModel ?? $modelClass)::query();
-            if ($inventoryModel === null) {
+            if (in_array($slug, self::GLOBAL_COUNT_SLUGS, true)) {
+                // No tenant columns on this table and its list is not tenant-scoped
+                // either. Scoping it made the whole UNION fail on "column client_id /
+                // branch_id does not exist", so the request fell back to one query
+                // PER master (70+) and this card read 0.
+            } elseif ($inventoryModel === null) {
                 $this->applyScope($q, $user, $branchFilter);
             } else {
                 $this->applyInventoryScope($q, $slug, $user, $branchFilter);
@@ -250,7 +281,7 @@ class MasterController extends Controller
         foreach (self::INVENTORY_COUNT_MODELS as $slug => $modelClass) {
             if (isset($out[$slug]) || isset($builders[$slug])) continue;
             $permSlug = self::INVENTORY_COUNT_PERM_ALIAS[$slug] ?? $slug;
-            if ($allowedSlugs !== null && !isset($allowedSlugs[$permSlug])) {
+            if (!$wanted($slug) || ($allowedSlugs !== null && !isset($allowedSlugs[$permSlug]))) {
                 $out[$slug] = $zero;
                 continue;
             }
@@ -260,7 +291,7 @@ class MasterController extends Controller
         }
 
         foreach (self::CLM_COUNT_MODELS as $slug => $modelClass) {
-            if ($allowedClm !== null && !isset($allowedClm[$slug])) {
+            if (!$wanted($slug) || ($allowedClm !== null && !isset($allowedClm[$slug]))) {
                 $out[$slug] = $zero;
                 continue;
             }
@@ -270,7 +301,7 @@ class MasterController extends Controller
         }
 
         $activeExpr = [];
-        if ($allowedClm === null || isset($allowedClm['hr.holiday'])) {
+        if ($wanted('hr.holiday') && ($allowedClm === null || isset($allowedClm['hr.holiday']))) {
             $q = \App\Models\HolidayGroup::query();
             (new class { use ScopesHolidayTenant; public function scope($q, $u, $b): void { $this->applyScope($q, $u, $b); } })
                 ->scope($q, $user, $branchFilter);
@@ -280,7 +311,7 @@ class MasterController extends Controller
             $out['hr.holiday'] = $zero;
         }
 
-        if ($user->client_id && ($allowedClm === null || isset($allowedClm['sales.lead_ack_master']))) {
+        if ($wanted('sales.lead_ack_master') && $user->client_id && ($allowedClm === null || isset($allowedClm['sales.lead_ack_master']))) {
             $rawBranch = $request->input('branch_id');
             $ackBranch = ($rawBranch !== null && $rawBranch !== '')
                 ? (int) $rawBranch
@@ -299,7 +330,12 @@ class MasterController extends Controller
             $counts['hr.holiday']['inactive'] = 0;
         }
 
-        return response()->json($out + $counts);
+        $result = $out + $counts;
+        // Asked for a list: answer with that list and nothing else, so the response
+        // carries the cards on screen instead of a zero for every other master.
+        if ($only !== null) $result = array_intersect_key($result, $only);
+
+        return response()->json($result);
     }
 
     private function runCountQueries(array $builders, array $activeExpr = []): array
