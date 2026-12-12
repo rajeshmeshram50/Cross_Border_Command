@@ -144,7 +144,12 @@ class ExpenseClaimController extends Controller
         if ($from) $q->whereDate('expense_date', '>=', $from);
         if ($to)   $q->whereDate('expense_date', '<=', $to);
 
-        $base = clone $q;
+        /* Without the eager loads: $base only ever feeds the aggregates in
+           claimsSummary(), and neither of them reads a relation. Carried over from
+           $q, both the FILTER count and the per-category grouping re-fetched all
+           five relations — employee, department, manager, category, payments and
+           the rest — so one list request loaded them three times over. */
+        $base = (clone $q)->setEagerLoads([]);
 
         if ($status = $request->query('status')) {
             if (in_array($status, self::STATUSES, true)) {
@@ -612,10 +617,19 @@ class ExpenseClaimController extends Controller
         $q = \App\Models\ExpenseBatchPayment::query()->with(['employee:id,first_name,last_name,display_name,emp_code', 'payments:id,batch_payment_id,expense_claim_id']);
         $this->applyTenantScope($q, $user, $request->integer('branch_id') ?: null);
 
+        $batches = $q->orderByDesc('id')->limit(100)->get();
+
+        /* Every batch's claim numbers in ONE query. This lookup used to sit
+           inside the map below, so the list cost one query per batch — up to
+           100 of them for a page that shows 100 rows. */
+        $expNos = ExpenseClaim::whereIn(
+            'id',
+            $batches->pluck('payments')->flatten()->pluck('expense_claim_id')->filter()->unique()->values(),
+        )->pluck('claim_no', 'id');
+
         return response()->json([
-            'data' => $q->orderByDesc('id')->limit(100)->get()->map(function ($b) {
+            'data' => $batches->map(function ($b) use ($expNos) {
                 $claimIds = $b->payments->pluck('expense_claim_id')->all();
-                $expNos = ExpenseClaim::whereIn('id', $claimIds)->pluck('claim_no', 'id');
                 return [
                     'id'               => $b->id,
                     'employee_name'    => $b->employee?->display_name
@@ -900,12 +914,19 @@ class ExpenseClaimController extends Controller
             ->map(fn ($p) => ['path' => $p->proof_path, 'name' => $p->proof_name ?: basename($p->proof_path)])
             ->values()->all();
 
+        /* Queued: the SMTP handshake used to run inside the request, and the
+           requester waited the whole way through it.
+           The checks that CAN fail usefully still run synchronously above — no
+           address on file, the claim not fully paid, payments not yet synced —
+           so the caller is still told about those straight away. What is lost
+           is the "mail server rejected it" case, which now lands in the failed
+           jobs table and the log rather than in this response. */
         try {
-            \Illuminate\Support\Facades\Mail::to($email)->send(
+            \Illuminate\Support\Facades\Mail::to($email)->queue(
                 new \App\Mail\ExpenseReimbursementMail($row, $employeeName, $orgName, $files)
             );
         } catch (\Throwable $e) {
-            return response()->json(['status' => false, 'message' => 'Could not send the email: ' . $e->getMessage()], 422);
+            return response()->json(['status' => false, 'message' => 'Could not queue the email: ' . $e->getMessage()], 422);
         }
 
         $row->reimbursement_emailed_at = now();

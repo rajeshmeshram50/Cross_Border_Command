@@ -1419,6 +1419,15 @@ class AdvanceRequestController extends Controller
             ? ($employee->display_name ?: trim(($employee->first_name ?? '') . ' ' . ($employee->last_name ?? '')))
             : null);
 
+        /* Read once. Both of these hit the database and both were called twice
+           in the array below — employeeMonthlySalary for its own field and
+           again inside emi_available, ongoingEmiTotal likewise — so a single
+           settlement read issued the payslip lookup twice and each of the two
+           advance-recovery scans twice. */
+        $monthlySalary = $this->employeeMonthlySalary($row->employee_id);
+        $emiOngoing    = $this->ongoingEmiTotal($row->employee_id, $row->id);
+        $selfRecovered = $this->selfRecoveredTotal($row);
+
         return response()->json([
             'id'                => $row->id,
             'claim_no'          => $row->advance_no ?: ('#' . $row->id),
@@ -1439,7 +1448,7 @@ class AdvanceRequestController extends Controller
             'recovery_months'   => $row->recovery_months,
             'monthly_emi'       => $row->monthly_emi !== null ? (float) $row->monthly_emi : null,
             'recovery_ledger'   => $this->recoveryLedgerRows($row->id, 'self'),
-            'recovery_recovered'=> $this->selfRecoveredTotal($row),
+            'recovery_recovered'=> $selfRecovered,
             'recovery_direct_payments' => collect($row->recovery_direct_payments ?? [])->values()->map(fn ($p, $i) => [
                 'amount'    => (float) ($p['amount'] ?? 0),
                 'method'    => (string) ($p['method'] ?? ''),
@@ -1451,7 +1460,7 @@ class AdvanceRequestController extends Controller
                 'paid_at'   => $p['paid_at'] ?? null,
             ])->all(),
             'recovery_remaining' => $row->recovery_mode && (float) $row->amount > 0
-                ? round(max(0, (float) ($row->sanctioned_amount ?? $row->amount) - $this->selfRecoveredTotal($row)), 2)
+                ? round(max(0, (float) ($row->sanctioned_amount ?? $row->amount) - $selfRecovered), 2)
                 : 0.0,
             'sanctioned_amount' => $row->sanctioned_amount !== null ? (float) $row->sanctioned_amount : null,
             'deduction_amount'  => (float) $row->deduction_amount,
@@ -1579,13 +1588,11 @@ class AdvanceRequestController extends Controller
             'settle_return_monthly'         => $row->settle_return_monthly !== null ? (float) $row->settle_return_monthly : null,
             'settle_return_ledger'          => $this->recoveryLedgerRows($row->id, 'return'),
             'settle_return_recovered'       => $this->recoveryLedgerTotal($row->id, 'return'),
-            'employee_monthly_salary'       => $this->employeeMonthlySalary($row->employee_id),
-            'emi_ongoing'   => $this->ongoingEmiTotal($row->employee_id, $row->id),
-            'emi_available' => (function () use ($row) {
-                $net = $this->employeeMonthlySalary($row->employee_id);
-                if ($net === null) return null;
-                return max(0, round($net * self::EMI_HEADROOM_PCT - $this->ongoingEmiTotal($row->employee_id, $row->id), 2));
-            })(),
+            'employee_monthly_salary'       => $monthlySalary,
+            'emi_ongoing'   => $emiOngoing,
+            'emi_available' => $monthlySalary === null
+                ? null
+                : max(0, round($monthlySalary * self::EMI_HEADROOM_PCT - $emiOngoing, 2)),
         ]);
     }
 
