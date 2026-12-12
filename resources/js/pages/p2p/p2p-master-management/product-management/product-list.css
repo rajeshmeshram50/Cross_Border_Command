@@ -3,7 +3,7 @@
   font-family: var(--font-sans);
   /* Transparent: the panel is only as tall as its rows, so a white wrapper would show under it. */
   background: transparent;
-  padding: 0 10px 8px;   /* 8px between the panel and the page footer */
+  padding: 0 10px;       /* the page's own 8px bottom padding is the gap above the footer, as on the other lists */
   margin: 0 -0.75rem -1rem;
   color: #0f172a;
 }
@@ -15,7 +15,10 @@
 }
 
 .prd-panel .prd-grid {
-  padding: 0 8px 8px;   /* 8px from the panel sides, 8px between the last card row and the footer */
+  /* Sides: Figma's 16px panel padding + 6px, since our page sits 6px nearer the screen edge than Figma's,
+     so cards start 29px in and come out Figma's width. 8px between the last card row and the footer.
+     8px top (the toolbar's gap moved inside the scroll area): room for the top row's 4px hover lift. */
+  padding: 8px 22px;
   align-content: start;
 }
 
@@ -25,7 +28,8 @@
 
 /* ── Toolbar: kit MasterToolbar plus the card / list switch. ── */
 .prd-toolbar-kit { margin-bottom: 8px; }
-.prd-toolbar-kit:has(+ .prd-mtbl) { margin-bottom: 0; }   /* list view: the table header sits right under the toolbar */
+/* Table header right under the toolbar; the card grid carries its own 8px top inside the scroll area. */
+.prd-toolbar-kit:has(+ .mk-scroll > :is(.prd-mtbl, .prd-grid)) { margin-bottom: 0; }
 
 .prd-viewsw {
   display: inline-flex;
@@ -588,7 +592,9 @@
 [data-bs-theme="dark"] .prd-lact:not(:hover) { color: #67e8f9; background: rgba(255, 255, 255, .05); box-shadow: inset 0 0 0 1px rgba(34, 211, 238, .22); }
 
 /* Card-view loading card (shared Shimmer inside): no hover lift. */
-.prd-pcard--shim { pointer-events: none; }
+.prd-pcard--shim { pointer-events: none; --acc: #0891b2; }
+/* Dark: a faint frame instead of a full teal block, so ten loading cards don't read heavy. */
+[data-bs-theme="dark"] .prd-pcard--shim .prd-pcard-thumb { background: rgba(34, 211, 238, .06); }
 .prd-pcard--shim:hover { transform: none; border-color: #e2f2f5; box-shadow: 0 2px 6px rgba(15, 23, 42, .05), 0 8px 22px rgba(17, 156, 184, .07); }
 
 .prd-vendor-banner {

@@ -1,8 +1,8 @@
 import { Suspense, lazy, useEffect, useMemo, useState, useCallback, useRef, type ReactNode, type CSSProperties } from 'react';
 import './product-list.css';
 import {
-  MasterPage, MasterHeader, MasterHeaderButton, MasterPanel, MasterToolbar, MasterTabs, MasterFilterButton, MasterSearch,
-  MasterTable, MasterListEmpty, MasterListEmptyAction, MasterPager, MasterFilterDrawer,
+  MasterPage, MasterHeader, MasterHeaderButton, MasterPanel, MasterScrollArea, MasterToolbar, MasterTabs, MasterFilterButton, MasterSearch,
+  MasterTable, MasterListEmpty, MasterListEmptyAction, TableFooter, MasterFilterDrawer,
   MkSr, MkStack, MkTag, MkId, MkBadge, MkPill, MkLine, MkLineSep, MkEntity, MkCodeChip, MkClip, MkDash, MkCount, MkSpin, MkActions, MkAction,
   type MasterStep, type MasterTab, type MasterColumn, type MasterFilterValue, type MasterFilterGroup, type MasterQuickFilter,
 } from '../../../../components/master-kit';
@@ -95,13 +95,13 @@ const THUMB_GRADIENTS = [
   'linear-gradient(135deg,#fce7f3,#a16207)',
   'linear-gradient(135deg,#fef3c7,#f97316)',
   'linear-gradient(135deg,#fee2e2,#dc2626)',
-  'linear-gradient(135deg,#ede9fe,#7c3aed)',
+  'linear-gradient(135deg,#ccfbf1,#0d9488)',
   'linear-gradient(135deg,#fed7aa,#f97316)',
   'linear-gradient(135deg,#1f2937,#374151)',
 ];
 
 // Each segment gets a colour picked from its name, so all products of a segment match.
-const PRODUCT_ACCENTS = ['#16a34a', '#ca8a04', '#eab308', '#f59e0b', '#65a30d', '#d97706', '#84cc16', '#dc2626', '#22c55e', '#a16207', '#0891b2', '#7c3aed'];
+const PRODUCT_ACCENTS = ['#16a34a', '#ca8a04', '#eab308', '#f59e0b', '#65a30d', '#d97706', '#84cc16', '#dc2626', '#22c55e', '#a16207', '#0891b2', '#2563eb'];
 
 function segmentAccent(segment: string): string {
   let h = 0;
@@ -658,43 +658,45 @@ export default function Products() {
         </div>
       )}
 
-      {loading ? (
-        view === 'grid' ? (
+      <MasterScrollArea>
+        {loading ? (
+          view === 'grid' ? (
+            <div className="prd-grid">
+              {Array.from({ length: shimmerRows }).map((_, i) => <ProductCardShimmer key={i} />)}
+            </div>
+          ) : (
+            <MasterTable columns={SHIM_COLUMNS} rows={Array.from({ length: shimmerRows }, (_, i) => i)} rowKey={i => i} className="prd-mtbl is-shim" empty="" />
+          )
+        ) : products.length === 0 ? (
+          <MasterListEmpty icon={IcoBox} title={vendorFilterId ? 'No products mapped to this supplier yet' : 'No products found'}>
+            {vendorFilterId
+              ? <>Open any product and map {vendorFilterCode || 'this supplier'} on Step 2 — or <MasterListEmptyAction onClick={() => setSearchParams({})}>clear the filter</MasterListEmptyAction> to browse all products.</>
+              : <>Try clearing filters, or use <MasterListEmptyAction onClick={() => { setEditingId(null); setAddOpen(true); }}>Add Product</MasterListEmptyAction> to create a new one.</>}
+          </MasterListEmpty>
+        ) : view === 'grid' ? (
           <div className="prd-grid">
-            {Array.from({ length: shimmerRows }).map((_, i) => <ProductCardShimmer key={i} />)}
+            {products.map(p => (
+              <ProductCard
+                key={p.apiId}
+                product={p}
+                canViewSuppliers={!isSalesDept}
+                busyAction={booting?.id === p.apiId ? booting.act : null}
+                onAction={act => onProductAction(p, act)}
+              />
+            ))}
           </div>
         ) : (
-          <MasterTable columns={SHIM_COLUMNS} rows={Array.from({ length: shimmerRows }, (_, i) => i)} rowKey={i => i} className="prd-mtbl is-shim" empty="" />
-        )
-      ) : products.length === 0 ? (
-        <MasterListEmpty icon={IcoBox} title={vendorFilterId ? 'No products mapped to this supplier yet' : 'No products found'}>
-          {vendorFilterId
-            ? <>Open any product and map {vendorFilterCode || 'this supplier'} on Step 2 — or <MasterListEmptyAction onClick={() => setSearchParams({})}>clear the filter</MasterListEmptyAction> to browse all products.</>
-            : <>Try clearing filters, or use <MasterListEmptyAction onClick={() => { setEditingId(null); setAddOpen(true); }}>Add Product</MasterListEmptyAction> to create a new one.</>}
-        </MasterListEmpty>
-      ) : view === 'grid' ? (
-        <div className="prd-grid">
-          {products.map(p => (
-            <ProductCard
-              key={p.apiId}
-              product={p}
-              canViewSuppliers={!isSalesDept}
-              busyAction={booting?.id === p.apiId ? booting.act : null}
-              onAction={act => onProductAction(p, act)}
-            />
-          ))}
-        </div>
-      ) : (
-        <MasterTable columns={columns} rows={products} rowKey={p => p.apiId} className="prd-mtbl" empty="" />
-      )}
-      <MasterPager
-        total={total}
-        page={page}
-        pageSize={pageSize}
-        onPage={setPage}
-        onPageSize={n => { setPageSize(n); setPage(1); }}
-        pageSizeOptions={PAGE_SIZE_OPTIONS}
-      />
+          <MasterTable columns={columns} rows={products} rowKey={p => p.apiId} className="prd-mtbl" empty="" />
+        )}
+        <TableFooter unit={total === 1 ? 'product' : 'products'}
+          total={total}
+          page={page}
+          pageSize={pageSize}
+          onPage={setPage}
+          onPageSize={n => { setPageSize(n); setPage(1); }}
+          pageSizeOptions={PAGE_SIZE_OPTIONS}
+        />
+      </MasterScrollArea>
       </MasterPanel>
 
       {addOpen && (
@@ -1055,7 +1057,8 @@ const SHIM_GROW: CSSProperties = { flex: 1 };
 function ProductCardShimmer() {
   return (
     <div className="prd-pcard prd-pcard--shim" aria-hidden>
-      <Shimmer height={172} radius={0} />
+      {/* The image area as on a card without a photo: the frame, and the icon tile shimmering. */}
+      <div className="prd-pcard-thumb"><Shimmer width={66} height={66} radius={18} /></div>
       <div className="prd-pcard-body">
         <Shimmer width="78%" height={14} style={SHIM_CENTER} />
         <Shimmer height={36} radius={10} />

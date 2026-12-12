@@ -11,7 +11,7 @@ import { useAuth } from '../../../../contexts/AuthContext';
 import Tooltip from '../../../../components/ui/Tooltip';
 import {
   MasterPopup, MasterPopupHeader, MasterPopupHeadButton, MasterPopupFooter, MasterPopupNote, MasterRequiredMark, MasterPopupButton,
-  MasterPopupCard, MasterPopupAction, MasterPopupTableBox, MasterPopupEmpty, MasterPopupTable, MasterTable, MasterField, MasterFieldSkeleton, MasterInput, MasterTextarea,
+  MasterPopupCard, MasterPopupAction, MasterPopupSearch, MasterPopupTableBox, MasterPopupEmpty, MasterPopupTable, MasterTable, MasterField, MasterFieldSkeleton, MasterInput, MasterTextarea,
   MkSr, MkTwoLine, MkClip, MkLine, MkPill, MkDash, MkActions, MkAction, MasterStages, MasterPrevSummary, MasterPrevStage, MasterPrevGroup, MasterPrevCell, MasterFormOverlay, MasterFormBox, MasterFormBody, type MasterColumn,
 } from '../../../../components/master-kit';
 import { ShimmerTable } from '../../../../components/ui/Shimmer';
@@ -484,6 +484,18 @@ export default function AddProductModal(props: {
       v,
       opt: vendorOpts.find(o => (v.vendorId && o.id === String(v.vendorId)) || (v.vendorCode && o.code === v.vendorCode)),
     })), [vendors, vendorOpts]);
+
+  // Search in the Map Product Suppliers popup: name, code, place, contact or origin.
+  const [supQ, setSupQ] = useState('');
+  useEffect(() => { if (!supplierPopupOpen) setSupQ(''); }, [supplierPopupOpen]);
+  const supShown = useMemo(() => {
+    const q = supQ.trim().toLowerCase();
+    if (!q) return supRows;
+    return supRows.filter(({ v, opt }) =>
+      [v.vendorName, v.vendorCode, formatSupplierCode(v.vendorCode), opt?.state, opt?.country, opt?.city, v.contactPerson,
+        isIntlEntry(v) ? 'international' : 'domestic']
+        .some(x => String(x ?? '').toLowerCase().includes(q)));
+  }, [supRows, supQ]);
 
   const mappedVendorKeys = useMemo(() => {
     const ids = new Set<string>();
@@ -1938,20 +1950,21 @@ export default function AddProductModal(props: {
                 </MasterPopupButton>
               </>}>
               <MasterPopupCard icon={SVC_ICONS.mapUser} title="Mapped Product Suppliers" count={supRows.length || undefined}
-                actions={
+                actions={<>
+                  {supRows.length > 0 && <MasterPopupSearch value={supQ} onChange={setSupQ} placeholder="Search supplier, code, state or contact..." />}
                   <Tooltip label="Select a GST rate for this product (Sales Config) before mapping a supplier." disabled={canMapSupplier}>
                     <MasterPopupAction disabled={!canMapSupplier || saving} onClick={() => setVendorMapGateOpen(true)}>
                       {SVC_ICONS.plus}Map Supplier
                     </MasterPopupAction>
                   </Tooltip>
-                }>
+                </>}>
                 {supRows.length === 0 ? (
                   <MasterPopupEmpty icon={SVC_ICONS.mapUser} title="No suppliers mapped yet">
                     Use <em>Map Supplier</em> to link a <em>Domestic</em> supplier (price with GST) or an <em>International</em> supplier (price in its currency) to this product.
                   </MasterPopupEmpty>
                 ) : (
                   <MasterPopupTableBox>
-                    <MasterTable columns={mapCols} rows={supRows} rowKey={r => r.v.id} empty="" />
+                    <MasterTable columns={mapCols} rows={supShown} rowKey={r => r.v.id} empty="No mapped supplier matches your search." />
                   </MasterPopupTableBox>
                 )}
               </MasterPopupCard>
