@@ -14,7 +14,16 @@ export function getUnread(): UnreadCounts {
   return current;
 }
 
+/* When the counts last arrived from the server (0 = never, this page load).
+   Lets the bell tell "no notifications" from "not heard yet", and skip a call
+   of its own when another response has just delivered the same numbers. */
+let fedAt = 0;
+export function unreadFedAt(): number {
+  return fedAt;
+}
+
 export function setUnread(next: UnreadCounts): void {
+  fedAt = Date.now();
   if (next.count === current.count && next.total === current.total) return;
   current = next;
   listeners.forEach((fn) => fn(current));

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { getUnread, setUnread, subscribeUnread } from '../unreadStore';
+import { getUnread, setUnread, subscribeUnread, unreadFedAt } from '../unreadStore';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { Inbox, X } from 'lucide-react';
@@ -69,9 +69,18 @@ let bellLastFetchAt = 0;
 
 const onBellVisible = () => {
   if (document.hidden) return;
-  if (Date.now() - bellLastFetchAt < BELL_FOCUS_THROTTLE_MS) return;
+  // Any API response carries the counts, so one that landed inside the
+  // throttle window is as fresh as a call of our own would be.
+  if (Date.now() - Math.max(bellLastFetchAt, unreadFedAt()) < BELL_FOCUS_THROTTLE_MS) return;
   fetchBellCounts();
 };
+
+/* On open the app's own calls (/me, /settings, /branches) are already in the
+   air and each brings the counts back in its headers, so the bell does not
+   spend a request - and one of the browser's connections - asking again. It
+   asks only if nothing has delivered them after this long. */
+const BELL_BOOT_WAIT_MS = 4000;
+let bellBootTimer: number | null = null;
 
 export function useUnreadNotifications(): { count: number; total: number; refresh: () => void } {
   const [counts, setCounts] = useState(getUnread);
@@ -81,7 +90,12 @@ export function useUnreadNotifications(): { count: number; total: number; refres
   useEffect(() => {
     bellSubscribers += 1;
     if (bellSubscribers === 1) {
-      if (getUnread().total === 0) fetchBellCounts();
+      if (unreadFedAt() === 0) {
+        bellBootTimer = window.setTimeout(() => {
+          bellBootTimer = null;
+          if (unreadFedAt() === 0) fetchBellCounts();
+        }, BELL_BOOT_WAIT_MS);
+      }
       bellTimer = window.setInterval(fetchBellCounts, BELL_SAFETY_NET_MS);
       document.addEventListener('visibilitychange', onBellVisible);
       window.addEventListener('focus', onBellVisible);
@@ -90,6 +104,7 @@ export function useUnreadNotifications(): { count: number; total: number; refres
       bellSubscribers -= 1;
       if (bellSubscribers === 0) {
         if (bellTimer !== null) { clearInterval(bellTimer); bellTimer = null; }
+        if (bellBootTimer !== null) { clearTimeout(bellBootTimer); bellBootTimer = null; }
         document.removeEventListener('visibilitychange', onBellVisible);
         window.removeEventListener('focus', onBellVisible);
       }
