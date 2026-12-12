@@ -16,7 +16,7 @@ import {
   sinceDates, waParam, plainOpt, withSeed, segOptions, loadPartyBundle, statesOf, PartyExportButton, type Facet, type SegFacet, PartyFlagPill } from '../PartyListKit';
 import {
   MasterPage, MasterHeader, MasterHeaderButton, MasterToolbar, MasterTabs, MasterFilterButton, MasterSearch,
-  MasterPanel, MasterTable, MasterListEmpty, MasterListEmptyAction, TableFooter, MasterFilterDrawer,
+  MasterPanel, MasterScrollArea, MasterTable, MasterListEmpty, MasterListEmptyAction, TableFooter, MasterFilterDrawer,
   MkSr, MkCode, MkTag, MkStack, MkId, MkPill, MkBadge, MkEntity, MkPlace, MkPerson, MkClip, MkLoc, MkDash, MkLine, MkLineSep, MkCount, MkActions, MkAction,
   type MasterColumn, type MasterFilterValue, type MasterFilterOption, type MkTone,
 } from '../../../../components/master-kit';
@@ -439,27 +439,29 @@ export default function SalesCustomers() {
           />
         </MasterToolbar>
 
-        {loading ? (
-          /* As many shimmer rows as the list shows now (a full page at first), so the page height does not jump. */
-          <ShimmerTable rows={rows.length ? Math.min(pageSize, rows.length) : pageSize} cols={11} />
-        ) : rows.length === 0 ? (
-          /* Nothing to list: the empty card (search / filters, or no customers yet). */
-          <MasterListEmpty icon={sv(scope === 'international' ? P.globe : P.home, 30)}
-            title={needle || nFilt ? 'No customers match' : `No ${scope} customers set up yet`}>
-            {needle || nFilt
-              ? <>Try another name, code, segment, contact or place, or clear the search and filters.</>
-              : <>{scope === 'international' ? 'Customers based outside India' : 'Customers based in India'} will appear here once they are onboarded. Use <MasterListEmptyAction onClick={() => { setEditing(null); setOriginOpen(true); }}>Add Customer</MasterListEmptyAction> to create the first one.</>}
-          </MasterListEmpty>
-        ) : (
-          <MasterTable
-            columns={columns}
-            rows={rows}
-            rowKey={(r, i) => r.code + i}
-            empty={nFilt ? 'No customers match the selected filters.' : 'No customers match your search.'}
-          />
-        )}
+        <MasterScrollArea>
+          {loading ? (
+            /* As many shimmer rows as the list shows now (a full page at first), so the page height does not jump. */
+            <ShimmerTable rows={rows.length ? Math.min(pageSize, rows.length) : pageSize} cols={11} />
+          ) : rows.length === 0 ? (
+            /* Nothing to list: the empty card (search / filters, or no customers yet). */
+            <MasterListEmpty icon={sv(scope === 'international' ? P.globe : P.home, 30)}
+              title={needle || nFilt ? 'No customers match' : `No ${scope} customers set up yet`}>
+              {needle || nFilt
+                ? <>Try another name, code, segment, contact or place, or clear the search and filters.</>
+                : <>{scope === 'international' ? 'Customers based outside India' : 'Customers based in India'} will appear here once they are onboarded. Use <MasterListEmptyAction onClick={() => { setEditing(null); setOriginOpen(true); }}>Add Customer</MasterListEmptyAction> to create the first one.</>}
+            </MasterListEmpty>
+          ) : (
+            <MasterTable
+              columns={columns}
+              rows={rows}
+              rowKey={(r, i) => r.code + i}
+              empty={nFilt ? 'No customers match the selected filters.' : 'No customers match your search.'}
+            />
+          )}
 
-        <TableFooter unit={total === 1 ? 'customer' : 'customers'} total={total} page={page} pageSize={pageSize} onPage={setPage} onPageSize={n => { setPageSize(n); setPage(1); }} loading={loading && rows.length === 0} />
+          <TableFooter unit={total === 1 ? 'customer' : 'customers'} total={total} page={page} pageSize={pageSize} onPage={setPage} onPageSize={n => { setPageSize(n); setPage(1); }} loading={loading && rows.length === 0} />
+        </MasterScrollArea>
       </MasterPanel>
 
       <MasterFilterDrawer

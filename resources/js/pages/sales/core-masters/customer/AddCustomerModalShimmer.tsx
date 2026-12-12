@@ -1,6 +1,6 @@
 import { createPortal } from 'react-dom';
 import { Shimmer } from '../../../../components/ui/Shimmer';
-import { MasterPopupHeader, MasterStagesSkeleton, MasterFormOverlay, MasterFormBox, MasterFormBody, MasterPopupCard, MasterFormGrid, MasterFieldSkeleton } from '../../../../components/master-kit';
+import { MasterPopupHeader, MasterStagesSkeleton, MasterFormOverlay, MasterFormBox, MasterFormBody, MasterPopupCard, MasterPopupTableBox, MasterFormGrid, MasterFieldSkeleton } from '../../../../components/master-kit';
 
 // Kept out of the AddCustomerModal chunk so the list page can show the skeleton while that chunk loads.
 export const ACM_SHELL_CSS = `
@@ -48,25 +48,38 @@ export const ACM_SHELL_CSS = `
 
 [data-bs-theme="dark"] .acm-top-progress { background: rgba(34,211,238,.14); }
 
+/* Skeleton cards: the icon tile is the shimmer itself, no tile around it. */
+.acm-sk .mk-pop-card__ico { background: none; border: 0; }
+.acm-sk .mk-pop-card__tw { gap: 7px; }
+/* Address table skeleton: header labels on the 35px band, then two rows; columns follow the real table widths. */
+.acm-sk-tbl {
+  display: grid; grid-template-columns: 60fr 292fr 176fr 196fr 92fr 236fr 112fr;
+  align-items: center; column-gap: 12px; row-gap: 14px; padding: 13px 12px 14px;
+}
+.acm-sk-tbl > :nth-child(-n + 7) { margin-bottom: 6px; }
 
 `;
 
-/* Stage 1 skeleton, shown while the edit-mode hydration fetch is in flight. */
+/* Stage 1 skeleton, the same shape as Stage 1: Basic Details (8 fields, 4 across), then the Address & Contact table. */
+const SK_ICON = <Shimmer width={30} height={30} radius={9} />;
+const SK_COLS = 7;
 export function Stage1FormShimmer() {
-  // `n` = fields in the row (one row has 3 in a 4-col grid).
-  const Card = ({ rows }: { rows: { cols: 1 | 2 | 3 | 4; n?: number }[] }) => (
-    <MasterPopupCard subInline icon={<Shimmer width={14} height={14} radius={4} />} title={<Shimmer height={11} width={200} radius={4} />}>
-      {rows.map((r, i) => (
-        <MasterFormGrid key={i} cols={r.cols}>
-          {Array.from({ length: r.n ?? r.cols }, (_, j) => <MasterFieldSkeleton key={j} />)}
-        </MasterFormGrid>
-      ))}
-    </MasterPopupCard>
-  );
   return (
     <>
-      <Card rows={[{ cols: 4 }, { cols: 4, n: 3 }]} />
-      <Card rows={[{ cols: 2 }, { cols: 3 }, { cols: 3 }, { cols: 4 }]} />
+      <MasterPopupCard className="acm-sk" icon={SK_ICON} title={<Shimmer height={11} width={170} radius={4} />}
+        sub={<Shimmer height={9} width={240} radius={4} />}>
+        <MasterFormGrid cols={4}>
+          {Array.from({ length: 8 }, (_, i) => <MasterFieldSkeleton key={i} />)}
+        </MasterFormGrid>
+      </MasterPopupCard>
+      <MasterPopupCard className="acm-sk" icon={SK_ICON} title={<Shimmer height={11} width={230} radius={4} />}
+        sub={<Shimmer height={9} width={180} radius={4} />} actions={<Shimmer width={160} height={34} radius={10} />}>
+        <MasterPopupTableBox>
+          <div className="acm-sk-tbl">
+            {Array.from({ length: SK_COLS * 3 }, (_, i) => <Shimmer key={i} height={i < SK_COLS ? 9 : 26} radius={i < SK_COLS ? 4 : 8} />)}
+          </div>
+        </MasterPopupTableBox>
+      </MasterPopupCard>
     </>
   );
 }
