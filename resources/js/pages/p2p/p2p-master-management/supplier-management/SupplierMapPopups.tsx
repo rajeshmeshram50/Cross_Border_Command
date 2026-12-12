@@ -2,24 +2,33 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   MasterPopup, MasterPopupButton, MasterPopupNote, MasterPopupCard, MasterPopupTable, MasterInput,
-  MasterPopupTableBox, MasterPopupEmpty, MasterTable, MasterPopupSearch, MasterPopupAction, MkSr, MkDash, MkPill, MkClip,
+  MasterPopupSearch, MasterPopupAction, MasterMapCard, MasterMapFrame, type MasterColumn, MkSr, MkDash, MkPill, MkClip,
   MkEntity, MkLine, MkLineSep, MkCodeChip,
 } from '../../../../components/master-kit';
 import api from '../../../../api';
 import { useToast } from '../../../../contexts/ToastContext';
 import { useConfirm } from '../../../../contexts/ConfirmContext';
-import { ShimmerTable } from '../../../../components/ui/Shimmer';
 import { formatProductCode } from '../../../../utils/formatProductCode';
 import { supplierTypeForBucket, type ServiceBucket } from './serviceMapping';
 import { SVC_ICONS } from '../service-management/serviceIcons';
 import {
-  AddProductModal, EMPTY_MAPPING_DRAFT, Field, INR_FMT, MAP_ICO, MAP_PAGE_SIZE, MapChangesNote, MapFormFrame,
-  MapPager, MapPopupFrame, MapSection, MappedProductsListCard, ProductPicker, SERVICE_BUCKET_LABEL, SVC_TYPE_BADGE,
+  AddProductModal, EMPTY_MAPPING_DRAFT, Field, INR_FMT, MAP_ICO, MAP_LIST_CLASS, MAP_LIST_W, MapFormFrame,
+  MapSection, ProductPicker, mapChangesNote, matchProductRow, productMapColumns, SERVICE_BUCKET_LABEL, SVC_TYPE_BADGE,
   SelectInput, ServicePicker, auto, inrAmt, loadMappableProducts, mapActions, mapGstCell, mapSegCell, mapUomCell, money,
-  recomputeMappingTotals, svcApiError, MAP_SVC_ROW_ICON, useMappedProductsPaging,
+  recomputeMappingTotals, svcApiError, MAP_SVC_ROW_ICON,
   type CurrencyOpt, type MappedServiceRow, type MappingPricing, type ProductMappingDraft, type ProductMappingOpt,
   type ProductMappingRow, type ServiceListRow, type ServiceMappingApiRow, type Setter,
 } from './supplier-map-kit';
+
+/** Map Services search: name, code, SAC, amounts, GST %. */
+function matchServiceRow(r: MappedServiceRow, q: string) {
+  const amounts = (n: number) => Number.isFinite(n) ? [String(n), n.toFixed(2), INR_FMT.format(n), inrAmt(n)] : [];
+  return [
+    r.name, r.code, r.hsn, money(r.price, r.currency),
+    ...amounts(r.price), ...amounts(r.gstAmount), ...amounts(r.total), ...amounts(r.inr),
+    `${Number(r.gstPercentage.toFixed(2))}%`,
+  ].some(v => String(v ?? '').toLowerCase().includes(q));
+}
 
 export function MappedServicesPopup(props: {
   vendorId: number;
@@ -48,7 +57,6 @@ export function MappedServicesPopup(props: {
   const [busyId, setBusyId] = useState<number | null>(null);
   const [rows, setRows] = useState<MappedServiceRow[] | null>(null);
   const [failed, setFailed] = useState(false);
-  const [search, setSearch] = useState('');
 
   const [formOpen, setFormOpen] = useState(false);
   const [serviceId, setServiceId] = useState('');
@@ -110,25 +118,6 @@ export function MappedServicesPopup(props: {
       .catch(() => setCurrencies([]));
   }, [international]);
 
-  const haystacks = useMemo(() => {
-    const amounts = (n: number) => Number.isFinite(n) ? [String(n), n.toFixed(2), INR_FMT.format(n), inrAmt(n)] : [];
-    return (rows ?? []).map(r => [
-      r.name, r.code, r.hsn, money(r.price, r.currency),
-      ...amounts(r.price), ...amounts(r.gstAmount), ...amounts(r.total), ...amounts(r.inr),
-      `${Number(r.gstPercentage.toFixed(2))}%`,
-    ].map(v => String(v ?? '').toLowerCase()).join('\u0001'));
-  }, [rows]);
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return (rows ?? []).filter((_, i) => !q || haystacks[i].includes(q));
-  }, [rows, haystacks, search]);
-  /* 5 rows a page; a new search starts again at page 1. */
-  const [svcPage, setSvcPage] = useState(1);
-  useEffect(() => { setSvcPage(1); }, [search]);
-  const svcPages = Math.max(1, Math.ceil(filtered.length / MAP_PAGE_SIZE));
-  const svcPageNo = Math.min(svcPage, svcPages);
-  const svcStart = (svcPageNo - 1) * MAP_PAGE_SIZE;
-  const svcRows = filtered.slice(svcStart, svcStart + MAP_PAGE_SIZE);
 
   const mapped = useMemo(() => new Set((rows ?? []).map(r => r.serviceId)), [rows]);
   const editRow = editingId != null ? (rows ?? []).find(r => r.mapId === editingId) ?? null : null;
@@ -269,7 +258,6 @@ export function MappedServicesPopup(props: {
         }
       }
       closeForm();
-      setSearch('');
       await load();
       props.onChanged?.();
     } catch (e) {
@@ -280,81 +268,70 @@ export function MappedServicesPopup(props: {
   // The card's note names the supplier type, else the bucket.
   const bucketLabel = supplierTypeForBucket(bucket.serviceType, bucket.classification) ?? SERVICE_BUCKET_LABEL[bucket.serviceType];
 
+  const svcColumns = (start: number): MasterColumn<MappedServiceRow>[] => [
+    { key: 'sr', label: 'Sr. No', width: 56, render: (_r, i) => <MkSr n={start + i + 1} /> },
+    { key: 'svc', label: 'Service', width: 260, align: 'left', render: r => {
+      const intl = r.origin === 'international';
+      return (
+        <MkEntity icon={MAP_SVC_ROW_ICON} title={r.name} maxChars={20}>
+          {r.category && <MkLine><MkClip text={r.category} max={26} /></MkLine>}
+          <MkLine>
+            <MkCodeChip>{r.code}</MkCodeChip><em>SAC</em>{r.hsn}<MkLineSep />
+            {intl ? <><em>{r.currency}</em>pricing</> : <><em>GST</em>{Number(r.gstPercentage.toFixed(2))}%</>}
+            {r.tds != null && <><MkLineSep /><em>TDS</em>{Number(r.tds.toFixed(2))}%</>}
+          </MkLine>
+        </MkEntity>
+      );
+    } },
+    { key: 'type', label: 'Service Type', width: 195, render: r => {
+      const type = r.serviceType ? SVC_TYPE_BADGE[r.serviceType] : null;
+      return type ? <span className={`sup-map-svctype sup-map-svctype--${type.tone}`}><i />{type.label}</span> : <MkDash />;
+    } },
+    { key: 'seg', label: 'Segment', width: 170, render: r => mapSegCell(r.segment, r.segmentCode, r.segmentReg) },
+    { key: 'uom', label: 'UOM', width: 70, render: r => mapUomCell(r.uom) },
+    { key: 'price', label: 'Price', width: 100, render: r => <span className="sup-map-amt">{money(r.price, r.currency)}</span> },
+    { key: 'gst', label: 'GST (%)', width: 95, render: r => (r.origin === 'international' ? <MkPill tone="grey">No GST</MkPill> : mapGstCell(r.gstPercentage, r.gstAmount)) },
+    { key: 'tot', label: 'Total Cost', width: 110, render: r => (r.origin === 'international'
+      ? <><b className="sup-map-tot">{money(r.total, r.currency)}</b><small className="sup-map-gv">≈ {inrAmt(r.inr)}</small></>
+      : <b className="sup-map-tot">{inrAmt(r.inr)}</b>) },
+    { key: 'act', label: 'Action', width: 96, render: r => mapActions(busyId !== null, () => openEdit(r), () => { void unmap(r); }, 'service') },
+  ];
+
   const card = (
-    <MapCard
+    <MasterMapCard
       icon={SVC_ICONS.wrench}
-      title="Mapped Services"
-      count={rows?.length ?? 0}
-      sub={bucketLabel}
-      search={search}
-      onSearch={setSearch}
-      placeholder="Search service, code, SAC or segment…"
+      cardTitle="Mapped Services"
+      cardSub={bucketLabel}
       action={(
         <MasterPopupAction onClick={openForm} disabled={rows === null || servesNone}
           title={servesNone ? 'This supplier’s type does not supply services' : undefined}>
           {MAP_ICO.plus}Map Service
         </MasterPopupAction>
       )}
-    >
-      {rows === null ? (
-        <MasterPopupTableBox><ShimmerTable rows={5} cols={9} /></MasterPopupTableBox>
-      ) : rows.length === 0 ? (
-        <MasterPopupEmpty icon={SVC_ICONS.wrench} title="No services mapped yet">
-          {failed ? 'Could not load the services. Close and open this popup to try again.'
-            : servesNone ? 'This supplier’s type does not supply services, so no service can be mapped.'
-            : <>Use <em>Map Service</em> to link the services this supplier can deliver for <em>{bucketLabel}</em>.</>}
-        </MasterPopupEmpty>
-      ) : filtered.length === 0 ? (
-        <MasterPopupEmpty>No mapped services match "{search.trim()}".</MasterPopupEmpty>
-      ) : (<>
-        <MasterPopupTableBox>
-          <MasterTable<(typeof svcRows)[number]> className="sup-map-tbl" rows={svcRows} rowKey={r => r.mapId} empty="" columns={[
-            { key: 'sr', label: 'Sr. No', width: 56, render: (_r, i) => <MkSr n={svcStart + i + 1} /> },
-            { key: 'svc', label: 'Service', width: 260, align: 'left', render: r => {
-              const intl = r.origin === 'international';
-              return (
-                <MkEntity icon={MAP_SVC_ROW_ICON} title={r.name} maxChars={20}>
-                  {r.category && <MkLine><MkClip text={r.category} max={26} /></MkLine>}
-                  <MkLine>
-                    <MkCodeChip>{r.code}</MkCodeChip><em>SAC</em>{r.hsn}<MkLineSep />
-                    {intl ? <><em>{r.currency}</em>pricing</> : <><em>GST</em>{Number(r.gstPercentage.toFixed(2))}%</>}
-                    {r.tds != null && <><MkLineSep /><em>TDS</em>{Number(r.tds.toFixed(2))}%</>}
-                  </MkLine>
-                </MkEntity>
-              );
-            } },
-            { key: 'type', label: 'Service Type', width: 195, render: r => {
-              const type = r.serviceType ? SVC_TYPE_BADGE[r.serviceType] : null;
-              return type ? <span className={`sup-map-svctype sup-map-svctype--${type.tone}`}><i />{type.label}</span> : <MkDash />;
-            } },
-            { key: 'seg', label: 'Segment', width: 170, render: r => mapSegCell(r.segment, r.segmentCode, r.segmentReg) },
-            { key: 'uom', label: 'UOM', width: 70, render: r => mapUomCell(r.uom) },
-            { key: 'price', label: 'Price', width: 100, render: r => <span className="sup-map-amt">{money(r.price, r.currency)}</span> },
-            { key: 'gst', label: 'GST (%)', width: 95, render: r => (r.origin === 'international' ? <MkPill tone="grey">No GST</MkPill> : mapGstCell(r.gstPercentage, r.gstAmount)) },
-            { key: 'tot', label: 'Total Cost', width: 110, render: r => (r.origin === 'international'
-              ? <><b className="sup-map-tot">{money(r.total, r.currency)}</b><small className="sup-map-gv">≈ {inrAmt(r.inr)}</small></>
-              : <b className="sup-map-tot">{inrAmt(r.inr)}</b>) },
-            { key: 'act', label: 'Action', width: 96, render: r => mapActions(busyId !== null, () => openEdit(r), () => { void unmap(r); }, 'service') },
-          ]} />
-        </MasterPopupTableBox>
-        <MapPager unit={filtered.length === 1 ? 'service' : 'services'} total={filtered.length} page={svcPageNo} onPage={setSvcPage} />
-      </>)}
-    </MapCard>
+      rows={rows ?? []} rowKey={r => r.mapId} columns={svcColumns} loading={rows === null}
+      searchPlaceholder="Search service, code, SAC or segment…" match={matchServiceRow}
+      unit="services"
+      emptyTitle="No services mapped yet"
+      emptyText={failed ? 'Could not load the services. Close and open this popup to try again.'
+        : servesNone ? 'This supplier’s type does not supply services, so no service can be mapped.'
+        : <>Use <em>Map Service</em> to link the services this supplier can deliver for <em>{bucketLabel}</em>.</>}
+    />
   );
 
   return (
     <>
       {props.inline ? card : (
-        <MapPopupFrame
+        <MasterMapFrame width={MAP_LIST_W} className={MAP_LIST_CLASS}
           title={props.code ? `Map Services · ${props.code}` : 'Map Services'}
           sub={`${props.name ? `${props.name} — ` : ''}link services this supplier can deliver.`}
           icon={SVC_ICONS.wrench}
           busy={busyId !== null}
           onClose={() => props.onClose?.()}
-          footerStart={<MapChangesNote code={props.code} />}
+          note={mapChangesNote(props.code)}
+          onSave={() => props.onClose?.()}
         >
           {card}
-        </MapPopupFrame>
+        </MasterMapFrame>
       )}
 
       {formOpen && (
@@ -460,8 +437,6 @@ export function MappedProductsViewPopup(props: {
   const confirm = useConfirm();
   const [rows, setRows] = useState<ProductMappingRow[] | null>(null);
   const [failed, setFailed] = useState(false);
-  // Search only: the Map popup lists every mapped product (no pager; the table scrolls).
-  const paging = useMappedProductsPaging(rows, MAP_PAGE_SIZE);
 
   const [mapOpen,     setMapOpen]     = useState(false);
   const [mapEditingId, setMapEditingId] = useState<string | null>(null);
@@ -684,45 +659,36 @@ export function MappedProductsViewPopup(props: {
   };
 
   const card = (
-    <MapCard
+    <MasterMapCard
       icon={MAP_ICO.tag}
-      title="Mapped Products"
-      count={rows?.length ?? 0}
-      sub="Material / Goods this supplier can supply"
-      search={paging.search}
-      onSearch={paging.setSearch}
-      placeholder="Search product, code, HSN or segment…"
+      cardTitle="Mapped Products"
+      cardSub="Material / Goods this supplier can supply"
       action={<MasterPopupAction onClick={openMapForm} disabled={saving}>{MAP_ICO.plus}Map Product</MasterPopupAction>}
-    >
-      {rows === null ? (
-        <MasterPopupTableBox><ShimmerTable rows={5} cols={9} /></MasterPopupTableBox>
-      ) : (
-        <MappedProductsListCard
-          paging={paging}
-          onEdit={openEditForm}
-          onUnmap={row => { void unmapProduct(row); }}
-          busy={saving}
-          empty={failed
-            ? 'Could not load the mapped products. Close and try again.'
-            : rows.length === 0 ? <>Use <em>Map Product</em> to link the <em>Material / Goods</em> this supplier can supply, with price &amp; GST.</> : null}
-        />
-      )}
-    </MapCard>
+      rows={rows ?? []} rowKey={r => r.id} loading={rows === null}
+      columns={productMapColumns({ busy: saving, onEdit: openEditForm, onUnmap: row => { void unmapProduct(row); } })}
+      searchPlaceholder="Search product, code, HSN or segment…" match={matchProductRow}
+      unit="products"
+      emptyTitle="No products mapped yet"
+      emptyText={failed
+        ? 'Could not load the mapped products. Close and try again.'
+        : <>Use <em>Map Product</em> to link the <em>Material / Goods</em> this supplier can supply, with price &amp; GST.</>}
+    />
   );
 
   return (
     <>
     {props.inline ? card : (
-      <MapPopupFrame
+      <MasterMapFrame width={MAP_LIST_W} className={MAP_LIST_CLASS}
         title={`Map Products · ${props.code}`}
         sub={`${props.name} — link products this supplier can supply.`}
         icon={MAP_ICO.tag}
         busy={saving}
         onClose={() => props.onClose?.()}
-        footerStart={<MapChangesNote code={props.code} />}
+        note={mapChangesNote(props.code)}
+        onSave={() => props.onClose?.()}
       >
         {card}
-      </MapPopupFrame>
+      </MasterMapFrame>
     )}
 
     {newProductOpen && (
@@ -777,12 +743,13 @@ export function MappedProductsServicesPopup(props: {
   onProductRowsChange?: (rows: ProductMappingRow[]) => void;
 }) {
   return (
-    <MapPopupFrame
+    <MasterMapFrame width={MAP_LIST_W} className={MAP_LIST_CLASS}
       title={`Map Products & Services · ${props.code}`}
       sub={`${props.name} — link products and services this supplier can supply.`}
       icon={SVC_ICONS.mapUser}
       onClose={props.onClose}
-      footerStart={<MapChangesNote code={props.code} />}
+      note={mapChangesNote(props.code)}
+      onSave={() => props.onClose?.()}
     >
       <div className="sup-map-both">
         <MappedProductsViewPopup inline vendorId={props.vendorId} code={props.code} name={props.name}
@@ -790,7 +757,7 @@ export function MappedProductsServicesPopup(props: {
         <MappedServicesPopup inline vendorId={props.vendorId} bucket={props.bucket} international={props.international}
           code={props.code} name={props.name} onChanged={props.onChanged} />
       </div>
-    </MapPopupFrame>
+    </MasterMapFrame>
   );
 }
 

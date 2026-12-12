@@ -1,8 +1,8 @@
 /* Supplier map kit: mapping types, pricing maths, map popup frames, pickers and field wrappers. */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
-  MasterPopup, MasterPopupButton, MasterPopupCard, MasterField, MasterSelectField, MasterPopupTableBox,
-  MasterPopupEmpty, MasterPopupNote, MasterTable, TableFooter, MkSr, MkDash, MkPill, MkTag, MkId, MkActions, MkAction,
+  MasterPopup, MasterPopupButton, MasterPopupCard, MasterField, MasterSelectField,
+  MasterPopupNote, type MasterColumn, MkSr, MkDash, MkPill, MkTag, MkId, MkActions, MkAction,
   MkStack, MkBadge, MkEntity, MkLine, MkLineSep, MkCodeChip, MkClip,
 } from '../../../../components/master-kit';
 import { segmentLabel } from '../../../../components/ui/SegmentBadge';
@@ -161,44 +161,14 @@ export function SelectInput(props: {
   );
 }
 
-export const MAPPED_PAGE_SIZE = 3;
-
-export function useMappedProductsPaging(rows: ProductMappingRow[] | null, pageSize: number = MAPPED_PAGE_SIZE) {
-  const [search, setSearchRaw] = useState('');
-  const [page, setPage] = useState(1);
-  const setSearch = (v: string) => { setSearchRaw(v); setPage(1); };
-
-  const haystacks = useMemo(() => {
-    const amounts = (n: number) => Number.isFinite(n) ? [String(n), n.toFixed(2), INR_FMT.format(n), inrAmt(n)] : [];
-    return (rows ?? []).map(r => [
-      r.productName, r.productCode, formatProductCode(r.productCode), r.hsnSacCode, r.segment,
-      ...amounts(r.purchasePrice), ...amounts(r.gstAmount), ...amounts(r.totalAmount),
-      `${Number(r.gstPercentage)}%`,
-    ].map(v => String(v ?? '').toLowerCase()).join('\u0001'));
-  }, [rows]);
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return (rows ?? []).filter((_, i) => !q || haystacks[i].includes(q));
-  }, [rows, haystacks, search]);
-
-  const prevLen = useRef<number | null>(rows ? rows.length : null);
-  useEffect(() => {
-    const len = rows ? rows.length : null;
-    if (len !== null && prevLen.current !== null && len > prevLen.current) {
-      setSearchRaw('');
-      setPage(Math.ceil(len / pageSize));
-    }
-    prevLen.current = len;
-  }, [rows]);
-
-  const pages = Math.max(1, Math.ceil(filtered.length / pageSize));
-  const safePage = Math.min(page, pages);
-  const start = (safePage - 1) * pageSize;
-  return {
-    search, setSearch, filtered, start, setPage, pageSize,
-    page: safePage,
-    pageRows: filtered.slice(start, start + pageSize),
-  };
+/** Map popup search for a mapped product: name, code, HSN, segment, amounts, GST %. */
+export function matchProductRow(r: ProductMappingRow, q: string) {
+  const amounts = (n: number) => Number.isFinite(n) ? [String(n), n.toFixed(2), INR_FMT.format(n), inrAmt(n)] : [];
+  return [
+    r.productName, r.productCode, formatProductCode(r.productCode), r.hsnSacCode, r.segment,
+    ...amounts(r.purchasePrice), ...amounts(r.gstAmount), ...amounts(r.totalAmount),
+    `${Number(r.gstPercentage)}%`,
+  ].some(v => String(v ?? '').toLowerCase().includes(q));
 }
 
 export type Setter<T> = (v: T) => void;
@@ -206,7 +176,8 @@ export type Setter<T> = (v: T) => void;
 export const auto = (value: string, placeholder: string, title?: string) => (
   <div className="avm-auto" title={title}>
     <i className="ri-lock-line avm-auto-lock" aria-hidden />
-    <input className="avm-input avm-auto-input" value={value} readOnly tabIndex={-1} placeholder={placeholder} />
+    {/* Locked: never focused (no tab stop, a click places no cursor). */}
+    <input className="avm-input avm-auto-input" value={value} readOnly tabIndex={-1} onMouseDown={e => e.preventDefault()} placeholder={placeholder} />
     <span className="avm-auto-pill">Auto</span>
   </div>
 );
@@ -288,52 +259,36 @@ export const SVC_TYPE_BADGE: Record<ServiceBucket['serviceType'], { label: strin
   other_operational: { label: 'Operational Service', tone: 'ops' },
 };
 
-export function MappedProductsListCard(props: {
-  paging: ReturnType<typeof useMappedProductsPaging>;
-  onEdit: (id: string) => void;
-  onUnmap: (row: ProductMappingRow) => void;
-  busy?: boolean;
-  empty?: ReactNode;
-}) {
-  const { paging } = props;
-  if (props.empty) return <MasterPopupEmpty icon={MAP_ICO.tag} title="No products mapped yet">{props.empty}</MasterPopupEmpty>;
-  if (paging.filtered.length === 0) return <MasterPopupEmpty>No mapped products match "{paging.search.trim()}".</MasterPopupEmpty>;
-  return (
-    <>
-      <MasterPopupTableBox>
-        <MasterTable<ProductMappingRow> className="sup-map-tbl" rows={paging.pageRows} rowKey={r => r.id} empty="" columns={[
-          { key: 'sr', label: 'Sr. No', width: 56, render: (_r, i) => <MkSr n={paging.start + i + 1} /> },
-          { key: 'prod', label: 'Product', width: 260, align: 'left', render: r => {
-            const code = formatProductCode(r.productCode) || r.productCode;
-            return (
-              <MkEntity title={r.productName} maxChars={22}
-                icon={r.imageUrl ? <img src={r.imageUrl} alt="" loading="lazy" decoding="async" /> : MAP_ROW_ICO.box}>
-                {r.genericName && <MkLine teal icon={MAP_ROW_ICO.tag}><MkClip text={r.genericName} max={26} /></MkLine>}
-                <MkLine>
-                  {code && <MkCodeChip>{code}</MkCodeChip>}<em>HSN</em>{r.hsnSacCode || '—'}<MkLineSep />
-                  <em>GST</em>{Number(r.gstPercentage.toFixed(2))}%
-                </MkLine>
-              </MkEntity>
-            );
-          } },
-          { key: 'seg', label: 'Segment', width: 170, render: r => mapSegCell(r.segment ? r.segment.split(' · ')[0] : '', r.segmentCode, r.segmentReg) },
-          { key: 'haz', label: 'Hazardous Status', width: 150, render: r => (r.hazardous == null ? <MkDash />
-            : r.hazardous
-              ? <MkPill tone="amber" icon={MAP_ROW_ICO.warn}>{`Hazardous${r.hazardClass ? `: ${r.hazardClass}` : ''}`}</MkPill>
-              : <MkPill tone="green" icon={MAP_ROW_ICO.ok}>Non Hazardous</MkPill>) },
-          { key: 'uom', label: 'UOM', width: 70, render: r => mapUomCell(r.uom) },
-          { key: 'price', label: 'Price', width: 100, render: r => <span className="sup-map-amt">{money(r.purchasePrice, r.currency)}</span> },
-          { key: 'gst', label: 'GST (%)', width: 95, render: r => (isForeign(r.currency) ? <MkPill tone="grey">No GST</MkPill> : mapGstCell(r.gstPercentage, r.gstAmount)) },
-          { key: 'tot', label: 'Total Cost', width: 110, render: r => (isForeign(r.currency)
-            ? <><b className="sup-map-tot">{money(r.totalAmount, r.currency)}</b><small className="sup-map-gv">≈ {inrAmt(r.inr ?? 0)}</small></>
-            : <b className="sup-map-tot">{inrAmt(r.totalAmount)}</b>) },
-          { key: 'act', label: 'Action', width: 96, render: r => mapActions(!!props.busy, () => props.onEdit(r.id), () => props.onUnmap(r), 'product') },
-        ]} />
-      </MasterPopupTableBox>
-      <MapPager unit={paging.filtered.length === 1 ? 'product' : 'products'} total={paging.filtered.length} page={paging.page} onPage={paging.setPage} />
-    </>
-  );
-}
+/** Map Products table columns; start = the page's first index (Sr. No). */
+export const productMapColumns = (ctx: { busy?: boolean; onEdit: (id: string) => void; onUnmap: (row: ProductMappingRow) => void }) =>
+  (start: number): MasterColumn<ProductMappingRow>[] => [
+    { key: 'sr', label: 'Sr. No', width: 56, render: (_r, i) => <MkSr n={start + i + 1} /> },
+    { key: 'prod', label: 'Product', width: 260, align: 'left', render: r => {
+      const code = formatProductCode(r.productCode) || r.productCode;
+      return (
+        <MkEntity title={r.productName} maxChars={22}
+          icon={r.imageUrl ? <img src={r.imageUrl} alt="" loading="lazy" decoding="async" /> : MAP_ROW_ICO.box}>
+          {r.genericName && <MkLine teal icon={MAP_ROW_ICO.tag}><MkClip text={r.genericName} max={26} /></MkLine>}
+          <MkLine>
+            {code && <MkCodeChip>{code}</MkCodeChip>}<em>HSN</em>{r.hsnSacCode || '—'}<MkLineSep />
+            <em>GST</em>{Number(r.gstPercentage.toFixed(2))}%
+          </MkLine>
+        </MkEntity>
+      );
+    } },
+    { key: 'seg', label: 'Segment', width: 170, render: r => mapSegCell(r.segment ? r.segment.split(' · ')[0] : '', r.segmentCode, r.segmentReg) },
+    { key: 'haz', label: 'Hazardous Status', width: 150, render: r => (r.hazardous == null ? <MkDash />
+      : r.hazardous
+        ? <MkPill tone="amber" icon={MAP_ROW_ICO.warn}>{`Hazardous${r.hazardClass ? `: ${r.hazardClass}` : ''}`}</MkPill>
+        : <MkPill tone="green" icon={MAP_ROW_ICO.ok}>Non Hazardous</MkPill>) },
+    { key: 'uom', label: 'UOM', width: 70, render: r => mapUomCell(r.uom) },
+    { key: 'price', label: 'Price', width: 100, render: r => <span className="sup-map-amt">{money(r.purchasePrice, r.currency)}</span> },
+    { key: 'gst', label: 'GST (%)', width: 95, render: r => (isForeign(r.currency) ? <MkPill tone="grey">No GST</MkPill> : mapGstCell(r.gstPercentage, r.gstAmount)) },
+    { key: 'tot', label: 'Total Cost', width: 110, render: r => (isForeign(r.currency)
+      ? <><b className="sup-map-tot">{money(r.totalAmount, r.currency)}</b><small className="sup-map-gv">≈ {inrAmt(r.inr ?? 0)}</small></>
+      : <b className="sup-map-tot">{inrAmt(r.totalAmount)}</b>) },
+    { key: 'act', label: 'Action', width: 96, render: r => mapActions(!!ctx.busy, () => ctx.onEdit(r.id), () => ctx.onUnmap(r), 'product') },
+  ];
 
 /* Every map / edit saves when it happens, so Save Mapping only closes. */
 export const MAP_ICO = {
@@ -350,13 +305,13 @@ export const MAP_ICO = {
   globe: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10" /><line x1="2" y1="12" x2="22" y2="12" /><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" /></svg>,
 };
 
-/** The Map popups' frame (kit MasterPopup); sup-map / sup-map--form keep the cards' and forms' own styles. */
+/** The supplier form popups' frame (kit MasterPopup); the Map list popups are the kit MasterMapFrame. */
 export function MapPopupFrame(props: {
   title: string;
   sub?: ReactNode;
   icon: ReactNode;
   busy?: boolean;
-  /** The 860px Map Product / Map Service form; otherwise the 1240px list. */
+  /** The 860px Map Product / Map Service form. */
   form?: boolean;
   /** A 1040px form (the wizard's Contact / Document / Bank / GST popups). */
   wide?: boolean;
@@ -367,7 +322,7 @@ export function MapPopupFrame(props: {
   onClose: () => void;
   /** Left of the footer: the pager, or the form's AUTO note. */
   footerStart?: ReactNode;
-  /** The footer buttons; the list's default is Cancel + Save Mapping (both close - each change is already saved). */
+  /** The footer buttons; the default is Cancel + Save Mapping (both close - each change is already saved). */
   footer?: ReactNode;
   children: ReactNode;
 }) {
@@ -392,10 +347,12 @@ export function MapPopupFrame(props: {
   );
 }
 
-/** List popups' footer note: "Changes apply to S-013". */
-export function MapChangesNote({ code }: { code?: string }) {
-  return <MasterPopupNote icon={MAP_ICO.info}>{code ? <>Changes apply to <b>{code}</b></> : 'Changes apply to this supplier'}</MasterPopupNote>;
-}
+/** The Map list popups (kit MasterMapFrame): wider than the kit's 1100, for the product / service columns. */
+export const MAP_LIST_W = 1240;
+/** Their class: the supplier map cells (service type badge, ≈ ₹ line, pager colours) are styled under .sup-map. */
+export const MAP_LIST_CLASS = 'sup-map apm-sup--map';
+/** Their footer note: "Changes apply to S-013". */
+export const mapChangesNote = (code?: string) => (code ? <>Changes apply to <b>{code}</b></> : 'Changes apply to this supplier');
 
 /** A form section on the kit card: icon, uppercase title, note, then its fields. */
 export function MapSection(props: { icon: ReactNode; title: string; note: string; children: ReactNode }) {
@@ -451,16 +408,6 @@ export function MapFormFrame(props: {
       {props.children}
     </MapPopupFrame>
   );
-}
-
-/** A map card's header row: icon, title + count + subtitle, search, map button. */
-/* Rows per page in a Map card. */
-export const MAP_PAGE_SIZE = 5;
-
-/** A Map card's footer: the kit pager (plain, dashed line on top) - "Showing 1–5 of 6", ‹ › - 5 rows a page. */
-export function MapPager(props: { total: number; page: number; onPage: (n: number) => void; unit: string }) {
-  if (!props.total) return null;
-  return <TableFooter plain unit={props.unit} total={props.total} page={props.page} pageSize={MAP_PAGE_SIZE} onPage={props.onPage} />;
 }
 
 /* Map table cells shared by the products and services tables. */

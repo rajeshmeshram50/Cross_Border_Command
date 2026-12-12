@@ -1,7 +1,7 @@
 import { Suspense, useCallback, useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import {
   MasterViewDrawer, MasterViewPanel, MasterViewItem, MasterViewChips, MasterViewChip, MasterViewMore, MasterViewStatus,
-  MasterViewContact, MasterViewButton,
+  MasterViewContact, MasterViewButton, MkClip,
 } from '../../../../components/master-kit';
 import api from '../../../../api';
 import { lazyPage } from '../../../../utils/lazyPage';
@@ -67,7 +67,6 @@ const SupplierInfoPopup = lazyPage(() => import('./AddVendorModal').then(m => ({
 const CHIPS_SHOWN = 2;
 /* A segment chip shows at most 10 characters of the name ("…" after); the full name is on hover. */
 const SEG_CHIP_MAX = 10;
-const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s);
 
 /** The tab card while its code loads: header bar (icon, title, search, button) and table rows. */
 function CardShimmer() {
@@ -375,7 +374,7 @@ export default function SupplierViewModal(props: { supplier: Vendor; onClose: ()
               {segments.length
                 ? (
                   <MasterViewChips>
-                    {segments.slice(0, CHIPS_SHOWN).map(g => <MasterViewChip key={g.id} code={segmentCodeOf(g) ?? undefined}><span className="spv-seg-name" title={g.name}>{clip(g.name, SEG_CHIP_MAX)}</span></MasterViewChip>)}
+                    {segments.slice(0, CHIPS_SHOWN).map(g => <MasterViewChip key={g.id} code={segmentCodeOf(g) ?? undefined}><span className="spv-seg-name"><MkClip text={g.name} max={SEG_CHIP_MAX} /></span></MasterViewChip>)}
                     {segments.length > CHIPS_SHOWN && <MasterViewMore count={segments.length - CHIPS_SHOWN} onClick={() => setSegmentsOpen(true)} />}
                   </MasterViewChips>
                 )
