@@ -11,6 +11,9 @@ class AppServiceProvider extends ServiceProvider
 {
     public function register(): void
     {
+        // Postgres connections of web requests get a statement time-limit (see the class).
+        $this->app->bind('db.connector.pgsql', \App\Support\PostgresConnector::class);
+
         if ($this->app->environment('local') && class_exists(\Laravel\Telescope\Telescope::class)) {
             $this->app->register(\Laravel\Telescope\TelescopeServiceProvider::class);
             // The app's own provider was never registered, so its filter and its

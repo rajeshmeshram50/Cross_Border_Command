@@ -212,6 +212,19 @@ The same data was rebuilt on a local copy of the database (`perf_db`: 220,000 cr
   dialog has just loaded (a one-time handoff, at most 30 s old) and reads the activity at the same time. Before, it
   loaded the detail again and then the activity after it (QA: 4.3 s).
 
+- **Shared By Me on 400,000 credentials**: "my shares" used two `credential_id in (<every credential>)` lists. On dev
+  (`work_mem` 4 MB) they did not fit in memory, so Postgres scanned them once per share and the call timed out after
+  120 s. It is now one `EXISTS` on the credential's primary key. With `work_mem` 1 MB locally: **>400 s → 0.3–1 s**.
+  4 users × 6 calls identical.
+- **List index** (migration `credvault/2026_12_12_000002`, `cv_cred_search_cover`): a normal (not concurrent) build with
+  `lock_timeout 10s`, so it can no longer hang behind an old query. Saving credentials is blocked while it builds
+  (~1–3 min on dev).
+- **Web statement time-limit** (`App\Support\PostgresConnector`, `DB_WEB_STATEMENT_TIMEOUT`, default 60 s): set in the
+  same statement as `search_path` on each new connection, so there is no extra round trip. Web requests only; artisan,
+  migrations and queues keep no limit. It stops queries that a browser or PHP has given up on (on dev they ran for hours).
+- **Password Health "Same password as"**: at most 50 names per issue, plus `details.same_as_total` and "and N more" in the
+  text when there are more (one page was 18 MB on dev). The page shows the full count.
+
 Verified old against new on the same data (old code loaded from `HEAD` in the same harness):
 - lists: **20 / 20** responses identical;
 - Health: **4 users × 13 calls** on a 15,000-credential cut, plus **5 calls** at full size. These are identical except
@@ -251,7 +264,7 @@ Effect: boot **~200 ms → ~65–75 ms**, query **~114 ms → ~29 ms**.
 | **Move Postgres into eastus2** (same region / VNet as the VM) | Each query ~29 ms → ~1–2 ms, and the ~284 ms new connection mostly disappears. Every module gets faster | ~half a day, 5–30 min downtime (read replica + promote) |
 | CredVault import writes one row per query | 1,000 rows = 37 s. Works, but could batch | medium |
 | Production server | Apply section 4 there too (caches, Telescope off, cache store, worker cap) | 1 h |
-| Covering index for the list (`credvault_credentials (client_id, vault, updated_at, id) include (owner_id, scope, department_id, branch_id, name, code, username, url, category_group, type, risk, strength, has_password, twofa, created_at) where deleted_at is null`) | Tab counts and search would read a 51 MB index instead of the 213 MB table (local: counts ~2x faster). Removed for now: building it `CONCURRENTLY` on dev waited behind a 2-hour query. Build it when no long query is running | 15 min |
+| ~~Covering index for the list~~ | Done: migration `credvault/2026_12_12_000002` | — |
 | Password Health at 200,000 credentials | Still ~7 s locally after 3.12. Faster needs the issue check in SQL or a cached result | medium |
 | PHP `memory_limit` 128M → 256M (`/etc/php/8.3/apache2/php.ini`) | Password Health for a 200,000-credential user peaks at ~126 MB | 5 min |
 | `KeepAliveTimeout 5` (measured: after >5 s idle, each call pays ~0.43 s for a new connection and TLS: 0.40 s → 0.82–0.86 s) | Raise it to 15 while Apache is prefork (MaxRequestWorkers 40, ~70 MB per process: each idle connection holds a process). Raise it to 60 after moving to `mpm_event` | 5 min |
