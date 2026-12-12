@@ -178,13 +178,10 @@ QA's second round used an account with **200,000 credentials and 100,000 shares*
 (all database time), search took 15 s, and Password Health dropped the connection after ~5 s (the PHP process ran out of memory).
 The same data was rebuilt on a local copy of the database (`perf_db`: 220,000 credentials, 100,000 shares) to find out why.
 
-- **Covering index** `cv_cred_search_cover` (migration `credvault/2026_12_12_000001`). The tab counts and the page
-  search read the wide table rows (about 1 KB each, 213 MB in total). The index holds only the filter, sort and search
-  columns (51 MB), so these queries become index-only scans. It is built `CONCURRENTLY`.
-- **Page in two steps** (`pageRowsQuery()`, `credentialPage()`). The page's ids come from the index (newest first), then
-  only those rows are read. Before, a tab with few or no matches (Team, Shared) walked the whole table. Tab switch and
-  paging (`with_counts=0`) used `count(*) over ()`, which read and sorted every matching row to return ten. That is now
-  a plain count.
+- **Page in two steps** (`pageRowsQuery()`, `credentialPage()`). The page's ids are read first (newest first), then
+  only those rows. Tab switch and paging (`with_counts=0`) used `count(*) over ()`, which read and sorted every
+  matching row to return ten. That is now a plain count. Locally, without any new index: tab switch / page
+  **0.9–1.8 s → 0.15–0.45 s**, list 20 / 20 responses identical.
 - **Search**: the date match (`to_char` on two timestamps for every row) runs only when the term could be part of a shown
   date (`couldBeShownDate()`). The results are exactly the same.
 - **Password Health engine** (`healthIndex()`, `healthKindsOfRow()`, `healthRotation()`, `healthPageIssues()`,
@@ -235,6 +232,7 @@ Effect: boot **~200 ms → ~65–75 ms**, query **~114 ms → ~29 ms**.
 | **Move Postgres into eastus2** (same region / VNet as the VM) | Each query ~29 ms → ~1–2 ms, and the ~284 ms new connection mostly disappears. Every module gets faster | ~half a day, 5–30 min downtime (read replica + promote) |
 | CredVault import writes one row per query | 1,000 rows = 37 s. Works, but could batch | medium |
 | Production server | Apply section 4 there too (caches, Telescope off, cache store, worker cap) | 1 h |
+| Covering index for the list (`credvault_credentials (client_id, vault, updated_at, id) include (owner_id, scope, department_id, branch_id, name, code, username, url, category_group, type, risk, strength, has_password, twofa, created_at) where deleted_at is null`) | Tab counts and search would read a 51 MB index instead of the 213 MB table (local: counts ~2x faster). Removed for now: building it `CONCURRENTLY` on dev waited behind a 2-hour query. Build it when no long query is running | 15 min |
 | Password Health at 200,000 credentials | Still ~7 s locally after 3.12. Faster needs the issue check in SQL or a cached result | medium |
 | HTTP/2 | The browser sends at most 6 requests at a time over HTTP/1.1. Dev answers HTTP/1.1 only (ALPN `http/1.1`). `mod_http2` does not run with the prefork MPM, so this needs `mpm_event` + PHP-FPM. It does not change how long each API takes | ~half a day, test first |
 

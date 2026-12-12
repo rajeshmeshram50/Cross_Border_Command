@@ -5037,10 +5037,10 @@ class CredVaultController extends Controller
      */
     /**
      * A credential list page in two steps: the page's ids first (newest first), then
-     * only those rows. The id step reads nothing but the list's covering index
-     * (cv_cred_list_cover: client, vault, updated_at, id + the visibility columns), so
-     * a tab with few matches, or a deep page, no longer reads the wide table row by
-     * row to find them. Same rows, same order (updated_at desc, id desc) as before.
+     * only those rows. The id step selects nothing but ids, so a tab with few matches or
+     * a deep page no longer carries every column of every row it passes over (and, with
+     * an index holding the list's columns, it can be answered from the index alone).
+     * Same rows, same order (updated_at desc, id desc) as before.
      */
     protected function pageRowsQuery(Builder $view, int $page, int $perPage): Builder
     {
