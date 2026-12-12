@@ -12,7 +12,7 @@ import {
   sinceDates, waParam, plainOpt, withSeed, segOptions, loadPartyBundle, statesOf, PartyExportButton, type Facet, type SegFacet, PartyFlagPill } from '../PartyListKit';
 import {
   MasterPage, MasterHeader, MasterHeaderButton, MasterToolbar, MasterTabs, MasterFilterButton, MasterSearch,
-  MasterPanel, MasterTable, MasterListEmpty, MasterListEmptyAction, TableFooter, MasterFilterDrawer,
+  MasterPanel, MasterScrollArea, MasterTable, MasterListEmpty, MasterListEmptyAction, TableFooter, MasterFilterDrawer,
   MkSr, MkCode, MkTag, MkStack, MkId, MkRow, MkTwoLine, MkPill, MkBadge, MkEntity, MkPlace, MkPerson, MkClip, MkLoc, MkDash, MkLine, MkLineSep, MkCount, MkActions, MkAction,
   type MasterColumn, type MasterFilterValue, type MasterFilterOption,
 } from '../../../../components/master-kit';
@@ -475,21 +475,23 @@ export default function SalesConsignee() {
           />
         </MasterToolbar>
 
-        {loading ? (
-          /* As many shimmer rows as the list shows now (a full page at first), so the page height does not jump. */
-          <ShimmerTable rows={rows.length ? Math.min(pageSize, rows.length) : pageSize} cols={11} />
-        ) : rows.length === 0 ? (
-          <MasterListEmpty icon={sv(scope === 'international' ? P.globe : P.home, 30)}
-            title={needle || nFilt ? 'No consignees match' : `No ${scope} consignees set up yet`}>
-            {needle || nFilt
-              ? <>Try another name, code, linked customer, segment, contact or place, or clear the search and filters.</>
-              : <>{scope === 'international' ? 'Consignees based outside India' : 'Consignees based in India'} will appear here once they are onboarded.{canAdd && <> Use <MasterListEmptyAction onClick={openAdd}>Add Consignee</MasterListEmptyAction> to create the first one.</>}</>}
-          </MasterListEmpty>
-        ) : (
-          <MasterTable columns={columns} rows={rows} rowKey={(r, i) => r.code + i} empty="No consignees match your search." />
-        )}
+        <MasterScrollArea>
+          {loading ? (
+            /* As many shimmer rows as the list shows now (a full page at first), so the page height does not jump. */
+            <ShimmerTable rows={rows.length ? Math.min(pageSize, rows.length) : pageSize} cols={11} />
+          ) : rows.length === 0 ? (
+            <MasterListEmpty icon={sv(scope === 'international' ? P.globe : P.home, 30)}
+              title={needle || nFilt ? 'No consignees match' : `No ${scope} consignees set up yet`}>
+              {needle || nFilt
+                ? <>Try another name, code, linked customer, segment, contact or place, or clear the search and filters.</>
+                : <>{scope === 'international' ? 'Consignees based outside India' : 'Consignees based in India'} will appear here once they are onboarded.{canAdd && <> Use <MasterListEmptyAction onClick={openAdd}>Add Consignee</MasterListEmptyAction> to create the first one.</>}</>}
+            </MasterListEmpty>
+          ) : (
+            <MasterTable columns={columns} rows={rows} rowKey={(r, i) => r.code + i} empty="No consignees match your search." />
+          )}
 
-        <TableFooter unit={total === 1 ? 'consignee' : 'consignees'} total={total} page={page} pageSize={pageSize} onPage={setPage} onPageSize={n => { setPageSize(n); setPage(1); }} loading={loading && rows.length === 0} />
+          <TableFooter unit={total === 1 ? 'consignee' : 'consignees'} total={total} page={page} pageSize={pageSize} onPage={setPage} onPageSize={n => { setPageSize(n); setPage(1); }} loading={loading && rows.length === 0} />
+        </MasterScrollArea>
       </MasterPanel>
 
       <MasterFilterDrawer
