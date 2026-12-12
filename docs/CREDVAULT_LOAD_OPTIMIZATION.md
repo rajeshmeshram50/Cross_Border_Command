@@ -187,9 +187,13 @@ The same data was rebuilt on a local copy of the database (`perf_db`: 220,000 cr
 - **Password Health engine** (`healthIndex()`, `healthKindsOfRow()`, `healthRotation()`, `healthPageIssues()`,
   `healthSummaryIndex()`). Each issue is kept as a few integers, sorted the same way as before, and full issues are
   built only for the page shown.
-  - The access check skips the viewer's own credentials (always "owner") and runs on 20,000 rows at a time.
+  - The access check skips the viewer's own credentials (always "owner") and runs on 5,000 rows at a time.
   - Share counts and exposure are counted in SQL, and only for credentials that can reach the over-share limit.
-  - At 220,000 credentials: **47–97 s and 1.3 GB → 6.5–8 s and 369 MB**.
+  - Each credential's issues are packed into one integer, each issue is one integer, and the sort key is one integer.
+    Only passwords that appear more than once (read with the share counts) are kept for the reuse check.
+  - At 220,000 credentials: **47–97 s and 1.3 GB → 5–8 s**, and the engine itself adds **~64 MB**. A whole request
+    peaks at ~126 MB with opcache, which fits dev's `memory_limit = 128M` with almost no room left; set it to `256M`
+    (see section 5).
 
   The old functions are kept for the other callers: policies, import preview and dashboard.
 
@@ -234,6 +238,8 @@ Effect: boot **~200 ms → ~65–75 ms**, query **~114 ms → ~29 ms**.
 | Production server | Apply section 4 there too (caches, Telescope off, cache store, worker cap) | 1 h |
 | Covering index for the list (`credvault_credentials (client_id, vault, updated_at, id) include (owner_id, scope, department_id, branch_id, name, code, username, url, category_group, type, risk, strength, has_password, twofa, created_at) where deleted_at is null`) | Tab counts and search would read a 51 MB index instead of the 213 MB table (local: counts ~2x faster). Removed for now: building it `CONCURRENTLY` on dev waited behind a 2-hour query. Build it when no long query is running | 15 min |
 | Password Health at 200,000 credentials | Still ~7 s locally after 3.12. Faster needs the issue check in SQL or a cached result | medium |
+| PHP `memory_limit` 128M → 256M (`/etc/php/8.3/apache2/php.ini`) | Password Health for a 200,000-credential user peaks at ~126 MB | 5 min |
+| `KeepAliveTimeout 5` (measured: after >5 s idle, each call pays ~0.43 s for a new connection and TLS: 0.40 s → 0.82–0.86 s) | Raise it to 15 while Apache is prefork (MaxRequestWorkers 40, ~70 MB per process: each idle connection holds a process). Raise it to 60 after moving to `mpm_event` | 5 min |
 | HTTP/2 | The browser sends at most 6 requests at a time over HTTP/1.1. Dev answers HTTP/1.1 only (ALPN `http/1.1`). `mod_http2` does not run with the prefork MPM, so this needs `mpm_event` + PHP-FPM. It does not change how long each API takes | ~half a day, test first |
 
 ---

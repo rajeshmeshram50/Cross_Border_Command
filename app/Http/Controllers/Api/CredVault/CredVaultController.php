@@ -1731,10 +1731,10 @@ class CredVaultController extends Controller
         // for the page returned. Same counts, order and rows as building every issue.
         $hx = $this->healthIndex($u, $pol, $term !== '');
         $matched = $term === '' ? $hx['order'] : array_values(array_filter($hx['order'],
-            fn ($s) => str_contains($hx['text'][$hx['cred'][$s]] . ' ' . mb_strtolower(self::HEALTH_TITLES[$hx['title'][$s]]), $term)));
+            fn ($s) => str_contains($hx['text'][$hx['iss'][$s] >> 9] . ' ' . mb_strtolower(self::HEALTH_TITLES[$hx['iss'][$s] & 7]), $term)));
         $tabs = ['all' => count($matched)];
         foreach (self::HEALTH_TYPES as $t) $tabs[$t] = 0;
-        foreach ($matched as $s) $tabs[self::HEALTH_TYPES[$hx['type'][$s]]]++;
+        foreach ($matched as $s) $tabs[self::HEALTH_TYPES[($hx['iss'][$s] >> 6) & 7]]++;
         $resolved = AuditLog::where('client_id', $u->client_id)->where('action', 'health_fixed')
             ->where(fn ($w) => $this->whereIds($w->where('user_id', $u->id), 'credential_id', $hx['ids'], 'or'));
         if ($term !== '') {
@@ -1764,7 +1764,7 @@ class CredVaultController extends Controller
             $meta = $this->pageMeta($page);
         } else {
             $ti   = array_search($tab, self::HEALTH_TYPES, true);
-            $list = $tab === 'all' ? $matched : array_values(array_filter($matched, fn ($s) => $hx['type'][$s] === $ti));
+            $list = $tab === 'all' ? $matched : array_values(array_filter($matched, fn ($s) => (($hx['iss'][$s] >> 6) & 7) === $ti));
             $data = collect($this->healthPageIssues($u, $pol, $hx, array_slice($list, ($pg - 1) * $per, $per)));
             $meta = ['current_page' => $pg, 'per_page' => $per, 'total' => count($list), 'last_page' => max(1, (int) ceil(count($list) / $per))];
         }
@@ -1794,17 +1794,17 @@ class CredVaultController extends Controller
     /**
      * Password Health as compact entries, for a vault of any size. What healthScopeRows()
      * + healthIssuesRows() decide — the same credentials in scope (the same access check,
-     * run on 20,000 rows at a time), the same issues with the same severity and title, in
-     * the same order — but each issue is a few integers instead of a full array with its
+     * run on 5,000 rows at a time), the same issues with the same severity and title, in
+     * the same order — but each issue is one integer instead of a full array with its
      * credential card, and share counts / exposure are counted by the database. 220,000
-     * credentials took 37 s and 1.3 GB that way; the page's full issues are built by
-     * healthPageIssues(), the summary by healthSummaryIndex().
+     * credentials took 37 s and 1.3 GB that way (now ~5 s and under 128 MB); the page's
+     * full issues are built by healthPageIssues(), the summary by healthSummaryIndex().
      *
      * Returns: 'ids' (credentials in scope), 'order' (issue keys, sorted as before),
-     * per issue key 'cred' (credential index) / 'type' (HEALTH_TYPES index) / 'sev'
-     * (SEVERITY_RANK) / 'title' (HEALTH_TITLES index), per credential index 'cid', 'hash',
-     * 'fix' (can_fix) and, with $withText, 'text' (the card fields search reads), plus the
-     * summary counts.
+     * 'iss' per issue key (credential index << 9 | HEALTH_TYPES index << 6 | SEVERITY_RANK
+     * << 3 | HEALTH_TITLES index), per credential index 'cid', 'hash' (reused passwords
+     * only), 'fix' (can_fix) and, with $withText, 'text' (the card fields search reads),
+     * plus the summary counts.
      */
     protected function healthIndex(User $u, array $pol, bool $withText): array
     {
@@ -1826,9 +1826,14 @@ class CredVaultController extends Controller
             ->whereRaw("not ({$since} is not null and ((s.revoked_at is not null and s.revoked_at <= {$since}) or (s.expires_at is not null and s.expires_at <= {$since})))")
             ->selectRaw("s.credential_id, count(distinct s.recipient_type || ':' || coalesce(s.recipient_user_id::text, s.recipient_department_id::text, '')) as n")
             ->groupBy('s.credential_id');
-        $r = $this->fetchTogether(['live' => $live, 'expo' => $expo]);
+        // Passwords used more than once in the wider set (own + team, before the access
+        // check): only these can be "reused" in scope, so only their hashes are kept below.
+        $dups = (clone $scope)->toBase()->where('credvault_credentials.has_password', true)->whereNotNull('credvault_credentials.secret_hash')
+            ->groupBy('credvault_credentials.secret_hash')->havingRaw('count(*) > 1')->select('credvault_credentials.secret_hash as h');
+        $r = $this->fetchTogether(['live' => $live, 'expo' => $expo, 'dups' => $dups]);
         $sh = []; foreach ($r['live'] as $x) $sh[(int) $x['credential_id']] = [(int) $x['n'], (int) $x['f']];
         $ex = []; foreach ($r['expo'] as $x) $ex[(int) $x['credential_id']] = (int) $x['n'];
+        $dup = []; foreach ($r['dups'] as $x) $dup[$x['h']] = true;
         unset($r);
 
         $cols = self::HEALTH_SLIM_COLUMNS;
@@ -1840,21 +1845,28 @@ class CredVaultController extends Controller
         $names = $withText ? [] : null;
 
         // $acc: the row's access, [rank, via] as accessMapRows() gives it.
-        $add = function (array $a, array $acc) use (&$hx, &$hashN, &$names, $pol, $sh, $ex, $withText) {
+        $add = function (array $a, array $acc) use (&$hx, &$hashN, &$names, $pol, $sh, $ex, $dup, $withText) {
                 $k = count($hx['cid']);
                 $id = (int) $a['id'];
                 $hasPw = isset($a['has_password']) && (bool) $a['has_password'];
                 $hx['cid'][$k]  = $id;
                 $hx['code'][$k] = $a['code'] ?? null;
                 $hx['fix'][$k]  = ($acc[0] ?? self::RANK_FULL) >= self::RANK_FULL;
-                $hx['hash'][$k] = $hasPw && ($a['secret_hash'] ?? null) ? $a['secret_hash'] : null;
+                $hx['hash'][$k] = $hasPw && ($a['secret_hash'] ?? null) && isset($dup[$a['secret_hash']]) ? $a['secret_hash'] : null;
                 if ($hx['hash'][$k] !== null) $hashN[$hx['hash'][$k]] = ($hashN[$hx['hash'][$k]] ?? 0) + 1;
                 // healthSummaryRows()' three credential counts.
                 $hx['total']++;
                 if ($hasPw) { $hx['with_pw']++; if ((int) ($a['rotation_days'] ?? 0) > 0) $hx['rotation_of']++; }
                 if (($a['twofa'] ?? null) !== 'na' && in_array($a['risk'] ?? null, $pol['twofa_risks'], true)) $hx['twofa_of']++;
                 [$n, $f] = $sh[$id] ?? [0, 0];
-                $hx['kinds'][$k] = $this->healthKindsOfRow($a, $pol, $n, $f, $ex[$id] ?? 0);
+                // One integer per credential (10 bits per issue: 1 | type << 1 | severity << 4 |
+                // title << 6) instead of an array of arrays: ~300 MB less at 220,000 credentials.
+                $packed = 0; $shift = 0;
+                foreach ($this->healthKindsOfRow($a, $pol, $n, $f, $ex[$id] ?? 0) as [$t, $sev, $title]) {
+                    $packed |= (1 | $t << 1 | $sev << 4 | $title << 6) << $shift;
+                    $shift += 10;
+                }
+                $hx['kinds'][$k] = $packed;
                 if ($withText) {
                     $type = $a['type'] ?? null;
                     $hx['text'][$k] = [$a['code'] ?? null, $a['name'] ?? null, ($type !== null ? (Credential::typeDef($type)['label'] ?? null) : null) ?? $type, $a['category_group'] ?? null];
@@ -1863,7 +1875,7 @@ class CredVaultController extends Controller
                 }
         };
         // accessMapRows() answers [RANK_FULL, 'owner'] for the viewer's own credential before
-        // anything else, so only other people's rows go through it, 20,000 at a time (its
+        // anything else, so only other people's rows go through it, 5,000 at a time (its
         // per-row decision does not depend on the other rows it is given).
         $own = [self::RANK_FULL, 'owner'];
         $take = function (array $chunk) use ($add, $u, $auth, $own) {
@@ -1877,28 +1889,37 @@ class CredVaultController extends Controller
         $chunk = [];
         foreach ((clone $scope)->select($cols)->toBase()->cursor() as $row) {
             $chunk[] = (array) $row;
-            if (count($chunk) === 20000) { $take($chunk); $chunk = []; }
+            if (count($chunk) === 5000) { $take($chunk); $chunk = []; }
         }
         if ($chunk) $take($chunk);
-        unset($chunk, $sh, $ex);
+        unset($chunk, $sh, $ex, $dup);
         $hx['ids'] = $hx['cid'];
 
         // Issues in insertion order (credential, then weak / reused / twofa / rotation /
         // shared), sorted by severity then credential code; ties keep insertion order.
-        $keys = []; $hx['cred'] = []; $hx['type'] = []; $hx['sev'] = []; $hx['title'] = [];
+        // The sort key is one integer: severity, then the credential's place in code order
+        // (string order; equal codes keep credential order), then insertion order.
+        asort($hx['code'], SORT_STRING);
+        $codeRank = []; $i = 0;
+        foreach ($hx['code'] as $k => $_) $codeRank[$k] = $i++;
+        unset($hx['code']);
+        // Each issue is one integer in 'iss': credential index << 9 | type << 6 | severity << 3 | title.
+        $keys = []; $hx['iss'] = [];
         foreach ($hx['cid'] as $k => $id) {
             $reused = $hx['hash'][$k] !== null && $hashN[$hx['hash'][$k]] > 1;
-            foreach ($hx['kinds'][$k] as [$t, $sev, $title]) {
+            for ($x = $hx['kinds'][$k]; $x; $x >>= 10) {
+                $b = $x & 1023; $t = ($b >> 1) & 7; $sev = ($b >> 4) & 3; $title = ($b >> 6) & 7;
                 if ($t === 1 && !$reused) continue;
-                $s = count($hx['cred']);
-                $hx['cred'][$s] = $k; $hx['type'][$s] = $t; $hx['sev'][$s] = $sev; $hx['title'][$s] = $title;
-                $keys[$s] = $sev . "\0" . $hx['code'][$k] . "\0" . sprintf('%010d', $s);
+                $s = count($hx['iss']);
+                $hx['iss'][$s] = ($k << 9) | ($t << 6) | ($sev << 3) | $title;
+                $keys[] = ($sev << 50) | ($codeRank[$k] << 25) | $s;
             }
             if ($reused === false) unset($hx['hash'][$k]);
         }
-        unset($hx['kinds']);
-        asort($keys, SORT_STRING);
-        $hx['order'] = array_keys($keys);
+        unset($hx['kinds'], $codeRank, $hashN);
+        sort($keys, SORT_NUMERIC);
+        foreach ($keys as $i => $key) $keys[$i] = $key & 0x1FFFFFF;
+        $hx['order'] = $keys;
         unset($keys);
 
         if ($withText) {
@@ -1978,7 +1999,7 @@ class CredVaultController extends Controller
     protected function healthPageIssues(User $u, array $pol, array $hx, array $keys): array
     {
         if (!$keys) return [];
-        $ks  = array_values(array_unique(array_map(fn ($s) => $hx['cred'][$s], $keys)));
+        $ks  = array_values(array_unique(array_map(fn ($s) => $hx['iss'][$s] >> 9, $keys)));
         $ids = array_map(fn ($k) => $hx['cid'][$k], $ks);
         $rows = Credential::whereIn('id', $ids)->select(self::LIGHT_COLUMNS)->toBase()->get()->keyBy('id')->map(fn ($r) => (array) $r)->all();
         $ownerIds = array_values(array_unique(array_filter(array_map(fn ($r) => $r['owner_id'] ?? null, $rows))));
@@ -2000,11 +2021,11 @@ class CredVaultController extends Controller
 
         $out = [];
         foreach ($keys as $s) {
-            $k = $hx['cred'][$s]; $id = $hx['cid'][$k]; $a = $rows[$id] ?? null;
+            $k = $hx['iss'][$s] >> 9; $id = $hx['cid'][$k]; $a = $rows[$id] ?? null;
             if (!$a) continue;
             $hash = $hx['hash'][$k] ?? null;
             $others = $hash ? array_values(array_filter($groups[$hash] ?? [], fn ($o) => $o['id'] != $id)) : [];
-            $type = self::HEALTH_TYPES[$hx['type'][$s]];
+            $type = self::HEALTH_TYPES[($hx['iss'][$s] >> 6) & 7];
             foreach ($this->issuesOfRow($a, $pol, $others, $breakdown[$id] ?? [], $exposure[$id] ?? 0) as $i) {
                 if ($i['type'] !== $type) continue;
                 $owner = $a['owner_id'] ? ($owners[$a['owner_id']] ?? null) : null;
@@ -2022,17 +2043,18 @@ class CredVaultController extends Controller
         $total = $hx['total'];
         $pct = fn ($n, $of) => $of ? (int) round($n / $of * 100) : 0;
         $perCred = []; $byType = []; $critByType = []; $credsByType = []; $critical = 0;
-        foreach ($hx['cred'] as $s => $k) {
-            $t = self::HEALTH_TYPES[$hx['type'][$s]];
+        foreach ($hx['iss'] as $v) {
+            $k = $v >> 9;
+            $t = self::HEALTH_TYPES[($v >> 6) & 7];
             $perCred[$k] = ($perCred[$k] ?? 0) + 1;
             $byType[$t] = ($byType[$t] ?? 0) + 1;
             $credsByType[$t][$k] = true;
-            if ($hx['sev'][$s] === self::SEVERITY_RANK['critical']) { $critByType[$t] = ($critByType[$t] ?? 0) + 1; $critical++; }
+            if ((($v >> 3) & 7) === self::SEVERITY_RANK['critical']) { $critByType[$t] = ($critByType[$t] ?? 0) + 1; $critical++; }
         }
         $failed = count($perCred);
         $passed = $total - $failed;
         $score  = $total ? (int) round($passed / $total * 100) : 100;
-        $issuesN = count($hx['cred']);
+        $issuesN = count($hx['iss']);
         $of = ['weak' => $hx['with_pw'], 'reused' => $hx['with_pw'], 'twofa' => $hx['twofa_of'], 'rotation' => $hx['rotation_of'], 'shared' => $total];
         $card = [
             'weak'     => ['Weak passwords', 'passwords below policy'],
