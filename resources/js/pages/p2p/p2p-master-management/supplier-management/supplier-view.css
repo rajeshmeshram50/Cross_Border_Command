@@ -175,7 +175,7 @@
 [data-bs-theme="dark"] .spv-lc__t b { color: #e2f3f7; }
 [data-bs-theme="dark"] .spv-lc__t span { color: #94b4bf; }
 [data-bs-theme="dark"] :is(.spv-lc__t span em, .spv-lc__pc) { color: #67e8f9; }
-[data-bs-theme="dark"] .spv-legal .spv-lc .shimmer { background-color: rgba(255, 255, 255, .08); }
+[data-bs-theme="dark"] .spv-legal .spv-lc .shimmer { background-color: var(--mk-shim); }
 [data-bs-theme="dark"] .spv-lc__seg i:not(.on) { background: rgba(255, 255, 255, .1); } /* empty slots only: uploaded ones keep the teal fill */
 [data-bs-theme="dark"] .spv-lc__st { border-color: rgba(16, 185, 129, .3); background: rgba(16, 185, 129, .14); color: #6ee7b7; }
 [data-bs-theme="dark"] .spv-lc--warn .spv-lc__st { border-color: rgba(245, 158, 11, .3); background: rgba(245, 158, 11, .14); color: #fcd34d; }

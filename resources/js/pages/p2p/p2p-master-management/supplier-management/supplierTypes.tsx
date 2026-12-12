@@ -12,7 +12,7 @@ export function typeKind(type: string): 'material' | 'logistics' | 'services' {
   return 'material';
 }
 
-/* Badge colour: material teal, FFD violet, services green / rose (trackable, consumable) / amber. */
+/* Badge colour: material teal, FFD blue, services green / rose (trackable, consumable) / amber. */
 export type TypeTone = 'mat' | 'ffd' | 'soft' | 'self' | 'other';
 const SERVICE_TONE: Record<string, TypeTone> = {
   'soft service provider': 'soft',

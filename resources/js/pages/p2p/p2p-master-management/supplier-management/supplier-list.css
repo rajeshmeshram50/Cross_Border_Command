@@ -1,16 +1,6 @@
 /* Supplier list (Vendors.tsx): only what differs from the master-kit list. */
 
-/* The page never scrolls: Vendors.tsx caps this wrapper's height and the rows + pager scroll inside it. */
-/* scrollbar-width / -color are reset so the teal ::-webkit-scrollbar applies; it starts below --sup-hd. */
-/* will-change: scroll-position keeps Chrome from repainting the rows on every scroll step. */
-.sup-list .sup-table-wrap { display: flex; flex-direction: column; min-height: 0; overflow: auto; will-change: scroll-position; scrollbar-width: auto; scrollbar-color: auto; }
-.sup-list .sup-table-wrap > * { flex-shrink: 0; }
-.sup-list .sup-table-wrap .mk-tblwrap { overflow: visible; }
-.sup-list .sup-table-wrap .mk-tbl thead th { position: sticky; top: 0; z-index: 2; }
-.sup-list .sup-table-wrap::-webkit-scrollbar { width: 6px; height: 6px; }
-.sup-list .sup-table-wrap::-webkit-scrollbar-track { margin-top: var(--sup-hd, 44px); background: transparent; }
-.sup-list .sup-table-wrap::-webkit-scrollbar-thumb { border-radius: 99px; background: #b6e3ec; }
-[data-bs-theme="dark"] .sup-list .sup-table-wrap::-webkit-scrollbar-thumb { background: rgba(103, 232, 249, .3); }
+/* The table area is the kit's MasterScrollArea (rows + pager scroll inside it, never the page). */
 .sup-list .is-refetching { opacity: .5; pointer-events: none; transition: opacity .14s ease; }
 
 /* Shared pill shape: supplier type, category and compliance (list and the View header chips). */
@@ -29,7 +19,7 @@
 :is(.sup-list, .mk-vw-hd__chips) .sup-flag svg { width: 11px; height: 11px; flex-shrink: 0; }
 
 :is(.sup-list, .sup-info-tbl) .sup-type--mat   { color: #0e7490; background: #ecfeff; border-color: #bfe9f1; }
-:is(.sup-list, .sup-info-tbl) .sup-type--ffd   { color: #7c3aed; background: #f5f3ff; border-color: #ddd6fe; }
+:is(.sup-list, .sup-info-tbl) .sup-type--ffd   { color: #1d4ed8; background: #eff6ff; border-color: #bfdbfe; }
 :is(.sup-list, .sup-info-tbl) .sup-type--soft  { color: #16a34a; background: #f0fdf4; border-color: #bbf7d0; }
 :is(.sup-list, .sup-info-tbl) .sup-type--self  { color: #e11d48; background: #fff1f2; border-color: #fecdd3; }
 :is(.sup-list, .sup-info-tbl) .sup-type--other { color: #d97706; background: #fffbeb; border-color: #fde68a; }
@@ -43,7 +33,7 @@
 /* Row cells, dark: translucent tints of the same colours. */
 
 [data-bs-theme="dark"] :is(.sup-list, .sup-info-tbl) .sup-type--mat   { color: #67e8f9; background: rgba(34, 211, 238, .12); border-color: rgba(34, 211, 238, .32); }
-[data-bs-theme="dark"] :is(.sup-list, .sup-info-tbl) .sup-type--ffd   { color: #c4b5fd; background: rgba(139, 92, 246, .14); border-color: rgba(167, 139, 250, .34); }
+[data-bs-theme="dark"] :is(.sup-list, .sup-info-tbl) .sup-type--ffd   { color: #93c5fd; background: rgba(59, 130, 246, .14); border-color: rgba(96, 165, 250, .34); }
 [data-bs-theme="dark"] :is(.sup-list, .sup-info-tbl) .sup-type--soft  { color: #86efac; background: rgba(34, 197, 94, .14); border-color: rgba(74, 222, 128, .32); }
 [data-bs-theme="dark"] :is(.sup-list, .sup-info-tbl) .sup-type--self  { color: #fda4af; background: rgba(244, 63, 94, .14); border-color: rgba(251, 113, 133, .32); }
 [data-bs-theme="dark"] :is(.sup-list, .sup-info-tbl) .sup-type--other { color: #fcd34d; background: rgba(245, 158, 11, .14); border-color: rgba(251, 191, 36, .34); }

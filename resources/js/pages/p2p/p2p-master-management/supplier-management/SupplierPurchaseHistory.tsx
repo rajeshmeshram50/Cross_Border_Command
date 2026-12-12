@@ -3,7 +3,7 @@ import { poApi } from '../../purchase-management/order/api/po-api';
 import { ORDER_COLUMNS, OrderRowBody, toOrderRow, type OrderRow } from '../../purchase-management/order/po-list/Order';
 import '../../purchase-management/order/po-list/order.css';
 import '../../p2p-detail.css';
-import WorklistPager from '../../../../components/ui/WorklistPager';
+import TableFooter from '../../../../components/ui/TableFooter';
 import { ShimmerTable } from '../../../../components/ui/Shimmer';
 import { useToast } from '../../../../contexts/ToastContext';
 import { MasterPopupEmpty } from '../../../../components/master-kit';
@@ -95,7 +95,7 @@ export default function SupplierPurchaseHistory(props: { vendorId: number; suppl
               ))}
             </table>
           </div>
-          <WorklistPager className="spv-po-pag" total={total} page={page} pageSize={PAGE_SIZE} onPage={setPage} loading={loading} hideNavWhenSinglePage />
+          <TableFooter className="spv-po-pag" total={total} page={page} pageSize={PAGE_SIZE} onPage={setPage} loading={loading} hideNavWhenSinglePage />
         </>
       )}
     </MapCard>

@@ -1,4 +1,7 @@
-:is(body.sup-list-on, body.sct-page-on, body.apm-supplier-wizard-open) .supch-ov { background: rgba(20,10,40,.68); }
+:is(body.sup-list-on, body.apm-supplier-wizard-open) .supch-ov { background: rgba(8, 47, 73, .42); }
+/* Dark: near-black veil; over the Product form (.apm-supch-ov) it keeps its light tint. */
+[data-bs-theme="dark"] :is(body.sup-list-on, body.apm-supplier-wizard-open) .supch-ov:not(.apm-supch-ov) { background: rgba(1, 4, 9, .8); }
+body.sct-page-on .supch-ov { background: rgba(20,10,40,.68); }
 :is(body.sup-list-on, body.sct-page-on, body.apm-supplier-wizard-open) .supch-box {
   width: min(630px, calc(100vw - 28px)); border-radius: 22px; background: #fff;
   border: 1px solid rgba(255,255,255,.7);

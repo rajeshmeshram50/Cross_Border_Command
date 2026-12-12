@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   MasterPopup, MasterPopupButton, MasterPopupCard, MasterField, MasterSelectField, MasterPopupTableBox,
-  MasterPopupEmpty, MasterPopupNote, MasterTable, MasterPager, MkSr, MkDash, MkPill, MkTag, MkId, MkActions, MkAction,
+  MasterPopupEmpty, MasterPopupNote, MasterTable, TableFooter, MkSr, MkDash, MkPill, MkTag, MkId, MkActions, MkAction,
   MkStack, MkBadge, MkEntity, MkLine, MkLineSep, MkCodeChip, MkClip,
 } from '../../../../components/master-kit';
 import { segmentLabel } from '../../../../components/ui/SegmentBadge';
@@ -460,7 +460,7 @@ export const MAP_PAGE_SIZE = 5;
 /** A Map card's footer: the kit pager (plain, dashed line on top) - "Showing 1–5 of 6", ‹ › - 5 rows a page. */
 export function MapPager(props: { total: number; page: number; onPage: (n: number) => void; unit: string }) {
   if (!props.total) return null;
-  return <MasterPager plain unit={props.unit} total={props.total} page={props.page} pageSize={MAP_PAGE_SIZE} onPage={props.onPage} />;
+  return <TableFooter plain unit={props.unit} total={props.total} page={props.page} pageSize={MAP_PAGE_SIZE} onPage={props.onPage} />;
 }
 
 /* Map table cells shared by the products and services tables. */

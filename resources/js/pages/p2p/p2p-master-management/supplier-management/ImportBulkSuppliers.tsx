@@ -99,8 +99,10 @@ export default function ImportBulkSuppliers({ initialScope = 'domestic', onClose
 
   const clear = () => { reqRef.current++; setFile(null); setFileErr(''); setRows(null); setChecking(false); setServerChecking(false); };
   // A file filled for one scope does not fit the other: switching starts Step 2 again.
+  // Downloading, checking or importing: the scope stays put.
+  const scopeLocked = downloading || checking || serverChecking || importing;
   const switchScope = (k: SupplierImportScope) => {
-    if (k === scope) return;
+    if (k === scope || scopeLocked) return;
     setScope(k); setDownloaded(false); clear();
   };
 
@@ -217,8 +219,8 @@ export default function ImportBulkSuppliers({ initialScope = 'domestic', onClose
       onClose={onClose}
       locked={downloading || importing}
       top={(
-        <ImportScope label="Supplier scope" value={scope} onChange={switchScope}
-          options={SCOPES.map(o => ({ key: o.k, title: o.t, sub: o.s, icon: o.ico, disabled: downloading && scope !== o.k }))} />
+        <ImportScope label="Supplier scope" value={scope} onChange={switchScope} locked={scopeLocked}
+          options={SCOPES.map(o => ({ key: o.k, title: o.t, sub: o.s, icon: o.ico }))} />
       )}
       step1Title={`Step 1 · Download ${LABEL[scope]} Template`}
       step1Sub="Download the template, fill one supplier per row following the columns below, then upload it in Step 2"

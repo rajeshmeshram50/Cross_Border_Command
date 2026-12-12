@@ -1,5 +1,4 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type ComponentType, type ReactNode } from 'react';
-import ScrollShield from '../../../../components/ScrollShield';
 import { segmentLabel } from '../../../../components/ui/SegmentBadge';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Card, CardBody, Col, Row } from 'reactstrap';
@@ -12,9 +11,9 @@ import type { SupplierVaultTarget } from './SupplierEvidenceVaultModal';
 import { ShimmerTable } from '../../../../components/ui/Shimmer';
 import Tooltip from '../../../../components/ui/Tooltip';
 import {
-  MasterPage, MasterHeader, MasterHeaderButton, MasterPanel, MasterToolbar, MasterTabs, MasterSubTabs, MasterSearch,
+  MasterPage, MasterHeader, MasterHeaderButton, MasterPanel, MasterScrollArea, MasterToolbar, MasterTabs, MasterSubTabs, MasterSearch,
   MasterFilterButton, MasterFilterDrawer, type MasterFilterGroup, type MasterFilterOption, type MasterFilterValue, type MasterQuickFilter,
-  MasterTable, MasterListEmpty, MasterPager,
+  MasterTable, MasterListEmpty, TableFooter,
   MasterPopup, MasterPopupButton, MasterPopupNote, MasterPopupCard, MasterPopupTable, MkTwoLine,
   MkSr, MkCode, MkEntity, MkStack, MkTag, MkId, MkPill, MkDash, MkPerson, MkCount, MkSpin, MkActions, MkAction,
   MkClip, MkPlace, MkLoc, MkLine, MkLineSep, MkBadge, type MasterColumn,
@@ -743,39 +742,9 @@ export default function Vendors() {
   const wrapHRef = useRef<number | null>(null);
   useEffect(() => {
     if (!bootedRef.current) return;
-    if (wrapRef.current && wrapRef.current.querySelector('.wl-pager')) wrapHRef.current = wrapRef.current.offsetHeight;
+    if (wrapRef.current && wrapRef.current.querySelector('.wl-pg')) wrapHRef.current = wrapRef.current.offsetHeight;
     setSwapping(true);
   }, [scopeTab, kindTab, filterKey, debouncedSearch, page, tab, rpp]);
-
-  /* Page never scrolls: the table area is capped at the screen height left and scrolls inside. */
-  useEffect(() => {
-    const wrap = wrapRef.current;
-    const main = wrap?.closest<HTMLElement>('.main-content');
-    const page = wrap?.closest<HTMLElement>('.mk-page');
-    if (!wrap || !main || !page) return;
-    const content = main.lastElementChild as HTMLElement | null;   // .page-content
-    const fit = () => {
-      const w = wrap.getBoundingClientRect();
-      const top = w.top - main.getBoundingClientRect().top + main.scrollTop;
-      // What sits under the table area: card + page padding down to the end of the page content.
-      // (Not main.scrollHeight: that never drops below the visible height, so it hides a shrink.)
-      const below = content
-        ? content.getBoundingClientRect().bottom + parseFloat(getComputedStyle(content).marginBottom) + parseFloat(getComputedStyle(main).paddingBottom) - w.bottom
-        : 0;
-      wrap.style.maxHeight = `${Math.max(240, Math.floor(main.clientHeight - top - below))}px`;
-    };
-    fit();
-    const ro = new ResizeObserver(fit);
-    ro.observe(main);
-    // The page's blocks (header, steps, list card): the page box itself may keep its size.
-    for (const el of Array.from(page.children)) ro.observe(el);
-    return () => { ro.disconnect(); wrap.style.maxHeight = ''; };
-  }, []);
-  /* The scrollbar starts under the column header: its height as --sup-hd once the table shows. */
-  useEffect(() => {
-    const wrap = wrapRef.current, head = wrap?.querySelector('thead');
-    if (wrap && head) wrap.style.setProperty('--sup-hd', `${head.offsetHeight}px`);
-  }, [loading, swapping]);
 
   useEffect(() => {
     /* After the list has shown, so the preload never competes with the list request. */
@@ -1049,8 +1018,7 @@ export default function Vendors() {
             }))}
           />
 
-          <div className="sup-table-wrap" ref={wrapRef}>
-            <ScrollShield scrollerRef={wrapRef} />
+          <MasterScrollArea scrollRef={wrapRef}>
             {loading || swapping ? (
               /* Held to the list's own height while a tab / filter / page swaps, so the page does not jump. */
               <div key="swap-shimmer" style={wrapHRef.current ? { height: wrapHRef.current, overflow: 'hidden' } : undefined}>
@@ -1070,10 +1038,10 @@ export default function Vendors() {
                     <MasterTable columns={columns} rows={pageRows} rowKey={v => v.id} refetching={refetching} empty="" />
                   </div>
                 )}
-                <MasterPager total={total} page={curPage} pageSize={rpp} onPage={setPage} onPageSize={n => { setRpp(n); setPage(1); }} refetching={refetching} />
+                <TableFooter unit={total === 1 ? 'supplier' : 'suppliers'} total={total} page={curPage} pageSize={rpp} onPage={setPage} onPageSize={n => { setRpp(n); setPage(1); }} refetching={refetching} />
               </>
             )}
-          </div>
+          </MasterScrollArea>
         </MasterPanel>
       </MasterPage>
 
