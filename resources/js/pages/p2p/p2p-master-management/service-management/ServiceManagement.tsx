@@ -3,8 +3,8 @@ import '../../p2p-common.css';
 import '../../purchase-management/order/po-list/order.css';
 import './service-management.css';
 import {
-  MasterPage, MasterHeader, MasterHeaderButton, MasterPanel, MasterToolbar, MasterTabs, MasterSubTabs, MasterFilterButton,
-  MasterSearch, MasterTable, MasterListEmpty, MasterListEmptyAction, MasterPager,
+  MasterPage, MasterHeader, MasterHeaderButton, MasterPanel, MasterScrollArea, MasterToolbar, MasterTabs, MasterSubTabs, MasterFilterButton,
+  MasterSearch, MasterTable, MasterListEmpty, MasterListEmptyAction, TableFooter,
   MkSr, MkCode, MkEntity, MkTag, MkStack, MkId, MkBadge, MkPill, MkCodeChip, MkLine, MkDash,
   MkCount, MkSwitch, MkActions, MkAction,
   type MasterColumn,
@@ -432,37 +432,39 @@ export default function ServiceManagement() {
           />
         )}
 
-        {loading ? (
-          <ShimmerTable rows={Math.max(1, Math.min(pageSize, rows.length || 8))} cols={columns.length} />
-        ) : rows.length === 0 ? (
-          <MasterListEmpty icon={SVC_ICONS.wrench}
-            title={filtering ? 'No services match these filters' : needle ? 'No services match your search' : `No ${curSubLabel.replace(/^All /, '').toLowerCase()} yet`}>
-            {filtering
-              ? <>Change or clear the filters to see more services.</>
-              : needle
-              ? <>Try a different code, name, category or supplier.</>
-              : <>Services added with <MasterListEmptyAction onClick={() => setGateOpen(true)}>Add Service</MasterListEmptyAction> will be listed here.</>}
-          </MasterListEmpty>
-        ) : (
-          <MasterTable
-            columns={columns}
-            rows={rows}
-            rowKey={r => r.id ?? r.code}
-            rowClassName={r => (r.active ? undefined : 'is-off')}
-            className="svm-tbl"
-            empty=""
-          />
-        )}
+        <MasterScrollArea>
+          {loading ? (
+            <ShimmerTable rows={Math.max(1, Math.min(pageSize, rows.length || 8))} cols={columns.length} />
+          ) : rows.length === 0 ? (
+            <MasterListEmpty icon={SVC_ICONS.wrench}
+              title={filtering ? 'No services match these filters' : needle ? 'No services match your search' : `No ${curSubLabel.replace(/^All /, '').toLowerCase()} yet`}>
+              {filtering
+                ? <>Change or clear the filters to see more services.</>
+                : needle
+                ? <>Try a different code, name, category or supplier.</>
+                : <>Services added with <MasterListEmptyAction onClick={() => setGateOpen(true)}>Add Service</MasterListEmptyAction> will be listed here.</>}
+            </MasterListEmpty>
+          ) : (
+            <MasterTable
+              columns={columns}
+              rows={rows}
+              rowKey={r => r.id ?? r.code}
+              rowClassName={r => (r.active ? undefined : 'is-off')}
+              className="svm-tbl"
+              empty=""
+            />
+          )}
 
-        <MasterPager
-          total={total}
-          page={page}
-          pageSize={pageSize}
-          onPage={setPage}
-          onPageSize={n => { setPageSize(n); setPage(1); }}
-          pageSizeOptions={PAGE_SIZE_OPTIONS}
-          loading={loading && rows.length === 0}
-        />
+          <TableFooter unit={total === 1 ? 'service' : 'services'}
+            total={total}
+            page={page}
+            pageSize={pageSize}
+            onPage={setPage}
+            onPageSize={n => { setPageSize(n); setPage(1); }}
+            pageSizeOptions={PAGE_SIZE_OPTIONS}
+            loading={loading && rows.length === 0}
+          />
+        </MasterScrollArea>
       </MasterPanel>
 
       <ServiceFilterDrawer

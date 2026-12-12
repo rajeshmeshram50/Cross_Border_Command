@@ -4,7 +4,7 @@ import { useToast } from '../../../../contexts/ToastContext';
 import { useConfirm } from '../../../../contexts/ConfirmContext';
 import {
   MasterPopup, MasterPopupButton, MasterPopupNote, MasterPopupCard, MasterPopupSearch, MasterPopupAction, MasterPopupTableBox, MasterPopupEmpty, MasterTable,
-  MasterPager, MasterOriginCards, MasterOriginCard,
+  TableFooter, MasterOriginCards, MasterOriginCard,
   MkSr, MkLine, MkClip, MkTwoLine, MkPill, MkDash, MkActions, MkAction,
   MasterInput, type MasterColumn,
 } from '../../../../components/master-kit';
@@ -415,7 +415,7 @@ export function SupplierMapPanel({
             <MasterPopupTableBox>
               <MasterTable columns={cols} rows={pageSuppliers} rowKey={({ s, i }) => `${s.code}-${i}`} empty="" />
             </MasterPopupTableBox>
-            <MasterPager plain hideNavWhenSinglePage unit={shown.length === 1 ? 'supplier' : 'suppliers'} total={shown.length} page={supPageSafe} pageSize={SUP_PAGE} onPage={setSupPage} />
+            <TableFooter plain hideNavWhenSinglePage unit={shown.length === 1 ? 'supplier' : 'suppliers'} total={shown.length} page={supPageSafe} pageSize={SUP_PAGE} onPage={setSupPage} />
           </>
         )}
       </MasterPopupCard>
