@@ -7,7 +7,7 @@ import {
   type MasterStep, type MasterTab, type MasterColumn, type MasterFilterValue, type MasterFilterGroup, type MasterQuickFilter,
 } from '../../../../components/master-kit';
 import { Shimmer } from '../../../../components/ui/Shimmer';
-import { readProductMasterBundle, writeProductMasterBundle } from './productBundleCache';
+import { readProductMasterBundle, writeProductMasterBundle, isProductMasterBundleJustFetched } from './productBundleCache';
 import { coldChainPreset } from './coldChain';
 import { saveBlob } from './importTemplate';
 import { createPortal } from 'react-dom';
@@ -277,6 +277,8 @@ export default function Products() {
   const [supplierOnly, setSupplierOnly] = useState(false);
   const [booting, setBooting] = useState<{ id: number; act: 'Edit' | 'Suppliers' } | null>(null);
   const [detailId, setDetailId] = useState<number | null>(null);
+  /** Set when the Edit form was opened from the View, so closing the View reloads the list. */
+  const viewChangedRef = useRef(false);
 
   const [filterOpen, setFilterOpen] = useState(false);
   // The drawer keeps its own draft and hands it over on Show Results.
@@ -347,6 +349,8 @@ export default function Products() {
     (async () => {
       const cached = readProductMasterBundle<Bundle>();
       if (cached) { applyBundle(cached); setMastersLoading(false); }
+      // Fetched a moment ago (this page or the form): no second download.
+      if (cached && isProductMasterBundleJustFetched()) return;
       try {
         const res = await api.get<Bundle>('/products/master-bundle');
         applyBundle(res.data);
@@ -357,14 +361,19 @@ export default function Products() {
     })();
   }, []);
 
+  // Product owners: fetched once, the first time the drawer opens (retried on the next open if it failed).
+  const ownersAsked = useRef(false);
   useEffect(() => {
-    if (!filterOpen) return;
+    if (!filterOpen || ownersAsked.current) return;
+    ownersAsked.current = true;
     let alive = true;
+    let done = false;
     api.get<{ data?: Array<{ id: number; name: string }> }>('/products/owners')
       .then(res => { if (alive) setOwnerOpts((res.data.data ?? []).map(o => ({ id: String(o.id), name: o.name }))); })
-      .catch(() => { /* the owner list just stays empty */ })
-      .finally(() => { if (alive) setOwnersLoading(false); });
-    return () => { alive = false; };
+      .catch(() => { ownersAsked.current = false; /* the owner list just stays empty */ })
+      .finally(() => { done = true; if (alive) setOwnersLoading(false); });
+    // Drawer closed before the answer came: ask again next time.
+    return () => { alive = false; if (!done) ownersAsked.current = false; };
   }, [filterOpen]);
 
   // Segment codes: fetched once, the first time the drawer opens.
@@ -405,7 +414,7 @@ export default function Products() {
 
   const [debouncedQ, setDebouncedQ] = useState('');
   useEffect(() => {
-    const t = setTimeout(() => setDebouncedQ(q.trim()), 350);
+    const t = setTimeout(() => setDebouncedQ(q.trim()), 300);
     return () => clearTimeout(t);
   }, [q]);
 
@@ -456,11 +465,17 @@ export default function Products() {
       params: { ...baseParams, ...filterParams(fromDraft(draft)), supplier: statusTab === 'active' ? 'mapped' : 'zero', page: 1, per_page: 1 },
     }).then(res => Number(res.data?.total ?? 0) || 0);
 
-  const [appliedParams, setAppliedParams] = useState(listParams);
-  useEffect(() => {
-    const t = setTimeout(() => setAppliedParams(listParams), 220);
-    return () => clearTimeout(t);
-  }, [listParams]);
+  // Search is already debounced above; toolbar and drawer changes are single clicks, so they apply at once.
+  const appliedParams = listParams;
+
+  /* A new search, filter, tab or sort goes back to page 1 in the same render (not in a later effect),
+     so the list is fetched once with the new filters instead of once for the old page and again for page 1. */
+  const pageResetKey = JSON.stringify([listParams, statusTab, sort]);
+  const [lastResetKey, setLastResetKey] = useState(pageResetKey);
+  if (lastResetKey !== pageResetKey) {
+    setLastResetKey(pageResetKey);
+    setPage(1);
+  }
 
   // Export uses the same filters, tab and sort as the list on screen.
   const [exporting, setExporting] = useState(false);
@@ -537,9 +552,6 @@ export default function Products() {
     return () => { document.body.style.overflow = prev; };
   }, [detailId]);
 
-  useEffect(() => {
-    setPage(1);
-  }, [debouncedQ, segment, statusFilter, statusTab, sort, appliedFilters, vendorFilterId]);
 
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   useEffect(() => { if (page > totalPages) setPage(totalPages); }, [page, totalPages]);
@@ -730,7 +742,12 @@ export default function Products() {
             <div className="prd-detail-modal">
               <ProductView
                 productId={detailId}
-                onClose={() => { setDetailId(null); refresh(); }}
+                onChanged={() => { viewChangedRef.current = true; }}
+                onClose={() => {
+                  setDetailId(null);
+                  // Reload only if the Edit form was opened from the View; a look-only visit changes nothing.
+                  if (viewChangedRef.current) { viewChangedRef.current = false; refresh(); }
+                }}
               />
             </div>
           </div>

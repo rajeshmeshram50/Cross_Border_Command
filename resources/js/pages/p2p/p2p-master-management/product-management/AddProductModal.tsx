@@ -16,7 +16,7 @@ import {
   MasterFormWait,
 } from '../../../../components/master-kit';
 import type { SegmentForm } from './ProductSegmentQuickAdd';
-import { readProductMasterBundle,  writeProductMasterBundle,} from './productBundleCache';
+import { readProductMasterBundle, writeProductMasterBundle, isProductMasterBundleJustFetched } from './productBundleCache';
 import { COLD_CHAIN_PRESETS } from './coldChain';
 import { SVC_ICONS } from '../service-management/serviceIcons';
 import { bustAllMasterBundles } from '../../../../utils/bustMasterBundles';
@@ -991,6 +991,8 @@ export default function AddProductModal(props: {
     if (cached) {
       hydrate(cached);
       setMastersLoading(false);
+      // The list fetched it a moment ago: no second download.
+      if (isProductMasterBundleJustFetched()) return;
     }
 
     (async () => {

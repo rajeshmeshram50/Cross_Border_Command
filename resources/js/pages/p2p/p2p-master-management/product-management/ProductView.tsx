@@ -304,7 +304,11 @@ const Empty = ({ ico, title }: { ico: ReactNode; title: string }) => (
   </div>
 );
 
-export default function ProductView(props: { productId?: number; onClose?: () => void; preview?: ProductDto; readOnly?: boolean } = {}) {
+export default function ProductView(props: {
+  productId?: number; onClose?: () => void; preview?: ProductDto; readOnly?: boolean;
+  /** Called when the Edit form is opened from here: from then on the product may have changed. */
+  onChanged?: () => void;
+} = {}) {
   const params = useParams<{ id: string }>();
   const id = props.productId != null ? String(props.productId) : params.id;
   const navigate = useNavigate();
@@ -322,6 +326,9 @@ export default function ProductView(props: { productId?: number; onClose?: () =>
   const [leftOpen, setLeftOpen] = useState(true);
   const [activeImg, setActiveImg] = useState(0);
   const [editOpen, setEditOpen] = useState(false);
+  // Opening Edit from here may change the product, whatever way the form is left.
+  const { onChanged } = props;
+  useEffect(() => { if (editOpen) onChanged?.(); }, [editOpen, onChanged]);
   const [qty, setQty] = useState(1);
   const [supplierOnly, setSupplierOnly] = useState(false);
 
