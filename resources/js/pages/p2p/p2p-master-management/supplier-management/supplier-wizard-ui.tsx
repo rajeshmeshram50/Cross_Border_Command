@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import {
   MasterPopupCard, MasterPopupTableBox, MasterPopupEmpty, MasterTable, type MasterColumn,
 } from '../../../../components/master-kit';
-import { useIsClipped } from '../../../../components/ui/DataTable';
+import { useIsClipped } from '../../../../hooks/useIsClipped';
 import { resolveFileUrl } from '../../../../utils/resolveFileUrl';
 import { useToast } from '../../../../contexts/ToastContext';
 import Tooltip from '../../../../components/ui/Tooltip';

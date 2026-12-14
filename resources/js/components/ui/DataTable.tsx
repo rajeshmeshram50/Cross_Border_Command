@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo,
   type RefObject,
 } from 'react';
 import { createPortal } from 'react-dom';
+import { useIsClipped } from '../../hooks/useIsClipped';
 import {
   flexRender,
   getCoreRowModel,
@@ -947,42 +948,9 @@ export const titleCase = (s: string): string => {
   return idx === -1 ? s : s.slice(0, idx) + s[idx].toUpperCase() + s.slice(idx + 1);
 };
 
-/** True while the referenced element's text is visually cut by its own box.
- *  Measured from the DOM (scrollWidth vs clientWidth) rather than guessed from
- *  a character count, so it stays right at any column width or zoom level.
- *  A ResizeObserver keeps it honest when the *column* resizes without the
- *  window doing so (tab switch, data load, sidebar collapse). */
-export function useIsClipped(ref: RefObject<HTMLElement | null>, value: unknown) {
-  const [clipped, setClipped] = useState(false);
-  useEffect(() => {
-    const el = ref.current;
-    const measure = () => { const n = ref.current; if (n) setClipped(n.scrollWidth > n.clientWidth + 1); };
-    measure();
-    window.addEventListener('resize', measure);
-    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null;
-    if (el && ro) {
-      ro.observe(el);
-      /* The column can resize without the cell's own box being reported
-         first, so watch the container too. */
-      if (el.parentElement) ro.observe(el.parentElement);
-    }
-    /* And re-measure once the web fonts land. This is the case the observers
-       cannot see: the element's BOX never changes, only its content, so text
-       that grows from fitting to a few pixels too wide fires nothing. It is
-       how a clipped email kept its tooltip hidden while a very long segment
-       name - over by a mile under any font - got one. Fonts resolve once per
-       document, so this is one extra measurement per cell. */
-    let live = true;
-    void document.fonts?.ready.then(() => { if (live) measure(); });
-    return () => {
-      live = false;
-      window.removeEventListener('resize', measure);
-      ro?.disconnect();
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [value]);
-  return clipped;
-}
+/* useIsClipped lives in hooks/useIsClipped (so screens can use it without the whole table);
+   re-exported here for the existing imports. */
+export { useIsClipped };
 
 /** One-line cell that ellipsises and shows the full value on hover.
  *  The tooltip fires when the text is cut by EITHER the `max` char cap or the
