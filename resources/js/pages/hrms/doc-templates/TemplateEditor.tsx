@@ -15,6 +15,7 @@ import { useEditor, EditorContent } from '@tiptap/react';
 import { ctcExtensions, CtcToolbar, CTC_EDITOR_CSS } from '../../clm/operations/CtcRichEditor';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import api from '../../../api';
+import { prefetchKnownTokens, bustKnownTokens } from './knownTokensCache';
 import { useToast } from '../../../contexts/ToastContext';
 import CustomFieldModal, { CustomFieldFormPayload } from './CustomFieldModal';
 import Tooltip from '../../../components/ui/Tooltip';
@@ -185,13 +186,10 @@ export default function TemplateEditor({
   const [inlinePrefill, setInlinePrefill] = useState<string>('');
 
   const loadCustomFields = async () => {
-    try {
-      const { data } = await api.get('/hr-custom-fields/known-tokens');
-      setCustomFields(Array.isArray(data?.custom_fields) ? data.custom_fields : []);
-    } catch {
-      // Non-fatal — the editor still works without the custom-fields sidebar.
-      setCustomFields([]);
-    }
+    // Served from the cache the wizard warmed on step 1 (#278); fetches only if
+    // it wasn't prefetched or has expired.
+    const data = await prefetchKnownTokens();
+    setCustomFields(Array.isArray(data?.custom_fields) ? data.custom_fields : []);
   };
   useEffect(() => { loadCustomFields(); }, []);
 
@@ -298,6 +296,7 @@ export default function TemplateEditor({
       toast.success('Custom field added', `{{${payload.name}}} is now available.`);
       setInlineModalOpen(false);
       setInlinePrefill('');
+      bustKnownTokens();   // the new field must land in the cached token list
       loadCustomFields();
     } catch (err: any) {
       const msg = err?.response?.data?.message

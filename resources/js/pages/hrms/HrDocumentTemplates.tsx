@@ -25,6 +25,8 @@ const CATEGORIES: { key: EmployeeCategory; label: string; icon: string }[] = [
   { key: 'Legal',  label: 'Legal Employee Documents',               icon: '⚖️' },
 ];
 
+const PAGE_SIZE = 10;
+
 const STATUS_TONES: Record<DocStatus, { bg: string; fg: string; dot: string }> = {
   Draft:      { bg: '#fef3c7', fg: '#92400e', dot: '#f59e0b' },
   Active:     { bg: '#dcfce7', fg: '#15803d', dot: '#22c55e' },
@@ -56,6 +58,18 @@ export default function HrDocumentTemplates() {
 
   // Lookups — used to populate the trigger filter dropdown
   const [triggerPoints, setTriggerPoints] = useState<Array<{ id: number; module_name: string }>>([]);
+
+  /* Server pagination (10 per page) + server-computed facet counts. The list is
+     no longer fetched whole and faceted in the browser — at scale that shipped
+     every row and counted them client-side. The server now returns one page and
+     all the tab / tile counts, each with the scope its old memo used. */
+  const [total, setTotal] = useState(0);
+  const [facetBaseTotal, setFacetBaseTotal] = useState(0);
+  const [page, setPage] = useState(0);
+  const [stats, setStats] = useState<Stats>({ total: 0, active: 0, draft: 0, deprecated: 0, by_category: {} });
+  const [levelCounts, setLevelCounts] = useState<Record<string, number>>({});
+  const [triggerCounts, setTriggerCounts] = useState<Record<string, number>>({});
+  const [statusCounts, setStatusCounts] = useState<Record<string, number>>({});
 
   // Delete confirmation — uses the shared themed DeleteConfirmModal (same as
   // HR Employees / Custom Fields) for a consistent delete UX across modules.
@@ -119,137 +133,61 @@ export default function HrDocumentTemplates() {
     }
   };
 
+  // Trigger-point lookup is static — fetch it once, not on every page/filter.
+  useEffect(() => {
+    api.get('/master/trigger_point')
+      .then(({ data }) => setTriggerPoints((Array.isArray(data) ? data : []).map((r: any) => ({ id: r.id, module_name: r.module_name }))))
+      .catch(() => { /* filter dropdown just stays empty */ });
+  }, []);
+
+  // `search` is already debounced by DataTable's controlled search box, so it
+  // drives the fetch directly. Any filter / category / level / search change
+  // resets to page 1.
+  useEffect(() => { setPage(0); }, [category, roleType, search, triggerFilter, statusFilter]);
+
+  const listReqRef = useRef(0);
   const fetchAll = async () => {
+    const token = ++listReqRef.current;
     try {
       setLoading(true);
-      const [listRes, tpRes] = await Promise.all([
-        api.get('/hr-document-templates'),
-        api.get('/master/trigger_point').catch(() => ({ data: [] })),
-      ]);
-      setRows(Array.isArray(listRes.data) ? listRes.data : []);
-      const tps: any[] = Array.isArray(tpRes.data) ? tpRes.data : [];
-      setTriggerPoints(tps.map(r => ({ id: r.id, module_name: r.module_name })));
+      const { data } = await api.get('/hr-document-templates', {
+        params: {
+          page: page + 1,
+          per_page: PAGE_SIZE,
+          employee_category: category,
+          role_type: roleType,
+          ...(search.trim() ? { search: search.trim() } : {}),
+          ...(triggerFilter ? { trigger_point_id: triggerFilter } : {}),
+          ...(statusFilter ? { status: statusFilter } : {}),
+        },
+      });
+      if (token !== listReqRef.current) return;   // a newer request won
+      const body: any = data ?? {};
+      setRows(Array.isArray(body.data) ? body.data : []);
+      setTotal(Number(body.total) || 0);
+      const f = body.facets ?? {};
+      setStats(f.stats ?? { total: 0, active: 0, draft: 0, deprecated: 0, by_category: {} });
+      setLevelCounts(f.level_counts ?? {});
+      setTriggerCounts(f.trigger_counts ?? {});
+      setStatusCounts(f.status_counts ?? {});
+      setFacetBaseTotal(Number(f.facet_base_total) || 0);
     } catch (err: any) {
+      if (token !== listReqRef.current) return;
       toast.error('Could not load templates', err?.response?.data?.message || 'Please try again.');
-      setRows([]);
+      setRows([]); setTotal(0);
     } finally {
-      setLoading(false);
+      if (token === listReqRef.current) setLoading(false);
     }
   };
-  useEffect(() => { fetchAll(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
+  useEffect(() => { fetchAll(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ },
+    [category, roleType, search, triggerFilter, statusFilter, page]);
 
-  // Filtered view — category + role + search + filter dropdowns
-  /* KPI + category-tab counts, derived from `rows` rather than fetched.
-   *
-   * They used to come from /hr-document-templates/stats, called with NO
-   * parameters — so the tiles counted EVERY category and EVERY level while the
-   * table below showed one category and one level. Sitting on "IT · Intern /
-   * Trainee" (2 templates) the strip still read Total 10 / Active 3 /
-   * Deprecated 6, which describes nothing on screen.
-   *
-   * The endpoint does accept employee_category + role_type, so passing them was
-   * an option — but /hr-document-templates already returns every row under the
-   * same scope, unpaginated, so counting locally is exact, needs no round-trip
-   * per tab click, and makes it impossible for the tiles and the table to
-   * disagree. If that list ever starts paginating, this has to move back to the
-   * server.
-   *
-   * Scoped to the CATEGORY, not the level: the category tabs sit above the
-   * tiles and the level tabs below with their own badges, so KPI Total now
-   * always equals the number on the active category tab. */
-  const catRows = useMemo(() => rows.filter(r => r.employee_category === category), [rows, category]);
-  const stats = useMemo<Stats>(() => {
-    const count = (st: DocStatus) => catRows.filter(r => r.status === st).length;
-    const byCat: Record<string, number> = { 'IT': 0, 'Non-IT': 0, 'Legal': 0 };
-    for (const r of rows) {
-      if (r.employee_category in byCat) byCat[r.employee_category] += 1;
-    }
-    return {
-      total: catRows.length,
-      active: count('Active'),
-      draft: count('Draft'),
-      deprecated: count('Deprecated'),
-      by_category: byCat,
-    };
-  }, [rows, catRows]);
-
-  const filtered = useMemo(() => {
-    const needle = search.trim().toLowerCase();
-    return rows
-      .filter(r => r.employee_category === category)
-      .filter(r => r.role_type === roleType)
-      .filter(r => !triggerFilter || String(r.trigger_point_id) === triggerFilter)
-      .filter(r => !statusFilter || r.status === statusFilter)
-      .filter(r => {
-        if (!needle) return true;
-        return (
-          (r.name || '').toLowerCase().includes(needle) ||
-          (r.code || '').toLowerCase().includes(needle) ||
-          (r.description || '').toLowerCase().includes(needle)
-        );
-      });
-  }, [rows, category, roleType, triggerFilter, statusFilter, search]);
-
-  /* Per-level counts for the Level tab badges. Everything EXCEPT the level
-     itself is applied, so the active tab's badge equals the visible row count
-     (what the standalone "N templates" pill used to say) while the other tabs
-     preview what you'd get by switching. */
-  const levelCounts = useMemo(() => {
-    const needle = search.trim().toLowerCase();
-    const base = rows
-      .filter(r => r.employee_category === category)
-      .filter(r => !triggerFilter || String(r.trigger_point_id) === triggerFilter)
-      .filter(r => !statusFilter || r.status === statusFilter)
-      .filter(r => {
-        if (!needle) return true;
-        return (
-          (r.name || '').toLowerCase().includes(needle) ||
-          (r.code || '').toLowerCase().includes(needle) ||
-          (r.description || '').toLowerCase().includes(needle)
-        );
-      });
-    const out: Record<string, number> = {};
-    base.forEach(r => { out[r.role_type] = (out[r.role_type] || 0) + 1; });
-    return out;
-  }, [rows, category, triggerFilter, statusFilter, search]);
-
-  /* Counts for the filter panel's tiles.
-     Each facet is counted with the OTHER filters applied but not its own, so a
-     tile says what you would get by choosing it rather than what you have —
-     the same rule the Level tab badges follow. */
-  const facetBase = useMemo(() => {
-    const needle = search.trim().toLowerCase();
-    return rows
-      .filter(r => r.employee_category === category)
-      .filter(r => r.role_type === roleType)
-      .filter(r => {
-        if (!needle) return true;
-        return (
-          (r.name || '').toLowerCase().includes(needle) ||
-          (r.code || '').toLowerCase().includes(needle) ||
-          (r.description || '').toLowerCase().includes(needle)
-        );
-      });
-  }, [rows, category, roleType, search]);
-
-  const triggerCounts = useMemo(() => {
-    const out: Record<string, number> = {};
-    facetBase
-      .filter(r => !statusFilter || r.status === statusFilter)
-      .forEach(r => {
-        const k = String(r.trigger_point_id ?? '');
-        if (k) out[k] = (out[k] || 0) + 1;
-      });
-    return out;
-  }, [facetBase, statusFilter]);
-
-  const statusCounts = useMemo(() => {
-    const out: Record<string, number> = {};
-    facetBase
-      .filter(r => !triggerFilter || String(r.trigger_point_id) === triggerFilter)
-      .forEach(r => { out[r.status] = (out[r.status] || 0) + 1; });
-    return out;
-  }, [facetBase, triggerFilter]);
+  /* The table data IS the server page now, and every count (category tabs, KPI
+     tiles, level tabs, filter tiles) comes back from fetchAll's `facets`, each
+     with the exact scope its old client-side memo used. `filtered` stays as an
+     alias of the page so the selection + bulk helpers below — which read "what
+     the table is showing" — keep working unchanged. */
+  const filtered = rows;
 
   const activeFilterCount = (triggerFilter ? 1 : 0) + (statusFilter ? 1 : 0);
 
@@ -264,7 +202,7 @@ export default function HrDocumentTemplates() {
       await api.delete(`/hr-document-templates/${deleteTarget.id}`);
       toast.success('Deleted', `${deleteTarget.code} removed.`);
       setDeleteTarget(null);
-      fetchAll();
+      fetchAll();   // reload the page + the facet counts
     } catch (err: any) {
       toast.error('Could not delete', err?.response?.data?.message || 'Please try again.');
     } finally {
@@ -344,12 +282,9 @@ export default function HrDocumentTemplates() {
       else failed.push(targets[i].code);
     });
     const done = updated.length;
-    // Each PUT returned its updated row, so apply them instead of refetching
-    // all 201 templates; `stats` recomputes from `rows`.
-    if (updated.length) {
-      const byId = new Map(updated.map(u => [u.id, u]));
-      setRows(prev => prev.map(r => byId.get(r.id) ?? r));
-    }
+    // Reload the page + facet counts — a status flip can move rows between the
+    // status filter and the tiles, which an in-place patch wouldn't reflect.
+    if (done) fetchAll();
     setBulkBusy(false);
     setSelected(new Set());
     const verb = next === 'Deprecated' ? 'deprecated' : 'activated';
@@ -366,11 +301,9 @@ export default function HrDocumentTemplates() {
     try {
       const { data } = await api.put(`/hr-document-templates/${row.id}`, { status: next });
       toast.success(next === 'Active' ? 'Activated' : 'Deprecated', `${data.code} is now ${next}.`);
-      setRows(prev => prev.map(r => r.id === data.id ? data : r));
-      /* No fetchAll(). The PUT returns the updated row, the line above applies
-         it, and `stats` is a useMemo over `rows` — so the tab counts move with
-         it. The refetch was pulling all 201 templates (194 KB) to learn what
-         the response had just told us, which is the 4s on this action. (QA #21) */
+      // Reload the page + counts: a status change can move this row out of a
+      // status-filtered view and shifts the tile totals.
+      fetchAll();
     } catch (err: any) {
       toast.error('Could not update', err?.response?.data?.message || 'Please try again.');
     }
@@ -693,7 +626,10 @@ export default function HrDocumentTemplates() {
                With 10 and a shorter result, the leftover is blank space inside
                the card above the pager — the card still reaches the footer. */
             fitToViewport
-            pageSize={10}
+            pageSize={PAGE_SIZE}
+            /* Server pagination: the table renders the one page fetchAll gave it
+               and reports page moves back for a refetch. */
+            serverPagination={{ total, pageIndex: page, onPageChange: setPage }}
             /* …and keep reaching the footer even once a rows-per-page is
                picked by hand (QA #71). Without this the card drops to exactly
                the height of its rows, so a level with one template — Team
@@ -748,8 +684,8 @@ export default function HrDocumentTemplates() {
                 onStatus={setStatusFilter}
                 onClear={() => { setTriggerFilter(''); setStatusFilter(''); }}
                 active={activeFilterCount}
-                shown={filtered.length}
-                total={facetBase.length}
+                shown={total}
+                total={facetBaseTotal}
               />
             }
             toolbarActions={

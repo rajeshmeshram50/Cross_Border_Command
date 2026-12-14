@@ -54,44 +54,140 @@ class HrDocumentTemplateController extends Controller
 
     private const DOCX_MAX_KB = 20 * 1024;
 
+    private const LIST_COLUMNS = [
+        'id', 'client_id', 'branch_id',
+        'code', 'name', 'description',
+        'employee_category', 'role_type', 'doc_type', 'trigger_point_id',
+        'version', 'status', 'editor_mode',
+        'is_mandatory', 'requires_signature', 'requires_manager_approval', 'include_in_audit',
+        'signing_mode', 'docx_path', 'docx_original_name',
+        'created_by', 'created_at', 'updated_at',
+    ];
+
     public function index(Request $request)
     {
         $this->authorize($request, 'can_view');
 
-        $q = HrDocumentTemplate::query()
-            ->select([
-                'id', 'client_id', 'branch_id',
-                'code', 'name', 'description',
-                'employee_category', 'role_type', 'doc_type', 'trigger_point_id',
-                'version', 'status', 'editor_mode',
-                'is_mandatory', 'requires_signature', 'requires_manager_approval', 'include_in_audit',
-                'signing_mode', 'docx_path', 'docx_original_name',
-                'created_by', 'created_at', 'updated_at',
-            ])
-            ->with(self::WITH);
-        $this->applyScope($q, $request->user(), $request->integer('branch_id') ?: null);
+        $cat    = $request->query('employee_category');
+        $role   = $request->query('role_type');
+        $docType= $request->query('doc_type');
+        $trig   = $request->query('trigger_point_id');
+        $status = $request->query('status');
+        $search = trim((string) $request->query('search', ''));
 
-        if ($search = $request->query('search')) {
-            $q->where(function ($w) use ($search) {
-                $w->where('name', 'ilike', "%{$search}%")
-                    ->orWhere('code', 'ilike', "%{$search}%")
-                    ->orWhere('description', 'ilike', "%{$search}%");
-            });
+        // Scope-only base (reused for the facet aggregates); search applied by a
+        // separate closure so the facets can each choose whether to include it,
+        // matching the old client-side memo scopes exactly.
+        $scoped = function () use ($request) {
+            $q = HrDocumentTemplate::query();
+            $this->applyScope($q, $request->user(), $request->integer('branch_id') ?: null);
+            return $q;
+        };
+        $withSearch = function ($q) use ($search) {
+            if ($search !== '') {
+                $q->where(function ($w) use ($search) {
+                    $w->where('name', 'ilike', "%{$search}%")
+                        ->orWhere('code', 'ilike', "%{$search}%")
+                        ->orWhere('description', 'ilike', "%{$search}%");
+                });
+            }
+            return $q;
+        };
+
+        // The rows query — every filter applied.
+        $rowsQ = $scoped()->select(self::LIST_COLUMNS)->with(self::WITH);
+        $withSearch($rowsQ);
+        if ($cat)     $rowsQ->where('employee_category', $cat);
+        if ($role)    $rowsQ->where('role_type', $role);
+        if ($docType) $rowsQ->where('doc_type', $docType);
+        if ($trig)    $rowsQ->where('trigger_point_id', $trig);
+        if ($status)  $rowsQ->where('status', $status);
+        $rowsQ->orderByDesc('id');
+
+        // No page/per_page -> the original unpaginated array (other callers and
+        // the pre-pagination client stay unchanged).
+        if (!$request->has('page') && !$request->has('per_page')) {
+            $rows = $rowsQ->get();
+            $this->stampOutForSignature($rows);
+            return response()->json($rows);
         }
-        if ($cat = $request->query('employee_category')) $q->where('employee_category', $cat);
-        if ($role = $request->query('role_type'))        $q->where('role_type', $role);
-        if ($docType = $request->query('doc_type'))      $q->where('doc_type', $docType);
-        if ($trig = $request->query('trigger_point_id')) $q->where('trigger_point_id', $trig);
-        if ($status = $request->query('status'))         $q->where('status', $status);
 
-        $rows = $q->orderByDesc('id')->get();
+        $perPage = (int) $request->query('per_page', 10);
+        $perPage = ($perPage > 0 && $perPage <= 100) ? $perPage : 10;
+        $page = $rowsQ->paginate($perPage);
+        $this->stampOutForSignature(collect($page->items()));
 
-        $live = HrDocumentSignature::whereIn('template_id', $rows->pluck('id'))
+        // Facet counts — each GROUP BY carries the exact scope its client memo
+        // used, so the category tabs, level tabs, KPI tiles and filter tiles read
+        // identically to the pre-pagination page.
+        $groupCount = function ($q, string $col): array {
+            return $q->groupBy($col)->selectRaw("{$col} as k, count(*) as c")
+                ->pluck('c', 'k')->map(fn ($v) => (int) $v)->all();
+        };
+
+        $byCategory = $groupCount($scoped(), 'employee_category');          // scope only
+        $statusInCat = $cat ? $groupCount($scoped()->where('employee_category', $cat), 'status') : [];
+        $stats = [
+            'total'      => array_sum($statusInCat),
+            'active'     => $statusInCat['Active'] ?? 0,
+            'draft'      => $statusInCat['Draft'] ?? 0,
+            'deprecated' => $statusInCat['Deprecated'] ?? 0,
+            'by_category'=> $byCategory,
+        ];
+
+        $lvlQ = $withSearch($scoped());                                     // category + trigger + status + search
+        if ($cat)    $lvlQ->where('employee_category', $cat);
+        if ($trig)   $lvlQ->where('trigger_point_id', $trig);
+        if ($status) $lvlQ->where('status', $status);
+        $levelCounts = $groupCount($lvlQ, 'role_type');
+
+        $trgQ = $withSearch($scoped());                                     // category + role + status + search
+        if ($cat)    $trgQ->where('employee_category', $cat);
+        if ($role)   $trgQ->where('role_type', $role);
+        if ($status) $trgQ->where('status', $status);
+        $triggerCounts = $groupCount($trgQ, 'trigger_point_id');
+
+        $stsQ = $withSearch($scoped());                                     // category + role + trigger + search
+        if ($cat)   $stsQ->where('employee_category', $cat);
+        if ($role)  $stsQ->where('role_type', $role);
+        if ($trig)  $stsQ->where('trigger_point_id', $trig);
+        $statusCounts = $groupCount($stsQ, 'status');
+
+        // category + role + search, before trigger/status — the "of N" the filter
+        // panel shows its result count against.
+        $fbQ = $withSearch($scoped());
+        if ($cat)  $fbQ->where('employee_category', $cat);
+        if ($role) $fbQ->where('role_type', $role);
+        $facetBaseTotal = $fbQ->count();
+
+        return response()->json([
+            'data'         => $page->items(),
+            'total'        => $page->total(),
+            'per_page'     => $page->perPage(),
+            'current_page' => $page->currentPage(),
+            'last_page'    => $page->lastPage(),
+            'facets'       => [
+                'by_category'     => $byCategory,
+                'stats'           => $stats,
+                'level_counts'    => $levelCounts,
+                'trigger_counts'  => $triggerCounts,
+                'status_counts'   => $statusCounts,
+                'facet_base_total'=> $facetBaseTotal,
+            ],
+        ]);
+    }
+
+    /** Flag rows that have a signature run still pending / in progress. */
+    private function stampOutForSignature($rows): void
+    {
+        $ids = collect($rows)->pluck('id');
+        if ($ids->isEmpty()) return;
+        $live = HrDocumentSignature::whereIn('template_id', $ids)
             ->whereIn('status', ['Pending', 'In Progress'])
             ->pluck('template_id')->map(fn ($x) => (int) $x)->flip();
-        $rows->each(fn ($r) => $r->setAttribute('out_for_signature', isset($live[(int) $r->id])));
-
-        return response()->json($rows);
+        foreach ($rows as $r) {
+            $r->setAttribute('out_for_signature', isset($live[(int) $r->id]));
+        }
     }
 
     public function show(Request $request, $id)
