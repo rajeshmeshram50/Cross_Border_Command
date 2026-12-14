@@ -239,10 +239,11 @@ function WaToggle({ value, onChange }: { value: 'yes' | 'no' | ''; onChange: (v:
   );
 }
 
-export function LocationSubModal({ editing, masters, disallowedTypes, existingEmails = [], existingPhones = [], origin, countryLocked = false, onCountryLocked, customerName, cardReadOnly = false, checkEmail, onClose, onSave }:
+export function LocationSubModal({ editing, masters, disallowedTypes, existingEmails = [], existingPhones = [], origin, countryLocked = false, onCountryLocked, customerName, cardReadOnly = false, checkUnique, onClose, onSave }:
   { editing: ContactRow | null; masters: MasterLists; disallowedTypes?: string[];
-    /** Server check of the email on Save (the main contact must be unique): resolves to an error message, or null when free. */
-    checkEmail?: (email: string) => Promise<string | null>;
+    /** On Save: the main contact's email / phone must be unique in the branch. Resolves to field errors
+        ({ cpEmail?, cpContact? }) or null when both are free. */
+    checkUnique?: (c: { email: string; phone: string }) => Promise<Partial<Record<'cpEmail' | 'cpContact', string>> | null>;
     /** Same-as-Customer consignee: the card belongs to the customer (the API refuses changes here). */
     cardReadOnly?: boolean;
     existingEmails?: string[];
@@ -355,13 +356,13 @@ export function LocationSubModal({ editing, masters, disallowedTypes, existingEm
     }
     setErrs(next);
     if (Object.keys(next).length > 0) return;
-    // Duplicate email is caught here, on the email field, not later above the table on Save & Next.
-    if (checkEmail) {
+    // A duplicate email / phone is caught here, on its field, not later above the table on Save & Next.
+    if (checkUnique) {
       setChecking(true);
-      let taken: string | null = null;
-      try { taken = await checkEmail(d.cpEmail.trim()); } catch { taken = null; /* the Save & Next check still applies */ }
+      let taken: Partial<Record<'cpEmail' | 'cpContact', string>> | null = null;
+      try { taken = await checkUnique({ email: d.cpEmail.trim(), phone: d.cpContact.trim() }); } catch { taken = null; /* the Save & Next check still applies */ }
       setChecking(false);
-      if (taken) { setErrs({ cpEmail: taken }); return; }
+      if (taken && Object.keys(taken).length) { setErrs(taken); return; }
     }
     onSave({ ...d, cpWhatsapp: d.cpWhatsapp || 'no' });
   };

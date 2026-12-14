@@ -141,11 +141,12 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
 
   return (
     <>
-      <button type="button" ref={trigRef} className={cx('mk-pick__trig', open && 'is-open')} disabled={disabled || loading}
+      {/* Opens while loading too: the menu says so, instead of a dead box that ignores the click. */}
+      <button type="button" ref={trigRef} className={cx('mk-pick__trig', open && 'is-open')} disabled={disabled}
         aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen(o => !o)}>
         <span className="mk-pick__val">
           {!picked.length
-            ? <span className="mk-pick__ph">{loading ? 'Loading…' : placeholder}</span>
+            ? <span className="mk-pick__ph">{loading && !options.length ? 'Loading…' : placeholder}</span>
             : <>
               {picked.slice(0, CHIPS_SHOWN).map(o => (
                 <span key={o.value} className="mk-pick__chip" title={o.title}>
@@ -209,7 +210,9 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
                 })}
               </>
             ) : (
-              <div className="mk-pick__none">{options.length ? `Nothing matches “${q.trim()}”` : 'Nothing left to pick'}</div>
+              <div className="mk-pick__none" aria-busy={loading || undefined}>
+                {loading ? `Loading ${noun}s…` : options.length ? `Nothing matches “${q.trim()}”` : 'Nothing left to pick'}
+              </div>
             )}
           </div>
         </div>,

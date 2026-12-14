@@ -145,6 +145,37 @@ interface Props {
   preselectedCustomerDbId?: number;
 }
 
+/* Consignee mode's customer list, kept between opens. Keyed by user + active branch (the branch the
+   API client sends), so another branch's customers are never shown. */
+let linkCustCache: { key: string; rows: LinkCust[] } | null = null;
+function linkCustCacheKey(): string {
+  try {
+    const uid = JSON.parse(localStorage.getItem('cbc_user') ?? 'null')?.id ?? '';
+    return `${uid}:${localStorage.getItem(`cbc_selected_branch_id_${uid}`) ?? ''}`;
+  } catch {
+    return '';
+  }
+}
+/** Every customer of the active branch (main contact included), fresh from the API; refreshes the cache. */
+async function fetchBranchCustomers(): Promise<LinkCust[]> {
+  const key = linkCustCacheKey();
+  const r = await api.get('/customers', { params: { tab: 'all' } });
+  const rows: ApiCustomerListRow[] = Array.isArray(r.data?.data) ? r.data.data : [];
+  const next: LinkCust[] = rows.filter((c): c is ApiCustomerListRow & { db_id: number } => typeof c.db_id === 'number').map(c => ({
+    db_id: c.db_id, id: String(c.id ?? ''), name: c.company ?? '', legalName: c.legalName ?? c.company ?? '',
+    type: c.type ?? '', classification: c.classification ?? '', risk: c.riskLevel ?? '', website: c.website ?? '',
+    country: c.country ?? '', state: c.state ?? '', city: c.city ?? '', pin: c.pin ?? '',
+    contact: c.contact ?? '', phone: c.phone ?? '', email: c.email ?? '',
+    segment_ids: Array.isArray(c.segment_ids) ? c.segment_ids.map(Number) : [],
+    segments: Array.isArray(c.segments) ? c.segments : [],
+    sameAsCount: typeof c.sameAsCustomerConsigneeCount === 'number' ? c.sameAsCustomerConsigneeCount : 0,
+    gstNumber: c.gstNumber ?? '',
+    raw: c,
+  }));
+  linkCustCache = { key, rows: next };
+  return next;
+}
+
 export default function AddCustomerModal(props: Props) {
   return <PartyCtx.Provider value={props.party ?? 'customer'}><PartyForm {...props} /></PartyCtx.Provider>;
 }
@@ -312,24 +343,14 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
   useEffect(() => {
     if (!open || !C) return;
     let cancelled = false;
-    setLinkCustsLoading(true);
-    api.get('/customers', { params: { tab: 'all' } })
-      .then(r => {
-        if (cancelled) return;
-        const rows: ApiCustomerListRow[] = Array.isArray(r.data?.data) ? r.data.data : [];
-        setLinkCusts(rows.filter((c): c is ApiCustomerListRow & { db_id: number } => typeof c.db_id === 'number').map(c => ({
-          db_id: c.db_id, id: String(c.id ?? ''), name: c.company ?? '', legalName: c.legalName ?? c.company ?? '',
-          type: c.type ?? '', classification: c.classification ?? '', risk: c.riskLevel ?? '', website: c.website ?? '',
-          country: c.country ?? '', state: c.state ?? '', city: c.city ?? '', pin: c.pin ?? '',
-          contact: c.contact ?? '', phone: c.phone ?? '', email: c.email ?? '',
-          segment_ids: Array.isArray(c.segment_ids) ? c.segment_ids.map(Number) : [],
-          segments: Array.isArray(c.segments) ? c.segments : [],
-          sameAsCount: typeof c.sameAsCustomerConsigneeCount === 'number' ? c.sameAsCustomerConsigneeCount : 0,
-          gstNumber: c.gstNumber ?? '',
-          raw: c,
-        })));
-      })
-      .catch(() => { if (!cancelled) setLinkCusts([]); })
+    /* The last list for this user + branch shows at once; the fresh one replaces it when it arrives. */
+    const cacheKey = linkCustCacheKey();
+    const cached = linkCustCache?.key === cacheKey ? linkCustCache.rows : null;
+    if (cached) setLinkCusts(cached);
+    setLinkCustsLoading(!cached);
+    fetchBranchCustomers()
+      .then(next => { if (!cancelled) setLinkCusts(next); })
+      .catch(() => { if (!cancelled && !cached) setLinkCusts([]); })
       .finally(() => { if (!cancelled) setLinkCustsLoading(false); });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1587,13 +1608,21 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
             onCountryLocked={() => toast.warning('Country is locked', 'This customer is already mapped to a lead. Opportunities, quotations and proforma invoices were raised against its current country, so it can no longer be changed.')}
             customerName={form.coName || (isEdit ? customer?.company : '') || 'this customer'}
             cardReadOnly={C && sameAs}
-            /* Main contact email must be unique, so it's checked when the popup saves. Same-as copies are exempt. */
-            checkEmail={C && !sameAs && isPrimary ? async (email) => {
+            /* The main contact's email (and a customer's phone) must be unique in the branch, so they are checked
+               when the popup saves — the same rules the server applies on Save & Next. Same-as copies are exempt. */
+            checkUnique={!isPrimary || (C && sameAs) ? undefined : C ? async ({ email }) => {
               const r = await api.get<{ data?: { available?: boolean; message?: string | null } }>('/consignees/email-available', {
                 params: { email, ...((rec?.db_id ?? savedDbId) ? { ignore_id: rec?.db_id ?? savedDbId } : {}) },
               });
-              return r.data?.data?.available === false ? (r.data.data.message || 'This email is already in use.') : null;
-            } : undefined}
+              return r.data?.data?.available === false ? { cpEmail: r.data.data.message || 'This email is already in use.' } : null;
+            } : async ({ email, phone }) => {
+              const selfId = rec?.db_id ?? savedDbId;
+              const others = (await fetchBranchCustomers()).filter(c => c.db_id !== selfId);
+              const errs: Partial<Record<'cpEmail' | 'cpContact', string>> = {};
+              if (others.some(c => c.email.trim().toLowerCase() === email.toLowerCase())) errs.cpEmail = 'This email is already used by another customer in this branch.';
+              if (others.some(c => c.phone.trim() === phone)) errs.cpContact = 'This phone number is already used by another customer in this branch.';
+              return Object.keys(errs).length ? errs : null;
+            }}
             onClose={() => setLocModal({ open:false, editing:null })}
             onSave={(rec) => {
               if (isPrimary) writePrimary(rec);
