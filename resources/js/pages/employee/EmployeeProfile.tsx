@@ -4841,7 +4841,14 @@ export default function EmployeeProfile({ employeeId, employee, onBack }: Props)
                 value={pwCurrent}
                 onChange={e => { setPwCurrent(e.target.value); if (pwErrors.current_password) setPwErrors(p => ({ ...p, current_password: '' })); }}
                 placeholder="Enter your current password"
-                autoComplete="current-password"
+                /* NOT autoComplete="current-password": that is an instruction to
+                   the browser and the password manager to fill this box with the
+                   saved credential, which is why the current password appeared
+                   in it by itself (#288). "new-password" is the value Chrome
+                   honours as "do not autofill"; plain "off" it ignores on
+                   password inputs. The field is cleared by the form itself on
+                   open, close, cancel and success — nothing here stores it. */
+                autoComplete="new-password"
                 disabled={pwSaving}
               />
               <button
