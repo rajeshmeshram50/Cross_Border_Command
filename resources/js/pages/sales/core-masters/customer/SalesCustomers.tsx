@@ -180,14 +180,14 @@ export default function SalesCustomers() {
   const [loading, setLoading] = useState(true);
   const reqIdRef = useRef(0);
 
-  /* The /customers params for the filters f - shared by the list and its export. */
-  const listParams = useCallback((f: Filt) => (
-    { tab: 'all', origin: scope, ...(needle ? { q: needle } : {}), ...serverParams(f, riskValuesRef.current) }
+  /* The /customers params for the filters f - shared by the list and its export. 'all' = both tabs. */
+  const listParams = useCallback((f: Filt, origin: Scope | 'all' = scope) => (
+    { tab: 'all', ...(origin !== 'all' ? { origin } : {}), ...(needle ? { q: needle } : {}), ...serverParams(f, riskValuesRef.current) }
   ), [scope, needle]);
 
   /* One page of the list for the filters f (a count only with size 1). */
-  const query = useCallback(async (f: Filt, pg: number, size: number) => {
-    const params = listParams(f);
+  const query = useCallback(async (f: Filt, pg: number, size: number, origin: Scope | 'all' = scope) => {
+    const params = listParams(f, origin);
     if (!needsClient(f)) {
       const b = (await api.get('/customers', { params: { ...params, page: pg, per_page: size } })).data ?? {};
       return { rows: (Array.isArray(b.data) ? b.data : []).map(toRow), total: Number(b.count ?? 0), counts: b.origin_counts };
@@ -195,22 +195,36 @@ export default function SalesCustomers() {
     const b = (await api.get('/customers', { params })).data ?? {};
     const all = (Array.isArray(b.data) ? b.data as Customer[] : []).map(toRow).filter(r => passAll(CLIENT_SECS, r, f));
     return { rows: all.slice((pg - 1) * size, pg * size), total: all.length, counts: b.origin_counts };
-  }, [listParams]);
+  }, [listParams, scope]);
 
   /* Export exactly the list on screen: filters applied in the browser go to the server as the matching rows' ids. */
   const exportParams = async (): Promise<Record<string, unknown>> => needsClient(filt)
     ? { ...listParams(filt), ids: (await query(filt, 1, Number.MAX_SAFE_INTEGER)).rows.map((r: Row) => r.c.db_id).filter(Boolean) }
     : listParams(filt);
 
+  /* Set by Show Results: if the open tab comes back empty and the other tab has matches, open that one. */
+  const jumpToMatchesRef = useRef(false);
+
   const fetchCustomers = useCallback(() => {
     if (!canView) return;
     const reqId = ++reqIdRef.current;
     setLoading(true);
-    query(filt, page, pageSize)
-      .then(r => {
+    const other: Scope = scope === 'domestic' ? 'international' : 'domestic';
+    // The server counts both tabs with its own filters; filters applied in the browser need the other tab counted too.
+    const otherCount = needsClient(filt) ? query(filt, 1, 1, other).then(r => r.total) : Promise.resolve(null);
+    Promise.all([query(filt, page, pageSize), otherCount])
+      .then(([r, there]) => {
         if (reqId !== reqIdRef.current) return;
+        const counts = there === null ? r.counts : { [scope]: r.total, [other]: there };
+        const jump = jumpToMatchesRef.current;
+        jumpToMatchesRef.current = false;
+        if (jump && r.total === 0 && Number(counts?.[other] ?? 0) > 0) {
+          // Show Results matched only on the other tab: open it (its own load follows).
+          setScope(other); setPage(1);
+          return;
+        }
         setRows(r.rows); setTotal(r.total);
-        if (r.counts) setOriginCounts(r.counts);
+        if (counts) setOriginCounts(counts);
       })
       .catch((e: { response?: { data?: { message?: string } } }) => {
         if (reqId !== reqIdRef.current) return;
@@ -219,7 +233,7 @@ export default function SalesCustomers() {
       })
       .finally(() => { if (reqId === reqIdRef.current) setLoading(false); });
     // toast left out on purpose: a new toast object must not refetch the list.
-  }, [canView, query, filt, page, pageSize]);
+  }, [canView, query, filt, page, pageSize, scope]);
   useEffect(() => { fetchCustomers(); }, [fetchCustomers]);
 
   /* A delete or a narrower filter can leave the page past the end: go to the last page. */
@@ -234,7 +248,7 @@ export default function SalesCustomers() {
     setOpts(null);
     (async () => {
       const [o, bundle] = await Promise.all([
-        api.get('/customers/filter-options', { params: { origin: scope } }).then(r => (r.data?.data ?? {}) as FilterOptions).catch(() => ({} as FilterOptions)),
+        api.get('/customers/filter-options').then(r => (r.data?.data ?? {}) as FilterOptions).catch(() => ({} as FilterOptions)),
         loadPartyBundle(),
       ]);
       if (!live) return;
@@ -243,7 +257,7 @@ export default function SalesCustomers() {
       setOpts(o);
     })();
     return () => { live = false; };
-  }, [drawerOpen, scope]);
+  }, [drawerOpen]);
 
   useEffect(() => {
     const warm = () => {
@@ -288,14 +302,16 @@ export default function SalesCustomers() {
     }),
   }));
   const quickFilters = PRESETS.map(p => ({ key: p.title, title: p.title, sub: p.sub, icon: p.ico, field: p.key, values: p.vals }));
-  const countFor = (draft: MasterFilterValue) => query({ ...EMPTY_FILT(), ...draft } as Filt, 1, 1).then(r => r.total);
-  /* The drawer's "of M": every customer in this tab (filter-options counts the tab). */
-  const scopeTotal = (opts?.origin ?? []).reduce((n, o) => n + Number(o.count || 0), 0) || (originCounts[scope] ?? total);
+  /* The filters cover both tabs: a draft counts its matches on both sides. */
+  const countFor = (draft: MasterFilterValue) => query({ ...EMPTY_FILT(), ...draft } as Filt, 1, 1, 'all').then(r => r.total);
+  /* The drawer's "of M": every customer on both tabs (filter-options counts each side). */
+  const scopeTotal = (opts?.origin ?? []).reduce((n, o) => n + Number(o.count || 0), 0)
+    || (Number(originCounts.domestic ?? 0) + Number(originCounts.international ?? 0));
 
-  /* Tabs have different countries, states and filter values, so a switch resets search, page and filters. */
+  /* The filters cover both tabs, so a switch keeps them (and the search) and starts again on page 1. */
   const switchScope = (s: Scope) => {
     if (s === scope) return;
-    setScope(s); setQ(''); setNeedle(''); setPage(1); setFilt(EMPTY_FILT());
+    setScope(s); setPage(1);
   };
 
   const openEdit = (c: Customer) => { setEditing(c as unknown as EditCustomer); setAddOpen(true); };
@@ -468,11 +484,11 @@ export default function SalesCustomers() {
         open={drawerOpen}
         onClose={() => setDrawerOpen(false)}
         title="Filter Customers"
-        scopeLabel={scope === 'international' ? 'International Customers' : 'Domestic Customers'}
+        scopeLabel="Domestic + International Customers"
         total={scopeTotal}
         applied={filt}
         resultCount={total}
-        onApply={draft => { setFilt({ ...EMPTY_FILT(), ...draft } as Filt); setPage(1); }}
+        onApply={draft => { jumpToMatchesRef.current = true; setFilt({ ...EMPTY_FILT(), ...draft } as Filt); setPage(1); }}
         countFor={countFor}
         quick={quickFilters}
         groups={filterGroups}
