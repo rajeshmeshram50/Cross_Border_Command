@@ -263,9 +263,33 @@ class RecruitmentController extends Controller
             return $existing?->{$key};
         };
 
+        $q = $this->duplicateQuery($val, $clientId, $branchId, $excludeId);
+        if (!$q) return;
+
+        $asked = $this->storeDupe;
+        $this->storeDupe = null;
+        $dupe = ($asked !== null && $excludeId === null && $asked['sql'] === $q->toSql() && $asked['bindings'] === $q->getBindings())
+            ? ($asked['row'] ? (object) $asked['row'] : null)
+            : $q->first(['id', 'code']);
+        if ($dupe) {
+            throw ValidationException::withMessages([
+                'job_title' => [sprintf(
+                    'This recruitment already exists (%s) — every detail matches an existing entry. Change a date (start date / deadline) or any other field to post a separate opening.',
+                    $dupe->code ?: ('#' . $dupe->id),
+                )],
+            ]);
+        }
+    }
+
+    /** What validatePayload() already learned about a duplicate, for the add being saved: the query it ran and its answer. */
+    private ?array $storeDupe = null;
+
+    /** The "every detail matches an existing recruitment" query, or null when there is no title or department to match on. */
+    private function duplicateQuery(callable $val, $clientId, $branchId, ?int $excludeId)
+    {
         $title  = trim((string) ($val('job_title') ?? ''));
         $deptId = $val('department_id');
-        if ($title === '' || $deptId === null) return;
+        if ($title === '' || $deptId === null) return null;
 
         $norm = fn ($v) => mb_strtolower(trim((string) ($v ?? '')));
         $numNorm = fn ($v) => ($v === null || $v === '') ? 0 : (int) $v;
@@ -291,15 +315,7 @@ class RecruitmentController extends Controller
         $branchId === null ? $q->whereNull('branch_id') : $q->where('branch_id', $branchId);
         if ($excludeId !== null) $q->where('id', '!=', $excludeId);
 
-        $dupe = $q->first(['id', 'code']);
-        if ($dupe) {
-            throw ValidationException::withMessages([
-                'job_title' => [sprintf(
-                    'This recruitment already exists (%s) — every detail matches an existing entry. Change a date (start date / deadline) or any other field to post a separate opening.',
-                    $dupe->code ?: ('#' . $dupe->id),
-                )],
-            ]);
-        }
+        return $q;
     }
 
     public function destroy(Request $request, $id)
@@ -513,7 +529,30 @@ class RecruitmentController extends Controller
                 ->select('e.id', 'e.employee_type', 'e.work_type', 'd.level as designation_level')
                 ->limit(1);
         }
+        /* Adding a recruitment then asked, in a second round trip, whether an
+           identical one exists. On an add with plain values that question rides
+           along here; guardDuplicate() uses the answer only if the query it
+           would run is this exact query (same SQL, same values), and otherwise
+           asks as before. */
+        $this->storeDupe = null;
+        $dupeQ = null;
+        if (!$isUpdate) {
+            $scalar = fn ($v) => $v === null || is_string($v) || is_int($v);
+            $plain  = true;
+            foreach (['job_title', 'designation_id', 'primary_role_id', 'openings', 'hiring_manager_id', 'assigned_hr_id', 'employment_type', 'experience',
+                      'qualification', 'work_mode', 'ctc_range', 'priority', 'job_description', 'requirements'] as $k) {
+                $plain = $plain && $scalar($request->input($k));
+            }
+            if ($plain && isset($lookups['department_id'])) {
+                [$dupeClient, $dupeBranch] = $this->resolveOwnership($request);
+                $dupeQ = $this->duplicateQuery(fn (string $k) => $request->input($k), $dupeClient, $dupeBranch, null);
+                if ($dupeQ) $lookups['__duplicate'] = (clone $dupeQ)->select('id', 'code')->limit(1);
+            }
+        }
         $found = $lookups ? \App\Support\FetchTogether::run($lookups) : [];
+        if ($dupeQ) {
+            $this->storeDupe = ['sql' => $dupeQ->toSql(), 'bindings' => $dupeQ->getBindings(), 'row' => $found['__duplicate'][0] ?? null];
+        }
 
         $exists = function (string $field) use ($found, $refTables) {
             if (!array_key_exists($field, $found)) return "exists:{$refTables[$field]},id";
