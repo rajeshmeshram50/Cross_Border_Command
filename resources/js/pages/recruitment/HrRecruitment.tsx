@@ -412,8 +412,17 @@ export default function HrRecruitment() {
   const ZERO_REC_STATS = { total: 0, inProgress: 0, completed: 0, cancelled: 0, expired: 0, converted: 0 };
   const [recStats, setRecStats] = useState(ZERO_REC_STATS);
 
-  const fetchRecruitments = async () => {
-    /* Raise the flag on EVERY fetch, not just the first (#68).
+  /* `listOnly`: a tab switch or a page turn changes the rows and nothing else.
+     The candidate tiles and the hiring-requests list do not depend on the tab
+     or the page, yet they were re-read (four queries and ~20 kB) on every
+     click. The tab badges still come back with the rows, so a badge can never
+     disagree with the list under it. Everything else (first load, search,
+     after a save) asks for the whole bundle, as before. */
+  const recReqRef = useRef(0);
+  const fetchRecruitments = async (listOnly = false) => {
+    // An answer that arrives after a newer request went out is dropped:
+    // clicking two tabs quickly could paint the first tab's rows last.
+    const token = ++recReqRef.current;    /* Raise the flag on EVERY fetch, not just the first (#68).
        `loadingRecruitments` starts true and the finally below drops it, but
        nothing ever set it back — so switching In Progress -> Cancelled left
        the previous tab's rows on screen with no indication a request was in
@@ -431,8 +440,10 @@ export default function HrRecruitment() {
           per_page: perPage,
           status: tab,
           ...(debouncedQ ? { search: debouncedQ } : {}),
+          ...(listOnly ? { only: 'recruitments,recruitment_stats' } : {}),
         },
       });
+      if (token !== recReqRef.current) return;
       /* Unwrapped into the same four shapes the code below already reads, so
          the bundle stays a transport detail rather than a rewrite. */
       const listRes     = { data: bundle?.recruitments ?? { data: [], total: 0 } };
@@ -447,22 +458,45 @@ export default function HrRecruitment() {
       setRecruitments(rows.map(apiToRow));
       setTotal(Number(body?.total ?? rows.length));
       setRecStats({ ...ZERO_REC_STATS, ...(recStatsRes.data || {}) });
-      setCandidateStats({ ...ZERO_STATS, ...(statsRes.data || {}) });
-      const hrRows: any[] = Array.isArray(hrRes.data) ? hrRes.data : [];
-      setHiringRequests(hrRows.map(apiToHiringRequestRow));
+      if (!listOnly) {
+        setCandidateStats({ ...ZERO_STATS, ...(statsRes.data || {}) });
+        const hrRows: any[] = Array.isArray(hrRes.data) ? hrRes.data : [];
+        setHiringRequests(hrRows.map(apiToHiringRequestRow));
+      }
     } catch (err: any) {
+      if (token !== recReqRef.current) return;
       toast.error('Could not load recruitments', err?.response?.data?.message || 'Please try again.');
       setRecruitments([]);
       setTotal(0);
       setRecStats(ZERO_REC_STATS);
-      setCandidateStats(ZERO_STATS);
-      setHiringRequests([]);
+      if (!listOnly) {
+        setCandidateStats(ZERO_STATS);
+        setHiringRequests([]);
+      }
     } finally {
-      setLoadingRecruitments(false);
+      if (token === recReqRef.current) setLoadingRecruitments(false);
     }
   };
-  useEffect(() => { fetchRecruitments(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ },
-    [page, perPage, tab, debouncedQ]);
+  /* What the last full bundle was read for. Until one has been read, and
+     whenever the search changes (the tiles follow the search), the whole
+     bundle is asked for; a tab, page or page-size change asks for the rows. */
+  const fullSearchRef = useRef<string | null>(null);
+  const filterKeyRef  = useRef<string | null>(null);
+  useEffect(() => {
+    /* A tab or search change away from page one is followed, in the effect
+       below, by a reset to page one, which fetches. Fetching here as well sent
+       two requests for one click, the first of them for a page that was
+       about to be discarded. */
+    const filterKey = `${tab}\u0000${debouncedQ}`;
+    const filterChanged = filterKeyRef.current !== null && filterKeyRef.current !== filterKey;
+    filterKeyRef.current = filterKey;
+    if (filterChanged && page !== 0) return;
+
+    const listOnly = fullSearchRef.current === debouncedQ;
+    fullSearchRef.current = debouncedQ;
+    fetchRecruitments(listOnly);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [page, perPage, tab, debouncedQ]);
 
   /* A narrowed result set can leave you past the last page — searching on
      page 4 of 5 otherwise shows an empty table rather than the matches. */

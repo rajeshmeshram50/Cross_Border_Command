@@ -33,11 +33,24 @@ class RecruitmentBundleController extends Controller
             try { return $fn(); } catch (\Throwable $e) { return $fallback; }
         };
 
-        return response()->json([
-            'recruitments'     => $safe(fn () => $json($recruitment->index($sub($listQuery))), ['data' => [], 'total' => 0]),
-            'recruitment_stats'=> $safe(fn () => $json($recruitment->stats($sub($search !== '' ? ['search' => $search] : []))), null),
-            'candidate_stats'  => $safe(fn () => $json((new CandidateController())->stats($sub([]))), null),
-            'hiring_requests'  => $safe(fn () => $json((new HiringRequestController())->index($sub([]))), []),
-        ]);
+        $parts = [
+            'recruitments'     => fn () => $safe(fn () => $json($recruitment->index($sub($listQuery))), ['data' => [], 'total' => 0]),
+            'recruitment_stats'=> fn () => $safe(fn () => $json($recruitment->stats($sub($search !== '' ? ['search' => $search] : []))), null),
+            'candidate_stats'  => fn () => $safe(fn () => $json((new CandidateController())->stats($sub([]))), null),
+            'hiring_requests'  => fn () => $safe(fn () => $json((new HiringRequestController())->index($sub([]))), []),
+        ];
+
+        /* ?only=recruitments,recruitment_stats: a tab switch or a page turn
+           changes the rows and the badges, not the candidate tiles or the
+           hiring requests, so the page asks for the parts it will redraw and
+           the others are neither computed nor sent. Without the parameter
+           (or with nothing recognisable in it) every part is returned. */
+        $only = array_intersect(
+            array_filter(array_map('trim', explode(',', (string) $request->query('only', '')))),
+            array_keys($parts),
+        );
+        if ($only) $parts = array_intersect_key($parts, array_flip($only));
+
+        return response()->json(array_map(fn ($part) => $part(), $parts));
     }
 }
