@@ -55,8 +55,8 @@ class AccessRequestController extends CredVaultController
                       if ($types) $x->orWhereIn('type', $types);
                   })->select('id'))
                   ->orWhereIn('requester_id', $people)->orWhereIn('admin_user_id', $people)->orWhereIn('manager_user_id', $people)
-                  ->orWhereIn('admin_decided_by', $people);
-                if ($deptUsers) $w->orWhereIn('requester_id', $deptUsers);
+                  ->orWhereIn('admin_decided_by', $people)
+                  ->orWhereIn('requester_id', $deptUsers);
                 if ($durMins !== null) $w->orWhere('duration_minutes', $durMins);
             });
         }

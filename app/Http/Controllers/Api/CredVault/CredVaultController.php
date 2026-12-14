@@ -819,9 +819,10 @@ class CredVaultController extends Controller
 
         $pol = Policy::for($u->client_id);
         $this->inTransaction('move the credential to the bin', function () use ($c, $u) {
-            $c->deleted_by = $u->id;
+            // Who deleted it and when in one update (was a save of deleted_by, then the soft
+            // delete's own update of deleted_at; Credential has no model event listeners).
+            $c->forceFill(['deleted_by' => $u->id, $c->getDeletedAtColumn() => $c->freshTimestamp()]);
             $c->saveQuietly();
-            $c->delete();
             AccessRequest::where('credential_id', $c->id)->whereIn('status', AccessRequest::OPEN)
                 ->update(['status' => 'cancelled', 'updated_at' => now()]);
             $this->audit($u, 'bin', $c, 'Moved to Recycle Bin');
@@ -1735,7 +1736,8 @@ class CredVaultController extends Controller
 
     public function health(Request $request)
     {
-        $u = $this->tenantUser($request, true);
+        // The vault's change stamp rides the context round trip (healthIndexCached()).
+        $u = $this->tenantUser($request, true, $this->healthStampQueries());
         if ($request->query('tab') === 'resolved') $request->merge(['tab' => 'fixed']);
         $f = $request->validate($this->listRules(['all', 'weak', 'reused', 'twofa', 'rotation', 'shared', 'fixed']));
         $pol = Policy::for($u->client_id);
@@ -1747,23 +1749,34 @@ class CredVaultController extends Controller
 
         // The issues as compact entries (healthIndex); full issue arrays are built only
         // for the page returned. Same counts, order and rows as building every issue.
-        $hx = $this->healthIndex($u, $pol, $term !== '');
-        $matched = $term === '' ? $hx['order'] : array_values(array_filter($hx['order'],
-            fn ($s) => str_contains($hx['text'][$hx['iss'][$s] >> 9] . ' ' . mb_strtolower(self::HEALTH_TITLES[$hx['iss'][$s] & 7]), $term)));
-        $tabs = ['all' => count($matched)];
-        foreach (self::HEALTH_TYPES as $t) $tabs[$t] = 0;
-        foreach ($matched as $s) $tabs[self::HEALTH_TYPES[($hx['iss'][$s] >> 6) & 7]]++;
+        // Kept while the vault is unchanged, so a tab, page or search reuses it.
+        $hx = $this->healthIndexCached($u, $pol);
+        if ($term === '') {
+            // Without a search the badges and each tab's list come with the index.
+            $matched = $hx['order'];
+            $tabs = $hx['tabs'];
+        } else {
+            $matched = array_values(array_filter($hx['order'],
+                fn ($s) => str_contains($hx['text'][$hx['iss'][$s] >> 9] . ' ' . mb_strtolower(self::HEALTH_TITLES[$hx['iss'][$s] & 7]), $term)));
+            $tabs = ['all' => count($matched)];
+            foreach (self::HEALTH_TYPES as $t) $tabs[$t] = 0;
+            foreach ($matched as $s) $tabs[self::HEALTH_TYPES[($hx['iss'][$s] >> 6) & 7]]++;
+        }
         $resolved = AuditLog::where('client_id', $u->client_id)->where('action', 'health_fixed')
             ->where(fn ($w) => $this->whereIds($w->where('user_id', $u->id), 'credential_id', $hx['ids'], 'or'));
+        // The Resolved badge without a search is kept with the index: a resolution is only
+        // written while a credential is saved, which moves the vault's change stamp.
+        $fixedKey = $term === '' && isset($this->memo['health.key']) ? $this->memo['health.key'] . ':fixed' : null;
+        $fixedN = $fixedKey ? $this->healthCacheGet($fixedKey) : null;
         if ($term !== '') {
             $like = $this->likeTerm($term);
             $resolved->where(fn ($w) => $w->whereRaw('lower(coalesce(credential_name, \'\')) like ?', [$like])
                 ->orWhereRaw('lower(coalesce(credential_code, \'\')) like ?', [$like])
                 ->orWhereRaw('lower(coalesce(detail, \'\')) like ?', [$like]));
         }
-        $tabs['fixed'] = (clone $resolved)->count();
 
         if ($tab === 'fixed') {
+            $tabs['fixed'] = is_int($fixedN) ? $fixedN : (clone $resolved)->count();
             $page  = $resolved->with('user:id,name')->orderByDesc('id')->paginate($per, ['*'], 'page', $pg);
             $now   = Credential::withTrashed()->whereIn('id', collect($page->items())->pluck('credential_id')->filter()->all())
                 ->with('owner:id,name')->get(['id', 'code', 'name', 'type', 'category_group', 'url', 'risk', 'scope', 'owner_id'])->keyBy('id');
@@ -1782,14 +1795,20 @@ class CredVaultController extends Controller
             $meta = $this->pageMeta($page);
         } else {
             $ti   = array_search($tab, self::HEALTH_TYPES, true);
-            $list = $tab === 'all' ? $matched : array_values(array_filter($matched, fn ($s) => (($hx['iss'][$s] >> 6) & 7) === $ti));
-            $data = collect($this->healthPageIssues($u, $pol, $hx, array_slice($list, ($pg - 1) * $per, $per)));
+            $list = $tab === 'all' ? $matched : ($term === '' ? $hx['by_type'][$ti]
+                : array_values(array_filter($matched, fn ($s) => (($hx['iss'][$s] >> 6) & 7) === $ti)));
+            // The Resolved badge (when not kept) is counted in the same round trip as the page's reads.
+            [$issues, $more] = $this->healthPageIssues($u, $pol, $hx, array_slice($list, ($pg - 1) * $per, $per),
+                is_int($fixedN) ? [] : ['fixed' => (clone $resolved)->selectRaw('count(*) as n')]);
+            $tabs['fixed'] = is_int($fixedN) ? $fixedN : (int) ($more['fixed'][0]['n'] ?? 0);
+            if ($fixedKey && !is_int($fixedN)) $this->healthCachePut($fixedKey, $tabs['fixed']);
+            $data = collect($issues);
             $meta = ['current_page' => $pg, 'per_page' => $per, 'total' => count($list), 'last_page' => max(1, (int) ceil(count($list) / $per))];
         }
 
         return response()->json([
             'status'  => true,
-            'summary' => $this->healthSummaryIndex($hx),
+            'summary' => $hx['summary'],
             'data'    => $data,
             'tabs'    => $tabs,
             'meta'    => $meta,
@@ -1798,10 +1817,82 @@ class CredVaultController extends Controller
 
     public function healthSummaryView(Request $request)
     {
-        $u = $this->tenantUser($request);
+        $u = $this->tenantUser($request, true, $this->healthStampQueries());
         $pol = Policy::for($u->client_id);
 
-        return response()->json(['status' => true, 'data' => $this->healthSummaryIndex($this->healthIndex($u, $pol, false))], 200);
+        return response()->json(['status' => true, 'data' => $this->healthIndexCached($u, $pol)['summary']], 200);
+    }
+
+    /** How long a computed Password Health index is reused at most (rotation ages and share expiry move with time). */
+    protected const HEALTH_CACHE_SECONDS = 120;
+
+    /**
+     * The vault's change stamp, read with tenantUser()'s context: the newest updated_at
+     * of the client's credentials and of its shares, with how many rows carry it. Every
+     * CredVault write moves it (insert, edit, bin, restore, share, revoke: Eloquent stamps
+     * updated_at, soft deletes too), via the (client_id, updated_at) indexes.
+     */
+    protected function healthStampQueries(): array
+    {
+        $stamp = fn (string $table) => fn (User $u) => DB::table($table)->where('client_id', $u->client_id)->whereNotNull('updated_at')
+            ->selectRaw('updated_at, count(*) as n')->groupBy('updated_at')->orderByDesc('updated_at')->limit(1);
+
+        return ['hstamp.cred' => $stamp('credvault_credentials'), 'hstamp.share' => $stamp('credvault_shares')];
+    }
+
+    /**
+     * healthIndex() (with search text), reused for HEALTH_CACHE_SECONDS while nothing it
+     * reads has changed: the key holds the viewer, the policy, the viewer's access context
+     * (the org / team reads of tenantUser(true)) and the vault's change stamp. A tab, page
+     * or search then costs no scan of the vault. The local file store keeps the index off
+     * the database; each app server keeps its own copy under the same key.
+     */
+    protected function healthIndexCached(User $u, array $pol): array
+    {
+        $cred  = $this->memo['also:hstamp.cred'] ?? null;
+        $share = $this->memo['also:hstamp.share'] ?? null;
+        $ctx   = $this->memo['ctx.hash'] ?? null;
+        if ($cred === null || $share === null || $ctx === null) return $this->healthIndexFull($u, $pol);
+
+        $key = "credvault:health:{$u->client_id}:{$u->id}:" . md5(json_encode([$cred, $share, $ctx, $pol]));
+        $this->memo['health.key'] = $key;
+        $hit = $this->healthCacheGet($key);
+        if (is_array($hit) && isset($hit['iss'], $hit['order'], $hit['text'], $hit['summary'], $hit['tabs'], $hit['by_type'])) return $hit;
+
+        $hx = $this->healthIndexFull($u, $pol);
+        $this->healthCachePut($key, $hx);
+
+        return $hx;
+    }
+
+    /**
+     * healthIndex() with search text plus what follows from it alone: the summary
+     * (healthSummaryIndex()), the badges without a search and each tab's issue list.
+     */
+    protected function healthIndexFull(User $u, array $pol): array
+    {
+        $hx = $this->healthIndex($u, $pol, true);
+        $hx['summary'] = $this->healthSummaryIndex($hx);
+        $hx['tabs'] = ['all' => count($hx['order'])];
+        $hx['by_type'] = [];
+        foreach (self::HEALTH_TYPES as $i => $t) { $hx['tabs'][$t] = 0; $hx['by_type'][$i] = []; }
+        foreach ($hx['order'] as $s) {
+            $ti = ($hx['iss'][$s] >> 6) & 7;
+            $hx['tabs'][self::HEALTH_TYPES[$ti]]++;
+            $hx['by_type'][$ti][] = $s;
+        }
+
+        return $hx;
+    }
+
+    protected function healthCacheGet(string $key): mixed
+    {
+        try { return Cache::store('file')->get($key); } catch (\Throwable) { return null; }
+    }
+
+    protected function healthCachePut(string $key, mixed $value): void
+    {
+        try { Cache::store('file')->put($key, $value, self::HEALTH_CACHE_SECONDS); } catch (\Throwable) {}
     }
 
     /** Password Health names at most this many "same password as" credentials per issue. */
@@ -2017,39 +2108,80 @@ class CredVaultController extends Controller
      * issue keys of a healthIndex(): their credentials' rows, owners, share breakdown,
      * exposure and reuse lists are read for those credentials only.
      */
-    protected function healthPageIssues(User $u, array $pol, array $hx, array $keys): array
+    /**
+     * Returns [issues, rows of $extra]: $extra (key => query) is read in the same round
+     * trip as the page's own reads.
+     */
+    protected function healthPageIssues(User $u, array $pol, array $hx, array $keys, array $extra = []): array
     {
-        if (!$keys) return [];
         $ks  = array_values(array_unique(array_map(fn ($s) => $hx['iss'][$s] >> 9, $keys)));
         $ids = array_map(fn ($k) => $hx['cid'][$k], $ks);
-        $rows = Credential::whereIn('id', $ids)->select(self::LIGHT_COLUMNS)->toBase()->get()->keyBy('id')->map(fn ($r) => (array) $r)->all();
-        $ownerIds = array_values(array_unique(array_filter(array_map(fn ($r) => $r['owner_id'] ?? null, $rows))));
-        $owners = $ownerIds ? User::whereIn('id', $ownerIds)->pluck('name', 'id')->all() : [];
-        $breakdown = $this->breakdownFrom($this->shareBreakdownQuery($ids)->get());
-        $exposure  = $this->exposureRows(array_values($rows));
-
-        // The other credentials in scope with the same password (reuseOthers()).
         $hashes = array_values(array_unique(array_filter(array_map(fn ($k) => $hx['hash'][$k] ?? null, $ks))));
-        $groups = [];
-        if ($hashes) {
-            $inScope = array_flip($hx['cid']);
-            foreach ($this->visibleQuery($u)->where(fn ($w) => $w->where('credvault_credentials.owner_id', $u->id)->orWhere('credvault_credentials.scope', 'team'))
-                ->whereIn('credvault_credentials.secret_hash', $hashes)->where('credvault_credentials.has_password', true)
-                ->orderBy('credvault_credentials.id')->toBase()->get(['credvault_credentials.id', 'credvault_credentials.code', 'credvault_credentials.name', 'credvault_credentials.secret_hash']) as $o) {
-                if (isset($inScope[(int) $o->id])) $groups[$o->secret_hash][] = ['id' => $o->id, 'code' => $o->code, 'name' => $o->name];
+        $members = [];
+
+        // The page's credentials, their owners, share breakdown and share rows (exposure)
+        // and the other credentials with the same password, in ONE round trip (were five).
+        $q = $extra;
+        if ($ids) {
+            $q['hp.rows']      = Credential::whereIn('id', $ids)->select(self::LIGHT_COLUMNS);
+            $q['hp.owners']    = User::whereIn('id', Credential::whereIn('id', $ids)->whereNotNull('owner_id')->select('owner_id'))->select(['id', 'name']);
+            $q['hp.breakdown'] = $this->shareBreakdownQuery($ids);
+            $q['hp.expo']      = $this->whereIds(CredentialShare::query(), 'credential_id', $ids)
+                ->select(['credential_id', 'recipient_type', 'recipient_user_id', 'recipient_department_id', 'revoked_at', 'expires_at']);
+            if ($hashes) {
+                // Who else in scope has the same password is in the index already: hash[k] is
+                // kept for exactly the in-scope credentials with a password whose hash is
+                // reused (the set the old visibleQuery + secret_hash read returned, filtered
+                // to scope). Only the names the page shows are read: the first REUSE_LISTED
+                // others by id (was every match: 37,500 rows on a vault with 45,000).
+                $want = array_flip($hashes);
+                foreach ($hx['hash'] as $k => $h) {
+                    if ($h !== null && isset($want[$h])) $members[$h][] = (int) $hx['cid'][$k];
+                }
+                $named = [];
+                foreach ($members as $h => $list) {
+                    sort($list, SORT_NUMERIC);
+                    $members[$h] = $list;
+                    foreach (array_slice($list, 0, self::REUSE_LISTED + 1) as $id) $named[$id] = true;
+                }
+                $q['hp.reuse'] = Credential::whereIn('id', array_keys($named))->select(['id', 'code', 'name']);
             }
         }
+        $r = $q ? $this->fetchTogether($q) : [];
+        $more = array_intersect_key($r, $extra);
+        if (!$ids) return [[], $more];
+
+        // As PDO returns them: row_to_json writes timestamps ISO formatted ("T").
+        $rows = [];
+        foreach ($r['hp.rows'] as $a) {
+            foreach ($a as $c => $v) {
+                if (is_string($v) && strlen($v) === 19 && $v[10] === 'T' && preg_match('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/', $v)) $a[$c] = str_replace('T', ' ', $v);
+            }
+            $rows[(int) $a['id']] = $a;
+        }
+        $owners = array_column($r['hp.owners'], 'name', 'id');
+        $breakdown = $this->breakdownFrom($r['hp.breakdown']);
+        $exposure  = $this->exposureRows(array_values($rows), CredentialShare::hydrate($r['hp.expo']));
+
+        // The other credentials in scope with the same password (reuseOthers()), by id.
+        $names = [];
+        foreach ($r['hp.reuse'] ?? [] as $o) $names[(int) $o['id']] = ['id' => (int) $o['id'], 'code' => $o['code'], 'name' => $o['name']];
 
         $out = [];
         foreach ($keys as $s) {
             $k = $hx['iss'][$s] >> 9; $id = $hx['cid'][$k]; $a = $rows[$id] ?? null;
             if (!$a) continue;
             $hash = $hx['hash'][$k] ?? null;
-            $others = $hash ? array_values(array_filter($groups[$hash] ?? [], fn ($o) => $o['id'] != $id)) : [];
+            $group = $hash ? ($members[$hash] ?? []) : [];
             // A password used by thousands of credentials named all of them on every row
             // (18 MB for one page on dev): the first REUSE_LISTED are named, with the total.
-            $othersTotal = count($others);
-            if ($othersTotal > self::REUSE_LISTED) $others = array_slice($others, 0, self::REUSE_LISTED);
+            $othersTotal = count($group) - (in_array((int) $id, $group, true) ? 1 : 0);
+            $others = [];
+            foreach ($group as $oid) {
+                if ($oid === (int) $id || !isset($names[$oid])) continue;
+                $others[] = $names[$oid];
+                if (count($others) === self::REUSE_LISTED) break;
+            }
             $type = self::HEALTH_TYPES[($hx['iss'][$s] >> 6) & 7];
             foreach ($this->issuesOfRow($a, $pol, $others, $breakdown[$id] ?? [], $exposure[$id] ?? 0) as $i) {
                 if ($i['type'] !== $type) continue;
@@ -2063,7 +2195,7 @@ class CredVaultController extends Controller
             }
         }
 
-        return $out;
+        return [$out, $more];
     }
 
     /** healthSummaryRows() from a healthIndex(): the same structure and numbers. */
@@ -3501,7 +3633,7 @@ class CredVaultController extends Controller
         $rows   = $reads(true);
         $purged = 0;
         if ($rows['due'] !== []) {
-            $purged = $this->purgeExpired($u->client_id, $pol);
+            $purged = $this->purgeExpired($u->client_id, $pol, null, self::PURGE_ON_OPEN);
             $rows   = $reads(false);
         }
         $n = $rows['counts'];
@@ -3601,8 +3733,8 @@ class CredVaultController extends Controller
         if ($why = $this->binDenial($u, $c)) $this->reject($why, null, 403);
 
         $this->inTransaction('restore the credential', function () use ($c, $u) {
-            $c->restore();
-            $c->forceFill(['deleted_by' => null, 'updated_by' => $u->id])->saveQuietly();
+            // One update (was restore()'s, then a second for deleted_by / updated_by).
+            $c->forceFill(['deleted_by' => null, 'updated_by' => $u->id])->restore();
             $this->audit($u, 'restore', $c, 'Restored from Recycle Bin');
         });
         $to = $c->vault === 'critical' ? 'Critical Vault' : ($c->scope === 'team' ? 'Team Vault' : 'My Vault');
@@ -3641,7 +3773,7 @@ class CredVaultController extends Controller
         if ($go->isEmpty()) $this->reject('Only the Branch Admin can delete Critical Vault items in the Recycle Bin.', null, 403);
 
         $this->inTransaction('empty the Recycle Bin', function () use ($go, $u) {
-            foreach ($go as $c) $this->purgeOne($c, $u->id, 'Deleted permanently (Empty Bin)');
+            $this->purgeMany($go, $u->id, fn () => 'Deleted permanently (Empty Bin)');
         });
         $by = fn ($set, $v) => $set->where('vault', $v)->count();
 
@@ -4218,8 +4350,13 @@ class CredVaultController extends Controller
             if (!$method) $c->twofa_linked_at = null;
             // A new credential sent without files has no attachments: set that before the
             // insert instead of a second write after it (with files, they need the new id).
-            $noFiles = $creating && !$request->allFiles();
-            if ($noFiles) $c->attachments = [];
+            // An edit without files keeps its list (less any removed) in the same update;
+            // it was written again after the save even when nothing changed.
+            $noFiles = !$request->allFiles();
+            if ($noFiles && $creating) $c->attachments = [];
+            elseif ($noFiles && !empty($data['remove_attachments'])) {
+                $c->attachments = $this->syncAttachments($request, $c, $def, $data['remove_attachments'], $stored);
+            }
             $c->save();
 
             if (!$noFiles) {
@@ -4849,6 +4986,31 @@ class CredVaultController extends Controller
 
     protected function singleIssues(Credential $c, array $pol, ?User $u = null): array
     {
+        // The credential's share counts and share rows, and the credentials with the same
+        // password, in ONE round trip (were two), each read once per request: an update
+        // checks health before and after its save; the save does not touch shares or other
+        // credentials, so the second check reuses them (the matches while the password's
+        // hash is unchanged).
+        $k  = "pf.single:{$c->id}";
+        $mk = "pf.matches:{$c->id}:{$c->secret_hash}";
+        $wantMatches = $c->has_password && $c->secret_hash && !array_key_exists($mk, $this->memo);
+        $q = [];
+        if (!isset($this->memo[$k])) {
+            $q['breakdown'] = $this->shareBreakdownQuery([$c->id]);
+            $q['exposure']  = $this->whereIds(CredentialShare::query(), 'credential_id', [$c->id])
+                ->select(['credential_id', 'recipient_type', 'recipient_user_id', 'recipient_department_id', 'revoked_at', 'expires_at']);
+        }
+        if ($wantMatches) {
+            $q['matches'] = Credential::where('client_id', $c->client_id)
+                ->where('secret_hash', $c->secret_hash)->where('id', '!=', $c->id)
+                ->select(self::LIGHT_COLUMNS)->limit(100);
+        }
+        if ($q) {
+            $r = $this->fetchTogether($q);
+            if (isset($r['breakdown'])) $this->memo[$k] = [$this->breakdownFrom($r['breakdown']), CredentialShare::hydrate($r['exposure'])];
+            if ($wantMatches) $this->memo[$mk] = $this->hydrateRows(Credential::class, $r['matches']);
+        }
+
         $others = [];
         if ($c->has_password && $c->secret_hash) {
             // A reuse can only be a credential sharing this exact secret — a tiny,
@@ -4856,9 +5018,7 @@ class CredVaultController extends Controller
             // it" against just those, and build the access map only if one of them
             // isn't the viewer's own. This replaces scanning every credential the
             // viewer can see on each save (the old healthScope() full fetch).
-            $matches = Credential::where('client_id', $c->client_id)
-                ->where('secret_hash', $c->secret_hash)->where('id', '!=', $c->id)
-                ->select(self::LIGHT_COLUMNS)->limit(100)->get();
+            $matches = $this->memo[$mk];
 
             if ($matches->isNotEmpty()) {
                 $auth = ['owner', 'admin', 'branch', 'manager', 'hod', 'team'];
@@ -4872,18 +5032,6 @@ class CredVaultController extends Controller
             }
         }
 
-        // The credential's share counts and share rows in one round trip, read once per
-        // request: an update checks health before and after its save, and the save does
-        // not touch shares, so the second check reuses them.
-        $k = "pf.single:{$c->id}";
-        if (!isset($this->memo[$k])) {
-            $r = $this->fetchTogether([
-                'breakdown' => $this->shareBreakdownQuery([$c->id]),
-                'exposure'  => $this->whereIds(CredentialShare::query(), 'credential_id', [$c->id])
-                    ->select(['credential_id', 'recipient_type', 'recipient_user_id', 'recipient_department_id', 'revoked_at', 'expires_at']),
-            ]);
-            $this->memo[$k] = [$this->breakdownFrom($r['breakdown']), CredentialShare::hydrate($r['exposure'])];
-        }
         [$breakdown, $shareRows] = $this->memo[$k];
 
         return $this->issuesOf($c, $pol, $others, $breakdown[$c->id] ?? [], $this->exposureRows([$c->getAttributes()], $shareRows)[$c->id] ?? 0);
@@ -5362,16 +5510,62 @@ class CredVaultController extends Controller
             ? null : 'Only the Branch Admin can restore or delete Critical Vault items in the Recycle Bin.';
     }
 
-    protected function purgeExpired(int $clientId, array $pol, ?int $actorId = null): int
+    /** Bin items purged per batch (one audit insert, one share revoke and one delete each). */
+    protected const PURGE_CHUNK = 500;
+    /** Opening the Recycle Bin purges at most this many expired items; the next open goes on. */
+    protected const PURGE_ON_OPEN = 2000;
+
+    /**
+     * Deletes what is past retention, PURGE_CHUNK items per batch (was three queries per
+     * item: an audit row, a share revoke and a delete — a large expired batch ran
+     * thousands of round trips inside the request). $max caps the items purged in this
+     * call (null: all). Same audit rows, revokes and deletes as purgeOne() per item.
+     */
+    protected function purgeExpired(int $clientId, array $pol, ?int $actorId = null, ?int $max = null): int
     {
-        $old = $this->wherePastRetention(Credential::onlyTrashed()->where('credvault_credentials.client_id', $clientId), $pol)
-            ->select('credvault_credentials.*')->selectRaw(self::BIN_BRANCH_SQL . ' as bin_branch')->get();
-        foreach ($old as $c) {
-            $days = Policy::binDays($pol, $c->bin_branch);
-            $this->purgeOne($c, $actorId, "Deleted automatically after {$days} days in the bin");
+        $done = 0;
+        while (true) {
+            $take = $max === null ? self::PURGE_CHUNK : min(self::PURGE_CHUNK, $max - $done);
+            if ($take <= 0) break;
+            $old = $this->wherePastRetention(Credential::onlyTrashed()->where('credvault_credentials.client_id', $clientId), $pol)
+                ->select('credvault_credentials.*')->selectRaw(self::BIN_BRANCH_SQL . ' as bin_branch')
+                ->orderBy('credvault_credentials.id')->limit($take)->get();
+            if ($old->isEmpty()) break;
+            $this->purgeMany($old, $actorId, fn ($c) => 'Deleted automatically after ' . Policy::binDays($pol, $c->bin_branch) . ' days in the bin');
+            $done += $old->count();
+            if ($old->count() < $take) break;
         }
 
-        return $old->count();
+        return $done;
+    }
+
+    /**
+     * purgeOne() for many bin items at once: their audit rows in one insert, their live
+     * shares revoked in one update and the rows deleted in one statement, in a transaction.
+     * $detail gives each item's audit text.
+     */
+    protected function purgeMany(Collection $items, ?int $actorId, callable $detail): void
+    {
+        foreach ($items->chunk(self::PURGE_CHUNK) as $chunk) {
+            // writeAudit() collects the rows instead of inserting them while importBatch is set.
+            $prev = $this->importBatch;
+            $this->importBatch = ['audit' => []];
+            try {
+                foreach ($chunk as $c) $this->writeAudit($c->client_id, $actorId, null, 'purge', $c, $detail($c), [], 'Recycle Bin');
+                $audit = $this->importBatch['audit'];
+            } finally {
+                $this->importBatch = $prev;
+            }
+            $ids   = $chunk->map(fn ($c) => (int) $c->id)->values()->all();
+            $paths = $chunk->flatMap(fn ($c) => collect($c->attachments ?? [])->pluck('path'))->filter()->values()->all();
+
+            DB::transaction(function () use ($audit, $ids, $actorId) {
+                AuditLog::insert($audit);
+                $this->whereIds(CredentialShare::query(), 'credential_id', $ids)->whereNull('revoked_at')->update(['revoked_at' => now(), 'revoked_by' => $actorId]);
+                $this->whereIds(Credential::withTrashed(), 'id', $ids)->forceDelete();
+            });
+            if ($paths) DB::afterCommit(fn () => Storage::disk('local')->delete($paths));
+        }
     }
 
     protected const BIN_BRANCH_SQL = 'coalesce(credvault_credentials.branch_id, (select users.branch_id from users where users.id = credvault_credentials.owner_id))';
@@ -6222,15 +6416,17 @@ class CredVaultController extends Controller
         foreach (array_diff($missing, array_column($r['users'], 'id')) as $gone) $this->memo['userInfo'][$gone] = [];
     }
 
-    protected function usersInDepartmentsLike(int $clientId, string $like): array
+    /**
+     * The users (user or employee record) in a department whose name matches $like, as a
+     * sub-query for whereIn() (was three queries one after another before the search).
+     */
+    protected function usersInDepartmentsLike(int $clientId, string $like): \Illuminate\Database\Query\Builder
     {
         $deps = Departments::where(fn ($w) => $w->whereNull('client_id')->orWhere('client_id', $clientId))
-            ->whereRaw('lower(name) like ?', [$like])->pluck('id')->all();
-        if (!$deps) return [];
+            ->whereRaw('lower(name) like ?', [$like])->select('id');
 
-        return User::where('client_id', $clientId)->whereIn('department_id', $deps)->pluck('id')
-            ->merge(Employee::where('client_id', $clientId)->whereIn('department_id', $deps)->whereNotNull('user_id')->pluck('user_id'))
-            ->unique()->values()->all();
+        return User::where('client_id', $clientId)->whereIn('department_id', $deps)->select('id')->toBase()
+            ->union(Employee::where('client_id', $clientId)->whereIn('department_id', $deps)->whereNotNull('user_id')->select('user_id')->toBase());
     }
 
     protected function visibleQuery(User $u, bool $branchCritical = false): Builder
@@ -6808,6 +7004,21 @@ class CredVaultController extends Controller
         });
     }
 
+    /**
+     * tenantUser() for a credential save (create / edit): the vault policy and the client's
+     * departments (the Team Vault check in teamDepartmentFor()) ride the permission
+     * check's round trip instead of a query of their own.
+     */
+    protected function saveUser(Request $request): User
+    {
+        $u = $this->tenantUser($request, ['policy'], ['deps' => fn (User $u) => $this->clientDepartmentsQuery($u)]);
+        if (!array_key_exists("deps:{$u->client_id}", $this->memo)) {
+            $this->memo["deps:{$u->client_id}"] = Departments::hydrate($this->memo['also:deps'] ?? []);
+        }
+
+        return $u;
+    }
+
     protected function clientDepartments(User $u): Collection
     {
         return $this->memo("deps:{$u->client_id}", fn () => $this->clientDepartmentsQuery($u)->get());
@@ -7028,7 +7239,16 @@ class CredVaultController extends Controller
         });
 
         foreach ($also as $k => $_) $this->memo["also:{$k}"] = $rows["also:{$k}"] ?? [];
-        if ($rows && $warm) $this->primeContext($u, $rows);
+        if ($rows && $warm) {
+            $this->primeContext($u, $rows);
+            // What the viewer's access rests on (org tree, departments headed, team, users
+            // overseen, policy) as one hash, for caches keyed on it (healthIndexCached()).
+            if ($warm === true) {
+                $ctx = array_filter($rows, fn ($k) => str_starts_with($k, 'ctx.') && $k !== 'ctx.sweep', ARRAY_FILTER_USE_KEY);
+                ksort($ctx);
+                $this->memo['ctx.hash'] = md5(json_encode([$u->id, $u->client_id, $u->branch_id, $u->user_type, $u->department_id ?? null, $ctx]));
+            }
+        }
 
         return $u;
     }

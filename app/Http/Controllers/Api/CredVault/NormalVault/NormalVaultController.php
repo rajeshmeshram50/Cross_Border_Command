@@ -23,14 +23,14 @@ class NormalVaultController extends CredVaultController
     public function store(Request $request)
     {
         // The vault policy is read together with the permission check (one round trip).
-        $u = $this->tenantUser($request, ['policy']);
+        $u = $this->saveUser($request);
 
         return $this->persistCredential($request, $u, null, self::VAULT);
     }
 
     public function update(Request $request, int $id)
     {
-        $u = $this->tenantUser($request, ['policy']);
+        $u = $this->saveUser($request);
         [$c, $acc] = $this->findInVault($u, $id, self::VAULT, self::RANK_FULL,
             'Only the owner, a Vault Admin or someone with Full Access can edit this credential.');
 
