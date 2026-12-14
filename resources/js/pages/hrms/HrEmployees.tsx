@@ -2325,24 +2325,48 @@ export default function HrEmployees({ embedEditCode, onEmbedClose }: {
     if (empMode === 'edit' && !editingDbId) return;
     let cancelled = false;
     const exclude = editingDbId ? `&exclude_employee_id=${editingDbId}` : '';
+    /* Device still linked to this slot but re-categorised in the Asset master
+       since (Laptop -> Mobile). Without this row the select had no option
+       matching the saved id and fell back to printing the raw id. */
+    const toOpts = (rows: any): AssetOpt[] => (Array.isArray(rows) ? rows : []).map((a: any) => ({
+      value: String(a.id),
+      label: a.label || a.asset_name,
+      ...(a.stale_category ? { badge: { text: 'Category changed', tone: 'red' as const } } : {}),
+    }));
     const fetchCat = (cat: string, setter: (opts: AssetOpt[]) => void) =>
       api.get(`/employees/available-assets?category=${cat}${exclude}`)
-        .then(r => {
-          if (!cancelled) setter((r.data ?? []).map((a: any) => ({
-            value: String(a.id),
-            label: a.label || a.asset_name,
-            /* Device still linked to this slot but re-categorised in the Asset
-               master since (Laptop -> Mobile). Without this row the select had no
-               option matching the saved id and fell back to printing the raw id. */
-            ...(a.stale_category ? { badge: { text: 'Category changed', tone: 'red' as const } } : {}),
-          })));
-        })
+        .then(r => { if (!cancelled) setter(toOpts(r.data)); })
         .catch(() => { if (!cancelled) setter([]); });
-    Promise.allSettled([
-      fetchCat('laptop', setLaptopAssetOpts),
-      fetchCat('mobile', setMobileAssetOpts),
-      fetchCat('other', setOtherAssetOpts),
-    ]);
+
+    /* On an edit the three lists ride along in the edit bundle, which this
+       form has already asked for — three round trips become none. The bundle
+       is cached per employee, so this is usually not even a request. A build
+       without that key, or a category the server could not answer, falls back
+       to asking directly. */
+    const fill = async () => {
+      if (editingDbId) {
+        const b = await getEmployeeEditBundle(editingDbId).catch(() => null);
+        if (cancelled) return;
+        const a = b?.assets;
+        if (a && (a.laptop || a.mobile || a.other)) {
+          if (a.laptop) setLaptopAssetOpts(toOpts(a.laptop));
+          if (a.mobile) setMobileAssetOpts(toOpts(a.mobile));
+          if (a.other)  setOtherAssetOpts(toOpts(a.other));
+          await Promise.allSettled([
+            a.laptop ? Promise.resolve() : fetchCat('laptop', setLaptopAssetOpts),
+            a.mobile ? Promise.resolve() : fetchCat('mobile', setMobileAssetOpts),
+            a.other  ? Promise.resolve() : fetchCat('other', setOtherAssetOpts),
+          ]);
+          return;
+        }
+      }
+      await Promise.allSettled([
+        fetchCat('laptop', setLaptopAssetOpts),
+        fetchCat('mobile', setMobileAssetOpts),
+        fetchCat('other', setOtherAssetOpts),
+      ]);
+    };
+    void fill();
     return () => { cancelled = true; };
   }, [empOpen, editingDbId, empMode]);
 

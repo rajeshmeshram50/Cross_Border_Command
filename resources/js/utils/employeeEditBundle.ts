@@ -12,9 +12,11 @@ export type EmployeeEditBundle = {
   employee: any | null;
   documents: any | null;
   salary: any | null;
+  /** The three asset pickers, so the form does not ask for them separately. */
+  assets?: { laptop: any[] | null; mobile: any[] | null; other: any[] | null } | null;
 };
 
-const EMPTY: EmployeeEditBundle = { employee: null, documents: null, salary: null };
+const EMPTY: EmployeeEditBundle = { employee: null, documents: null, salary: null, assets: null };
 
 /* Short: the form is opened, read and closed. Long enough only to let the
    three effects of one open share a single request. */
