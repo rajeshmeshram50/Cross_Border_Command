@@ -250,10 +250,30 @@ export default function HrExpenseManagement() {
   // Raised by the first claims response — gates the off-path fetches below.
   const [claimsLanded, setClaimsLanded] = useState(false);
 
-  const refresh = async () => {
+  /* Per-filter page cache: flipping between All / Pending / Approved / Rejected
+     (or back to a search) re-queried the server every time. Reuse a result for
+     30s; any mutation clears it so an approval shows at once. */
+  const CLAIMS_FRESH_MS = 30_000;
+  const claimsCache = useRef<Map<string, { rows: any[]; total: number; summary: ClaimsSummary | null; at: number }>>(new Map());
+
+  const refresh = async (opts?: { force?: boolean }) => {
     const token = ++claimsReqRef.current;
-    setLoading(true);
     const { from, to } = dateFilterRange(dateFilter);
+    const sig = `${page}|${perPage}|${filter}|${debouncedSearch}|${dateFilter}`;
+    if (opts?.force) {
+      claimsCache.current.clear();
+    } else {
+      const hit = claimsCache.current.get(sig);
+      if (hit && Date.now() - hit.at < CLAIMS_FRESH_MS) {
+        setRows(hit.rows);
+        setTotal(hit.total);
+        if (hit.summary) setSummary(hit.summary);
+        setClaimsLanded(true);
+        setLoading(false);
+        return;
+      }
+    }
+    setLoading(true);
     try {
       const res = await api.get('/expense-claims', {
         params: {
@@ -271,9 +291,13 @@ export default function HrExpenseManagement() {
          endpoint only wraps the response for callers that ask for a page. */
       const body: any = res.data ?? {};
       const list = Array.isArray(body.data) ? body.data : (Array.isArray(body) ? body : []);
+      const total = Number(body.meta?.total ?? list.length) || 0;
+      const summary = (body.summary as ClaimsSummary) ?? null;
       setRows(list);
-      setTotal(Number(body.meta?.total ?? list.length) || 0);
-      if (body.summary) setSummary(body.summary as ClaimsSummary);
+      setTotal(total);
+      if (summary) setSummary(summary);
+      if (claimsCache.current.size > 30) claimsCache.current.clear();
+      claimsCache.current.set(sig, { rows: list, total, summary, at: Date.now() });
     } catch (err: any) {
       if (token !== claimsReqRef.current) return;
       const msg = err?.response?.data?.message || 'Could not load claims.';
@@ -349,7 +373,7 @@ export default function HrExpenseManagement() {
       /* BOTH lists. This page shows claims or advances depending on the module
          tab, and the ticket is about an ADVANCE — refreshing only the claims
          query would have left the exact row it reports untouched. */
-      void refresh();
+      void refresh({ force: true });   // a change landed elsewhere — read fresh
       void refreshAdvances();
     };
     const off = onExpenseChanged(catchUp);
@@ -379,13 +403,14 @@ export default function HrExpenseManagement() {
       // Tell the other expense screens — the employee's own tab, another
       // browser tab — that a status moved. (#185)
       markExpenseChanged();
+      claimsCache.current.clear();   // a status move changes every tab's list
       toast.success('Updated', 'Claim status updated');
       /* Only refetch when the response did NOT carry the updated row.
          The endpoint returns the fully-serialized claim and it is patched in
          above, so the unconditional refresh() that used to follow re-downloaded
          every claim in the tenant to arrive at the list we already had. The
          fallback stays for any response shape that omits the row. */
-      if (!res?.data?.id) await refresh();
+      if (!res?.data?.id) await refresh({ force: true });
     } catch (err: any) {
       const msg = err?.response?.data?.message || 'Action failed.';
       toast.error('Action failed', msg);
@@ -397,7 +422,7 @@ export default function HrExpenseManagement() {
     try {
       const res = await api.post(`/expense-claims/${claimId}/email-reimbursement`);
       toast.success('Emailed', res?.data?.message || 'Reimbursement emailed to the employee.');
-      await refresh();
+      await refresh({ force: true });
     } catch (err: any) {
       toast.error('Email failed', err?.response?.data?.message || 'Could not send the email.');
     }

@@ -492,8 +492,18 @@ export default function EmployeeProfile({ employeeId, employee, onBack }: Props)
    * the newest request is allowed to write state or clear the spinner. */
   const [slipLoading, setSlipLoading] = useState(false);
   const payslipReq = useRef(0);
+    const slipCache = useRef<Map<number, any>>(new Map());
   const loadSlip = (payslipId?: number, label?: string) => {
     if (!payslipId) return;
+    // A payslip's breakup doesn't change once shown — reuse it so flipping
+    // through recent months (or re-opening one) is instant, not a fresh fetch.
+    const cached = slipCache.current.get(payslipId);
+    if (cached) {
+      payslipReq.current++;           // supersede any in-flight fetch
+      setViewSlip(cached);
+      setSlipLoading(false);
+      return;
+    }
     const reqId = ++payslipReq.current;
     setSlipLoading(true);
     api.get(`/payroll/payslip/${payslipId}`)
@@ -501,7 +511,7 @@ export default function EmployeeProfile({ employeeId, employee, onBack }: Props)
         if (reqId !== payslipReq.current) return;   // superseded — drop it
         const d = res.data?.data ?? {};
         const [mAbbr, y] = String(label || '').split(' ');
-        setViewSlip({
+        const built = {
           id: payslipId,
           earnings: (d.earningsBreakup ?? []).map((c: any) => ({ label: c.label, amount: Number(c.amount) || 0 })),
           deductions: (d.deductionsBreakup ?? []).map((c: any) => ({ label: c.label, amount: Number(c.amount) || 0 })),
@@ -528,7 +538,9 @@ export default function EmployeeProfile({ employeeId, employee, onBack }: Props)
           salaryVersion: typeof d.salaryVersion === 'number' ? d.salaryVersion : null,
           salaryVersionFrom: d.salaryVersionFrom ?? null,
           salaryVersions: Array.isArray(d.salaryVersions) ? d.salaryVersions : [],
-        });
+        };
+        slipCache.current.set(payslipId, built);
+        setViewSlip(built);
       })
       .catch(() => { /* keep prior */ })
       .finally(() => {
