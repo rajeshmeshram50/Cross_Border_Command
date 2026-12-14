@@ -1043,14 +1043,9 @@ function AuditLogTrigger({
           type="button"
           aria-label="View audit log"
           onClick={() => setOpen(!open)}
-          className="btn btn-sm d-inline-flex align-items-center justify-content-center"
-          style={{
-            width: 28, height: 28, padding: 0,
-            background: open ? 'var(--vz-card-bg, #ffffff)' : 'var(--vz-secondary-bg, #f3f4f6)',
-            color: 'var(--vz-secondary-color, #6b7280)',
-            border: '1px solid var(--vz-border-color)',
-            borderRadius: 8,
-          }}
+          /* Size and colour live in recruitment.css: an inline style cannot
+             carry a :hover, which is why this button looked dead (QA 286). */
+          className={`btn btn-sm d-inline-flex align-items-center justify-content-center ep-audit-btn${open ? ' is-open' : ''}`}
         >
           <i className="ri-more-2-fill" />
         </button>

@@ -13614,3 +13614,35 @@
 .att-cal-nav:disabled { opacity: 0.4; cursor: default; }
 .att-cal-nav:disabled:hover { background: #f3f4f6; }
 [data-bs-theme="dark"] .att-cal-nav:disabled:hover { background: rgba(255,255,255,0.05); }
+
+/* The 3-dot "View audit log" trigger beside a claim.
+   It carried its colours in a style={{…}} object, and an inline style has no
+   :hover to give — which is why the button never reacted to the pointer
+   (QA 286). Moved here so it can, and so the open state is a class rather
+   than a second set of inline values. */
+.ep-audit-btn {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 8px;
+  background: var(--vz-secondary-bg, #f3f4f6);
+  color: var(--vz-secondary-color, #6b7280);
+  border: 1px solid var(--vz-border-color, #e5e7eb);
+  transition: background-color .15s ease, color .15s ease, border-color .15s ease;
+}
+.ep-audit-btn.is-open { background: var(--vz-card-bg, #ffffff); }
+.ep-audit-btn:hover,
+.ep-audit-btn:focus-visible {
+  background: rgba(99, 102, 241, 0.14);
+  color: #4338ca;
+  border-color: rgba(99, 102, 241, 0.38);
+  box-shadow: none;
+}
+.ep-audit-btn:focus-visible { outline: 2px solid rgba(99, 102, 241, 0.45); outline-offset: 1px; }
+:is([data-bs-theme="dark"],[data-layout-mode="dark"]) .ep-audit-btn:hover,
+:is([data-bs-theme="dark"],[data-layout-mode="dark"]) .ep-audit-btn:focus-visible {
+  background: rgba(129, 140, 248, 0.24);
+  color: #e0e7ff;
+  border-color: rgba(129, 140, 248, 0.50);
+  box-shadow: none;
+}
