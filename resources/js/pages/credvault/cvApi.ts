@@ -367,6 +367,18 @@ export const recentDetail = (id: number): CredentialDetail | undefined => {
 
 const vaultPath = (critical: boolean) => (critical ? '/critical-vault' : '/normal-vault');
 
+/** An unlock-flow answer carries the credential's detail (with_detail=1): keep it as just fetched,
+ *  so the dialog's reload right after (and a duplicate one) reads it instead of a second request. */
+function keepDetail<R extends { detail?: CredentialDetail }>(r: R): R {
+  const d = r?.detail;
+  if (d && typeof d.id === 'number') {
+    const at = Date.now();
+    justFetched.set(d.id, { d, at });
+    recentDetails.set(d.id, { d, at });
+  }
+  return r;
+}
+
 /* ── A write and the list page in one request ──
    The list page on screen (My / Team / Critical Vault) registers its list query and how to show
    a list answer. A save, edit or move-to-bin sends that query as `_list`; the API answers with the
@@ -470,15 +482,16 @@ export const cvApi = {
   department: (id: number) => get<{ data: Loose }>(`/team/departments/${id}`).then(r => r.data),
   organisation: () => get<{ data: Loose }>('/team/organisation').then(r => r.data),
 
-  requestAccess: (credId: number, body: { reason?: string; duration_minutes?: number }) => send<{ data: AccessRequestRow; message: string }>('post', `/critical-vault/credentials/${credId}/access-requests`, body),
+  // The unlock dialog's actions bring the credential's detail back with them (keepDetail).
+  requestAccess: (credId: number, body: { reason?: string; duration_minutes?: number }) => send<{ data: AccessRequestRow; message: string; detail?: CredentialDetail }>('post', `/critical-vault/credentials/${credId}/access-requests?with_detail=1`, body).then(keepDetail),
   requests: (q: Q) => get<ListResponse<AccessRequestRow>>('/critical-vault/access-requests', q),
   request: (id: number) => get<{ data: AccessRequestRow }>(`/critical-vault/access-requests/${id}`).then(r => r.data),
   approve: (id: number, note?: string) => send<{ data: AccessRequestRow; message: string }>('post', `/critical-vault/access-requests/${id}/approve`, { note }),
-  raiseManager: (id: number) => send<{ data: AccessRequestRow; message: string }>('post', `/critical-vault/access-requests/${id}/raise-manager`, {}),
+  raiseManager: (id: number) => send<{ data: AccessRequestRow; message: string; detail?: CredentialDetail }>('post', `/critical-vault/access-requests/${id}/raise-manager?with_detail=1`, {}).then(keepDetail),
   reject: (id: number, note?: string) => send<{ data: AccessRequestRow; message: string }>('post', `/critical-vault/access-requests/${id}/reject`, { note }),
-  cancel: (id: number) => send<{ data: AccessRequestRow; message: string }>('post', `/critical-vault/access-requests/${id}/cancel`, {}),
+  cancel: (id: number, withDetail = false) => send<{ data: AccessRequestRow; message: string; detail?: CredentialDetail }>('post', `/critical-vault/access-requests/${id}/cancel${withDetail ? '?with_detail=1' : ''}`, {}).then(keepDetail),
   sendOtp: (id: number) => send<{ data: { sent_to: string; expires_in: number; resend_in: number }; message: string }>('post', `/critical-vault/access-requests/${id}/send-otp`, {}),
-  verifyOtp: (id: number, code: string) => send<{ data: AccessRequestRow; message: string }>('post', `/critical-vault/access-requests/${id}/verify-otp`, { code }),
+  verifyOtp: (id: number, code: string) => send<{ data: AccessRequestRow; message: string; detail?: CredentialDetail }>('post', `/critical-vault/access-requests/${id}/verify-otp?with_detail=1`, { code }).then(keepDetail),
   lock: (id: number) => send<{ data: AccessRequestRow; message: string }>('post', `/critical-vault/access-requests/${id}/lock`, {}),
 
   health: (q: Q) => get<{ data: HealthIssue[]; tabs: Record<string, number>; meta: PageMeta; summary: Loose }>('/health', q),

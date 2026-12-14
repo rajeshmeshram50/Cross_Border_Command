@@ -4454,6 +4454,26 @@ class CredVaultController extends Controller
         }
     }
 
+    /**
+     * The credential's detail after an unlock-flow action (request, forward, cancel,
+     * verify), when the caller asks for it (with_detail=1): the dialog redraws from it
+     * instead of reading the credential again with a second request. Read by a new
+     * controller instance, so it is the same answer as GET credentials/{id} right after
+     * the action. Null when not asked for or not readable (the dialog then reloads).
+     */
+    protected function detailAlong(Request $request, User $u, ?int $credentialId): ?array
+    {
+        if (!$credentialId || !$request->boolean('with_detail')) return null;
+        $sub = Request::create("/api/credvault/credentials/{$credentialId}", 'GET');
+        $sub->setUserResolver(fn () => $u);
+        try {
+            $res = app(self::class)->show($sub, $credentialId);
+            return $res->getStatusCode() === 200 ? ($res->getData(true)['data'] ?? null) : null;
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
     protected function twoStepLink(array $data, User $u, ?Credential $c): array
     {
         $method = $data['twofa_method'] ?? (!empty($data['totp_secret']) ? 'google' : $c?->twofa_method);
