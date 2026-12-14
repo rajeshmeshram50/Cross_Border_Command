@@ -151,6 +151,8 @@ button.mk-badge--teal:hover { background: #d8f4fc; transform: translateY(-1px); 
 .mk-badge.is-teal { color: #0ea6cd; background: #eafbfe; border-color: #cff1f8; }
 .mk-pill.is-aqua { color: #1986a5; background: #f3ffff; border-color: #d5ffff; }
 .mk-pill.is-cyan { color: #0e7490; background: #ecfeff; border-color: #a5e8f2; }
+/* Figma "on" flag (e.g. Cold Chain): a brighter teal dot with a soft ring. */
+.mk-pill.is-cyan > i { background: #0891b2; box-shadow: 0 0 0 2px rgba(8, 145, 178, .18); }
 .mk-pill.is-mint { color: #0e7490; background: #f0fdfa; border-color: #99f6e4; }
 .mk-pill.is-sky { color: #0369a1; background: #f0f9ff; border-color: #bae6fd; }
 .mk-pill.is-sky > i { background: #0284c7; box-shadow: 0 0 0 2px rgba(2, 132, 199, .18); }
@@ -271,6 +273,11 @@ button.mk-badge--teal:hover { background: #d8f4fc; transform: translateY(-1px); 
 .mk-stack:has(> .mk-line--strong) { gap: 8px; }
 [data-bs-theme="dark"] .mk-line.mk-line--strong { color: #e2e8f0; }
 [data-bs-theme="dark"] .mk-line--strong svg { color: #67e8f9; }
+/* Label / value pairs (Figma product line "HSN 10063020 · GST 5%"): grey label, dark bold value. */
+.mk-line--kv { color: #334155; font-weight: 700; }
+.mk-line.mk-line--kv em { color: #64748b; font-size: inherit; font-weight: 600; letter-spacing: 0; }
+[data-bs-theme="dark"] .mk-line.mk-line--kv { color: #e2e8f0; }
+[data-bs-theme="dark"] .mk-line.mk-line--kv em { color: #94a3b8; }
 [data-bs-theme="dark"] .mk-person .mk-line:not(.mk-line--wa) svg { color: #67e8f9; }
 .mk-line__sep { flex: 0 0 3px; width: 3px; height: 3px; border-radius: 50%; background: #a7c4cf; }
 

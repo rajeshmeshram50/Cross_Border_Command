@@ -962,7 +962,7 @@ function ProductCell({ p }: { p: Product }) {
         ? <img src={p.images[0]} alt="" loading="lazy" decoding="async" onError={() => setImgOk(false)} />
         : IcoBox}>
       {p.genericName && <MkLine teal icon={IcoTag}><MkClip text={p.genericName} max={34} /></MkLine>}
-      <MkLine><MkCodeChip>{p.id}</MkCodeChip><em>HSN</em>{p.hsn}<MkLineSep /><em>GST</em>{p.gstRate}%</MkLine>
+      <MkLine kv><MkCodeChip>{p.id}</MkCodeChip><em>HSN</em>{p.hsn}<MkLineSep /><em>GST</em>{p.gstRate}%</MkLine>
     </MkEntity>
   );
 }
@@ -1009,7 +1009,7 @@ function productColumns({ start, me, canViewSuppliers, booting, onAction }: List
       key: 'cold', label: 'Cold Chain', width: 104, render: p => (p.coldChain ? (
         <MkStack>
           {/* the matching preset, or "Custom" for a hand-typed range */}
-          <MkPill tone="sky" dot>{coldChainPreset(p.coldMin, p.coldMax)?.label ?? (p.coldMin != null && p.coldMax != null ? 'Custom' : 'Required')}</MkPill>
+          <MkPill tone="cyan" dot>{coldChainPreset(p.coldMin, p.coldMax)?.label ?? (p.coldMin != null && p.coldMax != null ? 'Custom' : 'Required')}</MkPill>
           {(p.coldMin != null || p.coldMax != null) && <MkLine>{[fmtTemp(p.coldMin), fmtTemp(p.coldMax)].filter(Boolean).join(' – ')}</MkLine>}
         </MkStack>
       ) : <MkPill tone="grey" dot>Not Required</MkPill>),

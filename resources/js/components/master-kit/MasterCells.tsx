@@ -186,13 +186,15 @@ export function MkDash() {
 }
 
 /** One line of secondary text. `teal` = the wrapping teal line under a name. */
-export function MkLine({ icon, teal, strong, whatsapp, title, children }: {
+export function MkLine({ icon, teal, strong, kv, whatsapp, title, children }: {
   icon?: ReactNode; teal?: boolean;
+  /** Label / value pairs (<em>HSN</em>1006…): grey labels, dark bold values (Figma product line). */
+  kv?: boolean;
   /** Dark value with a teal icon, as the cell's main value. */
   strong?: boolean;
   /** Green WhatsApp disc for the icon. */ whatsapp?: boolean; title?: string; children: ReactNode;
 }) {
-  return <span className={cx('mk-line', teal && 'mk-line--teal', strong && 'mk-line--strong', whatsapp && 'mk-line--wa')} title={title}>{icon}{children}</span>;
+  return <span className={cx('mk-line', teal && 'mk-line--teal', strong && 'mk-line--strong', kv && 'mk-line--kv', whatsapp && 'mk-line--wa')} title={title}>{icon}{children}</span>;
 }
 
 /** Small dot between two parts of one line. */
