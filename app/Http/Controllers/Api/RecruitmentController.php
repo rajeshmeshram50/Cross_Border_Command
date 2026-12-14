@@ -481,15 +481,74 @@ class RecruitmentController extends Controller
         $isUpdate = $id !== null;
         $req = fn (string $extra = '') => ($isUpdate ? 'sometimes|' : '') . 'required' . ($extra ? "|{$extra}" : '');
 
+        /* "Does this id exist" was one query per field (department, designation,
+           role, hiring request, hiring manager, assigned HR) plus two more to
+           read the hiring manager for the trainee check: up to eight round
+           trips before anything is saved. They are asked together, in one.
+           Only a plain whole-number id is answered this way; anything else
+           keeps the ordinary rule, so the outcome and the messages are the
+           ones the exists rule gives. */
+        $refTables = [
+            'department_id'     => 'master_departments',
+            'designation_id'    => 'master_designations',
+            'primary_role_id'   => 'master_roles',
+            'hiring_request_id' => 'hiring_requests',
+            'hiring_manager_id' => 'employees',
+            'assigned_hr_id'    => 'employees',
+        ];
+        $lookups = [];
+        foreach ($refTables as $field => $table) {
+            $v = $request->input($field);
+            if (is_int($v) || (is_string($v) && $v !== '' && strlen($v) <= 18 && ctype_digit($v))) {
+                $lookups[$field] = DB::table($table)->select('id')->where('id', (int) $v)->limit(1);
+            }
+        }
+        if (isset($lookups['hiring_manager_id'])) {
+            // What isTrainee() reads, for a manager who is not soft-deleted
+            // (the same row Employee::find() would return).
+            $lookups['manager'] = DB::table('employees as e')
+                ->leftJoin('master_designations as d', 'd.id', '=', 'e.designation_id')
+                ->where('e.id', (int) $request->input('hiring_manager_id'))
+                ->whereNull('e.deleted_at')
+                ->select('e.id', 'e.employee_type', 'e.work_type', 'd.level as designation_level')
+                ->limit(1);
+        }
+        $found = $lookups ? \App\Support\FetchTogether::run($lookups) : [];
+
+        $exists = function (string $field) use ($found, $refTables) {
+            if (!array_key_exists($field, $found)) return "exists:{$refTables[$field]},id";
+
+            return function ($attr, $value, $fail) use ($found, $field) {
+                if (empty($found[$field])) $fail('validation.exists')->translate();
+            };
+        };
+        $managerIsTrainee = function ($attr, $value, $fail) use ($found) {
+            if (array_key_exists('manager', $found)) {
+                $m   = $found['manager'][0] ?? null;
+                $emp = null;
+                if ($m) {
+                    $emp = (new Employee)->forceFill(['employee_type' => $m['employee_type'], 'work_type' => $m['work_type']]);
+                    $emp->setRelation('designation', $m['designation_level'] === null
+                        ? null
+                        : (new \App\Models\Masters\Designations)->forceFill(['level' => $m['designation_level']]));
+                }
+            } else {
+                $emp = Employee::with('designation:id,level')->find($value);
+            }
+            if (EmployeeController::isTrainee($emp)) {
+                $fail('An intern or trainee cannot be set as the Hiring Manager.');
+            }
+        };
+
         return $request->validate([
             'job_title'         => array_values(array_filter([
                 $isUpdate ? 'sometimes' : null, 'required', 'string', 'max:191',
                 self::TITLE_REGEX, self::HAS_LETTER,
             ])),
-            'department_id'     => ($isUpdate ? 'sometimes|' : '') . 'required|integer|exists:master_departments,id',
-            'designation_id'    => ($isUpdate ? 'sometimes|' : '') . 'required|integer|exists:master_designations,id',
-            'primary_role_id'   => 'nullable|integer|exists:master_roles,id',
-            'hiring_request_id' => 'nullable|integer|exists:hiring_requests,id',
+            'department_id'     => array_merge($isUpdate ? ['sometimes'] : [], ['required', 'integer', $exists('department_id')]),
+            'designation_id'    => array_merge($isUpdate ? ['sometimes'] : [], ['required', 'integer', $exists('designation_id')]),
+            'primary_role_id'   => ['nullable', 'integer', $exists('primary_role_id')],
+            'hiring_request_id' => ['nullable', 'integer', $exists('hiring_request_id')],
 
             'employment_type'   => ['nullable', Rule::in(self::EMPLOYMENT_TYPES)],
             'openings'          => 'nullable|integer|min:1|max:9999',
@@ -499,13 +558,8 @@ class RecruitmentController extends Controller
             'ctc_range'         => ['nullable', 'string', 'max:50', 'regex:/^\d+(\.\d+)?(\s*-\s*\d+(\.\d+)?)?$/'],
             'priority'          => ['nullable', Rule::in(self::PRIORITIES)],
 
-            'hiring_manager_id' => ['nullable', 'integer', 'exists:employees,id', function ($attr, $value, $fail) {
-                $emp = Employee::with('designation:id,level')->find($value);
-                if (EmployeeController::isTrainee($emp)) {
-                    $fail('An intern or trainee cannot be set as the Hiring Manager.');
-                }
-            }],
-            'assigned_hr_id'    => 'nullable|integer|exists:employees,id',
+            'hiring_manager_id' => ['nullable', 'integer', $exists('hiring_manager_id'), $managerIsTrainee],
+            'assigned_hr_id'    => ['nullable', 'integer', $exists('assigned_hr_id')],
             'start_date'        => 'nullable|date',
             'deadline'          => 'nullable|date|after:start_date',
 

@@ -403,7 +403,23 @@ class EmployeeController extends Controller
         };
 
         if ($liteView) {
-            return response()->json($withLookups($q->get())->map(fn ($e) => [
+            /* The picker reads three names beside each employee. They come back
+               on the row itself (a primary-key subselect each) rather than as a
+               second trip for the three lookups, so the whole list is one query.
+               A lookup is reported only when its row exists, as before. */
+            $lookup = fn (string $table, string $column, string $key) => DB::table($table)
+                ->select($column)->whereColumn("{$table}.id", "employees.{$key}")->limit(1);
+            $q->addSelect([
+                'lite_department_id'    => $lookup('master_departments', 'id', 'department_id'),
+                'lite_department_name'  => $lookup('master_departments', 'name', 'department_id'),
+                'lite_designation_id'   => $lookup('master_designations', 'id', 'designation_id'),
+                'lite_designation_name' => $lookup('master_designations', 'name', 'designation_id'),
+                'lite_designation_level'=> $lookup('master_designations', 'level', 'designation_id'),
+                'lite_role_id'          => $lookup('master_roles', 'id', 'primary_role_id'),
+                'lite_role_name'        => $lookup('master_roles', 'name', 'primary_role_id'),
+            ]);
+
+            return response()->json($q->get()->map(fn ($e) => [
                 'id'            => (int) $e->id,
                 'emp_code'      => $e->emp_code,
                 'display_name'  => $e->display_name,
@@ -412,9 +428,9 @@ class EmployeeController extends Controller
                 'last_name'     => $e->last_name,
                 'employee_type' => $e->employee_type,
                 'work_type'     => $e->work_type,
-                'department'    => $e->department  ? ['id' => $e->department->id,  'name' => $e->department->name] : null,
-                'designation'   => $e->designation ? ['id' => $e->designation->id, 'name' => $e->designation->name, 'level' => $e->designation->level] : null,
-                'primary_role'  => $e->primaryRole ? ['id' => $e->primaryRole->id, 'name' => $e->primaryRole->name] : null,
+                'department'    => $e->lite_department_id  !== null ? ['id' => $e->lite_department_id,  'name' => $e->lite_department_name] : null,
+                'designation'   => $e->lite_designation_id !== null ? ['id' => $e->lite_designation_id, 'name' => $e->lite_designation_name, 'level' => $e->lite_designation_level] : null,
+                'primary_role'  => $e->lite_role_id        !== null ? ['id' => $e->lite_role_id,        'name' => $e->lite_role_name] : null,
             ])->values());
         }
 

@@ -356,6 +356,9 @@ export default function HrRecruitment() {
      every list — recruitments, requests, candidates — and changes nothing;
      granting Add or Edit here is what unlocks the candidate actions too. */
   const perm = useModulePermission('hr.recruitment', 'recruitments');
+  // Starts the form's dropdown lists loading before the click; see warmRecMasters().
+  const { selectedBranchId: warmBranchId } = useBranchSwitcher();
+  const warmCreateForm = () => { if (perm.canAdd) warmRecMasters(warmBranchId); };
   const navigate = useNavigate();
 
   const [recruitments, setRecruitments] = useState<RecruitmentRow[]>([]);
@@ -710,6 +713,9 @@ export default function HrRecruitment() {
                   aria-disabled={!perm.canAdd || undefined}
                   title={perm.lockedTitle('add')}
                   style={perm.canAdd ? undefined : { opacity: .5, cursor: 'not-allowed', filter: 'grayscale(0.7)' }}
+                  onMouseEnter={warmCreateForm}
+                  onFocus={warmCreateForm}
+                  onTouchStart={warmCreateForm}
                   onClick={() => perm.guard('add', () => { setCreateMode('add'); setCreateEditingId(null); setCreateOpen(true); })}
                 >
                   <i className="ri-add-line" />Create Recruitment
@@ -2033,6 +2039,55 @@ let recMastersCacheBranch: number | null | undefined;
    past it, the old behaviour returns (paint from cache, revalidate behind). */
 const REC_MASTERS_TTL_MS = 5 * 60_000;
 let recMastersCacheAt = 0;
+/* The request that fills the cache, while it is out. Hovering the Create
+   button starts it (warmRecMasters) and the modal, opened a moment later,
+   waits on this same promise instead of sending the two calls again. */
+let recMastersInflight: Promise<RecMastersCache> | null = null;
+let recMastersInflightBranch: number | null | undefined;
+
+function fetchRecMasters(branchId: number | null | undefined): Promise<RecMastersCache> {
+  if (recMastersInflight && recMastersInflightBranch === branchId) return recMastersInflight;
+
+  /* Three masters in one trip via /master/bulk, which already exists for
+     exactly this. Separately they were three ~1.5s round trips for a few
+     hundred bytes each. */
+  const request = Promise.all([
+    api.get('/master/bulk', { params: { keys: 'departments,designations,roles', fields: 'id,name,status,department_id,role_type' } })
+      .catch(() => ({ data: {} })),
+    api.get('/employees', { params: { view: 'lite', onboarded_only: 1 } }).catch(() => ({ data: [] })),
+  ]).then(([bulkRes, empRes]) => {
+    /* bulk answers { status, data: { <slug>: rows }, skipped } — the slugs
+       are under .data, not at the top level. Verified against each single
+       endpoint: 10 / 5 / 14 rows, identical either way. */
+    const bulk: any = (bulkRes.data as any)?.data ?? {};
+    const pick = (k: string) => bulk?.[k]?.data ?? bulk?.[k] ?? [];
+    const cache = buildRecMasters(pick('departments'), pick('designations'), pick('roles'), empRes.data);
+    recMastersCache = cache;
+    recMastersCacheBranch = branchId;
+    recMastersCacheAt = Date.now();
+    return cache;
+  }).finally(() => {
+    if (recMastersInflight === request) recMastersInflight = null;
+  });
+
+  recMastersInflight = request;
+  recMastersInflightBranch = branchId;
+  return request;
+}
+
+/* Called when the pointer reaches (or keyboard focus lands on) the Create
+   Recruitment button. On dev each of the two calls takes ~0.8s, all of it
+   spent after the click while the form sat with empty dropdowns; started
+   here, they are done or well under way by the time the form is on screen.
+   Nothing is sent when the lists were read in the last five minutes, and
+   nothing on page load: only for someone about to open the form. */
+function warmRecMasters(branchId: number | null | undefined): void {
+  const fresh = recMastersCache
+    && recMastersCacheBranch === branchId
+    && Date.now() - recMastersCacheAt < REC_MASTERS_TTL_MS;
+  if (fresh) return;
+  fetchRecMasters(branchId).catch(() => { /* the modal reports its own failure */ });
+}
 
 
 function buildRecMasters(deptData: any, desigData: any, roleData: any, empData: any): RecMastersCache {
@@ -2237,24 +2292,9 @@ function CreateRecruitmentModal({ isOpen, mode, editingId, recruitments, prefill
 
     (async () => {
       try {
-        /* Three masters in one trip via /master/bulk, which already exists for
-           exactly this. Separately they were three ~1.5s round trips for a few
-           hundred bytes each. */
-        const [bulkRes, empRes] = await Promise.all([
-          api.get('/master/bulk', { params: { keys: 'departments,designations,roles', fields: 'id,name,status,department_id,role_type' } })
-            .catch(() => ({ data: {} })),
-          api.get('/employees', { params: { view: 'lite', onboarded_only: 1 } }).catch(() => ({ data: [] })),
-        ]);
+        // Shared with the hover warm-up: joins that request if it is still out.
+        const cache = await fetchRecMasters(selectedBranchId);
         if (cancelled) return;
-        /* bulk answers { status, data: { <slug>: rows }, skipped } — the slugs
-           are under .data, not at the top level. Verified against each single
-           endpoint: 10 / 5 / 14 rows, identical either way. */
-        const bulk: any = (bulkRes.data as any)?.data ?? {};
-        const pick = (k: string) => bulk?.[k]?.data ?? bulk?.[k] ?? [];
-        const cache = buildRecMasters(pick('departments'), pick('designations'), pick('roles'), empRes.data);
-        recMastersCache = cache;
-        recMastersCacheBranch = selectedBranchId;
-        recMastersCacheAt = Date.now();
         hydrate(cache);
       } catch {
         if (!cancelled && !recMastersCache) {
