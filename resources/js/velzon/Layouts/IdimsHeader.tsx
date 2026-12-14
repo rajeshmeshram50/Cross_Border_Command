@@ -1298,8 +1298,8 @@ type SalesColumn = { title: string; accent: string; bg: string; hover: string; i
 /** Sales Matrix mega menu, as in the Figma (buildSalesMatrix): Quick Links, then 3 columns. */
 const SALES_MENU: { quick: SalesEntry[]; columns: SalesColumn[] } = {
   quick: [
-    { label: 'Add Customer', Icon: UserPlus, leaf: 'sales.customers' },
-    { label: 'Add Consignee', Icon: MapPin, leaf: 'sales.consignee' },
+    { label: 'Add Customer', Icon: UserPlus, leaf: 'sales.customers', query: '?add=1' },
+    { label: 'Add Consignee', Icon: MapPin, leaf: 'sales.consignee', query: '?add=1' },
     { label: 'Create Quotation', Icon: FilePlus, leaf: 'sales.quotation_vs_pi', query: '?tab=quotation' },
     { label: 'Create PI', Icon: Receipt, leaf: 'sales.quotation_vs_pi', query: '?tab=pi' },
   ],

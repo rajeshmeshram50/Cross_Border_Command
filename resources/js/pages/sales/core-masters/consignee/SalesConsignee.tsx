@@ -1,6 +1,7 @@
 import { Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useToast } from '../../../../contexts/ToastContext';
 import { useAuth } from '../../../../contexts/AuthContext';
+import { useSearchParams } from 'react-router-dom';
 import { type ConsigneeRow } from './AddConsigneeModal';
 import { type ConsigneeVaultTarget } from './ConsigneeEvidenceVaultModal';
 import { ShimmerTable } from '../../../../components/ui/Shimmer';
@@ -320,6 +321,18 @@ export default function SalesConsignee() {
   };
 
   const openAdd = () => { setEditing(null); setAddOpen(true); };
+
+  /* Header Quick Links ("Add …") open this page with ?add=1: open the Add popup once, then drop the flag
+     so a refresh or Back does not open it again. */
+  const [searchParams, setSearchParams] = useSearchParams();
+  useEffect(() => {
+    if (searchParams.get('add') !== '1') return;
+    const next = new URLSearchParams(searchParams);
+    next.delete('add');
+    setSearchParams(next, { replace: true });
+    if (canAdd) openAdd();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams, canAdd]);
   const openVault = (c: ConsigneeRow) => setVaultTarget({
     id: c.id,
     db_id: c.db_id,

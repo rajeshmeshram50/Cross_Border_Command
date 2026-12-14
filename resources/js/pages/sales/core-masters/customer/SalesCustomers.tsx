@@ -2,6 +2,7 @@ import { Suspense, useCallback, useEffect, useRef, useState, type ReactNode } fr
 import './SalesCustomers.css';
 import { useToast } from '../../../../contexts/ToastContext';
 import { useAuth } from '../../../../contexts/AuthContext';
+import { useSearchParams } from 'react-router-dom';
 import { type EditCustomer } from './AddCustomerModal';
 import { type CustomerLite } from './CustomerConsigneesModal';
 import { type CustomerVaultTarget } from './CustomerEvidenceVaultModal';
@@ -160,6 +161,20 @@ export default function SalesCustomers() {
   const [mapTarget, setMapTarget] = useState<CustomerLite | null>(null);
   const [vaultTarget, setVaultTarget] = useState<CustomerVaultTarget | null>(null);
   const [importOpen, setImportOpen] = useState(false);
+  /* Add Customer: the origin picker first; the form's chunk starts downloading at once. */
+  const openAdd = () => { setEditing(null); setOriginOpen(true); import('./AddCustomerModal').catch(() => { }); };
+
+  /* Header Quick Links ("Add …") open this page with ?add=1: open the Add popup once, then drop the flag
+     so a refresh or Back does not open it again. */
+  const [searchParams, setSearchParams] = useSearchParams();
+  useEffect(() => {
+    if (searchParams.get('add') !== '1') return;
+    const next = new URLSearchParams(searchParams);
+    next.delete('add');
+    setSearchParams(next, { replace: true });
+    if (canAdd) openAdd();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams, canAdd]);
   /* The filter drawer and the "+N more" popup lock the page behind them themselves. */
 
   useEffect(() => {
@@ -420,7 +435,7 @@ export default function SalesCustomers() {
           <>
             {canAdd && <MasterHeaderButton ghost onClick={() => setImportOpen(true)}>{sv(P.upload, 14, 2.4)}Import Bulk Customers</MasterHeaderButton>}
             {canView && <PartyExportButton base="/customers" noun="Customer" total={total} getParams={exportParams} />}
-            {canAdd && <MasterHeaderButton onClick={() => { setEditing(null); setOriginOpen(true); import('./AddCustomerModal').catch(() => { }); }}>{sv(P.plus, 13, 2.8)}Add Customer</MasterHeaderButton>}
+            {canAdd && <MasterHeaderButton onClick={openAdd}>{sv(P.plus, 13, 2.8)}Add Customer</MasterHeaderButton>}
           </>
         }
         brief={{
