@@ -175,8 +175,11 @@ body.po-supplier-teal .spi-mdl-backdrop.cam-layer {
 .acm-btn-save.acm-doc-save, .acm-btn-save.acm-doc-save:hover {
   background: linear-gradient(135deg, #164e63 0%, #0e7490 35%, #0891b2 70%, #06b6d4 100%);
   box-shadow: 0 4px 12px rgba(40,187,217,.35);
-  padding: 0 44px; min-width: 120px; font-size: 11.5px;
+  padding: 0 44px; min-width: 120px; font-size: 11.5px; gap: 7px;
 }
+/* Saving: the spinner shows, the doc-type save icon steps aside. */
+.acm-btn-save.acm-doc-save:disabled { cursor: progress; opacity: .85; }
+.acm-btn-save.acm-doc-save:has(.mk-spin) > svg { display: none; }
 .acm-btn-save.acm-doc-save:hover { filter: brightness(1.08); box-shadow: 0 6px 16px rgba(40,187,217,.45); }
 .acm-doc-name-row { display: flex; align-items: stretch; gap: 8px; }
 .acm-doc-plus-btn {

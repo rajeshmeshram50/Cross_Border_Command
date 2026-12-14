@@ -1,6 +1,8 @@
 /* MasterHeader: the page header strip and the "What We Are Doing Here" box. */
 /* Page wrapper: header and list card 8px apart. */
 .mk-page { display: flex; flex-direction: column; gap: var(--mk-gap); min-width: 0; }
+/* An export is running: the page is inert; the wait cursor says why. */
+.mk-page.is-locked { cursor: progress; }
 /* Dark: teal glow behind the cards. */
 [data-bs-theme="dark"] .mk-page {
   background: radial-gradient(ellipse 120% 60% at 15% 0%, rgba(8, 145, 178, .16), transparent 60%),

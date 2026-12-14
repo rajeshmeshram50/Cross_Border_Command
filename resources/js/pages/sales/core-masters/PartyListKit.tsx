@@ -6,7 +6,7 @@ import { saveBlob } from '../../../utils/downloadFile';
 import { readCustomerMasterBundle, writeCustomerMasterBundle } from './customer/customerBundleCache';
 import {
   MasterHeaderButton, MasterPopup, MasterPopupButton, MasterPopupNote, MasterPopupCard, MasterPopupTable,
-  MkSr, MkCodeChip, MkTwoLine, MkTag, MkPill, MkBadge, MkDash, MkClip, type MasterFilterOption, type MkTone,
+  MkSr, MkCodeChip, MkTwoLine, MkTag, MkPill, MkBadge, MkDash, MkClip, MkSpin, useMasterPageLock, type MasterFilterOption, type MkTone,
 } from '../../../components/master-kit';
 
 /* Shared pieces of the Customer and Consignee lists: icons, flag / status / date helpers, filter-drawer
@@ -68,6 +68,8 @@ export function PartyExportButton({ base, noun, total, getParams }: {
 }) {
   const toast = useToast();
   const [busy, setBusy] = useState(false);
+  // The whole list waits while the file downloads (no Add, Import, Edit or tab switch mid-export).
+  useMasterPageLock(busy);
   const plural = `${noun}s`;
   const run = async () => {
     if (busy || !total) return;
@@ -88,7 +90,7 @@ export function PartyExportButton({ base, noun, total, getParams }: {
   return (
     <Tooltip label={total ? `Download the ${total} ${(total === 1 ? noun : plural).toLowerCase()} in this list as Excel` : `No ${plural.toLowerCase()} to export`}>
       <MasterHeaderButton onClick={run} disabled={busy || !total} aria-busy={busy || undefined}>
-        {sv(P.download, 14, 2.4)}{busy ? 'Exporting…' : `Export All ${plural}`}
+        {busy ? <MkSpin /> : sv(P.download, 14, 2.4)}{busy ? 'Exporting…' : `Export All ${plural}`}
       </MasterHeaderButton>
     </Tooltip>
   );

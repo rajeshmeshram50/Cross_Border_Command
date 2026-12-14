@@ -2,7 +2,7 @@
  * MasterHeader: page header strip (icon, title, subtitle, actions) plus an optional collapsible
  * "What We Are Doing Here" box (`brief`). Icons are sized by the CSS; pass any 24x24 viewBox svg.
  */
-import { useId, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useId, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import './tokens.css';
 import './MasterHeader.css';
 
@@ -39,9 +39,32 @@ const CHEVRON = (
 
 const cx = (...names: (string | false | null | undefined)[]) => names.filter(Boolean).join(' ');
 
-/** Page wrapper: stacks the header and the list card. */
-export function MasterPage({ children, className }: { children: ReactNode; className?: string }) {
-  return <div className={cx('mk-page', className)}>{children}</div>;
+/* A page-wide job (an export) running: +1 when it starts, -1 when it ends. */
+const PageLockCtx = createContext<(delta: 1 | -1) => void>(() => {});
+
+/** Page wrapper: stacks the header and the list card.
+ *  While `busy` (or a useMasterPageLock(true) inside it) is on, the page is inert: no button, row, tab or search responds. */
+export function MasterPage({ children, className, busy }: { children: ReactNode; className?: string; busy?: boolean }) {
+  const [locks, setLocks] = useState(0);
+  const lock = useCallback((delta: 1 | -1) => setLocks(n => Math.max(0, n + delta)), []);
+  const locked = !!busy || locks > 0;
+  return (
+    <PageLockCtx.Provider value={lock}>
+      <div className={cx('mk-page', className, locked && 'is-locked')} inert={locked || undefined} aria-busy={locked || undefined}>
+        {children}
+      </div>
+    </PageLockCtx.Provider>
+  );
+}
+
+/** Locks the surrounding MasterPage while `busy` (e.g. Export All is downloading). */
+export function useMasterPageLock(busy: boolean) {
+  const lock = useContext(PageLockCtx);
+  useEffect(() => {
+    if (!busy) return;
+    lock(1);
+    return () => lock(-1);
+  }, [busy, lock]);
 }
 
 /** Header-strip button; `ghost` = white outline style. */

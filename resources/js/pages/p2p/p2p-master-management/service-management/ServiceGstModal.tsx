@@ -43,7 +43,7 @@ export default function ServiceGstModal({
   const [pick, setPick] = useState(value ?? '');
   const [masterOpen, setMasterOpen] = useState(false);
   const [newRate, setNewRate] = useState('');
-  const [busy, setBusy] = useState<false | 'add' | 'remove'>(false);
+  const [busy, setBusy] = useState<false | string>(false);   // 'add', or the id of the rate being removed
 
   useEffect(() => {
     let live = true;
@@ -96,7 +96,7 @@ export default function ServiceGstModal({
   };
 
   const removeRate = async (id: string) => {
-    setBusy('remove');
+    setBusy(id);
     try {
       await api.delete(`/master/gst_percentage/${id}`);
       sync(rates.filter(r => r.id !== id));
@@ -147,7 +147,7 @@ export default function ServiceGstModal({
             actions={<>
               <MasterInput className="svm-gst-new" type="number" min="0" max="100" step="0.5" placeholder="e.g. 18"
                 value={newRate} onChange={e => setNewRate(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') void addRate(); }} />
-              <MasterPopupAction disabled={!!busy} onClick={() => { void addRate(); }}>{SVC_ICONS.plus}Add Rate</MasterPopupAction>
+              <MasterPopupAction busy={busy === 'add'} disabled={!!busy} onClick={() => { void addRate(); }}>{SVC_ICONS.plus}Add Rate</MasterPopupAction>
             </>}>
             {loading ? (
               <MasterPopupEmpty>Loading GST rates…</MasterPopupEmpty>
@@ -160,7 +160,7 @@ export default function ServiceGstModal({
                   <MkSr key="sr" n={i + 1} pad />,
                   <MkPill key="rate" tone="teal">{r.label}</MkPill>,
                   <MkActions key="act">
-                    <MkAction soft icon={SVC_ICONS.trash} label="Remove rate" disabled={!!busy} onClick={() => { void removeRate(r.id); }} />
+                    <MkAction soft icon={SVC_ICONS.trash} label="Remove rate" busy={busy === r.id} disabled={!!busy} onClick={() => { void removeRate(r.id); }} />
                   </MkActions>,
                 ])} />
             )}

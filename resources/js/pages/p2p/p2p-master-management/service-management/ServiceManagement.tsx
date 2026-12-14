@@ -135,7 +135,8 @@ export default function ServiceManagement() {
   const [gateOpen, setGateOpen] = useState(false);
   const [formFor, setFormFor] = useState<ServiceFormInput | null>(null);
   const [mapFor, setMapFor] = useState<ServiceRecord | null>(null);
-  const [statusBusy, setStatusBusy] = useState(false);
+  /* Code of the service whose status is being saved; every switch waits for it. */
+  const [statusBusy, setStatusBusy] = useState<string | null>(null);
   const [mapLoading, setMapLoading] = useState(false);
   const [mapBusy, setMapBusy] = useState(false);
   const [formKey, setFormKey] = useState(0);
@@ -345,15 +346,17 @@ export default function ServiceManagement() {
       toast.success(`Service ${r.code} ${next ? 'activated' : 'deactivated'}`, r.vals.name);
       return;
     }
-    setStatusBusy(true);
+    setStatusBusy(r.code);
     try {
       await setServiceStatus(r.id, next ? 'active' : 'inactive');
       toast.success(`Service ${r.code} ${next ? 'activated' : 'deactivated'}`, r.vals.name);
+      // The switch flips now; the reload that follows confirms it.
+      setRows(prev => prev.map(x => (x.code === r.code ? { ...x, status: next ? 'active' : 'inactive', active: next } : x)));
       reload();
     } catch (e) {
       toast.error(`Could not ${next ? 'activate' : 'deactivate'} ${r.code}`, apiError(e, 'Please try again.'));
     } finally {
-      setStatusBusy(false);
+      setStatusBusy(null);
     }
   };
 
@@ -367,7 +370,7 @@ export default function ServiceManagement() {
     key: c.key, label: c.label, width: c.width,
     align: LEFT.includes(c.key) ? 'left' : undefined,
     indent: c.key === 'name',
-    render: (r: ServiceRecord, i: number) => renderCell(c.key, r, start + i, { edit, map: openMap, toggle: toggleActive }, segInfo),
+    render: (r: ServiceRecord, i: number) => renderCell(c.key, r, start + i, { edit, map: openMap, toggle: toggleActive, busyCode: statusBusy }, segInfo),
   }));
 
   return (
@@ -499,6 +502,8 @@ type Actions = {
   edit: (r: ServiceRecord) => void;
   map: (r: ServiceRecord) => void;
   toggle: (r: ServiceRecord) => void;
+  /** Code of the service whose status is saving, else null. */
+  busyCode: string | null;
 };
 
 type SegInfo = { code: string; reg: 'High' | 'Low' };
@@ -575,9 +580,9 @@ function renderCell(key: ColKey, r: ServiceRecord, index: number, act: Actions, 
       const on = r.status ? r.status === 'active' : r.active;
       return (
         <MkActions>
-          <MkAction icon={SVC_ICONS.edit} label={r.active ? `Edit ${r.code}` : 'Activate this service to edit it'} disabled={!r.active} onClick={() => act.edit(r)} />
-          <MkAction soft icon={SVC_ICONS.mapUser} label={r.active ? `Map suppliers to ${r.code}` : 'Activate this service to map suppliers'} disabled={!r.active} onClick={() => act.map(r)} />
-          <MkSwitch on={on} disabled={r.status === 'draft'} onClick={() => act.toggle(r)}
+          <MkAction icon={SVC_ICONS.edit} label={r.active ? `Edit ${r.code}` : 'Activate this service to edit it'} disabled={!r.active || act.busyCode === r.code} onClick={() => act.edit(r)} />
+          <MkAction soft icon={SVC_ICONS.mapUser} label={r.active ? `Map suppliers to ${r.code}` : 'Activate this service to map suppliers'} disabled={!r.active || act.busyCode === r.code} onClick={() => act.map(r)} />
+          <MkSwitch on={on} busy={act.busyCode === r.code} disabled={r.status === 'draft' || !!act.busyCode} onClick={() => act.toggle(r)}
             label={r.status === 'draft' ? 'Draft — map suppliers (Stage 2) to activate' : on ? 'Active — click to deactivate' : 'Inactive — click to activate'} />
         </MkActions>
       );

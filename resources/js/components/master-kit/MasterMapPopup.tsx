@@ -136,7 +136,7 @@ export function MasterMapFrame(props: MasterMapFrameProps) {
       footer={<>
         <MasterPopupButton onClick={props.onClose} disabled={busy}>Cancel</MasterPopupButton>
         {props.onSave && !props.loading && (
-          <MasterPopupButton primary onClick={props.onSave} disabled={busy || props.saveDisabled}>
+          <MasterPopupButton primary onClick={props.onSave} busy={busy} disabled={props.saveDisabled}>
             {ICO.check}{busy ? 'Saving…' : 'Save Mapping'}
           </MasterPopupButton>
         )}

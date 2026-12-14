@@ -107,8 +107,8 @@
 :is(.mk-pop--form, .mk-pop--wide) .mk-pop-bd { display: flex; flex-direction: column; gap: 8px; }
 /* Cards keep full height so the body scrolls; shrinking overflow-hidden cards hides their fields. */
 :is(.mk-pop--form, .mk-pop--wide) .mk-pop-bd > * { flex-shrink: 0; }
-/* Invisible layer that blocks edits while saving. */
-.mk-pop-veil { position: absolute; inset: 0; z-index: 20; border-radius: inherit; }
+/* Saving: the body is inert; the wait cursor says why nothing responds. */
+.mk-pop-bd[inert] { cursor: progress; }
 
 /* ── Footer ── */
 .mk-pop-ft {
@@ -134,9 +134,12 @@
 }
 .mk-pop-btn--primary:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 12px 26px -6px rgba(var(--mk-teal-rgb), .75), inset 0 1px 0 rgba(255, 255, 255, .25); }
 .mk-pop-btn:disabled { opacity: .55; cursor: not-allowed; }
+/* Busy keeps its colour (a working button, not a blocked one); the spinner stands in for the icon. */
+.mk-pop-btn.is-busy { opacity: .85; cursor: progress; }
+.mk-pop-btn.is-busy > svg { display: none; }
 /* Disabled primary is flat grey, not a faded teal. */
-.mk-pop-btn--primary:disabled { opacity: 1; color: #94a3b8; background: #e2eef2; box-shadow: none; transform: none; }
-[data-bs-theme="dark"] .mk-pop-btn--primary:disabled { color: rgba(255, 255, 255, .35); background: rgba(255, 255, 255, .08); }
+.mk-pop-btn--primary:disabled:not(.is-busy) { opacity: 1; color: #94a3b8; background: #e2eef2; box-shadow: none; transform: none; }
+[data-bs-theme="dark"] .mk-pop-btn--primary:disabled:not(.is-busy) { color: rgba(255, 255, 255, .35); background: rgba(255, 255, 255, .08); }
 
 /* ── Dark mode ── */
 [data-bs-theme="dark"] .mk-pop { background: #0c1a22; border-color: rgba(34, 211, 238, .3); box-shadow: 0 30px 80px rgba(0, 0, 0, .6), 0 0 0 1px rgba(34, 211, 238, .2); }
@@ -284,6 +287,8 @@
 }
 .mk-pop-act:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 10px 22px -6px rgba(8, 145, 178, .7), inset 0 1px 0 rgba(255, 255, 255, .25); }
 .mk-pop-act:disabled { background: #a5dbe6; box-shadow: none; cursor: not-allowed; opacity: .75; transform: none; }
+.mk-pop-act.is-busy { cursor: progress; }
+.mk-pop-act.is-busy > svg { display: none; }
 
 /* A list table (MasterTable) inside a popup card */
 .mk-pop-tblbox { overflow: hidden; border: 1px solid #dcedf2; border-radius: 14px; }

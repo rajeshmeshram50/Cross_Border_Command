@@ -17,10 +17,13 @@ const ICON_X = (
   </svg>
 );
 
-/** 40px popup footer button. Default = white Cancel style; `primary` = teal. */
-export function MasterPopupButton({ primary, className, children, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { primary?: boolean }) {
+/** 40px popup footer button. Default = white Cancel style; `primary` = teal.
+ *  `busy`: its request is running, so it is locked and a spinner takes the icon's place. */
+export function MasterPopupButton({ primary, busy, disabled, className, children, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { primary?: boolean; busy?: boolean }) {
   return (
-    <button type="button" {...rest} className={cx('mk-pop-btn', primary ? 'mk-pop-btn--primary' : 'mk-pop-btn--ghost', className)}>
+    <button type="button" {...rest} disabled={disabled || busy} aria-busy={busy || undefined}
+      className={cx('mk-pop-btn', primary ? 'mk-pop-btn--primary' : 'mk-pop-btn--ghost', busy && 'is-busy', className)}>
+      {busy && <span className="mk-spin" aria-hidden="true" />}
       {children}
     </button>
   );
@@ -39,7 +42,7 @@ export function MasterPopup({ title, titleTag, sub, icon, size = 'list', formHea
   size?: MasterPopupSize;
   /** Exact width in px instead of the size's (still capped to the window). */
   width?: number;
-  /** Saving: a veil covers the body and Close / Escape are disabled. */
+  /** Saving: body and footer are inert, Close / Escape are disabled. */
   busy?: boolean;
   onClose: () => void;
   /** Left side of the footer (a pager, a note). */
@@ -77,11 +80,11 @@ export function MasterPopup({ title, titleTag, sub, icon, size = 'list', formHea
     <div ref={ovRef} className={cx('mk-pop-ov', isForm && 'is-form')} style={zIndex ? { zIndex } : undefined}>
       <div className={cx('mk-pop', size !== 'list' && `mk-pop--${size}`, className)} style={width ? { maxWidth: `min(${width}px, calc(100vw - 32px))` } : undefined} role="dialog" aria-modal="true" aria-label={title}>
         <MasterPopupHeader form={isForm || formHeader} icon={icon} title={titleTag ? <span className="mk-pop-hd__tline">{title}{titleTag}</span> : title} sub={sub} onClose={onClose} busy={busy} />
-        <div className="mk-pop-bd">
+        {/* inert: while saving, nothing in the body takes a click, focus or key (not even a scrolled-down row). */}
+        <div className="mk-pop-bd" inert={busy || undefined}>
           {children}
-          {busy && <div className="mk-pop-veil" aria-hidden="true" />}
         </div>
-        {(footer || footerStart) && <MasterPopupFooter start={footerStart}>{footer}</MasterPopupFooter>}
+        {(footer || footerStart) && <MasterPopupFooter start={footerStart} busy={busy}>{footer}</MasterPopupFooter>}
       </div>
     </div>,
     document.body,
@@ -110,10 +113,11 @@ export function MasterPopupHeadButton({ on, className, children, ...rest }: Butt
   return <button type="button" {...rest} className={cx('mk-pop-hd__btn', on && 'is-on', className)}>{children}</button>;
 }
 
-/** Popup footer on its own, for a page-built frame. `start`: left side. */
-export function MasterPopupFooter({ start, children }: { start?: ReactNode; children?: ReactNode }) {
+/** Popup footer on its own, for a page-built frame. `start`: left side.
+ *  `busy`: saving, so no footer button (Cancel, Back, a second Save) can be pressed. */
+export function MasterPopupFooter({ start, busy, children }: { start?: ReactNode; busy?: boolean; children?: ReactNode }) {
   return (
-    <div className="mk-pop-ft">
+    <div className="mk-pop-ft" inert={busy || undefined}>
       {start}
       {children && <div className="mk-pop-ft__btns">{children}</div>}
     </div>
@@ -219,8 +223,13 @@ export function MasterPopupCount({ children }: { children: ReactNode }) {
 }
 
 /** Action button for a popup card header. */
-export function MasterPopupAction({ className, children, ...rest }: ButtonHTMLAttributes<HTMLButtonElement>) {
-  return <button type="button" {...rest} className={cx('mk-pop-act', className)}>{children}</button>;
+export function MasterPopupAction({ busy, disabled, className, children, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { busy?: boolean }) {
+  return (
+    <button type="button" {...rest} disabled={disabled || busy} aria-busy={busy || undefined} className={cx('mk-pop-act', busy && 'is-busy', className)}>
+      {busy && <span className="mk-spin" aria-hidden="true" />}
+      {children}
+    </button>
+  );
 }
 
 /** Wraps a MasterTable inside a popup card: rounded border box. */

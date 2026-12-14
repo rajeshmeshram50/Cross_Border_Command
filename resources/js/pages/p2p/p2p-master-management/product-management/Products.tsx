@@ -587,7 +587,7 @@ export default function Products() {
   });
 
   return (
-    <MasterPage className="prd-root">
+    <MasterPage className="prd-root" busy={exporting}>
       <MasterHeader
         icon={PRD_ICO.tag}
         title="Product Management"
@@ -991,7 +991,7 @@ function productColumns({ start, me, canViewSuppliers, booting, onAction }: List
           {p.segCode && <MkId>{p.segCode}</MkId>}
           {p.segmentReg && (isHighReg(p.segmentReg)
             ? <MkBadge tone="crimson" dot>High Regulatory</MkBadge>
-            : <MkBadge tone="green" dot>Less Regulatory</MkBadge>)}
+            : <MkBadge tone="green" dot>Low Regulatory</MkBadge>)}
         </MkStack>
       ) : <MkDash />),
     },

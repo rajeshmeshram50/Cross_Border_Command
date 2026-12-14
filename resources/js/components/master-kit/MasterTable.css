@@ -309,14 +309,6 @@ span.mk-count:hover { transform: none; filter: none; }
 /* Busy is also disabled but keeps its colour; :disabled below greys only a blocked count. */
 .mk-count[aria-busy="true"]:disabled { cursor: progress; filter: none; }
 
-/* Busy spinner (MkSpin) */
-.mk-spin {
-  display: inline-block; flex-shrink: 0; width: 12px; height: 12px;
-  border: 2px solid currentColor; border-top-color: transparent; border-radius: 50%; opacity: .8;
-  animation: mk-spin .7s linear infinite;
-}
-@keyframes mk-spin { to { transform: rotate(360deg); } }
-
 /* ── Row actions (40px) ── */
 .mk-acts { display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
 .mk-act {
@@ -427,5 +419,7 @@ span.mk-count:hover { transform: none; filter: none; }
 .mk-switch.is-on .mk-switch__tr > span { transform: translateX(18px); }
 .mk-switch:not(:disabled):hover .mk-switch__tr { filter: brightness(1.05); box-shadow: 0 0 0 3px rgba(34, 211, 238, .18); }
 .mk-switch:disabled { cursor: not-allowed; opacity: .5; }
+.mk-switch.is-busy { cursor: progress; opacity: 1; }
+.mk-switch__tr > span > .mk-spin { display: block; width: 10px; height: 10px; margin: 3px; color: var(--mk-teal-600); }
 [data-bs-theme="dark"] .mk-switch__tr { background: #334155; }
 

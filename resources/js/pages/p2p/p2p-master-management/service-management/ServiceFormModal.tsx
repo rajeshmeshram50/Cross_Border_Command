@@ -272,9 +272,13 @@ export default function ServiceFormModal({
     setVals(p => ({ ...p, img1: list.length === 0 ? '' : `${list.length} images` }));
   };
 
+  /* Saving the service or its suppliers: Escape, Close, Cancel and Previous all wait. */
+  const locked = saving || supBusy;
+  const lockedRef = useRef(locked);
+  lockedRef.current = locked;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
+      if (e.key !== 'Escape' || lockedRef.current) return;
       if (document.querySelector('.mk-pop-ov, .supch-ov, .avm-backdrop, .clm-modal-bd, .master-modal.show, .cam-layer, .sta-att')) return;
       onClose();
     };
@@ -442,7 +446,7 @@ export default function ServiceFormModal({
       <MasterFormBox className="svf-modal" aria-label={title}>
         {supBusy && !saving && <SavingLock label="Saving suppliers…" />}
         {saving && <SavingLock label={stage === 1 ? (serviceId != null ? 'Saving changes…' : 'Saving…') : (isEdit ? 'Updating service…' : 'Submitting service…')} />}
-        <MasterPopupHeader form icon={SVC_ICONS.wrench} onClose={onClose} busy={saving}
+        <MasterPopupHeader form icon={SVC_ICONS.wrench} onClose={onClose} busy={locked}
           title={<>{title}{isEdit && <span className="svf-title-code"> · {code}</span>}</>}
           sub={KIND_SUB[kind]}
           actions={<>
@@ -495,20 +499,20 @@ export default function ServiceFormModal({
           )}
         </MasterFormBody>
 
-        <MasterPopupFooter start={<MasterPopupNote>Fields marked with <MasterRequiredMark /> are required <b>{code}</b></MasterPopupNote>}>
+        <MasterPopupFooter busy={locked} start={<MasterPopupNote>Fields marked with <MasterRequiredMark /> are required <b>{code}</b></MasterPopupNote>}>
           {stage === 1 ? (
             <>
-              <MasterPopupButton onClick={onClose}>Cancel</MasterPopupButton>
-              <MasterPopupButton primary onClick={() => { void goNext(); }} disabled={saving || formLoading}>
-                {SVC_ICONS.save}{saving ? 'Saving…' : 'Save & Next'}<span className="svf-btn-chev">{SVC_ICONS.chevron}</span>
+              <MasterPopupButton onClick={onClose} disabled={locked}>Cancel</MasterPopupButton>
+              <MasterPopupButton primary onClick={() => { void goNext(); }} busy={saving} disabled={formLoading}>
+                {SVC_ICONS.save}{saving ? 'Saving…' : 'Save & Next'}{!saving && <span className="svf-btn-chev">{SVC_ICONS.chevron}</span>}
               </MasterPopupButton>
             </>
           ) : (
             <>
-              <MasterPopupButton onClick={() => setStage(1)} disabled={saving}>
+              <MasterPopupButton onClick={() => setStage(1)} disabled={locked}>
                 <span className="svf-btn-chev is-back">{SVC_ICONS.chevron}</span>Previous
               </MasterPopupButton>
-              <MasterPopupButton primary onClick={() => { void submit(); }} disabled={saving || supBusy}>
+              <MasterPopupButton primary onClick={() => { void submit(); }} busy={saving} disabled={supBusy}>
                 {SVC_ICONS.save}{saving ? 'Saving…' : isEdit ? 'Update Service' : 'Submit Service'}
               </MasterPopupButton>
             </>

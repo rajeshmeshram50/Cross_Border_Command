@@ -4,7 +4,7 @@ import api from '../../../../api';
 import Tooltip from '../../../../components/ui/Tooltip';
 import { useToast } from '../../../../contexts/ToastContext';
 import { MasterDatePicker } from '../../../master/masterFormKit';
-import { MasterSelectField } from '../../../../components/master-kit';
+import { MasterSelectField, MkSpin } from '../../../../components/master-kit';
 import { type KycSubTab, type MasterLists, type MasterOpt, type FileKind, usePartyWords, optsWith, validateUpload, MAX_UPLOAD_MB, apiErrorOf, type KycDocRowApi, type KycOwnerRowApi } from './partyFormKit';
 import { bustCustomerMasterBundle } from './customerBundleCache';
 
@@ -302,12 +302,12 @@ export function DocumentSubModal({ sub, masters, customerId, editing, onClose, o
         <div className="acm-sub-header acm-doc-sub-header">
           <div className="acm-sub-title acm-doc-sub-title">{editing ? 'Edit Document / License' : 'Add New Document / License'}</div>
           <Tooltip label="Close">
-            <button type="button" className="acm-sub-close" onClick={onClose} aria-label="Close">
+            <button type="button" className="acm-sub-close" onClick={onClose} disabled={saving} aria-label="Close">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
             </button>
           </Tooltip>
         </div>
-        <div className="acm-sub-body">
+        <div className="acm-sub-body" inert={saving || undefined}>
           <div className="acm-row acm-row-2">
             <Field label="Document / License Name" required error={errs.name}>
               <div className="acm-doc-name-row">
@@ -393,7 +393,7 @@ export function DocumentSubModal({ sub, masters, customerId, editing, onClose, o
         <div className="acm-sub-footer acm-doc-sub-footer">
           <button type="button" className="acm-btn-mini-cancel" onClick={onClose} disabled={saving}>Cancel</button>
           <button type="button" className="acm-btn-save acm-doc-save" onClick={submit} disabled={saving}>
-            {saving ? 'Saving…' : (editing ? 'Update' : 'Save')}
+            {saving && <MkSpin />}{saving ? 'Saving…' : (editing ? 'Update' : 'Save')}
           </button>
         </div>
       </div>
@@ -471,12 +471,12 @@ function AddDocumentTypeMasterModal({ onClose, onSaved }:
             </div>
           </div>
           <Tooltip label="Close">
-            <button type="button" className="acm-sub-close" onClick={onClose} aria-label="Close">
+            <button type="button" className="acm-sub-close" onClick={onClose} disabled={saving} aria-label="Close">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
             </button>
           </Tooltip>
         </div>
-        <div className="acm-sub-body acm-doc-type-master-body">
+        <div className="acm-sub-body acm-doc-type-master-body" inert={saving || undefined}>
           <div className="acm-row acm-row-1">
             <Field label="Document Type Name" required error={errs.title}>
               <input
@@ -533,7 +533,7 @@ function AddDocumentTypeMasterModal({ onClose, onSaved }:
           </button>
           <button type="button" className="acm-btn-save acm-doc-save acm-doc-type-master-save" onClick={submit} disabled={saving}>
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v13a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
-            <span>{saving ? 'Saving…' : 'Save Document Type'}</span>
+            {saving && <MkSpin />}<span>{saving ? 'Saving…' : 'Save Document Type'}</span>
           </button>
         </div>
       </div>
@@ -705,12 +705,12 @@ export function OwnerDDSubModal({ masters, customerId, editing, onClose, onSaved
         <div className="acm-sub-header acm-doc-sub-header">
           <div className="acm-sub-title acm-doc-sub-title">{editing ? 'Edit Owner Due Diligence' : 'Add Owner Due Diligence'}</div>
           <Tooltip label="Close">
-            <button type="button" className="acm-sub-close" onClick={onClose} aria-label="Close">
+            <button type="button" className="acm-sub-close" onClick={onClose} disabled={saving} aria-label="Close">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
             </button>
           </Tooltip>
         </div>
-        <div className="acm-sub-body">
+        <div className="acm-sub-body" inert={saving || undefined}>
           <div className="acm-row acm-row-4">
             <Field label="Owner Name" required error={errs.ownerName}>
               <input className={`avm-input${errs.ownerName ? ' acm-input-error' : ''}`} value={d.ownerName} onChange={e => set('ownerName', e.target.value)} placeholder="Enter owner name" />
@@ -734,7 +734,7 @@ export function OwnerDDSubModal({ masters, customerId, editing, onClose, onSaved
         <div className="acm-sub-footer acm-doc-sub-footer">
           <button type="button" className="acm-btn-mini-cancel" onClick={onClose} disabled={saving}>Cancel</button>
           <button type="button" className="acm-btn-save acm-doc-save" onClick={submit} disabled={saving}>
-            {saving ? 'Saving…' : (editing ? 'Update' : 'Save')}
+            {saving && <MkSpin />}{saving ? 'Saving…' : (editing ? 'Update' : 'Save')}
           </button>
         </div>
       </div>

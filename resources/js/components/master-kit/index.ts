@@ -2,7 +2,7 @@
  * Master Kit: shared building blocks for master / list screens (opt-in via imports).
  * Classes are prefixed "mk-", CSS variables "--mk-".
  */
-export { MasterPage, MasterHeader, MasterHeaderButton } from './MasterHeader';
+export { MasterPage, MasterHeader, MasterHeaderButton, useMasterPageLock } from './MasterHeader';
 export type { MasterHeaderProps, MasterBrief, MasterStep } from './MasterHeader';
 export { MasterToolbar, MasterTabs, MasterSubTabs, MasterFilterButton, MasterSearch } from './MasterToolbar';
 export type { MasterTab } from './MasterToolbar';

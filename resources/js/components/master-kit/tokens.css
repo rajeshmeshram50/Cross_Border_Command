@@ -71,6 +71,14 @@
   background-color: var(--mk-shim);
   background-image: linear-gradient(90deg, transparent 0%, var(--mk-shim-shine) 50%, transparent 100%);
 }
+/* Busy spinner (MkSpin, and a busy MasterPopupButton). */
+.mk-spin {
+  display: inline-block; flex-shrink: 0; width: 12px; height: 12px;
+  border: 2px solid currentColor; border-top-color: transparent; border-radius: 50%; opacity: .8;
+  animation: mk-spin .7s linear infinite;
+}
+@keyframes mk-spin { to { transform: rotate(360deg); } }
+
 /* Same for a dropdown still loading its options. */
 [data-bs-theme="dark"] :is(.mk-page, .mk-pop-ov, .mk-form-ov, .mk-vw-ov, .mk-scope) .master-select-shimmer {
   background: linear-gradient(90deg, var(--mk-shim) 0%, var(--mk-shim-shine) 50%, var(--mk-shim) 100%);

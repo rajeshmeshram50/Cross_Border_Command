@@ -983,7 +983,7 @@ export default function Vendors() {
 
   return (
     <>
-      <MasterPage className="smc-root sup-list sup-fig">
+      <MasterPage className="smc-root sup-list sup-fig" busy={exporting}>
         <MasterHeader
           icon={SUP_ICO.users}
           title="Supplier Management"

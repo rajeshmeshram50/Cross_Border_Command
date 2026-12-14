@@ -197,7 +197,7 @@ export default function ImportBulkPopup(p: ImportBulkPopupProps) {
       footerStart={<MasterPopupNote icon={<Svg d={ICO.info} size={13} />}>Columns marked <span className="ibp-chip" aria-label="star"><Svg d={ICO.star} size={10} w={2.6} /></span> are required</MasterPopupNote>}
       footer={<>
         <MasterPopupButton onClick={p.onClose} disabled={p.locked}>Cancel</MasterPopupButton>
-        <MasterPopupButton primary disabled={p.importDisabled} title={p.importTitle} onClick={p.onImport} aria-busy={p.importing}>
+        <MasterPopupButton primary disabled={p.importDisabled} title={p.importTitle} onClick={p.onImport} busy={p.importing}>
           <Svg d={ICO.up} /><span>{p.importing ? 'Importing…' : p.valid ? `Import ${plural(p.valid, Noun)}` : `Import ${Noun}s`}</span>
         </MasterPopupButton>
       </>}>

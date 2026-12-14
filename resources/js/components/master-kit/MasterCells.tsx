@@ -226,12 +226,13 @@ export function MkCount({ value, label, disabled, busy, onClick }: {
 }
 
 /** Active / Inactive switch; `label` is the tooltip and accessible name. */
-export function MkSwitch({ on, label, disabled, onClick }: { on: boolean; label: string; disabled?: boolean; onClick: () => void }) {
+/** `busy`: its request is running; locked, with a spinner in the knob. */
+export function MkSwitch({ on, label, disabled, busy, onClick }: { on: boolean; label: string; disabled?: boolean; busy?: boolean; onClick: () => void }) {
   return (
     <Tooltip label={label}>
-      <button type="button" role="switch" aria-checked={on} aria-label={label} disabled={disabled}
-        className={cx('mk-switch', on && 'is-on')} onClick={own(onClick)}>
-        <span className="mk-switch__tr"><span /></span>
+      <button type="button" role="switch" aria-checked={on} aria-label={label} disabled={disabled || busy} aria-busy={busy || undefined}
+        className={cx('mk-switch', on && 'is-on', busy && 'is-busy')} onClick={own(onClick)}>
+        <span className="mk-switch__tr"><span>{busy && <MkSpin />}</span></span>
       </button>
     </Tooltip>
   );
@@ -266,7 +267,7 @@ export function MkAction({ icon, label, showLabel, soft, disabled, locked, busy,
       disabled={disabled || busy}
       onClick={own(onClick)}
     >
-      {icon}
+      {busy ? <MkSpin /> : icon}
       {showLabel && label}
     </button>
   );

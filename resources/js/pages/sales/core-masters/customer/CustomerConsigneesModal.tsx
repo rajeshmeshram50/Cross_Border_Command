@@ -461,7 +461,7 @@ function LinkExisting({ customer, origin, available, loading, onBack, onMapped }
       footerStart={<MasterPopupNote icon={ic(I.info, 13)}>Fields marked * are required</MasterPopupNote>}
       footer={<>
         <MasterPopupButton onClick={onBack} disabled={busy}>{ic(I.back)}Back</MasterPopupButton>
-        <MasterPopupButton primary onClick={doMap} disabled={!sel.length || busy}>
+        <MasterPopupButton primary onClick={doMap} busy={busy} disabled={!sel.length}>
           {ic(I.link, 13)}{busy ? 'Mapping…' : picked.length > 1 ? `Map ${picked.length} Consignees` : 'Map Consignee'}
         </MasterPopupButton>
       </>}

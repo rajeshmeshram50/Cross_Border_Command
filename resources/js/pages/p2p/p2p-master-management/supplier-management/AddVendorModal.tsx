@@ -2488,7 +2488,7 @@ export default function AddVendorModal(props: {
       <MasterFormBox ref={modalRef} className="avm-modal" onClick={(e) => e.stopPropagation()}>
         {(saving || segAddLoading) && <div className="avm-busy-veil" aria-hidden />}
         {/* Master Kit header and footer; the stage strip and previous-stages summary stay the Supplier's own. */}
-        <MasterPopupHeader form icon={SVW_ICO.addUser} onClose={onClose}
+        <MasterPopupHeader form icon={SVW_ICO.addUser} onClose={onClose} busy={saving}
           title={isEdit ? `Edit Supplier${vendorCode ? ` — ${vendorCode}` : ''}` : 'Add Supplier'}
           sub={isEdit ? 'Review, update, and modify this supplier profile, compliance, and product details.' : 'Capture, verify, and onboard suppliers with complete compliance and product readiness.'}
           actions={canMapProducts && (picksGoods || picksService) ? (
@@ -3126,9 +3126,9 @@ export default function AddVendorModal(props: {
           </>)}
         </MasterFormBody>
 
-        <MasterPopupFooter start={<MasterPopupNote>Fields marked with <MasterRequiredMark /> are required</MasterPopupNote>}>
+        <MasterPopupFooter busy={saving} start={<MasterPopupNote>Fields marked with <MasterRequiredMark /> are required</MasterPopupNote>}>
           {!(step === 1 && idTab === 'identification') && (
-            <MasterPopupButton onClick={goPrev}>{SVW_ICO.chevL}Previous</MasterPopupButton>
+            <MasterPopupButton onClick={goPrev} disabled={saving}>{SVW_ICO.chevL}Previous</MasterPopupButton>
           )}
           {(() => {
             /* Edit mode: "Update Supplier" saves the whole supplier from any tab. Add mode steps tab by tab. */

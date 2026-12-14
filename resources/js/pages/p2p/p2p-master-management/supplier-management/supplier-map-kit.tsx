@@ -399,8 +399,8 @@ export function MapFormFrame(props: {
       footerStart={<MasterPopupNote icon={MAP_ICO.info}>{props.note ?? FORM_NOTE.auto}</MasterPopupNote>}
       footer={<>
         <MasterPopupButton onClick={props.onClose} disabled={saving}>Cancel</MasterPopupButton>
-        <MasterPopupButton primary onClick={() => { void save(); }} disabled={saving} aria-busy={saving || undefined}>
-          {saving ? <span className="apm-spinner" aria-hidden /> : MAP_ICO.check}
+        <MasterPopupButton primary onClick={() => { void save(); }} busy={saving}>
+          {MAP_ICO.check}
           {saving ? 'Saving…' : props.saveLabel}
         </MasterPopupButton>
       </>}

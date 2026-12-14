@@ -30,6 +30,13 @@ function matchServiceRow(r: MappedServiceRow, q: string) {
   ].some(v => String(v ?? '').toLowerCase().includes(q));
 }
 
+/** Tells a parent frame when a card's own save starts and ends (the combined Map popup locks on it). */
+function useReportBusy(busy: boolean, report?: (busy: boolean) => void) {
+  const ref = useRef(report);
+  ref.current = report;
+  useEffect(() => { ref.current?.(busy); }, [busy]);
+}
+
 export function MappedServicesPopup(props: {
   vendorId: number;
   bucket: ServiceBucket;
@@ -43,6 +50,8 @@ export function MappedServicesPopup(props: {
   inline?: boolean;
   /** Reports the mapped count once loaded and after every change. */
   onCount?: (n: number) => void;
+  /** Inline in a parent frame: a save started (true) or ended (false). */
+  onBusy?: (busy: boolean) => void;
 }) {
   const toast = useToast();
   const confirm = useConfirm();
@@ -55,6 +64,7 @@ export function MappedServicesPopup(props: {
   const [mappable, setMappable] = useState<ServiceListRow[] | null>(null);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [busyId, setBusyId] = useState<number | null>(null);
+  useReportBusy(busyId !== null, props.onBusy);
   const [rows, setRows] = useState<MappedServiceRow[] | null>(null);
   const [failed, setFailed] = useState(false);
 
@@ -432,6 +442,8 @@ export function MappedProductsViewPopup(props: {
   onCount?: (n: number) => void;
   /** Hands back the mapped rows once loaded and after every change (the wizard keeps its copy in step). */
   onRowsChange?: (rows: ProductMappingRow[]) => void;
+  /** Inline in a parent frame: a save started (true) or ended (false). */
+  onBusy?: (busy: boolean) => void;
 }) {
   const toast = useToast();
   const confirm = useConfirm();
@@ -443,6 +455,7 @@ export function MappedProductsViewPopup(props: {
   const [mapDraft,    setMapDraft]    = useState<ProductMappingDraft>(EMPTY_MAPPING_DRAFT);
   const [productOpts, setProductOpts] = useState<ProductMappingOpt[]>([]);
   const [saving,      setSaving]      = useState(false);
+  useReportBusy(saving, props.onBusy);
 
   const [newProductOpen, setNewProductOpen] = useState(false);
   const [newProductId,   setNewProductId]   = useState<number | null>(null);
@@ -742,8 +755,11 @@ export function MappedProductsServicesPopup(props: {
   /** The mapped products after every change (the wizard keeps its copy in step). */
   onProductRowsChange?: (rows: ProductMappingRow[]) => void;
 }) {
+  /* Either card saving locks the frame (Close, Escape, Cancel, the other card). */
+  const [prodBusy, setProdBusy] = useState(false);
+  const [svcBusy, setSvcBusy] = useState(false);
   return (
-    <MasterMapFrame width={MAP_LIST_W} className={MAP_LIST_CLASS}
+    <MasterMapFrame width={MAP_LIST_W} className={MAP_LIST_CLASS} busy={prodBusy || svcBusy}
       title={`Map Products & Services · ${props.code}`}
       sub={`${props.name} — link products and services this supplier can supply.`}
       icon={SVC_ICONS.mapUser}
@@ -753,9 +769,9 @@ export function MappedProductsServicesPopup(props: {
     >
       <div className="sup-map-both">
         <MappedProductsViewPopup inline vendorId={props.vendorId} code={props.code} name={props.name}
-          segments={props.segments} onChanged={props.onChanged} onRowsChange={props.onProductRowsChange} />
+          segments={props.segments} onChanged={props.onChanged} onRowsChange={props.onProductRowsChange} onBusy={setProdBusy} />
         <MappedServicesPopup inline vendorId={props.vendorId} bucket={props.bucket} international={props.international}
-          code={props.code} name={props.name} onChanged={props.onChanged} />
+          code={props.code} name={props.name} onChanged={props.onChanged} onBusy={setSvcBusy} />
       </div>
     </MasterMapFrame>
   );

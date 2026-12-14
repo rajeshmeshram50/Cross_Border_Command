@@ -853,8 +853,11 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
   const [settled] = useState(() => acmShell.shown);
   useEffect(() => { acmShell.shown = false; }, []);
 
+  // Read by the Escape listener, which is not re-bound on every save.
+  const savingRef = useRef(saving);
+  savingRef.current = saving;
   const handleClose = () => {
-    if (inFlightRef.current || saving) return;
+    if (inFlightRef.current || savingRef.current) return;
     if (dirtySavedRef.current) {
       dirtySavedRef.current = false;
       onSaved?.(savedDbId ?? rec?.db_id ?? null);
@@ -867,8 +870,9 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
       if (locModal.open) { setLocModal({ open:false, editing:null }); return; }
-      // A kit popup on top (Bank / GST / …) closes itself on Escape; the form stays open.
-      if (document.querySelector('.mk-pop-ov')) return;
+      // A popup on top (kit Bank / GST, a Document / Owner modal, a delete confirm, a quick-add)
+      // handles Escape itself; the form stays open, even mid-save of that popup.
+      if (document.querySelector('.mk-pop-ov, .acm-sub-modal, .dcm-overlay, .master-modal.show')) return;
       handleClose();
     };
     document.addEventListener('keydown', onKey);
@@ -879,7 +883,7 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
   if (!open) return null;
 
   const gotoStage = (s: Stage) => {
-    if (s > maxStage) return;
+    if (s > maxStage || savingRef.current) return;
     setStage(s);
     if (s === 1) setTab('identification');
   };
@@ -1557,9 +1561,9 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
           
         </MasterFormBody>
 
-        <MasterPopupFooter start={<MasterPopupNote>Fields marked with <MasterRequiredMark /> are required</MasterPopupNote>}>
+        <MasterPopupFooter busy={saving} start={<MasterPopupNote>Fields marked with <MasterRequiredMark /> are required</MasterPopupNote>}>
           {!atStart && (
-            <MasterPopupButton onClick={goPrev}>
+            <MasterPopupButton onClick={goPrev} disabled={saving}>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
               Previous
             </MasterPopupButton>

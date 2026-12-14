@@ -71,6 +71,8 @@ export default function ConsigneeCustomersModal({ open, consignee, onClose, onCh
   const [addOpen, setAddOpen] = useState(false);
   /* AddCustomerModal can report the same save more than once (save, then close) — map each new customer once. */
   const mappedNewRef = useRef<Set<number>>(new Set());
+  /* A new customer is being mapped: the Linked Customers popup waits. */
+  const [mappingNew, setMappingNew] = useState(false);
   const [unmap, setUnmap] = useState<CuRow | null>(null);
   const [unmapBusy, setUnmapBusy] = useState(false);
 
@@ -89,6 +91,7 @@ export default function ConsigneeCustomersModal({ open, consignee, onClose, onCh
   const mapNewCustomer = async (custId?: number | null) => {
     if (!custId || !consignee?.db_id || mappedNewRef.current.has(custId)) return;
     mappedNewRef.current.add(custId);
+    setMappingNew(true);
     try {
       const r = await api.post(`/consignees/${consignee.db_id}/map-customer`, { customer_ids: [custId] });
       const back = r.data?.data?.customers;
@@ -98,6 +101,8 @@ export default function ConsigneeCustomersModal({ open, consignee, onClose, onCh
     } catch (e: unknown) {
       mappedNewRef.current.delete(custId);
       toast.error('Customer saved but could not be mapped', `${mapErrorOf(e)} Map it from Link Existing Customers.`);
+    } finally {
+      setMappingNew(false);
     }
     loadAll();
   };
@@ -212,6 +217,7 @@ export default function ConsigneeCustomersModal({ open, consignee, onClose, onCh
           width={1400}
           icon={ic(USERS, 22)}
           title="Linked Customers"
+          busy={mappingNew}
           sub={<>{consignee.company} · {consignee.id} · {origin} consignee</>}
           onClose={onClose}
           note={<>Changes apply to <MkCode code={consignee.id} /> · only {origin} customers can be linked</>}
@@ -369,7 +375,7 @@ function LinkCustomers({ consignee, linkedIds, origin, available, loading, onBac
       footerStart={<MasterPopupNote icon={ic(I.info, 13)}>Fields marked * are required</MasterPopupNote>}
       footer={<>
         <MasterPopupButton onClick={onBack} disabled={busy}>{ic(I.back)}Back</MasterPopupButton>
-        <MasterPopupButton primary onClick={doMap} disabled={!sel.length || busy}>
+        <MasterPopupButton primary onClick={doMap} busy={busy} disabled={!sel.length}>
           {ic(I.link, 13)}{busy ? 'Linking…' : picked.length > 1 ? `Link ${picked.length} Customers` : 'Link Customer'}
         </MasterPopupButton>
       </>}

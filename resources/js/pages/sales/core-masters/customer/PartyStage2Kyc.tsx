@@ -162,7 +162,8 @@ function SegmentRefRowActions({ refKey, docName, docCode, authority, category, u
     document.body.classList.add('apm-supplier-wizard-open');
     return () => document.body.classList.remove('apm-supplier-wizard-open');
   }, [uploadOpen]);
-  const onPick = (f: File | undefined, opts?: { issueDate?: string; expiryDate?: string }): boolean => {
+  /* Resolves once the upload is saved, so the popup's Save keeps its spinner and lock until then. */
+  const onPick = async (f: File | undefined, opts?: { issueDate?: string; expiryDate?: string }): Promise<boolean> => {
     if (!f) return false;
     const err = validateUpload(f, 'doc');
     if (err) {
@@ -179,7 +180,7 @@ function SegmentRefRowActions({ refKey, docName, docCode, authority, category, u
         issueDate: opts?.issueDate ?? null, expiryDate: opts?.expiryDate ?? null,
       } };
     });
-    void persistUpload(refKey, f, docName, opts);
+    await persistUpload(refKey, f, docName, opts);
     return true;
   };
 
@@ -193,7 +194,7 @@ function SegmentRefRowActions({ refKey, docName, docCode, authority, category, u
         expiry: uploaded.expiryDate ?? undefined, issue: uploaded.issueDate ?? undefined,
       } : undefined}
       onClose={() => setUploadOpen(false)}
-      onSubmit={(f, expiryDate, issueDate) => { if (onPick(f, { issueDate, expiryDate })) setUploadOpen(false); }}
+      onSubmit={async (f, expiryDate, issueDate) => { if (await onPick(f, { issueDate, expiryDate })) setUploadOpen(false); }}
     />
   ) : null;
 

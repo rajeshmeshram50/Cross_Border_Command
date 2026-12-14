@@ -474,7 +474,8 @@ export default function AddProductModal(props: {
   const [gstMasterOpen, setGstMasterOpen] = useState(false);
   const [gstChecking, setGstChecking] = useState(false);
   const [newGstRate, setNewGstRate] = useState('');
-  const [gstBusy, setGstBusy] = useState(false);
+  /* Which GST master request is running: 'add', or the id of the rate being removed. */
+  const [gstBusy, setGstBusy] = useState<string | null>(null);
   const [vendorOpts, setVendorOpts] = useState<VendorOpt[]>([]);
   const [vendorSelectedCode, setVendorSelectedCode] = useState('');
   const [vendorPurchasePrice, setVendorPurchasePrice] = useState<string>('');
@@ -907,7 +908,7 @@ export default function AddProductModal(props: {
       toast.error('Duplicate rate', `${num}% already exists`);
       return;
     }
-    setGstBusy(true);
+    setGstBusy('add');
     try {
       const res = await api.post<Record<string, unknown>>('/master/gst_percentage', { percentage: num, status: 'Active' });
       onMasterAdded('gst_percentage', res.data);
@@ -916,11 +917,11 @@ export default function AddProductModal(props: {
     } catch (e: unknown) {
       toast.error('Failed', extractError(e, 'Could not add the GST rate.'));
     } finally {
-      setGstBusy(false);
+      setGstBusy(null);
     }
   };
   const removeGstRate = async (id: string) => {
-    setGstBusy(true);
+    setGstBusy(id);
     try {
       await api.delete(`/master/gst_percentage/${id}`);
       setOptGst(prev => prev.filter(o => o.value !== id));
@@ -930,7 +931,7 @@ export default function AddProductModal(props: {
     } catch (e: unknown) {
       toast.error('Failed', extractError(e, 'Could not remove the GST rate.'));
     } finally {
-      setGstBusy(false);
+      setGstBusy(null);
     }
   };
 
@@ -1976,8 +1977,8 @@ export default function AddProductModal(props: {
                   ) : undefined}
                   footer={<>
                     <MasterPopupButton onClick={closeVendorDraft} disabled={saving}>Cancel</MasterPopupButton>
-                    <MasterPopupButton primary onClick={saveVendorDraft} disabled={saving}>
-                      {saving ? <span className="apm-spinner" /> : SVC_ICONS.check}
+                    <MasterPopupButton primary onClick={saveVendorDraft} busy={saving}>
+                      {SVC_ICONS.check}
                       {saving ? 'Saving…' : (vendorEditingId ? 'Save Changes' : 'Save')}
                     </MasterPopupButton>
                   </>}>
@@ -2197,7 +2198,7 @@ export default function AddProductModal(props: {
           onClose={closeGstMap}
           footer={<>
             <MasterPopupButton onClick={closeGstMap} disabled={saving}>Cancel</MasterPopupButton>
-            <MasterPopupButton primary disabled={!gstMapValue || saving} onClick={() => { void mapGstNow(); }}>{SVC_ICONS.check}Map GST</MasterPopupButton>
+            <MasterPopupButton primary busy={saving} disabled={!gstMapValue} onClick={() => { void mapGstNow(); }}>{SVC_ICONS.check}Map GST</MasterPopupButton>
           </>}>
           <MasterPopupCard icon={SVC_ICONS.pct} title="GST Details"
             actions={gstRow ? <MkPill tone="teal" dot>Mapped · {+gstPctNum}%</MkPill> : undefined}>
@@ -2209,11 +2210,11 @@ export default function AddProductModal(props: {
       )}
 
       {gstMasterOpen && (
-        <MasterPopup size="form" width={560} zIndex={aboveFormZ} busy={gstBusy} icon={SVC_ICONS.pct} title="GST (%) Master"
+        <MasterPopup size="form" width={560} zIndex={aboveFormZ} busy={!!gstBusy} icon={SVC_ICONS.pct} title="GST (%) Master"
           sub="Manage the GST percentage values available across products"
           onClose={() => setGstMasterOpen(false)}
           footer={
-            <MasterPopupButton primary onClick={() => setGstMasterOpen(false)} disabled={gstBusy}>
+            <MasterPopupButton primary onClick={() => setGstMasterOpen(false)} disabled={!!gstBusy}>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><polyline points="15 18 9 12 15 6" /></svg>
               Back to Map GST
             </MasterPopupButton>
@@ -2222,7 +2223,7 @@ export default function AddProductModal(props: {
             actions={<>
               <MasterInput className="apm-gstm-new" type="number" min="0" max="100" step="0.5" placeholder="e.g. 18"
                 value={newGstRate} onChange={e => setNewGstRate(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') void addGstRate(); }} />
-              <MasterPopupAction disabled={gstBusy} onClick={() => { void addGstRate(); }}>{SVC_ICONS.plus}Add Rate</MasterPopupAction>
+              <MasterPopupAction busy={gstBusy === 'add'} disabled={!!gstBusy} onClick={() => { void addGstRate(); }}>{SVC_ICONS.plus}Add Rate</MasterPopupAction>
             </>}>
             {optGst.length === 0 ? (
               <MasterPopupEmpty>No GST rates yet. Add one above.</MasterPopupEmpty>
@@ -2233,7 +2234,7 @@ export default function AddProductModal(props: {
                   <MkSr key="sr" n={i + 1} pad />,
                   <MkPill key="rate" tone="teal">{o.label}</MkPill>,
                   <MkActions key="act">
-                    <MkAction soft icon={SVC_ICONS.trash} label="Remove rate" disabled={gstBusy} onClick={() => { void removeGstRate(o.value); }} />
+                    <MkAction soft icon={SVC_ICONS.trash} label="Remove rate" busy={gstBusy === o.value} disabled={!!gstBusy} onClick={() => { void removeGstRate(o.value); }} />
                   </MkActions>,
                 ])} />
             )}
