@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Card, CardBody, CardHeader, Col, Row, Badge, Button, Spinner, Alert } from 'reactstrap';
 import api from '../../api';
+import { RETIRED_MASTER_PERM_SLUGS, dropEmptiedParents } from '../../constants';
 import { useToast } from '../../contexts/ToastContext';
 import PermissionMatrix, {
   extractLeafPermissions,
@@ -26,6 +27,7 @@ const HIDDEN_SLUGS = new Set(['clients', 'plans', 'payments', 'settings', 'permi
 const TEMP_HIDDEN_SLUGS = new Set<string>([
   'inventory',   // Inventory Management System
   'dev-tools',   // Dev Tools
+  ...RETIRED_MASTER_PERM_SLUGS,   // masters with no card on the Master Control Center
 ]);
 
 export default function ClientPermissions({ clientId, clientName, onBack }: Props) {
@@ -65,7 +67,7 @@ export default function ClientPermissions({ clientId, clientName, onBack }: Prop
       const admin = clientRes.data.admin_user;
       setAdminUser(admin);
       const all: PermModule[] = (modRes.data as PermModule[]).filter(m => !HIDDEN_SLUGS.has(m.slug));
-      const mods = all.filter(mod => !TEMP_HIDDEN_SLUGS.has(mod.slug));
+      const mods = dropEmptiedParents(all, all.filter(mod => !TEMP_HIDDEN_SLUGS.has(mod.slug)));
       const hidMods = all.filter(mod => TEMP_HIDDEN_SLUGS.has(mod.slug));
       setModules(mods);
       setHiddenModules(hidMods);
