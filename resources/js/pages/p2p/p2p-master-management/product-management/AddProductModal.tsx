@@ -2094,9 +2094,11 @@ export default function AddProductModal(props: {
                 <>
                   {supplierGateOpen && (
                     <Suspense fallback={null}>
+                      {/* The same detailed Add Supplier chooser as the Supplier page. */}
                       <SupplierScopeGate
+                        detailed
                         noOutsideClose
-                        overlayClassName="apm-supch-ov"
+                        zIndex={aboveFormZ}
                         onClose={() => setSupplierGateOpen(false)}
                         onChoose={(scope) => { setSupplierGateOpen(false); setSupplierAddScope(scope); }}
                       />

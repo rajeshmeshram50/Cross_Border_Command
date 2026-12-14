@@ -406,14 +406,6 @@ body.apm-map-gate-open .supch-ov {
   z-index: 1120;
 }
 
-/* Popups over the Product popup add only a light tint so stacked backdrops don't turn the screen black.
-   body + div outrank supplier-scope-gate-teal.css, which loads after this file. */
-body div.supch-ov.apm-supch-ov {
-  background: rgba(8, 47, 73, .42);
-  backdrop-filter: blur(3px);
-  -webkit-backdrop-filter: blur(3px);
-}
-
 /* Sales tab: locked GST % (mapped from the header button) and calculated fields */
 .apm-gstlock { position: relative; }
 /* The mapped GST % reads like the calculated fields. */
