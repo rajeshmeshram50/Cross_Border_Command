@@ -620,10 +620,21 @@ export default function EmployeeProfile({ employeeId, employee, onBack }: Props)
   };
   const [uploadedDocs, setUploadedDocs] = useState<UploadedDoc[]>([]);
   const [uploadedLoading, setUploadedLoading] = useState(false);
+  /* Vault AND Payroll both load these docs, so flipping between the two re-ran
+     two requests each time. Remember who's loaded; a 30s window bounds staleness
+     and an upload/delete clears it so a change still shows at once. */
+  const docsLoaded = useRef<{ emp: number; at: number } | null>(null);
 
   useEffect(() => {
     // Also load on the Payroll tab: its Identity status reads these uploaded docs.
     if ((tab !== 'vault' && tab !== 'payroll') || !employeeId) return;
+    const empNum = Number(empDetail?.id);
+    // Already loaded for this employee within the window — reuse what's in state.
+    if (Number.isFinite(empNum) && empNum > 0
+        && docsLoaded.current?.emp === empNum
+        && Date.now() - docsLoaded.current.at < 30000) {
+      return;
+    }
     let cancelled = false;
 
     /* BOTH loaders go up here, synchronously, before the first await. (#43)
@@ -691,7 +702,11 @@ export default function EmployeeProfile({ employeeId, employee, onBack }: Props)
 
     // Each settles its own flag, so one failing does not strand the other's
     // loader on screen.
-    void Promise.all([loadSigned(), loadUploaded()]);
+    void Promise.all([loadSigned(), loadUploaded()]).then(() => {
+      if (!cancelled && Number.isFinite(empNum) && empNum > 0) {
+        docsLoaded.current = { emp: empNum, at: Date.now() };
+      }
+    });
     return () => { cancelled = true; };
     /* empDetail.id joins the deps: the signed-docs fetch now needs the resolved
        numeric id, and on a cold open the vault tab can render before the
