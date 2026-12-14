@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Suspense, useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import {
   MasterPopupHeader, MasterPopupHeadButton, MasterPopupFooter, MasterPopupNote, MasterRequiredMark, MasterPopupButton,
-  MasterPopupCard, MasterField, MasterInput, MasterTextarea, MasterSelectField, MasterStages, MasterPrevSummary, MasterPrevStage, MasterPrevGroup, MasterPrevCell, MasterFormOverlay, MasterFormBox, MasterFormBody,
+  MasterPopupCard, MasterField, MasterInput, MasterTextarea, MasterSelectField, MasterStages, MasterPrevSummary, MasterPrevStage, MasterPrevGroup, MasterPrevCell, MasterFormOverlay, MasterFormBox, MasterFormBody, MasterFormWait,
 } from '../../../../components/master-kit';
 import { useToast } from '../../../../contexts/ToastContext';
 import Tooltip from '../../../../components/ui/Tooltip';
@@ -19,9 +19,8 @@ import { SupplierMapPanel } from './ServiceSupplierModal';
 import ServiceGstModal from './ServiceGstModal';
 import ServiceTdsModal from './ServiceTdsModal';
 import { SVC_ICONS } from './serviceIcons';
-import { MasterQuickAddForm } from '../../../master/MasterPage';
-import { SegmentModal, nextSegmentCode, type SegmentForm } from '../../../clm/compliance/ClmSegmentPage';
-import { CLM_CSS } from '../../../clm/shared/clmShared';
+import type { SegmentForm } from '../../../clm/compliance/ClmSegmentPage';
+import { lazyPage } from '../../../../utils/lazyPage';
 import { bustAllMasterBundles } from '../../../../utils/bustMasterBundles';
 import api from '../../../../api';
 import { SavingLock, ShimServiceForm } from './serviceLoading';
@@ -31,6 +30,22 @@ import '../../../../../css/master.css';
 import '../../../inventory-management/warehouse/warehouse-master.css';
 import './service-form.css';
 import '../../p2p-detail.css';
+
+/* The "+" quick-add popups pull the Master page and the CLM segment kit (~500 KB), so they load on demand
+   and are warmed once the form is ready. */
+const MasterQuickAddForm = lazyPage(() => import('../../../master/MasterPage').then(m => ({ default: m.MasterQuickAddForm })));
+const loadSegmentKit = () => Promise.all([
+  import('../../../clm/compliance/ClmSegmentPage'),
+  import('../../../clm/shared/clmShared'),
+]);
+type SegmentModalProps = ComponentProps<typeof import('../../../clm/compliance/ClmSegmentPage').SegmentModal>;
+/** The CLM segment form; `codes` are the codes in use, for its next-code suggestion. */
+const SegmentQuickAdd = lazyPage(() => loadSegmentKit().then(([m, s]) => ({
+  default: ({ codes, ...p }: Omit<SegmentModalProps, 'nextCode'> & { codes: string[] }) => (
+    <><style>{s.CLM_CSS}</style><m.SegmentModal {...p} nextCode={m.nextSegmentCode(codes.map(code => ({ code })))} /></>
+  ),
+})));
+const warmQuickAdds = () => { void loadSegmentKit(); void import('../../../master/MasterPage'); };
 
 /** Segment names are cut after this many characters in the dropdown; the whole name is in the tooltip. */
 const SEG_NAME_MAX = 20;
@@ -216,6 +231,18 @@ export default function ServiceFormModal({
   }, [toast]);
 
   const [segCodes, setSegCodes] = useState<Record<string, string>>({});
+
+  /* Once the form's masters are in, warm the "+" popups in idle time so the first click opens at once. */
+  useEffect(() => {
+    if (!bundle) return;
+    const w = window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number; cancelIdleCallback?: (id: number) => void };
+    if (typeof w.requestIdleCallback === 'function') {
+      const id = w.requestIdleCallback(warmQuickAdds, { timeout: 3000 });
+      return () => w.cancelIdleCallback?.(id);
+    }
+    const t = window.setTimeout(warmQuickAdds, 1000);
+    return () => window.clearTimeout(t);
+  }, [bundle]);
   useEffect(() => { loadSegmentCodes().then(setSegCodes).catch(() => {}); }, []);
   const opts = useMemo(() => buildOpts(bundle, kind, vals.otype, categories, segCodes), [bundle, kind, vals.otype, categories, segCodes]);
   const formLoading = !!input.loading || !bundle || categories === null;
@@ -521,11 +548,10 @@ export default function ServiceFormModal({
       </MasterFormBox>
 
       {quickAdd?.slug === 'segments' && (
-        <>
-          <style>{CLM_CSS}</style>
-          <SegmentModal
+        <Suspense fallback={<MasterFormWait />}>
+          <SegmentQuickAdd
             existing={null}
-            nextCode={nextSegmentCode(Object.values(segCodes).map(code => ({ code })))}
+            codes={Object.values(segCodes)}
             existingSegments={(bundle?.segments ?? []).map(sg => ({ name: sg.name, regulatory_status: sg.regulatory_status ?? undefined }))}
             onClose={() => setQuickAdd(null)}
             onSave={async (form: SegmentForm) => {
@@ -539,9 +565,10 @@ export default function ServiceFormModal({
               }
             }}
           />
-        </>
+        </Suspense>
       )}
       {quickAdd && quickAdd.slug !== 'segments' && (
+        <Suspense fallback={<MasterFormWait />}>
         <MasterQuickAddForm
           slug={quickAdd.slug}
           className="svf-qadd"
@@ -553,6 +580,7 @@ export default function ServiceFormModal({
           onClose={() => setQuickAdd(null)}
           onSaved={(row) => { void masterAdded(quickAdd.field, row, quickAdd.slug === 'service_categories' ? 'category' : 'record'); }}
         />
+        </Suspense>
       )}
 
       {gstOpen && (
