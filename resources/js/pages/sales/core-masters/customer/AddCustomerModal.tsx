@@ -1,6 +1,5 @@
-import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
 import { createPortal } from 'react-dom';
-import { CLM_CSS } from '../../../clm/shared/clmShared';
 import api from '../../../../api';
 import '../../../../components/ui/DataTable.css';
 import DeleteConfirmModal from '../../../../components/ui/DeleteConfirmModal';
@@ -29,15 +28,22 @@ import { GstScrutinyPanel, BankDetailsPanel, gstNumberError, gstErrsOf, bankRowO
 import { Stage2KYC, KycTabRail, segRefUploadsOf, type SegRefUploadEntry } from './PartyStage2Kyc';
 import { DocumentSubModal, OwnerDDSubModal } from './PartyKycDocModals';
 import { CustomerPickStep, LinkedCustomersPop, SameAsPop, LC_I, lcIc } from './PartyLinkedCustomers';
-import { readCustomerMasterBundle, writeCustomerMasterBundle, bustCustomerMasterBundle } from './customerBundleCache';
+import { readCustomerMasterBundle, writeCustomerMasterBundle, bustCustomerMasterBundle, isCustomerMasterBundleJustFetched } from './customerBundleCache';
 import '../../../p2p/p2p-master-management/supplier-management/add-vendor-modal.css';
 import '../../../p2p/purchase-management/order/create-po/po-supplier-theme.css';
 
 /* Stage 1 "+" quick-add forms, lazy-loaded on click. */
 const loadMasterQuickAdd = () => import('../../../p2p/p2p-master-management/product-management/ProductQuickAdd');
 const MasterQuickAdd = lazy(loadMasterQuickAdd);
-const loadSegmentKit = () => import('../../../clm/compliance/ClmSegmentPage');
-const SegmentModal = lazy(() => loadSegmentKit().then(m => ({ default: m.SegmentModal })));
+/* The CLM segment popup brings its own CLM styles (145 KB), so the form itself doesn't carry them. */
+const loadSegmentKit = () => Promise.all([
+  import('../../../clm/compliance/ClmSegmentPage'),
+  import('../../../clm/shared/clmShared'),
+]);
+type SegmentModalProps = ComponentProps<typeof import('../../../clm/compliance/ClmSegmentPage').SegmentModal>;
+const SegmentModal = lazy(() => loadSegmentKit().then(([m, s]) => ({
+  default: (p: SegmentModalProps) => <><style>{s.CLM_CSS}</style><m.SegmentModal {...p} /></>,
+})));
 type SegmentForm = import('../../../clm/compliance/ClmSegmentPage').SegmentForm;
 /* The master each "+" adds to, and the form field it fills. */
 const QUICK_ADD_MASTER = {
@@ -291,6 +297,7 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
     if (cached) {
       hydrate(cached);
       setMastersLoading(false);
+      if (isCustomerMasterBundleJustFetched()) return;
     }
 
     (async () => {
@@ -389,7 +396,7 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
       return;
     }
     try {
-      const [{ data }, kit] = await Promise.all([
+      const [{ data }, [kit]] = await Promise.all([
         api.get<{ data: { code: string; name: string; regulatory_status?: string }[] }>('/clm/segments', { params: { lite: 1 } }),
         loadSegmentKit(),
       ]);
@@ -777,7 +784,11 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
 
   /* Boolean gate: the rules load once Stage 2 is reached, not on every stage switch. */
   const reachedStage2 = isEdit || stage >= 2 || maxStage >= 2;
+  /* This open's rule answers by doc type + segment ids: a re-run with the same picks reuses the call in flight. */
+  type SegRules = Partial<Record<'kyc'|'dd'|'tl'|'td'|'qc', SegDocRow[]>>;
+  const segRulesAskRef = useRef(new Map<string, Promise<Record<string, SegRules>>>());
   useEffect(() => {
+    if (!open) segRulesAskRef.current.clear();
     if (!open || !reachedStage2) return;
 
     const picked = (form.coSeg ?? []).filter(Boolean);
@@ -791,13 +802,27 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
     let rulesFailed = false;
     setSegmentDocsLoading(true);
     const custDocType: SegDocType = isDomesticCountry(form.country) ? 'domestic' : 'international';
+    /* One for-segments call (max 50 ids each) instead of one call per segment; each answer is what /for-segment/{id} returns.
+       A failed call is dropped from the map, so the next run asks again. */
+    const asked = segRulesAskRef.current;
+    const ask = (ids: number[]) => {
+      const key = `${custDocType}:${ids.join(',')}`;
+      let p = asked.get(key);
+      if (!p) {
+        p = api.get<{ data?: Record<string, SegRules> }>('/clm/segment-rules/for-segments', { params: { segment_ids: ids.join(','), document_type: custDocType } })
+          .then(r => r.data?.data ?? {});
+        p.catch(() => asked.delete(key));
+        asked.set(key, p);
+      }
+      return p;
+    };
+    const chunks: number[][] = [];
+    for (let i = 0; i < segRows.length; i += 50) chunks.push(segRows.slice(i, i + 50).map(s => s.id));
     Promise.all(
-      segRows.map(s =>
-        api.get(`/clm/segment-rules/for-segment/${s.id}`, { params: { document_type: custDocType } })
-          .then(r => r.data?.data ?? {})
-          .catch(() => { rulesFailed = true; return {}; })
-      )
-    ).then(results => {
+      chunks.map(ids => ask(ids).catch((): Record<string, SegRules> => { rulesFailed = true; return {}; }))
+    ).then(batches => {
+      const bySegment: Record<string, SegRules> = Object.assign({}, ...batches);
+      const results = segRows.map(s => bySegment[String(s.id)] ?? {});
       if (cancelled) return;
       if (rulesFailed) toast.error('Required documents not loaded', 'Could not load the document rules for the selected segments, so the required document list may be incomplete. Reopen the form to try again.');
       const mergeCat = (cat: 'kyc'|'dd'|'tl'|'td'|'qc') => {
@@ -1443,7 +1468,6 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
     <MasterFormOverlay className="acm-root" instant={settled}>
       <style>{ACM_SHELL_CSS}</style>
       <style>{SCOPED_CSS}</style>
-      <style>{CLM_CSS}</style>
       <MasterFormBox className={`acm-card${stage === 1 ? ' is-fit' : ''}`} ref={cardRef}>
 
         <MasterPopupHeader form icon={C ? ICON_CONSIGNEE : ICON_ADD_PARTY} onClose={handleClose}

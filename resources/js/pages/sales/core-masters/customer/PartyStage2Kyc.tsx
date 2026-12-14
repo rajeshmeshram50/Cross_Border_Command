@@ -1,17 +1,21 @@
 /* Stage 2 document tabs (Company DD, Owner KYC, Trade Licence): segment-required doc tables and upload popup. */
-import { useEffect, useMemo, useState } from 'react';
+import { Suspense, useEffect, useMemo, useState } from 'react';
+import { lazyPage } from '../../../../utils/lazyPage';
 import Tooltip from '../../../../components/ui/Tooltip';
 import { Shimmer } from '../../../../components/ui/Shimmer';
 import { useToast } from '../../../../contexts/ToastContext';
 import { downloadFile } from '../../../../utils/downloadFile';
 import { resolveFileUrl } from '../../../../utils/resolveFileUrl';
-/* Reuses the Supplier form's upload popup; its field styles turn on via body.apm-supplier-wizard-open. */
-import { SegmentRefUploadPopup } from '../../../p2p/p2p-master-management/supplier-management/SupplierSegmentDocs';
 import '../../../p2p/p2p-master-management/supplier-management/supplier-wizard.css';
 import {
   type MasterColumn, TableFooter, MasterPopup, MasterPopupButton, MasterPopupCard, MasterPopupCount, MasterPopupSearch,
-  MasterPopupTable, MasterPopupTableBox, MasterSubTabs, MasterTable, MkClip, MkCodeChip, MkDash, MkSr, MkTwoLine,
+  MasterPopupTable, MasterPopupTableBox, MasterSubTabs, MasterTable, MkClip, MkCodeChip, MkDash, MkSr, MkTwoLine, MasterFormWait,
 } from '../../../../components/master-kit';
+
+/* Reuses the Supplier form's upload popup; its field styles turn on via body.apm-supplier-wizard-open.
+   It brings the Supplier KYC kit (~65 KB), so it loads on demand and is warmed while Stage 2 is open. */
+const loadUploadPopup = () => import('../../../p2p/p2p-master-management/supplier-management/SupplierSegmentDocs');
+const SegmentRefUploadPopup = lazyPage(() => loadUploadPopup().then(m => ({ default: m.SegmentRefUploadPopup })));
 import { type KycSubTab, type DocSubTab, S2_I, s2Ic, S2IssueDate, validateUpload, type ApiSegmentUpload, type SegDocRow, type SegmentDocs, type KycDocRowApi, type KycOwnerRowApi } from './partyFormKit';
 
 const STAGE2_TAB_LABEL: Record<KycSubTab, string> = {
@@ -186,6 +190,7 @@ function SegmentRefRowActions({ refKey, docName, docCode, authority, category, u
 
 
   const popup = uploadOpen ? (
+    <Suspense fallback={<MasterFormWait />}>
     <SegmentRefUploadPopup
       title={category === 'kyc' ? 'KYC' : category === 'tl' ? 'Trade Licence' : 'Due Diligence'}
       row={{ code: docCode, name: docName, authority: authority ?? null, requirement: 'O' }}
@@ -196,6 +201,7 @@ function SegmentRefRowActions({ refKey, docName, docCode, authority, category, u
       onClose={() => setUploadOpen(false)}
       onSubmit={async (f, expiryDate, issueDate) => { if (await onPick(f, { issueDate, expiryDate })) setUploadOpen(false); }}
     />
+    </Suspense>
   ) : null;
 
   if (!uploaded) {
@@ -245,6 +251,18 @@ export function Stage2KYC({ sub, page, setPage, search, setSearch,  docs, owners
     onDeleteOwner: (id:number) => void;
   }) {
   const meta = KYC_TAB_META[sub];
+
+  /* Warm the upload popup in idle time while Stage 2 is open, so the first "Upload" opens at once. */
+  useEffect(() => {
+    const w = window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number; cancelIdleCallback?: (id: number) => void };
+    const warm = () => { void loadUploadPopup(); };
+    if (typeof w.requestIdleCallback === 'function') {
+      const id = w.requestIdleCallback(warm, { timeout: 3000 });
+      return () => w.cancelIdleCallback?.(id);
+    }
+    const t = window.setTimeout(warm, 1000);
+    return () => window.clearTimeout(t);
+  }, []);
 
   const isOwners      = sub === 'owner-kyc';
   const isTradeLegacy = sub === 'trade-licence';
