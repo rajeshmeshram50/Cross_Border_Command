@@ -17,7 +17,8 @@ class ExitController extends Controller
 
     public function show(Request $request, $employee)
     {
-        $employee = Employee::withTrashed()->findOrFail($employee);
+        // The exit overview has the employee already and hands it over.
+        $employee = $employee instanceof Employee ? $employee : Employee::withTrashed()->findOrFail($employee);
         $this->guardSameTenant($request, $employee);
         $row = EmployeeExit::with(['manager:id,first_name,middle_name,last_name,display_name,emp_code'])
             ->where('employee_id', $employee->id)
@@ -317,7 +318,7 @@ class ExitController extends Controller
 
     public function directReports(Request $request, $employee)
     {
-        $employee = Employee::withTrashed()->findOrFail($employee);
+        $employee = $employee instanceof Employee ? $employee : Employee::withTrashed()->findOrFail($employee);
         $this->guardSameTenant($request, $employee);
 
         $reports = $this->activeDirectReports($employee);
@@ -570,7 +571,8 @@ class ExitController extends Controller
         $file = $request->file('attachment');
         $path = $file->store('exit-fnf/' . $employee->id, 'public');
 
-        $row = EmployeeExit::firstOrNew(['employee_id' => $employee->id]);
+        // The row read for the paid check above is the row to write to.
+        $row = $paidRow ?: EmployeeExit::query()->newModelInstance(['employee_id' => $employee->id]);
         $this->resetSpentCase($row);
         $row->employee_id = $employee->id;
         $row->client_id   = $row->client_id ?: $employee->client_id;

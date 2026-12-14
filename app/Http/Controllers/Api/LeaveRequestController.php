@@ -58,7 +58,6 @@ class LeaveRequestController extends Controller
         ];
         $q = LeaveRequest::query()
             ->where('employee_id', $employeeId)
-            ->with($with)
             ->orderByDesc('from_date');
 
         /* Unpaged unless the caller asks (per_page), so this stays a drop-in
@@ -67,7 +66,7 @@ class LeaveRequestController extends Controller
         if ($perPage <= 0) {
             if ($status) $q->where('status', $status);
 
-            return response()->json(['data' => $q->get()]);
+            return response()->json(['data' => $q->with($with)->get()]);
         }
 
         $perPage = min($perPage, 100);
@@ -156,17 +155,26 @@ class LeaveRequestController extends Controller
             $pending = LeaveRequest::query()
                 ->where('employee_id', $employeeId)
                 ->where('status', 'Pending')
-                ->with($with)
                 ->orderByDesc('from_date')
                 ->limit(100)
                 ->get();
         }
 
+        /* The tab counts above are this same query grouped by status, so the
+           page's total is already among them: the tab's own count, or their
+           sum when no tab is chosen. Counted again only when they were not asked for. */
         if ($status) $q->where('status', $status);
-        $total = (clone $q)->reorder()->count();
+        $total = isset($byStatus)
+            ? (int) ($status ? ($byStatus[$status] ?? 0) : $byStatus->sum())
+            : (clone $q)->reorder()->count();
+
+        /* The page and the pending cards each loaded their four names with
+           their own queries (up to eight). Both sets are loaded together. */
+        $rows = $q->forPage($page, $perPage)->get();
+        \App\Support\FetchTogether::eager($rows->concat($pending ?? [])->all(), $with);
 
         return response()->json(
-            ['data' => $q->forPage($page, $perPage)->get(), 'total' => $total]
+            ['data' => $rows, 'total' => $total]
             + ($counts !== null  ? ['counts'  => $counts]  : [])
             + ($pending !== null ? ['pending' => $pending] : [])
         );

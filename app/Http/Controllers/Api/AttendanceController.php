@@ -182,11 +182,13 @@ class AttendanceController extends Controller
         }
         if (!$emp) abort(404, 'Employee not found.');
 
-        $isSelf = Employee::withTrashed()->where('id', $emp->id)->where('user_id', $user->id)->exists();
+        // The row is already loaded with its user_id; this asked the table again.
+        $isSelf = $emp->user_id !== null && (int) $emp->user_id === (int) $user->id;
         $sameTenant = (int) $emp->client_id === (int) $user->client_id;
 
         $isAdminLogin = in_array($user->user_type, ['client_admin', 'client_user', 'branch_user'], true);
-        $isPermittedStaff = $user->user_type === 'employee' && $this->hasAttendanceViewPermission($user);
+        // Only decides access to someone else's attendance: not asked for one's own.
+        $isPermittedStaff = !$isSelf && $user->user_type === 'employee' && $this->hasAttendanceViewPermission($user);
 
         if (!$isSelf && $user->user_type !== 'super_admin' && !(
             ($isAdminLogin || $isPermittedStaff) && $sameTenant
@@ -259,8 +261,11 @@ class AttendanceController extends Controller
             ->whereDate('from_date', '<=', $end->toDateString())
             ->whereDate('to_date', '>=', $start->toDateString())
             ->get(['from_date', 'to_date', 'leave_type_id', 'day_type']);
-        $paidByType = \App\Models\Masters\LeaveTypes::whereIn('id', $approvedLeaves->pluck('leave_type_id')->filter()->unique()->all())
-            ->pluck('paid_unpaid', 'id');
+        // No approved leave in the month: no types to look up.
+        $leaveTypeIds = $approvedLeaves->pluck('leave_type_id')->filter()->unique()->all();
+        $paidByType = $leaveTypeIds
+            ? \App\Models\Masters\LeaveTypes::whereIn('id', $leaveTypeIds)->pluck('paid_unpaid', 'id')
+            : collect();
         $leaveDaySet = [];
         foreach ($approvedLeaves as $lv) {
             $paid    = strcasecmp((string) ($paidByType[$lv->leave_type_id] ?? 'Paid'), 'Unpaid') === 0 ? 'Unpaid' : 'Paid';

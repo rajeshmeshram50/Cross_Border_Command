@@ -994,7 +994,14 @@ class EmployeeController extends Controller
     {
         $empId = $this->resolveIdParam($id);
         $this->authorizeViewOrSelf($request, $empId);
-        $emp = $this->resolveRow($request, $empId);
+        /* Same row, same tenant/branch scope and same 404 as resolveRow(), minus
+           the profile's relations: resolveRow() loads all of them (documents,
+           bank, addresses, manager chain ...) and this endpoint reads one
+           column and the holiday group's name. That load was most of the
+           request, on every tab open and every year change. */
+        $q = Employee::query()->withTrashed();
+        $this->applyScope($q, $request->user());
+        $emp = $q->findOrFail($empId, ['id', 'holiday_group_id']);
 
         $year    = (int) ($request->query('year') ?: now()->year);
         $groupId = $emp->holiday_group_id;

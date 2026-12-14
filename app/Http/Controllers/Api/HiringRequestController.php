@@ -132,7 +132,8 @@ class HiringRequestController extends Controller
                 'urgency'    => $data['urgency'] ?? 'Medium',
             ]);
             $row = HiringRequest::create($payload);
-            $row->load(self::WITH);
+            // The four names the response carries, in one round trip instead of four.
+            \App\Support\FetchTogether::eager([$row], self::WITH);
 
             if ($row->status === 'Submitted') {
                 $this->notifyManager($row, $auth);
@@ -171,7 +172,8 @@ class HiringRequestController extends Controller
                 ?: trim(($creatorEmp->first_name ?? '') . ' ' . ($creatorEmp->last_name ?? ''))
                 ?: ($auth->name ?? 'Employee');
 
-            $orgName = Client::find($hr->client_id)?->org_name
+            // store() has just loaded this client for the response; it is not read again.
+            $orgName = ($hr->relationLoaded('client') ? $hr->client : Client::find($hr->client_id))?->org_name
                 ?? config('mail.from.name', 'Cross Border Command');
 
             /* Queued, and afterCommit.
