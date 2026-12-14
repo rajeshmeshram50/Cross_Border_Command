@@ -1621,12 +1621,13 @@ export function HiringRequestsListModal({ isOpen, onClose, onCreateRecruitment, 
         return (
           <div className="rec-row-actions justify-content-center">
             <Tooltip label="View">
-              {/* The HRMS action tile, same as every Actions column in the
-                  module: a violet icon on a soft tile that fills solid violet
-                  on hover. The rec-act pill it used instead read as a flat
-                  grey square next to Create Recruitment, and in dark mode its
-                  tint was faint enough to look like no colour at all. */}
-              <button type="button" className="hr-act" onClick={() => setViewing(r)} aria-label="View">
+              {/* The SOLID HRMS action tile, the one Employee Onboarding puts
+                  beside "Initiate Onboarding": filled violet, white glyph. The
+                  rec-act pill it used before read as a flat grey square, and
+                  the soft .hr-act that replaced it was still pale enough to
+                  disappear next to Create Recruitment. --edit also sets
+                  order:-1, which is where this button already sits. */}
+              <button type="button" className="hr-act hr-act--edit" onClick={() => setViewing(r)} aria-label="View">
                 <i className="ri-eye-line" />
               </button>
             </Tooltip>
