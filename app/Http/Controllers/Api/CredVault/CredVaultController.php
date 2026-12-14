@@ -807,7 +807,8 @@ class CredVaultController extends Controller
                 $this->endOrphanedShares($u, $c);
             });
 
-            return response()->json(['status' => true, 'message' => "“{$c->name}” removed from your vault. The owner's copy is unchanged.", 'data' => ['id' => $c->id, 'removed_share' => true]], 200);
+            return response()->json(['status' => true, 'message' => "“{$c->name}” removed from your vault. The owner's copy is unchanged.", 'data' => ['id' => $c->id, 'removed_share' => true]]
+                + (($list = $this->listAlong($request, $u)) ? ['list' => $list] : []), 200);
         }
         if ($acc[0] < self::RANK_FULL) {
             $this->reject('Only the owner, a Vault Admin or someone with Full Access can delete this credential.', null, 403);
@@ -835,7 +836,7 @@ class CredVaultController extends Controller
             'message' => "“{$c->name}” moved to the Recycle Bin. It can be restored for {$days} days"
                 . ($c->vault === 'critical' ? ' — by the Branch Admin.' : '.'),
             'data'    => ['id' => $c->id, 'vault' => $c->vault, 'purges_at' => now()->addDays($days)->toIso8601String()],
-        ], 200);
+        ] + (($list = $this->listAlong($request, $u)) ? ['list' => $list] : []), 200);
     }
 
     public function reveal(Request $request, int $id)
@@ -4422,7 +4423,35 @@ class CredVaultController extends Controller
                 ? "“{$c->name}” saved to " . ($critical ? 'Critical Vault' : ($scope === 'team' ? 'Team Vault' : 'My Vault')) . " as {$c->code}."
                 : ($resolved ? count($resolved) . ' health ' . Str::plural('issue', count($resolved)) . ' resolved' : 'Credential updated.'),
             'data'    => $body,
-        ], $creating ? 201 : 200);
+        ] + (($list = $this->listAlong($request, $u)) ? ['list' => $list] : []), $creating ? 201 : 200);
+    }
+
+    /**
+     * The list page the caller shows, read after a write in the same request, so the page
+     * does not reload it with a second request. `_list` holds that page's list query
+     * (vault: normal|critical, plus tab, q, page, per_page, with_counts, …). Read by a new
+     * controller instance (nothing this request remembered about the changed credential
+     * carries over): the same answer as GET {vault}-vault/credentials. Null when not asked
+     * for or when the list cannot be read (the page then reloads as before).
+     */
+    protected function listAlong(Request $request, User $u): ?array
+    {
+        $l = $request->input('_list');
+        if (is_string($l)) $l = json_decode($l, true);
+        if (!is_array($l)) return null;
+
+        $critical = ($l['vault'] ?? 'normal') === 'critical';
+        unset($l['vault']);
+        $query = array_filter($l, fn ($v) => is_scalar($v) && $v !== '');
+        $sub = Request::create('/api/credvault/' . ($critical ? 'critical' : 'normal') . '-vault/credentials', 'GET', $query);
+        $sub->setUserResolver(fn () => $u);
+        try {
+            $ctl = app($critical ? CriticalVault\CriticalVaultController::class : NormalVault\NormalVaultController::class);
+            $res = $ctl->index($sub);
+            return $res->getStatusCode() === 200 ? $res->getData(true) : null;
+        } catch (\Throwable) {
+            return null;
+        }
     }
 
     protected function twoStepLink(array $data, User $u, ?Credential $c): array

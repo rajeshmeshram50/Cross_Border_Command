@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useToast } from '../../../contexts/ToastContext';
 import WorklistPager from '../../../components/ui/WorklistPager';
-import { cvApi, CvApiError, type CredentialDetail, type CredentialRow, type PageMeta, type ShareRow } from '../cvApi';
+import { cvApi, CvApiError, setListSync, takeListSynced, type CredentialDetail, type CredentialRow, type PageMeta, type ShareRow } from '../cvApi';
 import UnlockModal from '../critical/UnlockModal';
 import CredentialFormModal from '../form/CredentialFormModal';
 import {
@@ -140,6 +140,22 @@ export default function MyVault() {
     })();
   }, [tab, dq, page, perPage, tick, shareCred]);
 
+  // A save / edit / move-to-bin brings this page back with it (cvApi ListSync): no second request.
+  useEffect(() => {
+    if (tab === 'sharedby') return;
+    return setListSync({
+      critical: false,
+      query: () => ({ tab, q: dq, page, per_page: perPage, with_counts: 1 }),
+      apply: r => {
+        if (!r.data.length && page > 1 && r.meta.last_page < page) { setPage(Math.max(1, r.meta.last_page)); return; }
+        seq.current++;   // a load still on the wire is older than this answer
+        setRows(r.data); setPm(r.meta); setFailed(null); setLoading(false);
+        if (r.tabs) { setCounts(r.tabs); countsKey.current = `${dq}|${tick}`; }
+      },
+    });
+  }, [tab, dq, page, perPage, tick]);
+  const afterWrite = useCallback(() => { if (!takeListSynced()) reload(); }, [reload]);
+
   const copyPw = useCallback(async (r: CredentialRow) => {
     try {
       const d = await cvApi.reveal(r.id, 'copy');
@@ -261,7 +277,7 @@ export default function MyVault() {
 
       {form && (
         <CredentialFormModal credentialId={form.credentialId} prefillPassword={form.prefillPassword} initialDetail={form.detail}
-          onClose={() => setForm(null)} onSaved={() => { setForm(null); reload(); }} />
+          onClose={() => setForm(null)} onSaved={() => { setForm(null); afterWrite(); }} />
       )}
       {gen && <GeneratorModal onClose={() => setGen(false)} onUse={pw => { setGen(false); setForm({ prefillPassword: pw }); }} />}
       {viewId != null && (
@@ -270,7 +286,7 @@ export default function MyVault() {
           onShare={id => { setViewId(null); setShareId(id); }} />
       )}
       {shareId != null && <ShareModal saveLock credentialId={shareId} onClose={() => setShareId(null)} onShared={reload} />}
-      {binRow && <BinConfirm row={binRow} lockBusy onClose={() => setBinRow(null)} onDone={() => { setBinRow(null); reload(); }} />}
+      {binRow && <BinConfirm row={binRow} lockBusy onClose={() => setBinRow(null)} onDone={() => { setBinRow(null); afterWrite(); }} />}
       {unlockId != null && (
         <UnlockModal credentialId={unlockId} onClose={() => setUnlockId(null)} onChanged={reload}
           onFullDetails={id => { setUnlockId(null); setViewId(id); }} />

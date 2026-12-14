@@ -367,6 +367,55 @@ export const recentDetail = (id: number): CredentialDetail | undefined => {
 
 const vaultPath = (critical: boolean) => (critical ? '/critical-vault' : '/normal-vault');
 
+/* ── A write and the list page in one request ──
+   The list page on screen (My / Team / Critical Vault) registers its list query and how to show
+   a list answer. A save, edit or move-to-bin sends that query as `_list`; the API answers with the
+   refreshed page in `list` — the same answer as the list GET — so the page shows it instead of
+   reloading with a second request. If the page's query changed while the write was on the wire,
+   the answer is not used and the page reloads as before. */
+export interface ListSync { critical: boolean; query: () => Q; apply: (r: ListResponse<CredentialRow>) => void }
+let listSync: ListSync | null = null;
+let listSyncedAt = 0;
+/** Register the list on screen; returns the unregister function (for a useEffect cleanup). */
+export function setListSync(s: ListSync): () => void {
+  listSync = s;
+  return () => { if (listSync === s) listSync = null; };
+}
+/** True once after a write already handed its refreshed list page to the page: skip the reload. */
+export function takeListSynced(): boolean {
+  const v = listSyncedAt > 0 && Date.now() - listSyncedAt < 15_000;
+  listSyncedAt = 0;
+  return v;
+}
+function listQueryNow(): { key: string; q: Q } | null {
+  if (!listSync) return null;
+  const q: Q = { vault: listSync.critical ? 'critical' : 'normal', ...listSync.query(), tz: viewerTz() };
+  Object.keys(q).forEach(k => { if (q[k] === null || q[k] === undefined || q[k] === '') delete q[k]; });
+  return { key: JSON.stringify(q), q };
+}
+function withList(body: Loose | FormData | undefined, sent: { key: string } ): Loose | FormData | undefined {
+  listSyncedAt = 0;
+  const l = listQueryNow();
+  if (!l) return body;
+  sent.key = l.key;
+  if (body instanceof FormData) { body.append('_list', l.key); return body; }
+  return { ...(body ?? {}), _list: l.q };
+}
+function applyList<R>(r: R, sent: { key: string }): R {
+  const list = (r as { list?: ListResponse<CredentialRow> })?.list;
+  const now = listQueryNow();
+  if (list && listSync && sent.key && now?.key === sent.key) {
+    listSync.apply(rememberRows(list));
+    listSyncedAt = Date.now();
+  }
+  return r;
+}
+/** send() for a write that may bring the list page back (see ListSync). */
+function sendWithList<T>(method: 'post' | 'put' | 'delete', path: string, body?: Loose | FormData): Promise<T> {
+  const sent = { key: '' };
+  return send<T>(method, path, withList(body, sent)).then(r => applyList(r, sent));
+}
+
 export const cvApi = {
   meta: (fresh = false): Promise<Meta> => {
     ensureSessionCaches();
@@ -401,11 +450,12 @@ export const cvApi = {
   },
   // `light`: the server answers with just id / code / name / vault / type / scope / risk / updated_at
   // (+ health on update) instead of rebuilding the full detail — for callers that reload their list anyway.
-  create: (body: Loose | FormData, critical = false, light = false) => forgetNextCodes(send<{ data: CredentialDetail; message: string }>('post', `${vaultPath(critical)}/credentials${light ? '?light=1' : ''}`, body)),
+  // These three also bring back the list page on screen when one is registered (setListSync).
+  create: (body: Loose | FormData, critical = false, light = false) => forgetNextCodes(sendWithList<{ data: CredentialDetail; message: string }>('post', `${vaultPath(critical)}/credentials${light ? '?light=1' : ''}`, body)),
   update: (id: number, body: Loose | FormData, critical = false, light = false) => forgetDetail(id, body instanceof FormData
-    ? send<{ data: CredentialDetail; message: string }>('post', `${vaultPath(critical)}/credentials/${id}${light ? '?light=1' : ''}`, body)
-    : send<{ data: CredentialDetail; message: string }>('put', `${vaultPath(critical)}/credentials/${id}${light ? '?light=1' : ''}`, body)),
-  remove: (id: number, critical = false) => forgetDetail(id, send<{ message: string; data: { id: number; purges_at?: string; removed_share?: boolean } }>('delete', `${vaultPath(critical)}/credentials/${id}`)),
+    ? sendWithList<{ data: CredentialDetail; message: string }>('post', `${vaultPath(critical)}/credentials/${id}${light ? '?light=1' : ''}`, body)
+    : sendWithList<{ data: CredentialDetail; message: string }>('put', `${vaultPath(critical)}/credentials/${id}${light ? '?light=1' : ''}`, body)),
+  remove: (id: number, critical = false) => forgetDetail(id, sendWithList<{ message: string; data: { id: number; purges_at?: string; removed_share?: boolean } }>('delete', `${vaultPath(critical)}/credentials/${id}`)),
   reveal: (id: number, action: 'reveal' | 'copy', field?: string) => send<{ data: { field: string; label: string; value: string; hide_after_seconds: number; clear_clipboard_after: number } }>('post', `/credentials/${id}/reveal`, { action, field }).then(r => r.data),
   event: (id: number, action: 'view' | 'launch' | 'copy', field?: string) => send('post', `/credentials/${id}/events`, { action, field }),
   activity: (id: number, page = 1) => get<{ data: AuditEvent[]; meta: PageMeta }>(`/credentials/${id}/activity`, { page }),

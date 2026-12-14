@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useToast } from '../../../contexts/ToastContext';
-import { cvApi, CvApiError, type CredentialRow, type PageMeta } from '../cvApi';
+import { cvApi, CvApiError, setListSync, takeListSynced, type CredentialRow, type PageMeta } from '../cvApi';
 import { copyText, CvBrief, CvPage, CvStrip, CvTabsRow, errMsg, StripBtn, Svg, useDebounced, useFillToFoot } from '../shared';
 import WorklistPager from '../../../components/ui/WorklistPager';
 import CredentialTable from '../my-vault/CredentialTable';
@@ -94,6 +94,20 @@ export default function TeamVault() {
   useEffect(() => { setPage(1); }, [dq]);
 
   const refresh = useCallback(() => setReload(n => n + 1), []);
+  // A save / edit / move-to-bin brings this page back with it (cvApi ListSync): no second request.
+  useEffect(() => {
+    if (TV_DUMMY) return;
+    return setListSync({
+      critical: false,
+      query: () => ({ tab, q: dq, page, per_page: pageSize, department_id: deptId, member_employee_id: memberEmp }),
+      apply: r => {
+        seq.current++;   // a load still on the wire is older than this answer
+        setRows(r.data); setTabs(r.tabs); setMeta(r.meta); setLoadErr(null); setMemberErr(null); setLoading(false);
+        if (r.meta.last_page && page > r.meta.last_page) setPage(r.meta.last_page);
+      },
+    });
+  }, [tab, dq, page, pageSize, deptId, memberEmp]);
+  const afterWrite = useCallback(() => { if (!takeListSynced()) refresh(); }, [refresh]);
 
   const openDept = (d: OpenDept | null) => {
     setDept(d); setMember(null); setPage(1);
@@ -241,7 +255,7 @@ export default function TeamVault() {
       {overlay?.kind === 'form' && (
         <CredentialFormModal credentialId={overlay.id} scope="team" departmentId={deptId}
           previewRow={TV_DUMMY && overlay.id ? rows.find(r => r.id === overlay.id) : undefined}
-          onClose={() => setOverlay(null)} onSaved={() => { setOverlay(null); refresh(); }} />
+          onClose={() => setOverlay(null)} onSaved={() => { setOverlay(null); afterWrite(); }} />
       )}
       {overlay?.kind === 'share' && (
         <ShareModal credentialId={overlay.id} onClose={() => setOverlay(null)} onShared={refresh}
@@ -249,7 +263,7 @@ export default function TeamVault() {
           previewRecipients={TV_DUMMY ? tvData.recipients : undefined} />
       )}
       {overlay?.kind === 'bin' && (
-        <BinConfirm row={overlay.row} onClose={() => setOverlay(null)} onDone={() => { setOverlay(null); refresh(); }} />
+        <BinConfirm row={overlay.row} onClose={() => setOverlay(null)} onDone={() => { setOverlay(null); afterWrite(); }} />
       )}
       {overlay?.kind === 'unlock' && (
         <UnlockModal credentialId={overlay.id} onClose={() => setOverlay(null)} onChanged={refresh}
