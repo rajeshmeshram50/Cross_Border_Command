@@ -49,7 +49,14 @@ class ProductController extends Controller
                     ->orWhere('product_code', 'ilike', $like)
                     ->orWhere('brand', 'ilike', $like)
                     ->orWhere('generic_name', 'ilike', $like)
-                    ->orWhereHas('hsn', fn($h) => $h->where('hsn_code', 'ilike', $like));
+                    ->orWhereHas('hsn', fn($h) => $h->where('hsn_code', 'ilike', $like))
+                    // List-view columns: Segment, UOM, Condition, Packaging Material.
+                    ->orWhereHas('segment', fn($s) => $s->where('name', 'ilike', $like)->orWhere('code', 'ilike', $like))
+                    ->orWhereHas('uom', fn($u) => $u->where('title', 'ilike', $like)->orWhere('short_code', 'ilike', $like))
+                    ->orWhereHas('condition', fn($c) => $c->where('title', 'ilike', $like))
+                    ->orWhereHas('packagingMaterial', fn($p) => $p->where('title', 'ilike', $like));
+
+                $this->applyColdChainSearch($w, $q);
 
                 if (preg_match('/^[A-Za-z]*[\s\-]*0*(\d{1,6})$/', $q, $m)) {
                     foreach ([1, 2, 3, 4] as $pad) {
@@ -179,6 +186,55 @@ class ProductController extends Controller
         }
 
         return $query;
+    }
+
+    /**
+     * Search on the Cold Chain column's label: "Not Required", "Custom",
+     * a preset (Chilled / Cool / Frozen / Deep Frozen) or "Required" / "Cold".
+     * Presets mirror resources/js/.../product-management/coldChain.ts.
+     */
+    private function applyColdChainSearch($w, string $q): void
+    {
+        $term = strtolower(trim($q));
+        if (strlen($term) < 3) {
+            return;
+        }
+        $hits = fn(string $label) => str_contains(strtolower($label), $term);
+
+        $presets = [
+            'Chilled'     => [2, 8],
+            'Cool'        => [8, 15],
+            'Frozen'      => [-25, -18],
+            'Deep Frozen' => [-40, -25],
+        ];
+
+        if ($hits('not required')) {
+            $w->orWhere(fn($x) => $x->where('cold_chain', false)->orWhereNull('cold_chain'));
+        }
+
+        if ($hits('cold chain') || ($hits('required') && !$hits('not required'))) {
+            $w->orWhere('cold_chain', true);
+            return;
+        }
+
+        foreach ($presets as $label => [$min, $max]) {
+            if ($hits($label)) {
+                $w->orWhere(fn($x) => $x->where('cold_chain', true)
+                    ->where('cold_chain_temp_min', $min)
+                    ->where('cold_chain_temp_max', $max));
+            }
+        }
+
+        if ($hits('custom')) {
+            $w->orWhere(function ($x) use ($presets) {
+                $x->where('cold_chain', true)
+                    ->whereNotNull('cold_chain_temp_min')
+                    ->whereNotNull('cold_chain_temp_max');
+                foreach ($presets as [$min, $max]) {
+                    $x->whereNot(fn($y) => $y->where('cold_chain_temp_min', $min)->where('cold_chain_temp_max', $max));
+                }
+            });
+        }
     }
 
     private function applySupplierTab($query, Request $request)
@@ -386,6 +442,7 @@ class ProductController extends Controller
                     'gstPercentage',
                     'vendorMaps:id,product_id,vendor_name',
                     'qcRecords:id,product_id',
+                    'creator:id,name',
                 ]
         );
 
