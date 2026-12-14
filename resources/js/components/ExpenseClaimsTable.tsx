@@ -1043,9 +1043,11 @@ function AuditLogTrigger({
           type="button"
           aria-label="View audit log"
           onClick={() => setOpen(!open)}
-          /* Size and colour live in recruitment.css: an inline style cannot
-             carry a :hover, which is why this button looked dead (QA 286). */
-          className={`btn btn-sm d-inline-flex align-items-center justify-content-center ep-audit-btn${open ? ' is-open' : ''}`}
+          /* The HRMS action tile, matching the history button beside it
+             (hr-act hr-act--edit). It used to carry its colours inline, which
+             made it a grey square next to a solid violet neighbour and left it
+             unable to hover at all — an inline style has no :hover. (QA 286) */
+          className="hr-act"
         >
           <i className="ri-more-2-fill" />
         </button>
