@@ -10,6 +10,7 @@ import SalaryHistoryModal from '../../components/SalaryHistoryModal';
 import PaymentDisbursementModal from '../../components/PaymentDisbursementModal';
 import PayrollExecutionHistoryModal from './PayrollExecutionHistoryModal';
 import FullPageLoader from '../../components/ui/FullPageLoader';
+import { ProgressRingModal, useEasedProgress } from '../../components/ui/ProgressRingModal';
 import { useToast } from '../../contexts/ToastContext';
 import useModulePermission from '../../hooks/useModulePermission';
 import { Shimmer } from '../../components/ui/Shimmer';
@@ -338,6 +339,11 @@ export default function HrPayroll() {
      question comes up: before running it again, who ran it last time. */
   const [historyOpen, setHistoryOpen] = useState(false);
   const [downloading, setDownloading] = useState<string | null>(null);
+  // Eased % rings for the two slow payroll actions — a PDF per employee (ZIP)
+  // and the full payroll run — read better as a progress popup than a spinner.
+  const exportProgress = useEasedProgress();   // shared by CSV + payslip-ZIP export
+  const [exportText, setExportText] = useState({ title: 'Exporting…', subtitle: '', color: '#7c3aed' });
+  const runProgress = useEasedProgress();
   const [pdfBusyId, setPdfBusyId] = useState<string | null>(null);
 
   const [cycleKey, setCycleKey] = useState<string>(monthKey(today.getFullYear(), today.getMonth()));
@@ -1115,6 +1121,7 @@ export default function HrPayroll() {
 
     setBusyLabel('Running payroll…');
     setBusy(true);
+    runProgress.start();
     try {
       // Catch an empty cycle before the automatic attendance-finalize step.
       // The run endpoint repeats this check, so a failed preflight request does
@@ -1140,6 +1147,7 @@ export default function HrPayroll() {
       }
       await api.post('/payroll/run', { month, year });
       await Promise.all([reloadCycle(), loadCycles()]);
+      await runProgress.finish();
       setRunOpen(true);
     } catch (err: any) {
       const msg = err?.response?.data?.message || 'Could not generate payroll.';
@@ -1154,6 +1162,7 @@ export default function HrPayroll() {
       }
       toast.error('Payroll run failed', msg);
     } finally {
+      runProgress.stop();
       setBusy(false);
     }
   };
@@ -1258,6 +1267,9 @@ export default function HrPayroll() {
     if (downloading) return;
     const month = cycle?.month, year = cycle?.year;
     setDownloading('zip');
+    // Green to match the "Payroll Processed Successfully" modal it's launched from.
+    setExportText({ title: 'Generating Payslips…', subtitle: 'Please wait — building a PDF for each payslip can take a few seconds.', color: '#10b981' });
+    exportProgress.start();
     try {
       const res = await api.get('/payroll/payslips/bulk', {
         params: {
@@ -1267,6 +1279,7 @@ export default function HrPayroll() {
 },
         responseType: 'blob',
       });
+      await exportProgress.finish();
       const url = URL.createObjectURL(new Blob([res.data], { type: 'application/zip' }));
       const a = document.createElement('a');
       a.href = url;
@@ -1275,6 +1288,7 @@ export default function HrPayroll() {
       URL.revokeObjectURL(url);
       toast.success('Payslips ready', `${cycle.label} payslips downloaded as a ZIP.`);
     } catch (err: any) {
+      exportProgress.stop();
       let msg = 'Could not generate payslips.';
       if (err?.response?.status === 403) msg = 'You are not allowed to download payslips.';
       else if (err?.response?.data instanceof Blob) {
@@ -1308,6 +1322,8 @@ status: facetParam(facets.status),
     if (downloading) return;
     const month = cycle?.month, year = cycle?.year;
     setDownloading('csv');
+    setExportText({ title: 'Exporting Payroll…', subtitle: 'Preparing the CSV for this cycle.', color: '#7c3aed' });
+    exportProgress.start();
     try {
       const res = await api.get('/payroll/export', {
        params: {
@@ -1317,6 +1333,7 @@ status: facetParam(facets.status),
 },
         responseType: 'blob',
       });
+      await exportProgress.finish();
       const url = URL.createObjectURL(new Blob([res.data], { type: 'text/csv' }));
       const a = document.createElement('a');
       a.href = url;
@@ -1325,6 +1342,7 @@ status: facetParam(facets.status),
       URL.revokeObjectURL(url);
       toast.success('Export ready', `${cycle.label} payroll downloaded as CSV.`);
     } catch (err: any) {
+      exportProgress.stop();
       const msg = err?.response?.status === 403
         ? 'You are not allowed to export payroll.'
         : (err?.response?.data?.message || 'Export failed.');
@@ -2157,11 +2175,26 @@ status: facetParam(facets.status),
   return (
     <>
       <MasterFormStyles />
-      {busy && <FullPageLoader label={busyLabel} />}
-      {/* Export / email run just as long and had only a button spinner. */}
-      {!busy && downloading && (
+      {busy && !runProgress.active && <FullPageLoader label={busyLabel} />}
+      <ProgressRingModal
+        open={runProgress.active}
+        value={runProgress.value}
+        color="#7c3aed"
+        title="Running Payroll…"
+        subtitle="Please wait — computing each employee's pay can take a few seconds."
+      />
+      {/* CSV + payslip-ZIP exports show the eased % ring (both can run several
+          seconds); email keeps the simple loader. */}
+      {!busy && downloading && downloading !== 'zip' && downloading !== 'csv' && (
         <FullPageLoader label={downloading === "email" ? "Emailing payslips…" : "Preparing the download…"} />
       )}
+      <ProgressRingModal
+        open={exportProgress.active}
+        value={exportProgress.value}
+        color={exportText.color}
+        title={exportText.title}
+        subtitle={exportText.subtitle}
+      />
       <div className="pay-page">
         {/* #22 — the page owns the viewport, so the table card below never
             scrolls out of reach. Everything down to the KPI strip lives in this
