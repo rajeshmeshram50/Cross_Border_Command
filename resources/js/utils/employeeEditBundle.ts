@@ -48,6 +48,25 @@ export function getEmployeeEditBundle(id: number, force = false): Promise<Employ
   return p;
 }
 
+/**
+ * The same bundle, asked for by employee CODE.
+ *
+ * Opening Edit from a code had to resolve it to an id first — GET
+ * /employees/{code} — before this route could be called: two round trips in a
+ * row for a record the bundle returns anyway. The server resolves the code
+ * now, so the lookup is gone, and the answer is filed under the id it came
+ * back with, which is what every later effect asks for.
+ */
+export function getEmployeeEditBundleByCode(code: string): Promise<EmployeeEditBundle> {
+  return api.get<EmployeeEditBundle>(`/hr/employee-edit-bundle/${encodeURIComponent(code)}`)
+    .then(({ data }) => {
+      const value = data ?? EMPTY;
+      const id = Number((value.employee as any)?.id);
+      if (Number.isFinite(id) && id > 0) cache.set(id, { at: Date.now(), value });
+      return value;
+    });
+}
+
 /** After a save, so the next open does not read the stale copy. */
 export function forgetEmployeeEditBundle(id?: number): void {
   if (id === undefined) cache.clear();

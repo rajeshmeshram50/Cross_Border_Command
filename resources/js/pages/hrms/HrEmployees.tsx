@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { getEmployeeEditBundle, forgetEmployeeEditBundle } from '../../utils/employeeEditBundle';
+import { getEmployeeEditBundle, getEmployeeEditBundleByCode, forgetEmployeeEditBundle } from '../../utils/employeeEditBundle';
 import { getEmployeeFormBundle } from '../../utils/employeeFormBundle';
 import { createPortal } from 'react-dom';
 import { Card, Col, Row, Button, Input, Modal, ModalBody } from 'reactstrap';
@@ -1473,9 +1473,13 @@ export default function HrEmployees({ embedEditCode, onEmbedClose }: {
       setEmpLoading(true);
     }
 
-    api.get(`/employees/${encodeURIComponent(incoming)}`)
-      .then(r => {
-        const raw = r.data?.employee ?? r.data;
+    /* The bundle, not GET /employees/{code}: it resolves the code itself and
+       carries the record, its documents and its salary structure. The old pair
+       ran strictly in series — the second could not start until the first had
+       turned the code into an id — and both returned the same employee. */
+    getEmployeeEditBundleByCode(incoming)
+      .then(b => {
+        const raw = (b.employee as any)?.employee ?? b.employee;
         if (!raw?.id) throw new Error('not found');
         openEditEmployee(apiToRow(raw), raw);
       })
@@ -2311,6 +2315,14 @@ export default function HrEmployees({ embedEditCode, onEmbedClose }: {
 
   useEffect(() => {
     if (!empOpen) return;
+    /* Wait for the id on an edit. Opening by employee code (the pencil, and any
+       deep link) shows the dialog before the lookup returns, so this effect ran
+       once with no id and again with it — the same three category calls twice,
+       six round trips to fill three dropdowns. The first three were thrown away
+       the moment the id landed: their list is not even correct, since without
+       exclude_employee_id it omits the devices already on this employee.
+       Nothing is lost by waiting, because only the second set was ever used. */
+    if (empMode === 'edit' && !editingDbId) return;
     let cancelled = false;
     const exclude = editingDbId ? `&exclude_employee_id=${editingDbId}` : '';
     const fetchCat = (cat: string, setter: (opts: AssetOpt[]) => void) =>
@@ -2332,7 +2344,7 @@ export default function HrEmployees({ embedEditCode, onEmbedClose }: {
       fetchCat('other', setOtherAssetOpts),
     ]);
     return () => { cancelled = true; };
-  }, [empOpen, editingDbId]);
+  }, [empOpen, editingDbId, empMode]);
 
   useEffect(() => {
     if (!empOpen) return;

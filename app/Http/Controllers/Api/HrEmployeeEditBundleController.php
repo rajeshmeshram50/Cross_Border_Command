@@ -41,6 +41,14 @@ class HrEmployeeEditBundleController extends Controller
 
         $employees = new EmployeeController();
 
+        /* An employee CODE is accepted as well as an id. Opening Edit by code —
+           the pencil, and any deep link — used to spend a whole round trip on
+           GET /employees/{code} purely to learn the numeric id this route needs,
+           and that call returned the same record this bundle returns anyway.
+           Resolved once here so all three pieces get the id: salary in
+           particular is looked up by employee_id and cannot take a code. */
+        $id = $employees->resolveIdParam($id);
+
         return response()->json([
             'employee'  => $safe(fn () => $json($employees->show($sub([]), $id)), null),
             'documents' => $safe(fn () => $json((new EmployeeDocumentController())->index($sub([]), $id)), null),

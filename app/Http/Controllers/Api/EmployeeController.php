@@ -1056,7 +1056,8 @@ class EmployeeController extends Controller
         return $rehiredAt ? Carbon::parse($rehiredAt)->toDateString() : $default;
     }
 
-    private function resolveIdParam($id): int
+    /** Public so the edit bundle can resolve a code once, for all three pieces. */
+    public function resolveIdParam($id): int
     {
         if (is_numeric($id)) return (int) $id;
         $raw = (string) $id;
