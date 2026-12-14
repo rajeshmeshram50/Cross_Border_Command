@@ -25,29 +25,58 @@ use App\Support\Settings;
 
 class ClientController extends Controller
 {
-    /* The column ships with its own migration. Until that is run the form
-       keeps the old single-column behaviour instead of 500-ing, so pulling
-       the code and migrating can happen in either order. */
     private function hasSuggestedPlanColumn(): bool
     {
-        /* Not cached on purpose: a stale false in a long-lived worker would
-           silently keep dropping the column after the migration ran. */
         return Schema::hasColumn('clients', 'suggested_plan_id');
     }
 
     public function index(Request $request)
     {
-        $query = Client::with(['plan', 'createdBy'])
-            ->withCount(['branches as branches_count' => function ($q) {
+        $listView = $request->query('view') === 'list';
+        $exportView = $request->query('view') === 'export';
+        $exportCols = ['id', 'org_name', 'unique_number', 'email', 'phone', 'org_type', 'city', 'state', 'status', 'created_at'];
+        $query = $exportView
+            ? Client::query()->select(array_map(fn ($c) => "clients.{$c}", $exportCols))->addSelect([
+                '__plan_name' => Plan::select('name')->whereColumn('plans.id', 'clients.plan_id')->limit(1),
+            ])
+            : ($listView
+            ? Client::query()->select('clients.*')->addSelect([
+                '__plan_name'  => Plan::select('name')->whereColumn('plans.id', 'clients.plan_id')->limit(1),
+                '__plan_price' => Plan::select('price')->whereColumn('plans.id', 'clients.plan_id')->limit(1),
+            ])
+            : Client::with(['plan', 'createdBy']));
+        $query->withCount(['branches as branches_count' => function ($q) {
                 $q->where('code', '!=', 'HO');
             }])
             ->withCount('users');
 
-        if ($search = $request->query('search')) {
-            $query->where(function ($q) use ($search) {
-                $q->where('org_name', 'ilike', "%{$search}%")
-                  ->orWhere('unique_number', 'ilike', "%{$search}%")
-                  ->orWhere('email', 'ilike', "%{$search}%");
+        if ($search = trim((string) $request->query('search', ''))) {
+            /* Every text column the list shows: organisation, unique ID, email,
+               phone, type, plan and status. % and _ are matched literally. */
+            $like = '%' . addcslashes($search, '%_\\') . '%';
+            // Phone also by its digits alone, so "+91 98100-00008" finds 9810000008.
+            $digits = preg_replace('/\D+/', '', $search);
+            $query->where(function ($q) use ($like, $search, $digits) {
+                $q->where('clients.org_name', 'ilike', $like)
+                  ->orWhere('clients.unique_number', 'ilike', $like)
+                  ->orWhere('clients.email', 'ilike', $like)
+                  ->orWhere('clients.phone', 'ilike', $like)
+                  ->orWhere('clients.org_type', 'ilike', $like)
+                  ->orWhereRaw('LOWER(TRIM(clients.status)) = ?', [mb_strtolower($search)])
+                  ->orWhereExists(fn ($p) => $p->selectRaw('1')->from('plans')
+                      ->whereColumn('plans.id', 'clients.plan_id')
+                      ->where('plans.name', 'ilike', $like));
+                if (strlen($digits) >= 3) {
+                    $q->orWhereRaw("regexp_replace(COALESCE(clients.phone, ''), '[^0-9]', '', 'g') LIKE ?", ['%' . $digits . '%']);
+                    // Typed with a country code (+91 ...) but stored without it: the last ten digits.
+                    if (strlen($digits) > 10) {
+                        $q->orWhereRaw("regexp_replace(COALESCE(clients.phone, ''), '[^0-9]', '', 'g') LIKE ?", ['%' . substr($digits, -10)]);
+                    }
+                }
+                // Rows without a plan show as "Free".
+                if (str_contains('free', mb_strtolower($search))) {
+                    $q->orWhereNull('clients.plan_id');
+                }
             });
         }
 
@@ -55,10 +84,51 @@ class ClientController extends Controller
             $query->where('status', $status);
         }
 
-        $clients = $query->orderBy('created_at', 'desc')->paginate($request->query('per_page', 15));
+        $sortExpr = [
+            'org_name'       => "LOWER(COALESCE(clients.org_name, ''))",
+            'unique_number'  => "LOWER(COALESCE(clients.unique_number, ''))",
+            'email'          => "LOWER(COALESCE(clients.email, ''))",
+            'phone'          => "LOWER(COALESCE(clients.phone, ''))",
+            'org_type'       => "LOWER(COALESCE(clients.org_type, ''))",
+            'status'         => "LOWER(COALESCE(clients.status, ''))",
+            'branches_count' => 'branches_count',
+            'plan_name'      => "LOWER(COALESCE((SELECT p.name FROM plans p WHERE p.id = clients.plan_id), 'Free'))",
+            'plan_price'     => 'COALESCE((SELECT p.price FROM plans p WHERE p.id = clients.plan_id), 0)',
+        ][$request->query('sort')] ?? null;
+        if ($sortExpr) {
+            $dir = strtolower((string) $request->query('dir')) === 'desc' ? 'desc' : 'asc';
+            $query->orderByRaw("{$sortExpr} {$dir}");
+        }
+        $query->orderBy('created_at', 'desc');
+        if ($sortExpr) $query->orderBy('clients.id', 'desc');
 
-        if ($request->boolean('include_stats')) {
-            $stats = $this->computeStats();
+        if ($exportView) {
+            $rows = $query->get()->map(function (Client $c) use ($exportCols) {
+                $row = $c->only($exportCols);
+                $row['plan'] = $c->__plan_name === null ? null : ['name' => $c->__plan_name];
+                $row['branches_count'] = (int) $c->branches_count;
+                $row['users_count'] = (int) $c->users_count;
+                return $row;
+            });
+            return response()->json(['data' => $rows]);
+        }
+
+        $stats = $request->boolean('include_stats') ? $this->computeStats() : null;
+        $known = ($stats && !$search && !$status) ? $stats['total'] : null;
+
+        $clients = $query->paginate($request->query('per_page', 15), ['*'], 'page', null, $known);
+
+        if ($listView) {
+            $clients->getCollection()->each(function (Client $c) {
+                $found = $c->plan_id !== null && ($c->__plan_name !== null || $c->__plan_price !== null);
+                $c->setRelation('plan', $found
+                    ? (new Plan)->setRawAttributes(['id' => $c->plan_id, 'name' => $c->__plan_name, 'price' => $c->__plan_price], true)
+                    : null);
+                unset($c->__plan_name, $c->__plan_price);
+            });
+        }
+
+        if ($stats) {
             $payload = $clients->toArray();
             $payload['stats'] = $stats;
             return response()->json($payload);
@@ -69,15 +139,24 @@ class ClientController extends Controller
 
     private function computeStats(): array
     {
-        $total    = Client::count();
-        $active   = Client::where('status', 'active')->count();
-        $inactive = Client::where('status', '!=', 'active')->count();
-
         $planBreakdown = Client::leftJoin('plans', 'clients.plan_id', '=', 'plans.id')
-            ->select(DB::raw("COALESCE(plans.name, 'Free') as plan_name"), DB::raw('count(*) as count'))
+            ->select(
+                DB::raw("COALESCE(plans.name, 'Free') as plan_name"),
+                DB::raw('count(*) as count'),
+                DB::raw("COUNT(*) FILTER (WHERE clients.status = 'active') AS __active"),
+                DB::raw("COUNT(*) FILTER (WHERE clients.status <> 'active') AS __inactive")
+            )
             ->groupBy('plan_name')
             ->orderByDesc('count')
             ->get();
+
+        $total = $active = $inactive = 0;
+        foreach ($planBreakdown as $row) {
+            $total    += (int) $row->count;
+            $active   += (int) $row->__active;
+            $inactive += (int) $row->__inactive;
+            $row->setRawAttributes(['plan_name' => $row->plan_name, 'count' => $row->count]);
+        }
 
         return [
             'total'           => $total,
@@ -146,7 +225,7 @@ class ClientController extends Controller
             'notes' => 'nullable|string',
 
             'admin_name' => 'required|string|max:255',
-            'admin_email' => ['required', 'email'],
+            'admin_email' => ['required', 'email', $this->adminEmailFree(null)],
             'admin_phone' => [
                 'nullable', 'string', 'max:20',
                 Rule::unique('users', 'phone')->whereNull('deleted_at'),
@@ -186,10 +265,6 @@ class ClientController extends Controller
                 'industry' => $request->industry,
                 'gst_number' => $request->gst_number,
                 'pan_number' => $request->pan_number,
-                /* Both columns on create: plan_id keeps the lists and the
-                   dashboard showing a plan name, suggested_plan_id is what
-                   the form owns from here on. Entitlement still needs payment
-                   — plan_type stays 'free' whatever the form sent. */
                 'plan_id' => $request->suggested_plan_id ?? $request->plan_id,
                 'plan_type' => 'free',
                 'status' => $request->status ?? 'inactive',
@@ -284,11 +359,17 @@ class ClientController extends Controller
 
     public function show(Client $client)
     {
-        $client->load(['plan', 'createdBy']);
-        $client->loadCount([
-            'branches as branches_count' => fn ($q) => $q->where('code', '!=', 'HO'),
-            'users',
-        ]);
+        $view = request()->query('view');
+        if ($view === 'profile') {
+            return response()->json($this->profilePayload($client));
+        }
+        if ($view !== 'form') {
+            $client->load(['plan', 'createdBy']);
+            $client->loadCount([
+                'branches as branches_count' => fn ($q) => $q->where('code', '!=', 'HO'),
+                'users',
+            ]);
+        }
 
         $adminUser = User::where('client_id', $client->id)
             ->where('user_type', 'client_admin')
@@ -299,7 +380,7 @@ class ClientController extends Controller
         $adminPermissions = [];
         if ($adminUser) {
             $adminPayload = $adminUser->only(['id', 'name', 'email', 'phone', 'designation', 'status']);
-            if ($isSuperAdmin && $adminUser->password_encrypted) {
+            if ($isSuperAdmin && $adminUser->password_encrypted && $view !== 'profile') {
                 try {
                     $adminPayload['password_plain'] = Crypt::decryptString($adminUser->password_encrypted);
                 } catch (\Throwable $e) {
@@ -307,23 +388,23 @@ class ClientController extends Controller
                 }
             }
 
-            $adminPermissions = \App\Models\Permission::where('user_id', $adminUser->id)
-                ->with('module:id,name,slug,icon')
-                ->get();
+            if ($view !== 'profile' && $view !== 'form') {
+                $adminPermissions = \App\Models\Permission::where('user_id', $adminUser->id)
+                    ->with('module:id,name,slug,icon')
+                    ->get();
+            }
         }
 
         $states = [];
         try {
-            if ($client->country) {
-                $country = \App\Models\Masters\Countries::query()
-                    ->where('name', $client->country)
-                    ->first(['id']);
-                if ($country) {
-                    $states = \App\Models\Masters\States::query()
-                        ->where('country_id', $country->id)
-                        ->orderBy('name')
-                        ->get(['id', 'country_id', 'name', 'status']);
-                }
+            if ($client->country && $view !== 'profile') {
+                $states = \App\Models\Masters\States::query()
+                    ->where('country_id', \App\Models\Masters\Countries::query()
+                        ->selectRaw('CAST(id AS VARCHAR)')
+                        ->where('name', $client->country)
+                        ->limit(1))
+                    ->orderBy('name')
+                    ->get(['id', 'country_id', 'name', 'status']);
             }
         } catch (\Throwable $e) {
             \Log::warning('ClientController::show states bundle failed: ' . $e->getMessage());
@@ -335,6 +416,32 @@ class ClientController extends Controller
             'admin_permissions' => $adminPermissions,
             'states' => $states,
         ]);
+    }
+
+    private function profilePayload(Client $client): array
+    {
+        $x = DB::table('clients as c')->where('c.id', $client->id)->selectRaw("
+            (SELECT json_build_object('id', p.id, 'name', p.name, 'price', p.price::text)::text
+               FROM plans p WHERE p.id = c.plan_id LIMIT 1) AS plan,
+            (SELECT COUNT(*) FROM branches b
+              WHERE b.client_id = c.id AND b.code != 'HO' AND b.deleted_at IS NULL) AS branches_count,
+            (SELECT COUNT(*) FROM users u WHERE u.client_id = c.id AND u.deleted_at IS NULL) AS users_count,
+            (SELECT json_build_object('id', u.id, 'name', u.name, 'email', u.email, 'phone', u.phone,
+                    'designation', u.designation, 'status', u.status)::text
+               FROM users u WHERE u.client_id = c.id AND u.user_type = 'client_admin' AND u.deleted_at IS NULL
+              LIMIT 1) AS admin
+        ")->first();
+
+        $client->branches_count = (int) $x->branches_count;
+        $client->users_count = (int) $x->users_count;
+        $client->setRelation('plan', $x->plan === null ? null : (new Plan)->setRawAttributes(json_decode($x->plan, true), true));
+
+        return [
+            'client' => $client,
+            'admin_user' => $x->admin === null ? null : json_decode($x->admin, true),
+            'admin_permissions' => [],
+            'states' => [],
+        ];
     }
 
     public function update(Request $request, Client $client)
@@ -351,7 +458,6 @@ class ClientController extends Controller
             'email' => [
                 'required', 'email', 'max:255',
                 Rule::unique('clients', 'email')->ignore($client->id)->whereNull('deleted_at'),
-                // Organisation contact address: free across this organisation; its own admin may share it.
                 new \App\Rules\UniqueSystemEmail('person', $client->id, 'users', $adminUser?->id),
             ],
             'phone' => [
@@ -390,9 +496,7 @@ class ClientController extends Controller
             'profile_photo' => 'nullable|image|mimes:jpg,jpeg,png|max:2048',
             'notes' => 'nullable|string',
             'admin_name' => 'nullable|string|max:255',
-            // The client admin is an organisation-level account (no branch), so its
-            // address must be free across this whole organisation — other organisations don't matter.
-            'admin_email' => ['nullable', 'email', new \App\Rules\UniqueSystemEmail('login', $client->id, 'users', $adminUser?->id)],
+            'admin_email' => ['nullable', 'email', $this->adminEmailFree($adminUser?->id)],
             'admin_phone' => [
                 'nullable', 'string', 'max:20',
                 Rule::unique('users', 'phone')->ignore($adminUser?->id)->whereNull('deleted_at'),
@@ -420,10 +524,6 @@ class ClientController extends Controller
                 'primary_color', 'secondary_color', 'notes',
             ]);
 
-            /* plan_id, plan_type and plan_expires_at are the paid subscription:
-               SubscriptionController::activatePlan owns all three. The form may
-               only move them for a client that has never paid, so a suggestion
-               still shows up as their plan until they buy one. */
             if ($client->plan_type !== 'paid' && array_key_exists('suggested_plan_id', $payload)) {
                 $payload['plan_id'] = $payload['suggested_plan_id'];
             }
@@ -472,10 +572,6 @@ class ClientController extends Controller
                     'status' => $request->admin_status,
                 ], fn($v) => $v !== null);
 
-                /* Phone and designation are nullable, so clearing one has to
-                   WRITE null. Dropping nulls kept the old value, and the edit
-                   looked as if it had been ignored. A key that is absent still
-                   means "leave unchanged"; a key sent empty means "clear it". */
                 foreach (['phone' => 'admin_phone', 'designation' => 'admin_designation'] as $col => $key) {
                     if (! $request->has($key)) {
                         continue;
@@ -539,6 +635,23 @@ class ClientController extends Controller
         return response()->json(['message' => 'Client deleted successfully']);
     }
 
+    /**
+     * A client admin's login email must not belong to any other active user — of this client or any
+     * other (case-insensitive; deleted users and released emails do not count). Create and edit share
+     * it; on edit the client's own admin is ignored, so keeping the same email still saves.
+     */
+    private function adminEmailFree(?int $ignoreUserId): \Closure
+    {
+        return function ($attribute, $value, $fail) use ($ignoreUserId) {
+            $taken = User::query()
+                ->whereRaw('LOWER(TRIM(email)) = ?', [mb_strtolower(trim((string) $value))])
+                ->where('email_active', true)
+                ->when($ignoreUserId, fn ($q) => $q->where('id', '!=', $ignoreUserId))
+                ->exists();
+            if ($taken) $fail('This email is already in use by another user. Pick a different one.');
+        };
+    }
+
     private function normalizeGstPanInput(Request $request): void
     {
         $patch = [];
@@ -593,8 +706,6 @@ class ClientController extends Controller
         $cacheKey = \App\Support\MasterBundleCache::key('client:form-bundle', $user?->id);
 
         $bundle = Cache::remember($cacheKey, now()->addMinutes(5), function () use ($user) {
-            // organization_types / plans / countries may be global tables without a
-            // client_id column — only tenant-scope the ones that have it.
             $scope = fn ($q) => \Illuminate\Support\Facades\Schema::hasColumn($q->getModel()->getTable(), 'client_id')
                 ? \App\Support\MasterVisibility::applyReadScope($q, $user)
                 : $q;

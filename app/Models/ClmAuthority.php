@@ -45,10 +45,34 @@ class ClmAuthority extends Model
 
     public static function scopeStoredIdsIn($query, string $column, array $ids)
     {
-        foreach ($ids as $id) {
-            $query->orWhere($column, '~', '(^|,[[:space:]]*)' . (int) $id . '([[:space:]]*,|$)');
+        $ids = array_values(array_unique(array_map('intval', $ids)));
+        foreach (array_chunk($ids, 500) as $chunk) {
+            $query->orWhere($column, '~', '(^|,[[:space:]]*)(' . implode('|', $chunk) . ')([[:space:]]*,|$)');
         }
         return $query;
+    }
+
+    /**
+     * OR-match rows whose comma-separated $column holds the id of an authority
+     * whose name contains $term. Same result as idsMatchingName() followed by
+     * scopeStoredIdsIn(), but as an EXISTS inside the caller's own query, so a
+     * search costs no separate lookup round trip.
+     */
+    public static function orWhereStoredNameMatches($query, string $column, ?int $clientId, string $term)
+    {
+        $term = trim($term);
+        if (!$clientId || $term === '') return $query;
+        $col = method_exists($query, 'qualifyColumn') ? $query->qualifyColumn($column) : $column;
+        $a = (new static)->getTable();
+        $sub = static::query()
+            ->selectRaw('1')
+            ->where($a . '.client_id', $clientId)
+            ->where($a . '.name', 'ilike', '%' . $term . '%')
+            ->whereRaw(
+                $query->getQuery()->getGrammar()->wrap($col)
+                . " ~ ('(^|,[[:space:]]*)(' || " . $query->getQuery()->getGrammar()->wrap($a . '.id') . " || ')([[:space:]]*,|$)')"
+            );
+        return $query->orWhereExists($sub->toBase());
     }
 
     public static function idsReferencedIn(iterable $storedValues): array

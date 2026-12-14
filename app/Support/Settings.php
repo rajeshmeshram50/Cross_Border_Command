@@ -12,7 +12,7 @@ class Settings
 
     public static function all(): array
     {
-        return Cache::remember(self::CACHE_KEY, self::CACHE_TTL, function () {
+        return self::store()->remember(self::CACHE_KEY, self::CACHE_TTL, function () {
             $rows = PlatformSetting::all(['section', 'value']);
             $out = [];
             foreach ($rows as $r) $out[$r->section] = $r->value;
@@ -22,7 +22,12 @@ class Settings
 
     public static function bust(): void
     {
-        Cache::forget(self::CACHE_KEY);
+        self::store()->forget(self::CACHE_KEY);
+    }
+
+    private static function store()
+    {
+        return Cache::store(config('cache.settings') ?: null);
     }
 
     public static function section(string $section): array

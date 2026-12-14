@@ -5,7 +5,7 @@ import * as XLSX from 'xlsx';
 import api from '../../../api';
 import { ShimmerClmMaster } from '../../../components/ui/Shimmer';
 import { useToast } from '../../../contexts/ToastContext';
-import { CLM_CSS, PER_PAGE, useAutoFitRows } from '../shared/clmShared';
+import { CLM_CSS, PER_PAGE, clmFittedRpp, clmListLoad, useAutoFitRows } from '../shared/clmShared';
 import { ClmPageHeader, ClmBrefBox, ClmSubHead, ICO } from '../shared/ClmPageShell';
 import Tooltip from '../../../components/ui/Tooltip';
 import DeleteConfirmModal from '../../../components/ui/DeleteConfirmModal';
@@ -50,7 +50,7 @@ export default function ClmAuthorityPage() {
   // Dynamic pagination: rows-per-page auto-fits the visible table height and
   // the Rows-per-page dropdown lets the user override it (matches the other
   // CLM masters — KYC/DD/QC/Segment/TradeLicense).
-  const [rpp, setRpp]         = useState(PER_PAGE);
+  const [rpp, setRpp]         = useState(() => clmFittedRpp('/clm/authorities'));
   const autoFitRef            = useRef(true);
   const scrollRef             = useRef<HTMLDivElement | null>(null);
   const rootRef               = useRef<HTMLDivElement | null>(null);
@@ -81,17 +81,18 @@ export default function ClmAuthorityPage() {
      Page, size and search now go to the API, which returns one page + a total. */
   const reload = () => {
     const token = ++reqRef.current;
-    setLoading(true);
-    api.get<{ status: boolean; data: Authority[]; count: number; total?: number; next_code?: string }>('/clm/authorities', {
-      params: { page, per_page: rpp, ...(debouncedSearch ? { search: debouncedSearch } : {}) },
-    })
-      .then(({ data }) => {
-        if (token !== reqRef.current) return;
-        setRows(data.data ?? []);
-        setCount(Number(data.total ?? data.count ?? 0));
-        if (data.next_code) setNextCode(data.next_code);
-      })
-      .catch(() => { if (token === reqRef.current) toast.error('Load failed', 'Could not load authorities'); })
+    const apply = (data: { status: boolean; data: Authority[]; count: number; total?: number; next_code?: string }) => {
+      if (token !== reqRef.current) return;
+      setRows(data.data ?? []);
+      setCount(Number(data.total ?? data.count ?? 0));
+      if (data.next_code) setNextCode(data.next_code);
+    };
+    const { hit, fresh } = clmListLoad<{ status: boolean; data: Authority[]; count: number; total?: number; next_code?: string }>('/clm/authorities', { page, per_page: rpp, ...(debouncedSearch ? { search: debouncedSearch } : {}), ...(page > 1 || debouncedSearch ? { next_code: 0 } : {}) });
+    if (hit) apply(hit);
+    if (!fresh) { setLoading(false); return; }
+    setLoading(!hit);
+    fresh.then(apply)
+      .catch(() => { if (token === reqRef.current && !hit) toast.error('Load failed', 'Could not load authorities'); })
       .finally(() => { if (token === reqRef.current) setLoading(false); });
   };
   /* Coalesced, not fired per change.
@@ -130,7 +131,7 @@ export default function ClmAuthorityPage() {
      uses the room it has, a short one still gets a full standard page.
      It is also debounced against settled resizes, which matters more now that
      a size change is a refetch rather than a re-slice of rows already held. */
-  const fillH = useAutoFitRows(scrollRef, autoFitRef, setRpp, [count]);
+  const fillH = useAutoFitRows(scrollRef, autoFitRef, setRpp, [count], '/clm/authorities');
 
   const onSave = async (form: { name: string; description: string }, id?: number) => {
     try {

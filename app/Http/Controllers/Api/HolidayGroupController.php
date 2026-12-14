@@ -3,10 +3,14 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\Branch;
+use App\Models\Client;
 use App\Models\Employee;
 use App\Models\HolidayGroup;
 use App\Models\Module;
 use App\Models\Permission;
+use App\Models\User;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -30,7 +34,7 @@ class HolidayGroupController extends Controller
     {
         $this->authorizeAction($request, 'can_view');
 
-        $q = HolidayGroup::query()->withCount(['holidays', 'employees'])->with(self::OWNERSHIP_WITH);
+        $q = HolidayGroup::query()->withCount(['holidays', 'employees']);
         $this->applyScope($q, $request->user(), $request->integer('branch_id') ?: null);
 
         // `search` (HR pages) or `q` (the generic Masters page).
@@ -55,13 +59,79 @@ class HolidayGroupController extends Controller
             $perPage = (int) $request->query('per_page', 10);
             $perPage = ($perPage > 0 && $perPage <= 200) ? $perPage : 10;
             $page = max(1, (int) $request->query('page', 1));
-            return response()->json(
-                $q->paginate($perPage, ['*'], 'page', $page)
-                    ->through(fn ($row) => $this->withOwnership($row))
-            );
+            /* Paged only: id breaks ties. Branches reuse the same code
+               (HGRP-0001), and tied rows came back in no fixed order, so a
+               page boundary could repeat or skip one. The unpaged list other
+               modules read keeps its query exactly as it was. */
+            $q->orderBy('id');
+            /* Total from a window count on the page query, not a separate
+               COUNT. Only a page past the end, which has no row to carry the
+               count, falls back to counting. */
+            $items = (clone $q)->selectRaw('COUNT(*) OVER() AS __total')->forPage($page, $perPage)->get();
+            $total = $items->isNotEmpty()
+                ? (int) $items->first()->getAttribute('__total')
+                : ($page > 1 ? (clone $q)->count() : 0);
+            foreach ($items as $m) {
+                $attrs = $m->getAttributes();
+                unset($attrs['__total']);
+                $m->setRawAttributes($attrs, true);
+            }
+            $paginator = new \Illuminate\Pagination\LengthAwarePaginator($items, $total, $perPage, $page, [
+                'path' => \Illuminate\Pagination\Paginator::resolveCurrentPath(), 'pageName' => 'page',
+            ]);
+            $this->loadOwnership($paginator->getCollection());
+            return response()->json($paginator->through(fn ($row) => $this->withOwnership($row)));
         }
 
-        return response()->json($q->get()->map(fn ($row) => $this->withOwnership($row)));
+        $rows = $q->get();
+        $this->loadOwnership($rows);
+        return response()->json($rows->map(fn ($row) => $this->withOwnership($row)));
+    }
+
+    private function loadOwnership(EloquentCollection $rows): void
+    {
+        if ($rows->isEmpty()) return;
+
+        $present = fn ($c) => $c->filter(fn ($id) => $id !== null && $id !== '')->unique()->values();
+        $clientIds  = $present($rows->pluck('client_id'));
+        $branchIds  = $present($rows->pluck('branch_id'));
+        $creatorIds = $present($rows->pluck('created_by'));
+
+        $parts = [];
+        if ($creatorIds->isNotEmpty()) {
+            $parts[] = User::query()->whereIn('id', $creatorIds->all())
+                ->select([DB::raw("'u' as k"), 'id', 'name as label', 'user_type', 'branch_id'])->toBase();
+        }
+        if ($clientIds->isNotEmpty()) {
+            $parts[] = Client::query()->whereIn('id', $clientIds->all())
+                ->select([DB::raw("'c' as k"), 'id', 'org_name as label', DB::raw('NULL as user_type'), DB::raw('NULL as branch_id')])->toBase();
+        }
+        if ($branchIds->isNotEmpty()) {
+            $parts[] = Branch::query()->whereIn('id', $branchIds->all())
+                ->select([DB::raw("'b' as k"), 'id', 'name as label', DB::raw('NULL as user_type'), DB::raw('NULL as branch_id')])->toBase();
+        }
+
+        $users = []; $clients = []; $branches = [];
+        if ($parts) {
+            $union = array_shift($parts);
+            foreach ($parts as $part) $union->unionAll($part);
+            foreach ($union->get() as $r) {
+                if ($r->k === 'u') {
+                    $users[(string) $r->id] = (new User)->newFromBuilder(['id' => $r->id, 'name' => $r->label, 'user_type' => $r->user_type, 'branch_id' => $r->branch_id]);
+                } elseif ($r->k === 'c') {
+                    $clients[(string) $r->id] = (new Client)->newFromBuilder(['id' => $r->id, 'org_name' => $r->label]);
+                } else {
+                    $branches[(string) $r->id] = (new Branch)->newFromBuilder(['id' => $r->id, 'name' => $r->label]);
+                }
+            }
+        }
+
+        $pick = fn (array $map, $id) => ($id === null || $id === '') ? null : ($map[(string) $id] ?? null);
+        foreach ($rows as $row) {
+            $row->setRelation('client', $pick($clients, $row->client_id));
+            $row->setRelation('branch', $pick($branches, $row->branch_id));
+            $row->setRelation('creator', $pick($users, $row->created_by));
+        }
     }
 
     public function show(Request $request, $id)
@@ -194,16 +264,20 @@ class HolidayGroupController extends Controller
         if (!$user) abort(401, 'Authentication required');
         if (method_exists($user, 'isSuperAdmin') && $user->isSuperAdmin()) return;
 
-        $moduleId = Module::idForSlug(self::MODULE_SLUG);
-        if (!$moduleId) {
+        /* From the user's grants, read once per request with each row's module
+           slug, instead of the module map read plus an EXISTS (two round
+           trips). The module map is consulted only when the user holds no
+           grant for this module, to keep the old outcomes for that case. */
+        $grant = \App\Support\UserPermissions::forSlug((int) $user->id, self::MODULE_SLUG);
+        if ($grant !== null) {
+            if (!$grant->{$perm}) abort(403, "Missing {$perm} on " . self::MODULE_SLUG);
+            return;
+        }
+
+        if (!Module::idForSlug(self::MODULE_SLUG)) {
             if (in_array($user->user_type, ['client_admin', 'branch_user'], true)) return;
             abort(403, 'Holiday module not enabled.');
         }
-
-        $allowed = Permission::where('user_id', $user->id)
-            ->where('module_id', $moduleId)
-            ->where($perm, true)
-            ->exists();
-        if (!$allowed) abort(403, "Missing {$perm} on " . self::MODULE_SLUG);
+        abort(403, "Missing {$perm} on " . self::MODULE_SLUG);
     }
 }

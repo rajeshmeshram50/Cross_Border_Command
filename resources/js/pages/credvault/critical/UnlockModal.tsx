@@ -3,7 +3,7 @@ import QRCode from 'qrcode';
 import { Shimmer } from '../../../components/ui/Shimmer';
 import Tooltip from '../../../components/ui/Tooltip';
 import { useToast } from '../../../contexts/ToastContext';
-import { CvApiError, type AccessRequestRow, type CredentialDetail, type LockStep, type UnlockState } from '../cvApi';
+import { CvApiError, unlockedHandoff, type AccessRequestRow, type CredentialDetail, type LockStep, type UnlockState } from '../cvApi';
 import { CvPortal, IC, Svg, copyText, errMsg, fmtTime, initials, mmss, useCvMeta, useNow } from '../shared';
 import OtpDigits from './OtpDigits';
 import { cvData, type OtpSetup } from './cvData';
@@ -149,11 +149,15 @@ export default function UnlockModal({ credentialId, onClose, onChanged, onFullDe
   // action's own reload is not followed by a second, identical one.
   const inFlight = useRef(0);
 
-  const load = useCallback(async (silent = false): Promise<CredentialDetail | null> => {
+  // `reuseMs`: hand back a copy of this credential read that recently instead of asking again. The
+  // opening load uses 3 s (the screen that opened this dialog has usually just read it); a silent
+  // reload defaults to 1.5 s, so two reloads landing back to back cost one request. Any write
+  // (request, forward, verify, lock…) drops the copy, so the reload after an action is always fresh.
+  const load = useCallback(async (silent = false, reuseMs?: number): Promise<CredentialDetail | null> => {
     const seq = ++loadSeq.current;
     inFlight.current++;
     try {
-      const x = await cvData.show(credentialId);
+      const x = await cvData.show(credentialId, reuseMs ?? (silent ? 1500 : 0));
       if (seq !== loadSeq.current) return null;   // a newer load (or poll) owns the state
       setD(x);
       setLoadErr(null);
@@ -170,7 +174,7 @@ export default function UnlockModal({ credentialId, onClose, onChanged, onFullDe
     // Seeded by the caller for this id: that copy is moments old, so skip the duplicate first fetch.
     if (seeded.current && seeded.current.id === credentialId) { seeded.current = null; return; }
     seeded.current = null;
-    load();
+    load(false, 3000);
   }, [load, credentialId]);
   useEffect(() => { const r = requestAnimationFrame(() => setShown(true)); return () => cancelAnimationFrame(r); }, []);
   useEffect(() => {
@@ -291,7 +295,7 @@ export default function UnlockModal({ credentialId, onClose, onChanged, onFullDe
     setRevealed({});
     onChanged?.();
     if (sawOpen.current) toast.warning(`${d?.name ?? 'Credential'} is locked again`, 'The unlock window ended — send a new request to view it again.');
-    const t = window.setTimeout(() => load(true), 1500);
+    const t = window.setTimeout(() => load(true, 0), 1500);   // always ask: the server's sweep locks the old window
     return () => clearTimeout(t);
   }, [ended, d, toast, onChanged, load]);
 
@@ -312,6 +316,14 @@ export default function UnlockModal({ credentialId, onClose, onChanged, onFullDe
     if (firstKey.current === null) { firstKey.current = stateKey; return; }
     if (firstKey.current !== stateKey) { firstKey.current = stateKey; onChanged?.(); }
   }, [stateKey, d, onChanged]);
+  /** After our own action: the list reloads at once, alongside this dialog's own reload (it used
+   *  to wait for it), and the state change that reload brings is marked as already told. */
+  const reloadAfterAction = async (reuse?: number): Promise<CredentialDetail | null> => {
+    onChanged?.();
+    const x = await load(true, reuse);
+    if (x) firstKey.current = `${x.unlock?.state ?? 'locked'}:${x.unlock?.stage ?? ''}`;
+    return x;
+  };
 
   /* ── actions ── */
   async function send(k: LockStep) {
@@ -326,7 +338,7 @@ export default function UnlockModal({ credentialId, onClose, onChanged, onFullDe
         waiting_for: { name: approverName(k), role: k === 'admin' ? 'Vault Admin' : 'Manager' }
       });
       toast.success(`Request sent to ${approverName(k)}`);
-      await load(true);
+      await reloadAfterAction();
     } catch (e) {
       if (e instanceof CvApiError) {
         if (e.status === 409 && e.data) { await load(true); toast.info(e.message); }
@@ -346,7 +358,7 @@ export default function UnlockModal({ credentialId, onClose, onChanged, onFullDe
         waiting_for: { name: approverName('manager'), role: 'Manager' }
       });
       toast.success(`Forwarded to ${approverName('manager')}`);
-      await load(true);
+      await reloadAfterAction();
     } catch (e) {
       if (e instanceof CvApiError) { if (e.status === 409 && e.data) { await load(true); toast.info(e.message); } else setErr({ general: e.message }); }
       else setErr({ general: errMsg(e) });
@@ -370,7 +382,7 @@ export default function UnlockModal({ credentialId, onClose, onChanged, onFullDe
     try {
       await cvData.cancel(live.id);
       toast.info('Request cancelled');
-      await load(true);
+      await reloadAfterAction();
     } catch (e) { toast.error('Could not cancel', errMsg(e)); } finally { setBusy(false); }
   }
 
@@ -414,8 +426,10 @@ export default function UnlockModal({ credentialId, onClose, onChanged, onFullDe
       setOtpOk(true);
       // Move on to Reveal; if the first reload is lost or still reads the old stage, try again
       // briefly instead of dropping back to the empty code boxes.
+      // Each try asks the server again (0 = no reuse); the list reloads alongside the first.
       for (let i = 0; i < 3; i++) {
-        const x = await load(true);
+        const x = i === 0 ? await reloadAfterAction(0) : await load(true, 0);
+        if (x) firstKey.current = `${x.unlock?.state ?? 'locked'}:${x.unlock?.stage ?? ''}`;
         if (x?.unlock?.state === 'open') break;
         await new Promise(res => setTimeout(res, 800));
       }
@@ -449,6 +463,7 @@ export default function UnlockModal({ credentialId, onClose, onChanged, onFullDe
 
   function fullDetails() {
     if (!d) return;
+    if (!d.locked) unlockedHandoff.set(d.id, { d, at: Date.now() });
     // The parent swaps this modal for the details itself; closing as well would unmount a host drawer.
     if (onFullDetails) onFullDetails(d.id);
     else onClose();

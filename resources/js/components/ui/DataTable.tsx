@@ -137,6 +137,7 @@ export interface DataTableProps<T> {
     pageIndex: number;
     onPageChange: (pageIndex: number) => void;
     onPageSizeChange?: (pageSize: number) => void;
+    onSortChange?: (sorting: SortingState) => void;
   };
   accent?: DataTableAccent;
   minWidth?: number;
@@ -357,6 +358,15 @@ export default function DataTable<T extends object>({
     onPageSizeChangeRef.current?.(pageSize);
   }, [pageSize, sizeIsDecided]);
 
+  const serverSort = serverMode && !!serverPagination?.onSortChange;
+  const onSortChangeRef = useRef(serverPagination?.onSortChange);
+  onSortChangeRef.current = serverPagination?.onSortChange;
+  const sortMounted = useRef(false);
+  useEffect(() => {
+    if (!sortMounted.current) { sortMounted.current = true; return; }
+    if (serverSort) onSortChangeRef.current?.(sorting);
+  }, [sorting, serverSort]);
+
   const table = useReactTable({
     data,
     columns: allColumns,
@@ -366,6 +376,7 @@ export default function DataTable<T extends object>({
       ...(paginate ? { pagination: { pageIndex, pageSize } } : {}),
     },
     onSortingChange: setSorting,
+    manualSorting: serverSort,
     onGlobalFilterChange: setGlobalFilter,
     onPaginationChange: updater => {
       const next = typeof updater === 'function'
@@ -1200,6 +1211,7 @@ export function ActionCell({
   muted = false,
   solid = false,
   hrTile = false,
+  onHover,
 }: {
   title: string;
   icon: string;
@@ -1216,6 +1228,8 @@ export function ActionCell({
    *  the toned `.dt-act`. Lets the admin/billing lists match the HRMS tables
    *  without changing every other caller. `tone` is ignored when set. */
   hrTile?: boolean;
+  /** Optional: called on pointer hover / keyboard focus, e.g. to preload what the click opens. */
+  onHover?: () => void;
 }) {
   const className = hrTile
     ? `hr-act${solid ? ' hr-act--edit' : ''}`
@@ -1228,6 +1242,8 @@ export function ActionCell({
       className={className}
       style={muted ? { opacity: 0.45, cursor: 'not-allowed' } : undefined}
       onClick={e => { e.stopPropagation(); onClick(); }}
+      onMouseEnter={onHover && !disabled ? onHover : undefined}
+      onFocus={onHover && !disabled ? onHover : undefined}
     >
       <ActionIcon icon={icon} />
     </button>

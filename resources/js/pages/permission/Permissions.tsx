@@ -1,7 +1,8 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Card, CardBody, CardHeader, Col, Row, Badge, Button, Spinner, Alert } from 'reactstrap';
 import SearchableSelect from '../../components/ui/SearchableSelect';
+import Tooltip from '../../components/ui/Tooltip';
 import api from '../../api';
 import { useAuth } from '../../contexts/AuthContext';
 import { useToast } from '../../contexts/ToastContext';
@@ -35,6 +36,48 @@ const TEMP_HIDDEN_SLUGS = new Set<string>([
   'inventory',   // Inventory Management System
   'dev-tools',   // Dev Tools
 ]);
+
+const PERM_PAGE_TTL_MS = 60 * 1000;
+let permPageCache: { key: string; ts: number; modules: PermModule[]; users: ManagedUser[] } | null = null;
+let permPageEpoch = 0;
+
+api.interceptors.response.use(res => {
+  const m = (res.config?.method || 'get').toLowerCase();
+  if (m !== 'get' && m !== 'head' && m !== 'options') { permPageCache = null; permPageEpoch++; }
+  return res;
+});
+
+const permPageKey = () => {
+  try {
+    const uid = JSON.parse(localStorage.getItem('cbc_user') || 'null')?.id ?? '';
+    return JSON.stringify([localStorage.getItem('cbc_token') || '', localStorage.getItem(`cbc_selected_branch_id_${uid}`) || '']);
+  } catch { return ''; }
+};
+
+type PermPageData = { modules: PermModule[]; users: ManagedUser[] };
+let permPageInflight: { key: string; epoch: number; p: Promise<PermPageData> } | null = null;
+
+const fetchPermPage = (key: string): Promise<PermPageData> => {
+  if (permPageInflight && permPageInflight.key === key && permPageInflight.epoch === permPageEpoch) return permPageInflight.p;
+  const epoch = permPageEpoch;
+  const p: Promise<PermPageData> = Promise.all([
+    api.get('/modules'),
+    api.get('/permissions/users'),
+  ]).then(([modRes, usersRes]) => {
+    const data = { modules: modRes.data as PermModule[], users: usersRes.data as ManagedUser[] };
+    if (epoch === permPageEpoch) permPageCache = { key, ts: Date.now(), ...data };
+    return data;
+  }).finally(() => { if (permPageInflight?.p === p) permPageInflight = null; });
+  permPageInflight = { key, epoch, p };
+  return p;
+};
+
+export function prefetchPermissionsPage(): void {
+  const key = permPageKey();
+  if (!key || !localStorage.getItem('cbc_token')) return;
+  if (permPageCache && permPageCache.key === key && Date.now() - permPageCache.ts < PERM_PAGE_TTL_MS) return;
+  void fetchPermPage(key).catch(() => {});
+}
 
 export default function Permissions() {
   const { user: authUser } = useAuth();
@@ -77,53 +120,87 @@ export default function Permissions() {
     : 'User';
 
   useEffect(() => {
-    Promise.all([
-      api.get('/modules'),
-      api.get('/permissions/users'),
-    ]).then(([modRes, usersRes]) => {
-      const all: PermModule[] = (modRes.data as PermModule[]).filter(m => !HIDDEN_SLUGS.has(m.slug));
+    const apply = (modData: PermModule[], usersData: ManagedUser[], first: boolean) => {
+      const all: PermModule[] = modData.filter(m => !HIDDEN_SLUGS.has(m.slug));
       const mods = all.filter(m => !TEMP_HIDDEN_SLUGS.has(m.slug));
       setHiddenModules(all.filter(m => TEMP_HIDDEN_SLUGS.has(m.slug)));
       setModules(mods);
-      setUsers(usersRes.data);
+      setUsers(usersData);
+      if (!first) return;
       const pre = searchParams.get('user');
-      if (pre && (usersRes.data as ManagedUser[]).some(u => String(u.id) === pre)) {
+      if (pre && usersData.some(u => String(u.id) === pre)) {
         setSelectedUserId(pre);
       }
+    };
+
+    const key = permPageKey();
+    const hit = permPageCache && permPageCache.key === key ? permPageCache : null;
+    if (hit) {
+      apply(hit.modules, hit.users, true);
+      setLoading(false);
+      if (Date.now() - hit.ts < PERM_PAGE_TTL_MS) return;
+    }
+
+    fetchPermPage(key).then(({ modules: modData, users: usersData }) => {
+      if (hit && JSON.stringify(hit.modules) === JSON.stringify(modData) && JSON.stringify(hit.users) === JSON.stringify(usersData)) return;
+      apply(modData, usersData, !hit);
     }).finally(() => setLoading(false));
 
-    if (!isSuperAdmin && authUser) {
-      api.get(`/permissions/user/${authUser.id}`).then(res => {
-        const p: Record<string, Record<PermKey, boolean>> = {};
-        res.data.permissions.forEach((perm: any) => {
-          if (perm.module) {
-            p[perm.module.slug] = {
-              can_view: perm.can_view, can_add: perm.can_add, can_edit: perm.can_edit,
-              can_delete: perm.can_delete, can_export: perm.can_export,
-              can_import: perm.can_import, can_approve: perm.can_approve,
-            };
-          }
-        });
-        setMyPerms(p);
-      });
-    }
-
-    if (isBranchUser || isClientAdmin) {
-      api.get('/master/departments')
-        .then(r => setDepartments((Array.isArray(r.data) ? r.data : []).map((d: any) => ({ id: d.id, name: d.name }))))
-        .catch(() => setDepartments([]));
-    }
   }, []);
+
+  const myPermsReq = useRef<Promise<Record<string, Record<PermKey, boolean>> | null> | null>(null);
+  const applyMyPerms = (list: any[]) => {
+    const p: Record<string, Record<PermKey, boolean>> = {};
+    list.forEach((perm: any) => {
+      if (perm.module) {
+        p[perm.module.slug] = {
+          can_view: perm.can_view, can_add: perm.can_add, can_edit: perm.can_edit,
+          can_delete: perm.can_delete, can_export: perm.can_export,
+          can_import: perm.can_import, can_approve: perm.can_approve,
+        };
+      }
+    });
+    setMyPerms(p);
+    return p;
+  };
+  const ensureMyPerms = () => {
+    if (isSuperAdmin || !authUser) return Promise.resolve(null);
+    if (!myPermsReq.current) {
+      myPermsReq.current = api.get(`/permissions/user/${authUser.id}`, { params: { view: 'slim' } })
+        .then(res => applyMyPerms(res.data.permissions))
+        .catch(err => { myPermsReq.current = null; throw err; });
+    }
+    return myPermsReq.current;
+  };
+
+  const deptsRequested = useRef(false);
+  useEffect(() => {
+    if (mode !== 'department' || deptsRequested.current || !isBranchUser) return;
+    deptsRequested.current = true;
+    api.get('/master/departments', { params: { fields: 'id,name' } })
+      .then(r => setDepartments((Array.isArray(r.data) ? r.data : []).map((d: any) => ({ id: d.id, name: d.name }))))
+      .catch(() => { deptsRequested.current = false; setDepartments([]); });
+  }, [mode]);
 
   const loadUserPermissions = (userId: string) => {
     if (!userId || modules.length === 0) { setMatrix({}); setHiddenMatrix({}); return; }
     setLoadingPerms(true);
+    const withMine = !isSuperAdmin && !!authUser && !myPermsReq.current;
+    const req = api.get(`/permissions/user/${userId}`, { params: withMine ? { view: 'slim', include_mine: 1 } : { view: 'slim' } });
+    if (withMine) {
+      myPermsReq.current = req
+        .then(res => applyMyPerms(res.data.mine || []))
+        .catch(() => { myPermsReq.current = null; return ensureMyPerms(); });
+      myPermsReq.current.catch(() => { });
+    } else {
+      ensureMyPerms().catch(() => { });
+    }
     const freshMatrix: Record<number, PermRow> = {};
     modules.forEach(mod => { freshMatrix[mod.id] = emptyPerms(); });
     const freshHidden: Record<number, PermRow> = {};
     hiddenModules.forEach(mod => { freshHidden[mod.id] = emptyPerms(); });
 
-    api.get(`/permissions/user/${userId}`).then(res => {
+    req.then(res => {
       (res.data.permissions || []).forEach((p: any) => {
         const target = freshMatrix[p.module_id] ? freshMatrix : freshHidden[p.module_id] ? freshHidden : null;
         if (target) {
@@ -144,6 +221,7 @@ export default function Permissions() {
   const loadDepartmentPermissions = (deptId: string) => {
     if (!deptId || modules.length === 0) { setMatrix({}); return; }
     setLoadingPerms(true);
+    ensureMyPerms().catch(() => { });
     const freshMatrix: Record<number, PermRow> = {};
     modules.forEach(mod => { freshMatrix[mod.id] = emptyPerms(); });
 
@@ -189,11 +267,12 @@ export default function Permissions() {
       const saveModules = isDept ? modules : [...modules, ...hiddenModules];
       const raw = extractLeafPermissions(saveModules, isDept ? matrix : { ...hiddenMatrix, ...matrix });
       const moduleSlugById = new Map(saveModules.map(m => [m.id, m.slug]));
-      const permissions = myPerms === null
+      const mine = await ensureMyPerms();
+      const permissions = mine === null
         ? raw
         : raw.map(p => {
             const slug = moduleSlugById.get(p.module_id);
-            const grantable = (slug && myPerms[slug]) || ({} as Record<PermKey, boolean>);
+            const grantable = (slug && mine[slug]) || ({} as Record<PermKey, boolean>);
             return {
               module_id: p.module_id,
               can_view:    p.can_view    && !!grantable.can_view,
@@ -235,7 +314,12 @@ export default function Permissions() {
   // The active selection for the current mode — gates the matrix, save button
   // and empty state uniformly.
   const activeId = mode === 'department' ? selectedDeptId : selectedUserId;
-  const showDeptTab = isBranchUser || isClientAdmin;
+  /* Branch login only. Departments are a branch-level master (the client tier
+     no longer carries them - see BRANCH_ONLY_MASTERS), so a client admin had a
+     Department tab for something they cannot see or manage anywhere else
+     (Bug #26). Without the tab the mode stays 'employee', which is the only
+     way it is ever changed. */
+  const showDeptTab = isBranchUser;
   const departmentOptions = departments.map(d => ({ value: String(d.id), raw: d }));
 
   /* Nobody this granter can configure. Distinct from "nobody picked yet": the
@@ -428,13 +512,23 @@ export default function Permissions() {
                         ? 'ri-user-3-line'
                         : isSuperAdmin ? 'ri-building-line' : 'ri-git-branch-line';
                       return (
-                        <span className="d-inline-flex align-items-center gap-2 text-truncate">
-                          <i className={`${titleIcon} text-primary`} />
-                          <span className="fw-bold" style={{ fontSize: 13 }}>{title}</span>
-                          <span className="badge bg-primary-subtle text-primary text-capitalize" style={{ fontSize: 10 }}>
+                        /* A flex row whose parts can shrink. It was
+                           d-inline-flex + text-truncate, which cannot draw an
+                           ellipsis (text-overflow skips a flex container's
+                           text): a long name ran to the edge, clipped
+                           mid-letter and pushed the role badge out of the box.
+                           Now the name is cut with an ellipsis, the badge
+                           always stays, and the trailing text gives way first.
+                           The full name is on hover. */
+                        <span className="d-flex align-items-center gap-2" style={{ minWidth: 0, maxWidth: '100%' }}>
+                          <i className={`${titleIcon} text-primary flex-shrink-0`} />
+                          <Tooltip label={title} maxWidth={420}>
+                            <span className="fw-bold text-truncate" style={{ fontSize: 13, minWidth: 0, flex: '0 1 auto' }}>{title}</span>
+                          </Tooltip>
+                          <span className="badge bg-primary-subtle text-primary text-capitalize flex-shrink-0" style={{ fontSize: 10 }}>
                             {roleLabel}
                           </span>
-                          <span className="text-muted" style={{ fontSize: 12 }}>
+                          <span className="text-muted text-truncate" style={{ fontSize: 12, minWidth: 0, flex: '0 100 auto' }}>
                             {personFirst ? (u.department || 'No Department') : u.name}
                           </span>
                         </span>
@@ -483,9 +577,11 @@ export default function Permissions() {
                           </div>
                           <div className="flex-grow-1 min-w-0">
                             <div className="d-flex align-items-center gap-2">
-                              <span className="fw-bold text-truncate" style={{ fontSize: 13.5 }}>
-                                {title}
-                              </span>
+                              <Tooltip label={title} maxWidth={420}>
+                                <span className="fw-bold text-truncate" style={{ fontSize: 13.5, minWidth: 0 }}>
+                                  {title}
+                                </span>
+                              </Tooltip>
                               {/* Person-first rows carry the DEPARTMENT here.
                                   The status badge it replaces said ACTIVE on
                                   every row — the picker only ever returns
@@ -542,7 +638,11 @@ export default function Permissions() {
                               {/* Name omitted on person-first rows — it's the
                                   heading above, and repeating it just crowds
                                   the badge. Admin views still need it here. */}
-                              {!personFirst && <span className="fw-medium text-truncate">{u.name}</span>}
+                              {!personFirst && (
+                                <Tooltip label={u.name} maxWidth={420}>
+                                  <span className="fw-medium text-truncate" style={{ minWidth: 0 }}>{u.name}</span>
+                                </Tooltip>
+                              )}
                             </div>
                             <div className="d-flex align-items-center gap-2 text-truncate" style={{ fontSize: 10.5, marginTop: 1, color: muted }}>
                               <span className="d-inline-flex align-items-center gap-1 text-truncate">
@@ -827,7 +927,7 @@ export default function Permissions() {
                   matrix={matrix}
                   onChange={setMatrix}
                   grantableBy={isSuperAdmin ? null : myPerms}
-                  loading={loadingPerms}
+                  loading={loadingPerms || (!isSuperAdmin && !!authUser && myPerms === null)}
                   autoExpandMasterCategories={false}
                 />
 

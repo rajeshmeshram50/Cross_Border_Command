@@ -144,15 +144,34 @@ export default function RackMaster() {
       toast.error('Could not load warehouses and zones', 'Names and locations may be missing.');
     });
   }, [toast]);
-  useEffect(() => { loadLookups(); }, [loadLookups]);
-  const warehouseById = useMemo(() => new Map(lookups.warehouses.map(w => [w.apiId, w])), [lookups]);
-  const zoneById = useMemo(() => new Map(lookups.zones.filter(z => z.apiId).map(z => [z.apiId as number, z])), [lookups]);
+  const [rowRefs, setRowRefs] = useState<{ warehouses: ReadonlyMap<number, ZoneWarehouse>; zones: ReadonlyMap<number, Zone> }>(
+    { warehouses: new Map(), zones: new Map() });
+  const warehouseById = useMemo(() => {
+    const m = new Map(rowRefs.warehouses);
+    for (const w of lookups.warehouses) m.set(w.apiId, w);
+    return m;
+  }, [rowRefs, lookups]);
+  const zoneById = useMemo(() => {
+    const m = new Map(rowRefs.zones);
+    for (const z of lookups.zones) if (z.apiId) m.set(z.apiId, z);
+    return m;
+  }, [rowRefs, lookups]);
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const [pageSize, choosePageSize, refitPageSize] = useFitPageSize(scrollRef);
 
   const list = useServerList(
-    (q) => rackApi.list({ tab: (q.tab as Tab) ?? 'all', search: q.search, page: q.page, per_page: q.per_page }),
+    async (q) => {
+      const res = await rackApi.list({ tab: (q.tab as Tab) ?? 'all', search: q.search, page: q.page, per_page: q.per_page });
+      if (res.warehouses.length || res.zones.length) setRowRefs(prev => {
+        const warehouses = new Map(prev.warehouses);
+        for (const w of res.warehouses) warehouses.set(w.apiId, w);
+        const zones = new Map(prev.zones);
+        for (const z of res.zones) if (z.apiId) zones.set(z.apiId, z);
+        return { warehouses, zones };
+      });
+      return res;
+    },
     { perPage: pageSize, search: debouncedQuery, tab },
     (e) => toast.error('Could not load racks', e instanceof InventoryApiError ? e.message : 'Please refresh the page.'),
   );
@@ -213,6 +232,8 @@ export default function RackMaster() {
     reload();
     loadLookups();
   }, [reload, loadLookups]);
+  const formOpen = formFor !== null;
+  useEffect(() => { if (formOpen) loadLookups(); }, [formOpen, loadLookups]);
 
   const tabs = list.meta?.tabs;
   const counts: Record<Tab, number> = { all: tabs?.all ?? 0, active: tabs?.active ?? 0, inactive: tabs?.inactive ?? 0 };

@@ -7,7 +7,7 @@ import ClmDocImportExport from '../shared/ClmDocImportExport';
 import { ShimmerClmMaster } from '../../../components/ui/Shimmer';
 import AuthorityBadges from './AuthorityBadges';
 import { useToast } from '../../../contexts/ToastContext';
-import { CLM_CSS, PER_PAGE, useAutoFitRows } from '../shared/clmShared';
+import { CLM_CSS, PER_PAGE, clmFittedRpp, clmListLoad, useAutoFitRows } from '../shared/clmShared';
 import { ClmPageHeader, ClmBrefBox, ClmSubHead, ICO } from '../shared/ClmPageShell';
 import Tooltip from '../../../components/ui/Tooltip';
 import DeleteConfirmModal from '../../../components/ui/DeleteConfirmModal';
@@ -33,7 +33,7 @@ export default function ClmDdPage() {
      button with a guided popup. The CLM menu keeps the three toolbar buttons. */
   const inMasterCenter = useLocation().pathname.startsWith('/master/');
   const [page, setPage]         = useState(1);
-  const [rpp, setRpp]           = useState(PER_PAGE);
+  const [rpp, setRpp]           = useState(() => clmFittedRpp('/clm/dd-documents'));
   const autoFitRef              = useRef(true);
 
   const [debouncedSearch, setDebouncedSearch] = useState('');
@@ -51,19 +51,20 @@ export default function ClmDdPage() {
   const [deleting, setDeleting] = useState(false);
 
   const reload = () => {
-    setLoading(true);
     const token = ++reqRef.current;
-    api.get<{ status: boolean; data: Dd[]; count: number; total?: number; next_code?: string }>('/clm/dd-documents', {
-      params: { page, per_page: rpp, ...(debouncedSearch ? { search: debouncedSearch } : {}) },
-    })
-      .then(({ data }) => {
-        if (token !== reqRef.current) return;
-        setRows(data.data ?? []);
-        setCount(Number(data.total ?? data.count ?? 0));
-        if (data.next_code) setNextCode(data.next_code);
-      })
-      .catch(() => toast.error('Load failed', 'Could not load DD documents'))
-      .finally(() => setLoading(false));
+    const apply = (data: { status: boolean; data: Dd[]; count: number; total?: number; next_code?: string }) => {
+      if (token !== reqRef.current) return;
+      setRows(data.data ?? []);
+      setCount(Number(data.total ?? data.count ?? 0));
+      if (data.next_code) setNextCode(data.next_code);
+    };
+    const { hit, fresh } = clmListLoad<{ status: boolean; data: Dd[]; count: number; total?: number; next_code?: string }>('/clm/dd-documents', { page, per_page: rpp, ...(debouncedSearch ? { search: debouncedSearch } : {}), ...(page > 1 || debouncedSearch ? { next_code: 0 } : {}) });
+    if (hit) apply(hit);
+    if (!fresh) { setLoading(false); return; }
+    setLoading(!hit);
+    fresh.then(apply)
+      .catch(() => { if (token === reqRef.current && !hit) toast.error('Load failed', 'Could not load DD documents'); })
+      .finally(() => { if (token === reqRef.current) setLoading(false); });
   };
   useEffect(() => {
     const t = setTimeout(() => { reload(); }, 60);
@@ -72,16 +73,19 @@ export default function ClmDdPage() {
 
   useEffect(() => { setPage(1); }, [debouncedSearch, rpp]);
 
-  useEffect(() => {
-    api.get<{ status: boolean; data: Authority[] }>('/clm/authorities', { params: { view: 'options' } })
-      .then(({ data }) => setAuths(data.data ?? []))
-      .catch(() => {});
-  }, []);
+  const authsReq = useRef<Promise<Authority[]> | null>(null);
+  const ensureAuths = () => {
+    authsReq.current ??= api.get<{ status: boolean; data: Authority[] }>('/clm/authorities', { params: { view: 'options' } })
+      .then(({ data }) => { const list = data.data ?? []; setAuths(list); return list; })
+      .catch(() => { authsReq.current = null; return [] as Authority[]; });
+    return authsReq.current;
+  };
+  const openModal = (row: typeof editing) => { void ensureAuths().then(() => { setEditing(row); setModalOpen(true); }); };
 
   const start = (page - 1) * rpp;
   /* booted, not !loading: during a search reload the last answer stays on screen (dimmed) instead of the table blanking and jumping. */ const isEmpty = booted && !loading && rows.length === 0;
 
-  const fillH = useAutoFitRows(scrollRef, autoFitRef, setRpp, [count]);
+  const fillH = useAutoFitRows(scrollRef, autoFitRef, setRpp, [count], '/clm/dd-documents');
 
   const onSave = async (form: { name: string; authority: string }, id?: number) => {
     try {
@@ -131,7 +135,7 @@ export default function ClmDdPage() {
         sub="Manage due diligence documents, verification records, and risk validation requirements."
         addLabel="Add DD Document"
         addClassName="clm-add-ddfx"
-        onAdd={() => { setEditing(null); setModalOpen(true); }}
+        onAdd={() => openModal(null)}
       />
 
       <ClmBrefBox
@@ -164,6 +168,7 @@ export default function ClmDdPage() {
             nameLabel="DD Document Name"
             validityLabel="Expiry"
             authorities={auths}
+            loadAuthorities={ensureAuths}
             samples={[{ name: 'Company Profile', validity: 'N/A' }, { name: 'Bank Reference Letter', validity: '6 Months' }]}
             search={debouncedSearch}
             onImported={reload}
@@ -195,7 +200,7 @@ export default function ClmDdPage() {
                       <td className="clm-td-desc"><AuthorityBadges value={r.authority_names} /></td>
                       <td style={{ textAlign: 'center' }}>
                         <div className="clm-actions">
-                          <Tooltip label="Edit"><button type="button" aria-label="Edit" className="clm-act clm-act-edit" onClick={() => { setEditing(r); setModalOpen(true); }}><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20h9" /><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z" /></svg></button></Tooltip>
+                          <Tooltip label="Edit"><button type="button" aria-label="Edit" className="clm-act clm-act-edit" onClick={() => openModal(r)}><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20h9" /><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z" /></svg></button></Tooltip>
                           <Tooltip label={r.in_use ? `In use by ${(r.used_in || []).join(', ')} — can't delete` : 'Delete'}><button type="button" aria-label="Delete" className="clm-act clm-act-del" aria-disabled={r.in_use || undefined} onClick={() => { if (r.in_use) return; setPendingDelete(r); }} style={r.in_use ? { opacity: 0.4, cursor: 'not-allowed' } : undefined}><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg></button></Tooltip>
                         </div>
                       </td>

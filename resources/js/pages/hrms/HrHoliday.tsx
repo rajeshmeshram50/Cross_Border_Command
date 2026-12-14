@@ -4,13 +4,13 @@ import { LFM_CSS } from '../sales/opportunity-pipeline/LeadFilterModal';
 import { Col, Row, Modal, ModalBody } from 'reactstrap';
 import FullPageLoader from '../../components/ui/FullPageLoader';
 import BusyLabel from '../../components/ui/BusyLabel';
-import * as XLSX from 'xlsx';
 import { MasterSelect, MasterDatePicker, MasterFormStyles } from '../master/masterFormKit';
 import { useToast } from '../../contexts/ToastContext';
 import { useConfirm } from '../../contexts/ConfirmContext';
 import api from '../../api';
 import Tooltip from '../../components/ui/Tooltip';
 import { ciSort } from '../../utils/tableSort';
+import { bustAllMasterBundles } from '../../utils/bustMasterBundles';
 import TruncText from '../../components/ui/TruncText';
 import DataTable, { type DataTableColumn } from '../../components/ui/DataTable';
 import SearchClear from '../../components/ui/SearchClear';
@@ -124,6 +124,18 @@ export default function HrHoliday({ variant = 'violet' }: { variant?: 'violet' |
   const [loading, setLoading] = useState(true);
 
   const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const debouncedRef = useRef('');
+  useEffect(() => {
+    const t = window.setTimeout(() => {
+      const next = search.trim();
+      if (next === debouncedRef.current) return;
+      debouncedRef.current = next;
+      setDebouncedSearch(next);
+      setPage(0);
+    }, 350);
+    return () => window.clearTimeout(t);
+  }, [search]);
   const [typeFilter, setTypeFilter] = useState<string[]>([]);
   const [yearFilter, setYearFilter] = useState<string[]>([]);
   /* A list, because the popup allows more than one group (QA 8). Empty is
@@ -173,7 +185,7 @@ export default function HrHoliday({ variant = 'violet' }: { variant?: 'violet' |
         params: {
           page: page + 1,
           per_page: perPage,
-          ...(search.trim() ? { search: search.trim() } : {}),
+          ...(debouncedSearch ? { search: debouncedSearch } : {}),
           ...(typeFilter.length ? { type: typeFilter.join(',') } : {}),
           ...(yearFilter.length ? { year: yearFilter.join(',') } : {}),
           ...(groupFilter.length ? { holiday_group_id: groupFilter.join(',') } : {}),
@@ -193,7 +205,7 @@ export default function HrHoliday({ variant = 'violet' }: { variant?: 'violet' |
       if (token === reqRef.current) setLoading(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [page, perPage, search, typeFilter.join(','), yearFilter.join(','), groupFilter.join(',')]);
+  }, [page, perPage, debouncedSearch, typeFilter.join(','), yearFilter.join(','), groupFilter.join(',')]);
 
   const refreshAll = () => { fetchGroups(); fetchHolidays(); };
 
@@ -366,7 +378,8 @@ export default function HrHoliday({ variant = 'violet' }: { variant?: 'violet' |
     }
   };
 
-  const downloadTemplate = () => {
+  const downloadTemplate = async () => {
+    const XLSX = await import('xlsx');
 
     const sampleGroup = groups[0]?.name || 'Indian Employees';
     const sample = [
@@ -390,6 +403,7 @@ export default function HrHoliday({ variant = 'violet' }: { variant?: 'violet' |
     setImporting(true);
     try {
       const buf = await file.arrayBuffer();
+      const XLSX = await import('xlsx');
       const wb = XLSX.read(buf, { type: 'array' });
       const sheet = wb.Sheets[wb.SheetNames[0]];
       const json: any[] = XLSX.utils.sheet_to_json(sheet, { defval: '' });
@@ -708,6 +722,10 @@ function HolidayModal({
         await api.post('/holidays', payload);
         toast.success('Holiday added', `${name.trim()} saved.`);
       }
+      /* Not just the group list: the Employee form hides groups with no days
+         in them, so adding the FIRST holiday to a group is what makes that
+         group selectable there. */
+      bustAllMasterBundles();
       onSaved();
     } catch (err: any) {
       if (err?.response?.status === 422 && err?.response?.data?.errors) {
@@ -858,6 +876,9 @@ function ManageGroupsModal({
       }
       resetForm();
       setFormOpen(false);
+      /* The Employee form's Holiday List dropdown reads a cached bundle; a
+         group added here was invisible there until its TTL ran out. (QA #280) */
+      bustAllMasterBundles();
       onChanged();
     } catch (err: any) {
       if (err?.response?.status === 422 && err?.response?.data?.errors?.name) {

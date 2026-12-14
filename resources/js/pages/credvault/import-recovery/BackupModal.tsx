@@ -46,6 +46,7 @@ export default function BackupModal({ info, infoError = '', infoLoading = false,
   const [lock, setLock] = useState(true);
   const [pw, setPw] = useState('');
   const [pw2, setPw2] = useState('');
+  const [acct, setAcct] = useState('');
   const [show, setShow] = useState<Record<string, boolean>>({});
   const [err, setErr] = useState<CvApiError | null>(null);
   const [busy, setBusy] = useState(false);
@@ -67,19 +68,20 @@ export default function BackupModal({ info, infoError = '', infoLoading = false,
   const create = async () => {
     setErr(null);
     if (emptyMsg) { toast.warning(`Can't download an empty backup`, emptyMsg); return; }
+    if (!locked && withPw && !acct) { setErr(new CvApiError('Enter your account password to download readable passwords.', 422, { account_password: ['Enter your account password to download readable passwords.'] })); return; }
     if (locked && pw.length < 8) { setErr(new CvApiError('Choose a password of at least 8 characters.', 422, { password: ['Choose a password of at least 8 characters.'] })); return; }
     setBusy(true);
     try {
       const r = await cvApi.backup({
         format: fmt, scope, include_passwords: withPw, lock: locked,
-        ...(locked ? { password: pw, password_confirmation: pw2 } : {}),
+        ...(locked ? { password: pw, password_confirmation: pw2 } : withPw ? { account_password: acct } : {}),
       });
       const code = r.headers['x-credvault-code'] ?? '';
       const items = Number(r.headers['x-credvault-items'] ?? n ?? 0);
       const withheld = Number(r.headers['x-credvault-withheld'] ?? 0);
       toast.success(`${code ? `${code} · ` : ''}${items} credentials downloaded as ${F[1]}${locked ? ' · password locked' : ''}`,
         withheld ? `${withheld} protected secret${withheld > 1 ? 's were' : ' was'} left out — they open through an unlock, not a file.` : undefined);
-      setPw(''); setPw2('');
+      setPw(''); setPw2(''); setAcct('');
       onDone();
       onClose();
     } catch (e) {
@@ -192,6 +194,16 @@ export default function BackupModal({ info, infoError = '', infoLoading = false,
         ) : (
           <>
             <div className="ix-note is-warn"><Svg d={IR_I.warn} size={13} /><span>{withPw ? 'Without a lock, the passwords in this file can be read by anyone who gets it.' : 'This file has no passwords, but it still lists your accounts and usernames.'}</span></div>
+            {withPw && (
+              <div className="ix-f">
+                <label>Your account password <i>*</i></label>
+                <div className="ix-in">
+                  <input type={show.acct ? 'text' : 'password'} placeholder="Confirm it’s you to download readable passwords" autoComplete="current-password" value={acct} onChange={e => { setAcct(e.target.value); clearErr(); }} />
+                  {eyeBtn('acct')}
+                </div>
+                {ferr('account_password') && <span className="cv-ferr">{ferr('account_password')}</span>}
+              </div>
+            )}
           </>
         )}
         <div className="ir-err">{err?.message ?? ''}</div>

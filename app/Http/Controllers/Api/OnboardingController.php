@@ -88,7 +88,11 @@ class OnboardingController extends Controller
         if (Settings::shouldSendMail('newUser')) try {
             $orgName = Client::find($clientId)?->org_name ?: config('mail.from.name', 'Cross Border Command');
             $deptName = $invite->department_id ? Departments::find($invite->department_id)?->name : null;
-            Mail::to($invite->invitee_email)->send(new OnboardingInviteMail(
+            /* Queued, not sent: ->send() held the request open for the whole SMTP
+               exchange - about 1.5 s of a 1.68 s response, while the same call that
+               fails validation returns in 105 ms. The link is already saved and the
+               response already carries it, so nothing the caller needs waits on mail. */
+            Mail::to($invite->invitee_email)->queue(new OnboardingInviteMail(
                 $invite->invitee_name,
                 $invite->invitee_email,
                 $orgName,

@@ -10,6 +10,7 @@ return [
         'website' => env('INVOICE_WEBSITE', 'www.inhpl.com'),
         'gstin' => env('INVOICE_GSTIN', '27AADCI6120M1ZH'),
         'gst_state_code' => env('INVOICE_GST_STATE_CODE', '27'),
+        'state' => env('INVOICE_COMPANY_STATE', 'Maharashtra'),
         'pan' => env('INVOICE_PAN', 'AADCI6120M'),
         'cin' => env('INVOICE_CIN', 'U85100PN2014PTC152252'),
         'iec' => env('INVOICE_IEC', '3114017398'),

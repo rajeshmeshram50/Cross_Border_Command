@@ -204,6 +204,8 @@ export default function HrBroadcastCentre() {
         params: {
           page: page + 1,
           per_page: perPage,
+          // Tile counts ride back with the page instead of a second request.
+          with_stats: 1,
           ...(search.trim() ? { search: search.trim() } : {}),
           ...(facets.type     ? { type: facets.type }         : {}),
           ...(facets.status   ? { status: facets.status }     : {}),
@@ -214,6 +216,7 @@ export default function HrBroadcastCentre() {
       const body = res.data ?? {};
       setRows(Array.isArray(body.data) ? body.data : (Array.isArray(body) ? body : []));
       setTotal(Number(body.total ?? (Array.isArray(body) ? body.length : 0)) || 0);
+      if (body.stats) setStats({ ...ZERO_STATS, ...body.stats });
 
       /* Follow the size the paginator actually used. Every later page offset
          is computed from it, so believing our own request after the server
@@ -231,19 +234,12 @@ export default function HrBroadcastCentre() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [page, perPage, search, facets]);
 
-  const fetchStats = async () => {
-    try {
-      const res = await api.get('/announcements/stats');
-      setStats({ ...ZERO_STATS, ...(res.data || {}) });
-    } catch { setStats(ZERO_STATS); }
-  };
-
   /* Returns the round trip so a caller can hold its busy state until the
-     refreshed list is on screen. Dropping these two promises is why the
-     publish veil came down after the PUT and never showed (QA #167). */
-  const fetchAll = () => Promise.all([fetchStats(), fetchList()]);
+     refreshed list is on screen. Dropping this promise is why the publish
+     veil came down after the PUT and never showed (QA #167).
+     One call now — the tiles come back with the page. */
+  const fetchAll = () => fetchList();
 
-  useEffect(() => { fetchStats(); }, []);
   useEffect(() => { fetchList(); }, [fetchList]);
 
   const columns = useMemo<DataTableColumn<AnnRow>[]>(() => [
@@ -677,15 +673,17 @@ function CreateAnnouncementModal({
     let cancelled = false;
     (async () => {
       try {
-        const [rolesRes, desigRes, empRes] = await Promise.all([
-          api.get('/master/roles'),
-          api.get('/master/designations'),
-
+        /* One call for both masters, narrowed to the three fields the two
+           dropdowns read: /master/roles alone shipped 508 kB of unused
+           columns for ~400 roles. (#86) */
+        const [mastersRes, empRes] = await Promise.all([
+          api.get('/master/bulk', { params: { keys: 'roles,designations', fields: 'id,name,status' } }),
           api.get('/employees', { params: { view: 'list', onboarded_only: true } }),
         ]);
         if (cancelled) return;
-        const roleRows: any[]  = Array.isArray(rolesRes.data) ? rolesRes.data : [];
-        const desigRows: any[] = Array.isArray(desigRes.data) ? desigRes.data : [];
+        const masters          = mastersRes.data?.data ?? {};
+        const roleRows: any[]  = Array.isArray(masters.roles)        ? masters.roles        : [];
+        const desigRows: any[] = Array.isArray(masters.designations) ? masters.designations : [];
         const empRows: any[]   = Array.isArray(empRes.data)   ? empRes.data   : [];
         const isActive = (r: any) => !r.status || String(r.status).toLowerCase() === 'active';
         setRoles(roleRows.filter(isActive).map(r => ({ id: r.id, name: r.name })));

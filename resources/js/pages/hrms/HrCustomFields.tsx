@@ -36,7 +36,6 @@ interface CustomFieldRow {
 }
 
 interface Stats { total: number; text: number; date: number; number: number; textarea: number; other: number; }
-const ZERO_STATS: Stats = { total: 0, text: 0, date: 0, number: 0, textarea: 0, other: 0 };
 
 // ── Type tones (matches the chip colours from the spec) ──────────────────────
 const TYPE_TONES: Record<FieldType, { bg: string; fg: string; border: string; label: string; icon: string }> = {
@@ -52,7 +51,22 @@ export default function HrCustomFields() {
   const [searchParams, setSearchParams] = useSearchParams();
 
   const [rows, setRows]   = useState<CustomFieldRow[]>([]);
-  const [stats, setStats] = useState<Stats>(ZERO_STATS);
+  /* Derived from `rows`, not fetched. The list arrives unpaginated and
+     unfiltered — search and the type filter both run in the browser — so these
+     are the same numbers /hr-custom-fields/stats returned, one request fewer. */
+  const stats = useMemo<Stats>(() => {
+    const by = (t: string) => rows.filter(r => r.type === t).length;
+    const number = by('number');
+    const textarea = by('textarea');
+    return {
+      total: rows.length,
+      text: by('text'),
+      date: by('date'),
+      number,
+      textarea,
+      other: number + textarea,
+    };
+  }, [rows]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState<string>('');
@@ -70,16 +84,11 @@ export default function HrCustomFields() {
   const fetchAll = async () => {
     try {
       setLoading(true);
-      const [listRes, statsRes] = await Promise.all([
-        api.get('/hr-custom-fields'),
-        api.get('/hr-custom-fields/stats').catch(() => ({ data: ZERO_STATS })),
-      ]);
+      const listRes = await api.get('/hr-custom-fields');
       setRows(Array.isArray(listRes.data) ? listRes.data : []);
-      setStats({ ...ZERO_STATS, ...(statsRes.data || {}) });
     } catch (err: any) {
       toast.error('Could not load custom fields', err?.response?.data?.message || 'Please try again.');
       setRows([]);
-      setStats(ZERO_STATS);
     } finally {
       setLoading(false);
     }
@@ -110,7 +119,19 @@ export default function HrCustomFields() {
         const desc = (r.description || '').toLowerCase();
         const hint = (r.used_in_hint || '').toLowerCase();
         const usedIn = (r.used_in || []).map(t => `${t.code || ''} ${t.name || ''}`).join(' ').toLowerCase();
-        return r.name.toLowerCase().includes(needle) || desc.includes(needle) || hint.includes(needle) || usedIn.includes(needle);
+        /* The Variable and Type columns are searchable too. Both are on screen,
+           and neither was matchable: copying "{{employee_name}}" out of the
+           Variable column and pasting it into the box found nothing, because
+           only the bare name was compared, and typing a type ("date") found
+           nothing at all. */
+        const variable = `{{${r.name}}}`.toLowerCase();
+        const type = (TYPE_TONES[r.type]?.label || r.type || '').toLowerCase();
+        return r.name.toLowerCase().includes(needle)
+          || variable.includes(needle)
+          || type.includes(needle)
+          || desc.includes(needle)
+          || hint.includes(needle)
+          || usedIn.includes(needle);
       });
   }, [rows, typeFilter, search]);
 
@@ -216,17 +237,23 @@ export default function HrCustomFields() {
 
   const handleSave = async (payload: CustomFieldFormPayload) => {
     try {
+      // Patch the saved row in place instead of refetching the whole list:
+      // /hr-custom-fields re-scans every template's HTML for every field on
+      // each read, and one add/edit doesn't change any other field's usage.
       if (payload.id) {
-        await api.put(`/hr-custom-fields/${payload.id}`, payload);
+        const res = await api.put(`/hr-custom-fields/${payload.id}`, payload);
+        const saved = res.data as CustomFieldRow;
+        setRows(prev => prev.map(r => (r.id === saved.id ? saved : r)));
         toast.success('Field updated', `{{${payload.name}}} saved.`);
       } else {
-        await api.post('/hr-custom-fields', payload);
+        const res = await api.post('/hr-custom-fields', payload);
+        const saved = res.data as CustomFieldRow;
+        setRows(prev => [...prev, saved].sort((a, b) => a.name.localeCompare(b.name)));
         toast.success('Field added', `{{${payload.name}}} is now available in templates.`);
       }
       setModalOpen(false);
       setEditing(null);
       setPrefillName('');
-      fetchAll();
     } catch (err: any) {
       // A duplicate-name / validation error on `name` is thrown back to the
       // modal so it renders inline under the Field Name input. Only genuinely
@@ -242,9 +269,11 @@ export default function HrCustomFields() {
     setDeleting(true);
     try {
       await api.delete(`/hr-custom-fields/${deleteTarget.id}`);
+      // Drop the row locally — deleting one field leaves every other field's
+      // usage untouched, so a full refetch (and its per-template scan) is waste.
+      setRows(prev => prev.filter(r => r.id !== deleteTarget.id));
       toast.success('Deleted', `{{${deleteTarget.name}}} removed.`);
       setDeleteTarget(null);
-      fetchAll();
     } catch (err: any) {
       // 422 from the controller when the field is still referenced by templates
       toast.error('Cannot delete', err?.response?.data?.message || 'This field may still be referenced by templates.');

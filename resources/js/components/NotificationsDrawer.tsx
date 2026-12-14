@@ -1,14 +1,5 @@
-/* The notifications drawer, and the unread count that feeds a bell badge.
- *
- * One panel, shared by every header: the bell opens a drawer down the right
- * edge listing what arrived, and a row opens the thing itself — a PO waiting
- * for a senior's approval opens its review page. It used to be a 360px
- * dropdown on a header that is no longer the live one, so the bell people
- * actually click went straight to /inbox and the list was never seen.
- *
- * Reads /notifications (list), /notifications/unread-count (badge),
- * /notifications/{id}/read and /notifications/read-all. */
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { getUnread, setUnread, subscribeUnread, unreadFedAt } from '../unreadStore';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { Inbox, X } from 'lucide-react';
@@ -16,7 +7,6 @@ import api from '../api';
 import { useAuth } from '../contexts/AuthContext';
 import { canAccessPath } from '../utils/routeAccess';
 
-/** One in-app notification — the toArray() payload of the notification class. */
 export interface InAppNotification {
   id: string;
   type: string;
@@ -25,44 +15,108 @@ export interface InAppNotification {
   created_at: string;
 }
 
-/** Unread count for a bell badge, refreshed every 60s and on tab focus. */
+const BELL_SAFETY_NET_MS = 5 * 60_000;
+
+const NOTIF_FRESH_MS = 15_000;
+let notifCache: { key: string; ts: number; items: InAppNotification[] } | null = null;
+let notifInflight: { key: string; p: Promise<InAppNotification[]> } | null = null;
+const notifKey = () => localStorage.getItem('cbc_token') || '';
+
+function fetchNotifList(key: string): Promise<InAppNotification[]> {
+  if (notifInflight && notifInflight.key === key) return notifInflight.p;
+  const p: Promise<InAppNotification[]> = api.get('/notifications', { params: { limit: 30 } })
+    .then((r) => {
+      const items: InAppNotification[] = r.data?.data ?? [];
+      if (notifKey() === key) notifCache = { key, ts: Date.now(), items };
+      return items;
+    })
+    .finally(() => { if (notifInflight?.p === p) notifInflight = null; });
+  notifInflight = { key, p };
+  return p;
+}
+
+export function prefetchNotifications(): void {
+  const key = notifKey();
+  if (!key) return;
+  if (notifCache && notifCache.key === key && Date.now() - notifCache.ts < NOTIF_FRESH_MS) return;
+  void fetchNotifList(key).catch(() => {});
+}
+
+let bellSubscribers = 0;
+let bellTimer: number | null = null;
+let bellInFlight = false;
+
+function fetchBellCounts(): void {
+  if (document.hidden || bellInFlight) return;
+  bellInFlight = true;
+  bellLastFetchAt = Date.now();
+  api.get('/notifications/unread-count')
+    .then((r) => {
+      const next = {
+        count: r.data?.data?.count ?? 0,
+        total: r.data?.data?.total ?? r.data?.data?.count ?? 0,
+      };
+      const prev = getUnread();
+      if (notifCache && (prev.count !== next.count || prev.total !== next.total)) notifCache = { ...notifCache, ts: 0 };
+      setUnread(next);
+    })
+    .catch(() => {  })
+    .finally(() => { bellInFlight = false; });
+}
+
+const BELL_FOCUS_THROTTLE_MS = 60_000;
+let bellLastFetchAt = 0;
+
+const onBellVisible = () => {
+  if (document.hidden) return;
+  // Any API response carries the counts, so one that landed inside the
+  // throttle window is as fresh as a call of our own would be.
+  if (Date.now() - Math.max(bellLastFetchAt, unreadFedAt()) < BELL_FOCUS_THROTTLE_MS) return;
+  fetchBellCounts();
+};
+
+/* On open the app's own calls (/me, /settings, /branches) are already in the
+   air and each brings the counts back in its headers, so the bell does not
+   spend a request - and one of the browser's connections - asking again. It
+   asks only if nothing has delivered them after this long. */
+const BELL_BOOT_WAIT_MS = 4000;
+let bellBootTimer: number | null = null;
+
 export function useUnreadNotifications(): { count: number; total: number; refresh: () => void } {
-  const [count, setCount] = useState(0);
-  /* The bell prints the TOTAL, so there is always a number to see, and colours
-     it by the unread count. A badge that vanishes the moment everything is read
-     left people unsure whether the bell was empty or simply not working. */
-  const [total, setTotal] = useState(0);
-  const refresh = useCallback(() => {
-    if (document.hidden) return;
-    api.get('/notifications/unread-count')
-      .then((r) => {
-        setCount(r.data?.data?.count ?? 0);
-        setTotal(r.data?.data?.total ?? r.data?.data?.count ?? 0);
-      })
-      .catch(() => { /* a badge is not worth a toast */ });
-  }, []);
+  const [counts, setCounts] = useState(getUnread);
+
+  useEffect(() => subscribeUnread(setCounts), []);
+
   useEffect(() => {
-    refresh();
-    /* Every minute, and on the way back to the window. 'focus' as well as
-       visibilitychange: alt-tabbing to another app leaves the tab visible, so
-       visibilitychange never fires and the bell sat a full minute behind. */
-    const t = window.setInterval(refresh, 60_000);
-    const onVis = () => { if (!document.hidden) refresh(); };
-    document.addEventListener('visibilitychange', onVis);
-    window.addEventListener('focus', onVis);
+    bellSubscribers += 1;
+    if (bellSubscribers === 1) {
+      if (unreadFedAt() === 0) {
+        bellBootTimer = window.setTimeout(() => {
+          bellBootTimer = null;
+          if (unreadFedAt() === 0) fetchBellCounts();
+        }, BELL_BOOT_WAIT_MS);
+      }
+      bellTimer = window.setInterval(fetchBellCounts, BELL_SAFETY_NET_MS);
+      document.addEventListener('visibilitychange', onBellVisible);
+      window.addEventListener('focus', onBellVisible);
+    }
     return () => {
-      clearInterval(t);
-      document.removeEventListener('visibilitychange', onVis);
-      window.removeEventListener('focus', onVis);
+      bellSubscribers -= 1;
+      if (bellSubscribers === 0) {
+        if (bellTimer !== null) { clearInterval(bellTimer); bellTimer = null; }
+        if (bellBootTimer !== null) { clearTimeout(bellBootTimer); bellBootTimer = null; }
+        document.removeEventListener('visibilitychange', onBellVisible);
+        window.removeEventListener('focus', onBellVisible);
+      }
     };
-  }, [refresh]);
-  return { count, total, refresh };
+  }, []);
+
+  return { count: counts.count, total: counts.total, refresh: fetchBellCounts };
 }
 
 export default function NotificationsDrawer({ open, onClose, onCountChange }: {
   open: boolean;
   onClose: () => void;
-  /** The header's badge follows what happens in here (read / read all). */
   onCountChange?: (count: number) => void;
 }) {
   const panelRef = useRef<HTMLElement>(null);
@@ -72,17 +126,30 @@ export default function NotificationsDrawer({ open, onClose, onCountChange }: {
   const [items, setItems] = useState<InAppNotification[]>([]);
   const [loading, setLoading] = useState(false);
 
-  // Fresh every time it opens — cheap, and the list is the point of opening it.
   useEffect(() => {
     if (!open) return;
-    setLoading(true);
-    api.get('/notifications', { params: { limit: 30 } })
-      .then((r) => setItems(r.data?.data ?? []))
-      .catch(() => setItems([]))
-      .finally(() => setLoading(false));
+    const key = notifKey();
+    const hit = notifCache && notifCache.key === key ? notifCache : null;
+    if (hit) {
+      setItems(hit.items);
+      setLoading(false);
+      if (Date.now() - hit.ts < NOTIF_FRESH_MS) return;
+    } else {
+      setLoading(true);
+    }
+    let alive = true;
+    fetchNotifList(key)
+      .then((list) => { if (alive) setItems(list); })
+      .catch(() => { if (alive && !hit) setItems([]); })
+      .finally(() => { if (alive) setLoading(false); });
+    return () => { alive = false; };
   }, [open]);
 
-  // Escape closes it, like every other overlay in the app.
+  useEffect(() => {
+    const key = notifKey();
+    if (notifCache && notifCache.key === key && notifCache.items !== items && items.length) notifCache = { ...notifCache, items };
+  }, [items]);
+
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
@@ -100,22 +167,13 @@ export default function NotificationsDrawer({ open, onClose, onCountChange }: {
         await api.post(`/notifications/${n.id}/read`);
         setItems((prev) => prev.map((it) => (it.id === n.id ? { ...it, read_at: new Date().toISOString() } : it)));
         onCountChange?.(Math.max(0, unread - 1));
-      } catch { /* opening it matters more than the read flag */ }
+      } catch {  }
     }
     const url = n.data?.action_url ?? n.data?.url;
     if (!url) return;
-    /* Strip scheme + host so the SPA router takes the path, and the Laravel
-       sub-folder base too (APP_URL is .../Cross_Border_Command/public) — the
-       router has no route for it, so it 404s straight to the dashboard. */
     const path = String(url)
       .replace(/^https?:\/\/[^/]+/, '')
       .replace(/^.*\/public(?=\/)/, '') || '/';
-    /* A notification names a page its recipient may not be allowed to open.
-       A reporting manager is asked to decide their team's leave, but the
-       approvals page under HRMS needs an hr.leave_approvals grant they often
-       do not hold — following their own "Action required" notification landed
-       them on Access Denied. The Inbox carries the same approvals, scoped to
-       whoever is looking, and every role can open it. */
     navigate(canAccessPath(path.split('?')[0], user) ? path : '/inbox');
   };
 
@@ -125,7 +183,7 @@ export default function NotificationsDrawer({ open, onClose, onCountChange }: {
       const now = new Date().toISOString();
       setItems((prev) => prev.map((it) => ({ ...it, read_at: it.read_at ?? now })));
       onCountChange?.(0);
-    } catch { /* silent */ }
+    } catch {  }
   };
 
   if (!open) return null;
@@ -142,9 +200,6 @@ export default function NotificationsDrawer({ open, onClose, onCountChange }: {
         <div className="flex items-center justify-between px-3 pt-3 pb-2">
           <h5 className="text-[15px] font-bold text-text leading-tight mb-0">Notifications</h5>
           <div className="flex items-center gap-4">
-            {/* The unread filter as a switch, where it is looked for. The track
-                must be block-level: as an inline span its width was ignored, so
-                only the knob showed and it drifted over the close icon. */}
             <button
               type="button"
               role="switch"
@@ -154,8 +209,6 @@ export default function NotificationsDrawer({ open, onClose, onCountChange }: {
               title="Only show unread"
             >
               <span className="text-[11.5px] text-muted whitespace-nowrap">Only show unread</span>
-              {/* An explicit off colour: the border token is nearly the panel's
-                  own white, which left the switch looking like an empty outline. */}
               <span
                 className={`relative block flex-shrink-0 w-[34px] h-[18px] rounded-full transition-colors ${tab === 'unread' ? 'bg-primary' : 'bg-slate-300 dark:bg-slate-600'}`}
               >
@@ -173,8 +226,6 @@ export default function NotificationsDrawer({ open, onClose, onCountChange }: {
           </div>
         </div>
 
-        {/* Tabs left, Mark all read hard right. `ml-auto` on the button was
-            not pushing it over — the split is structural now. */}
         <div className="flex items-center justify-between gap-4 px-3 border-b border-border">
           <div className="flex items-center gap-4">
             {([['all', `All (${items.length})`], ['unread', `Unread (${unread})`]] as const).map(([key, label]) => (
@@ -234,7 +285,6 @@ export default function NotificationsDrawer({ open, onClose, onCountChange }: {
   );
 }
 
-/** Today / Yesterday / a date, the way a notification list reads. */
 function groupByDay(items: InAppNotification[]): [string, InAppNotification[]][] {
   const out = new Map<string, InAppNotification[]>();
   const today = new Date(); today.setHours(0, 0, 0, 0);
@@ -251,10 +301,6 @@ function groupByDay(items: InAppNotification[]): [string, InAppNotification[]][]
   return [...out.entries()];
 }
 
-/** One row: what happened and when, then the thing itself, then its reference. */
-/* Where a notification came from. The notification class is the reliable
-   marker — each module writes its own rows — so the list can say "P2P · PO
-   approval" or "HR · Leave" instead of leaving every line looking alike. */
 function sourceOf(type: string): { module: string; what: string; icon: string; cls: string } {
   switch ((type || '').split('\\').pop()) {
     case 'PoGstApproval':
@@ -275,9 +321,17 @@ function NotificationRow({ item, onClick, viewerId }: { item: InAppNotification;
   const kind = item.data?.kind ?? '';
   const isUnread = !item.read_at;
   const src = sourceOf(item.type);
-  /* What happened to it, separate from where it came from: one says P2P · PO
-     approval, the other says whether it is waiting on you or already decided. */
+  const isSignKind = kind === 'hr_signature_request' || kind === 'hr_signature_reminder';
+  const notMyTurn = isSignKind && item.data?.my_turn === false;
   const state = (() => {
+    if (notMyTurn) {
+      const runStatus = item.data?.run_status as string | undefined;
+      if (runStatus === 'Completed') return { label: 'Completed', cls: 'text-emerald-700 dark:text-emerald-400' };
+      if (runStatus === 'Rejected') return { label: 'Declined', cls: 'text-muted' };
+      if (runStatus === 'Cancelled') return { label: 'Cancelled', cls: 'text-muted' };
+      if (item.data?.my_status === 'Done') return { label: 'Done by you', cls: 'text-emerald-700 dark:text-emerald-400' };
+      return { label: 'No action needed', cls: 'text-muted' };
+    }
     switch (kind) {
       case 'submitted_to_approver': return { label: 'Waiting on you', cls: 'text-amber-700 dark:text-amber-400' };
       case 'cc_submitted': return { label: 'For information', cls: 'text-muted' };
@@ -291,7 +345,9 @@ function NotificationRow({ item, onClick, viewerId }: { item: InAppNotification;
   })();
   const meta = { icon: src.icon, cls: src.cls, label: state.label || src.what };
 
-  const summary = item.data?.subject
+  const summary = notMyTurn && item.data?.template
+    ? `${item.data.template}${item.data?.employee_name ? ` (${item.data.employee_name})` : ''}`
+    : item.data?.subject
     ?? item.data?.message
     ?? (item.data?.template ? `${item.data.action ?? 'Sign'}: ${item.data.template}` : 'New notification');
 
@@ -321,13 +377,8 @@ function NotificationRow({ item, onClick, viewerId }: { item: InAppNotification;
     return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
   })();
 
-  /* Whose signature the document is waiting on. With two or more signers the
-     run reads Pending from the first signature onwards, so "Pending" alone says
-     nothing about whether the next move is yours. */
   const pending = (() => {
     if (kind !== 'hr_signature_request' && kind !== 'hr_signature_reminder') return null;
-    /* The server fills these from the run at read time, so they describe the
-       document now, not when the notification was written. */
     const status = item.data?.run_status as string | undefined;
     const role = item.data?.pending_role as string | undefined;
     const who = item.data?.pending_user_id as number | undefined;
@@ -336,15 +387,12 @@ function NotificationRow({ item, onClick, viewerId }: { item: InAppNotification;
     const count = typeof done === 'number' && typeof all === 'number' && all > 1 ? ` · ${done}/${all} signed` : '';
     const grey = 'bg-slate-100 text-slate-600 dark:bg-slate-500/20 dark:text-slate-300';
 
-    // Nobody is waiting any more — say so instead of naming a signer.
     if (status === 'Completed') return { text: 'All signed', title: 'Every signature is in', cls: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300' };
     if (status === 'Cancelled') return { text: 'Cancelled', title: 'This request was cancelled', cls: grey };
     if (status === 'Rejected')  return { text: 'Declined', title: 'A signer declined this document', cls: grey };
     if (!role && !who) return null;
 
     const mine = !!who && !!viewerId && who === viewerId;
-    /* Short, because the drawer is narrow: Self / RM / CEO is how these roles
-       are spoken about; the full name rides on the tooltip. */
     const r = (role ?? '').toLowerCase();
     const label = mine ? 'Self'
       : r.includes('reporting') ? 'RM'
@@ -361,8 +409,6 @@ function NotificationRow({ item, onClick, viewerId }: { item: InAppNotification;
     };
   })();
 
-  /* The code the notification is about — "PO/2026-27/007 needs your GST
-     approval" — so the row carries its own reference line. */
   const ref = /([A-Z]{2,}\/[0-9-]+\/[0-9]+|[A-Z]{2,}-[0-9]+)/.exec(String(item.data?.subject ?? ''))?.[1] ?? null;
 
   return (
@@ -375,8 +421,6 @@ function NotificationRow({ item, onClick, viewerId }: { item: InAppNotification;
         <i className={meta.icon} style={{ fontSize: 15 }} />
       </span>
       <div className="min-w-0 flex-grow">
-        {/* Where it came from, before what it says: a leave request, a PO
-            approval and a payment request all read alike otherwise. */}
         <div className="flex items-center gap-2 flex-wrap">
           <span
             className={`text-[9.5px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded ${src.cls}`}

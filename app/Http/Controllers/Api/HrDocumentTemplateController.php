@@ -27,10 +27,10 @@ class HrDocumentTemplateController extends Controller
 {
     use HandlesDocxHtmlRoundtrip;
 
+    /* Only triggerPoint is read by a caller. client, branch and creator were
+       loaded for all 164 rows and referenced by none of the ten consumers —
+       295 bytes a row of the 162 kB list. (#87) */
     private const WITH = [
-        'client:id,org_name',
-        'branch:id,name',
-        'creator:id,name,user_type',
         'triggerPoint:id,module_name',
     ];
 

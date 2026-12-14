@@ -1,0 +1,55 @@
+import api from '../api';
+
+/**
+ * The record, its documents and its salary structure, in one request.
+ *
+ * Opening Edit Employee used to fetch the three separately. They run 18 ms of
+ * SQL between them; on the server each was a full round trip. Keyed by employee
+ * id and deduped while in flight, so the three effects that need them make one
+ * request between them.
+ */
+export type EmployeeEditBundle = {
+  employee: any | null;
+  documents: any | null;
+  salary: any | null;
+};
+
+const EMPTY: EmployeeEditBundle = { employee: null, documents: null, salary: null };
+
+/* Short: the form is opened, read and closed. Long enough only to let the
+   three effects of one open share a single request. */
+const TTL_MS = 30_000;
+
+type Entry = { at: number; value: EmployeeEditBundle };
+
+const cache = new Map<number, Entry>();
+const inFlight = new Map<number, Promise<EmployeeEditBundle>>();
+
+export function getEmployeeEditBundle(id: number, force = false): Promise<EmployeeEditBundle> {
+  if (!Number.isFinite(id) || id <= 0) return Promise.resolve(EMPTY);
+
+  if (!force) {
+    const hit = cache.get(id);
+    if (hit && Date.now() - hit.at < TTL_MS) return Promise.resolve(hit.value);
+    const running = inFlight.get(id);
+    if (running) return running;
+  }
+
+  const p = api.get<EmployeeEditBundle>(`/hr/employee-edit-bundle/${id}`)
+    .then(({ data }) => {
+      const value = data ?? EMPTY;
+      cache.set(id, { at: Date.now(), value });
+      return value;
+    })
+    .catch(() => cache.get(id)?.value ?? EMPTY)
+    .finally(() => { inFlight.delete(id); });
+
+  inFlight.set(id, p);
+  return p;
+}
+
+/** After a save, so the next open does not read the stale copy. */
+export function forgetEmployeeEditBundle(id?: number): void {
+  if (id === undefined) cache.clear();
+  else cache.delete(id);
+}

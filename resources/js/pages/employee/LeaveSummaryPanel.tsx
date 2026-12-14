@@ -94,6 +94,15 @@ export default function LeaveSummaryPanel({ employeeId, canRequest = false, prob
   const { theme } = useTheme();
   const darkTheme = theme === 'dark';
   const [requests, setRequests] = useState<ApiLeaveRequest[]>([]);
+  /* Server-paged: `requests` is ONE page. The pending cards and the tab counts
+     are different sets from that page, so the server sends them alongside. */
+  const [pendingRows, setPendingRows] = useState<ApiLeaveRequest[]>([]);
+  const [counts, setCounts] = useState({ All: 0, Pending: 0, Approved: 0, Rejected: 0, Cancelled: 0 });
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(0);          // 0-based, as DataTable reports it
+  const [perPage, setPerPage] = useState(10);
+  const [search, setSearch] = useState('');
+  const [sort, setSort] = useState<{ id: string; desc: boolean } | null>(null);
   const [balances, setBalances] = useState<ApiEmployeeBalanceResponse | null>(null);
   // undefined = current year (server default); set to view another year's balances.
   const [selectedYear, setSelectedYear] = useState<number | undefined>(undefined);
@@ -112,38 +121,47 @@ export default function LeaveSummaryPanel({ employeeId, canRequest = false, prob
     setLoading(true);
     try {
       const empId = Number(employeeId);
+      const hasEmp = Number.isFinite(empId) && empId > 0;
       const [reqs, bal] = await Promise.all([
-        leaveRequestsApi.list(Number.isFinite(empId) && empId > 0 ? { employee_id: empId } : {}),
-        Number.isFinite(empId) && empId > 0
-          ? employeeBalancesApi.fetch(empId, selectedYear)
-          : Promise.resolve(null),
+        leaveRequestsApi.listPage({
+          ...(hasEmp ? { employee_id: empId } : {}),
+          ...(leaveTab === 'All' ? {} : { status: leaveTab }),
+          page: page + 1,
+          per_page: perPage,
+          with_counts: true,
+          with_pending: true,
+          ...(search ? { search } : {}),
+          ...(sort ? { sort: sort.id, dir: sort.desc ? 'desc' : 'asc' } : {}),
+        }),
+        hasEmp ? employeeBalancesApi.fetch(empId, selectedYear) : Promise.resolve(null),
       ]);
-      setRequests(reqs);
+      setRequests(reqs.data);
+      setTotal(reqs.total);
+      setPendingRows(reqs.pending);
+      if (reqs.counts) {
+        setCounts({
+          All:       Number(reqs.counts.All ?? 0),
+          Pending:   Number(reqs.counts.Pending ?? 0),
+          Approved:  Number(reqs.counts.Approved ?? 0),
+          Rejected:  Number(reqs.counts.Rejected ?? 0),
+          Cancelled: Number(reqs.counts.Cancelled ?? 0),
+        });
+      }
       setBalances(bal);
     } catch (err) {
       console.warn('[LeaveSummaryPanel] load failed', err);
     } finally {
       setLoading(false);
     }
-  }, [employeeId, selectedYear]);
+  }, [employeeId, selectedYear, leaveTab, page, perPage, search, sort]);
 
   useEffect(() => { refetch(); }, [refetch]);
 
-  /* The pending card list above the table keeps its own section. */
-  const pending = useMemo(() => requests.filter(r => r.status === 'Pending'), [requests]);
-  /* One row per status for the tab counts, and the rows the open tab shows.
-     A status outside the four known ones still lands under All. */
-  const leaveCounts = useMemo(() => ({
-    All:       requests.length,
-    Pending:   requests.filter(r => r.status === 'Pending').length,
-    Approved:  requests.filter(r => r.status === 'Approved').length,
-    Rejected:  requests.filter(r => r.status === 'Rejected').length,
-    Cancelled: requests.filter(r => r.status === 'Cancelled').length,
-  }), [requests]);
-  const shownRequests = useMemo(
-    () => leaveTab === 'All' ? requests : requests.filter(r => r.status === leaveTab),
-    [requests, leaveTab],
-  );
+  /* All three come from the server now — counting or filtering `requests` here
+     would only ever describe the page on screen. */
+  const pending       = pendingRows;
+  const leaveCounts   = counts;
+  const shownRequests = requests;
   /* Leave History columns for the shared DataTable — paging, sorting and the
      footer are the component's own, so there's no local page state here. */
   const historyColumns: DataTableColumn<ApiLeaveRequest>[] = useMemo(() => [
@@ -635,7 +653,19 @@ export default function LeaveSummaryPanel({ employeeId, canRequest = false, prob
           /* .ep-hero, not .hr-cstrip, so the HRMS skin has to be named —
              without it the base skin's solid accent header band shows. */
           className="hr-dt"
-          pageSize={10}
+          pageSize={perPage}
+          /* Paging, search and sort are all the server's — see the comment on
+             `requests` above. DataTable resets to page 0 itself when the tab or
+             the search text changes. */
+          serverPagination={{
+            total,
+            pageIndex: page,
+            onPageChange: setPage,
+            onPageSizeChange: setPerPage,
+            onSortChange: s => setSort(s[0] ? { id: s[0].id, desc: s[0].desc } : null),
+          }}
+          searchValue={search}
+          onSearchChange={setSearch}
           minWidth={720}
           onRowClick={(r) => setDetailsRequestId(r.id)}
           emptyMessage="No leave requests to show."

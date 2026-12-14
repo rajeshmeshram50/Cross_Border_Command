@@ -6,12 +6,14 @@ use App\Http\Controllers\Controller;
 use App\Listeners\LogSentEmail;
 use App\Mail\ComposedEmail;
 use App\Models\Branch;
+use App\Models\Client;
 use App\Models\Customer;
 use App\Models\EmailLog;
 use App\Models\Employee;
 use App\Models\User;
 use App\Support\Settings;
 use Illuminate\Http\Request;
+use Illuminate\Pagination\Paginator;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -88,31 +90,109 @@ class EmailController extends Controller
         }
 
         $perPage = max(5, min(100, (int) $request->integer('per_page', 25)));
-        $page = $q->select(self::LIST_COLUMNS)
-            ->selectRaw("LEFT(COALESCE(body_text, ''), 160) AS snippet")
-            ->orderByDesc('id')
-            ->paginate($perPage);
+        $pageNo = Paginator::resolveCurrentPage('page');
 
-        return response()->json([
-            'data' => $page->items(),
-            'meta' => [
-                'current_page' => $page->currentPage(),
-                'last_page'    => $page->lastPage(),
-                'per_page'     => $page->perPage(),
-                'total'        => $page->total(),
-            ],
+        $q->setEagerLoads([])->with([
+            'employee:id,first_name,last_name,display_name,emp_code',
+            'employee.photoDocument',
         ]);
+
+        $rows = (clone $q)->select(self::LIST_COLUMNS)
+            ->selectRaw("LEFT(COALESCE(body_text, ''), 160) AS snippet")
+            ->selectRaw('COUNT(*) OVER() AS __total')
+            ->selectSub(Client::query()->selectRaw("json_build_object('id', id, 'org_name', org_name)::text")
+                ->whereColumn('clients.id', 'email_logs.client_id')->limit(1), '__client')
+            ->selectSub(Branch::query()->selectRaw("json_build_object('id', id, 'name', name)::text")
+                ->whereColumn('branches.id', 'email_logs.branch_id')->limit(1), '__branch')
+            ->selectSub(User::query()->selectRaw("json_build_object('id', id, 'name', name, 'user_type', user_type)::text")
+                ->whereColumn('users.id', 'email_logs.user_id')->limit(1), '__sender')
+            ->orderByDesc('id')
+            ->forPage($pageNo, $perPage)
+            ->get();
+
+        $total = $rows->isNotEmpty()
+            ? (int) $rows->first()->__total
+            : ($pageNo > 1 ? (clone $q)->count() : 0);
+
+        $rows->each(function ($r) {
+            $employee = $r->getRelation('employee');
+            $r->unsetRelation('employee');
+            foreach (['client' => Client::class, 'branch' => Branch::class, 'sender' => User::class] as $name => $cls) {
+                $raw = $r->getAttribute("__{$name}");
+                $r->offsetUnset("__{$name}");
+                $r->setRelation($name, $raw === null ? null : (new $cls)->setRawAttributes(json_decode($raw, true), true));
+            }
+            $r->setRelation('employee', $employee);
+            $r->offsetUnset('__total');
+        });
+
+        $out = [
+            'data' => $rows->all(),
+            'meta' => [
+                'current_page' => $pageNo,
+                'last_page'    => max((int) ceil($total / $perPage), 1),
+                'per_page'     => $perPage,
+                'total'        => $total,
+            ],
+        ];
+        if ($request->boolean('include_stats')) {
+            $out['stats'] = $this->computeStats($user, $request->integer('branch_id') ?: null);
+        }
+
+        return response()->json($out);
+    }
+
+    private function computeStats($user, ?int $branchFilter): array
+    {
+        $q = EmailLog::withTrashed();
+        $this->applyScope($q, $user, $branchFilter);
+
+        $row = $q->toBase()->selectRaw("
+            COUNT(*) FILTER (WHERE deleted_at IS NULL) AS total,
+            COUNT(*) FILTER (WHERE deleted_at IS NULL AND is_read = false) AS unread,
+            COUNT(*) FILTER (WHERE deleted_at IS NULL AND status = 'sent') AS sent,
+            COUNT(*) FILTER (WHERE deleted_at IS NULL AND status = 'failed') AS failed,
+            COUNT(*) FILTER (WHERE deleted_at IS NULL AND branch_id IS NOT NULL) AS branch,
+            COUNT(*) FILTER (WHERE deleted_at IS NULL AND employee_id IS NOT NULL) AS employee,
+            COUNT(*) FILTER (WHERE deleted_at IS NULL AND category = 'composed') AS composed,
+            COUNT(*) FILTER (WHERE deleted_at IS NULL AND user_id = ?) AS mine,
+            COUNT(*) FILTER (WHERE deleted_at IS NULL AND is_starred = true) AS starred,
+            COUNT(*) FILTER (WHERE deleted_at IS NOT NULL) AS trash
+        ", [$user->id])->first();
+
+        $keys = ['total', 'unread', 'sent', 'failed', 'branch', 'employee', 'composed', 'mine', 'starred', 'trash'];
+        $out = [];
+        foreach ($keys as $k) $out[$k] = (int) $row->{$k};
+        return $out;
     }
 
     public function show(Request $request, $id)
     {
         $user = $this->guard($request);
 
-        $q = EmailLog::query()->withTrashed()->with(self::WITH);
+        $q = EmailLog::query()->withTrashed()
+            ->with(['employee:id,first_name,last_name,display_name,emp_code', 'employee.photoDocument'])
+            ->select('email_logs.*')
+            ->selectSub(Client::query()->selectRaw("json_build_object('id', id, 'org_name', org_name)::text")
+                ->whereColumn('clients.id', 'email_logs.client_id')->limit(1), '__client')
+            ->selectSub(Branch::query()->selectRaw("json_build_object('id', id, 'name', name)::text")
+                ->whereColumn('branches.id', 'email_logs.branch_id')->limit(1), '__branch')
+            ->selectSub(User::query()->selectRaw("json_build_object('id', id, 'name', name, 'user_type', user_type)::text")
+                ->whereColumn('users.id', 'email_logs.user_id')->limit(1), '__sender');
         $this->applyScope($q, $user);
         $row = $q->findOrFail((int) $id);
 
-        if (!$row->is_read) {
+        $employee = $row->getRelation('employee');
+        $row->unsetRelation('employee');
+        foreach (['client' => Client::class, 'branch' => Branch::class, 'sender' => User::class] as $name => $cls) {
+            $raw = $row->getAttribute("__{$name}");
+            $row->offsetUnset("__{$name}");
+            $row->setRelation($name, $raw === null ? null : (new $cls)->setRawAttributes(json_decode($raw, true), true));
+        }
+        $row->setRelation('employee', $employee);
+        $row->syncOriginal();
+
+        if (!$row->is_read && !$request->boolean('peek')) {
             $row->forceFill(['is_read' => true])->save();
         }
 
@@ -123,22 +203,8 @@ class EmailController extends Controller
     {
         $user = $this->guard($request);
 
-        $base = fn () => tap(EmailLog::query(), fn ($q) => $this->applyScope($q, $user, $request->integer('branch_id') ?: null));
-        $trash = fn () => tap(EmailLog::onlyTrashed(), fn ($q) => $this->applyScope($q, $user, $request->integer('branch_id') ?: null));
-
         return response()->json([
-            'data' => [
-                'total'     => $base()->count(),
-                'unread'    => $base()->where('is_read', false)->count(),
-                'sent'      => $base()->where('status', 'sent')->count(),
-                'failed'    => $base()->where('status', 'failed')->count(),
-                'branch'    => $base()->whereNotNull('branch_id')->count(),
-                'employee'  => $base()->whereNotNull('employee_id')->count(),
-                'composed'  => $base()->where('category', 'composed')->count(),
-                'mine'      => $base()->where('user_id', $user->id)->count(),
-                'starred'   => $base()->where('is_starred', true)->count(),
-                'trash'     => $trash()->count(),
-            ],
+            'data' => $this->computeStats($user, $request->integer('branch_id') ?: null),
         ]);
     }
 

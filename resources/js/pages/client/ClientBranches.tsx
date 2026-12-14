@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Button, Col, Row } from 'reactstrap';
 import DataTable, { type DataTableColumn } from '../../components/ui/DataTable';
@@ -23,21 +23,58 @@ export default function ClientBranches({ clientId, clientName, onBack }: Props) 
   const [branches, setBranches] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchInput, setSearchInput] = useState('');
+  const [search, setSearch] = useState('');
+  const [page, setPage] = useState(0);
+  const [perPage, setPerPageRaw] = useState<number>(() => {
+    try {
+      const saved = Number(localStorage.getItem('clientBranches.perPage'));
+      return Number.isFinite(saved) && saved > 0 && saved <= 100 ? saved : 10;
+    } catch { return 10; }
+  });
+  const setPerPage = (n: number) => {
+    const v = Math.max(1, Math.min(100, Math.floor(n) || 10));
+    setPerPageRaw(v);
+    try { localStorage.setItem('clientBranches.perPage', String(v)); } catch { }
+  };
+  const [sort, setSort] = useState<{ id: string; desc: boolean } | null>(null);
+  const [total, setTotal] = useState(0);
+  const [stats, setStats] = useState<{ total: number; active: number; users: number } | null>(null);
+  const reqRef = useRef(0);
+  const statsFor = useRef<number | null>(null);
 
   useEffect(() => {
-    api.get('/branches', { params: { client_id: clientId, per_page: 100 } })
-      .then(res => setBranches(res.data.data || []))
-      .finally(() => setLoading(false));
-  }, [clientId]);
+    const t = setTimeout(() => { setSearch(searchInput.trim()); setPage(0); }, 300);
+    return () => clearTimeout(t);
+  }, [searchInput]);
 
-  const filtered = branches.filter(b => {
-    if (!searchInput) return true;
-    const q = searchInput.toLowerCase();
-    return b.name?.toLowerCase().includes(q) || b.code?.toLowerCase().includes(q) || b.city?.toLowerCase().includes(q);
-  });
+  useEffect(() => {
+    const token = ++reqRef.current;
+    const wantStats = statsFor.current !== clientId;
+    setLoading(true);
+    api.get('/branches', {
+      params: {
+        client_id: clientId,
+        page: page + 1,
+        per_page: perPage,
+        ...(search ? { search, search_scope: 'list' } : {}),
+        ...(sort ? { sort: sort.id, dir: sort.desc ? 'desc' : 'asc' } : {}),
+        ...(wantStats ? { include_stats: 1 } : {}),
+      },
+    })
+      .then(res => {
+        if (token !== reqRef.current) return;
+        setBranches(res.data.data || []);
+        setTotal(Number(res.data.total) || 0);
+        if (res.data.stats) { setStats(res.data.stats); statsFor.current = clientId; }
+      })
+      .catch(() => {
+        if (token !== reqRef.current) return;
+        setBranches([]);
+        setTotal(0);
+      })
+      .finally(() => { if (token === reqRef.current) setLoading(false); });
+  }, [clientId, page, perPage, search, sort]);
 
-  // Same cells the hand-rolled table rendered, as DataTable columns. The code
-  // chip uses .dt-id-chip so it matches the id chip on every other list.
   const columns: DataTableColumn<Branch>[] = [
     {
       header: 'Branch Name',
@@ -46,9 +83,6 @@ export default function ClientBranches({ clientId, clientName, onBack }: Props) 
       cell: (info: any) => {
         const b = info.row.original;
         return (
-          // Name only. The avatar square in front of it repeated the Code
-          // column's first two characters, so it carried nothing the row did
-          // not already say, and it pushed the name off the column's edge.
           <div style={{ minWidth: 0 }}>
             <div className="fw-semibold text-truncate">{b.name}</div>
             {b.description && (
@@ -118,11 +152,11 @@ export default function ClientBranches({ clientId, clientName, onBack }: Props) 
     },
   ];
 
-  const totalUsers = branches.reduce((s: number, b: any) => s + (b.users_count || 0), 0);
-  const activeBranches = branches.filter(b => b.status === 'active').length;
+  const totalUsers = stats?.users ?? 0;
+  const activeBranches = stats?.active ?? 0;
 
   const KPI_CARDS = [
-    { label: 'Total',       value: branches.length,    icon: 'ri-git-branch-line',      gradient: 'linear-gradient(135deg,#405189,#6691e7)' },
+    { label: 'Total',       value: stats?.total ?? 0,  icon: 'ri-git-branch-line',      gradient: 'linear-gradient(135deg,#405189,#6691e7)' },
     { label: 'Active',      value: activeBranches,     icon: 'ri-checkbox-circle-fill', gradient: 'linear-gradient(135deg,#0ab39c,#02c8a7)' },
     { label: 'Total Users', value: totalUsers,         icon: 'ri-user-3-line',          gradient: 'linear-gradient(135deg,#299cdb,#5fc8ff)' },
   ];
@@ -131,22 +165,9 @@ export default function ClientBranches({ clientId, clientName, onBack }: Props) 
     <>
       <style>{`
         .branches-surface { background: #ffffff; }
-        /* Back is an ACTION, so it looks like one — the outlined counterpart to
-           the solid buttons elsewhere, matching Client Profile's .cv-back-btn.
-           NOTE: no backticks in these comments, the block is a template literal. */
-        /* The close X lives in the header strip now, as an ordinary flex item.
-           It used to float at top-right of the surface card, which needed
-           .branches-surface { padding-top: 52px } to clear it — and
-           .branches-surface is ALSO the class on each KPI card, so every KPI
-           tile was carrying 52px of dead space above its label. Removing the
-           float removed that too.
-           NOTE: no backticks in these comments; the block is a template literal. */
         .cb-close-btn {
           display: inline-flex; align-items: center; justify-content: center;
           flex-shrink: 0;
-          /* 42 square. app.css forces every button in a header strip to 42px
-             tall, so a 34px width would have made this an oval the moment it
-             moved into the strip. */
           width: 42px; height: 42px;
           border-radius: 999px;
           border: 1px solid var(--vz-border-color);
@@ -165,17 +186,11 @@ export default function ClientBranches({ clientId, clientName, onBack }: Props) 
           background: rgba(139, 92, 246, 0.14); color: #c4b5fd; border-color: rgba(167, 139, 250, 0.40);
         }
 
-        /* 8px between the blocks inside the surface, the page's own number. The
-           KPI row carried g-3 (16px gutters) and mb-3, so the strip, the cards
-           and the table all sat on different spacings. */
         .branches-surface > .row { --vz-gutter-x: 8px; --vz-gutter-y: 8px; --bs-gutter-x: 8px; --bs-gutter-y: 8px; }
         .branches-surface > .row.mb-3 { margin-bottom: 8px !important; }
 
         [data-bs-theme="dark"] .branches-surface { background: #1c2531; }
 
-        /* KPI hover — mirrors the lift/shadow/icon-rotate used on the
-           BranchDashboard and Branches list KPI cards so this view feels
-           consistent with the rest of the app. */
         .cb-kpi {
           transition:
             transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1),
@@ -209,12 +224,6 @@ export default function ClientBranches({ clientId, clientName, onBack }: Props) 
         }
       `}</style>
 
-      {/* Header strip, the shared .frm-cstrip from app.css — the same one every
-          HRMS page uses, so it brings the 18px/800 title, the 12px subtitle and
-          the 42px button sizing without this page restating any of them. It
-          replaces a bare 52px band that held nothing but the close X, and it
-          names the client, which the view otherwise only mentions in the
-          table's subtitle. */}
       <Row>
         <Col xs={12}>
           <div className="frm-cstrip mb-2">
@@ -235,12 +244,7 @@ export default function ClientBranches({ clientId, clientName, onBack }: Props) 
             </Button>
           </div>
 
-          {/* No wrapping surface — header, KPI row and the list card sit directly,
-              matching the Clients page structure. */}
-          {/* ── KPI cards (single row, equal height) ── */}
           <Row className="g-3 mb-3 align-items-stretch">
-              {/* md=4, not md=3: there are three KPIs, and a four-up grid left
-                  the last quarter of the row empty. */}
               {KPI_CARDS.map(k => (
                 <Col key={k.label} md={4} sm={6} xs={12}>
                   <div
@@ -278,35 +282,31 @@ export default function ClientBranches({ clientId, clientName, onBack }: Props) 
               ))}
             </Row>
 
-            {/* The shared list table, as Clients, Branches and Payments use.
-                It brings the toolbar search, the violet-on-pale header and
-                fitToViewport, which stretches the table to the footer instead
-                of ending at the last row. The hand-rolled <table> it replaces
-                had a grey Velzon header and its own full-width search row. */}
             <DataTable<Branch>
-              data={filtered}
+              data={branches}
               columns={columns}
               serial
               className="hr-dt"
               accent="violet"
-              /* No tabs on this list, so the toolbar's left half was empty and
-                 the search sat alone on the right. The subtitle names the
-                 client, which this view otherwise never says now that the
-                 title strip and its breadcrumb are gone. */
               title="Branch List"
               subtitle={
                 loading
                   ? 'Loading…'
-                  /* clientName arrives from the Clients list; opening this URL
-                     directly leaves it empty, which rendered a dangling "·". */
                   : [
-                      `${filtered.length} ${filtered.length === 1 ? 'branch' : 'branches'}`,
+                      `${total} ${total === 1 ? 'branch' : 'branches'}`,
                       clientName,
                     ].filter(Boolean).join(' · ')
               }
               minWidth={1100}
               fitToViewport
               autoFitRows
+              serverPagination={{
+                total,
+                pageIndex: page,
+                onPageChange: setPage,
+                onPageSizeChange: setPerPage,
+                onSortChange: s => { setSort(s[0] ? { id: s[0].id, desc: s[0].desc } : null); setPage(0); },
+              }}
               loading={loading}
               searchValue={searchInput}
               onSearchChange={setSearchInput}

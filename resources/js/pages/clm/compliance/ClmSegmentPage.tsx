@@ -189,7 +189,7 @@ export default function ClmSegmentPage() {
   };
 
   return (
-    <div className="clm-root">
+    <div className="clm-root seg-page">
       <style>{CLM_CSS}</style>
       {loading && !booted && <ShimmerClmMaster cols={6} />}
       <style>{`
@@ -263,13 +263,102 @@ export default function ClmSegmentPage() {
         [data-bs-theme="dark"] .seg-filter-menu .master-select-item { color: #e2e8f0 !important; }
         [data-bs-theme="dark"] .seg-filter-menu .master-select-item:hover, [data-bs-theme="dark"] .seg-filter-menu .master-select-item:focus { background: rgba(6,182,212,.16) !important; color: #a5f3fc !important; }
         [data-bs-theme="dark"] .seg-filter-menu .master-select-item.active { background: rgba(6,182,212,.22) !important; color: #67e8f9 !important; }
-        @media (max-width: 1280px) { .clm-root .clm-tabs-bar .seg-search { max-width: 360px; } }
-        @media (max-width: 760px)  {
-          /* Wrap comes back only here, where the toolbar owns a full row and
-             stacking the two controls is the intended answer. */
-          .clm-root .clm-tabs-bar .seg-toolbar { width: 100%; margin-left: 0; flex-wrap: wrap; }
-          .clm-root .clm-tabs-bar .seg-search { flex: 1 1 100%; max-width: 100%; }
-          .clm-root .seg-filter-ms { flex: 1 1 auto; width: auto !important; }
+        /* Responsive by the BAR's width, not the viewport's: the bar sits in a
+           content column beside the sidebar, so a viewport breakpoint fired at
+           the wrong sizes (QA #26). The bar is a size container; its parts
+           answer to the room it actually has. */
+        .clm-root .clm-tabs-bar.seg-bar { container: segbar / inline-size; }
+        /* Tabs + filter + search no longer fit on one row (a small laptop, or
+           a zoomed page): everything goes compact - smaller tabs, a 236px
+           filter and a search capped at 320px - and the toolbar takes its own
+           row from the left instead of hanging at the right edge.
+           Selectors carry .seg-page so they outrank the Master skin's
+           .clm-mc .clm-root .clm-tabs-bar .clm-search (and its 48px filter),
+           which otherwise kept the search wide and pushed it right. */
+        @container segbar (max-width: 1180px) {
+          .clm-root.seg-page .clm-tabs-bar .clm-tabrail { height: 40px; gap: 2px; padding: 3px; }
+          .clm-root.seg-page .clm-tabs-bar .clm-tabrail .clm-tab { height: 32px; gap: 5px; padding: 0 9px; font-size: 11px; }
+          .clm-root.seg-page .clm-tabs-bar .clm-tabrail .clm-tab svg { width: 13px; height: 13px; }
+          .clm-root.seg-page .clm-tabs-bar .clm-tabrail .clm-tab .clm-tab-count { padding: 1px 6px; font-size: 10px; }
+          .clm-root.seg-page .clm-tabs-bar .seg-tab-word { display: none; }
+          /* Basis 0 + min-width 0: the toolbar never asks for more than the
+             room beside the tabs, so the bar keeps one row; filter and search
+             share that room and shrink within it. */
+          .clm-root.seg-page .clm-tabs-bar .seg-toolbar { flex: 1 1 0; min-width: 0; margin-left: 0; justify-content: flex-end; }
+          .clm-root.seg-page .clm-tabs-bar .seg-filter-ms { flex: 0 1 212px; min-width: 150px; width: auto !important; }
+          .clm-root.seg-page .clm-tabs-bar .clm-filter-ms.seg-filter-ms .master-select-toggle { height: 36px; min-height: 36px; font-size: 11px; }
+          /* Shrink factor 100 against the filter's 1: the search gives way
+             first, down to 120px, so the filter keeps its full label
+             ("Customer ≠ Consignee: All") for as long as there is room. */
+          .clm-root.seg-page .clm-tabs-bar .clm-search.seg-search { flex: 0 100 260px; width: auto; min-width: 120px; max-width: 260px; height: 36px; margin-left: 0; }
+        }
+        /* Narrow: the tab rail scrolls sideways rather than wrapping out of its
+           48px capsule, and the filter and the search each get a full row. */
+        @container segbar (max-width: 720px) {
+          .clm-root .clm-tabs-bar .clm-tabrail { flex: 0 0 auto; width: 100%; max-width: 100%; flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+          .clm-root .clm-tabs-bar .clm-tabrail::-webkit-scrollbar { display: none; }
+          .clm-root .clm-tabs-bar .clm-tabrail .clm-tab { flex: 0 0 auto; }
+          .clm-root .clm-tabs-bar .seg-toolbar { flex-wrap: wrap; }
+          .clm-root.seg-page .clm-tabs-bar .seg-toolbar { flex: 0 0 auto; width: 100%; }
+          .clm-root.seg-page .clm-tabs-bar .seg-filter-ms { flex: 0 0 auto; width: 100% !important; }
+          .clm-root.seg-page .clm-tabs-bar .clm-search.seg-search { flex: 0 0 auto; width: 100%; max-width: none; }
+        }
+        /* Columns keep a readable width; a narrow card scrolls the table
+           sideways inside .clm-tscroll instead of crushing it. */
+        .clm-root .seg-table { min-width: 720px; }
+        /* Header (900px and below, where the shared rule wrapped the strip
+           and stretched both buttons): heading and both buttons stay on one
+           row. The buttons keep their own compact width; the subtitle gives
+           way with an ellipsis rather than pushing them to a second row. */
+        /* The Master skin gives the strip no vertical padding (padding: 0
+           12px), so its 40px buttons ran edge to edge. A little air, and
+           smaller buttons on smaller / zoomed screens. */
+        .clm-root.seg-page .clm-head-strip { padding-top: 6px; padding-bottom: 6px; }
+        @media (max-width: 1280px) {
+          .clm-root.seg-page .clm-head-strip .mc-back-btn,
+          .clm-root.seg-page .clm-head-strip .clm-add-btn { height: 32px; padding: 0 12px; font-size: 11px; border-radius: 9px; }
+          .clm-root.seg-page .clm-head-strip .mc-back-btn svg { width: 13px; height: 13px; }
+        }
+        @media (max-width: 900px) {
+          .clm-root.seg-page .clm-head-strip { flex-direction: row; flex-wrap: nowrap; align-items: center; gap: 8px; }
+          .clm-root.seg-page .clm-head-strip-left { flex: 1 1 auto; min-width: 0; }
+          .clm-root.seg-page .clm-head-strip-text { min-width: 0; }
+          .clm-root.seg-page .clm-head-strip-title,
+          .clm-root.seg-page .clm-head-strip-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+          .clm-root.seg-page .clm-head-strip .mc-back-btn,
+          .clm-root.seg-page .clm-head-strip .clm-add-btn {
+            flex: 0 0 auto; width: auto; margin-left: 0;
+          }
+        }
+        /* A phone has no room for all three on one line: the buttons drop
+           under the heading, still compact and side by side. */
+        @media (max-width: 560px) {
+          .clm-root.seg-page .clm-head-strip { flex-wrap: wrap; }
+          .clm-root.seg-page .clm-head-strip-left { flex: 1 1 100%; }
+          .clm-root.seg-page .clm-head-strip .mc-back-btn { margin-left: auto; }
+        }
+        /* Short viewport (a page zoomed to 175% is ~415px tall): the header
+           strip (58px) and the "What We Are Doing Here" box (52px) left room
+           for the column headings and not one row. Both go to a slim 40 / 34,
+           the gaps and the toolbar's padding tighten, and that returns about
+           one row's height to the table. Keyed on HEIGHT, so a normal screen
+           keeps the full-size strips. */
+        @media (max-height: 600px) {
+          .clm-root.seg-page { gap: 5px; }
+          .clm-root.seg-page .clm-head-strip { min-height: 40px; padding-top: 4px; padding-bottom: 4px; border-radius: 12px; }
+          .clm-root.seg-page .clm-head-strip-ico { width: 28px; height: 28px; border-radius: 9px; box-shadow: 0 0 0 2px rgba(6,182,212,.22), 0 2px 6px rgba(8,145,178,.35); }
+          .clm-root.seg-page .clm-head-strip-ico svg { width: 15px; height: 15px; }
+          .clm-root.seg-page .clm-head-strip-dot { width: 8px; height: 8px; }
+          .clm-root.seg-page .clm-head-strip-title { font-size: 13px; line-height: 1.15; }
+          .clm-root.seg-page .clm-head-strip-sub { margin-top: 1px; line-height: 1.2; }
+          .clm-root.seg-page .clm-head-strip .mc-back-btn,
+          .clm-root.seg-page .clm-head-strip .clm-add-btn { height: 28px; padding: 0 11px; font-size: 11px; border-radius: 8px; }
+          .clm-root.seg-page .clm-bref-head { min-height: 34px; padding-top: 4px; padding-bottom: 4px; }
+          .clm-root.seg-page .clm-bref-ico { width: 26px; height: 26px; border-radius: 8px; box-shadow: 0 0 0 2px rgba(6,182,212,.20), 0 2px 6px rgba(8,145,178,.30); }
+          .clm-root.seg-page .clm-bref-ico svg { width: 13px; height: 13px; }
+          .clm-root.seg-page .clm-bref-mid { gap: 2px; }
+          .clm-root.seg-page .clm-bref-toggle { width: 22px; height: 22px; border-radius: 7px; }
+          .clm-root.seg-page .clm-tabs-bar.seg-bar { padding-top: 6px; padding-bottom: 6px; }
         }
       `}</style>
 
@@ -295,7 +384,7 @@ export default function ClmSegmentPage() {
 
       <div className="clm-page-card">
         <div className="clm-tabs-wrap">
-          <div className="clm-tabs-bar">
+          <div className="clm-tabs-bar seg-bar">
             <div className="clm-tabrail">
             {/* Icons, not coloured dots — the same 15px / 24-grid glyph at
                 strokeWidth 2.1 that Case to Case uses, stroked in currentColor so
@@ -304,15 +393,15 @@ export default function ClmSegmentPage() {
                 a less regulated one the same shield, cleared. */}
             <button className={`clm-tab ${tab === 'all' ? 'active' : ''}`} onClick={() => { setTab('all'); setPage(1); }}>
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
-              All Segments <span className="clm-tab-count">{counts.all}</span>
+              All<span className="seg-tab-word"> Segments</span> <span className="clm-tab-count">{counts.all}</span>
             </button>
             <button className={`clm-tab ${tab === 'highly' ? 'active' : ''}`} onClick={() => { setTab('highly'); setPage(1); }}>
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" /><line x1="12" y1="8" x2="12" y2="12" /><line x1="12" y1="16" x2="12.01" y2="16" /></svg>
-              Highly Regulated Segments <span className="clm-tab-count">{counts.highly}</span>
+              Highly Regulated<span className="seg-tab-word"> Segments</span> <span className="clm-tab-count">{counts.highly}</span>
             </button>
             <button className={`clm-tab ${tab === 'less' ? 'active' : ''}`} onClick={() => { setTab('less'); setPage(1); }}>
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" /><polyline points="9 12 11 14 15 10" /></svg>
-              Less Regulated Segments <span className="clm-tab-count">{counts.less}</span>
+              Less Regulated<span className="seg-tab-word"> Segments</span> <span className="clm-tab-count">{counts.less}</span>
             </button>
             </div>
               <div className="seg-toolbar">
@@ -348,7 +437,7 @@ export default function ClmSegmentPage() {
 
           <div className="clm-tab-body has-data">
               <div className={`clm-table-wrap clm-table-fill ${isEmpty ? 'clm-fill-empty' : ''}`} ref={scrollRef} style={{ minHeight: fillH, maxHeight: fillH }}>
-                <div className="clm-tscroll"><table className="clm-table" style={{ tableLayout: 'fixed', width: '100%' }}>
+                <div className="clm-tscroll"><table className="clm-table seg-table" style={{ tableLayout: 'fixed', width: '100%' }}>
                   <thead><tr>
                     <th style={{ width: '6%', textAlign: 'center' }}>SR. NO</th>
                     <th style={{ width: '12%', textAlign: 'center' }}>SEGMENT ID</th>

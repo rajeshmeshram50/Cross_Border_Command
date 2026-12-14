@@ -22,7 +22,108 @@ import '../p2p/purchase-management/order/po-list/order.css';
 import '../inventory-management/warehouse/warehouse-master.css';
 import MasterBackButton from '../../components/ui/MasterBackButton';
 
-const MP_TEAL_TONE = { bg: '#ecfeff', fg: '#0e7490', border: '#22d3ee', star: '#0891b2' };
+const MP_TTL_MS = 60 * 1000;
+const MP_STORE_KEY = 'cbc_mp_pages';
+const MP_STORE_MAX = 40;
+/* These four have always loaded whole and paged in the browser. */
+const MP_CLIENT_MASTERS = ['designations', 'roles', 'kpis', 'departments'];
+/* BROWSER SEARCH, without making the list heavier to open.
+   Every other master OPENS with its ordinary 10-row server page - the small,
+   cached, hover-warmed request it has always made. Only when someone starts
+   typing in the search box is the whole list fetched, once, in the background;
+   when it lands the page switches to filtering in the browser and no further
+   keystroke costs a request. Until it lands (and if it fails) search goes to
+   the server exactly as before. The switch lasts for that visit only, so the
+   next open is the 10-row page again.
+
+   Which masters qualify:
+   - the ones named here, known to be small: Geography (countries 249 rows,
+     state_codes, address_types), Shipment & Export and conditions (~100 rows
+     each), organization_types (it has no server search schema, so the server
+     ignored q), and holiday_groups (own endpoint, where the unpaged call is
+     the whole list - the same call the HR Holiday page and the employee form
+     already make);
+   - any other generic /master/{slug} master whose first page reported no more
+     than MP_SMALL_MAX rows in all. One that has grown past it (HSN codes, a
+     vendor directory, the exchange rate log; states has 5k+) stays on server
+     search. 200: Assets, the heaviest rows among them, is 5.8 KB gzipped at
+     151 rows. */
+const MP_BROWSER_SEARCH = ['countries', 'state_codes', 'port_of_loading', 'port_of_discharge', 'incoterms', 'organization_types', 'address_types', 'conditions', 'holiday_groups'];
+const MP_SMALL_MAX = 200;
+const mpPages = new Map<string, { body: any; ts: number }>();
+const mpInflight = new Map<string, Promise<any>>();
+let mpEpoch = 0;
+
+try {
+  const saved = JSON.parse(sessionStorage.getItem(MP_STORE_KEY) || '[]');
+  const tok = localStorage.getItem('cbc_token') || '';
+  if (tok && Array.isArray(saved)) {
+    for (const [k, body] of saved) {
+      try { if (JSON.parse(JSON.parse(k)[0])[0] === tok) mpPages.set(k, { body, ts: 0 }); } catch { /* skip */ }
+    }
+  }
+} catch { /* ignore */ }
+
+let mpSaveTimer: number | undefined;
+const mpPersist = () => {
+  window.clearTimeout(mpSaveTimer);
+  mpSaveTimer = window.setTimeout(() => {
+    try {
+      const entries = [...mpPages.entries()].slice(-MP_STORE_MAX).map(([k, v]) => [k, v.body]);
+      sessionStorage.setItem(MP_STORE_KEY, JSON.stringify(entries));
+    } catch { try { sessionStorage.removeItem(MP_STORE_KEY); } catch { /* ignore */ } }
+  }, 300);
+};
+const mpStore = (key: string, body: any) => {
+  mpPages.delete(key);
+  mpPages.set(key, { body, ts: Date.now() });
+  while (mpPages.size > MP_STORE_MAX) mpPages.delete(mpPages.keys().next().value as string);
+  mpPersist();
+};
+
+api.interceptors.response.use(res => {
+  const m = (res.config?.method || 'get').toLowerCase();
+  if (m !== 'get' && m !== 'head' && m !== 'options') {
+    mpPages.clear(); mpInflight.clear(); mpEpoch++;
+    window.clearTimeout(mpSaveTimer);
+    try { sessionStorage.removeItem(MP_STORE_KEY); } catch { /* ignore */ }
+  }
+  return res;
+});
+
+const mpCtx = () => {
+  try {
+    const uid = JSON.parse(localStorage.getItem('cbc_user') || 'null')?.id ?? '';
+    return JSON.stringify([localStorage.getItem('cbc_token') || '', localStorage.getItem(`cbc_selected_branch_id_${uid}`) || '']);
+  } catch { return ''; }
+};
+
+const mpFetchPage = (key: string, url: string, params: Record<string, any>): Promise<any> => {
+  const running = mpInflight.get(key);
+  if (running) return running;
+  const epoch = mpEpoch;
+  const p = api.get(url, { params }).then(r => {
+    const body: any = r.data ?? {};
+    if (epoch === mpEpoch) mpStore(key, body);
+    return body;
+  }).finally(() => { if (mpInflight.get(key) === p) mpInflight.delete(key); });
+  mpInflight.set(key, p);
+  return p;
+};
+
+export function prefetchMasterPage(slug: string): void {
+  const cfg = getMasterConfig(slug);
+  if (!cfg || !localStorage.getItem('cbc_token')) return;
+  const params = MP_CLIENT_MASTERS.includes(cfg.slug)
+    ? {}
+    : { per_page: 10, page: 1, status_tab: undefined, q: undefined, tz: undefined };
+  const key = JSON.stringify([mpCtx(), masterEndpoint(cfg), params]);
+  const hit = mpPages.get(key);
+  if (hit && Date.now() - hit.ts < MP_TTL_MS) return;
+  mpFetchPage(key, masterEndpoint(cfg), params).catch(() => {});
+}
+
+const MP_TEAL_TONE ={ bg: '#ecfeff', fg: '#0e7490', border: '#22d3ee', star: '#0891b2' };
 
 const MP_KC_TONES = ['teal', 'sky', 'amber', 'rose', 'green', 'violet'] as const;
 type MpKpi = { key: string; label: string; icon: string; value: ReactNode; sub?: string; tone?: typeof MP_KC_TONES[number] | "slate" };
@@ -94,7 +195,7 @@ function MasterPageInner({
   const backTo    = cfg.parent?.path ?? '/master';
   const backLabel = cfg.parent ? 'Back' : 'Back to Master list';
   useEffect(() => {
-    refresh();
+    refresh({ maxAgeMs: 60000 });
   }, [cfg.slug]);
   const toast = useToast();
   const [records, setRecords] = useState<any[]>([]);
@@ -123,14 +224,23 @@ function MasterPageInner({
   const savingRef = useRef(false);
   const [apiAutogen, setApiAutogen] = useState<Record<string, string>>({});
   const [searchInput, setSearchInput] = useState('');
-  const CLIENT_MASTERS = ['designations', 'roles', 'kpis', 'departments'];
-  const serverPaged = !CLIENT_MASTERS.includes(cfg.slug);
+  const CLIENT_MASTERS = MP_CLIENT_MASTERS;
+  /* True once the whole list has been fetched for searching (see
+     MP_BROWSER_SEARCH). Per visit: this component is keyed by slug, so the
+     next open starts on the 10-row server page again. */
+  const [browserMode, setBrowserMode] = useState(false);
+  const serverPaged = !CLIENT_MASTERS.includes(cfg.slug) && !browserMode;
+  /** Rows in the whole master, read off the last UNFILTERED server page (the
+   *  all-tabs count when it has status tabs); null until known. */
+  const wholeTotal = useRef<number | null>(null);
+  /** The whole-list fetch for browser search has been started (once per visit). */
+  const fullWanted = useRef(false);
+  const aliveRef = useRef(true);
+  useEffect(() => { aliveRef.current = true; return () => { aliveRef.current = false; }; }, []);
   const [page, setPage] = useState(0);
   const [perPage, setPerPage] = useState(10);
   const [totalRows, setTotalRows] = useState(0);
   const [serverCounts, setServerCounts] = useState<{ all: number; active: number; inactive: number } | null>(null);
-  // KPI cards summarise the whole master, not the page on screen: a paged master loads its full
-  // set once for them (reloaded after every save / delete via kpiTick).
   const [kpiRows, setKpiRows] = useState<any[] | null>(null);
   const [kpiTick, setKpiTick] = useState(0);
   const [debouncedSearch, setDebouncedSearch] = useState('');
@@ -158,11 +268,28 @@ function MasterPageInner({
     flashTabShimmer();
   };
   useEffect(() => () => window.clearTimeout(tabShimTimer.current), []);
-  const hasStatus = cfg.slug !== 'roles' && cfg.fields.some(ff => ff.n === 'status');
-  /* Masters whose status offers Active plus more than Inactive (Assets:
-     Under Repair, Disposed) split the tabs as the server does
-     (MasterController::hasExtraStatuses): Active = status Active, Inactive =
-     every other status. Every other master keeps "only Inactive is inactive". */
+
+  /* First keystroke on a master that qualifies for browser search: fetch the
+     whole list once, in the background. The table keeps showing what it has
+     and search keeps going to the server meanwhile; when the list lands the
+     page switches to filtering it locally. Opening the list never does this,
+     so its load time is the 10-row page's, as before. A generic master
+     qualifies by its row count; one with its own endpoint only if named,
+     since only /master/{slug} is known to return the whole list unpaged. */
+  useEffect(() => {
+    if (!serverPaged || fullWanted.current || !searchInput.trim()) return;
+    if (!MP_BROWSER_SEARCH.includes(cfg.slug)) {
+      if (cfg.endpoint) return;
+      const all = wholeTotal.current;
+      if (all === null || all > MP_SMALL_MAX) return;
+    }
+    fullWanted.current = true;
+    const url = masterEndpoint(cfg);
+    mpFetchPage(JSON.stringify([mpCtx(), url, {}]), url, {})
+      .then(body => { if (aliveRef.current && Array.isArray(body)) setBrowserMode(true); })
+      .catch(() => { /* server search carries on */ });
+  }, [searchInput, serverPaged, loading, cfg]);
+  const hasStatus =cfg.slug !== 'roles' && cfg.fields.some(ff => ff.n === 'status');
   const statusOpts = ((cfg.fields.find(ff => ff.n === 'status') as any)?.opts ?? [])
     .map((o: any) => String(typeof o === 'object' ? o?.value : o).trim().toLowerCase());
   const extraStatuses = statusOpts.includes('active') && statusOpts.some((o: string) => o !== 'active' && o !== 'inactive');
@@ -246,27 +373,104 @@ function MasterPageInner({
   const resolveRefLabel = (refSlug: string, refLabel: string | undefined, value: any): string => {
     if (value == null || value === '') return '';
     const rows = refSlug === cfg.slug ? records : (refData[refSlug] || []);
-    const row = rows.find(r => String(r.id) === String(value));
+    const row = rows.find(r => String(r.id) === String(value))
+      ?? (rowRefData[refSlug] || []).find(r => String(r.id) === String(value));
     if (!row) return String(value ?? '');
     const lf = refLabel || labelFieldForRef(refSlug);
     return String(row[lf] ?? value);
   };
 
-  const fetchRefs = useCallback(async () => {
-    if (refSlugs.length === 0) return;
-    const pairs = await Promise.all(refSlugs.map(s => {
+  const refFieldsFor = useCallback((slug: string): string => {
+    const set = new Set<string>(['id', 'status', 'name']);
+    for (const f of cfg.fields) {
+      if (f.ref !== slug) continue;
+      if (f.refL) set.add(f.refL);
+      if (f.refLFmt) for (const m of f.refLFmt.matchAll(/\{(\w+)\}/g)) set.add(m[1]);
+      const cascade = (f as any).cascadeFrom as string | undefined;
+      if (cascade) set.add(cascade);
+    }
+    return [...set].join(',');
+  }, [cfg]);
+
+  const rowRefData = useMemo(() => {
+    const out: Record<string, any[]> = {};
+    for (const f of cfg.fields) {
+      if (!f.ref || !f.refRow) continue;
+      const seen = new Map<string, any>();
+      for (const r of out[f.ref] ?? []) seen.set(String(r.id), r);
+      for (const r of records) {
+        const o = r?.[f.refRow];
+        if (o && o.id != null) seen.set(String(o.id), o);
+      }
+      out[f.ref] = [...seen.values()];
+    }
+    return out;
+  }, [records, cfg]);
+
+  const deferredRefSlugs = useMemo(() => refSlugs.filter(s =>
+    cfg.fields.filter(f => f.ref === s).every(f => !!f.refRow || !!f.refIds || !cfg.cols.includes(f.n))), [refSlugs.join('|'), cfg]);
+  const idsRefFields = useMemo(() => cfg.fields.filter(f =>
+    f.ref && f.refIds && cfg.cols.includes(f.n) && deferredRefSlugs.includes(f.ref)), [cfg, deferredRefSlugs]);
+  const fullRefs = useRef<Set<string>>(new Set());
+  const idsLoaded = useRef<Record<string, Set<string>>>({});
+
+  const selfRefFromRecords = !serverPaged && refSlugs.includes(cfg.slug);
+  const formRefData = useMemo(
+    () => (selfRefFromRecords ? { ...refData, [cfg.slug]: records } : refData),
+    [selfRefFromRecords, refData, records, cfg.slug]);
+
+  const fetchRefs = useCallback(async (eagerOnly = false) => {
+    const slugs = (eagerOnly ? refSlugs.filter(s => !deferredRefSlugs.includes(s)) : refSlugs)
+      .filter(s => !(selfRefFromRecords && s === cfg.slug));
+    if (slugs.length === 0) return;
+    if (!eagerOnly) for (const s of slugs) fullRefs.current.add(s);
+    const pairs = await Promise.all(slugs.map(s => {
       const refCfg = getMasterConfig(s);
       const url = refCfg ? masterEndpoint(refCfg) : `/master/${s}`;
-      return api.get(url)
+      const slim = url.startsWith('/master/');
+      return api.get(url, slim ? { params: { fields: refFieldsFor(s), status_tab: 'inactive' } } : undefined)
         .then(r => [s, Array.isArray(r.data) ? r.data : []] as const)
         .catch(() => [s, [] as any[]] as const);
     }));
     const next: Record<string, any[]> = {};
     for (const [k, v] of pairs) next[k] = v;
-    setRefData(next);
-  }, [refSlugs.join('|')]);
+    setRefData(prev => ({ ...prev, ...next }));
+  }, [refSlugs.join('|'), refFieldsFor, deferredRefSlugs, selfRefFromRecords, cfg.slug]);
 
-  // Fields that source their select options from an API endpoint (e.g. live employees).
+  const fetchRefIds = useCallback(async (rows: any[]) => {
+    const want: Record<string, string[]> = {};
+    for (const f of idsRefFields) {
+      const s = f.ref!;
+      if (fullRefs.current.has(s)) continue;
+      const have = idsLoaded.current[s] ?? (idsLoaded.current[s] = new Set());
+      for (const r of rows) {
+        const v = r?.[f.n];
+        if (v == null || v === '' || !/^\d+$/.test(String(v)) || have.has(String(v))) continue;
+        (want[s] ??= []).includes(String(v)) || want[s].push(String(v));
+      }
+    }
+    const slugs = Object.keys(want);
+    if (slugs.length === 0) return;
+    const pairs = await Promise.all(slugs.map(s => {
+      const refCfg = getMasterConfig(s);
+      const url = refCfg ? masterEndpoint(refCfg) : `/master/${s}`;
+      return api.get(url, { params: { fields: refFieldsFor(s), status_tab: 'inactive', ids: want[s].join(',') } })
+        .then(r => { for (const id of want[s]) idsLoaded.current[s].add(id); return [s, Array.isArray(r.data) ? r.data : []] as const; })
+        .catch(() => [s, [] as any[]] as const);
+    }));
+    setRefData(prev => {
+      const out = { ...prev };
+      for (const [s, rows2] of pairs) {
+        if (fullRefs.current.has(s)) continue;
+        const byId = new Map<string, any>((prev[s] ?? []).map(r => [String(r.id), r]));
+        for (const r of rows2) if (!byId.has(String(r.id))) byId.set(String(r.id), r);
+        out[s] = [...byId.values()];
+      }
+      return out;
+    });
+  }, [idsRefFields, refFieldsFor]);
+  const refsLoadedFor = useRef<string | null>(null);
+
   const optsApiFields = useMemo(() => cfg.fields.filter(f => f.optsApi), [cfg]);
 
   const fetchApiOpts = useCallback(async () => {
@@ -286,42 +490,60 @@ function MasterPageInner({
 
   useEffect(() => {
     let aborted = false;
-    setLoading(true);
+    const pagedParams = serverPaged
+      ? { per_page: perPage, page: page + 1, status_tab: hasStatus && statusTab !== 'all' ? statusTab : undefined, q: debouncedSearch || undefined, tz: debouncedSearch ? Intl.DateTimeFormat().resolvedOptions().timeZone : undefined }
+      : null;
+    const cacheKey = JSON.stringify([mpCtx(), masterEndpoint(cfg), pagedParams ?? {}]);
+    const hit = mpPages.get(cacheKey);
+    const rowsOf = (body: any): any[] => (Array.isArray(body) ? body : (Array.isArray(body?.data) ? body.data : []));
+    const applyBody = (body: any): any[] => {
+      const rows = rowsOf(body);
+      setRecords(rows);
+      setTotalRows(Number(body?.total ?? (Array.isArray(body) ? body.length : 0)) || 0);
+      setServerCounts(body?.status_counts ?? null);
+      // The whole master's row count, known only from a page that was not a search result.
+      if (pagedParams && !pagedParams.q) {
+        const all = body?.status_counts?.all ?? (pagedParams.status_tab ? null : body?.total);
+        if (all != null) wholeTotal.current = Number(all) || 0;
+      }
+      return rows;
+    };
+
+    setLoading(!(hit && refSlugs.length === 0 && optsApiFields.length === 0));
     setEditingId(null);
     setViewOnly(false);
     setModalOpen(false);
-    setRecords([]);
+    if (hit) applyBody(hit.body); else setRecords([]);
     setApiAutogen({});
 
-    const loadRecords = serverPaged
-      ? api.get(masterEndpoint(cfg), {
-          params: { per_page: perPage, page: page + 1, status_tab: hasStatus && statusTab !== 'all' ? statusTab : undefined, q: debouncedSearch || undefined, tz: debouncedSearch ? Intl.DateTimeFormat().resolvedOptions().timeZone : undefined },
-        }).then(r => {
+    const loadRecords = hit && Date.now() - hit.ts < MP_TTL_MS
+      ? fetchRefIds(rowsOf(hit.body))
+      : mpFetchPage(cacheKey, masterEndpoint(cfg), pagedParams ?? {}).then(body => {
           if (aborted) return;
-          const body: any = r.data ?? {};
-          setRecords(Array.isArray(body) ? body : (Array.isArray(body.data) ? body.data : []));
-          setTotalRows(Number(body.total ?? (Array.isArray(body) ? body.length : 0)) || 0);
-          setServerCounts(body.status_counts ?? null);
-        }).catch(() => { if (!aborted) { setRecords([]); setTotalRows(0); } })
-      : api.get(masterEndpoint(cfg)).then(r => {
-          if (!aborted) setRecords(Array.isArray(r.data) ? r.data : []);
-        }).catch(() => { if (!aborted) setRecords([]); });
+          return fetchRefIds(applyBody(body));
+        }).catch(() => { if (!aborted && !hit) { setRecords([]); setTotalRows(0); } });
 
-    const loadRefs = fetchRefs();
+    const refsKey = `${cfg.slug}|${refSlugs.join('|')}`;
+    if (refsLoadedFor.current !== refsKey) { fullRefs.current = new Set(); idsLoaded.current = {}; }
+    const loadRefs = refsLoadedFor.current === refsKey
+      ? Promise.resolve()
+      : fetchRefs(true).then(() => { refsLoadedFor.current = refsKey; });
     const loadApiOpts = fetchApiOpts();
 
     Promise.all([loadRecords, loadRefs, loadApiOpts]).finally(() => { if (!aborted) setLoading(false); });
 
     return () => { aborted = true; };
-  }, [cfg.slug, refSlugs.join('|'), serverPaged, page, perPage, debouncedSearch, serverPaged ? statusTab : '']);
+  }, [cfg.slug, refSlugs.join('|'), serverPaged, serverPaged ? page : 0, serverPaged ? perPage : 0, serverPaged ? debouncedSearch : '', serverPaged ? statusTab : '']);
 
   useEffect(() => {
     setKpiRows(null);
     if (!serverPaged || !cfg.kpis?.length) return;
     let aborted = false;
-    api.get(masterEndpoint(cfg))
+    api.get(masterEndpoint(cfg), cfg.kpiFields?.length
+      ? { params: { fields: ['id', ...cfg.kpiFields].join(','), status_tab: 'inactive' } }
+      : undefined)
       .then(r => { if (!aborted) setKpiRows(Array.isArray(r.data) ? r.data : []); })
-      .catch(() => { /* fall back to the page's rows */ });
+      .catch(() => {});
     return () => { aborted = true; };
   }, [cfg.slug, serverPaged, kpiTick]);
 
@@ -349,6 +571,11 @@ function MasterPageInner({
     const searchableKeys = [
       ...cfg.cols,
       'client_name', 'branch_name', 'creator_name',
+      // Masters moved off server search also match the fields the server
+      // matched but the list doesn't show (a port's address, a hidden select).
+      ...(browserMode
+        ? cfg.fields.filter(ff => ['text', 'textarea', 'email', 'select'].includes(ff.t) && !ff.ref && !cfg.cols.includes(ff.n)).map(ff => ff.n)
+        : []),
     ];
     return records.filter(row => {
       if (isRole) {
@@ -376,7 +603,7 @@ function MasterPageInner({
       }
       return false;
     });
-  }, [records, searchInput, cfg, refData, roleTab, kpiRoleFilter, kpiTargetFilter, kpiPriorityFilter]);
+  }, [records, searchInput, cfg, browserMode, refData, roleTab, kpiRoleFilter, kpiTargetFilter, kpiPriorityFilter]);
 
   const filteredRecords = useMemo(() => searchMatched.filter(matchesStatusTab), [searchMatched, statusTab, hasStatus]);
 
@@ -1793,7 +2020,7 @@ function MasterPageInner({
                           : [String(f.showWhen.equals)];
                         return need.includes(cur);
                       })
-                      .map((f, i) => renderField(f, i, editing, viewOnly || (statusOnlyEdit && f.n !== 'status'), refData, labelFieldForRef, fieldErrors, clearFieldError, defaultFieldSpan, tenantScopedRecords, sublistValues, (field, next) => setSublistValues(prev => ({ ...prev, [field.n]: next })), apiAutogen, radioValues, (name, value) => setRadioValues((prev) => ({ ...prev, [name]: value })), apiOpts))}
+                      .map((f, i) => renderField(f, i, editing, viewOnly || (statusOnlyEdit && f.n !== 'status'), formRefData, labelFieldForRef, fieldErrors, clearFieldError, defaultFieldSpan, tenantScopedRecords, sublistValues, (field, next) => setSublistValues(prev => ({ ...prev, [field.n]: next })), apiAutogen, radioValues, (name, value) => setRadioValues((prev) => ({ ...prev, [name]: value })), apiOpts))}
                   </Row>
                 </div>
               );
@@ -2705,8 +2932,6 @@ export function renderField(
     let refRows = (f.ref === undefined || editing == null)
       ? rows
       : rows.filter((r: any) => String(r.id) !== String(editing.id));
-    // Inactive master rows are not offered for new picks; the value already
-    // saved on the record stays listed so editing doesn't silently drop it.
     refRows = refRows.filter((r: any) =>
       mpStatusOf(r) === 'active' || (defaultVal != null && String(r.id) === String(defaultVal)));
     const cascadeKey = (f as any).cascadeFrom as string | undefined;
@@ -2734,7 +2959,6 @@ export function renderField(
     );
   } else if (f.t === 'select') {
     let options = f.optsApi ? normalizeOpts(apiOpts[f.n] || []) : normalizeOpts(f.opts);
-    // Keep an already-saved value listed even if it's no longer among the loaded options.
     if (f.optsApi && defaultVal != null && String(defaultVal) !== '' && !options.some(o => String(o.value) === String(defaultVal))) {
       options = [{ value: String(defaultVal), label: String(defaultVal) }, ...options];
     }

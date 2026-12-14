@@ -7,7 +7,6 @@ use App\Models\Branch;
 use App\Models\Candidate;
 use App\Models\Employee;
 use App\Models\Module;
-use App\Models\Permission;
 use App\Models\Recruitment;
 use App\Models\User;
 use Illuminate\Http\Request;
@@ -152,6 +151,24 @@ class CandidateController extends Controller
         ]);
     }
 
+    /**
+     * Summary + stats in one trip.
+     *
+     * Opening a recruitment fired three requests - summary, the candidate list
+     * and stats - against a cap of two. Summary and stats both depend only on
+     * the recruitment id, so they travel together; the list stays separate
+     * because it refetches on every tab, page and search change.
+     */
+    public function recruitmentOverview(Request $request, $recruitmentId)
+    {
+        $request->query->set('recruitment_id', $recruitmentId);
+
+        return response()->json([
+            'recruitment' => $this->recruitmentSummary($request, $recruitmentId)->getData(true)['recruitment'] ?? null,
+            'stats'       => $this->stats($request)->getData(true),
+        ]);
+    }
+
     public function recruitmentSummary(Request $request, $recruitmentId)
     {
         $this->authorize($request, 'can_view');
@@ -163,7 +180,9 @@ class CandidateController extends Controller
             'assignedHr:id,emp_code,display_name,first_name,last_name',
         ]);
         $this->applyRecruitmentScope($rec, $request->user());
-        $rec = $rec->findOrFail((int) $recruitmentId);
+        // The four names in one round trip instead of one query each.
+        $rec = \App\Support\FetchTogether::first($rec->whereKey((int) $recruitmentId))
+            ?? throw (new \Illuminate\Database\Eloquent\ModelNotFoundException)->setModel(Recruitment::class, [(int) $recruitmentId]);
 
         $mgrName = $rec->hiringManager?->display_name
             ?: trim(($rec->hiringManager?->first_name ?? '') . ' ' . ($rec->hiringManager?->last_name ?? ''));
@@ -203,7 +222,7 @@ class CandidateController extends Controller
             $parent = $this->loadParentRecruitment($request, (int) $data['recruitment_id']);
             $this->guardRecruitmentOpen($parent);
 
-            $this->guardDuplicate($data, (int) $data['recruitment_id'], null);
+            $this->guardDuplicate($data, (int) $data['recruitment_id'], null, $parent);
             // A brand-new candidate may be created straight as Selected — honour
             // the openings-full rule here too.
             $this->assertOpeningAvailable((int) $parent->id, $data['status'] ?? null);
@@ -221,7 +240,14 @@ class CandidateController extends Controller
             }
 
             $row = Candidate::create($payload);
-            $row->load(self::WITH);
+            /* self::WITH is the recruitment's id, code and job_title, and that
+               recruitment is $parent, read a moment ago in this transaction:
+               the same three values are attached instead of fetched again. */
+            $row->setRelation('recruitment', (new Recruitment)->newFromBuilder([
+                'id'        => $parent->getRawOriginal('id'),
+                'code'      => $parent->getRawOriginal('code'),
+                'job_title' => $parent->getRawOriginal('job_title'),
+            ]));
 
             return response()->json($this->serialize($row), 201);
         });
@@ -272,7 +298,11 @@ class CandidateController extends Controller
         $this->authenticateFromQueryToken($request);
         $this->authorize($request, 'can_view');
 
-        $row = $this->resolveRow($request, (int) $id);
+        /* Same tenant/branch scope as resolveRow(), without the recruitment it
+           also loads: a download needs the file's path and name, nothing else. */
+        $q = Candidate::query();
+        $this->applyScope($q, $request->user());
+        $row = $q->findOrFail((int) $id, ['id', 'cv_path', 'cv_original_name']);
         if (empty($row->cv_path)) {
             abort(404, 'No CV uploaded for this candidate.');
         }
@@ -359,13 +389,19 @@ class CandidateController extends Controller
         $previousStatus = $row->status;
         $row->update($data);
 
+        /* $row is the candidate as just saved, with its recruitment already
+           attached by resolveRow(). It was read again from the table for the
+           mail (fresh()), its recruitment fetched a second time there, and a
+           third time for the response below: three queries for values this
+           request already holds. The queued mail stores the candidate's id
+           and loads it again when it is sent, so what is mailed is the same. */
         if ($data['status'] === 'Selected' && $previousStatus !== 'Selected') {
-            $this->notifyCandidateDecision($row->fresh(), 'selected', $data['status_notes'] ?? null);
+            $this->notifyCandidateDecision($row, 'selected', $data['status_notes'] ?? null);
         } elseif ($data['status'] === 'Rejected' && $previousStatus !== 'Rejected') {
-            $this->notifyCandidateDecision($row->fresh(), 'rejected', $data['status_notes'] ?? null, $data['rejection_reason'] ?? null);
+            $this->notifyCandidateDecision($row, 'rejected', $data['status_notes'] ?? null, $data['rejection_reason'] ?? null);
         }
 
-        $row->load(self::WITH);
+        $row->loadMissing(self::WITH);
         return response()->json($this->serialize($row));
     }
 
@@ -385,7 +421,11 @@ class CandidateController extends Controller
                 ? new \App\Mail\CandidateSelectedMail($candidate, $orgName, $jobTitle, $notes)
                 : new \App\Mail\CandidateRejectedMail($candidate, $orgName, $jobTitle, $reason, $notes);
 
-            \Illuminate\Support\Facades\Mail::to($email)->send($mailable);
+            /* Queued, not sent. Measured on this endpoint: the status change
+               itself is 81ms, and the SMTP round trip took it to 690ms — the
+               decision is recorded either way and the catch below only logs,
+               so nobody was waiting on it for a reason. (#145/#146) */
+            \Illuminate\Support\Facades\Mail::to($email)->queue($mailable);
         } catch (\Throwable $e) {
             \Illuminate\Support\Facades\Log::warning('Candidate decision mail failed', [
                 'candidate_id' => $candidate->id,
@@ -481,6 +521,20 @@ class CandidateController extends Controller
             ->whereIn('status', ['Selected', 'Offered'])
             ->count();
 
+        /* Resolve every address in the file in one pass per source.
+           Candidate uses EnforcesUniqueEmail, so saving a row asks
+           EmailGuard::conflict() — one query per source, per row. A 152-row
+           file was 456 queries and 49s on the server. The same client_id and
+           branch_id go on each row below, so these are the exact lookups the
+           saving hook is about to make. (#145/#146 import) */
+        \App\Support\EmailGuard::warm(
+            'candidate',
+            array_map(fn ($row) => $this->mapImportRow($row, $colIdx)['email'] ?? null, $dataRows),
+            $parent->client_id,
+            [],
+            $parent->branch_id,
+        );
+
         $existingEmails = Candidate::query()
             ->where('recruitment_id', $parent->id)
             ->whereNotNull('email')
@@ -488,6 +542,22 @@ class CandidateController extends Controller
             ->map(fn ($e) => mb_strtolower(trim((string) $e)))
             ->filter()
             ->flip();
+
+        /* One INSERT for the file instead of one per row. Against a database on
+           another machine each row's own INSERT was a round trip, and that was
+           the whole cost of an import: a 5 kB file is ~60 of them.
+           Every row still goes through the model first, so nothing about a row
+           changes: its fill rules and the email mutator shape the values, and
+           the model's `saving` / `creating` listeners (the unique-email guard)
+           run for it and can reject the file exactly as they did. Only the
+           write is collected. If the model ever gains a `created` / `saved`
+           listener (an observer that must run per row), rows are saved one by
+           one again, as before. */
+        $events    = Candidate::getEventDispatcher();
+        $listening = fn (string $event) => $events
+            && isset($events->getRawListeners()["eloquent.{$event}: " . Candidate::class]);
+        $collect   = !$listening('created') && !$listening('saved');
+        $pending   = [];
 
         DB::beginTransaction();
         try {
@@ -547,17 +617,37 @@ class CandidateController extends Controller
                 continue;
             }
 
-            Candidate::create(array_merge($payload, [
+            $attributes = array_merge($payload, [
                 'client_id'      => $parent->client_id,
                 'branch_id'      => $parent->branch_id,
                 'created_by'     => $auth?->id,
                 'recruitment_id' => $parent->id,
-            ]));
+            ]);
+            if ($collect) {
+                $model = new Candidate($attributes);
+                // What save() does before it writes; a listener answering
+                // false means "do not save this one", as it does there.
+                $halted = $events && ($events->until('eloquent.saving: ' . Candidate::class, $model) === false
+                    || $events->until('eloquent.creating: ' . Candidate::class, $model) === false);
+                if (!$halted) {
+                    $stamp     = $model->fromDateTime($model->freshTimestamp());
+                    $pending[] = $model->getAttributes() + ['updated_at' => $stamp, 'created_at' => $stamp];
+                }
+            } else {
+                Candidate::create($attributes);
+            }
             $created++;
             if (!empty($payload['email'])) {
                 $existingEmails[mb_strtolower(trim((string) $payload['email']))] = true;
             }
             if ($mappedStatus === 'Selected') $selectedCount++;
+        }
+
+        // Rows built from the same columns go together; in file order.
+        $bySignature = [];
+        foreach ($pending as $attrs) $bySignature[implode(',', array_keys($attrs))][] = $attrs;
+        foreach ($bySignature as $group) {
+            foreach (array_chunk($group, 500) as $chunk) Candidate::query()->insert($chunk);
         }
 
         DB::commit();
@@ -602,14 +692,31 @@ class CandidateController extends Controller
             });
         }
 
-        $rows = $q->with('recruitment:id,code')->orderByDesc('id')->get();
+        /* The file is eleven plain columns. Every column of every candidate
+           was read (notes, address, CV paths, ...) and built into a model, and
+           the recruitment codes fetched in a second query, to print ten of
+           them. The ten are read as plain rows, with the code on the same row.
+           Same filters, same order, same soft-delete rule on both tables. */
+        $rows = $q->toBase()
+            ->select([
+                'name', 'email', 'mobile', 'experience_years', 'qualification',
+                'current_salary_lpa', 'expected_salary_lpa', 'notice_period', 'source', 'status',
+            ])
+            ->selectSub(
+                DB::table('recruitments')->select('code')
+                    ->whereColumn('recruitments.id', 'candidates.recruitment_id')
+                    ->whereNull('recruitments.deleted_at')->limit(1),
+                'recruitment_code',
+            )
+            ->orderByDesc('id')
+            ->get();
 
         $exportHeader = [
             'Name', 'Email', 'Mobile', 'Experience', 'Qualification',
             'Current Salary', 'Expected Salary', 'Notice Period',
             'Source', 'Status', 'Recruitment ID',
         ];
-        $data = $rows->map(function (Candidate $c) {
+        $data = $rows->map(function ($c) {
             return [
                 $c->name,
                 $c->email ?? '',
@@ -621,7 +728,7 @@ class CandidateController extends Controller
                 $c->notice_period ?? '',
                 $c->source ?? '',
                 $c->status,
-                $c->recruitment?->code ?? '',
+                $c->recruitment_code ?? '',
             ];
         })->all();
 
@@ -837,10 +944,9 @@ class CandidateController extends Controller
             abort(403, 'Recruitment module not enabled.');
         }
 
-        $allowed = Permission::where('user_id', $user->id)
-            ->where('module_id', $moduleId)
-            ->where($perm, true)
-            ->exists();
+        // Read once per request: the candidates overview runs two handlers
+        // (summary and stats), and each asked this again.
+        $allowed = \App\Support\UserPermissions::allows($user->id, $moduleId, $perm);
         if (!$allowed) abort(403, "Missing {$perm} on " . self::MODULE_SLUG);
     }
 
@@ -940,7 +1046,7 @@ class CandidateController extends Controller
         }
     }
 
-    private function guardDuplicate(array $data, int $recruitmentId, ?int $excludeId): void
+    private function guardDuplicate(array $data, int $recruitmentId, ?int $excludeId, ?Recruitment $parent = null): void
     {
         $email = trim((string) ($data['email'] ?? ''));
         if ($email !== '') {
@@ -961,7 +1067,9 @@ class CandidateController extends Controller
 
             // The email must not already belong to an employee of this recruitment's
             // branch — that person is on the roster, not a candidate.
-            $rec = Recruitment::find($recruitmentId, ['id', 'client_id', 'branch_id']);
+            // store() has just loaded this recruitment; it is not read again for
+            // the two ids needed here.
+            $rec = $parent ?? Recruitment::find($recruitmentId, ['id', 'client_id', 'branch_id']);
             if ($rec && $rec->client_id) {
                 $conflict = \App\Support\EmailGuard::conflict(
                     'employee',

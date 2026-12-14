@@ -13,37 +13,28 @@ class ProductFlagController extends BaseInventoryController
 
     public function index(Request $request)
     {
-        try {
-            DB::beginTransaction();
+        $user   = $this->tenantUser($request);
+        $branch = $this->branchScope($request, $user);
+        $f      = $request->validate($this->listRules());
 
-            $user   = $this->tenantUser($request);
-            $branch = $this->branchScope($request, $user);
-            $f      = $request->validate($this->listRules());
+        $base = $this->scopeTenant(ProductFlag::query(), $user, $branch, true);
 
-            $base = $this->scopeTenant(ProductFlag::query(), $user, $branch, true);
-            $tabs = $this->tabCounts(clone $base);
-
-            if ($this->wantsOptions($request)) {
-                $body = $this->optionsBody($base, 'flag_name', fn (ProductFlag $p) => $this->optionRow($p));
-
-                DB::commit();
-
-                return response()->json($body, 200);
-            }
-
-            $q = $base->orderByDesc('id');
-            $this->applyTab($q, $f['tab'] ?? null);
-            $this->applySearch($q, $f['q'] ?? null, ['code', 'flag_name', 'purpose']);
-
-            $body = $this->listBody($q, $request, $tabs, fn(ProductFlag $p) => $this->row($p));
-
-            DB::commit();
+        if ($this->wantsOptions($request)) {
+            $body = $this->optionsBody($base, 'flag_name', fn (ProductFlag $p) => $this->optionRow($p));
 
             return response()->json($body, 200);
-        } catch (\Throwable $e) {
-            DB::rollBack();
-            throw $e;
         }
+
+        $tabs = $this->tabCounts(clone $base);
+
+        $q = $base->orderByDesc('id');
+        $this->applyTab($q, $f['tab'] ?? null);
+        $this->applySearch($q, $f['q'] ?? null, ['code', 'flag_name', 'purpose']);
+
+        $known = trim((string) ($f['q'] ?? '')) === '' ? $this->tabTotal($tabs, $f['tab'] ?? null) : null;
+        $body = $this->listBody($q, $request, $tabs, fn(ProductFlag $p) => $this->row($p), $known);
+
+        return response()->json($body, 200);
     }
 
     public function options(Request $request)

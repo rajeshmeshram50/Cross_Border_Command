@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useToast } from '../../../contexts/ToastContext';
-import { cvApi, CvApiError, rowHints, type AuditEvent, type CredentialDetail, type DetailField, type PageMeta } from '../cvApi';
+import { cvApi, CvApiError, rowHints, takeUnlockedHandoff, type AuditEvent, type CredentialDetail, type DetailField, type PageMeta } from '../cvApi';
 import UnlockModal from '../critical/UnlockModal';
 import { bytes, cap, ConfirmModal, copyText, CvPortal, errMsg, fmtDay, fmtTime, IC, Svg, useCvMeta } from '../shared';
 import BinConfirm from './BinConfirm';
@@ -108,10 +108,13 @@ export default function ViewDrawer({ credentialId, onClose, onChanged, onEdit, o
     // open locked (the API's `locked` is only ever true for protected ones), so its activity is
     // read alongside the detail instead of after it. Protected / unknown ones keep the old order.
     const hint = rowHints.get(credentialId);
-    const early = api === cvApi && !!hint && !hint.protected;
+    // Opened by "Full details" in the unlock dialog: its unlocked detail is used as is, and
+    // the activity is read at once (was: the detail again, then the activity after it).
+    const handed = api === cvApi ? takeUnlockedHandoff(credentialId) : null;
+    const early = api === cvApi && (!!handed || (!!hint && !hint.protected));
     if (early) loadActivity(1);
     try {
-      const c = await api.show(credentialId);
+      const c = handed ?? await api.show(credentialId);
       loadedAt.current = Date.now();
       setD(c);
       setFailed(null);

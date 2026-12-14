@@ -7,6 +7,9 @@ import type { ReactNode } from 'react';
 // card (QA #121). Clip it for display; the full title stays in the tooltip.
 const clipTitle = (t: string): string => (t.length > 40 ? t.slice(0, 40) + '…' : t);
 
+/** How many of a draft's claims the card previews before counting the rest. */
+const DRAFT_LINE_PREVIEW = 4;
+
 const fmtSavedAt = (iso: string | null): string => {
   if (!iso) return 'Saved earlier';
   const d = new Date(iso);
@@ -128,9 +131,15 @@ export default function DraftListView({
                   </strong>
                   <span className="badge rounded-pill dlv-badge-draft">DRAFT</span>
                 </div>
-                {/* One row per claim so both/all claims are visible separately. */}
+                {/* One row per claim so both/all claims are visible separately
+                    — but only the first few. Rendering every line item made a
+                    draft of several dozen claims a column of boxes tall enough
+                    to strand Resume / Discard at the top of the card and push
+                    every later draft off the screen, so the list changed shape
+                    entirely with the number of claims in it (QA #282). The
+                    rest are counted; Resume opens the draft to see them. */}
                 <div className="d-flex flex-column gap-2 mt-2">
-                  {lines.map((ln, i) => {
+                  {lines.slice(0, DRAFT_LINE_PREVIEW).map((ln, i) => {
                     const catName = (() => {
                       const found = claimCategories.find(c => String(c.id) === String(ln.category));
                       return found?.name || (ln.category ? `Cat #${ln.category}` : '');
@@ -158,6 +167,13 @@ export default function DraftListView({
                       </div>
                     );
                   })}
+                  {lineCount > DRAFT_LINE_PREVIEW && (
+                    <div className="text-muted ep-fs-115">
+                      <i className="ri-more-line me-1" />
+                      {lineCount - DRAFT_LINE_PREVIEW} more claim
+                      {lineCount - DRAFT_LINE_PREVIEW === 1 ? '' : 's'} in this draft — Resume to see them
+                    </div>
+                  )}
                 </div>
                 <small className="text-muted d-inline-flex align-items-center gap-1 mt-2 ep-fs-105">
                   <i className="ri-time-line" /> {fmtSavedAt(entry.savedAt)}

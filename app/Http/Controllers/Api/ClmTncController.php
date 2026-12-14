@@ -94,13 +94,9 @@ class ClmTncController extends Controller
             ->orderBy('id', 'desc');
         MasterVisibility::applyReadScope($query, $user, $request->integer('branch_id') ?: null);
         $rows = $query->get();
-        // The usage memo lives on the controller, which Laravel may reuse across requests
-        // in one process — start every listing from an empty memo.
         $this->segmentsOfClient = $this->usageBySegments = [];
-        // Which documents use each entry, so the page can lock its delete - the same two checks
-        // libraryDestroy refuses on (tncInUse: Quotations / PIs; proformaUsage: PIs / POs by code),
-        // so a button that looks deletable never meets a 409.
         $usage = $this->proformaUsage($rows);
+        $this->primeTncUsage($rows);
         foreach ($rows as $r) {
             $codes = $usage[(int) $r->id] ?? [];
             $byType = $this->tncInUse($r);
@@ -251,10 +247,7 @@ class ClmTncController extends Controller
             return response()->json(['status' => false, 'message' => $msg], 403);
         }
 
-        // A segment-wise T&C is applied to a Quotation / PI whenever that document
-        // has a line-item product in the T&C's segment (same match the PDF uses).
-        // If any such document exists, the entry is in use and must not be deleted.
-        $this->segmentsOfClient = $this->usageBySegments = [];   // fresh check, never a memo from another request
+        $this->segmentsOfClient = $this->usageBySegments = [];
         $used = $this->tncInUse($row);
         if (($used['pi'] + $used['quote']) > 0) {
             $parts = [];
@@ -267,8 +260,6 @@ class ClmTncController extends Controller
             ], 409);
         }
 
-        // Also printed on Purchase Orders (and PIs matched by Domestic / International type): an entry
-        // in use on any of them stays, deleting it would silently change those documents.
         if ($row->scope === ClmTncLibrary::SCOPE_SEGMENT) {
             $codes = $this->proformaUsage(collect([$row]))[(int) $row->id] ?? [];
             if ($codes) {
@@ -284,18 +275,68 @@ class ClmTncController extends Controller
         return response()->json(['status' => true, 'message' => 'Deleted']);
     }
 
-    /**
-     * How many Quotations / Proforma Invoices a segment-wise T&C is used on.
-     *
-     * There is no stored link — the T&C renders onto a document when the
-     * document has a line-item whose product sits in the T&C's segment, so the
-     * usage is derived through: T&C segment(s) → products → document items.
-     * Reuses SegmentGuard::tncMatches so this matches exactly what the PDF does.
-     * Global / unscoped entries resolve to no segment and are left deletable.
-     */
-    /** Per-request memo for tncInUse: entries with the same client + segments share one result. */
     private array $segmentsOfClient = [];
     private array $usageBySegments = [];
+
+    private function primeTncUsage(\Illuminate\Support\Collection $rows): void
+    {
+        $sets = [];
+        foreach ($rows as $row) {
+            $segIds = SegmentGuard::ids($row->segment_ids ?? []);
+            if (!$segIds) {
+                $segIds = ($this->segmentsOfClient[(int) $row->client_id] ??= ClmSegment::where('client_id', $row->client_id)
+                    ->get(['id', 'name', 'regulatory_status']))
+                    ->filter(fn ($s) => SegmentGuard::tncMatches($row, $s))
+                    ->pluck('id')->map(fn ($i) => (int) $i)->all();
+            }
+            if (!$segIds) continue;
+            $sorted = $segIds;
+            sort($sorted);
+            $key = (int) $row->client_id . ':' . implode(',', $sorted);
+            if (isset($this->usageBySegments[$key])) continue;
+            $sets[$key] = [(int) $row->client_id, array_map('intval', $sorted)];
+        }
+        if (!$sets) return;
+
+        $segsByClient = [];
+        foreach ($sets as [$clientId, $segIds]) {
+            $segsByClient[$clientId] = array_merge($segsByClient[$clientId] ?? [], $segIds);
+        }
+        $productSeg = [];
+        foreach ($segsByClient as $clientId => $segIds) {
+            foreach (Product::where('client_id', $clientId)->whereIn('segment_id', array_values(array_unique($segIds)))->get(['id', 'segment_id']) as $p) {
+                $productSeg[$clientId][(int) $p->segment_id][] = (int) $p->id;
+            }
+        }
+        $allProducts = [];
+        foreach ($productSeg as $bySeg) foreach ($bySeg as $ids) foreach ($ids as $id) $allProducts[$id] = true;
+
+        $piByProduct = []; $qtByProduct = [];
+        if ($allProducts) {
+            foreach (array_chunk(array_keys($allProducts), 5000) as $chunk) {
+                foreach (DB::table('proforma_invoice_items')->whereIn('product_id', $chunk)->whereNotNull('proforma_invoice_id')
+                    ->distinct()->get(['product_id', 'proforma_invoice_id']) as $it) {
+                    $piByProduct[(int) $it->product_id][] = (string) $it->proforma_invoice_id;
+                }
+                foreach (DB::table('quotation_items')->whereIn('product_id', $chunk)->whereNotNull('quotation_id')
+                    ->distinct()->get(['product_id', 'quotation_id']) as $it) {
+                    $qtByProduct[(int) $it->product_id][] = (string) $it->quotation_id;
+                }
+            }
+        }
+
+        foreach ($sets as $key => [$clientId, $segIds]) {
+            $productIds = [];
+            foreach ($segIds as $s) foreach ($productSeg[$clientId][$s] ?? [] as $pid) $productIds[$pid] = true;
+            if (!$productIds) { $this->usageBySegments[$key] = ['pi' => 0, 'quote' => 0]; continue; }
+            $pi = []; $qt = [];
+            foreach (array_keys($productIds) as $pid) {
+                foreach ($piByProduct[$pid] ?? [] as $d) $pi[$d] = true;
+                foreach ($qtByProduct[$pid] ?? [] as $d) $qt[$d] = true;
+            }
+            $this->usageBySegments[$key] = ['pi' => count($pi), 'quote' => count($qt)];
+        }
+    }
 
     private function tncInUse(ClmTncLibrary $row): array
     {
@@ -323,20 +364,9 @@ class ClmTncController extends Controller
         ];
     }
 
-    /**
-     * Documents that print each segment-wise T&C entry: [entry id => [document code, …]].
-     *
-     * Neither a Proforma Invoice nor a Purchase Order stores which T&C it used - SalesPdfController
-     * picks them while the PDF is built: fetchSegmentTncs for a PI (category "… Proforma Invoice"),
-     * fetchPoTncs for a PO (category "… Purchase Order"), each from the document's Domestic /
-     * International type and its items' product segments (SegmentGuard::tncMatches). This applies the
-     * same rules. One query per document kind for every entry at once (document x item x product x
-     * segment, distinct), matched in memory, so the list costs the same however many entries it holds.
-     */
     private function proformaUsage(\Illuminate\Support\Collection $rows): array
     {
         $kinds = [
-            // category keyword => [document table, items table, items fk, type column, type when blank / unrecognised]
             'proforma invoice' => ['proforma_invoices', 'proforma_invoice_items', 'proforma_invoice_id', 'doc_type', 'international'],
             'purchase order'   => ['p2p_purchase_orders', 'p2p_purchase_order_items', 'purchase_order_id', 'document_type', 'domestic'],
         ];

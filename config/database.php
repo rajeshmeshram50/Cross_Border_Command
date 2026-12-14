@@ -72,6 +72,26 @@ return [
             'prefix_indexes' => true,
             'search_path' => 'public',
             'sslmode' => env('DB_SSLMODE', 'prefer'),
+
+            // Seconds a single query of a WEB request may run before Postgres stops it
+            // (App\Support\PostgresConnector; set with search_path, no extra round trip).
+            // PHP gives up at max_execution_time anyway; without this, an abandoned query
+            // kept running in the database. Console runs keep no limit. 0 = off.
+            'web_statement_timeout' => (int) env('DB_WEB_STATEMENT_TIMEOUT', 60),
+
+            // DB_PERSISTENT off by default: a parked connection keeps session state,
+            // so see max_connections and the FOR UPDATE paths before enabling it.
+            //
+            // DB_ONE_TRIP_QUERIES (on by default): pdo_pgsql otherwise sends every
+            // query as prepare + execute + DEALLOCATE, three round trips to the
+            // database. This sends the SQL and its parameters together in one
+            // (PQexecParams): parameters still travel separately and typed, so it
+            // is not emulated prepares. Measured on dev: 113.9 -> 33.9 ms per query.
+            'options' => array_replace(
+                env('DB_PERSISTENT', false) ? [PDO::ATTR_PERSISTENT => true] : [],
+                env('DB_ONE_TRIP_QUERIES', true) && defined('PDO::PGSQL_ATTR_DISABLE_PREPARES')
+                    ? [PDO::PGSQL_ATTR_DISABLE_PREPARES => true] : [],
+            ),
         ],
 
         'sqlsrv' => [

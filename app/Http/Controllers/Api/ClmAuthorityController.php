@@ -42,9 +42,19 @@ class ClmAuthorityController extends Controller
             ? min(200, max(1, (int) $request->input('per_page')))
             : null;
         $page  = max(1, (int) $request->input('page', 1));
-        $total = $perPage ? (clone $q)->count() : null;
-
-        $rows = $perPage ? $q->forPage($page, $perPage)->get() : $q->get();
+        $total = null;
+        if ($perPage) {
+            $rows = (clone $q)->select('clm_authorities.*')
+                ->selectRaw('COUNT(*) OVER() AS __total')
+                ->forPage($page, $perPage)
+                ->get();
+            $total = $rows->isNotEmpty()
+                ? (int) $rows->first()->__total
+                : ($page > 1 ? (clone $q)->count() : 0);
+            $rows->each(fn ($r) => $r->offsetUnset('__total'));
+        } else {
+            $rows = $q->get();
+        }
 
         if ($rows->isNotEmpty()) {
             $usage = $this->cachedUsageSets((int) $user->client_id);
@@ -64,7 +74,7 @@ class ClmAuthorityController extends Controller
             'data'   => $rows,
             'count'  => $rows->count(),
             'total'  => $total ?? $rows->count(),
-            'next_code' => $this->nextCodePreview((int) $user->client_id, $user->branch_id ?: null),
+            'next_code' => $request->query('next_code') === '0' ? null : $this->nextCodePreview((int) $user->client_id, $user->branch_id ?: null),
         ]);
     }
 

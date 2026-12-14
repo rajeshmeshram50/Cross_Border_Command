@@ -388,7 +388,30 @@ export default function AttendanceLogsView({ employee, month, onMonthChange, onR
             : '');
       out.push({ key: mk, label, mk });
     }
+    /* The month on screen always gets a button, even when it sits outside the
+       window above. Without this, navigating past the anchor left the rail
+       with nothing highlighted and no way to tell which month was open. */
+    if (!out.some(r => r.mk === month)) {
+      const [my, mm] = month.split('-').map(Number);
+      const label = MONTHS_SHORT[mm - 1].toUpperCase()
+        + (my !== parseISO(TODAY_ISO).getFullYear() ? ` '${String(my).slice(2)}` : '');
+      out.push({ key: month, label, mk: month });
+      out.sort((a, b) => b.mk.localeCompare(a.mk));
+    }
     return out;
+  }, [employee.lastWorkingDay, employee.dateOfJoining, month]);
+
+  /* The window the rail covers, so the calendar's arrows cannot walk outside
+     it. Stepping past the last worked month painted a leaver's whole next
+     month as Absent, and no rail button could match where you had landed. */
+  const monthBounds = useMemo(() => {
+    const endIso = employee.lastWorkingDay && employee.lastWorkingDay < TODAY_ISO
+      ? employee.lastWorkingDay
+      : TODAY_ISO;
+    return {
+      min: employee.dateOfJoining ? employee.dateOfJoining.slice(0, 7) : null,
+      max: endIso.slice(0, 7),
+    };
   }, [employee.lastWorkingDay, employee.dateOfJoining]);
 
   const fmtClock = (raw: string): string => {
@@ -659,15 +682,19 @@ export default function AttendanceLogsView({ employee, month, onMonthChange, onR
           <CalendarMonthGrid
             employee={employee}
             month={month}
+            canPrev={!monthBounds.min || month > monthBounds.min}
+            canNext={month < monthBounds.max}
             onPrevMonth={() => {
               const [y,m] = month.split('-').map(Number);
               const d = new Date(y, m - 2, 1);
-              onMonthChange(`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`);
+              const next = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`;
+              if (!monthBounds.min || next >= monthBounds.min) onMonthChange(next);
             }}
             onNextMonth={() => {
               const [y,m] = month.split('-').map(Number);
               const d = new Date(y, m, 1);
-              onMonthChange(`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`);
+              const next = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`;
+              if (next <= monthBounds.max) onMonthChange(next);
             }}
             onPickDate={onRegularize}
           />
@@ -776,13 +803,16 @@ export default function AttendanceLogsView({ employee, month, onMonthChange, onR
 }
 
 function CalendarMonthGrid({
-  employee, month, onPrevMonth, onNextMonth, onPickDate,
+  employee, month, onPrevMonth, onNextMonth, onPickDate, canPrev = true, canNext = true,
 }: {
   employee: AttLogsEmployee;
   month: string;
   onPrevMonth: () => void;
   onNextMonth: () => void;
   onPickDate: (iso: string) => void;
+  /** False at the ends of the employment window — see monthBounds. */
+  canPrev?: boolean;
+  canNext?: boolean;
 }) {
   const [y, m] = month.split('-').map(Number);
   const first  = new Date(y, m - 1, 1);
@@ -850,9 +880,9 @@ function CalendarMonthGrid({
   return (
     <div className="att-cal">
       <div className="att-cal-head">
-        <button type="button" className="att-cal-nav" onClick={onPrevMonth}><i className="ri-arrow-left-s-line" /></button>
+        <button type="button" className="att-cal-nav" onClick={onPrevMonth} disabled={!canPrev} title={canPrev ? 'Previous month' : 'No attendance before this month'}><i className="ri-arrow-left-s-line" /></button>
         <div className="att-cal-title">{MONTHS_SHORT[m - 1]} {y}</div>
-        <button type="button" className="att-cal-nav" onClick={onNextMonth}><i className="ri-arrow-right-s-line" /></button>
+        <button type="button" className="att-cal-nav" onClick={onNextMonth} disabled={!canNext} title={canNext ? 'Next month' : 'No attendance after this month'}><i className="ri-arrow-right-s-line" /></button>
       </div>
 
       <div className="att-cal-kpis">

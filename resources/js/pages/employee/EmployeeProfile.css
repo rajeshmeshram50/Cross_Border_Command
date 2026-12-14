@@ -503,11 +503,23 @@
 
         /* ── Draft tabs strip — sits above section A so users can hop between
            the multiple in-progress claims spawned by "Save & Add Another". */
+        /* Caps at roughly three rows of chips and scrolls past that. The strip
+           wrapped without limit, so a draft carrying dozens of claims grew it
+           to half the modal and pushed Claim Context, Expense Details and the
+           rest below the fold — the form changed shape with every "Save & Add
+           Another". A fixed ceiling keeps the fields where they were. */
         .ep-claim-tabs-strip {
           display: flex; flex-wrap: wrap; gap: 6px;
           padding: 6px 0 10px; margin-bottom: 8px;
           border-bottom: 1px dashed var(--vz-border-color);
+          max-height: 104px; overflow-y: auto; overscroll-behavior: contain;
+          scrollbar-width: thin;
         }
+        .ep-claim-tabs-strip::-webkit-scrollbar { width: 6px; }
+        .ep-claim-tabs-strip::-webkit-scrollbar-thumb {
+          background: var(--vz-border-color); border-radius: 999px;
+        }
+        .ep-claim-tabs-strip::-webkit-scrollbar-track { background: transparent; }
         .ep-claim-draft-tab {
           display: inline-flex; align-items: center; gap: 6px;
           padding: 5px 10px 5px 12px; border-radius: 999px;

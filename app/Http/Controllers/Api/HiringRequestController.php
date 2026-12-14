@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Support\RequestMemo;
+
 use App\Http\Controllers\Controller;
 use App\Mail\HiringRequestCreatedMail;
 use App\Models\Branch;
@@ -69,7 +71,27 @@ class HiringRequestController extends Controller
             $q->where('department_id', $dept);
         }
 
-        return response()->json($q->orderByDesc('id')->get());
+        return response()->json(\App\Support\FetchTogether::get($q->orderByDesc('id')));
+    }
+
+    /**
+     * How many hiring requests index() would list that are not drafts: the
+     * number on the recruitment page's Hiring Requests tile. Same permission,
+     * same overdue sweep and same tenant/branch scope as index(); a request
+     * with no status counts, as the page treats it as Submitted.
+     */
+    public function submittedCount(Request $request)
+    {
+        $this->authorize($request, 'can_view');
+
+        $branchFilter = $request->integer('branch_id') ?: null;
+        $this->autoRejectOverdue($request->user(), $branchFilter);
+
+        $q = HiringRequest::query();
+        $this->applyScope($q, $request->user(), $branchFilter);
+        $q->where(fn ($w) => $w->whereNull('status')->orWhere('status', '')->orWhere('status', '!=', 'Draft'));
+
+        return response()->json(['count' => $q->count()]);
     }
 
     public function show(Request $request, $id)
@@ -152,9 +174,20 @@ class HiringRequestController extends Controller
             $orgName = Client::find($hr->client_id)?->org_name
                 ?? config('mail.from.name', 'Cross Border Command');
 
-            Mail::to($managerEmail)->send(new HiringRequestCreatedMail(
-                $hr, $managerName, $creatorName, $orgName,
-            ));
+            /* Queued, and afterCommit.
+             *
+             * store() runs inside DB::transaction, so sending inline did the
+             * whole SMTP handshake with a database transaction open — the
+             * requester waited for a third party, and so did every row the
+             * transaction had locked.
+             *
+             * afterCommit() because the job is dispatched from inside that
+             * transaction: without it a worker can pick the job up before the
+             * commit, or after a rollback, and look for a hiring request that
+             * does not exist (SerializesModels re-fetches $hr by id). */
+            Mail::to($managerEmail)->queue(
+                (new HiringRequestCreatedMail($hr, $managerName, $creatorName, $orgName))->afterCommit(),
+            );
         } catch (\Throwable $e) {
             Log::warning('Hiring request manager mail failed', [
                 'hiring_request_id' => $hr->id,
@@ -228,7 +261,8 @@ class HiringRequestController extends Controller
         if ($user->isSuperAdmin())     return;
         if ($user->isClientAdmin())    return;
 
-        $isReportingManager = \App\Models\Employee::query()
+        // Resolved once a request: the overview bundle asked this three times, 22 ms the first.
+        $isReportingManager = RequestMemo::once("is-reporting-manager:{$user->id}", fn () => \App\Models\Employee::query()
             ->where(function ($q) use ($user) {
                 $q->where('reporting_manager_user_id', $user->id)
                   ->orWhereIn('reporting_manager_id', function ($sub) use ($user) {
@@ -237,7 +271,7 @@ class HiringRequestController extends Controller
                           ->where('user_id', $user->id);
                   });
             })
-            ->exists();
+            ->exists());
         if ($isReportingManager) return;
 
         $moduleId = Module::idForSlug(self::MODULE_SLUG);
@@ -314,6 +348,12 @@ class HiringRequestController extends Controller
 
     private function autoRejectOverdue($user, ?int $branchFilter = null): void
     {
+        /* A target date passing is a clock event, so this sweeps at most once
+           a minute per tenant rather than writing on every list read — the
+           recruitment overview calls this on every load and tab switch. */
+        $gate = 'hr-autoreject-gate:' . ($user->client_id ?? 0) . ':' . ($branchFilter ?? 'all');
+        if (!\Illuminate\Support\Facades\Cache::add($gate, 1, 60)) return;
+
         $q = HiringRequest::query();
         $this->applyScope($q, $user, $branchFilter);
         $q->whereNotNull('target_join_date')

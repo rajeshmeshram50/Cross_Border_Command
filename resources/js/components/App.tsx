@@ -362,6 +362,7 @@ function BranchUsersWrapper() {
       branchId={id ? Number(id) : undefined}
       branchName={stateBranchName}
       onBack={() => navigateFn('branches')}
+      source="branches"
     />
   );
 }
@@ -676,7 +677,7 @@ function DashboardRoutesInner({ user }: { user: any }) {
               <Route path="/branches/:id" element={<BranchViewWrapper />} />
               <Route path="/branches/:id/edit" element={<BranchFormWrapper />} />
               <Route path="/branches/:id/users" element={<BranchUsersWrapper />} />
-              <Route path="/branches/users" element={<UsersPage />} />
+              <Route path="/branches/users" element={<UsersPage source="branches" />} />
               <Route path="/clients/users" element={<UsersPage />} />
               <Route path="/plans" element={<Plans onNavigate={navigateFn} />} />
               <Route path="/plans/new" element={<AddPlanWrapper />} />

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { getLiteEmployees } from '../../utils/employeeOptions';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Col, Row, Modal, ModalBody, Spinner } from 'reactstrap';
 import { MasterSelect, MasterFormStyles } from '../master/masterFormKit';
@@ -212,18 +213,6 @@ export default function HrCandidates() {
   useEffect(() => { setPage(0); }, [debouncedSearch, tab]);
 
   // The context card above the list — one fetch per recruitment, not per page.
-  useEffect(() => {
-    if (!recruitmentId) return;
-    let alive = true;
-    setRecStatusKnown(false);
-    api.get(`/recruitments/${recruitmentId}/candidates/summary`)
-      .then(({ data }) => { if (alive) { setRecruitment(data?.recruitment || null); setRecStatusKnown(true); } })
-      /* A failed fetch leaves the status unknown, so the buttons stay locked
-         rather than falling open on the permissive side. */
-      .catch(() => { if (alive) setRecruitment(null); });
-    return () => { alive = false; };
-  }, [recruitmentId]);
-
   const listReqRef = useRef(0);
   useEffect(() => {
     if (!recruitmentId) return;
@@ -265,10 +254,18 @@ export default function HrCandidates() {
   useEffect(() => {
     if (!recruitmentId) return;
     let alive = true;
-    api.get('/candidates/stats', { params: { recruitment_id: recruitmentId } })
+    setRecStatusKnown(false);
+    /* Summary and stats in one trip. Both depend only on the recruitment id,
+       and opening this screen used to cost three requests against a cap of
+       two; the candidate list stays separate because it refetches on every
+       tab, page and search change. */
+    api.get(`/recruitments/${recruitmentId}/candidates/overview`)
       .then(({ data }) => {
         if (!alive) return;
-        const n = (k: string) => Number(data?.[k] ?? 0) || 0;
+        setRecruitment(data?.recruitment || null);
+        setRecStatusKnown(true);
+        const stats = data?.stats ?? {};
+        const n = (k: string) => Number(stats?.[k] ?? 0) || 0;
         const selected = n('selected'), offered = n('offered'), rejected = n('rejected');
         setTotals({
           total:       n('total'),
@@ -279,7 +276,10 @@ export default function HrCandidates() {
           finalRound:  n('final_interview'),
         });
       })
-      .catch(() => { /* tiles stay at zero; the table still renders */ });
+      /* A failed fetch leaves the status unknown, so the buttons stay locked
+         rather than falling open on the permissive side; tiles stay at zero and
+         the table still renders. */
+      .catch(() => { if (alive) setRecruitment(null); });
     return () => { alive = false; };
   }, [recruitmentId, dataVersion]);
 
@@ -1066,8 +1066,15 @@ function SampleImportFormatModal({ open, onClose }: { open: boolean; onClose: ()
     if (downloading) return;
     setDownloading(true);
     try {
-      const res = await api.get('/candidates/sample', { responseType: 'blob' });
-      triggerBlobDownload(res.data, 'candidates_sample.csv');
+      /* The template is two fixed lines, and both are already on this screen
+         (COLUMNS / SAMPLE_ROWS, shown in the table below). It used to be
+         fetched from /candidates/sample, a full round trip (~0.7s on the
+         server) for 220 bytes that never change. Built here instead, byte for
+         byte what that endpoint returns: UTF-8 BOM, fields quoted the way PHP's
+         fputcsv quotes them, "\n" line ends. */
+      const csvField = (v: string) => (/[",\\\n\r\t ]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+      const csv = '\uFEFF' + [COLUMNS, ...SAMPLE_ROWS].map(r => r.map(csvField).join(',')).join('\n') + '\n';
+      triggerBlobDownload(new Blob([csv], { type: 'text/csv; charset=UTF-8' }), 'candidates_sample.csv');
       toast.success('Sample downloaded', 'Open it in Excel / Sheets to fill in candidate rows.');
       onClose();
     } catch (err: any) {
@@ -1347,9 +1354,10 @@ function CandidateFormModal({
     let cancelled = false;
     (async () => {
       try {
-        const { data } = await api.get('/employees', { params: { view: 'list', onboarded_only: 1 } });
+        /* Shared, cached for 5 minutes and keyed by branch: this picker used to
+           refetch the whole onboarded-employee list on every modal open. */
+        const rows: any[] = await getLiteEmployees();
         if (cancelled) return;
-        const rows: any[] = Array.isArray(data) ? data : [];
         setEmployeeOpts(
           rows.map(e => {
             const name = e.display_name

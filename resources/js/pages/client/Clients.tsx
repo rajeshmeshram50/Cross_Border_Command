@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { Col, Row, Spinner } from 'reactstrap';
 import { PieChart, Pie, Cell, ResponsiveContainer } from 'recharts';
 import DataTable, { ActionCell } from '../../components/ui/DataTable';
@@ -6,14 +6,114 @@ import DeleteConfirmModal from '../../components/ui/DeleteConfirmModal';
 import Tooltip from '../../components/ui/Tooltip';
 import { Shimmer } from '../../components/ui/Shimmer';
 import api from '../../api';
+import { prefetchRoute } from '../../utils/routePrefetch';
 import { useToast } from '../../contexts/ToastContext';
-import * as XLSX from 'xlsx';
 import { saveAs } from 'file-saver';
 import type { Client, PaginatedResponse } from '../../types';
-import { readClientFormBundle, writeClientFormBundle } from './clientFormBundleCache';
+import { readClientFormBundle, writeClientFormBundle, prefetchClientEdit, prefetchClientView } from './clientFormBundleCache';
+const loadClientProfile = (id: number) => api.get(`/clients/${id}`, { params: { view: 'profile' } });
 
 interface Props {
   onNavigate: (page: string, data?: any) => void;
+}
+
+const PER_PAGE_KEY = 'clients.perPage';
+const CACHE_TTL_MS = 60 * 1000;
+
+type ClientsPage<TRow, TStats> = { rows: TRow[]; total: number; stats: TStats | null; ts: number };
+
+const cachedPages = new Map<string, ClientsPage<unknown, unknown>>();
+const inflightPages = new Map<string, Promise<ClientsPage<unknown, unknown>>>();
+const inflightWithStats = new Set<Promise<unknown>>();
+let cacheEpoch = 0;
+
+api.interceptors.response.use(res => {
+  const m = (res.config?.method || 'get').toLowerCase();
+  if (m !== 'get' && m !== 'head' && m !== 'options') {
+    cachedPages.forEach(e => { e.ts = 0; });
+    inflightPages.clear();
+    cacheEpoch++;
+    exportData = null;
+  }
+  return res;
+});
+
+let exportData: { epoch: number; at: number; p: Promise<Client[]> } | null = null;
+const loadXlsx = () => import('xlsx');
+
+function getExportRows(): Promise<Client[]> {
+  if (exportData && exportData.epoch === cacheEpoch && Date.now() - exportData.at < 30_000) return exportData.p;
+  const p = api.get<{ data: Client[] }>('/clients', { params: { view: 'export' } }).then(r => r.data.data);
+  const entry = { epoch: cacheEpoch, at: Date.now(), p };
+  exportData = entry;
+  p.catch(() => { if (exportData === entry) exportData = null; });
+  return p;
+}
+
+function prefetchExport(): void {
+  void loadXlsx().catch(() => {});
+  void getExportRows().catch(() => {});
+}
+
+function loadClientsPage<TRow, TStats>(key: string, params: Record<string, unknown>): Promise<ClientsPage<TRow, TStats>> {
+  const running = inflightPages.get(key);
+  if (running && (!params.include_stats || inflightWithStats.has(running))) return running as Promise<ClientsPage<TRow, TStats>>;
+  const epoch = cacheEpoch;
+  const p = api.get<PaginatedResponse<TRow> & { stats?: TStats }>('/clients', { params })
+    .then(res => {
+      const entry: ClientsPage<TRow, TStats> = { rows: res.data.data, total: res.data.total, stats: res.data.stats ?? null, ts: Date.now() };
+      if (epoch === cacheEpoch) cachedPages.set(key, entry as ClientsPage<unknown, unknown>);
+      return entry;
+    })
+    .finally(() => { inflightWithStats.delete(p); if (inflightPages.get(key) === p) inflightPages.delete(key); });
+  if (params.include_stats) inflightWithStats.add(p);
+  inflightPages.set(key, p as Promise<ClientsPage<unknown, unknown>>);
+  return p;
+}
+
+function clientsParams(p: { search: string; page: number; perPage: number; sort: { id: string; desc: boolean } | null }, withStats: boolean) {
+  return {
+    view: 'list',
+    search: p.search || undefined,
+    page: p.page + 1,
+    per_page: p.perPage,
+    ...(withStats ? { include_stats: 1 } : {}),
+    ...(p.sort ? { sort: p.sort.id, dir: p.sort.desc ? 'desc' : 'asc' } : {}),
+  };
+}
+
+const sortKey = (s: { id: string; desc: boolean } | null) => (s ? `${s.id}:${s.desc ? 'desc' : 'asc'}` : '');
+
+const authToken = () => { try { return localStorage.getItem('cbc_token') || ''; } catch { return ''; } };
+
+function clientsKey(p: { search: string; page: number; perPage: number; sort: string }): string {
+  return JSON.stringify([authToken(), p.search, p.page, p.perPage, p.sort]);
+}
+
+function readClientsPage<TRow, TStats>(key: string): (ClientsPage<TRow, TStats> & { fresh: boolean }) | null {
+  const e = cachedPages.get(key) as ClientsPage<TRow, TStats> | undefined;
+  return e ? { ...e, fresh: Date.now() - e.ts < CACHE_TTL_MS } : null;
+}
+
+function readClientsStats<TStats>(): TStats | null {
+  let best: ClientsPage<unknown, unknown> | null = null;
+  cachedPages.forEach(e => { if (e.stats && (!best || e.ts > best.ts)) best = e; });
+  const b = best as ClientsPage<unknown, unknown> | null;
+  return b && Date.now() - b.ts < CACHE_TTL_MS ? (b.stats as TStats) : null;
+}
+
+function savedPerPage(): number {
+  try {
+    const saved = Number(localStorage.getItem(PER_PAGE_KEY));
+    return Number.isFinite(saved) && saved > 0 && saved <= 100 ? saved : 10;
+  } catch { return 10; }
+}
+
+export function warmClientsList(): void {
+  const p = { search: '', page: 0, perPage: savedPerPage(), sort: null };
+  const key = clientsKey({ ...p, sort: '' });
+  if (readClientsPage(key)?.fresh || inflightPages.has(key)) return;
+  loadClientsPage(key, clientsParams(p, true)).catch(() => { });
 }
 
 interface ClientStats {
@@ -27,18 +127,30 @@ interface ClientStats {
 
 export default function Clients({ onNavigate }: Props) {
   const toast = useToast();
-  const [clients, setClients] = useState<Client[]>([]);
+  const [seed] = useState(() => {
+    const hit = readClientsPage<Client, ClientStats>(clientsKey({ search: '', page: 0, perPage: savedPerPage(), sort: '' }));
+    return hit && hit.stats ? hit : null;
+  });
+  const [clients, setClients] = useState<Client[]>(() => seed?.rows ?? []);
   const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
-  const [loading, setLoading] = useState(true);
-  const [page, setPage] = useState(1);
-  const [, setTotalPages] = useState(1);
-  const [, setTotal] = useState(0);
+  const [loading, setLoading] = useState(() => !seed);
+  const [page, setPage] = useState(0);
+  const [perPage, setPerPageRaw] = useState<number>(savedPerPage);
+  const setPerPage = useCallback((n: number) => {
+    const v = Math.max(1, Math.min(100, Math.floor(n) || 10));
+    setPerPageRaw(v);
+    try { localStorage.setItem(PER_PAGE_KEY, String(v)); } catch { }
+  }, []);
+  const [sort, setSort] = useState<{ id: string; desc: boolean } | null>(null);
+  const [total, setTotal] = useState(() => seed?.total ?? 0);
+  const reqRef = useRef(0);
+  const statsStale = useRef(true);
   const [deleting, setDeleting] = useState<number | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [selectedClient, setSelectedClient] = useState<Client | null>(null);
   const [exporting, setExporting] = useState(false);
-  const [stats, setStats] = useState<ClientStats>({
+  const [stats, setStats] = useState<ClientStats>(() => seed?.stats ?? {
     total: 0, active: 0, inactive: 0, plans_count: 0, plan_breakdown: [],
   });
 
@@ -47,27 +159,44 @@ export default function Clients({ onNavigate }: Props) {
    * fired two separate calls (/clients and /clients/stats) sequentially,
    * doubling the round-trip cost. Now the list page paints in one trip. */
   const fetchClients = useCallback(async () => {
-    setLoading(true);
-    try {
-      // Pull all clients in one request and let TableContainer (react-table)
-      // paginate on the client. Avoids the double-pagination conflict where
-      // server pagination capped the dataset at 10 rows and react-table then
-      // disabled its own next/prev because it only saw one page.
-      const res = await api.get<PaginatedResponse<Client> & { stats?: ClientStats }>('/clients', {
-        params: { search: search || undefined, per_page: 9999, include_stats: 1 },
-      });
-      setClients(res.data.data);
-      setTotalPages(res.data.last_page);
-      setTotal(res.data.total);
-      if (res.data.stats) setStats(res.data.stats);
-    } catch {
-      setClients([]);
-    } finally {
-      setLoading(false);
+    const token = ++reqRef.current;
+    const key = clientsKey({ search, page, perPage, sort: sortKey(sort) });
+    const hit = readClientsPage<Client, ClientStats>(key);
+    const cachedStats = hit?.stats ?? readClientsStats<ClientStats>();
+    if (hit) {
+      setClients(hit.rows);
+      setTotal(hit.total);
+      if (cachedStats) { setStats(cachedStats); statsStale.current = false; }
+      if (hit.fresh && cachedStats) { setLoading(false); return; }
     }
-  }, [search, page]);
+    const wantStats = statsStale.current || !cachedStats;
+    if (!hit) setLoading(true);
+    try {
+      const res = await loadClientsPage<Client, ClientStats>(key, clientsParams({ search, page, perPage, sort }, wantStats));
+      if (token !== reqRef.current) return;
+      setClients(res.rows);
+      setTotal(res.total);
+      if (res.stats) { setStats(res.stats); statsStale.current = false; }
+    } catch {
+      if (token !== reqRef.current) return;
+      if (hit) return;
+      setClients([]);
+      setTotal(0);
+    } finally {
+      if (token === reqRef.current) setLoading(false);
+    }
+  }, [search, page, perPage, sort]);
 
   useEffect(() => { fetchClients(); }, [fetchClients]);
+
+  useEffect(() => {
+    if (loading || (page + 1) * perPage >= total) return;
+    const next = { search, page: page + 1, perPage, sort };
+    const key = clientsKey({ ...next, sort: sortKey(sort) });
+    if (readClientsPage(key)?.fresh || inflightPages.has(key)) return;
+    const handle = window.setTimeout(() => { loadClientsPage(key, clientsParams(next, false)).catch(() => { }); }, 300);
+    return () => window.clearTimeout(handle);
+  }, [loading, page, perPage, total, search, sort]);
 
   /* Warm the ClientForm master bundle in the background.
    *
@@ -98,15 +227,14 @@ export default function Clients({ onNavigate }: Props) {
   }, []);
 
   useEffect(() => {
-    const t = setTimeout(() => { setSearch(searchInput); setPage(1); }, 400);
+    const t = setTimeout(() => { setSearch(searchInput); setPage(0); }, 400);
     return () => clearTimeout(t);
   }, [searchInput]);
 
   const handleExport = async () => {
     setExporting(true);
     try {
-      const res = await api.get<PaginatedResponse<Client>>('/clients', { params: { per_page: 9999 } });
-      const allClients = res.data.data;
+      const [allClients, XLSX] = await Promise.all([getExportRows(), loadXlsx()]);
       const rows = allClients.map((c, i) => ({
         '#': i + 1, 'Organization Name': c.org_name, 'Unique ID': c.unique_number,
         'Email': c.email, 'Phone': c.phone || '', 'Type': c.org_type,
@@ -136,6 +264,10 @@ export default function Clients({ onNavigate }: Props) {
     try {
       await api.delete(`/clients/${selectedClient.id}`);
       toast.success('Deleted', `${selectedClient.org_name} deleted successfully`);
+      const goneId = selectedClient.id;
+      cachedPages.forEach(e => { e.rows = (e.rows as Client[]).filter(c => c.id !== goneId); });
+      setClients(prev => prev.filter(c => c.id !== goneId));
+      statsStale.current = true;
       fetchClients();
       setDeleteOpen(false);
       setSelectedClient(null);
@@ -304,8 +436,20 @@ export default function Clients({ onNavigate }: Props) {
           {/* Edit leads and is the filled tile, matching the HRMS tables.
               `edit-svg`, not ri-pencil-line — ActionIcon maps it to the product's
               edit glyph; a bare pencil reads as "draw", not "edit this record". */}
-          <ActionCell title="Edit"        icon="edit-pencil"          hrTile solid onClick={() => onNavigate('client-form',        { editId:   info.row.original.id })} />
-          <ActionCell title="View"        icon="ri-eye-line"          hrTile onClick={() => onNavigate('client-view',        { clientId: info.row.original.id })} />
+          <ActionCell title="Edit"        icon="edit-pencil"          hrTile solid onClick={() => {
+            const id = info.row.original.id;
+            prefetchClientEdit(id, () => api.get(`/clients/${id}`, { params: { view: 'form' } }));
+            onNavigate('client-form', { editId: id });
+          }} />
+          <ActionCell title="View"        icon="ri-eye-line"          hrTile onClick={() => {
+            const id = info.row.original.id;
+            prefetchClientView(id, () => loadClientProfile(id));
+            onNavigate('client-view', { clientId: id });
+          }} onHover={() => {
+            const id = info.row.original.id;
+            prefetchRoute(`/clients/${id}`);
+            prefetchClientView(id, () => loadClientProfile(id));
+          }} />
           <ActionCell title="Branches"    icon="ri-git-branch-line"   hrTile onClick={() => onNavigate('client-branches',    { clientId: info.row.original.id, clientName: info.row.original.org_name })} />
           <ActionCell title="Permissions" icon="ri-shield-check-line" hrTile onClick={() => onNavigate('client-permissions', { clientId: info.row.original.id, clientName: info.row.original.org_name })} />
           <ActionCell title="Payments"    icon="ri-bank-card-line"    hrTile onClick={() => onNavigate('client-payments',    { clientId: info.row.original.id, clientName: info.row.original.org_name })} />
@@ -556,6 +700,8 @@ export default function Clients({ onNavigate }: Props) {
                 type="button"
                 className="cl-cstrip-export"
                 onClick={handleExport}
+                onMouseEnter={prefetchExport}
+                onFocus={prefetchExport}
                 disabled={exporting}
               >
                 {exporting ? <Spinner size="sm" /> : <i className="ri-download-2-line" />}
@@ -664,6 +810,35 @@ export default function Clients({ onNavigate }: Props) {
     donut was 76px — the cards all measure the same height, but an
     ornament nearly twice the size of its neighbours made this one
     read as the bigger card. Radii scale with it. */}
+                    {/* The app's own Tooltip, not a hand-placed box: that one was
+                        centred above a donut sitting at the card's right edge,
+                        so it ran off the screen ("Starter 20" cut mid-number)
+                        and looked like nothing else in the product. This one
+                        is portalled and clamped to the viewport. It lists
+                        every plan, so its size is the same whichever slice is
+                        under the pointer (the Tooltip places itself once, on
+                        open); the hovered slice is the one at full strength. */}
+                    <Tooltip
+                      maxWidth={260}
+                      label={stats.plan_breakdown.length === 0 ? undefined : (
+                        <div style={{ display: 'grid', gap: 4, textAlign: 'left', minWidth: 120 }}>
+                          {stats.plan_breakdown.map((p, i) => (
+                            <div
+                              key={i}
+                              style={{
+                                display: 'flex', alignItems: 'center', gap: 7,
+                                opacity: hoveredPlan && hoveredPlan.name !== p.plan_name ? 0.5 : 1,
+                                transition: 'opacity .12s',
+                              }}
+                            >
+                              <span style={{ width: 8, height: 8, borderRadius: '50%', flexShrink: 0, background: PLAN_COLORS[i % PLAN_COLORS.length] }} />
+                              <span style={{ flex: 1 }}>{p.plan_name}</span>
+                              <strong style={{ fontWeight: 800 }}>{p.count}</strong>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    >
                     <div style={{ width: 38, height: 38, flexShrink: 0, position: 'relative' }}>
                       {stats.plan_breakdown.length === 0 ? (
                         <div style={{
@@ -703,46 +878,8 @@ export default function Clients({ onNavigate }: Props) {
                         </ResponsiveContainer>
                       )}
 
-                      {/* Custom tooltip — anchored above the donut, never clipped */}
-                      {hoveredPlan && (
-                        <div
-                          style={{
-                            position: 'absolute',
-                            bottom: 'calc(100% + 6px)',
-                            left: '50%',
-                            transform: 'translateX(-50%)',
-                            background: '#1e2a3a',
-                            color: '#fff',
-                            fontSize: 11.5,
-                            fontWeight: 600,
-                            padding: '5px 10px',
-                            borderRadius: 8,
-                            whiteSpace: 'nowrap',
-                            boxShadow: '0 4px 14px rgba(0,0,0,0.2)',
-                            pointerEvents: 'none',
-                            zIndex: 1050,
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: 6,
-                          }}
-                        >
-                          <span style={{ width: 8, height: 8, borderRadius: '50%', background: hoveredPlan.color }} />
-                          {hoveredPlan.name}
-                          <strong style={{ fontWeight: 800 }}>{hoveredPlan.count}</strong>
-                          {/* Pointer arrow */}
-                          <span style={{
-                            position: 'absolute',
-                            top: '100%',
-                            left: '50%',
-                            transform: 'translateX(-50%)',
-                            width: 0, height: 0,
-                            borderLeft: '5px solid transparent',
-                            borderRight: '5px solid transparent',
-                            borderTop: '5px solid #1e2a3a',
-                          }} />
-                        </div>
-                      )}
                     </div>
+                    </Tooltip>
                   </div>
                 </div>
               </Col>
@@ -773,8 +910,15 @@ export default function Clients({ onNavigate }: Props) {
               subtitle={
                 loading
                   ? 'Loading…'
-                  : `${clients.length} ${clients.length === 1 ? 'organization' : 'organizations'} on the platform`
+                  : `${total} ${total === 1 ? 'organization' : 'organizations'} on the platform`
               }
+              serverPagination={{
+                total,
+                pageIndex: page,
+                onPageChange: setPage,
+                onPageSizeChange: setPerPage,
+                onSortChange: s => { setSort(s[0] ? { id: s[0].id, desc: s[0].desc } : null); setPage(0); },
+              }}
               minWidth={1400}
               /* fillToFooter pins the card to 8px above the footer (no leftover
                  gap below the rows); minAutoRows floors the fit at 10. Same fix
@@ -786,7 +930,7 @@ export default function Clients({ onNavigate }: Props) {
               loading={loading}
               searchValue={searchInput}
               onSearchChange={setSearchInput}
-              searchPlaceholder="Search by name or ID..."
+              searchPlaceholder="Search by name, ID, email, phone, type, plan or status..."
               emptyMessage={
                 <>
                   <i className="ri-building-2-line d-block mb-2" style={{ fontSize: 32, opacity: 0.4 }} />

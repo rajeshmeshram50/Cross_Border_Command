@@ -1,4 +1,4 @@
-import { forwardRef, memo, useEffect, useRef, useState } from 'react';
+import { forwardRef, memo, useCallback, useEffect, useRef, useState } from 'react';
 import WorklistPager from "../../../components/ui/WorklistPager";
 import { createPortal } from 'react-dom';
 import api from '../../../api';
@@ -70,19 +70,23 @@ export default function ClmClauseLibraryPage() {
      rows per tab to show ten was ~450 KB and 275 ms on every visit. A picker
      genuinely needs every option, so this one stays unpaged. */
   const [types, setTypes]   = useState<ClType[]>([]);
-  const [loading, setLoading] = useState(true); // start true so the shimmer shows from frame 1 (not the empty-state icon)
+  const [paneBooted, setPaneBooted] = useState(false);
+  const onPaneBooted = useCallback(() => setPaneBooted(true), []);
+  /* The full type list only feeds the Library tab's picker, so it loads the
+     first time that tab is opened. */
+  const [typesWanted, setTypesWanted] = useState(false);
+  useEffect(() => { if (tab === 'lib') setTypesWanted(true); }, [tab]);
   /* Bumped after any save/delete. The panes watch it and refetch their current
      page — the parent no longer holds their rows, so it cannot hand them down. */
   const [reloadKey, setReloadKey] = useState(0);
   const reload = () => setReloadKey(k => k + 1);
 
   useEffect(() => {
-    setLoading(true);
+    if (!typesWanted) return;
     api.get<{ status: boolean; data: ClType[] }>('/clm/clause-types')
       .then(t => setTypes(t.data.data ?? []))
-      .catch((e) => loadFailed(toast, 'clause types', e))
-      .finally(() => setLoading(false));
-  }, [reloadKey]); // eslint-disable-line react-hooks/exhaustive-deps
+      .catch((e) => loadFailed(toast, 'clause types', e));
+  }, [reloadKey, typesWanted]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /* Each pane owns its own fetch, so switching tabs is just a tab change —
      the incoming pane shows its own skeleton while its first page lands. */
@@ -104,7 +108,7 @@ export default function ClmClauseLibraryPage() {
   return (
     <div className="clm-root">
       <style>{CLM_CSS}</style>
-      {loading && <ShimmerClmMaster cols={4} twoTab />}
+      {!paneBooted && <ShimmerClmMaster cols={4} twoTab />}
 
       <ClmPageHeader
         icon={ICO.hCl}
@@ -127,17 +131,18 @@ export default function ClmClauseLibraryPage() {
       />
 
       {tab === 'type'
-        ? <TypesPane reloadKey={reloadKey} reload={reload} />
-        : <LibraryPane types={types} reloadKey={reloadKey} reload={reload} />}
+        ? <TypesPane reloadKey={reloadKey} reload={reload} onBooted={onPaneBooted} />
+        : <LibraryPane types={types} reloadKey={reloadKey} reload={reload} onBooted={onPaneBooted} />}
     </div>
   );
 }
 
 
-function TypesPane({ reloadKey, reload }: { reloadKey: number; reload: () => void }) {
+function TypesPane({ reloadKey, reload, onBooted }: { reloadKey: number; reload: () => void; onBooted: () => void }) {
   const toast = useToast();
   const { rows, total, loading, booted, search, setSearch, page, setPage, rpp, setRpp } =
     usePagedList<ClType>(CLAUSE_TYPES_URL, reloadKey);
+  useEffect(() => { if (booted) onBooted(); }, [booted, onBooted]);
   const [editing, setEditing] = useState<ClType | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<ClType | null>(null);
@@ -311,10 +316,11 @@ function TypesPane({ reloadKey, reload }: { reloadKey: number; reload: () => voi
   );
 }
 
-function LibraryPane({ types, reloadKey, reload }: { types: ClType[]; reloadKey: number; reload: () => void }) {
+function LibraryPane({ types, reloadKey, reload, onBooted }: { types: ClType[]; reloadKey: number; reload: () => void; onBooted: () => void }) {
   const toast = useToast();
   const { rows, total, loading, booted, search, setSearch, page, setPage, rpp, setRpp } =
     usePagedList<ClLib>(CLAUSE_LIBRARY_URL, reloadKey);
+  useEffect(() => { if (booted) onBooted(); }, [booted, onBooted]);
   const [editing, setEditing] = useState<ClLib | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<ClLib | null>(null);

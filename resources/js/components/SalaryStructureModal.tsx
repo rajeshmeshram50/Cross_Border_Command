@@ -594,8 +594,13 @@ export default function SalaryStructureModal({ open, onClose, employee, onSaved 
       } else {
         toast.success('Salary saved', res.data?.message || `Structure saved for ${employee.name}.`);
       }
-      onSaved();
+      /* Close FIRST, then refresh. onSaved() reloads the caller's grid — the
+         payroll roster is ~80 kB — and the dialog used to sit open for that
+         whole round trip, so a 120 ms save read as ~3 s. Both callers' onSaved
+         handlers read parent state only, so neither needs this still mounted.
+         Same requests, same data, just not holding the dismissal. (QA #157) */
       onClose();
+      onSaved();
     } catch (err: any) {
       toast.error('Save failed', err?.response?.data?.message || 'Could not save the salary structure.');
     } finally {

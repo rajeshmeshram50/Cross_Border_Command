@@ -24,6 +24,9 @@ class LeaveRequestController extends Controller
 {
     private const DISPLAY_TZ = 'Asia/Kolkata';
 
+    /** Holiday rows by [group, client, branch], for this request: see holidayDatesInRange(). */
+    private array $holidayRowsMemo = [];
+
     public function index(Request $request)
     {
         $user = $request->user();
@@ -33,7 +36,8 @@ class LeaveRequestController extends Controller
         if (!$employeeId) {
             $own = Employee::find($user->employee_id);
             if (!$own) {
-                return response()->json(['data' => []]);
+                return response()->json(['data' => []]
+                    + ($request->integer('per_page') > 0 ? ['total' => 0] : []));
             }
             $employeeId = $own->id;
         }
@@ -46,18 +50,126 @@ class LeaveRequestController extends Controller
         }
 
         $status = $request->input('status');
+        $with = [
+            'leaveType:id,name,short_code,type,paid_unpaid',
+            'leavePlan:id,plan_name',
+            'coverPerson:id,first_name,last_name,display_name',
+            'approver:id,name',
+        ];
         $q = LeaveRequest::query()
             ->where('employee_id', $employeeId)
-            ->with([
-                'leaveType:id,name,short_code,type,paid_unpaid',
-                'leavePlan:id,plan_name',
-                'coverPerson:id,first_name,last_name,display_name',
-                'approver:id,name',
-            ])
+            ->with($with)
             ->orderByDesc('from_date');
-        if ($status) $q->where('status', $status);
 
-        return response()->json(['data' => $q->get()]);
+        /* Unpaged unless the caller asks (per_page), so this stays a drop-in
+           for anything reading the whole history. */
+        $perPage = (int) $request->integer('per_page');
+        if ($perPage <= 0) {
+            if ($status) $q->where('status', $status);
+
+            return response()->json(['data' => $q->get()]);
+        }
+
+        $perPage = min($perPage, 100);
+        $page    = max(1, (int) $request->integer('page'));
+
+        /* Search and sort run HERE, not in the client. The table they feed is
+           now showing one page, so a client-side box would quietly search and
+           sort that page alone and report it as the whole history. */
+        if ($search = trim((string) $request->input('search', ''))) {
+            $like = '%' . $search . '%';
+            $q->where(function ($w) use ($like) {
+                $w->where('status', 'ilike', $like)
+                    ->orWhere('reason', 'ilike', $like)
+                    ->orWhere('day_type', 'ilike', $like)
+                    ->orWhereRaw('from_date::text ILIKE ?', [$like])
+                    ->orWhereRaw('to_date::text ILIKE ?', [$like])
+                    ->orWhereRaw("to_char(from_date, 'FMDD FMMon YYYY') ILIKE ?", [$like])
+                    ->orWhereRaw("to_char(to_date, 'FMDD FMMon YYYY') ILIKE ?", [$like])
+                    ->orWhereIn('leave_type_id', function ($sub) use ($like) {
+                        $sub->select('id')->from('master_leave_types')
+                            ->where('name', 'ilike', $like)
+                            ->orWhere('short_code', 'ilike', $like);
+                    })
+                    ->orWhereIn('approved_by', function ($sub) use ($like) {
+                        $sub->select('id')->from('users')->where('name', 'ilike', $like);
+                    });
+            });
+        }
+
+        /* Only the columns the table offers, matched by their column id. An id
+           not in this list falls through to the default order rather than
+           reaching the database. */
+        $dir = strtolower((string) $request->input('dir')) === 'asc' ? 'asc' : 'desc';
+        switch ((string) $request->input('sort')) {
+            case 'dates':
+                $q->reorder()->orderBy('from_date', $dir);
+                break;
+            case 'leave_type':
+                $q->reorder()->orderBy(
+                    \App\Models\Masters\LeaveTypes::select('name')
+                        ->whereColumn('id', 'leave_requests.leave_type_id')
+                        ->limit(1),
+                    $dir,
+                );
+                break;
+            case 'approver':
+                $q->reorder()->orderBy(
+                    \App\Models\User::select('name')
+                        ->whereColumn('id', 'leave_requests.approved_by')
+                        ->limit(1),
+                    $dir,
+                );
+                break;
+            case 'days':
+                $q->reorder()->orderBy('days', $dir);
+                break;
+            case 'status':
+                $q->reorder()->orderBy('status', $dir);
+                break;
+        }
+
+        /* Counted BEFORE the status filter: the tab strip shows every status's
+           total, so counting the filtered set would make each tab report its
+           own number as the total for all of them. */
+        $counts = null;
+        if ($request->boolean('with_counts')) {
+            $byStatus = (clone $q)->reorder()
+                ->select('status', DB::raw('count(*) as n'))
+                ->groupBy('status')
+                ->pluck('n', 'status');
+            $counts = [
+                'All'       => (int) $byStatus->sum(),
+                'Pending'   => (int) ($byStatus['Pending']   ?? 0),
+                'Approved'  => (int) ($byStatus['Approved']  ?? 0),
+                'Rejected'  => (int) ($byStatus['Rejected']  ?? 0),
+                'Cancelled' => (int) ($byStatus['Cancelled'] ?? 0),
+            ];
+        }
+
+        /* The pending cards above the history are a different set from the page
+           below them, and an employee cannot hold an unbounded number of
+           OPEN requests — so they ride along here rather than costing a second
+           round trip. */
+        $pending = null;
+        if ($request->boolean('with_pending')) {
+            $pending = LeaveRequest::query()
+                ->where('employee_id', $employeeId)
+                ->where('status', 'Pending')
+                ->with($with)
+                ->orderByDesc('from_date')
+                ->limit(100)
+                ->get();
+        }
+
+        if ($status) $q->where('status', $status);
+        $total = (clone $q)->reorder()->count();
+
+        return response()->json(
+            ['data' => $q->forPage($page, $perPage)->get(), 'total' => $total]
+            + ($counts !== null  ? ['counts'  => $counts]  : [])
+            + ($pending !== null ? ['pending' => $pending] : [])
+        );
     }
 
     /**
@@ -412,8 +524,11 @@ class LeaveRequestController extends Controller
         $user = $request->user();
         if (!$user) abort(401);
 
-        $this->findScopedOrFail($id, $user);
-        $row = LeaveRequest::with([
+        /* The scoped row is the row: it was read a second time just to attach
+           the relations, each of which was then its own query. They are loaded
+           onto it together, in one round trip. */
+        $row = $this->findScopedOrFail($id, $user);
+        \App\Support\FetchTogether::eager([$row], [
             'employee:id,emp_code,first_name,last_name,display_name,department_id,designation_id,reporting_manager_id,email',
             'employee.department:id,name',
             'employee.designation:id,name',
@@ -424,7 +539,7 @@ class LeaveRequestController extends Controller
             'approver:id,name',
             'creator:id,name',
             'sandwichWaiver:id,name',
-        ])->findOrFail($id);
+        ]);
 
         $employee = Employee::find($row->employee_id);
         $applies  = $employee && \App\Support\SandwichPolicy::appliesTo($employee);
@@ -445,6 +560,36 @@ class LeaveRequestController extends Controller
                 'sandwich_days'       => round($sandwichDays, 2),
             ],
         ]);
+    }
+
+    /**
+     * A date typed into the search box, as 'Y-m-d', or null when the term is
+     * not a date. Accepts what the Date Range column shows (08-Dec-2026) as
+     * well as the forms people type by hand. (#145)
+     */
+    private function searchAsDate(string $term): ?string
+    {
+        $term = trim($term);
+        if ($term === '') return null;
+
+        foreach (['Y-m-d', 'Y/m/d', 'd-m-Y', 'd/m/Y', 'd-M-Y', 'd M Y', 'd-F-Y', 'd F Y'] as $format) {
+            // '!' zeroes the unparsed fields, so today's clock cannot leak in.
+            $parsed = \DateTime::createFromFormat('!' . $format, $term);
+            $errors = \DateTime::getLastErrors() ?: ['warning_count' => 0, 'error_count' => 0];
+            if ($parsed !== false && !$errors['warning_count'] && !$errors['error_count']) {
+                return $parsed->format('Y-m-d');
+            }
+        }
+        return null;
+    }
+
+    /** "1", "1.5", "1 day", "2 days" or "half day" as a day count, else null. */
+    private function searchAsDays(string $term): ?float
+    {
+        $term = strtolower(trim($term));
+        if (preg_match('/^half(?:\s+day)?$/', $term)) return 0.5;
+        if (preg_match('/^(\d+(?:\.\d+)?)\s*(?:days?)?$/', $term, $m)) return (float) $m[1];
+        return null;
     }
 
     public function approvals(Request $request)
@@ -512,15 +657,39 @@ class LeaveRequestController extends Controller
             $q->where('branch_id', $branchId);
         }
         if ($search = trim((string) $request->input('search', ''))) {
-            $like = '%' . $search . '%';
-            $q->whereIn('employee_id', function ($sub) use ($like) {
-                $sub->select('id')->from('employees')
-                    ->where(function ($w) use ($like) {
-                        $w->where('first_name', 'ilike', $like)
-                          ->orWhere('last_name', 'ilike', $like)
-                          ->orWhere('display_name', 'ilike', $like)
-                          ->orWhere('emp_code', 'ilike', $like);
+            // Wildcards are literal: a typed '%' used to match every row.
+            $like    = '%' . str_replace(['\\', '%', '_'], ['\\\\', '\%', '\_'], $search) . '%';
+            $onDate  = $this->searchAsDate($search);
+            $forDays = $this->searchAsDays($search);
+
+            $q->where(function ($w) use ($like, $onDate, $forDays) {
+                $w->whereIn('employee_id', function ($sub) use ($like) {
+                    $sub->select('id')->from('employees')
+                        ->where(function ($x) use ($like) {
+                            $x->where('first_name', 'ilike', $like)
+                              ->orWhere('last_name', 'ilike', $like)
+                              ->orWhere('display_name', 'ilike', $like)
+                              ->orWhere('emp_code', 'ilike', $like);
+                        });
+                });
+                // The box has always promised "type"; now it delivers it. (#145)
+                $w->orWhereIn('leave_type_id', function ($sub) use ($like) {
+                    $sub->select('id')->from('master_leave_types')
+                        ->where('name', 'ilike', $like);
+                });
+                /* A typed date finds whoever was away ON it, not only a row
+                   whose from_date equals it - the Date Range column is a
+                   span, so that is what the user is pointing at. (#145) */
+                if ($onDate !== null) {
+                    $w->orWhere(function ($d) use ($onDate) {
+                        $d->whereDate('from_date', '<=', $onDate)
+                          ->whereDate('to_date', '>=', $onDate);
                     });
+                }
+                // "1 day" / "2 days" / "0.5" - the Duration column's wording. (#145)
+                if ($forDays !== null) {
+                    $w->orWhere('days', $forDays);
+                }
             });
         }
 
@@ -560,8 +729,13 @@ class LeaveRequestController extends Controller
             ];
         }
 
+        // The per-tab counts are computed by PHP-filtering a second fetch of the
+        // whole set. That fetch only needs status + the one employee column
+        // visibleToViewer reads — not the display relations (department, photos,
+        // leave type, manager user), which were a wasted ~6 queries on every
+        // approver's list (QA 267-269).
         $countQuery = ($request->boolean('with_counts') && !$isAdminScope)
-            ? (clone $q)->reorder()
+            ? (clone $q)->reorder()->setEagerLoads([])->with('employee:id,reporting_manager_id')
             : null;
 
         if ($status && $status !== 'All') {
@@ -1038,6 +1212,22 @@ class LeaveRequestController extends Controller
         return count($chain) + 1;
     }
 
+    /**
+     * The row's employee, taken from the eager load when it is there.
+     *
+     * canActOnLevel() runs once per row of the approvals list and used to call
+     * Employee::find() each time - 18 rows, 18 full employee reads - while the
+     * list query had already loaded the relation. Only reporting_manager_id is
+     * read here, and that column is in the eager-loaded select.
+     */
+    private function rowEmployeeOf(?LeaveRequest $request): ?Employee
+    {
+        if (!$request) return null;
+        if ($request->relationLoaded('employee')) return $request->getRelation('employee');
+
+        return Employee::find($request->employee_id);
+    }
+
     public function canActOnLevel($user, array $chain, int $idx, ?LeaveRequest $request = null): bool
     {
         if (!isset($chain[$idx])) return false;
@@ -1060,7 +1250,7 @@ class LeaveRequestController extends Controller
                 return true;
             }
             if ($role === 'reporting_manager' && $request) {
-                $emp = Employee::find($request->employee_id);
+                $emp = $this->rowEmployeeOf($request);
                 if ($emp && $emp->reporting_manager_id) {
                     $myEmpId = $user->employee_id;
                     if ($myEmpId && (int)$emp->reporting_manager_id === (int)$myEmpId) return true;
@@ -1068,7 +1258,7 @@ class LeaveRequestController extends Controller
             }
         }
         if (($entry['approver_kind'] ?? '') === 'reporting_manager' && $request) {
-            $emp = Employee::find($request->employee_id);
+            $emp = $this->rowEmployeeOf($request);
             if ($emp && $emp->reporting_manager_id) {
                 $myEmpId = $user->employee_id;
                 if ($myEmpId && (int)$emp->reporting_manager_id === (int)$myEmpId) return true;
@@ -1161,7 +1351,11 @@ class LeaveRequestController extends Controller
         $clientId = $employee->client_id ?? null;
         $branchId = $employee->branch_id ?? null;
 
-        $rows = DB::table('holidays')
+        /* The rows depend on the employee, not on the dates asked about, and a
+           leave is costed twice (with and without the sandwich waiver), so the
+           same calendar was read twice per request. */
+        $memoKey = json_encode([$groupId, $clientId, $branchId]);
+        $rows = $this->holidayRowsMemo[$memoKey] ??= DB::table('holidays')
             ->whereNull('deleted_at')
             ->where(function ($q) use ($groupId, $clientId, $branchId) {
                 $q->where(function ($w) use ($clientId, $branchId) {
@@ -1372,8 +1566,25 @@ class LeaveRequestController extends Controller
                set is small — unread leave notifications only. */
             /* Read or unread: the badge comes from `kind`, so an approver who
                opened the notification before acting must still see it settle. */
+            /* Narrowed in SQL first, then matched in PHP exactly as before.
+             *
+             * This read EVERY notification of this type ever written, for
+             * every client, and threw nearly all of them away in PHP. Harmless
+             * at a few dozen rows; on a live database it is both slow and a
+             * cross-tenant read.
+             *
+             * The two filters below can only ever EXCLUDE rows the PHP check
+             * would have rejected anyway, so the outcome is unchanged:
+             *   - a notification about this request cannot predate it;
+             *   - its `data` must contain this request_id somewhere.
+             * The LIKE is deliberately loose (it also matches 5050 for 505)
+             * and stays a pre-filter only — the decisive comparison is still
+             * the integer check below, which is why `data` being TEXT on some
+             * drivers does not matter. */
             \Illuminate\Notifications\DatabaseNotification::query()
                 ->where('type', LeaveRequestNotification::class)
+                ->where('created_at', '>=', $row->created_at)
+                ->where('data', 'like', '%"request_id":' . (int) $row->id . '%')
                 ->get()
                 ->each(function ($note) use ($row, $outcome) {
                     $data = is_array($note->data) ? $note->data : (json_decode((string) $note->data, true) ?: []);
@@ -1497,19 +1708,41 @@ class LeaveRequestController extends Controller
         return $row;
     }
 
+    /**
+     * Notify on both channels, but only pay for one of them in the request.
+     *
+     * This sent BOTH channels with sendNow(), which bypasses the queue by
+     * design — so although LeaveRequestNotification already implements
+     * ShouldQueue, every send performed its SMTP handshake inside the HTTP
+     * request. Approving a leave sends to the employee, or to each approver at
+     * the next level, so one click paid for several round trips in series:
+     * that is the 6-7s on approve and reject.
+     *
+     * The split: 'database' stays immediate, because it is a local insert and
+     * the notification drawer is expected to show the result as soon as the
+     * call returns. 'mail' goes on the queue, which is what the notification
+     * asked for in the first place.
+     *
+     * Needs a queue worker running (`php artisan queue:work`); `composer dev`
+     * already starts one locally. Without a worker the mail sits in the jobs
+     * table instead of being delivered.
+     */
     private function safeSend(mixed $notifiable, LeaveRequestNotification $notif): void
     {
         if (!$notifiable) return;
 
-        foreach (['database', 'mail'] as $channel) {
+        $attempt = function (string $channel, callable $send) use ($notif): void {
             try {
-                Notification::sendNow($notifiable, $notif, [$channel]);
+                $send();
             } catch (\Throwable $e) {
                 Log::warning("[leave-notify] {$channel} dispatch failed: " . $e->getMessage(), [
                     'request_id' => $notif->request->id ?? null,
                     'kind'       => $notif->kind ?? null,
                 ]);
             }
-        }
+        };
+
+        $attempt('database', fn () => Notification::sendNow($notifiable, $notif, ['database']));
+        $attempt('mail', fn () => Notification::send($notifiable, $notif, ['mail']));
     }
 }

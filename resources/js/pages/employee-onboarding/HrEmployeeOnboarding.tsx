@@ -29,6 +29,7 @@ import { AncillaryRolesChip } from '../../components/AncillaryRolesChip';
 import { resolveProbation } from '../../utils/probation';
 import { resolveFileUrl } from '../../utils/resolveFileUrl';
 import EvidenceVaultModal from '../../components/EvidenceVaultModal';
+import { signerRoleLabel } from '../../utils/signerRoleLabel';
 import './HrEmployeeOnboarding.css';
 import { SalaryVersionBadge } from '../../components/SalaryVersionBadge';
 
@@ -187,6 +188,9 @@ const DOC_MAX_MB = 8;
 const DOC_ACCEPTED_MIMES = ['application/pdf', 'image/jpeg', 'image/jpg', 'image/png', 'image/webp'] as const;
 const DOC_ACCEPTED_EXTS  = ['pdf', 'jpg', 'jpeg', 'png', 'webp'] as const;
 const DOC_ACCEPT_ATTR    = DOC_ACCEPTED_MIMES.join(',');
+
+/** How long a signature-list read stays fresh for the focus/visibility path. */
+const RUNS_WAKE_THROTTLE_MS = 15_000;
 
 const MAX_DOC_NAME_CHARS = 90;
 const truncateDocName = (name: string): string =>
@@ -1001,7 +1005,11 @@ function EditEmployeeModal({ isOpen, onClose, emp }: { isOpen: boolean; onClose:
               </Col>
               <Col md={4}>
                 <label className="onb-ee-label">Work Email <span className="req">*</span></label>
-                <input className="onb-ee-input" value={workEmail} onChange={e => setWorkEmail(e.target.value)} />
+                {/* Through normaliseEmail, like the Stage 1 Work Email field
+                    and the Official Email below. This is the same address on
+                    the same record, and it was the one input here that kept
+                    whatever case was typed. */}
+                <input className="onb-ee-input" value={workEmail} onChange={e => setWorkEmail(normaliseEmail(e.target.value))} />
               </Col>
               <Col md={4}>
                 <label className="onb-ee-label">Mobile Number</label>
@@ -1255,10 +1263,10 @@ export function SignedDocumentsSection({ runs, emptyHint }: {
                       <div key={i} className="ep-signer">
                         <span className="ep-signer-dot">{i + 1}</span>
                         <span className="ep-signer-name">
-                          {s.signed_name || s.name || s.role_name || `Signer ${i + 1}`}
+                          {s.signed_name || s.name || signerRoleLabel(s.role_name) || `Signer ${i + 1}`}
                           {s.role_name && (
                             <span style={{ marginLeft: 6, fontSize: 10.5, color: 'var(--vz-secondary-color)', fontWeight: 500 }}>
-                              ({s.role_name})
+                              ({signerRoleLabel(s.role_name)})
                             </span>
                           )}
                           {s.acted_at && (
@@ -1424,9 +1432,9 @@ function SendWorkflowPreview({ templateId, employeeId }: { templateId: number | 
           <div className={`ssw-step${s.unassigned ? ' is-unassigned' : ''}`}>
             <span className="ssw-step-num">{i + 1}</span>
             <div>
-              <div className="ssw-step-role">{s.name || s.role_name || 'Unassigned'}</div>
+              <div className="ssw-step-role">{s.name || signerRoleLabel(s.role_name) || 'Unassigned'}</div>
               {(s.role_name || s.designation) && (
-                <div className="ssw-step-desig">{s.role_name || s.designation}</div>
+                <div className="ssw-step-desig">{signerRoleLabel(s.role_name) || s.designation}</div>
               )}
               <div className="ssw-step-action">{s.action || 'Sign'}</div>
             </div>
@@ -1735,6 +1743,23 @@ function InitiateOnboardingModal({
   const stage2Ref = useRef<Stage2DocumentsHandle | null>(null);
   const [stage2Prev, setStage2Prev] = useState<{ required: number; uploaded: number } | null>(null);
   useEffect(() => { if (isOpen) setActiveStage(1); }, [isOpen, emp?.id]);
+
+  /* The first paint is the shell and the skeleton; the stage body mounts on the
+     next frame. Building it in the same render blocked the browser from
+     painting at all, so a click sat on the old screen while its request was
+     already in flight — the modal then appeared all at once, looking as though
+     it had waited for the API. (QA #106) */
+  const [bodyReady, setBodyReady] = useState(false);
+  useEffect(() => {
+    if (!isOpen) { setBodyReady(false); return; }
+    // Two frames: the first ends in the paint that shows the shell, the second
+    // schedules the body. One frame can flush before that paint.
+    let inner = 0;
+    const outer = requestAnimationFrame(() => {
+      inner = requestAnimationFrame(() => setBodyReady(true));
+    });
+    return () => { cancelAnimationFrame(outer); cancelAnimationFrame(inner); };
+  }, [isOpen]);
 
 
   const [mCountries, setMCountries]       = useState<{ id: number; name: string }[]>([]);
@@ -2852,6 +2877,21 @@ const saveStage1 = async (markComplete: boolean, skipValidate = false, silent = 
   }, [isOpen, emp?.dbId, coreReady]);
 
   const [s4Saving, setS4Saving] = useState(false);
+  /* Stage 2 draft save. flush() is the same write Next Stage performs, so a
+     draft here and a stage change persist identically. */
+  const [s2Saving, setS2Saving] = useState(false);
+  const saveStage2Draft = async () => {
+    if (s2Saving) return;
+    setS2Saving(true);
+    try {
+      await stage2Ref.current?.flush();
+      toast.success('Draft saved', 'Previous employment details have been saved.');
+    } catch (e: any) {
+      toast.error('Could not save draft', e?.response?.data?.message || e?.message || 'Please try again.');
+    } finally {
+      setS2Saving(false);
+    }
+  };
   const [s4ShowErrors, setS4ShowErrors] = useState(false);
   const [s4, setS4] = useState({
     salary_payment_mode: 'bank' as 'bank' | 'cheque',
@@ -3425,6 +3465,11 @@ const saveStage1 = async (markComplete: boolean, skipValidate = false, silent = 
       backdrop="static"
       keyboard={false}
       scrollable
+      /* No fade. reactstrap's default is a 300ms transition, and the stage
+         bootstrap answers in about the same time — so the wizard finished
+         appearing exactly as the data arrived, which read as "it waited for
+         the API". It now snaps open on the shimmer. (QA #106) */
+      fade={false}
     >
 
       <ModalBody className="p-0" style={{ background: 'var(--vz-card-bg)' }}>
@@ -3585,8 +3630,8 @@ const saveStage1 = async (markComplete: boolean, skipValidate = false, silent = 
             )}
             {activeStage === 6 && <Stage6Verify emp={emp} stagesView={stagesView} profilePct={profilePct} onActivated={onSaved} />}
 
-            {activeStage === 1 && mastersLoading && <OnboardFormSkeleton />}
-            {activeStage === 1 && !mastersLoading && (
+            {activeStage === 1 && (mastersLoading || !bodyReady) && <OnboardFormSkeleton />}
+            {activeStage === 1 && !mastersLoading && bodyReady && (
             <>
             <div className="onb-init-section">
               <div className="onb-init-section-head">
@@ -4392,25 +4437,32 @@ const saveStage1 = async (markComplete: boolean, skipValidate = false, silent = 
     title={
       readOnly
         ? empPerm.lockedTitle('edit') ?? 'You have view-only access to employee records.'
-        : (activeStage !== 1 && activeStage !== 3 && activeStage !== 4)
+        : (activeStage !== 1 && activeStage !== 2 && activeStage !== 3 && activeStage !== 4)
           ? 'Nothing to save as a draft on this stage — use the actions above, then Next Stage / Complete Onboarding.'
           : 'Save your progress so far without marking the stage complete.'
     }
+    /* Stage 2 was excluded back when it was uploads only, where each file
+       saves itself. It now also carries the previous-employment companies,
+       which were persisted only on leaving the stage — so a typed company name
+       was lost if the wizard was closed from here. Same flush() either way. */
     disabled={
       readOnly ||
       formLocked || !coreReady ||
       (activeStage === 1 && s1Saving) ||
+      (activeStage === 2 && s2Saving) ||
       (activeStage === 3 && s1Saving) ||
       (activeStage === 4 && s4Saving) ||
-      (activeStage !== 1 && activeStage !== 3 && activeStage !== 4)
+      (activeStage !== 1 && activeStage !== 2 && activeStage !== 3 && activeStage !== 4)
     }
     onClick={() => {
       if (activeStage === 1) return saveStage1(false, true);
+      if (activeStage === 2) return void saveStage2Draft();
       if (activeStage === 3) return saveStage1(false, true);
       if (activeStage === 4) return saveStage4(stage4Pass === stage4Total4);
     }}
   >
     {activeStage === 1 ? (s1Saving ? 'Saving…' : 'Save Draft')
+      : activeStage === 2 ? (s2Saving ? 'Saving…' : 'Save Draft')
       : activeStage === 3 ? (s1Saving ? 'Saving…' : 'Save Draft')
       : activeStage === 4 ? (s4Saving ? 'Saving…' : 'Save Draft')
       : 'Save Draft'}
@@ -4679,7 +4731,9 @@ const saveStage1 = async (markComplete: boolean, skipValidate = false, silent = 
                 await api.patch(`/employees/${emp.dbId}/onboarding-progress`, {
                   onboarding_stage_completed: 6,
                 });
-                onSaved?.();
+                /* No onSaved() here. It read the single employee back (28
+                   queries) one line before onClose() reloads the whole list,
+                   so the row it refreshed was replaced immediately. (QA #132) */
                 await new Promise(r => setTimeout(r, 350));
                 toast.success('Onboarding completed', 'All stages signed off. You can now activate the employee.');
                 setShowCompleteConfirm(false);
@@ -5230,7 +5284,20 @@ const Stage2Documents = forwardRef<Stage2DocumentsHandle, {
       if (deleteTarget.kind === 'doc') {
         try {
           await api.delete(`/documents/${deleteTarget.id}`);
-          await reloadDocs();
+          /* The 2xx is the server's confirmation, so drop the row from the map
+             we already hold rather than re-reading every document to learn one
+             is gone — the same trade the upload path makes above. Refetch stays
+             as the fallback when the row is not in the map. (QA #110) */
+          const goneKey = Object.keys(docsByKey)
+            .find(k => Number(docsByKey[k]?.id) === Number(deleteTarget.id));
+          if (goneKey) {
+            const next = { ...docsByKey };
+            delete next[goneKey];
+            setDocsByKey(next);
+            onDocsChanged?.(Object.values(next));
+          } else {
+            await reloadDocs();
+          }
           toast.success(`${deleteTarget.name} removed`, 'You can upload a fresh copy whenever you’re ready.');
         } catch (err: any) {
           const msg = err?.response?.data?.message || err?.message || 'Delete failed';
@@ -5881,7 +5948,7 @@ const Stage2Documents = forwardRef<Stage2DocumentsHandle, {
                     className={`onb-init-input${(EMAIL_INVALID(c.hr_email_1) || compErrors[`${c._localKey}:hr_email_1`]) ? ' is-invalid' : ''}`}
                     placeholder="hr@company.com"
                     value={c.hr_email_1}
-                    onChange={e => updateCompany(c._localKey, { hr_email_1: e.target.value })}
+                    onChange={e => updateCompany(c._localKey, { hr_email_1: normaliseEmail(e.target.value) })}
                     onBlur={() => persistCompany(c._localKey)}
                     disabled={c._busy}
                   />
@@ -5893,7 +5960,7 @@ const Stage2Documents = forwardRef<Stage2DocumentsHandle, {
                     className={`onb-init-input${EMAIL_INVALID(c.hr_email_2) ? ' is-invalid' : ''}`}
                     placeholder="hr2@company.com"
                     value={c.hr_email_2}
-                    onChange={e => updateCompany(c._localKey, { hr_email_2: e.target.value })}
+                    onChange={e => updateCompany(c._localKey, { hr_email_2: normaliseEmail(e.target.value) })}
                     onBlur={() => persistCompany(c._localKey)}
                     disabled={c._busy}
                   />
@@ -6487,6 +6554,8 @@ function Stage5Policies({ emp, onProgress }: {
     status: 'Active' | 'Draft' | 'Deprecated';
     version?: string | null;
     signers?: any;
+    /** /match already returns this, so the body needs no second fetch. */
+    content_html?: string | null;
   };
 
   const toast = useToast();
@@ -6554,18 +6623,33 @@ function Stage5Policies({ emp, onProgress }: {
         const tok = await api.get('/hr-custom-fields/known-tokens');
         customNames = new Set((tok.data?.custom_fields ?? []).map((c: any) => c.name));
       } catch {}
+      /* Read the body we already hold. /hr-document-templates/match returns
+         content_html for every template it matches, so re-requesting each one
+         was a round trip per template — five of them here, serialised behind
+         the browser's connection limit. The fetch stays only for a template
+         that somehow came back without a body. (QA #115) */
+      const scanHtml = (html: string) => {
+        const found = new Set<string>();
+        const re = /\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/g;
+        let m: RegExpExecArray | null;
+        while ((m = re.exec(html)) !== null) found.add(m[1]);
+        return [...found].some(n => customNames.has(n));
+      };
+      const mark = (id: number, has: boolean) => {
+        setTplHasFields(prev => ({ ...prev, [id]: has }));
+        setReadyTpls(prev => { const next = new Set(prev); next.add(id); return next; });
+      };
+
       templates.forEach(t => {
+        if (typeof t.content_html === 'string') {
+          if (cancelled) return;
+          mark(t.id, scanHtml(t.content_html));
+          return;
+        }
         api.get(`/hr-document-templates/${t.id}`)
           .then(res => {
             if (cancelled) return;
-            const html = String(res.data?.content_html ?? '');
-            const found = new Set<string>();
-            const re = /\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/g;
-            let m: RegExpExecArray | null;
-            while ((m = re.exec(html)) !== null) found.add(m[1]);
-            const has = [...found].some(n => customNames.has(n));
-            setTplHasFields(prev => ({ ...prev, [t.id]: has }));
-            setReadyTpls(prev => { const next = new Set(prev); next.add(t.id); return next; });
+            mark(t.id, scanHtml(String(res.data?.content_html ?? '')));
           })
           .catch(() => {});
       });
@@ -6619,16 +6703,32 @@ function Stage5Policies({ emp, onProgress }: {
     catch { return ''; }
   };
 
-  const fetchRuns = useCallback(async () => {
-    if (!emp?.dbId) { setRuns([]); return; }
-    try {
-      const { data } = await api.get('/hr-document-signatures', { params: { employee_id: emp.dbId } });
-      setRuns(Array.isArray(data) ? data : []);
-    } catch {
-      setRuns([]);
-    }
+  /* One signature list in flight at a time. focus and visibilitychange both
+     fire on re-entering the tab, the 20s poll can land on top, and a send
+     refreshes too — so the same list was fetched three or four times around a
+     single action. `force` is for the refresh that must see a write that has
+     just happened; everything else shares the request already running. */
+  const runsPending  = useRef<Promise<void> | null>(null);
+  const runsFetchedAt = useRef(0);
+  const fetchRuns = useCallback((force = false): Promise<void> => {
+    if (!emp?.dbId) { setRuns([]); return Promise.resolve(); }
+    if (!force && runsPending.current) return runsPending.current;
+
+    const p = (async () => {
+      try {
+        const { data } = await api.get('/hr-document-signatures', { params: { employee_id: emp.dbId } });
+        setRuns(Array.isArray(data) ? data : []);
+      } catch {
+        setRuns([]);
+      } finally {
+        runsFetchedAt.current = Date.now();
+      }
+    })().finally(() => { runsPending.current = null; });
+
+    runsPending.current = p;
+    return p;
   }, [emp?.dbId]);
-  useEffect(() => { fetchRuns(); }, [fetchRuns]);
+  useEffect(() => { void fetchRuns(); }, [fetchRuns]);
 
   /* Policies & Agreements document SET — the ticked documents and the finalise
      lock (#24). HR ticks which documents this hire needs, finalises the set to
@@ -6701,14 +6801,20 @@ function Stage5Policies({ emp, onProgress }: {
     () => runs.some(r => r.status === 'Pending' || r.status === 'In Progress'),
     [runs],
   );
+  /* Returning to the tab fires visibilitychange AND focus, so the wake path is
+     throttled as well as deduped — a list this slow is not worth re-reading
+     twice for one glance back at the window. */
   useEffect(() => {
-    const onVisible = () => { if (document.visibilityState === 'visible') void fetchRuns(); };
-    const onFocus = () => { void fetchRuns(); };
-    document.addEventListener('visibilitychange', onVisible);
-    window.addEventListener('focus', onFocus);
+    const onWake = () => {
+      if (document.visibilityState !== 'visible') return;
+      if (Date.now() - runsFetchedAt.current < RUNS_WAKE_THROTTLE_MS) return;
+      void fetchRuns();
+    };
+    document.addEventListener('visibilitychange', onWake);
+    window.addEventListener('focus', onWake);
     return () => {
-      document.removeEventListener('visibilitychange', onVisible);
-      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onWake);
+      window.removeEventListener('focus', onWake);
     };
   }, [fetchRuns]);
   useEffect(() => {
@@ -6794,7 +6900,7 @@ function Stage5Policies({ emp, onProgress }: {
          template_id keeping the highest id — so dropping it in is the
          same result fetchRuns() would have cost a round trip for. */
       if (data?.id) setRuns(prev => [data, ...prev.filter(r => Number(r.id) !== Number(data.id))]);
-      else await fetchRuns();
+      else await fetchRuns(true);
     } catch (err: any) {
       toast.error('Could not send', err?.response?.data?.message || 'Please try again.');
     } finally {
@@ -6977,8 +7083,13 @@ function Stage5Policies({ emp, onProgress }: {
            * at all in Onboarding and Exit (#66). The edit IS stored; what was
            * missing was anywhere to see it. Compared on role + action, which
            * is what a send actually resolves people from. */
+          /* Through signerRoleLabel: a run sent before the CEO slot was
+             renamed stores the old string while the template now holds the
+             new one. That is the same route under a different name, and
+             comparing the raw values would announce a workflow change that
+             never happened. */
           const chainOf = (list: Array<{ role_name?: string | null; designation_name?: string | null; action?: string | null }>) =>
-            list.map(s => `${(s.role_name || s.designation_name || '').trim()}:${(s.action || '').trim()}`)
+            list.map(s => `${(signerRoleLabel(s.role_name) || s.designation_name || '').trim()}:${(s.action || '').trim()}`)
                 .filter(v => v !== ':');
           const tplChain = chainOf(signers);
           const chainChanged = !!run && tplChain.length > 0
@@ -7207,7 +7318,7 @@ function Stage5Policies({ emp, onProgress }: {
                     <div className="ep-signing-flow">
                       {(run
                         ? run.signers.map((s, i) => ({
-                            name:   s.name || s.role_name || `Signer ${i + 1}`,
+                            name:   s.name || signerRoleLabel(s.role_name) || `Signer ${i + 1}`,
                             action: s.action,
                             /* The ROLE first, job title only as a fallback.
                              *
@@ -7227,7 +7338,7 @@ function Stage5Policies({ emp, onProgress }: {
                              * resolved live and comes back null for anyone
                              * without a designation_id on their employee
                              * record. (#23) */
-                            desig:  s.role_name || s.designation || null,
+                            desig:  signerRoleLabel(s.role_name) || s.designation || null,
                             state:  s.status === 'Done' ? 'Completed'
                                   : s.status === 'Rejected' ? 'Rejected'
                                   : (i === run.current_index ? 'Awaiting' : 'Pending'),
@@ -7244,20 +7355,20 @@ function Stage5Policies({ emp, onProgress }: {
                          * (#23) */
                         : (previewSigners[tpl.id] ?? []).length > 0
                         ? previewSigners[tpl.id].map((s, i) => ({
-                            name:   s.name || s.role_name || `Signer ${i + 1}`,
+                            name:   s.name || signerRoleLabel(s.role_name) || `Signer ${i + 1}`,
                             action: s.action,
                             /* Role first, same as the sent branch above: the
                                preview must show the route the send will
                                actually create, and that route is named in
                                roles. (#23) */
-                            desig:  s.role_name || s.designation || null,
+                            desig:  signerRoleLabel(s.role_name) || s.designation || null,
                             state:  (s.unassigned ? 'Unassigned' : 'Pending') as string,
                             active: i === 0 && !s.unassigned,
                             at:     null as string | null,
                             note:   null as string | null,
                           }))
                         : signers.map((s, i) => ({
-                            name:   s.role_name || s.designation_name || `Signer ${i + 1}`,
+                            name:   signerRoleLabel(s.role_name) || s.designation_name || `Signer ${i + 1}`,
                             action: s.action,
                             desig:  s.designation_name || null,
                             state:  'Pending' as string,
@@ -7307,7 +7418,7 @@ function Stage5Policies({ emp, onProgress }: {
                         <i className="ri-information-line" />
                         <span>
                           Sent under an earlier signing workflow. The template now reads{' '}
-                          <strong>{signers.map(s => s.role_name || s.designation_name).filter(Boolean).join(' \u2192 ')}</strong>
+                          <strong>{signers.map(s => signerRoleLabel(s.role_name) || s.designation_name).filter(Boolean).join(" \u2192 ")}</strong>
                           {' '}&mdash; the next send will use it.
                         </span>
                       </p>
@@ -7358,7 +7469,7 @@ function Stage5Policies({ emp, onProgress }: {
         templateCode={genTpl?.code}
         employeeId={emp?.dbId ?? null}
         employeeName={emp?.name}
-        onSent={fetchRuns}
+        onSent={() => { void fetchRuns(true); }}
       />
 
       <Modal isOpen={!!sendForTpl} toggle={() => setSendForTpl(null)} size="md" centered contentClassName="border-0" modalClassName="send-sign-modal" backdrop="static">

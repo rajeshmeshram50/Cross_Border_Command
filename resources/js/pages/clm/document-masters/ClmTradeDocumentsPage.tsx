@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import WorklistPager from "../../../components/ui/WorklistPager";
 import { createPortal } from 'react-dom';
 import api from '../../../api';
@@ -48,7 +48,10 @@ export default function ClmTradeDocumentsPage() {
   const [tab, setTab]           = useState<'list'|'lib'>('list');
   const [names, setNames]       = useState<TdName[]>([]);
   const [segments, setSegments] = useState<Seg[]>([]);
-  const [loading, setLoading]   = useState(true); // start true so the shimmer shows from frame 1 (not the empty-state icon)
+  const [paneBooted, setPaneBooted] = useState(false);
+  const onPaneBooted = useCallback(() => setPaneBooted(true), []);
+  const [libRefsWanted, setLibRefsWanted] = useState(false);
+  useEffect(() => { if (tab === 'lib') setLibRefsWanted(true); }, [tab]);
 
   /* The two LISTS are no longer fetched here — each pane asks the server for
      its own page. `/clm/trade-doc-library` unpaged was 788 KB for 100 rows,
@@ -60,7 +63,7 @@ export default function ClmTradeDocumentsPage() {
   const reload = () => setReloadKey(k => k + 1);
 
   useEffect(() => {
-    setLoading(true);
+    if (!libRefsWanted) return;
     Promise.all([
       api.get<{ status: boolean; data: TdName[] }>('/clm/trade-doc-names'),
       // Segments drive the Step-1 Segment Regulatory Status selector in the
@@ -69,9 +72,8 @@ export default function ClmTradeDocumentsPage() {
          regulatory_status only; in_use on this page is a trade-doc name's. */
       api.get<{ status: boolean; data: Seg[] }>('/clm/segments', { params: { lite: 1 } }).catch(() => ({ data: { data: [] } })),
     ]).then(([n, s]) => { setNames(n.data.data ?? []); setSegments((s.data as { data?: Seg[] }).data ?? []); })
-      .catch(() => toast.error('Load failed', 'Could not load trade documents'))
-      .finally(() => setLoading(false));
-  }, [reloadKey]); // eslint-disable-line react-hooks/exhaustive-deps
+      .catch(() => toast.error('Load failed', 'Could not load trade documents'));
+  }, [reloadKey, libRefsWanted]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const pillSwitcher = (
     <div className="clm-pill-group">
@@ -89,7 +91,7 @@ export default function ClmTradeDocumentsPage() {
   return (
     <div className="clm-root">
       <style>{CLM_CSS}</style>
-      {loading && <ShimmerClmMaster cols={4} twoTab />}
+      {!paneBooted && <ShimmerClmMaster cols={4} twoTab />}
 
       <ClmPageHeader
         icon={ICO.hTd}
@@ -112,18 +114,19 @@ export default function ClmTradeDocumentsPage() {
       />
 
       {tab === 'list'
-        ? <NamesPane reloadKey={reloadKey} reload={reload} />
-        : <LibraryPane names={names} segments={segments} reloadKey={reloadKey} reload={reload} />}
+        ? <NamesPane reloadKey={reloadKey} reload={reload} onBooted={onPaneBooted} />
+        : <LibraryPane names={names} segments={segments} reloadKey={reloadKey} reload={reload} onBooted={onPaneBooted} />}
     </div>
   );
 }
 
 /* ─── Names sub-tab ─── */
 
-function NamesPane({ reloadKey, reload }: { reloadKey: number; reload: () => void }) {
+function NamesPane({ reloadKey, reload, onBooted }: { reloadKey: number; reload: () => void; onBooted: () => void }) {
   const toast = useToast();
   const { rows, total, loading, booted, search, setSearch, page, setPage, rpp, setRpp } =
     usePagedList<TdName>(TD_NAMES_URL, reloadKey);
+  useEffect(() => { if (booted) onBooted(); }, [booted, onBooted]);
   const [editing, setEditing] = useState<TdName | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<TdName | null>(null);
@@ -247,10 +250,11 @@ function NamesPane({ reloadKey, reload }: { reloadKey: number; reload: () => voi
 
 /* ─── Library sub-tab ─── */
 
-function LibraryPane({ names, segments, reloadKey, reload }: { names: TdName[]; segments: Seg[]; reloadKey: number; reload: () => void }) {
+function LibraryPane({ names, segments, reloadKey, reload, onBooted }: { names: TdName[]; segments: Seg[]; reloadKey: number; reload: () => void; onBooted: () => void }) {
   const toast = useToast();
   const { rows, total, loading, booted, search, setSearch, page, setPage, rpp, setRpp } =
     usePagedList<TdLib>(TD_LIBRARY_URL, reloadKey, LIST_VIEW);
+  useEffect(() => { if (booted) onBooted(); }, [booted, onBooted]);
   const [editing, setEditing] = useState<TdLib | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<TdLib | null>(null);

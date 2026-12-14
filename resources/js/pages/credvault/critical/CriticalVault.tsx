@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import WorklistPager from '../../../components/ui/WorklistPager';
 import type { CredentialDetail, CredentialRow, LockStep, PageMeta } from '../cvApi';
+import { setListSync, takeListSynced } from '../cvApi';
 import { ActBtn, CvBrief, CvPage, CvStrip, CvTabsRow, IC, StripBtn, Svg, errMsg, mmss, useDebounced, useNow } from '../shared';
 import { FitCard } from '../fitCard';
 import CredentialTable from '../my-vault/CredentialTable';
@@ -170,6 +171,21 @@ export default function CriticalVault() {
   }, [anyWaiting, overlay, load]);
 
   const refresh = useCallback(() => { load(true, true); }, [load]);
+  // A save / edit / move-to-bin brings this page back with it (cvApi ListSync): no second request.
+  useEffect(() => {
+    if (CV_DUMMY) return;
+    return setListSync({
+      critical: true,
+      query: () => ({ tab: apiTab, q: dq.trim() || undefined, page, per_page: perPage, with_counts: 1 }),
+      apply: r => {
+        if (!r.data.length && page > 1 && r.meta.last_page < page) { setPage(Math.max(1, r.meta.last_page)); return; }
+        seq.current++;   // a load still on the wire is older than this answer
+        setRows(r.data); setMeta(r.meta); setFetchedAt(Date.now()); setError(null); setLoading(false);
+        if (r.tabs) { setTabs(r.tabs); countsDq.current = dq.trim(); }
+      },
+    });
+  }, [apiTab, dq, page, perPage]);
+  const afterWrite = useCallback(() => { if (!takeListSynced()) refresh(); }, [refresh]);
   const close = useCallback(() => setOverlay(null), []);
   const openRow = useCallback((r: CredentialRow) => setOverlay(r.unlock ? { kind: 'unlock', id: r.id } : { kind: 'view', id: r.id }), []);
 
@@ -229,10 +245,10 @@ export default function CriticalVault() {
 
       {overlay?.kind === 'add' && (
         <CredentialFormModal critical onClose={close}
-          onSaved={() => { close(); refresh(); }} />
+          onSaved={() => { close(); afterWrite(); }} />
       )}
       {overlay?.kind === 'edit' && (
-        <CredentialFormModal credentialId={overlay.id} initialDetail={overlay.detail} critical onClose={close} onSaved={() => { close(); refresh(); }}
+        <CredentialFormModal credentialId={overlay.id} initialDetail={overlay.detail} critical onClose={close} onSaved={() => { close(); afterWrite(); }}
           previewRow={CV_DUMMY ? rows.find(r => r.id === overlay.id) : undefined} />
       )}
       {overlay?.kind === 'view' && (
@@ -249,7 +265,7 @@ export default function CriticalVault() {
       )}
       {overlay?.kind === 'bin' && (
         // CS-1445: while the move runs the popup is locked (checkbox, Cancel, ×) and shows a spinner.
-        <BinConfirm row={overlay.row} lockBusy onClose={close} onDone={() => { close(); refresh(); }} />
+        <BinConfirm row={overlay.row} lockBusy onClose={close} onDone={() => { close(); afterWrite(); }} />
       )}
     </CvPage>
   );

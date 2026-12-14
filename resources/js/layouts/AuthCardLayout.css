@@ -913,16 +913,21 @@
 .kx-or::before,
 .kx-or::after { content: ''; flex: 1 1 auto; height: 1px; background: rgba(255, 255, 255, .42); }
 
-/* Google + Microsoft — two 44-tall pills, 14 apart, y 701 */
+/* The provider pills — 44 tall, 14 apart, y 701 */
 .kx-social {
   display: grid;
-  /* Two pills side by side only while both fit. The card's width scales with
-     --u but the labels no longer shrink below 12px, so on a short window the
-     columns became narrower than "Sign in with Google" and the two pills ran
-     into each other. auto-fit drops them onto one column at the point they
-     stop fitting, which the 480px-wide media query below cannot do — that is
-     a viewport width, and this card goes narrow on a viewport that is short. */
-  grid-template-columns: 1fr 1fr;
+  /* Tracks follow how many pills there actually are. A fixed `1fr 1fr` left
+     a single provider sitting in the left column with an empty column beside
+     it, off-centre under the "OR CONTINUE WITH" rule — which is what removing
+     the Face pill exposed. auto-fit collapses the empty track, so one pill
+     spans the full width and two still sit side by side.
+     Side by side only while both fit: the card's width scales with --u but
+     the labels no longer shrink below 12px, so on a short window fixed
+     columns became narrower than "Sign in with Google" and the pills ran into
+     each other. auto-fit drops them onto one column at the point they stop
+     fitting, which the 480px-wide media query below cannot do — that is a
+     viewport width, and this card goes narrow on a viewport that is short. */
+  grid-template-columns: repeat(auto-fit, minmax(calc(190 * var(--u)), 1fr));
   gap: calc(13 * var(--u));
   margin-top: calc(20 * var(--u));
 }
@@ -949,6 +954,7 @@
   transition: transform .16s, box-shadow .16s;
 }
 .kx-social-btn:hover { transform: translateY(-1px); box-shadow: 0 calc(8 * var(--u)) calc(20 * var(--u)) rgba(0, 0, 0, .32); }
+.kx-social-btn:disabled:hover { transform: none; box-shadow: none; }
 .kx-social-btn svg { width: calc(22 * var(--u)); height: calc(22 * var(--u)); flex-shrink: 0; }
 /* the render's bigger, bright-blue face mark and bolder label */
 .kx-social-btn svg.kx-face-ico { width: calc(27 * var(--u)); height: calc(27 * var(--u)); color: #2563ff; }

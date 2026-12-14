@@ -8,12 +8,13 @@ export type FieldDef = {
   p?: string;
   full?: boolean;
   opts?: FieldOption[];
-  // Load select options from an API endpoint; optsApiBuild maps the raw rows to options.
   optsApi?: string;
   optsApiBuild?: (rows: any[]) => FieldOption[];
   ref?: string;
   refL?: string;
   refLFmt?: string;
+  refRow?: string;
+  refIds?: boolean;
   sec?: string;
   auto?: boolean;
   hint?: string;
@@ -64,8 +65,6 @@ export type MasterConfig = {
   desc: string;
   cat: string;
   endpoint?: string;
-  /** Permission module to check instead of `master.<slug>` (a master served by
-      another module's API, e.g. Holiday Groups under hr.holiday). */
   perm?: string;
   noDelete?: boolean;
   inUseStatusOnly?: boolean;
@@ -79,6 +78,7 @@ export type MasterConfig = {
   parent?: { path: string; label: string };
   data: any[];
   kpis?: KpiDef[];
+  kpiFields?: string[];
 };
 
 export function normalizeOpts(opts: FieldOption[] | undefined): { value: string; label: string }[] {
@@ -195,9 +195,6 @@ const C: Record<string, MasterConfig> = {
         } },
       { n: 'parent_id', l: 'Parent Department', t: 'select', ref: 'departments', refL: 'name',
         noneLabel: '— None (Root Department) —' },
-      /* Department Head and Email were dropped from this master: the HOD now
-         comes from the employee mapped to the department (department +
-         designation), not a name typed here. */
       { n: 'status', l: 'Status', t: 'select', r: true, opts: ['Active', 'Inactive'] },
     ],
     cols: ['code', 'name', 'parent_id', 'hod', 'status'],
@@ -211,8 +208,6 @@ const C: Record<string, MasterConfig> = {
       { label: 'Active', icon: 'ri-checkbox-circle-line',
         gradient: 'linear-gradient(135deg,#0ab39c,#02c8a7)',
         compute: rs => rs.filter(r => String(r.status).toLowerCase() === 'active').length },
-      /* `hod`, not the dropped `head` column: the API fills it from the
-         employee mapped to the department in the branch being viewed. */
       { label: 'HOD Assigned', icon: 'ri-user-star-line',
         gradient: 'linear-gradient(135deg,#405189,#6691e7)',
         compute: rs => rs.filter(r => r.hod && String(r.hod).trim() !== '').length },
@@ -393,7 +388,7 @@ const C: Record<string, MasterConfig> = {
     lockedReason: 'State Codes is a fixed master. Each state has one official 2-digit GST code, used to '
       + 'check GSTINs on the Customer and Supplier forms, so no new codes can be added. Existing codes can still be edited.',
     fields: [
-      { n: 'state_id', l: 'State', t: 'select', r: true, ref: 'states', refL: 'name' },
+      { n: 'state_id', l: 'State', t: 'select', r: true, ref: 'states', refL: 'name', refRow: 'state' },
       { n: 'state_code', l: 'State Code', t: 'text', r: true, p: 'e.g. 27 for Maharashtra', maxLen: 2, pattern: P_STATE_CODE, patternMessage: M_STATE_CODE },
       { n: 'status', l: 'Status', t: 'select', r: true, opts: ['Active', 'Inactive'] },
     ],
@@ -463,7 +458,7 @@ const C: Record<string, MasterConfig> = {
     fields: [
       { n: 'name', l: 'Port Name', t: 'text', r: true, p: 'e.g. Port Jebel Ali' },
       { n: 'code', l: 'Port Code', t: 'text', r: true, p: 'e.g. AEJEA' },
-      { n: 'country_id', l: 'Country', t: 'select', r: true, ref: 'countries', refL: 'name' },
+      { n: 'country_id', l: 'Country', t: 'select', r: true, ref: 'countries', refL: 'name', refRow: 'country' },
       { n: 'city', l: 'City', t: 'text', p: 'Port city' },
       { n: 'status', l: 'Status', t: 'select', r: true, opts: ['Active', 'Inactive'] },
     ],
@@ -690,6 +685,7 @@ const C: Record<string, MasterConfig> = {
     cols: ['name', 'credit_limit', 'payment_terms', 'status'],
     colL: ['Classification', 'Credit Limit', 'Payment Terms', 'Status'],
     uFields: ['name'],
+    kpiFields: ['status', 'credit_limit', 'is_system'],
     kpis: [
       { label: 'Total Tiers',  icon: 'ri-award-line',           gradient: 'linear-gradient(135deg,#405189 0%,#6691e7 100%)', compute: r => r.length },
       { label: 'Active',       icon: 'ri-checkbox-circle-line', gradient: 'linear-gradient(135deg,#0ab39c 0%,#22c8a9 100%)', compute: r => r.filter((x:any) => String(x.status).toLowerCase() === 'active').length },
@@ -952,9 +948,9 @@ const C: Record<string, MasterConfig> = {
           }, 0);
           return `AST-${String(max + 1).padStart(4, '0')}`;
         } },
-      { n: 'asset_type_id', l: 'Asset Category', t: 'select', r: true, ref: 'asset_categories', refL: 'name', p: '— Select —' },
+      { n: 'asset_type_id', l: 'Asset Category', t: 'select', r: true, ref: 'asset_categories', refL: 'name', refRow: 'asset_category', p: '— Select —' },
       { n: 'description', l: 'Asset Description', t: 'textarea', full: true, p: 'Describe the asset — model, specs, condition…' },
-      { n: 'vendor_id', l: 'Supplier', t: 'select', ref: 'vendor_directory', refL: 'vendor_company_name', p: '— Select —' },
+      { n: 'vendor_id', l: 'Supplier', t: 'select', ref: 'vendor_directory', refL: 'vendor_company_name', refRow: 'vendor', p: '— Select —' },
       { n: 'purchase_date', l: 'Purchase Date', t: 'date' },
       { n: 'warranty_expiry_date', l: 'Warranty Expiry Date', t: 'date', futureOnly: true, afterField: 'purchase_date' },
       { sec: 'Documents & Attachments', n: '', l: '', t: 'text' },
@@ -1261,7 +1257,7 @@ const C: Record<string, MasterConfig> = {
       { n: 'segment_id', l: 'Segment', t: 'select', r: true, ref: 'segments', refL: 'title' },
       { n: 'address', l: 'Address', t: 'text', r: true, p: 'e.g. 101, Business Park, MG Road' },
       { n: 'country', l: 'Country', t: 'select', r: true, opts: ['India', 'USA', 'UAE', 'UK', 'Germany', 'Australia', 'Singapore', 'Other'] },
-      { n: 'state', l: 'State', t: 'select', r: true, ref: 'states', refL: 'name' },
+      { n: 'state', l: 'State', t: 'select', r: true, ref: 'states', refL: 'name', refIds: true },
       { n: 'city', l: 'City', t: 'text', r: true, p: 'City name' },
       { n: 'mapping_mode', l: 'Mapping Mode', t: 'select', r: true, opts: ['Map from Supplier Master', 'Map New Supplier'] },
       { n: 'status', l: 'Status', t: 'select', r: true, opts: ['Active', 'Inactive'] },

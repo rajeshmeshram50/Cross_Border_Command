@@ -19,25 +19,20 @@ class CriticalVaultController extends CredVaultController
 
     public function nextCredentialCode(Request $request)
     {
-        $u = $this->tenantUser($request);
-
-        return response()->json(['status' => true, 'data' => [
-            'vault'     => self::VAULT,
-            'next_code' => $this->peekCode('credvault_credentials', Credential::VAULT_PREFIX[self::VAULT], $u->client_id, $u->branch_id),
-            'preview'   => true,
-        ]], 200);
+        return $this->nextCodeResponse($request, self::VAULT);
     }
 
     public function store(Request $request)
     {
-        $u = $this->tenantUser($request);
+        // The vault policy is read together with the permission check (one round trip).
+        $u = $this->saveUser($request);
 
         return $this->persistCredential($request, $u, null, self::VAULT);
     }
 
     public function update(Request $request, int $id)
     {
-        $u = $this->tenantUser($request);
+        $u = $this->saveUser($request);
         [$c, $acc] = $this->findInVault($u, $id, self::VAULT, self::RANK_FULL,
             'Only the owner, a Vault Admin or someone with Full Access can edit this credential.');
 

@@ -36,6 +36,38 @@ class EmployeeController extends Controller
 
     private const MAX_PER_PAGE = 200;
 
+    /**
+     * Dropdown shape. The list view ships every column plus six appended
+     * attributes per row - one of them an encrypt() call - which made a picker
+     * of 488 employees cost 311 KB. This carries only what a label and the
+     * trainee / HR filters read, and is mapped to plain arrays so none of the
+     * appends run.
+     */
+    private const LITE_WITH = [
+        'department:id,name',
+        'designation:id,name,level',
+        'primaryRole:id,name',
+    ];
+
+    private const LITE_COLUMNS = [
+        'id',
+        'client_id',
+        'branch_id',
+        'deleted_at',
+        'emp_code',
+        'first_name',
+        'middle_name',
+        'last_name',
+        'display_name',
+        'employee_type',
+        'work_type',
+        'status',
+        'onboarding_stage_completed',
+        'department_id',
+        'designation_id',
+        'primary_role_id',
+    ];
+
     private const LIST_WITH = [
         'department:id,name',
         'designation:id,name,level',
@@ -260,14 +292,18 @@ class EmployeeController extends Controller
         $listView = $view === 'list';
         $exitView = $view === 'exit';
         $onbView  = $view === 'onboarding';
+        $liteView = $view === 'lite';
 
         $q = Employee::query()->withTrashed()->with(match (true) {
+            $liteView => self::LITE_WITH,
             $listView => self::LIST_WITH,
             $exitView => self::EXIT_WITH,
             $onbView  => self::ONBOARDING_WITH,
             default   => self::fullWith(),
         });
-        if ($listView) {
+        if ($liteView) {
+            $q->select(self::LITE_COLUMNS);
+        } elseif ($listView) {
             $q->select(self::LIST_COLUMNS);
         } elseif ($exitView) {
             $q->select(self::EXIT_COLUMNS);
@@ -282,6 +318,13 @@ class EmployeeController extends Controller
         }
         if ($dept = $request->query('department_id')) {
             $q->where('department_id', $dept);
+        }
+        /* The Stage 4 PAN duplicate check passes ?pan=. Unfiltered, it was
+           ignored and the whole roster came back — 223 kB and 810 ms to learn
+           whether one PAN is taken. Matching is case-insensitive because the
+           caller upper-cases what the user typed. (QA #115) */
+        if ($pan = trim((string) $request->query('pan', ''))) {
+            $q->whereRaw('UPPER(pan_number) = ?', [strtoupper($pan)]);
         }
 
         $wantCat   = trim((string) $request->query('document_category', ''));
@@ -345,6 +388,51 @@ class EmployeeController extends Controller
         }
 
         $q->orderByDesc('id');
+
+        /* The lookups of a page (department, role, manager, photo, ...) were one
+           query each, eight to ten per list. They are taken off the query here
+           and fetched together, in one round trip, once the rows are known. */
+        $with = $q->getEagerLoads();
+        $q->setEagerLoads([]);
+        $withLookups = function ($rows) use ($with) {
+            \App\Support\FetchTogether::eager(
+                $rows instanceof \Illuminate\Pagination\AbstractPaginator ? $rows->items() : $rows,
+                $with,
+            );
+            return $rows;
+        };
+
+        if ($liteView) {
+            /* The picker reads three names beside each employee. They come back
+               on the row itself (a primary-key subselect each) rather than as a
+               second trip for the three lookups, so the whole list is one query.
+               A lookup is reported only when its row exists, as before. */
+            $lookup = fn (string $table, string $column, string $key) => DB::table($table)
+                ->select($column)->whereColumn("{$table}.id", "employees.{$key}")->limit(1);
+            $q->addSelect([
+                'lite_department_id'    => $lookup('master_departments', 'id', 'department_id'),
+                'lite_department_name'  => $lookup('master_departments', 'name', 'department_id'),
+                'lite_designation_id'   => $lookup('master_designations', 'id', 'designation_id'),
+                'lite_designation_name' => $lookup('master_designations', 'name', 'designation_id'),
+                'lite_designation_level'=> $lookup('master_designations', 'level', 'designation_id'),
+                'lite_role_id'          => $lookup('master_roles', 'id', 'primary_role_id'),
+                'lite_role_name'        => $lookup('master_roles', 'name', 'primary_role_id'),
+            ]);
+
+            return response()->json($q->get()->map(fn ($e) => [
+                'id'            => (int) $e->id,
+                'emp_code'      => $e->emp_code,
+                'display_name'  => $e->display_name,
+                'first_name'    => $e->first_name,
+                'middle_name'   => $e->middle_name,
+                'last_name'     => $e->last_name,
+                'employee_type' => $e->employee_type,
+                'work_type'     => $e->work_type,
+                'department'    => $e->lite_department_id  !== null ? ['id' => $e->lite_department_id,  'name' => $e->lite_department_name] : null,
+                'designation'   => $e->lite_designation_id !== null ? ['id' => $e->lite_designation_id, 'name' => $e->lite_designation_name, 'level' => $e->lite_designation_level] : null,
+                'primary_role'  => $e->lite_role_id        !== null ? ['id' => $e->lite_role_id,        'name' => $e->lite_role_name] : null,
+            ])->values());
+        }
 
         $trimAppends = function ($rows) use ($listView, $exitView, $onbView) {
             $items = $rows instanceof \Illuminate\Pagination\AbstractPaginator
@@ -420,10 +508,19 @@ class EmployeeController extends Controller
                 ? min(self::MAX_PER_PAGE, (int) $requested)
                 : self::DEFAULT_PER_PAGE;
 
-            return response()->json($stampDocCategory($stampExitFreeze($trimAppends($q->paginate($perPage)))));
+            $page = $stampDocCategory($stampExitFreeze($trimAppends($withLookups($q->paginate($perPage)))));
+
+            /* The tab counts ride along: they change with exactly the same
+               filters as the rows, so fetching them separately was a second
+               request per tab switch and per search. */
+            if ($request->boolean('with_stats')) {
+                return response()->json($page->toArray() + ['stats' => $this->countsFor($request)]);
+            }
+
+            return response()->json($page);
         }
 
-        return response()->json($stampDocCategory($stampExitFreeze($trimAppends($q->get()))));
+        return response()->json($stampDocCategory($stampExitFreeze($trimAppends($withLookups($q->get())))));
     }
 
     private function batchAncillaryRoles(iterable $items): void
@@ -612,10 +709,17 @@ class EmployeeController extends Controller
                 ->show($sub([]), $employeeId));
         }
 
-        $take('masters', fn() => app(\App\Http\Controllers\Api\MasterController::class)->bulk($sub([
-            'keys'   => 'departments,designations,roles,overtime_rates,countries',
-            'fields' => 'id,name,status',
-        ])));
+        /* The same five lists the employee form bundle reads, cached the same
+           way — a master edit bumps the version inside this key. (#106-#132) */
+        $mastersKey = \App\Support\MasterBundleCache::key('hr:onboarding-bootstrap:masters', $request->user()?->id);
+        $take('masters', fn() => \Illuminate\Support\Facades\Cache::remember(
+            $mastersKey,
+            now()->addMinutes(5),
+            fn () => app(\App\Http\Controllers\Api\MasterController::class)->bulk($sub([
+                'keys'   => 'departments,designations,roles,overtime_rates,countries',
+                'fields' => 'id,name,status',
+            ])),
+        ));
 
         return response()->json(['data' => $out, 'skipped' => $skipped]);
     }
@@ -754,6 +858,17 @@ class EmployeeController extends Controller
     {
         $this->authorize($request, 'can_view');
 
+        return response()->json($this->countsFor($request));
+    }
+
+    /**
+     * The five tab counts, in one query.
+     *
+     * index() returns these beside the rows when ?with_stats=1, so a tab switch
+     * or a search costs one request instead of two - they always move together.
+     */
+    private function countsFor(Request $request): array
+    {
         $q = Employee::query()->withTrashed();
         $this->applyScope($q, $request->user(), $request->integer('branch_id') ?: null);
         $this->applySearch($q, $request->query('search'));
@@ -771,13 +886,13 @@ class EmployeeController extends Controller
                      THEN 1 ELSE 0 END)                                           AS new_joiners
         ")->first();
 
-        return response()->json([
+        return [
             'total'                => (int) ($row->total ?? 0),
             'active'               => (int) ($row->active ?? 0),
             'disabled'             => (int) ($row->disabled ?? 0),
             'onboarding_completed' => (int) ($row->onboarding_completed ?? 0),
             'new_joiners'          => (int) ($row->new_joiners ?? 0),
-        ]);
+        ];
     }
 
     public function show(Request $request, $id)
@@ -940,10 +1055,27 @@ class EmployeeController extends Controller
         $this->authorize($request, 'can_view');
         $user = $request->user();
 
+        /* Eligible to manage: onboarding finished, OR a designation already on
+         * file.
+         *
+         * The gate was `stage >= 6` alone, so someone given a real designation
+         * — a Team Leader, an HOD — could not be picked as anyone's reporting
+         * manager until they had finished their OWN paperwork. Their position
+         * in the hierarchy is what the dropdown needs, and that is known the
+         * moment the designation is set; whether their documents are uploaded
+         * says nothing about who reports to them. (#283)
+         *
+         * A designation is required for the second arm rather than dropping
+         * the gate: half-created records carry no designation, rank as
+         * UNRANKED, and would clutter the list with placeholder names. On this
+         * data the change admits 6 more people, not 254.
+         */
         $eq = Employee::query()
             ->whereNotNull('id')
             ->where('status', 'Active')
-            ->where('onboarding_stage_completed', '>=', 6)
+            ->where(fn ($q) => $q
+                ->where('onboarding_stage_completed', '>=', 6)
+                ->orWhereNotNull('designation_id'))
             ->whereDoesntHave('exit', fn($q) => $q->whereNull('rehired_at'));
         $this->applyScope($eq, $user, $request->integer('branch_id') ?: null);
         $hodIds = \App\Support\DepartmentPermissionSync::hodDesignationIds();
@@ -1211,13 +1343,18 @@ class EmployeeController extends Controller
             abort(422, 'category must be one of laptop, mobile, other');
         }
 
-        $catRows = \App\Models\Masters\AssetCategories::query()
-            ->whereRaw('LOWER(name) IN (?, ?)', ['laptop', 'mobile'])
-            ->when($request->user() && !$request->user()->isSuperAdmin(), function ($q) use ($request) {
-                $cid = $request->user()->client_id;
-                $q->where(fn($w) => $w->whereNull('client_id')->orWhere('client_id', $cid));
-            })
-            ->get(['id', 'name']);
+        /* Category-independent, and the onboarding bootstrap calls this action
+           three times (laptop/mobile/other) in one request. (#106-#132) */
+        $catRows = \App\Support\RequestMemo::once(
+            'assets:cats:' . ($request->user()?->client_id ?? 0),
+            fn () => \App\Models\Masters\AssetCategories::query()
+                ->whereRaw('LOWER(name) IN (?, ?)', ['laptop', 'mobile'])
+                ->when($request->user() && !$request->user()->isSuperAdmin(), function ($q) use ($request) {
+                    $cid = $request->user()->client_id;
+                    $q->where(fn($w) => $w->whereNull('client_id')->orWhere('client_id', $cid));
+                })
+                ->get(['id', 'name']),
+        );
         $laptopCatIds = [];
         $mobileCatIds = [];
         foreach ($catRows as $row) {
@@ -1236,13 +1373,17 @@ class EmployeeController extends Controller
 
         $branchId = null;
         if ($excludeEmployeeId) {
-            $branchId = Employee::query()
-                ->when(
-                    $u && !$u->isSuperAdmin() && $u->client_id,
-                    fn($q) => $q->where('client_id', $u->client_id)
-                )
-                ->whereKey((int) $excludeEmployeeId)
-                ->value('branch_id');
+            // Same answer for all three categories — see the note above.
+            $branchId = \App\Support\RequestMemo::once(
+                'assets:branch:' . ($u?->client_id ?? 0) . ':' . (int) $excludeEmployeeId,
+                fn () => Employee::query()
+                    ->when(
+                        $u && !$u->isSuperAdmin() && $u->client_id,
+                        fn($q) => $q->where('client_id', $u->client_id)
+                    )
+                    ->whereKey((int) $excludeEmployeeId)
+                    ->value('branch_id'),
+            );
         }
         if (!$branchId) {
             $branchId = $request->integer('branch_id') ?: ($u?->branch_id ?: null);
@@ -1285,7 +1426,12 @@ class EmployeeController extends Controller
                     $u && !$u->isSuperAdmin() && $u->client_id,
                     fn($q) => $q->where('client_id', $u->client_id)
                 );
-            $rows = $bookingQ->select(['id', 'laptop_master_asset_id', 'mobile_master_asset_id', 'other_master_asset_ids'])->get();
+            // Every employee's bookings, and the same set for all three
+            // categories — this scan ran three times per bootstrap.
+            $rows = \App\Support\RequestMemo::once(
+                'assets:booked:' . ($u?->client_id ?? 0),
+                fn () => $bookingQ->select(['id', 'laptop_master_asset_id', 'mobile_master_asset_id', 'other_master_asset_ids'])->get(),
+            );
             foreach ($rows as $r) {
                 if ($r->laptop_master_asset_id) $bookedIds->push((int) $r->laptop_master_asset_id);
                 if ($r->mobile_master_asset_id) $bookedIds->push((int) $r->mobile_master_asset_id);
@@ -1978,10 +2124,10 @@ class EmployeeController extends Controller
             abort(403, 'Employees module not enabled.');
         }
 
-        $allowed = Permission::where('user_id', $user->id)
-            ->where('module_id', $moduleId)
-            ->where($perm, true)
-            ->exists();
+        /* One read of this user's grants per request. The onboarding bootstrap
+           fans out to eleven sub-handlers, each re-running its own EXISTS, and
+           the form bundle checks seven different modules. (#56, #106-#132) */
+        $allowed = \App\Support\UserPermissions::allows($user->id, $moduleId, $perm);
         if (!$allowed) abort(403, $this->permissionDeniedMessage($perm, $user->id, $moduleId));
     }
 
@@ -2142,6 +2288,34 @@ class EmployeeController extends Controller
             ],
         ]);
     }
+    /**
+     * The two progress integers, and nothing else.
+     *
+     * The Evidence Vault needed one of them and had no way to ask for it, so
+     * it read the whole employee: show() resolves the shift window, password
+     * status, exit state, leave history and KYC tiles — 27 queries to learn
+     * whether onboarding_stage_completed is 6. Same response shape as the
+     * PATCH below, so callers read it identically. (QA #133-#135)
+     */
+    public function onboardingProgress(Request $request, $id)
+    {
+        $this->authorize($request, 'can_view');
+
+        $q = Employee::query()->withTrashed()->select([
+            'id', 'client_id', 'branch_id',
+            'wizard_step_completed', 'onboarding_stage_completed',
+        ]);
+        $this->applyScope($q, $request->user());
+        $row = $q->findOrFail($this->resolveIdParam($id));
+
+        return response()->json([
+            'data' => [
+                'wizard_step_completed'      => (int) ($row->wizard_step_completed ?? 0),
+                'onboarding_stage_completed' => (int) ($row->onboarding_stage_completed ?? 0),
+            ],
+        ]);
+    }
+
     public function updateOnboardingProgress(Request $request, $id)
     {
         $this->authorize($request, 'can_edit');
@@ -2180,9 +2354,12 @@ class EmployeeController extends Controller
 
     private function resolveRow(Request $request, int $id): Employee
     {
-        $q = Employee::query()->withTrashed()->with(self::fullWith());
+        $q = Employee::query()->withTrashed();
         $this->applyScope($q, $request->user());
-        return $q->findOrFail($id);
+        $row = $q->findOrFail($id);
+        // The profile's lookups in one round trip instead of one query each.
+        \App\Support\FetchTogether::eager([$row], self::fullWith());
+        return $row;
     }
 
     private function passwordStatusFor(Employee $employee): array

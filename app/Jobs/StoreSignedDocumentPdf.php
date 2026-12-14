@@ -28,7 +28,10 @@ class StoreSignedDocumentPdf implements ShouldQueue
     public function handle(): void
     {
         $row = HrDocumentSignature::find($this->runId);
-        if (!$row || strtolower((string) $row->status) !== 'completed') {
+        /* Any status. A pending document is viewed and downloaded long before
+           it completes, and rendering it on that first click cost 28s; the
+           freshness test below still re-renders whenever the row moves on. */
+        if (!$row) {
             return;
         }
         if ($row->signed_pdf_path && $row->signed_pdf_at && $row->updated_at

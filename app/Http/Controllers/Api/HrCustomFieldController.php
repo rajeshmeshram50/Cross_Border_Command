@@ -51,7 +51,7 @@ class HrCustomFieldController extends Controller
         }
         if ($type = $request->query('type')) $q->where('type', $type);
 
-        $rows = $q->orderBy('name')->get();
+        $rows = \App\Support\FetchTogether::get($q->orderBy('name'));
 
         $usage = $this->computeUsage($request, $rows->pluck('name')->all());
 

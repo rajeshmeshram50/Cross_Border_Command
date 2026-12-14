@@ -86,3 +86,37 @@ export function bustClientFormBundle(): void {
   if (!storage) return;
   try { storage.removeItem(KEY); } catch { /* ignore */ }
 }
+
+const EDIT_READ_TTL_MS = 10 * 1000;
+const editReads = new Map<string, { p: Promise<unknown>; ts: number }>();
+
+export function prefetchClientEdit<T>(id: number | string, load: () => Promise<T>): void {
+  const p = load();
+  p.catch(() => { });
+  editReads.set(String(id), { p, ts: Date.now() });
+}
+
+export function takeClientEdit<T>(id: number | string): Promise<T> | null {
+  const key = String(id);
+  const hit = editReads.get(key);
+  editReads.delete(key);
+  return hit && Date.now() - hit.ts < EDIT_READ_TTL_MS ? (hit.p as Promise<T>) : null;
+}
+
+const viewReads = new Map<string, { p: Promise<unknown>; ts: number }>();
+
+export function prefetchClientView<T>(id: number | string, load: () => Promise<T>): void {
+  const key = String(id);
+  const hit = viewReads.get(key);
+  if (hit && Date.now() - hit.ts < EDIT_READ_TTL_MS) return;
+  const p = load();
+  p.catch(() => { viewReads.delete(key); });
+  viewReads.set(key, { p, ts: Date.now() });
+}
+
+export function takeClientView<T>(id: number | string): Promise<T> | null {
+  const key = String(id);
+  const hit = viewReads.get(key);
+  viewReads.delete(key);
+  return hit && Date.now() - hit.ts < EDIT_READ_TTL_MS ? (hit.p as Promise<T>) : null;
+}

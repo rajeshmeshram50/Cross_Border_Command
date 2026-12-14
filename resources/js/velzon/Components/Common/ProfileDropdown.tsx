@@ -8,6 +8,12 @@ import { useToast } from '../../../contexts/ToastContext';
 import { resolveFileUrl } from '../../../utils/resolveFileUrl';
 import avatar1 from "../../assets/images/users/image.png";
 import LogoutConfirmModal from './LogoutConfirmModal';
+import { prefetchRoute } from '../../../utils/routePrefetch';
+
+const warmMyTeam = () => {
+  prefetchRoute('/my-team');
+  import('../../../pages/MyTeam').then(m => m.prefetchMyTeam()).catch(() => {});
+};
 
 const ProfileDropdown = () => {
   const { user, logout, tenantThemeEnabled } = useAuth();
@@ -267,7 +273,7 @@ const ProfileDropdown = () => {
           <div style={{ padding: 8 }}>
             {menuItems.map(item => (
               <DropdownItem key={item.to} tag="div">
-                <Link to={item.to} className="cbc-profile-row">
+                <Link to={item.to} className="cbc-profile-row" onMouseEnter={item.to === '/my-team' ? warmMyTeam : undefined}>
                   <span
                     className="d-inline-flex align-items-center justify-content-center flex-shrink-0"
                     style={{

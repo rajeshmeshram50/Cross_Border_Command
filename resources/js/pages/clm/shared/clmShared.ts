@@ -2489,6 +2489,43 @@ body:has(:is(.clm-modal-bd, .clm-conf-bd, .tnw-overlay, .tdw-overlay, .dr-overla
 
 export const PER_PAGE = 10;
 
+const CLM_LIST_TTL_MS = 60 * 1000;
+const clmListCache = new Map<string, { data: any; ts: number }>();
+const clmListInflight = new Map<string, Promise<any>>();
+let clmListEpoch = 0;
+
+api.interceptors.response.use(res => {
+  const m = (res.config?.method || 'get').toLowerCase();
+  if (m !== 'get' && m !== 'head' && m !== 'options') { clmListCache.clear(); clmListInflight.clear(); clmListEpoch++; }
+  return res;
+});
+
+const clmListKey = (url: string, params: Record<string, unknown>) => {
+  // '/master' itself too: the Master dashboard warms these lists on card hover.
+  const path = window.location.pathname;
+  if (path !== '/master' && !path.startsWith('/master/')) return '';
+  try {
+    const uid = JSON.parse(localStorage.getItem('cbc_user') || 'null')?.id ?? '';
+    return JSON.stringify([localStorage.getItem('cbc_token') || '', localStorage.getItem(`cbc_selected_branch_id_${uid}`) || '', url, params]);
+  } catch { return ''; }
+};
+
+export function clmListLoad<T>(url: string, params: Record<string, unknown>): { hit: T | undefined; fresh: Promise<T> | null } {
+  const key = clmListKey(url, params);
+  const cached = key ? clmListCache.get(key) : undefined;
+  if (cached && Date.now() - cached.ts < CLM_LIST_TTL_MS) return { hit: cached.data as T, fresh: null };
+  let p = key ? clmListInflight.get(key) : undefined;
+  if (!p) {
+    const epoch = clmListEpoch;
+    p = api.get<T>(url, { params }).then(r => {
+      if (key && epoch === clmListEpoch) clmListCache.set(key, { data: r.data, ts: Date.now() });
+      return r.data;
+    }).finally(() => { if (clmListInflight.get(key) === p) clmListInflight.delete(key); });
+    if (key) clmListInflight.set(key, p);
+  }
+  return { hit: cached?.data as T | undefined, fresh: p as Promise<T> };
+}
+
 export function paginate<T>(rows: T[], page: number, perPage: number = PER_PAGE): { slice: T[]; start: number; pageCount: number; safePage: number; perPage: number } {
   const pp = Math.max(1, perPage);
   const pageCount = Math.max(1, Math.ceil(rows.length / pp));
@@ -2530,6 +2567,18 @@ export function paginate<T>(rows: T[], page: number, perPage: number = PER_PAGE)
  * lasts the session and not a page navigation.
  */
 const fittedPageSize = new Map<string, number>();
+
+/** Rows-per-page a CLM list should start at: the size it last fitted to, so a
+ *  revisit asks for the page it will show instead of 10 and then the fit. */
+export const clmFittedRpp = (endpoint: string): number => fittedPageSize.get(endpoint) ?? PER_PAGE;
+
+/** Warm a CLM compliance list's first page (Master dashboard card hover).
+ *  Same params the page sends on open, so the page finds it in clmListLoad's cache. */
+export function prefetchClmList(endpoint: string, paged = true): void {
+  if (!localStorage.getItem('cbc_token')) return;
+  // paged=false: a list the page asks for whole, with no params (agreement types, T&C categories).
+  clmListLoad(endpoint, paged ? { page: 1, per_page: clmFittedRpp(endpoint) } : {}).fresh?.catch(() => {});
+}
 
 export function usePagedList<T, M = Record<string, unknown>>(endpoint: string, reloadKey: number, extraParams: Record<string, string | number> = {}) {
   const toast = useToast();
@@ -2574,20 +2623,34 @@ export function usePagedList<T, M = Record<string, unknown>>(endpoint: string, r
   useEffect(() => { setPage(1); }, [debounced, rpp, paramsKey]);
 
   useEffect(() => {
+    let timer: number | undefined;
+    const run = () => {
     const token = ++reqRef.current;
+    type Body = { status: boolean; data: T[]; total?: number; count?: number } & Partial<M>;
+    const apply = (d: Body) => {
+      if (token !== reqRef.current) return;
+      setRows(d.data ?? []);
+      setTotal(Number(d.total ?? d.count ?? 0));
+      setMeta(d);
+      setApplied({ search: debounced, page, rpp, params: paramsKey });
+    };
+    /* Through clmListLoad, like the compliance lists: under /master a page
+       fetched in the last minute (or warmed by a Master dashboard card hover)
+       is shown at once, a stale one is shown while it refreshes, and any
+       write clears it. Outside /master the cache key is empty, so this is the
+       plain request it always was. */
+    const { hit, fresh } = clmListLoad<Body>(endpoint, { ...JSON.parse(paramsKey), page, per_page: rpp, ...(debounced ? { search: debounced } : {}) });
+    if (hit) apply(hit);
+    if (!fresh) { setLoading(false); setBooted(true); return; }
     setLoading(true);
-    api.get<{ status: boolean; data: T[]; total?: number; count?: number } & Partial<M>>(endpoint, {
-      params: { ...JSON.parse(paramsKey), page, per_page: rpp, ...(debounced ? { search: debounced } : {}) },
-    })
-      .then(r => {
-        if (token !== reqRef.current) return;
-        setRows(r.data.data ?? []);
-        setTotal(Number(r.data.total ?? r.data.count ?? 0));
-        setMeta(r.data);
-        setApplied({ search: debounced, page, rpp, params: paramsKey });
-      })
-      .catch((e) => { if (token === reqRef.current) { loadFailed(toast, 'the list', e); setRows([]); setTotal(0); setApplied({ search: debounced, page, rpp, params: paramsKey }); } })
+    if (hit) setBooted(true);
+    fresh.then(apply)
+      .catch((e) => { if (token === reqRef.current && !hit) { loadFailed(toast, 'the list', e); setRows([]); setTotal(0); setApplied({ search: debounced, page, rpp, params: paramsKey }); } })
       .finally(() => { if (token === reqRef.current) { setLoading(false); setBooted(true); } });
+    };
+    if (booted) run();
+    else { setLoading(true); timer = window.setTimeout(run, 60); }
+    return () => { if (timer !== undefined) window.clearTimeout(timer); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [endpoint, page, rpp, debounced, paramsKey, reloadKey]);
 

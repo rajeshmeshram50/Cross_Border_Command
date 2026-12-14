@@ -6,6 +6,7 @@ import { MASTER_GROUPS, SUPER_ADMIN_MASTERS, BRANCH_ONLY_MASTERS } from '../cons
 import type { MenuChild, MenuGroup } from '../types';
 import api from '../api';
 import { getMasterConfig, masterEndpoint } from './master/masterConfigs';
+import { prefetchRoute } from '../utils/routePrefetch';
 import './MasterDashboard.css';
 import '../../css/master.css';
 import './p2p/p2p-common.css';
@@ -28,6 +29,21 @@ const INVENTORY_MASTER_PAGES: Record<string, string> = {
   'clm.agreements':        '/master/clm/agreements',
   'clm.terms_conditions':  '/master/clm/terms-conditions',
   'clm.clause_library':    '/master/clm/clause-library',
+};
+/* CLM lists a card hover can warm (clmListLoad cache): the request each page
+   makes first when it opens. paged: page 1 at the list's fitted size; not
+   paged: the whole list, which is how Agreements and T&C ask for their first
+   tab (agreement types, T&C categories). */
+const CLM_MASTER_LISTS: Record<string, { url: string; paged: boolean }> = {
+  'clm.authority':        { url: '/clm/authorities',     paged: true },
+  'clm.kyc':              { url: '/clm/kyc-documents',   paged: true },
+  'clm.due_diligence':    { url: '/clm/dd-documents',    paged: true },
+  'clm.trade_licenses':   { url: '/clm/trade-licenses',  paged: true },
+  'clm.quality_docs':     { url: '/clm/qc-documents',    paged: true },
+  'clm.trade_documents':  { url: '/clm/trade-doc-names', paged: true },
+  'clm.clause_library':   { url: '/clm/clause-types',    paged: true },
+  'clm.agreements':       { url: '/clm/agreement-types', paged: false },
+  'clm.terms_conditions': { url: '/clm/tnc-categories',  paged: false },
 };
 const INVENTORY_MASTER_LISTS: Record<string, string> = {
   'master.warehouse_master': '/inventory/warehouses',
@@ -62,6 +78,89 @@ const MASTER_PERM_ALIAS: Record<string, string> = {
 type CountEntry = { active: number; inactive: number; total: number };
 
 const SUPER_ADMIN_ONLY_MASTERS = new Set<string>(['master.organization_types']);
+
+/* The masters this login is shown, by group. One rule, used by the page itself and
+   by the count request, so the server is asked to count exactly the cards that
+   will be drawn: five for a super admin, and for a client or branch only what its
+   permissions and tier leave visible. */
+function visibleMasterGroups(user: any): MenuGroup[] {
+  if (!user) return [];
+  if (user.user_type === 'super_admin') {
+    return MASTER_GROUPS
+      .map(g => ({ ...g, children: g.children.filter(c => SUPER_ADMIN_MASTERS.has(c.id)) }))
+      .filter(g => g.children.length > 0);
+  }
+  const isClientTier = user.user_type === 'client_admin' || user.user_type === 'client_user';
+  const perms = user.permissions || {};
+  return MASTER_GROUPS
+    .map(g => ({ ...g, children: g.children.filter(c => !SUPER_ADMIN_ONLY_MASTERS.has(c.id)
+      && !(isClientTier && BRANCH_ONLY_MASTERS.has(c.id))
+      && !!perms[MASTER_PERM_ALIAS[c.id] ?? c.id]?.can_view) }))
+    .filter(g => g.children.length > 0);
+}
+
+/* Those masters as /master-counts names them (the key each card reads back). */
+const countSlugsOf = (groups: MenuGroup[]): string[] =>
+  [...new Set(groups.flatMap(g => g.children.map(c => c.id.replace('master.', ''))))].sort();
+
+const storedUser = (): any => {
+  try { return JSON.parse(localStorage.getItem('cbc_user') || 'null'); } catch { return null; }
+};
+
+const MC_TTL_MS = 60 * 1000;
+let mcCache: { ctx: string; data: Record<string, CountEntry>; ts: number } | null = null;
+let mcInflight: { ctx: string; p: Promise<Record<string, CountEntry>> } | null = null;
+let mcEpoch = 0;
+
+const MC_STORE_KEY = 'cbc_master_counts';
+
+api.interceptors.response.use(res => {
+  const m = (res.config?.method || 'get').toLowerCase();
+  if (m !== 'get' && m !== 'head' && m !== 'options') {
+    mcCache = null; mcInflight = null; mcEpoch++;
+    try { sessionStorage.removeItem(MC_STORE_KEY); } catch { /* ignore */ }
+  }
+  return res;
+});
+
+// The list of masters asked for is part of the key: a permission change shows
+// different cards, and their counts must not come from the earlier answer.
+const mcCtx = (only: string[]) => {
+  try {
+    const uid = JSON.parse(localStorage.getItem('cbc_user') || 'null')?.id ?? '';
+    return JSON.stringify([localStorage.getItem('cbc_token') || '', localStorage.getItem(`cbc_selected_branch_id_${uid}`) || '', only.join(',')]);
+  } catch { return ''; }
+};
+
+try {
+  const saved = JSON.parse(sessionStorage.getItem(MC_STORE_KEY) || 'null');
+  if (saved && typeof saved.ctx === 'string' && saved.data && saved.ctx === mcCtx(countSlugsOf(visibleMasterGroups(storedUser())))) mcCache = { ctx: saved.ctx, data: saved.data, ts: 0 };
+} catch { /* ignore */ }
+
+function loadMasterCounts(ctx: string, only: string[]): Promise<Record<string, CountEntry>> {
+  if (mcInflight && mcInflight.ctx === ctx) return mcInflight.p;
+  const epoch = mcEpoch;
+  const p = api.get('/master-counts', { params: { only: only.join(',') } }).then(res => {
+    const data: Record<string, CountEntry> = res.data || {};
+    if (epoch === mcEpoch) {
+      mcCache = { ctx, data, ts: Date.now() };
+      try { sessionStorage.setItem(MC_STORE_KEY, JSON.stringify({ ctx, data })); } catch { /* ignore */ }
+    }
+    return data;
+  }).finally(() => { if (mcInflight?.p === p) mcInflight = null; });
+  mcInflight = { ctx, p };
+  return p;
+}
+
+export function prefetchMasterCounts(): void {
+  if (!localStorage.getItem('cbc_token')) return;
+  const only = countSlugsOf(visibleMasterGroups(storedUser()));
+  if (only.length === 0) return;
+  const ctx = mcCtx(only);
+  if (mcCache && mcCache.ctx === ctx && Date.now() - mcCache.ts < MC_TTL_MS) return;
+  loadMasterCounts(ctx, only).catch(() => {});
+}
+
 
 
 interface CategoryStyle { color: string; icon: string; gradient: string; }
@@ -181,18 +280,9 @@ export default function MasterDashboard() {
   const [search, setSearch] = useState('');
   const [anaOpen, setAnaOpen] = useState(true);
 
-  const groups = useMemo<MenuGroup[]>(() => {
-    if (isSuperAdmin) {
-      return MASTER_GROUPS
-        .map(g => ({ ...g, children: g.children.filter(c => SUPER_ADMIN_MASTERS.has(c.id)) }))
-        .filter(g => g.children.length > 0);
-    }
-    return MASTER_GROUPS
-      .map(g => ({ ...g, children: g.children.filter(c => !SUPER_ADMIN_ONLY_MASTERS.has(c.id)
-        && !(isClientTier && BRANCH_ONLY_MASTERS.has(c.id))
-        && !!perms[MASTER_PERM_ALIAS[c.id] ?? c.id]?.can_view) }))
-      .filter(g => g.children.length > 0);
-  }, [isSuperAdmin, isClientTier, perms]);
+  const groups = useMemo<MenuGroup[]>(
+    () => visibleMasterGroups(user ? { user_type: user.user_type, permissions: perms } : null),
+    [isSuperAdmin, isClientTier, perms]);
 
   const q = search.trim().toLowerCase();
   const hasSearch = q.length > 0;
@@ -236,11 +326,7 @@ export default function MasterDashboard() {
       setPending(prev => { const next = new Set(prev); next.delete(leaf.id); return next; });
     }));
 
-    const runBatch = async () => {
-      try {
-        const res = await api.get('/master-counts');
-        if (cancelled) return true;
-        const map: Record<string, { active: number; inactive: number; total: number }> = res.data || {};
+    const applyMap = (map: Record<string, CountEntry>, withOwn: boolean) => {
         const next: Record<string, CountEntry> = {};
         const missingOwn: typeof allLeaves = [];
         for (const leaf of allLeaves) {
@@ -251,11 +337,26 @@ export default function MasterDashboard() {
           next[leaf.id] = { active: e.active, inactive: e.inactive, total: e.total };
         }
         setCounts(prev => ({ ...prev, ...next }));
+        if (!withOwn) return;
         setPending(prev => new Set([...prev].filter(id => missingOwn.some(l => l.id === id))));
         if (missingOwn.length > 0) void runOwnLists(missingOwn);
+    };
+
+    const runBatch = async () => {
+      const only = countSlugsOf(groupsRef.current);
+      const ctx = mcCtx(only);
+      const hit = mcCache && mcCache.ctx === ctx ? mcCache : null;
+      if (hit) {
+        applyMap(hit.data, true);
+        if (Date.now() - hit.ts < MC_TTL_MS) return true;
+      }
+      try {
+        const map = await loadMasterCounts(ctx, only);
+        if (cancelled) return true;
+        applyMap(map, !hit);
         return true;
       } catch {
-        return false;
+        return !!hit;
       }
     };
 
@@ -330,6 +431,23 @@ export default function MasterDashboard() {
     if (next.has(id)) next.delete(id); else next.add(id);
     return next;
   });
+  const warmLeaf = (leaf: MenuChild) => {
+    const clmList = CLM_MASTER_LISTS[leaf.id];
+    if (clmList) {
+      // The page's code and its first list, so the click finds both ready.
+      prefetchRoute(INVENTORY_MASTER_PAGES[leaf.id]);
+      import('./clm/shared/clmShared').then(m => m.prefetchClmList(clmList.url, clmList.paged)).catch(() => {});
+      return;
+    }
+    if (leaf.id === 'sales.lead_ack_master') {
+      // Its own page and endpoint: warm both, as the generic masters' cards do.
+      import('./sales/core-masters/lead-ack/SalesLeadAckMaster').then(m => m.prefetchLeadAckReasons()).catch(() => {});
+      return;
+    }
+    if (INVENTORY_MASTER_PAGES[leaf.id] || !leaf.id.startsWith('master.')) return;
+    const slug = leaf.id.replace('master.', '');
+    import('./master/MasterPage').then(m => m.prefetchMasterPage(slug)).catch(() => {});
+  };
   const goTo   = (leaf: MenuChild) => navigate(INVENTORY_MASTER_PAGES[leaf.id] ?? `/master/${leaf.id.replace('master.', '')}`);
 
   if (groups.length === 0) {
@@ -652,6 +770,7 @@ export default function MasterDashboard() {
                       leaf={leaf}
                       s={s}
                       onClick={() => goTo(leaf)}
+                      onHover={() => warmLeaf(leaf)}
                       count={counts[leaf.id]}
                       loading={pending.has(leaf.id)}
                     />
@@ -667,7 +786,7 @@ export default function MasterDashboard() {
   );
 }
 
-function MasterCard({ leaf, s, onClick, count, loading }: { leaf: MenuChild; s: CategoryStyle; onClick: () => void; count?: CountEntry; loading?: boolean }) {
+function MasterCard({ leaf, s, onClick, onHover, count, loading }: { leaf: MenuChild; s: CategoryStyle; onClick: () => void; onHover?: () => void; count?: CountEntry; loading?: boolean }) {
   const activeCount = count?.active ?? 0;
   const inactiveCount = count?.inactive ?? 0;
   const totalCount = count?.total ?? 0;
@@ -682,6 +801,7 @@ function MasterCard({ leaf, s, onClick, count, loading }: { leaf: MenuChild; s: 
       className="master-surface"
       style={{ borderRadius: 12, border: '1px solid var(--vz-border-color)', boxShadow: '0 1px 4px rgba(0,0,0,0.05)', cursor: 'pointer', transition: 'box-shadow .18s ease, transform .18s ease, border-color .18s ease', display: 'flex', flexDirection: 'column', height: '100%', padding: '15px 15px 13px', position: 'relative', overflow: 'hidden' }}
       onMouseEnter={e => {
+        onHover?.();
         const el = e.currentTarget as HTMLDivElement;
         el.style.boxShadow = `0 8px 24px ${s.color}22`;
         el.style.transform = 'translateY(-2px)';

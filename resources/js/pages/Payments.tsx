@@ -92,8 +92,9 @@ export default function Payments() {
   const fetchPayments = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await api.get('/payments', { params: { per_page: 9999 } });
+      const res = await api.get('/payments', { params: { per_page: 9999, view: 'list', include_stats: 1 } });
       setPayments(res.data.data || []);
+      if (res.data.stats) setStats(res.data.stats);
     } catch { setPayments([]); }
     finally { setLoading(false); }
   }, []);
@@ -113,18 +114,13 @@ export default function Payments() {
     });
   }, [payments, statusFilter, search]);
 
-  const fetchStats = async () => {
-    try { const res = await api.get('/payments/stats'); setStats(res.data); } catch {}
-  };
-
   useEffect(() => { fetchPayments(); }, [fetchPayments]);
-  useEffect(() => { fetchStats(); }, []);
 
   const openAddModal = async () => {
     resetPaymentForm();
     setAddModal(true);
     try {
-      const [cRes, pRes] = await Promise.all([api.get('/clients', { params: { per_page: 100 } }), api.get('/plans')]);
+      const [cRes, pRes] = await Promise.all([api.get('/clients', { params: { per_page: 100 } }), api.get('/plans', { params: { view: 'card' } })]);
       setClients((cRes.data.data || []).map((c: any) => ({ id: c.id, org_name: c.org_name })));
       setPlans((pRes.data.data || pRes.data || []).map((p: any) => ({ id: p.id, name: p.name, price: p.price })));
     } catch {}
@@ -143,7 +139,6 @@ export default function Payments() {
       setAddModal(false);
       resetPaymentForm();
       fetchPayments();
-      fetchStats();
     } catch (err: any) {
       toast.error('Failed', err.response?.data?.message || 'Could not save payment');
     } finally { setSaving(false); }
@@ -158,7 +153,6 @@ export default function Payments() {
       toast.success('Deleted', `Payment ${deleteModal.payment.invoice_number || `#${deleteModal.payment.id}`} has been deleted`);
       setDeleteModal({ open: false, payment: null });
       fetchPayments();
-      fetchStats();
     } catch {
       toast.error('Failed', 'Could not delete payment');
     } finally {

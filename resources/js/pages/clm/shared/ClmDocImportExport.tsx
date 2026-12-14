@@ -41,6 +41,8 @@ type Props = {
   validityLabel: string;
   /** Authority options already loaded by the page (for the sample sheet). */
   authorities: ClmAuthorityOption[];
+  /** Loads the authority options on demand, for a page that does not fetch them up front. */
+  loadAuthorities?: () => Promise<ClmAuthorityOption[]>;
   /** Two example rows for the sample sheet (authority filled in at runtime). */
   samples: { name: string; validity: string }[];
   /** Active search term, so an export matches what the grid shows. */
@@ -62,9 +64,9 @@ export default function ClmDocImportExport(props: Props) {
   const [result, setResult] = useState<ClmImportResult | null>(null);
   const [bulkOpen, setBulkOpen] = useState(false);
 
-  const authNames = authorities.map(a => a.name).filter(Boolean);
-
-  const downloadSample = () => {
+  const downloadSample = async () => {
+    const authList = props.loadAuthorities ? await props.loadAuthorities() : authorities;
+    const authNames = authList.map(a => a.name).filter(Boolean);
     const wb = XLSX.utils.book_new();
 
     // Sheet 1 — the rows to fill in.
@@ -81,7 +83,7 @@ export default function ClmDocImportExport(props: Props) {
        NAME, so this is the list of accepted values, not decoration. */
     const wsA = XLSX.utils.json_to_sheet(
       authNames.length
-        ? authorities.map(a => ({ 'Authority ID': a.code, 'Authority Name': a.name }))
+        ? authList.map(a => ({ 'Authority ID': a.code, 'Authority Name': a.name }))
         : [{ 'Authority ID': '', 'Authority Name': 'No authorities found — add them in Authority Master first' }]
     );
     wsA['!cols'] = [{ wch: 16 }, { wch: 46 }];

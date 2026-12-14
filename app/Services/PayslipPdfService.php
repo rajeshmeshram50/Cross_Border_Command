@@ -33,6 +33,27 @@ class PayslipPdfService
         }
     }
 
+    /**
+     * Seed the per-request memo for a whole batch: one employee query and one
+     * period load instead of two per slip. Call before rendering many slips.
+     */
+    public function warm(\Illuminate\Database\Eloquent\Collection $slips): void
+    {
+        $slips->loadMissing('run:id,status', 'period:id,period_start');
+
+        $ids = $slips->pluck('employee_id')->filter()->unique();
+        if ($ids->isEmpty()) {
+            return;
+        }
+        $employees = Employee::whereIn('id', $ids)->get()->keyBy('id');
+        foreach ($ids as $id) {
+            \App\Support\RequestMemo::once(
+                'payslip-pdf:emp:' . $id,
+                fn () => $employees->get($id),
+            );
+        }
+    }
+
     public function filename(Payslip $slip): string
     {
         $name = preg_replace('/[^A-Za-z0-9]+/', '_', (string) ($slip->employee_name ?: 'Employee'));
@@ -42,8 +63,13 @@ class PayslipPdfService
 
     public function viewData(Payslip $slip): array
     {
-        $slip->loadMissing('run:id,status');
-        $employee = Employee::find($slip->employee_id);
+        $slip->loadMissing('run:id,status', 'period:id,period_start');
+        /* Memoized: a bulk zip of 196 slips re-ran these five lookups per slip
+           (980 queries) for values all but the employee share. (QA #163) */
+        $employee = \App\Support\RequestMemo::once(
+            'payslip-pdf:emp:' . $slip->employee_id,
+            fn () => Employee::find($slip->employee_id),
+        );
         $company  = $this->resolveCompany($slip, $employee);
 
         $label = $this->periodLabel($slip);
@@ -130,15 +156,31 @@ class PayslipPdfService
     private function branchUserEmail(?int $branchId): ?string
     {
         if (!$branchId) return null;
-        return User::query()
-            ->where('branch_id', $branchId)
-            ->where('user_type', 'branch_user')
-            ->whereNotNull('email')
-            ->orderBy('id')
-            ->value('email');
+        return \App\Support\RequestMemo::once(
+            'payslip-pdf:hr-email:' . $branchId,
+            fn () => User::query()
+                ->where('branch_id', $branchId)
+                ->where('user_type', 'branch_user')
+                ->whereNotNull('email')
+                ->orderBy('id')
+                ->value('email'),
+        );
     }
 
+    /* Branch, client, logo and HR email are the same for every slip in a run,
+       so key the whole block by the two ids rather than resolving it per slip. */
     private function resolveCompany(Payslip $slip, ?Employee $employee): array
+    {
+        $branchId = $employee && $employee->branch_id ? (int) $employee->branch_id : (int) ($slip->branch_id ?? 0);
+        $clientId = (int) ($slip->client_id ?? $employee?->client_id ?? 0);
+
+        return \App\Support\RequestMemo::once(
+            "payslip-pdf:company:{$branchId}:{$clientId}",
+            fn () => $this->buildCompany($slip, $employee),
+        );
+    }
+
+    private function buildCompany(Payslip $slip, ?Employee $employee): array
     {
         $branch = $employee && $employee->branch_id ? Branch::find($employee->branch_id)
             : ($slip->branch_id ? Branch::find($slip->branch_id) : null);
@@ -172,7 +214,10 @@ class PayslipPdfService
 
     public function letterhead(Payslip $slip): array
     {
-        $employee = Employee::find($slip->employee_id);
+        $employee = \App\Support\RequestMemo::once(
+            'payslip-pdf:emp:' . $slip->employee_id,
+            fn () => Employee::find($slip->employee_id),
+        );
         $c = $this->resolveCompany($slip, $employee);
         $name = (string) $c['name'];
         $words = preg_split('/\s+/', trim($name));
@@ -200,17 +245,15 @@ class PayslipPdfService
             public_path(ltrim($logo, '/')),
         ] as $path) {
             if (is_file($path)) {
+                /* A file path, not a base64 data URI: dompdf decodes a data URI
+                   and spools it to a temp file on EVERY render, ~17 ms a slip
+                   across a 196-slip zip. Both candidates are already on disk,
+                   and dompdf's chroot is the project root. (QA #163) */
                 $data = @file_get_contents($path);
                 if ($data === false) continue;
                 $ext = strtolower(pathinfo($path, PATHINFO_EXTENSION)) ?: 'png';
-                $mime = $ext === 'svg' ? 'image/svg+xml' : ($ext === 'jpg' ? 'image/jpeg' : "image/$ext");
 
-                $scaled = $this->downscaleLogo($path, $data, $ext);
-                if ($scaled !== null) {
-                    return 'data:image/png;base64,' . base64_encode($scaled);
-                }
-
-                return 'data:' . $mime . ';base64,' . base64_encode($data);
+                return $this->downscaledLogoPath($path, $data, $ext) ?? $path;
             }
         }
         return null;
@@ -220,7 +263,8 @@ class PayslipPdfService
     private const LOGO_MAX_H = 120;
     private const LOGO_PASSTHROUGH_BYTES = 40960;
 
-    private function downscaleLogo(string $path, string $data, string $ext): ?string
+    /** The downscaled PNG's path on disk, or null to use the original. */
+    private function downscaledLogoPath(string $path, string $data, string $ext): ?string
     {
         if ($ext === 'svg' || strlen($data) <= self::LOGO_PASSTHROUGH_BYTES) {
             return null;
@@ -232,11 +276,8 @@ class PayslipPdfService
         $cacheDir = storage_path('app/payslip-logo-cache');
         $key      = sha1($path . '|' . @filemtime($path) . '|' . self::LOGO_MAX_W . 'x' . self::LOGO_MAX_H);
         $cacheFile = $cacheDir . DIRECTORY_SEPARATOR . $key . '.png';
-        if (is_file($cacheFile)) {
-            $cached = @file_get_contents($cacheFile);
-            if ($cached !== false && $cached !== '') {
-                return $cached;
-            }
+        if (is_file($cacheFile) && filesize($cacheFile) > 0) {
+            return $cacheFile;
         }
 
         try {
@@ -279,9 +320,11 @@ class PayslipPdfService
             if (!is_dir($cacheDir)) {
                 @mkdir($cacheDir, 0775, true);
             }
-            @file_put_contents($cacheFile, $out);
+            if (@file_put_contents($cacheFile, $out) === false) {
+                return null;
+            }
 
-            return $out;
+            return $cacheFile;
         } catch (\Throwable $e) {
             return null;
         }

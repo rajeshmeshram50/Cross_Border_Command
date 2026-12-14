@@ -1,6 +1,6 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Col, Row, Spinner } from 'reactstrap';
-import DataTable, { ActionIcon } from '../../components/ui/DataTable';
+import DataTable, { ActionIcon, type DataTableColumn } from '../../components/ui/DataTable';
 import DeleteConfirmModal from '../../components/ui/DeleteConfirmModal';
 import Tooltip from '../../components/ui/Tooltip';
 import { Shimmer } from '../../components/ui/Shimmer';
@@ -9,7 +9,8 @@ import { useToast } from '../../contexts/ToastContext';
 import * as XLSX from 'xlsx';
 import { saveAs } from 'file-saver';
 import type { Branch, PaginatedResponse } from '../../types';
-import { readBranchFormBundle, writeBranchFormBundle } from './branchFormBundleCache';
+import { readBranchFormBundle, writeBranchFormBundle, prefetchBranchEdit, prefetchBranchView } from './branchFormBundleCache';
+import { prefetchRoute } from '../../utils/routePrefetch';
 
 interface Props {
   onNavigate: (page: string, data?: any) => void;
@@ -24,57 +25,230 @@ const typeIconMap: Record<string, string> = {
 
 const AVATAR_COLORS = ['#405189', '#0ab39c', '#f7b84b', '#f06548', '#299cdb', '#9b72cf'];
 
+type BranchStats = { total: number; active: number; inactive: number; users: number };
+const BR_CACHE_TTL_MS = 60 * 1000;
+const brPages = new Map<string, { rows: Branch[]; total: number; ts: number }>();
+let brStatsCache: { ctx: string; stats: BranchStats; ts: number } | null = null;
+let brEpoch = 0;
+const BR_LOCAL_MAX = 25;
+let brProbe: { ctx: string; rows: Branch[]; total: number; ts: number } | null = null;
+
+api.interceptors.response.use(res => {
+  const m = (res.config?.method || 'get').toLowerCase();
+  if (m !== 'get' && m !== 'head' && m !== 'options') { brPages.clear(); brStatsCache = null; brProbe = null; brEpoch++; }
+  return res;
+});
+
+const brCtx = () => {
+  try {
+    const uid = JSON.parse(localStorage.getItem('cbc_user') || 'null')?.id ?? '';
+    return JSON.stringify([localStorage.getItem('cbc_token') || '', localStorage.getItem(`cbc_selected_branch_id_${uid}`) || '']);
+  } catch { return ''; }
+};
+const brKey = (ctx: string, page: number, perPage: number, search: string, sort: { id: string; desc: boolean } | null) =>
+  JSON.stringify([ctx, page, perPage, search, sort ? `${sort.id}:${sort.desc ? 'desc' : 'asc'}` : '']);
+const brFresh = (ts: number) => Date.now() - ts < BR_CACHE_TTL_MS;
+const savedBranchPerPage = () => {
+  try {
+    const saved = Number(localStorage.getItem('branches.perPage'));
+    return Number.isFinite(saved) && saved > 0 && saved <= 100 ? saved : 10;
+  } catch { return 10; }
+};
+
+let brProbeInflight: { ctx: string; epoch: number; p: Promise<{ rows: Branch[]; total: number; stats: BranchStats; ts: number }> } | null = null;
+
+const fetchBranchProbe = (ctx: string) => {
+  if (brProbeInflight && brProbeInflight.ctx === ctx && brProbeInflight.epoch === brEpoch) return brProbeInflight.p;
+  const epoch = brEpoch;
+  const p = api.get<PaginatedResponse<Branch> & { stats?: { total: number; active: number; users: number } }>('/branches', {
+    params: { page: 1, per_page: BR_LOCAL_MAX, include_stats: 1 },
+  }).then(res => {
+    const rows = res.data.data;
+    const total = Number(res.data.total) || 0;
+    const s = res.data.stats;
+    const stats: BranchStats = s
+      ? { total: s.total, active: s.active, inactive: s.total - s.active, users: s.users }
+      : { total, active: 0, inactive: 0, users: 0 };
+    const ts = Date.now();
+    if (epoch === brEpoch) {
+      brProbe = { ctx, rows, total, ts };
+      brStatsCache = { ctx, stats, ts };
+    }
+    return { rows, total, stats, ts };
+  }).finally(() => { if (brProbeInflight?.p === p) brProbeInflight = null; });
+  brProbeInflight = { ctx, epoch, p };
+  return p;
+};
+
+export function prefetchBranchesList(): void {
+  if (!localStorage.getItem('cbc_token')) return;
+  const ctx = brCtx();
+  const hit = brProbe && brProbe.ctx === ctx ? brProbe : null;
+  const st = brStatsCache && brStatsCache.ctx === ctx ? brStatsCache : null;
+  if (hit && st && brFresh(hit.ts) && brFresh(st.ts)) return;
+  fetchBranchProbe(ctx).catch(() => {});
+}
+
 export default function Branches({ onNavigate }: Props) {
   const toast = useToast();
 
-  const [branches, setBranches] = useState<Branch[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [seed] = useState(() => {
+    const ctx = brCtx();
+    const probe = brProbe && brProbe.ctx === ctx ? brProbe : null;
+    const st = brStatsCache && brStatsCache.ctx === ctx ? brStatsCache : null;
+    if (!probe || !st) return null;
+    if (probe.total <= BR_LOCAL_MAX) return { mode: 'local' as const, rows: probe.rows, total: probe.total, stats: st.stats };
+    const hit = brPages.get(brKey(ctx, 0, savedBranchPerPage(), '', null));
+    return hit ? { mode: 'server' as const, rows: hit.rows, total: hit.total, stats: st.stats } : null;
+  });
+  const [mode, setMode] = useState<'local' | 'server' | null>(() => seed?.mode ?? null);
+  const [branches, setBranches] = useState<Branch[]>(() => seed?.rows ?? []);
+  const [loading, setLoading] = useState(() => !seed);
   const [searchInput, setSearchInput] = useState('');
   const [deleting, setDeleting] = useState<number | null>(null);
   const [deleteModal, setDeleteModal] = useState<{ open: boolean; branch: Branch | null }>({ open: false, branch: null });
   const [exporting, setExporting] = useState(false);
 
-  // ── Fetch all branches once; TableContainer paginates client-side (matches Clients page) ──
-  const fetchBranches = useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await api.get<PaginatedResponse<Branch>>('/branches', {
-        params: { per_page: 9999 },
-      });
-      setBranches(res.data.data);
-    } catch {
-      setBranches([]);
-    } finally {
-      setLoading(false);
-    }
+  const [search, setSearch] = useState('');
+  const [page, setPage] = useState(0);
+  const [perPage, setPerPageRaw] = useState<number>(savedBranchPerPage);
+  const setPerPage = useCallback((n: number) => {
+    const v = Math.max(1, Math.min(100, Math.floor(n) || 10));
+    setPerPageRaw(v);
+    try { localStorage.setItem('branches.perPage', String(v)); } catch { }
   }, []);
+  const [sort, setSort] = useState<{ id: string; desc: boolean } | null>(null);
+  const [total, setTotal] = useState(() => seed?.total ?? 0);
+  const [stats, setStats] = useState<BranchStats>(() => seed?.stats ?? { total: 0, active: 0, inactive: 0, users: 0 });
+  const reqRef = useRef(0);
+  const statsStale = useRef(true);
 
-  useEffect(() => { fetchBranches(); }, [fetchBranches]);
-
-  /* Warm the BranchForm master bundle in the background.
-   *
-   * BranchForm.tsx needs /branches/form-bundle (countries + states + a
-   * fresh next_code). By fetching the masters portion the moment the
-   * Branches list page mounts, country/state dropdowns hydrate
-   * synchronously when the user clicks "Add Branch" — next_code still
-   * gets refreshed on each modal open but the dropdowns are instant.
-   *
-   * Skips when a fresh cached copy is already present. Uses
-   * requestIdleCallback (with a setTimeout fallback) so the warm-up
-   * never competes with the visible list render. */
   useEffect(() => {
-    if (readBranchFormBundle()) return;
+    const t = setTimeout(() => { setSearch(searchInput.trim()); setPage(0); }, 300);
+    return () => clearTimeout(t);
+  }, [searchInput]);
+
+  const fetchBranches = useCallback(async () => {
+    const token = ++reqRef.current;
+    const ctx = brCtx();
+    const key = brKey(ctx, page, perPage, search, sort);
+    const hit = brPages.get(key);
+    const st = brStatsCache && brStatsCache.ctx === ctx ? brStatsCache : null;
+    if (hit) {
+      setBranches(hit.rows);
+      setTotal(hit.total);
+      if (st) { setStats(st.stats); statsStale.current = false; }
+      if (brFresh(hit.ts) && st && brFresh(st.ts)) { setLoading(false); return; }
+    }
+    const wantStats = statsStale.current || !st || !brFresh(st.ts);
+    const epoch = brEpoch;
+    if (!hit) setLoading(true);
+    try {
+      const res = await api.get<PaginatedResponse<Branch> & { stats?: { total: number; active: number; users: number } }>('/branches', {
+        params: {
+          page: page + 1,
+          per_page: perPage,
+          ...(search ? { search, search_scope: 'full' } : {}),
+          ...(sort ? { sort: sort.id, dir: sort.desc ? 'desc' : 'asc' } : {}),
+          ...(wantStats ? { include_stats: 1 } : {}),
+        },
+      });
+      if (token !== reqRef.current) return;
+      setBranches(res.data.data);
+      setTotal(Number(res.data.total) || 0);
+      const s = res.data.stats;
+      const next = s ? { total: s.total, active: s.active, inactive: s.total - s.active, users: s.users } : null;
+      if (next) {
+        setStats(next);
+        statsStale.current = false;
+      }
+      if (epoch === brEpoch) {
+        brPages.set(key, { rows: res.data.data, total: Number(res.data.total) || 0, ts: Date.now() });
+        if (next) brStatsCache = { ctx, stats: next, ts: Date.now() };
+      }
+    } catch {
+      if (token !== reqRef.current) return;
+      if (hit) return;
+      setBranches([]);
+      setTotal(0);
+    } finally {
+      if (token === reqRef.current) setLoading(false);
+    }
+  }, [page, perPage, search, sort]);
+
+  const applyProbe = useCallback((rows: Branch[], tot: number, s: BranchStats, ts: number) => {
+    setStats(s);
+    statsStale.current = false;
+    if (tot <= BR_LOCAL_MAX) {
+      setBranches(rows);
+      setTotal(tot);
+      setMode('local');
+      return;
+    }
+    setPage(0);
+    if (perPage <= BR_LOCAL_MAX && !search && !sort) {
+      const first = rows.slice(0, perPage);
+      setBranches(first);
+      setTotal(tot);
+      brPages.set(brKey(brCtx(), 0, perPage, '', null), { rows: first, total: tot, ts });
+    }
+    setMode('server');
+  }, [perPage, search, sort]);
+
+  const runProbe = useCallback(async () => {
+    const token = ++reqRef.current;
+    const ctx = brCtx();
+    const hit = brProbe && brProbe.ctx === ctx ? brProbe : null;
+    const st = brStatsCache && brStatsCache.ctx === ctx ? brStatsCache : null;
+    if (hit && st) {
+      applyProbe(hit.rows, hit.total, st.stats, hit.ts);
+      if (brFresh(hit.ts) && brFresh(st.ts)) { setLoading(false); return; }
+    } else {
+      setLoading(true);
+    }
+    try {
+      const { rows, total: tot, stats: next, ts: now } = await fetchBranchProbe(ctx);
+      if (token !== reqRef.current) return;
+      applyProbe(rows, tot, next, now);
+    } catch {
+      if (token !== reqRef.current) return;
+      if (hit) return;
+      setBranches([]);
+      setTotal(0);
+      setMode('local');
+    } finally {
+      if (token === reqRef.current) setLoading(false);
+    }
+  }, [applyProbe]);
+
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { runProbe(); }, []);
+
+  useEffect(() => { if (mode === 'server') fetchBranches(); }, [mode, fetchBranches]);
+
+  const filtered = useMemo(() => {
+    if (mode !== 'local') return branches;
+    const q = searchInput.trim().toLowerCase();
+    if (!q) return branches;
+    return branches.filter(b =>
+      [b.name, b.code, b.branch_type, b.industry, b.city, b.state, b.contact_person, b.email, b.phone]
+        .filter(Boolean)
+        .some(v => String(v).toLowerCase().includes(q))
+    );
+  }, [mode, branches, searchInput]);
+
+  useEffect(() => {
+    if (loading || readBranchFormBundle()) return;
     const warm = () => {
       api.get('/branches/form-bundle')
         .then(res => {
-          // Cache only the static masters portion — next_code is mutable
-          // per-tenant and must stay fresh per modal open.
           writeBranchFormBundle({
             countries: res.data?.countries ?? [],
             states: res.data?.states ?? [],
+            state_codes: res.data?.state_codes ?? [],
           });
         })
-        .catch(() => { /* silent — form will retry on open */ });
+        .catch(() => {  });
     };
     const w = window as Window & {
       requestIdleCallback?: (cb: () => void) => number;
@@ -85,27 +259,7 @@ export default function Branches({ onNavigate }: Props) {
       if (w.requestIdleCallback) w.cancelIdleCallback?.(handle);
       else window.clearTimeout(handle);
     };
-  }, []);
-
-  // ── Client-side search filter ──
-  const filtered = useMemo(() => {
-    const q = searchInput.trim().toLowerCase();
-    if (!q) return branches;
-    return branches.filter(b =>
-      [b.name, b.code, b.branch_type, b.industry, b.city, b.state, b.contact_person, b.email, b.phone]
-        .filter(Boolean)
-        .some(v => String(v).toLowerCase().includes(q))
-    );
-  }, [branches, searchInput]);
-
-  // ── Stats ──
-  const stats = useMemo(() => {
-    const total = branches.length;
-    const active = branches.filter(b => b.status === 'active').length;
-    const inactive = branches.filter(b => b.status !== 'active').length;
-    const users = branches.reduce((s, b) => s + (b.users_count ?? 0), 0);
-    return { total, active, inactive, users };
-  }, [branches]);
+  }, [loading]);
 
   const openDeleteModal = (branch: Branch) => {
     setDeleteModal({ open: true, branch });
@@ -119,7 +273,9 @@ export default function Branches({ onNavigate }: Props) {
       await api.delete(`/branches/${branch.id}`);
       toast.success('Branch Deleted', `"${branch.name}" has been deleted successfully`);
       setDeleteModal({ open: false, branch: null });
-      fetchBranches();
+      statsStale.current = true;
+      if (mode === 'server') fetchBranches();
+      else runProbe();
     } catch (err: any) {
       toast.error('Delete Failed', err.response?.data?.message || 'Failed to delete branch');
     } finally {
@@ -130,7 +286,8 @@ export default function Branches({ onNavigate }: Props) {
   const handleExport = async () => {
     setExporting(true);
     try {
-      const rows = branches.map((b, i) => ({
+      const all = (await api.get<PaginatedResponse<Branch>>('/branches', { params: { per_page: 9999 } })).data.data;
+      const rows = all.map((b, i) => ({
         '#': i + 1,
         'Branch': b.name,
         'Code': b.code || '',
@@ -141,8 +298,6 @@ export default function Branches({ onNavigate }: Props) {
         'Phone': b.phone || '',
         'City': b.city || '',
         'State': b.state || '',
-        // Letterhead / export-house compliance — included so the export
-        // is a complete branch snapshot (audit, compliance teams need it).
         'GST Number': b.gst_number || '',
         'GST State Code': b.gst_state_code || '',
         'PAN Number': b.pan_number || '',
@@ -161,7 +316,7 @@ export default function Branches({ onNavigate }: Props) {
       XLSX.utils.book_append_sheet(wb, ws, 'Branches');
       const buf = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
       saveAs(new Blob([buf]), `Branches_${new Date().toISOString().slice(0, 10)}.xlsx`);
-      toast.success('Exported', `${branches.length} branches exported to Excel`);
+      toast.success('Exported', `${all.length} branches exported to Excel`);
     } catch {
       toast.error('Export Failed', 'Could not export branches');
     } finally {
@@ -169,10 +324,12 @@ export default function Branches({ onNavigate }: Props) {
     }
   };
 
-  // ── Clients-page style compact action button ──
+  const warmBranchView = (id: number) => { prefetchRoute(`/branches/${id}`); prefetchBranchView(id, () => api.get(`/branches/${id}`, { params: { view: 'profile' } })); };
+
   const ActionBtn = ({
     title, icon, onClick, disabled, solid,
-  }: { title: string; icon: string; color?: string; onClick: () => void; disabled?: boolean; solid?: boolean }) => (
+    onHover,
+  }: { title: string; icon: string; color?: string; onClick: () => void; disabled?: boolean; solid?: boolean; onHover?: () => void }) => (
     <Tooltip label={title}>
       <button
         type="button"
@@ -180,24 +337,27 @@ export default function Branches({ onNavigate }: Props) {
         disabled={disabled}
         className={`hr-act${solid ? ' hr-act--edit' : ''}`}
         onClick={onClick}
+        onMouseEnter={onHover}
+        onFocus={onHover}
       >
         <ActionIcon icon={icon} />
       </button>
     </Tooltip>
   );
 
-  // ── Table columns ──
-  // No Sr No column — DataTable's `serial` prop prepends one that numbers the
-  // row's VISIBLE position, so it stays 1..n once a column is sorted.
-  const columns = useMemo(() => [
+  const columns = useMemo<DataTableColumn<any>[]>(() => [
     {
       header: 'Branch',
       accessorKey: 'name',
+      /* Wider than an equal share: the table is fixed-layout (Actions sets a
+         width), so without this the name got the same ~185px as Code or Type
+         and a normal branch name was already cut. */
+      meta: { width: 300 },
       cell: (info: any) => {
         const b: any = info.row.original;
         const photo = b.profile_photo_url || b.profile_photo;
         return (
-          <div className="d-flex align-items-center gap-2">
+          <div className="d-flex align-items-center gap-2" style={{ minWidth: 0 }}>
             {photo ? (
               <img
                 src={photo}
@@ -218,8 +378,11 @@ export default function Branches({ onNavigate }: Props) {
               </div>
             )}
             <div className="min-w-0">
-              <Tooltip label={b.name}>
-                <div className="fw-semibold fs-13 d-flex align-items-center gap-1 text-truncate">
+              {/* A plain block, not d-flex: text-overflow does not apply to a
+                  flex container's text, so a long name was clipped mid-letter
+                  with no ellipsis. The tooltip carries the full name. */}
+              <Tooltip label={b.name} maxWidth={360}>
+                <div className="fw-semibold fs-13 text-truncate">
                   {b.name}
                 </div>
               </Tooltip>
@@ -236,6 +399,7 @@ export default function Branches({ onNavigate }: Props) {
     {
       header: 'Code',
       accessorKey: 'code',
+      meta: { width: 110 },
       cell: (info: any) => info.row.original.code
         ? <span className="fw-medium text-primary font-monospace fs-13">{info.row.original.code}</span>
         : <span className="text-muted fs-13">—</span>,
@@ -263,7 +427,7 @@ export default function Branches({ onNavigate }: Props) {
       cell: (info: any) => {
         const b: Branch = info.row.original;
         return b.contact_person
-          ? <span className="fw-semibold fs-13" style={{ color: 'var(--vz-heading-color, var(--vz-body-color))' }}>{b.contact_person}</span>
+          ? <Tooltip label={b.contact_person} maxWidth={360}><div className="fw-semibold fs-13 text-truncate" style={{ color: 'var(--vz-heading-color, var(--vz-body-color))' }}>{b.contact_person}</div></Tooltip>
           : <span className="text-muted fs-13">—</span>;
       },
     },
@@ -313,12 +477,16 @@ export default function Branches({ onNavigate }: Props) {
       cell: (info: any) => {
         const b: Branch = info.row.original;
         const loc = [b.city, b.state].filter(Boolean).join(', ');
-        return loc ? <span className="fs-13">{loc}</span> : <span className="text-muted fs-13">—</span>;
+        // Block + text-truncate so a long city is cut with an ellipsis; the tooltip has the full text.
+        return loc
+          ? <Tooltip label={loc} maxWidth={360}><div className="fs-13 text-truncate">{loc}</div></Tooltip>
+          : <span className="text-muted fs-13">—</span>;
       },
     },
     {
       header: 'Users',
       accessorKey: 'users_count',
+      meta: { width: 90 },
       cell: (info: any) => (
         <span className="d-inline-flex align-items-center gap-1 fs-13">
           <i className="ri-team-line text-muted" />
@@ -343,16 +511,16 @@ export default function Branches({ onNavigate }: Props) {
     {
       header: () => <div className="text-center">Actions</div>,
       id: 'actions',
-      // Reserve width for the five 30px tiles + gaps so the whole group sits
-      // inside the horizontal scroll instead of clipping at the edge.
       meta: { width: 196, align: 'center' },
       cell: (info: any) => {
         const b: Branch = info.row.original;
         return (
           <div className="d-flex gap-1 justify-content-center">
-            {/* Edit leads and is the filled tile; Delete (destructive) sits last. */}
-            <ActionBtn title="Edit" icon="edit-pencil" solid onClick={() => onNavigate('branch-form', { editId: b.id })} />
-            <ActionBtn title="View" icon="ri-eye-line" onClick={() => onNavigate('branch-view', { branchId: b.id })} />
+            <ActionBtn title="Edit" icon="edit-pencil" solid onClick={() => {
+              prefetchBranchEdit(b.id, () => api.get(`/branches/${b.id}`));
+              onNavigate('branch-form', { editId: b.id });
+            }} />
+            <ActionBtn title="View" icon="ri-eye-line" onHover={() => warmBranchView(b.id)} onClick={() => { warmBranchView(b.id); onNavigate('branch-view', { branchId: b.id }); }} />
             <ActionBtn title="Employees" icon="ri-team-line" onClick={() => onNavigate('branch-users', { branchId: b.id, branchName: b.name })} />
             <ActionBtn title="Permissions" icon="ri-shield-check-line" onClick={() => onNavigate('permissions', { branchId: b.id, branchName: b.name })} />
             <ActionBtn title="Delete" icon="ri-delete-bin-line" disabled={deleting === b.id} onClick={() => openDeleteModal(b)} />
@@ -363,7 +531,6 @@ export default function Branches({ onNavigate }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   ], [deleting]);
 
-  // ── KPI cards definition ──
   const KPI_CARDS = [
     { label: 'Total Branches', value: stats.total, icon: 'ri-git-branch-line', gradient: 'linear-gradient(135deg,#405189,#6691e7)' },
     { label: 'Active Branches', value: stats.active, icon: 'ri-checkbox-circle-fill', gradient: 'linear-gradient(135deg,#0ab39c,#02c8a7)' },
@@ -375,10 +542,6 @@ export default function Branches({ onNavigate }: Props) {
     <>
       <style>{`
         .branches-surface { background: #ffffff; }
-        /* .dt-root ships 0 8px 28px in the accent colour: offset 8 with a
-           28px blur still bleeds 20px UPWARD, so the violet haze covered the
-           entire 8px channel between the KPI strip and the table and the two
-           blocks read as one. Kept as a real lift, just shorter than the gap. */
         .branches-surface .dt-root {
           box-shadow:
             0 2px 0 rgba(255, 255, 255, .85) inset,
@@ -387,15 +550,11 @@ export default function Branches({ onNavigate }: Props) {
         }
         [data-bs-theme="dark"] .branches-surface { background: #1c2531; }
 
-        /* Header strip — same shape/parts as the Customers (.smc-cstrip)
-           header (rounded container, left accent strip, violet icon, gradient
-           Add button) but on a plain white surface (no violet wash). */
         .br-cstrip {
           position: relative; overflow: hidden;
           display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
           min-height: 58px; padding: 0 10px;
           background: #ffffff;
-          /* 1px violet border on all sides (the left accent strip stays). */
           border: 1px solid #c4b5fd;
           border-radius: 16px;
           box-shadow: 0 2px 12px rgba(0,0,0,0.05);
@@ -451,38 +610,19 @@ export default function Branches({ onNavigate }: Props) {
         [data-bs-theme="dark"] .br-cstrip-export { background: transparent; color: #c4b5fd; }
         [data-bs-theme="dark"] .br-cstrip-export:hover:not(:disabled) { background: rgba(124,58,237,.14); }
 
-        /* The .branches-list-frame wrapper (search row + table in one panel) is
-           gone — components/ui/DataTable is its own bordered card with the search
-           in its toolbar. */
-
-        /* Unify table typography — every cell + header reads at the same
-           13px size so the table looks like a single grid (matches the
-           Clients list). */
         .branches-surface .table thead th,
         .branches-surface .table tbody td {
           font-size: 11.5px; font-weight: 500;
           vertical-align: middle;
         }
         .branches-surface .table thead th {
-          /* The Customers header strip's type, used on every module's
-             header strip so the tables read as one product. */
           font-size: 9.5px;
           font-weight: 800;
           letter-spacing: .07em;
           text-transform: uppercase;
         }
 
-        /* KPI cards — haptic hover lift, identical feel to the Clients /
-           Payments / Branch-dashboard KPIs so every list page feels alive
-           on hover instead of sitting flat. Transform + layered shadow
-           only — no layout change so the row never reflows. */
         .branches-kpi {
-          /* Fills its column. Without this the tile is only as tall as its own
-             content while the column stretches to the tallest one, so the row's
-             bottom margin was measured from the COLUMN's edge — a few invisible
-             pixels below the tile people actually see. The gap under the KPI
-             strip then read wider than the 8px between the tiles even though
-             both numbers were 8. */
           height: 100%;
           transition:
             transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1),
@@ -516,10 +656,6 @@ export default function Branches({ onNavigate }: Props) {
           border-color: rgba(124, 92, 252, 0.50);
         }
 
-        /* Export button — outlined emerald style. Distinct from the
-           solid-purple Add button so the two never read as duplicates.
-           Uses transparent + theme-aware tints so dark mode doesn't
-           glow bright like a hard-coded #fff would. */
         .export-btn,
         .export-btn:focus,
         .export-btn:active {
@@ -560,9 +696,6 @@ export default function Branches({ onNavigate }: Props) {
 
       <Row>
         <Col xs={12}>
-          {/* Header strip — same shape as the Customers (smc-cstrip) header:
-              rounded container + left accent strip + violet icon + gradient
-              "Add" button — on a plain white surface (no violet wash). */}
           <div className="br-cstrip mb-2">
             <span className="br-cstrip-accent" />
             <div className="br-cstrip-left">
@@ -599,11 +732,7 @@ export default function Branches({ onNavigate }: Props) {
 
       <Row>
         <Col xs={12}>
-          {/* Whole-page card container removed — content sits flush on the
-              page background. The `branches-surface` class is kept (table /
-              KPI / dark-mode styles are scoped to it) with no card chrome. */}
           <div className="branches-surface" style={{ background: 'transparent' }}>
-            {/* ── KPI cards ── */}
             <Row className="g-2 mb-2 align-items-stretch">
               {KPI_CARDS.map(k => (
                 <Col key={k.label} md={3} sm={6} xs={12}>
@@ -612,10 +741,6 @@ export default function Branches({ onNavigate }: Props) {
                     style={{
                       borderRadius: 14,
                       border: '1px solid var(--vz-border-color)',
-                      // Blur stays under the 8px gutter above. A 10px blur in an
-                      // 8px channel means both neighbours' shadows meet in the
-                      // middle and the page colour never shows through, so the
-                      // tiles read as joined however exact the gap is.
                       boxShadow: '0 1px 5px rgba(0,0,0,0.05)',
                       padding: '16px 18px',
                       position: 'relative',
@@ -646,23 +771,24 @@ export default function Branches({ onNavigate }: Props) {
               ))}
             </Row>
 
-            {/* Shared list table (components/ui/DataTable) — the same component
-                the masters and My Workplace use: violet header band, sortable
-                headers, search in the toolbar, the rows-per-page footer and the
-                fit-the-viewport row sizing. */}
             <DataTable<any>
+              key={mode === 'server' ? 'server' : 'local'}
               data={filtered}
               columns={columns}
               serial
-              /* Names the list so the toolbar's left half isn't an empty band —
-                 with no tabs, the search otherwise floats alone (QA #15). */
+              serverPagination={mode === 'server' ? {
+                total,
+                pageIndex: page,
+                onPageChange: setPage,
+                onPageSizeChange: setPerPage,
+                onSortChange: s => { setSort(s[0] ? { id: s[0].id, desc: s[0].desc } : null); setPage(0); },
+              } : undefined}
               title="Branch List"
               subtitle={
                 loading
                   ? 'Loading…'
-                  : `${branches.length} ${branches.length === 1 ? 'branch' : 'branches'}`
+                  : `${total} ${total === 1 ? 'branch' : 'branches'}`
               }
-              /* Same pale skin as Clients and the HRMS lists — see the note there. */
               className="hr-dt"
               accent="violet"
               minWidth={1400}
@@ -675,7 +801,7 @@ export default function Branches({ onNavigate }: Props) {
               emptyMessage={
                 <>
                   <i className="ri-git-branch-line d-block mb-2" style={{ fontSize: 32, opacity: 0.4 }} />
-                  {branches.length === 0
+                  {stats.total === 0
                     ? 'No branches yet — click Add Branch to create one'
                     : 'No branches match your search'}
                 </>

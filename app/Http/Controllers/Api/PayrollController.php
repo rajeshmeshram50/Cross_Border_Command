@@ -225,10 +225,23 @@ class PayrollController extends Controller
         if ($user && $user->user_type === 'employee') {
             $slipQ->where('employee_id', (int) ($user->employee_id ?? 0));
         }
+        /* Only the columns the export below actually reads. `earnings` and
+           `deductions` are JSON arrays cast on every model, and neither is used
+           here — hydrating them for 1000+ slips was most of this request.
+           (QA #160) */
         $slips = $slipQ->orderByDesc('payroll_period_id')->orderBy('employee_name')
             ->limit(8000)
-            ->with('run')
-            ->get();
+            ->with('run:id,status')
+            ->get([
+                'id', 'payroll_run_id', 'payroll_period_id', 'employee_id',
+                'employee_code', 'employee_name', 'department', 'designation',
+                'working_days', 'present_days', 'paid_days', 'lop_days',
+                'paid_leave_days', 'unpaid_leave_days', 'late_marks',
+                'missing_punches', 'att_source', 'gross_earnings', 'basic',
+                'pf_employee', 'esi', 'pt', 'tds', 'lop_amount',
+                'advance_recovery', 'total_deductions', 'net_pay', 'status',
+                'bank_account_number', 'ifsc_code', 'exceptions',
+            ]);
 
         $empIds = $slips->pluck('employee_id')->filter()->unique()->values();
         $pfEligible = \App\Models\Employee::whereIn('id', $empIds)
@@ -450,20 +463,30 @@ class PayrollController extends Controller
 
         $items = [];
         $selfOnly = $this->selfOnlyEmployeeId($request);
-        foreach ($this->payroll->eligibleEmployees($period) as $employee) {
-            if ($selfOnly !== null && (int) $employee->id !== $selfOnly) continue;
-            if (!\App\Support\SandwichPolicy::appliesTo($employee)) continue;
 
-            $leaves = \App\Models\LeaveRequest::query()
-                ->with('leaveType:id,paid_unpaid')
-                ->where('employee_id', $employee->id)
-                ->where('status', 'Approved')
-                ->whereDate('from_date', '<=', $end->toDateString())
-                ->whereDate('to_date', '>=', $start->toDateString())
-                ->orderBy('from_date')
-                ->get();
+        /* Narrow to the employees the policy actually covers, then fetch every
+           overlapping leave in ONE query grouped by employee. Was one query per
+           eligible employee — 196 employees, 202 queries, usually to return an
+           empty list. (QA #161) */
+        $subjects = $this->payroll->eligibleEmployees($period)
+            ->filter(fn ($e) => ($selfOnly === null || (int) $e->id === $selfOnly)
+                && \App\Support\SandwichPolicy::appliesTo($e))
+            ->values();
+        // Each emitted row reads $employee->department?->name.
+        $subjects->loadMissing('department:id,name');
 
-            foreach ($leaves as $leave) {
+        $leavesByEmployee = $subjects->isEmpty() ? collect() : \App\Models\LeaveRequest::query()
+            ->with('leaveType:id,paid_unpaid')
+            ->whereIn('employee_id', $subjects->pluck('id'))
+            ->where('status', 'Approved')
+            ->whereDate('from_date', '<=', $end->toDateString())
+            ->whereDate('to_date', '>=', $start->toDateString())
+            ->orderBy('from_date')
+            ->get()
+            ->groupBy('employee_id');
+
+        foreach ($subjects as $employee) {
+            foreach ($leavesByEmployee->get($employee->id, collect()) as $leave) {
                 $bd    = $this->payroll->sandwichBreakdown($employee, $leave);
                 $extra = $bd['sandwich'];
 
@@ -895,7 +918,10 @@ class PayrollController extends Controller
 
     public function payslip(Request $request, int $id)
     {
-        $slip = Payslip::with('run:id,status')->find($id);
+        /* employee and period are loaded here because slipNotices(), payBasisNotices()
+           and salaryVersionFor() each resolve them again otherwise — none caches the
+           relation, so one slip cost three employee reads and two period reads. */
+        $slip = Payslip::with(['run:id,status', 'employee', 'period'])->find($id);
         if (!$slip || !$this->ownsRow($request, $slip)) {
             return response()->json(['message' => 'Payslip not found.'], 404);
         }
@@ -1331,6 +1357,7 @@ class PayrollController extends Controller
         }
 
         @set_time_limit(max(120, $slips->count() * 3));
+        $this->pdf->warm($slips);
 
         $tmp = tempnam(sys_get_temp_dir(), 'pslip');
         $zip = new \ZipArchive();
@@ -1404,30 +1431,43 @@ class PayrollController extends Controller
             return response()->json(['message' => 'No payslips to email — generate payroll first.'], 422);
         }
 
-        @set_time_limit(max(120, $slips->count() * 4));
+        // Rendering a PDF and sending SMTP per slip is seconds each — a whole
+        // run used to run inline and time out past a minute. Resolve who has an
+        // email in one query (so "skipped" is still reported synchronously) and
+        // hand the slow render+send to the queue.
+        $emailByEmp = \App\Models\Employee::whereIn('id', $slips->pluck('employee_id')->filter()->unique())
+            ->get(['id', 'official_email', 'email'])
+            ->mapWithKeys(fn ($e) => [(int) $e->id => $e->official_email ?: ($e->email ?: null)]);
 
-        $sent = 0; $skipped = []; $failed = [];
+        $queued = 0; $skipped = [];
         foreach ($slips as $slip) {
             if (!$this->isFinalSlip($slip)) { $skipped[] = $slip->employee_name . ' (not finalized)'; continue; }
-            $r = $this->sendPayslipMail($slip);
-            if ($r['ok']) $sent++;
-            elseif (str_contains($r['message'], 'no email')) $skipped[] = $slip->employee_name . ' (no email)';
-            else $failed[] = $slip->employee_name;
+            $to = $emailByEmp[(int) $slip->employee_id] ?? null;
+            if (!$to || !filter_var($to, FILTER_VALIDATE_EMAIL)) {
+                $skipped[] = $slip->employee_name . ' (no email)';
+                continue;
+            }
+            \App\Jobs\SendPayslipEmail::dispatch((int) $slip->id);
+            $queued++;
         }
 
-        $this->audit($request, 'email_payslips_bulk', $period, "Bulk payslip email for {$period->label}: {$sent} sent, " . count($skipped) . " skipped, " . count($failed) . " failed");
+        $this->audit($request, 'email_payslips_bulk', $period, "Bulk payslip email for {$period->label}: {$queued} queued, " . count($skipped) . " skipped");
 
         return response()->json([
-            'message' => "Emailed {$sent} payslip" . ($sent === 1 ? '' : 's')
+            'message' => "Queued {$queued} payslip" . ($queued === 1 ? '' : 's') . " for emailing"
                 . (count($skipped) ? ', ' . count($skipped) . ' skipped' : '')
-                . (count($failed) ? ', ' . count($failed) . ' failed' : '') . '.',
-            'data' => ['sent' => $sent, 'skipped' => $skipped, 'failed' => $failed],
+                . '. Delivery runs in the background.',
+            'data' => ['queued' => $queued, 'skipped' => $skipped],
         ]);
     }
 
     private function sendPayslipMail(Payslip $slip): array
     {
-        $employee = \App\Models\Employee::find($slip->employee_id);
+        // Same key the PDF service warms, so a bulk send reads each employee once.
+        $employee = \App\Support\RequestMemo::once(
+            'payslip-pdf:emp:' . $slip->employee_id,
+            fn () => \App\Models\Employee::find($slip->employee_id),
+        );
         $to = $employee?->official_email ?: ($employee?->email ?: null);
         if (!$to || !filter_var($to, FILTER_VALIDATE_EMAIL)) {
             return ['ok' => false, 'message' => 'Employee has no email on file.'];
@@ -1470,6 +1510,12 @@ class PayrollController extends Controller
 
     private function periodLabelFor(Payslip $slip): string
     {
+        // Use the period when it is already loaded: callers that read the label more
+        // than once per slip were each paying their own round trip for it.
+        if ($slip->relationLoaded('period')) {
+            return (string) ($slip->getRelation('period')?->label ?: now()->format('M Y'));
+        }
+
         return DB::table('payroll_periods')->where('id', $slip->payroll_period_id)->value('label') ?: now()->format('M Y');
     }
 
@@ -1647,6 +1693,15 @@ class PayrollController extends Controller
         $holidayMemo = [];
         $out = [];
 
+        /* The window's days, built once instead of a fresh Carbon cursor per
+           employee, and isOff cached per (pattern, day) — it reads nothing
+           else, so 197 x 31 calls were resolving 4 x 31 distinct answers. */
+        $days = [];
+        for ($d = $start->copy(); $d->lte($end); $d->addDay()) {
+            $days[] = [$d->toDateString(), $d->copy()];
+        }
+        $offMemo = [];
+
         foreach ($employees as $e) {
             $key = ($e->holiday_group_id ?? 'none') . '|' . ($e->weekly_off ?? '');
             $holidays = $holidayMemo[$key] ??= array_flip(
@@ -1662,15 +1717,16 @@ class PayrollController extends Controller
 
             $absent = 0;
             $holidayWorked = 0;
-            for ($d = $start->copy(); $d->lte($end); $d->addDay()) {
-                $ds  = $d->toDateString();
+            foreach ($days as [$ds, $carbon]) {
                 $row = $rows[$ds] ?? null;
                 if (!$row && $joined !== null && $ds < $joined) continue;
 
                 $isHoliday = isset($holidays[$ds]);
+                $isOff = $offMemo[$weeklyOffLabel][$ds]
+                    ??= \App\Support\WeekOff::isOff($weeklyOffLabel, $carbon);
                 $status = \App\Support\AttendanceDayStatus::resolve(
                     $row,
-                    \App\Support\WeekOff::isOff($weeklyOffLabel, $d),
+                    $isOff,
                     $shiftStart,
                     $ds,
                     $isHoliday,
@@ -1699,17 +1755,37 @@ class PayrollController extends Controller
         $start = Carbon::create((int) $period->year, (int) $period->month, 1)->startOfDay();
         $end   = (clone $start)->endOfMonth()->startOfDay();
 
+        /* The month's days, built once. This used to walk a fresh Carbon
+           cursor per employee: 197 x 31 iterations for a 31-day answer. */
+        $days = [];
+        for ($d = $start->copy(); $d->lte($end); $d->addDay()) {
+            $days[] = [$d->toDateString(), $d->copy()];
+        }
+
+        /* Off-days per DISTINCT weekly_off pattern. isOff() reads only the
+           pattern and the date, and four patterns cover every employee. */
+        $offByPattern = [];
+        foreach ($employees as $e) {
+            $pattern = (string) ($e->weekly_off ?? '');
+            if (isset($offByPattern[$pattern])) continue;
+            $offs = [];
+            foreach ($days as [$ds, $carbon]) {
+                if (\App\Support\WeekOff::isOff($pattern, $carbon)) $offs[] = $ds;
+            }
+            $offByPattern[$pattern] = $offs;
+        }
+
         $out = [];
         foreach ($employees as $e) {
             $joined = $e->date_of_joining
                 ? Carbon::parse($e->date_of_joining)->startOfDay()->toDateString()
                 : null;
 
+            $offs = $offByPattern[(string) ($e->weekly_off ?? '')] ?? [];
             $n = 0;
-            for ($d = $start->copy(); $d->lte($end); $d->addDay()) {
-                $ds = $d->toDateString();
+            foreach ($offs as $ds) {
                 if ($joined !== null && $ds < $joined) continue;
-                if (\App\Support\WeekOff::isOff((string) ($e->weekly_off ?? ''), $d)) $n++;
+                $n++;
             }
             $out[$e->id] = $n;
         }

@@ -356,6 +356,19 @@ export default function HrRecruitment() {
      every list — recruitments, requests, candidates — and changes nothing;
      granting Add or Edit here is what unlocks the candidate actions too. */
   const perm = useModulePermission('hr.recruitment', 'recruitments');
+  // Starts the form's dropdown lists loading before the click; see warmRecMasters().
+  const { selectedBranchId: warmBranchId } = useBranchSwitcher();
+  const warmCreateForm = () => { if (perm.canAdd) warmRecMasters(warmBranchId); };
+  /* The form's dropdown lists are remembered for five minutes, in memory that
+     outlives this screen. Leaving to change an employee (their department, say,
+     so that they qualify as HR) and coming back inside that window opened the
+     form on the old list: "Nobody in this branch is in an HR department", with
+     the HR employee saved a moment ago. The remembered copy is good for one
+     visit to this screen; arriving here starts a new one. */
+  useEffect(() => {
+    recMastersCache = null;
+    recMastersCacheAt = 0;
+  }, []);
   const navigate = useNavigate();
 
   const [recruitments, setRecruitments] = useState<RecruitmentRow[]>([]);
@@ -365,23 +378,13 @@ export default function HrRecruitment() {
   /* Paging lives in <DataTable> now. */
 
 
-  type CandidateStats = {
-    total: number;
-    applied: number;
-    shortlisted: number;
-    in_interview: number;
-    final_interview: number;
-    selected: number;
-    offered: number;
-    rejected: number;
-    on_hold: number;
-  };
-  const ZERO_STATS: CandidateStats = {
-    total: 0, applied: 0, shortlisted: 0, in_interview: 0, final_interview: 0,
-    selected: 0, offered: 0, rejected: 0, on_hold: 0,
-  };
-  const [candidateStats, setCandidateStats] = useState<CandidateStats>(ZERO_STATS);
-  const [hiringRequests, setHiringRequests] = useState<HiringRequestRow[]>([]);
+  /* The Hiring Requests tile shows one number: the requests that are not
+     drafts. The page used to download every hiring request in full (about
+     20 kB, two queries) to count them here, and the candidate status totals
+     (two more queries) that nothing on this screen reads. It now asks for the
+     count. The requests themselves are loaded by their own modal when it is
+     opened, as before. */
+  const [hiringRequestCount, setHiringRequestCount] = useState(0);
 
   /* Paging, the status tab and search are the SERVER's job.
      The page used to pull every recruitment and sort them into tabs in the
@@ -409,8 +412,17 @@ export default function HrRecruitment() {
   const ZERO_REC_STATS = { total: 0, inProgress: 0, completed: 0, cancelled: 0, expired: 0, converted: 0 };
   const [recStats, setRecStats] = useState(ZERO_REC_STATS);
 
-  const fetchRecruitments = async () => {
-    /* Raise the flag on EVERY fetch, not just the first (#68).
+  /* `listOnly`: a tab switch or a page turn changes the rows and nothing else.
+     The candidate tiles and the hiring-requests list do not depend on the tab
+     or the page, yet they were re-read (four queries and ~20 kB) on every
+     click. The tab badges still come back with the rows, so a badge can never
+     disagree with the list under it. Everything else (first load, search,
+     after a save) asks for the whole bundle, as before. */
+  const recReqRef = useRef(0);
+  const fetchRecruitments = async (listOnly = false) => {
+    // An answer that arrives after a newer request went out is dropped:
+    // clicking two tabs quickly could paint the first tab's rows last.
+    const token = ++recReqRef.current;    /* Raise the flag on EVERY fetch, not just the first (#68).
        `loadingRecruitments` starts true and the finally below drops it, but
        nothing ever set it back — so switching In Progress -> Cancelled left
        the previous tab's rows on screen with no indication a request was in
@@ -428,14 +440,14 @@ export default function HrRecruitment() {
           per_page: perPage,
           status: tab,
           ...(debouncedQ ? { search: debouncedQ } : {}),
+          only: listOnly ? 'recruitments,recruitment_stats' : 'recruitments,recruitment_stats,hiring_request_count',
         },
       });
+      if (token !== recReqRef.current) return;
       /* Unwrapped into the same four shapes the code below already reads, so
          the bundle stays a transport detail rather than a rewrite. */
       const listRes     = { data: bundle?.recruitments ?? { data: [], total: 0 } };
       const recStatsRes = { data: bundle?.recruitment_stats ?? ZERO_REC_STATS };
-      const statsRes    = { data: bundle?.candidate_stats ?? ZERO_STATS };
-      const hrRes       = { data: bundle?.hiring_requests ?? [] };
       /* Paginated now, so the rows arrive under .data with the envelope around
          them. The Array.isArray fallback keeps this working if the request
          ever goes out without page params. */
@@ -444,22 +456,45 @@ export default function HrRecruitment() {
       setRecruitments(rows.map(apiToRow));
       setTotal(Number(body?.total ?? rows.length));
       setRecStats({ ...ZERO_REC_STATS, ...(recStatsRes.data || {}) });
-      setCandidateStats({ ...ZERO_STATS, ...(statsRes.data || {}) });
-      const hrRows: any[] = Array.isArray(hrRes.data) ? hrRes.data : [];
-      setHiringRequests(hrRows.map(apiToHiringRequestRow));
+      if (!listOnly) {
+        /* A server that does not know the count yet (frontend deployed first)
+           ignores `only` and sends the list: count it the way this page did. */
+        const hrRows: any[] | null = Array.isArray(bundle?.hiring_requests) ? bundle.hiring_requests : null;
+        setHiringRequestCount(typeof bundle?.hiring_request_count === 'number'
+          ? bundle.hiring_request_count
+          : (hrRows ? hrRows.map(apiToHiringRequestRow).filter(r => r.status !== 'Draft').length : 0));
+      }
     } catch (err: any) {
+      if (token !== recReqRef.current) return;
       toast.error('Could not load recruitments', err?.response?.data?.message || 'Please try again.');
       setRecruitments([]);
       setTotal(0);
       setRecStats(ZERO_REC_STATS);
-      setCandidateStats(ZERO_STATS);
-      setHiringRequests([]);
+      if (!listOnly) setHiringRequestCount(0);
     } finally {
-      setLoadingRecruitments(false);
+      if (token === recReqRef.current) setLoadingRecruitments(false);
     }
   };
-  useEffect(() => { fetchRecruitments(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ },
-    [page, perPage, tab, debouncedQ]);
+  /* What the last full bundle was read for. Until one has been read, and
+     whenever the search changes (the tiles follow the search), the whole
+     bundle is asked for; a tab, page or page-size change asks for the rows. */
+  const fullSearchRef = useRef<string | null>(null);
+  const filterKeyRef  = useRef<string | null>(null);
+  useEffect(() => {
+    /* A tab or search change away from page one is followed, in the effect
+       below, by a reset to page one, which fetches. Fetching here as well sent
+       two requests for one click, the first of them for a page that was
+       about to be discarded. */
+    const filterKey = `${tab}\u0000${debouncedQ}`;
+    const filterChanged = filterKeyRef.current !== null && filterKeyRef.current !== filterKey;
+    filterKeyRef.current = filterKey;
+    if (filterChanged && page !== 0) return;
+
+    const listOnly = fullSearchRef.current === debouncedQ;
+    fullSearchRef.current = debouncedQ;
+    fetchRecruitments(listOnly);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [page, perPage, tab, debouncedQ]);
 
   /* A narrowed result set can leave you past the last page — searching on
      page 4 of 5 otherwise shows an empty table rather than the matches. */
@@ -471,7 +506,7 @@ export default function HrRecruitment() {
      tenant of 50. Hiring requests stay browser-side — that endpoint is
      unpaginated and the list is short. */
   const counts = useMemo(() => {
-    const submittedRequests = hiringRequests.filter(r => r.status !== 'Draft').length;
+    const submittedRequests = hiringRequestCount;
 
     return {
       total:          recStats.total,
@@ -487,7 +522,7 @@ export default function HrRecruitment() {
         Expired:       recStats.expired,
       },
     };
-  }, [recStats, hiringRequests]);
+  }, [recStats, hiringRequestCount]);
 
   /* The server already applied the status tab and the search, so the page it
      returned IS the filtered set. Filtering again here would be a second,
@@ -710,6 +745,9 @@ export default function HrRecruitment() {
                   aria-disabled={!perm.canAdd || undefined}
                   title={perm.lockedTitle('add')}
                   style={perm.canAdd ? undefined : { opacity: .5, cursor: 'not-allowed', filter: 'grayscale(0.7)' }}
+                  onMouseEnter={warmCreateForm}
+                  onFocus={warmCreateForm}
+                  onTouchStart={warmCreateForm}
                   onClick={() => perm.guard('add', () => { setCreateMode('add'); setCreateEditingId(null); setCreateOpen(true); })}
                 >
                   <i className="ri-add-line" />Create Recruitment
@@ -2026,6 +2064,63 @@ let recMastersCache: RecMastersCache | null = null;
    the refetch landed. A mismatch skips the instant paint; the fetch below
    still runs either way. */
 let recMastersCacheBranch: number | null | undefined;
+/* When the cache was filled. Opening the modal used to refetch both masters
+   every time, however recently they had been read - the cache only made the
+   first paint instant. Departments, designations, roles and the employee list
+   change rarely, so within this window the modal opens with no request at all;
+   past it, the old behaviour returns (paint from cache, revalidate behind). */
+const REC_MASTERS_TTL_MS = 5 * 60_000;
+let recMastersCacheAt = 0;
+/* The request that fills the cache, while it is out. Hovering the Create
+   button starts it (warmRecMasters) and the modal, opened a moment later,
+   waits on this same promise instead of sending the two calls again. */
+let recMastersInflight: Promise<RecMastersCache> | null = null;
+let recMastersInflightBranch: number | null | undefined;
+
+function fetchRecMasters(branchId: number | null | undefined): Promise<RecMastersCache> {
+  if (recMastersInflight && recMastersInflightBranch === branchId) return recMastersInflight;
+
+  /* Three masters in one trip via /master/bulk, which already exists for
+     exactly this. Separately they were three ~1.5s round trips for a few
+     hundred bytes each. */
+  const request = Promise.all([
+    api.get('/master/bulk', { params: { keys: 'departments,designations,roles', fields: 'id,name,status,department_id,role_type' } })
+      .catch(() => ({ data: {} })),
+    api.get('/employees', { params: { view: 'lite', onboarded_only: 1 } }).catch(() => ({ data: [] })),
+  ]).then(([bulkRes, empRes]) => {
+    /* bulk answers { status, data: { <slug>: rows }, skipped } — the slugs
+       are under .data, not at the top level. Verified against each single
+       endpoint: 10 / 5 / 14 rows, identical either way. */
+    const bulk: any = (bulkRes.data as any)?.data ?? {};
+    const pick = (k: string) => bulk?.[k]?.data ?? bulk?.[k] ?? [];
+    const cache = buildRecMasters(pick('departments'), pick('designations'), pick('roles'), empRes.data);
+    recMastersCache = cache;
+    recMastersCacheBranch = branchId;
+    recMastersCacheAt = Date.now();
+    return cache;
+  }).finally(() => {
+    if (recMastersInflight === request) recMastersInflight = null;
+  });
+
+  recMastersInflight = request;
+  recMastersInflightBranch = branchId;
+  return request;
+}
+
+/* Called when the pointer reaches (or keyboard focus lands on) the Create
+   Recruitment button. On dev each of the two calls takes ~0.8s, all of it
+   spent after the click while the form sat with empty dropdowns; started
+   here, they are done or well under way by the time the form is on screen.
+   Nothing is sent when the lists were read in the last five minutes, and
+   nothing on page load: only for someone about to open the form. */
+function warmRecMasters(branchId: number | null | undefined): void {
+  const fresh = recMastersCache
+    && recMastersCacheBranch === branchId
+    && Date.now() - recMastersCacheAt < REC_MASTERS_TTL_MS;
+  if (fresh) return;
+  fetchRecMasters(branchId).catch(() => { /* the modal reports its own failure */ });
+}
+
 
 function buildRecMasters(deptData: any, desigData: any, roleData: any, empData: any): RecMastersCache {
   const asRows = (d: any): any[] => Array.isArray(d) ? d : (Array.isArray(d?.data) ? d.data : []);
@@ -2218,32 +2313,20 @@ function CreateRecruitmentModal({ isOpen, mode, editingId, recruitments, prefill
       setHiringManagerOptions(c.hiringManagerOptions);
     };
 
-    if (recMastersCache && recMastersCacheBranch === selectedBranchId) {
-      hydrate(recMastersCache);
+    const cached = recMastersCache && recMastersCacheBranch === selectedBranchId;
+    if (cached) {
+      hydrate(recMastersCache!);
       setMastersLoading(false);
+      if (Date.now() - recMastersCacheAt < REC_MASTERS_TTL_MS) return;
     } else {
       setMastersLoading(true);
     }
 
     (async () => {
       try {
-        /* Three masters in one trip via /master/bulk, which already exists for
-           exactly this. Separately they were three ~1.5s round trips for a few
-           hundred bytes each. */
-        const [bulkRes, empRes] = await Promise.all([
-          api.get('/master/bulk', { params: { keys: 'departments,designations,roles' } })
-            .catch(() => ({ data: {} })),
-          api.get('/employees', { params: { view: 'list', onboarded_only: 1 } }).catch(() => ({ data: [] })),
-        ]);
+        // Shared with the hover warm-up: joins that request if it is still out.
+        const cache = await fetchRecMasters(selectedBranchId);
         if (cancelled) return;
-        /* bulk answers { status, data: { <slug>: rows }, skipped } — the slugs
-           are under .data, not at the top level. Verified against each single
-           endpoint: 10 / 5 / 14 rows, identical either way. */
-        const bulk: any = (bulkRes.data as any)?.data ?? {};
-        const pick = (k: string) => bulk?.[k]?.data ?? bulk?.[k] ?? [];
-        const cache = buildRecMasters(pick('departments'), pick('designations'), pick('roles'), empRes.data);
-        recMastersCache = cache;
-        recMastersCacheBranch = selectedBranchId;
         hydrate(cache);
       } catch {
         if (!cancelled && !recMastersCache) {

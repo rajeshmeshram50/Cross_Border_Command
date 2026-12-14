@@ -19,6 +19,52 @@ type GroupedReasons = {
   clarity_pending: Reason[];
 };
 
+/* The reasons list, kept for a minute per login + branch, the way the generic
+   masters keep their pages: a revisit, or a click after hovering the Master
+   dashboard card (which calls prefetchLeadAckReasons), shows the list at once
+   and refreshes it behind the scenes when it is older than the TTL. Any write
+   anywhere clears it, so a saved or deactivated reason is never shown stale. */
+const LAM_TTL_MS = 60 * 1000;
+let lamCache: { ctx: string; ts: number; data: GroupedReasons } | null = null;
+let lamInflight: { ctx: string; p: Promise<GroupedReasons> } | null = null;
+let lamEpoch = 0;
+
+api.interceptors.response.use(res => {
+  const m = (res.config?.method || 'get').toLowerCase();
+  if (m !== 'get' && m !== 'head' && m !== 'options') { lamCache = null; lamInflight = null; lamEpoch++; }
+  return res;
+});
+
+const lamCtx = () => {
+  try {
+    const uid = JSON.parse(localStorage.getItem('cbc_user') || 'null')?.id ?? '';
+    return JSON.stringify([localStorage.getItem('cbc_token') || '', localStorage.getItem(`cbc_selected_branch_id_${uid}`) || '']);
+  } catch { return ''; }
+};
+
+function loadLeadAckReasons(ctx: string): Promise<GroupedReasons> {
+  if (lamInflight && lamInflight.ctx === ctx) return lamInflight.p;
+  const epoch = lamEpoch;
+  const p: Promise<GroupedReasons> = api.get('/sales/lead-ack-reasons').then(res => {
+    const data: GroupedReasons = {
+      qualified: res.data.qualified || [],
+      disqualified: res.data.disqualified || [],
+      clarity_pending: res.data.clarity_pending || [],
+    };
+    if (epoch === lamEpoch) lamCache = { ctx, ts: Date.now(), data };
+    return data;
+  }).finally(() => { if (lamInflight?.p === p) lamInflight = null; });
+  lamInflight = { ctx, p };
+  return p;
+}
+
+export function prefetchLeadAckReasons(): void {
+  if (!localStorage.getItem('cbc_token')) return;
+  const ctx = lamCtx();
+  if (lamCache && lamCache.ctx === ctx && Date.now() - lamCache.ts < LAM_TTL_MS) return;
+  loadLeadAckReasons(ctx).catch(() => {});
+}
+
 const TAB_KEYS: OppType[] = ['qualified', 'disqualified', 'clarity_pending'];
 const TAB_LABELS = LEAD_ACK_TYPE_LABELS;
 const COLUMN_HEADERS: Record<OppType, string> = {
@@ -136,17 +182,18 @@ export default function SalesLeadAckMaster({ variant = 'violet' }: { variant?: '
   useEffect(() => {
     if (!canView) { setLoading(false); return; }
     let cancelled = false;
-    setLoading(true);
-    api.get('/sales/lead-ack-reasons')
-      .then(res => {
-        if (cancelled) return;
-        setData({
-          qualified: res.data.qualified || [],
-          disqualified: res.data.disqualified || [],
-          clarity_pending: res.data.clarity_pending || [],
-        });
-      })
-      .catch(() => { if (!cancelled) toast.error('Failed to load', 'Could not fetch lead acknowledgement reasons'); })
+    const ctx = lamCtx();
+    const hit = lamCache && lamCache.ctx === ctx ? lamCache : null;
+    if (hit) {
+      setData(hit.data);
+      setLoading(false);
+      if (Date.now() - hit.ts < LAM_TTL_MS) return;
+    } else {
+      setLoading(true);
+    }
+    loadLeadAckReasons(ctx)
+      .then(d => { if (!cancelled) setData(d); })
+      .catch(() => { if (!cancelled && !hit) toast.error('Failed to load', 'Could not fetch lead acknowledgement reasons'); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps

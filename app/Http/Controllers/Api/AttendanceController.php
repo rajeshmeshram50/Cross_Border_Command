@@ -14,6 +14,9 @@ use Illuminate\Support\Facades\DB;
 class AttendanceController extends Controller
 {
     private const MATCH_THRESHOLD = 0.55;
+
+    /** Holiday rows by [groups, client, branch], for this request: see holidayDatesForGroups(). */
+    private array $holidayRowsMemo = [];
     private const DESCRIPTOR_LEN  = 128;
 
     private const MODULE_SLUG = 'hr.attendance';
@@ -200,6 +203,7 @@ class AttendanceController extends Controller
             ->where('employee_id', $emp->id)
             ->whereDate('attendance_date', self::todayLocal())
             ->first();
+        $today?->setRelation('employee', $emp)->makeHidden('employee');
 
         $history = Attendance::with('punches')
             ->where('employee_id', $emp->id)
@@ -207,13 +211,19 @@ class AttendanceController extends Controller
             ->orderByDesc('attendance_date')
             ->get();
 
+        // shiftWindow() reads the branch's shift list; without this it refetched
+        // the branch for every row and every append (173 queries for one month).
+        $emp->loadMissing('branch');
+
         [$shiftStart, $shiftEnd] = $emp->resolveShiftWindow();
         $shiftStart = $shiftStart ?: '09:30';
         $shiftEnd   = $shiftEnd   ?: '18:30';
         $todayStr = self::todayLocal();
         $present  = 0; $late = 0; $missingBio = 0; $leaveDays = 0;
         foreach ($history as $row) {
-            $row->setRelation('employee', $emp);
+            // Attached so shiftWindow() resolves the row's shift without a query per
+            // row; hidden because the response already carries one employee block.
+            $row->setRelation('employee', $emp)->makeHidden('employee');
             [$rowShiftStart] = $row->shiftWindow();
             $rowShiftStart = $rowShiftStart ?: $shiftStart;
             $status = (string) ($row->status ?? '');
@@ -463,8 +473,6 @@ class AttendanceController extends Controller
             ->with([
                 'department:id,name',
                 'designation:id,name',
-                'reportingManager:id,first_name,last_name,display_name',
-                'reportingManagerUser:id,name',
                 'branch:id,shifts',
                 'exit:id,employee_id,last_working_day,rehired_at,exit_case_status',
             ])
@@ -491,9 +499,17 @@ class AttendanceController extends Controller
         $detailMode     = $onlyEmployeeId !== null;
         if ($detailMode) {
             $empQ->where('id', $onlyEmployeeId);
+            // Manager name shows only in the detail header, so these two
+            // relations are loaded only when one employee is requested.
+            $empQ->with([
+                'reportingManager:id,first_name,last_name,display_name',
+                'reportingManagerUser:id,name',
+            ]);
         }
 
-        $employees = $empQ->get();
+        // Department, designation, branch and exit (and the manager in detail
+        // mode) in one round trip instead of one query each.
+        $employees = \App\Support\FetchTogether::get($empQ);
         if ($employees->isEmpty()) {
             return response()->json([]);
         }
@@ -506,13 +522,18 @@ class AttendanceController extends Controller
             ->get()
             ->keyBy('employee_id');
 
-        $monthRows = Attendance::whereIn('employee_id', $empIds)
-            ->whereBetween('attendance_date', [$monthStart, $monthEnd])
-            ->get([
-                'employee_id', 'attendance_date', 'status', 'check_in_at', 'check_out_at',
-                'shift_name', 'shift_start', 'shift_end',
-            ])
-            ->groupBy('employee_id');
+        // MTD present/late/missing is rendered only in the selected employee's
+        // detail header (fetched in detail mode), so loading the whole month for
+        // every employee is pure waste on the roster list (QA 232/233).
+        $monthRows = $detailMode
+            ? Attendance::whereIn('employee_id', $empIds)
+                ->whereBetween('attendance_date', [$monthStart, $monthEnd])
+                ->get([
+                    'employee_id', 'attendance_date', 'status', 'check_in_at', 'check_out_at',
+                    'shift_name', 'shift_start', 'shift_end',
+                ])
+                ->groupBy('employee_id')
+            : collect();
 
         $historyRows = $detailMode
             ? Attendance::with('punches')
@@ -670,12 +691,20 @@ class AttendanceController extends Controller
                 $statusToday = 'Leave';
             }
             $firstIn     = $today?->check_in_at ? $today->check_in_at->copy()->setTimezone(self::DISPLAY_TZ)->format('H:i') : null;
+            /* The timeline figures below (worked time, overtime, auto-cutoff,
+               late-by) are rendered only in the detail panel. On the roster list
+               they are skipped — the ISO timestamps are the heaviest bytes in a
+               232-employee payload and the compute per row is pure waste (QA
+               232/233). Keys stay (cheap defaults) so the shape is unchanged. */
+            $lastOut = null; $workedSecs = 0; $workedMins = 0; $workedCompletedSecs = 0;
+            $openInAt = null; $autoCutoffAt = null; $otApplicable = false;
+            $shiftEndAt = null; $overtimeSecs = 0; $lateByMinutes = 0;
+            if ($detailMode) {
             $lastOut     = $today?->check_out_at ? $today->check_out_at->copy()->setTimezone(self::DISPLAY_TZ)->format('H:i') : null;
             $workedSecs  = $today ? (int) $today->total_worked_seconds : 0;
             $workedMins  = (int) floor($workedSecs / 60);
 
             $workedCompletedSecs = $today ? (int) $today->completedWorkedSeconds() : 0;
-            $openInAt  = null;
             $cutoffRow = $today ?: (new Attendance(['attendance_date' => $date]))->setRelation('employee', $emp);
             $autoCutoffAt = \Carbon\Carbon::createFromTimestamp(
                 $cutoffRow->autoCheckoutCutoffTs($date), self::DISPLAY_TZ
@@ -690,16 +719,29 @@ class AttendanceController extends Controller
                 $openInAt = $lastPunch->punched_at->toIso8601String();
             }
 
-            $lateByMinutes = 0;
             $dayShiftStart = ($today ? $today->shiftWindow()[0] : null) ?: $shiftStart;
             if ($firstIn && $dayShiftStart) {
                 $diff = $this->minutesBetween($dayShiftStart, $firstIn);
                 if ($diff > 0) $lateByMinutes = $diff;
             }
+            }
 
-            $mRows = $monthRows->get($emp->id, collect());
             $presentDays = 0; $lateMarks = 0; $missingPunch = 0;
             $mByIso = [];
+            /* MTD stats + compliance only matter for the detail header, so the
+               whole-month walk is skipped on the roster list (QA 232/233). */
+            if ($detailMode) {
+            $mRows = $monthRows->get($emp->id, collect());
+            /* The employee these rows belong to is already in hand, with its
+               branch. Without this, Attendance::shiftWindow() - reached from the
+               appended total_worked_seconds - looked up the employee and then its
+               branch for EVERY month row: 4,200 employee and 3,781 branch queries
+               on a day with real data, 11.7 s for one page. buildHistoryLogs()
+               already primes its rows the same way. */
+            foreach ($mRows as $r) {
+                if (!$r->relationLoaded('employee')) $r->setRelation('employee', $emp);
+            }
+
             foreach ($mRows as $r) {
                 $mByIso[\Carbon\Carbon::parse($r->attendance_date)->toDateString()] = $r;
                 $st = strtolower((string) $r->status);
@@ -722,6 +764,7 @@ class AttendanceController extends Controller
                     $late = $this->minutesBetween($rowShiftStart, $localIn);
                     if ($late > Attendance::LATE_GRACE_MINUTES && $st === 'present') $lateMarks++;
                 }
+            }
             }
 
             $compliancePct = null;
@@ -759,7 +802,7 @@ class AttendanceController extends Controller
                 'accent'            => '',
                 'department'        => $emp->department?->name ?? '—',
                 'designation'       => $emp->designation?->name ?? '—',
-                'managerName'       => $this->managerDisplayName($emp),
+                'managerName'       => $detailMode ? $this->managerDisplayName($emp) : '',
                 'dateOfJoining'     => $joinIso,
                 'exitedOn'          => $exitedOnIso,
                 'noticeUntil'       => $noticeUntil,
@@ -816,6 +859,20 @@ class AttendanceController extends Controller
             ];
         })->values();
 
+        /* The roster list renders only a handful of fields per employee (card +
+           search); everything else is for the detail panel, which is fetched
+           per employee. On a 232-row payload the unused keys — their names as
+           much as their values — are the bulk of the bytes, so the list drops
+           them (QA 232/233). Detail mode keeps the full shape. */
+        if (!$detailMode) {
+            $keep = array_flip([
+                'id', 'empCode', 'name', 'initials', 'accent', 'department',
+                'designation', 'attendanceNumber', 'exitedOn', 'noticeUntil',
+                'status', 'firstIn', 'correction',
+            ]);
+            $out = $out->map(fn ($r) => array_intersect_key($r, $keep))->values();
+        }
+
         return response()->json($out);
     }
 
@@ -847,7 +904,11 @@ class AttendanceController extends Controller
             return [];
         }
 
-        $rows = DB::table('holidays')
+        /* The rows depend on the groups and the tenant, not on the dates: the
+           detail view asks for three ranges and read the same calendar three
+           times. Kept for this request only. */
+        $memoKey = json_encode([$groupIds, $clientId, $branchId]);
+        $rows = $this->holidayRowsMemo[$memoKey] ??= DB::table('holidays')
             ->whereNull('deleted_at')
             ->where(function ($q) use ($groupIds, $clientId, $branchId) {
                 $q->where(function ($w) use ($clientId, $branchId) {

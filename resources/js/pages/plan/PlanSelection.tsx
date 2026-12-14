@@ -24,6 +24,39 @@ import '../../../css/plans-card.css';
 // fails to load. The promise is memoised so concurrent/repeat clicks reuse the
 // same in-flight load.
 let razorpayLoader: Promise<void> | null = null;
+
+const PLANS_TTL_MS = 60 * 1000;
+let plansCache: { key: string; ts: number; data: any[] } | null = null;
+let plansEpoch = 0;
+
+api.interceptors.response.use(res => {
+  const m = (res.config?.method || 'get').toLowerCase();
+  if (m !== 'get' && m !== 'head' && m !== 'options') { plansCache = null; plansEpoch++; }
+  return res;
+});
+
+const plansKey = () => localStorage.getItem('cbc_token') || '';
+
+let plansInflight: { key: string; epoch: number; p: Promise<any[]> } | null = null;
+
+const fetchPlans = (key: string): Promise<any[]> => {
+  if (plansInflight && plansInflight.key === key && plansInflight.epoch === plansEpoch) return plansInflight.p;
+  const epoch = plansEpoch;
+  const p: Promise<any[]> = api.get('/subscription/plans', { params: { view: 'card' } }).then(res => {
+    const data = res.data || [];
+    if (epoch === plansEpoch) plansCache = { key, ts: Date.now(), data };
+    return data;
+  }).finally(() => { if (plansInflight?.p === p) plansInflight = null; });
+  plansInflight = { key, epoch, p };
+  return p;
+};
+
+export function prefetchPlans(): void {
+  const key = plansKey();
+  if (!key) return;
+  if (plansCache && plansCache.key === key && Date.now() - plansCache.ts < PLANS_TTL_MS) return;
+  void fetchPlans(key).catch(() => {});
+}
 function loadRazorpayCheckout(): Promise<void> {
   if ((window as any).Razorpay) return Promise.resolve();
   if (razorpayLoader) return razorpayLoader;
@@ -86,8 +119,17 @@ export default function PlanSelection({ onSuccess }: { onSuccess: () => void }) 
   const activeBranches = branches.filter(b => b.status === 'active');
 
   useEffect(() => {
-    api.get('/subscription/plans').then(res => setPlans(res.data || []))
-      .catch(() => {}).finally(() => setLoading(false));
+    const key = plansKey();
+    const hit = plansCache && plansCache.key === key ? plansCache : null;
+    if (hit) {
+      setPlans(hit.data);
+      setLoading(false);
+      if (Date.now() - hit.ts < PLANS_TTL_MS) return;
+    }
+    fetchPlans(key).then(data => {
+      if (hit && JSON.stringify(hit.data) === JSON.stringify(data)) return;
+      setPlans(data);
+    }).catch(() => {}).finally(() => setLoading(false));
   }, []);
 
   // Swiper's loop mode needs noticeably more physical slides than fit on

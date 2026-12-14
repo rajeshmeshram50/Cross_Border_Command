@@ -121,6 +121,13 @@ Route::get('/announcements/{id}/attachment',     [AnnouncementController::class,
     ->whereNumber('id')
     ->name('announcements.attachment');
 
+// Large DB backup emailed as a link: no login (opened from the mailbox), only with a
+// valid, unexpired signature; the file itself is deleted when the link lifetime ends.
+Route::get('/backup/download/{token}', [BackupController::class, 'download'])
+    ->middleware(['signed:relative', 'throttle:20,1'])
+    ->where('token', '[a-f0-9]{40}')
+    ->name('backup.download');
+
 Route::get('/dev/mail-preview/{template}', [\App\Http\Controllers\Api\DevToolsController::class, 'mailPreview']);
 
 Route::get('/p2p/spi/sticker-preview', [SpiBoxController::class, 'stickerPreview']);
@@ -153,6 +160,7 @@ Route::middleware(['auth:sanctum', 'user.active', 'tenant'])->group(function () 
     Route::get('/clm/ctc-organisations', [BranchController::class, 'ctcOrganisationOptions']);
 
     Route::get('/branches/form-bundle', [BranchController::class, 'formBundle']);
+    Route::get('/branches/people', [BranchController::class, 'people']);
     Route::apiResource('branches', BranchController::class);
 
     Route::get('/products/stats',                [ProductController::class, 'stats']);
@@ -896,6 +904,7 @@ Route::middleware(['auth:sanctum', 'user.active', 'tenant'])->group(function () 
     Route::post  ('/employees/{id}/set-password', [EmployeeController::class, 'setPassword']);
     Route::put   ('/employees/{id}/bank-details', [EmployeeController::class, 'updateBankDetails']);
     Route::patch ('/employees/{id}/step',         [EmployeeController::class, 'updateStep']);
+    Route::get   ('/employees/{id}/onboarding-progress', [EmployeeController::class, 'onboardingProgress']);
     Route::patch ('/employees/{id}/onboarding-progress', [EmployeeController::class, 'updateOnboardingProgress']);
     Route::apiResource('employees', EmployeeController::class);
 
@@ -944,6 +953,7 @@ Route::middleware(['auth:sanctum', 'user.active', 'tenant'])->group(function () 
     Route::apiResource('hiring-requests', HiringRequestController::class);
 
     Route::get  ('/recruitments/{recruitment}/candidates/summary', [CandidateController::class, 'recruitmentSummary']);
+    Route::get  ('/recruitments/{recruitment}/candidates/overview', [CandidateController::class, 'recruitmentOverview']);
     Route::patch('/candidates/{candidate}/status',                 [CandidateController::class, 'updateStatus']);
 
     Route::get ('/candidates/stats',  [CandidateController::class, 'stats']);
@@ -1117,6 +1127,8 @@ Route::middleware(['auth:sanctum', 'user.active', 'tenant'])->group(function () 
     Route::put   ('/master/{slug}/{id}',    [MasterController::class, 'update']);
     Route::delete('/master/{slug}/{id}',    [MasterController::class, 'destroy']);
 
+    Route::get   ('/hr/employee-form-bundle',                     [\App\Http\Controllers\Api\HrEmployeeFormBundleController::class, 'show']);
+    Route::get   ('/hr/employee-edit-bundle/{id}',                [\App\Http\Controllers\Api\HrEmployeeEditBundleController::class, 'show']);
     Route::get   ('/leave-plans',                                [LeavePlanController::class, 'index']);
     Route::post  ('/leave-plans',                                [LeavePlanController::class, 'store']);
     Route::get   ('/leave-plans/{id}',                           [LeavePlanController::class, 'show']);

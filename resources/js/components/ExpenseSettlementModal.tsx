@@ -888,7 +888,10 @@ export default function ExpenseSettlementModal({
       setSettleFinalizeAsk(false);
       setSettleRows([{ amount: '', reason: '', method: '', proof: null }]);
       onDone();
-      const s = (await api.get<Summary>(`${basePath}/${claimId}/settlement`)).data;
+      // The POST returns the fresh Summary inline (QA 223–225) — use it and skip
+      // the second round trip; fall back to a refetch on an older API.
+      const s = (r as { settlement?: Summary })?.settlement
+        ?? (await api.get<Summary>(`${basePath}/${claimId}/settlement`)).data;
       setSummary(s);
       // Finalising a reimburse settlement → jump straight into the Expense Claim
       // form (pre-filled + amount-capped) when the host supplies the opener.
@@ -931,7 +934,9 @@ export default function ExpenseSettlementModal({
       setSettleChosenTmp('');
       setSettleTargetTmp('');
       onDone();
-      setSummary((await api.get<Summary>(`${basePath}/${claimId}/settlement`)).data);
+      // Inline Summary from the POST (QA 224/225) avoids the follow-up GET.
+      setSummary((r as { settlement?: Summary })?.settlement
+        ?? (await api.get<Summary>(`${basePath}/${claimId}/settlement`)).data);
     } catch (e: any) {
       toast.error('Could not settle', e?.response?.data?.message ?? 'Please try again.');
     } finally { setSettleSaving(false); }
@@ -945,7 +950,9 @@ export default function ExpenseSettlementModal({
       const { data: r } = await api.post(`${basePath}/${claimId}/raise-reimbursement`, {});
       toast.success('Reimbursement raised', r?.message ?? 'A reimbursement expense has been raised.');
       onDone();
-      const s = (await api.get<Summary>(`${basePath}/${claimId}/settlement`)).data;
+      // Inline Summary from the POST (QA 226) avoids the follow-up GET.
+      const s = (r as { settlement?: Summary })?.settlement
+        ?? (await api.get<Summary>(`${basePath}/${claimId}/settlement`)).data;
       setSummary(s);
     } catch (e: any) {
       toast.error('Could not raise reimbursement', e?.response?.data?.message ?? 'Please try again.');

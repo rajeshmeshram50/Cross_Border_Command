@@ -444,7 +444,7 @@ export default function Profile() {
               title="Logout"
             >
               <i className="ri-logout-box-r-line"></i>
-              <span className="fs-12 fw-semibold">Logout</span>
+              <span className="fw-semibold">Logout</span>
             </button>
           )}
         />
@@ -727,8 +727,9 @@ export default function Profile() {
               disabled={savingProfile}
               className="btn d-inline-flex align-items-center gap-1 rounded-pill fw-semibold"
               style={{
-                padding: '7px 20px',
-                fontSize: 13,
+                padding: '0 20px',
+                height: 40,
+                fontSize: 12.5,
                 background: GRAD_PRIMARY,
                 color: '#fff',
                 border: 'none',
@@ -769,7 +770,7 @@ export default function Profile() {
             border: '1px solid rgba(41,156,219,0.25)',
             borderRadius: 12,
             color: 'var(--vz-heading-color, var(--vz-body-color))',
-            fontSize: 12.5,
+            fontSize: 13,
           }}
         >
           <span
@@ -862,8 +863,9 @@ export default function Profile() {
               disabled={changingPw}
               className="btn d-inline-flex align-items-center gap-1 rounded-pill fw-semibold"
               style={{
-                padding: '7px 20px',
-                fontSize: 13,
+                padding: '0 20px',
+                height: 40,
+                fontSize: 12.5,
                 background: GRAD_DANGER,
                 color: '#fff',
                 border: 'none',
@@ -1129,6 +1131,15 @@ export default function Profile() {
           color: var(--vz-body-color);
         }
         [data-bs-theme="dark"] .pf-page .form-control::placeholder { color: var(--vz-secondary-color); }
+        /* One button size across the page. They had drifted to three: 13px
+           set inline on Save Changes / Change Password / Save Branding, 12px
+           via .fs-12 on the Logout and permissions pills, and Bootstrap's own
+           14px on the photo picker, which never set a size at all. 12.5px is
+           the size the employee profile uses for the same controls. (#215)
+           Not !important: the three inline 13px were changed at source, and a
+           button that genuinely needs its own size should still be able to
+           ask for one. */
+        .pf-page .btn { font-size: 12.5px; }
         /* The picker sits at the right end of the photo row. */
         .pf-photo-pick { max-width: 320px; }
         /* Re-upload is a SECONDARY action next to Save Changes, so it is the
@@ -1219,8 +1230,10 @@ export default function Profile() {
           .pf-page > .row > [class*="col"] + [class*="col"] { margin-top: 8px; }
         }
 
+        /* 10.5px, matching .pf-label above — this rule is more specific, so it
+           was the one on screen and the two had drifted apart. (#214) */
         .pf-wrap .pf-label {
-          font-size: 11.5px;
+          font-size: 10.5px;
           font-weight: 600;
           letter-spacing: 0.01em;
           margin-bottom: 5px;
@@ -1401,7 +1414,7 @@ export default function Profile() {
                 <div className="d-flex justify-content-end mt-3">
                   <button type="button" onClick={handleSaveBranding} disabled={savingBrand}
                     className="btn btn-primary d-inline-flex align-items-center gap-2"
-                    style={{ background: GRAD_INFO, border: 'none', borderRadius: 10, padding: '8px 18px', fontWeight: 600, fontSize: 13, boxShadow: '0 4px 12px rgba(41,156,219,0.28)' }}>
+                    style={{ background: GRAD_INFO, border: 'none', borderRadius: 10, padding: '0 18px', height: 40, fontWeight: 600, fontSize: 12.5, boxShadow: '0 4px 12px rgba(41,156,219,0.28)' }}>
                     {savingBrand ? <><Spinner size="sm" /> Saving…</> : <><i className="ri-save-line" /> Save Branding</>}
                   </button>
                 </div>
@@ -1432,7 +1445,7 @@ export default function Profile() {
                           <button
                             type="button"
                             onClick={() => setShowAllPerms(v => !v)}
-                            className="btn btn-sm rounded-pill d-inline-flex align-items-center gap-1 fw-semibold fs-12"
+                            className="btn btn-sm rounded-pill d-inline-flex align-items-center gap-1 fw-semibold"
                             style={{
                               background: showAllPerms ? 'rgba(106,90,205,0.12)' : 'linear-gradient(135deg, #6a5acd 0%, #a78bfa 100%)',
                               color: showAllPerms ? '#6a5acd' : '#fff',

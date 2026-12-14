@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Jobs\SendAnnouncementMails;
 use App\Mail\AnnouncementPublishedMail;
 use App\Models\Announcement;
 use App\Models\Branch;
@@ -13,6 +14,11 @@ use Illuminate\Support\Facades\Mail;
 
 class AnnouncementMailer
 {
+    /**
+     * Hands the whole fan-out to the worker as ONE job. Resolving the audience
+     * and queueing a mail each put one `jobs` INSERT per recipient inside the
+     * request that created the announcement. (#86)
+     */
     public function sendForAnnouncement(Announcement $announcement, ?User $publisher = null): void
     {
         if (!$announcement->notify_email) {
@@ -22,6 +28,16 @@ class AnnouncementMailer
             Log::info('Announcement mail skipped — master emailNotif is OFF', [
                 'announcement_id' => $announcement->id,
             ]);
+            return;
+        }
+
+        SendAnnouncementMails::dispatch($announcement->id, $publisher?->id);
+    }
+
+    /** The actual delivery. Runs inside the queue worker, never in a request. */
+    public function deliverNow(Announcement $announcement, ?User $publisher = null): void
+    {
+        if (!$announcement->notify_email || !Settings::shouldSendMail()) {
             return;
         }
 
@@ -40,6 +56,8 @@ class AnnouncementMailer
                 return;
             }
 
+            // Already on the worker, so send straight out: queueing here again
+            // would be one more `jobs` row per recipient.
             foreach ($recipients as $email => $name) {
                 try {
                     Mail::to($email)->send(new AnnouncementPublishedMail(

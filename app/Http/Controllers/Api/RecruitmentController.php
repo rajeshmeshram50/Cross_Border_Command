@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Support\RequestMemo;
+
 use App\Http\Controllers\Controller;
 use App\Models\Branch;
 use App\Models\Employee;
@@ -77,12 +79,12 @@ class RecruitmentController extends Controller
                 ? min(self::MAX_PER_PAGE, (int) $requested)
                 : self::DEFAULT_PER_PAGE;
 
-            $page = $q->paginate($perPage);
+            $page = \App\Support\FetchTogether::paginate($q, $perPage);
             $this->primeEmployees($page->getCollection());
             return response()->json($page);
         }
 
-        $rows = $q->get();
+        $rows = \App\Support\FetchTogether::get($q);
         $this->primeEmployees($rows);
         return response()->json($rows);
     }
@@ -181,7 +183,7 @@ class RecruitmentController extends Controller
                 'status'     => $data['status'] ?? 'In Progress',
             ]);
             $row = Recruitment::create($payload);
-            $row->load(self::WITH);
+            // No relations: see update(). 10 queries for a body nobody reads.
 
             return response()->json($row, 201);
         });
@@ -190,7 +192,7 @@ class RecruitmentController extends Controller
     public function update(Request $request, $id)
     {
         $this->authorize($request, 'can_edit');
-        $row = $this->resolveRow($request, (int) $id);
+        $row = $this->resolveRow($request, (int) $id, false);
 
         $data = $this->validatePayload($request, $row->id);
         $this->guardDuplicate($data, $row->client_id, $row->branch_id, $row->id, $row);
@@ -200,7 +202,8 @@ class RecruitmentController extends Controller
 
         $row->update($data);
 
-        $row->load(self::WITH);
+        // No relations: the three callers read only code/id, and loading the
+        // eight cost 10 queries, two of them employee_documents.
         return response()->json($row);
     }
 
@@ -302,7 +305,7 @@ class RecruitmentController extends Controller
     public function destroy(Request $request, $id)
     {
         $this->authorize($request, 'can_delete');
-        $row = $this->resolveRow($request, (int) $id);
+        $row = $this->resolveRow($request, (int) $id, false);
         $this->guardHierarchicalAction($request->user(), $row, 'delete');
 
         $row->delete();
@@ -316,7 +319,8 @@ class RecruitmentController extends Controller
         if ($user->isSuperAdmin())     return;
         if ($user->isClientAdmin())    return;
 
-        $isReportingManager = \App\Models\Employee::query()
+        // Resolved once a request: the overview bundle asked this three times, 22 ms the first.
+        $isReportingManager = RequestMemo::once("is-reporting-manager:{$user->id}", fn () => \App\Models\Employee::query()
             ->where(function ($q) use ($user) {
                 $q->where('reporting_manager_user_id', $user->id)
                   ->orWhereIn('reporting_manager_id', function ($sub) use ($user) {
@@ -325,7 +329,7 @@ class RecruitmentController extends Controller
                           ->where('user_id', $user->id);
                   });
             })
-            ->exists();
+            ->exists());
         if ($isReportingManager) return;
 
         $moduleId = Module::idForSlug(self::MODULE_SLUG);
@@ -400,9 +404,11 @@ class RecruitmentController extends Controller
         $q->where('branch_id', $branchFilter);
     }
 
-    private function resolveRow(Request $request, int $id): Recruitment
+    /** $withRelations: only show() prints them; a write just needs the row. */
+    private function resolveRow(Request $request, int $id, bool $withRelations = true): Recruitment
     {
-        $q = Recruitment::query()->with(self::WITH);
+        $q = Recruitment::query();
+        if ($withRelations) $q->with(self::WITH);
         $this->applyScope($q, $request->user());
         $row = $q->findOrFail($id);
         return $this->maybeExpire($row);
@@ -410,12 +416,24 @@ class RecruitmentController extends Controller
 
     private function expireOverdue($user, ?int $branchFilter = null): void
     {
-        $q = Recruitment::query();
-        $this->applyScope($q, $user, $branchFilter);
-        $q->where('status', 'In Progress')
-          ->whereNotNull('deadline')
-          ->whereDate('deadline', '<', today())
-          ->update(['status' => 'Expired']);
+        // Once a request: index() and stats() both call this, so the overview
+        // bundle ran the same UPDATE twice on every load and every tab switch.
+        RequestMemo::once('rec-expire:' . ($user->id ?? 0) . ':' . ($branchFilter ?? 'all'), function () use ($user, $branchFilter) {
+            /* A deadline passing is a clock event, not a user action, so this
+               runs at most once a minute per tenant instead of writing on
+               every list load, tab switch, page change and keystroke.
+               Cache::add is atomic, so concurrent requests sweep once. */
+            $gate = 'rec-expire-gate:' . ($user->client_id ?? 0) . ':' . ($branchFilter ?? 'all');
+            if (!\Illuminate\Support\Facades\Cache::add($gate, 1, 60)) return 0;
+
+            $q = Recruitment::query();
+            $this->applyScope($q, $user, $branchFilter);
+
+            return $q->where('status', 'In Progress')
+              ->whereNotNull('deadline')
+              ->whereDate('deadline', '<', today())
+              ->update(['status' => 'Expired']);
+        });
     }
 
     private function maybeExpire(Recruitment $row): Recruitment
@@ -463,15 +481,74 @@ class RecruitmentController extends Controller
         $isUpdate = $id !== null;
         $req = fn (string $extra = '') => ($isUpdate ? 'sometimes|' : '') . 'required' . ($extra ? "|{$extra}" : '');
 
+        /* "Does this id exist" was one query per field (department, designation,
+           role, hiring request, hiring manager, assigned HR) plus two more to
+           read the hiring manager for the trainee check: up to eight round
+           trips before anything is saved. They are asked together, in one.
+           Only a plain whole-number id is answered this way; anything else
+           keeps the ordinary rule, so the outcome and the messages are the
+           ones the exists rule gives. */
+        $refTables = [
+            'department_id'     => 'master_departments',
+            'designation_id'    => 'master_designations',
+            'primary_role_id'   => 'master_roles',
+            'hiring_request_id' => 'hiring_requests',
+            'hiring_manager_id' => 'employees',
+            'assigned_hr_id'    => 'employees',
+        ];
+        $lookups = [];
+        foreach ($refTables as $field => $table) {
+            $v = $request->input($field);
+            if (is_int($v) || (is_string($v) && $v !== '' && strlen($v) <= 18 && ctype_digit($v))) {
+                $lookups[$field] = DB::table($table)->select('id')->where('id', (int) $v)->limit(1);
+            }
+        }
+        if (isset($lookups['hiring_manager_id'])) {
+            // What isTrainee() reads, for a manager who is not soft-deleted
+            // (the same row Employee::find() would return).
+            $lookups['manager'] = DB::table('employees as e')
+                ->leftJoin('master_designations as d', 'd.id', '=', 'e.designation_id')
+                ->where('e.id', (int) $request->input('hiring_manager_id'))
+                ->whereNull('e.deleted_at')
+                ->select('e.id', 'e.employee_type', 'e.work_type', 'd.level as designation_level')
+                ->limit(1);
+        }
+        $found = $lookups ? \App\Support\FetchTogether::run($lookups) : [];
+
+        $exists = function (string $field) use ($found, $refTables) {
+            if (!array_key_exists($field, $found)) return "exists:{$refTables[$field]},id";
+
+            return function ($attr, $value, $fail) use ($found, $field) {
+                if (empty($found[$field])) $fail('validation.exists')->translate();
+            };
+        };
+        $managerIsTrainee = function ($attr, $value, $fail) use ($found) {
+            if (array_key_exists('manager', $found)) {
+                $m   = $found['manager'][0] ?? null;
+                $emp = null;
+                if ($m) {
+                    $emp = (new Employee)->forceFill(['employee_type' => $m['employee_type'], 'work_type' => $m['work_type']]);
+                    $emp->setRelation('designation', $m['designation_level'] === null
+                        ? null
+                        : (new \App\Models\Masters\Designations)->forceFill(['level' => $m['designation_level']]));
+                }
+            } else {
+                $emp = Employee::with('designation:id,level')->find($value);
+            }
+            if (EmployeeController::isTrainee($emp)) {
+                $fail('An intern or trainee cannot be set as the Hiring Manager.');
+            }
+        };
+
         return $request->validate([
             'job_title'         => array_values(array_filter([
                 $isUpdate ? 'sometimes' : null, 'required', 'string', 'max:191',
                 self::TITLE_REGEX, self::HAS_LETTER,
             ])),
-            'department_id'     => ($isUpdate ? 'sometimes|' : '') . 'required|integer|exists:master_departments,id',
-            'designation_id'    => ($isUpdate ? 'sometimes|' : '') . 'required|integer|exists:master_designations,id',
-            'primary_role_id'   => 'nullable|integer|exists:master_roles,id',
-            'hiring_request_id' => 'nullable|integer|exists:hiring_requests,id',
+            'department_id'     => array_merge($isUpdate ? ['sometimes'] : [], ['required', 'integer', $exists('department_id')]),
+            'designation_id'    => array_merge($isUpdate ? ['sometimes'] : [], ['required', 'integer', $exists('designation_id')]),
+            'primary_role_id'   => ['nullable', 'integer', $exists('primary_role_id')],
+            'hiring_request_id' => ['nullable', 'integer', $exists('hiring_request_id')],
 
             'employment_type'   => ['nullable', Rule::in(self::EMPLOYMENT_TYPES)],
             'openings'          => 'nullable|integer|min:1|max:9999',
@@ -481,13 +558,8 @@ class RecruitmentController extends Controller
             'ctc_range'         => ['nullable', 'string', 'max:50', 'regex:/^\d+(\.\d+)?(\s*-\s*\d+(\.\d+)?)?$/'],
             'priority'          => ['nullable', Rule::in(self::PRIORITIES)],
 
-            'hiring_manager_id' => ['nullable', 'integer', 'exists:employees,id', function ($attr, $value, $fail) {
-                $emp = Employee::with('designation:id,level')->find($value);
-                if (EmployeeController::isTrainee($emp)) {
-                    $fail('An intern or trainee cannot be set as the Hiring Manager.');
-                }
-            }],
-            'assigned_hr_id'    => 'nullable|integer|exists:employees,id',
+            'hiring_manager_id' => ['nullable', 'integer', $exists('hiring_manager_id'), $managerIsTrainee],
+            'assigned_hr_id'    => ['nullable', 'integer', $exists('assigned_hr_id')],
             'start_date'        => 'nullable|date',
             'deadline'          => 'nullable|date|after:start_date',
 

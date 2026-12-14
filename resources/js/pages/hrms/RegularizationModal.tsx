@@ -281,7 +281,15 @@ export default function RegularizationModal({
        can't disagree. (QA #79, then #84) */
     let stale = false;
     setPendingOther(undefined);
-    regularizationApi.list({ employee_id: employeeId })
+    /* Narrowed server-side to this one day's pending adjustments. The filter
+       below is kept as-is: it still has to hold if the server ignores the
+       params, and it is the rule of record. (QA #153) */
+    regularizationApi.list({
+      employee_id: employeeId,
+      date: /^\d{4}-\d{2}-\d{2}/.exec(dateIso || '')?.[0],
+      status: 'Pending',
+      mode: 'adjust',
+    })
       .then(rows => {
         if (stale) return;
         /* The leading date of an ISO value (`2026-08-25`, with or without a

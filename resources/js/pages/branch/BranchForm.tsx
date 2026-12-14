@@ -16,7 +16,7 @@ import { validatePhone } from '../../utils/validatePhone';
 import StagedFileField, { storedFileName, type SavedUpload } from '../../components/ui/StagedFileField';
 import { Shimmer } from '../../components/ui/Shimmer';
 import DeleteConfirmModal from '../../components/ui/DeleteConfirmModal';
-import { readBranchFormBundle, writeBranchFormBundle } from './branchFormBundleCache';
+import { readBranchFormBundle, writeBranchFormBundle, takeBranchEdit } from './branchFormBundleCache';
 
 interface Props {
   onBack: () => void;
@@ -124,8 +124,6 @@ const PW_RULES = [
   'One number',
 ] as const;
 
-/* Nullable branch-user fields: an empty box must clear them, so they are sent
-   as empty rather than omitted. */
 const CLEARABLE_USER_FIELDS = ['user_phone', 'user_designation'] as const;
 
 function validatePasswordRules(password: string): string[] {
@@ -275,7 +273,6 @@ function validateBranchForm(form: FormState, isEdit: boolean, stateGstCode?: str
     e.user_email = 'Admin email is required';
   }
 
-  // Full Name is required on both add and edit — a branch user always needs a name.
   const NAME_RE = /^[A-Za-z ]+$/;
   if (!form.user_name?.trim()) {
     e.user_name = 'Admin user name is required';
@@ -301,11 +298,6 @@ function validateBranchForm(form: FormState, isEdit: boolean, stateGstCode?: str
     if (errs.length) e.user_password = errs.join(', ');
   }
 
-  // Phone is optional but validated whenever provided (add or edit).
-  // Fall back to India when the branch country isn't set: on create it's
-  // usually blank (so create accepted 11+ digits while edit — country
-  // hydrated to India — rejected them). This form is India-bound anyway
-  // (GST/PAN/CIN/IEC required), so both paths now apply the 10-digit rule.
   if (form.user_phone) {
     const err = validatePhone(form.user_phone, form.country || 'India', 'Admin phone');
     if (err) e.user_phone = err;
@@ -570,10 +562,20 @@ export default function BranchForm({ onBack, editId }: Props) {
       setStateCodes(Array.isArray(b.state_codes) ? b.state_codes : []);
     };
 
-    const cached = readBranchFormBundle<Pick<Bundle, 'countries' | 'states' | 'state_codes'>>();
+    const cachedRaw = readBranchFormBundle<Pick<Bundle, 'countries' | 'states' | 'state_codes'>>();
+    const cached = cachedRaw && Array.isArray(cachedRaw.state_codes) ? cachedRaw : null;
     if (cached) {
       hydrateMasters(cached);
       setLoadingLookups(false);
+      if (isEdit) { setCodeLoading(false); return; }
+      api.get<{ code?: string }>('/branches/next-code')
+        .then(res => {
+          const code = res.data?.code;
+          if (code) setForm(prev => (prev.code ? prev : { ...prev, code }));
+        })
+        .catch(() => {})
+        .finally(() => setCodeLoading(false));
+      return;
     }
 
     api.get<Bundle>('/branches/form-bundle')
@@ -600,7 +602,7 @@ export default function BranchForm({ onBack, editId }: Props) {
 
   const countryOptions = useMemo(
     () => countries
-      .filter(c => String(c.status ?? 'Active').toLowerCase() === 'active') // active only
+      .filter(c => String(c.status ?? 'Active').toLowerCase() === 'active')
       .map(c => ({ label: c.name, value: c.name })),
     [countries]
   );
@@ -611,7 +613,7 @@ export default function BranchForm({ onBack, editId }: Props) {
     if (!selected) return [];
     return statesAll
       .filter(s => Number(s.country_id) === selected.id)
-      .filter(s => String(s.status ?? 'Active').toLowerCase() === 'active') // active only
+      .filter(s => String(s.status ?? 'Active').toLowerCase() === 'active')
       .map(s => ({ label: s.name, value: s.name }));
   }, [form.country, countries, statesAll]);
 
@@ -664,7 +666,7 @@ export default function BranchForm({ onBack, editId }: Props) {
   useEffect(() => {
     if (!editId) return;
     setLoadingData(true);
-    api.get(`/branches/${editId}`).then(res => {
+    (takeBranchEdit<any>(editId) ?? api.get(`/branches/${editId}`)).then((res: any) => {
       const b = res.data.branch;
       setShiftUsage(res.data.shift_usage || {});
       const u = res.data.branch_user;
@@ -825,8 +827,6 @@ export default function BranchForm({ onBack, editId }: Props) {
         if (logoFile || profilePhotoFile || signatureFile) {
           const fd = new FormData();
           Object.keys(payload).forEach(k => { if (payload[k] !== null && payload[k] !== undefined) fd.append(k, String(payload[k])); });
-          /* A cleared phone/designation has to reach the server as empty — an
-             omitted key means "leave unchanged", so it would never clear. */
           CLEARABLE_USER_FIELDS.forEach(k => { if (payload[k] === null) fd.append(k, ''); });
           fd.append('shifts', JSON.stringify(cleanShifts));
           fd.append('bank_accounts', JSON.stringify(cleanBanks));
@@ -1492,7 +1492,7 @@ export default function BranchForm({ onBack, editId }: Props) {
             <Row className="g-2 mb-3">
               <Col md={4}>
                 <Lbl>Branch Name <span className="text-danger">*</span></Lbl>
-                <Input name="name" style={css.input} value={form.name} invalid={fieldInvalid('name')}
+                <Input name="name" style={css.input} value={form.name} invalid={fieldInvalid('name')} maxLength={100}
                   onChange={e => set('name', e.target.value)} onBlur={() => touch('name')}
                   placeholder="e.g., Head Office" />
                 <FormFeedback style={css.formFeedback}>{fieldError('name')}</FormFeedback>
@@ -2034,17 +2034,17 @@ export default function BranchForm({ onBack, editId }: Props) {
               </Col>
               <Col md={4}>
                 <Lbl>City</Lbl>
-                <Input style={css.input} value={form.city} onChange={e => set('city', e.target.value)}
+                <Input style={css.input} value={form.city} maxLength={100} onChange={e => set('city', e.target.value)}
                   placeholder="e.g., Mumbai" />
               </Col>
               <Col md={4}>
                 <Lbl>District</Lbl>
-                <Input style={css.input} value={form.district} onChange={e => set('district', e.target.value)}
+                <Input style={css.input} value={form.district} maxLength={100} onChange={e => set('district', e.target.value)}
                   placeholder="e.g., Mumbai" />
               </Col>
               <Col md={4}>
                 <Lbl>Taluka</Lbl>
-                <Input style={css.input} value={form.taluka} onChange={e => set('taluka', e.target.value)} />
+                <Input style={css.input} value={form.taluka} maxLength={100} onChange={e => set('taluka', e.target.value)} />
               </Col>
               <Col md={4}>
                 <Lbl>Pincode</Lbl>
@@ -2327,7 +2327,11 @@ export default function BranchForm({ onBack, editId }: Props) {
                 boxShadow: '0 -4px 12px rgba(15,23,42,0.04)',
               }}
             >
-              <div className="d-flex align-items-center gap-2">
+              {/* min-width 0 all the way down: a long branch name (one unbroken
+                  word) used to size this block to its full text, overflow the
+                  card and drop the buttons to a second row. Now it is cut with
+                  an ellipsis; the full name is on hover. */}
+              <div className="d-flex align-items-center gap-2" style={{ flex: '1 1 240px', minWidth: 0 }}>
                 <div
                   className="d-inline-flex align-items-center justify-content-center rounded-2 flex-shrink-0"
                   style={{
@@ -2338,8 +2342,12 @@ export default function BranchForm({ onBack, editId }: Props) {
                 >
                   <i className="ri-information-line" style={{ color: '#fff', fontSize: 14 }} />
                 </div>
-                <div>
-                  <div className="fw-semibold" style={{ fontSize: 12.5, color: 'var(--vz-heading-color, var(--vz-body-color))' }}>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div
+                    className="fw-semibold"
+                    title={form.name || undefined}
+                    style={{ fontSize: 12.5, color: 'var(--vz-heading-color, var(--vz-body-color))', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}
+                  >
                     {isEdit ? 'Review changes before saving' : 'Ready to create branch'}
                     {form.name && <> · <span style={{ color: '#6366f1' }}>{form.name}</span></>}
                   </div>
@@ -2350,7 +2358,7 @@ export default function BranchForm({ onBack, editId }: Props) {
                   </div>
                 </div>
               </div>
-              <div className="d-flex gap-2 flex-wrap">
+              <div className="d-flex gap-2 flex-shrink-0">
                 <button
                   type="button"
                   onClick={onBack}

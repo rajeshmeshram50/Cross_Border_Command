@@ -567,3 +567,20 @@
    for the empty state so it is not squashed (same rule as .rec-req-modal). */
 .ib-cardbody-0 .dt-scroll { max-height: min(56vh, 520px); }
 .ib-cardbody-0 .dt-scroll:has(.dt-table-empty) { max-height: none; }
+
+/* The blank Inbox (InboxBlank): the ComingSoon panel, at the height measured
+   for the space under the tabs instead of its own full-page calc. */
+.ib-blank.kcs { min-height: var(--ib-blank-h, 420px); padding: 24px 24px 96px; }
+/* Centred by eye, not by box. The wave mesh fills the panel's foot, so the
+   true centre reads low: the extra bottom padding centres the message in the
+   clear area above the waves. And the tagline's 20px top margin is there to
+   clear the logo, which this panel does not show - left in, it pushed the
+   whole block down by half of that. */
+.ib-blank .kcs-tagline { margin-top: 0; }
+
+/* One gap, 8px (the house rhythm between a strip and what follows it), under
+   both the header strip and the tab card. Left to their own mb-3 the two came
+   out different - the strip's gap is trimmed elsewhere, the card's is not - so
+   header, tabs and the first block below sat at uneven distances. */
+.inbox-page > .frm-cstrip,
+.inbox-page .ib-tab-card { margin-bottom: 8px !important; }

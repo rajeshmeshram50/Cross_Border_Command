@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type JSX } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useDispatch } from 'react-redux';
 import { changeLayoutMode } from '../slices/thunks';
+import type { AppDispatch } from '../store';
 import { useAuth } from '../../contexts/AuthContext';
 import { moduleVisible } from '../../utils/menuAccess';
 import { useTheme } from '../../contexts/ThemeContext';
@@ -11,7 +12,7 @@ import { resolveFileUrl } from '../../utils/resolveFileUrl';
 import { onNetworkChange, stopAll, resumeAll, pendingRequests } from '../../api';
 import { useToast } from '../../contexts/ToastContext';
 import logoFallback from '../assets/images/igc-logo.png';
-import NotificationsDrawer, { useUnreadNotifications } from '../../components/NotificationsDrawer';
+import NotificationsDrawer, { useUnreadNotifications, prefetchNotifications } from '../../components/NotificationsDrawer';
 import { getMenuIcon as getLucide } from '../../layouts/menuIcons';
 import { prefetchRoute, startIdlePrefetch } from '../../utils/routePrefetch';
 
@@ -132,6 +133,19 @@ function topPath(id: string): string {
   }
 }
 
+function warmTop(id: string): void {
+  prefetchRoute(topPath(id));
+  if (id === 'permissions') {
+    import('../../pages/permission/Permissions').then(m => m.prefetchPermissionsPage()).catch(() => {});
+  } else if (id === 'my-plan') {
+    import('../../pages/plan/PlanSelection').then(m => m.prefetchPlans()).catch(() => {});
+  } else if (id === 'branches') {
+    import('../../pages/branch/Branches').then(m => m.prefetchBranchesList()).catch(() => {});
+  } else if (id === 'master') {
+    import('../../pages/MasterDashboard').then(m => m.prefetchMasterCounts()).catch(() => {});
+  }
+}
+
 function salesLeafPath(id: string): string {
   switch (id) {
     case 'sales.customers':            return '/sales/customers';
@@ -221,7 +235,7 @@ export default function IdimsHeader() {
   const { user, logout, tenantThemeEnabled } = useAuth();
   const { theme, toggle: toggleTheme } = useTheme();
   const { selectedBranch } = useBranchSwitcher();
-  const dispatch = useDispatch();
+  const dispatch = useDispatch<AppDispatch>();
 
   const toggleThemeSynced = () => {
     const next = theme === 'light' ? 'dark' : 'light';
@@ -839,7 +853,9 @@ export default function IdimsHeader() {
                   </button>
                 )}
                 <button type="button" className="idims-action-btn" title="Notifications"
-                  onClick={() => { closeMenus(); setNotifOpen(true); }}>
+                  onClick={() => { closeMenus(); setNotifOpen(true); }}
+                  onMouseEnter={prefetchNotifications}
+                  onFocus={prefetchNotifications}>
                   {IC.bell}
                   {notifCount.count > 0 && (
                     <span className="idims-action-count"
@@ -883,7 +899,8 @@ export default function IdimsHeader() {
                       <span className="idims-profile-item-ico" style={{ background: 'linear-gradient(135deg,#A78BFA,#7C3AED)' }}>{IC.user}</span>
                       <span className="idims-profile-item-label">Profile</span>{IC.chevR}
                     </button>
-                    <button type="button" className="idims-profile-item" onClick={() => { setProfileOpen(false); go('/my-team'); }}>
+                    <button type="button" className="idims-profile-item" onClick={() => { setProfileOpen(false); go('/my-team'); }}
+                      onMouseEnter={() => { prefetchRoute('/my-team'); import('../../pages/MyTeam').then(m => m.prefetchMyTeam()).catch(() => {}); }}>
                       <span className="idims-profile-item-ico" style={{ background: 'linear-gradient(135deg,#34D399,#059669)' }}>{IC.users}</span>
                       <span className="idims-profile-item-label">My Team</span>{IC.chevR}
                     </button>
@@ -982,7 +999,9 @@ export default function IdimsHeader() {
                   <button type="button" key={item.id}
                     className={`idims-nav-btn ${currentTopId === item.id ? 'is-current' : ''}`}
                     aria-current={currentTopId === item.id ? 'page' : undefined}
-                    onClick={() => go(topPath(item.id))}>
+                    onClick={() => go(topPath(item.id))}
+                    onMouseEnter={() => warmTop(item.id)}
+                    onFocus={() => warmTop(item.id)}>
                     <span className="idims-ico">{item.icon}</span>{item.label}
                   </button>
                 )
@@ -1028,7 +1047,9 @@ export default function IdimsHeader() {
                           </div>
                         ) : (
                           <button type="button" key={item.id} className="idims-more-item"
-                            onClick={() => go(topPath(item.id))}>
+                            onClick={() => go(topPath(item.id))}
+                            onMouseEnter={() => warmTop(item.id)}
+                            onFocus={() => warmTop(item.id)}>
                             <span className="idims-ico">{item.icon}</span><span className="idims-more-label">{item.label}</span>
                           </button>
                         )
@@ -1082,7 +1103,8 @@ export default function IdimsHeader() {
                 </div>
               ) : (
                 <button type="button" key={item.id} className="idims-mob-item"
-                  onClick={() => go(topPath(item.id))}>
+                  onClick={() => go(topPath(item.id))}
+                  onTouchStart={() => warmTop(item.id)}>
                   <span className="idims-ico">{item.icon}</span><span className="idims-mob-label">{item.label}</span>
                 </button>
               )

@@ -46,17 +46,46 @@ class AuthController extends Controller
         return 'login_attempts:' . strtolower(trim((string) $email));
     }
 
+    private ?int $bruteForceSeen = null;
+
+    private function bruteForceStore()
+    {
+        return Cache::store(config('cache.limiter') ?: null);
+    }
+
     private function bruteForceIsLocked(string $lockKey): bool
     {
         if (!Settings::is('security', 'bruteForce', true)) return false;
-        return (int) Cache::get($lockKey, 0) >= self::BF_MAX_ATTEMPTS;
+        $this->bruteForceSeen = (int) $this->bruteForceStore()->get($lockKey, 0);
+        return $this->bruteForceSeen >= self::BF_MAX_ATTEMPTS;
     }
 
     private function bruteForceRecordFailure(string $lockKey): void
     {
         if (!Settings::is('security', 'bruteForce', true)) return;
-        Cache::add($lockKey, 0, now()->addMinutes(self::BF_WINDOW_MIN));
-        Cache::increment($lockKey);
+        $this->bruteForceStore()->add($lockKey, 0, now()->addMinutes(self::BF_WINDOW_MIN));
+        $this->bruteForceStore()->increment($lockKey);
+    }
+
+    private function withBranchClient($users)
+    {
+        $missing = [];
+        foreach ($users as $u) {
+            if (!$u->branch) continue;
+            if ($u->client && (int) $u->branch->client_id === (int) $u->client->id) {
+                $u->branch->setRelation('client', $u->client);
+            } else {
+                $missing[] = $u->branch;
+            }
+        }
+        if ($missing) (new \Illuminate\Database\Eloquent\Collection($missing))->load('client');
+        return $users;
+    }
+
+    private function bruteForceClear(string $lockKey): void
+    {
+        if ($this->bruteForceSeen === 0) return;
+        $this->bruteForceStore()->forget($lockKey);
     }
 
     public function login(Request $request)
@@ -76,7 +105,9 @@ class AuthController extends Controller
             ]);
         }
 
-        $candidates = User::with(['client', 'branch.client'])->where('email', $request->email)->get();
+        // One query for the accounts with their client and branch; Eloquent's three if it cannot.
+        $candidates = \App\Models\PersonalAccessToken::usersByEmail((string) $request->email)
+            ?? $this->withBranchClient(User::with(['client', 'branch'])->where('email', $request->email)->get());
         $matches = $candidates->filter(fn ($u) => Hash::check($request->password, $u->password))->values();
 
         // Same email may hold accounts in several organisations / branches.
@@ -90,13 +121,13 @@ class AuthController extends Controller
         }
 
         if ($matches->count() > 1) {
-            Cache::forget($lockKey);
+            $this->bruteForceClear($lockKey);
             return response()->json(LoginAccounts::selectionResponse($matches), 409);
         }
 
         $user = $matches->first();
 
-        Cache::forget($lockKey);
+        $this->bruteForceClear($lockKey);
 
         if ($user->status !== 'active') {
             throw ValidationException::withMessages([
@@ -130,8 +161,8 @@ class AuthController extends Controller
             'login_source' => 'web',
         ]);
 
-        $user->tokens()->delete();
-        $token = $user->createToken('cbc-token')->plainTextToken;
+        // Old tokens out and the new one in, in one statement.
+        $token = \App\Models\PersonalAccessToken::replaceFor($user, 'cbc-token');
 
         return response()->json([
             'token' => $token,
@@ -200,7 +231,7 @@ class AuthController extends Controller
         if (count($usable) > 1) {
             $faceAccounts = collect($usable)->map(fn ($m) => $m['user']);
             if (LoginAccounts::distinctCount($faceAccounts) > 1) {
-                Cache::forget($lockKey);
+                $this->bruteForceClear($lockKey);
                 return response()->json(LoginAccounts::selectionResponse($faceAccounts), 409);
             }
         }
@@ -228,7 +259,7 @@ class AuthController extends Controller
         $employee = $bestEmployee;
         $distance = $bestDistance;
 
-        Cache::forget($lockKey);
+        $this->bruteForceClear($lockKey);
 
         if ($user->status !== 'active') {
             throw ValidationException::withMessages([
@@ -356,7 +387,7 @@ class AuthController extends Controller
             ], 403);
         }
 
-        Cache::forget($lockKey);
+        $this->bruteForceClear($lockKey);
 
         $updates = [
             'last_login_at' => now(),
@@ -380,9 +411,100 @@ class AuthController extends Controller
 
     public function me(Request $request)
     {
-        $user = $request->user()->load(['client', 'branch']);
+        // The token lookup already read the client and branch with the token
+        // (PersonalAccessToken::findToken); load() read both again.
+        $user = $request->user()->loadMissing(['client', 'branch']);
 
         return response()->json($this->formatUser($user));
+    }
+
+    /**
+     * formatUser()'s reads in ONE round trip: permissions, the branch's client
+     * (employees / branch users), the plan, the linked employee with its photo,
+     * department and designation, whether anyone reports to it, and the signature
+     * inbox count. Were six to nine reads one after another (~90 ms each on dev).
+     * Null when the batch cannot run; formatUser() then reads each part as before.
+     */
+    private function prefetchFormatUser(User $user): ?array
+    {
+        try {
+            $q = [];
+            if (!$user->isSuperAdmin()) {
+                $q['perms'] = Permission::where('user_id', $user->id)
+                    ->select('permissions.*')
+                    ->selectRaw('(SELECT m.slug FROM modules m WHERE m.id = permissions.module_id) AS __module_slug');
+            }
+            $branchUser = in_array($user->user_type, ['employee', 'branch_user'], true);
+            if ($branchUser && $user->branch && !$user->branch->relationLoaded('client') && $user->branch->client_id) {
+                $q['bclient'] = \App\Models\Client::whereKey($user->branch->client_id);
+            }
+            // The plan of whichever client formatUser() ends up using.
+            $clientIds = array_values(array_filter([$user->effectiveClient()?->id, $branchUser ? $user->branch?->client_id : null]));
+            if ($clientIds) {
+                $q['plans'] = \App\Models\Plan::whereIn('id', \App\Models\Client::whereIn('id', $clientIds)->whereNotNull('plan_id')->select('plan_id'));
+            }
+
+            $emp = $this->linkedEmployeeQuery($user);
+            $q['emp'] = (clone $emp)
+                ->selectSub(\App\Models\EmployeeDocument::query()->select('file_path')
+                    ->whereColumn('employee_documents.employee_id', 'employees.id')->where('document_key', 'photo')->limit(1), '_photo_path')
+                ->selectSub(\App\Models\Masters\Departments::query()->select('name')->whereColumn((new \App\Models\Masters\Departments)->getQualifiedKeyName(), 'employees.department_id')->limit(1), '_department')
+                ->selectSub(\App\Models\Masters\Designations::query()->select('name')->whereColumn((new \App\Models\Masters\Designations)->getQualifiedKeyName(), 'employees.designation_id')->limit(1), '_designation');
+            $q['reports'] = \App\Models\Employee::whereIn('reporting_manager_id', (clone $emp)->select('employees.id'))->select('id')->limit(1);
+            $q['inbox'] = $this->inboxQuery($user, (clone $emp)->select('employees.id'))->selectRaw('count(*) as n');
+
+            return \App\Support\FetchTogether::run($q);
+        } catch (\Throwable $e) {
+            return null;
+        }
+    }
+
+    /** The employee row linked to this user (by user id first, then by employee code), one row. */
+    private function linkedEmployeeQuery(User $user)
+    {
+        return \App\Models\Employee::where(function ($w) use ($user) {
+                $w->where('user_id', $user->id);
+                if (!empty($user->employee_code)) {
+                    $w->orWhere(function ($c) use ($user) {
+                        $c->where('emp_code', $user->employee_code)
+                          ->when($user->client_id, fn ($q) => $q->where('client_id', $user->client_id));
+                    });
+                }
+            })
+            ->orderByRaw('CASE WHEN user_id = ? THEN 0 ELSE 1 END', [$user->id])
+            ->select(['employees.id', 'employees.emp_code', 'employees.onboarding_stage_completed', 'employees.department_id', 'employees.designation_id'])
+            ->limit(1);
+    }
+
+    /** Signatures waiting on this user; $employeeId is the linked employee's id (or a query selecting it). */
+    private function inboxQuery(User $user, $employeeId)
+    {
+        return \App\Models\HrDocumentSignature::query()
+            ->whereIn('status', ['Pending', 'In Progress'])
+            ->when($user->user_type !== 'super_admin', function ($q) use ($user, $employeeId) {
+                if (in_array($user->user_type, ['client_admin', 'client_user'], true)) {
+                    $q->where(function ($w) use ($user) {
+                        $w->whereNull('client_id')->orWhere('client_id', $user->client_id);
+                    });
+                } elseif (in_array($user->user_type, ['branch_user', 'employee'], true)) {
+                    $q->where(function ($w) use ($user, $employeeId) {
+                        $w->where('client_id', $user->client_id);
+                        if ($employeeId instanceof \Illuminate\Database\Eloquent\Builder) {
+                            $w->orWhereIn('employee_id', $employeeId);
+                        } elseif ($employeeId) {
+                            $w->orWhere('employee_id', $employeeId);
+                        }
+                    });
+                }
+            })
+            ->whereRaw("jsonb_typeof(signers::jsonb) = 'array'")
+            ->whereRaw("CASE WHEN jsonb_typeof(signers::jsonb) = 'array'
+                THEN COALESCE(current_index, 0) >= 0
+                 AND (signers::jsonb -> COALESCE(current_index, 0)) IS NOT NULL
+                 AND COALESCE(signers::jsonb -> COALESCE(current_index, 0) ->> 'user_id', '') ~ '^[0-9]+$'
+                 AND (signers::jsonb -> COALESCE(current_index, 0) ->> 'user_id')::bigint = ?
+                 AND COALESCE(signers::jsonb -> COALESCE(current_index, 0) ->> 'status', '') <> 'Done'
+                ELSE false END", [(int) $user->id]);
     }
 
     public function changePassword(Request $request)
@@ -415,10 +537,22 @@ class AuthController extends Controller
 
         if (Settings::shouldSendMail()) {
             try {
-                Mail::to($user->email)->send(new PasswordChangedMail(
+                /* Queued, not sent inline: the SMTP handshake ran inside the
+                   request, on top of the five bcrypt operations this endpoint
+                   already needs, and the user sat through all of it.
+
+                   The password is deliberately NOT passed. On an admin reset
+                   the employee has to be told the generated password, but here
+                   they just typed it themselves — mailing it back in clear text
+                   buys nothing and puts it in a mailbox. The template already
+                   guards the credentials block with @if (!empty($newPassword)),
+                   so the notice still sends, without it. That omission is also
+                   what makes queueing safe: nothing secret is written to the
+                   jobs table while the mail waits for a worker. */
+                Mail::to($user->email)->queue(new PasswordChangedMail(
                     $user->name,
                     $user->email,
-                    $newPassword,
+                    '',
                     PasswordChangedMail::resolveLoginUrl($request),
                     BrandingResolver::forUser($user),
                 ));
@@ -513,15 +647,20 @@ class AuthController extends Controller
         $nameParts = explode(' ', trim($user->name));
         $initials = strtoupper(substr($nameParts[0], 0, 1) . substr(end($nameParts), 0, 1));
 
+        $pre = $this->prefetchFormatUser($user);
+
         $permissions = [];
         if (!$user->isSuperAdmin()) {
-            $perms = Permission::where('user_id', $user->id)
-                ->with('module:id,slug')
-                ->get();
+            $perms = $pre !== null
+                ? \App\Support\FetchTogether::hydrate(Permission::class, $pre['perms'])
+                : Permission::where('user_id', $user->id)
+                    ->select('permissions.*')
+                    ->selectRaw('(SELECT m.slug FROM modules m WHERE m.id = permissions.module_id) AS __module_slug')
+                    ->get();
 
             foreach ($perms as $p) {
-                if ($p->module) {
-                    $permissions[$p->module->slug] = [
+                if ($p->__module_slug !== null) {
+                    $permissions[$p->__module_slug] = [
                         'can_view' => $p->can_view,
                         'can_add' => $p->can_add,
                         'can_edit' => $p->can_edit,
@@ -534,9 +673,16 @@ class AuthController extends Controller
             }
         }
 
+        if ($pre !== null && array_key_exists('bclient', $pre)) {
+            $user->branch->setRelation('client', \App\Support\FetchTogether::hydrate(\App\Models\Client::class, $pre['bclient'])->first());
+        }
         $client = $user->effectiveClient();
         if (in_array($user->user_type, ['employee', 'branch_user'], true) && $user->branch?->client) {
             $client = $user->branch->client;
+        }
+        if ($pre !== null && $client && !$client->relationLoaded('plan')) {
+            $plans = \App\Support\FetchTogether::hydrate(\App\Models\Plan::class, $pre['plans'] ?? [])->keyBy('id');
+            $client->setRelation('plan', $client->plan_id ? $plans->get((int) $client->plan_id) : null);
         }
 
         $planInfo = null;
@@ -554,63 +700,44 @@ class AuthController extends Controller
             ];
         }
 
-        $linkedEmployee = \App\Models\Employee::where(function ($w) use ($user) {
-                $w->where('user_id', $user->id);
-                if (!empty($user->employee_code)) {
-                    $w->orWhere(function ($c) use ($user) {
-                        $c->where('emp_code', $user->employee_code)
-                          ->when($user->client_id, fn ($q) => $q->where('client_id', $user->client_id));
-                    });
-                }
-            })
-            ->orderByRaw('CASE WHEN user_id = ? THEN 0 ELSE 1 END', [$user->id])
-            ->select(['id', 'emp_code', 'onboarding_stage_completed', 'department_id', 'designation_id'])
-            ->with(['photoDocument:id,employee_id,document_key,file_path', 'department:id,name', 'designation:id,name'])
-            ->first();
-        $linkedEmployeeId = $linkedEmployee?->id;
-        $linkedEmployeeCode = $linkedEmployee?->emp_code;
-        $linkedEmployeePhoto = $linkedEmployee?->photo_url;
-        $linkedEmployeeDepartment = $linkedEmployee?->department?->name;
-        $linkedEmployeeDesignation = $linkedEmployee?->designation?->name;
+        if ($pre !== null) {
+            $e = $pre['emp'][0] ?? null;
+            $linkedEmployeeId = $e ? (int) $e['id'] : null;
+            $linkedEmployeeCode = $e['emp_code'] ?? null;
+            $linkedEmployeePhoto = $e ? file_url($e['_photo_path']) : null;
+            $linkedEmployeeDepartment = $e['_department'] ?? null;
+            $linkedEmployeeDesignation = $e['_designation'] ?? null;
+            $linkedStage = $e['onboarding_stage_completed'] ?? null;
+        } else {
+            $linkedEmployee = $this->linkedEmployeeQuery($user)
+                ->with(['photoDocument:id,employee_id,document_key,file_path', 'department:id,name', 'designation:id,name'])
+                ->first();
+            $linkedEmployeeId = $linkedEmployee?->id;
+            $linkedEmployeeCode = $linkedEmployee?->emp_code;
+            $linkedEmployeePhoto = $linkedEmployee?->photo_url;
+            $linkedEmployeeDepartment = $linkedEmployee?->department?->name;
+            $linkedEmployeeDesignation = $linkedEmployee?->designation?->name;
+            $linkedStage = $linkedEmployee?->onboarding_stage_completed;
+        }
 
-        $onboardingStage   = $linkedEmployeeId ? (int) ($linkedEmployee->onboarding_stage_completed ?? 0) : 6;
+        $onboardingStage   = $linkedEmployeeId ? (int) ($linkedStage ?? 0) : 6;
         $onboardingPending = $linkedEmployeeId && $onboardingStage < 6;
 
         $hasReports = $linkedEmployeeId
-            ? \App\Models\Employee::where('reporting_manager_id', $linkedEmployeeId)->exists()
+            ? ($pre !== null ? $pre['reports'] !== [] : \App\Models\Employee::where('reporting_manager_id', $linkedEmployeeId)->exists())
             : false;
         $isReportingManager = $hasReports
             || in_array($user->user_type, ['client_admin', 'client_user', 'branch_user'], true);
 
-        $inboxCount = 0;
-        try {
-            $candidates = \App\Models\HrDocumentSignature::query()
-                ->whereIn('status', ['Pending', 'In Progress'])
-                ->when($user->user_type !== 'super_admin', function ($q) use ($user, $linkedEmployeeId) {
-                    if (in_array($user->user_type, ['client_admin', 'client_user'], true)) {
-                        $q->where(function ($w) use ($user) {
-                            $w->whereNull('client_id')->orWhere('client_id', $user->client_id);
-                        });
-                    } elseif (in_array($user->user_type, ['branch_user', 'employee'], true)) {
-                        $q->where(function ($w) use ($user, $linkedEmployeeId) {
-                            $w->where('client_id', $user->client_id);
-                            if ($linkedEmployeeId) {
-                                $w->orWhere('employee_id', $linkedEmployeeId);
-                            }
-                        });
-                    }
-                })
-                ->get(['id', 'signers', 'current_index']);
-            foreach ($candidates as $row) {
-                $signers = is_array($row->signers) ? $row->signers : [];
-                $current = $signers[(int) $row->current_index] ?? null;
-                if (!$current) continue;
-                if ((int) ($current['user_id'] ?? 0) !== (int) $user->id) continue;
-                if (($current['status'] ?? '') === 'Done') continue;
-                $inboxCount++;
-            }
-        } catch (\Throwable $e) {
+        if ($pre !== null) {
+            $inboxCount = (int) ($pre['inbox'][0]['n'] ?? 0);
+        } else {
             $inboxCount = 0;
+            try {
+                $inboxCount = (int) $this->inboxQuery($user, $linkedEmployeeId)->count();
+            } catch (\Throwable $e) {
+                $inboxCount = 0;
+            }
         }
 
         return [

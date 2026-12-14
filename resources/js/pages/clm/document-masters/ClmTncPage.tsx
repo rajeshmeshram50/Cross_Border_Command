@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom';
 import api from '../../../api';
 import { ShimmerClmMaster } from '../../../components/ui/Shimmer';
 import { useToast } from '../../../contexts/ToastContext';
-import { CLM_CSS, loadFailed, PER_PAGE, paginate, clmFillHeight } from '../shared/clmShared';
+import { CLM_CSS, loadFailed, PER_PAGE, paginate, clmFillHeight, clmListLoad } from '../shared/clmShared';
 import { ClmPageHeader, ClmBrefBox, ClmSubHead as SubHead, ICO } from '../shared/ClmPageShell';
 import { ClmSkeletonRows, DeleteConf, TruncCell } from '../shared/clmCommon';
 import ClmTncWizardModal from './ClmTncWizardModal';
@@ -66,12 +66,36 @@ export default function ClmTncPage() {
   const [cats, setCats]   = useState<Cat[]>([]);
   const [lib, setLib]     = useState<Lib[]>([]);
   const [segs, setSegs]   = useState<Seg[]>([]);
-  const [loading, setLoading] = useState(true); // start true so the shimmer shows from frame 1 (not the empty-state icon)
+  const [catsLoading, setCatsLoading] = useState(true); // start true so the shimmer shows from frame 1 (not the empty-state icon)
+  const [libLoading, setLibLoading]   = useState(true);
+  const [globLoading, setGlobLoading] = useState(true);
+  /* Each tab's own list loads the first time that tab is opened: the library
+     (over 1 MB for a large tenant) and the Global list are not on the
+     Categories tab the page opens on. */
+  const wanted = useRef({ lib: false, glob: false });
 
-  const reload = () => {
-    setLoading(true);
+  const loadCats = () => {
+    /* Through the CLM list cache, as the Agreements types are: shown at once
+       when warmed by the Master dashboard card or revisited within a minute,
+       refreshed behind a stale copy, cleared by any write. */
+    const { hit, fresh } = clmListLoad<{ status: boolean; data: Cat[] }>('/clm/tnc-categories', {});
+    if (hit) setCats(hit.data ?? []);
+    if (!fresh) { setCatsLoading(false); return; }
+    setCatsLoading(!hit);
+    fresh.then(c => setCats(c.data ?? []))
+      .catch((e) => { if (!hit) loadFailed(toast, 'the Terms and Conditions data', e); })
+      .finally(() => setCatsLoading(false));
+  };
+  const loadGlob = () => {
+    setGlobLoading(true);
+    api.get<{ status: boolean; data: GlobalTnc[] }>('/clm/tnc-global')
+      .then(g => setGlob(g.data.data ?? []))
+      .catch(() => setGlob([]))
+      .finally(() => setGlobLoading(false));
+  };
+  const loadLib = () => {
+    setLibLoading(true);
     Promise.all([
-      api.get<{ status: boolean; data: Cat[] }>('/clm/tnc-categories'),
       api.get<{ status: boolean; data: Lib[] }>('/clm/tnc-library'),
       /* lite=1. The segments here only fill the wizard's dropdown, which reads
          name, code and regulatory_status — exactly what lite returns. Without
@@ -80,15 +104,21 @@ export default function ClmTncPage() {
          never looks at in_use or used_in. On live that call takes 14-16s for
          1.9 kB of response, and it is what the Terms and Conditions list is waiting on. */
       api.get<{ status: boolean; data: Seg[] }>('/clm/segments', { params: { lite: 1 } }),
-      api.get<{ status: boolean; data: GlobalTnc[] }>('/clm/tnc-global')
-        .catch(() => ({ data: { data: [] as GlobalTnc[] } })),
-    ]).then(([c, l, s, g]) => {
-      setCats(c.data.data ?? []); setLib(l.data.data ?? []); setSegs(s.data.data ?? []); setGlob(g.data.data ?? []);
-    })
+    ]).then(([l, s]) => { setLib(l.data.data ?? []); setSegs(s.data.data ?? []); })
       .catch((e) => loadFailed(toast, 'the Terms and Conditions data', e))
-      .finally(() => setLoading(false));
+      .finally(() => setLibLoading(false));
   };
-  useEffect(() => { reload(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const reload = () => {
+    loadCats();
+    if (wanted.current.lib) loadLib();
+    if (wanted.current.glob) loadGlob();
+  };
+  useEffect(() => { loadCats(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (tab === 'lib' && !wanted.current.lib) { wanted.current.lib = true; loadLib(); }
+    if (tab === 'glob' && !wanted.current.glob) { wanted.current.glob = true; loadGlob(); }
+  }, [tab]); // eslint-disable-line react-hooks/exhaustive-deps
+  const loading = catsLoading || (tab === 'lib' && libLoading) || (tab === 'glob' && globLoading);
 
   /* Each pill says what its tab holds (#28) — the three names read as near
      synonyms and nothing explained how Global differs from Segment Wise

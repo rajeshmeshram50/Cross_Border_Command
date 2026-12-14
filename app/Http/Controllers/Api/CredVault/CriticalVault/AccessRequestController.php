@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\CredVault\CredVaultController;
 use App\Models\CredVault\AccessRequest;
 use App\Models\CredVault\Credential;
 use App\Models\CredVault\Policy;
+use App\Models\Employee;
 use App\Models\User;
 use App\Services\CredVault\EmailOtp;
 use App\Services\CredVault\Totp;
@@ -18,7 +19,12 @@ class AccessRequestController extends CredVaultController
 {
     public function accessRequests(Request $request)
     {
-        $u = $this->tenantUser($request);
+        // Round trip 2: permission, the unlock sweep check and the company's active
+        // admins (adminIds() for "to me", branchAdminIds() for each row's Approve button).
+        $u = $this->tenantUser($request, ['sweep'], ['admins' => fn (User $x) => User::where('client_id', $x->client_id)->where('status', 'active')
+            ->whereIn('user_type', ['client_admin', 'branch_user'])->orderBy('id')->select(['id', 'user_type', 'branch_id'])]);
+        $admins = collect($this->memo['also:admins']);
+        $this->memo["admins:{$u->client_id}"] = $admins->where('user_type', 'client_admin')->pluck('id')->map(fn ($i) => (int) $i)->values()->all();
         $f = $request->validate($this->listRules(['all', 'pending', 'approved', 'rejected', 'mine', 'to_me']));
         $this->sweepUnlocks($u->client_id);
 
@@ -49,8 +55,8 @@ class AccessRequestController extends CredVaultController
                       if ($types) $x->orWhereIn('type', $types);
                   })->select('id'))
                   ->orWhereIn('requester_id', $people)->orWhereIn('admin_user_id', $people)->orWhereIn('manager_user_id', $people)
-                  ->orWhereIn('admin_decided_by', $people);
-                if ($deptUsers) $w->orWhereIn('requester_id', $deptUsers);
+                  ->orWhereIn('admin_decided_by', $people)
+                  ->orWhereIn('requester_id', $deptUsers);
                 if ($durMins !== null) $w->orWhere('duration_minutes', $durMins);
             });
         }
@@ -75,13 +81,60 @@ class AccessRequestController extends CredVaultController
             'mine'     => fn ($q) => $q->where('requester_id', $u->id),
             'to_me'    => $toMe,
         ];
-        $tabs = ['all' => (clone $base)->count()];
-        foreach ($tabsFn as $k => $fn) $tabs[$k] = $fn(clone $base)->count();
+        // All six tab badges in one round trip: each variant is the same query
+        // the separate count() ran ($base narrowed by that tab's filter).
+        $variants = ['all' => fn () => clone $base];
+        foreach ($tabsFn as $k => $fn) $variants[$k] = fn () => $fn(clone $base);
+        [$countQ, $aliases] = $this->countVariantsQuery($base, $variants);
         if (($tab = $f['tab'] ?? 'all') !== 'all') $tabsFn[$tab]($search);
 
-        $page = $search->with(self::REQUEST_RELATIONS)->orderByDesc('id')
-            ->paginate($f['per_page'] ?? self::PAGE_SIZE, ['*'], 'page', $f['page'] ?? 1);
-        $this->userInfo(collect($page->items())->pluck('requester_id')->unique()->all());
+        // Round trip 3: the badges, the page and everything its rows show — credential,
+        // requester, the four approver / decider people and the requester's user info —
+        // each read against the page itself as a sub-query (were six reads in a row).
+        $per = (int) ($f['per_page'] ?? self::PAGE_SIZE);
+        $pg  = (int) ($f['page'] ?? 1);
+        $searching = (bool) ($f['q'] ?? null);
+        $pageQ = fn () => (clone $search)->orderByDesc('id')->forPage($pg, $per);
+        $col   = fn (string $c) => $pageQ()->select("credvault_access_requests.{$c}");
+        $q = [
+            'counts'     => $countQ,
+            // Without a search term the page is that tab's badge query, so its total is
+            // the badge; with one, the rows carry their total (count(*) over ()).
+            'page'       => $searching ? $pageQ()->select('credvault_access_requests.*')->selectRaw('count(*) over () as cv_page_total') : $pageQ(),
+            'creds'      => Credential::withTrashed()->whereIn('id', $col('credential_id'))
+                ->select(['id', 'client_id', 'branch_id', 'code', 'vault', 'name', 'type', 'category_group', 'risk', 'url', 'owner_id', 'twofa_method', 'twofa_email', 'deleted_at']),
+            'requesters' => User::whereIn('id', $col('requester_id'))->select(['id', 'name', 'designation', 'department_id', 'branch_id', 'employee_code', 'client_id', 'user_type']),
+            'people'     => User::whereIn('id', \Illuminate\Support\Facades\DB::query()->fromSub($pageQ()->select(['admin_user_id', 'manager_user_id', 'admin_decided_by', 'manager_decided_by']), 'r')
+                ->selectRaw('unnest(array[r.admin_user_id, r.manager_user_id, r.admin_decided_by, r.manager_decided_by])'))->select(['id', 'name', 'designation']),
+        ];
+        foreach ($this->userInfoQueries($col('requester_id')) as $k => $iq) $q["ui.{$k}"] = $iq;
+        $r = $this->fetchTogether($q);
+
+        $tabs  = $this->readCountVariants($r['counts'][0] ?? [], $aliases);
+        $rows  = $this->hydrateRows(AccessRequest::class, $r['page']);
+        $total = !$searching ? $tabs[$tab] : ($rows->isNotEmpty() ? (int) $rows->first()->cv_page_total : ($pg > 1 ? (clone $search)->count() : 0));
+        if (!$total) $rows = $rows->take(0);
+        $creds  = $this->hydrateRows(Credential::class, $r['creds'])->keyBy('id');
+        $reqers = $this->hydrateRows(User::class, $r['requesters'])->keyBy('id');
+        $people = $this->hydrateRows(User::class, $r['people'])->keyBy('id');
+        $rows->each(function ($a) use ($creds, $reqers, $people) {
+            if (array_key_exists('cv_page_total', $a->getAttributes())) $a->offsetUnset('cv_page_total');
+            $a->setRelation('credential', $a->credential_id ? $creds->get((int) $a->credential_id) : null);
+            $a->setRelation('requester', $a->requester_id ? $reqers->get((int) $a->requester_id) : null);
+            foreach (self::REQUEST_PEOPLE as $rel => $fk) $a->setRelation($rel, $a->{$fk} ? $people->get((int) $a->{$fk}) : null);
+        });
+        $this->fillUserInfo(array_map(fn ($x) => (int) $x['id'], $r['ui.users']), ['users' => $r['ui.users'], 'emps' => $r['ui.emps'], 'deps' => $r['ui.deps']]);
+        // branchAdminIds() for each row's branch, from the admins read with the permission check.
+        foreach ($rows as $a) {
+            $b = $this->requestBranch($a);
+            if ($b && !array_key_exists("badmins:{$u->client_id}:{$b}", $this->memo)) {
+                $this->memo["badmins:{$u->client_id}:{$b}"] = $admins->where('user_type', 'branch_user')->filter(fn ($x) => (int) $x['branch_id'] === $b)
+                    ->pluck('id')->map(fn ($i) => (int) $i)->values()->all();
+            }
+        }
+        $page = new \Illuminate\Pagination\LengthAwarePaginator($rows, $total, $per, $pg, [
+            'path' => \Illuminate\Pagination\Paginator::resolveCurrentPath(), 'pageName' => 'page',
+        ]);
 
         return response()->json([
             'status' => true,
@@ -102,7 +155,27 @@ class AccessRequestController extends CredVaultController
 
     public function requestAccess(Request $request, int $id)
     {
-        $u = $this->tenantUser($request);
+        // Round trip 2: the requester's whole vault context, the permission check and the
+        // credential. Round trip 3: the access check plus everything the checks below
+        // read — the company's active admins (branch pool, notify), the reporting manager,
+        // an open request and today's wrong codes on this credential (were ~9 reads in a row).
+        $me  = $request->user();
+        $cid = (int) ($me?->client_id ?? 0);
+        $mine = fn () => AccessRequest::where('credential_id', $id)->where('requester_id', $me?->id ?? 0);
+        $extra = [
+            'admins'  => User::where('client_id', $cid)->where('status', 'active')->whereIn('user_type', ['client_admin', 'branch_user'])
+                ->orderBy('id')->select(['id', 'user_type', 'branch_id']),
+            'open'    => $mine()->whereIn('status', AccessRequest::OPEN)->limit(1),
+            'otp'     => $mine()->where('created_at', '>=', now()->subDay())->selectRaw('coalesce(sum(otp_attempts), 0) as n'),
+        ];
+        if ($me) {
+            // managerOf(): the reporting manager's employee row and its resolved user id.
+            $extra['mgr'] = Employee::where('client_id', $cid)->whereIn('id', $this->employeeOfQuery($me)->select('reporting_manager_id'))
+                ->select(['id', 'user_id', 'emp_code', 'client_id'])
+                ->selectSub(User::query()->select('users.id')->whereColumn('users.employee_code', 'employees.emp_code')->whereColumn('users.client_id', 'employees.client_id')->limit(1), '_resolved');
+        }
+        [$u, , $x] = $this->preloadCredential($request, $id, true, $extra);
+        if ($x) $this->primeRequestAccess($u, $x);
         $d = $request->validate([
             'reason'           => ['nullable', 'string', 'max:300'],
             'duration_minutes' => ['nullable', 'integer', Rule::in(AccessRequest::DURATIONS)],
@@ -132,8 +205,9 @@ class AccessRequestController extends CredVaultController
         if ($d['duration_minutes'] > $pol['cp_max_minutes']) {
             $this->reject("Policy allows an unlock window of up to {$pol['cp_max_minutes']} minutes.", 'duration_minutes');
         }
-        if ($otpStep && AccessRequest::where('credential_id', $c->id)->where('requester_id', $u->id)
-                ->where('created_at', '>=', now()->subDay())->sum('otp_attempts') >= self::OTP_DAILY_LIMIT) {
+        $otpToday = array_key_exists('pf.ra.otp', $this->memo) ? $this->memo['pf.ra.otp']
+            : AccessRequest::where('credential_id', $c->id)->where('requester_id', $u->id)->where('created_at', '>=', now()->subDay())->sum('otp_attempts');
+        if ($otpStep && $otpToday >= self::OTP_DAILY_LIMIT) {
             $this->reject('Too many wrong 2-step codes on this credential today. Try again tomorrow, or ask the owner to unlock it with you.', null, 429);
         }
         if ($otpStep && !$c->twoStepLinked()) {
@@ -155,12 +229,13 @@ class AccessRequestController extends CredVaultController
             }
         }
 
-        $open = AccessRequest::where('credential_id', $c->id)->where('requester_id', $u->id)->whereIn('status', AccessRequest::OPEN)->first();
+        $open = array_key_exists('pf.ra.open', $this->memo) ? $this->memo['pf.ra.open']
+            : AccessRequest::where('credential_id', $c->id)->where('requester_id', $u->id)->whereIn('status', AccessRequest::OPEN)->first();
         if ($open) {
             return response()->json([
                 'status'  => false,
                 'message' => "You already have an open request ({$open->code}) for this credential.",
-                'data'    => $this->requestRow($open->load(self::REQUEST_RELATIONS), $u),
+                'data'    => $this->requestRow($this->loadRequestRelations($open), $u),
             ], 409);
         }
 
@@ -194,14 +269,51 @@ class AccessRequestController extends CredVaultController
             return $req;
         });
 
-        $req->load(self::REQUEST_RELATIONS);
+        $this->loadRequestRelations($req);
 
         return response()->json(['status' => true, 'message' => "Request {$req->code} raised.", 'data' => $this->requestRow($req, $u)], 201);
     }
 
+    /**
+     * Hand requestAccess()'s prefetched rows to the memos its helpers read:
+     * adminIds / branchAdminIds / liveAdmin (from the active admins), managerOf, and
+     * the open-request and wrong-code checks. Anything not primed is read as before.
+     */
+    protected function primeRequestAccess(User $u, array $x): void
+    {
+        $cid    = (int) $u->client_id;
+        $admins = collect($x['admins']);
+        $this->memo["admins:{$cid}"] = $admins->where('user_type', 'client_admin')->pluck('id')->map(fn ($i) => (int) $i)->values()->all();
+        if ($u->branch_id) {
+            $this->memo["badmins:{$cid}:{$u->branch_id}"] = $admins->where('user_type', 'branch_user')
+                ->filter(fn ($a) => (int) $a['branch_id'] === (int) $u->branch_id)->pluck('id')->map(fn ($i) => (int) $i)->values()->all();
+        }
+        // liveAdmin(): an active client admin or branch user of this company.
+        foreach ($admins as $a) $this->memo["liveadmin:{$cid}:" . (int) $a['id']] = (int) $a['id'];
+
+        $this->memo['pf.ra.open'] = $x['open'] ? $this->hydrateRows(AccessRequest::class, $x['open'])->first() : null;
+        $this->memo['pf.ra.otp']  = (int) ($x['otp'][0]['n'] ?? 0);
+
+        // managerOf(): reporting_manager_user_id when set, else the manager employee's resolved user.
+        if (array_key_exists('mgr', $x) && !array_key_exists("mgr:{$u->id}", $this->memo)) {
+            $e = $this->employeeOf($u);   // read with the permission check
+            if (!$e) {
+                $this->memo["mgr:{$u->id}"] = null;
+            } elseif ($e->reporting_manager_user_id) {
+                $this->memo["mgr:{$u->id}"] = (int) $e->reporting_manager_user_id;
+            } elseif (!$e->reporting_manager_id) {
+                $this->memo["mgr:{$u->id}"] = null;
+            } else {
+                $m = collect($x['mgr'])->firstWhere('id', (int) $e->reporting_manager_id);
+                $this->memo["mgr:{$u->id}"] = !$m ? null
+                    : ($m['user_id'] ? (int) $m['user_id'] : (empty($m['emp_code']) || $m['_resolved'] === null ? null : (int) $m['_resolved']));
+            }
+        }
+    }
+
     public function approveRequest(Request $request, int $id)
     {
-        $u = $this->tenantUser($request);
+        $u = $this->tenantUser($request, ['sweep', 'policy']);
         $d = $request->validate(['note' => ['nullable', 'string', 'max:300']]);
 
         return $this->decide($u, $id, true, $d['note'] ?? null);
@@ -209,7 +321,7 @@ class AccessRequestController extends CredVaultController
 
     public function rejectRequest(Request $request, int $id)
     {
-        $u = $this->tenantUser($request);
+        $u = $this->tenantUser($request, ['sweep', 'policy']);
         $d = $request->validate(['note' => ['nullable', 'string', 'max:300']]);
 
         return $this->decide($u, $id, false, filled($d['note'] ?? null) ? trim($d['note']) : 'Not approved at this time');
@@ -217,7 +329,7 @@ class AccessRequestController extends CredVaultController
 
     public function raiseManager(Request $request, int $id)
     {
-        $u = $this->tenantUser($request);
+        $u = $this->tenantUser($request, ['sweep', 'policy']);
 
         $r = $this->inTransaction('forward to the reporting manager', function () use ($u, $id) {
             $r = $this->findRequest($u, $id, true);
@@ -238,13 +350,13 @@ class AccessRequestController extends CredVaultController
         return response()->json([
             'status'  => true,
             'message' => 'Forwarded to the reporting manager.',
-            'data'    => $this->requestRow($r->fresh(self::REQUEST_RELATIONS), $u),
+            'data'    => $this->requestRow($this->freshRequest($r), $u),
         ], 200);
     }
 
     public function cancelRequest(Request $request, int $id)
     {
-        $u = $this->tenantUser($request);
+        $u = $this->tenantUser($request, ['sweep', 'policy']);
 
         $r = $this->inTransaction('cancel the request', function () use ($u, $id) {
             $r = $this->findRequest($u, $id, true);
@@ -258,12 +370,12 @@ class AccessRequestController extends CredVaultController
             return $r;
         });
 
-        return response()->json(['status' => true, 'message' => 'Request cancelled.', 'data' => $this->requestRow($r->fresh(self::REQUEST_RELATIONS), $u)], 200);
+        return response()->json(['status' => true, 'message' => 'Request cancelled.', 'data' => $this->requestRow($this->freshRequest($r), $u)], 200);
     }
 
     public function sendOtp(Request $request, int $id)
     {
-        $u = $this->tenantUser($request);
+        $u = $this->tenantUser($request, ['sweep', 'policy']);
         $r = $this->findRequest($u, $id);
         if ($r->requester_id !== $u->id) $this->reject('Only the person who raised the request can ask for its code.', null, 403);
         if ($r->status !== 'approved' || $r->currentStage() !== 'otp') $this->reject('This request is not waiting for a 2-step code.', null, 409);
@@ -280,7 +392,7 @@ class AccessRequestController extends CredVaultController
 
     public function verifyOtp(Request $request, int $id)
     {
-        $u = $this->tenantUser($request);
+        $u = $this->tenantUser($request, ['sweep', 'policy']);
         $d = $request->validate(['code' => ['required', 'regex:/^\d{6}$/']], ['code.regex' => 'Enter the 6-digit code.']);
 
         [$r, $ok] = $this->inTransaction('verify the code', function () use ($u, $id, $d) {
@@ -336,13 +448,13 @@ class AccessRequestController extends CredVaultController
         return response()->json([
             'status'  => true,
             'message' => "Unlocked for {$r->duration_minutes} min.",
-            'data'    => $this->requestRow($r->fresh(self::REQUEST_RELATIONS), $u),
+            'data'    => $this->requestRow($this->freshRequest($r), $u),
         ], 200);
     }
 
     public function lockRequest(Request $request, int $id)
     {
-        $u = $this->tenantUser($request);
+        $u = $this->tenantUser($request, ['sweep', 'policy']);
 
         $r = $this->inTransaction('lock the credential', function () use ($u, $id) {
             $r = $this->findRequest($u, $id, true);
@@ -355,6 +467,6 @@ class AccessRequestController extends CredVaultController
             return $r;
         });
 
-        return response()->json(['status' => true, 'message' => 'Locked.', 'data' => $this->requestRow($r->fresh(self::REQUEST_RELATIONS), $u)], 200);
+        return response()->json(['status' => true, 'message' => 'Locked.', 'data' => $this->requestRow($this->freshRequest($r), $u)], 200);
     }
 }

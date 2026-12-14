@@ -38,7 +38,6 @@ class HrDocumentSignatureController extends Controller
         ];
     }
 
-
     private function isParallel($row): bool
     {
         return strtolower((string) ($row->template?->signing_mode ?? 'sequential')) === 'parallel';
@@ -58,7 +57,7 @@ class HrDocumentSignatureController extends Controller
         if ($status = $request->query('status'))          $q->where('status', $status);
         if ($tplId  = $request->integer('template_id'))   $q->where('template_id', $tplId);
 
-        $rows = $this->fillSignerDesignations($q->orderByDesc('id')->get());
+        $rows = $this->fillSignerDesignations(\App\Support\FetchTogether::get($q->orderByDesc('id')));
         return response()->json($rows->map(function ($row) {
             $triggerPointName = $row->template?->triggerPoint?->module_name ?? null;
             $triggerKeyword = $this->inferTriggerKeyword($triggerPointName, $row->template?->doc_type);
@@ -74,52 +73,134 @@ class HrDocumentSignatureController extends Controller
         $user = $request->user();
         if (!$user) abort(401);
 
-        $history = $request->boolean('history');
-
-        $q = HrDocumentSignature::query()->with(self::withRelations());
-        if (!$history) $q->whereIn('status', ['Pending', 'In Progress']);
-        $this->applyScope($q, $user);
-
-        if ($history) {
-            $settled = ['Rejected', 'Cancelled', 'Completed'];
-            $rows = $q->orderByDesc('id')->get()->filter(function ($row) use ($user, $settled) {
-                $signers = is_array($row->signers) ? $row->signers : [];
-                $isSigner = false;
-                foreach ($signers as $s) {
-                    if ((int) ($s['user_id'] ?? 0) !== (int) $user->id) continue;
-                    $isSigner = true;
-                    if (in_array($s['status'] ?? 'Pending', ['Done', 'Rejected'], true)) {
-                        return true;
-                    }
-                }
-                $isSettled = in_array((string) $row->status, $settled, true);
-                if ($isSettled && (int) $row->created_by === (int) $user->id) {
-                    return true;
-                }
-                return $isSigner && $isSettled;
-            })->values();
-            return response()->json($this->fillSignerDesignations($rows));
+        if ($request->boolean('include_history')) {
+            $all = $this->inboxRows($this->scopedInboxQuery($user)->orderByDesc('id'));
+            $pending = $all->filter(fn ($row) => in_array((string) $row->status, ['Pending', 'In Progress'], true)
+                && $this->isWaitingOn($row, $user))->values();
+            $history = $all->filter(fn ($row) => $this->isInHistoryOf($row, $user))->values();
+            $this->fillSignerDesignations($pending->concat($history)->unique('id')->values());
+            return response()->json(['rows' => $pending, 'history' => $history]);
         }
 
-        $rows = $q->orderByDesc('id')->get()->filter(function ($row) use ($user) {
-            $signers = is_array($row->signers) ? $row->signers : [];
-            if ($this->isParallel($row)) {
-                foreach ($signers as $s) {
-                    if ((int) ($s['user_id'] ?? 0) === (int) $user->id
-                        && !in_array($s['status'] ?? 'Pending', ['Done', 'Rejected', 'Skipped'], true)) {
-                        return true;
-                    }
-                }
-                return false;
-            }
-            $idx     = (int) $row->current_index;
-            $current = $signers[$idx] ?? null;
-            if (!$current) return false;
-            return (int) ($current['user_id'] ?? 0) === (int) $user->id
-                && ($current['status'] ?? 'Pending') !== 'Done';
-        })->values();
+        $history = $request->boolean('history');
+        $q = $this->scopedInboxQuery($user);
+        if (!$history) $q->whereIn('status', ['Pending', 'In Progress']);
+        $rows = $this->inboxRows($q->orderByDesc('id'))
+            ->filter(fn ($row) => $history ? $this->isInHistoryOf($row, $user) : $this->isWaitingOn($row, $user))
+            ->values();
 
         return response()->json($this->fillSignerDesignations($rows));
+    }
+
+    private function scopedInboxQuery($user)
+    {
+        $q = HrDocumentSignature::query()
+            ->select('hr_document_signatures.*')
+            ->selectRaw("(SELECT json_build_object(
+                    'id', t.id, 'code', t.code, 'name', t.name, 'doc_type', t.doc_type,
+                    'signing_mode', t.signing_mode, 'trigger_point_id', t.trigger_point_id, 'version', t.version,
+                    '__tp', (SELECT json_build_object('id', tp.id, 'module_name', tp.module_name) FROM master_trigger_points tp WHERE tp.id = t.trigger_point_id)
+                )::text FROM hr_document_templates t WHERE t.id = hr_document_signatures.template_id AND t.deleted_at IS NULL) AS __tpl")
+            ->selectRaw("(SELECT json_build_object(
+                    'id', e.id, 'first_name', e.first_name, 'last_name', e.last_name, 'display_name', e.display_name,
+                    'emp_code', e.emp_code, 'department_id', e.department_id, 'designation_id', e.designation_id,
+                    'reporting_manager_id', e.reporting_manager_id, 'reporting_manager_user_id', e.reporting_manager_user_id,
+                    'user_id', e.user_id, 'deleted_at', e.deleted_at::text,
+                    '__dept', (SELECT json_build_object('id', d.id, 'name', d.name) FROM master_departments d WHERE d.id = e.department_id),
+                    '__desg', (SELECT json_build_object('id', g.id, 'name', g.name, 'level', g.level) FROM master_designations g WHERE g.id = e.designation_id)
+                )::text FROM employees e WHERE e.id = hr_document_signatures.employee_id) AS __emp")
+            ->selectRaw("(SELECT json_build_object('id', u.id, 'name', u.name)::text FROM users u
+                WHERE u.id = hr_document_signatures.created_by AND u.deleted_at IS NULL) AS __creator")
+            ->selectRaw("(SELECT json_build_object('id', b.id, 'name', b.name, 'logo', b.logo)::text FROM branches b
+                WHERE b.id = hr_document_signatures.branch_id AND b.deleted_at IS NULL) AS __branch")
+            ->selectRaw("(SELECT json_build_object('id', c.id, 'org_name', c.org_name, 'logo', c.logo)::text FROM clients c
+                WHERE c.id = hr_document_signatures.client_id AND c.deleted_at IS NULL) AS __client");
+        $this->applyScope($q, $user);
+        $q->where(function ($w) use ($user) {
+            $w->where('created_by', $user->id)
+              ->orWhereRaw("CASE WHEN jsonb_typeof(signers::jsonb) = 'array' THEN EXISTS (
+                    SELECT 1 FROM jsonb_array_elements(signers::jsonb) e
+                     WHERE (e->>'user_id') ~ '^[0-9]+$' AND (e->>'user_id')::bigint = ?
+                ) ELSE false END", [(int) $user->id]);
+        });
+        return $q;
+    }
+
+    private function inboxRows($q)
+    {
+        $make = function (string $class, ?array $attrs) {
+            if (!$attrs) return null;
+            $m = (new $class)->setRawAttributes($attrs, true);
+            $m->exists = true;
+            return $m;
+        };
+        return $q->get()->each(function ($row) use ($make) {
+            $attrs = $row->getAttributes();
+            $dec = fn ($k) => isset($attrs[$k]) ? json_decode($attrs[$k], true) : null;
+            $tpl = $dec('__tpl'); $emp = $dec('__emp');
+            $creator = $dec('__creator'); $branch = $dec('__branch'); $client = $dec('__client');
+            unset($attrs['__tpl'], $attrs['__emp'], $attrs['__creator'], $attrs['__branch'], $attrs['__client']);
+            $row->setRawAttributes($attrs, true);
+
+            $template = null;
+            if ($tpl) {
+                $tp = $tpl['__tp'] ?? null;
+                unset($tpl['__tp']);
+                $template = $make(HrDocumentTemplate::class, $tpl);
+                $template->setRelation('triggerPoint', $make(\App\Models\Masters\TriggerPoints::class, $tp));
+            }
+            $employee = null;
+            if ($emp) {
+                $dept = $emp['__dept'] ?? null; $desg = $emp['__desg'] ?? null;
+                unset($emp['__dept'], $emp['__desg']);
+                $employee = $make(Employee::class, $emp);
+                $employee->setRelation('department', $make(\App\Models\Masters\Departments::class, $dept));
+                $employee->setRelation('designation', $make(\App\Models\Masters\Designations::class, $desg));
+            }
+            $row->setRelation('template', $template);
+            $row->setRelation('employee', $employee);
+            $row->setRelation('creator', $make(User::class, $creator));
+            $row->setRelation('branch', $make(\App\Models\Branch::class, $branch));
+            $row->setRelation('client', $make(\App\Models\Client::class, $client));
+        });
+    }
+
+    private function isInHistoryOf($row, $user): bool
+    {
+        $settled = ['Rejected', 'Cancelled', 'Completed'];
+        $signers = is_array($row->signers) ? $row->signers : [];
+        $isSigner = false;
+        foreach ($signers as $s) {
+            if ((int) ($s['user_id'] ?? 0) !== (int) $user->id) continue;
+            $isSigner = true;
+            if (in_array($s['status'] ?? 'Pending', ['Done', 'Rejected'], true)) {
+                return true;
+            }
+        }
+        $isSettled = in_array((string) $row->status, $settled, true);
+        if ($isSettled && (int) $row->created_by === (int) $user->id) {
+            return true;
+        }
+        return $isSigner && $isSettled;
+    }
+
+    private function isWaitingOn($row, $user): bool
+    {
+        $signers = is_array($row->signers) ? $row->signers : [];
+        if ($this->isParallel($row)) {
+            foreach ($signers as $s) {
+                if ((int) ($s['user_id'] ?? 0) === (int) $user->id
+                    && !in_array($s['status'] ?? 'Pending', ['Done', 'Rejected', 'Skipped'], true)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        $idx     = (int) $row->current_index;
+        $current = $signers[$idx] ?? null;
+        if (!$current) return false;
+        return (int) ($current['user_id'] ?? 0) === (int) $user->id
+            && ($current['status'] ?? 'Pending') !== 'Done';
     }
 
     public function show(Request $request, $id)
@@ -196,12 +277,17 @@ class HrDocumentSignatureController extends Controller
 
             $existing = HrDocumentSignature::where('template_id', $tpl->id)
                 ->where('employee_id', $emp->id)
-                ->whereIn('status', ['Pending', 'In Progress'])
+                ->whereIn('status', ['Pending', 'In Progress', 'Rejected'])
                 ->lockForUpdate()
                 ->first();
+
+            $resend = null;
             if ($existing) {
-                $existing->load(self::withRelations());
-                return response()->json($this->fillSignerDesignations(collect([$existing]))->first(), 200);
+                if ($existing->status !== 'Rejected') {
+                    $existing->load(self::withRelations());
+                    return response()->json($this->fillSignerDesignations(collect([$existing]))->first(), 200);
+                }
+                $resend = $existing;
             }
 
             $signersTpl = is_array($tpl->signers) ? $tpl->signers : [];
@@ -264,28 +350,46 @@ class HrDocumentSignatureController extends Controller
             ));
             $frozenHtml = $resolve->invoke($hrTplController, (string) $tpl->content_html, $ctx, true, $rawHtmlNames);
 
-            $row = HrDocumentSignature::create([
-                'client_id'      => $emp->client_id,
-                'branch_id'      => $emp->branch_id,
-                'template_id'    => $tpl->id,
+            $attrs = [
+                'client_id'        => $emp->client_id,
+                'branch_id'        => $emp->branch_id,
+                'template_id'      => $tpl->id,
                 'template_version' => $tpl->version,
-                'employee_id'    => $emp->id,
-                'code'           => $tpl->code,
-                'content_html'   => $frozenHtml,
-                'header_config'  => $tpl->header_config,
-                'footer_config'  => $tpl->footer_config,
-                'signers'        => $resolved,
-                'current_index'  => 0,
-                'status'         => 'Pending',
-                'audit_log'      => [$this->event($user, 'sent', "Document {$tpl->code} sent for signing")],
-                'created_by'     => $user?->id,
-            ]);
+                'employee_id'      => $emp->id,
+                'code'             => $tpl->code,
+                'content_html'     => $frozenHtml,
+                'header_config'    => $tpl->header_config,
+                'footer_config'    => $tpl->footer_config,
+                'signers'          => $resolved,
+                'current_index'    => 0,
+                'status'           => 'Pending',
+            ];
+
+            if ($resend) {
+                $resend->fill($attrs);
+                $resend->audit_log = array_merge($resend->audit_log ?? [], [
+                    $this->event($user, 'resent', "Document {$tpl->code} sent again after rejection"),
+                ]);
+                $resend->save();
+                $row = $resend;
+            } else {
+                $row = HrDocumentSignature::create($attrs + [
+                    'audit_log'  => [$this->event($user, 'sent', "Document {$tpl->code} sent for signing")],
+                    'created_by' => $user?->id,
+                ]);
+            }
             $row->load(self::withRelations());
 
             $askNow = $this->isParallel($row) ? $resolved : array_slice($resolved, 0, 1);
             $this->notifySignersOfTurn($row, array_column($askNow, 'user_id'), $user?->name);
 
-            return response()->json($this->fillSignerDesignations(collect([$row]))->first(), 201);
+            /* Render the PDF now, in the worker, so the first person to open
+               this document reads a file instead of waiting on dompdf — that
+               first view cost 28s. Same job the Completed path already uses;
+               if it fails the download still renders on demand. (QA #124) */
+            StoreSignedDocumentPdf::dispatch($row->id)->afterCommit();
+
+            return response()->json($this->fillSignerDesignations(collect([$row]))->first(), $resend ? 200 : 201);
         });
     }
 
@@ -353,18 +457,11 @@ class HrDocumentSignatureController extends Controller
             $current['acted_at'] = now()->toIso8601String();
             $signers[$idx] = $current;
 
-            /* Two authorities, one visit. A template can name the same person
-               twice — reporting manager and CEO — and the document has to carry
-               both signatures, but they are one person signing once: their other
-               pending slots are filled from this action, each with its own
-               signature block, date and audit line, so the document shows both
-               authorities and nobody is asked for the same document twice. */
             $alsoSignedAs = [];
             foreach ($signers as $j => $other) {
                 if ($j === $idx) continue;
                 if (($other['status'] ?? '') !== 'Pending') continue;
                 if ((int) ($other['user_id'] ?? 0) !== (int) $user->id) continue;
-                // A slot that needs a signature cannot be closed by an approval.
                 if (($other['action'] ?? '') === 'Sign' && ($current['action'] ?? '') !== 'Sign') continue;
 
                 $other['status']     = 'Done';
@@ -403,8 +500,6 @@ class HrDocumentSignatureController extends Controller
                 $row->current_index = $firstPending === false ? count($signers) : (int) $firstPending;
                 $row->status = $allActed ? 'Completed' : 'In Progress';
             } else {
-                /* The next slot still waiting, not simply the next one along:
-                   slots this person also covered are already done. */
                 $next = collect($signers)->search(fn ($s) => ($s['status'] ?? '') === 'Pending');
                 if ($next === false) {
                     $row->current_index = count($signers);
@@ -754,7 +849,7 @@ class HrDocumentSignatureController extends Controller
         if ($status !== 'all') $q->where('status', $status);
 
         $this->applyScope($q, $request->user());
-        $rows = $this->fillSignerDesignations($q->orderByDesc('id')->get());
+        $rows = $this->fillSignerDesignations(\App\Support\FetchTogether::get($q->orderByDesc('id')));
 
         return response()->json($rows->map(function ($row) {
             $triggerPointName = $row->template?->triggerPoint?->module_name
@@ -781,10 +876,6 @@ class HrDocumentSignatureController extends Controller
         if (str_contains($source, 'exit')) {
             return 'exit';
         }
-        // The third trigger point in the master, and the doc_type two templates
-        // carry. It was missing here, so a promotion letter answered null and
-        // the vault's Type column showed a dash — while the UI already had a
-        // Promotion pill waiting for the word.
         if (str_contains($source, 'promotion')) {
             return 'promotion';
         }
@@ -792,13 +883,6 @@ class HrDocumentSignatureController extends Controller
             return 'employee';
         }
 
-        /* Anything else reports ITSELF rather than nothing. A trigger point
-           added to the master tomorrow — appraisal, transfer, confirmation —
-           would otherwise read as a dash until someone edited this list. The
-           column renders an unknown keyword capitalised in a neutral pill, so
-           a new word arrives readable; the names above stay hard-coded only
-           because each carries its own colour. Trimmed to one short token so a
-           long module name cannot overflow the 130px column. */
         $first = preg_split('/[^a-z]+/', $source, -1, PREG_SPLIT_NO_EMPTY)[0] ?? '';
 
         return ($first !== '' && strlen($first) <= 20) ? $first : null;
@@ -825,9 +909,10 @@ class HrDocumentSignatureController extends Controller
 
         $bytes = $this->renderSignedPdfBytes($row);
 
-        if (strtolower((string) $row->status) === 'completed') {
-            $this->storeSignedPdf($row, $bytes);
-        }
+        /* Stored for any status, so the next view of this same unchanged row
+           is a file read instead of another dompdf pass. storeSignedPdf saves
+           withoutTimestamps, so caching cannot invalidate itself. (QA #124) */
+        $this->storeSignedPdf($row, $bytes);
 
         return response()->streamDownload(
             fn () => print($bytes),
@@ -839,7 +924,12 @@ class HrDocumentSignatureController extends Controller
     private function storedSignedPdfPath(HrDocumentSignature $row): ?string
     {
         $path = ltrim((string) ($row->signed_pdf_path ?? ''), '/');
-        if ($path === '' || strtolower((string) $row->status) !== 'completed') return null;
+        if ($path === '') return null;
+        /* Any status, not just Completed. A pending document was re-rendered
+           through dompdf on every view - 24s locally against 0.086s from the
+           stored copy. The freshness test below is what makes this safe: every
+           signature, rejection or recall touches the row, so updated_at moves
+           past signed_pdf_at and the next read re-renders. (QA #124) */
         if ($row->signed_pdf_at && $row->updated_at && $row->signed_pdf_at->lt($row->updated_at)) return null;
         return $path;
     }
@@ -1067,8 +1157,6 @@ class HrDocumentSignatureController extends Controller
         $safeName = htmlspecialchars($name, ENT_QUOTES);
 
         if ($imageUrl !== null && $imageUrl !== '') {
-            // Image only. The visible name comes from the template's {{SignerNName}}
-            // placeholder, so printing it here too would double-print the name.
             return sprintf(
                 '<img src="%s" alt="Signature of %s" style="display:inline-block;max-height:48px;max-width:220px;vertical-align:middle;" />',
                 htmlspecialchars($imageUrl, ENT_QUOTES),
@@ -1184,8 +1272,6 @@ class HrDocumentSignatureController extends Controller
 
     private function fillSignerDesignations($rows)
     {
-        // Every list response passes through here: resolve the employees' photos
-        // in one query instead of one per row.
         Employee::primeAppends(collect($rows)->pluck('employee')->filter());
 
         $missing = [];

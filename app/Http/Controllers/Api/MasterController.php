@@ -41,6 +41,13 @@ class MasterController extends Controller
         'product_flags' => 'warehouse_master',
     ];
 
+    /* Slug => model for the generic master API and the Master page counts.
+       The 16 entries commented out below are masters the frontend no longer lists
+       (no card on the Master page, no menu link, and no other screen or controller
+       reads them). Their tables, models and SCHEMAS entries are untouched, so
+       un-commenting a line here brings that master back as it was.
+       Still listed although they have no card: document_type, license_name,
+       vendor_directory, pt_slabs and supplier_category - other modules use them. */
     private const MODELS = [
         'organization_types' => \App\Models\OrganizationType::class,
         'company' => \App\Models\Masters\Company::class,
@@ -48,7 +55,7 @@ class MasterController extends Controller
         'departments' => \App\Models\Masters\Departments::class,
         'roles' => \App\Models\Masters\Roles::class,
         'designations' => \App\Models\Masters\Designations::class,
-        'kpis' => \App\Models\Masters\Kpis::class,
+        // 'kpis' => \App\Models\Masters\Kpis::class,
         'countries' => \App\Models\Masters\Countries::class,
         'states' => \App\Models\Masters\States::class,
         'state_codes' => \App\Models\Masters\StateCodes::class,
@@ -69,7 +76,7 @@ class MasterController extends Controller
         'vendor_behaviour' => \App\Models\Masters\VendorBehaviour::class,
         'supplier_category' => \App\Models\Masters\SupplierCategory::class,
         'service_categories' => \App\Models\Masters\ServiceCategory::class,
-        'applicable_types' => \App\Models\Masters\ApplicableTypes::class,
+        // 'applicable_types' => \App\Models\Masters\ApplicableTypes::class,
         'license_name' => \App\Models\Masters\LicenseName::class,
         'risk_levels' => \App\Models\Masters\RiskLevels::class,
         'document_type' => \App\Models\Masters\DocumentType::class,
@@ -78,24 +85,24 @@ class MasterController extends Controller
         'assets' => \App\Models\Masters\Assets::class,
         'asset_categories' => \App\Models\Masters\AssetCategories::class,
         'expense_category' => \App\Models\Masters\ExpenseCategories::class,
-        'payment_terms' => \App\Models\Masters\PaymentTerms::class,
-        'approval_authority' => \App\Models\Masters\ApprovalAuthority::class,
-        'procurement_category' => \App\Models\Masters\ProcurementCategory::class,
-        'sourcing_type' => \App\Models\Masters\SourcingType::class,
-        'deviation_reason' => \App\Models\Masters\DeviationReason::class,
-        'match_exception' => \App\Models\Masters\MatchException::class,
-        'advance_payment_rules' => \App\Models\Masters\AdvancePaymentRules::class,
-        'exchange_rate_log' => \App\Models\Masters\ExchangeRateLog::class,
-        'goods_service_flag' => \App\Models\Masters\GoodsServiceFlag::class,
+        // 'payment_terms' => \App\Models\Masters\PaymentTerms::class,
+        // 'approval_authority' => \App\Models\Masters\ApprovalAuthority::class,
+        // 'procurement_category' => \App\Models\Masters\ProcurementCategory::class,
+        // 'sourcing_type' => \App\Models\Masters\SourcingType::class,
+        // 'deviation_reason' => \App\Models\Masters\DeviationReason::class,
+        // 'match_exception' => \App\Models\Masters\MatchException::class,
+        // 'advance_payment_rules' => \App\Models\Masters\AdvancePaymentRules::class,
+        // 'exchange_rate_log' => \App\Models\Masters\ExchangeRateLog::class,
+        // 'goods_service_flag' => \App\Models\Masters\GoodsServiceFlag::class,
         'vendor_directory' => \App\Models\Masters\VendorDirectory::class,
         'warehouse_master' => \App\Models\Masters\WarehouseMaster::class,
         'zone_master' => \App\Models\Masters\ZoneMaster::class,
-        'rack_type_master' => \App\Models\Masters\RackTypeMaster::class,
-        'temp_class_master' => \App\Models\Masters\TempClassMaster::class,
+        // 'rack_type_master' => \App\Models\Masters\RackTypeMaster::class,
+        // 'temp_class_master' => \App\Models\Masters\TempClassMaster::class,
         'racks' => \App\Models\Masters\Racks::class,
-        'shelf_master' => \App\Models\Masters\ShelfMaster::class,
-        'digital_twin' => \App\Models\Masters\DigitalTwin::class,
-        'freezers' => \App\Models\Masters\Freezers::class,
+        // 'shelf_master' => \App\Models\Masters\ShelfMaster::class,
+        // 'digital_twin' => \App\Models\Masters\DigitalTwin::class,
+        // 'freezers' => \App\Models\Masters\Freezers::class,
         'leave_type' => \App\Models\Masters\LeaveTypes::class,
         'leave_plan' => \App\Models\Masters\LeavePlans::class,
         'overtime_rates' => \App\Models\Masters\OvertimeRates::class,
@@ -191,11 +198,38 @@ class MasterController extends Controller
         'creator.branch:id,name',
     ];
 
+    /** OWNERSHIP_WITH minus the relations a model doesn't define: organization_types has
+     *  no client, branch or creator, and eager-loading a missing relation throws. */
+    private function ownershipWith(\Illuminate\Database\Eloquent\Model $model): array
+    {
+        return array_values(array_filter(self::OWNERSHIP_WITH,
+            fn (string $w) => method_exists($model, explode('.', explode(':', $w)[0])[0])));
+    }
+
+    /** Masters that are one shared list for the whole platform (no client_id / branch_id). */
+    private const GLOBAL_COUNT_SLUGS = ['organization_types'];
+
     public function counts(Request $request)
     {
         $user = $request->user();
         if (!$user) abort(401);
         $branchFilter = $request->integer('branch_id') ?: null;
+
+        // ?only=a,b,c : the cards the screen is actually going to draw. A super admin
+        // sees five masters, a client or branch only what its permissions and tier
+        // show, so there is no reason to count the other sixty. A slug that was not
+        // asked for comes back as zero, exactly like one the caller may not view.
+        // Without the parameter every master is counted, as before.
+        $only = null;
+        $rawOnly = $request->query('only');
+        if (is_string($rawOnly) && $rawOnly !== '') {
+            $only = [];
+            foreach (array_slice(explode(',', $rawOnly), 0, 300) as $s) {
+                $s = trim($s);
+                if ($s !== '' && strlen($s) <= 80) $only[$s] = true;
+            }
+        }
+        $wanted = fn (string $slug): bool => $only === null || isset($only[$slug]);
 
         $allowedSlugs = null;
         $allowedClm   = null;
@@ -225,13 +259,18 @@ class MasterController extends Controller
         $builders = [];
 
         foreach (self::MODELS as $slug => $modelClass) {
-            if ($allowedSlugs !== null && !isset($allowedSlugs[$slug])) {
+            if (!$wanted($slug) || ($allowedSlugs !== null && !isset($allowedSlugs[$slug]))) {
                 $out[$slug] = $zero;
                 continue;
             }
             $inventoryModel = self::INVENTORY_COUNT_MODELS[$slug] ?? null;
             $q = ($inventoryModel ?? $modelClass)::query();
-            if ($inventoryModel === null) {
+            if (in_array($slug, self::GLOBAL_COUNT_SLUGS, true)) {
+                // No tenant columns on this table and its list is not tenant-scoped
+                // either. Scoping it made the whole UNION fail on "column client_id /
+                // branch_id does not exist", so the request fell back to one query
+                // PER master (70+) and this card read 0.
+            } elseif ($inventoryModel === null) {
                 $this->applyScope($q, $user, $branchFilter);
             } else {
                 $this->applyInventoryScope($q, $slug, $user, $branchFilter);
@@ -242,7 +281,7 @@ class MasterController extends Controller
         foreach (self::INVENTORY_COUNT_MODELS as $slug => $modelClass) {
             if (isset($out[$slug]) || isset($builders[$slug])) continue;
             $permSlug = self::INVENTORY_COUNT_PERM_ALIAS[$slug] ?? $slug;
-            if ($allowedSlugs !== null && !isset($allowedSlugs[$permSlug])) {
+            if (!$wanted($slug) || ($allowedSlugs !== null && !isset($allowedSlugs[$permSlug]))) {
                 $out[$slug] = $zero;
                 continue;
             }
@@ -252,7 +291,7 @@ class MasterController extends Controller
         }
 
         foreach (self::CLM_COUNT_MODELS as $slug => $modelClass) {
-            if ($allowedClm !== null && !isset($allowedClm[$slug])) {
+            if (!$wanted($slug) || ($allowedClm !== null && !isset($allowedClm[$slug]))) {
                 $out[$slug] = $zero;
                 continue;
             }
@@ -262,7 +301,7 @@ class MasterController extends Controller
         }
 
         $activeExpr = [];
-        if ($allowedClm === null || isset($allowedClm['hr.holiday'])) {
+        if ($wanted('hr.holiday') && ($allowedClm === null || isset($allowedClm['hr.holiday']))) {
             $q = \App\Models\HolidayGroup::query();
             (new class { use ScopesHolidayTenant; public function scope($q, $u, $b): void { $this->applyScope($q, $u, $b); } })
                 ->scope($q, $user, $branchFilter);
@@ -272,7 +311,7 @@ class MasterController extends Controller
             $out['hr.holiday'] = $zero;
         }
 
-        if ($user->client_id && ($allowedClm === null || isset($allowedClm['sales.lead_ack_master']))) {
+        if ($wanted('sales.lead_ack_master') && $user->client_id && ($allowedClm === null || isset($allowedClm['sales.lead_ack_master']))) {
             $rawBranch = $request->input('branch_id');
             $ackBranch = ($rawBranch !== null && $rawBranch !== '')
                 ? (int) $rawBranch
@@ -291,7 +330,12 @@ class MasterController extends Controller
             $counts['hr.holiday']['inactive'] = 0;
         }
 
-        return response()->json($out + $counts);
+        $result = $out + $counts;
+        // Asked for a list: answer with that list and nothing else, so the response
+        // carries the cards on screen instead of a zero for every other master.
+        if ($only !== null) $result = array_intersect_key($result, $only);
+
+        return response()->json($result);
     }
 
     private function runCountQueries(array $builders, array $activeExpr = []): array
@@ -348,6 +392,19 @@ class MasterController extends Controller
             return response()->json(['status' => false, 'message' => 'Pass ?keys=a,b,c'], 422);
         }
 
+        /* Dropdown data, cached per user and per key/field set. Only 4 queries,
+           but ~500 rows of roles, designations and countries to hydrate and
+           serialise cost 102ms of a 100ms budget. The key carries the version
+           MasterBundleCache::bump() raises on every master write, and the user
+           id, because bulk() omits a master the caller may not view. */
+        $cacheKey = MasterBundleCache::key(
+            'master:bulk:' . md5($keys->implode(',') . '|' . (string) $request->query('fields')),
+            $request->user()?->id,
+        );
+        if ($cached = \Illuminate\Support\Facades\Cache::get($cacheKey)) {
+            return response()->json($cached);
+        }
+
         $out = [];
         $skipped = [];
         foreach ($keys as $slug) {
@@ -363,11 +420,44 @@ class MasterController extends Controller
             }
         }
 
-        return response()->json([
+        /* ?fields=id,name,... narrows every row to those keys. A dropdown needs
+           an id and a label; shipping all 13 columns of 522 roles made this call
+           503 KB. Without the parameter nothing changes. */
+        $fields = collect(explode(',', (string) $request->query('fields')))
+            ->map(fn ($k) => trim($k))
+            ->filter()
+            ->unique()
+            ->values()
+            ->all();
+
+        if ($fields) {
+            $wanted = array_flip($fields);
+            $narrow = fn (array $rows) => array_values(array_map(
+                fn ($row) => is_array($row) ? array_intersect_key($row, $wanted) : $row,
+                $rows
+            ));
+
+            foreach ($out as $slug => $payload) {
+                if (is_array($payload) && isset($payload['data']) && is_array($payload['data'])) {
+                    $out[$slug]['data'] = $narrow($payload['data']);
+                } elseif (is_array($payload)) {
+                    $out[$slug] = $narrow($payload);
+                }
+            }
+        }
+
+        $payload = [
             'status'  => true,
             'data'    => $out,
             'skipped' => $skipped,
-        ]);
+        ];
+        // Only a complete answer is cached — a partially skipped one would
+        // pin a permission hiccup in place for five minutes.
+        if (empty($skipped)) {
+            \Illuminate\Support\Facades\Cache::put($cacheKey, $payload, now()->addMinutes(5));
+        }
+
+        return response()->json($payload);
     }
 
     private function searchDateRange(string $term, string $tz): ?array
@@ -435,10 +525,72 @@ class MasterController extends Controller
         $key = 'master-controller:columns:' . $table;
         $cols = request()->attributes->get($key);
         if ($cols === null) {
-            $cols = \Illuminate\Support\Facades\Schema::getColumnListing($table);
+            $cols = $this->persistedColumns($table);
+            if ($cols === null) {
+                $cols = \Illuminate\Support\Facades\Schema::getColumnListing($table);
+                $this->persistColumns($table, $cols);
+            }
             request()->attributes->set($key, $cols);
         }
         return $cols;
+    }
+
+    private function columnsCacheKey(string $table): string
+    {
+        static $version = null;
+        $version ??= (string) (@filemtime(database_path('migrations')) ?: 0);
+        return 'master-columns:' . DB::connection()->getName() . ':' . $version . ':' . $table;
+    }
+
+    private function persistedColumns(string $table): ?array
+    {
+        try {
+            $cols = \Illuminate\Support\Facades\Cache::store('file')->get($this->columnsCacheKey($table));
+            return is_array($cols) && $cols !== [] ? $cols : null;
+        } catch (\Throwable $e) {
+            return null;
+        }
+    }
+
+    private function persistColumns(string $table, array $cols): void
+    {
+        if ($cols === []) return;
+        try {
+            \Illuminate\Support\Facades\Cache::store('file')->put($this->columnsCacheKey($table), $cols, now()->addHours(12));
+        } catch (\Throwable $e) {
+        }
+    }
+
+    private function primeTableColumns(array $tables): void
+    {
+        if (app()->runningInConsole() || DB::connection()->getDriverName() !== 'pgsql') return;
+        $want = [];
+        foreach (array_unique($tables) as $t) {
+            if (request()->attributes->get('master-controller:columns:' . $t) !== null) continue;
+            $hit = $this->persistedColumns($t);
+            if ($hit !== null) {
+                request()->attributes->set('master-controller:columns:' . $t, $hit);
+                continue;
+            }
+            $want[] = $t;
+        }
+        if (count($want) < 2) return;
+        $found = [];
+        $marks = implode(',', array_fill(0, count($want), '?'));
+        foreach (DB::select(
+            'select c.relname as table_name, a.attname as column_name from pg_attribute a'
+            . ' join pg_class c on c.oid = a.attrelid join pg_namespace n on n.oid = c.relnamespace'
+            . ' where n.nspname = current_schema() and c.relname in (' . $marks . ')'
+            . " and c.relkind in ('r', 'p', 'v', 'm', 'f') and a.attnum > 0 and not a.attisdropped"
+            . ' order by c.relname, a.attnum',
+            $want
+        ) as $r) {
+            $found[$r->table_name][] = $r->column_name;
+        }
+        foreach ($found as $t => $cols) {
+            request()->attributes->set('master-controller:columns:' . $t, $cols);
+            $this->persistColumns($t, $cols);
+        }
     }
 
     private function tableHasColumn(string $table, string $column): bool
@@ -475,9 +627,6 @@ class MasterController extends Controller
         $slim = $requestedFields->isNotEmpty();
 
         $q = $modelClass::query()->orderByDesc('id');
-        if (!$slim) {
-            $q->with(self::OWNERSHIP_WITH);
-        }
         if (in_array($slug, ['departments', 'designations'], true)) {
             $countUser     = $request->user();
             $countType     = $countUser?->user_type;
@@ -504,6 +653,9 @@ class MasterController extends Controller
         if ($search !== '') {
             $schema = self::SCHEMAS[$slug] ?? ['fields' => []];
             $model = new $modelClass;
+            $this->primeTableColumns(array_merge([$model->getTable()], collect($schema['fields'] ?? [])
+                ->filter(fn($f) => !empty($f['ref']) && isset(self::MODELS[$f['ref']]))
+                ->map(fn($f) => (new (self::MODELS[$f['ref']]))->getTable())->values()->all()));
             $columns = $this->tableColumns($model->getTable());
             $textCols = collect($schema['fields'] ?? [])
                 ->filter(fn($f) => in_array($f['t'] ?? '', ['text', 'email', 'textarea', 'select'], true)
@@ -526,10 +678,18 @@ class MasterController extends Controller
             $like = '%' . addcslashes(mb_strtolower($search), '%_\\') . '%';
             $q->where(function ($w) use ($textCols, $refCols, $like, $date, $columns, $model) {
                 $grammar = $w->getGrammar();
+                $pg = $w->getConnection()->getDriverName() === 'pgsql';
                 foreach ($textCols as $col) {
-                    $w->orWhereRaw('LOWER(' . $grammar->wrap($col) . ') LIKE ?', [$like]);
+                    $expr = $pg ? 'CAST(' . $grammar->wrap($col) . ' AS TEXT)' : $grammar->wrap($col);
+                    $w->orWhereRaw('LOWER(' . $expr . ') LIKE ?', [$like]);
                 }
                 foreach ($refCols as $col => [$refModel, $label]) {
+                    if ($pg) {
+                        $w->orWhereIn(DB::raw('CAST(' . $grammar->wrap($col) . ' AS TEXT)'), $refModel::query()
+                            ->select(DB::raw('CAST(' . $grammar->wrap('id') . ' AS TEXT)'))
+                            ->whereRaw('LOWER(' . $grammar->wrap($label) . ') LIKE ?', [$like])->limit(500));
+                        continue;
+                    }
                     $ids = $refModel::query()->whereRaw('LOWER(' . $grammar->wrap($label) . ') LIKE ?', [$like])->limit(500)->pluck('id')->map(fn($id) => (string) $id)->all();
                     if ($ids) $w->orWhereIn($col, $ids);
                 }
@@ -563,6 +723,14 @@ class MasterController extends Controller
                 $q->where(fn($w) => $w->whereNull('status')
                     ->orWhereRaw('LOWER(TRIM(CAST(status AS CHAR(32)))) <> ?', ['inactive']));
             }
+            if ($request->has('ids')) {
+                $ids = collect(explode(',', (string) $request->query('ids', '')))
+                    ->map(fn($v) => trim($v))
+                    ->filter(fn($v) => ctype_digit($v))
+                    ->map(fn($v) => (int) $v)
+                    ->unique()->take(500)->values()->all();
+                $q->whereIn((new $modelClass)->getQualifiedKeyName(), $ids);
+            }
             $columns = collect($this->tableColumns((new $modelClass)->getTable()));
             $safe = $requestedFields->intersect($columns)->values();
             if (!$safe->contains('id') && $columns->contains('id')) $safe->push('id');
@@ -588,11 +756,16 @@ class MasterController extends Controller
         if ($request->has('per_page') || $request->has('page')) {
             $statusCounts = null;
             $knownTotal   = null;
-            if ($this->tableHasColumn((new $modelClass)->getTable(), 'status')) {
-                $byStatus = (clone $q)->reorder()->toBase()
-                    ->select(\Illuminate\Support\Facades\DB::raw('LOWER(CAST(status AS TEXT)) as s'), \Illuminate\Support\Facades\DB::raw('COUNT(*) as c'))
-                    ->groupBy(\Illuminate\Support\Facades\DB::raw('LOWER(CAST(status AS TEXT))'))
-                    ->pluck('c', 's');
+            $table = (new $modelClass)->getTable();
+            $prefetched = null;
+            $byStatus = null;
+            if ($this->tableHasColumn($table, 'status')) {
+                [$prefetched, $byStatus] = $this->pageWithStatusGroups($q, $request, $slug, $table);
+            }
+            if ($byStatus === null && $prefetched === null) {
+                $byStatus = $this->statusGroups($q, $table);
+            }
+            if ($byStatus !== null) {
                 $total = (int) $byStatus->sum();
                 $tab = strtolower((string) $request->query('status_tab', ''));
                 if ($this->hasExtraStatuses($slug)) {
@@ -631,8 +804,13 @@ class MasterController extends Controller
                     $knownTotal = $total;
                 }
             }
-            $page = $this->paginateMaster($q, $request, ['*'], $knownTotal);
-            $page->getCollection()->transform(fn($r) => $this->withOwnership($r));
+            $page = $prefetched !== null && $knownTotal !== null
+                ? $this->pagerFor($prefetched, $knownTotal, $request)
+                : $this->paginateMaster($q, $request, ['*'], $knownTotal);
+            $this->loadOwnership($page->getCollection());
+            $this->loadRowRefs($slug, $page->getCollection(), $request);
+            $usage = $this->usageFor($page->getCollection());
+            $page->getCollection()->transform(fn($r) => $this->withOwnership($r, $usage));
             if ($slug === 'roles') {
                 $page->setCollection($this->attachRoleCodes($page->getCollection()));
             }
@@ -642,7 +820,11 @@ class MasterController extends Controller
             return response()->json($page->toArray() + ['status_counts' => $statusCounts]);
         }
 
-        $rows = $q->get()->map(fn($r) => $this->withOwnership($r));
+        $rows = $q->get();
+        $this->loadOwnership($rows);
+        $this->loadRowRefs($slug, $rows, $request);
+        $usage = $this->usageFor($rows);
+        $rows = $rows->map(fn($r) => $this->withOwnership($r, $usage));
         if ($slug === 'roles') {
             $rows = $this->attachRoleCodes($rows);
         }
@@ -653,11 +835,227 @@ class MasterController extends Controller
         return response()->json($rows);
     }
 
+    private function pageWithStatusGroups($q, Request $request, string $slug, string $table): array
+    {
+        $groups = (clone $q)->reorder()->toBase()
+            ->select(\Illuminate\Support\Facades\DB::raw('LOWER(CAST(status AS TEXT)) as s'), \Illuminate\Support\Facades\DB::raw('COUNT(*) as c'))
+            ->groupBy(\Illuminate\Support\Facades\DB::raw('LOWER(CAST(status AS TEXT))'));
+
+        $pageQ = clone $q;
+        $tab = strtolower((string) $request->query('status_tab', ''));
+        $extra = $this->hasExtraStatuses($slug);
+        if ($tab === 'inactive') {
+            $extra
+                ? $pageQ->where(fn($w) => $w->whereNull('status')->orWhereRaw('LOWER(TRIM(CAST(status AS CHAR(32)))) <> ?', ['active']))
+                : $pageQ->whereRaw('LOWER(TRIM(CAST(status AS CHAR(32)))) = ?', ['inactive']);
+        } elseif ($tab === 'active') {
+            $extra
+                ? $pageQ->whereRaw('LOWER(TRIM(CAST(status AS CHAR(32)))) = ?', ['active'])
+                : $pageQ->where(fn($w) => $w->whereNull('status')->orWhereRaw('LOWER(TRIM(CAST(status AS CHAR(32)))) <> ?', ['inactive']));
+        }
+
+        if ($pageQ->getQuery()->columns === null) {
+            $pageQ->select($table . '.*');
+        }
+        $pageQ->selectRaw(
+            "(SELECT json_agg(json_build_array(g.s, g.c))::text FROM (" . $groups->toSql() . ") g) AS __status_groups",
+            $groups->getBindings()
+        );
+
+        $requested = (int) $request->query('per_page', 24);
+        $perPage = ($requested > 0 && $requested <= 200) ? $requested : 24;
+        $pageNo = \Illuminate\Pagination\Paginator::resolveCurrentPage('page');
+        $rows = $pageQ->forPage($pageNo, $perPage)->get();
+        if ($rows->isEmpty()) {
+            return [null, null];
+        }
+
+        $byStatus = collect();
+        foreach ((array) json_decode((string) $rows->first()->getAttributes()['__status_groups'], true) as [$s, $c]) {
+            $byStatus[$s ?? ''] = (int) $c;
+        }
+        foreach ($rows as $row) {
+            $attrs = $row->getAttributes();
+            unset($attrs['__status_groups']);
+            $row->setRawAttributes($attrs, true);
+        }
+        return [$rows, $byStatus];
+    }
+
+    private function pagerFor($rows, int $total, Request $request)
+    {
+        $requested = (int) $request->query('per_page', 24);
+        $perPage = ($requested > 0 && $requested <= 200) ? $requested : 24;
+        return new \Illuminate\Pagination\LengthAwarePaginator($rows, $total, $perPage, \Illuminate\Pagination\Paginator::resolveCurrentPage('page'), [
+            'path'     => \Illuminate\Pagination\Paginator::resolveCurrentPath(),
+            'pageName' => 'page',
+        ]);
+    }
+
+    private function statusGroups($q, string $table): ?\Illuminate\Support\Collection
+    {
+        $run = fn() => (clone $q)->reorder()->toBase()
+            ->select(\Illuminate\Support\Facades\DB::raw('LOWER(CAST(status AS TEXT)) as s'), \Illuminate\Support\Facades\DB::raw('COUNT(*) as c'))
+            ->groupBy(\Illuminate\Support\Facades\DB::raw('LOWER(CAST(status AS TEXT))'))
+            ->pluck('c', 's');
+
+        if ($q->getConnection()->transactionLevel() > 0) {
+            return $this->tableHasColumn($table, 'status') ? $run() : null;
+        }
+        try {
+            return $run();
+        } catch (\Illuminate\Database\QueryException $e) {
+            if (in_array((string) $e->getCode(), ['42703', '42S22'], true)
+                && !$this->tableHasColumn($table, 'status')) {
+                return null;
+            }
+            throw $e;
+        }
+    }
+
+    private const ROW_REFS = [
+        'assets' => [
+            ['asset_category', 'asset_type_id', 'asset_categories', 'name'],
+            ['vendor', 'vendor_id', 'vendor_directory', 'vendor_company_name'],
+        ],
+        'port_of_discharge' => [
+            ['country', 'country_id', 'countries', 'name'],
+        ],
+    ];
+
+    private function loadRowRefs(string $slug, \Illuminate\Database\Eloquent\Collection $rows, Request $request): void
+    {
+        $defs = self::ROW_REFS[$slug] ?? null;
+        if (!$defs || $rows->isEmpty()) return;
+
+        $parts = [];
+        foreach ($defs as $i => [$rel, $fk, $refSlug, $label]) {
+            $ids = $rows->pluck($fk)->filter(fn($v) => $v !== null && $v !== '' && ctype_digit((string) $v))->map(fn($v) => (int) $v)->unique()->values()->all();
+            if (!$ids) continue;
+            $refClass = self::MODELS[$refSlug];
+            $rq = $refClass::query();
+            $user = $request->user();
+            if (!$user || !$user->isSuperAdmin()) {
+                $moduleId = $user ? Module::idForSlug("master.{$refSlug}") : null;
+                if (!$moduleId) continue;
+                $rq->whereExists(fn($e) => $e->selectRaw('1')->from('permissions')
+                    ->where('permissions.user_id', $user->id)
+                    ->where('permissions.module_id', $moduleId)
+                    ->where('permissions.can_view', true));
+            }
+            $this->applyScope($rq, $user, $request->integer('branch_id') ?: null);
+            $parts[] = $rq->whereIn((new $refClass)->getQualifiedKeyName(), $ids)
+                ->select([DB::raw((int) $i . ' as k'), 'id', $label . ' as label'])->toBase();
+        }
+        $found = [];
+        if ($parts) {
+            $union = array_shift($parts);
+            foreach ($parts as $part) $union->unionAll($part);
+            foreach ($union->get() as $r) {
+                [, , $refSlug, $label] = $defs[(int) $r->k];
+                $refClass = self::MODELS[$refSlug];
+                $found[(int) $r->k][(string) $r->id] = (new $refClass)->newFromBuilder(['id' => $r->id, $label => $r->label]);
+            }
+        }
+        foreach ($rows as $row) {
+            foreach ($defs as $i => [$rel, $fk]) {
+                $v = $row->getAttribute($fk);
+                $row->setRelation($rel, ($v === null || $v === '') ? null : ($found[$i][(string) $v] ?? null));
+            }
+        }
+    }
+
+    private function loadOwnership(\Illuminate\Database\Eloquent\Collection $rows): void
+    {
+        if ($rows->isEmpty()) return;
+        $first = $rows->first();
+
+        $plainBelongsTo = function ($model, string $rel, string $class, string $fk): bool {
+            if (!method_exists($model, $rel)) return false;
+            $r = $model->{$rel}();
+            return $r instanceof \Illuminate\Database\Eloquent\Relations\BelongsTo
+                && get_class($r->getRelated()) === $class
+                && $r->getForeignKeyName() === $fk
+                && $r->getOwnerKeyName() === 'id';
+        };
+        $creatorModel = method_exists($first, 'creator') ? $first->creator()->getRelated() : null;
+
+        if (!$plainBelongsTo($first, 'branch', \App\Models\Branch::class, 'branch_id')
+            || !$plainBelongsTo($first, 'client', \App\Models\Client::class, 'client_id')
+            || !$creatorModel
+            || !$plainBelongsTo($creatorModel, 'branch', \App\Models\Branch::class, 'branch_id')) {
+            $rows->load($this->ownershipWith($first));
+            return;
+        }
+
+        $creatorRel = $first->creator();
+        if (!$creatorRel instanceof \Illuminate\Database\Eloquent\Relations\BelongsTo || $creatorRel->getOwnerKeyName() !== 'id') {
+            $rows->load($this->ownershipWith($first));
+            return;
+        }
+        $creatorFk = $creatorRel->getForeignKeyName();
+
+        $present = fn($c) => $c->filter(fn($id) => $id !== null && $id !== '')->unique()->values();
+        $creatorIds = $present($rows->pluck($creatorFk));
+        $clientIds = $present($rows->pluck('client_id'));
+        $rowBranchIds = $present($rows->pluck('branch_id'));
+
+        $null = \Illuminate\Support\Facades\DB::raw('NULL');
+        $parts = [];
+        if ($creatorIds->isNotEmpty()) {
+            $parts[] = $creatorModel->newQuery()->whereIn('id', $creatorIds->all())
+                ->select([\Illuminate\Support\Facades\DB::raw("'u' as k"), 'id', 'name as label', 'user_type', 'branch_id'])->toBase();
+        }
+        if ($clientIds->isNotEmpty()) {
+            $parts[] = \App\Models\Client::query()->whereIn('id', $clientIds->all())
+                ->select([\Illuminate\Support\Facades\DB::raw("'c' as k"), 'id', 'org_name as label', \Illuminate\Support\Facades\DB::raw('NULL as user_type'), \Illuminate\Support\Facades\DB::raw('NULL as branch_id')])->toBase();
+        }
+        if ($rowBranchIds->isNotEmpty() || $creatorIds->isNotEmpty()) {
+            $bq = \App\Models\Branch::query()->where(function ($w) use ($rowBranchIds, $creatorIds, $creatorModel) {
+                if ($rowBranchIds->isNotEmpty()) $w->orWhereIn('id', $rowBranchIds->all());
+                if ($creatorIds->isNotEmpty()) $w->orWhereIn('id', $creatorModel->newQuery()->whereIn('id', $creatorIds->all())->select('branch_id'));
+            });
+            $parts[] = $bq->select([\Illuminate\Support\Facades\DB::raw("'b' as k"), 'id', 'name as label', \Illuminate\Support\Facades\DB::raw('NULL as user_type'), \Illuminate\Support\Facades\DB::raw('NULL as branch_id')])->toBase();
+        }
+        $users = []; $clients = []; $branches = [];
+        if ($parts) {
+            $union = array_shift($parts);
+            foreach ($parts as $part) $union->unionAll($part);
+            foreach ($union->get() as $r) {
+                if ($r->k === 'u') {
+                    $users[(string) $r->id] = $creatorModel->newFromBuilder(['id' => $r->id, 'name' => $r->label, 'user_type' => $r->user_type, 'branch_id' => $r->branch_id]);
+                } elseif ($r->k === 'c') {
+                    $clients[$r->id] = (new \App\Models\Client)->newFromBuilder(['id' => $r->id, 'org_name' => $r->label]);
+                } else {
+                    $branches[$r->id] = (new \App\Models\Branch)->newFromBuilder(['id' => $r->id, 'name' => $r->label]);
+                }
+            }
+        }
+
+        foreach ($users as $creator) {
+            $creator->setRelation('branch', $creator->branch_id !== null ? ($branches[$creator->branch_id] ?? null) : null);
+        }
+        foreach ($rows as $row) {
+            $fk = $row->getAttribute($creatorFk);
+            $row->setRelation('creator', ($fk !== null && $fk !== '') ? ($users[(string) $fk] ?? null) : null);
+        }
+        foreach ($rows as $row) {
+            $rels = $row->getRelations();
+            $ordered = [
+                'client'  => $row->client_id !== null ? ($clients[$row->client_id] ?? null) : null,
+                'branch'  => $row->branch_id !== null ? ($branches[$row->branch_id] ?? null) : null,
+                'creator' => $rels['creator'] ?? null,
+            ];
+            foreach ($rels as $k => $v) if (!array_key_exists($k, $ordered)) $ordered[$k] = $v;
+            $row->setRelations($ordered);
+        }
+    }
+
     public function show(Request $request, string $slug, $id)
     {
         $this->authorizeMaster($request, $slug, 'can_view');
         $modelClass = $this->resolveModel($slug);
-        $q = $modelClass::query()->with(self::OWNERSHIP_WITH);
+        $q = $modelClass::query()->with($this->ownershipWith(new $modelClass));
         $this->applyScope($q, $request->user());
         $row = $q->findOrFail($id);
         $data = $this->withOwnership($row);
@@ -699,7 +1097,7 @@ class MasterController extends Controller
 
         MasterBundleCache::bump();
 
-        $row->load(self::OWNERSHIP_WITH);
+        $row->load($this->ownershipWith($row));
         $body = $this->withOwnership($row);
         if ($slug === 'roles') {
             $body = $this->attachRoleCodes(collect([$body]))->first();
@@ -711,7 +1109,7 @@ class MasterController extends Controller
     {
         $this->authorizeMaster($request, $slug, 'can_edit');
         $modelClass = $this->resolveModel($slug);
-        $q = $modelClass::query()->with(self::OWNERSHIP_WITH);
+        $q = $modelClass::query()->with($this->ownershipWith(new $modelClass));
         $this->applyScope($q, $request->user());
         $row = $q->findOrFail($id);
 
@@ -732,7 +1130,7 @@ class MasterController extends Controller
             }
             $row->update(['status' => $status]);
             MasterBundleCache::bump();
-            $row->load(self::OWNERSHIP_WITH);
+            $row->load($this->ownershipWith($row));
             $body = $this->withOwnership($row);
             if ($slug === 'roles') $body = $this->attachRoleCodes(collect([$body]))->first();
             return response()->json($body);
@@ -757,7 +1155,7 @@ class MasterController extends Controller
 
         MasterBundleCache::bump();
 
-        $row->load(self::OWNERSHIP_WITH);
+        $row->load($this->ownershipWith($row));
         $body = $this->withOwnership($row);
         if ($slug === 'roles') $body = $this->attachRoleCodes(collect([$body]))->first();
         return response()->json($body);
@@ -1065,24 +1463,54 @@ class MasterController extends Controller
         return $hits;
     }
 
+    /**
+     * Which tables point AT this one, so a delete can refuse before the
+     * database does.
+     *
+     * The whole foreign-key graph is read in one go and cached, instead of one
+     * information_schema query per table per request. That query joins three
+     * catalogue views and measured ~90ms cold against this schema's 280
+     * constraints — paid on every master delete, for an answer that changes
+     * only when a migration runs.
+     *
+     * The static still shields repeat calls inside one request; the cache
+     * carries it across them. Staleness is bounded and benign: a brand-new FK
+     * missed inside the window means the database rejects the delete instead
+     * of this guard doing it politely, which is a worse message, not a worse
+     * outcome. `php artisan cache:clear` on deploy refreshes it.
+     */
     private function incomingForeignKeys(string $table): array
     {
-        static $cache = [];
-        if (!array_key_exists($table, $cache)) {
-            $rows = DB::select(
-                "SELECT tc.table_name AS src_table, kcu.column_name AS src_col
-                   FROM information_schema.table_constraints tc
-                   JOIN information_schema.key_column_usage kcu
-                     ON tc.constraint_name = kcu.constraint_name AND tc.table_schema = kcu.table_schema
-                   JOIN information_schema.constraint_column_usage ccu
-                     ON tc.constraint_name = ccu.constraint_name AND tc.table_schema = ccu.table_schema
-                  WHERE tc.constraint_type = 'FOREIGN KEY' AND ccu.table_name = ?",
-                [$table]
+        static $cache = null;
+
+        if ($cache === null) {
+            $cache = \Illuminate\Support\Facades\Cache::remember(
+                'master:fk-graph:v1',
+                now()->addHours(6),
+                function (): array {
+                    $rows = DB::select(
+                        "SELECT ccu.table_name AS target_table,
+                                tc.table_name  AS src_table,
+                                kcu.column_name AS src_col
+                           FROM information_schema.table_constraints tc
+                           JOIN information_schema.key_column_usage kcu
+                             ON tc.constraint_name = kcu.constraint_name AND tc.table_schema = kcu.table_schema
+                           JOIN information_schema.constraint_column_usage ccu
+                             ON tc.constraint_name = ccu.constraint_name AND tc.table_schema = ccu.table_schema
+                          WHERE tc.constraint_type = 'FOREIGN KEY'"
+                    );
+
+                    $map = [];
+                    foreach ($rows as $r) {
+                        $map[$r->target_table][] = [$r->src_table, $r->src_col];
+                    }
+
+                    return $map;
+                },
             );
-            $cache[$table] = array_map(fn ($r) => [$r->src_table, $r->src_col], $rows);
         }
 
-        return $cache[$table];
+        return $cache[$table] ?? [];
     }
 
     private function configReverseRefs(string $slug): array
@@ -1127,19 +1555,24 @@ class MasterController extends Controller
         }
 
         $moduleSlug = "master.{$slug}";
-        $moduleId = Module::idForSlug($moduleSlug);
-        if (!$moduleId) {
+
+        // One read of this user's grants per request, each row carrying its
+        // module slug — bulk() checks five master modules in a row, and a
+        // check by slug no longer needs the module map read first.
+        $grant = \App\Support\UserPermissions::forSlug($user->id, $moduleSlug);
+        if ($grant !== null) {
+            if (!$grant->{$perm}) {
+                abort(403, "You do not have permission to perform this action ({$perm}).");
+            }
+            return;
+        }
+
+        // No grant for this slug: denied either way; the module map only
+        // decides which message, as before.
+        if (!Module::idForSlug($moduleSlug)) {
             abort(403, "No module registered for {$moduleSlug}");
         }
-
-        $hasPerm = Permission::where('user_id', $user->id)
-            ->where('module_id', $moduleId)
-            ->where($perm, true)
-            ->exists();
-
-        if (!$hasPerm) {
-            abort(403, "You do not have permission to perform this action ({$perm}).");
-        }
+        abort(403, "You do not have permission to perform this action ({$perm}).");
     }
 
     private function resolveModel(string $slug): string
@@ -1182,13 +1615,42 @@ class MasterController extends Controller
         });
     }
 
-    private function withOwnership($row): array
+    private function usageFor(\Illuminate\Support\Collection $rows): array
+    {
+        $first = $rows->first();
+        $ids = $rows->pluck('id')->filter()->unique()->values()->all();
+        if (!$ids) return [];
+        if ($first instanceof \App\Models\Masters\GstPercentage) {
+            return ['gst' => array_fill_keys(
+                \App\Models\Product::query()->whereIn('gst_id', $ids)->distinct()->pluck('gst_id')->all(), true)];
+        }
+        if ($first instanceof \App\Models\Masters\ServiceCategory) {
+            return ['svc' => \App\Models\P2p\Service::withTrashed()->whereIn('category_id', $ids)
+                ->groupBy('category_id')->selectRaw('category_id, COUNT(*) AS c')
+                ->pluck('c', 'category_id')->all()];
+        }
+        return [];
+    }
+
+    private function withOwnership($row, ?array $usage = null): array
     {
         $arr = $row->toArray();
         $arr['client_name']       = $row->client?->org_name;
         $arr['branch_name']       = $row->branch?->name;
         $arr['creator_name']      = $row->creator?->name;
         $arr['creator_user_type'] = $row->creator?->user_type;
+
+        /* The relations these four were flattened FROM are not sent.
+         *
+         * toArray() serialised the loaded client, branch and creator — the
+         * creator carrying its own nested branch — on EVERY row, so a master
+         * list repeated the same three objects once per record and then
+         * repeated them again in the flat fields above. On leave_type that
+         * was 466 bytes a row, 49% of the response, for data the client never
+         * reads: MasterPage renders client_name / branch_name / creator_name
+         * / creator_user_type and nothing else. The relations stay loaded,
+         * because the lines above read them. */
+        unset($arr['client'], $arr['branch'], $arr['creator']);
 
         foreach (array_keys($arr) as $k) {
             if (!is_string($k) || !str_ends_with($k, '_path')) continue;
@@ -1198,11 +1660,15 @@ class MasterController extends Controller
         }
 
         if ($row instanceof \App\Models\Masters\GstPercentage) {
-            $arr['in_use'] = \App\Models\Product::where('gst_id', $row->id)->exists();
+            $arr['in_use'] = isset($usage['gst'])
+                ? isset($usage['gst'][$row->id])
+                : \App\Models\Product::where('gst_id', $row->id)->exists();
         }
 
         if ($row instanceof \App\Models\Masters\ServiceCategory) {
-            $arr['used_count'] = $row->usageCount();
+            $arr['used_count'] = isset($usage['svc'])
+                ? (int) ($usage['svc'][$row->id] ?? 0)
+                : $row->usageCount();
             $arr['in_use']     = $arr['used_count'] > 0;
         }
 
@@ -1458,7 +1924,7 @@ class MasterController extends Controller
             if ($value === null || $value === '') continue;
 
             $query = $modelClass::query()
-                ->whereRaw('LOWER(' . $colName . ') = LOWER(?)', [(string) $value]);
+                ->whereRaw('LOWER(' . DB::getQueryGrammar()->wrap($colName) . ') = LOWER(?)', [(string) $value]);
 
             if ($id) $query->where('id', '!=', $id);
 
@@ -1506,7 +1972,7 @@ class MasterController extends Controller
                     ->whereNull('client_id')
                     ->whereNull('branch_id')
                     ->where('is_system', true)
-                    ->whereRaw('LOWER(' . $colName . ') = LOWER(?)', [(string) $value]);
+                    ->whereRaw('LOWER(' . DB::getQueryGrammar()->wrap($colName) . ') = LOWER(?)', [(string) $value]);
                 if ($id) $sysQuery->where('id', '!=', $id);
                 if ($sysQuery->exists()) {
                     $label = $labels[$colName] ?? ucfirst(str_replace('_', ' ', $colName));
@@ -1525,7 +1991,7 @@ class MasterController extends Controller
                 if ($val === null) {
                     $query->whereNull($col);
                 } elseif ($isTextField($col)) {
-                    $query->whereRaw('LOWER(' . $col . ') = LOWER(?)', [(string) $val]);
+                    $query->whereRaw('LOWER(' . DB::getQueryGrammar()->wrap($col) . ') = LOWER(?)', [(string) $val]);
                 } else {
                     $query->where($col, $val);
                 }

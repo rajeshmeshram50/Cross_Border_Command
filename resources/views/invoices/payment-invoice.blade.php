@@ -32,7 +32,7 @@
         if (strlen($s) === 2 && ctype_alpha($s)) return $s;
         return $stateCodeMap[$s] ?? null;
     };
-    $companyStateCode = $resolveCode(env('INVOICE_COMPANY_STATE', 'Maharashtra')) ?? 'MH';
+    $companyStateCode = $resolveCode(config('invoice.company.state', 'Maharashtra')) ?? 'MH';
     $clientStateCode = $resolveCode($client->state) ?? $companyStateCode;
     $isIntraState = $clientStateCode === $companyStateCode;
 

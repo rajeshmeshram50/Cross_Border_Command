@@ -6,7 +6,6 @@ use App\Http\Controllers\Controller;
 use App\Models\Employee;
 use App\Models\EmployeeExit;
 use App\Models\Module;
-use App\Models\Permission;
 use App\Mail\ExitFarewellMail;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -1215,10 +1214,9 @@ class ExitController extends Controller
             if (in_array($user->user_type, ['client_admin', 'branch_user'], true)) return;
             abort(403, 'Exit Management module not enabled.');
         }
-        $allowed = Permission::where('user_id', $user->id)
-            ->where('module_id', $moduleId)
-            ->where($flag, true)
-            ->exists();
+        // The user's grants are read once per request (the exit overview runs
+        // three of these handlers in one request).
+        $allowed = \App\Support\UserPermissions::allows($user->id, $moduleId, $flag);
         if (!$allowed) abort(403, "Missing {$flag} on hr.exit");
     }
 

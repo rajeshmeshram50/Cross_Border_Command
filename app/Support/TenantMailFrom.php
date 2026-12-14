@@ -6,6 +6,7 @@ use App\Models\Branch;
 use App\Models\Client;
 use App\Models\Employee;
 use App\Models\User;
+use App\Support\RequestMemo;
 use Symfony\Component\Mime\Email;
 
 /**
@@ -31,8 +32,15 @@ class TenantMailFrom
             return null;
         }
 
-        $clientName = $clientId ? Client::whereKey($clientId)->value('org_name') : null;
-        $branchName = $branchId ? Branch::whereKey($branchId)->value('name') : null;
+        /* Looked up once per request, not once per message. A save that sends
+           two notices plus a welcome mail resolved the same client and branch
+           four times each - eight queries for two names. (QA #127-#130) */
+        $clientName = $clientId
+            ? RequestMemo::once("mailfrom:client:{$clientId}", fn () => Client::whereKey($clientId)->value('org_name'))
+            : null;
+        $branchName = $branchId
+            ? RequestMemo::once("mailfrom:branch:{$branchId}", fn () => Branch::whereKey($branchId)->value('name'))
+            : null;
 
         $parts = array_values(array_filter(
             [$clientName, $branchName],

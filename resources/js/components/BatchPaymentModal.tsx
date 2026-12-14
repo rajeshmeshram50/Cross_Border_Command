@@ -732,6 +732,20 @@ const BPW_CSS = `
   --bpw-th-bg:linear-gradient(180deg,#f1edfe,#faf8ff);
   --bpw-th-fg:#7d75a0;
   --bpw-step-pending-bg:#f8fafc;
+  /* The active and done steps used to hardcode these, so the rail stayed on a
+     light palette in dark mode: a pale lavender card on the dark modal, with
+     near-black text. The values here are exactly what was inlined, so light
+     mode is untouched; the dark block below is the half that was missing. */
+  --bpw-step-active-bg:linear-gradient(135deg,#ede9fe 0%,#ddd6fe 100%);
+  --bpw-step-active-border:#c4b5fd;
+  --bpw-step-active-shadow:0 6px 20px rgba(124,92,252,.18);
+  --bpw-step-active-title:#2e1065;
+  --bpw-step-active-sub:#6d28d9;
+  --bpw-step-done-bg:linear-gradient(135deg,#ecfdf5 0%,#d1fae5 100%);
+  --bpw-step-done-border:#34d399;
+  --bpw-step-done-shadow:0 6px 20px rgba(16,185,129,.18);
+  --bpw-step-done-title:#065f46;
+  --bpw-step-done-sub:#059669;
   --bpw-accent-fg:#6d28d9;
   --bpw-accent-border:#ddd6fe;
   --bpw-link:#7c5cfc;
@@ -762,6 +776,18 @@ const BPW_CSS = `
   --bpw-th-bg:linear-gradient(180deg,rgba(124,92,252,.18),rgba(124,92,252,.10));
   --bpw-th-fg:#a79bc4;
   --bpw-step-pending-bg:rgba(255,255,255,.04);
+  /* Translucent tints of the same two accents, so the rail reads as one
+     component with the pending step rather than a light card dropped on it. */
+  --bpw-step-active-bg:linear-gradient(135deg,rgba(124,92,252,.22) 0%,rgba(109,40,217,.30) 100%);
+  --bpw-step-active-border:rgba(167,139,250,.55);
+  --bpw-step-active-shadow:0 6px 20px rgba(124,92,252,.28);
+  --bpw-step-active-title:#ede9fe;
+  --bpw-step-active-sub:#c4b5fd;
+  --bpw-step-done-bg:linear-gradient(135deg,rgba(16,185,129,.18) 0%,rgba(5,150,105,.26) 100%);
+  --bpw-step-done-border:rgba(52,211,153,.50);
+  --bpw-step-done-shadow:0 6px 20px rgba(16,185,129,.22);
+  --bpw-step-done-title:#d1fae5;
+  --bpw-step-done-sub:#6ee7b7;
   --bpw-accent-fg:#c4b5fd;
   --bpw-accent-border:rgba(196,181,253,.38);
   --bpw-link:#c4b5fd;
@@ -813,16 +839,16 @@ const BPW_CSS = `
 .bpw-text{min-width:0;flex:1;}
 .bpw-title{font-size:12.5px;font-weight:800;letter-spacing:-.2px;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .bpw-sub{font-size:10px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
-.bpw-step-active{background:linear-gradient(135deg,#ede9fe 0%,#ddd6fe 100%);border:2px solid #c4b5fd;box-shadow:0 6px 20px rgba(124,92,252,.18);}
+.bpw-step-active{background:var(--bpw-step-active-bg);border:2px solid var(--bpw-step-active-border);box-shadow:var(--bpw-step-active-shadow);}
 .bpw-step-active .bpw-badge{background:linear-gradient(135deg,#7c5cfc,#6d28d9);color:#fff;box-shadow:0 5px 14px rgba(109,40,217,.48);}
 .bpw-step-active .bpw-num{background:linear-gradient(135deg,#6d28d9,#5b21b6);color:#fff;}
-.bpw-step-active .bpw-title{color:#2e1065;}
-.bpw-step-active .bpw-sub{color:#6d28d9;}
-.bpw-step-done{background:linear-gradient(135deg,#ecfdf5 0%,#d1fae5 100%);border:2px solid #34d399;box-shadow:0 6px 20px rgba(16,185,129,.18);}
+.bpw-step-active .bpw-title{color:var(--bpw-step-active-title);}
+.bpw-step-active .bpw-sub{color:var(--bpw-step-active-sub);}
+.bpw-step-done{background:var(--bpw-step-done-bg);border:2px solid var(--bpw-step-done-border);box-shadow:var(--bpw-step-done-shadow);}
 .bpw-step-done .bpw-badge{background:linear-gradient(135deg,#22c55e,#16a34a);color:#fff;box-shadow:0 5px 12px rgba(22,163,74,.42);}
 .bpw-step-done .bpw-num{background:#fff;color:#16a34a;box-shadow:0 1px 3px rgba(22,163,74,.30);}
-.bpw-step-done .bpw-title{color:#065f46;}
-.bpw-step-done .bpw-sub{color:#059669;}
+.bpw-step-done .bpw-title{color:var(--bpw-step-done-title);}
+.bpw-step-done .bpw-sub{color:var(--bpw-step-done-sub);}
 .bpw-step-pending{background:var(--bpw-step-pending-bg);border:1.5px solid var(--bpw-border);opacity:.85;}
 .bpw-step-pending .bpw-badge{background:var(--bpw-surface-2);color:var(--bpw-muted-2);}
 .bpw-step-pending .bpw-num{background:var(--bpw-border);color:var(--bpw-muted-2);}

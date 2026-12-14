@@ -11,6 +11,7 @@ use App\Models\Permission;
 use App\Models\User;
 use App\Services\AnnouncementMailer;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -21,9 +22,9 @@ class AnnouncementController extends Controller
 {
     public function __construct(private AnnouncementMailer $announcementMailer) {}
 
+    /* `creator` feeds the "published by" line in the detail panel. client and
+       branch were loaded for every row and read by nothing. (#84) */
     private const WITH = [
-        'client:id,org_name',
-        'branch:id,name',
         'creator:id,name,user_type',
     ];
 
@@ -52,6 +53,10 @@ class AnnouncementController extends Controller
         $q = Announcement::query()->with(self::WITH);
         $this->applyScope($q, $request->user(), $request->integer('branch_id') ?: null);
 
+        /* Cloned BEFORE the filters: the tiles count the whole tenant, not the
+           current search or tab, which is what the separate /stats call did. */
+        $statsBase = $request->boolean('with_stats') ? clone $q : null;
+
         if ($search = $request->query('search')) {
             $q->where(function ($w) use ($search) {
                 $w->where('title', 'ilike', "%{$search}%")
@@ -71,7 +76,12 @@ class AnnouncementController extends Controller
                 ? min(self::MAX_PER_PAGE, (int) $requested)
                 : self::DEFAULT_PER_PAGE;
 
-            return response()->json($q->paginate($perPage));
+            $page = $q->paginate($perPage);
+
+            // Saves the page a second request; same numbers /stats returns. (#84)
+            return response()->json($statsBase
+                ? $page->toArray() + ['stats' => $this->statsFor($statsBase)]
+                : $page);
         }
 
         return response()->json($q->get());
@@ -116,24 +126,31 @@ class AnnouncementController extends Controller
         $q = Announcement::query();
         $this->applyScope($q, $request->user(), $request->integer('branch_id') ?: null);
 
-        $rows = (clone $q)
-            ->selectRaw('status, COUNT(*) as c')
-            ->groupBy('status')
-            ->pluck('c', 'status');
+        return response()->json($this->statsFor($q));
+    }
 
-        $get = fn (string $s) => (int) ($rows[$s] ?? 0);
+    /** The tile counts, in one pass. Shared with index()'s with_stats. (#84) */
+    private function statsFor($q): array
+    {
+        $agg = (clone $q)->reorder()->selectRaw("
+            COUNT(*)                                     AS total,
+            COUNT(*) FILTER (WHERE status = 'Active')    AS active,
+            COUNT(*) FILTER (WHERE status = 'Scheduled') AS scheduled,
+            COUNT(*) FILTER (WHERE status = 'Draft')     AS draft,
+            COUNT(*) FILTER (WHERE status = 'Expired')   AS expired,
+            COUNT(*) FILTER (WHERE status = 'Archived')  AS archived,
+            COUNT(*) FILTER (WHERE priority = 'High')    AS high_priority
+        ")->first();
 
-        $highPriority = (clone $q)->where('priority', 'High')->count();
-
-        return response()->json([
-            'total'         => (int) $rows->sum(),
-            'active'        => $get('Active'),
-            'scheduled'     => $get('Scheduled'),
-            'draft'         => $get('Draft'),
-            'expired'       => $get('Expired'),
-            'archived'      => $get('Archived'),
-            'high_priority' => $highPriority,
-        ]);
+        return [
+            'total'         => (int) ($agg->total ?? 0),
+            'active'        => (int) ($agg->active ?? 0),
+            'scheduled'     => (int) ($agg->scheduled ?? 0),
+            'draft'         => (int) ($agg->draft ?? 0),
+            'expired'       => (int) ($agg->expired ?? 0),
+            'archived'      => (int) ($agg->archived ?? 0),
+            'high_priority' => (int) ($agg->high_priority ?? 0),
+        ];
     }
 
     public function store(Request $request)
@@ -438,6 +455,13 @@ class AnnouncementController extends Controller
 
     private function refreshLifecycleStatuses($user): void
     {
+        /* These transitions are purely time-based, so running them once a
+           minute per tenant is enough. They used to fire two UPDATEs on every
+           list load AND every debounced search keystroke. (#84, #85)
+           Cache::add is atomic, so concurrent requests run it once. */
+        $key = 'ann:lifecycle:' . ($user->client_id ?? 0) . ':' . ($user->branch_id ?? 0);
+        if (!Cache::add($key, 1, 60)) return;
+
         $q = Announcement::query()
             ->whereIn('status', ['Active', 'Scheduled'])
             ->whereNotNull('expires_at')

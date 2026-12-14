@@ -31,7 +31,10 @@ class AttendanceRegularizationController extends Controller
         $employeeId = $request->integer('employee_id') ?: null;
         if (!$employeeId) {
             $own = Employee::find($user->employee_id);
-            if (!$own) return response()->json(['data' => []]);
+            if (!$own) {
+                return response()->json(['data' => []]
+                    + ($request->integer('per_page') > 0 ? ['total' => 0] : []));
+            }
             $employeeId = $own->id;
         }
 
@@ -69,6 +72,31 @@ class AttendanceRegularizationController extends Controller
             ->orderByDesc('id');
         if ($status = $request->input('status')) {
             $q->where('status', $status);
+        }
+        /* The regularize modal only needs the requests that clash with the one
+           day it is filing for, not the employee's whole history. Optional, so
+           callers that do want the history (profile Attendance tab) are
+           unaffected. (QA #153) */
+        if ($date = $request->input('date')) {
+            $q->whereDate('regularization_date', $date);
+        }
+        if ($mode = $request->input('mode')) {
+            $q->where('mode', $mode);
+        }
+
+        /* Paged only when the caller asks (per_page), exactly as approvals()
+           does: the regularize modal narrows by date and wants every match,
+           while the profile Attendance tab reads one page of a long history. */
+        $perPage = (int) $request->integer('per_page');
+        if ($perPage > 0) {
+            $perPage = min($perPage, 100);
+            $page    = max(1, (int) $request->integer('page'));
+            $total   = (clone $q)->reorder()->count();
+
+            return response()->json([
+                'data'  => $q->forPage($page, $perPage)->get(),
+                'total' => $total,
+            ]);
         }
 
         return response()->json(['data' => $q->get()]);
@@ -291,7 +319,16 @@ class AttendanceRegularizationController extends Controller
             }
         }
 
-        $payload = $row->load('approver:id,name')->toArray();
+        /* Return a row shaped exactly like one from index(), so the caller can
+           drop it straight into its list instead of refetching the whole
+           history — a second request costs a full boot plus ~8 queries, which
+           is over a second on a remote database. refresh() picks up the columns
+           create() never loaded (approved_by, original_*). (QA #148) */
+        $row->refresh()->load('approver:id,name');
+        $this->attachOriginalPunches(collect([$row]));
+
+        $payload = $row->toArray();
+        $payload['original_display']      = $row->original_display;
         $payload['auto_approved']         = $autoApproved;
         $payload['pending_approver_label'] = $pendingApprover;
         $payload['shift_notice']          = $shiftNotice;
@@ -1001,8 +1038,10 @@ class AttendanceRegularizationController extends Controller
     private function refreshPayslipsAfterApply(AttendanceRegularization $row, int $employeeId): void
     {
         try {
-            $recomputed = app(\App\Services\PayrollService::class)->recomputeEmployeePayslips($employeeId);
-
+            // The frozen-cycle check is one cheap query and drives the warning
+            // the approver needs to see, so it stays inline. The recompute
+            // itself rebuilds every draft payslip for the employee and was the
+            // multi-second cost on the approve click — queue it.
             $date = $row->regularization_date;
             $frozen = $date
                 ? \App\Models\Payslip::where('employee_id', $employeeId)
@@ -1016,11 +1055,13 @@ class AttendanceRegularizationController extends Controller
                     ->filter()->unique()->values()
                 : collect();
 
+            \App\Jobs\RecomputeEmployeePayslips::dispatch($employeeId);
+
             $this->payslipRefreshNotice = $frozen->isNotEmpty()
                 ? 'Attendance updated, but payroll for ' . $frozen->implode(', ')
                     . ' is already approved and keeps its original figures — reopen that cycle'
                     . ' and re-run payroll for the correction to reach the salary.'
-                : ($recomputed > 0 ? "{$recomputed} draft payslip(s) updated." : null);
+                : 'Attendance updated — draft payslips will refresh in the background.';
         } catch (\Throwable $e) {
             Log::warning('[regularization] payslip recompute after apply failed', [
                 'request_id' => $row->id,

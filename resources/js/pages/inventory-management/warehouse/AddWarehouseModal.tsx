@@ -584,7 +584,7 @@ export default function AddWarehouseModal({ warehouse, onClose, onSaved }: {
               <input
                 className={`spi-dt-inp${errors.email ? ' is-invalid' : ''}`}
                 type="email" placeholder="name@company.com" maxLength={120}
-                value={d.email} onChange={e => { set({ email: e.target.value }); clear('email'); }}
+                value={d.email} onChange={e => { set({ email: e.target.value.replace(/\s/g, '').toLowerCase() }); clear('email'); }}
               />
             </Field>
             <Field label="Attachment (Business Card)" hint="JPG, PNG or PDF · up to 5 MB" error={errors.card}>
