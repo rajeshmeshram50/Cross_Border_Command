@@ -359,6 +359,16 @@ export default function HrRecruitment() {
   // Starts the form's dropdown lists loading before the click; see warmRecMasters().
   const { selectedBranchId: warmBranchId } = useBranchSwitcher();
   const warmCreateForm = () => { if (perm.canAdd) warmRecMasters(warmBranchId); };
+  /* The form's dropdown lists are remembered for five minutes, in memory that
+     outlives this screen. Leaving to change an employee (their department, say,
+     so that they qualify as HR) and coming back inside that window opened the
+     form on the old list: "Nobody in this branch is in an HR department", with
+     the HR employee saved a moment ago. The remembered copy is good for one
+     visit to this screen; arriving here starts a new one. */
+  useEffect(() => {
+    recMastersCache = null;
+    recMastersCacheAt = 0;
+  }, []);
   const navigate = useNavigate();
 
   const [recruitments, setRecruitments] = useState<RecruitmentRow[]>([]);
