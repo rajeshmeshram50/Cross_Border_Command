@@ -1138,6 +1138,32 @@ class MasterController extends Controller
             return response()->json($body);
         }
 
+        // The list's Active / Inactive switch sends the status alone. Only a
+        // master whose status is exactly Active / Inactive takes this path;
+        // the value is stored in the schema's own spelling.
+        if (array_keys($request->except(['_method'])) === ['status']) {
+            $statusOpts = [];
+            foreach (self::SCHEMAS[$slug]['fields'] ?? [] as $f) {
+                if (($f['n'] ?? null) === 'status') $statusOpts = $f['opts'] ?? [];
+            }
+            $byLower = [];
+            foreach ($statusOpts as $o) {
+                if (is_string($o)) $byLower[strtolower($o)] = $o;
+            }
+            if (count($byLower) === 2 && isset($byLower['active'], $byLower['inactive'])) {
+                $status = $byLower[strtolower(trim((string) $request->input('status')))] ?? null;
+                if ($status === null) {
+                    return response()->json(['message' => 'The status must be Active or Inactive.', 'errors' => ['status' => ['The status must be Active or Inactive.']]], 422);
+                }
+                $row->update(['status' => $status]);
+                MasterBundleCache::bump();
+                $row->load($this->ownershipWith($row));
+                $body = $this->withOwnership($row);
+                if ($slug === 'roles') $body = $this->attachRoleCodes(collect([$body]))->first();
+                return response()->json($body);
+            }
+        }
+
         if ($row instanceof \App\Models\Masters\ServiceCategory && ($used = $row->usageCount()) > 0) {
             return response()->json([
                 'message' => 'This service category is used by ' . $used . ' service' . ($used === 1 ? '' : 's')
