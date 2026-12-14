@@ -1406,16 +1406,36 @@ class LeaveRequestController extends Controller
         $empIds = $rows->pluck('employee_id')->filter()->unique()->values()->all();
         if (empty($empIds)) return [];
 
-        $employees = Employee::whereIn('id', $empIds)
-            ->get(['id', 'reporting_manager_id', 'reporting_manager_user_id'])
-            ->keyBy('id');
+        /* The list loads each row's employee with these two columns already;
+           when it has, they are read off the rows instead of from the table a
+           second time. (Same employees: both reads leave out deleted ones.) */
+        $loaded = $rows->every(function ($row) {
+            if (!$row->relationLoaded('employee')) return false;
+            $e = $row->getRelation('employee');
+            return $e === null || (array_key_exists('reporting_manager_id', $e->getAttributes())
+                && array_key_exists('reporting_manager_user_id', $e->getAttributes()));
+        });
+        $employees = $loaded
+            ? $rows->map(fn ($row) => $row->getRelation('employee'))->filter()->keyBy('id')
+            : Employee::whereIn('id', $empIds)
+                ->get(['id', 'reporting_manager_id', 'reporting_manager_user_id'])
+                ->keyBy('id');
 
         $rmEmpIds = $employees->pluck('reporting_manager_id')->filter()->unique()->values()->all();
         $rmUserIds = $employees->pluck('reporting_manager_user_id')->filter()->unique()->values()->all();
 
-        $rmEmployees = $rmEmpIds
-            ? Employee::whereIn('id', $rmEmpIds)->get(['id', 'status', 'user_id'])->keyBy('id')
-            : collect();
+        /* The managers, and which of them are on approved leave today, depend
+           only on the manager ids: asked together, in one round trip. */
+        $todayStr = now(self::DISPLAY_TZ)->toDateString();
+        $both = $rmEmpIds ? \App\Support\FetchTogether::run([
+            'managers' => Employee::whereIn('id', $rmEmpIds)->select(['id', 'status', 'user_id']),
+            'on_leave' => LeaveRequest::whereIn('employee_id', $rmEmpIds)
+                ->where('status', 'Approved')
+                ->whereDate('from_date', '<=', $todayStr)
+                ->whereDate('to_date', '>=', $todayStr)
+                ->select('employee_id'),
+        ]) : ['managers' => [], 'on_leave' => []];
+        $rmEmployees = collect($both['managers'])->map(fn ($r) => (object) $r)->keyBy('id');
 
         $userIds = array_values(array_unique(array_merge(
             $rmEmployees->pluck('user_id')->filter()->all(),
@@ -1425,16 +1445,7 @@ class LeaveRequestController extends Controller
             ? User::whereIn('id', $userIds)->get(['id', 'status'])->keyBy('id')
             : collect();
 
-        $todayStr = now(self::DISPLAY_TZ)->toDateString();
-        $onLeave = $rmEmpIds
-            ? LeaveRequest::whereIn('employee_id', $rmEmpIds)
-                ->where('status', 'Approved')
-                ->whereDate('from_date', '<=', $todayStr)
-                ->whereDate('to_date', '>=', $todayStr)
-                ->pluck('employee_id')
-                ->map(fn ($v) => (int) $v)
-                ->flip()
-            : collect();
+        $onLeave = collect($both['on_leave'])->pluck('employee_id')->map(fn ($v) => (int) $v)->flip();
 
         $out = [];
         foreach ($rows as $row) {
