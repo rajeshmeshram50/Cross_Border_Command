@@ -1584,11 +1584,17 @@ class EmployeeController extends Controller
 
                 $this->applyHodOnboarding($employee, $auth?->id);
 
-                $employee->load(self::fullWith());
-
+                // The wizard reads only id / display_name off the create reply and
+                // then keeps saving steps, so loading fullWith() here (24 relations
+                // + appends, ~30 queries) was work the caller throws away.
                 return response()->json([
                     'message'  => 'Employee created. Welcome email will be sent once the wizard completes Step 4.',
-                    'employee' => $employee,
+                    'employee' => [
+                        'id'           => $employee->id,
+                        'display_name' => $employee->display_name,
+                        'emp_code'     => $employee->emp_code,
+                        'email'        => $employee->email,
+                    ],
                 ], 201);
             });
         } catch (QueryException $e) {

@@ -430,6 +430,11 @@ const EMPLOYEE_TYPES = [
 
 const PER_PAGE_KEY = 'cbc.hr.onboarding.perPage';
 
+/* Cache window for a list page — flipping Pending<->Completed or returning to a
+   page/search already seen is served from memory, not the API. A local change
+   clears the cache; entries also expire so another session's edit surfaces. */
+const LIST_CACHE_TTL = 60_000;
+
 
 function OnboardFormSkeleton() {
   const Field = () => (
@@ -513,30 +518,55 @@ export default function HrEmployeeOnboarding() {
   }, [q]);
 
   useEffect(() => { setPage(0); }, [debouncedQ, tab]);
-  const reloadApiRows = useCallback(() => setDataVersion(v => v + 1), []);
+  /* Clears the page cache as well as re-reading: a mutation shifts both tabs'
+     membership and counts, so every cached page is now stale. */
+  const reloadApiRows = useCallback(() => {
+    listCacheRef.current.clear();
+    setDataVersion(v => v + 1);
+  }, []);
 
   const listReqRef = useRef(0);
+  const listCacheRef = useRef<Map<string, { rows: OnboardRow[]; total: number; at: number }>>(new Map());
   useEffect(() => {
-    const token = ++listReqRef.current;
+    const sig = `${tab}|${page}|${perPage}|${debouncedQ}`;
+    const hit = listCacheRef.current.get(sig);
+    if (hit && Date.now() - hit.at < LIST_CACHE_TTL) {
+      setApiRows(hit.rows);
+      setTotal(hit.total);
+      setLoadingRows(false);
+      return;
+    }
     setLoadingRows(true);
-    api.get('/employees', {
-      params: {
-        view: 'onboarding',
-        onboarding_status: tab,
-        page: page + 1,
-        per_page: perPage,
-        ...(debouncedQ ? { search: debouncedQ } : {}),
-      },
-    })
-      .then(({ data }) => {
-        if (token !== listReqRef.current) return;
-        const body: any = data ?? {};
-        const list = Array.isArray(body.data) ? body.data : (Array.isArray(body) ? body : []);
-        setApiRows(list.map(apiToOnboardRow));
-        setTotal(Number(body.total ?? list.length) || 0);
+    /* Coalesce to one frame: on open the page size settles in a burst
+       (localStorage -> viewport auto-fit -> server clamp), each re-running this
+       effect and firing another /employees request. Deferring lets it settle so
+       only one request goes out. */
+    const frame = requestAnimationFrame(() => {
+      const token = ++listReqRef.current;
+      api.get('/employees', {
+        params: {
+          view: 'onboarding',
+          onboarding_status: tab,
+          page: page + 1,
+          per_page: perPage,
+          ...(debouncedQ ? { search: debouncedQ } : {}),
+        },
       })
-      .catch(() => { if (token === listReqRef.current) { setApiRows([]); setTotal(0); } })
-      .finally(() => { if (token === listReqRef.current) setLoadingRows(false); });
+        .then(({ data }) => {
+          if (token !== listReqRef.current) return;
+          const body: any = data ?? {};
+          const list = Array.isArray(body.data) ? body.data : (Array.isArray(body) ? body : []);
+          const rows = list.map(apiToOnboardRow);
+          const totalRows = Number(body.total ?? list.length) || 0;
+          setApiRows(rows);
+          setTotal(totalRows);
+          if (listCacheRef.current.size > 40) listCacheRef.current.clear();
+          listCacheRef.current.set(sig, { rows, total: totalRows, at: Date.now() });
+        })
+        .catch(() => { if (token === listReqRef.current) { setApiRows([]); setTotal(0); } })
+        .finally(() => { if (token === listReqRef.current) setLoadingRows(false); });
+    });
+    return () => cancelAnimationFrame(frame);
   }, [tab, page, perPage, debouncedQ, dataVersion]);
 
   const [vaultOpen, setVaultOpen] = useState(false);
@@ -578,7 +608,7 @@ export default function HrEmployeeOnboarding() {
     setEditRow(row);
     setEditOpen(true);
   };
-  const closeEdit = () => { setEditOpen(false); setEditRow(null); };
+  const closeEdit = () => { listCacheRef.current.clear(); setEditOpen(false); setEditRow(null); };
   const closeWizard = () => { setWizardEmpCode(null); reloadApiRows(); };
 
 
