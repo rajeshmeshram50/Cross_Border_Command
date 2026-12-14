@@ -27,7 +27,7 @@ class ExitDocumentBundleController extends Controller
         return response()->json([
             'exit'           => $json($exit->show($sub([]), $row = \App\Models\Employee::withTrashed()->findOrFail($employee))),
             'direct_reports' => $json($exit->directReports($sub(['count_only' => 1]), $row)),
-            'notice_payment' => $json((new ExitNoticePaymentController())->summary($sub([]), $employee)),
+            'notice_payment' => $json((new ExitNoticePaymentController())->summary($sub([]), $row)),
         ]);
     }
 

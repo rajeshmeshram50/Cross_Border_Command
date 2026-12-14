@@ -22,10 +22,20 @@ class ExitNoticePaymentController extends Controller
         $exit     = $this->activeExit($employee);
         $due      = $this->amountDue($employee, $exit);
 
+        /* The amount already approved and the company's bank accounts were two
+           round trips; they are asked together. Each is the query outstanding()
+           and companyAccounts() run, and the figures are worked out the same way. */
+        $hasAccounts = Schema::hasTable('master_bank_accounts');
+        $read = \App\Support\FetchTogether::run(array_filter([
+            'paid'     => ExitNoticePayment::where('employee_id', $employee->id)->where('status', 'Approved')->selectRaw('sum(amount) as total'),
+            'accounts' => $hasAccounts ? $this->companyAccountsQuery($employee) : null,
+        ]));
+        $paid = (float) ($read['paid'][0]['total'] ?? 0);
+
         return response()->json(['data' => [
             'applicable'   => $due['applicable'],
             'amount_due'   => $due['amount'],
-            'outstanding'  => $this->outstanding($employee, $due['amount']),
+            'outstanding'  => round(max(0, $due['amount'] - $paid), 2),
             'breakdown'    => $due['breakdown'],
             'exit'         => $exit ? [
                 'id'               => $exit->id,
@@ -33,7 +43,7 @@ class ExitNoticePaymentController extends Controller
                 'notice_date'      => $exit->notice_date?->toDateString(),
                 'last_working_day' => $exit->last_working_day?->toDateString(),
             ] : null,
-            'company_accounts' => $this->companyAccounts($employee),
+            'company_accounts' => $hasAccounts ? $read['accounts'] : [],
             'payments'     => $this->history($employee),
         ]]);
     }
@@ -311,14 +321,20 @@ class ExitNoticePaymentController extends Controller
         if (!Schema::hasTable('master_bank_accounts')) {
             return [];
         }
+        return $this->companyAccountsQuery($employee)
+            ->get()
+            ->map(fn ($a) => (array) $a)
+            ->all();
+    }
+
+    private function companyAccountsQuery(Employee $employee)
+    {
         return DB::table('master_bank_accounts')
             ->whereRaw("LOWER(COALESCE(status,'active')) = ?", ['active'])
             ->where(fn ($q) => $q->whereNull('client_id')->orWhere('client_id', $employee->client_id))
             ->orderByRaw("CASE WHEN LOWER(COALESCE(is_primary,'no')) = 'yes' THEN 0 ELSE 1 END")
             ->limit(5)
-            ->get(['id', 'bank_name', 'account_holder', 'account_number', 'ifsc_code', 'branch_name', 'city', 'is_primary'])
-            ->map(fn ($a) => (array) $a)
-            ->all();
+            ->select('id', 'bank_name', 'account_holder', 'account_number', 'ifsc_code', 'branch_name', 'city', 'is_primary');
     }
 
     private function history(Employee $employee): array
@@ -364,7 +380,8 @@ class ExitNoticePaymentController extends Controller
         $user = $request->user();
         abort_if(!$user, 401);
 
-        $employee = Employee::withTrashed()->findOrFail($employeeId);
+        // The exit overview has the employee already and hands it over.
+        $employee = $employeeId instanceof Employee ? $employeeId : Employee::withTrashed()->findOrFail($employeeId);
         if (!$user->isSuperAdmin() && $user->client_id && (int) $employee->client_id !== (int) $user->client_id) {
             abort(403, 'Employee belongs to a different organization.');
         }
