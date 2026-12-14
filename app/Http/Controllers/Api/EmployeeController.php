@@ -472,10 +472,30 @@ class EmployeeController extends Controller
             return $rows;
         };
 
-        $stampExitFreeze = function ($rows) {
+        $stampExitFreeze = function ($rows) use ($exitView) {
             $items = $rows instanceof \Illuminate\Pagination\AbstractPaginator
                 ? $rows->items()
                 : $rows;
+
+            /* The exit view has each employee's exit row on it already (EXIT_WITH),
+               and an employee has at most one (employee_exits.employee_id is
+               unique). "Is an exit under way" is read off that row, by the rule
+               ExitInProgress::initiatedIds() asks the table for, instead of a
+               table-exists check and a second read of the same rows. */
+            if ($exitView && collect($items)->every(fn ($row) => $row->relationLoaded('exit'))) {
+                foreach ($items as $row) {
+                    $x = $row->getRelation('exit');
+                    $row->exit_in_progress = $x !== null
+                        && $x->getRawOriginal('rehired_at') === null
+                        && $x->getRawOriginal('exit_case_status') === 'Open'
+                        && (((string) $x->getRawOriginal('exit_type')) !== ''
+                            || $x->getRawOriginal('notice_date') !== null
+                            || $x->getRawOriginal('last_working_day') !== null
+                            || ($x->getRawOriginal('current_stage') !== null && (int) $x->getRawOriginal('current_stage') >= 1));
+                }
+
+                return $rows;
+            }
 
             $ids    = collect($items)->pluck('id')->filter()->map(fn($v) => (int) $v)->all();
             $frozen = \App\Support\ExitInProgress::initiatedIds($ids);

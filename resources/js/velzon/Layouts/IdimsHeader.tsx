@@ -603,15 +603,22 @@ export default function IdimsHeader() {
     const enabled = leafCanView(leaf);
     const path = leafPath(leaf.id, kind);
     const Icon = getLucide(leaf.icon);
+    /* What hovering the item starts. CredVault: the page's code. Attendance:
+       the page's code and its opening request, which is two heavy reads in
+       one trip, so it is back (or nearly) by the time the click lands. */
+    const warm = !enabled ? undefined
+      : kind === 'cv' ? () => prefetchRoute(path)
+      : path === '/hr/attendance'
+        ? () => { prefetchRoute(path); import('../../pages/hrms/HrAttendance').then(m => m.prefetchAttendance()).catch(() => {}); }
+        : undefined;
     return (
       <button key={leaf.id} type="button" className={`idims-dd-item ${variant}${enabled ? '' : ' is-locked'}`}
         style={{ '--ac': accent } as React.CSSProperties}
         aria-disabled={!enabled}
         title={enabled ? undefined : 'You don’t have permission for this module'}
         onClick={() => { if (enabled) go(path); }}
-        // CredVault: start downloading the page on hover so it opens at once on click.
-        onMouseEnter={kind === 'cv' && enabled ? () => prefetchRoute(path) : undefined}
-        onFocus={kind === 'cv' && enabled ? () => prefetchRoute(path) : undefined}>
+        onMouseEnter={warm}
+        onFocus={warm}>
         <span className="idims-dd-item-ico" style={{ background: bg, color: accent }}>
           <Icon size={16} strokeWidth={2} />
         </span>
