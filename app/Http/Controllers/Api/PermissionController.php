@@ -90,12 +90,21 @@ class PermissionController extends Controller
         });
     }
 
+    /* The catalogue is the same for every user and changes on deploy, but the
+       Permissions screen refetched it on every open. Cached like the slug map
+       beside it, and busted by Module::booted() when a module is saved or
+       deleted, so a newly seeded module still shows up. */
     public function modules()
     {
-        $modules = Module::where('is_active', true)
-            ->orderBy('parent_id')
-            ->orderBy('sort_order')
-            ->get(['id', 'parent_id', 'name', 'slug', 'icon', 'is_default', 'sort_order', 'description']);
+        $modules = \Illuminate\Support\Facades\Cache::remember(
+            Module::ACTIVE_LIST_CACHE_KEY,
+            Module::listTtlSeconds(),
+            fn () => Module::where('is_active', true)
+                ->orderBy('parent_id')
+                ->orderBy('sort_order')
+                ->get(['id', 'parent_id', 'name', 'slug', 'icon', 'is_default', 'sort_order', 'description'])
+                ->toArray(),
+        );
 
         return response()->json($modules);
     }
