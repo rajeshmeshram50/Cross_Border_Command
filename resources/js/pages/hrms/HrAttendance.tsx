@@ -439,8 +439,39 @@ function LogsShimmer() {
   );
 }
 
-export default function HrAttendance() {
-  const navigate = useNavigate();
+/* Hovering "Attendance" in the menu starts the page's opening request (today's
+   roster with the first employee's record), so it is on its way, or back,
+   before the click lands. The page takes that request over when it mounts
+   instead of sending its own. Same hand-off as My Team's prefetch: good for
+   ten seconds, and only for the login and branch it was made under. */
+const ATT_HANDOFF_MS = 10 * 1000;
+const attCtx = () => {
+  try {
+    const uid = JSON.parse(localStorage.getItem('cbc_user') || 'null')?.id ?? '';
+    return JSON.stringify([localStorage.getItem('cbc_token') || '', localStorage.getItem(`cbc_selected_branch_id_${uid}`) || '']);
+  } catch { return ''; }
+};
+let attWarm: { ctx: string; ts: number; date: string; req: Promise<any> | null } | null = null;
+
+export function prefetchAttendance(): void {
+  if (!localStorage.getItem('cbc_token')) return;
+  const ctx = attCtx();
+  if (attWarm && attWarm.ctx === ctx && Date.now() - attWarm.ts < ATT_HANDOFF_MS) return;
+  const req = api.get('/attendance/daily-view', { params: { date: TODAY_ISO, with_detail: 'first' } });
+  req.catch(() => {});
+  attWarm = { ctx, ts: Date.now(), date: TODAY_ISO, req };
+}
+
+/** The warmed request, once, if it is for this date, login and branch and still fresh. */
+function takeWarmAttendance(date: string): Promise<any> | null {
+  const w = attWarm;
+  if (!w || !w.req || w.date !== date || w.ctx !== attCtx() || Date.now() - w.ts > ATT_HANDOFF_MS) return null;
+  const req = w.req;
+  w.req = null;
+  return req;
+}
+
+export default function HrAttendance() {  const navigate = useNavigate();
   const [employees, setEmployees] = useState<AttendanceEmployee[]>([]);
   const [employeesLoading, setEmployeesLoading] = useState<boolean>(true);
   /* "Never loaded" vs "loading again" — the first roster fetch draws the
@@ -487,16 +518,39 @@ export default function HrAttendance() {
   const [includeExited, setIncludeExited] = useState(false);
 
   const rosterReqRef = useRef(0);
+  /* The page opens with the first employee selected. Until someone is selected
+     the roster request asks for that first employee's record as well
+     (?with_detail=first), so opening the page is one trip instead of two in a
+     row. `prefilledDetailRef` names the record that arrived that way, so the
+     detail loader below does not fetch it a second time. */
+  const selectedIdRef = useRef<number | null>(null);
+  const prefilledDetailRef = useRef<string | null>(null);
   const loadRoster = useCallback((silent = false) => {
     const token = ++rosterReqRef.current;
-    if (!silent) {
+    const wantFirstDetail = !silent && selectedIdRef.current == null;    if (!silent) {
       setEmployeesLoading(true);
       setEmployeesError(null);
     }
-    return api.get('/attendance/daily-view', { params: { date: viewDate, ...(includeExited ? { include_exited: 1 } : {}) } })
+    const fetchRoster = () => api.get('/attendance/daily-view', { params: { date: viewDate, ...(includeExited ? { include_exited: 1 } : {}), ...(wantFirstDetail ? { with_detail: 'first' } : {}) } });
+    // Opening the page: use the request the menu hover started, if there is
+    // one for exactly this view; if that one failed, ask again as usual.
+    const warm = wantFirstDetail && !includeExited ? takeWarmAttendance(viewDate) : null;
+    return (warm ? warm.catch(fetchRoster) : fetchRoster())
       .then((res) => {
         if (token !== rosterReqRef.current) return;
-        const rows: AttendanceEmployee[] = Array.isArray(res.data) ? res.data : [];
+        /* { roster, detail } when the first record rode along; a bare array
+           otherwise (and from a server that does not know the parameter). */
+        const bundled = !Array.isArray(res.data) && Array.isArray(res.data?.roster);
+        const rows: AttendanceEmployee[] = bundled ? res.data.roster : (Array.isArray(res.data) ? res.data : []);
+        const firstDetail: AttendanceEmployee | undefined = bundled && Array.isArray(res.data.detail) ? res.data.detail[0] : undefined;
+        if (firstDetail && selectedIdRef.current == null && rows[0]?.id === firstDetail.id) {
+          prefilledDetailRef.current = `${firstDetail.id}|${viewDate}|${includeExited ? 1 : 0}`;
+          setDetail({
+            ...firstDetail,
+            punches: Array.isArray(firstDetail.punches) ? firstDetail.punches : [],
+            logs:    Array.isArray(firstDetail.logs)    ? firstDetail.logs    : [],
+          });
+        }
         const hydrated = rows.map((e, i) => ({
           ...e,
           accent: e.accent || accent(i),
@@ -541,9 +595,15 @@ export default function HrAttendance() {
      (attVersion). The roster call above deliberately returns none of this. */
   const detailReqRef = useRef(0);
   const loadDetail = useCallback((silent = false) => {
+    selectedIdRef.current = selectedId;
     if (selectedId == null) { setDetail(null); return Promise.resolve(); }
-    const token = ++detailReqRef.current;
-    if (!silent) setDetailLoading(true);
+    // This exact record just arrived with the roster: nothing to fetch.
+    if (!silent && prefilledDetailRef.current === `${selectedId}|${viewDate}|${includeExited ? 1 : 0}`) {
+      prefilledDetailRef.current = null;
+      return Promise.resolve();
+    }
+    prefilledDetailRef.current = null;
+    const token = ++detailReqRef.current;    if (!silent) setDetailLoading(true);
     /* The flag rides along on the detail read as well: without it the selected
        leaver is filtered out of the very query meant to load their record, and
        clicking their name would empty the panel (#91). */

@@ -425,6 +425,31 @@ class AttendanceController extends Controller
         if (!$user) abort(401, 'Unauthenticated');
         $this->authorizeAttendanceView($request);
 
+        /* ?with_detail=first: the roster and the full record of its first
+           employee, in one response: { roster: [...], detail: [...] }.
+           The page opens with the first name selected, so it asked for the
+           roster, waited, then asked for that employee: two trips one after the
+           other before the screen was usable. Each part is exactly what this
+           endpoint returns for the roster and for ?employee_id=<first>; without
+           the parameter nothing changes. */
+        if ($request->query('with_detail') === 'first' && !$request->integer('employee_id')) {
+            $query = $request->query();
+            unset($query['with_detail']);
+            $sub = function (array $q) use ($request): Request {
+                $r = Request::create($request->getPathInfo(), 'GET', $q);
+                $r->setUserResolver($request->getUserResolver());
+                return $r;
+            };
+
+            $roster  = $this->dailyView($sub($query))->getData(true);
+            $firstId = $roster[0]['id'] ?? null;
+
+            return response()->json([
+                'roster' => $roster,
+                'detail' => $firstId ? $this->dailyView($sub($query + ['employee_id' => $firstId]))->getData(true) : [],
+            ]);
+        }
+
         $date = (string) $request->query('date', self::todayLocal());
         if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) {
             $date = self::todayLocal();
