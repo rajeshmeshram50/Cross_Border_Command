@@ -1043,14 +1043,11 @@ function AuditLogTrigger({
           type="button"
           aria-label="View audit log"
           onClick={() => setOpen(!open)}
-          className="btn btn-sm d-inline-flex align-items-center justify-content-center"
-          style={{
-            width: 28, height: 28, padding: 0,
-            background: open ? 'var(--vz-card-bg, #ffffff)' : 'var(--vz-secondary-bg, #f3f4f6)',
-            color: 'var(--vz-secondary-color, #6b7280)',
-            border: '1px solid var(--vz-border-color)',
-            borderRadius: 8,
-          }}
+          /* The HRMS action tile, matching the history button beside it
+             (hr-act hr-act--edit). It used to carry its colours inline, which
+             made it a grey square next to a solid violet neighbour and left it
+             unable to hover at all — an inline style has no :hover. (QA 286) */
+          className="hr-act"
         >
           <i className="ri-more-2-fill" />
         </button>

@@ -9,6 +9,7 @@ import '../../../components/ui/DataTable.css';   // .dt-tabrail / .dt-tab — th
 import { MasterSelect } from '../../../components/ui/MasterSelect';
 import { MasterDatePicker } from '../../../components/ui/MasterDatePicker';
 import { useEmployeeProfile } from '../EmployeeProfileContext';
+import { useModulePermission } from '../../../hooks/useModulePermission';
 import { ShimmerForm } from '../../../components/ui/Shimmer';
 import { useToast } from '../../../contexts/ToastContext';
 import api from '../../../api';
@@ -40,6 +41,14 @@ export default function PayrollTab() {
     // status below counts a card as "Provided" when its document is on file.
     uploadedDocs,
   } = useEmployeeProfile();
+
+  /* The same rule the server applies to this write. EmployeeController::
+     updateBankDetails() lets you edit your OWN details and otherwise demands
+     can_edit on hr.employee — but the button was drawn either way, so a
+     view-only user could fill the whole form and only then meet a raw 403
+     (#287). Frozen before the click now, with the toast saying why. */
+  const empPerm = useModulePermission('hr.employee', 'employees');
+  const canEditBank = isOwnProfile || empPerm.canEdit;
 
   /* A document counts as provided once it's uploaded or verified (not rejected).
      Aadhaar/PAN are captured as uploaded CARDS (onboarding + Edit Employee), not
@@ -585,9 +594,11 @@ const canPay = !!np?.applicable && Number(np?.outstanding) > 0 && !pendingPaymen
                         </span>
                         <button
                           type="button"
-                          onClick={openBankModal}
+                          onClick={() => (canEditBank ? openBankModal() : empPerm.deny('edit'))}
+                          aria-disabled={!canEditBank || undefined}
                           className="d-inline-flex align-items-center gap-1 fw-semibold pyt-revise-btn"
-                          title="Edit bank / payment details"
+                          style={canEditBank ? undefined : { opacity: 0.5, cursor: 'not-allowed' }}
+                          title={canEditBank ? 'Edit bank / payment details' : 'You do not have Edit access to employees'}
                         >
                           <i className="ri-edit-line pyt-icon-13" /> Edit
                         </button>
