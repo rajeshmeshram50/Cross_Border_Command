@@ -1097,7 +1097,9 @@ class MasterController extends Controller
 
         MasterBundleCache::bump();
 
-        $row->load($this->ownershipWith($row));
+        // The owner names for the response (client, branch, creator and the
+        // creator's branch): two round trips instead of one query each.
+        \App\Support\FetchTogether::eager([$row], $this->ownershipWith($row));
         $body = $this->withOwnership($row);
         if ($slug === 'roles') {
             $body = $this->attachRoleCodes(collect([$body]))->first();
@@ -1405,6 +1407,12 @@ class MasterController extends Controller
         ],
     ];
 
+    /* "Does that table have that column" is answered by tableHasColumn(), the
+       column list this controller already keeps per table (request, then the
+       file store, keyed on the migrations folder): the same answer
+       Schema::hasTable() + Schema::hasColumn() gave, without two catalogue
+       queries per referencing table on every delete. A table that does not
+       exist has no columns, so it is skipped exactly as before. */
     private function masterUsage(string $slug, $row): array
     {
         $table = $row->getTable();
@@ -1424,7 +1432,7 @@ class MasterController extends Controller
             if (isset($seen[$key])) continue;
             $seen[$key] = true;
             if ($srcTable === $table && $srcCol === $pk) continue;
-            if (!Schema::hasTable($srcTable) || !Schema::hasColumn($srcTable, $srcCol)) continue;
+            if (!$this->tableHasColumn($srcTable, $srcCol)) continue;
             $n = DB::table($srcTable)->where($srcCol, $id)->count();
             if ($n > 0) $hits[] = [$srcTable, $n];
         }
@@ -1435,13 +1443,13 @@ class MasterController extends Controller
             $mode  = $entry[3] ?? 'exact';
             $value = $row->{$field} ?? null;
             if ($value === null || $value === '') continue;
-            if (!Schema::hasTable($srcTable) || !Schema::hasColumn($srcTable, $srcCol)) continue;
+            if (!$this->tableHasColumn($srcTable, $srcCol)) continue;
 
             $v   = mb_strtolower(trim((string) $value));
             $col = 'lower(trim(' . $srcCol . '))';
             $q   = DB::table($srcTable);
 
-            if ($clientId !== null && Schema::hasColumn($srcTable, 'client_id')) {
+            if ($clientId !== null && $this->tableHasColumn($srcTable, 'client_id')) {
                 $q->where('client_id', $clientId);
             }
 
@@ -1967,7 +1975,7 @@ class MasterController extends Controller
             }
 
             $tableName = (new $modelClass)->getTable();
-            if (\Illuminate\Support\Facades\Schema::hasColumn($tableName, 'is_system')) {
+            if ($this->tableHasColumn($tableName, 'is_system')) {
                 $sysQuery = $modelClass::query()
                     ->whereNull('client_id')
                     ->whereNull('branch_id')

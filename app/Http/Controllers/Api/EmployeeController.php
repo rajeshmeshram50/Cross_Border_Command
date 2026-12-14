@@ -924,23 +924,33 @@ class EmployeeController extends Controller
         [$shiftStart, $shiftEnd] = $row->resolveShiftWindow();
         $row->setAttribute('shift_start', $shiftStart);
         $row->setAttribute('shift_end', $shiftEnd);
-        $row->setAttribute('password_status', $this->passwordStatusFor($row));
+        /* Three single-row reads the profile needs — the login's password state,
+           whether any leave is on record, which KYC documents are uploaded —
+           were three round trips; they are asked together. Each is the query
+           it was, and each answer is used exactly where it was. */
+        $extra = \App\Support\FetchTogether::run(array_filter([
+            'password' => $row->user_id
+                ? DB::table('users')->where('id', $row->user_id)
+                    ->select('password_change_count', 'password_changed_at', 'must_reset_password', 'last_login_at')->limit(1)
+                : null,
+            'leave' => \App\Models\LeaveRequest::where('employee_id', $row->id)
+                ->whereIn('status', ['Approved', 'Pending'])->select('id')->limit(1),
+            'kyc' => \App\Models\EmployeeDocument::where('employee_id', $row->id)
+                ->whereIn('document_key', ['aadhaar', 'pan', 'photo'])->select('document_key'),
+        ]));
+        $row->setAttribute('password_status', $this->passwordStatusFor(
+            $row,
+            isset($extra['password'][0]) ? (object) $extra['password'][0] : null,
+        ));
         $row->setAttribute(
             'exit_in_progress',
             in_array((int) $row->id, \App\Support\ExitInProgress::employeeIds(null, [(int) $row->id]), true),
         );
         // Once an employee has leave on record, their leave plan can't be switched —
         // balances/history are tied to it. The form greys the field on this flag.
-        $row->setAttribute(
-            'has_leave_taken',
-            \App\Models\LeaveRequest::where('employee_id', $row->id)
-                ->whereIn('status', ['Approved', 'Pending'])
-                ->exists(),
-        );
+        $row->setAttribute('has_leave_taken', !empty($extra['leave']));
         // KYC tiles on the profile reflect actual uploads, not a fixed 3/3.
-        $kycKeys = \App\Models\EmployeeDocument::where('employee_id', $row->id)
-            ->whereIn('document_key', ['aadhaar', 'pan', 'photo'])
-            ->pluck('document_key')->all();
+        $kycKeys = array_column($extra['kyc'], 'document_key');
         $row->setAttribute('kyc_documents', [
             'aadhaar' => in_array('aadhaar', $kycKeys, true),
             'pan'     => in_array('pan', $kycKeys, true),
@@ -2395,13 +2405,14 @@ class EmployeeController extends Controller
         return $row;
     }
 
-    private function passwordStatusFor(Employee $employee): array
+    /** $u: the users row when the caller has already read it (null = no such row); false = read it here. */
+    private function passwordStatusFor(Employee $employee, $u = false): array
     {
         if (!$employee->user_id) {
             return ['state' => 'no_login', 'change_count' => 0, 'changed_at' => null, 'never_logged_in' => true];
         }
 
-        $u = DB::table('users')
+        if ($u === false) $u = DB::table('users')
             ->where('id', $employee->user_id)
             ->first(['password_change_count', 'password_changed_at', 'must_reset_password', 'last_login_at']);
 

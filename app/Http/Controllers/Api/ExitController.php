@@ -697,8 +697,32 @@ class ExitController extends Controller
 
     private function fnfEarnedSalary(Employee $employee, \Carbon\Carbon $lwd, $resignationDate = null): array
     {
-        return app(\App\Services\PayrollService::class)
-            ->earnedSalaryForExitMonth($employee, $lwd, $resignationDate);
+        /* The exit-month calculation reads this employee's approved payroll
+           adjustments five times (bonus, incentive, deduction and their lines),
+           one query each. PayrollService already has warmAdjustments(), which
+           the monthly run uses to read them once; it is called here, on this
+           request's own service instance and for this one employee, so the
+           five readers pick from the same rows. PayrollService is unchanged,
+           and nothing outside this call sees the warmed instance.
+
+           The period is found the way earnedSalaryForExitMonth() finds it; an
+           unsaved one stands in when the month has no period yet, exactly as
+           it does there. */
+        $payroll = app(\App\Services\PayrollService::class);
+        $period  = \App\Models\PayrollPeriod::where('client_id', $employee->client_id)
+            ->where('branch_id', $employee->branch_id)
+            ->where('month', (int) $lwd->month)
+            ->where('year', (int) $lwd->year)
+            ->first()
+            ?: new \App\Models\PayrollPeriod([
+                'client_id' => $employee->client_id,
+                'branch_id' => $employee->branch_id,
+                'month'     => (int) $lwd->month,
+                'year'      => (int) $lwd->year,
+            ]);
+        $payroll->warmAdjustments($period, [(int) $employee->id]);
+
+        return $payroll->earnedSalaryForExitMonth($employee, $lwd, $resignationDate);
     }
 
     private function fnfAdvances(Employee $employee, \Carbon\Carbon $lwd): array
