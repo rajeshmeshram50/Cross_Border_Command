@@ -695,6 +695,16 @@ class LeaveRequestController extends Controller
                 if ($forDays !== null) {
                     $w->orWhere('days', $forDays);
                 }
+                /* Status and Requested On are columns on this table too, and
+                   the box searched neither — typing "Pending", the plainest
+                   thing to look for on an approvals screen, found nothing.
+                   (#145, second pass) */
+                $w->orWhere('status', 'ilike', $like);
+                if ($onDate !== null) {
+                    $w->orWhereDate('created_at', $onDate);
+                }
+                // The Requested On cell reads "14 Dec 2026", so match that too.
+                $w->orWhereRaw("to_char(created_at, 'FMDD FMMon YYYY') ILIKE ?", [$like]);
             });
         }
 
