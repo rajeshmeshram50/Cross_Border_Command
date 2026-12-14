@@ -17,6 +17,9 @@ class AttendanceController extends Controller
 
     /** Holiday rows by [groups, client, branch], for this request: see holidayDatesForGroups(). */
     private array $holidayRowsMemo = [];
+
+    /** Schema::hasTable('holidays'), asked once for this request: see holidayDatesForGroups(). */
+    private ?bool $holidaysTableExists = null;
     private const DESCRIPTOR_LEN  = 128;
 
     private const MODULE_SLUG = 'hr.attendance';
@@ -658,9 +661,11 @@ class AttendanceController extends Controller
                 ->whereDate('from_date', '<=', $histEnd)
                 ->whereDate('to_date', '>=', $histStart)
                 ->get(['employee_id', 'from_date', 'to_date', 'leave_type_id', 'day_type']);
-            $paidByTypeLog = \App\Models\Masters\LeaveTypes::whereIn(
-                'id', $logLeaves->pluck('leave_type_id')->filter()->unique()->all()
-            )->pluck('paid_unpaid', 'id');
+            // No approved leave in the window: no types to look up.
+            $logLeaveTypeIds = $logLeaves->pluck('leave_type_id')->filter()->unique()->all();
+            $paidByTypeLog = $logLeaveTypeIds
+                ? \App\Models\Masters\LeaveTypes::whereIn('id', $logLeaveTypeIds)->pluck('paid_unpaid', 'id')
+                : collect();
             foreach ($logLeaves as $lv) {
                 $paid    = strcasecmp((string) ($paidByTypeLog[$lv->leave_type_id] ?? 'Paid'), 'Unpaid') === 0 ? 'Unpaid' : 'Paid';
                 $portion = in_array($lv->day_type, ['first_half', 'second_half'], true) ? $lv->day_type : 'full';
@@ -930,7 +935,9 @@ class AttendanceController extends Controller
         ?int $clientId = null,
         ?int $branchId = null,
     ): array {
-        if (!\Illuminate\Support\Facades\Schema::hasTable('holidays')) {
+        // Opening the attendance page calls this four times; the table was
+        // looked up in the catalogue each time. Still asked, once per request.
+        if (!($this->holidaysTableExists ??= \Illuminate\Support\Facades\Schema::hasTable('holidays'))) {
             return [];
         }
 
