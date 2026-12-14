@@ -4807,13 +4807,22 @@ const saveStage1 = async (markComplete: boolean, skipValidate = false, silent = 
                    no such column, so update() has been dropping it all along —
                    the note was never stored. Sending it to a second endpoint
                    that also cannot keep it would just hide that. (QA #10) */
-                await api.patch(`/employees/${emp.dbId}/onboarding-progress`, {
-                  onboarding_stage_completed: 6,
-                });
                 /* No onSaved() here. It read the single employee back (28
                    queries) one line before onClose() reloads the whole list,
-                   so the row it refreshed was replaced immediately. (QA #132) */
-                await new Promise(r => setTimeout(r, 350));
+                   so the row it refreshed was replaced immediately. (QA #132)
+
+                   The 350 ms is a floor on the spinner so the button cannot
+                   flash — it was written as Promise.all([work, delay]) for
+                   exactly that reason. A later edit made the two sequential,
+                   which stopped it hiding inside the request and started
+                   adding it to the wait. Alongside again: the click costs
+                   max(request, 350 ms), not request + 350 ms. */
+                await Promise.all([
+                  api.patch(`/employees/${emp.dbId}/onboarding-progress`, {
+                    onboarding_stage_completed: 6,
+                  }),
+                  new Promise(r => setTimeout(r, 350)),
+                ]);
                 toast.success('Onboarding completed', 'All stages signed off. You can now activate the employee.');
                 setShowCompleteConfirm(false);
                 setCompleteNotes('');
@@ -6696,6 +6705,19 @@ function Stage5Policies({ emp, onProgress }: {
     setReadyTpls(new Set());
     setTplHasFields({});
     if (!templates.length) return;
+    /* The server answers this now: /hr-document-templates/match returns
+       has_custom_fields per template, having run the same token scan against
+       the same custom-field names. It used to ship every matched template's
+       content_html so the client could scan it here — on one database a single
+       template's body is 856 KB — plus a known-tokens call to compare against.
+       Neither is needed when the answer is already in the list. (QA #116)
+       An older server sends no such key, and then the original path below
+       runs unchanged. */
+    if (templates.every(t => typeof (t as any).has_custom_fields === 'boolean')) {
+      setTplHasFields(Object.fromEntries(templates.map(t => [t.id, !!(t as any).has_custom_fields])));
+      setReadyTpls(new Set(templates.map(t => t.id)));
+      return;
+    }
     (async () => {
       let customNames = new Set<string>();
       try {

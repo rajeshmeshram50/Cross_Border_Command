@@ -150,11 +150,23 @@ class HrOnboardingDocSetController extends Controller
 
         if (HrOnboardingDocSelection::where('employee_id', $emp->id)->where('kind', $kind)->doesntExist()) {
             $ids = $this->templatesFor($emp, $kind)->pluck('id')->map(fn ($x) => (int) $x)->all();
-            foreach ($ids as $tid) {
-                HrOnboardingDocSelection::create([
-                    'client_id' => $emp->client_id, 'branch_id' => $emp->branch_id,
-                    'employee_id' => $emp->id, 'kind' => $kind, 'template_id' => $tid, 'created_by' => $request->user()?->id,
-                ]);
+            /* One insert, not one per template. Finalising a set of five wrote
+               five rows in five round trips before anything else this request
+               does. The model has no events on create, so a bulk insert is the
+               same rows — timestamps are supplied here because insert() skips
+               the ones Eloquent would have filled. (QA #118) */
+            if ($ids) {
+                $now = now();
+                HrOnboardingDocSelection::insert(array_map(fn ($tid) => [
+                    'client_id'   => $emp->client_id,
+                    'branch_id'   => $emp->branch_id,
+                    'employee_id' => $emp->id,
+                    'kind'        => $kind,
+                    'template_id' => $tid,
+                    'created_by'  => $request->user()?->id,
+                    'created_at'  => $now,
+                    'updated_at'  => $now,
+                ], $ids));
             }
         }
 

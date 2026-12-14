@@ -6,6 +6,7 @@ use App\Http\Controllers\Concerns\HandlesDocxHtmlRoundtrip;
 use App\Http\Controllers\Controller;
 use App\Models\Branch;
 use App\Models\Employee;
+use App\Models\HrCustomField;
 use App\Models\HrDocumentSignature;
 use App\Models\HrDocumentTemplate;
 use App\Models\HrDocumentTemplateVersion;
@@ -732,8 +733,33 @@ class HrDocumentTemplateController extends Controller
             ->orderBy('id')
             ->get(['id', 'template_id', 'status', 'code']);
 
+        /* Whether a template references a custom field, worked out HERE.
+         *
+         * The client used to answer this itself: it took content_html from
+         * this response, regex'd out every {{token}} and asked whether any
+         * was a known custom field. So the list shipped every matched
+         * template's full body to derive one boolean apiece — on this
+         * database a single template's HTML runs to 856 KB.
+         *
+         * Same rule, same regex, one extra query for the field names; and
+         * content_html is dropped from the payload below, because nothing
+         * left on the client reads it. (QA #116) */
+        $fieldQ = HrCustomField::query();
+        $this->applyScope($fieldQ, $request->user(), $request->integer('branch_id') ?: null);
+        $customNames = $fieldQ->pluck('name')
+            ->filter(fn ($n) => trim((string) $n) !== '')
+            ->flip();
+
         $latestByTemplate = $runs->keyBy('template_id');
-        $templates->each(function ($t) use ($latestByTemplate) {
+        $templates->each(function ($t) use ($latestByTemplate, $customNames) {
+            $tokens = [];
+            if (preg_match_all('/\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/', (string) $t->content_html, $m)) {
+                $tokens = array_unique($m[1]);
+            }
+            $t->setAttribute('has_custom_fields', (bool) collect($tokens)->first(fn ($n) => $customNames->has($n)));
+            // Only the scan above needed it, and that now runs here.
+            $t->makeHidden('content_html');
+
             $run = $latestByTemplate->get($t->id);
             $t->setAttribute('signature_status', $run->status ?? null);
             $t->setAttribute('signature_id', $run->id ?? null);
