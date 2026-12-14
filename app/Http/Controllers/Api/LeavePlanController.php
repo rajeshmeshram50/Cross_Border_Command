@@ -274,11 +274,30 @@ class LeavePlanController extends Controller
             abort(422, "Cannot delete this plan — {$active} active (pending/approved) leave request(s) still reference it. Resolve or reassign them first.");
         }
 
-        DB::transaction(function () use ($plan) {
-            DB::table('leave_plan_employees')->where('leave_plan_id', $plan->id)->delete();
-            DB::table('leave_plan_leave_types')->where('leave_plan_id', $plan->id)->delete();
-            $plan->delete();
-        });
+        /* The plan and its two link tables go in ONE statement. It was a
+           transaction of three deletes: five round trips (begin, three deletes,
+           commit) for something a single statement does atomically, the
+           database checking the foreign keys once all three are gone.
+           The plan was removed through the model; should the model ever gain a
+           deleting / deleted hook, the old step-by-step path below runs it. */
+        $events = LeavePlans::getEventDispatcher();
+        $hooked = fn (string $event) => $events
+            && isset($events->getRawListeners()["eloquent.{$event}: " . LeavePlans::class]);
+
+        if ($hooked('deleting') || $hooked('deleted')) {
+            DB::transaction(function () use ($plan) {
+                DB::table('leave_plan_employees')->where('leave_plan_id', $plan->id)->delete();
+                DB::table('leave_plan_leave_types')->where('leave_plan_id', $plan->id)->delete();
+                $plan->delete();
+            });
+        } else {
+            DB::delete(
+                'with e as (delete from leave_plan_employees where leave_plan_id = ?),
+                      t as (delete from leave_plan_leave_types where leave_plan_id = ?)
+                 delete from ' . $plan->getTable() . ' where id = ?',
+                [$plan->id, $plan->id, $plan->id],
+            );
+        }
 
         return response()->json(['data' => ['deleted' => true]]);
     }
@@ -301,17 +320,45 @@ class LeavePlanController extends Controller
             $copy->created_by = $user->id;
             $copy->save();
 
+            /* The plan's leave types are copied in one INSERT instead of one
+               per type. Each copy is still built through the model, so its
+               values are stored exactly as create() stored them (the config is
+               encoded by the same cast) and any `saving` / `creating` listener
+               still runs for it; only the write is collected. If the model
+               ever gains a `created` / `saved` listener, they are saved one by
+               one again. Same source rows, same order. */
+            $events    = LeavePlanLeaveType::getEventDispatcher();
+            $listening = fn (string $event) => $events
+                && isset($events->getRawListeners()["eloquent.{$event}: " . LeavePlanLeaveType::class]);
+            $collect   = !$listening('created') && !$listening('saved');
+            $pending   = [];
+
             $rows = LeavePlanLeaveType::where('leave_plan_id', $source->id)->get();
             foreach ($rows as $row) {
-                LeavePlanLeaveType::create([
+                $attributes = [
                     'leave_plan_id' => $copy->id,
                     'leave_type_id' => $row->leave_type_id,
                     'config_json' => $row->config_json,
                     'quota_summary' => $row->quota_summary,
                     'eoy_summary' => $row->eoy_summary,
                     'is_setup' => $row->is_setup,
-                ]);
+                ];
+                if (!$collect) { LeavePlanLeaveType::create($attributes); continue; }
+
+                $model  = new LeavePlanLeaveType($attributes);
+                $halted = $events && ($events->until('eloquent.saving: ' . LeavePlanLeaveType::class, $model) === false
+                    || $events->until('eloquent.creating: ' . LeavePlanLeaveType::class, $model) === false);
+                if ($halted) continue;
+
+                $values = $model->getAttributes();
+                if ($model->usesTimestamps()) {
+                    $stamp   = $model->fromDateTime($model->freshTimestamp());
+                    $values += [$model->getUpdatedAtColumn() => $stamp, $model->getCreatedAtColumn() => $stamp];
+                }
+                $pending[] = $values;
             }
+            if ($pending) LeavePlanLeaveType::query()->insert($pending);
+
             return $copy;
         });
 
