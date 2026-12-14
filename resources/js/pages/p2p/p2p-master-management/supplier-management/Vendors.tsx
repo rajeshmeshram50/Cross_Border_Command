@@ -451,16 +451,12 @@ const SUPPLIER_KINDS: { key: SupplierKind; label: string }[] = [
   { key: 'services', label: 'Service Suppliers' },
 ] as const;
 
-/** The scope tabs. 'all' sends no scope: the server then lists both sides. */
-type ScopeTab = 'domestic' | 'international' | 'all';
+type ScopeTab = 'domestic' | 'international';
 const SCOPE_TABS: { key: ScopeTab; label: string; icon: ReactNode }[] = [
   { key: 'domestic', label: 'Domestic Supplier', icon: <><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /><polyline points="9 22 9 12 15 12 15 22" /></> },
   { key: 'international', label: 'International Supplier', icon: <><circle cx="12" cy="12" r="9.5" /><line x1="2.5" y1="12" x2="21.5" y2="12" /><path d="M12 2.5a14.5 14.5 0 0 1 0 19M12 2.5a14.5 14.5 0 0 0 0 19" /></> },
-  { key: 'all', label: 'Domestic + International', icon: <><polygon points="12 2 2 7 12 12 22 7 12 2" /><polyline points="2 17 12 22 22 17" /><polyline points="2 12 12 17 22 12" /></> },
 ];
-const SCOPE_LABEL: Record<ScopeTab, string> = { domestic: 'Domestic Suppliers', international: 'International Suppliers', all: 'Domestic + International Suppliers' };
-/** A supplier outside India (the same rule the scope tabs use). */
-const isIntlRow = (v: { country?: string }) => !!v.country && v.country.trim().toLowerCase() !== 'india';
+const OTHER_SCOPE: Record<ScopeTab, ScopeTab> = { domestic: 'international', international: 'domestic' };
 
 
 /** "State, Country" for the supplier cell (either may be missing). */
@@ -498,9 +494,13 @@ export default function Vendors() {
   const filterQuery = useMemo(() => filterParams(filters), [filters]);
   const filterKey = JSON.stringify(filterQuery);
   const activeFilters = countFilters(filters);
-  /* Domestic = country India, else international (same rule the form derives GST from); 'all' = both. */
+  /* Domestic = country India, else international (same rule the form derives GST from). */
   const [scopeTab, setScopeTab] = useState<ScopeTab>('domestic');
-  const needsIso = scopeTab !== 'domestic';
+  /* The filters cover both tabs: with filters on, each tab's badge is its filtered count. */
+  const [filteredScope, setFilteredScope] = useState<Record<ScopeTab, number> | null>(null);
+  /* Set by Show Results: if the open tab comes back empty and the other has matches, go there. */
+  const jumpToMatchesRef = useRef(false);
+  const needsIso = scopeTab === 'international';
   const [isoMap, setIsoMap] = useState<Record<string, string>>(() => countryIsoCache ?? {});
   useEffect(() => {
     if (!needsIso) return;
@@ -667,10 +667,15 @@ export default function Vendors() {
   /* List params without filters: the drawer counts its options inside them. */
   const listParams = useMemo<Record<string, string>>(() => ({
     ...(debouncedSearch ? { q: debouncedSearch } : {}),
-    ...(scopeTab !== 'all' ? { scope: scopeTab } : {}),
+    scope: scopeTab,
     tab,
     ...(kindTab !== 'all' ? { kind: kindTab } : {}),
   }), [debouncedSearch, scopeTab, tab, kindTab]);
+  /* The drawer works on both tabs: no scope, so its options and counts cover India and abroad. */
+  const drawerParams = useMemo(() => {
+    const { scope: _scope, ...rest } = listParams;
+    return rest;
+  }, [listParams]);
   /* Export: the server builds the Excel of every matching supplier, not just this page. */
   const [exporting, setExporting] = useState(false);
   const exportList = async () => {
@@ -690,11 +695,11 @@ export default function Vendors() {
     }
   };
   const countSuppliersFor = useCallback(async (f: SupplierFilters) => {
-    const params = { ...listParams, ...filterParams(f), page: 1, per_page: 1 };
+    const params = { ...drawerParams, ...filterParams(f), page: 1, per_page: 1 };
     const raw = (await api.get<VendorListBody>('/vendors', { params })).data ?? {};
     const b: VendorListPage = Array.isArray(raw) ? { total: raw.length } : raw;
     return Number(b.total ?? b.meta?.total ?? 0) || 0;
-  }, [listParams]);
+  }, [drawerParams]);
 
   /* One request per view: the page of rows plus every count (facets.kind for the type tabs). */
   const refresh = useCallback(async (opts?: { silent?: boolean }) => {
@@ -706,21 +711,48 @@ export default function Vendors() {
     // An Apply Filters waiting for its list follows the newest request (a page reset can start a second).
     if (applyWaitRef.current) applyWaitRef.current.token = token;
     const base = { ...listParams, ...filterQuery };
+    const other = OTHER_SCOPE[scopeTab];
+    const filtered = Object.keys(filterQuery).length > 0;
+    let jumped = false;
     try {
       const params = { ...base, page, per_page: rpp };
-      const raw = (await api.get<VendorListBody>('/vendors', { params })).data ?? {};
+      /* With filters on, the other tab's matches are counted alongside (one row, count only). */
+      const [raw, otherRaw] = await Promise.all([
+        api.get<VendorListBody>('/vendors', { params }).then(r => r.data ?? {}),
+        filtered ? api.get<VendorListBody>('/vendors', { params: { ...base, scope: other, page: 1, per_page: 1 } }).then(r => r.data ?? {}) : null,
+      ]);
       if (token !== reqRef.current) return;
       const body: VendorListPage = Array.isArray(raw) ? { data: raw } : raw;
       const rows: Vendor[] = (body.data ?? []).map(apiToVendor);
+      const here = Number(body.total ?? rows.length) || 0;
+      let there = 0;
+      if (otherRaw) {
+        const ob: VendorListPage = Array.isArray(otherRaw) ? { total: otherRaw.length } : otherRaw;
+        there = Number(ob.total ?? ob.meta?.total ?? 0) || 0;
+      }
+      setFilteredScope(otherRaw ? { [scopeTab]: here, [other]: there } as Record<ScopeTab, number> : null);
+      const jump = jumpToMatchesRef.current;
+      jumpToMatchesRef.current = false;
+      if (jump && here === 0 && there > 0) {
+        // Show Results found matches only on the other tab: open it (its own request follows,
+        // and the waiting Show Results resolves with that one).
+        if (applyWaitRef.current) applyWaitRef.current.token = null;
+        setKindCounts(null);
+        setScopeTab(other);
+        setPage(1);
+        jumped = true;
+        return;
+      }
       setVendors(rows);
-      setTotal(Number(body.total ?? rows.length) || 0);
+      setTotal(here);
       setFacets(body.facets ?? null);
       if (body.facets?.kind) setKindCounts(body.facets.kind);
     } catch {
       if (token !== reqRef.current) return;
       toast.error('Load failed', 'Could not load suppliers');
     } finally {
-      if (token === reqRef.current) {
+      // After a jump the loader stays up for the other tab's request.
+      if (token === reqRef.current && !jumped) {
         bootedRef.current = true;
         setLoading(false);
         setRefetching(false);
@@ -728,7 +760,9 @@ export default function Vendors() {
       }
       if (applyWaitRef.current?.token === token) { const done = applyWaitRef.current.resolve; applyWaitRef.current = null; done(); }
     }
-  }, [page, rpp, listParams, filterQuery]);
+  }, [page, rpp, listParams, filterQuery, scopeTab]);
+  /* Every supplier on both tabs (before filters): the drawer's "of M". */
+  const bothSides = facets?.scope ? facets.scope.domestic + facets.scope.international : 0;
   const allowed = user?.user_type === 'branch_user' || user?.user_type === 'employee';
 
   /* Type-tab counts belong to their scope: show 0 until the new scope's counts arrive. */
@@ -898,9 +932,8 @@ export default function Vendors() {
       key: 'loc', label: 'Location', width: 160, align: 'left',
       render: v => {
         const hasState = real(v.state) !== '';
-        /* International: globe, country + ISO badge, state / ZIP. Domestic: state, India + GST state code.
-           Decided per row, so the Domestic + International tab shows each in its own style. */
-        return (scopeTab === 'international' || (scopeTab === 'all' && isIntlRow(v))) ? (
+        /* International: globe, country + ISO badge, state / ZIP. Domestic: state, India + GST state code. */
+        return scopeTab === 'international' ? (
           <MkPlace icon={GLOBE_ICO} title={v.country || '—'} maxChars={12}
             extra={isoOf(v.country) ? <MkBadge title="Country code">{isoOf(v.country)}</MkBadge> : undefined}>
             <MkLine icon={PIN_ICO}>
@@ -981,28 +1014,29 @@ export default function Vendors() {
                 value={scopeTab}
                 onChange={switchScope}
                 tabs={SCOPE_TABS.map(t => ({ key: t.key, label: t.label, icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">{t.icon}</svg>,
-                  count: t.key === 'all' ? (facets?.scope ? facets.scope.domestic + facets.scope.international : 0) : facets?.scope?.[t.key] ?? 0 }))}
+                  count: filteredScope?.[t.key] ?? facets?.scope?.[t.key] ?? 0 }))}
               />
             )}
           >
             <RefineSuppliers
               open={filterOpen}
               onOpenChange={setFilterOpen}
-              baseParams={listParams}
+              baseParams={drawerParams}
               kindTab={kindTab}
-              shown={total}
-              total={facets?.grand_total ?? 0}
+              shown={filteredScope ? filteredScope.domestic + filteredScope.international : bothSides}
+              total={bothSides}
               applied={filters}
               onApply={f => new Promise<void>(resolve => {
                 // Nothing changed: nothing to load.
                 if (JSON.stringify(filterParams(f)) === filterKey) { resolve(); return; }
                 applyWaitRef.current = { resolve, token: null };
+                jumpToMatchesRef.current = true;
                 setFilters(f);
                 // Never leave the modal stuck if the request does not come back.
                 window.setTimeout(() => { if (applyWaitRef.current?.resolve === resolve) { applyWaitRef.current = null; resolve(); } }, 15000);
               })}
               countFor={countSuppliersFor}
-              scopeLabel={SCOPE_LABEL[scopeTab]}
+              scopeLabel="Domestic + International Suppliers"
             />
             <MasterSearch
               name="supplier-list-search"
@@ -1065,7 +1099,7 @@ export default function Vendors() {
 
       {importOpen && (
         <Suspense fallback={null}>
-          <ImportBulkSuppliers initialScope={scopeTab === 'all' ? 'domestic' : scopeTab} onClose={closeImport} onImported={() => { void refresh(); }} />
+          <ImportBulkSuppliers initialScope={scopeTab} onClose={closeImport} onImported={() => { void refresh(); }} />
         </Suspense>
       )}
 
