@@ -747,11 +747,19 @@ class LeaveRequestController extends Controller
             : null;
         $page = max(1, (int) $request->input('page', 1));
 
+        /* The relations of a page (employee, department, photos, manager, leave
+           type) were one query each; FetchTogether loads each level of them in
+           one round trip. */
         if ($perPage && $isAdminScope) {
-            $total = (clone $q)->count();
-            $rows  = $q->forPage($page, $perPage)->get();
+            /* The tab totals above were counted under these same filters, so
+               this tab's total is already known: the count for its status, or
+               the sum of them all. It was asked of the table a second time. */
+            $total = $counts === null
+                ? (clone $q)->count()
+                : (($status && $status !== 'All') ? (int) ($byStatus[$status] ?? 0) : $counts['All']);
+            $rows  = \App\Support\FetchTogether::get($q->forPage($page, $perPage));
         } else {
-            $rows  = $q->get();
+            $rows  = \App\Support\FetchTogether::get($q);
             $total = null;
         }
 

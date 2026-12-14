@@ -524,7 +524,19 @@ export default function HrLeave() {
       if (token === reqRef.current) setRequestsLoading(false);
     }
   }, [status, debouncedSearch, type, department, payroll, page, perPage]);
-  useEffect(() => { loadRequests(); }, [loadRequests]);
+  /* Switching tab (or filter, search, page size) away from page one is followed,
+     in the effect below, by a reset to page one, and that reset fetches. Fetching
+     here as well sent two requests for one click, the first of them for a page
+     of the new tab that was about to be thrown away. */
+  const filterKeyRef = useRef<string | null>(null);
+  useEffect(() => {
+    const filterKey = JSON.stringify([status, debouncedSearch, type, department, payroll, perPage]);
+    const filterChanged = filterKeyRef.current !== null && filterKeyRef.current !== filterKey;
+    filterKeyRef.current = filterKey;
+    if (filterChanged && page !== 0) return;
+    loadRequests();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loadRequests]);
 
   /* Back to page 1 whenever the result set is replaced rather than moved
      through. Staying on page 20 while switching to a filter with two pages asks
