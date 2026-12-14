@@ -1914,8 +1914,10 @@ const IDIMS_CSS = `
 .idims-dark .idims-branch-head, .idims-dark .idims-branch-all { border-color: #262B38; }
 .idims-dark .idims-branch-item:hover, .idims-dark .idims-branch-item.active, .idims-dark .idims-profile-item:hover { background: #221E36; }
 .idims-dark .idims-dd-item-label, .idims-dark .idims-profile-item-label { color: #E5E7EB; }
-.idims-dark .idims-dd-item:hover { background: rgba(167,139,250,.12); }
-.idims-dark .idims-dd-item:hover .idims-dd-item-label { color: #C4B5FD; }
+/* Dark hover in the item's own column colour (--ac), as in light mode; a locked item keeps no hover. */
+.idims-dark .idims-dd-item:not(.is-locked):hover { background: color-mix(in srgb, var(--ac, #A78BFA) 14%, transparent); }
+.idims-dark .idims-dd-item:not(.is-locked):hover .idims-dd-item-label { color: color-mix(in srgb, var(--ac, #A78BFA) 55%, #fff); }
+.idims-dark .idims-dd-item:not(.is-locked):hover .idims-dd-item-ico { background: color-mix(in srgb, var(--ac, #A78BFA) 22%, transparent) !important; }
 .idims-dark .idims-dd-item-ico { background: rgba(148,163,184,.14) !important; }
 .idims-dark .idims-dd-col { border-right-color: #262B38; }
 .idims-dark .idims-dd-section-label,
