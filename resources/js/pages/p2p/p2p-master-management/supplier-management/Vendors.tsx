@@ -1153,11 +1153,11 @@ export default function Vendors() {
               head={['Sr. No', 'Contact Person', 'Role', 'Contact Details']}
               rows={contactsTarget.contacts.map((c, i) => [
                 <MkSr key="sr" n={i + 1} />,
-                <MkTwoLine key="n" title={c.name ? <MkClip text={c.name} max={30} /> : '—'} />,
+                <MkTwoLine key="n" title={c.name ? <MkClip text={c.name} max={20} /> : '—'} />,
                 c.role ? <MkPill key="r" tone={c.isPrimary ? 'teal' : 'grey'} dot={c.isPrimary}><MkClip text={c.role} max={18} /></MkPill> : <MkDash key="r" />,
                 <MkStack key="cd">
                   {c.phone ? <MkLine strong icon={IcoPhone}>{c.phone}</MkLine> : null}
-                  {c.email ? <MkLine strong icon={IcoMail}><MailLink email={c.email} max={28} /></MkLine> : null}
+                  {c.email ? <MkLine strong icon={IcoMail}><MailLink email={c.email} max={20} /></MkLine> : null}
                   {!c.phone && !c.email && <MkDash />}
                 </MkStack>,
               ])} />
