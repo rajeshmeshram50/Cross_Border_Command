@@ -47,15 +47,21 @@ class LeavePlanController extends Controller
     /** Attach, per assigned leave type, the calendar years in which any employee
      *  has raised leave (pivot.raised_years). The config UI blocks removing a
      *  year that already has leave against it. */
-    private static function attachRaisedYears(iterable $plans, array $planIds): void
+    /** The (plan, type, year) rows attachRaisedYears() reads. */
+    private static function raisedYearsQuery(array $planIds)
     {
-        if (empty($planIds)) return;
-        $map = DB::table('leave_requests')
+        return DB::table('leave_requests')
             ->whereIn('leave_plan_id', $planIds)
             ->whereNotNull('from_date')
             ->selectRaw('leave_plan_id, leave_type_id, EXTRACT(YEAR FROM from_date)::int AS y')
-            ->distinct()
-            ->get()
+            ->distinct();
+    }
+
+    /** @param \Illuminate\Support\Collection|null $rows the raisedYearsQuery() rows, when the caller already has them */
+    private static function attachRaisedYears(iterable $plans, array $planIds, $rows = null): void
+    {
+        if (empty($planIds)) return;
+        $map = ($rows ?? self::raisedYearsQuery($planIds)->get())
             ->groupBy(fn ($r) => $r->leave_plan_id . '::' . $r->leave_type_id);
 
         foreach ($plans as $plan) {
@@ -117,12 +123,24 @@ class LeavePlanController extends Controller
         }
 
         $planIds = $rows->pluck('id')->all();
-        $cfgStats = empty($planIds) ? collect() : DB::table('leave_plan_leave_types')
+        $cfgQuery = fn () => DB::table('leave_plan_leave_types')
             ->whereIn('leave_plan_id', $planIds)
             ->selectRaw('leave_plan_id, COUNT(*) as total, SUM(CASE WHEN is_setup THEN 1 ELSE 0 END) as configured')
-            ->groupBy('leave_plan_id')
-            ->get()
-            ->keyBy('leave_plan_id');
+            ->groupBy('leave_plan_id');
+        /* The Leave Plans screen (with_detail) needs two more things per page of
+           plans, and both depend only on the plan ids: how many of each plan's
+           types are set up, and the years leave was raised in. They were two
+           queries one after the other; they go in one round trip. */
+        $raisedRows = null;
+        if (empty($planIds)) {
+            $cfgStats = collect();
+        } elseif ($request->boolean('with_detail')) {
+            $both = \App\Support\FetchTogether::run(['cfg' => $cfgQuery(), 'raised' => self::raisedYearsQuery($planIds)]);
+            $cfgStats   = collect($both['cfg'])->map(fn ($r) => (object) $r)->keyBy('leave_plan_id');
+            $raisedRows = collect($both['raised'])->map(fn ($r) => (object) $r);
+        } else {
+            $cfgStats = $cfgQuery()->get()->keyBy('leave_plan_id');
+        }
         $rows->each(function ($plan) use ($cfgStats) {
             $stat = $cfgStats->get($plan->id);
             $total = $stat ? (int) $stat->total : 0;
@@ -132,7 +150,7 @@ class LeavePlanController extends Controller
 
         self::trimEmployeeAppends($rows);
         if ($request->boolean('with_detail')) {
-            self::attachRaisedYears($rows, $planIds);
+            self::attachRaisedYears($rows, $planIds, $raisedRows);
         }
 
         return response()->json(

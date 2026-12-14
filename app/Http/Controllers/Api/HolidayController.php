@@ -77,7 +77,13 @@ class HolidayController extends Controller
             $this->stripGroupCounts($page->items());
 
             $payload = $page->toArray();
-            $payload['years'] = $this->yearOptions($request);
+            /* The year options cover the whole calendar, whatever is filtered,
+               so they are the same on every page turn, filter and search. A
+               page that already has them says so (?skip_years=1) and they are
+               not read again; without the flag they are returned as before. */
+            if (!$request->boolean('skip_years')) {
+                $payload['years'] = $this->yearOptions($request);
+            }
             /* The filter sheet's options and counts, on request only.
              *
              * They were tallied in the browser from the whole calendar, which
@@ -110,14 +116,18 @@ class HolidayController extends Controller
         $q = Holiday::query();
         $this->applyScope($q, $request->user(), $request->integer('branch_id') ?: null);
 
+        /* Each group's name comes back on the grouped row (a primary-key
+           subselect, skipping deleted groups as the model does) instead of a
+           second query for the names. */
         $rows = $q->selectRaw('holiday_group_id, type, EXTRACT(YEAR FROM date)::int AS y, COUNT(*) AS c')
+            ->selectSub(
+                DB::table('holiday_groups as g')->select('g.name')
+                    ->whereColumn('g.id', 'holidays.holiday_group_id')
+                    ->whereNull('g.deleted_at')->limit(1),
+                'group_name',
+            )
             ->groupBy('holiday_group_id', 'type', DB::raw('EXTRACT(YEAR FROM date)'))
             ->get();
-
-        $groupNames = HolidayGroup::whereIn(
-            'id',
-            $rows->pluck('holiday_group_id')->filter()->unique()->values()->all() ?: [0],
-        )->pluck('name', 'id');
 
         $tally = function (callable $key) use ($rows): array {
             $m = [];
@@ -135,7 +145,7 @@ class HolidayController extends Controller
         };
 
         return [
-            'group' => $shape($tally(fn ($r) => $groupNames[$r->holiday_group_id] ?? null)),
+            'group' => $shape($tally(fn ($r) => $r->group_name)),
             'type'  => $shape($tally(fn ($r) => $r->type)),
             'year'  => $shape($tally(fn ($r) => (string) $r->y)),
         ];

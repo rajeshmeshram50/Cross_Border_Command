@@ -1415,6 +1415,9 @@ function HolidayListModal({ open, onClose }: { open: boolean; onClose: () => voi
         ...(facets.type.length ? { type: facets.type.join(',') } : {}),
         ...(facets.year.length ? { year: facets.year.join(',') } : {}),
         ...(wantFacets ? { with_facets: 1 } : {}),
+        // This sheet takes its year options from `facets`; the separate
+        // `years` list the Holiday page reads is not used here.
+        skip_years: 1,
       },
     })
       .then(res => {
