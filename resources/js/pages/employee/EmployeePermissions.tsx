@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Card, CardBody, Button, Spinner, Alert } from 'reactstrap';
 import api from '../../api';
+import { RETIRED_MASTER_PERM_SLUGS, dropEmptiedParents } from '../../constants';
 import { useAuth } from '../../contexts/AuthContext';
 import { useToast } from '../../contexts/ToastContext';
 import BusyOverlay from '../../components/ui/BusyOverlay';
@@ -22,6 +23,7 @@ const HIDDEN_SLUGS = new Set(['clients', 'plans', 'payments', 'settings', 'permi
 const TEMP_HIDDEN_SLUGS = new Set<string>([
   'inventory',   // Inventory Management System
   'dev-tools',   // Dev Tools
+  ...RETIRED_MASTER_PERM_SLUGS,   // masters with no card on the Master Control Center
 ]);
 
 // EmployeeRow is duplicated here so this page has zero hard dependency on the
@@ -101,7 +103,7 @@ export default function EmployeePermissions({ employeeId, employee, onBack }: Pr
         ]);
 
         const all: PermModule[] = (modRes.data as PermModule[]).filter(m => !HIDDEN_SLUGS.has(m.slug));
-        const mods = all.filter(mod => !TEMP_HIDDEN_SLUGS.has(mod.slug));
+        const mods = dropEmptiedParents(all, all.filter(mod => !TEMP_HIDDEN_SLUGS.has(mod.slug)));
         const hidMods = all.filter(mod => TEMP_HIDDEN_SLUGS.has(mod.slug));
         const m: Record<number, PermRow> = {};
         mods.forEach(mod => { m[mod.id] = emptyPerms(); });

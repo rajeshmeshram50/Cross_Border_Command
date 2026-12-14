@@ -34,6 +34,40 @@ export const BRANCH_ONLY_MASTERS = new Set<string>([
   'master.roles',
 ]);
 
+/* Masters that have no card on the Master Control Center, so the permission pages
+   do not list them either. The module rows stay, and a grant a user already holds
+   is carried through every save unchanged (document_type, license_name and
+   vendor_directory are still read by other screens through that grant). */
+export const RETIRED_MASTER_PERM_SLUGS: ReadonlySet<string> = new Set([
+  'master.kpis',
+  'master.applicable_types',
+  'master.license_name',
+  'master.document_type',
+  'master.payment_terms',
+  'master.approval_authority',
+  'master.procurement_category',
+  'master.sourcing_type',
+  'master.deviation_reason',
+  'master.match_exception',
+  'master.advance_payment_rules',
+  'master.exchange_rate_log',
+  'master.goods_service_flag',
+  'master.vendor_directory',
+  'master.rack_type_master',
+  'master.temp_class_master',
+  'master.shelf_master',
+  'master.digital_twin',
+  'master.freezers',
+]);
+
+/* A category whose rows were all hidden would be drawn as an empty row with its
+   own checkboxes: drop it from the shown list as well. */
+export function dropEmptiedParents<T extends { id: number; parent_id: number | null }>(all: T[], shown: T[]): T[] {
+  const hadKids = new Set(all.map(m => m.parent_id).filter(p => p != null));
+  const hasKids = new Set(shown.map(m => m.parent_id).filter(p => p != null));
+  return shown.filter(m => !hadKids.has(m.id) || hasKids.has(m.id));
+}
+
 /* Masters grouped by the module that uses them. A master used across three or
    more modules sits in a Common group instead of being owned by one of them. */
 export const MASTER_GROUPS: MenuGroup[] = [

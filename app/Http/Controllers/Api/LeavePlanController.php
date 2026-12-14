@@ -47,15 +47,21 @@ class LeavePlanController extends Controller
     /** Attach, per assigned leave type, the calendar years in which any employee
      *  has raised leave (pivot.raised_years). The config UI blocks removing a
      *  year that already has leave against it. */
-    private static function attachRaisedYears(iterable $plans, array $planIds): void
+    /** The (plan, type, year) rows attachRaisedYears() reads. */
+    private static function raisedYearsQuery(array $planIds)
     {
-        if (empty($planIds)) return;
-        $map = DB::table('leave_requests')
+        return DB::table('leave_requests')
             ->whereIn('leave_plan_id', $planIds)
             ->whereNotNull('from_date')
             ->selectRaw('leave_plan_id, leave_type_id, EXTRACT(YEAR FROM from_date)::int AS y')
-            ->distinct()
-            ->get()
+            ->distinct();
+    }
+
+    /** @param \Illuminate\Support\Collection|null $rows the raisedYearsQuery() rows, when the caller already has them */
+    private static function attachRaisedYears(iterable $plans, array $planIds, $rows = null): void
+    {
+        if (empty($planIds)) return;
+        $map = ($rows ?? self::raisedYearsQuery($planIds)->get())
             ->groupBy(fn ($r) => $r->leave_plan_id . '::' . $r->leave_type_id);
 
         foreach ($plans as $plan) {
@@ -117,12 +123,24 @@ class LeavePlanController extends Controller
         }
 
         $planIds = $rows->pluck('id')->all();
-        $cfgStats = empty($planIds) ? collect() : DB::table('leave_plan_leave_types')
+        $cfgQuery = fn () => DB::table('leave_plan_leave_types')
             ->whereIn('leave_plan_id', $planIds)
             ->selectRaw('leave_plan_id, COUNT(*) as total, SUM(CASE WHEN is_setup THEN 1 ELSE 0 END) as configured')
-            ->groupBy('leave_plan_id')
-            ->get()
-            ->keyBy('leave_plan_id');
+            ->groupBy('leave_plan_id');
+        /* The Leave Plans screen (with_detail) needs two more things per page of
+           plans, and both depend only on the plan ids: how many of each plan's
+           types are set up, and the years leave was raised in. They were two
+           queries one after the other; they go in one round trip. */
+        $raisedRows = null;
+        if (empty($planIds)) {
+            $cfgStats = collect();
+        } elseif ($request->boolean('with_detail')) {
+            $both = \App\Support\FetchTogether::run(['cfg' => $cfgQuery(), 'raised' => self::raisedYearsQuery($planIds)]);
+            $cfgStats   = collect($both['cfg'])->map(fn ($r) => (object) $r)->keyBy('leave_plan_id');
+            $raisedRows = collect($both['raised'])->map(fn ($r) => (object) $r);
+        } else {
+            $cfgStats = $cfgQuery()->get()->keyBy('leave_plan_id');
+        }
         $rows->each(function ($plan) use ($cfgStats) {
             $stat = $cfgStats->get($plan->id);
             $total = $stat ? (int) $stat->total : 0;
@@ -132,7 +150,7 @@ class LeavePlanController extends Controller
 
         self::trimEmployeeAppends($rows);
         if ($request->boolean('with_detail')) {
-            self::attachRaisedYears($rows, $planIds);
+            self::attachRaisedYears($rows, $planIds, $raisedRows);
         }
 
         return response()->json(
@@ -256,11 +274,30 @@ class LeavePlanController extends Controller
             abort(422, "Cannot delete this plan — {$active} active (pending/approved) leave request(s) still reference it. Resolve or reassign them first.");
         }
 
-        DB::transaction(function () use ($plan) {
-            DB::table('leave_plan_employees')->where('leave_plan_id', $plan->id)->delete();
-            DB::table('leave_plan_leave_types')->where('leave_plan_id', $plan->id)->delete();
-            $plan->delete();
-        });
+        /* The plan and its two link tables go in ONE statement. It was a
+           transaction of three deletes: five round trips (begin, three deletes,
+           commit) for something a single statement does atomically, the
+           database checking the foreign keys once all three are gone.
+           The plan was removed through the model; should the model ever gain a
+           deleting / deleted hook, the old step-by-step path below runs it. */
+        $events = LeavePlans::getEventDispatcher();
+        $hooked = fn (string $event) => $events
+            && isset($events->getRawListeners()["eloquent.{$event}: " . LeavePlans::class]);
+
+        if ($hooked('deleting') || $hooked('deleted')) {
+            DB::transaction(function () use ($plan) {
+                DB::table('leave_plan_employees')->where('leave_plan_id', $plan->id)->delete();
+                DB::table('leave_plan_leave_types')->where('leave_plan_id', $plan->id)->delete();
+                $plan->delete();
+            });
+        } else {
+            DB::delete(
+                'with e as (delete from leave_plan_employees where leave_plan_id = ?),
+                      t as (delete from leave_plan_leave_types where leave_plan_id = ?)
+                 delete from ' . $plan->getTable() . ' where id = ?',
+                [$plan->id, $plan->id, $plan->id],
+            );
+        }
 
         return response()->json(['data' => ['deleted' => true]]);
     }
@@ -283,17 +320,45 @@ class LeavePlanController extends Controller
             $copy->created_by = $user->id;
             $copy->save();
 
+            /* The plan's leave types are copied in one INSERT instead of one
+               per type. Each copy is still built through the model, so its
+               values are stored exactly as create() stored them (the config is
+               encoded by the same cast) and any `saving` / `creating` listener
+               still runs for it; only the write is collected. If the model
+               ever gains a `created` / `saved` listener, they are saved one by
+               one again. Same source rows, same order. */
+            $events    = LeavePlanLeaveType::getEventDispatcher();
+            $listening = fn (string $event) => $events
+                && isset($events->getRawListeners()["eloquent.{$event}: " . LeavePlanLeaveType::class]);
+            $collect   = !$listening('created') && !$listening('saved');
+            $pending   = [];
+
             $rows = LeavePlanLeaveType::where('leave_plan_id', $source->id)->get();
             foreach ($rows as $row) {
-                LeavePlanLeaveType::create([
+                $attributes = [
                     'leave_plan_id' => $copy->id,
                     'leave_type_id' => $row->leave_type_id,
                     'config_json' => $row->config_json,
                     'quota_summary' => $row->quota_summary,
                     'eoy_summary' => $row->eoy_summary,
                     'is_setup' => $row->is_setup,
-                ]);
+                ];
+                if (!$collect) { LeavePlanLeaveType::create($attributes); continue; }
+
+                $model  = new LeavePlanLeaveType($attributes);
+                $halted = $events && ($events->until('eloquent.saving: ' . LeavePlanLeaveType::class, $model) === false
+                    || $events->until('eloquent.creating: ' . LeavePlanLeaveType::class, $model) === false);
+                if ($halted) continue;
+
+                $values = $model->getAttributes();
+                if ($model->usesTimestamps()) {
+                    $stamp   = $model->fromDateTime($model->freshTimestamp());
+                    $values += [$model->getUpdatedAtColumn() => $stamp, $model->getCreatedAtColumn() => $stamp];
+                }
+                $pending[] = $values;
             }
+            if ($pending) LeavePlanLeaveType::query()->insert($pending);
+
             return $copy;
         });
 

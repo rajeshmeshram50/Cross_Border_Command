@@ -76,11 +76,21 @@ class AnnouncementController extends Controller
                 ? min(self::MAX_PER_PAGE, (int) $requested)
                 : self::DEFAULT_PER_PAGE;
 
-            $page = $q->paginate($perPage);
-
             // Saves the page a second request; same numbers /stats returns. (#84)
-            return response()->json($statsBase
-                ? $page->toArray() + ['stats' => $this->statsFor($statsBase)]
+            $stats = $statsBase ? $this->statsFor($statsBase) : null;
+
+            /* With no search and no filter the rows being paged are exactly the
+               rows the tiles count, so the pager's total is the tiles' total:
+               it is handed to the paginator instead of being counted again.
+               (Opening the page was six queries against a limit of five.) */
+            $unfiltered = !$request->query('search') && !$request->query('type')
+                && !$request->query('status') && !$request->query('priority');
+            $page = ($stats !== null && $unfiltered)
+                ? $q->paginate($perPage, ['*'], 'page', null, $stats['total'])
+                : $q->paginate($perPage);
+
+            return response()->json($stats !== null
+                ? $page->toArray() + ['stats' => $stats]
                 : $page);
         }
 

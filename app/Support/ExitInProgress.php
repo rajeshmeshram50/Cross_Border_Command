@@ -7,9 +7,17 @@ use Illuminate\Support\Facades\Schema;
 
 class ExitInProgress
 {
+    /* The table existence never changes within a process; checking it hit
+       pg_class on every list request (a round trip for nothing). */
+    private static ?bool $tableExists = null;
+    private static function hasTable(): bool
+    {
+        return self::$tableExists ??= Schema::hasTable('employee_exits');
+    }
+
     public static function employeeIds(?int $clientId = null, ?array $employeeIds = null): array
     {
-        if (!Schema::hasTable('employee_exits')) {
+        if (!self::hasTable()) {
             return [];
         }
         if ($employeeIds !== null && empty($employeeIds)) {
@@ -31,7 +39,7 @@ class ExitInProgress
 
     public static function initiatedFor(int $employeeId): ?EmployeeExit
     {
-        if (!Schema::hasTable('employee_exits')) {
+        if (!self::hasTable()) {
             return null;
         }
 
@@ -40,7 +48,7 @@ class ExitInProgress
 
     public static function initiatedIds(?array $employeeIds = null): array
     {
-        if (!Schema::hasTable('employee_exits')) {
+        if (!self::hasTable()) {
             return [];
         }
         if ($employeeIds !== null && empty($employeeIds)) {
@@ -70,7 +78,7 @@ class ExitInProgress
 
     public static function map(array $employeeIds): array
     {
-        if (empty($employeeIds) || !Schema::hasTable('employee_exits')) {
+        if (empty($employeeIds) || !self::hasTable()) {
             return [];
         }
 

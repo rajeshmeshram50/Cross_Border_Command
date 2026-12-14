@@ -4,6 +4,7 @@ import { Card, CardBody, CardHeader, Col, Row, Badge, Button, Spinner, Alert } f
 import SearchableSelect from '../../components/ui/SearchableSelect';
 import Tooltip from '../../components/ui/Tooltip';
 import api from '../../api';
+import { RETIRED_MASTER_PERM_SLUGS, dropEmptiedParents } from '../../constants';
 import { useAuth } from '../../contexts/AuthContext';
 import { useToast } from '../../contexts/ToastContext';
 import PermissionMatrix, {
@@ -35,6 +36,7 @@ const HIDDEN_SLUGS = new Set(['clients', 'plans', 'payments', 'settings', 'permi
 const TEMP_HIDDEN_SLUGS = new Set<string>([
   'inventory',   // Inventory Management System
   'dev-tools',   // Dev Tools
+  ...RETIRED_MASTER_PERM_SLUGS,   // masters with no card on the Master Control Center
 ]);
 
 const PERM_PAGE_TTL_MS = 60 * 1000;
@@ -122,7 +124,7 @@ export default function Permissions() {
   useEffect(() => {
     const apply = (modData: PermModule[], usersData: ManagedUser[], first: boolean) => {
       const all: PermModule[] = modData.filter(m => !HIDDEN_SLUGS.has(m.slug));
-      const mods = all.filter(m => !TEMP_HIDDEN_SLUGS.has(m.slug));
+      const mods = dropEmptiedParents(all, all.filter(m => !TEMP_HIDDEN_SLUGS.has(m.slug)));
       setHiddenModules(all.filter(m => TEMP_HIDDEN_SLUGS.has(m.slug)));
       setModules(mods);
       setUsers(usersData);

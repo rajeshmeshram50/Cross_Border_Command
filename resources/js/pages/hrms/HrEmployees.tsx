@@ -305,6 +305,14 @@ type ExpiryDays = 3 | 7 | 15;
    rows-per-page choice, once. */
 const PER_PAGE_KEY = 'cbc.hr.employees.perPage.v2';
 
+/* How long a cached list page stays usable. Long enough that flipping tabs or
+   stepping back a page is instant, short enough that a change made elsewhere
+   (another HR user) surfaces on its own. A local mutation clears the cache
+   outright, so this only bounds staleness from OTHER sessions. */
+const LIST_CACHE_TTL = 60_000;
+
+const INITIAL_COUNTS = { total: 0, active: 0, disabled: 0, onboarding_completed: 0, new_joiners: 0 };
+
 /* The SAME ceiling as EmployeeController::MAX_PER_PAGE.
    Duplicated rather than fetched because it has to be known before the first
    request is built — but it is one number, and the fetch below reconciles
@@ -347,7 +355,7 @@ export default function HrEmployees({ embedEditCode, onEmbedClose }: {
   const [tabSwitching, setTabSwitching] = useState(false);
   useEffect(() => {
     setTabSwitching(true);
-    const t = setTimeout(() => setTabSwitching(false), 450);
+    const t = setTimeout(() => setTabSwitching(false), 50);
     return () => clearTimeout(t);
   }, [tab]);
   const [q, setQ] = useState('');
@@ -579,21 +587,47 @@ export default function HrEmployees({ embedEditCode, onEmbedClose }: {
      land last — and it would put back the rows the user has already typed past. */
   const employeesReqRef = useRef(0);
   const employeesAbortRef = useRef<AbortController | null>(null);
+  /* Per-signature cache of the list page. Flipping Active<->Disabled, or
+     stepping back to a page already seen, re-asked the API for rows we already
+     had — on a single-threaded server that re-ran boot + queries every time.
+     Now a repeat of the same (tab, page, size, search, dept) is served from
+     memory. Any local mutation clears the whole cache (a join/exit/enable
+     shifts more than one tab), and entries expire after LIST_CACHE_TTL. */
+  const listCacheRef = useRef<Map<string, {
+    data: any[]; total: number; perPage: number; stats: typeof INITIAL_COUNTS | null; at: number;
+  }>>(new Map());
 
-  const reloadEmployees = useCallback(async () => {
+  const reloadEmployees = useCallback(async (opts?: { force?: boolean }) => {
     // No table on screen in embed mode — see the note on the component.
     if (embedded) return;
     const token = ++employeesReqRef.current;
+    /* A newer request — or a cache hit below — supersedes any in-flight one.
+       Abort rather than only ignore: a request abandoned mid-flight used to run
+       to completion on the server (boot + queries) and hold one of the browser's
+       six connections while a newer one queued behind it. */
+    employeesAbortRef.current?.abort();
+
+    const sig = `${tab}|${page}|${perPage}|${debouncedQ}|${deptFilterId}`;
+
+    // A mutation invalidates every tab, so force clears the whole cache.
+    if (opts?.force) listCacheRef.current.clear();
+    else {
+      const hit = listCacheRef.current.get(sig);
+      if (hit && Date.now() - hit.at < LIST_CACHE_TTL) {
+        setApiEmployees(hit.data);
+        setTotalEmployees(hit.total);
+        if (hit.stats) setCounts(hit.stats);
+        setLoadingEmployees(false);
+        return;
+      }
+    }
+
     /* Every fetch, not just the first. Paging and searching were instant while
        they happened in the browser, so the table never needed to say it was
        working; now they are requests, and without this the old rows sit there
        looking like the click did nothing until new ones replace them. */
     setLoadingEmployees(true);
     try {
-      /* Abort rather than only ignore: a keystroke abandoned mid-flight used to
-         run to completion on the server - boot, 12 queries - and hold one of
-         the browser's six connections while a newer search queued behind it. */
-      employeesAbortRef.current?.abort();
       const controller = new AbortController();
       employeesAbortRef.current = controller;
 
@@ -619,25 +653,32 @@ export default function HrEmployees({ embedEditCode, onEmbedClose }: {
       // `?? r.data` keeps this working if the envelope ever goes away again —
       // the endpoint only paginates for callers that ask.
       const body = r.data ?? {};
-      setApiEmployees(Array.isArray(body.data) ? body.data : (Array.isArray(body) ? body : []));
-      setTotalEmployees(Number(body.total ?? (Array.isArray(body) ? body.length : 0)) || 0);
+      const data = Array.isArray(body.data) ? body.data : (Array.isArray(body) ? body : []);
+      const total = Number(body.total ?? (Array.isArray(body) ? body.length : 0)) || 0;
+      setApiEmployees(data);
+      setTotalEmployees(total);
 
       /* The paginator reports the size it actually used. If it differs from
          what we asked — a clamp, or a stale value from another tab — follow
          the server, because every later page offset is computed from it. The
          guard stops a loop: only correct when it genuinely differs. */
       const served = Number(body.per_page);
-      if (Number.isFinite(served) && served > 0 && served !== perPage) setPerPage(served);
+      const effPerPage = Number.isFinite(served) && served > 0 ? served : perPage;
+      if (effPerPage !== perPage) setPerPage(served);
 
-      if (body.stats) {
-        setCounts({
-          total: Number(body.stats.total) || 0,
-          active: Number(body.stats.active) || 0,
-          disabled: Number(body.stats.disabled) || 0,
-          onboarding_completed: Number(body.stats.onboarding_completed) || 0,
-          new_joiners: Number(body.stats.new_joiners) || 0,
-        });
-      }
+      const stats = body.stats ? {
+        total: Number(body.stats.total) || 0,
+        active: Number(body.stats.active) || 0,
+        disabled: Number(body.stats.disabled) || 0,
+        onboarding_completed: Number(body.stats.onboarding_completed) || 0,
+        new_joiners: Number(body.stats.new_joiners) || 0,
+      } : null;
+      if (stats) setCounts(stats);
+
+      // Cache this page so a return to the same tab/page/filter is instant.
+      // Bounded: many distinct searches would otherwise accumulate entries.
+      if (listCacheRef.current.size > 40) listCacheRef.current.clear();
+      listCacheRef.current.set(sig, { data, total, perPage: effPerPage, stats, at: Date.now() });
     } catch (err: any) {
       if (err?.name === 'CanceledError' || err?.code === 'ERR_CANCELED') return;
       if (token !== employeesReqRef.current) return;
@@ -651,9 +692,7 @@ export default function HrEmployees({ embedEditCode, onEmbedClose }: {
   /* KPI cards + tab badges. Separate from the list because they describe the
      whole roster, not the page — counting the 25 rows on screen would report
      "Total Employees 25" for every tenant. */
-  const [counts, setCounts] = useState({
-    total: 0, active: 0, disabled: 0, onboarding_completed: 0, new_joiners: 0,
-  });
+  const [counts, setCounts] = useState({ ...INITIAL_COUNTS });
   const reloadCounts = useCallback(async () => {
     if (embedded) return;   // the KPI cards these feed are not rendered
     try {
@@ -755,7 +794,17 @@ export default function HrEmployees({ embedEditCode, onEmbedClose }: {
     return () => clearTimeout(t);
   }, []);
 
-  useEffect(() => { reloadEmployees(); }, [reloadEmployees]);
+  /* Coalesced to one frame: on open the page size settles in a burst —
+     localStorage, then the viewport auto-fit, then the server's clamp each
+     changed reloadEmployees and fired another /employees request. The client
+     aborts the superseded ones, but a single-threaded server still runs each to
+     completion, so the real fetch waited behind its own duplicates. Deferring to
+     the next frame lets perPage/tab/page settle first, collapsing the burst into
+     one request (adds ~1 frame, imperceptible). */
+  useEffect(() => {
+    const id = requestAnimationFrame(() => reloadEmployees());
+    return () => cancelAnimationFrame(id);
+  }, [reloadEmployees]);
   /* reloadCounts() is no longer called on every tab/search - the rows bring the
      counts with them. It stays for the paths that change counts without
      reloading the table (enable, disable, delete). */
@@ -767,7 +816,8 @@ export default function HrEmployees({ embedEditCode, onEmbedClose }: {
      figure from before the toggle. Counts are best-effort: a failed refresh
      leaves the last good numbers rather than blanking the cards. */
   const reloadAfterMutation = useCallback(async () => {
-    await reloadEmployees();
+    // force: a mutation makes the cached pages stale, so read fresh and clear.
+    await reloadEmployees({ force: true });
     reloadCounts().catch(() => { /* cards keep their previous values */ });
   }, [reloadEmployees, reloadCounts]);
 
@@ -1368,7 +1418,8 @@ export default function HrEmployees({ embedEditCode, onEmbedClose }: {
       });
       toast.success('Assets saved', `Updated assignments for ${assignEmp.name}.`);
       closeAssign();
-      try { await reloadEmployees(); } catch { /* best-effort */ }
+      // force: assets just changed on this row — don't serve it from cache.
+      try { await reloadEmployees({ force: true }); } catch { /* best-effort */ }
     } catch (err: any) {
       const errors = err?.response?.data?.errors;
       const firstMsg = errors ? Object.values(errors).flat()[0] : null;

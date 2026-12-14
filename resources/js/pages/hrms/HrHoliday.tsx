@@ -177,6 +177,11 @@ export default function HrHoliday({ variant = 'violet' }: { variant?: 'violet' |
     } catch { setGroups([]); }
   };
 
+  /* The year options do not change with the page, filter or search, only
+     when holidays are added, changed or removed. Once they are here the list
+     is asked for without them; refreshAll() (after any save, delete or
+     import) asks for them again. */
+  const yearsLoadedRef = useRef(false);
   const fetchHolidays = useCallback(async () => {
     const token = ++reqRef.current;
     setLoading(true);
@@ -189,10 +194,12 @@ export default function HrHoliday({ variant = 'violet' }: { variant?: 'violet' |
           ...(typeFilter.length ? { type: typeFilter.join(',') } : {}),
           ...(yearFilter.length ? { year: yearFilter.join(',') } : {}),
           ...(groupFilter.length ? { holiday_group_id: groupFilter.join(',') } : {}),
+          ...(yearsLoadedRef.current ? { skip_years: 1 } : {}),
         },
       });
       if (token !== reqRef.current) return;
       const body = res.data ?? {};
+      if (Array.isArray(body.years)) yearsLoadedRef.current = true;
       setRows(Array.isArray(body.data) ? body.data : (Array.isArray(body) ? body : []));
       setTotal(Number(body.total ?? (Array.isArray(body) ? body.length : 0)) || 0);
       if (Array.isArray(body.years)) setYears(body.years.map((y: any) => String(y)));
@@ -207,7 +214,7 @@ export default function HrHoliday({ variant = 'violet' }: { variant?: 'violet' |
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [page, perPage, debouncedSearch, typeFilter.join(','), yearFilter.join(','), groupFilter.join(',')]);
 
-  const refreshAll = () => { fetchGroups(); fetchHolidays(); };
+  const refreshAll = () => { yearsLoadedRef.current = false; fetchGroups(); fetchHolidays(); };
 
   useEffect(() => { fetchGroups(); }, []);
   useEffect(() => { fetchHolidays(); }, [fetchHolidays]);
