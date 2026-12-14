@@ -285,7 +285,7 @@ const live = {
   raiseManager: cvApi.raiseManager,
   /** Only the dummy data has the prototype's "act as": real approvals come from Access Request Management. */
   decide: undefined as typeof dummy.decide | undefined,
-  cancel: cvApi.cancel,
+  cancel: (reqId: number) => cvApi.cancel(reqId, true),   // the unlock dialog redraws from the detail that comes back
   /** The API links the authenticator per credential (owner, in the form) — no per-user setup yet. */
   otpSetup: (_credId: number): Promise<OtpSetup | null> => Promise.resolve(null),
   sendOtp: cvApi.sendOtp,

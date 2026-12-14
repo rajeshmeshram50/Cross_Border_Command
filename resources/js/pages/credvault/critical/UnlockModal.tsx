@@ -426,9 +426,10 @@ export default function UnlockModal({ credentialId, onClose, onChanged, onFullDe
       setOtpOk(true);
       // Move on to Reveal; if the first reload is lost or still reads the old stage, try again
       // briefly instead of dropping back to the empty code boxes.
-      // Each try asks the server again (0 = no reuse); the list reloads alongside the first.
+      // The first try reads the detail verify-otp just brought back (no request); a retry asks the
+      // server again (0 = no reuse). The list reloads alongside the first.
       for (let i = 0; i < 3; i++) {
-        const x = i === 0 ? await reloadAfterAction(0) : await load(true, 0);
+        const x = i === 0 ? await reloadAfterAction(1500) : await load(true, 0);
         if (x) firstKey.current = `${x.unlock?.state ?? 'locked'}:${x.unlock?.stage ?? ''}`;
         if (x?.unlock?.state === 'open') break;
         await new Promise(res => setTimeout(res, 800));

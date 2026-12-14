@@ -86,8 +86,22 @@ class OnboardingController extends Controller
         $url = $this->buildShortUrl($slug, $data['app_origin'] ?? null);
 
         if (Settings::shouldSendMail('newUser')) try {
-            $orgName = Client::find($clientId)?->org_name ?: config('mail.from.name', 'Cross Border Command');
-            $deptName = $invite->department_id ? Departments::find($invite->department_id)?->name : null;
+            /* Two primary-key reads that exist only to word the email. They are
+               names, not state: cached for an hour so an invite does not pay a
+               round trip apiece for text that changes about never. */
+            $orgName = \Illuminate\Support\Facades\Cache::remember(
+                'invite:org_name:' . ($clientId ?? 0),
+                3600,
+                fn () => Client::find($clientId)?->org_name ?: '',
+            ) ?: config('mail.from.name', 'Cross Border Command');
+
+            $deptName = $invite->department_id
+                ? (\Illuminate\Support\Facades\Cache::remember(
+                    'invite:dept_name:' . $invite->department_id,
+                    3600,
+                    fn () => Departments::find($invite->department_id)?->name ?: '',
+                ) ?: null)
+                : null;
             /* Queued, not sent: ->send() held the request open for the whole SMTP
                exchange - about 1.5 s of a 1.68 s response, while the same call that
                fails validation returns in 105 ms. The link is already saved and the
@@ -316,12 +330,13 @@ class OnboardingController extends Controller
         return [$user->client_id ?? null, $user->branch_id ?? null];
     }
 
+    /* No uniqueness SELECT: a collision between two 64-character Str::random
+       values is not a thing that happens, and the column's unique index is the
+       correct backstop if it ever did. The 10-character slug below is short
+       enough to be worth checking, so that one keeps its loop. */
     private function generateToken(): string
     {
-        do {
-            $token = Str::random(64);
-        } while (EmployeeOnboardingInvite::where('token', $token)->exists());
-        return $token;
+        return Str::random(64);
     }
 
     private function generateSlug(): string

@@ -1311,6 +1311,18 @@ function MyTeamDarkStyles() {
       .myteam-page .myteam-table tbody tr:hover td {
         background: rgba(124,92,252,0.04);
       }
+      /* The Status header is centred, and the HRMS table skin keeps a centred
+         header's sort arrow beside its label while every other column parks it
+         at the cell's right edge - so Status was the one arrow out of line.
+         Here it parks at the right edge like the rest of the row. */
+      .myteam-page .dt-table thead th[data-align="center"].dt-sortable .dt-sort {
+        position: absolute !important;
+        transform: translateY(-50%) !important;
+      }
+      .myteam-page .dt-table thead th[data-align="center"].dt-sortable .dt-th-inner {
+        padding-left: 16px !important;
+        padding-right: 16px !important;
+      }
       .myteam-page .myteam-thead th,
       .myteam-page .myteam-thead-green th {
         padding: 11px 12px !important;

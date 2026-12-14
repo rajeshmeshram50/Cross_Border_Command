@@ -1919,6 +1919,7 @@ class AdvanceRequestController extends Controller
                 ? 'Payment recorded — advance fully paid.'
                 : 'Payment recorded — ₹' . number_format((float) $row->total_paid, 2) . ' of ₹' . number_format((float) $row->sanctioned_amount, 2) . ' paid.',
             'data'    => $this->serialize($row),
+            'settlement' => $this->buildSettlementPayload($row),
         ]);
     }
 

@@ -17,6 +17,9 @@ class AttendanceController extends Controller
 
     /** Holiday rows by [groups, client, branch], for this request: see holidayDatesForGroups(). */
     private array $holidayRowsMemo = [];
+
+    /** Schema::hasTable('holidays'), asked once for this request: see holidayDatesForGroups(). */
+    private ?bool $holidaysTableExists = null;
     private const DESCRIPTOR_LEN  = 128;
 
     private const MODULE_SLUG = 'hr.attendance';
@@ -182,11 +185,13 @@ class AttendanceController extends Controller
         }
         if (!$emp) abort(404, 'Employee not found.');
 
-        $isSelf = Employee::withTrashed()->where('id', $emp->id)->where('user_id', $user->id)->exists();
+        // The row is already loaded with its user_id; this asked the table again.
+        $isSelf = $emp->user_id !== null && (int) $emp->user_id === (int) $user->id;
         $sameTenant = (int) $emp->client_id === (int) $user->client_id;
 
         $isAdminLogin = in_array($user->user_type, ['client_admin', 'client_user', 'branch_user'], true);
-        $isPermittedStaff = $user->user_type === 'employee' && $this->hasAttendanceViewPermission($user);
+        // Only decides access to someone else's attendance: not asked for one's own.
+        $isPermittedStaff = !$isSelf && $user->user_type === 'employee' && $this->hasAttendanceViewPermission($user);
 
         if (!$isSelf && $user->user_type !== 'super_admin' && !(
             ($isAdminLogin || $isPermittedStaff) && $sameTenant
@@ -259,8 +264,11 @@ class AttendanceController extends Controller
             ->whereDate('from_date', '<=', $end->toDateString())
             ->whereDate('to_date', '>=', $start->toDateString())
             ->get(['from_date', 'to_date', 'leave_type_id', 'day_type']);
-        $paidByType = \App\Models\Masters\LeaveTypes::whereIn('id', $approvedLeaves->pluck('leave_type_id')->filter()->unique()->all())
-            ->pluck('paid_unpaid', 'id');
+        // No approved leave in the month: no types to look up.
+        $leaveTypeIds = $approvedLeaves->pluck('leave_type_id')->filter()->unique()->all();
+        $paidByType = $leaveTypeIds
+            ? \App\Models\Masters\LeaveTypes::whereIn('id', $leaveTypeIds)->pluck('paid_unpaid', 'id')
+            : collect();
         $leaveDaySet = [];
         foreach ($approvedLeaves as $lv) {
             $paid    = strcasecmp((string) ($paidByType[$lv->leave_type_id] ?? 'Paid'), 'Unpaid') === 0 ? 'Unpaid' : 'Paid';
@@ -614,25 +622,34 @@ class AttendanceController extends Controller
 
         $onLeaveSet = [];
         $empIdsForLeave = $employees->pluck('id')->filter()->all();
+        $monthStartC = (clone $dateC)->startOfMonth();
+        $approvedLeave = fn (string $from, string $to) => \App\Models\LeaveRequest::query()
+            ->whereIn('employee_id', $empIdsForLeave)
+            ->where('status', 'Approved')
+            ->whereDate('from_date', '<=', $to)
+            ->whereDate('to_date', '>=', $from);
+        /* One employee's record reads approved leave three ways (on the day, in
+           the month, across the 90-day log): the same table, three round trips.
+           They are asked together; each is the query it was. The roster only
+           needs the first, and asks it alone as before. */
+        $leaveRead = ($detailMode && !empty($empIdsForLeave))
+            ? \App\Support\FetchTogether::run([
+                'day'   => $approvedLeave($date, $date)->select('employee_id'),
+                'month' => $approvedLeave($monthStartC->toDateString(), $monthEndC->toDateString())->select('employee_id', 'from_date', 'to_date'),
+                'log'   => $approvedLeave($histStart, $histEnd)->select('employee_id', 'from_date', 'to_date', 'leave_type_id', 'day_type'),
+            ])
+            : null;
+
         if (!empty($empIdsForLeave)) {
-            $leaveEmpIds = \App\Models\LeaveRequest::query()
-                ->whereIn('employee_id', $empIdsForLeave)
-                ->where('status', 'Approved')
-                ->whereDate('from_date', '<=', $date)
-                ->whereDate('to_date', '>=', $date)
-                ->pluck('employee_id')->all();
+            $leaveEmpIds = $leaveRead !== null
+                ? array_column($leaveRead['day'], 'employee_id')
+                : $approvedLeave($date, $date)->pluck('employee_id')->all();
             foreach ($leaveEmpIds as $lid) $onLeaveSet[(int) $lid] = true;
         }
 
-        $monthStartC = (clone $dateC)->startOfMonth();
         $leaveDaysByEmp = [];
         if ($detailMode && !empty($empIdsForLeave)) {
-            $mLeaves = \App\Models\LeaveRequest::query()
-                ->whereIn('employee_id', $empIdsForLeave)
-                ->where('status', 'Approved')
-                ->whereDate('from_date', '<=', $monthEndC->toDateString())
-                ->whereDate('to_date', '>=', $monthStartC->toDateString())
-                ->get(['employee_id', 'from_date', 'to_date']);
+            $mLeaves = array_map(fn ($r) => (object) $r, $leaveRead['month']);
             foreach ($mLeaves as $lv) {
                 $fromC = \Carbon\Carbon::parse($lv->from_date);
                 $toC   = \Carbon\Carbon::parse($lv->to_date);
@@ -647,15 +664,12 @@ class AttendanceController extends Controller
         $leaveLogByEmp = [];
         if ($detailMode && !empty($empIdsForLeave)) {
             $logStartC = \Carbon\Carbon::parse($histStart);
-            $logLeaves = \App\Models\LeaveRequest::query()
-                ->whereIn('employee_id', $empIdsForLeave)
-                ->where('status', 'Approved')
-                ->whereDate('from_date', '<=', $histEnd)
-                ->whereDate('to_date', '>=', $histStart)
-                ->get(['employee_id', 'from_date', 'to_date', 'leave_type_id', 'day_type']);
-            $paidByTypeLog = \App\Models\Masters\LeaveTypes::whereIn(
-                'id', $logLeaves->pluck('leave_type_id')->filter()->unique()->all()
-            )->pluck('paid_unpaid', 'id');
+            $logLeaves = collect($leaveRead['log'])->map(fn ($r) => (object) $r);
+            // No approved leave in the window: no types to look up.
+            $logLeaveTypeIds = $logLeaves->pluck('leave_type_id')->filter()->unique()->all();
+            $paidByTypeLog = $logLeaveTypeIds
+                ? \App\Models\Masters\LeaveTypes::whereIn('id', $logLeaveTypeIds)->pluck('paid_unpaid', 'id')
+                : collect();
             foreach ($logLeaves as $lv) {
                 $paid    = strcasecmp((string) ($paidByTypeLog[$lv->leave_type_id] ?? 'Paid'), 'Unpaid') === 0 ? 'Unpaid' : 'Paid';
                 $portion = in_array($lv->day_type, ['first_half', 'second_half'], true) ? $lv->day_type : 'full';
@@ -925,7 +939,9 @@ class AttendanceController extends Controller
         ?int $clientId = null,
         ?int $branchId = null,
     ): array {
-        if (!\Illuminate\Support\Facades\Schema::hasTable('holidays')) {
+        // Opening the attendance page calls this four times; the table was
+        // looked up in the catalogue each time. Still asked, once per request.
+        if (!($this->holidaysTableExists ??= \Illuminate\Support\Facades\Schema::hasTable('holidays'))) {
             return [];
         }
 

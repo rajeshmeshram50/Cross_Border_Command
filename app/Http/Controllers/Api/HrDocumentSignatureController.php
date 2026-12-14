@@ -597,14 +597,14 @@ class HrDocumentSignatureController extends Controller
         ]);
         $row->save();
         $this->clearTurnNotifications($row);
-        $row->load(self::withRelations());
+        \App\Support\FetchTogether::eager([$row], self::withRelations());
         return response()->json($row);
     }
 
     public function remind(Request $request, $id)
     {
         $row = $this->loadForRead($request, (int) $id);
-        $row->load(self::withRelations());
+        \App\Support\FetchTogether::eager([$row], self::withRelations());
 
         if (!in_array($row->status, ['Pending', 'In Progress'], true)) {
             abort(422, 'Reminders only apply to in-flight workflows. Current status: ' . $row->status);
@@ -980,7 +980,7 @@ class HrDocumentSignatureController extends Controller
 
     public function renderSignedPdfBytes(HrDocumentSignature $row): string
     {
-        $row->load(self::withRelations());
+        \App\Support\FetchTogether::eager([$row], self::withRelations());
         $headerCfg = is_array($row->header_config) ? $row->header_config : [];
         $footerCfg = is_array($row->footer_config) ? $row->footer_config : [];
         $logoUrl = null;

@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Modal, ModalBody } from 'reactstrap';
-import Swal from 'sweetalert2';
 import { useToast } from '../../contexts/ToastContext';
 import BusyOverlay from '../../components/ui/BusyOverlay';
 import DataTable, { type DataTableColumn } from '../../components/ui/DataTable';
@@ -247,6 +246,8 @@ export default function RegularizationApprovals({ refreshKey = 0, onActed }: Pro
   const [error, setError]     = useState<string | null>(null);
   const [status, setStatus]   = useState<RegularizationStatus | 'All'>('Pending');
   const [busy, setBusy]       = useState<{ id: number; action: 'approve' | 'reject' } | null>(null);
+  const [rejectTarget, setRejectTarget] = useState<ApiRegularization | null>(null);
+  const [rejectReason, setRejectReason] = useState('');
   /** Row whose details are open in the read-only popup (QA #78). */
   const [detail, setDetail]   = useState<ApiRegularization | null>(null);
   const [page, setPage]       = useState(1);
@@ -329,20 +330,7 @@ export default function RegularizationApprovals({ refreshKey = 0, onActed }: Pro
      the rows actually on screen, which are the ones the last request fetched. */
   const needle = debouncedSearch.toLowerCase();
 
-  const act = async (row: ApiRegularization, decision: 'approve' | 'reject') => {
-    let comment: string | undefined;
-    if (decision === 'reject') {
-      const res = await Swal.fire({
-        title: 'Reject regularization?',
-        input: 'textarea',
-        inputPlaceholder: 'Reason for rejection (optional)…',
-        showCancelButton: true,
-        confirmButtonText: 'Reject',
-        confirmButtonColor: '#f06548',
-      });
-      if (!res.isConfirmed) return;
-      comment = (res.value || '').trim() || undefined;
-    }
+  const runDecision = async (row: ApiRegularization, decision: 'approve' | 'reject', comment?: string) => {
     setBusy({ id: row.id, action: decision });
     try {
       if (decision === 'approve') await regularizationApi.approve(row.id, comment);
@@ -358,6 +346,19 @@ export default function RegularizationApprovals({ refreshKey = 0, onActed }: Pro
     } finally {
       setBusy(null);
     }
+  };
+
+  const act = (row: ApiRegularization, decision: 'approve' | 'reject') => {
+    // Reject opens the themed reason modal below; approve runs straight away.
+    if (decision === 'reject') { setRejectTarget(row); setRejectReason(''); return; }
+    void runDecision(row, 'approve');
+  };
+
+  const confirmReject = () => {
+    const row = rejectTarget;
+    if (!row) return;
+    setRejectTarget(null);
+    void runDecision(row, 'reject', rejectReason.trim() || undefined);
   };
 
   /* The same cells the hand-built table drew; only the wrapper changed. */
@@ -551,6 +552,59 @@ export default function RegularizationApprovals({ refreshKey = 0, onActed }: Pro
         </BusyOverlay>
       )}
       <RegularizationDetailModal row={detail} onClose={() => setDetail(null)} />
+
+      {/* Reject dialog — gradient-header design matching the recruitment
+          complete/cancel modal, in a red (danger) treatment for reject. */}
+      <Modal isOpen={!!rejectTarget} toggle={() => setRejectTarget(null)} centered size="md"
+        backdrop="static" keyboard={false} contentClassName="border-0 overflow-hidden rounded-4">
+        <ModalBody className="p-0">
+          {/* Red gradient header strip */}
+          <div style={{ background: 'linear-gradient(135deg, #b91c1c 0%, #ef4444 58%, #f06548 100%)', padding: '18px 20px', position: 'relative', overflow: 'hidden' }}>
+            <div style={{ position: 'absolute', top: -50, right: -40, width: 200, height: 200, borderRadius: '50%', background: 'rgba(255,255,255,0.10)' }} />
+            <div className="d-flex align-items-center gap-3" style={{ position: 'relative', paddingRight: 36 }}>
+              <span className="d-inline-flex align-items-center justify-content-center flex-shrink-0"
+                style={{ width: 42, height: 42, borderRadius: 12, background: 'rgba(255,255,255,0.22)', border: '2px solid rgba(255,255,255,0.55)', color: '#fff' }}>
+                <i className="ri-close-circle-line" style={{ fontSize: 22 }} />
+              </span>
+              <div className="min-w-0 flex-grow-1">
+                <h5 className="mb-0 fw-bold text-white" style={{ fontSize: 17, lineHeight: 1.2 }}>Reject regularization?</h5>
+                <div style={{ fontSize: 12.5, color: 'rgba(255,255,255,0.88)' }}>Add an optional reason for the employee.</div>
+              </div>
+              <button type="button" onClick={() => setRejectTarget(null)} aria-label="Close"
+                className="btn p-0 d-inline-flex align-items-center justify-content-center flex-shrink-0"
+                style={{ position: 'absolute', top: 0, right: 0, width: 30, height: 30, borderRadius: 8, background: 'rgba(255,255,255,0.18)', border: '1px solid rgba(255,255,255,0.35)', color: '#fff' }}>
+                <i className="ri-close-line" style={{ fontSize: 18 }} />
+              </button>
+            </div>
+          </div>
+          {/* Body */}
+          <div style={{ padding: '18px 20px 6px' }}>
+            <label className="fw-semibold d-block mb-2" style={{ fontSize: 12.5, letterSpacing: .2, color: 'var(--vz-secondary-color)' }}>
+              Reason for rejection <span style={{ opacity: .7 }}>(OPTIONAL)</span>
+            </label>
+            <textarea
+              className="form-control"
+              rows={4}
+              placeholder="Reason for rejection (optional)…"
+              value={rejectReason}
+              onChange={e => setRejectReason(e.target.value)}
+              autoFocus
+              style={{ resize: 'vertical' }}
+            />
+          </div>
+          {/* Footer */}
+          <div className="d-flex justify-content-end gap-2" style={{ padding: '14px 20px 18px' }}>
+            <button type="button" className="btn btn-light rounded-pill px-3 fw-semibold" onClick={() => setRejectTarget(null)}>
+              Cancel
+            </button>
+            <button type="button" className="btn rounded-pill px-3 fw-semibold text-white d-inline-flex align-items-center gap-1"
+              style={{ background: 'linear-gradient(135deg, #e11d48, #ef4444)', border: 0, boxShadow: '0 6px 16px rgba(239,68,68,0.40)' }}
+              onClick={confirmReject}>
+              <i className="ri-close-line" />Reject
+            </button>
+          </div>
+        </ModalBody>
+      </Modal>
     </>
   );
 }

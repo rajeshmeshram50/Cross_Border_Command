@@ -348,8 +348,14 @@ class SalaryStructureController extends Controller
             return $created;
         });
 
-        $recomputed = app(\App\Services\PayrollService::class)
-            ->recomputeEmployeePayslips($employee->id, $structure->effective_from);
+        // Queue the draft-payslip recompute instead of running it inline — it was
+        // ~250ms+ of the save for just a few drafts (more with more open cycles),
+        // and the draft figures only need to be fresh for the next look, not this
+        // response. Same scope as before via effectiveFrom.
+        \App\Jobs\RecomputeEmployeePayslips::dispatch(
+            $employee->id,
+            $structure->effective_from?->toDateString(),
+        );
 
         $frozen = \App\Models\Payslip::where('employee_id', $employee->id)
             ->whereHas('run', fn ($q) => $q->whereNotIn('status', ['draft', 'generated']))
@@ -362,7 +368,7 @@ class SalaryStructureController extends Controller
 
         return response()->json([
             'message' => 'Salary structure saved (version ' . $structure->version . ').'
-                . ($recomputed > 0 ? " {$recomputed} draft payslip(s) updated." : '')
+                . ' Draft payslips are updating in the background.'
                 . ($frozen->isNotEmpty()
                     ? ' Already-approved payroll (' . $frozen->implode(', ') . ') keeps its original figures'
                         . ' — the revision applies from the next run.'

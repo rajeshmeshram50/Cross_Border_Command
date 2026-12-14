@@ -18,7 +18,14 @@ class HrOnboardingDocSetController extends Controller
     {
         $user = $request->user();
         if (!$user) abort(401);
-        $emp = Employee::with(['department', 'designation'])->findOrFail($employeeId);
+        /* Finalising, re-opening and saving a set each answer with show(), which
+           asked for this employee and worked out the matching templates a second
+           time in the same request. Neither changes while a set is saved, so
+           both are read once; RequestMemo is cleared by the request middleware. */
+        $emp = \App\Support\RequestMemo::once(
+            "docset:employee:{$employeeId}",
+            fn () => Employee::with(['department', 'designation'])->findOrFail($employeeId),
+        );
         if ($user->user_type !== 'super_admin' && (int) $emp->client_id !== (int) $user->client_id) {
             abort(404);
         }
@@ -44,11 +51,11 @@ class HrOnboardingDocSetController extends Controller
 
     private function templatesFor(Employee $emp, string $kind)
     {
-        return ($kind === 'exit'
+        return \App\Support\RequestMemo::once("docset:templates:{$emp->id}:{$kind}", fn () => ($kind === 'exit'
             ? HrTemplateMatch::exitTemplatesFor($emp)
             : HrTemplateMatch::onboardingTemplatesFor($emp))
             ->reject(fn ($t) => preg_match('/\b(leave|attendance)\b/i', (string) $t->name) === 1)
-            ->values();
+            ->values());
     }
 
     private function sealed(Employee $emp, string $kind): bool

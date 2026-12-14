@@ -126,11 +126,24 @@ export default function UsersPage({ branchId, branchName, onBack, source }: Prop
 
       {/* Shared DataTable — same toolbar, violet header, card and pager as the
           Branch list, so this page reads as the same product. */}
+      {/* Status is centred, and the hr-dt skin keeps a centred header's sort
+          arrow beside its label while Name and Email park theirs at the cell's
+          right edge. Here it parks at the right edge like the rest of the row. */}
+      <style>{`
+        .usr-dt .dt-table thead th[data-align="center"].dt-sortable .dt-sort {
+          position: absolute !important;
+          transform: translateY(-50%) !important;
+        }
+        .usr-dt .dt-table thead th[data-align="center"].dt-sortable .dt-th-inner {
+          padding-left: 16px !important;
+          padding-right: 16px !important;
+        }
+      `}</style>
       <DataTable<UserRow>
         data={filtered}
         columns={columns}
         serial={{ header: 'Sr No' }}
-        className="hr-dt"
+        className="hr-dt usr-dt"
         accent="violet"
         title={branchId && !fromBranches ? 'Employees' : 'Users'}
         subtitle={

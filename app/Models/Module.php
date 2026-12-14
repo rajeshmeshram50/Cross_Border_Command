@@ -15,6 +15,9 @@ class Module extends Model
     private const SLUG_MAP_CACHE_KEY  = 'modules:slug_id_map';
     private const SLUG_MAP_TTL_SECONDS = 86400;
 
+    /** The active catalogue the Permissions screen lists — same lifetime, same busting. */
+    public const ACTIVE_LIST_CACHE_KEY = 'modules:active_list';
+
     /**
      * Same as Module::where('slug', $slug)->value('id'), without a query each
      * time it is asked again. A missing slug is not remembered, so a module
@@ -46,6 +49,13 @@ class Module extends Model
     {
         self::$idBySlug = [];
         \Illuminate\Support\Facades\Cache::forget(self::SLUG_MAP_CACHE_KEY);
+        \Illuminate\Support\Facades\Cache::forget(self::ACTIVE_LIST_CACHE_KEY);
+    }
+
+    /** TTL shared with the slug map — both describe a table that changes on deploy. */
+    public static function listTtlSeconds(): int
+    {
+        return self::SLUG_MAP_TTL_SECONDS;
     }
 
     protected static function booted(): void

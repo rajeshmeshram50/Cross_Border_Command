@@ -4,7 +4,7 @@ import { Card, CardBody, CardHeader, Col, Row, Badge, Button, Spinner, Alert } f
 import SearchableSelect from '../../components/ui/SearchableSelect';
 import Tooltip from '../../components/ui/Tooltip';
 import api from '../../api';
-import { RETIRED_MASTER_PERM_SLUGS, dropEmptiedParents } from '../../constants';
+import { RETIRED_MASTER_PERM_SLUGS, dropEmptiedParents, withSupplierWording } from '../../constants';
 import { useAuth } from '../../contexts/AuthContext';
 import { useToast } from '../../contexts/ToastContext';
 import PermissionMatrix, {
@@ -123,7 +123,7 @@ export default function Permissions() {
 
   useEffect(() => {
     const apply = (modData: PermModule[], usersData: ManagedUser[], first: boolean) => {
-      const all: PermModule[] = modData.filter(m => !HIDDEN_SLUGS.has(m.slug));
+      const all: PermModule[] = withSupplierWording(modData.filter(m => !HIDDEN_SLUGS.has(m.slug)));
       const mods = dropEmptiedParents(all, all.filter(m => !TEMP_HIDDEN_SLUGS.has(m.slug)));
       setHiddenModules(all.filter(m => TEMP_HIDDEN_SLUGS.has(m.slug)));
       setModules(mods);

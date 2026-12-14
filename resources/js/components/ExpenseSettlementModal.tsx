@@ -783,7 +783,8 @@ export default function ExpenseSettlementModal({
       // Close the Add-Payment popup and refresh the overview so the new payment
       // shows in the history; keep the main modal open.
       setShowForm(false);
-      const s = (await api.get<Summary>(`${basePath}/${claimId}/settlement`)).data;
+      // Advance settle returns the settlement inline; skip the extra round trip.
+      const s = (r?.settlement as Summary) ?? (await api.get<Summary>(`${basePath}/${claimId}/settlement`)).data;
       setSummary(s);
     } catch (e: any) {
       toast.error('Could not record payment', e?.response?.data?.message ?? 'Please try again.');

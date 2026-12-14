@@ -58,7 +58,6 @@ class LeaveRequestController extends Controller
         ];
         $q = LeaveRequest::query()
             ->where('employee_id', $employeeId)
-            ->with($with)
             ->orderByDesc('from_date');
 
         /* Unpaged unless the caller asks (per_page), so this stays a drop-in
@@ -67,7 +66,7 @@ class LeaveRequestController extends Controller
         if ($perPage <= 0) {
             if ($status) $q->where('status', $status);
 
-            return response()->json(['data' => $q->get()]);
+            return response()->json(['data' => $q->with($with)->get()]);
         }
 
         $perPage = min($perPage, 100);
@@ -156,17 +155,26 @@ class LeaveRequestController extends Controller
             $pending = LeaveRequest::query()
                 ->where('employee_id', $employeeId)
                 ->where('status', 'Pending')
-                ->with($with)
                 ->orderByDesc('from_date')
                 ->limit(100)
                 ->get();
         }
 
+        /* The tab counts above are this same query grouped by status, so the
+           page's total is already among them: the tab's own count, or their
+           sum when no tab is chosen. Counted again only when they were not asked for. */
         if ($status) $q->where('status', $status);
-        $total = (clone $q)->reorder()->count();
+        $total = isset($byStatus)
+            ? (int) ($status ? ($byStatus[$status] ?? 0) : $byStatus->sum())
+            : (clone $q)->reorder()->count();
+
+        /* The page and the pending cards each loaded their four names with
+           their own queries (up to eight). Both sets are loaded together. */
+        $rows = $q->forPage($page, $perPage)->get();
+        \App\Support\FetchTogether::eager($rows->concat($pending ?? [])->all(), $with);
 
         return response()->json(
-            ['data' => $q->forPage($page, $perPage)->get(), 'total' => $total]
+            ['data' => $rows, 'total' => $total]
             + ($counts !== null  ? ['counts'  => $counts]  : [])
             + ($pending !== null ? ['pending' => $pending] : [])
         );
@@ -243,10 +251,10 @@ class LeaveRequestController extends Controller
 
         $employee = null;
         if (!empty($data['employee_id'])) {
-            $employee = Employee::find($data['employee_id']);
+            $employee = $this->employeeOnce($data['employee_id']);
         }
         if (!$employee) {
-            $employee = Employee::find($user->employee_id);
+            $employee = $this->employeeOnce($user->employee_id);
         }
         if (!$employee) {
             abort(422, 'Could not resolve target employee for this leave request.');
@@ -347,10 +355,7 @@ class LeaveRequestController extends Controller
         if (!$planId) {
             abort(422, 'You are not assigned to a leave plan yet. Please contact HR.');
         }
-        $ptConfigRaw = DB::table('leave_plan_leave_types')
-            ->where('leave_plan_id', $planId)
-            ->where('leave_type_id', $data['leave_type_id'])
-            ->value('config_json');
+        $ptConfigRaw = $this->planTypeConfigOnce($planId, $data['leave_type_id']);
         if ($ptConfigRaw === null) {
             abort(422, 'The selected leave type is not part of your assigned leave plan.');
         }
@@ -460,7 +465,7 @@ class LeaveRequestController extends Controller
             $this->notifyForDecision($row, $row->approver_comment);
         }
 
-        return response()->json(['data' => $row->load(['leaveType:id,name,short_code', 'leavePlan:id,plan_name'])], 201);
+        return response()->json(['data' => $this->withTypeAndPlan($row)], 201);
     }
 
     public function colleagues(Request $request)
@@ -1090,10 +1095,7 @@ class LeaveRequestController extends Controller
     {
         $rawChain = null;
         if ($planId) {
-            $pivot = DB::table('leave_plan_leave_types')
-                ->where('leave_plan_id', $planId)
-                ->where('leave_type_id', $leaveTypeId)
-                ->value('config_json');
+            $pivot = $this->planTypeConfigOnce($planId, $leaveTypeId);
             if ($pivot) {
                 $cfg = is_string($pivot) ? json_decode($pivot, true) : $pivot;
                 $approval = $cfg['approval'] ?? null;
@@ -1228,6 +1230,51 @@ class LeaveRequestController extends Controller
      * list query had already loaded the relation. Only reporting_manager_id is
      * read here, and that column is in the eager-loaded select.
      */
+    /*
+     * Read once per request.
+     *
+     * Filing one leave read the employee three times, the reporting manager
+     * twice, the manager's login twice and the plan's config for the leave
+     * type twice: the save, the approver lookup, the notification recipients
+     * and the manager-away check each asked again. Nothing in a leave request
+     * writes to employees, users or the plan config, so the first answer is the
+     * one every later step would get. Kept in RequestMemo, which the request
+     * middleware clears, so nothing outlives the request.
+     */
+    private function employeeOnce($id): ?Employee
+    {
+        if (!is_numeric($id)) return Employee::find($id);
+
+        return \App\Support\RequestMemo::once('leave:employee:' . (int) $id, fn () => Employee::find($id));
+    }
+
+    private function userOnce($id): ?User
+    {
+        if (!is_numeric($id)) return User::find($id);
+
+        return \App\Support\RequestMemo::once('leave:user:' . (int) $id, fn () => User::find($id));
+    }
+
+    /** config_json of a plan's leave type, raw, as ->value('config_json') returns it. */
+    private function planTypeConfigOnce($planId, $leaveTypeId)
+    {
+        return \App\Support\RequestMemo::once(
+            'leave:plan-type-config:' . (int) $planId . ':' . (int) $leaveTypeId,
+            fn () => DB::table('leave_plan_leave_types')
+                ->where('leave_plan_id', $planId)
+                ->where('leave_type_id', $leaveTypeId)
+                ->value('config_json'),
+        );
+    }
+
+    /** $row->load() of the two names the create response carries, in one round trip. */
+    private function withTypeAndPlan(LeaveRequest $row): LeaveRequest
+    {
+        \App\Support\FetchTogether::eager([$row], ['leaveType:id,name,short_code', 'leavePlan:id,plan_name']);
+
+        return $row;
+    }
+
     private function rowEmployeeOf(?LeaveRequest $request): ?Employee
     {
         if (!$request) return null;
@@ -1353,7 +1400,7 @@ class LeaveRequestController extends Controller
 
     private function holidayDatesInRange(Employee $employee, Carbon $start, Carbon $end): array
     {
-        if (!\Illuminate\Support\Facades\Schema::hasTable('holidays')) return [];
+        if (!\App\Support\RequestMemo::once('leave:has-holidays-table', fn () => \Illuminate\Support\Facades\Schema::hasTable('holidays'))) return [];
 
         $groupId  = $employee->holiday_group_id ?? null;
         $clientId = $employee->client_id ?? null;
@@ -1478,16 +1525,16 @@ class LeaveRequestController extends Controller
 
     public function isReportingManagerUnavailable(LeaveRequest $row): bool
     {
-        $emp = Employee::find($row->employee_id);
+        $emp = $this->employeeOnce($row->employee_id);
         if (!$emp) return false;
         $todayStr = now(self::DISPLAY_TZ)->toDateString();
 
         if ($emp->reporting_manager_id) {
-            $rm = Employee::find($emp->reporting_manager_id);
+            $rm = $this->employeeOnce($emp->reporting_manager_id);
             if (!$rm) return true;
             if (strcasecmp((string) $rm->status, 'Active') !== 0) return true;
             if ($rm->user_id) {
-                $u = User::find($rm->user_id);
+                $u = $this->userOnce($rm->user_id);
                 if ($u && strcasecmp((string) $u->status, 'active') !== 0) return true;
             }
             $onLeave = LeaveRequest::where('employee_id', $rm->id)
@@ -1499,7 +1546,7 @@ class LeaveRequestController extends Controller
         }
 
         if ($emp->reporting_manager_user_id) {
-            $u = User::find($emp->reporting_manager_user_id);
+            $u = $this->userOnce($emp->reporting_manager_user_id);
             if (!$u) return true;
             return strcasecmp((string) $u->status, 'active') !== 0;
         }
@@ -1531,7 +1578,7 @@ class LeaveRequestController extends Controller
 
     private function notifyForDecision(LeaveRequest $row, ?string $comment): void
     {
-        $employee = Employee::find($row->employee_id);
+        $employee = $this->employeeOnce($row->employee_id);
         if (!$employee) return;
         $employeeNotifiable = LeaveRequestNotification::notifiableFromEmployee($employee);
         $employeeNotifiable = $employeeNotifiable instanceof AnonymousNotifiable
@@ -1561,7 +1608,7 @@ class LeaveRequestController extends Controller
 
     private function notifyForCancellation(LeaveRequest $row): void
     {
-        $employee = Employee::find($row->employee_id);
+        $employee = $this->employeeOnce($row->employee_id);
         if (!$employee) return;
         $this->closeApproverNotifications($row, 'cancelled');
         foreach ($this->resolveApproverNotifiables($row, (int)$row->current_approval_level, $employee) as $r) {
@@ -1629,7 +1676,7 @@ class LeaveRequestController extends Controller
         $entry = $chain[$level - 1] ?? null;
         if (!$entry) {
             if ($employee->reporting_manager_id) {
-                $rm = Employee::find($employee->reporting_manager_id);
+                $rm = $this->employeeOnce($employee->reporting_manager_id);
                 $r = $rm ? $this->employeeAsRecipient($rm) : null;
                 return $r ? [$r] : [];
             }
@@ -1639,18 +1686,18 @@ class LeaveRequestController extends Controller
         $kind = $entry['approver_kind'] ?? 'reporting_manager';
 
         if (!empty($entry['approver_user_id'])) {
-            $u = User::find((int)$entry['approver_user_id']);
+            $u = $this->userOnce((int)$entry['approver_user_id']);
             return $u && $u->email ? [$u] : [];
         }
 
         if (!empty($entry['approver_employee_id'])) {
-            $emp = Employee::find((int)$entry['approver_employee_id']);
+            $emp = $this->employeeOnce((int)$entry['approver_employee_id']);
             $r = $emp ? $this->employeeAsRecipient($emp) : null;
             return $r ? [$r] : [];
         }
 
         if ($kind === 'reporting_manager' && $employee->reporting_manager_id) {
-            $rm = Employee::find($employee->reporting_manager_id);
+            $rm = $this->employeeOnce($employee->reporting_manager_id);
             $r = $rm ? $this->employeeAsRecipient($rm) : null;
             return $r ? [$r] : [];
         }
@@ -1669,7 +1716,7 @@ class LeaveRequestController extends Controller
         if ($role === 'reporting_manager') {
             if (!$employee->reporting_manager_id) return [];
             if ((int) $employee->reporting_manager_id === (int) $employee->id) return [];
-            $rm = Employee::find($employee->reporting_manager_id);
+            $rm = $this->employeeOnce($employee->reporting_manager_id);
             $r = $rm ? $this->employeeAsRecipient($rm) : null;
             return $r ? [$r] : [];
         }
@@ -1692,7 +1739,7 @@ class LeaveRequestController extends Controller
     private function employeeAsRecipient(Employee $emp): mixed
     {
         if ($emp->user_id) {
-            $u = User::find($emp->user_id);
+            $u = $this->userOnce($emp->user_id);
             if ($u && $u->email) return $u;
         }
         if (!empty($emp->email)) {

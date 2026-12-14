@@ -53,6 +53,7 @@ export const RETIRED_MASTER_PERM_SLUGS: ReadonlySet<string> = new Set([
   'master.exchange_rate_log',
   'master.goods_service_flag',
   'master.vendor_directory',
+  'master.supplier_category',
   'master.rack_type_master',
   'master.temp_class_master',
   'master.shelf_master',
@@ -66,6 +67,18 @@ export function dropEmptiedParents<T extends { id: number; parent_id: number | n
   const hadKids = new Set(all.map(m => m.parent_id).filter(p => p != null));
   const hasKids = new Set(shown.map(m => m.parent_id).filter(p => p != null));
   return shown.filter(m => !hadKids.has(m.id) || hasKids.has(m.id));
+}
+
+/* The module rows still say "Vendor" where the app says "Supplier": the permission
+   pages show them reworded. Display only - the rows and their slugs are untouched.
+   Dev Tools is left as is; its text names Zoho Books' own vendor data. */
+export function withSupplierWording<T extends { slug: string; name: string; description?: string }>(mods: T[]): T[] {
+  const reword = (s: string) => s.replace(/\bVendor(s?)\b/g, 'Supplier$1').replace(/\bvendor(s?)\b/g, 'supplier$1');
+  return mods.map(m => (m.slug === 'dev-tools' ? m : {
+    ...m,
+    name: reword(m.name),
+    ...(m.description ? { description: reword(m.description) } : {}),
+  }));
 }
 
 /* Masters grouped by the module that uses them. A master used across three or

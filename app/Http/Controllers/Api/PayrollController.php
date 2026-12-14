@@ -1540,6 +1540,15 @@ class PayrollController extends Controller
             ->when($request->query('status'), fn ($q, $s) => $q->whereIn('status', array_filter(explode(',', (string) $s))))
             ->when($branchFilter, fn ($q, $b) => $q->where('branch_id', $b))
             ->when($request->query('employee_type'), fn ($q, $t) => $q->where('employee_type', $t))
+            // Only the columns the CSV writes — `earnings` / `deductions` are JSON
+            // arrays cast on every model and never used here; loading them for
+            // 1000+ slips was most of this request (same as history, QA #160).
+            ->select([
+                'id', 'employee_code', 'employee_name', 'department', 'designation',
+                'employee_type', 'working_days', 'paid_days', 'lop_days',
+                'gross_earnings', 'pf_employee', 'esi', 'pt', 'tds', 'lop_amount',
+                'advance_recovery', 'loan_recovery', 'total_deductions', 'net_pay', 'status',
+            ])
             ->orderBy('employee_name');
 
         $filename = 'payroll_' . $period->label . '_FY' . $period->financial_year . '.csv';

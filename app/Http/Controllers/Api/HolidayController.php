@@ -73,7 +73,22 @@ class HolidayController extends Controller
                 ? min(self::MAX_PER_PAGE, (int) $requested)
                 : self::DEFAULT_PER_PAGE;
 
-            $page = $q->paginate($perPage);
+            /* On the page's first load the list's row count and the year options
+               were two round trips; they are asked together, and the count is
+               handed to the paginator in place of the one it would run. It is
+               the paginator's own count: this query, without its ordering. */
+            $dates = null;
+            $total = null;
+            if (!$request->boolean('skip_years')) {
+                $read = \App\Support\FetchTogether::run([
+                    'total' => $q->clone()->reorder()->toBase()->selectRaw('count(*) as aggregate'),
+                    'dates' => $this->yearDatesQuery($request),
+                ]);
+                $total = (int) ($read['total'][0]['aggregate'] ?? 0);
+                $dates = array_column($read['dates'], 'date');
+            }
+
+            $page = $q->paginate($perPage, ['*'], 'page', null, $total);
             $this->stripGroupCounts($page->items());
 
             $payload = $page->toArray();
@@ -82,7 +97,7 @@ class HolidayController extends Controller
                page that already has them says so (?skip_years=1) and they are
                not read again; without the flag they are returned as before. */
             if (!$request->boolean('skip_years')) {
-                $payload['years'] = $this->yearOptions($request);
+                $payload['years'] = $this->yearOptions($request, $dates);
             }
             /* The filter sheet's options and counts, on request only.
              *
@@ -151,13 +166,19 @@ class HolidayController extends Controller
         ];
     }
 
-    private function yearOptions(Request $request): array
+    /** Every distinct holiday date in the caller's scope: what the year options are cut from. */
+    private function yearDatesQuery(Request $request)
     {
         $q = Holiday::query();
         $this->applyScope($q, $request->user(), $request->integer('branch_id') ?: null);
 
-        return $q->distinct()
-            ->pluck('date')
+        return $q->distinct()->select('date');
+    }
+
+    /** $dates: the distinct dates when the caller has already read them. */
+    private function yearOptions(Request $request, ?array $dates = null): array
+    {
+        return ($dates !== null ? collect($dates) : $this->yearDatesQuery($request)->pluck('date'))
             ->map(fn($d) => $d ? (int) Carbon::parse($d)->year : null)
             ->filter()
             ->unique()
@@ -237,26 +258,38 @@ class HolidayController extends Controller
 
         $auth = $request->user();
         [$clientId, $branchId] = $this->resolveOwnership($request);
-        $groupId = $this->resolveGroupId($request, $request->input('holiday_group_id'));
-
         $created = 0;
         $skipped = 0;
         $errors  = [];
         $today = Carbon::now()->toDateString();
 
-        $groupMapQ = \App\Models\HolidayGroup::query();
+        /* The groups this user may use and the holidays already on file, asked
+           together: they were two round trips, plus a third to check that the
+           chosen group is one of those same groups. */
+        $groupMapQ = \App\Models\HolidayGroup::query()->select('id', 'name');
         $this->applyScope($groupMapQ, $auth, null);
-        $groupMap = [];
-        foreach ($groupMapQ->get(['id', 'name']) as $g) {
-            $groupMap[mb_strtolower(trim((string) $g->name))] = (int) $g->id;
-        }
+        $read = \App\Support\FetchTogether::run([
+            'groups'   => $groupMapQ,
+            'holidays' => Holiday::query()->select('holiday_group_id', 'date')
+                ->when($clientId === null, fn($q) => $q->whereNull('client_id'), fn($q) => $q->where('client_id', $clientId))
+                ->when($branchId !== null, fn($q) => $q->where('branch_id', $branchId)),
+        ]);
 
-        $existing = Holiday::query()
-            ->when($clientId === null, fn($q) => $q->whereNull('client_id'), fn($q) => $q->where('client_id', $clientId))
-            ->when($branchId !== null, fn($q) => $q->where('branch_id', $branchId))
-            ->get(['holiday_group_id', 'date'])
-            ->mapWithKeys(fn($h) => [(($h->holiday_group_id ?? 'null') . '|' . Carbon::parse($h->date)->toDateString()) => true])
-            ->all();
+        $groupMap = [];
+        $groupIds = [];
+        foreach ($read['groups'] as $g) {
+            $groupMap[mb_strtolower(trim((string) $g['name']))] = (int) $g['id'];
+            $groupIds[(int) $g['id']] = true;
+        }
+        // resolveGroupId() asks whether this id is among the groups above, by
+        // the same scope: the list already holds the answer.
+        $rawGroupId = $request->input('holiday_group_id');
+        $groupId = ($rawGroupId && isset($groupIds[(int) $rawGroupId])) ? (int) $rawGroupId : null;
+
+        $existing = [];
+        foreach ($read['holidays'] as $h) {
+            $existing[($h['holiday_group_id'] ?? 'null') . '|' . Carbon::parse($h['date'])->toDateString()] = true;
+        }
 
         DB::transaction(function () use ($payload, $clientId, $branchId, $groupId, $groupMap, $auth, &$created, &$skipped, &$errors, $existing, $today) {
             $seenInBatch = [];

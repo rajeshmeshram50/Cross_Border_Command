@@ -467,8 +467,15 @@ class AttendanceRegularizationController extends Controller
         if ($perPage > 0) {
             $perPage = min($perPage, 100);
             $page    = max(1, (int) $request->integer('page'));
-            $total   = (clone $q)->reorder()->count();
-            $rows    = $q->forPage($page, $perPage)->get();
+            /* The tab counts above are this same query grouped by status, so the
+               page's total is already among them: the tab's own count, or their
+               sum on the All tab. Counted again only when they were not asked for. */
+            $total   = isset($byStatus)
+                ? (int) (($status && $status !== 'All') ? ($byStatus[$status] ?? 0) : $byStatus->sum())
+                : (clone $q)->reorder()->count();
+            // The page's names (employee, department, manager, approver) in two
+            // round trips instead of one query each.
+            $rows    = \App\Support\FetchTogether::get($q->forPage($page, $perPage));
         } else {
             $rows = $q->get();
         }
@@ -1269,9 +1276,14 @@ class AttendanceRegularizationController extends Controller
         $moduleId = \App\Models\Module::idForSlug('hr.attendance');
         if (!$moduleId) return false;
 
-        $row = \App\Models\Permission::where('user_id', $user->id)
-            ->where('module_id', $moduleId)
-            ->first();
+        // The list asks this twice (can_view, then can_edit) for the same row:
+        // read once per request. Nothing in a request changes it.
+        $row = \App\Support\RequestMemo::once(
+            "attendance-permission-row:{$user->id}:{$moduleId}",
+            fn () => \App\Models\Permission::where('user_id', $user->id)
+                ->where('module_id', $moduleId)
+                ->first(),
+        );
 
         if (!$row) {
             return in_array($user->user_type, self::ADMIN_TYPES, true);

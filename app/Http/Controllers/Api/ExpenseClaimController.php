@@ -632,8 +632,11 @@ class ExpenseClaimController extends Controller
                 $claimIds = $b->payments->pluck('expense_claim_id')->all();
                 return [
                     'id'               => $b->id,
+                    // Null-safe on the fallback too: a batch whose employee was
+                    // deleted gives a null relation, and `$b->employee->first_name`
+                    // then raised a warning Laravel turns into a 500. (server bug)
                     'employee_name'    => $b->employee?->display_name
-                        ?: trim(($b->employee->first_name ?? '') . ' ' . ($b->employee->last_name ?? '')),
+                        ?: trim(($b->employee?->first_name ?? '') . ' ' . ($b->employee?->last_name ?? '')),
                     'employee_code'    => $b->employee?->emp_code,
                     'reference_number' => $b->reference_number,
                     'payment_type'     => $b->payment_type,

@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Card, CardBody, CardHeader, Col, Row, Badge, Button, Spinner, Alert } from 'reactstrap';
 import api from '../../api';
-import { RETIRED_MASTER_PERM_SLUGS, dropEmptiedParents } from '../../constants';
+import { RETIRED_MASTER_PERM_SLUGS, dropEmptiedParents, withSupplierWording } from '../../constants';
 import { useToast } from '../../contexts/ToastContext';
 import PermissionMatrix, {
   extractLeafPermissions,
@@ -66,7 +66,7 @@ export default function ClientPermissions({ clientId, clientName, onBack }: Prop
       setFetchedClientName(clientData.org_name || '');
       const admin = clientRes.data.admin_user;
       setAdminUser(admin);
-      const all: PermModule[] = (modRes.data as PermModule[]).filter(m => !HIDDEN_SLUGS.has(m.slug));
+      const all: PermModule[] = withSupplierWording((modRes.data as PermModule[]).filter(m => !HIDDEN_SLUGS.has(m.slug)));
       const mods = dropEmptiedParents(all, all.filter(mod => !TEMP_HIDDEN_SLUGS.has(mod.slug)));
       const hidMods = all.filter(mod => TEMP_HIDDEN_SLUGS.has(mod.slug));
       setModules(mods);

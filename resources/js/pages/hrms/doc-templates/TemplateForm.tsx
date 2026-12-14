@@ -4,6 +4,7 @@ import { useNavigate, useParams, useLocation } from 'react-router-dom';
 import { useToast } from '../../../contexts/ToastContext';
 import Tooltip from '../../../components/ui/Tooltip';
 import api from '../../../api';
+import { prefetchKnownTokens } from './knownTokensCache';
 import { MasterSelect } from '../../../components/ui/MasterSelect';
 import { Shimmer } from '../../../components/ui/Shimmer';
 import TemplateEditor from './TemplateEditor';
@@ -194,6 +195,12 @@ export default function TemplateFormPage() {
   const [saving, setSaving] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [bootstrapping, setBootstrapping] = useState(!!editingId);
+
+  /* Warm the editor's merge-field tokens in the background the moment the wizard
+     opens (step 1), so the Template Design step reads them from cache instead of
+     fetching on its own mount — taking that request off the 2->3 move (#278).
+     Fire-and-forget: step 1 never waits on it. */
+  useEffect(() => { prefetchKnownTokens(); }, []);
 
   /* Each step is a different form in the same frame, and the frame did not
      move between them: filling Setup to the bottom and pressing Next opened

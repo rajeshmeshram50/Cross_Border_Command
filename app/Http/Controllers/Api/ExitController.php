@@ -17,7 +17,8 @@ class ExitController extends Controller
 
     public function show(Request $request, $employee)
     {
-        $employee = Employee::withTrashed()->findOrFail($employee);
+        // The exit overview has the employee already and hands it over.
+        $employee = $employee instanceof Employee ? $employee : Employee::withTrashed()->findOrFail($employee);
         $this->guardSameTenant($request, $employee);
         $row = EmployeeExit::with(['manager:id,first_name,middle_name,last_name,display_name,emp_code'])
             ->where('employee_id', $employee->id)
@@ -126,12 +127,14 @@ class ExitController extends Controller
     public function upsert(Request $request, $employee)
     {
         $employee = Employee::withTrashed()->findOrFail($employee);
-        $isNewCase = !EmployeeExit::where('employee_id', $employee->id)->exists();
+        /* One read answers both "is this a new case" and "which row": the
+           exists() that used to precede it asked the same table the same
+           thing, and nothing between the two writes to it. */
+        $row = EmployeeExit::firstOrNew(['employee_id' => $employee->id]);
+        $isNewCase = !$row->exists;
         $this->guardSameTenant($request, $employee, $isNewCase ? 'can_add' : 'can_edit');
         $this->guardNotSelf($request, $employee);
         $data = $this->validatePayload($request);
-
-        $row = EmployeeExit::firstOrNew(['employee_id' => $employee->id]);
 
         $incomingNotice = $data['notice_date'] ?? null;
         $storedNotice   = $row->notice_date?->toDateString();
@@ -315,7 +318,7 @@ class ExitController extends Controller
 
     public function directReports(Request $request, $employee)
     {
-        $employee = Employee::withTrashed()->findOrFail($employee);
+        $employee = $employee instanceof Employee ? $employee : Employee::withTrashed()->findOrFail($employee);
         $this->guardSameTenant($request, $employee);
 
         $reports = $this->activeDirectReports($employee);
@@ -568,7 +571,8 @@ class ExitController extends Controller
         $file = $request->file('attachment');
         $path = $file->store('exit-fnf/' . $employee->id, 'public');
 
-        $row = EmployeeExit::firstOrNew(['employee_id' => $employee->id]);
+        // The row read for the paid check above is the row to write to.
+        $row = $paidRow ?: EmployeeExit::query()->newModelInstance(['employee_id' => $employee->id]);
         $this->resetSpentCase($row);
         $row->employee_id = $employee->id;
         $row->client_id   = $row->client_id ?: $employee->client_id;
@@ -693,8 +697,32 @@ class ExitController extends Controller
 
     private function fnfEarnedSalary(Employee $employee, \Carbon\Carbon $lwd, $resignationDate = null): array
     {
-        return app(\App\Services\PayrollService::class)
-            ->earnedSalaryForExitMonth($employee, $lwd, $resignationDate);
+        /* The exit-month calculation reads this employee's approved payroll
+           adjustments five times (bonus, incentive, deduction and their lines),
+           one query each. PayrollService already has warmAdjustments(), which
+           the monthly run uses to read them once; it is called here, on this
+           request's own service instance and for this one employee, so the
+           five readers pick from the same rows. PayrollService is unchanged,
+           and nothing outside this call sees the warmed instance.
+
+           The period is found the way earnedSalaryForExitMonth() finds it; an
+           unsaved one stands in when the month has no period yet, exactly as
+           it does there. */
+        $payroll = app(\App\Services\PayrollService::class);
+        $period  = \App\Models\PayrollPeriod::where('client_id', $employee->client_id)
+            ->where('branch_id', $employee->branch_id)
+            ->where('month', (int) $lwd->month)
+            ->where('year', (int) $lwd->year)
+            ->first()
+            ?: new \App\Models\PayrollPeriod([
+                'client_id' => $employee->client_id,
+                'branch_id' => $employee->branch_id,
+                'month'     => (int) $lwd->month,
+                'year'      => (int) $lwd->year,
+            ]);
+        $payroll->warmAdjustments($period, [(int) $employee->id]);
+
+        return $payroll->earnedSalaryForExitMonth($employee, $lwd, $resignationDate);
     }
 
     private function fnfAdvances(Employee $employee, \Carbon\Carbon $lwd): array
@@ -1325,8 +1353,10 @@ class ExitController extends Controller
             'employee_status'       => $employee->status,
             'updated_at'            => $row?->updated_at?->toIso8601String(),
 
-            'monthly_basic'         => $this->resolveMonthlyBasic($employee),
-            'monthly_gross'         => $this->resolveMonthlyGross($employee),
+            // The in-force structure is read once and priced twice; it was
+            // fetched separately for each of these two figures.
+            'monthly_basic'         => $this->resolveMonthlyBasic($employee, $structure = $this->inForceStructure($employee) ?? false),
+            'monthly_gross'         => $this->resolveMonthlyGross($employee, $structure),
         ];
     }
 
@@ -1336,9 +1366,10 @@ class ExitController extends Controller
             ->activeStructure($employee, \Carbon\Carbon::now(self::DISPLAY_TZ));
     }
 
-    private function resolveMonthlyBasic(Employee $employee): float
+    /** $structure: null = look it up; false = already looked up, none in force. */
+    private function resolveMonthlyBasic(Employee $employee, $structure = null): float
     {
-        $structure = $this->inForceStructure($employee);
+        $structure ??= $this->inForceStructure($employee);
         if ($structure) {
             $basic = (float) $structure->basicAmount();
             if ($basic > 0) return round($basic, 2);
@@ -1350,9 +1381,9 @@ class ExitController extends Controller
         return $annual > 0 ? round(($annual / 12) * 0.5, 2) : 0.0;
     }
 
-    private function resolveMonthlyGross(Employee $employee): float
+    private function resolveMonthlyGross(Employee $employee, $structure = null): float
     {
-        $structure = $this->inForceStructure($employee);
+        $structure ??= $this->inForceStructure($employee);
         if ($structure) {
             $gross = (float) $structure->monthly_gross;
             if ($gross > 0) return round($gross, 2);

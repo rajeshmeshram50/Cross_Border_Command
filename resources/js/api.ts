@@ -286,4 +286,54 @@ export function resumeAll(): number {
   return batch.length;
 }
 
+/* ── Connection warm-up (HRMS pages) ───────────────────────────────────────
+ *
+ * The server closes an idle connection after 15 s (Keep-Alive: timeout=15).
+ * Someone reading a list or filling a form is idle for longer than that, so
+ * the next click began by opening a new one: about 500 ms of TCP + TLS,
+ * measured on the server, before the request itself was sent — roughly half
+ * of every timing in the HRMS QA sheet.
+ *
+ * When the user moves the pointer or presses a key after the app has made no
+ * request for a while, the browser is told to open the connection again
+ * (`<link rel="preconnect">`), so it is ready by the time they click.
+ *
+ *  - It is a hint: no request is sent, nothing reaches the application, and a
+ *    browser may ignore it.
+ *  - Only on the HRMS screens (/hr/..., the employee profile, My Team and
+ *    Clock In); other modules are untouched.
+ *  - At most once per quiet period, and never while requests are flowing.
+ */
+const WARM_AFTER_IDLE_MS = 10_000;
+const WARM_PATHS = ['/hr', '/profile', '/my-team', '/clock-in', '/employee'];
+let lastNetworkAt = Date.now();
+
+api.interceptors.request.use((config) => { lastNetworkAt = Date.now(); return config; });
+api.interceptors.response.use(
+  (response) => { lastNetworkAt = Date.now(); return response; },
+  (error) => { lastNetworkAt = Date.now(); return Promise.reject(error); },
+);
+
+function warmConnectionIfIdle(): void {
+  const now = Date.now();
+  if (now - lastNetworkAt < WARM_AFTER_IDLE_MS) return;
+  const path = window.location.pathname;
+  if (!WARM_PATHS.some(p => path === p || path.startsWith(p + '/'))) return;
+  lastNetworkAt = now;                       // one hint per quiet period
+  try {
+    const link = document.createElement('link');
+    link.rel = 'preconnect';
+    link.href = window.location.origin;
+    document.head.appendChild(link);
+    window.setTimeout(() => link.remove(), 5000);
+  } catch { /* a hint only */ }
+}
+
+if (typeof window !== 'undefined') {
+  const opts = { passive: true, capture: true } as const;
+  window.addEventListener('pointermove', warmConnectionIfIdle, opts);
+  window.addEventListener('pointerdown', warmConnectionIfIdle, opts);
+  window.addEventListener('keydown', warmConnectionIfIdle, opts);
+}
+
 export default api;

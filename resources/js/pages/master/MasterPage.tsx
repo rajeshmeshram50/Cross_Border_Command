@@ -302,6 +302,42 @@ function MasterPageInner({
     [tabStatusOf(row)]: Math.max(0, c[tabStatusOf(row)] + by),
   }));
   const matchesStatusTab = (row: any) => !hasStatus || statusTab === 'all' || tabStatusOf(row) === statusTab;
+  // A master whose status is exactly Active / Inactive shows it as a switch in
+  // the Actions column instead of a Status column. One with further statuses
+  // (Under Repair, Superseded, …) keeps its column.
+  const statusSwitch = statusOpts.length === 2 && statusOpts.includes('active') && statusOpts.includes('inactive');
+  const [togglingIds, setTogglingIds] = useState<Set<number>>(() => new Set());
+  const toggleStatusRef = useRef<(row: any) => void>(() => {});
+  toggleStatusRef.current = async (row: any) => {
+    if (togglingIds.has(row.id)) return;
+    const makeActive = tabStatusOf(row) !== 'active';
+    const rawOpts = ((cfg.fields.find(ff => ff.n === 'status') as any)?.opts ?? []).map((o: any) => String(typeof o === 'object' ? o?.value : o));
+    const target = rawOpts.find((o: string) => o.trim().toLowerCase() === (makeActive ? 'active' : 'inactive'));
+    if (!target) return;
+    // A master with its own endpoint validates the whole record, so it gets
+    // the row's own values back with only the status changed.
+    const body: Record<string, any> = { status: target };
+    if (cfg.endpoint) {
+      for (const f of cfg.fields) {
+        if (f.n && f.n !== 'status' && f.t !== 'file') body[f.n] = row[f.n] ?? null;
+      }
+    }
+    setTogglingIds(prev => new Set(prev).add(row.id));
+    try {
+      const { data } = await api.put(`${masterEndpoint(cfg)}/${row.id}`, body);
+      const next = { ...row, ...data };
+      if (tabStatusOf(row) !== tabStatusOf(next)) { bumpCounts(row, -1); bumpCounts(next, 1); }
+      setRecords(prev => (matchesStatusTab(next) ? prev.map(r => r.id === row.id ? next : r) : prev.filter(r => r.id !== row.id)));
+      if (serverPaged && !matchesStatusTab(next)) setTotalRows(t => Math.max(0, t - 1));
+      bustAllMasterBundles();
+      setKpiTick(t => t + 1);
+      toast.success(makeActive ? 'Activated' : 'Deactivated', `${cfg.titleSingular || cfg.title} marked ${makeActive ? 'Active' : 'Inactive'}`);
+    } catch (err: any) {
+      toast.error('Error', err?.response?.data?.message || 'Failed to change the status.');
+    } finally {
+      setTogglingIds(prev => { const n = new Set(prev); n.delete(row.id); return n; });
+    }
+  };
   const [kpiRoleFilter, setKpiRoleFilter] = useState<string>('all');
   const [kpiTargetFilter, setKpiTargetFilter] = useState<string>('all');
   const [kpiPriorityFilter, setKpiPriorityFilter] = useState<string>('all');
@@ -1432,6 +1468,7 @@ function MasterPageInner({
   const columns = useMemo(() => {
     const cols: any[] = [];
     cfg.cols.forEach((colName, idx) => {
+      if (statusSwitch && colName === 'status') return;
       const isCentered = colName === 'level';
       cols.push({
         meta: isCentered ? { align: 'center' } : undefined,
@@ -1530,7 +1567,7 @@ function MasterPageInner({
     cols.push({
       header: () => <div className="text-center">Actions</div>,
       id: '__actions',
-      meta: { align: 'center', width: 200 },
+      meta: { align: 'center', width: statusSwitch ? 236 : 200 },
       enableGlobalFilter: false,
       cell: (info: any) => {
         const showAny = caps.view || caps.edit || caps.delete;
@@ -1603,13 +1640,37 @@ function MasterPageInner({
                 onClick={() => { setAuditTarget(info.row.original); setAuditOpen(true); }}
               />
             )}
-            {!showAny && <span className="text-muted">—</span>}
+            {statusSwitch && (() => {
+              const on = tabStatusOf(row) === 'active';
+              const locked = !caps.edit || blockedByRank || isSystemRow;
+              const busy = togglingIds.has(row.id);
+              const tip = !caps.edit ? (on ? 'Active' : 'Inactive')
+                        : isSystemRow ? `${on ? 'Active' : 'Inactive'} — system-managed, cannot be changed`
+                        : blockedByRank ? `${on ? 'Active' : 'Inactive'} — created by ${whoLabel}`
+                        : on ? 'Active — click to deactivate' : 'Inactive — click to activate';
+              return (
+                <Tooltip label={tip}>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={on}
+                    aria-label={`Status: ${on ? 'Active' : 'Inactive'}`}
+                    className={`mp-sw${on ? ' is-on' : ''}${busy ? ' is-busy' : ''}`}
+                    disabled={locked || busy}
+                    onClick={() => toggleStatusRef.current(row)}
+                  >
+                    <span className="mp-sw__knob" />
+                  </button>
+                </Tooltip>
+              );
+            })()}
+            {!showAny && !statusSwitch && <span className="text-muted">—</span>}
           </div>
         );
       },
     });
     return cols;
-  }, [cfg, ownershipCols, refData, caps, records]);
+  }, [cfg, ownershipCols, refData, caps, records, togglingIds]);
 
   const CREATOR_NAME_MAX = 11;
 
@@ -1768,6 +1829,50 @@ function MasterPageInner({
         }
         [data-bs-theme="dark"] .mp-creator-sub,
         [data-layout-mode="dark"] .mp-creator-sub { color: rgba(255,255,255,0.55) !important; }
+
+        /* Same switch as the Warehouse master (.whm-toggle in
+           warehouse-master.css); restated here because that sheet is only
+           loaded on the inventory pages. */
+        .mp-sw {
+          position: relative; flex-shrink: 0; align-self: center;
+          width: 42px; height: 24px; padding: 0; margin-left: 4px;
+          border: 0; border-radius: 999px; cursor: pointer;
+          background: linear-gradient(180deg, #e2e8f0, #cbd5e1);
+          box-shadow: inset 0 1px 3px rgba(15, 23, 42, .18);
+          transition: background .2s;
+        }
+        .mp-sw__knob {
+          position: absolute; top: 3px; left: 3px;
+          display: flex; align-items: center; justify-content: center;
+          width: 18px; height: 18px; border-radius: 50%;
+          background: linear-gradient(180deg, #fff, #f1f5f9);
+          box-shadow: 0 2px 4px rgba(15, 23, 42, .25);
+          transition: transform .2s;
+        }
+        .mp-sw__knob::after { content: ''; width: 6px; height: 6px; border-radius: 50%; background: #94a3b8; }
+        .mp-sw.is-on {
+          background: linear-gradient(135deg, #22d3ee, #0891b2 60%, #0e7490);
+          box-shadow: inset 0 1px 2px rgba(0, 0, 0, .15), 0 0 0 3px rgba(34, 211, 238, .15);
+        }
+        .mp-sw.is-on .mp-sw__knob { transform: translateX(18px); }
+        .mp-sw.is-on .mp-sw__knob::after { background: #0891b2; }
+        .mp-sw:focus-visible { outline: 2px solid #0891b2; outline-offset: 2px; }
+        .mp-sw:disabled { cursor: not-allowed; opacity: .6; }
+        .mp-sw.is-busy { cursor: progress; opacity: .7; }
+        [data-bs-theme="dark"] .mp-sw,
+        [data-layout-mode="dark"] .mp-sw {
+          background: linear-gradient(180deg, #3b4a5f, #202c3c);
+          box-shadow: inset 0 0 0 1px rgba(148, 163, 184, .45), inset 0 1px 3px rgba(0, 0, 0, .45);
+        }
+        [data-bs-theme="dark"] .mp-sw .mp-sw__knob::after,
+        [data-layout-mode="dark"] .mp-sw .mp-sw__knob::after { background: #64748b; }
+        [data-bs-theme="dark"] .mp-sw.is-on,
+        [data-layout-mode="dark"] .mp-sw.is-on {
+          background: linear-gradient(135deg, #22d3ee, #0891b2 60%, #0e7490);
+          box-shadow: inset 0 1px 2px rgba(0, 0, 0, .25), 0 0 0 3px rgba(34, 211, 238, .24);
+        }
+        [data-bs-theme="dark"] .mp-sw.is-on .mp-sw__knob::after,
+        [data-layout-mode="dark"] .mp-sw.is-on .mp-sw__knob::after { background: #0891b2; }
 
         .dt-table tbody td:has(.btn),
         .dt-table tbody td:has(.badge),
@@ -2423,7 +2528,7 @@ function AuditHistoryModal({
         </div>
         <button type="button" className="spi-mdl-x" onClick={onClose} aria-label="Close"><i className="ri-close-line" style={{ fontSize: 18 }} /></button>
       </div>
-      <ModalBody className="audit-modal-body" style={{ padding: '20px 22px 22px' }}>
+      <ModalBody className="audit-modal-body" style={{ padding: 8 }}>
         {events.length === 0 ? (
           <div className="text-muted text-center py-4" style={{ fontSize: 13 }}>
             No history available for this record.
@@ -2474,7 +2579,7 @@ function AuditHistoryModal({
           box-shadow: 0 50px 120px -30px rgba(8,47,73,.7), 0 0 0 6px rgba(255,255,255,.12);
         }
         .audit-modal .spi-mdl-head { border-radius: 25px 25px 0 0; }
-        .audit-modal .spi-mdl-foot { padding: 12px 22px; border-top-color: #e3f1f5; background: transparent; }
+        .audit-modal .spi-mdl-foot { padding: 12px 22px; border-top-color: #e3f1f5; background: #eef7fa; }
         .audit-modal .spi-mdl-cancel { height: 42px; border-radius: 12px; }
         [data-bs-theme="dark"] .audit-modal { border-color: rgba(148,163,184,.22); }
         [data-bs-theme="dark"] .audit-modal .spi-mdl-foot { background: transparent; border-top-color: rgba(148,163,184,.16); }
