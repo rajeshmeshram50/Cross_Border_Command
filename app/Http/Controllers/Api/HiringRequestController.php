@@ -71,7 +71,7 @@ class HiringRequestController extends Controller
             $q->where('department_id', $dept);
         }
 
-        return response()->json($q->orderByDesc('id')->get());
+        return response()->json(\App\Support\FetchTogether::get($q->orderByDesc('id')));
     }
 
     public function show(Request $request, $id)

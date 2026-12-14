@@ -389,8 +389,21 @@ class EmployeeController extends Controller
 
         $q->orderByDesc('id');
 
+        /* The lookups of a page (department, role, manager, photo, ...) were one
+           query each, eight to ten per list. They are taken off the query here
+           and fetched together, in one round trip, once the rows are known. */
+        $with = $q->getEagerLoads();
+        $q->setEagerLoads([]);
+        $withLookups = function ($rows) use ($with) {
+            \App\Support\FetchTogether::eager(
+                $rows instanceof \Illuminate\Pagination\AbstractPaginator ? $rows->items() : $rows,
+                $with,
+            );
+            return $rows;
+        };
+
         if ($liteView) {
-            return response()->json($q->get()->map(fn ($e) => [
+            return response()->json($withLookups($q->get())->map(fn ($e) => [
                 'id'            => (int) $e->id,
                 'emp_code'      => $e->emp_code,
                 'display_name'  => $e->display_name,
@@ -479,7 +492,7 @@ class EmployeeController extends Controller
                 ? min(self::MAX_PER_PAGE, (int) $requested)
                 : self::DEFAULT_PER_PAGE;
 
-            $page = $stampDocCategory($stampExitFreeze($trimAppends($q->paginate($perPage))));
+            $page = $stampDocCategory($stampExitFreeze($trimAppends($withLookups($q->paginate($perPage)))));
 
             /* The tab counts ride along: they change with exactly the same
                filters as the rows, so fetching them separately was a second
@@ -491,7 +504,7 @@ class EmployeeController extends Controller
             return response()->json($page);
         }
 
-        return response()->json($stampDocCategory($stampExitFreeze($trimAppends($q->get()))));
+        return response()->json($stampDocCategory($stampExitFreeze($trimAppends($withLookups($q->get())))));
     }
 
     private function batchAncillaryRoles(iterable $items): void
@@ -2325,9 +2338,12 @@ class EmployeeController extends Controller
 
     private function resolveRow(Request $request, int $id): Employee
     {
-        $q = Employee::query()->withTrashed()->with(self::fullWith());
+        $q = Employee::query()->withTrashed();
         $this->applyScope($q, $request->user());
-        return $q->findOrFail($id);
+        $row = $q->findOrFail($id);
+        // The profile's lookups in one round trip instead of one query each.
+        \App\Support\FetchTogether::eager([$row], self::fullWith());
+        return $row;
     }
 
     private function passwordStatusFor(Employee $employee): array

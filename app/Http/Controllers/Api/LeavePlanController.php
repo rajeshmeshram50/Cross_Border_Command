@@ -111,9 +111,9 @@ class LeavePlanController extends Controller
             $perPage = min($perPage, 100);
             $page    = max(1, (int) $request->integer('page'));
             $total   = (clone $q)->reorder()->count();
-            $rows    = $q->forPage($page, $perPage)->get();
+            $rows    = \App\Support\FetchTogether::get($q->forPage($page, $perPage));
         } else {
-            $rows = $q->get();
+            $rows = \App\Support\FetchTogether::get($q);
         }
 
         $planIds = $rows->pluck('id')->all();

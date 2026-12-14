@@ -24,6 +24,9 @@ class LeaveRequestController extends Controller
 {
     private const DISPLAY_TZ = 'Asia/Kolkata';
 
+    /** Holiday rows by [group, client, branch], for this request: see holidayDatesInRange(). */
+    private array $holidayRowsMemo = [];
+
     public function index(Request $request)
     {
         $user = $request->user();
@@ -521,8 +524,11 @@ class LeaveRequestController extends Controller
         $user = $request->user();
         if (!$user) abort(401);
 
-        $this->findScopedOrFail($id, $user);
-        $row = LeaveRequest::with([
+        /* The scoped row is the row: it was read a second time just to attach
+           the relations, each of which was then its own query. They are loaded
+           onto it together, in one round trip. */
+        $row = $this->findScopedOrFail($id, $user);
+        \App\Support\FetchTogether::eager([$row], [
             'employee:id,emp_code,first_name,last_name,display_name,department_id,designation_id,reporting_manager_id,email',
             'employee.department:id,name',
             'employee.designation:id,name',
@@ -533,7 +539,7 @@ class LeaveRequestController extends Controller
             'approver:id,name',
             'creator:id,name',
             'sandwichWaiver:id,name',
-        ])->findOrFail($id);
+        ]);
 
         $employee = Employee::find($row->employee_id);
         $applies  = $employee && \App\Support\SandwichPolicy::appliesTo($employee);
@@ -1345,7 +1351,11 @@ class LeaveRequestController extends Controller
         $clientId = $employee->client_id ?? null;
         $branchId = $employee->branch_id ?? null;
 
-        $rows = DB::table('holidays')
+        /* The rows depend on the employee, not on the dates asked about, and a
+           leave is costed twice (with and without the sandwich waiver), so the
+           same calendar was read twice per request. */
+        $memoKey = json_encode([$groupId, $clientId, $branchId]);
+        $rows = $this->holidayRowsMemo[$memoKey] ??= DB::table('holidays')
             ->whereNull('deleted_at')
             ->where(function ($q) use ($groupId, $clientId, $branchId) {
                 $q->where(function ($w) use ($clientId, $branchId) {

@@ -57,7 +57,7 @@ class HrDocumentSignatureController extends Controller
         if ($status = $request->query('status'))          $q->where('status', $status);
         if ($tplId  = $request->integer('template_id'))   $q->where('template_id', $tplId);
 
-        $rows = $this->fillSignerDesignations($q->orderByDesc('id')->get());
+        $rows = $this->fillSignerDesignations(\App\Support\FetchTogether::get($q->orderByDesc('id')));
         return response()->json($rows->map(function ($row) {
             $triggerPointName = $row->template?->triggerPoint?->module_name ?? null;
             $triggerKeyword = $this->inferTriggerKeyword($triggerPointName, $row->template?->doc_type);
@@ -849,7 +849,7 @@ class HrDocumentSignatureController extends Controller
         if ($status !== 'all') $q->where('status', $status);
 
         $this->applyScope($q, $request->user());
-        $rows = $this->fillSignerDesignations($q->orderByDesc('id')->get());
+        $rows = $this->fillSignerDesignations(\App\Support\FetchTogether::get($q->orderByDesc('id')));
 
         return response()->json($rows->map(function ($row) {
             $triggerPointName = $row->template?->triggerPoint?->module_name

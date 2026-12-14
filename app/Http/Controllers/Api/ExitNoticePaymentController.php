@@ -7,7 +7,6 @@ use App\Models\Employee;
 use App\Models\EmployeeExit;
 use App\Models\ExitNoticePayment;
 use App\Models\Module;
-use App\Models\Permission;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -385,9 +384,6 @@ class ExitNoticePaymentController extends Controller
         $moduleId = Module::idForSlug('hr.exit');
         if (!$moduleId) return false;
 
-        return Permission::where('user_id', $user->id)
-            ->where('module_id', $moduleId)
-            ->where($flag, true)
-            ->exists();
+        return \App\Support\UserPermissions::allows($user->id, $moduleId, $flag);
     }
 }

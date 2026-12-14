@@ -79,12 +79,12 @@ class RecruitmentController extends Controller
                 ? min(self::MAX_PER_PAGE, (int) $requested)
                 : self::DEFAULT_PER_PAGE;
 
-            $page = $q->paginate($perPage);
+            $page = \App\Support\FetchTogether::paginate($q, $perPage);
             $this->primeEmployees($page->getCollection());
             return response()->json($page);
         }
 
-        $rows = $q->get();
+        $rows = \App\Support\FetchTogether::get($q);
         $this->primeEmployees($rows);
         return response()->json($rows);
     }

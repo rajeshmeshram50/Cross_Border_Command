@@ -14,6 +14,9 @@ use Illuminate\Support\Facades\DB;
 class AttendanceController extends Controller
 {
     private const MATCH_THRESHOLD = 0.55;
+
+    /** Holiday rows by [groups, client, branch], for this request: see holidayDatesForGroups(). */
+    private array $holidayRowsMemo = [];
     private const DESCRIPTOR_LEN  = 128;
 
     private const MODULE_SLUG = 'hr.attendance';
@@ -504,7 +507,9 @@ class AttendanceController extends Controller
             ]);
         }
 
-        $employees = $empQ->get();
+        // Department, designation, branch and exit (and the manager in detail
+        // mode) in one round trip instead of one query each.
+        $employees = \App\Support\FetchTogether::get($empQ);
         if ($employees->isEmpty()) {
             return response()->json([]);
         }
@@ -899,7 +904,11 @@ class AttendanceController extends Controller
             return [];
         }
 
-        $rows = DB::table('holidays')
+        /* The rows depend on the groups and the tenant, not on the dates: the
+           detail view asks for three ranges and read the same calendar three
+           times. Kept for this request only. */
+        $memoKey = json_encode([$groupIds, $clientId, $branchId]);
+        $rows = $this->holidayRowsMemo[$memoKey] ??= DB::table('holidays')
             ->whereNull('deleted_at')
             ->where(function ($q) use ($groupIds, $clientId, $branchId) {
                 $q->where(function ($w) use ($clientId, $branchId) {
