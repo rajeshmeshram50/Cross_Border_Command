@@ -143,7 +143,7 @@ class VendorController extends Controller
         $q = Vendor::query()
             ->forUser($user, $request->integer('branch_id') ?: null)
             ->with([
-                'primaryAddress:id,vendor_id,city,country_id,state_id,state_code,contact_name,email,contact_no,designation,whatsapp_enabled',
+                'primaryAddress:id,vendor_id,city,pincode,country_id,state_id,state_code,contact_name,email,contact_no,designation,whatsapp_enabled',
                 'primaryAddress.state:id,name',
                 'primaryAddress.country:id,name',
                 'addresses:id,vendor_id,is_primary,contact_name,designation,contact_no,email,whatsapp_enabled',
