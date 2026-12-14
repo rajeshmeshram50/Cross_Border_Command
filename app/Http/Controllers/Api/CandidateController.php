@@ -543,6 +543,22 @@ class CandidateController extends Controller
             ->filter()
             ->flip();
 
+        /* One INSERT for the file instead of one per row. Against a database on
+           another machine each row's own INSERT was a round trip, and that was
+           the whole cost of an import: a 5 kB file is ~60 of them.
+           Every row still goes through the model first, so nothing about a row
+           changes: its fill rules and the email mutator shape the values, and
+           the model's `saving` / `creating` listeners (the unique-email guard)
+           run for it and can reject the file exactly as they did. Only the
+           write is collected. If the model ever gains a `created` / `saved`
+           listener (an observer that must run per row), rows are saved one by
+           one again, as before. */
+        $events    = Candidate::getEventDispatcher();
+        $listening = fn (string $event) => $events
+            && isset($events->getRawListeners()["eloquent.{$event}: " . Candidate::class]);
+        $collect   = !$listening('created') && !$listening('saved');
+        $pending   = [];
+
         DB::beginTransaction();
         try {
         foreach ($dataRows as $i => $row) {
@@ -601,17 +617,37 @@ class CandidateController extends Controller
                 continue;
             }
 
-            Candidate::create(array_merge($payload, [
+            $attributes = array_merge($payload, [
                 'client_id'      => $parent->client_id,
                 'branch_id'      => $parent->branch_id,
                 'created_by'     => $auth?->id,
                 'recruitment_id' => $parent->id,
-            ]));
+            ]);
+            if ($collect) {
+                $model = new Candidate($attributes);
+                // What save() does before it writes; a listener answering
+                // false means "do not save this one", as it does there.
+                $halted = $events && ($events->until('eloquent.saving: ' . Candidate::class, $model) === false
+                    || $events->until('eloquent.creating: ' . Candidate::class, $model) === false);
+                if (!$halted) {
+                    $stamp     = $model->fromDateTime($model->freshTimestamp());
+                    $pending[] = $model->getAttributes() + ['updated_at' => $stamp, 'created_at' => $stamp];
+                }
+            } else {
+                Candidate::create($attributes);
+            }
             $created++;
             if (!empty($payload['email'])) {
                 $existingEmails[mb_strtolower(trim((string) $payload['email']))] = true;
             }
             if ($mappedStatus === 'Selected') $selectedCount++;
+        }
+
+        // Rows built from the same columns go together; in file order.
+        $bySignature = [];
+        foreach ($pending as $attrs) $bySignature[implode(',', array_keys($attrs))][] = $attrs;
+        foreach ($bySignature as $group) {
+            foreach (array_chunk($group, 500) as $chunk) Candidate::query()->insert($chunk);
         }
 
         DB::commit();
