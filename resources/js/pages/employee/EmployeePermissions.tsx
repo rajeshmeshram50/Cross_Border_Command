@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Card, CardBody, Button, Spinner, Alert } from 'reactstrap';
 import api from '../../api';
-import { RETIRED_MASTER_PERM_SLUGS, dropEmptiedParents } from '../../constants';
+import { RETIRED_MASTER_PERM_SLUGS, dropEmptiedParents, withSupplierWording } from '../../constants';
 import { useAuth } from '../../contexts/AuthContext';
 import { useToast } from '../../contexts/ToastContext';
 import BusyOverlay from '../../components/ui/BusyOverlay';
@@ -102,7 +102,7 @@ export default function EmployeePermissions({ employeeId, employee, onBack }: Pr
             : Promise.resolve(null),
         ]);
 
-        const all: PermModule[] = (modRes.data as PermModule[]).filter(m => !HIDDEN_SLUGS.has(m.slug));
+        const all: PermModule[] = withSupplierWording((modRes.data as PermModule[]).filter(m => !HIDDEN_SLUGS.has(m.slug)));
         const mods = dropEmptiedParents(all, all.filter(mod => !TEMP_HIDDEN_SLUGS.has(mod.slug)));
         const hidMods = all.filter(mod => TEMP_HIDDEN_SLUGS.has(mod.slug));
         const m: Record<number, PermRow> = {};
