@@ -1,18 +1,19 @@
 /* MasterForm: frame of the big master forms; sized per form via --mk-form-* variables. */
 
-/* ── Overlay: a neutral navy veil plus blur ── */
+/* ── Overlay: Figma's form veil (navy .42 plus a light 4px blur) ── */
 .mk-form-ov {
   position: fixed; inset: 0; z-index: var(--mk-form-z, 1090);
   display: flex; align-items: safe center; justify-content: center;
   padding: var(--mk-form-pad, 24px 20px);
   overflow-y: auto;
   background: rgba(8, 47, 73, .42);
-  -webkit-backdrop-filter: blur(8px);
-  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
   font-family: var(--mk-font);
 }
 /* Dark: a near-black veil, so the page behind doesn't read as a teal haze. */
 [data-bs-theme="dark"] .mk-form-ov { background: rgba(1, 4, 9, .8); }
+.mk-form-ov.is-locked { cursor: progress; }
 .mk-form-ov.is-bare { background: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; }
 
 /* ── Box ── */
