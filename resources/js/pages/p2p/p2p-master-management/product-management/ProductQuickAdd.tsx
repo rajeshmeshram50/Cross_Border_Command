@@ -5,5 +5,5 @@ import '../../../inventory-management/warehouse/warehouse-master.css';
 import { MasterRecordModal } from '../../../master/MasterRecordModal';
 
 export default function ProductQuickAdd(props: Omit<Parameters<typeof MasterRecordModal>[0], 'variant'>) {
-  return <MasterRecordModal {...props} variant="teal" />;
+  return <MasterRecordModal {...props} variant="teal" className={['mk-qadd', props.className].filter(Boolean).join(' ')} />;
 }
