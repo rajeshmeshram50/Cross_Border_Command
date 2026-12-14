@@ -1804,6 +1804,9 @@ class CredVaultController extends Controller
         return response()->json(['status' => true, 'data' => $this->healthSummaryIndex($this->healthIndex($u, $pol, false))], 200);
     }
 
+    /** Password Health names at most this many "same password as" credentials per issue. */
+    protected const REUSE_LISTED = 50;
+
     protected const HEALTH_TITLES = ['Weak password', 'Password below the policy minimum', 'Password reused', '2FA not enabled',
         'Rotation overdue', 'Rotation due soon', 'Shared too widely'];
     protected const HEALTH_SLIM_COLUMNS = ['id', 'client_id', 'branch_id', 'code', 'vault', 'type', 'scope', 'owner_id', 'department_id', 'risk',
@@ -2043,9 +2046,17 @@ class CredVaultController extends Controller
             if (!$a) continue;
             $hash = $hx['hash'][$k] ?? null;
             $others = $hash ? array_values(array_filter($groups[$hash] ?? [], fn ($o) => $o['id'] != $id)) : [];
+            // A password used by thousands of credentials named all of them on every row
+            // (18 MB for one page on dev): the first REUSE_LISTED are named, with the total.
+            $othersTotal = count($others);
+            if ($othersTotal > self::REUSE_LISTED) $others = array_slice($others, 0, self::REUSE_LISTED);
             $type = self::HEALTH_TYPES[($hx['iss'][$s] >> 6) & 7];
             foreach ($this->issuesOfRow($a, $pol, $others, $breakdown[$id] ?? [], $exposure[$id] ?? 0) as $i) {
                 if ($i['type'] !== $type) continue;
+                if ($type === 'reused' && $othersTotal > self::REUSE_LISTED) {
+                    $i['detail'] .= ' and ' . ($othersTotal - self::REUSE_LISTED) . ' more';
+                    $i['details']['same_as_total'] = $othersTotal;
+                }
                 $owner = $a['owner_id'] ? ($owners[$a['owner_id']] ?? null) : null;
                 $out[] = $i + ['credential' => $this->issueCredentialRow($a, $owner), 'can_fix' => $hx['fix'][$k]];
                 break;

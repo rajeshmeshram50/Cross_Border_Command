@@ -112,10 +112,13 @@ function Summary({ s, tabs, active, onPick }: { s: Loose | null; tabs: Record<st
 
 const REF_SHOWN = 2;
 
-function RefList({ items }: { items: { id: number; code: string; name: string }[] }) {
+function RefList({ items, total }: { items: { id: number; code: string; name: string }[]; total?: number }) {
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
   const btn = useRef<HTMLButtonElement>(null);
   const rest = items.slice(REF_SHOWN);
+  // The API names at most 50 and sends the full count as `total` when there are more.
+  const restCount = Math.max(rest.length, (total ?? items.length) - REF_SHOWN);
+  const unnamed = restCount - rest.length;
   const place = () => {
     const r = btn.current?.getBoundingClientRect();
     if (!r || r.bottom < 0 || r.top > window.innerHeight) return null;
@@ -151,15 +154,16 @@ function RefList({ items }: { items: { id: number; code: string; name: string }[
   return (
     <>
       {items.slice(0, REF_SHOWN).map(ref)}
-      {rest.length > 0 && (
+      {restCount > 0 && (
         <button ref={btn} type="button" data-h40="skip" className={`ph-more${pos ? ' is-on' : ''}`} aria-expanded={!!pos}
-          title={`Show the other ${rest.length}`} onClick={toggle}>+{rest.length}</button>
+          title={`Show the other ${restCount}`} onClick={toggle}>+{restCount}</button>
       )}
       {pos && createPortal(
         <div className="cvx">
           <div className="ph-refpop" role="dialog" aria-label="Same password as" style={{ top: pos.top, left: pos.left }}>
-            <small>Also the same password · {rest.length}</small>
+            <small>Also the same password · {restCount}</small>
             {rest.map(ref)}
+            {unnamed > 0 && <small>and {unnamed} more</small>}
           </div>
         </div>,
         document.body,
@@ -180,7 +184,7 @@ function Detail({ x }: { x: HealthIssue }) {
     return (
       <div className="ph-dl">
         <small>Same password as</small>
-        <RefList items={same} />
+        <RefList items={same} total={num(d.same_as_total) || undefined} />
       </div>
     );
   }

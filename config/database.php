@@ -73,6 +73,12 @@ return [
             'search_path' => 'public',
             'sslmode' => env('DB_SSLMODE', 'prefer'),
 
+            // Seconds a single query of a WEB request may run before Postgres stops it
+            // (App\Support\PostgresConnector; set with search_path, no extra round trip).
+            // PHP gives up at max_execution_time anyway; without this, an abandoned query
+            // kept running in the database. Console runs keep no limit. 0 = off.
+            'web_statement_timeout' => (int) env('DB_WEB_STATEMENT_TIMEOUT', 60),
+
             // DB_PERSISTENT off by default: a parked connection keeps session state,
             // so see max_connections and the FOR UPDATE paths before enabling it.
             //
