@@ -279,7 +279,7 @@ export default function AddShelfModal({ rack: r, freeCm: rackFreeCm, nextLevel, 
         {/* inert as well as the sheet: the Shelf Type menu portals to
             document.body, so it opens outside the dialog and outside
             anything drawn inside it. */}
-        <div className="spi-mdl-body whm-addbody" inert={saving}>
+        <div className={`spi-mdl-body whm-addbody${window.location.pathname.startsWith('/master/') ? ' whm-mc' : ''}`} inert={saving}>
 
           <Card icon={<IcoRack />} title="Rack Details">
             <AutoField label="Rack ID" value={r.id} mono />

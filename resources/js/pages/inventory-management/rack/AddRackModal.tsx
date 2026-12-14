@@ -336,7 +336,7 @@ export default function AddRackModal({ rack, lookups, onClose, onSaved }: {
 
         {/* inert as well as the sheet: the Warehouse and Zone menus portal
             to document.body, outside anything drawn in the dialog. */}
-        <div className="spi-mdl-body whm-addbody" inert={saving}>
+        <div className={`spi-mdl-body whm-addbody${window.location.pathname.startsWith('/master/') ? ' whm-mc' : ''}`} inert={saving}>
 
           <Card icon={<IcoWarehouse />} title="Warehouse Details">
             <Field label="Warehouse" req error={errors.wh}>

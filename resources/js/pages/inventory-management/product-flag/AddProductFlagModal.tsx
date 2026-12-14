@@ -148,7 +148,7 @@ export default function AddProductFlagModal({ flag, onClose, onSaved }: {
 
         {/* inert as well as the sheet, so the name and purpose cannot be
             retyped under a save that is already carrying the old values. */}
-        <div className="spi-mdl-body whm-addbody" inert={saving}>
+        <div className={`spi-mdl-body whm-addbody${window.location.pathname.startsWith('/master/') ? ' whm-mc' : ''}`} inert={saving}>
           <div className="whm-card">
             <div className="whm-sec">
               <span className="whm-sec__ico"><IcoFlag size={15} /></span>

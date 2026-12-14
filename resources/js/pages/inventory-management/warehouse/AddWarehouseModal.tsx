@@ -451,7 +451,7 @@ export default function AddWarehouseModal({ warehouse, onClose, onSaved }: {
             inert takes the whole subtree out of reach: no pointer, no focus,
             no keyboard, so the trigger cannot open the menu to begin with.
             The veil stays; it is what SHOWS the form is busy. */}
-        <div className="spi-mdl-body whm-addbody" inert={saving}>
+        <div className={`spi-mdl-body whm-addbody${window.location.pathname.startsWith('/master/') ? ' whm-mc' : ''}`} inert={saving}>
 
           <Card icon={<IcoWarehouse />} title="Warehouse Details">
             <Field label="Warehouse ID" hint="Generated automatically">

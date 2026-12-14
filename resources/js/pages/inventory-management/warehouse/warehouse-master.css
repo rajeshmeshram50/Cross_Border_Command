@@ -510,6 +510,10 @@
 /* The three sections are taller than a viewport on a laptop, so the body
    scrolls between a head and a footer that stay put. */
 .whm-addbody { max-height: calc(92vh - 164px); overflow-y: auto; }
+/* Opened from the Master Control Center (/master/inventory/...): 8px on all four
+   sides, as on the other master forms. The same forms opened from Inventory
+   Management keep their own padding. */
+.spi-mdl .spi-mdl-body.whm-addbody.whm-mc { padding: 8px; }
 
 /* ── The backdrop and the card's edge ───────────────────────────────────
    The shared backdrop is a 4px blur at .45; the design pushes the page

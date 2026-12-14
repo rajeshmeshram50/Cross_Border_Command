@@ -469,7 +469,7 @@ export default function AddZoneModal({ zone, warehouses, onClose, onSaved }: {
             menus portal to document.body, so they open outside the dialog
             and outside anything drawn inside it. inert takes the subtree out
             of reach, so the trigger cannot open them at all. */}
-        <div className="spi-mdl-body whm-addbody" inert={saving}>
+        <div className={`spi-mdl-body whm-addbody${window.location.pathname.startsWith('/master/') ? ' whm-mc' : ''}`} inert={saving}>
 
           <Card icon={<IcoWarehouse />} title="Warehouse Details">
             <Field label="Warehouse" req error={errors.wh} hint="Only active own warehouses are listed">
