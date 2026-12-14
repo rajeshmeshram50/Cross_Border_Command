@@ -368,23 +368,13 @@ export default function HrRecruitment() {
   /* Paging lives in <DataTable> now. */
 
 
-  type CandidateStats = {
-    total: number;
-    applied: number;
-    shortlisted: number;
-    in_interview: number;
-    final_interview: number;
-    selected: number;
-    offered: number;
-    rejected: number;
-    on_hold: number;
-  };
-  const ZERO_STATS: CandidateStats = {
-    total: 0, applied: 0, shortlisted: 0, in_interview: 0, final_interview: 0,
-    selected: 0, offered: 0, rejected: 0, on_hold: 0,
-  };
-  const [candidateStats, setCandidateStats] = useState<CandidateStats>(ZERO_STATS);
-  const [hiringRequests, setHiringRequests] = useState<HiringRequestRow[]>([]);
+  /* The Hiring Requests tile shows one number: the requests that are not
+     drafts. The page used to download every hiring request in full (about
+     20 kB, two queries) to count them here, and the candidate status totals
+     (two more queries) that nothing on this screen reads. It now asks for the
+     count. The requests themselves are loaded by their own modal when it is
+     opened, as before. */
+  const [hiringRequestCount, setHiringRequestCount] = useState(0);
 
   /* Paging, the status tab and search are the SERVER's job.
      The page used to pull every recruitment and sort them into tabs in the
@@ -440,7 +430,7 @@ export default function HrRecruitment() {
           per_page: perPage,
           status: tab,
           ...(debouncedQ ? { search: debouncedQ } : {}),
-          ...(listOnly ? { only: 'recruitments,recruitment_stats' } : {}),
+          only: listOnly ? 'recruitments,recruitment_stats' : 'recruitments,recruitment_stats,hiring_request_count',
         },
       });
       if (token !== recReqRef.current) return;
@@ -448,8 +438,6 @@ export default function HrRecruitment() {
          the bundle stays a transport detail rather than a rewrite. */
       const listRes     = { data: bundle?.recruitments ?? { data: [], total: 0 } };
       const recStatsRes = { data: bundle?.recruitment_stats ?? ZERO_REC_STATS };
-      const statsRes    = { data: bundle?.candidate_stats ?? ZERO_STATS };
-      const hrRes       = { data: bundle?.hiring_requests ?? [] };
       /* Paginated now, so the rows arrive under .data with the envelope around
          them. The Array.isArray fallback keeps this working if the request
          ever goes out without page params. */
@@ -459,9 +447,12 @@ export default function HrRecruitment() {
       setTotal(Number(body?.total ?? rows.length));
       setRecStats({ ...ZERO_REC_STATS, ...(recStatsRes.data || {}) });
       if (!listOnly) {
-        setCandidateStats({ ...ZERO_STATS, ...(statsRes.data || {}) });
-        const hrRows: any[] = Array.isArray(hrRes.data) ? hrRes.data : [];
-        setHiringRequests(hrRows.map(apiToHiringRequestRow));
+        /* A server that does not know the count yet (frontend deployed first)
+           ignores `only` and sends the list: count it the way this page did. */
+        const hrRows: any[] | null = Array.isArray(bundle?.hiring_requests) ? bundle.hiring_requests : null;
+        setHiringRequestCount(typeof bundle?.hiring_request_count === 'number'
+          ? bundle.hiring_request_count
+          : (hrRows ? hrRows.map(apiToHiringRequestRow).filter(r => r.status !== 'Draft').length : 0));
       }
     } catch (err: any) {
       if (token !== recReqRef.current) return;
@@ -469,10 +460,7 @@ export default function HrRecruitment() {
       setRecruitments([]);
       setTotal(0);
       setRecStats(ZERO_REC_STATS);
-      if (!listOnly) {
-        setCandidateStats(ZERO_STATS);
-        setHiringRequests([]);
-      }
+      if (!listOnly) setHiringRequestCount(0);
     } finally {
       if (token === recReqRef.current) setLoadingRecruitments(false);
     }
@@ -508,7 +496,7 @@ export default function HrRecruitment() {
      tenant of 50. Hiring requests stay browser-side — that endpoint is
      unpaginated and the list is short. */
   const counts = useMemo(() => {
-    const submittedRequests = hiringRequests.filter(r => r.status !== 'Draft').length;
+    const submittedRequests = hiringRequestCount;
 
     return {
       total:          recStats.total,
@@ -524,7 +512,7 @@ export default function HrRecruitment() {
         Expired:       recStats.expired,
       },
     };
-  }, [recStats, hiringRequests]);
+  }, [recStats, hiringRequestCount]);
 
   /* The server already applied the status tab and the search, so the page it
      returned IS the filtered set. Filtering again here would be a second,

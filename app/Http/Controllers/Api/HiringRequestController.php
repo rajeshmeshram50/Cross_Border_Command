@@ -74,6 +74,26 @@ class HiringRequestController extends Controller
         return response()->json(\App\Support\FetchTogether::get($q->orderByDesc('id')));
     }
 
+    /**
+     * How many hiring requests index() would list that are not drafts: the
+     * number on the recruitment page's Hiring Requests tile. Same permission,
+     * same overdue sweep and same tenant/branch scope as index(); a request
+     * with no status counts, as the page treats it as Submitted.
+     */
+    public function submittedCount(Request $request)
+    {
+        $this->authorize($request, 'can_view');
+
+        $branchFilter = $request->integer('branch_id') ?: null;
+        $this->autoRejectOverdue($request->user(), $branchFilter);
+
+        $q = HiringRequest::query();
+        $this->applyScope($q, $request->user(), $branchFilter);
+        $q->where(fn ($w) => $w->whereNull('status')->orWhere('status', '')->orWhere('status', '!=', 'Draft'));
+
+        return response()->json(['count' => $q->count()]);
+    }
+
     public function show(Request $request, $id)
     {
         $this->authorize($request, 'can_view');
