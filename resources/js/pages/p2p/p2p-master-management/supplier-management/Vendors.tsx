@@ -875,6 +875,8 @@ export default function Vendors() {
   const openAdd = () => { setEditingId(null); setEditingStep(null); setAddScope(null); setScopeGateOpen(true); };
 
   /* Master Kit cells, except the type pill and category chip, which keep the Supplier's own colours. */
+  /* International: Location carries state + ZIP, so it takes width from Segment / Category (short centred chips). */
+  const intl = scopeTab === 'international';
   const columns: MasterColumn<Vendor>[] = [
     { key: 'sr', label: 'Sr. No', width: 58, render: (_v, i) => <MkSr n={start + i + 1} /> },
     { key: 'code', label: 'Supplier Code', width: 100, render: v => <MkCode code={v.code} date={v.createdOn} dateTitle="Supplier created on" /> },
@@ -898,7 +900,7 @@ export default function Vendors() {
       },
     },
     {
-      key: 'seg', label: 'Supplier Segment', width: 170,
+      key: 'seg', label: 'Supplier Segment', width: intl ? 140 : 170,
       render: v => {
         const seg = v.segmentItems?.[0];
         if (!seg) return <MkDash />;
@@ -914,7 +916,7 @@ export default function Vendors() {
       },
     },
     {
-      key: 'cat', label: 'Supplier Category', width: 185,
+      key: 'cat', label: 'Supplier Category', width: intl ? 150 : 185,
       render: v => (supplierCategory(v.category)
         ? <CategoryChip category={v.category} />
         : <Tooltip label="No category set on this supplier yet"><span><MkDash /></span></Tooltip>),
@@ -929,16 +931,16 @@ export default function Vendors() {
       },
     },
     {
-      key: 'loc', label: 'Location', width: 160, align: 'left',
+      key: 'loc', label: 'Location', width: intl ? 225 : 160, align: 'left',
       render: v => {
         const hasState = real(v.state) !== '';
         /* International: globe, country + ISO badge, state / ZIP. Domestic: state, India + GST state code. */
-        return scopeTab === 'international' ? (
+        return intl ? (
           <MkPlace icon={GLOBE_ICO} title={v.country || '—'} maxChars={12}
             extra={isoOf(v.country) ? <MkBadge title="Country code">{isoOf(v.country)}</MkBadge> : undefined}>
             <MkLine icon={PIN_ICO}>
-              {hasState ? <MkClip text={v.state} max={14} /> : real(v.city) ? <MkClip text={v.city} max={14} /> : '—'}
-              <MkLineSep /><em>ZIP</em>{real(v.pincode) ? <MkClip text={v.pincode as string} max={10} /> : '—'}
+              {hasState ? <MkClip text={v.state} max={18} /> : real(v.city) ? <MkClip text={v.city} max={18} /> : '—'}
+              <MkLineSep /><em>ZIP</em>{real(v.pincode) ? <MkClip text={v.pincode as string} max={12} /> : '—'}
             </MkLine>
           </MkPlace>
         ) : (
