@@ -221,7 +221,9 @@ class HrCustomFieldController extends Controller
     public function destroy(Request $request, $id)
     {
         $this->authorize($request, 'can_delete');
-        $row = $this->resolveRow($request, (int) $id);
+        // Same row and scope, without the client / branch / creator names: a
+        // delete answers with a message and reads none of them.
+        $row = $this->resolveRow($request, (int) $id, false);
         $this->guardHierarchicalAction($request->user(), $row, 'delete');
 
         $usage = $this->computeUsage($request, [$row->name]);
@@ -421,9 +423,10 @@ class HrCustomFieldController extends Controller
         $q->where('branch_id', $branchFilter);
     }
 
-    private function resolveRow(Request $request, int $id): HrCustomField
+    private function resolveRow(Request $request, int $id, bool $withNames = true): HrCustomField
     {
-        $q = HrCustomField::query()->with(self::WITH);
+        $q = HrCustomField::query();
+        if ($withNames) $q->with(self::WITH);
         $this->applyScope($q, $request->user());
         return $q->findOrFail($id);
     }
