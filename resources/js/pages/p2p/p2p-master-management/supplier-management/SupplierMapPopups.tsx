@@ -4,6 +4,7 @@ import {
   MasterPopup, MasterPopupButton, MasterPopupNote, MasterPopupCard, MasterPopupTable, MasterInput,
   MasterPopupSearch, MasterPopupAction, MasterMapCard, MasterMapFrame, type MasterColumn, MkSr, MkDash, MkPill, MkClip,
   MkEntity, MkLine, MkLineSep, MkCodeChip,
+  MasterFormWait,
 } from '../../../../components/master-kit';
 import api from '../../../../api';
 import { useToast } from '../../../../contexts/ToastContext';
@@ -705,7 +706,7 @@ export function MappedProductsViewPopup(props: {
     )}
 
     {newProductOpen && (
-      <Suspense fallback={null}>
+      <Suspense fallback={<MasterFormWait />}>
         <style>{'.apm-backdrop{z-index:1120;}'}</style>
         <AddProductModal
           productId={newProductId}

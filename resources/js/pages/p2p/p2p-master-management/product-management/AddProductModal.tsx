@@ -13,6 +13,7 @@ import {
   MasterPopup, MasterPopupHeader, MasterPopupHeadButton, MasterPopupFooter, MasterPopupNote, MasterRequiredMark, MasterPopupButton,
   MasterPopupCard, MasterPopupAction, MasterPopupTableBox, MasterPopupEmpty, MasterPopupTable, MasterTable, MasterField, MasterFieldSkeleton, MasterInput, MasterTextarea,
   MkSr, MkTwoLine, MkClip, MkLine, MkPill, MkDash, MkActions, MkAction, MasterStages, MasterPrevSummary, MasterPrevStage, MasterPrevGroup, MasterPrevCell, MasterFormOverlay, MasterFormBox, MasterFormBody, MasterMapPopup, type MasterColumn,
+  MasterFormWait,
 } from '../../../../components/master-kit';
 import type { SegmentForm } from './ProductSegmentQuickAdd';
 import { readProductMasterBundle,  writeProductMasterBundle,} from './productBundleCache';
@@ -2093,7 +2094,7 @@ export default function AddProductModal(props: {
               {createPortal((
                 <>
                   {supplierGateOpen && (
-                    <Suspense fallback={null}>
+                    <Suspense fallback={<MasterFormWait />}>
                       {/* The same detailed Add Supplier chooser as the Supplier page. */}
                       <SupplierScopeGate
                         detailed
@@ -2106,7 +2107,7 @@ export default function AddProductModal(props: {
                   )}
 
                   {vendorMapGateOpen && (
-                    <Suspense fallback={null}>
+                    <Suspense fallback={<MasterFormWait />}>
                       <SupplierScopeGate
                         detailed
                         zIndex={aboveFormZ}
@@ -2126,7 +2127,7 @@ export default function AddProductModal(props: {
                   )}
 
                   {supplierAddScope !== null && (
-                    <Suspense fallback={null}>
+                    <Suspense fallback={<MasterFormWait />}>
                       <AddVendorModal
                         scope={supplierAddScope}
                         canMapProducts={false}
@@ -2245,7 +2246,7 @@ export default function AddProductModal(props: {
       )}
 
       {quickAdd === 'segments' ? (
-        <Suspense fallback={null}>
+        <Suspense fallback={<MasterFormWait />}>
           <ProductSegmentQuickAdd
             existing={null}
             nextCode={`S-${String(optSegments.length + 1).padStart(3, '0')}`}
@@ -2264,7 +2265,7 @@ export default function AddProductModal(props: {
           />
         </Suspense>
       ) : quickAdd && (
-        <Suspense fallback={null}><ProductQuickAdd
+        <Suspense fallback={<MasterFormWait />}><ProductQuickAdd
           slug={quickAdd}
           className="apm-qadd"
           onClose={() => setQuickAdd(null)}

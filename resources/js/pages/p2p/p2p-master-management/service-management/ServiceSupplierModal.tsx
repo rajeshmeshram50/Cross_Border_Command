@@ -6,6 +6,7 @@ import {
   MasterPopup, MasterPopupButton, MasterPopupAction, MasterMapCard, MasterMapFrame, MasterOriginCards, MasterOriginCard,
   MkSr, MkLine, MkClip, MkTwoLine, MkPill, MkDash, MkActions, MkAction,
   MasterInput, type MasterColumn,
+  MasterFormWait,
 } from '../../../../components/master-kit';
 import { lazyPage } from '../../../../utils/lazyPage';
 import type { SupplierScope } from '../supplier-management/SupplierScopeGate';
@@ -527,7 +528,7 @@ export function SupplierMapPanel({
       )}
 
       {addScope !== null && createPortal((
-        <Suspense fallback={null}>
+        <Suspense fallback={<MasterFormWait />}>
           <AddVendorModal
             scope={addScope}
             canMapProducts={false}
@@ -542,7 +543,7 @@ export function SupplierMapPanel({
       ), document.body)}
 
       {editVendorId !== null && createPortal((
-        <Suspense fallback={null}>
+        <Suspense fallback={<MasterFormWait />}>
           <AddVendorModal
             vendorId={editVendorId}
             scope={origin}

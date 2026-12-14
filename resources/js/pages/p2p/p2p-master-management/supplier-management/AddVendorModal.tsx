@@ -5,6 +5,7 @@ import {
   MasterInput, MasterFieldNote,
   MasterPopupTableBox, MasterPopupEmpty, MasterTable, MasterPopupAction, MasterPopupCount,
   MkSr, MkEntity, MkClip, MkDash, MkLine, MkPill, MkActions, MkAction, MasterStages, MasterPrevSummary, MasterPrevStage, MasterPrevGroup, MasterPrevCell, MasterFormOverlay, MasterFormBox, MasterFormBody,
+  MasterFormWait,
 } from '../../../../components/master-kit';
 import { SegmentTypeBadge, segmentLabel } from '../../../../components/ui/SegmentBadge';
 import { createPortal } from 'react-dom';
@@ -3236,7 +3237,7 @@ export default function AddVendorModal(props: {
         />
       )}
       {newProductOpen && (
-        <Suspense fallback={null}>
+        <Suspense fallback={<MasterFormWait />}>
           <style>{'.apm-backdrop{z-index:1120;}'}</style>
           <AddProductModal
             productId={newProductId}
@@ -3282,7 +3283,7 @@ export default function AddVendorModal(props: {
       )}
 
       {segAdd && (
-        <Suspense fallback={null}>
+        <Suspense fallback={<MasterFormWait />}>
           <SegmentModal
             existing={null}
             nextCode={segAdd.nextCode}
@@ -3313,7 +3314,7 @@ export default function AddVendorModal(props: {
       )}
 
       {quickAdd && (
-        <Suspense fallback={null}><MasterRecordModal
+        <Suspense fallback={<MasterFormWait />}><MasterRecordModal
           slug={quickAdd}
           onClose={() => setQuickAdd(null)}
           onSaved={(row) => {

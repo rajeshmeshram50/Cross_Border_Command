@@ -9,6 +9,7 @@ import Tooltip from '../ui/Tooltip';
 import { Shimmer } from '../ui/Shimmer';
 import { useToast } from '../../contexts/ToastContext';
 import { resolveFileUrl } from '../../utils/resolveFileUrl';
+import { useMasterFormLock } from './MasterForm';
 import './MasterField.css';
 
 const cx = (...names: (string | false | null | undefined)[]) => names.filter(Boolean).join(' ');
@@ -41,6 +42,8 @@ export function MasterField({ label, required, hint, badge, error, onAdd, addTit
   className?: string;
   children: ReactNode;
 }) {
+  /* The whole form waits while "+" loads its master, so nothing else opens meanwhile. */
+  useMasterFormLock(!!addLoading);
   return (
     <div className={cx('mk-f', error && 'has-error', className)} data-field={fieldKey}>
       <span className="mk-f__label">

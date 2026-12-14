@@ -16,7 +16,7 @@ import { useConfirm } from '../../../../contexts/ConfirmContext';
 import { useRuledSegments, type SegDocType } from '../../../../hooks/useRuledSegments';
 import { useScrollLock } from '../../../../hooks/useScrollLock';
 import CustomerOriginPicker from './CustomerOriginPicker';
-import { MasterPopupHeader, MasterPopupHeadButton, MasterPopupFooter, MasterPopupNote, MasterRequiredMark, MasterPopupButton, MasterStages, MasterStagesSkeleton, MasterPrevSummary, MasterFormOverlay, MasterFormBox, MasterFormBody } from '../../../../components/master-kit';
+import { MasterPopupHeader, MasterPopupHeadButton, MasterPopupFooter, MasterPopupNote, MasterRequiredMark, MasterPopupButton, MasterStages, MasterStagesSkeleton, MasterPrevSummary, MasterFormOverlay, MasterFormBox, MasterFormBody, MasterFormWait } from '../../../../components/master-kit';
 import { isDomesticCountry } from '../partyOrigin';
 import {
   type Party, type LinkCust, type Origin, type KycSubTab, type MasterLists, type MasterOpt, type StateOpt, type StateCodeOpt,
@@ -853,9 +853,9 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
   const [settled] = useState(() => acmShell.shown);
   useEffect(() => { acmShell.shown = false; }, []);
 
-  // Read by the Escape listener, which is not re-bound on every save.
+  // Read by the Escape listener, which is not re-bound on every save. A "+" quick-add loading its master holds the form too.
   const savingRef = useRef(saving);
-  savingRef.current = saving;
+  savingRef.current = saving || !!quickAddLoading;
   const handleClose = () => {
     if (inFlightRef.current || savingRef.current) return;
     if (dirtySavedRef.current) {
@@ -1788,13 +1788,13 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
         />
       )}
       {segAdd && (
-        <Suspense fallback={null}>
+        <Suspense fallback={<MasterFormWait />}>
           <SegmentModal existing={null} nextCode={segAdd.nextCode} existingSegments={segAdd.segments}
             onClose={() => setSegAdd(null)} onSave={saveSegment} />
         </Suspense>
       )}
       {quickAdd && quickAdd !== 'segment' && (
-        <Suspense fallback={null}>
+        <Suspense fallback={<MasterFormWait />}>
           <MasterQuickAdd slug={QUICK_ADD_MASTER[quickAdd].slug} zIndex={QUICK_ADD_Z} className="acm-qadd" onClose={() => setQuickAdd(null)} onSaved={masterAdded} />
         </Suspense>
       )}

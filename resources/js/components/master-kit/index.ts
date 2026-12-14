@@ -29,6 +29,6 @@ export { MasterPicker, MasterRadioList } from './MasterPicker';
 export { MasterOriginCards, MasterOriginCard } from './MasterOrigin';
 export { MasterStages, MasterStagesSkeleton } from './MasterStages';
 export { MasterPrevSummary, MasterPrevStage, MasterPrevGroup, MasterPrevCell } from './MasterPrevSummary';
-export { MasterFormOverlay, MasterFormBox, MasterFormBody } from './MasterForm';
+export { MasterFormOverlay, MasterFormBox, MasterFormBody, MasterFormWait, useMasterFormLock } from './MasterForm';
 export type { MasterStageItem } from './MasterStages';
 export type { MasterPickOption, MasterRadioOption } from './MasterPicker';
