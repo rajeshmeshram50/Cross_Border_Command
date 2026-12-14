@@ -313,13 +313,14 @@ span.mk-count:hover { transform: none; filter: none; }
 .mk-acts { display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
 .mk-act {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex-shrink: 0;
+  position: relative;
   min-width: 40px; height: 40px; padding: 0;
   border: 0; border-radius: 10px; cursor: pointer;
   font: 700 11.5px/1 var(--mk-font); letter-spacing: .2px; white-space: nowrap;
   color: #fff;
   background: linear-gradient(140deg, var(--mk-teal-400) 0%, var(--mk-teal-600) 55%, var(--mk-teal-700) 100%);
   box-shadow: 0 6px 12px -6px rgba(var(--mk-teal-rgb), .75), inset 0 1px 0 rgba(255, 255, 255, .3);
-  transition: background .15s, color .15s, box-shadow .15s;
+  transition: background .15s, color .15s, box-shadow .15s, transform .15s;
 }
 .mk-act svg { flex-shrink: 0; width: 15.5px; height: 15.5px; }
 .mk-act.has-label { padding: 0 12px; font-size: 12.5px; }
@@ -335,6 +336,11 @@ span.mk-count:hover { transform: none; filter: none; }
   background: linear-gradient(140deg, var(--mk-teal-400) 0%, var(--mk-teal-600) 55%, var(--mk-teal-700) 100%);
   box-shadow: 0 8px 16px -6px rgba(var(--mk-teal-rgb), .7), inset 0 1px 0 rgba(255, 255, 255, .3);
 }
+
+/* The lifted buttons rise 1px on hover; while lifted, this invisible strip fills the 1px gap under them,
+   so the hover area's bottom edge stays put and a cursor resting there cannot flicker the hover on and off. */
+.mk-act:is(.mk-act--soft, .has-label):hover:not(:disabled)::after { content: ''; position: absolute; inset: 0 0 -1px; }
+
 .mk-act:disabled { opacity: .55; cursor: default; }
 /* Not allowed for this row, but still clickable so it can say why. */
 .mk-act.is-locked { opacity: .55; cursor: not-allowed; }
