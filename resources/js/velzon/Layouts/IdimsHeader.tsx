@@ -13,6 +13,10 @@ import { useToast } from '../../contexts/ToastContext';
 import logoFallback from '../assets/images/igc-logo.png';
 import NotificationsDrawer, { useUnreadNotifications } from '../../components/NotificationsDrawer';
 import { getMenuIcon as getLucide } from '../../layouts/menuIcons';
+import {
+  ChartLine, SearchCheck, Target, Users, Truck, CalendarCheck, Repeat, CircleCheckBig, MessageSquareText, History,
+  UserPlus, MapPin, FilePlus, Receipt, type LucideIcon,
+} from 'lucide-react';
 import { prefetchRoute, startIdlePrefetch } from '../../utils/routePrefetch';
 
 type Leaf = { id: string; label: string; icon?: string };
@@ -584,29 +588,52 @@ export default function IdimsHeader() {
     return !!perms[permSlugFor(leaf.id)]?.can_view;
   };
 
+  /** One mega-menu entry (icon tile, title, description, lock). Shared by every menu. */
+  const renderMegaItem = (p: {
+    id: string; label: string; desc?: string; Icon: LucideIcon; accent: string; bg: string; enabled: boolean;
+    onOpen: () => void; onPrefetch?: () => void; variant?: string; hover?: string;
+  }) => (
+    <button key={p.id} type="button" className={`idims-dd-item ${p.variant ?? ''}${p.enabled ? '' : ' is-locked'}`}
+      style={{ '--ac': p.hover ?? p.accent, '--hb': p.bg } as React.CSSProperties}
+      aria-disabled={!p.enabled}
+      title={p.enabled ? undefined : NO_PERMISSION}
+      onClick={() => { if (p.enabled) p.onOpen(); }}
+      onMouseEnter={p.enabled ? p.onPrefetch : undefined}
+      onFocus={p.enabled ? p.onPrefetch : undefined}>
+      <span className="idims-dd-item-ico" style={{ background: p.bg, color: p.accent }}>
+        <p.Icon size={16} strokeWidth={2} />
+      </span>
+      <span className="idims-dd-item-text">
+        <span className="idims-dd-item-label">{p.label}</span>
+        {p.desc && <span className="idims-dd-item-desc">{p.desc}</span>}
+      </span>
+      {!p.enabled && <span className="idims-dd-lock">{IC.lockSm}</span>}
+    </button>
+  );
+
+  /** One Quick Links / Quick Actions button. Shared by the CredVault and Sales menus. */
+  const renderQuickBtn = (p: {
+    label: string; Icon: LucideIcon; enabled: boolean; onOpen: () => void; onPrefetch?: () => void; className?: string;
+  }) => (
+    <button key={p.label} type="button" className={`c2c-paybtn ${p.className ?? 'p2pj-actbtn'}`} disabled={!p.enabled}
+      title={p.enabled ? undefined : NO_PERMISSION}
+      onClick={() => { if (p.enabled) p.onOpen(); }}
+      onMouseEnter={p.enabled ? p.onPrefetch : undefined}
+      onFocus={p.enabled ? p.onPrefetch : undefined}>
+      <span className="c2c-paybtn-ico"><p.Icon size={12} strokeWidth={2.3} color="#fff" /></span>
+      <span className="c2c-paybtn-label">{p.label}</span>
+    </button>
+  );
+
   const renderLeaf = (leaf: Leaf, kind: DD, accent: string, bg: string, variant = '') => {
-    const enabled = leafCanView(leaf);
     const path = leafPath(leaf.id, kind);
-    const Icon = getLucide(leaf.icon);
-    return (
-      <button key={leaf.id} type="button" className={`idims-dd-item ${variant}${enabled ? '' : ' is-locked'}`}
-        style={{ '--ac': accent } as React.CSSProperties}
-        aria-disabled={!enabled}
-        title={enabled ? undefined : 'You don’t have permission for this module'}
-        onClick={() => { if (enabled) go(path); }}
-        // CredVault: start downloading the page on hover so it opens at once on click.
-        onMouseEnter={kind === 'cv' && enabled ? () => prefetchRoute(path) : undefined}
-        onFocus={kind === 'cv' && enabled ? () => prefetchRoute(path) : undefined}>
-        <span className="idims-dd-item-ico" style={{ background: bg, color: accent }}>
-          <Icon size={16} strokeWidth={2} />
-        </span>
-        <span className="idims-dd-item-text">
-          <span className="idims-dd-item-label">{leaf.label}</span>
-          {LEAF_DESC[leaf.id] && <span className="idims-dd-item-desc">{LEAF_DESC[leaf.id]}</span>}
-        </span>
-        {!enabled && <span className="idims-dd-lock">{IC.lockSm}</span>}
-      </button>
-    );
+    return renderMegaItem({
+      id: leaf.id, label: leaf.label, desc: LEAF_DESC[leaf.id], Icon: getLucide(leaf.icon), accent, bg, variant,
+      enabled: leafCanView(leaf),
+      onOpen: () => go(path),
+      // CredVault: start downloading the page on hover so it opens at once on click.
+      onPrefetch: kind === 'cv' ? () => prefetchRoute(path) : undefined,
+    });
   };
 
   const renderCol = (groups: Group[], kind: DD, accent: string, bg: string, key?: number) => {
@@ -642,18 +669,10 @@ export default function IdimsHeader() {
             <span className="dd-sl-dot" style={{ background: '#0E7490' }} />QUICK ACTIONS
           </div>
           <div className="p2pj-qa-row">
-            {CV_QUICK.map(q => {
-              const Icon = getLucide(q.icon);
-              return (
-                <button key={q.label} type="button" className="c2c-paybtn p2pj-actbtn" disabled={!enabled}
-                  onClick={() => { if (enabled) go(q.path); }}
-                  onMouseEnter={enabled ? () => prefetchRoute(q.path) : undefined}
-                  onFocus={enabled ? () => prefetchRoute(q.path) : undefined}>
-                  <span className="c2c-paybtn-ico"><Icon size={12} strokeWidth={2.3} color="#fff" /></span>
-                  <span className="c2c-paybtn-label">{q.label}</span>
-                </button>
-              );
-            })}
+            {CV_QUICK.map(q => renderQuickBtn({
+              label: q.label, Icon: getLucide(q.icon), enabled,
+              onOpen: () => go(q.path), onPrefetch: () => prefetchRoute(q.path),
+            }))}
           </div>
         </div>
         <div className="idims-dd-grid" style={{ gridTemplateColumns: `repeat(${cvCols.length}, 1fr)` }}>
@@ -802,6 +821,45 @@ export default function IdimsHeader() {
             ))}
           </div>
         </div>
+      </div>
+    </>
+  );
+
+  // Sales Matrix mega menu (config: SALES_MENU at the bottom of this file).
+  // An entry with a `leaf` opens that page under its permission; one without is not built yet.
+  const openSalesEntry = (e: SalesEntry) => {
+    if (e.leaf) go(salesLeafPath(e.leaf) + (e.query ?? ''));
+    else toast.info('Coming soon', `${e.label} is on its way.`);
+  };
+  const salesEntryAllowed = (e: SalesEntry) => !e.leaf || leafCanView({ id: e.leaf, label: e.label });
+  const renderSalesMega = () => (
+    <>
+      <div className="p2pj-qa-wrap">
+        <div className="idims-dd-section-label p2pj-qa-label" style={{ color: QUICK_ACCENT }}>
+          <span className="dd-sl-dot" style={{ background: QUICK_ACCENT }} />QUICK LINKS
+        </div>
+        <div className="p2pj-qa-row is-compact">
+          {SALES_MENU.quick.map(q => renderQuickBtn({
+            label: q.label, Icon: q.Icon, className: 'idims-sm-qbtn',
+            enabled: salesEntryAllowed(q), onOpen: () => openSalesEntry(q),
+          }))}
+        </div>
+      </div>
+      <div className="idims-dd-grid">
+        {SALES_MENU.columns.map(col => (
+          <div key={col.title} className="idims-dd-col" style={{ borderTop: `3px solid ${col.accent}` }}>
+            <div className="idims-dd-group">
+              <div className="idims-dd-section-label" style={{ color: col.accent }}>
+                <span className="dd-sl-dot" style={{ background: col.accent }} />{col.title}
+              </div>
+              {col.items.map(it => renderMegaItem({
+                id: it.label, label: it.label, desc: it.desc, Icon: it.Icon,
+                accent: col.accent, bg: col.bg, hover: col.hover,
+                enabled: salesEntryAllowed(it), onOpen: () => openSalesEntry(it),
+              }))}
+            </div>
+          </div>
+        ))}
       </div>
     </>
   );
@@ -1075,7 +1133,7 @@ export default function IdimsHeader() {
                     </button>
                     {openDD === item.dd && (
                       <div
-                        className={`idims-dropdown ${item.dd === 'clm' || item.dd === 'hr' ? 'idims-dd-wide' : ''}${item.dd === 'p2p' ? 'idims-dd-p2p' : ''}${item.dd === 'inv' ? ' idims-dd-inv' : ''}`}
+                        className={`idims-dropdown ${item.dd === 'clm' || item.dd === 'hr' ? 'idims-dd-wide' : ''}${item.dd === 'p2p' ? 'idims-dd-p2p' : ''}${item.dd === 'inv' ? ' idims-dd-inv' : ''}${item.dd === 'sales' ? ' idims-dd-sm' : ''}`}
                         ref={item.dd === 'inv' ? anchorDd : undefined}
                         style={item.dd === 'inv' && ddAnchor
                           ? { left: ddAnchor.left, top: ddAnchor.top, transform: 'none' }
@@ -1083,7 +1141,7 @@ export default function IdimsHeader() {
                       >
                         <div className="idims-dd-topbar" />
                         <div className="idims-dd-inner">
-                          {item.dd === 'clm' ? renderClmMega() : item.dd === 'cv' ? renderCvMega() : item.dd === 'p2p' ? renderP2pMega() : (
+                          {item.dd === 'clm' ? renderClmMega() : item.dd === 'cv' ? renderCvMega() : item.dd === 'p2p' ? renderP2pMega() : item.dd === 'sales' ? renderSalesMega() : (
                             (() => {
                               const allCols = colsFor(item.dd!);
                               return (
@@ -1228,6 +1286,51 @@ export default function IdimsHeader() {
     </div>
   );
 }
+
+const NO_PERMISSION = 'You don’t have permission for this module';
+const QUICK_ACCENT = '#0E7490';
+
+/** A Sales Matrix menu entry: `leaf` = permission / route id; no leaf = page not built yet ("Coming soon").
+ *  `query` is appended to the leaf's route (e.g. which tab the page opens on). */
+type SalesEntry = { label: string; Icon: LucideIcon; leaf?: string; query?: string; desc?: string };
+type SalesColumn = { title: string; accent: string; bg: string; hover: string; items: SalesEntry[] };
+
+/** Sales Matrix mega menu, as in the Figma (buildSalesMatrix): Quick Links, then 3 columns. */
+const SALES_MENU: { quick: SalesEntry[]; columns: SalesColumn[] } = {
+  quick: [
+    { label: 'Add Customer', Icon: UserPlus, leaf: 'sales.customers' },
+    { label: 'Add Consignee', Icon: MapPin, leaf: 'sales.consignee' },
+    { label: 'Create Quotation', Icon: FilePlus, leaf: 'sales.quotation_vs_pi', query: '?tab=quotation' },
+    { label: 'Create PI', Icon: Receipt, leaf: 'sales.quotation_vs_pi', query: '?tab=pi' },
+  ],
+  columns: [
+    {
+      title: 'SALES ANALYTICS & TRACKING', accent: '#7C3AED', bg: '#F5F3FF', hover: '#7C3AED',
+      items: [
+        { label: 'Sales Analytics', desc: 'Review sales trends and performance.', Icon: ChartLine, leaf: 'sales.analytics' },
+        { label: 'Sourcing Summary Tracker', desc: 'Track product sourcing by opportunity.', Icon: SearchCheck },
+      ],
+    },
+    {
+      title: 'CORE SALES OPERATIONS', accent: '#0EA5E9', bg: '#F0F9FF', hover: '#0284C7',
+      items: [
+        { label: 'My Sales Opportunities', desc: 'Manage your active sales opportunities.', Icon: Target, leaf: 'sales.workplace' },
+        { label: 'Customers', desc: 'Manage customer records.', Icon: Users, leaf: 'sales.customers' },
+        { label: 'Consignees', desc: 'Manage consignee records.', Icon: Truck, leaf: 'sales.consignee' },
+        { label: 'Tasks, Meetings & Reminders', desc: 'Plan tasks, schedule meetings, and set reminders.', Icon: CalendarCheck, leaf: 'sales.productivity_tracker' },
+      ],
+    },
+    {
+      title: 'SALES HISTORY & ADMINISTRATION', accent: '#0D9488', bg: '#F0FDFA', hover: '#0D9488',
+      items: [
+        { label: 'Quotation to PI Conversion History', desc: 'View converted quotations and their PIs.', Icon: Repeat, leaf: 'sales.quotation_vs_pi' },
+        { label: 'Closed Leads', desc: 'Review previously closed leads.', Icon: CircleCheckBig },
+        { label: 'Lead Acknowledgement Reasons', desc: 'Set reasons for acknowledging leads.', Icon: MessageSquareText, leaf: 'sales.lead_ack_master' },
+        { label: 'Activity Logs', desc: 'See who did what and when.', Icon: History },
+      ],
+    },
+  ],
+};
 
 const COL_ACCENT = ['#7C3AED', '#0EA5E9', '#0D9488', '#7C3AED', '#0EA5E9', '#0D9488'];
 const COL_BG = ['#F5F3FF', '#F0F9FF', '#F0FDFA', '#F5F3FF', '#F0F9FF', '#F0FDFA'];
@@ -1626,10 +1729,35 @@ const IDIMS_CSS = `
 .idims-dd-med { width: min(620px, calc(100vw - 28px)); }
 
 .p2pj-qa-wrap { margin: 0 0 14px 0; padding: 0 18px; }
-.p2pj-qa-label { padding-bottom: 8px !important; margin-bottom: 10px !important; }
+.p2pj-qa-wrap .p2pj-qa-label { padding-bottom: 8px; margin-bottom: 10px; }
 .p2pj-qa-row { display: flex; flex-wrap: nowrap; align-items: center; gap: 8px; padding: 2px 4px 14px; margin: 0; border-bottom: 1px solid #F1F4FB; }
 .p2pj-qa-row .c2c-paybtn { flex: 1 1 auto; min-width: 0; justify-content: center; }
 .p2pj-qa-row .c2c-paybtn-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* Sales Matrix panel = the Figma's #idims-dd-sm: sized to its content (3 max-content columns), with the
+   Figma's spacing and type sizes. Its quick buttons use their own class (idims-sm-qbtn), so no !important is needed. */
+/* 8px from the label divider to the buttons, from the buttons to the divider below, and from that divider to the columns */
+.idims-dd-sm .p2pj-qa-wrap { margin-bottom: 8px; }
+.idims-dd-sm .p2pj-qa-wrap .p2pj-qa-label { margin-bottom: 8px; }
+.p2pj-qa-row.is-compact { justify-content: flex-start; gap: 10px; padding: 0 4px 8px; }
+.p2pj-qa-row.is-compact .c2c-paybtn { flex: 0 0 auto; }
+.idims-dropdown.idims-dd-sm { width: max-content; max-width: calc(100vw - 24px); overflow: auto; }
+.idims-dd-sm .idims-dd-topbar { background: linear-gradient(90deg,#0E7490 0%,#7C3AED 22%,#A78BFA 35%,#0EA5E9 52%,#38BDF8 62%,#0D9488 85%,#2DD4BF 100%); }
+.idims-dd-sm .idims-dd-inner { padding: 10px; }
+.idims-dd-sm .idims-dd-grid { grid-template-columns: repeat(3, max-content); }
+/* 8px from the coloured top line to the column title, and from the title's divider to the first item */
+.idims-dd-sm .idims-dd-col { padding: 8px 18px 14px; border-right-color: #F1F4FB; }
+.idims-dd-sm .idims-dd-col .idims-dd-section-label { margin-bottom: 8px; }
+.idims-dd-sm .idims-dd-section-label::before { width: 2.5px; bottom: 10px; border-radius: 99px; opacity: .5; }
+.idims-dd-sm .idims-dd-item { padding: 10px; gap: 10px; margin-bottom: 5px; }
+.idims-dd-sm .idims-dd-item:hover { background: var(--hb); }
+.idims-dd-sm .idims-dd-item-ico { width: 36px; height: 36px; border-radius: 10px; }
+.idims-dd-sm .idims-dd-item-label { font-size: 12.5px; line-height: 1.25; }
+.idims-dd-sm .idims-dd-item-desc { font-size: 9.5px; line-height: 1.45; margin-top: 1px; white-space: nowrap; }
+.c2c-paybtn.idims-sm-qbtn { gap: 9px; padding: 0 16px 0 6px; font-size: 10.5px; }
+.idims-sm-qbtn .c2c-paybtn-ico { width: 18px; height: 18px; }
+@media (max-width: 1680px) { .c2c-paybtn.idims-sm-qbtn { gap: 6px; font-size: 10px; } }
+@media (max-width: 1440px) { .c2c-paybtn.idims-sm-qbtn { font-size: 9.5px; letter-spacing: -.1px; } }
+@media (max-width: 1100px) { .idims-dd-sm .idims-dd-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .c2c-paybtn { display: inline-flex; align-items: center; gap: 9px; height: 40px; box-sizing: border-box; font-family: inherit; font-size: 11px; font-weight: 800; letter-spacing: -.1px; color: #fff; background: linear-gradient(135deg,#22d3ee,#0891b2 60%,#0e7490); border: none; border-radius: 10px; padding: 0 16px 0 8px; cursor: pointer; white-space: nowrap; position: relative; overflow: hidden; flex-shrink: 0; box-shadow: 0 6px 16px -4px rgba(8,145,178,.55),0 0 0 3px rgba(34,211,238,.16),0 1px 0 rgba(255,255,255,.3) inset; transition: transform .18s cubic-bezier(.22,1,.36,1),box-shadow .18s; }
 .c2c-paybtn::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 50%; pointer-events: none; background: linear-gradient(180deg,rgba(255,255,255,.28),transparent); border-radius: 10px 10px 0 0; }
 .c2c-paybtn-ico { display: flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 7px; flex-shrink: 0; position: relative; z-index: 1; background: linear-gradient(145deg,rgba(255,255,255,.3),rgba(255,255,255,.1)); box-shadow: 0 0 0 1px rgba(255,255,255,.32) inset,0 2px 5px rgba(4,55,68,.22); }
@@ -1790,7 +1918,8 @@ const IDIMS_CSS = `
 .idims-dark .idims-dd-item:hover .idims-dd-item-label { color: #C4B5FD; }
 .idims-dark .idims-dd-item-ico { background: rgba(148,163,184,.14) !important; }
 .idims-dark .idims-dd-col { border-right-color: #262B38; }
-.idims-dark .idims-dd-section-label { border-bottom-color: #262B38; }
+.idims-dark .idims-dd-section-label,
+.idims-dark .p2pj-qa-row { border-bottom-color: #262B38; }
 .idims-dark .idims-logout-title { color: #F1F5F9; }
 .idims-dark .idims-logout-text { color: #9CA3AF; }
 .idims-dark .idims-btn-cancel { background: #232838; color: #CBD5E1; border-color: #2C3242 !important; }
