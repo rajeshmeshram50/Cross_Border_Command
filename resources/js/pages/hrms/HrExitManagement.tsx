@@ -32,6 +32,15 @@ async function blobCustomFields(err: any): Promise<string[] | null> {
   } catch { return null; }
 }
 
+/* A blob-typed response hides its JSON error message — read it back out. */
+async function blobMessage(err: any): Promise<string | null> {
+  const body = err?.response?.data;
+  try {
+    const json = body instanceof Blob ? JSON.parse(await body.text()) : body;
+    return typeof json?.message === 'string' ? json.message : null;
+  } catch { return null; }
+}
+
 type ExitStatus = 'Active' | 'Exit In Progress' | 'Exited' | 'Missing Details';
 type DesigLevel = 'all' | 'hod' | 'lead' | 'exec' | 'employee' | 'intern';
 type EmpType    = 'all' | 'it' | 'nonit';
@@ -1862,6 +1871,7 @@ function ExitProcessModal({ employee, onClose, onCompleted }: { employee: Employ
      the Full & Final settlement has actually been PAID (see fnfPaid below):
      the relieving letter follows the money, never precedes it. */
   const [docsReleased, setDocsReleased] = useState(false);
+  const [releaseSaving, setReleaseSaving] = useState(false);
   const [assetReturns, setAssetReturns]   = useState<Record<number, { checked: boolean; status: string }>>({});
 
 
@@ -2016,6 +2026,28 @@ function ExitProcessModal({ employee, onClose, onCompleted }: { employee: Employ
     return m;
   }, [runs]);
 
+  /* Signers act in their own Inbox, not here, so an open exit panel never hears
+     about a signature or a rejection. Re-read the runs when HR comes back to the
+     tab, and poll lightly while a run is still in flight, so the status reflects
+     without a hard refresh (#146). Both stop when the stage is left. */
+  const anyRunInFlight = useMemo(
+    () => runs.some(r => r.status === 'Pending' || r.status === 'In Progress'),
+    [runs],
+  );
+  useEffect(() => {
+    if (!employee || currentKey !== 'documents') return;
+    const refresh = () => { if (document.visibilityState === 'visible') fetchRuns(true); };
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', refresh);
+    const timer = anyRunInFlight ? window.setInterval(() => fetchRuns(true), 25000) : undefined;
+    return () => {
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', refresh);
+      if (timer) window.clearInterval(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [employee?.id, currentKey, anyRunInFlight]);
+
   /* Exit document SET — the ticked documents and the finalise lock, same as
      onboarding (kind=exit). Tick which exit documents this employee needs,
      finalise to freeze the requirement, re-open until the exit is complete. */
@@ -2140,14 +2172,16 @@ function ExitProcessModal({ employee, onClose, onCompleted }: { employee: Employ
         params: { employee_id: employee.id },
         responseType: 'blob',
       });
-      const url = URL.createObjectURL(new Blob([resp.data]));
+      const url = URL.createObjectURL(new Blob([resp.data], {
+        type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      }));
       const a = document.createElement('a');
       a.href = url;
       a.download = `${(employee.name || 'employee').replace(/\s+/g, '-')}-${tpl.code || tpl.id}.docx`;
       document.body.appendChild(a);
       a.click();
       a.remove();
-      URL.revokeObjectURL(url);
+      setTimeout(() => URL.revokeObjectURL(url), 0);
       toast.success('Document generated', `${tpl.code || tpl.name || 'Document'} downloaded.`);
     } catch (err: any) {
       /* This route resolves employee data only. A template that also asks for
@@ -2155,9 +2189,15 @@ function ExitProcessModal({ employee, onClose, onCompleted }: { employee: Employ
       const fields = await blobCustomFields(err);
       if (fields) {
         toast.error(`Fill ${fields.length} custom field${fields.length === 1 ? '' : 's'} first`, fields.join(', '));
+        // Hand off to the generate modal — close the preview first, or it stacks
+        // over the modal and the download looks like it did nothing (#145).
+        setPreviewOpen(false);
         setGenTpl(tpl);
       } else {
-        toast.error('Could not generate', err?.response?.data?.message || 'Please try again.');
+        // Error bodies arrive as a Blob under responseType:'blob', so read the
+        // message out rather than show a bare "try again" (#145).
+        const msg = await blobMessage(err);
+        toast.error('Could not generate', msg || 'Please try again.');
       }
     } finally {
       setGenerating(false);
@@ -2954,6 +2994,25 @@ function ExitProcessModal({ employee, onClose, onCompleted }: { employee: Employ
       return false;
     } finally {
       setDraftSaving(false);
+    }
+  };
+
+  /* Release switch persists on the spot — relying on a later Save Draft lost
+     the choice on a hard refresh, which reloaded the stored (OFF) value (#148). */
+  const toggleDocsRelease = async (next: boolean) => {
+    if (!fnfSettled || releaseSaving || !employee) return;
+    const prev = docsReleased;
+    setDocsReleased(next);
+    setReleaseSaving(true);
+    try {
+      const payload = { ...buildExitPayload(), documents_released: next };
+      await api.put(`/employees/${employee.id}/exit`, payload);
+      commitExitBaseline(payload);
+    } catch (err: any) {
+      setDocsReleased(prev);
+      toast.error('Could not update release', err?.response?.data?.message || 'Please try again.');
+    } finally {
+      setReleaseSaving(false);
     }
   };
 
@@ -4669,12 +4728,13 @@ function ExitProcessModal({ employee, onClose, onCompleted }: { employee: Employ
                       <input
                         type="checkbox"
                         checked={docsReleased}
-                        disabled={!fnfSettled}
+                        disabled={!fnfSettled || releaseSaving}
                         onChange={e => {
                           // Belt and braces — the input is disabled, but a
                           // programmatic change must not slip past the rule.
                           if (!fnfSettled) return;
-                          setDocsReleased(e.target.checked);
+                          // Persist right away so a refresh keeps it (#148).
+                          toggleDocsRelease(e.target.checked);
                         }}
                       />
                       <span className="ep-switch-track"><span className="ep-switch-thumb" /></span>
@@ -4910,11 +4970,14 @@ function ExitProcessModal({ employee, onClose, onCompleted }: { employee: Employ
                                 const notFinalized = !docSetLoaded || !docFinalized;
                                 const notInSet = docFinalized && !docSelected.has(tpl.id);
                                 const setBlocked = notFinalized || notInSet;
+                                // A rejected / cancelled run can be re-issued — say
+                                // "Resend" so the action is obvious (#147).
+                                const isResend = !!run && (run.status === 'Rejected' || run.status === 'Cancelled');
                                 return (
                                 <Tooltip label={
                                   notFinalized ? 'Finalize the document set before sending for signature'
                                   : notInSet   ? 'Not in the finalized set — re-open and tick it to send'
-                                  : docsReleased ? 'Preview the document (fills custom fields if any) then send for signing' : releaseHint} position="bottom" themed>
+                                  : docsReleased ? (isResend ? 'Preview and send this document for signing again' : 'Preview the document (fills custom fields if any) then send for signing') : releaseHint} position="bottom" themed>
                                   <button
                                     type="button"
                                     className="ep-doc-btn"
@@ -4928,7 +4991,7 @@ function ExitProcessModal({ employee, onClose, onCompleted }: { employee: Employ
                                       ? { background: 'linear-gradient(135deg,#7c3aed,#a855f7)', color: '#fff', border: 0 }
                                       : { background: 'linear-gradient(135deg,#7c3aed,#a855f7)', color: '#fff', border: 0, ...OFF_STYLE }}
                                   >
-                                    <i className="ri-send-plane-line" />Send for Signature
+                                    <i className={isResend ? 'ri-refresh-line' : 'ri-send-plane-line'} />{isResend ? 'Resend for Signature' : 'Send for Signature'}
                                   </button>
                                 </Tooltip>
                                 );

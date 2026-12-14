@@ -61,13 +61,6 @@ export default function HrBiometricDevices() {
   const [saving, setSaving] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
 
-  // Import-from-file modal state
-  const [importOpen, setImportOpen] = useState(false);
-  const [importFile, setImportFile] = useState<File | null>(null);
-  const [importDeviceId, setImportDeviceId] = useState<string>('');
-  const [importing, setImporting] = useState(false);
-  const [importResult, setImportResult] = useState<any>(null);
-
   const load = () => {
     setLoading(true);
     api.get('/device-terminals', { params: search ? { search } : {} })
@@ -273,41 +266,6 @@ export default function HrBiometricDevices() {
     }
   };
 
-  const openImport = () => {
-    setImportFile(null);
-    setImportDeviceId('');
-    setImportResult(null);
-    setImportOpen(true);
-  };
-
-  const doImport = async (ev?: React.FormEvent) => {
-    ev?.preventDefault();
-    if (!importFile) { toast.error('No File', 'Choose an export file first'); return; }
-    setImporting(true);
-    setImportResult(null);
-    try {
-      const fd = new FormData();
-      fd.append('file', importFile);
-      if (importDeviceId) fd.append('device_terminal_id', importDeviceId);
-      const res = await api.post('/attendance/import', fd);
-      const summary = res.data?.data || res.data;
-      setImportResult(summary);
-      // Say when the correction also flowed into money — an import that fixes
-      // attendance for an already-generated (not yet approved) cycle updates
-      // those payslips in place, and HR needs to know it happened. (PAY-50)
-      toast.success(
-        'Imported',
-        `${summary.imported} punch(es) imported`
-          + (summary.payslips_recomputed ? ` · ${summary.payslips_recomputed} payslip(s) updated` : ''),
-      );
-      load();
-    } catch (err: any) {
-      toast.error('Import Failed', err.response?.data?.message || 'Could not import the file');
-    } finally {
-      setImporting(false);
-    }
-  };
-
   return (
     <>
       {/* Header strip — the same frm-cstrip hero as Holiday / Broadcast Centre /
@@ -329,9 +287,6 @@ export default function HrBiometricDevices() {
             </div>
           </div>
           <div className="cand-actions d-flex align-items-center gap-2 flex-wrap flex-shrink-0">
-            <button type="button" className="cand-pill-btn cand-pill-btn--violet" onClick={openImport}>
-              <i className="ri-upload-2-line" />Import Punches
-            </button>
             <button type="button" className="cand-pill-btn cand-pill-btn--primary" onClick={openNew}>
               <i className="ri-add-line" />Add Device
             </button>
@@ -546,149 +501,6 @@ export default function HrBiometricDevices() {
               <BusyLabel busy={saving} icon="ri-save-line" busyText={editId ? 'Updating…' : 'Saving…'}>
                 {editId ? 'Update Device' : 'Register Device'}
               </BusyLabel>
-            </Button>
-          </ModalFooter>
-        </Form>
-      </Modal>
-
-      {/* Import punches from an eSSL export file (AttLog / CSV) */}
-      <Modal
-        isOpen={importOpen}
-        toggle={() => setImportOpen(false)}
-        centered
-        size="lg"
-        modalClassName="master-modal hrms-modal imp-modal"
-        backdrop="static"
-        keyboard={false}
-      >
-        {/* Same header as every other HRMS dialog — see Assign Assets. */}
-        <div
-          style={{
-            padding: '14px 20px',
-            background: 'linear-gradient(120deg, #5b3fd1 0%, #6366f1 55%, #7c5cfc 100%)',
-            color: '#fff',
-            position: 'relative',
-            overflow: 'hidden',
-          }}
-        >
-          <div style={{
-            position: 'absolute', top: -50, right: -40, width: 220, height: 220,
-            borderRadius: '50%', background: 'rgba(255,255,255,0.10)',
-          }} />
-          <button
-            type="button"
-            onClick={() => setImportOpen(false)}
-            disabled={importing}
-            aria-label="Close"
-            className="assign-close-x btn p-0 d-inline-flex align-items-center justify-content-center"
-            style={{
-              position: 'absolute', top: 14, right: 16, zIndex: 2,
-              width: 32, height: 32, borderRadius: 8,
-              background: 'rgba(255,255,255,0.18)',
-              border: '1px solid rgba(255,255,255,0.35)',
-              color: '#fff',
-            }}
-          >
-            <i className="ri-close-line" style={{ fontSize: 18 }} />
-          </button>
-          <div className="d-flex align-items-center gap-3" style={{ position: 'relative', paddingRight: 44 }}>
-            <span
-              className="d-inline-flex align-items-center justify-content-center flex-shrink-0"
-              style={{
-                width: 40, height: 40, borderRadius: 11,
-                background: 'rgba(255,255,255,0.22)',
-                border: '2px solid rgba(255,255,255,0.55)',
-              }}
-            >
-              <i className="ri-upload-2-line" style={{ fontSize: 18, color: '#fff' }} />
-            </span>
-            <div className="min-w-0">
-              <h5 className="fw-bold mb-0 text-white" style={{ fontSize: 17, lineHeight: 1.2 }}>Import Punches</h5>
-              <div style={{ fontSize: 12, color: 'rgba(255,255,255,0.85)' }}>
-                Upload an eSSL export (AttLog .dat/.txt or CSV: UserID, DateTime, Status)
-              </div>
-            </div>
-          </div>
-        </div>
-        <Form onSubmit={doImport}>
-          {importing && <FullPageLoader label="Importing…" />}
-          <ModalBody className="p-4">
-            <Row className="g-3">
-              <Col md={12}>
-                <Label>Attach to device <span className="text-muted">(optional)</span></Label>
-                <div className="master-field sel">
-                  <i className="ri-fingerprint-line master-field-icon" />
-                  <MasterSelect
-                    value={importDeviceId}
-                    options={[
-                      { value: '', label: '— None (use my client / IST) —' },
-                      ...items.map(t => ({ value: String(t.id), label: `${t.name || t.serial}${t.branch?.name ? ' · ' + t.branch.name : ''}` })),
-                    ]}
-                    placeholder="Select device…"
-                    onChange={val => setImportDeviceId(String(val))}
-                  />
-                </div>
-                <small className="text-muted" style={{ fontSize: 11 }}>Inherits the device's branch &amp; timezone. Leave blank to use your client with IST.</small>
-              </Col>
-
-              <Col md={12}>
-                <Label>Export file<span className="req-star">*</span></Label>
-                <Input
-                  type="file"
-                  className="hrms-file-input"
-                  accept=".csv,.txt,.dat"
-                  onChange={e => setImportFile(e.target.files?.[0] || null)}
-                />
-                <small className="text-muted" style={{ fontSize: 11 }}>User IDs must match employees' Attendance Numbers. Times are read in the device timezone and stored in UTC.</small>
-              </Col>
-
-              {importResult && (
-                <Col md={12}>
-                  <div className="border rounded p-3 bg-light-subtle">
-                    <div className="d-flex flex-wrap gap-3">
-                      <span><Badge color="success" pill>{importResult.imported}</Badge> imported</span>
-                      <span><Badge color="secondary" pill>{importResult.skipped_duplicates}</Badge> duplicates skipped</span>
-                      <span><Badge color="info" pill>{importResult.employees_affected}</Badge> employees</span>
-                      {importResult.date_range?.[0] && (
-                        <span className="text-muted">{importResult.date_range[0]} → {importResult.date_range[1]}</span>
-                      )}
-                    </div>
-                    {Array.isArray(importResult.unmatched_user_ids) && importResult.unmatched_user_ids.length > 0 && (
-                      <div className="mt-2 text-danger" style={{ fontSize: 12 }}>
-                        <i className="ri-error-warning-line me-1"></i>
-                        Unmatched User IDs (no employee with that Attendance Number): {importResult.unmatched_user_ids.join(', ')}
-                      </div>
-                    )}
-                    {Array.isArray(importResult.errors) && importResult.errors.length > 0 && (
-                      <div className="mt-1 text-warning" style={{ fontSize: 12 }}>
-                        <i className="ri-alert-line me-1"></i>
-                        {importResult.errors.length} row(s) skipped (e.g. before joining date / bad timestamp).
-                      </div>
-                    )}
-                  </div>
-                </Col>
-              )}
-            </Row>
-          </ModalBody>
-          {/* Right-aligned, like every other modal footer in the app.
-              `justify-content-center` left the actions floating mid-footer (QA #1).
-              py-3, not pb-3: setting only the bottom left the buttons riding
-              Bootstrap default padding on top, off-centre in the strip. */}
-          <ModalFooter className="px-4 py-3 justify-content-end align-items-center gap-2" style={{ borderTop: '1px solid var(--vz-border-color)' }}>
-            <button type="button" className="master-modal-cancel" onClick={() => setImportOpen(false)} disabled={importing}>
-              <i className="ri-close-line align-middle me-1"></i>
-              {importResult ? 'Close' : 'Cancel'}
-            </button>
-            <Button
-              color="secondary"
-              type="submit"
-              disabled={importing || !importFile}
-              /* No .btn-label, for the same reason as the Register button
-                 above: its icon panel paints a shade darker than the fill,
-                 so the button reads as two colours welded together. */
-              className="waves-effect waves-light rounded-pill d-inline-flex align-items-center gap-2"
-            >
-              <BusyLabel busy={importing} icon="ri-upload-2-line" busyText="Importing…">Import</BusyLabel>
             </Button>
           </ModalFooter>
         </Form>
