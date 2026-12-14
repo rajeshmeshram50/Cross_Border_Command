@@ -126,12 +126,14 @@ class ExitController extends Controller
     public function upsert(Request $request, $employee)
     {
         $employee = Employee::withTrashed()->findOrFail($employee);
-        $isNewCase = !EmployeeExit::where('employee_id', $employee->id)->exists();
+        /* One read answers both "is this a new case" and "which row": the
+           exists() that used to precede it asked the same table the same
+           thing, and nothing between the two writes to it. */
+        $row = EmployeeExit::firstOrNew(['employee_id' => $employee->id]);
+        $isNewCase = !$row->exists;
         $this->guardSameTenant($request, $employee, $isNewCase ? 'can_add' : 'can_edit');
         $this->guardNotSelf($request, $employee);
         $data = $this->validatePayload($request);
-
-        $row = EmployeeExit::firstOrNew(['employee_id' => $employee->id]);
 
         $incomingNotice = $data['notice_date'] ?? null;
         $storedNotice   = $row->notice_date?->toDateString();
@@ -1325,8 +1327,10 @@ class ExitController extends Controller
             'employee_status'       => $employee->status,
             'updated_at'            => $row?->updated_at?->toIso8601String(),
 
-            'monthly_basic'         => $this->resolveMonthlyBasic($employee),
-            'monthly_gross'         => $this->resolveMonthlyGross($employee),
+            // The in-force structure is read once and priced twice; it was
+            // fetched separately for each of these two figures.
+            'monthly_basic'         => $this->resolveMonthlyBasic($employee, $structure = $this->inForceStructure($employee) ?? false),
+            'monthly_gross'         => $this->resolveMonthlyGross($employee, $structure),
         ];
     }
 
@@ -1336,9 +1340,10 @@ class ExitController extends Controller
             ->activeStructure($employee, \Carbon\Carbon::now(self::DISPLAY_TZ));
     }
 
-    private function resolveMonthlyBasic(Employee $employee): float
+    /** $structure: null = look it up; false = already looked up, none in force. */
+    private function resolveMonthlyBasic(Employee $employee, $structure = null): float
     {
-        $structure = $this->inForceStructure($employee);
+        $structure ??= $this->inForceStructure($employee);
         if ($structure) {
             $basic = (float) $structure->basicAmount();
             if ($basic > 0) return round($basic, 2);
@@ -1350,9 +1355,9 @@ class ExitController extends Controller
         return $annual > 0 ? round(($annual / 12) * 0.5, 2) : 0.0;
     }
 
-    private function resolveMonthlyGross(Employee $employee): float
+    private function resolveMonthlyGross(Employee $employee, $structure = null): float
     {
-        $structure = $this->inForceStructure($employee);
+        $structure ??= $this->inForceStructure($employee);
         if ($structure) {
             $gross = (float) $structure->monthly_gross;
             if ($gross > 0) return round($gross, 2);

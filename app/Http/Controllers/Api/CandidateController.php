@@ -214,6 +214,7 @@ class CandidateController extends Controller
     public function store(Request $request)
     {
         $this->authorize($request, 'can_add');
+        $this->askStoreChecksTogether($request);
         $data = $this->validatePayload($request);
         $this->normaliseReferral($data);
 
@@ -1055,7 +1056,10 @@ class CandidateController extends Controller
                 ->whereRaw('LOWER(email) = ?', [mb_strtolower($email)]);
             if ($excludeId !== null) $q->where('id', '!=', $excludeId);
 
-            $existing = $q->first(['id', 'name']);
+            $asked = $excludeId === null ? "email:{$recruitmentId}:" . mb_strtolower($email) : null;
+            $existing = ($asked !== null && array_key_exists($asked, $this->storeChecks))
+                ? ($this->storeChecks[$asked] ? (object) $this->storeChecks[$asked] : null)
+                : $q->first(['id', 'name']);
             if ($existing) {
                 throw ValidationException::withMessages([
                     'email' => [sprintf(
@@ -1093,7 +1097,10 @@ class CandidateController extends Controller
                 ->whereRaw("regexp_replace(COALESCE(mobile, ''), '\\D', '', 'g') = ?", [$mobileDigits]);
             if ($excludeId !== null) $q->where('id', '!=', $excludeId);
 
-            $existing = $q->first(['id', 'name']);
+            $asked = $excludeId === null ? "mobile:{$recruitmentId}:" . $mobileDigits : null;
+            $existing = ($asked !== null && array_key_exists($asked, $this->storeChecks))
+                ? ($this->storeChecks[$asked] ? (object) $this->storeChecks[$asked] : null)
+                : $q->first(['id', 'name']);
             if ($existing) {
                 throw ValidationException::withMessages([
                     'mobile' => [sprintf(
@@ -1105,12 +1112,75 @@ class CandidateController extends Controller
         }
     }
 
+    /** What askStoreChecksTogether() learned, by key; empty on every other path. */
+    private array $storeChecks = [];
+
+    /**
+     * Adding a candidate asked four separate questions before saving: does the
+     * recruitment exist, does the referring employee exist, is the email already
+     * on this recruitment, is the mobile already on it. Against the remote
+     * database each is a round trip; they are sent as one. The queries are the
+     * ones the exists rules and guardDuplicate() run, and each answer is used at
+     * the same point as before, so the order of the checks and their messages do
+     * not change. Only a plain whole-number id is asked this way; anything else
+     * is left to the ordinary rule.
+     */
+    private function askStoreChecksTogether(Request $request): void
+    {
+        $this->storeChecks = [];
+        $plainId = fn ($v) => is_int($v) ? $v >= 0 : (is_string($v) && $v !== '' && strlen($v) <= 18 && ctype_digit($v));
+
+        $q = [];
+        $recId = $request->input('recruitment_id');
+        if ($plainId($recId)) {
+            $recId = (int) $recId;
+            $q['exists:recruitment_id'] = DB::table('recruitments')->select('id')->where('id', $recId)->limit(1);
+
+            $email = $request->input('email');
+            if (is_string($email) && trim($email) !== '') {
+                $email = mb_strtolower(trim($email));
+                $q["email:{$recId}:{$email}"] = Candidate::query()->select('id', 'name')
+                    ->where('recruitment_id', $recId)
+                    ->whereRaw('LOWER(email) = ?', [$email])
+                    ->limit(1);
+            }
+            $mobile = $request->input('mobile');
+            if (is_string($mobile) && ($digits = preg_replace('/\D/', '', $mobile)) !== '') {
+                $q["mobile:{$recId}:{$digits}"] = Candidate::query()->select('id', 'name')
+                    ->where('recruitment_id', $recId)
+                    ->whereRaw("regexp_replace(COALESCE(mobile, ''), '\\D', '', 'g') = ?", [$digits])
+                    ->limit(1);
+            }
+        }
+        $refId = $request->input('referred_by_id');
+        if ($plainId($refId)) {
+            $q['exists:referred_by_id'] = DB::table('employees')->select('id')->where('id', (int) $refId)->limit(1);
+        }
+        if (count($q) < 2) return;
+
+        foreach (\App\Support\FetchTogether::run($q) as $key => $rows) {
+            $this->storeChecks[$key] = $rows[0] ?? null;
+        }
+    }
+
+    /** The exists rule, answered from askStoreChecksTogether() when it asked. */
+    private function existsRule(string $field, string $rule)
+    {
+        if (!array_key_exists("exists:{$field}", $this->storeChecks)) return $rule;
+
+        return function ($attr, $value, $fail) use ($field) {
+            if ($this->storeChecks["exists:{$field}"] === null) $fail('validation.exists')->translate();
+        };
+    }
+
     private function validatePayload(Request $request, ?int $id = null): array
     {
         $isUpdate = $id !== null;
+        // Answers belong to the add they were asked for, never to an edit.
+        if ($isUpdate) $this->storeChecks = [];
 
         return $request->validate([
-            'recruitment_id'      => [$isUpdate ? 'sometimes' : 'required', 'integer', 'exists:recruitments,id'],
+            'recruitment_id'      => [$isUpdate ? 'sometimes' : 'required', 'integer', $this->existsRule('recruitment_id', 'exists:recruitments,id')],
 
             'name'                => [$isUpdate ? 'sometimes' : 'required', 'string', 'max:150', "regex:/^[A-Za-z][A-Za-z .'\\-]*$/"],
             'email'               => self::EMAIL_RULES,
@@ -1131,7 +1201,7 @@ class CandidateController extends Controller
             'notice_period'       => ['nullable', Rule::in(self::NOTICE_PERIODS)],
 
             'source'              => ['nullable', Rule::in(self::SOURCES)],
-            'referred_by_id'      => 'nullable|integer|exists:employees,id',
+            'referred_by_id'      => ['nullable', 'integer', $this->existsRule('referred_by_id', 'exists:employees,id')],
             'referred_by_name'    => 'nullable|string|max:150',
 
             'cv'                  => 'nullable|file|mimes:' . self::CV_MIME_TYPES . '|max:' . self::CV_MAX_KB,
