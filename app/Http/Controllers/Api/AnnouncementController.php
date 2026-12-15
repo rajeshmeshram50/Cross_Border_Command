@@ -46,12 +46,14 @@ class AnnouncementController extends Controller
 
     public function index(Request $request)
     {
-        $this->authorize($request, 'can_view');
+        $branchFilter = $request->integer('branch_id') ?: null;
+        // The switcher's branch is checked in the same round trip as the permission.
+        $branchBelongs = $this->authorize($request, 'can_view', $branchFilter);
 
         $this->refreshLifecycleStatuses($request->user());
 
         $q = Announcement::query()->with(self::WITH);
-        $this->applyScope($q, $request->user(), $request->integer('branch_id') ?: null);
+        $this->applyScope($q, $request->user(), $branchFilter, $branchBelongs);
 
         /* Cloned BEFORE the filters: the tiles count the whole tenant, not the
            current search or tab, which is what the separate /stats call did. */
@@ -76,16 +78,24 @@ class AnnouncementController extends Controller
                 ? min(self::MAX_PER_PAGE, (int) $requested)
                 : self::DEFAULT_PER_PAGE;
 
-            // Saves the page a second request; same numbers /stats returns. (#84)
-            $stats = $statsBase ? $this->statsFor($statsBase) : null;
-
             /* With no search and no filter the rows being paged are exactly the
                rows the tiles count, so the pager's total is the tiles' total:
                it is handed to the paginator instead of being counted again.
                (Opening the page was six queries against a limit of five.) */
             $unfiltered = !$request->query('search') && !$request->query('type')
                 && !$request->query('status') && !$request->query('priority');
-            $page = ($stats !== null && $unfiltered)
+
+            /* Opening the page: the tiles, the page of rows and their creators
+               are read in one round trip instead of three; same rows, same
+               counts, same paginator. */
+            if ($statsBase && $unfiltered) {
+                return response()->json($this->openingPage($q, $statsBase, $perPage));
+            }
+
+            // Saves the page a second request; same numbers /stats returns. (#84)
+            $stats = $statsBase ? $this->statsFor($statsBase) : null;
+
+            $page =($stats !== null && $unfiltered)
                 ? $q->paginate($perPage, ['*'], 'page', null, $stats['total'])
                 : $q->paginate($perPage);
 
@@ -139,10 +149,63 @@ class AnnouncementController extends Controller
         return response()->json($this->statsFor($q));
     }
 
+    /**
+     * What index() returns with with_stats and no search or filter, read in ONE
+     * round trip: the tile counts, the requested page of rows (the tiles' total
+     * is the pager's total, as before) and their creators, i.e. the users whose
+     * id is a created_by of that page, the columns with('creator:...') reads.
+     * The paginator is built as Builder::paginate() builds it.
+     */
+    private function openingPage($q, $statsBase, int $perPage): array
+    {
+        $pageNo   = \Illuminate\Pagination\Paginator::resolveCurrentPage('page');
+        $rowsQ    = (clone $q)->setEagerLoads([])->forPage($pageNo, $perPage);
+        $creators = User::query()->select(['id', 'name', 'user_type'])
+            ->whereIn('id', (clone $rowsQ)->toBase()->select('created_by'));
+
+        $got = \App\Support\FetchTogether::run([
+            'stats'    => $this->statsQuery($statsBase),
+            'rows'     => $rowsQ,
+            'creators' => $creators,
+        ]);
+
+        $stats = $this->statsFromRow((object) ($got['stats'][0] ?? []));
+        $rows  = $stats['total'] ? self::models(Announcement::class, $got['rows']) : (new Announcement)->newCollection();
+        $byId  = self::models(User::class, $got['creators'])->keyBy('id');
+        foreach ($rows as $row) {
+            $row->setRelation('creator', $row->created_by !== null ? ($byId[$row->created_by] ?? null) : null);
+        }
+
+        $page = new \Illuminate\Pagination\LengthAwarePaginator($rows, $stats['total'], $perPage, $pageNo, [
+            'path'     => \Illuminate\Pagination\Paginator::resolveCurrentPath(),
+            'pageName' => 'page',
+        ]);
+
+        return $page->toArray() + ['stats' => $stats];
+    }
+
+    /** Models from FetchTogether rows, timestamps put in PDO's form as FetchTogether::eager does. */
+    private static function models(string $class, array $rows)
+    {
+        foreach ($rows as $i => $r) {
+            foreach ($r as $col => $v) {
+                if (is_string($v) && isset($v[18]) && $v[10] === 'T' && preg_match('/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d/', $v)) {
+                    $rows[$i][$col] = preg_replace('/([+-]\d\d):00$/', '$1', substr_replace($v, ' ', 10, 1));
+                }
+            }
+        }
+        return \App\Support\FetchTogether::hydrate($class, $rows);
+    }
+
     /** The tile counts, in one pass. Shared with index()'s with_stats. (#84) */
     private function statsFor($q): array
     {
-        $agg = (clone $q)->reorder()->selectRaw("
+        return $this->statsFromRow($this->statsQuery($q)->first());
+    }
+
+    private function statsQuery($q)
+    {
+        return (clone $q)->reorder()->selectRaw("
             COUNT(*)                                     AS total,
             COUNT(*) FILTER (WHERE status = 'Active')    AS active,
             COUNT(*) FILTER (WHERE status = 'Scheduled') AS scheduled,
@@ -150,8 +213,11 @@ class AnnouncementController extends Controller
             COUNT(*) FILTER (WHERE status = 'Expired')   AS expired,
             COUNT(*) FILTER (WHERE status = 'Archived')  AS archived,
             COUNT(*) FILTER (WHERE priority = 'High')    AS high_priority
-        ")->first();
+        ");
+    }
 
+    private function statsFromRow($agg): array
+    {
         return [
             'total'         => (int) ($agg->total ?? 0),
             'active'        => (int) ($agg->active ?? 0),
@@ -286,23 +352,46 @@ class AnnouncementController extends Controller
         return response()->json(['message' => 'Announcement removed.']);
     }
 
-    private function authorize(Request $request, string $perm): void
+    /**
+     * With $branchFilter (index only) the switcher-branch check applyScope would
+     * make afterwards is read in the same round trip as the permission, and its
+     * answer returned for applyScope; null when it was not read here.
+     */
+    private function authorize(Request $request, string $perm, ?int $branchFilter = null): ?bool
     {
         $user = $request->user();
         if (!$user) abort(401, 'Authentication required');
-        if ($user->isSuperAdmin()) return;
+        if ($user->isSuperAdmin()) return null;
 
         $moduleId = Module::idForSlug(self::MODULE_SLUG);
         if (!$moduleId) {
-            if (in_array($user->user_type, ['client_admin', 'branch_user'], true)) return;
+            if (in_array($user->user_type, ['client_admin', 'branch_user'], true)) return null;
             abort(403, 'Broadcast Centre module not enabled.');
         }
 
-        $allowed = Permission::where('user_id', $user->id)
+        $permQ = Permission::where('user_id', $user->id)
             ->where('module_id', $moduleId)
-            ->where($perm, true)
-            ->exists();
+            ->where($perm, true);
+
+        $belongs = null;
+        if ($branchFilter !== null && in_array($user->user_type, ['client_admin', 'client_user'], true)) {
+            $got = \App\Support\FetchTogether::run([
+                'perm'   => $permQ->selectRaw('1 as ok')->limit(1),
+                'branch' => $this->branchBelongsQuery($user, $branchFilter)->selectRaw('1 as ok')->limit(1),
+            ]);
+            $allowed = !empty($got['perm']);
+            $belongs = !empty($got['branch']);
+        } else {
+            $allowed = $permQ->exists();
+        }
         if (!$allowed) abort(403, "Missing {$perm} on " . self::MODULE_SLUG);
+
+        return $belongs;
+    }
+
+    private function branchBelongsQuery($user, int $branchFilter)
+    {
+        return Branch::where('id', $branchFilter)->where('client_id', $user->client_id);
     }
 
     private function resolveOwnership(Request $request): array
@@ -320,7 +409,7 @@ class AnnouncementController extends Controller
         return [null, null];
     }
 
-    private function applyScope($q, $user, ?int $branchFilter = null): void
+    private function applyScope($q, $user, ?int $branchFilter = null, ?bool $branchBelongs = null): void
     {
         if (!$user) return;
         if ($user->user_type === 'super_admin') {
@@ -332,7 +421,7 @@ class AnnouncementController extends Controller
             $q->where(function ($w) use ($user) {
                 $w->whereNull('client_id')->orWhere('client_id', $user->client_id);
             });
-            $this->applySwitcherBranchFilter($q, $user, $branchFilter);
+            $this->applySwitcherBranchFilter($q, $user, $branchFilter, $branchBelongs);
             return;
         }
 
@@ -354,12 +443,10 @@ class AnnouncementController extends Controller
         $q->whereRaw('1 = 0');
     }
 
-    private function applySwitcherBranchFilter($q, $user, ?int $branchFilter): void
+    private function applySwitcherBranchFilter($q, $user, ?int $branchFilter, ?bool $belongs = null): void
     {
         if ($branchFilter === null) return;
-        $belongsToClient = Branch::where('id', $branchFilter)
-            ->where('client_id', $user->client_id)
-            ->exists();
+        $belongsToClient = $belongs ?? $this->branchBelongsQuery($user, $branchFilter)->exists();
         if (!$belongsToClient) return;
         $q->where('branch_id', $branchFilter);
     }
