@@ -109,7 +109,8 @@ class LeavePlanController extends Controller
             $q->where('plan_name', 'ilike', '%' . $search . '%');
         }
 
-        $q->orderByDesc('is_default')->orderBy('plan_name');
+        // id tiebreaker keeps LIMIT/OFFSET paging stable when plan_name repeats.
+        $q->orderByDesc('is_default')->orderBy('plan_name')->orderBy('id');
 
         $perPage = (int) $request->integer('per_page');
         $total   = null;
