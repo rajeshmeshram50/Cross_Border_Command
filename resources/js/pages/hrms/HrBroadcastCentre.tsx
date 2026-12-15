@@ -196,6 +196,13 @@ export default function HrBroadcastCentre() {
   const [publishingId, setPublishingId] = useState<number | null>(null);
   const [deleting, setDeleting] = useState(false);
 
+  /* The tiles count every announcement of the tenant, whatever the search,
+     filter or page (the server counts them before applying any of those). So
+     they are asked for only when they can have changed: on opening and after
+     a create, edit, publish or delete (fetchAll). A search, filter or page
+     turn asks for the rows alone, one query less. Cleared only once the tiles
+     have arrived, so a request superseded by a newer one does not lose them. */
+  const statsDueRef = useRef(true);
   const fetchList = useCallback(async () => {
     const token = ++reqRef.current;
     setLoading(true);
@@ -205,18 +212,18 @@ export default function HrBroadcastCentre() {
           page: page + 1,
           per_page: perPage,
           // Tile counts ride back with the page instead of a second request.
-          with_stats: 1,
+          ...(statsDueRef.current ? { with_stats: 1 } : {}),
           ...(search.trim() ? { search: search.trim() } : {}),
           ...(facets.type     ? { type: facets.type }         : {}),
           ...(facets.status   ? { status: facets.status }     : {}),
           ...(facets.priority ? { priority: facets.priority } : {}),
         },
       });
-      if (token !== reqRef.current) return;
       const body = res.data ?? {};
+      if (body.stats) { setStats({ ...ZERO_STATS, ...body.stats }); statsDueRef.current = false; }
+      if (token !== reqRef.current) return;
       setRows(Array.isArray(body.data) ? body.data : (Array.isArray(body) ? body : []));
       setTotal(Number(body.total ?? (Array.isArray(body) ? body.length : 0)) || 0);
-      if (body.stats) setStats({ ...ZERO_STATS, ...body.stats });
 
       /* Follow the size the paginator actually used. Every later page offset
          is computed from it, so believing our own request after the server
@@ -238,7 +245,7 @@ export default function HrBroadcastCentre() {
      refreshed list is on screen. Dropping this promise is why the publish
      veil came down after the PUT and never showed (QA #167).
      One call now — the tiles come back with the page. */
-  const fetchAll = () => fetchList();
+  const fetchAll = () => { statsDueRef.current = true; return fetchList(); };
 
   useEffect(() => { fetchList(); }, [fetchList]);
 
@@ -525,6 +532,10 @@ export default function HrBroadcastCentre() {
               }}
               searchValue={search}
               onSearchChange={setSearch}
+              /* 200 ms after the last keystroke, not the table's default 300: the
+                 search request is about 0.5 s on the server, so results appear
+                 sooner. An answer for an older search is still dropped (reqRef). */
+              searchDebounce={200}
               searchPlaceholder="Search announcements…"
               emptyMessage={
                 <>
