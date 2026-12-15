@@ -270,6 +270,7 @@ class CandidateController extends Controller
                 \App\Support\EmailGuard::warmTogether([
                     ['employee', $email, (int) $parent->client_id, [], $parent->branch_id === null ? null : (int) $parent->branch_id],
                     ['candidate', $email, $parent->client_id, [], $parent->branch_id],
+                    ['login', $email, (int) $parent->client_id, [], $parent->branch_id === null ? null : (int) $parent->branch_id],
                 ]);
             }
 
@@ -1135,6 +1136,21 @@ class CandidateController extends Controller
                 if ($conflict) {
                     throw ValidationException::withMessages([
                         'email' => ['This email is already taken by an employee ' . $conflict['where'] . '.'],
+                    ]);
+                }
+
+                // ...and must not already be a USER login in this branch — a branch
+                // admin / HR user who is not on the employee roster. (QA #82)
+                $userConflict = \App\Support\EmailGuard::conflict(
+                    'login',
+                    $email,
+                    (int) $rec->client_id,
+                    [],
+                    $rec->branch_id === null ? null : (int) $rec->branch_id,
+                );
+                if ($userConflict) {
+                    throw ValidationException::withMessages([
+                        'email' => ['This email is already registered to a user ' . $userConflict['where'] . '.'],
                     ]);
                 }
             }
