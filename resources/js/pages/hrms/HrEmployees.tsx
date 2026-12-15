@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getEmployeeEditBundle, getEmployeeEditBundleByCode, forgetEmployeeEditBundle } from '../../utils/employeeEditBundle';
 import { getEmployeeFormBundle } from '../../utils/employeeFormBundle';
+import { compressImageFile } from '../../utils/compressImage';
 import { createPortal } from 'react-dom';
 import { Card, Col, Row, Button, Input, Modal, ModalBody } from 'reactstrap';
 import Tooltip from '../../components/ui/Tooltip';
@@ -2432,7 +2433,8 @@ export default function HrEmployees({ embedEditCode, onEmbedClose }: {
       const fd = new FormData();
       fd.append('document_key', docKey);
       fd.append('document_name', docName);
-      fd.append('file', file);
+      // Shrink photographed images before upload; PDFs pass through untouched.
+      fd.append('file', await compressImageFile(file));
       const r = await api.post(`/employees/${editingDbId}/documents`, fd, {
         headers: { 'Content-Type': 'multipart/form-data' },
       });
