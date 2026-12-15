@@ -103,6 +103,35 @@ class HrOnboardingDocSetController extends Controller
         ]);
     }
 
+    /**
+     * Stage 5's three reads in ONE request: the doc set, the matching templates,
+     * and the signature runs. They were three parallel calls on mount, each a
+     * server round trip; bundled, the request floor is paid once. Per-key safe:
+     * a piece that fails comes back null and the stage falls back to its own call.
+     */
+    public function stage5Bundle(Request $request, int $employee): JsonResponse
+    {
+        $sub = function (array $q) use ($request): Request {
+            $r = Request::create($request->getPathInfo(), 'GET', $q + $request->query->all());
+            $r->setUserResolver($request->getUserResolver());
+            return $r;
+        };
+        $json = fn ($r) => $r instanceof JsonResponse ? $r->getData(true) : $r;
+        $safe = function (callable $fn) use ($json) {
+            try { return $json($fn()); } catch (\Throwable $e) { return null; }
+        };
+
+        return response()->json([
+            'doc_set'    => $safe(fn () => $this->show($sub([]), $employee)),
+            'templates'  => $safe(fn () => app(HrDocumentTemplateController::class)->matchForEmployee($sub([
+                'employee_id' => $employee, 'trigger_keyword' => 'onboarding',
+            ]))),
+            'signatures' => $safe(fn () => app(HrDocumentSignatureController::class)->index($sub([
+                'employee_id' => $employee,
+            ]))),
+        ]);
+    }
+
     public function save(Request $request, int $employee): JsonResponse
     {
         $emp  = $this->employeeFor($request, $employee);
