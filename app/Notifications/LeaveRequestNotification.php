@@ -29,8 +29,10 @@ class LeaveRequestNotification extends Notification implements ShouldQueue
     public function toArray(object $notifiable): array
     {
         $r = $this->request;
-        $emp = $r->employee()->first();
-        $type = $r->leaveType()->first();
+        // The sender attaches the employee and leave type it has already read
+        // (LeaveRequestController::safeSend); without them they are read here.
+        $emp = $r->relationLoaded('employee') ? $r->getRelation('employee') : $r->employee()->first();
+        $type = $r->relationLoaded('leaveType') ? $r->getRelation('leaveType') : $r->leaveType()->first();
         $employeeName = $emp
             ? trim($emp->display_name ?: trim(($emp->first_name ?? '') . ' ' . ($emp->last_name ?? '')))
             : null;
