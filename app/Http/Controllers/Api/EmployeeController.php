@@ -741,11 +741,27 @@ class EmployeeController extends Controller
 
         $branch = app(\App\Http\Controllers\Api\BranchController::class);
 
-        $take('managers',       fn() => $this->managers($sub([])));
-        $take('legal_entities', fn() => $branch->legalEntityOptions($sub([])));
-        $take('branch_shifts',  fn() => $branch->shiftOptions($sub([])));
-        $take('leave_plans',    fn() => app(\App\Http\Controllers\Api\LeavePlanController::class)->index($sub([])));
-        $take('holiday_groups', fn() => app(\App\Http\Controllers\Api\HolidayGroupController::class)->index($sub([])));
+        /* The five reusable lookups (branch/client scoped, NOT employee-specific)
+           ran every bootstrap - ~11 queries, and on the server that is one DB
+           round trip apiece. Cache them like the employee form-bundle: a
+           master/branch edit's bump() busts them, and a 60s TTL self-heals a
+           leave-plan / holiday-group create (which bump() too). The
+           employee-specific pieces below (assets, salary, doc set) stay live. */
+        $jsonOf = fn ($res) => $res instanceof \Illuminate\Http\JsonResponse ? $res->getData(true) : $res;
+        $restKey = \App\Support\MasterBundleCache::key('hr:onboarding-bootstrap:rest', $request->user()?->id);
+        $rest = \Illuminate\Support\Facades\Cache::remember($restKey, now()->addSeconds(60), function () use ($sub, $branch, $jsonOf) {
+            $safe = function (callable $fn) use ($jsonOf) {
+                try { return $jsonOf($fn()); } catch (\Throwable $e) { return null; }
+            };
+            return [
+                'managers'       => $safe(fn() => $this->managers($sub([]))),
+                'legal_entities' => $safe(fn() => $branch->legalEntityOptions($sub([]))),
+                'branch_shifts'  => $safe(fn() => $branch->shiftOptions($sub([]))),
+                'leave_plans'    => $safe(fn() => app(\App\Http\Controllers\Api\LeavePlanController::class)->index($sub([]))),
+                'holiday_groups' => $safe(fn() => app(\App\Http\Controllers\Api\HolidayGroupController::class)->index($sub([]))),
+            ];
+        });
+        $out = array_merge($out, $rest);
 
         if ($employeeId) {
             foreach (['laptop', 'mobile', 'other'] as $cat) {
