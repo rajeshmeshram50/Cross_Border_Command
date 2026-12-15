@@ -3326,8 +3326,17 @@ const STEP_SAFE_FIELDS = new Set([
            that were actually sent, so absent fields are never filled and never
            overwritten. The first save of a record still sends everything: until
            one succeeds there is no trustworthy baseline to diff against. */
-        const body = changed
-          ? { ...Object.fromEntries(changed.map(k => [k, payload[k]])),
+        /* Salary is validated as a unit server-side (annual_salary +
+           salary_frequency + salary_effective_from): once the diff moves any
+           one — e.g. a date-format mismatch flags effective_from — the server
+           requires all three. Send the whole trio so a half block never trips
+           the "required" rule. */
+        const SALARY_KEYS = ['annual_salary', 'salary_frequency', 'salary_effective_from'];
+        const changedForBody = changed && SALARY_KEYS.some(k => changed.includes(k))
+          ? Array.from(new Set([...changed, ...SALARY_KEYS.filter(k => k in payload)]))
+          : changed;
+        const body = changedForBody
+          ? { ...Object.fromEntries(changedForBody.map(k => [k, payload[k]])),
               wizard_step_completed: payload.wizard_step_completed }
           : payload;
 
@@ -3337,8 +3346,8 @@ const STEP_SAFE_FIELDS = new Set([
            discards anyway. Anything the server will not take there comes back
            422 { fallback: true } and is re-sent to the PUT untouched, so the
            old path still runs for every save that needs its side effects. */
-        const narrow = !!changed && changed.length > 0
-          && changed.every(k => STEP_SAFE_FIELDS.has(k));
+        const narrow = !!changedForBody && changedForBody.length > 0
+          && changedForBody.every(k => STEP_SAFE_FIELDS.has(k));
 
         if (narrow) {
           try {
