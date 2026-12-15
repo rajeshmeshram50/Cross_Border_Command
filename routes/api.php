@@ -1221,6 +1221,7 @@ Route::middleware(['auth:sanctum', 'user.active', 'tenant'])->group(function () 
 
     Route::get('/modules', [PermissionController::class, 'modules']);
     Route::get('/permissions/users', [PermissionController::class, 'manageableUsers']);
+    Route::get('/permissions/bundle/{userId}', [PermissionController::class, 'bundle']);
     Route::get('/permissions/user/{userId}', [PermissionController::class, 'getUserPermissions']);
     Route::post('/permissions/user/{userId}', [PermissionController::class, 'savePermissions']);
     Route::get('/permissions/department/{departmentId}', [PermissionController::class, 'getDepartmentPermissions']);
