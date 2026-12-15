@@ -116,6 +116,22 @@ class HolidayController extends Controller
             if ($request->boolean('with_facets')) {
                 $payload['facets'] = $this->facetOptions($request);
             }
+            /* ?with_groups=1: the holiday groups, as GET /holiday-groups answers
+               them for the same branch, in the same reply. Opening the page asked
+               for both at the same moment; over HTTP/1.1 the second needed a
+               connection of its own. Left out if the caller may not read them,
+               and the page then asks for them separately, as before. */
+            if ($request->boolean('with_groups')) {
+                $sub = Request::create('/api/holiday-groups', 'GET',
+                    $request->query('branch_id') !== null ? ['branch_id' => $request->query('branch_id')] : []);
+                $sub->setUserResolver($request->getUserResolver());
+                try {
+                    $groups = (new HolidayGroupController())->index($sub);
+                    if ($groups->getStatusCode() === 200) $payload['groups'] = $groups->getData(true);
+                } catch (\Symfony\Component\HttpKernel\Exception\HttpExceptionInterface $e) {
+                    // not readable for this user: the page asks GET /holiday-groups itself
+                }
+            }
 
             return response()->json($payload);
         }

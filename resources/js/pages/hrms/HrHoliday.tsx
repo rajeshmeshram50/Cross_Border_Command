@@ -182,6 +182,12 @@ export default function HrHoliday({ variant = 'violet' }: { variant?: 'violet' |
      is asked for without them; refreshAll() (after any save, delete or
      import) asks for them again. */
   const yearsLoadedRef = useRef(false);
+  /* The groups ride along with the list (?with_groups=1) when they are due:
+     on opening and after refreshAll(). One request instead of two sent at the
+     same moment. Cleared only once they have arrived, so a request superseded
+     by a newer one does not lose them; a server that does not send them is
+     detected and they are asked for separately. */
+  const groupsDueRef = useRef(true);
   const fetchHolidays = useCallback(async () => {
     const token = ++reqRef.current;
     setLoading(true);
@@ -195,15 +201,23 @@ export default function HrHoliday({ variant = 'violet' }: { variant?: 'violet' |
           ...(yearFilter.length ? { year: yearFilter.join(',') } : {}),
           ...(groupFilter.length ? { holiday_group_id: groupFilter.join(',') } : {}),
           ...(yearsLoadedRef.current ? { skip_years: 1 } : {}),
+          ...(groupsDueRef.current ? { with_groups: 1 } : {}),
         },
       });
-      if (token !== reqRef.current) return;
       const body = res.data ?? {};
+      const askedGroups = !!res.config?.params?.with_groups;
+      if (askedGroups && groupsDueRef.current) {
+        if (Array.isArray(body.groups)) { setGroups(body.groups); groupsDueRef.current = false; }
+        else { groupsDueRef.current = false; fetchGroups(); }
+      }
+      if (token !== reqRef.current) return;
       if (Array.isArray(body.years)) yearsLoadedRef.current = true;
       setRows(Array.isArray(body.data) ? body.data : (Array.isArray(body) ? body : []));
       setTotal(Number(body.total ?? (Array.isArray(body) ? body.length : 0)) || 0);
       if (Array.isArray(body.years)) setYears(body.years.map((y: any) => String(y)));
     } catch (err: any) {
+      // The groups came with the list; if the list failed, ask for them on their own.
+      if (groupsDueRef.current) { groupsDueRef.current = false; fetchGroups(); }
       if (token !== reqRef.current) return;
       toast.error('Could not load holidays', err?.response?.data?.message || 'Please try again.');
       setRows([]);
@@ -214,9 +228,8 @@ export default function HrHoliday({ variant = 'violet' }: { variant?: 'violet' |
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [page, perPage, debouncedSearch, typeFilter.join(','), yearFilter.join(','), groupFilter.join(',')]);
 
-  const refreshAll = () => { yearsLoadedRef.current = false; fetchGroups(); fetchHolidays(); };
+  const refreshAll = () => { yearsLoadedRef.current = false; groupsDueRef.current = true; fetchHolidays(); };
 
-  useEffect(() => { fetchGroups(); }, []);
   useEffect(() => { fetchHolidays(); }, [fetchHolidays]);
 
   const groupName = (id: number | null | undefined) =>
