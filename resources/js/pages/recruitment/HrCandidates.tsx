@@ -212,30 +212,91 @@ export default function HrCandidates() {
      pager insisting there are sixteen pages. */
   useEffect(() => { setPage(0); }, [debouncedSearch, tab]);
 
-  // The context card above the list — one fetch per recruitment, not per page.
+  /* KPI tiles and tab counts describe the whole pipeline, not the page — so
+     they come from the aggregate endpoint rather than from counting the ten
+     rows on screen. */
+  const [totals, setTotals] = useState({
+    total: 0, applied: 0, inInterview: 0, selected: 0, rejected: 0, offered: 0, active: 0, finalRound: 0,
+  });
+
+  const applyList = (body: any) => {
+    // `?? data` keeps this working if the envelope ever goes away — the
+    // endpoint only paginates for callers that ask.
+    const b: any = body ?? {};
+    const list = Array.isArray(b.data) ? b.data : (Array.isArray(b) ? b : []);
+    setCandidates(list);
+    setTotal(Number(b.total ?? list.length) || 0);
+  };
+  const applyHeader = (data: any) => {
+    setRecruitment(data?.recruitment || null);
+    setRecStatusKnown(true);
+    const stats = data?.stats ?? {};
+    const n = (k: string) => Number(stats?.[k] ?? 0) || 0;
+    const selected = n('selected'), offered = n('offered'), rejected = n('rejected');
+    setTotals({
+      total:       n('total'),
+      applied:     n('applied') + n('shortlisted'),
+      inInterview: n('in_interview') + n('final_interview'),
+      selected, offered, rejected,
+      active:      n('total') - selected - offered - rejected,
+      finalRound:  n('final_interview'),
+    });
+  };
+
+  /* One loader for the page of candidates and, when it is due, the header
+     card and tile counts above it.
+
+     The header depends on the recruitment and on reload() only. When it is
+     due (opening the screen, after a status change) it is asked for together
+     with the page of candidates, in ONE request (?with_list=1): the two used
+     to go out at the same moment, and over HTTP/1.1 the second needed a
+     connection of its own. A tab, page or search change asks for the list
+     alone, as before. A server that does not send the list with the header
+     is detected and the list is asked for separately. */
   const listReqRef = useRef(0);
+  const headKeyRef = useRef<string | null>(null);
   useEffect(() => {
     if (!recruitmentId) return;
     const token = ++listReqRef.current;
     setLoading(true);
-    api.get('/candidates', {
-      params: {
-        recruitment_id: recruitmentId,
-        status_group: tab,
-        page: page + 1,
-        per_page: perPage,
-        ...(debouncedSearch ? { search: debouncedSearch } : {}),
-      },
-    })
-      .then(({ data }) => {
-        if (token !== listReqRef.current) return;
-        // `?? data` keeps this working if the envelope ever goes away — the
-        // endpoint only paginates for callers that ask.
-        const body: any = data ?? {};
-        const list = Array.isArray(body.data) ? body.data : (Array.isArray(body) ? body : []);
-        setCandidates(list);
-        setTotal(Number(body.total ?? list.length) || 0);
+    const listParams = {
+      status_group: tab,
+      page: page + 1,
+      per_page: perPage,
+      ...(debouncedSearch ? { search: debouncedSearch } : {}),
+    };
+    const fetchList = () => api.get('/candidates', { params: { recruitment_id: recruitmentId, ...listParams } }).then(({ data }) => data);
+
+    const headKey = `${recruitmentId}:${dataVersion}`;
+    const headDue = headKeyRef.current !== headKey;
+    headKeyRef.current = headKey;
+
+    let listPromise: Promise<any>;
+    if (headDue) {
+      setRecStatusKnown(false);
+      listPromise = api.get(`/recruitments/${recruitmentId}/candidates/overview`, {
+        params: {
+          with_list: 1,
+          list_status_group: tab,
+          list_page: page + 1,
+          list_per_page: perPage,
+          ...(debouncedSearch ? { list_search: debouncedSearch } : {}),
+        },
       })
+        .then(({ data }) => {
+          if (headKeyRef.current === headKey) applyHeader(data);
+          return data && typeof data.list === 'object' && data.list !== null ? data.list : fetchList();
+        })
+        /* A failed header leaves the status unknown, so the buttons stay locked
+           rather than falling open on the permissive side; the table is still
+           asked for on its own. */
+        .catch(() => { if (headKeyRef.current === headKey) setRecruitment(null); return fetchList(); });
+    } else {
+      listPromise = fetchList();
+    }
+
+    listPromise
+      .then((body) => { if (token === listReqRef.current) applyList(body); })
       .catch((err: any) => {
         if (token !== listReqRef.current) return;
         toast.error('Could not load candidates', err?.response?.data?.message || 'Please try again.');
@@ -243,45 +304,8 @@ export default function HrCandidates() {
         setTotal(0);
       })
       .finally(() => { if (token === listReqRef.current) setLoading(false); });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [recruitmentId, tab, page, perPage, debouncedSearch, dataVersion]);
-
-  /* KPI tiles and tab counts describe the whole pipeline, not the page — so
-     they come from the aggregate endpoint rather than from counting the ten
-     rows on screen. */
-  const [totals, setTotals] = useState({
-    total: 0, applied: 0, inInterview: 0, selected: 0, rejected: 0, offered: 0, active: 0, finalRound: 0,
-  });
-  useEffect(() => {
-    if (!recruitmentId) return;
-    let alive = true;
-    setRecStatusKnown(false);
-    /* Summary and stats in one trip. Both depend only on the recruitment id,
-       and opening this screen used to cost three requests against a cap of
-       two; the candidate list stays separate because it refetches on every
-       tab, page and search change. */
-    api.get(`/recruitments/${recruitmentId}/candidates/overview`)
-      .then(({ data }) => {
-        if (!alive) return;
-        setRecruitment(data?.recruitment || null);
-        setRecStatusKnown(true);
-        const stats = data?.stats ?? {};
-        const n = (k: string) => Number(stats?.[k] ?? 0) || 0;
-        const selected = n('selected'), offered = n('offered'), rejected = n('rejected');
-        setTotals({
-          total:       n('total'),
-          applied:     n('applied') + n('shortlisted'),
-          inInterview: n('in_interview') + n('final_interview'),
-          selected, offered, rejected,
-          active:      n('total') - selected - offered - rejected,
-          finalRound:  n('final_interview'),
-        });
-      })
-      /* A failed fetch leaves the status unknown, so the buttons stay locked
-         rather than falling open on the permissive side; tiles stay at zero and
-         the table still renders. */
-      .catch(() => { if (alive) setRecruitment(null); });
-    return () => { alive = false; };
-  }, [recruitmentId, dataVersion]);
 
   const recClosed = !recStatusKnown
     || ['Cancelled', 'Completed', 'Expired'].includes(recruitment?.status || '');
