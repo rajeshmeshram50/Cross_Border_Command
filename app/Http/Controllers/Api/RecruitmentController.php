@@ -79,7 +79,14 @@ class RecruitmentController extends Controller
                 ? min(self::MAX_PER_PAGE, (int) $requested)
                 : self::DEFAULT_PER_PAGE;
 
-            $page = \App\Support\FetchTogether::paginate($q, $perPage);
+            /* The page number is taken from THIS request. Left to the paginator it
+               is read from the request the browser sent: the same thing for
+               GET /recruitments and for the overview bundle, but not when a save
+               answers with the refreshed overview, which would always have been
+               page one. Anything that is not a whole number of one or more falls
+               back to the paginator, as before. */
+            $pageNo = filter_var($request->query('page'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) ?: null;
+            $page = \App\Support\FetchTogether::paginate($q, $perPage, ['*'], 'page', $pageNo);
             $this->primeEmployees($page->getCollection());
             return response()->json($page);
         }
@@ -169,7 +176,7 @@ class RecruitmentController extends Controller
         $this->authorize($request, 'can_add');
         $data = $this->validatePayload($request);
 
-        return DB::transaction(function () use ($request, $data) {
+        return $this->withOverview($request, DB::transaction(function () use ($request, $data) {
             $auth = $request->user();
             [$clientId, $branchId] = $this->resolveOwnership($request);
 
@@ -186,7 +193,7 @@ class RecruitmentController extends Controller
             // No relations: see update(). 10 queries for a body nobody reads.
 
             return response()->json($row, 201);
-        });
+        }));
     }
 
     public function update(Request $request, $id)
@@ -204,7 +211,35 @@ class RecruitmentController extends Controller
 
         // No relations: the three callers read only code/id, and loading the
         // eight cost 10 queries, two of them employee_documents.
-        return response()->json($row);
+        return $this->withOverview($request, response()->json($row));
+    }
+
+    /**
+     * `refresh`: the overview the page is showing, sent with a save.
+     *
+     * After every create or edit the page re-read GET /recruitments/overview
+     * for the tab it was on, a second round trip before the list showed the
+     * change. Given the same parameters, the save's reply carries that
+     * overview under `overview`: exactly what the GET answers, read after the
+     * save has been committed. Without `refresh`, or if the overview cannot be
+     * read, the reply is unchanged.
+     */
+    private function withOverview(Request $request, \Illuminate\Http\JsonResponse $saved): \Illuminate\Http\JsonResponse
+    {
+        $refresh = $request->input('refresh');
+        if (!is_array($refresh) || $saved->getStatusCode() >= 300) return $saved;
+
+        $sub = Request::create('/api/recruitments/overview', 'GET', array_intersect_key(
+            $refresh, array_flip(['page', 'per_page', 'status', 'search', 'only']),
+        ));
+        $sub->setUserResolver($request->getUserResolver());
+        try {
+            $overview = (new RecruitmentBundleController())->overview($sub)->getData(true);
+        } catch (\Symfony\Component\HttpKernel\Exception\HttpExceptionInterface $e) {
+            return $saved;
+        }
+
+        return response()->json($saved->getData(true) + ['overview' => $overview], $saved->getStatusCode());
     }
 
     private function guardOpeningsReduction(Recruitment $row, array $data): void
