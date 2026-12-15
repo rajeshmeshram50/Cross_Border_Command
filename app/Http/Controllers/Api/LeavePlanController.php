@@ -215,6 +215,8 @@ class LeavePlanController extends Controller
             return LeavePlans::create($data);
         });
 
+        // Bust the employee form-bundle cache so the new plan shows immediately.
+        \App\Support\MasterBundleCache::bump();
         return response()->json(['data' => $plan], 201);
     }
 

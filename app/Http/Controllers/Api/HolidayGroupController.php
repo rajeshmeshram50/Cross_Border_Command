@@ -174,6 +174,8 @@ class HolidayGroupController extends Controller
                 'code'       => $this->allocateCode($clientId, $branchId),
             ]));
 
+            // Bust the employee form-bundle cache so the new group shows at once.
+            \App\Support\MasterBundleCache::bump();
             return response()->json($this->withOwnership($row), 201);
         });
     }

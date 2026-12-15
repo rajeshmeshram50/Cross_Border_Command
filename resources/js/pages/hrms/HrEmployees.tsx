@@ -434,7 +434,7 @@ export default function HrEmployees({ embedEditCode, onEmbedClose }: {
      answer to "bhavika". */
   const [debouncedQ, setDebouncedQ] = useState('');
   useEffect(() => {
-    const t = setTimeout(() => setDebouncedQ(q.trim()), 350);
+    const t = setTimeout(() => setDebouncedQ(q.trim()), 100);
     return () => clearTimeout(t);
   }, [q]);
 

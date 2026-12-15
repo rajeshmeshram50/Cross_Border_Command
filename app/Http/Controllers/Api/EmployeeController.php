@@ -1590,11 +1590,21 @@ class EmployeeController extends Controller
 
                 $this->assertBranchUserCap($branchId);
 
+                // Allocate the code first so it goes straight into User::create
+                // — a second UPDATE on users just to set employee_code was a wasted
+                // write on every create.
+                $empCode = $this->allocateCode($clientId, $branchId);
+
                 $rawPassword = $this->generatePassword();
                 $loginUser = User::create([
                     'name' => Employee::composeDisplayName($data['first_name'], $data['middle_name'] ?? null, $data['last_name'] ?? null),
                     'email' => $data['email'],
-                    'password' => Hash::make(Str::random(40)),
+                    // Throwaway placeholder: a random 40-char string the employee
+                    // never sees, replaced by the real (cost-12) hash at Step 4's
+                    // welcome email. Hashing it at cost 12 was ~400ms of pure CPU
+                    // (the whole php: time in the trace) for a value never used to
+                    // log in — cost 4 makes it ~4ms with no real security loss.
+                    'password' => Hash::make(Str::random(40), ['rounds' => 4]),
                     'password_encrypted' => null,
                     'phone'         => $data['mobile'] ?? null,
                     'user_type'     => 'employee',
@@ -1602,10 +1612,8 @@ class EmployeeController extends Controller
                     'branch_id'     => $branchId,
                     'status'        => 'active',
                     'designation'   => $request->input('designation_name'),
-                    'employee_code' => null,
+                    'employee_code' => $empCode,
                 ]);
-
-                $empCode = $this->allocateCode($clientId, $branchId);
 
                 $stepCompleted = max(1, min(4, (int) $request->input('wizard_step_completed', 1)));
 
@@ -1626,8 +1634,6 @@ class EmployeeController extends Controller
                 }
 
                 $this->syncLeavePlanPivot($employee, $data['leave_plan'] ?? null, $auth?->id);
-
-                $loginUser->update(['employee_code' => $empCode]);
 
                 $this->grantSelfServicePermissions($loginUser, $clientId, $branchId, $auth?->id);
 
@@ -1735,7 +1741,9 @@ class EmployeeController extends Controller
     public function update(Request $request, $id)
     {
         $this->authorize($request, 'can_edit');
-        $row = $this->resolveRow($request, (int) $id);
+        // Light resolve: update() discards relations (unsetRelations) and loads
+        // only 'user', so the full 24-relation profile load was pure waste here.
+        $row = $this->resolveRowLight($request, (int) $id);
 
         $incomingStatus = (string) $request->input('status', '');
         $reactivating   = $incomingStatus !== ''
@@ -2435,6 +2443,16 @@ class EmployeeController extends Controller
         // The profile's lookups in one round trip instead of one query each.
         \App\Support\FetchTogether::eager([$row], self::fullWith());
         return $row;
+    }
+
+    /** Same row, scope and 404 as resolveRow() but WITHOUT the 24-relation
+     *  fullWith() load — for update(), which unsetRelations() then loadMissing()s
+     *  only what it needs and strips relations from its response anyway. */
+    private function resolveRowLight(Request $request, int $id): Employee
+    {
+        $q = Employee::query()->withTrashed();
+        $this->applyScope($q, $request->user());
+        return $q->findOrFail($id);
     }
 
     /** $u: the users row when the caller has already read it (null = no such row); false = read it here. */
@@ -3203,27 +3221,29 @@ class EmployeeController extends Controller
 
     private function grantSelfServicePermissions(User $user, $clientId, $branchId, $grantedBy): void
     {
-        $alwaysOnSlugs = ['dashboard', 'profile'];
+        // Only ever called for a just-created user, so these rows cannot exist
+        // yet — one bulk insert instead of a firstOrCreate (select + insert) per
+        // module. All columns are nullable/defaulted, so a raw insert is safe.
+        $moduleIds = Module::whereIn('slug', ['dashboard', 'profile'])->pluck('id');
+        if ($moduleIds->isEmpty()) return;
 
-        $modules = Module::whereIn('slug', $alwaysOnSlugs)->get();
-
-        foreach ($modules as $m) {
-            Permission::firstOrCreate(
-                ['user_id' => $user->id, 'module_id' => $m->id],
-                [
-                    'client_id'   => $clientId,
-                    'branch_id'   => $branchId,
-                    'role'        => 'employee',
-                    'can_view'    => true,
-                    'can_add'     => false,
-                    'can_edit'    => false,
-                    'can_delete'  => false,
-                    'can_export'  => false,
-                    'can_import'  => false,
-                    'can_approve' => false,
-                    'granted_by'  => $grantedBy,
-                ],
-            );
-        }
+        $now = now();
+        Permission::insert($moduleIds->map(fn ($mid) => [
+            'user_id'     => $user->id,
+            'module_id'   => $mid,
+            'client_id'   => $clientId,
+            'branch_id'   => $branchId,
+            'role'        => 'employee',
+            'can_view'    => true,
+            'can_add'     => false,
+            'can_edit'    => false,
+            'can_delete'  => false,
+            'can_export'  => false,
+            'can_import'  => false,
+            'can_approve' => false,
+            'granted_by'  => $grantedBy,
+            'created_at'  => $now,
+            'updated_at'  => $now,
+        ])->all());
     }
 }

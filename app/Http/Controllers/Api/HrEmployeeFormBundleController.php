@@ -48,6 +48,25 @@ class HrEmployeeFormBundleController extends Controller
            all cache them the same way. (#56 / local <100ms) */
         $mastersKey = \App\Support\MasterBundleCache::key('hr:employee-form-bundle:masters', $request->user()?->id);
 
+        /* The other five lookups ran every request — ~11 queries, and on a
+           remote DB each query is a round trip (~30ms), so the request count was
+           the server cost, not the work. They change rarely, so cache them under
+           the same version key (a master/branch edit's bump() busts them at once)
+           with a short TTL that self-heals a leave-plan / holiday-group create
+           within a minute; those two creates also bump() for immediacy. */
+        $restKey = \App\Support\MasterBundleCache::key('hr:employee-form-bundle:rest', $request->user()?->id);
+        $rest = \Illuminate\Support\Facades\Cache::remember(
+            $restKey,
+            now()->addSeconds(60),
+            fn () => [
+                'legal_entities' => $safe(fn () => $json((new BranchController())->legalEntityOptions($sub([]))), null),
+                'holiday_groups' => $safe(fn () => $json((new HolidayGroupController())->index($sub([]))), []),
+                'branch_shifts'  => $safe(fn () => $json((new BranchController())->shiftOptions($sub([]))), null),
+                'leave_plans'    => $safe(fn () => $json((new LeavePlanController())->index($sub([]))), null),
+                'managers'       => $safe(fn () => $json((new EmployeeController())->managers($sub([]))), null),
+            ],
+        );
+
         return response()->json([
             'masters' => \Illuminate\Support\Facades\Cache::remember(
                 $mastersKey,
@@ -57,11 +76,6 @@ class HrEmployeeFormBundleController extends Controller
                     'fields' => 'id,name,status',
                 ]))), null),
             ),
-            'legal_entities' => $safe(fn () => $json((new BranchController())->legalEntityOptions($sub([]))), null),
-            'holiday_groups' => $safe(fn () => $json((new HolidayGroupController())->index($sub([]))), []),
-            'branch_shifts'  => $safe(fn () => $json((new BranchController())->shiftOptions($sub([]))), null),
-            'leave_plans'    => $safe(fn () => $json((new LeavePlanController())->index($sub([]))), null),
-            'managers'       => $safe(fn () => $json((new EmployeeController())->managers($sub([]))), null),
-        ]);
+        ] + $rest);
     }
 }
