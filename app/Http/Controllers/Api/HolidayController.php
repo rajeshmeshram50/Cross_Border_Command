@@ -88,7 +88,14 @@ class HolidayController extends Controller
                 $dates = array_column($read['dates'], 'date');
             }
 
-            $page = $q->paginate($perPage, ['*'], 'page', null, $total);
+            /* The page number is taken from THIS request. Left to the paginator it
+               is read from the request the browser sent, which is the same thing
+               for GET /holidays but not when the import answers with a refreshed
+               list: that list would always have been page one. Anything that is
+               not a whole number of one or more falls back to the paginator, as
+               before. */
+            $pageNo = filter_var($request->query('page'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) ?: null;
+            $page = $q->paginate($perPage, ['*'], 'page', $pageNo, $total);
             $this->stripGroupCounts($page->items());
 
             $payload = $page->toArray();
@@ -382,12 +389,41 @@ class HolidayController extends Controller
             }
         });
 
-        return response()->json([
+        $reply = [
             'message' => "Imported {$created} holiday(s), skipped {$skipped} duplicate(s).",
             'created' => $created,
             'skipped' => $skipped,
             'errors'  => $errors,
-        ]);
+        ];
+
+        /* `refresh`: the list the page is showing, as it would ask for it. After
+           an import the page re-read the holidays and the groups in two further
+           requests, so the new rows appeared a second round trip after the
+           import had finished. Given its list parameters, the refreshed page and
+           the groups come back with the import itself: each is exactly what
+           GET /holidays and GET /holiday-groups answer. The import is already
+           committed here; if the caller may not read the list, the two keys are
+           simply left out. Without `refresh` the reply is unchanged. */
+        if (is_array($request->input('refresh'))) {
+            $listQuery = array_intersect_key($request->input('refresh'), array_flip(
+                ['page', 'per_page', 'search', 'type', 'year', 'holiday_group_id', 'branch_id'],
+            ));
+            $sub = function (array $query) use ($request): Request {
+                $r = Request::create($request->getPathInfo(), 'GET', $query);
+                $r->setUserResolver($request->getUserResolver());
+                return $r;
+            };
+            try {
+                $reply['holidays'] = $this->index($sub($listQuery))->getData(true);
+                $reply['groups']   = (new HolidayGroupController())->index(
+                    $sub(array_intersect_key($listQuery, ['branch_id' => true])),
+                )->getData(true);
+            } catch (\Symfony\Component\HttpKernel\Exception\HttpExceptionInterface $e) {
+                unset($reply['holidays'], $reply['groups']);
+            }
+        }
+
+        return response()->json($reply);
     }
 
     public function my(Request $request)
