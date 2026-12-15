@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\ClmSegment;
 use App\Support\MasterBundleCache;
 use App\Support\ClmMasterAccess;
+use App\Support\JsonEagerLoad;
 use App\Support\MasterVisibility;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -65,21 +66,41 @@ class ClmSegmentController extends Controller
             $q->where(fn ($w) => $w->where('name', 'ilike', $like)->orWhere('code', 'ilike', $like));
         }
 
-        $c = (clone $q)->reorder()->toBase()->selectRaw(
+        $countQuery = (clone $q)->reorder()->toBase()->selectRaw(
             'COUNT(*) AS total_all,
              COUNT(*) FILTER (WHERE regulatory_status = ?) AS total_highly,
              COUNT(*) FILTER (WHERE regulatory_status = ?) AS total_less',
             [ClmSegment::REG_HIGHLY, ClmSegment::REG_LESS]
-        )->first();
-        $counts = ['all' => (int) $c->total_all, 'highly' => (int) $c->total_highly, 'less' => (int) $c->total_less];
+        );
 
         if (in_array($reg = $request->input('regulatory_status'), ClmSegment::REG_VALUES, true)) {
             $q->where('regulatory_status', $reg);
         }
 
         $perPage = $request->filled('per_page') ? min(200, max(1, (int) $request->input('per_page'))) : null;
-        $total   = $perPage ? (clone $q)->count() : null;
-        $rows    = $perPage ? $q->forPage(max(1, (int) $request->input('page', 1)), $perPage)->get() : $q->get();
+
+        // One round trip: the rows carry the tab counts (a sub-select on the same scope,
+        // before the regulatory filter) and, when paged, the filtered total (count over the
+        // whole result, taken before LIMIT). Both are removed from the rows again.
+        $rows = (clone $q)
+            ->select($q->getModel()->getTable().'.*')
+            ->selectRaw('(select row_to_json(c) from ('.$countQuery->toSql().') c) as __counts', $countQuery->getBindings())
+            ->when($perPage, fn ($w) => $w->selectRaw('count(*) over () as __total')
+                ->forPage(max(1, (int) $request->input('page', 1)), $perPage))
+            ->get();
+
+        if ($rows->isNotEmpty()) {
+            $c = json_decode($rows[0]->__counts);
+            $total = $perPage ? (int) $rows[0]->__total : null;
+            $rows->each(fn ($r) => $r->setRawAttributes(array_diff_key($r->getAttributes(), ['__counts' => 1, '__total' => 1]), true));
+        } else {
+            // No row on this page: counts and total on their own (still one query).
+            $c = DB::query()->fromSub($countQuery, 'c')->select('c.*')
+                ->when($perPage, fn ($w) => $w->selectSub((clone $q)->reorder()->toBase()->selectRaw('count(*)'), '__total'))
+                ->first();
+            $total = $perPage ? (int) $c->__total : null;
+        }
+        $counts = ['all' => (int) $c->total_all, 'highly' => (int) $c->total_highly, 'less' => (int) $c->total_less];
 
         if (!$request->boolean('lite')) {
             $usage = $this->usageLabels($rows);
@@ -127,16 +148,34 @@ class ClmSegmentController extends Controller
             }
         };
 
-        if ($this->schemaHas('clm_segment_rules')) {
-            foreach (DB::table('clm_segment_rules')->whereIn('segment_id', $ids)->distinct()->pluck('segment_id') as $sid) {
-                $addById($sid, 'Segment Rules');
-            }
+        // Every usage lookup below in ONE query (one sub-select each, same conditions as
+        // the separate queries had). The tables and columns are the ones the migrations
+        // create (clm_segment_rules, customers / consignees / clm_tnc_library.segment_ids,
+        // vendors / products.segment_id, master_vendor_directory, clm_agreement_library).
+        $strIds = array_map('strval', $ids);
+        $refs = JsonEagerLoad::rows([
+            'clm_segment_rules' => DB::table('clm_segment_rules')->whereIn('segment_id', $ids)->distinct()->select('segment_id'),
+            // json as its text, exactly as PDO returns it.
+            'customers' => DB::table('customers')->whereNotNull('segment_ids')->whereNull('deleted_at')->selectRaw('segment_ids::text as segment_ids'),
+            'consignees' => DB::table('consignees')->whereNotNull('segment_ids')->whereNull('deleted_at')->selectRaw('segment_ids::text as segment_ids'),
+            'clm_tnc_library' => DB::table('clm_tnc_library')->whereNotNull('segment_ids')->selectRaw('segment_ids::text as segment_ids'),
+            'vendors' => DB::table('vendors')->whereIn('segment_id', $ids)->distinct()->select('segment_id'),
+            'products' => DB::table('products')->whereIn('segment_id', $ids)->distinct()->select('segment_id'),
+            'master_vendor_directory' => DB::table('master_vendor_directory')
+                ->where(function ($q) use ($strIds, $names) {
+                    $q->whereIn('segment_id', $strIds)->orWhereIn('segment_id', $names);
+                })
+                ->select(['segment_id', 'client_id', 'branch_id'])->distinct(),
+            'clm_agreement_library' => DB::table('clm_agreement_library')->whereIn('segment', $names)
+                ->select(['segment', 'client_id', 'branch_id', 'regulatory'])->distinct(),
+        ]);
+
+        foreach (array_column($refs['clm_segment_rules'], 'segment_id') as $sid) {
+            $addById($sid, 'Segment Rules');
         }
-        $referencedIds = function (string $table, bool $softDeletes) use ($ids): array {
-            $q = DB::table($table)->whereNotNull('segment_ids');
-            if ($softDeletes) $q->whereNull('deleted_at');
+        $referencedIds = function (string $table) use ($ids, $refs): array {
             $seen = [];
-            foreach ($q->pluck('segment_ids') as $raw) {
+            foreach (array_column($refs[$table], 'segment_ids') as $raw) {
                 $arr = is_array($raw) ? $raw : json_decode((string) $raw, true);
                 if (!is_array($arr)) continue;
                 foreach ($arr as $v) {
@@ -148,48 +187,23 @@ class ClmSegmentController extends Controller
         };
 
         foreach ([
-            ['customers', 'Customers', true],
-            ['consignees', 'Consignees', true],
-            ['clm_tnc_library', 'T&C Library', false],
-        ] as [$table, $label, $softDeletes]) {
-            if (!$this->schemaHas($table) || !$this->schemaHas($table, 'segment_ids')) continue;
-            foreach ($referencedIds($table, $softDeletes) as $sid) $addById($sid, $label);
+            ['customers', 'Customers'],
+            ['consignees', 'Consignees'],
+            ['clm_tnc_library', 'T&C Library'],
+        ] as [$table, $label]) {
+            foreach ($referencedIds($table) as $sid) $addById($sid, $label);
         }
         foreach ([['vendors', 'Vendors'], ['products', 'Products']] as [$table, $label]) {
-            if ($this->schemaHas($table) && $this->schemaHas($table, 'segment_id')) {
-                foreach (DB::table($table)->whereIn('segment_id', $ids)->distinct()->pluck('segment_id') as $sid) {
-                    $addById($sid, $label);
-                }
+            foreach (array_column($refs[$table], 'segment_id') as $sid) {
+                $addById($sid, $label);
             }
         }
-        if ($this->schemaHas('master_vendor_directory') && $this->schemaHas('master_vendor_directory', 'segment_id')) {
-            $strIds = array_map('strval', $ids);
-            [$refCols, $refScoped] = $this->referenceStampColumns('master_vendor_directory');
-            $vals = DB::table('master_vendor_directory')
-                ->where(function ($q) use ($strIds, $names) {
-                    $q->whereIn('segment_id', $strIds)->orWhereIn('segment_id', $names);
-                })
-                ->select(array_merge(['segment_id'], $refCols))->distinct()->get();
-            foreach ($vals as $v) {
-                if (in_array((string) $v->segment_id, $strIds, true)) $addById((int) $v->segment_id, 'Vendor Directory');
-                else $addByName($v->segment_id, $v->client_id ?? null, $v->branch_id ?? null, 'Vendor Directory', $refScoped);
-            }
+        foreach ($refs['master_vendor_directory'] as $v) {
+            if (in_array((string) $v['segment_id'], $strIds, true)) $addById((int) $v['segment_id'], 'Vendor Directory');
+            else $addByName($v['segment_id'], $v['client_id'], $v['branch_id'], 'Vendor Directory', true);
         }
-
-        foreach (
-            [
-                ['clm_agreement_library', 'segment', 'Agreement Library'],
-            ] as [$table, $col, $label]
-        ) {
-            if ($this->schemaHas($table) && $this->schemaHas($table, $col)) {
-                [$refCols, $refScoped] = $this->referenceStampColumns($table);
-                $tierCol = $this->schemaHas($table, 'regulatory') ? ['regulatory'] : [];
-                $refs = DB::table($table)->whereIn($col, $names)
-                    ->select(array_merge([$col], $refCols, $tierCol))->distinct()->get();
-                foreach ($refs as $ref) {
-                    $addByName($ref->$col, $ref->client_id ?? null, $ref->branch_id ?? null, $label, $refScoped, isset($ref->regulatory) ? strtolower(trim((string) $ref->regulatory)) : null);
-                }
-            }
+        foreach ($refs['clm_agreement_library'] as $ref) {
+            $addByName($ref['segment'], $ref['client_id'], $ref['branch_id'], 'Agreement Library', true, isset($ref['regulatory']) ? strtolower(trim((string) $ref['regulatory'])) : null);
         }
 
         return $map;
@@ -209,15 +223,6 @@ class ClmSegmentController extends Controller
     {
         $label = $regulatoryStatus === ClmSegment::REG_HIGHLY ? 'Highly Regulated' : 'Less Regulated';
         return "\"{$name}\" already exists as {$label}. Pick a different name or regulatory status.";
-    }
-
-    private function referenceStampColumns(string $table): array
-    {
-        $cols = [];
-        $hasClient = $this->schemaHas($table, 'client_id');
-        if ($hasClient) $cols[] = 'client_id';
-        if ($this->schemaHas($table, 'branch_id')) $cols[] = 'branch_id';
-        return [$cols, $hasClient];
     }
 
     private static function referenceMayPointAt($seg, $refClientId, $refBranchId): bool

@@ -181,6 +181,60 @@ final class PartyListQuery
         return ['all' => $all, 'domestic' => $dom, 'international' => $all - $dom];
     }
 
+    /**
+     * Several counts over the rows of $q in ONE query: `json_build_object('name', count(*) filter
+     * (where …), …)`. Each condition is a closure that adds wheres to a builder of the same model
+     * (null = every row of $q). $q's own scopes and filters stay as they are; its selects and
+     * ordering are dropped. Read it with countsOf(), or add it to the page query as a sub-select
+     * (uncorrelated, so Postgres runs it once for the whole page).
+     */
+    public static function countsQuery(Builder $q, array $conditions): \Illuminate\Database\Query\Builder
+    {
+        $grammar = $q->getQuery()->getGrammar();
+        $parts = [];
+        $bindings = [];
+        foreach ($conditions as $name => $apply) {
+            $expr = 'count(*)';
+            if ($apply) {
+                $w = $q->getModel()->newQueryWithoutScopes();
+                $apply($w);
+                $sql = $grammar->compileWheres($w->getQuery());
+                if ($sql !== '') {
+                    $expr .= " filter ({$sql})";
+                    array_push($bindings, ...$w->getQuery()->getBindings());
+                }
+            }
+            $parts[] = "'{$name}', {$expr}";
+        }
+
+        $sub = (clone $q)->toBase();
+        $sub->columns = null;
+        $sub->orders = null;
+        $sub->bindings['select'] = [];
+        $sub->bindings['order'] = [];
+        return $sub->selectRaw('json_build_object(' . implode(', ', $parts) . ') as counts', $bindings);
+    }
+
+    /** The counts of countsQuery() as ints, from a page row's sub-select (or its own query when the page is empty). */
+    public static function countsOf(\Illuminate\Database\Query\Builder $counts, $row = null, string $column = '__counts'): array
+    {
+        $json = $row ? $row->getAttribute($column) : $counts->value('counts');
+        return array_map('intval', json_decode((string) $json, true) ?: []);
+    }
+
+    /** The origin condition of origin() as a countsQuery() condition (null when no origin tab is picked). */
+    public static function originCondition($origin): ?\Closure
+    {
+        if (!is_string($origin) || !in_array($origin, ['domestic', 'international'], true)) return null;
+        return fn (Builder $w) => self::origin($w, $origin);
+    }
+
+    /** Domestic rows (main contact in India) as a countsQuery() condition. */
+    public static function domesticCondition(): \Closure
+    {
+        return fn (Builder $w) => self::origin($w, 'domestic');
+    }
+
     /* ─────────────────────────── filter options ─────────────────────────── */
 
     private static function bucket(array &$b, $value): void
@@ -218,11 +272,17 @@ final class PartyListQuery
     public static function customerOptions($user, Request $r): array
     {
         $q = Customer::query()->forUser($user, $r->integer('branch_id') ?: null)
-            ->with('primaryAddress:id,customer_id,is_primary,country,cp_whatsapp');
+            ->select(['id', 'type', 'classification', 'risk_level', 'status', 'segment', 'segment_ids', 'client_id', 'branch_id']);
         self::origin($q, $r->query('origin'));
+        // The main contact inside the same query (see JsonRelations).
+        JsonRelations::select($q, ['primaryAddress']);
+        $rows = $q->get();
+        JsonRelations::hydrate($rows, ['primaryAddress']);
+        // Segment chips of every row in one query (rowsFor caches them per id).
+        SegmentGuard::rowsFor($rows->flatMap(fn ($c) => SegmentGuard::idsOf($c))->all());
 
         $f = ['type' => [], 'classification' => [], 'risk_level' => [], 'status' => [], 'country' => [], 'whatsapp' => [], 'segment' => [], 'origin' => []];
-        foreach ($q->get(['id', 'type', 'classification', 'risk_level', 'status', 'segment', 'segment_ids', 'client_id', 'branch_id']) as $c) {
+        foreach ($rows as $c) {
             self::bucket($f['type'], $c->type);
             self::bucket($f['classification'], $c->classification);
             self::bucket($f['risk_level'], $c->risk_level);
@@ -248,12 +308,17 @@ final class PartyListQuery
     public static function consigneeOptions($user, Request $r): array
     {
         $q = Consignee::query()->forUser($user, $r->integer('branch_id') ?: null)
-            ->with(['primaryAddress:id,consignee_id,is_primary,country,cp_whatsapp', 'customers:id,customer_code,company_name']);
+            ->select(['id', 'type', 'classification', 'risk_level', 'status', 'segment', 'segment_ids', 'same_as_customer', 'client_id', 'branch_id']);
         self::origin($q, $r->query('origin'));
+        // The main contact and the mapped customers inside the same query (see JsonRelations).
+        JsonRelations::select($q, ['primaryAddress', 'customers']);
+        $rows = $q->get();
+        JsonRelations::hydrate($rows, ['primaryAddress', 'customers']);
+        SegmentGuard::rowsFor($rows->flatMap(fn ($c) => SegmentGuard::idsOf($c))->all());
 
         $f = ['type' => [], 'classification' => [], 'risk_level' => [], 'status' => [], 'country' => [], 'whatsapp' => [], 'segment' => [], 'origin' => [], 'same_as_customer' => []];
         $customers = [];
-        foreach ($q->get(['id', 'type', 'classification', 'risk_level', 'status', 'segment', 'segment_ids', 'same_as_customer', 'client_id', 'branch_id']) as $c) {
+        foreach ($rows as $c) {
             self::bucket($f['type'], $c->type);
             self::bucket($f['classification'], $c->classification);
             self::bucket($f['risk_level'], $c->risk_level);

@@ -3,7 +3,7 @@ import api from '../../../api';
 import Tooltip from '../../../components/ui/Tooltip';
 import { useToast } from '../../../contexts/ToastContext';
 import { saveBlob } from '../../../utils/downloadFile';
-import { readCustomerMasterBundle, writeCustomerMasterBundle } from './customer/customerBundleCache';
+import { fetchCustomerMasterBundle, readCustomerMasterBundle, writeCustomerMasterBundle } from './customer/customerBundleCache';
 import {
   MasterHeaderButton, MasterPopup, MasterPopupButton, MasterPopupNote, MasterPopupCard, MasterPopupTable,
   MkSr, MkCodeChip, MkTwoLine, MkTag, MkPill, MkBadge, MkDash, MkClip, MkSpin, useMasterPageLock, type MasterFilterOption, type MkTone,
@@ -213,8 +213,8 @@ export type PartyBundle = {
 export const loadPartyBundle = (): Promise<PartyBundle> => {
   const cached = readCustomerMasterBundle<PartyBundle>();
   if (cached) return Promise.resolve(cached);
-  return api.get('/customers/master-bundle')
-    .then(r => { writeCustomerMasterBundle(r.data); return r.data as PartyBundle; })
+  return fetchCustomerMasterBundle<PartyBundle>()
+    .then(b => { writeCustomerMasterBundle(b); return b; })
     .catch(() => ({}));
 };
 /** State / Region options: the states of the countries in a country facet (no API state filter). */

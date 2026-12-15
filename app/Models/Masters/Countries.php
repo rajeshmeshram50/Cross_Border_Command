@@ -29,19 +29,29 @@ class Countries extends Model
         }
         static $map = null;
         if ($map === null) {
-            $map = [];
-            foreach (static::query()->get(['name', 'iso_code']) as $row) {
-                $iso = $row->iso_code ? strtoupper(trim((string) $row->iso_code)) : '';
-                if ($iso === '') {
-                    continue;
-                }
-                if ($row->name) {
-                    $map[mb_strtolower(trim((string) $row->name))] = $iso;
-                }
-                $map[strtolower($iso)] = $iso;
-            }
+            // Same map for every tenant (no scope). Off a database cache store it is kept across
+            // requests under the master version every country change bumps (was 1 query per call).
+            $map = \App\Support\MasterBundleCache::offDatabase()
+                ? \App\Support\MasterBundleCache::remember(\App\Support\MasterBundleCache::key('countries:iso-map', 'all'), now()->addMinutes(10), fn () => self::buildIsoMap())
+                : self::buildIsoMap();
         }
         return $map[mb_strtolower($value)] ?? null;
+    }
+
+    private static function buildIsoMap(): array
+    {
+        $map = [];
+        foreach (static::query()->get(['name', 'iso_code']) as $row) {
+            $iso = $row->iso_code ? strtoupper(trim((string) $row->iso_code)) : '';
+            if ($iso === '') {
+                continue;
+            }
+            if ($row->name) {
+                $map[mb_strtolower(trim((string) $row->name))] = $iso;
+            }
+            $map[strtolower($iso)] = $iso;
+        }
+        return $map;
     }
 
     public function client(): BelongsTo

@@ -1151,7 +1151,7 @@ class BranchController extends Controller
             ];
         };
         // Cached as plain arrays (same JSON): unserializing ~5,000 state models on every hit was most of this call's time.
-        $masters = Cache::remember($cacheKey, now()->addMinutes(5), fn () => json_decode(json_encode($build()), true));
+        $masters = \App\Support\MasterBundleCache::remember($cacheKey, now()->addMinutes(5), fn () => json_decode(json_encode($build()), true));
 
         $clientId = $user?->client_id;
         $nextCode = $clientId

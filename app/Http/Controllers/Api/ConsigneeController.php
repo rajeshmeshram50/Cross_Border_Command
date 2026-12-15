@@ -12,6 +12,7 @@ use App\Support\Gst;
 use App\Support\MasterVisibility;
 use App\Services\Sales\ConsigneeForm;
 use App\Services\Sales\ConsigneeLinks;
+use App\Services\Sales\JsonRelations;
 use App\Services\Sales\PartyContacts;
 use App\Services\Sales\PartyListQuery;
 use App\Support\SegmentGuard;
@@ -30,9 +31,12 @@ class ConsigneeController extends Controller
         if ($request->boolean('light')) {
             $rows = Consignee::query()
                 ->forUser($user, $request->integer('branch_id') ?: null)
-                ->with(['primaryAddress:id,consignee_id,is_primary,country,cp_contact,cp_email'])
+                ->select(['id', 'consignee_code', 'company_name', 'same_as_customer'])
                 ->orderByDesc('id')
-                ->get(['id', 'consignee_code', 'company_name', 'same_as_customer'])
+                // The main contact inside the same query (see JsonRelations).
+                ->tap(fn ($q) => JsonRelations::select($q, ['primaryAddress']))
+                ->get()
+                ->each(fn ($c) => JsonRelations::hydrate($c, ['primaryAddress']))
                 ->map(fn (Consignee $c) => [
                     'id'               => $c->consignee_code ?: ('CN-' . str_pad((string) $c->id, 3, '0', STR_PAD_LEFT)),
                     'db_id'            => $c->id,
@@ -49,42 +53,87 @@ class ConsigneeController extends Controller
 
         $q = Consignee::query()
             ->forUser($user, $request->integer('branch_id') ?: null)
-            ->with(['primaryAddress', 'addresses', 'customer', 'customers.primaryAddress'])
             ->withCount(['customers', 'bankAccounts', 'gstScrutiny']);
 
         // Search + filters (see PartyListQuery), then the Domestic / International tab.
         PartyListQuery::consignees($q, $request);
-        $originCounts = PartyListQuery::originCounts($q);
         $origin = $request->query('origin');
+        // Origin counts (before the origin tab) and the page total in one query, read from the
+        // page query itself (see PartyListQuery::countsQuery).
+        $counts = PartyListQuery::countsQuery($q, [
+            'all'      => null,
+            'domestic' => PartyListQuery::domesticCondition(),
+            'total'    => PartyListQuery::originCondition($origin),
+        ]);
         PartyListQuery::origin($q, $origin);
         PartyListQuery::sort($q, $request->query('sort'), 'consignee_code');
 
-        $meta = [
-            'origin'        => in_array($origin, ['domestic', 'international'], true) ? $origin : 'all',
-            'origin_counts' => $originCounts,
-        ];
+        $q->selectSub($counts, '__counts');
+        JsonRelations::select($q, self::LIST_RELATIONS);
 
         $page    = (int) $request->query('page', 0);
         $perPage = min((int) $request->query('per_page', 0), 200);
-        if ($page > 0 || $perPage > 0) {
+        $paged   = $page > 0 || $perPage > 0;
+        if ($paged) {
             $perPage = $perPage > 0 ? $perPage : 50;
             $page    = $page > 0 ? $page : 1;
-            $total   = (clone $q)->count();
-            return response()->json($meta + [
-                'count'     => $total,
-                'page'      => $page,
-                'per_page'  => $perPage,
-                'last_page' => max(1, (int) ceil($total / $perPage)),
-                'data'      => $q->forPage($page, $perPage)->get()->map(fn($c) => $this->shape($c))->all(),
-            ]);
+            $q->forPage($page, $perPage);
         }
 
-        $rows = $q->get()->map(fn($c) => $this->shape($c))->all();
+        $models = $q->get();
+        $n = PartyListQuery::countsOf($counts, $models->first());
+        $models->each(fn ($c) => $c->offsetUnset('__counts'));
+        self::hydrateListRelations($models);
+        $rows = $models->map(fn($c) => $this->shape($c))->all();
+
+        $meta = [
+            'origin'        => in_array($origin, ['domestic', 'international'], true) ? $origin : 'all',
+            'origin_counts' => ['all' => $n['all'], 'domestic' => $n['domestic'], 'international' => $n['all'] - $n['domestic']],
+        ];
+
+        if ($paged) {
+            return response()->json($meta + [
+                'count'     => $n['total'],
+                'page'      => $page,
+                'per_page'  => $perPage,
+                'last_page' => max(1, (int) ceil($n['total'] / $perPage)),
+                'data'      => $rows,
+            ]);
+        }
 
         return response()->json($meta + [
             'count' => count($rows),
             'data'  => $rows,
         ]);
+    }
+
+    /** Relations shape() reads, loaded inside the consignee query (see JsonRelations). */
+    private const LIST_RELATIONS = ['addresses', 'customers' => ['primaryAddress']];
+
+    /**
+     * Hydrates LIST_RELATIONS, sets `customer` (the consignee's own customer) from the mapped
+     * customers it is normally one of (else one query for the rest), and reads the segment chips
+     * of every consignee and mapped customer in one query (rowsFor caches them per id).
+     */
+    private static function hydrateListRelations($models): void
+    {
+        JsonRelations::hydrate($models, self::LIST_RELATIONS);
+        $missing = [];
+        foreach ($models as $c) {
+            $own = $c->customer_id ? $c->customers->firstWhere('id', (int) $c->customer_id) : null;
+            if ($own || !$c->customer_id) $c->setRelation('customer', $own);
+            else $missing[] = (int) $c->customer_id;
+        }
+        if ($missing) {
+            $found = Customer::query()->whereIn('id', array_unique($missing))->get()->keyBy('id');
+            foreach ($models as $c) {
+                if (!$c->relationLoaded('customer')) $c->setRelation('customer', $found->get((int) $c->customer_id));
+            }
+        }
+        SegmentGuard::rowsFor($models->flatMap(fn ($c) => array_merge(
+            SegmentGuard::idsOf($c),
+            $c->customers->flatMap(fn ($m) => SegmentGuard::idsOf($m))->all(),
+        ))->all());
     }
 
     /** GET /consignees/filter-options — values + counts for the list filter drawer. */
@@ -159,67 +208,46 @@ class ConsigneeController extends Controller
     public function show(Request $request, $id): JsonResponse
     {
         $user = $request->user();
-        $row = Consignee::query()
+        // The consignee and all its child lists in one query (see JsonRelations); documents keep
+        // the filters of their own list endpoint.
+        $detail = [
+            'bankAccounts', 'gstScrutiny', 'owners',
+            'documents' => fn ($d) => ConsigneeDocumentController::filter($d, $request),
+        ];
+        $q = Consignee::query()
             ->forUser($user)
-            ->with(['primaryAddress', 'addresses', 'customer', 'customers.primaryAddress', 'bankAccounts', 'gstScrutiny'])
-            ->withCount(['customers', 'bankAccounts', 'gstScrutiny'])
-            ->findOrFail($id);
+            ->withCount(['customers', 'bankAccounts', 'gstScrutiny']);
+        JsonRelations::select($q, array_merge(self::LIST_RELATIONS, $detail));
+        // The other addresses of the consignee's own customer, when this user can see that customer.
+        $q->selectSub(
+            \App\Models\CustomerAddress::query()
+                ->whereColumn('customer_addresses.customer_id', 'consignees.customer_id')
+                ->whereIn('customer_addresses.customer_id', Customer::query()->forUser($user)->select('customers.id'))
+                ->whereRaw('customer_addresses.is_primary is not true')
+                ->selectRaw("coalesce(json_agg(json_build_array(id, type, address_line, country, state, city, pin, cp_name, cp_designation, cp_contact, cp_email, cp_whatsapp) order by id), '[]')"),
+            '__customer_locations'
+        );
+        $row = $q->findOrFail($id);
+        $locations = json_decode((string) $row->getAttribute('__customer_locations'), true) ?: [];
+        $row->offsetUnset('__customer_locations');
+        self::hydrateListRelations(collect([$row]));
+        JsonRelations::hydrate($row, $detail);
 
-        $documents = $this->safeDelegate(
-            fn() => (new ConsigneeDocumentController())->index($request, $id)
-        );
-        $owners = $this->safeDelegate(
-            fn() => (new ConsigneeOwnerController())->index($request, $id)
-        );
+        $documents = ['data' => $row->documents->map(fn ($d) => ConsigneeDocumentController::shapeRow($d))->all()];
+        $owners    = ['data' => $row->owners->map(fn ($o) => ConsigneeOwnerController::shapeRow($o))->all()];
         $segmentUploads = $this->safeDelegate(
-            fn() => (new SegmentDocUploadController())->index($request, 'consignee', $id)
+            fn() => (new SegmentDocUploadController())->indexForLoaded($request, 'consignee', $row)
         );
 
-        $customerLocations = [];
-        try {
-            if ($row->customer_id) {
-                $customer = \App\Models\Customer::query()
-                    ->forUser($user)
-                    ->with('addresses')
-                    ->find($row->customer_id);
-                if ($customer) {
-                    $customerLocations = $customer->addresses
-                        ->where('is_primary', false)
-                        ->values()
-                        ->map(fn($a) => [
-                            'id'             => $a->id,
-                            'type'           => $a->type,
-                            'address_line'   => $a->address_line,
-                            'country'        => $a->country,
-                            'state'          => $a->state,
-                            'city'           => $a->city,
-                            'pin'            => $a->pin,
-                            'cp_name'        => $a->cp_name,
-                            'cp_designation' => $a->cp_designation,
-                            'cp_contact'     => $a->cp_contact,
-                            'cp_email'       => $a->cp_email,
-                            'cp_whatsapp'    => $a->cp_whatsapp,
-                        ])
-                        ->all();
-                }
-            }
-        } catch (\Throwable $e) {
-            \Log::warning('ConsigneeController::show customer_locations bundle failed: ' . $e->getMessage());
-        }
+        $customerLocations = array_map(fn ($a) => array_combine(
+            ['id', 'type', 'address_line', 'country', 'state', 'city', 'pin', 'cp_name', 'cp_designation', 'cp_contact', 'cp_email', 'cp_whatsapp'],
+            $a,
+        ), $locations);
 
         $data = $this->shape($row);
-        $data['locked_segments'] = array_values(array_unique(array_merge(
-            SegmentGuard::lockedSegmentNames(
-                \App\Models\Consignee::class,
-                (int) $row->id,
-                (int) $row->client_id,
-            ),
-            SegmentGuard::productMappingSegmentNames(
-                \App\Models\Consignee::class,
-                (int) $row->id,
-                (int) $row->client_id,
-            ),
-        )));
+        // lockedSegmentNames() + productMappingSegmentNames() in one round trip.
+        $locks = SegmentGuard::partyLocks(\App\Models\Consignee::class, (int) $row->id, (int) $row->client_id);
+        $data['locked_segments'] = array_values(array_unique(array_merge($locks['locked'], $locks['product'])));
 
         return response()->json([
             'data'            => $data,

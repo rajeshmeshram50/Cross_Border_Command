@@ -286,28 +286,29 @@ export type Opt = {
   badges?: Array<{ text: string; reg?: string | null; tone?: 'green' | 'red' | 'gray' | 'violet' }>;
 };
 
-/** Segment id → code and regulatory level ('highly' | 'less' | null), from /clm/segments (cached). */
-export type SegmentInfo = { code: string; reg: 'highly' | 'less' | null };
-let segInfoPromise: Promise<Record<string, SegmentInfo>> | null = null;
-export function loadSegmentInfo(force = false): Promise<Record<string, SegmentInfo>> {
-  if (!segInfoPromise || force) {
-    const p = api.get<{ data?: Array<{ id: number; code?: string; regulatory_status?: string | null }> }>('/clm/segments')
-      .then(r => Object.fromEntries((r.data?.data ?? []).map(s => [String(s.id), { code: s.code ?? '', reg: segmentReg(s.regulatory_status) }])));
-    p.catch(() => { if (segInfoPromise === p) segInfoPromise = null; });
-    segInfoPromise = p;
+/* The CLM segment list, shared by the list page, the filter drawer and the form (one cached
+   request). `lite`: the same rows without the per-segment usage lookups (in_use / used_in),
+   which nothing here reads. */
+export type SegmentRow = { id: number; name?: string; code?: string; regulatory_status?: string | null };
+let segRowsPromise: Promise<SegmentRow[]> | null = null;
+export function loadSegmentRows(force = false): Promise<SegmentRow[]> {
+  if (!segRowsPromise || force) {
+    const p = api.get<{ data?: SegmentRow[] }>('/clm/segments', { params: { lite: 1 } }).then(r => r.data?.data ?? []);
+    p.catch(() => { if (segRowsPromise === p) segRowsPromise = null; });
+    segRowsPromise = p;
   }
-  return segInfoPromise;
+  return segRowsPromise;
 }
 
-let segCodePromise: Promise<Record<string, string>> | null = null;
+/** Segment id → code and regulatory level ('highly' | 'less' | null), from /clm/segments (cached). */
+export type SegmentInfo = { code: string; reg: 'highly' | 'less' | null };
+export function loadSegmentInfo(force = false): Promise<Record<string, SegmentInfo>> {
+  return loadSegmentRows(force)
+    .then(rows => Object.fromEntries(rows.map(s => [String(s.id), { code: s.code ?? '', reg: segmentReg(s.regulatory_status) }])));
+}
+
 export function loadSegmentCodes(force = false): Promise<Record<string, string>> {
-  if (!segCodePromise || force) {
-    const p = api.get<{ data?: Array<{ id: number; code?: string }> }>('/clm/segments')
-      .then(r => Object.fromEntries((r.data?.data ?? []).map(s => [String(s.id), s.code ?? ''])));
-    p.catch(() => { if (segCodePromise === p) segCodePromise = null; });
-    segCodePromise = p;
-  }
-  return segCodePromise;
+  return loadSegmentRows(force).then(rows => Object.fromEntries(rows.map(s => [String(s.id), s.code ?? ''])));
 }
 
 interface ApiDetail {

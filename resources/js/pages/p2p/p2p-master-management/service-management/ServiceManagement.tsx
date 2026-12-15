@@ -18,7 +18,7 @@ import {
   type MappedSupplier, type OtherType, type ServiceKind, type ServiceRecord, type ServiceTab,
 } from './serviceData';
 import {
-  TAB_TO_TYPE, addServiceSupplier, apiError, fetchServiceDetail, fetchServiceList, fetchServiceSuppliers, segmentReg,
+  TAB_TO_TYPE, addServiceSupplier, apiError, fetchServiceDetail, fetchServiceList, fetchServiceSuppliers, loadSegmentRows, segmentReg,
   repriced, rowToRecord, setServiceStatus, unmapServiceSupplier, updateServiceSupplier,
   type ServiceCounts,
 } from './serviceApi';
@@ -173,10 +173,11 @@ export default function ServiceManagement() {
   const filtering = nFilters > 0;
 
   useEffect(() => {
-    api.get<{ data?: Array<{ name?: string; code?: string; regulatory_status?: string }> }>('/clm/segments')
-      .then(res => {
+    // Fresh on every visit (as before); also fills the cache the filter drawer and the form read.
+    loadSegmentRows(true)
+      .then(rows => {
         const map: Record<string, SegInfo> = {};
-        (res.data?.data ?? []).forEach(sg => {
+        rows.forEach(sg => {
           if (!sg.name) return;
           map[sg.name.trim().toLowerCase()] = { code: sg.code ?? '', reg: segmentReg(sg.regulatory_status) === 'highly' ? 'High' : 'Low' };
         });

@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Customer;
 use App\Models\CustomerDocument;
 use App\Services\ConsigneeKycMirror;
+use App\Services\Sales\JsonRelations;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -14,9 +15,19 @@ class CustomerDocumentController extends Controller
 {
     public function index(Request $request, $customerId): JsonResponse
     {
-        $customer = $this->resolveCustomer($request, $customerId);
+        // The customer (same scope as resolveCustomer()) and its documents in one query.
+        $relations = ['documents' => fn ($d) => self::filter($d, $request)];
+        $q = Customer::query()->forUser($request->user());
+        JsonRelations::select($q, $relations);
+        $customer = $q->findOrFail($customerId);
+        JsonRelations::hydrate($customer, $relations);
+        $rows = $customer->documents->map(fn ($d) => $this->shape($d))->all();
+        return response()->json(['data' => $rows, 'count' => count($rows)]);
+    }
 
-        $q = $customer->documents();
+    /** The list filters of index() (`kind`, `q`), also applied by the customer detail. */
+    public static function filter($q, Request $request)
+    {
         if ($kind = $request->query('kind')) {
             $q->where('kind', $kind);
         }
@@ -28,8 +39,13 @@ class CustomerDocumentController extends Controller
             });
         }
 
-        $rows = $q->get()->map(fn ($d) => $this->shape($d))->all();
-        return response()->json(['data' => $rows, 'count' => count($rows)]);
+        return $q;
+    }
+
+    /** One document as index() returns it. */
+    public static function shapeRow(CustomerDocument $d): array
+    {
+        return (new self())->shape($d);
     }
 
     public function show(Request $request, $customerId, $id): JsonResponse

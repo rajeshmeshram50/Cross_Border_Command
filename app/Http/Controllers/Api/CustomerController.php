@@ -21,11 +21,11 @@ use App\Support\MasterBundleCache;
 use App\Support\MasterVisibility;
 use App\Services\Sales\ConsigneeLinks;
 use App\Services\Sales\CustomerForm;
+use App\Services\Sales\JsonRelations;
 use App\Services\Sales\PartyContacts;
 use App\Services\Sales\PartyListQuery;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 
@@ -37,9 +37,12 @@ class CustomerController extends Controller
             $user = $request->user();
             $rows = Customer::query()
                 ->forUser($user, $request->integer('branch_id') ?: null)
-                ->with(['primaryAddress:id,customer_id,is_primary,country,cp_contact,cp_email'])
+                ->select(['id', 'customer_code', 'company_name'])
                 ->orderByDesc('id')
-                ->get(['id', 'customer_code', 'company_name'])
+                // The main contact inside the same query (see JsonRelations).
+                ->tap(fn ($q) => JsonRelations::select($q, ['primaryAddress']))
+                ->get()
+                ->each(fn ($c) => JsonRelations::hydrate($c, ['primaryAddress']))
                 ->map(fn(Customer $c) => [
                     'id'      => $c->customer_code ?: ('C-' . str_pad((string) $c->id, 3, '0', STR_PAD_LEFT)),
                     'db_id'   => $c->id,
@@ -57,7 +60,6 @@ class CustomerController extends Controller
 
         $q = Customer::query()
             ->forUser($user, $request->integer('branch_id') ?: null)
-            ->with(['addresses'])
             ->withCount(['consignees', 'bankAccounts', 'gstScrutiny', 'consignees as same_as_customer_consignees_count' => function ($q) {
                 // Only the Same-as-Customer consignee copied from THIS customer (its source). A mirror
                 // consignee also linked to other customers is a normal link for them, not their copy.
@@ -71,10 +73,8 @@ class CustomerController extends Controller
 
         // Search + filters (see PartyListQuery), then the Domestic / International tab.
         PartyListQuery::customers($q, $request);
-        $originCounts = PartyListQuery::originCounts($q);
         $origin = $request->query('origin');
-        PartyListQuery::origin($q, $origin);
-        PartyListQuery::sort($q, $request->query('sort'), 'customer_code');
+        $originCond = PartyListQuery::originCondition($origin);
 
         $hasLead = function ($w) {
             $w->select(\DB::raw(1))
@@ -83,13 +83,20 @@ class CustomerController extends Controller
                 ->whereNull('leads.deleted_at');
         };
 
-        $allCount       = (clone $q)->count();
-        $recurringCount = (clone $q)->whereExists($hasLead)->count();
-        $tabCounts = [
-            'all'       => $allCount,
-            'recurring' => $recurringCount,
-            'fresh'     => $allCount - $recurringCount,
-        ];
+        // Origin counts (before the origin tab), tab counts (inside it) and the page total in one
+        // query, read from the page query itself (see PartyListQuery::countsQuery).
+        $counts = PartyListQuery::countsQuery($q, [
+            'origin_all' => null,
+            'domestic'   => PartyListQuery::domesticCondition(),
+            'all'        => $originCond,
+            'recurring'  => function ($w) use ($originCond, $hasLead) {
+                if ($originCond) $originCond($w);
+                $w->whereExists($hasLead);
+            },
+        ]);
+
+        PartyListQuery::origin($q, $origin);
+        PartyListQuery::sort($q, $request->query('sort'), 'customer_code');
 
         $tab = $request->query('tab', 'fresh');
         if ($tab === 'recurring') {
@@ -98,24 +105,44 @@ class CustomerController extends Controller
             $q->whereNotExists($hasLead);
         }
 
-        $meta = [
-            'tab'           => $tab,
-            'origin'        => in_array($origin, ['domestic', 'international'], true) ? $origin : 'all',
-            'tab_counts'    => $tabCounts,
-            'origin_counts' => $originCounts,
-        ];
+        $q->selectSub($counts, '__counts');
+        JsonRelations::select($q, ['addresses']);
 
         $page    = (int) $request->query('page', 0);
         $perPage = min((int) $request->query('per_page', 0), 200);
-
-        if ($page > 0 || $perPage > 0) {
+        $paged   = $page > 0 || $perPage > 0;
+        if ($paged) {
             $perPage = $perPage > 0 ? $perPage : 50;
             $page    = $page > 0 ? $page : 1;
-            $total   = (clone $q)->count();
-            $rows    = $q->forPage($page, $perPage)
-                ->get()
-                ->map(fn($c) => $this->shape($c))
-                ->all();
+            $q->forPage($page, $perPage);
+        }
+
+        $models = $q->get();
+        $n = PartyListQuery::countsOf($counts, $models->first());
+        $models->each(fn ($c) => $c->offsetUnset('__counts'));
+        JsonRelations::hydrate($models, ['addresses']);
+        // Segment chips of the whole page in one query (rowsFor caches them per id).
+        \App\Support\SegmentGuard::rowsFor($models->flatMap(fn ($c) => \App\Support\SegmentGuard::idsOf($c))->all());
+        $rows = $models->map(fn($c) => $this->shape($c))->all();
+
+        $recurring = $n['recurring'];
+        $meta = [
+            'tab'           => $tab,
+            'origin'        => in_array($origin, ['domestic', 'international'], true) ? $origin : 'all',
+            'tab_counts'    => [
+                'all'       => $n['all'],
+                'recurring' => $recurring,
+                'fresh'     => $n['all'] - $recurring,
+            ],
+            'origin_counts' => ['all' => $n['origin_all'], 'domestic' => $n['domestic'], 'international' => $n['origin_all'] - $n['domestic']],
+        ];
+
+        if ($paged) {
+            $total = match ($tab) {
+                'recurring' => $recurring,
+                'fresh'     => $n['all'] - $recurring,
+                default     => $n['all'],
+            };
             return response()->json($meta + [
                 'count'     => $total,
                 'page'      => $page,
@@ -124,8 +151,6 @@ class CustomerController extends Controller
                 'data'      => $rows,
             ]);
         }
-
-        $rows = $q->get()->map(fn($c) => $this->shape($c))->all();
 
         return response()->json($meta + [
             'count' => count($rows),
@@ -142,48 +167,49 @@ class CustomerController extends Controller
     public function show(Request $request, $id): JsonResponse
     {
         $user = $request->user();
-        $row = Customer::query()
+        // The customer and all its child lists in one query (see JsonRelations); documents keep
+        // the filters of their own list endpoint.
+        $relations = [
+            'addresses', 'gstScrutiny', 'bankAccounts', 'owners',
+            'documents' => fn ($d) => CustomerDocumentController::filter($d, $request),
+        ];
+        $q = Customer::query()
             ->forUser($user)
-            ->with(['primaryAddress', 'addresses', 'gstScrutiny', 'bankAccounts'])
-            ->withCount(['consignees', 'bankAccounts', 'gstScrutiny'])
-            ->findOrFail($id);
+            ->withCount(['consignees', 'bankAccounts', 'gstScrutiny']);
+        JsonRelations::select($q, $relations);
+        // Same rows as SegmentGuard::uploadedDocKeys().
+        $q->selectSub(
+            \App\Models\SegmentDocUpload::query()
+                ->where('uploadable_type', Customer::class)
+                ->whereColumn('uploadable_id', 'customers.id')
+                ->whereColumn('segment_doc_uploads.client_id', 'customers.client_id')
+                ->selectRaw("coalesce(json_agg(json_build_array(category, doc_code)), '[]')"),
+            '__uploaded_doc_keys'
+        );
+        $row = $q->findOrFail($id);
+        JsonRelations::hydrate($row, $relations);
+        $uploadedDocKeys = collect(json_decode((string) $row->getAttribute('__uploaded_doc_keys'), true) ?: [])
+            ->map(fn ($r) => $r[0] . '|' . $r[1])->unique()->values()->all();
+        $row->offsetUnset('__uploaded_doc_keys');
 
-        $documents = $this->safeDelegate(
-            fn() => (new CustomerDocumentController())->index($request, $id)
-        );
-        $owners = $this->safeDelegate(
-            fn() => (new CustomerOwnerController())->index($request, $id)
-        );
+        $documents = ['data' => $row->documents->map(fn ($d) => CustomerDocumentController::shapeRow($d))->all()];
+        $owners    = ['data' => $row->owners->map(fn ($o) => CustomerOwnerController::shapeRow($o))->all()];
         $segmentUploads = $this->safeDelegate(
-            fn() => (new SegmentDocUploadController())->index($request, 'customer', $id)
+            fn() => (new SegmentDocUploadController())->indexForLoaded($request, 'customer', $row)
         );
 
         $data = $this->shape($row);
-        $piLocked = \App\Support\SegmentGuard::lockedSegmentNames(
-            \App\Models\Customer::class,
-            (int) $row->id,
-            (int) $row->client_id,
-        );
-        $productLocked = \App\Support\SegmentGuard::productMappingSegmentNames(
-            \App\Models\Customer::class,
-            (int) $row->id,
-            (int) $row->client_id,
-        );
+        // lockedSegmentNames() + productMappingSegmentNames() in one round trip.
+        $locks = \App\Support\SegmentGuard::partyLocks(\App\Models\Customer::class, (int) $row->id, (int) $row->client_id);
+        $piLocked = $locks['locked'];
+        $productLocked = $locks['product'];
         $data['locked_segments'] = array_values(array_unique(array_merge($piLocked, $productLocked)));
         $reasons = [];
         foreach ($productLocked as $n) $reasons[mb_strtolower(trim((string) $n))] = 'product';
         foreach ($piLocked      as $n) $reasons[mb_strtolower(trim((string) $n))] = 'pi';
         $data['locked_segment_reasons'] = $reasons;
-        $segReq = [];
-        foreach (\App\Support\SegmentGuard::names($row->segment) as $segName) {
-            $segReq[$segName] = \App\Support\SegmentGuard::docKeys((int) $row->client_id, $segName, \App\Support\SegmentGuard::idsOf($row));
-        }
-        $data['segment_required_doc_keys'] = $segReq;
-        $data['uploaded_doc_keys'] = \App\Support\SegmentGuard::uploadedDocKeys(
-            \App\Models\Customer::class,
-            (int) $row->id,
-            (int) $row->client_id,
-        );
+        $data['segment_required_doc_keys'] = $this->segmentRequiredDocKeys($row);
+        $data['uploaded_doc_keys'] = $uploadedDocKeys;
 
         return response()->json([
             'data'            => $data,
@@ -193,6 +219,54 @@ class CustomerController extends Controller
             'gst_scrutiny'    => $row->gstScrutiny->map(fn($g) => $this->shapeGst($g))->all(),
             'bank_accounts'   => $row->bankAccounts->map(fn($b) => PartyBankAccountController::shapeRow($b))->all(),
         ]);
+    }
+
+    /**
+     * SegmentGuard::docKeys() for every segment name of the customer, with the segments and
+     * rules of all names read in one query instead of two per name. A name that is not one of
+     * the customer's own segment ids falls back to SegmentGuard::docKeys() itself.
+     */
+    private function segmentRequiredDocKeys(Customer $row): array
+    {
+        $names = \App\Support\SegmentGuard::names($row->segment);
+        if (!$names) return [];
+        $clientId = (int) $row->client_id;
+        $ownerIds = \App\Support\SegmentGuard::idsOf($row);
+
+        $byName = [];
+        $rules = [];
+        if ($ownerIds) {
+            $res = DB::query()
+                ->selectSub(\App\Models\ClmSegment::withoutGlobalScopes()->whereIn('id', $ownerIds)
+                    ->selectRaw("coalesce(json_agg(json_build_array(id, name)), '[]')"), 'segs')
+                ->selectSub(\App\Models\ClmSegmentRule::query()->where('client_id', $clientId)->whereIn('segment_id', $ownerIds)
+                    ->selectRaw("coalesce(json_agg(json_build_array(segment_id, doc_selections)), '[]')"), 'rules')
+                ->first();
+            foreach (json_decode($res->segs, true) as [$sid, $name]) {
+                $byName[mb_strtolower(trim((string) $name))][] = (int) $sid;
+            }
+            $rules = json_decode($res->rules, true);
+        }
+
+        $out = [];
+        foreach ($names as $segName) {
+            $segIds = $byName[mb_strtolower(trim($segName))] ?? null;
+            if ($segIds === null) {
+                $out[$segName] = \App\Support\SegmentGuard::docKeys($clientId, $segName, $ownerIds);
+                continue;
+            }
+            $keys = [];
+            foreach ($rules as [$sid, $sel]) {
+                if (!in_array((int) $sid, $segIds, true)) continue;
+                foreach (is_array($sel) ? $sel : [] as $cat => $codes) {
+                    foreach (array_keys((array) $codes) as $code) {
+                        $keys[] = $cat . '|' . (string) $code;
+                    }
+                }
+            }
+            $out[$segName] = array_values(array_unique($keys));
+        }
+        return $out;
     }
 
     private function safeDelegate(\Closure $call): ?array
@@ -475,7 +549,10 @@ class CustomerController extends Controller
     public function indexGstScrutiny(Request $request, int $id): JsonResponse
     {
         $user = $request->user();
-        $customer = Customer::query()->forUser($user)->with('gstScrutiny')->findOrFail($id);
+        $q = Customer::query()->forUser($user);
+        JsonRelations::select($q, ['gstScrutiny']);
+        $customer = $q->findOrFail($id);
+        JsonRelations::hydrate($customer, ['gstScrutiny']);
         return response()->json(['data' => $customer->gstScrutiny->map(fn($g) => $this->shapeGst($g))->all()]);
     }
 
@@ -717,51 +794,157 @@ class CustomerController extends Controller
     public function masterBundle(Request $request): JsonResponse
     {
         $user = $request->user();
-        $cacheKey = MasterBundleCache::key('customer:master-bundle', $user?->id);
+        // `?packed=1` (the Sales screens): `states` packed by packStates(), about 80 KB instead of 270 KB.
+        $packed = $request->boolean('packed');
+        $cacheKey = MasterBundleCache::key('customer:master-bundle' . ($packed ? ':packed' : ''), $user?->id);
 
         $build = function () use ($user) {
             $scope = fn($q) => MasterVisibility::applyReadScope($q, $user);
 
             $active = function (string $modelClass, array $cols) use ($scope) {
-                return $modelClass::query()
+                return [$modelClass::query()
                     ->whereRaw('LOWER(status) = ?', ['active'])
                     ->tap($scope)
-                    ->orderBy('id')
-                    ->get($cols);
+                    ->orderBy('id'), $cols];
             };
 
-            $ruleQuery = \App\Models\ClmSegmentRule::query()
-                ->whereRaw('(COALESCE(mandatory_count, 0) + COALESCE(optional_count, 0)) > 0');
-            $scope($ruleQuery);
-            $segmentCodesWithDocs = $ruleQuery->distinct()->pluck('segment_code')->filter()->all();
+            // Segments with a document rule: codes of the rules (empty / "0" codes ignored),
+            // or code '' when there is no such rule.
+            $ruleCodes = \App\Models\ClmSegmentRule::query()
+                ->whereRaw('(COALESCE(mandatory_count, 0) + COALESCE(optional_count, 0)) > 0')
+                ->tap($scope)
+                ->whereNotNull('segment_code')
+                ->whereNotIn('segment_code', ['', '0'])
+                ->select('segment_code');
             $segments = Segments::query()
                 ->whereRaw('LOWER(status) = ?', ['active'])
                 ->tap($scope)
-                ->whereIn('code', $segmentCodesWithDocs ?: [''])
-                ->orderBy('id')
-                ->get(['id', 'name', 'code', 'regulatory_status']);
+                ->where(fn ($w) => $w->whereIn('code', $ruleCodes)
+                    ->orWhere(fn ($e) => $e->where('code', '')->whereNotExists($ruleCodes->toBase())))
+                ->orderBy('id');
 
-            return [
+            // The state of each state code (as with('state:id,name,country_id') loads it; state_id
+            // is text, matched when it is the id written as a plain number).
+            $stateCodes = StateCodes::query()
+                ->whereRaw('LOWER(status) = ?', ['active'])
+                ->tap($scope)
+                ->statutoryFirst();
+            $state = "(select json_build_object('id', s.id, 'name', s.name, 'country_id', s.country_id) from master_states s where s.id = case when master_state_codes.state_id ~ '^(0|[1-9][0-9]{0,17})$' then master_state_codes.state_id::bigint end)";
+
+            // Every list in one round trip (see readLists).
+            $lists = self::readLists([
                 'customer_types'           => $active(CustomerTypes::class,           ['id', 'name']),
-                'segments'                 => $segments,
+                'segments'                 => [$segments, ['id', 'name', 'code', 'regulatory_status']],
                 'customer_classifications' => $active(CustomerClassifications::class, ['id', 'name']),
                 'risk_levels'              => $active(RiskLevels::class,              ['id', 'name']),
                 'address_types'            => $active(AddressTypes::class,            ['id', 'name']),
                 'countries'                => $active(Countries::class,               ['id', 'name']),
                 'states'                   => $active(States::class,                  ['id', 'name', 'country_id']),
-                'state_codes'              => StateCodes::query()
-                    ->whereRaw('LOWER(status) = ?', ['active'])
-                    ->tap($scope)
-                    ->with('state:id,name,country_id')
-                    ->statutoryFirst()
-                    ->get(['id', 'state_id', 'state_code', 'status']),
+                'state_codes'              => [$stateCodes, ['id', 'state_id', 'state_code', 'status', '__state' => $state]],
                 'designations'             => $active(Designations::class,            ['id', 'name']),
                 'document_type'            => $active(DocumentType::class,            ['id', 'title']),
-            ];
+            ]);
+            foreach ($lists['state_codes'] as $code) {
+                $row = $code->getAttributes()['__state'] ?? null;
+                $code->offsetUnset('__state');
+                $code->setRelation('state', $row ? (new States())->newFromBuilder($row) : null);
+            }
+
+            return $lists;
         };
         // Cached as plain arrays (same JSON): unserializing ~5,000 state models on every hit was most of this call's time.
-        $bundle = Cache::remember($cacheKey, now()->addMinutes(5), fn () => json_decode(json_encode($build()), true));
+        $bundle = MasterBundleCache::remember($cacheKey, now()->addMinutes(5), function () use ($build, $packed) {
+            $bundle = json_decode(json_encode($build()), true);
+            return $packed ? self::packStates($bundle) : $bundle;
+        });
 
         return response()->json($bundle);
+    }
+
+    /**
+     * Runs several `->get($columns)` list queries in one round trip: each becomes a
+     * `json_agg(json_build_object(<columns>) order by <its own order>)` column of a single
+     * SELECT, and its rows are hydrated back into models of its own class. Only for plain
+     * text / integer columns (they come back from json exactly as PDO returns them).
+     * A column may be given as alias => raw SQL expression.
+     *
+     * @param array<string, array{0: \Illuminate\Database\Eloquent\Builder, 1: array}> $lists
+     * @return array<string, \Illuminate\Database\Eloquent\Collection>
+     */
+    private static function readLists(array $lists): array
+    {
+        $all = DB::query();
+        foreach ($lists as $name => [$query, $columns]) {
+            $base = $query->toBase();
+            $grammar = $base->getGrammar();
+            $pairs = [];
+            foreach ($columns as $alias => $col) {
+                $pairs[] = is_int($alias) ? "'{$col}', " . $grammar->wrap($col) : "'{$alias}', {$col}";
+            }
+            $orders = [];
+            foreach ((array) $base->orders as $o) {
+                $orders[] = isset($o['column']) ? $grammar->wrap($o['column']) . ' ' . $o['direction'] : $o['sql'];
+            }
+            $orderBindings = $base->bindings['order'];
+            $base->orders = null;
+            $base->bindings['order'] = [];
+            $base->columns = null;
+            $base->bindings['select'] = [];
+            $base->selectRaw(
+                "coalesce(json_agg(json_build_object(" . implode(', ', $pairs) . ')'
+                . ($orders ? ' order by ' . implode(', ', $orders) : '') . "), '[]')",
+                $orderBindings
+            );
+            $all->selectSub($base, $name);
+        }
+
+        $row = (array) $all->first();
+        $out = [];
+        foreach ($lists as $name => [$query]) {
+            $out[$name] = $query->getModel()->hydrate(json_decode((string) $row[$name], true) ?: []);
+        }
+        return $out;
+    }
+
+    /**
+     * Replaces `states` (~5,000 rows of {id, name, country_id}) with `states_packed`: per country
+     * the runs of consecutive state ids, [[country_id, [[first_id, [name, ...]], ...]], ...].
+     * Unpacked by unpackStates() in customerBundleCache.ts into the same rows, ordered by id.
+     * The rows are left as they are if the packed form would not unpack to exactly them.
+     */
+    private static function packStates(array $bundle): array
+    {
+        $rows = $bundle['states'] ?? [];
+        $packed = [];
+        $at = [];
+        foreach ($rows as $s) {
+            if (array_keys($s) !== ['id', 'name', 'country_id'] || !is_int($s['id'])) return $bundle;
+            $key = 'c' . $s['country_id'];
+            if (!isset($at[$key])) {
+                $at[$key] = count($packed);
+                $packed[] = [$s['country_id'], []];
+            }
+            $runs = &$packed[$at[$key]][1];
+            $last = count($runs) - 1;
+            if ($last >= 0 && $runs[$last][0] + count($runs[$last][1]) === $s['id']) {
+                $runs[$last][1][] = $s['name'];
+            } else {
+                $runs[] = [$s['id'], [$s['name']]];
+            }
+            unset($runs);
+        }
+
+        $unpacked = [];
+        foreach ($packed as [$countryId, $runs]) {
+            foreach ($runs as [$first, $names]) {
+                foreach ($names as $i => $name) $unpacked[] = ['id' => $first + $i, 'name' => $name, 'country_id' => $countryId];
+            }
+        }
+        usort($unpacked, fn ($a, $b) => $a['id'] <=> $b['id']);
+        if ($unpacked !== $rows) return $bundle;
+
+        $out = [];
+        foreach ($bundle as $k => $v) $out[$k === 'states' ? 'states_packed' : $k] = $k === 'states' ? $packed : $v;
+        return $out;
     }
 }

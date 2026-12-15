@@ -8,8 +8,10 @@ use App\Models\Product;
 use App\Models\Vendor;
 use App\Models\VendorProductMapping;
 use App\Services\P2p\ServiceSupplierMapping;
+use App\Services\P2p\Supplier\EmbeddedRelations;
 use App\Services\P2p\Supplier\SupplierBulkSheet;
 use App\Services\P2p\Supplier\SupplierListQuery;
+use App\Services\P2p\Supplier\SupplierMapEmbeds;
 use App\Services\P2p\Supplier\SupplierProductMapping;
 use App\Support\MasterBundleCache;
 use App\Support\MasterVisibility;
@@ -38,10 +40,12 @@ class SupplierManagementController extends Controller
         return $q;
     }
 
-    private function vendor(Request $request, int $id, bool $edit = false): Vendor
+    /** $embed: relations to read with the supplier, in the same query (EmbeddedRelations spec). */
+    private function vendor(Request $request, int $id, bool $edit = false, array $embed = []): Vendor
     {
         $user = $request->user();
-        $vendor = Vendor::query()->forUser($user)->findOrFail($id);
+        $vendor = Vendor::query()->forUser($user)->tap(fn ($q) => $embed ? EmbeddedRelations::select($q, $embed) : $q)->findOrFail($id);
+        if ($embed) EmbeddedRelations::hydrate([$vendor], $embed);
         if ($edit && ($denial = MasterVisibility::hierarchicalDenial($user, $vendor, 'edit'))) {
             abort(response()->json(['message' => $denial], 403));
         }
@@ -261,12 +265,15 @@ class SupplierManagementController extends Controller
         $q = (clone $base)->with('shipmentOrder:id,shipment_code')->orderByDesc('po_date')->orderByDesc('id');
         if (in_array($type, \App\Models\P2p\PurchaseOrder::PO_TYPES, true)) $q->where('po_type', $type);
         $wanted = $request->query('payment_status');
+        // The page's total is the number of $rows it narrows to (read above): no count query.
+        $total = $rows->count();
         if (isset($labels[$wanted])) {
             $ids = $rows->filter(fn ($po) => $paymentStatus($po) === $wanted)->pluck('id')->all();
             $q->whereIn('id', $ids ?: [0]);
+            $total = count($ids);
         }
 
-        $page = $q->paginate(min(100, max(1, (int) $request->query('per_page', 10))));
+        $page = $q->paginate(min(100, max(1, (int) $request->query('per_page', 10))), ['*'], 'page', null, $total);
         $page->getCollection()->transform(function ($po) use ($paymentStatus, $labels) {
             $st = $paymentStatus($po);
             $total = (float) $po->grand_total;
@@ -316,23 +323,25 @@ class SupplierManagementController extends Controller
         $vendor->loadMissing('primaryAddress');
         $home = SupplierProductMapping::homeStateCode($request->user());
         $svc = $this->products($request);
-        return VendorProductMapping::query()->where('vendor_id', $vendor->id)
-            ->with(SupplierProductMapping::ROW_WITH)
-            ->orderBy('id')->get()
+        // Read with the supplier already (SupplierMapEmbeds::PRODUCT_ROWS), else here.
+        $maps = $vendor->relationLoaded('productMappings') ? $vendor->productMappings
+            : VendorProductMapping::query()->where('vendor_id', $vendor->id)->with(SupplierProductMapping::ROW_WITH)->orderBy('id')->get();
+        return $maps
             ->map(fn ($m) => $svc->row($m, $home, $vendor->primaryAddress?->state_code))
             ->all();
     }
 
-    private function serviceRows(Request $request, Vendor $vendor, bool $activeOnly = false): array
+    /** $maps: the rows read below, when the caller read them with the supplier (SupplierMapEmbeds::services()). */
+    private function serviceRows(Request $request, Vendor $vendor, bool $activeOnly = false, ?\Illuminate\Support\Collection $maps = null): array
     {
         $map = $this->mapping();
         $vendor->loadMissing(ServiceSupplierMapping::VENDOR_WITH);
         $card = $map->vendorCard($vendor);
         $visible = $map->services($request->user())->select('id');
 
-        return ServiceSupplier::query()->where('vendor_id', $vendor->id)->whereIn('service_id', $visible)
+        return ($maps ?? ServiceSupplier::query()->where('vendor_id', $vendor->id)->whereIn('service_id', $visible)
             ->when($activeOnly, fn ($q) => $q->where('status', 'active'))
-            ->with(['service', 'service.category:id,name'])->orderBy('id')->get()
+            ->with(['service', 'service.category:id,name'])->orderBy('id')->get())
             ->map(function (ServiceSupplier $m) use ($vendor, $card, $map, $request) {
                 $s = $m->service;
                 return [
@@ -385,9 +394,12 @@ class SupplierManagementController extends Controller
     /** GET /vendors/{id}/mapped-items — the "Mapped Products & Services" tab (products + active services). */
     public function mappedItems(Request $request, int $id): JsonResponse
     {
-        $vendor = $this->vendor($request, $id);
+        // The supplier, its card relations, mapped products and services in one query.
+        $activeOnly = !$request->boolean('include_inactive');
+        $vendor = $this->vendor($request, $id, false,
+            SupplierMapEmbeds::VENDOR + SupplierMapEmbeds::PRODUCT_ROWS + SupplierMapEmbeds::services($request->user(), $activeOnly, false));
         $products = $this->productRows($request, $vendor);
-        $services = $this->serviceRows($request, $vendor, !$request->boolean('include_inactive'));
+        $services = $this->serviceRows($request, $vendor, $activeOnly, $vendor->serviceMappings);
 
         $inr = fn ($rows) => round(array_sum(array_map(fn ($r) => (float) $r['inr_amount'], $rows)), 2);
         return response()->json([

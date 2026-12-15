@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Consignee;
 use App\Models\ConsigneeDocument;
+use App\Services\Sales\JsonRelations;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -13,9 +14,19 @@ class ConsigneeDocumentController extends Controller
 {
     public function index(Request $request, $consigneeId): JsonResponse
     {
-        $consignee = $this->resolveConsignee($request, $consigneeId);
+        // The consignee (same scope as resolveConsignee()) and its documents in one query.
+        $relations = ['documents' => fn ($d) => self::filter($d, $request)];
+        $q = Consignee::query()->forUser($request->user());
+        JsonRelations::select($q, $relations);
+        $consignee = $q->findOrFail($consigneeId);
+        JsonRelations::hydrate($consignee, $relations);
+        $rows = $consignee->documents->map(fn ($d) => $this->shape($d))->all();
+        return response()->json(['data' => $rows, 'count' => count($rows)]);
+    }
 
-        $q = $consignee->documents();
+    /** The list filters of index() (`kind`, `q`), also applied by the consignee detail. */
+    public static function filter($q, Request $request)
+    {
         if ($kind = $request->query('kind')) {
             $q->where('kind', $kind);
         }
@@ -27,8 +38,13 @@ class ConsigneeDocumentController extends Controller
             });
         }
 
-        $rows = $q->get()->map(fn ($d) => $this->shape($d))->all();
-        return response()->json(['data' => $rows, 'count' => count($rows)]);
+        return $q;
+    }
+
+    /** One document as index() returns it. */
+    public static function shapeRow(ConsigneeDocument $d): array
+    {
+        return (new self())->shape($d);
     }
 
     public function show(Request $request, $consigneeId, $id): JsonResponse

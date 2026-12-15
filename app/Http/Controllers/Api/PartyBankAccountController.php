@@ -10,6 +10,7 @@ use App\Models\CustomerBankAccount;
 use App\Support\Gst;
 use App\Support\MasterVisibility;
 use Illuminate\Database\Eloquent\Model;
+use App\Services\Sales\JsonRelations;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -53,8 +54,12 @@ class PartyBankAccountController extends Controller
     public function index(Request $request, int $id): JsonResponse
     {
         $cfg = $this->cfg($request);
-        $party = $this->party($request, $id);
-        $rows = $cfg['bank']::query()->where($cfg['fk'], $party->id)->orderBy('id')->get();
+        // The party (same scope as party()), its main contact and its bank rows in one query.
+        $q = $cfg['model']::query()->forUser($request->user());
+        JsonRelations::select($q, ['primaryAddress', 'bankAccounts']);
+        $party = $q->findOrFail($id);
+        JsonRelations::hydrate($party, ['primaryAddress', 'bankAccounts']);
+        $rows = $party->bankAccounts;
 
         return response()->json([
             'origin' => Gst::isDomestic($party->primaryAddress?->country) ? 'domestic' : 'international',

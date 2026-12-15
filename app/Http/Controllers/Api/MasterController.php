@@ -387,7 +387,7 @@ class MasterController extends Controller
         if ($search !== '') {
             $schema = self::SCHEMAS[$slug] ?? ['fields' => []];
             $model = new $modelClass;
-            $columns = \Illuminate\Support\Facades\Schema::getColumnListing($model->getTable());
+            $columns = \App\Support\TableColumns::of($model->getTable());
             $textCols = collect($schema['fields'] ?? [])
                 ->filter(fn($f) => in_array($f['t'] ?? '', ['text', 'email', 'textarea', 'select'], true)
                     && empty($f['ref'])
@@ -399,7 +399,7 @@ class MasterController extends Controller
                 ->filter(fn($f) => !empty($f['ref']) && isset(self::MODELS[$f['ref']]) && in_array($f['n'], $columns, true))
                 ->mapWithKeys(function ($f) {
                     $refModel = self::MODELS[$f['ref']];
-                    $refTableCols = \Illuminate\Support\Facades\Schema::getColumnListing((new $refModel)->getTable());
+                    $refTableCols = \App\Support\TableColumns::of((new $refModel)->getTable());
                     $label = in_array('name', $refTableCols, true) ? 'name'
                         : collect($refTableCols)->first(fn($c) => str_ends_with($c, '_name') || in_array($c, ['title', 'label'], true));
                     return $label ? [$f['n'] => [$refModel, $label]] : [];
@@ -447,12 +447,12 @@ class MasterController extends Controller
                slim consumer at once. The paginated branch below (the master
                manager) is untouched and still shows Inactive. status_tab=inactive
                stays an explicit opt-out. */
-            if (\Illuminate\Support\Facades\Schema::hasColumn((new $modelClass)->getTable(), 'status')
+            if (\App\Support\TableColumns::has((new $modelClass)->getTable(), 'status')
                 && strtolower((string) $request->query('status_tab', '')) !== 'inactive') {
                 $q->where(fn($w) => $w->whereNull('status')
                     ->orWhereRaw('LOWER(TRIM(CAST(status AS CHAR(32)))) <> ?', ['inactive']));
             }
-            $columns = collect(\Illuminate\Support\Facades\Schema::getColumnListing((new $modelClass)->getTable()));
+            $columns = collect(\App\Support\TableColumns::of((new $modelClass)->getTable()));
             $safe = $requestedFields->intersect($columns)->values();
             if (!$safe->contains('id') && $columns->contains('id')) $safe->push('id');
             $select = $safe->all();
@@ -476,7 +476,7 @@ class MasterController extends Controller
 
         if ($request->has('per_page') || $request->has('page')) {
             $statusCounts = null;
-            if (\Illuminate\Support\Facades\Schema::hasColumn((new $modelClass)->getTable(), 'status')) {
+            if (\App\Support\TableColumns::has((new $modelClass)->getTable(), 'status')) {
                 $byStatus = (clone $q)->reorder()->toBase()
                     ->select(\Illuminate\Support\Facades\DB::raw('LOWER(CAST(status AS TEXT)) as s'), \Illuminate\Support\Facades\DB::raw('COUNT(*) as c'))
                     ->groupBy(\Illuminate\Support\Facades\DB::raw('LOWER(CAST(status AS TEXT))'))
@@ -620,10 +620,10 @@ class MasterController extends Controller
             $old = $row->{$field};
             $new = $data[$field];
             if ($old === null || $old === '' || (string) $old === (string) $new) continue;
-            if (!Schema::hasTable($srcTable) || !Schema::hasColumn($srcTable, $srcCol)) continue;
+            if (!\App\Support\TableColumns::tableExists($srcTable) || !\App\Support\TableColumns::has($srcTable, $srcCol)) continue;
 
             $q = DB::table($srcTable)->whereRaw('lower(trim(' . $srcCol . ')) = ?', [mb_strtolower(trim((string) $old))]);
-            if ($clientId !== null && Schema::hasColumn($srcTable, 'client_id')) {
+            if ($clientId !== null && \App\Support\TableColumns::has($srcTable, 'client_id')) {
                 $q->where('client_id', $clientId);
             }
             $q->update([$srcCol => $new]);
@@ -899,7 +899,7 @@ class MasterController extends Controller
             if (isset($seen[$key])) continue;
             $seen[$key] = true;
             if ($srcTable === $table && $srcCol === $pk) continue;              // never the PK itself
-            if (!Schema::hasTable($srcTable) || !Schema::hasColumn($srcTable, $srcCol)) continue;
+            if (!\App\Support\TableColumns::tableExists($srcTable) || !\App\Support\TableColumns::has($srcTable, $srcCol)) continue;
             $n = DB::table($srcTable)->where($srcCol, $id)->count();
             if ($n > 0) $hits[] = [$srcTable, $n];
         }
@@ -913,7 +913,7 @@ class MasterController extends Controller
             $mode  = $entry[3] ?? 'exact';
             $value = $row->{$field} ?? null;
             if ($value === null || $value === '') continue;
-            if (!Schema::hasTable($srcTable) || !Schema::hasColumn($srcTable, $srcCol)) continue;
+            if (!\App\Support\TableColumns::tableExists($srcTable) || !\App\Support\TableColumns::has($srcTable, $srcCol)) continue;
 
             $v   = mb_strtolower(trim((string) $value));
             $col = 'lower(trim(' . $srcCol . '))';
@@ -922,7 +922,7 @@ class MasterController extends Controller
             // A name/code repeats across tenants, so scope value matches to the
             // master's own client when both sides are tenant-aware (ids never
             // collide this way, so id matches above need no scoping).
-            if ($clientId !== null && Schema::hasColumn($srcTable, 'client_id')) {
+            if ($clientId !== null && \App\Support\TableColumns::has($srcTable, 'client_id')) {
                 $q->where('client_id', $clientId);
             }
 
@@ -1009,18 +1009,18 @@ class MasterController extends Controller
             abort(500, "Invalid permission flag: {$perm}");
         }
 
+        // Module lookup and permission check in one round trip (modules.slug is unique).
         $moduleSlug = "master.{$slug}";
-        $moduleId = Module::where('slug', $moduleSlug)->value('id');
-        if (!$moduleId) {
+        $row = \Illuminate\Support\Facades\DB::selectOne(
+            'select m.id as module_id, exists(select 1 from permissions p where p.user_id = ? and p.module_id = m.id and p.' . $perm . ' = true) as allowed
+             from (select ?::text as slug) s left join modules m on m.slug = s.slug',
+            [$user->id, $moduleSlug]
+        );
+        if (!$row->module_id) {
             abort(403, "No module registered for {$moduleSlug}");
         }
 
-        $hasPerm = Permission::where('user_id', $user->id)
-            ->where('module_id', $moduleId)
-            ->where($perm, true)
-            ->exists();
-
-        if (!$hasPerm) {
+        if (!$row->allowed) {
             abort(403, "You do not have permission to perform this action ({$perm}).");
         }
     }
@@ -1320,7 +1320,7 @@ class MasterController extends Controller
             }
 
             $tableName = (new $modelClass)->getTable();
-            if (\Illuminate\Support\Facades\Schema::hasColumn($tableName, 'is_system')) {
+            if (\App\Support\TableColumns::has($tableName, 'is_system')) {
                 $sysQuery = $modelClass::query()
                     ->whereNull('client_id')
                     ->whereNull('branch_id')

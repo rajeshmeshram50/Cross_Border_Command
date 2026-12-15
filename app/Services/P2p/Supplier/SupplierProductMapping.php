@@ -296,6 +296,13 @@ final class SupplierProductMapping
 
     public static function homeStateCode($user): ?string
     {
+        // The user's branch comes loaded with the user (auth): read it from there, not again.
+        // Same rule as Gst::homeStateCode(): the branch's GST state code, else its GSTIN's.
+        if ($user?->branch_id && $user->relationLoaded('branch') && (int) $user->branch?->id === (int) $user->branch_id) {
+            $code = trim((string) ($user->branch->gst_state_code ?: ''));
+            if ($code === '') $code = (string) (Gst::stateCodeFromGstin($user->branch->gst_number) ?? '');
+            return $code !== '' ? $code : Gst::DEFAULT_HOME_STATE_CODE;
+        }
         return Gst::homeStateCode($user?->branch_id);
     }
 }

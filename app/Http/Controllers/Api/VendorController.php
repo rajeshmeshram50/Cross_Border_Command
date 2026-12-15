@@ -24,6 +24,9 @@ use App\Models\VendorOwner;
 use App\Models\VendorProductMapping;
 use App\Models\P2p\ServiceSupplier;
 use App\Services\P2p\ServiceSupplierMapping;
+use App\Services\P2p\Supplier\EmbeddedRelations;
+use App\Services\P2p\Supplier\JsonBatch;
+use App\Services\P2p\Supplier\SupplierMapEmbeds;
 use App\Support\MasterBundleCache;
 use App\Support\MasterVisibility;
 use App\Support\SupplierCompliance;
@@ -31,7 +34,6 @@ use App\Support\SupplierContactEmail;
 use App\Support\SupplierPricing;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -83,16 +85,66 @@ class VendorController extends Controller
         'creator:id,name,user_type',
     ];
 
-    private const SHOW_WITH_LITE = [
-        'primaryAddress.country:id,name',
-        'primaryAddress.state:id,name',
-        'gstScrutiny',
-        'productMappings',
-        'vendorType:id,name',
-        'vendorTypes:id,name,kind',
-        'riskLevel:id,name',
-        'segments:id,code,name',
-        'segment',
+    /** The list's relations, read inside the page query (EmbeddedRelations): same columns as its with() had. */
+    private const LIST_EMBED = [
+        'primaryAddress'      => ['cols' => ['id', 'vendor_id', 'city', 'pincode', 'country_id', 'state_id', 'state_code', 'contact_name', 'email', 'contact_no', 'designation', 'whatsapp_enabled'],
+                                  'with' => ['state' => ['cols' => ['id', 'name']], 'country' => ['cols' => ['id', 'name']]]],
+        'addresses'           => ['cols' => ['id', 'vendor_id', 'is_primary', 'contact_name', 'designation', 'contact_no', 'email', 'whatsapp_enabled']],
+        'vendorType'          => ['cols' => ['id', 'name', 'kind', 'service_type', 'classification']],
+        'vendorTypes'         => ['cols' => ['id', 'name', 'kind', 'service_type', 'classification']],
+        'segment'             => ['cols' => ['id', 'code', 'name', 'regulatory_status']],
+        // Still its own eager load (index() keeps with('segments')): that query has no order, so only it returns them in the same order.
+        'segments'            => ['eager' => true],
+        'riskLevel'           => ['cols' => ['id', 'name']],
+        'vendorBehaviour'     => ['cols' => ['id', 'name']],
+        'complianceBehaviour' => ['cols' => ['id', 'name']],
+    ];
+
+    /** GET /vendors/{id}: the relations shape() reads, with the columns it reads (segments: own eager load). */
+    private const SHOW_EMBED = [
+        'addresses'           => ['cols' => self::ADDRESS_COLS],
+        'documents'           => ['cols' => ['id', 'vendor_id', 'kind', 'code', 'document_name', 'license_type_id', 'license_number', 'issuing_authority', 'expiry', 'issue_date', 'expiry_date', 'mandatory', 'attachment_path'],
+                                  'with' => ['licenseType' => ['cols' => ['id', 'name']]]],
+        'owners'              => ['cols' => ['id', 'vendor_id', 'code', 'document_name', 'issuing_authority', 'document_number', 'issue_date', 'expiry', 'status', 'attachment_path']],
+        'bankAccounts'        => ['cols' => ['id', 'vendor_id', 'bank_name', 'branch_name', 'account_number', 'ifsc', 'branch_address', 'cheque_path']],
+        'gstScrutiny'         => ['cols' => self::GST_COLS],
+        'productMappings'     => ['cols' => ['id', 'vendor_id', 'product_id', 'batch_serial_lot', 'origin', 'currency_code', 'purchase_price:text', 'exchange_rate:text', 'gst_percentage:text', 'gst_amount:text', 'total_amount:text', 'inr_amount:text'],
+                                  'with' => ['product' => ['cols' => ['id', 'product_code', 'name']]]],
+        'vendorType'          => ['cols' => ['id', 'name', 'kind', 'service_type', 'classification']],
+        'vendorTypes'         => ['cols' => ['id', 'name', 'kind', 'service_type', 'classification']],
+        'riskLevel'           => ['cols' => ['id', 'name']],
+        'vendorBehaviour'     => ['cols' => ['id', 'name']],
+        'segment'             => ['cols' => ['id', 'code', 'name', 'regulatory_status']],
+        'segments'            => ['eager' => true],
+        'complianceBehaviour' => ['cols' => ['id', 'name']],
+        'classification'      => ['cols' => ['id', 'name']],
+        'primaryAddress'      => ['cols' => self::ADDRESS_COLS, 'with' => ['country' => ['cols' => ['id', 'name']], 'state' => ['cols' => ['id', 'name']]]],
+    ];
+
+    /** GET /vendors/{id}?lite=1: what shapeLite() reads. */
+    private const SHOW_EMBED_LITE = [
+        'primaryAddress'  => ['cols' => self::ADDRESS_COLS, 'with' => ['country' => ['cols' => ['id', 'name']], 'state' => ['cols' => ['id', 'name']]]],
+        'gstScrutiny'     => ['cols' => self::GST_COLS],
+        'productMappings' => ['cols' => ['id', 'vendor_id', 'product_id', 'purchase_price:text']],
+        'vendorType'      => ['cols' => ['id', 'name']],
+        'vendorTypes'     => ['cols' => ['id', 'name', 'kind']],
+        'riskLevel'       => ['cols' => ['id', 'name']],
+        'segments'        => ['eager' => true],
+        'segment'         => ['cols' => ['id', 'code', 'name', 'regulatory_status']],
+    ];
+
+    private const ADDRESS_COLS = ['id', 'vendor_id', 'address_type', 'address_line', 'country_id', 'state_id', 'state_code', 'city', 'pincode', 'google_location',
+        'contact_name', 'designation', 'contact_no', 'email', 'whatsapp_enabled', 'attachment_path', 'is_primary'];
+
+    private const GST_COLS = ['id', 'vendor_id', 'gst_number', 'status', 'last_filing_date', 'prev_non_gst_2a_invoice', 'red_flags', 'created_at:text'];
+
+    /** What vendorIsIndian() reads. */
+    private const ORIGIN_EMBED = [
+        'primaryAddress' => ['cols' => ['id', 'vendor_id', 'country_id'], 'with' => ['country' => ['cols' => ['id', 'name']]]],
+    ];
+
+    private const LIGHT_EMBED = [
+        'primaryAddress' => ['cols' => ['id', 'vendor_id', 'country_id', 'contact_no', 'email'], 'with' => ['country' => ['cols' => ['id', 'name']]]],
     ];
 
     /**
@@ -116,14 +168,11 @@ class VendorController extends Controller
         $user = $request->user();
 
         if ($request->boolean('light')) {
-            $rows = Vendor::query()
+            $q = Vendor::query()
                 ->forUser($user, $request->integer('branch_id') ?: null)
-                ->with([
-                    'primaryAddress:id,vendor_id,country_id,contact_no,email',
-                    'primaryAddress.country:id,name',
-                ])
-                ->orderBy('company_name')
-                ->get(['id', 'vendor_code', 'company_name', 'primary_email'])
+                ->select(['id', 'vendor_code', 'company_name', 'primary_email'])
+                ->orderBy('company_name');
+            $rows = $this->getEmbedded($q, self::LIGHT_EMBED)
                 ->map(fn(Vendor $v) => [
                     'id'            => $v->id,
                     'db_id'         => $v->id,
@@ -142,19 +191,7 @@ class VendorController extends Controller
         $L = \App\Services\P2p\Supplier\SupplierListQuery::class;
         $q = Vendor::query()
             ->forUser($user, $request->integer('branch_id') ?: null)
-            ->with([
-                'primaryAddress:id,vendor_id,city,pincode,country_id,state_id,state_code,contact_name,email,contact_no,designation,whatsapp_enabled',
-                'primaryAddress.state:id,name',
-                'primaryAddress.country:id,name',
-                'addresses:id,vendor_id,is_primary,contact_name,designation,contact_no,email,whatsapp_enabled',
-                'vendorType:id,name,kind,service_type,classification',
-                'vendorTypes:id,name,kind,service_type,classification',
-                'segment:id,code,name,regulatory_status',
-                'segments:id,code,name,regulatory_status',
-                'riskLevel:id,name',
-                'vendorBehaviour:id,name',
-                'complianceBehaviour:id,name',
-            ])
+            ->with('segments:id,code,name,regulatory_status')
             ->withCount(['productMappings', 'serviceMappings' => fn ($s) => $s->where('status', 'active')])
             ->addSelect(DB::raw('0 as opportunity_count'));
 
@@ -163,51 +200,73 @@ class VendorController extends Controller
             $q->where('vendors.status', $status);
         }
 
-        // Both scope badges in one round trip (each the same query its count() ran).
-        $scopeCounts = $this->countVariantsOf($L::bare($q), [
-            'domestic'      => fn () => tap($L::bare($q), fn ($b) => $L::scope($b, 'domestic')),
-            'international' => fn () => tap($L::bare($q), fn ($b) => $L::scope($b, 'international')),
-        ]);
+        // Every supplier of the search (before the scope tab) in one read, with flags for the
+        // scope tabs, this tab's list, the drawer filters and the type tabs - each flag is
+        // "vendors.id in (<the query that count() ran before>)" - so all counts below are
+        // counted from these rows. The compliance filter needs the statuses, so it is applied
+        // from them (as the page query applies it).
+        $base = $L::bare($q);
         $L::scope($q, $request->query('scope'));
-
         if ($request->query('tab') === 'recurring') {
             $q->whereRaw('1 = 0');
         }
+        $active = $L::activeFilters($request);
+        $variants = [
+            'domestic'      => tap($L::bare($base), fn ($b) => $L::scope($b, 'domestic')),
+            'international' => tap($L::bare($base), fn ($b) => $L::scope($b, 'international')),
+            'scoped'        => $L::bare($q),
+        ];
+        if (array_diff($active, ['compliance'])) {
+            $variants['filtered'] = tap($L::bare($q), fn ($b) => $L::filters($b, $request, [], 'compliance'));
+        }
+        foreach (array_keys($L::KINDS) as $k) {
+            $variants[$k] = tap($L::bare($base), fn ($b) => $L::kind($b, $k));
+        }
+        $rows = $this->flagsOf($base, $variants);
 
-        $scopedIds = $L::bare($q)->pluck('vendors.id')->map(fn ($x) => (int) $x)->all();
-        // The same query as the ids just read: its count is their number.
+        $scopeCounts = ['domestic' => 0, 'international' => 0];
+        $scopedRows = [];
+        foreach ($rows as $r) {
+            $scopeCounts['domestic'] += (int) $r->domestic;
+            $scopeCounts['international'] += (int) $r->international;
+            if ($r->scoped) $scopedRows[] = $r;
+        }
+        $scopedIds = array_map(fn ($r) => (int) $r->id, $scopedRows);
         $grandTotal = count($scopedIds);
         $complianceById = $L::compliance($scopedIds, $user);
 
         // Category / compliance chip counts: over the scoped list, before the drawer filters (as before).
-        $catCounts = $L::bare($q)->select('supplier_category')->selectRaw('count(*) as c')
-            ->groupBy('supplier_category')->pluck('c', 'supplier_category');
+        $catCounts = [];
         $compliantCount = 0;
-        foreach ($scopedIds as $vid) {
-            if (($complianceById[$vid] ?? SupplierCompliance::COMPLIANT) === SupplierCompliance::COMPLIANT) $compliantCount++;
+        foreach ($scopedRows as $r) {
+            $catCounts[(string) $r->supplier_category] = ($catCounts[(string) $r->supplier_category] ?? 0) + 1;
+            if (($complianceById[(int) $r->id] ?? SupplierCompliance::COMPLIANT) === SupplierCompliance::COMPLIANT) $compliantCount++;
         }
 
         // Filter drawer (type, segment, regulatory, category, risk, behaviour, country, state, compliance, mapped, since)
         $L::filters($q, $request, $complianceById);
-        // No drawer filter picked: the filtered list is the scoped list, so its ids are already read.
-        $filteredIds = $L::activeFilters($request)
-            ? $L::bare($q)->pluck('vendors.id')->map(fn ($x) => (int) $x)->all()
-            : $scopedIds;
+        $wantCompliance = in_array('compliance', $active, true) ? $L::list($request, 'compliance') : null;
+        $filteredRows = array_filter($scopedRows, function ($r) use ($complianceById, $wantCompliance) {
+            if (isset($r->filtered) && !$r->filtered) return false;
+            if ($wantCompliance === null) return true;
+            $isC = ($complianceById[(int) $r->id] ?? null) === SupplierCompliance::COMPLIANT;
+            return ($isC && in_array('compliant', $wantCompliance, true)) || (!$isC && in_array('non_compliant', $wantCompliance, true));
+        });
 
         // Type sub-tabs (All / Material / FFD / Service). A supplier with several types counts in each of its tabs.
-        $kindCounts = ['all' => count($filteredIds), 'material' => 0, 'logistics' => 0, 'services' => 0];
-        $kindVariants = [];
-        foreach (array_keys($L::KINDS) as $k) {
-            $kindVariants[$k] = fn () => tap($L::bare($q), fn ($b) => $L::kind($b, $k));
+        $kindCounts = ['all' => count($filteredRows), 'material' => 0, 'logistics' => 0, 'services' => 0];
+        foreach ($filteredRows as $r) {
+            foreach (array_keys($L::KINDS) as $k) $kindCounts[$k] += (int) $r->{$k};
         }
-        $kindCounts = array_merge($kindCounts, $this->countVariantsOf($L::bare($q), $kindVariants));   // one round trip
         $kind = (string) $request->query('kind', '');
         $L::kind($q, $kind);
 
         $q->orderByDesc('vendors.id');
+        EmbeddedRelations::select($q, self::LIST_EMBED);
         // The page query is the filtered list narrowed by its type tab, so its total is that tab's count.
         $page = $q->paginate(min(200, max(1, (int) $request->query('per_page', 24))), ['*'], 'page', null,
-            isset($L::KINDS[$kind]) ? $kindCounts[$kind] : count($filteredIds));
+            isset($L::KINDS[$kind]) ? $kindCounts[$kind] : count($filteredRows));
+        EmbeddedRelations::hydrate($page->getCollection(), self::LIST_EMBED);
 
         $page->getCollection()->transform(function ($v) use ($complianceById, $L) {
             $mapped = (int) $v->product_mappings_count + (int) $v->service_mappings_count;
@@ -246,38 +305,39 @@ class VendorController extends Controller
     }
 
     /**
-     * Several counts in one round trip: each variant (a complete query, a subset of
-     * $outer) is counted as count(*) filter (where vendors.id in (<variant>)), which
-     * is exactly that variant's count().
+     * One row per supplier of $outer: id, supplier_category and a boolean per variant
+     * (a complete query, a subset of $outer): vendors.id in (<variant>), i.e. whether
+     * that variant's query returns this supplier.
      */
-    private function countVariantsOf(\Illuminate\Database\Eloquent\Builder $outer, array $variants): array
+    private function flagsOf(\Illuminate\Database\Eloquent\Builder $outer, array $variants): array
     {
-        $parts = []; $bindings = []; $aliases = []; $i = 0;
-        foreach ($variants as $name => $build) {
-            $sub = $build()->select('vendors.id')->toBase();
-            $alias = 'c' . $i++;
-            $aliases[$alias] = $name;
-            $parts[] = "count(*) filter (where vendors.id in ({$sub->toSql()})) as {$alias}";
+        $parts = ['vendors.id', 'vendors.supplier_category']; $bindings = [];
+        foreach ($variants as $name => $variant) {
+            $sub = $variant->select('vendors.id')->toBase();
+            $parts[] = "vendors.id in ({$sub->toSql()}) as \"{$name}\"";
             array_push($bindings, ...$sub->getBindings());
         }
-        $row = (clone $outer)->selectRaw(implode(', ', $parts), $bindings)->toBase()->first();
-        $out = [];
-        foreach ($aliases as $alias => $name) $out[$name] = (int) ($row->{$alias} ?? 0);
+        return (clone $outer)->selectRaw(implode(', ', $parts), $bindings)->toBase()->get()->all();
+    }
 
-        return $out;
+    /** get() with the relations of $spec read inside the same query (see EmbeddedRelations). */
+    private function getEmbedded(\Illuminate\Database\Eloquent\Builder $q, array $spec)
+    {
+        $rows = EmbeddedRelations::select($q, $spec)->get();
+        EmbeddedRelations::hydrate($rows, $spec);
+        return $rows;
     }
 
     public function productMappings(Request $request, int $id): JsonResponse
     {
-        $vendor = Vendor::query()->forUser($request->user())->with('primaryAddress.country:id,name')->findOrFail($id);
+        // The supplier with its primary address and mapped products (ROW_WITH) in one query.
+        $spec = SupplierMapEmbeds::VENDOR + SupplierMapEmbeds::PRODUCT_ROWS;
+        $vendor = Vendor::query()->forUser($request->user())->tap(fn ($q) => EmbeddedRelations::select($q, $spec))->findOrFail($id);
+        EmbeddedRelations::hydrate([$vendor], $spec);
         $svc = new \App\Services\P2p\Supplier\SupplierProductMapping($request->user());
         $home = \App\Services\P2p\Supplier\SupplierProductMapping::homeStateCode($request->user());
 
-        $rows = VendorProductMapping::query()
-            ->where('vendor_id', $vendor->id)
-            ->with(\App\Services\P2p\Supplier\SupplierProductMapping::ROW_WITH)
-            ->orderBy('id')
-            ->get()
+        $rows = $vendor->productMappings
             ->map(fn (VendorProductMapping $m) => $svc->row($m, $home, $vendor->primaryAddress?->state_code));
 
         return response()->json([
@@ -296,9 +356,12 @@ class VendorController extends Controller
     /** GET /vendors/{id}/bank-accounts — Bank Details table. */
     public function bankAccounts(Request $request, int $id): JsonResponse
     {
-        $vendor = Vendor::query()->forUser($request->user())->findOrFail($id);
+        // The supplier, its primary address country (domestic / international) and its banks in one query.
+        $spec = self::ORIGIN_EMBED + ['bankAccounts' => ['cols' => ['id', 'vendor_id', 'bank_name', 'branch_name', 'account_number', 'ifsc', 'branch_address', 'cheque_path']]];
+        $vendor = Vendor::query()->forUser($request->user())->tap(fn ($q) => EmbeddedRelations::select($q, $spec))->findOrFail($id);
+        EmbeddedRelations::hydrate([$vendor], $spec);
         $intl = !$this->vendorIsIndian($vendor);
-        $rows = $vendor->bankAccounts()->get()->map(fn ($b) => $this->shapeBank($b, $intl))->values();
+        $rows = $vendor->bankAccounts->map(fn ($b) => $this->shapeBank($b, $intl))->values();
         return response()->json(['data' => $rows, 'meta' => [
             'origin'        => $intl ? 'international' : 'domestic',
             'routing_label' => $intl ? 'SWIFT / BIC Code' : 'IFSC Code',
@@ -310,8 +373,12 @@ class VendorController extends Controller
     /** GET /vendors/{id}/gst-scrutiny — GST Scrutiny table (domestic suppliers). */
     public function gstScrutinyList(Request $request, int $id): JsonResponse
     {
-        $vendor = Vendor::query()->forUser($request->user())->findOrFail($id);
-        $rows = $vendor->gstScrutiny()->orderByDesc('id')->get()->map(fn ($g) => $this->shapeGst($g))->values();
+        // The supplier, its primary address country and its GST scrutiny rows in one query. The rows keep
+        // the order they had: the relation's id asc, then the orderByDesc('id') added to it.
+        $spec = self::ORIGIN_EMBED + ['gstScrutiny' => ['cols' => self::GST_COLS, 'order' => ['"id" asc', '"id" desc']]];
+        $vendor = Vendor::query()->forUser($request->user())->tap(fn ($q) => EmbeddedRelations::select($q, $spec))->findOrFail($id);
+        EmbeddedRelations::hydrate([$vendor], $spec);
+        $rows = $vendor->gstScrutiny->map(fn ($g) => $this->shapeGst($g))->values();
         $latest = $rows->first();
         $fresh = $latest && $latest['scrutiny_date'] && now()->diffInMonths(\Illuminate\Support\Carbon::parse($latest['scrutiny_date'])->startOfDay(), true) < 3;
         return response()->json(['data' => $rows, 'meta' => [
@@ -328,9 +395,22 @@ class VendorController extends Controller
     {
         $user = $request->user();
         $lite = $request->boolean('lite');
-        $vendor = Vendor::query()->forUser($user)
-            ->with($lite ? self::SHOW_WITH_LITE : self::SHOW_WITH)
-            ->findOrFail($id);
+        // The supplier with its relations in one query (EmbeddedRelations); segments keep their own eager load.
+        $spec = $lite ? self::SHOW_EMBED_LITE : self::SHOW_EMBED;
+        $q = Vendor::query()->forUser($user)->with($lite ? 'segments:id,code,name' : 'segments:id,code,name,regulatory_status');
+        EmbeddedRelations::select($q, $spec);
+        if (!$lite) {
+            // state_locked: the supplier has a PO of its client (read with the supplier, see below).
+            $po = \App\Models\P2p\PurchaseOrder::withoutGlobalScope('tenant')->selectRaw('1')
+                ->whereRaw('p2p_purchase_orders.client_id is not distinct from vendors.client_id')
+                ->whereColumn('p2p_purchase_orders.vendor_id', 'vendors.id')->toBase();
+            $q->selectRaw("exists({$po->toSql()}) as __has_po", $po->getBindings());
+        }
+        $vendor = $q->findOrFail($id);
+        EmbeddedRelations::hydrate([$vendor], $spec);
+        $hasPo = (bool) $vendor->getAttribute('__has_po');
+        $vendor->offsetUnset('__has_po');
+        $vendor->syncOriginal();
 
         if ($lite) {
             $data = $this->shapeLite($vendor);
@@ -353,18 +433,16 @@ class VendorController extends Controller
         }
 
         $segmentUploads = $this->safeDelegate(
-            fn() => (new \App\Http\Controllers\Api\SegmentDocUploadController())->index($request, 'supplier', $id)
+            fn() => (new \App\Http\Controllers\Api\SegmentDocUploadController())->indexForLoaded($request, 'supplier', $vendor)
         );
 
         $data = $this->shape($vendor);
-        $lockSrc  = \App\Support\SegmentGuard::vendorLockSources((int) $vendor->id, (int) $vendor->client_id);
+        // Lock sources, product-mapping names, committed document, the segments' required doc keys and
+        // the uploaded doc keys in one round trip (SegmentGuard::vendorShowLocks, same answers).
+        $lockSrc  = \App\Support\SegmentGuard::vendorShowLocks((int) $vendor->id, (int) $vendor->client_id);
         $poNames  = $lockSrc['po'];
         $spiNames = $lockSrc['spi'];
-        $prodNames = \App\Support\SegmentGuard::productMappingSegmentNames(
-            \App\Models\Vendor::class,
-            (int) $vendor->id,
-            (int) $vendor->client_id,
-        );
+        $prodNames = $lockSrc['product'];
 
         $allNames = array_values(array_unique(array_merge($poNames, $spiNames, $prodNames)));
         $rows = empty($allNames) ? collect() : DB::table('clm_segments')
@@ -393,30 +471,17 @@ class VendorController extends Controller
         }
         $data['locked_segment_reasons'] = $reasons;
 
-        $data['state_locked'] = \App\Models\P2p\PurchaseOrder::withoutGlobalScope('tenant')
-            ->where('client_id', $vendor->client_id)->where('vendor_id', $vendor->id)->exists();
+        $data['state_locked'] = $hasPo;
 
         // Supplier Types the form must not untick: they serve a mapped service (type id => name + service codes).
         $data['locked_type_ids'] = (object) (new ServiceSupplierMapping())->typesServingMapped(
             $vendor,
-            VendorTypes::query()->whereIn('id', $vendor->typeList()->pluck('id'))->get(['id', 'name', 'kind', 'service_type', 'classification']),
+            $vendor->typeList(),   // id order, with the columns typesServingMapped() reads (SHOW_EMBED)
         );
 
-        $data['vendor_type_lock'] = \App\Support\SegmentGuard::vendorCommittedDocument(
-            (int) $vendor->id,
-            (int) $vendor->client_id,
-        );
-
-        $segReq = [];
-        foreach (DB::table('vendor_segments as vsg')->join('clm_segments as cs', 'cs.id', '=', 'vsg.segment_id')->where('vsg.vendor_id', $vendor->id)->get(['cs.id', 'cs.name']) as $s) {
-            $segReq[(string) $s->id] = \App\Support\SegmentGuard::docKeys((int) $vendor->client_id, $s->name);
-        }
-        $data['segment_required_doc_keys'] = $segReq;
-        $data['uploaded_doc_keys'] = \App\Support\SegmentGuard::uploadedDocKeys(
-            \App\Models\Vendor::class,
-            (int) $vendor->id,
-            (int) $vendor->client_id,
-        );
+        $data['vendor_type_lock'] = $lockSrc['committed'];
+        $data['segment_required_doc_keys'] = $lockSrc['segment_doc_keys'];
+        $data['uploaded_doc_keys'] = $lockSrc['uploaded'];
 
         return response()->json([
             'data'            => $data,
@@ -1296,6 +1361,12 @@ class VendorController extends Controller
 
     private function vendorIsIndian(Vendor $vendor): bool
     {
+        // Read with the supplier (ORIGIN_EMBED): the same answer without the two reads below.
+        if ($vendor->relationLoaded('primaryAddress') && (!$vendor->primaryAddress || $vendor->primaryAddress->relationLoaded('country'))) {
+            $p = $vendor->primaryAddress;
+            if (!$p?->country_id) return true;
+            return $p->country !== null && mb_strtolower((string) $p->country->name) === 'india';
+        }
         $countryId = $vendor->primaryAddress?->country_id
             ?? $vendor->addresses()->where('is_primary', true)->value('country_id');
         if (!$countryId) return true;
@@ -1716,11 +1787,12 @@ class VendorController extends Controller
         ] + $this->serviceMapping()->gstSplit($m, $card, $user);
     }
 
-    private function serviceMapsPayload(Request $request, Vendor $vendor): array
+    /** $maps: the rows vendorServiceMaps() reads, when the caller already has them. */
+    private function serviceMapsPayload(Request $request, Vendor $vendor, ?\Illuminate\Support\Collection $maps = null): array
     {
         $vendor->loadMissing(ServiceSupplierMapping::VENDOR_WITH);
         $card = $this->serviceMapping()->vendorCard($vendor);
-        $maps = $this->vendorServiceMaps($request, $vendor)
+        $maps ??= $this->vendorServiceMaps($request, $vendor)
             ->with(['service', 'service.category:id,name', 'service.hsn:id,hsn_code',
                 'service.segment:id,code,name,regulatory_status', 'service.uom:id,title,short_code'])
             ->orderBy('id')
@@ -1781,9 +1853,12 @@ class VendorController extends Controller
 
     public function serviceMappings(Request $request, int $id): JsonResponse
     {
-        $vendor = Vendor::query()->forUser($request->user())->findOrFail($id);
+        // The supplier, its card relations and its mapped services in one query.
+        $spec = SupplierMapEmbeds::VENDOR + SupplierMapEmbeds::services($request->user(), false, true);
+        $vendor = Vendor::query()->forUser($request->user())->tap(fn ($q) => EmbeddedRelations::select($q, $spec))->findOrFail($id);
+        EmbeddedRelations::hydrate([$vendor], $spec);
 
-        return response()->json($this->serviceMapsPayload($request, $vendor));
+        return response()->json($this->serviceMapsPayload($request, $vendor, $vendor->serviceMappings));
     }
 
     public function storeServices(Request $request, int $id): JsonResponse
@@ -2153,7 +2228,7 @@ class VendorController extends Controller
         $cacheKey = MasterBundleCache::key('vendor:master-bundle', $user?->id);
 
         // Cached as plain arrays (same JSON): unserializing ~5,000 state models on every hit was most of this call's time.
-        $bundle = Cache::remember($cacheKey, now()->addMinutes(5), fn () => json_decode(json_encode($this->buildMasterBundle($user)), true));
+        $bundle = MasterBundleCache::remember($cacheKey, now()->addMinutes(5), fn () => json_decode(json_encode($this->buildMasterBundle($user)), true));
         return response()->json($bundle);
     }
 
@@ -2168,12 +2243,16 @@ class VendorController extends Controller
     private function activeStates($user, array $countryIds)
     {
         if (!$countryIds) return collect();
+        return $this->activeStatesQuery($user)->whereIn('country_id', array_map('strval', $countryIds))->get();
+    }
+
+    private function activeStatesQuery($user)
+    {
         return States::query()
             ->whereRaw('LOWER(status) = ?', ['active'])
             ->tap(fn ($q) => MasterVisibility::applyReadScope($q, $user))
-            ->whereIn('country_id', array_map('strval', $countryIds))
             ->orderBy('id')
-            ->get(['id', 'name', 'country_id']);
+            ->select(['id', 'name', 'country_id']);
     }
 
     private function buildMasterBundle($user): array
@@ -2185,32 +2264,68 @@ class VendorController extends Controller
                 ->whereRaw('LOWER(status) = ?', ['active'])
                 ->tap($scope)
                 ->orderBy('id')
-                ->get($cols);
+                ->select($cols);
         };
+        $models = [
+            'vendor_types'          => [VendorTypes::class,             ['id', 'name', 'kind', 'service_type', 'classification']],
+            'risk_levels'           => [RiskLevels::class,              ['id', 'name']],
+            'vendor_behaviour'      => [VendorBehaviour::class,         ['id', 'name']],
+            'segments'              => [Segments::class,                ['id', 'code', 'name', 'regulatory_status']],
+            'compliance_behaviours' => [ComplianceBehaviours::class,    ['id', 'name']],
+            'classifications'       => [CustomerClassifications::class, ['id', 'name']],
+            'address_types'         => [AddressTypes::class,            ['id', 'name']],
+            'countries'             => [Countries::class,               ['id', 'name']],
+            'license_name'          => [LicenseName::class,             ['id', 'name']],
+            // numeric: read as text, the string PDO returns
+            'gst_percentage'        => [GstPercentage::class,           ['id', DB::raw('percentage::text as percentage')]],
+            'state_codes'           => [StateCodes::class,              ['id', 'state_id', 'state_code', 'status']],
+        ];
 
-        $stateCodes = StateCodes::query()
-            ->whereRaw('LOWER(status) = ?', ['active'])
-            ->tap($scope)
-            ->with('state:id,name,country_id')
-            ->statutoryFirst()
-            ->get(['id', 'state_id', 'state_code', 'status']);
+        // Every master in one round trip; each part the query it was on its own, rows made
+        // into the same models (so the same JSON) from it.
+        $queries = [];
+        foreach ($models as $key => [$class, $cols]) {
+            $queries[$key] = $key === 'state_codes'
+                ? StateCodes::query()->whereRaw('LOWER(status) = ?', ['active'])->tap($scope)->statutoryFirst()->select($cols)
+                : $active($class, $cols);
+        }
+        $rows = JsonBatch::get($queries);
+        $list = [];
+        foreach ($models as $key => [$class]) {
+            $list[$key] = $class::hydrate($rows[$key]);
+        }
+
+        // The state codes' states (as with('state:id,name,country_id')) and the active states of
+        // those countries - the GST state-code countries (India): the full world list was ~255 KB of
+        // this bundle; any other country's states come from GET /vendors/master-bundle/states?country_id=
+        // when picked - in a second round trip. The countries are those of the code states that
+        // have one, as pluck('state.country_id')->filter() took them.
+        $stateIds = $list['state_codes']->pluck('state_id')->filter(fn ($x) => $x !== null)->unique()->values()->all();
+        $codeStates = States::query()->whereIntegerInRaw('id', $stateIds)->select(['id', 'name', 'country_id']);
+        $countryIds = States::query()->whereIntegerInRaw('id', $stateIds)
+            ->whereNotNull('country_id')->whereNotIn('country_id', ['', '0'])->select('country_id');
+        $more = JsonBatch::get([
+            'code_states' => $codeStates,
+            'states'      => $this->activeStatesQuery($user)->whereIn('country_id', $countryIds),
+        ]);
+        $byId = States::hydrate($more['code_states'])->keyBy('id');
+        foreach ($list['state_codes'] as $sc) {
+            $sc->setRelation('state', $sc->state_id !== null ? $byId->get($sc->state_id) : null);
+        }
 
         return [
-            'vendor_types'          => $active(VendorTypes::class,          ['id', 'name', 'kind', 'service_type', 'classification'])
-                ->map(fn ($t) => $t->toArray() + ['group' => $t->group])->values(),
-            'risk_levels'           => $active(RiskLevels::class,           ['id', 'name']),
-            'vendor_behaviour'      => $active(VendorBehaviour::class,      ['id', 'name']),
-            'segments'              => $active(Segments::class,             ['id', 'code', 'name', 'regulatory_status']),
-            'compliance_behaviours' => $active(ComplianceBehaviours::class, ['id', 'name']),
-            'classifications'       => $active(CustomerClassifications::class, ['id', 'name']),
-            'address_types'         => $active(AddressTypes::class,           ['id', 'name']),
-            'countries'             => $active(Countries::class,            ['id', 'name']),
-            'state_codes'           => $stateCodes,
-            // Only the GST state-code countries (India): the full world list was ~255 KB of this bundle.
-            // Any other country's states come from GET /vendors/master-bundle/states?country_id= when picked.
-            'states'                => $this->activeStates($user, $stateCodes->pluck('state.country_id')->filter()->unique()->values()->all()),
-            'license_name'          => $active(LicenseName::class,          ['id', 'name']),
-            'gst_percentage'        => $active(GstPercentage::class,        ['id', 'percentage']),
+            'vendor_types'          => $list['vendor_types']->map(fn ($t) => $t->toArray() + ['group' => $t->group])->values(),
+            'risk_levels'           => $list['risk_levels'],
+            'vendor_behaviour'      => $list['vendor_behaviour'],
+            'segments'              => $list['segments'],
+            'compliance_behaviours' => $list['compliance_behaviours'],
+            'classifications'       => $list['classifications'],
+            'address_types'         => $list['address_types'],
+            'countries'             => $list['countries'],
+            'state_codes'           => $list['state_codes'],
+            'states'                => $more['states'] ? States::hydrate($more['states']) : collect(),
+            'license_name'          => $list['license_name'],
+            'gst_percentage'        => $list['gst_percentage'],
         ];
     }
 }

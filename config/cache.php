@@ -5,6 +5,14 @@ use Illuminate\Support\Str;
 return [
     'default' => env('CACHE_STORE', 'database'),
 
+    /*
+     | Store for the master / form bundles (App\Support\MasterBundleCache).
+     | Null = the default store above. On the database store a warm bundle costs
+     | 2 DB round trips and a cold one 3; set CACHE_MASTER_BUNDLE_STORE=file on a
+     | single-server install (or redis when there is one) to take those off.
+     */
+    'master_bundle' => env('CACHE_MASTER_BUNDLE_STORE'),
+
     'stores' => [
         'array' => [
             'driver' => 'array',

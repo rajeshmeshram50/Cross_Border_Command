@@ -8,6 +8,7 @@ use App\Models\ConsigneeGstScrutiny;
 use App\Services\Sales\CustomerForm;
 use App\Support\Gst;
 use App\Support\MasterVisibility;
+use App\Services\Sales\JsonRelations;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -38,8 +39,12 @@ class ConsigneeGstScrutinyController extends Controller
 
     public function index(Request $request, int $id): JsonResponse
     {
-        $c = $this->consignee($request, $id);
-        $rows = ConsigneeGstScrutiny::where('consignee_id', $c->id)->orderByDesc('id')->get();
+        // The consignee (same scope as consignee()) and its GST rows in one query.
+        $q = Consignee::query()->forUser($request->user());
+        JsonRelations::select($q, ['gstScrutiny']);
+        $c = $q->findOrFail($id);
+        JsonRelations::hydrate($c, ['gstScrutiny']);
+        $rows = $c->gstScrutiny;
         return response()->json(['count' => $rows->count(), 'data' => $rows->map(fn ($g) => self::shapeRow($g))->all()]);
     }
 

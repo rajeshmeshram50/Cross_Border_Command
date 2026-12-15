@@ -28,7 +28,7 @@ import { GstScrutinyPanel, BankDetailsPanel, gstNumberError, gstErrsOf, bankRowO
 import { Stage2KYC, KycTabRail, segRefUploadsOf, type SegRefUploadEntry } from './PartyStage2Kyc';
 import { DocumentSubModal, OwnerDDSubModal } from './PartyKycDocModals';
 import { CustomerPickStep, LinkedCustomersPop, SameAsPop, LC_I, lcIc } from './PartyLinkedCustomers';
-import { readCustomerMasterBundle, writeCustomerMasterBundle, bustCustomerMasterBundle, isCustomerMasterBundleJustFetched } from './customerBundleCache';
+import { readCustomerMasterBundle, writeCustomerMasterBundle, bustCustomerMasterBundle, isCustomerMasterBundleJustFetched, fetchCustomerMasterBundle } from './customerBundleCache';
 import '../../../p2p/p2p-master-management/supplier-management/add-vendor-modal.css';
 import '../../../p2p/purchase-management/order/create-po/po-supplier-theme.css';
 
@@ -302,10 +302,10 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
 
     (async () => {
       try {
-        const res = await api.get<Bundle>('/customers/master-bundle');
+        const bundle = await fetchCustomerMasterBundle<Bundle>();
         if (cancelled) return;
-        hydrate(res.data);
-        writeCustomerMasterBundle(res.data);
+        hydrate(bundle);
+        writeCustomerMasterBundle(bundle);
       } catch {
       } finally {
         if (!cancelled) setMastersLoading(false);

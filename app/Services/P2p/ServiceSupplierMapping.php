@@ -22,6 +22,16 @@ class ServiceSupplierMapping
         'vendorTypes:id,name,kind,service_type,classification',
     ];
 
+    /** VENDOR_WITH as a JsonEagerLoad tree (same relations and columns, read in one query). Keep the two in step. */
+    public const VENDOR_TREE = [
+        'primaryAddress' => [
+            'cols' => ['id', 'vendor_id', 'country_id', 'state_id', 'state_code', 'city', 'contact_name', 'contact_no', 'email', 'designation'],
+            'with' => ['state' => ['id', 'name'], 'country' => ['id', 'name']],
+        ],
+        'vendorType' => ['id', 'name', 'kind', 'service_type', 'classification'],
+        'vendorTypes' => ['id', 'name', 'kind', 'service_type', 'classification'],
+    ];
+
     public const VENDOR_TYPE_BY_NAME = [
         'soft service provider' => ['soft_digital', null],
         'trackable services'    => ['self_consumable', 'trackable'],
@@ -177,7 +187,9 @@ class ServiceSupplierMapping
 
     public function priceFields($user, array $in, Service $service, string $prefix = ''): array
     {
-        $vendor = Vendor::query()->with(self::VENDOR_WITH)->find($in['vendor_id']);
+        // The vendor with its card relations in one query (VENDOR_WITH took 6: one per relation).
+        $vendor = \App\Support\JsonEagerLoad::select(Vendor::query()->whereKey($in['vendor_id']), self::VENDOR_TREE)->first();
+        if ($vendor) \App\Support\JsonEagerLoad::hydrate($vendor, self::VENDOR_TREE);
         $card = $vendor ? $this->vendorCard($vendor) : ['origin' => SupplierPricing::DOMESTIC, 'country' => null, 'currency' => 'INR'];
         $origin = $in['origin'] ?? $card['origin'];
 
@@ -236,7 +248,8 @@ class ServiceSupplierMapping
             return ['gst_type' => SupplierPricing::GST_NONE, 'cgst_amount' => 0.0, 'sgst_amount' => 0.0, 'igst_amount' => 0.0];
         }
 
-        $home = Gst::homeStateCode($user?->branch_id);
+        // Same rule as Gst::homeStateCode(), from the branch auth already loaded (was one branches read per row).
+        $home = \App\Services\P2p\Supplier\SupplierProductMapping::homeStateCode($user);
         $type = SupplierPricing::gstTypeFor($card['state'] ?? null, $card['gst_state_code'] ?? null, null, $home);
         $s = SupplierPricing::domestic((float) $m->price, (float) $m->gst_percentage, $type);
 

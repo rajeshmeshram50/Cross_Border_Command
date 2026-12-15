@@ -48,8 +48,26 @@ class SegmentDocUploadController extends Controller
 
     public function index(Request $request, string $type, int $id): JsonResponse
     {
-        $owner = $this->resolveOwner($request, $type, $id);
+        return $this->listFor($request, $this->resolveOwner($request, $type, $id));
+    }
 
+    /**
+     * index() for a record the caller has already read (a show() that loaded it under its own,
+     * stricter scope): the same type / tenant / Same-as-Customer checks as resolveOwner(), without
+     * reading the row by id again. A record of another class than $type gets resolveOwner() itself.
+     */
+    public function indexForLoaded(Request $request, string $type, Model $row): JsonResponse
+    {
+        $class = self::TYPE_MAP[$type] ?? null;
+        if (!$class || get_class($row) !== $class) {
+            return $this->index($request, $type, (int) $row->getKey());
+        }
+
+        return $this->listFor($request, $this->ownerFrom($request, $row));
+    }
+
+    private function listFor(Request $request, Model $owner): JsonResponse
+    {
         $q = SegmentDocUpload::query()
             ->where('uploadable_type', get_class($owner))
             ->where('uploadable_id', $owner->id);
@@ -235,6 +253,22 @@ class SegmentDocUploadController extends Controller
     }
 
     public function vault(Request $request, string $type, int $id): JsonResponse
+    {
+        // One read: the owner's segment ids and the segment rows are the same for the whole call,
+        // so they are read once (they were read 3-4 times). Off again afterwards, so writes that
+        // use this controller never see a remembered value.
+        $this->vaultMemo = [];
+        try {
+            return $this->vaultBody($request, $type, $id);
+        } finally {
+            $this->vaultMemo = null;
+        }
+    }
+
+    /** Per-call memo of vault() (null outside it). */
+    private ?array $vaultMemo = null;
+
+    private function vaultBody(Request $request, string $type, int $id): JsonResponse
     {
         $owner = $this->resolveOwner($request, $type, $id);
         $cid   = (int) ($owner->client_id ?? 0);
@@ -1329,8 +1363,13 @@ class SegmentDocUploadController extends Controller
     {
         if (empty($segIds)) return collect();
 
-        $segments = ClmSegment::where('client_id', $cid)->whereIn('id', $segIds)->get();
+        $segKey = 'segs:' . $cid . ':' . implode(',', $segIds);
+        $segments = $this->vaultMemo !== null
+            ? ($this->vaultMemo[$segKey] ??= ClmSegment::where('client_id', $cid)->whereIn('id', $segIds)->get())
+            : ClmSegment::where('client_id', $cid)->whereIn('id', $segIds)->get();
         if ($segments->isEmpty()) return collect();
+
+        $this->prefetchSegmentLibrary($libClass, $cid, $segments, $statusCol);
 
         $docs = collect();
         $seen = [];
@@ -1342,6 +1381,58 @@ class SegmentDocUploadController extends Controller
             }
         }
         return $docs;
+    }
+
+    /**
+     * Fills matchSegmentLibrary()'s cache for several segments with ONE query (it ran one per
+     * segment): the same library query, with each segment's LibrarySegments::scopeForSegment()
+     * condition as a flag column, so every segment gets exactly the rows (in id order) its own
+     * query returned.
+     */
+    private function prefetchSegmentLibrary(string $libClass, int $cid, $segments, string $statusCol): void
+    {
+        $statusVal = $statusCol === 'agr_status' ? 'Active' : 'active';
+        $todo = [];
+        foreach ($segments as $seg) {
+            $key = $seg->id ?? null;
+            if ($key === null) continue;
+            $cacheKey = $libClass . '|' . $cid . '|' . $statusCol . '|' . (int) $key;
+            if (!isset($this->segmentLibraryCache[$cacheKey]) && !isset($todo[$cacheKey])) $todo[$cacheKey] = $seg;
+        }
+        if (count($todo) < 2) return;   // nothing to save
+
+        $query = $libClass::query()->where('client_id', $cid)->where($statusCol, $statusVal)->orderBy('id');
+        $grammar = $query->getQuery()->getGrammar();
+        $conds = [];
+        $i = 0;
+        foreach ($todo as $cacheKey => $seg) {
+            $one = \App\Support\LibrarySegments::scopeForSegment(\Illuminate\Support\Facades\DB::table($query->getModel()->getTable()), $seg);
+            $sql = preg_replace('/^where /', '', $grammar->compileWheres($one));
+            $conds[$cacheKey] = ['__m' . $i++, $sql, $one->getBindings()];
+        }
+        foreach ($conds as [$alias, $sql, $bindings]) {
+            $query->selectRaw("coalesce(($sql), false) as $alias", $bindings);
+        }
+        $query->getQuery()->columns = array_merge([$query->getModel()->getTable() . '.*'], $query->getQuery()->columns);
+        $query->where(function ($w) use ($conds) {
+            foreach ($conds as [, $sql, $bindings]) $w->orWhereRaw("($sql)", $bindings);
+        });
+
+        $rows = $query->get();
+        foreach ($conds as $cacheKey => [$alias]) $this->segmentLibraryCache[$cacheKey] = $query->getModel()->newCollection();
+        foreach ($rows as $row) {
+            $attrs = $row->getAttributes();
+            $flags = [];
+            foreach ($conds as $cacheKey => [$alias]) {
+                $flags[$cacheKey] = (bool) ($attrs[$alias] ?? false);
+                unset($attrs[$alias]);
+            }
+            foreach ($flags as $cacheKey => $hit) {
+                if (!$hit) continue;
+                // A separate model per segment, as each segment's own query returned.
+                $this->segmentLibraryCache[$cacheKey]->push($query->getModel()->newFromBuilder($attrs));
+            }
+        }
     }
 
     private function overlaySupplierDocs(\Illuminate\Support\Collection $libDocs, $reqs, string $docType = ClmSignatureRequest::DOC_TRADE, ?int $partyId = null): array
@@ -1524,6 +1615,17 @@ class SegmentDocUploadController extends Controller
             abort(401);
         }
         $row = $class::query()->findOrFail($id);
+
+        return $this->ownerFrom($request, $row, $action);
+    }
+
+    /** resolveOwner() after the row is read: tenant check, Same-as-Customer consignee → its customer. */
+    private function ownerFrom(Request $request, Model $row, string $action = 'view'): Model
+    {
+        $user = $request->user();
+        if (!$user) {
+            abort(401);
+        }
         if ($user->client_id && (int) ($row->client_id ?? 0) !== (int) $user->client_id) {
             abort(404);
         }
@@ -1574,7 +1676,12 @@ class SegmentDocUploadController extends Controller
 
     private function resolveSegmentIds(Model $owner, string $type, int $cid): array
     {
-        return app(\App\Services\SegmentDocScope::class)->segmentIds($owner, $type);
+        if ($this->vaultMemo === null) {
+            return app(\App\Services\SegmentDocScope::class)->segmentIds($owner, $type);
+        }
+        // supplier / vendor resolve the same way (SegmentDocScope::segmentIds).
+        $key = 'ids:' . spl_object_id($owner) . ':' . (in_array($type, ['supplier', 'vendor'], true) ? 'vendor' : $type);
+        return $this->vaultMemo[$key] ??= app(\App\Services\SegmentDocScope::class)->segmentIds($owner, $type);
     }
 
     private function fetchMasters(string $modelClass, array $codes, int $cid, ?array $authMap = null, ?int $branchId = null): array

@@ -119,7 +119,15 @@ class SegmentGuard
 
     public static function vendorLockSources(int $vendorId, int $clientId): array
     {
-        $po = \Illuminate\Support\Facades\DB::table('p2p_purchase_orders as po')
+        $po = self::vendorPoNamesQuery($vendorId, $clientId)->pluck('cs.name')->all();
+        $spi = self::vendorSpiNamesQuery($vendorId, $clientId)->pluck('cs.name')->all();
+
+        return ['po' => array_values(array_unique($po)), 'spi' => array_values(array_unique($spi))];
+    }
+
+    private static function vendorPoNamesQuery(int $vendorId, int $clientId)
+    {
+        return \Illuminate\Support\Facades\DB::table('p2p_purchase_orders as po')
             ->join('p2p_purchase_order_items as poi', 'poi.purchase_order_id', '=', 'po.id')
             ->join('products as p', 'p.id', '=', 'poi.product_id')
             ->join('clm_segments as cs', 'cs.id', '=', 'p.segment_id')
@@ -128,10 +136,12 @@ class SegmentGuard
             ->whereIn(\Illuminate\Support\Facades\DB::raw('LOWER(po.status)'), self::PO_COMMITTED)
             ->whereNull('po.deleted_at')
             ->distinct()
-            ->pluck('cs.name')
-            ->all();
+            ->select('cs.name');
+    }
 
-        $spi = \Illuminate\Support\Facades\DB::table('p2p_supplier_invoices as spi')
+    private static function vendorSpiNamesQuery(int $vendorId, int $clientId)
+    {
+        return \Illuminate\Support\Facades\DB::table('p2p_supplier_invoices as spi')
             ->join('p2p_supplier_invoice_items as si', 'si.supplier_invoice_id', '=', 'spi.id')
             ->join('products as p', 'p.id', '=', 'si.product_id')
             ->join('clm_segments as cs', 'cs.id', '=', 'p.segment_id')
@@ -140,31 +150,24 @@ class SegmentGuard
             ->whereIn(\Illuminate\Support\Facades\DB::raw('LOWER(spi.status)'), self::SPI_COMMITTED)
             ->whereNull('spi.deleted_at')
             ->distinct()
-            ->pluck('cs.name')
-            ->all();
-
-        return ['po' => array_values(array_unique($po)), 'spi' => array_values(array_unique($spi))];
+            ->select('cs.name');
     }
 
     public static function vendorCommittedDocument(int $vendorId, int $clientId): ?string
     {
-        $po = \Illuminate\Support\Facades\DB::table('p2p_purchase_orders')
-            ->where('client_id', $clientId)
-            ->where('vendor_id', $vendorId)
-            ->whereIn(\Illuminate\Support\Facades\DB::raw('LOWER(status)'), self::PO_COMMITTED)
-            ->whereNull('deleted_at')
-            ->exists();
-        if ($po) return 'po';
-
-        $spi = \Illuminate\Support\Facades\DB::table('p2p_supplier_invoices')
-            ->where('client_id', $clientId)
-            ->where('vendor_id', $vendorId)
-            ->whereIn(\Illuminate\Support\Facades\DB::raw('LOWER(status)'), self::SPI_COMMITTED)
-            ->whereNull('deleted_at')
-            ->exists();
-        if ($spi) return 'spi';
+        if (self::vendorCommittedQuery('p2p_purchase_orders', self::PO_COMMITTED, $vendorId, $clientId)->exists()) return 'po';
+        if (self::vendorCommittedQuery('p2p_supplier_invoices', self::SPI_COMMITTED, $vendorId, $clientId)->exists()) return 'spi';
 
         return null;
+    }
+
+    private static function vendorCommittedQuery(string $table, array $statuses, int $vendorId, int $clientId)
+    {
+        return \Illuminate\Support\Facades\DB::table($table)
+            ->where('client_id', $clientId)
+            ->where('vendor_id', $vendorId)
+            ->whereIn(\Illuminate\Support\Facades\DB::raw('LOWER(status)'), $statuses)
+            ->whereNull('deleted_at');
     }
 
     public static function lockedSegmentNames(string $partyType, int $partyId, int $clientId): array
@@ -178,7 +181,15 @@ class SegmentGuard
             : ($partyType === \App\Models\Customer::class ? 'customer_id' : null);
         if ($partyCol === null) return [];
 
-        $piNames = \Illuminate\Support\Facades\DB::table('proforma_invoices as pi')
+        $piNames = self::partyPiNamesQuery($partyCol, $partyId, $clientId)->pluck('cs.name')->all();
+        $qtNames = self::partyQtNamesQuery($partyCol, $partyId, $clientId)->pluck('cs.name')->all();
+
+        return array_values(array_unique(array_merge($piNames, $qtNames)));
+    }
+
+    private static function partyPiNamesQuery(string $partyCol, int $partyId, int $clientId)
+    {
+        return \Illuminate\Support\Facades\DB::table('proforma_invoices as pi')
             ->join('proforma_invoice_items as pii', 'pii.proforma_invoice_id', '=', 'pi.id')
             ->join('products as p', 'p.id', '=', 'pii.product_id')
             ->join('clm_segments as cs', 'cs.id', '=', 'p.segment_id')
@@ -191,10 +202,12 @@ class SegmentGuard
                   });
             })
             ->distinct()
-            ->pluck('cs.name')
-            ->all();
+            ->select('cs.name');
+    }
 
-        $qtNames = \Illuminate\Support\Facades\DB::table('quotations as q')
+    private static function partyQtNamesQuery(string $partyCol, int $partyId, int $clientId)
+    {
+        return \Illuminate\Support\Facades\DB::table('quotations as q')
             ->join('quotation_items as qi', 'qi.quotation_id', '=', 'q.id')
             ->join('products as p', 'p.id', '=', 'qi.product_id')
             ->join('clm_segments as cs', 'cs.id', '=', 'p.segment_id')
@@ -202,10 +215,7 @@ class SegmentGuard
             ->where('q.' . $partyCol, $partyId)
             ->whereNotIn('q.status', self::QT_IGNORED)
             ->distinct()
-            ->pluck('cs.name')
-            ->all();
-
-        return array_values(array_unique(array_merge($piNames, $qtNames)));
+            ->select('cs.name');
     }
 
     public static function blockedByCompletedDocs(string $partyType, int $partyId, int $clientId, array $removedNames): array
@@ -219,6 +229,13 @@ class SegmentGuard
 
     public static function productMappingSegmentNames(string $partyType, int $partyId, int $clientId): array
     {
+        $q = self::productMappingNamesQuery($partyType, $partyId, $clientId);
+
+        return $q ? $q->pluck('cs.name')->all() : [];
+    }
+
+    private static function productMappingNamesQuery(string $partyType, int $partyId, int $clientId)
+    {
         if ($partyType === \App\Models\Vendor::class) {
             return \Illuminate\Support\Facades\DB::table('vendor_product_mappings as vpm')
                 ->join('products as p', 'p.id', '=', 'vpm.product_id')
@@ -227,13 +244,12 @@ class SegmentGuard
                 ->whereNull('vpm.deleted_at')
                 ->whereNull('p.deleted_at')
                 ->distinct()
-                ->pluck('cs.name')
-                ->all();
+                ->select('cs.name');
         }
 
         $leadCol = $partyType === \App\Models\Consignee::class ? 'consignee_id'
             : ($partyType === \App\Models\Customer::class ? 'customer_id' : null);
-        if ($leadCol === null) return [];
+        if ($leadCol === null) return null;
 
         return \Illuminate\Support\Facades\DB::table('lead_products as lp')
             ->join('leads as l', 'l.id', '=', 'lp.lead_id')
@@ -244,8 +260,130 @@ class SegmentGuard
             ->whereNull('l.deleted_at')
             ->whereNull('p.deleted_at')
             ->distinct()
-            ->pluck('cs.name')
-            ->all();
+            ->select('cs.name');
+    }
+
+    /**
+     * lockedSegmentNames() and productMappingSegmentNames() of a customer / consignee in ONE round
+     * trip (they were 3 queries): the same queries, each aggregated as a JSON column.
+     *
+     * @return array{locked: list<string>, product: list<string>}
+     */
+    public static function partyLocks(string $partyType, int $partyId, int $clientId): array
+    {
+        $partyCol = $partyType === \App\Models\Consignee::class ? 'consignee_id'
+            : ($partyType === \App\Models\Customer::class ? 'customer_id' : null);
+        if ($partyCol === null) {
+            return [
+                'locked' => self::lockedSegmentNames($partyType, $partyId, $clientId),
+                'product' => self::productMappingSegmentNames($partyType, $partyId, $clientId),
+            ];
+        }
+
+        $r = self::namesBatch([
+            'pi' => self::partyPiNamesQuery($partyCol, $partyId, $clientId),
+            'qt' => self::partyQtNamesQuery($partyCol, $partyId, $clientId),
+            'product' => self::productMappingNamesQuery($partyType, $partyId, $clientId),
+        ]);
+
+        return [
+            'locked' => array_values(array_unique(array_merge($r['pi'], $r['qt']))),
+            'product' => $r['product'],
+        ];
+    }
+
+    /**
+     * Everything a vendor's show() reads from here, in ONE round trip (was 6 + 2 per segment):
+     * vendorLockSources(), productMappingSegmentNames(), vendorCommittedDocument(), the vendor's
+     * segments (vendor_segments × clm_segments, unscoped as show() read them) with docKeys() of
+     * each, and uploadedDocKeys(). Same queries and same answers.
+     *
+     * @return array{po: list<string>, spi: list<string>, product: list<string>, committed: ?string, segment_doc_keys: array<string, list<string>>, uploaded: list<string>}
+     */
+    public static function vendorShowLocks(int $vendorId, int $clientId): array
+    {
+        $DB = \Illuminate\Support\Facades\DB::class;
+        $q = $DB::query();
+        foreach ([
+            'po' => self::vendorPoNamesQuery($vendorId, $clientId),
+            'spi' => self::vendorSpiNamesQuery($vendorId, $clientId),
+            'product' => self::productMappingNamesQuery(\App\Models\Vendor::class, $vendorId, $clientId),
+        ] as $key => $part) {
+            $q->selectSub($DB::query()->fromSub($part, 't')->selectRaw("coalesce(json_agg(t.name), '[]')"), $key);
+        }
+        $q->selectSub(self::vendorCommittedQuery('p2p_purchase_orders', self::PO_COMMITTED, $vendorId, $clientId)->selectRaw('1')->limit(1), 'po_committed');
+        $q->selectSub(self::vendorCommittedQuery('p2p_supplier_invoices', self::SPI_COMMITTED, $vendorId, $clientId)->selectRaw('1')->limit(1), 'spi_committed');
+
+        // The vendor's segments; for each, docKeys(): the name resolved as resolveIds() does with no
+        // branch and no preferred ids (client's or global row, branchless first, then lowest id),
+        // then that segment's rules read through the model (tenant global scope included).
+        $rules = ClmSegmentRule::query()->toBase()
+            ->where('client_id', $clientId)
+            ->whereColumn('clm_segment_rules.segment_id', 'rs.id')
+            ->selectRaw("coalesce(json_agg(clm_segment_rules.doc_selections), '[]')");
+        $segments = $DB::table('vendor_segments as vsg')->join('clm_segments as cs', 'cs.id', '=', 'vsg.segment_id')
+            ->where('vsg.vendor_id', $vendorId)->select(['cs.id', 'cs.name']);
+        $q->selectSub(
+            $DB::query()->fromSub($segments, 'x')->selectRaw(
+                "coalesce(json_agg(json_build_array(x.id, x.name, (
+                    select (" . $rules->toSql() . ")
+                    from clm_segments rs
+                    where LOWER(TRIM(rs.name)) = LOWER(TRIM(x.name)) and (rs.client_id = ? or rs.client_id is null)
+                    order by case when rs.branch_id is null then 1 else 2 end, rs.id
+                    limit 1
+                ))), '[]')",
+                array_merge($rules->getBindings(), [$clientId])
+            ),
+            'segments'
+        );
+        $q->selectSub(
+            SegmentDocUpload::query()->toBase()
+                ->where('uploadable_type', \App\Models\Vendor::class)
+                ->where('uploadable_id', $vendorId)
+                ->where('client_id', $clientId)
+                ->selectRaw("coalesce(json_agg(json_build_array(category, doc_code)), '[]')"),
+            'uploaded'
+        );
+
+        $row = $q->first();
+
+        $segmentDocKeys = [];
+        foreach (json_decode($row->segments, true) as [$id, $name, $sels]) {
+            $keys = [];
+            if (trim((string) $name) !== '') {
+                foreach ($sels ?? [] as $sel) {
+                    $sel = is_array($sel) ? $sel : (json_decode((string) $sel, true) ?: []);
+                    foreach ($sel as $cat => $codes) {
+                        foreach (array_keys((array) $codes) as $code) {
+                            $keys[] = $cat . '|' . (string) $code;
+                        }
+                    }
+                }
+            }
+            $segmentDocKeys[(string) $id] = array_values(array_unique($keys));
+        }
+
+        return [
+            'po' => array_values(array_unique(json_decode($row->po, true))),
+            'spi' => array_values(array_unique(json_decode($row->spi, true))),
+            'product' => json_decode($row->product, true),
+            'committed' => $row->po_committed ? 'po' : ($row->spi_committed ? 'spi' : null),
+            'segment_doc_keys' => $segmentDocKeys,
+            'uploaded' => array_values(array_unique(array_map(fn ($r) => $r[0] . '|' . $r[1], json_decode($row->uploaded, true)))),
+        ];
+    }
+
+    /** @param array<string, \Illuminate\Database\Query\Builder> $queries  each selecting one name column */
+    private static function namesBatch(array $queries): array
+    {
+        $DB = \Illuminate\Support\Facades\DB::class;
+        $q = $DB::query();
+        foreach ($queries as $key => $part) {
+            $q->selectSub($DB::query()->fromSub($part, 't')->selectRaw("coalesce(json_agg(t.name), '[]')"), $key);
+        }
+        $row = (array) $q->first();
+
+        return array_map(fn ($json) => json_decode($json, true), $row);
     }
 
     public static function blockedByProductMapping(string $partyType, int $partyId, int $clientId, array $removedNames): array

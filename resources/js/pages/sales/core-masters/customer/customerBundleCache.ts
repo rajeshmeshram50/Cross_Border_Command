@@ -1,3 +1,5 @@
+import api from '../../../../api';
+
 const PREFIX = 'customer:master-bundle:v5';
 const TTL_MS = 5 * 60 * 1000; // 5 minutes
 
@@ -80,4 +82,28 @@ export function bustCustomerMasterBundle(): void {
       if (k && k.startsWith(PREFIX)) storage.removeItem(k);
     }
   } catch { /* ignore */ }
+}
+
+/** One `states` row of the customer master bundle. */
+export type MasterStateRow = { id: number; name: string | null; country_id: string | null };
+/** `states_packed`: per country, the runs of consecutive state ids, [[country_id, [[first_id, [name, ...]], ...]], ...]. */
+type PackedStates = Array<[string | null, Array<[number, Array<string | null>]>]>;
+
+/** Unpacks `states_packed` into the `states` rows the API sends unpacked: {id, name, country_id}, ordered by id. */
+export function unpackStates(packed: PackedStates): MasterStateRow[] {
+  const rows: MasterStateRow[] = [];
+  for (const [countryId, runs] of packed) {
+    for (const [first, names] of runs) {
+      names.forEach((name, i) => rows.push({ id: first + i, name, country_id: countryId }));
+    }
+  }
+  return rows.sort((a, b) => a.id - b.id);
+}
+
+/** GET /customers/master-bundle with the states packed (about 80 KB instead of 270 KB), returned in the usual shape. */
+export async function fetchCustomerMasterBundle<T = Record<string, unknown>>(): Promise<T> {
+  const data = (await api.get('/customers/master-bundle', { params: { packed: 1 } })).data ?? {};
+  if (!Array.isArray(data.states_packed)) return data as T;
+  const { states_packed: packed, ...rest } = data;
+  return { ...rest, states: unpackStates(packed as PackedStates) } as T;
 }

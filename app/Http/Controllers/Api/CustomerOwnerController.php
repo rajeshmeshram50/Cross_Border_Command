@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Customer;
 use App\Models\CustomerOwner;
 use App\Services\ConsigneeKycMirror;
+use App\Services\Sales\JsonRelations;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -20,9 +21,19 @@ class CustomerOwnerController extends Controller
 
     public function index(Request $request, $customerId): JsonResponse
     {
-        $customer = $this->resolveCustomer($request, $customerId);
-        $rows = $customer->owners()->get()->map(fn ($o) => $this->shape($o))->all();
+        // The customer (same scope as resolveCustomer()) and its owners in one query.
+        $q = Customer::query()->forUser($request->user());
+        JsonRelations::select($q, ['owners']);
+        $customer = $q->findOrFail($customerId);
+        JsonRelations::hydrate($customer, ['owners']);
+        $rows = $customer->owners->map(fn ($o) => $this->shape($o))->all();
         return response()->json(['data' => $rows, 'count' => count($rows)]);
+    }
+
+    /** One owner as index() returns it. */
+    public static function shapeRow(CustomerOwner $o): array
+    {
+        return (new self())->shape($o);
     }
 
     public function show(Request $request, $customerId, $id): JsonResponse
