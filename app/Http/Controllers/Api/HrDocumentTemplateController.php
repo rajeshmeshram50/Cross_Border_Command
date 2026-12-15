@@ -1398,10 +1398,12 @@ class HrDocumentTemplateController extends Controller
             if (in_array($user->user_type, ['client_admin', 'branch_user'], true)) return;
             abort(403, 'Document Templates module not enabled.');
         }
-        $allowed = Permission::where('user_id', $user->id)
+        // The same question, asked once per request: the exit documents bundle
+        // runs this check in two controllers for the same user and module.
+        $allowed = \App\Support\RequestMemo::once("perm-exists:{$user->id}:{$moduleId}:{$perm}", fn () => Permission::where('user_id', $user->id)
             ->where('module_id', $moduleId)
             ->where($perm, true)
-            ->exists();
+            ->exists());
         if (!$allowed) {
             abort(403, self::denialMessage($perm));
         }

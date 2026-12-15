@@ -65,10 +65,10 @@ class FetchTogether
         return $rows;
     }
 
-    public static function paginate(EloquentBuilder $q, ?int $perPage = null, array|string $columns = ['*'], string $pageName = 'page', ?int $page = null)
+    public static function paginate(EloquentBuilder $q, ?int $perPage = null, array|string $columns = ['*'], string $pageName = 'page', ?int $page = null, ?int $total = null)
     {
         $with = self::takeEagerLoads($q);
-        $rows = $q->paginate($perPage, $columns, $pageName, $page);
+        $rows = $q->paginate($perPage, $columns, $pageName, $page, $total);
         self::eager($rows->items(), $with);
 
         return $rows;

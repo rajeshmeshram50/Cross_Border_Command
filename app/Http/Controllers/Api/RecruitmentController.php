@@ -86,7 +86,10 @@ class RecruitmentController extends Controller
                page one. Anything that is not a whole number of one or more falls
                back to the paginator, as before. */
             $pageNo = filter_var($request->query('page'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) ?: null;
-            $page = \App\Support\FetchTogether::paginate($q, $perPage, ['*'], 'page', $pageNo);
+            // The overview bundle hands over the total when its tab counts already
+            // hold it (same scope, status and search): the count is not asked again.
+            $knownTotal = $request->attributes->get('known_total');
+            $page = \App\Support\FetchTogether::paginate($q, $perPage, ['*'], 'page', $pageNo, is_int($knownTotal) ? $knownTotal : null);
             $this->primeEmployees($page->getCollection());
             return response()->json($page);
         }

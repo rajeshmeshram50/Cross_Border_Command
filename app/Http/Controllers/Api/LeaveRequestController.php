@@ -228,10 +228,21 @@ class LeaveRequestController extends Controller
 
         $data = $request->validate([
             'employee_id' => ['nullable', 'integer', 'exists:employees,id'],
-            'leave_type_id' => ['required', 'integer', Rule::exists('master_leave_types', 'id')->where(function ($q) use ($user) {
-                if ($user->user_type === 'super_admin') return;
-                $q->whereNull('client_id')->orWhere('client_id', $user->client_id);
-            })],
+            /* For a plain id the check reads the leave type through leaveTypeOnce(),
+               the row the notice-period guard reads a few lines later, instead of a
+               separate exists query: the same test (a global type, or one of this
+               client's, for anyone but a super admin) and the same message.
+               Anything else keeps the original rule. */
+            'leave_type_id' => ['required', 'integer', (is_int($request->input('leave_type_id')) || (is_string($request->input('leave_type_id')) && $request->input('leave_type_id') !== '' && strlen($request->input('leave_type_id')) <= 18 && ctype_digit($request->input('leave_type_id'))))
+                ? function ($attr, $value, $fail) use ($user) {
+                    $t = $this->leaveTypeOnce((int) $value);
+                    $ok = $t && ($user->user_type === 'super_admin' || $t->client_id === null || ($user->client_id !== null && (int) $t->client_id === (int) $user->client_id));
+                    if (!$ok) $fail('validation.exists')->translate();
+                }
+                : Rule::exists('master_leave_types', 'id')->where(function ($q) use ($user) {
+                    if ($user->user_type === 'super_admin') return;
+                    $q->whereNull('client_id')->orWhere('client_id', $user->client_id);
+                })],
             'from_date' => ['required', 'date'],
             'to_date' => ['required', 'date', 'after_or_equal:from_date', 'before_or_equal:' . now()->addYear()->toDateString()],
             'day_type' => ['nullable', Rule::in(['full', 'first_half', 'second_half'])],
