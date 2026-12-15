@@ -82,6 +82,16 @@ class HiringRequestController extends Controller
      */
     public function submittedCount(Request $request)
     {
+        return response()->json(['count' => $this->submittedCountQuery($request)->count()]);
+    }
+
+    /**
+     * submittedCount()'s permission check, overdue sweep and query, for the
+     * recruitment overview, which reads the count in the same round trip as
+     * its own rows.
+     */
+    public function submittedCountQuery(Request $request)
+    {
         $this->authorize($request, 'can_view');
 
         $branchFilter = $request->integer('branch_id') ?: null;
@@ -91,7 +101,7 @@ class HiringRequestController extends Controller
         $this->applyScope($q, $request->user(), $branchFilter);
         $q->where(fn ($w) => $w->whereNull('status')->orWhere('status', '')->orWhere('status', '!=', 'Draft'));
 
-        return response()->json(['count' => $q->count()]);
+        return $q;
     }
 
     public function show(Request $request, $id)

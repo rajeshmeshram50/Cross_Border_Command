@@ -44,6 +44,118 @@ class RecruitmentController extends Controller
 
     public function index(Request $request)
     {
+        $q = $this->listQuery($request);
+
+        if ($request->has('per_page') || $request->has('page')) {
+            [$perPage, $pageNo] = $this->pageParams($request);
+            // The overview bundle hands over the total when its tab counts already
+            // hold it (same scope, status and search): the count is not asked again.
+            $knownTotal = $request->attributes->get('known_total');
+            $page = \App\Support\FetchTogether::paginate($q, $perPage, ['*'], 'page', $pageNo, is_int($knownTotal) ? $knownTotal : null);
+            $this->primeEmployees($page->getCollection());
+            return response()->json($page);
+        }
+
+        $rows = \App\Support\FetchTogether::get($q);
+        $this->primeEmployees($rows);
+        return response()->json($rows);
+    }
+
+    /**
+     * The overview bundle's opening read (rows + tab counts, and the hiring
+     * request count when asked for) in ONE round trip instead of three: the
+     * same permission checks and sweeps run first, in the same order, then the
+     * counts, the requested page of rows and the count are read together, and
+     * the page is built as index() builds it with the counts' total. $count
+     * prepares the hiring request count's query; if it throws, the count is 0,
+     * as the bundle answers then. Null when anything else fails: the bundle
+     * then asks the parts one by one, as before.
+     *
+     * @return array{recruitments: array, recruitment_stats: array, count: ?int}|null
+     */
+    public function openingOverview(Request $listReq, Request $statsReq, string $statusKey, ?callable $count): ?array
+    {
+        try {
+            $statsQ = $this->statsQuery($statsReq);
+            $rowsQ  = $this->listQuery($listReq);
+            [$perPage, $pageNo] = $this->pageParams($listReq);
+            $pageNo ??= \Illuminate\Pagination\Paginator::resolveCurrentPage('page');
+        } catch (\Throwable $e) {
+            return null;
+        }
+
+        $countQ = null;
+        if ($count) {
+            try { $countQ = $count(); } catch (\Throwable $e) { $countQ = null; }
+        }
+
+        try {
+            $with = $rowsQ->getEagerLoads();
+            $reads = [
+                'stats' => $statsQ,
+                'rows'  => (clone $rowsQ)->setEagerLoads([])->forPage($pageNo, $perPage),
+            ];
+            if ($countQ) $reads['count'] = (clone $countQ)->toBase()->selectRaw('count(*) as aggregate');
+            $got = \App\Support\FetchTogether::run($reads);
+
+            $stats = $this->statsArray((object) ($got['stats'][0] ?? []));
+            if (!isset($stats[$statusKey])) return null;
+            $total = (int) $stats[$statusKey];
+
+            $rows = $total ? self::models(Recruitment::class, $got['rows']) : $rowsQ->getModel()->newCollection();
+            \App\Support\FetchTogether::eager($rows, $with);
+            $this->primeEmployees($rows);
+
+            $page = new \Illuminate\Pagination\LengthAwarePaginator($rows, $total, $perPage, $pageNo, [
+                'path'     => \Illuminate\Pagination\Paginator::resolveCurrentPath(),
+                'pageName' => 'page',
+            ]);
+
+            return [
+                'recruitments'      => response()->json($page)->getData(true),
+                'recruitment_stats' => response()->json($stats)->getData(true),
+                'count'             => $count ? ($countQ ? (int) ($got['count'][0]['aggregate'] ?? 0) : 0) : null,
+            ];
+        } catch (\Throwable $e) {
+            return null;
+        }
+    }
+
+    /** Models from FetchTogether rows, timestamps put in PDO's form as FetchTogether::eager does. */
+    private static function models(string $class, array $rows)
+    {
+        foreach ($rows as $i => $r) {
+            foreach ($r as $col => $v) {
+                if (is_string($v) && isset($v[18]) && $v[10] === 'T' && preg_match('/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d/', $v)) {
+                    $rows[$i][$col] = preg_replace('/([+-]\d\d):00$/', '$1', substr_replace($v, ' ', 10, 1));
+                }
+            }
+        }
+        return \App\Support\FetchTogether::hydrate($class, $rows);
+    }
+
+    /** @return array{0: int, 1: ?int} per page, page number (null: the paginator resolves it) */
+    private function pageParams(Request $request): array
+    {
+        $requested = $request->query('per_page');
+        $perPage = is_numeric($requested) && (int) $requested > 0
+            ? min(self::MAX_PER_PAGE, (int) $requested)
+            : self::DEFAULT_PER_PAGE;
+
+        /* The page number is taken from THIS request. Left to the paginator it
+           is read from the request the browser sent: the same thing for
+           GET /recruitments and for the overview bundle, but not when a save
+           answers with the refreshed overview, which would always have been
+           page one. Anything that is not a whole number of one or more falls
+           back to the paginator, as before. */
+        $pageNo = filter_var($request->query('page'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) ?: null;
+
+        return [$perPage, $pageNo];
+    }
+
+    /** index()'s query: permission, overdue sweep, scope, filters, order. */
+    private function listQuery(Request $request)
+    {
         $this->authorize($request, 'can_view');
 
         $branchFilter = $request->integer('branch_id') ?: null;
@@ -73,41 +185,34 @@ class RecruitmentController extends Controller
 
         $q->orderByDesc('id');
 
-        if ($request->has('per_page') || $request->has('page')) {
-            $requested = $request->query('per_page');
-            $perPage = is_numeric($requested) && (int) $requested > 0
-                ? min(self::MAX_PER_PAGE, (int) $requested)
-                : self::DEFAULT_PER_PAGE;
-
-            /* The page number is taken from THIS request. Left to the paginator it
-               is read from the request the browser sent: the same thing for
-               GET /recruitments and for the overview bundle, but not when a save
-               answers with the refreshed overview, which would always have been
-               page one. Anything that is not a whole number of one or more falls
-               back to the paginator, as before. */
-            $pageNo = filter_var($request->query('page'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) ?: null;
-            // The overview bundle hands over the total when its tab counts already
-            // hold it (same scope, status and search): the count is not asked again.
-            $knownTotal = $request->attributes->get('known_total');
-            $page = \App\Support\FetchTogether::paginate($q, $perPage, ['*'], 'page', $pageNo, is_int($knownTotal) ? $knownTotal : null);
-            $this->primeEmployees($page->getCollection());
-            return response()->json($page);
-        }
-
-        $rows = \App\Support\FetchTogether::get($q);
-        $this->primeEmployees($rows);
-        return response()->json($rows);
+        return $q;
     }
 
-    /** Hiring manager / assigned HR photos in one query instead of one per row. */
+    /**
+     * The hiring manager and assigned HR are shown by name and status only; the
+     * list's only reader (the Recruitment page) never shows their photo, so
+     * photo_url is not appended to them and their photos are not read (one
+     * query on every list load). Their other appended fields are worked out
+     * from the columns loaded here, which carry no asset or role ids, so they
+     * read nothing either.
+     */
     private function primeEmployees($rows): void
     {
-        \App\Models\Employee::primeAppends(
-            collect($rows)->flatMap(fn ($r) => [$r->hiringManager, $r->assignedHr])->filter()
-        );
+        foreach ($rows as $r) {
+            foreach (['hiringManager', 'assignedHr'] as $rel) {
+                $e = $r->getRelation($rel);
+                if ($e instanceof \App\Models\Employee) $e->setAppends(array_values(array_diff($e->getAppends(), ['photo_url'])));
+            }
+        }
     }
 
     public function stats(Request $request)
+    {
+        return response()->json($this->statsArray($this->statsQuery($request)->first()));
+    }
+
+    /** stats()'s query: permission, overdue sweep, scope, search, the counts. */
+    private function statsQuery(Request $request)
     {
         $this->authorize($request, 'can_view');
 
@@ -124,23 +229,26 @@ class RecruitmentController extends Controller
             });
         }
 
-        $row = $q->selectRaw("
+        return $q->selectRaw("
             COUNT(*)                                                          AS total,
             SUM(CASE WHEN status = 'In Progress' THEN 1 ELSE 0 END)           AS in_progress,
             SUM(CASE WHEN status = 'Completed'   THEN 1 ELSE 0 END)           AS completed,
             SUM(CASE WHEN status = 'Cancelled'   THEN 1 ELSE 0 END)           AS cancelled,
             SUM(CASE WHEN status = 'Expired'     THEN 1 ELSE 0 END)           AS expired,
             COUNT(DISTINCT hiring_request_id)                                 AS converted
-        ")->first();
+        ");
+    }
 
-        return response()->json([
+    private function statsArray($row): array
+    {
+        return [
             'total'      => (int) ($row->total ?? 0),
             'inProgress' => (int) ($row->in_progress ?? 0),
             'completed'  => (int) ($row->completed ?? 0),
             'cancelled'  => (int) ($row->cancelled ?? 0),
             'expired'    => (int) ($row->expired ?? 0),
             'converted'  => (int) ($row->converted ?? 0),
-        ]);
+        ];
     }
 
     public function linkedHiringRequests(Request $request)
