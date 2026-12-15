@@ -141,8 +141,13 @@ class ExpenseClaimController extends Controller
 
         $from = $request->query('date_from');
         $to   = $request->query('date_to');
-        if ($from) $q->whereDate('expense_date', '>=', $from);
-        if ($to)   $q->whereDate('expense_date', '<=', $to);
+        /* Plain comparisons, not whereDate(). expense_date is already a DATE
+           column, so whereDate() only wrapped it in a redundant cast —
+           "expense_date"::date >= ? — and a cast column cannot use an index on
+           that column. Same rows either way, but this form can be indexed,
+           which is what the wider ranges (This Year) need. (QA #242-#244) */
+        if ($from) $q->where('expense_date', '>=', $from);
+        if ($to)   $q->where('expense_date', '<=', $to);
 
         /* Without the eager loads: $base only ever feeds the aggregates in
            claimsSummary(), and neither of them reads a relation. Carried over from
@@ -533,17 +538,40 @@ class ExpenseClaimController extends Controller
                     return true;
                 }));
 
-                foreach (array_slice($receiptFiles, 0, 5) as $rf) {
-                    if (!$disk->exists($rf['path'])) continue;
-                    try {
-                        $zoho->attachExpenseReceipt($expenseId, $disk->get($rf['path']), $rf['name']);
-                    } catch (\Throwable $e) {
-                        \Illuminate\Support\Facades\Log::warning('Zoho expense receipt attach failed', [
-                            'payment' => $payment->id,
-                            'file'    => $rf['path'],
-                            'error'   => $e->getMessage(),
-                        ]);
-                    }
+                /* Queued, not uploaded here. Each receipt is its own multipart
+                   round trip to Zoho and there can be five, run one after the
+                   other — that, not the expense itself, is what made this call
+                   take ~8 s. The expense exists by now and the payment is
+                   marked synced below either way; an attach that fails is
+                   logged, exactly as it was when it ran inline, and has never
+                   been able to roll the expense back (the catch is per file,
+                   inside the loop). Same trade the mailers make with
+                   Mail::queue(). (QA #248)
+
+                   Only paths and names are carried over — the job reads the
+                   bytes itself rather than serialising them into the queue. */
+                $attachable = array_values(array_filter(
+                    array_slice($receiptFiles, 0, 5),
+                    fn ($rf) => $disk->exists($rf['path']),
+                ));
+                $paymentId = (int) $payment->id;
+                if ($attachable) {
+                    dispatch(function () use ($expenseId, $attachable, $paymentId) {
+                        $zoho = app(\App\Services\ZohoBooksService::class);
+                        $disk = \Illuminate\Support\Facades\Storage::disk('public');
+                        foreach ($attachable as $rf) {
+                            if (!$disk->exists($rf['path'])) continue;
+                            try {
+                                $zoho->attachExpenseReceipt($expenseId, $disk->get($rf['path']), $rf['name']);
+                            } catch (\Throwable $e) {
+                                \Illuminate\Support\Facades\Log::warning('Zoho expense receipt attach failed', [
+                                    'payment' => $paymentId,
+                                    'file'    => $rf['path'],
+                                    'error'   => $e->getMessage(),
+                                ]);
+                            }
+                        }
+                    });
                 }
             }
         } catch (\Throwable $e) {

@@ -284,7 +284,7 @@ class HrDocumentSignatureController extends Controller
             $resend = null;
             if ($existing) {
                 if ($existing->status !== 'Rejected') {
-                    $existing->load(self::withRelations());
+                    \App\Support\FetchTogether::eager([$existing], self::withRelations());
                     return response()->json($this->fillSignerDesignations(collect([$existing]))->first(), 200);
                 }
                 $resend = $existing;
@@ -378,7 +378,7 @@ class HrDocumentSignatureController extends Controller
                     'created_by' => $user?->id,
                 ]);
             }
-            $row->load(self::withRelations());
+            \App\Support\FetchTogether::eager([$row], self::withRelations());
 
             $askNow = $this->isParallel($row) ? $resolved : array_slice($resolved, 0, 1);
             $this->notifySignersOfTurn($row, array_column($askNow, 'user_id'), $user?->name);

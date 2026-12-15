@@ -5,6 +5,7 @@ import DataTable, { type DataTableColumn } from '../../components/ui/DataTable';
 import { ciSort } from '../../utils/tableSort';
 import { leaveRequestsApi, ApiLeaveRequest, ApiLeaveApprover, ApiSandwichMeta } from './leavePlansApi';
 import { useTheme } from '../../contexts/ThemeContext';
+import { useToast } from '../../contexts/ToastContext';
 import '../../../css/recruitment.css';
 import '../../../css/leave.css';
 import FullPageLoader from '../../components/ui/FullPageLoader';
@@ -109,6 +110,7 @@ function LeaveDetailSkeleton() {
 export default function HrLeaveApprovals() {
   const navigate = useNavigate();
   const { theme } = useTheme();
+  const toast = useToast();
   const dark = theme === 'dark';
   const statusTone = (s: string) => (dark ? STATUS_TONE_DARK : STATUS_TONE)[s] || (dark ? STATUS_TONE_DARK.Pending : STATUS_TONE.Pending);
   const typeTone = dark ? TYPE_TONE_DARK : TYPE_TONE;
@@ -221,7 +223,10 @@ export default function HrLeaveApprovals() {
       setSandwich(meta.meta);
       await refetch();
     } catch (err: any) {
-      alert(err?.response?.data?.message || err?.message || 'Could not update the waiver');
+      toast.error(
+        'Could not update the waiver',
+        err?.response?.data?.message || err?.message || 'Please try again.',
+      );
     } finally {
       setWaiving(false);
     }
@@ -245,9 +250,19 @@ export default function HrLeaveApprovals() {
       }
       closeDetail();
       await refetch();
+      toast.success(
+        action === 'approve' ? 'Leave approved' : 'Leave rejected',
+        action === 'approve'
+          ? 'The request has been approved.'
+          : 'The request has been rejected.',
+      );
     } catch (err: any) {
-      const msg = err?.response?.data?.message || err?.message || 'Action failed';
-      alert(msg);
+      /* The refusal this most often carries is the chain rule — HR raising a
+         request and then trying to act on it themselves, while it is still
+         with the reporting manager. It was a window.alert(), which is why it
+         read as a browser dialog rather than anything of ours. (QA 194) */
+      const msg = err?.response?.data?.message || err?.message || 'Please try again.';
+      toast.error(action === 'approve' ? 'Could not approve' : 'Could not reject', msg);
     } finally {
       setActing(null);
     }

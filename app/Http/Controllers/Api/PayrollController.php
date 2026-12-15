@@ -110,9 +110,20 @@ class PayrollController extends Controller
     public function cycles(Request $request)
     {
         $ctx = $this->ctx($request);
+
+        /* Only the 13 months the strip below actually walks. This read every
+           period the tenant had ever recorded — and then every run belonging
+           to them — to render a trailing year, so the cost grew with history
+           for a window that never does. (year * 12 + month) is monotonic, so
+           the window is one range test. */
+        $windowStart = now()->startOfMonth()->subMonths(11);
+        $windowEnd   = $windowStart->copy()->addMonths(12);
+        $ordinal     = fn ($d) => (int) $d->year * 12 + (int) $d->month;
+
         $periods = PayrollPeriod::query()
             ->when($ctx['client_id'], fn ($q) => $q->where('client_id', $ctx['client_id']))
             ->when($ctx['branch_id'], fn ($q) => $q->where('branch_id', $ctx['branch_id']))
+            ->whereRaw('(year * 12 + month) BETWEEN ? AND ?', [$ordinal($windowStart), $ordinal($windowEnd)])
             ->get()
             ->keyBy(fn ($p) => $p->year . '-' . $p->month);
 

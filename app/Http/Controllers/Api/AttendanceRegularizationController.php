@@ -798,15 +798,20 @@ class AttendanceRegularizationController extends Controller
         $when = Carbon::parse($dateStr);
         $bId  = $employee->branch_id;
 
-        return \App\Models\PayrollPeriod::query()
-            ->where('client_id', $employee->client_id)
-            ->where(fn($w) => $bId
-                ? $w->where('branch_id', $bId)->orWhereNull('branch_id')
-                : $w->whereNull('branch_id'))
-            ->where('month', (int) $when->month)
-            ->where('year', (int) $when->year)
-            ->where('status', 'locked')
-            ->exists();
+        // Asked twice while approving (before the decision, then when applying
+        // it): the same month of the same tenant, answered once per request.
+        return \App\Support\RequestMemo::once(
+            'regularization:payroll-locked:' . (int) $employee->client_id . ':' . (int) $bId . ':' . $when->format('Y-m'),
+            fn () => \App\Models\PayrollPeriod::query()
+                ->where('client_id', $employee->client_id)
+                ->where(fn($w) => $bId
+                    ? $w->where('branch_id', $bId)->orWhereNull('branch_id')
+                    : $w->whereNull('branch_id'))
+                ->where('month', (int) $when->month)
+                ->where('year', (int) $when->year)
+                ->where('status', 'locked')
+                ->exists(),
+        );
     }
 
     private function applyApprovedExemption(AttendanceRegularization $row, Employee $employee, string $dateStr): void
@@ -1121,7 +1126,12 @@ class AttendanceRegularizationController extends Controller
 
     private function shiftBoundsFor(Employee $employee): array
     {
-        [$start, $end] = $employee->resolveShiftWindow();
+        // Approving one request asks for this employee's shift three times, and
+        // each ask could read the branch again: worked out once per request.
+        [$start, $end] = \App\Support\RequestMemo::once(
+            'regularization:shift-window:' . (int) $employee->id,
+            fn () => $employee->resolveShiftWindow(),
+        );
         $start = $this->toMinutes((string) $start) !== null ? (string) $start : self::DEFAULT_SHIFT[0];
         $end   = $this->toMinutes((string) $end)   !== null ? (string) $end   : self::DEFAULT_SHIFT[1];
 

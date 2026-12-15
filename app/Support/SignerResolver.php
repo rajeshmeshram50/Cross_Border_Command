@@ -13,7 +13,12 @@ final class SignerResolver
 
         if (str_contains($r, 'reporting')) {
             if ($emp->reporting_manager_id) {
-                $mgr = Employee::with(['user', 'designation'])->find($emp->reporting_manager_id);
+                // Sending one document resolves its signers twice (the workflow, then the
+                // document's own tokens): the manager is read once per request.
+                $mgr = RequestMemo::once(
+                    'signer:manager:' . (int) $emp->reporting_manager_id,
+                    fn () => Employee::with(['user', 'designation'])->find($emp->reporting_manager_id),
+                );
                 if ($mgr) {
                     return [$mgr->resolved_user_id, $mgr->display_name ?? 'Reporting Manager', self::designationOf($mgr)];
                 }

@@ -2818,7 +2818,37 @@ const saveStage1 = async (markComplete: boolean, skipValidate = false, silent = 
         return true;   // the finally below clears the saving / locked flags
       }
 
-      await api.put(`/employees/${emp.dbId}`, payload);
+      /* Send what DIFFERS from the record the server already holds, not all of
+         it. The full payload made update() validate every field, re-derive
+         every dependent column and re-write relations — the employee wizard
+         measured the same endpoint at 353 queries and 18 writes for the whole
+         body against 88 and 3 for the field alone — and Stage 1 paid that on
+         every Save & Next.
+         emp.raw IS the server's copy, so this works on the FIRST save too,
+         which a last-sent baseline cannot. A partial body is safe because
+         update() validates with nullable and Laravel's validated() returns
+         only the keys actually sent, so an absent field is never overwritten;
+         the employee wizard has relied on that for a while.
+         A value that merely LOOKS different (a number the API returned as a
+         string) is sent needlessly, which costs nothing — today everything is.
+         A value that compares equal genuinely is equal, so nothing is lost. */
+      const serverRow: Record<string, any> | null = (emp as any)?.raw ?? null;
+      let body: Record<string, any> = payload;
+      if (serverRow) {
+        const changed: Record<string, any> = {};
+        for (const k of Object.keys(fields)) {
+          if (JSON.stringify((fields as any)[k]) !== JSON.stringify(serverRow[k])) {
+            changed[k] = (fields as any)[k];
+          }
+        }
+        // The progress markers are not part of the diff — they move on every
+        // Next — so they are carried across explicitly when this save sets them.
+        if (wantStep !== undefined) changed.wizard_step_completed = wantStep;
+        if (wantMacro !== undefined) changed.onboarding_stage_completed = wantMacro;
+        body = changed;
+      }
+
+      await api.put(`/employees/${emp.dbId}`, body);
       stage1SavedSigRef.current = sig;
       if (!silent) {
         onSaved?.();
@@ -3105,7 +3135,26 @@ const saveStage1 = async (markComplete: boolean, skipValidate = false, silent = 
         return true;
       }
 
-      await api.put(`/employees/${emp.dbId}`, payload);
+      // Only what differs from the server's copy — see the note in saveStage1.
+      const s4Row: Record<string, any> | null = (emp as any)?.raw ?? null;
+      let s4Body: Record<string, any> = payload;
+      if (s4Row) {
+        const changed: Record<string, any> = {};
+        for (const k of Object.keys(s4Fields)) {
+          if (JSON.stringify((s4Fields as any)[k]) !== JSON.stringify(s4Row[k])) {
+            changed[k] = (s4Fields as any)[k];
+          }
+        }
+        if (s4Step !== undefined) changed.wizard_step_completed = s4Step;
+        if (s4Macro !== undefined) changed.onboarding_stage_completed = s4Macro;
+        // Always sent: it is a fresh timestamp, and it marks the stage done.
+        if (payload.stage4_completed_at !== undefined) {
+          changed.stage4_completed_at = payload.stage4_completed_at;
+        }
+        s4Body = changed;
+      }
+
+      await api.put(`/employees/${emp.dbId}`, s4Body);
       stage4SavedSigRef.current = s4Sig;
       setS4ShowErrors(false);
       onSaved?.();
@@ -4758,13 +4807,22 @@ const saveStage1 = async (markComplete: boolean, skipValidate = false, silent = 
                    no such column, so update() has been dropping it all along —
                    the note was never stored. Sending it to a second endpoint
                    that also cannot keep it would just hide that. (QA #10) */
-                await api.patch(`/employees/${emp.dbId}/onboarding-progress`, {
-                  onboarding_stage_completed: 6,
-                });
                 /* No onSaved() here. It read the single employee back (28
                    queries) one line before onClose() reloads the whole list,
-                   so the row it refreshed was replaced immediately. (QA #132) */
-                await new Promise(r => setTimeout(r, 350));
+                   so the row it refreshed was replaced immediately. (QA #132)
+
+                   The 350 ms is a floor on the spinner so the button cannot
+                   flash — it was written as Promise.all([work, delay]) for
+                   exactly that reason. A later edit made the two sequential,
+                   which stopped it hiding inside the request and started
+                   adding it to the wait. Alongside again: the click costs
+                   max(request, 350 ms), not request + 350 ms. */
+                await Promise.all([
+                  api.patch(`/employees/${emp.dbId}/onboarding-progress`, {
+                    onboarding_stage_completed: 6,
+                  }),
+                  new Promise(r => setTimeout(r, 350)),
+                ]);
                 toast.success('Onboarding completed', 'All stages signed off. You can now activate the employee.');
                 setShowCompleteConfirm(false);
                 setCompleteNotes('');
@@ -6647,6 +6705,19 @@ function Stage5Policies({ emp, onProgress }: {
     setReadyTpls(new Set());
     setTplHasFields({});
     if (!templates.length) return;
+    /* The server answers this now: /hr-document-templates/match returns
+       has_custom_fields per template, having run the same token scan against
+       the same custom-field names. It used to ship every matched template's
+       content_html so the client could scan it here — on one database a single
+       template's body is 856 KB — plus a known-tokens call to compare against.
+       Neither is needed when the answer is already in the list. (QA #116)
+       An older server sends no such key, and then the original path below
+       runs unchanged. */
+    if (templates.every(t => typeof (t as any).has_custom_fields === 'boolean')) {
+      setTplHasFields(Object.fromEntries(templates.map(t => [t.id, !!(t as any).has_custom_fields])));
+      setReadyTpls(new Set(templates.map(t => t.id)));
+      return;
+    }
     (async () => {
       let customNames = new Set<string>();
       try {

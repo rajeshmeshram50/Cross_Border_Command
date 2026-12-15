@@ -56,6 +56,24 @@ class HrEmployeeEditBundleController extends Controller
                 'employee_id' => $id,
                 'active_only' => 1,
             ]))), null),
+            /* The three asset pickers, which the form fetched as three more
+               round trips of its own. availableAssets() is category-scoped but
+               already memoises the parts that are not — the category rows, the
+               branch and the booked-asset scan — for the length of ONE request,
+               so asking three times here costs three small queries instead of
+               three whole requests. Each is independently safe: a category that
+               fails comes back null and the form falls back to its own call. */
+            'assets'    => [
+                'laptop' => $safe(fn () => $json($employees->availableAssets($sub([
+                    'category' => 'laptop', 'exclude_employee_id' => $id,
+                ]))), null),
+                'mobile' => $safe(fn () => $json($employees->availableAssets($sub([
+                    'category' => 'mobile', 'exclude_employee_id' => $id,
+                ]))), null),
+                'other'  => $safe(fn () => $json($employees->availableAssets($sub([
+                    'category' => 'other', 'exclude_employee_id' => $id,
+                ]))), null),
+            ],
         ]);
     }
 }

@@ -278,7 +278,7 @@ class LeaveRequestController extends Controller
 
         NoticePeriodGuard::assertLeaveAllowed(
             $employee,
-            LeaveTypes::find($data['leave_type_id']),
+            $this->leaveTypeOnce($data['leave_type_id']),
             $isSelf,
         );
 
@@ -695,6 +695,16 @@ class LeaveRequestController extends Controller
                 if ($forDays !== null) {
                     $w->orWhere('days', $forDays);
                 }
+                /* Status and Requested On are columns on this table too, and
+                   the box searched neither — typing "Pending", the plainest
+                   thing to look for on an approvals screen, found nothing.
+                   (#145, second pass) */
+                $w->orWhere('status', 'ilike', $like);
+                if ($onDate !== null) {
+                    $w->orWhereDate('created_at', $onDate);
+                }
+                // The Requested On cell reads "14 Dec 2026", so match that too.
+                $w->orWhereRaw("to_char(created_at, 'FMDD FMMon YYYY') ILIKE ?", [$like]);
             });
         }
 
@@ -927,7 +937,7 @@ class LeaveRequestController extends Controller
         $row->status = 'Cancelled';
         $row->save();
 
-        NoticePeriodGuard::revertExtension($row, Employee::find($row->employee_id));
+        NoticePeriodGuard::revertExtension($row, $this->employeeOnce($row->employee_id));
 
         $this->notifyForCancellation($row);
 
@@ -1137,8 +1147,10 @@ class LeaveRequestController extends Controller
                 }
             }
 
+            // Same question as an exists() on the table, and the row is the one the
+            // approver lookup reads next.
             $resolvedExists = $resolvedEmpId
-                ? Employee::where('id', $resolvedEmpId)->exists()
+                ? $this->employeeOnce($resolvedEmpId) !== null
                 : true;
 
             $skipIf = $r['skip_if'] ?? null;
@@ -1246,6 +1258,13 @@ class LeaveRequestController extends Controller
         if (!is_numeric($id)) return Employee::find($id);
 
         return \App\Support\RequestMemo::once('leave:employee:' . (int) $id, fn () => Employee::find($id));
+    }
+
+    private function leaveTypeOnce($id): ?LeaveTypes
+    {
+        if (!is_numeric($id)) return LeaveTypes::find($id);
+
+        return \App\Support\RequestMemo::once('leave:type:' . (int) $id, fn () => LeaveTypes::find($id));
     }
 
     private function userOnce($id): ?User
@@ -1808,7 +1827,20 @@ class LeaveRequestController extends Controller
             }
         };
 
-        $attempt('database', fn () => Notification::sendNow($notifiable, $notif, ['database']));
+        /* The in-app notification is written here, in the request, and its text
+           needs the employee's name and the leave type: it read both from the
+           database for every recipient. They are attached for that write from
+           what this request has already read, and detached again before the
+           mail is queued, so the queued job is exactly what it was. */
+        $req      = $notif->request;
+        $attached = [];
+        if (!$req->relationLoaded('employee'))  { $req->setRelation('employee', $this->employeeOnce($req->employee_id));     $attached[] = 'employee'; }
+        if (!$req->relationLoaded('leaveType')) { $req->setRelation('leaveType', $this->leaveTypeOnce($req->leave_type_id)); $attached[] = 'leaveType'; }
+        try {
+            $attempt('database', fn () => Notification::sendNow($notifiable, $notif, ['database']));
+        } finally {
+            foreach ($attached as $rel) $req->unsetRelation($rel);
+        }
         $attempt('mail', fn () => Notification::send($notifiable, $notif, ['mail']));
     }
 }
