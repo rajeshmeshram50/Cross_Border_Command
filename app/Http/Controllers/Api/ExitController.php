@@ -725,9 +725,36 @@ class ExitController extends Controller
         return $payroll->earnedSalaryForExitMonth($employee, $lwd, $resignationDate);
     }
 
+    /**
+     * Whether one of the three tables the F&F figures read is there.
+     *
+     * The figures asked the database about each table separately, three
+     * catalogue queries on every open of the F&F stage. The database is still
+     * asked on every request; it is asked about all three in one query (the
+     * same test Schema::hasTable() makes, for PostgreSQL), and the answer is
+     * kept for the rest of that request only.
+     */
+    private function fnfTableExists(string $table): bool
+    {
+        $present = \App\Support\RequestMemo::once('exit:fnf-tables', function () {
+            $names = ['advance_requests', 'advance_recovery_ledger', 'expense_claims'];
+            if (DB::connection()->getDriverName() !== 'pgsql' || DB::connection()->getTablePrefix() !== '') {
+                return array_combine($names, array_map(fn ($n) => \Illuminate\Support\Facades\Schema::hasTable($n), $names));
+            }
+            $found = array_map(fn ($r) => $r->relname, DB::select(
+                'select c.relname from pg_class c, pg_namespace n where n.nspname = current_schema()'
+                . " and c.relname in (?, ?, ?) and c.relkind in ('r', 'p') and n.oid = c.relnamespace",
+                $names,
+            ));
+            return array_combine($names, array_map(fn ($n) => in_array($n, $found, true), $names));
+        });
+
+        return $present[$table] ?? \Illuminate\Support\Facades\Schema::hasTable($table);
+    }
+
     private function fnfAdvances(Employee $employee, \Carbon\Carbon $lwd): array
     {
-        if (!\Illuminate\Support\Facades\Schema::hasTable('advance_requests')) {
+        if (!$this->fnfTableExists('advance_requests')) {
             return ['total' => 0.0, 'items' => [], 'all_complete' => true, 'incomplete_count' => 0];
         }
 
@@ -755,7 +782,7 @@ class ExitController extends Controller
                 'settle_reimbursement_claim_id'
             ]);
 
-        $hasReturnLedger = \Illuminate\Support\Facades\Schema::hasTable('advance_recovery_ledger');
+        $hasReturnLedger = $this->fnfTableExists('advance_recovery_ledger');
         $items = [];
         $total = 0.0;
         $incomplete = 0;
@@ -903,7 +930,7 @@ class ExitController extends Controller
 
     private function fnfClaims(Employee $employee): array
     {
-        if (!\Illuminate\Support\Facades\Schema::hasTable('expense_claims')) {
+        if (!$this->fnfTableExists('expense_claims')) {
             return ['total' => 0.0, 'items' => []];
         }
 
