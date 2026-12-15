@@ -924,6 +924,7 @@ Route::middleware(['auth:sanctum', 'user.active', 'tenant'])->group(function () 
 
     Route::get('/employees/{employee}/exit', [ExitController::class, 'show']);
     Route::get('/employees/{employee}/exit/fnf-summary', [ExitController::class, 'fnfSummary']);
+    Route::get ('/employees/{employee}/exit/fnf-attachment', [ExitController::class, 'downloadFnfAttachment']);
     Route::post('/employees/{employee}/exit/fnf-attachment', [ExitController::class, 'uploadFnfAttachment']);
     Route::put('/employees/{employee}/exit', [ExitController::class, 'upsert']);
 

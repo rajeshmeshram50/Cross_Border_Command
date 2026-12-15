@@ -593,6 +593,44 @@ class ExitController extends Controller
         ]);
     }
 
+    /**
+     * The uploaded Full & Final document, sent from this server.
+     *
+     * On the deployed server the file lives on Azure Blob, another origin that
+     * sends no CORS headers: the page's attempt to fetch it for saving was
+     * blocked by the browser after a full round trip, and it fell back to
+     * opening the file in a new tab. Streamed from here it is same-origin, so
+     * the Download button saves it under its own name wherever it is stored.
+     *
+     * Same access as reading the exit. The stored path is part of the fnf blob
+     * the page sends back on every save, so it is only honoured when it is a
+     * file this employee's own upload wrote (exit-fnf/{employee id}/...).
+     */
+    public function downloadFnfAttachment(Request $request, $employee)
+    {
+        $employee = Employee::withTrashed()->findOrFail($employee);
+        $this->guardSameTenant($request, $employee);
+
+        $row  = EmployeeExit::where('employee_id', $employee->id)->first();
+        $att  = is_array($row?->fnf) ? ($row->fnf['attachment'] ?? null) : null;
+        $path = is_array($att) ? ltrim(str_replace('\\', '/', trim((string) ($att['path'] ?? ''))), '/') : '';
+
+        if ($path === ''
+            || str_contains($path, '..')
+            || !str_starts_with($path, 'exit-fnf/' . $employee->id . '/')) {
+            abort(404, 'No Full & Final document has been uploaded for this employee.');
+        }
+
+        $disk = \Illuminate\Support\Facades\Storage::disk('public');
+        if (!$disk->exists($path)) {
+            abort(404, 'The Full & Final document is missing on storage.');
+        }
+
+        $name = trim((string) ($att['name'] ?? '')) ?: basename($path);
+
+        return $disk->download($path, $name);
+    }
+
     public function rehire(Request $request, $employee)
     {
         $employee = Employee::withTrashed()->findOrFail($employee);

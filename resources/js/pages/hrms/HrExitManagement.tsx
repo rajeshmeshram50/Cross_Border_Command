@@ -19,7 +19,7 @@ import { isOnProbation, probationEndLabel, isEarlyResignation, tenureDays, EARLY
 
 import { resolveFileUrl } from '../../utils/resolveFileUrl';
 import '../../../css/recruitment.css';
-import { downloadFile } from '../../utils/downloadFile';
+import { downloadFile, saveBlob } from '../../utils/downloadFile';
 
 /** A blob-typed request gets its JSON error as a Blob, so a 422 must be read
  *  back before `custom_fields` can be seen. Null = not that refusal. */
@@ -4481,7 +4481,24 @@ function ExitProcessModal({ employee, onClose, onCompleted }: { employee: Employ
                       <button type="button" className="ep-fnf-drop-view"
                          title={`Download ${fnfDoc.name || 'document'}`}
                          aria-label={`Download ${fnfDoc.name || 'document'}`}
-                         onClick={e => { e.stopPropagation(); e.preventDefault(); downloadFile(fnfDoc.url!, fnfDoc.name || ''); }}>
+                         onClick={async e => {
+                           e.stopPropagation(); e.preventDefault();
+                           const url = fnfDoc.url!; const name = fnfDoc.name || '';
+                           /* The saved file is asked of this server, which streams it
+                              whether it sits on local disk or on Azure. Fetching the
+                              Azure address from the browser is blocked (no CORS), so
+                              that route cost a full round trip and then only opened
+                              the file in a tab. A file still held in memory, or a
+                              server without the route, falls back to the old path. */
+                           if (employee && !/^(blob|data):/i.test(url)) {
+                             try {
+                               const res = await api.get(`/employees/${employee.id}/exit/fnf-attachment`, { responseType: 'blob' });
+                               const blob = res.data as Blob;
+                               if (!/^text\/html/i.test(blob.type)) { saveBlob(blob, name || 'full-and-final-document'); return; }
+                             } catch { /* fall through */ }
+                           }
+                           downloadFile(url, name);
+                         }}>
                         <i className="ri-download-2-line" style={{ fontSize: 15 }} />
                       </button>
                     )}
