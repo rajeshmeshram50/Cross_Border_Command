@@ -579,8 +579,10 @@ class HrDocumentSignatureController extends Controller
                 $this->event($user, 'rejected', "Rejected by {$user?->name}: {$data['reason']}"),
             ]);
             $row->save();
-            $row->load(self::withRelations());
-            return response()->json($row);
+            // Both callers (Inbox, My Team) reload their own list and ignore this
+            // body — so skip the ~8-relation reload that cost a round trip apiece
+            // on the server. Return just the new status.
+            return response()->json(['id' => $row->id, 'status' => $row->status]);
         });
     }
 

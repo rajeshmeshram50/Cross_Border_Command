@@ -538,6 +538,10 @@ class HrDocumentTemplateController extends Controller
     public function downloadDocx(Request $request, $id)
     {
         $this->authorize($request, 'can_view');
+        // A large template's DOCX render can exceed PHP's default limits — raise
+        // them so a big document downloads instead of failing.
+        @ini_set('memory_limit', '512M');
+        @set_time_limit(120);
         $row = $this->resolveRow($request, (int) $id);
 
         return $this->renderDocx($row, ($row->code ?: 'template') . '.docx', true);
@@ -801,6 +805,10 @@ class HrDocumentTemplateController extends Controller
     public function generateForEmployee(Request $request, $id)
     {
         $this->authorize($request, 'can_view');
+        // A large template's DOCX merge can run past PHP's default 30s / memory
+        // cap and fail outright — raise both, as the PDF paths already do.
+        @ini_set('memory_limit', '512M');
+        @set_time_limit(120);
         $request->validate(['employee_id' => 'required|integer|exists:employees,id']);
 
         $row = $this->resolveRow($request, (int) $id);
