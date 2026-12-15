@@ -74,6 +74,24 @@ class HrEmployeeEditBundleController extends Controller
                     'category' => 'other', 'exclude_employee_id' => $id,
                 ]))), null),
             ],
+            /* The address state lists for this employee's two countries. The form
+               fetched these as a SERIAL round trip (it can't start until the
+               bundle has set the country), so on the server they landed after,
+               not with, everything else. Keyed by country id, matching
+               /master/states — the form seeds its cache from these and skips the
+               call. Safe per key: a miss just falls back to the live fetch. */
+            'states'    => $safe(function () use ($id, $sub, $json) {
+                $emp = \App\Models\Employee::withTrashed()->find($id, ['country_id', 'perm_country_id']);
+                if (!$emp) return null;
+                $master = app(\App\Http\Controllers\Api\MasterController::class);
+                $out = [];
+                foreach (array_unique(array_filter([$emp->country_id, $emp->perm_country_id])) as $cid) {
+                    $out[(string) $cid] = $json($master->list($sub([
+                        'country_id' => $cid, 'fields' => 'id,name,status',
+                    ]), 'states'));
+                }
+                return $out ?: null;
+            }, null),
         ]);
     }
 }

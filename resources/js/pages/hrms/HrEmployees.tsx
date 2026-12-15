@@ -573,6 +573,25 @@ export default function HrEmployees({ embedEditCode, onEmbedClose }: {
       // permanently empty.
       .catch(() => { statesInFlightRef.current.delete(id); });
   }, []);
+
+  /* Seed the per-country state cache from the edit bundle so the address
+     dropdowns are filled without the serial /master/states round trip the form
+     would otherwise fire once it learns the employee's country. Marking each id
+     in-flight makes ensureStates skip it. Same transform as ensureStates. */
+  const seedStatesFromBundle = useCallback((states: Record<string, any[]> | null | undefined) => {
+    if (!states || typeof states !== 'object') return;
+    setStatesByCountry(prev => {
+      const next = { ...prev };
+      for (const [cid, list] of Object.entries(states)) {
+        next[cid] = (Array.isArray(list) ? list : [])
+          .filter((s: any) => String(s.status ?? 'Active').toLowerCase() === 'active')
+          .sort((a: any, b: any) => String(a.name).localeCompare(String(b.name)))
+          .map((s: any) => ({ value: String(s.id), label: s.name }));
+        statesInFlightRef.current.add(String(cid));
+      }
+      return next;
+    });
+  }, []);
   /* The department filter is held as a NAME (it feeds a dropdown built from
      department names), but the API filters by id. Resolved here rather than
      changing the filter's shape, which the toolbar and the export both read. */
@@ -1481,6 +1500,7 @@ export default function HrEmployees({ embedEditCode, onEmbedClose }: {
       .then(b => {
         const raw = (b.employee as any)?.employee ?? b.employee;
         if (!raw?.id) throw new Error('not found');
+        seedStatesFromBundle((b as any).states);
         openEditEmployee(apiToRow(raw), raw);
       })
       .catch(() => {
