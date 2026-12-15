@@ -2006,10 +2006,15 @@ class EmployeeController extends Controller
         $frozenCycles = collect();
         if (!empty(array_intersect($payrollFields, array_keys($data)))) {
             try {
-                app(\App\Services\PayrollService::class)->recomputeEmployeePayslips(
+                // Recompute off the request path — heavy for an employee with
+                // existing payslip cycles. $frozenCycles below is read directly
+                // (it reports cycles already frozen, which the recompute never
+                // changes), so the warning in the response is still accurate.
+                $from = $openFrom ?? $this->openPayslipWindowStart((int) $row->id);
+                \App\Jobs\RecomputeEmployeePayslips::dispatch(
                     (int) $row->id,
-                    $openFrom ?? $this->openPayslipWindowStart((int) $row->id),
-                );
+                    $from ? \Carbon\Carbon::parse($from)->toDateString() : null,
+                )->afterCommit();
 
                 $frozenCycles = \App\Models\Payslip::where('employee_id', $row->id)
                     ->whereHas('run', fn($q) => $q->whereNotIn('status', ['draft', 'generated']))
@@ -2038,8 +2043,12 @@ class EmployeeController extends Controller
             try {
                 $rawPassword = $this->generatePassword();
 
+                // The real cost-12 hash is ~300ms. Set a cheap placeholder now
+                // and let the queued welcome job do the real hash off the request
+                // — the employee can't log in until that job emails this password
+                // anyway, so the real hash is never needed before the job runs.
                 $row->user->forceFill([
-                    'password' => Hash::make($rawPassword),
+                    'password' => Hash::make(Str::random(40), ['rounds' => 4]),
                     'password_encrypted' => Crypt::encryptString($rawPassword),
                 ])->save();
 
