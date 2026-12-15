@@ -108,11 +108,17 @@ class FetchTogether
      *
      * @param iterable<int, \Illuminate\Database\Eloquent\Model> $models
      */
-    public static function eager(iterable $models, array $relations): void
+    /**
+     * @param array<string, EloquentBuilder|QueryBuilder> $alsoRun further reads that do not depend on
+     *        the relations, sent in the same round trip; their rows are returned by key (as run() does).
+     *        Optional: without it nothing changes for the caller.
+     * @return array<string, array<int, array<string, mixed>>> the rows of $alsoRun
+     */
+    public static function eager(iterable $models, array $relations, array $alsoRun = []): array
     {
         $models = $models instanceof Collection ? $models->all() : (is_array($models) ? $models : iterator_to_array($models, false));
         $models = array_values(array_filter($models));
-        if (!$models || !$relations) return;
+        if (!$models || !$relations) return $alsoRun ? self::run($alsoRun) : [];
 
         $first    = $models[0];
         $loads    = $first->newQuery()->with($relations)->getEagerLoads();
@@ -142,7 +148,14 @@ class FetchTogether
             $queries[$name]  = $relation->getQuery();
         }
 
+        $extraKeys = [];
+        foreach ($alsoRun as $k => $q) {
+            $extraKeys[$k] = '__also:' . $k;
+            $queries[$extraKeys[$k]] = $q;
+        }
         $rows = self::run($queries);
+        $extra = [];
+        foreach ($extraKeys as $k => $key) $extra[$k] = $rows[$key] ?? [];
 
         foreach ($together as $name => [$relation, $constraints]) {
             $set = $rows[$name] ?? [];
@@ -181,5 +194,7 @@ class FetchTogether
         if ($ordinary) {
             (new \Illuminate\Database\Eloquent\Collection($models))->load($ordinary);
         }
+
+        return $extra;
     }
 }

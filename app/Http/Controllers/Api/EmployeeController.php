@@ -394,11 +394,25 @@ class EmployeeController extends Controller
            and fetched together, in one round trip, once the rows are known. */
         $with = $q->getEagerLoads();
         $q->setEagerLoads([]);
-        $withLookups = function ($rows) use ($with) {
-            \App\Support\FetchTogether::eager(
-                $rows instanceof \Illuminate\Pagination\AbstractPaginator ? $rows->items() : $rows,
-                $with,
-            );
+        /* The ancillary role names (and on the exit list, the other assigned
+           assets) were read in a round trip of their own once the page had its
+           names. They depend only on columns of the rows, so they go in the same
+           round trip as the other lookups; the batch helpers then use them. */
+        $prefetched = ['roles' => null, 'assets' => null];
+        $withLookups = function ($rows) use ($with, $listView, $exitView, $onbView, &$prefetched) {
+            $items = $rows instanceof \Illuminate\Pagination\AbstractPaginator ? $rows->items() : $rows;
+            $also = [];
+            if ($listView || $exitView || $onbView) {
+                $roleIds = collect($items)->flatMap(fn ($r) => $this->ancillaryRoleIdsOf($r))->unique()->values()->all();
+                if ($roleIds) $also['roles'] = \App\Models\Masters\Roles::query()->whereIn('id', $roleIds)->select('id', 'name');
+            }
+            if ($exitView) {
+                $assetIds = collect($items)->flatMap(fn ($r) => $this->otherAssetIdsOf($r))->unique()->values()->all();
+                if ($assetIds) $also['assets'] = \App\Models\Masters\Assets::query()->whereIn('id', $assetIds)->select('id', 'asset_name', 'code', 'asset_number');
+            }
+            $extra = \App\Support\FetchTogether::eager($items, $with, $also);
+            if (isset($also['roles']))  $prefetched['roles']  = \App\Support\FetchTogether::hydrate(\App\Models\Masters\Roles::class, $extra['roles'] ?? [])->keyBy('id');
+            if (isset($also['assets'])) $prefetched['assets'] = \App\Support\FetchTogether::hydrate(\App\Models\Masters\Assets::class, $extra['assets'] ?? [])->keyBy('id');
             return $rows;
         };
 
@@ -434,7 +448,7 @@ class EmployeeController extends Controller
             ])->values());
         }
 
-        $trimAppends = function ($rows) use ($listView, $exitView, $onbView) {
+        $trimAppends = function ($rows) use ($listView, $exitView, $onbView, &$prefetched) {
             $items = $rows instanceof \Illuminate\Pagination\AbstractPaginator
                 ? $rows->items()
                 : $rows;
@@ -463,9 +477,9 @@ class EmployeeController extends Controller
                 }
             }
 
-            $this->batchAncillaryRoles($items);
+            $this->batchAncillaryRoles($items, $prefetched['roles']);
             if ($exitView) {
-                $this->batchOtherAssets($items);
+                $this->batchOtherAssets($items, $prefetched['assets']);
                 $this->stringifyExitDates($items);
             }
 
@@ -552,16 +566,25 @@ class EmployeeController extends Controller
         return response()->json($stampDocCategory($stampExitFreeze($trimAppends($withLookups($q->get())))));
     }
 
-    private function batchAncillaryRoles(iterable $items): void
+    private function ancillaryRoleIdsOf($row): array
     {
-        $idsFor = function ($row): array {
-            $ids = (array) ($row->ancillary_role_ids ?: []);
-            if (!$ids && $row->ancillary_role_id) $ids = [$row->ancillary_role_id];
-            return $ids;
-        };
+        $ids = (array) ($row->ancillary_role_ids ?: []);
+        if (!$ids && $row->ancillary_role_id) $ids = [$row->ancillary_role_id];
+        return $ids;
+    }
+
+    private function otherAssetIdsOf($row): array
+    {
+        return array_values(array_filter((array) ($row->other_master_asset_ids ?: [])));
+    }
+
+    /** $byId: the role rows by id when the caller has already read them (see $withLookups). */
+    private function batchAncillaryRoles(iterable $items, $byId = null): void
+    {
+        $idsFor = fn ($row): array => $this->ancillaryRoleIdsOf($row);
 
         $wanted = collect($items)->flatMap($idsFor)->unique()->values();
-        $byId = $wanted->isEmpty()
+        $byId ??= $wanted->isEmpty()
             ? collect()
             : \App\Models\Masters\Roles::query()->whereIn('id', $wanted)->get(['id', 'name'])->keyBy('id');
 
@@ -573,14 +596,13 @@ class EmployeeController extends Controller
         }
     }
 
-    private function batchOtherAssets(iterable $items): void
+    /** $byId: the asset rows by id when the caller has already read them (see $withLookups). */
+    private function batchOtherAssets(iterable $items, $byId = null): void
     {
-        $idsFor = fn($row): array => array_values(
-            array_filter((array) ($row->other_master_asset_ids ?: []))
-        );
+        $idsFor = fn($row): array => $this->otherAssetIdsOf($row);
 
         $wanted = collect($items)->flatMap($idsFor)->unique()->values();
-        $byId = $wanted->isEmpty()
+        $byId ??= $wanted->isEmpty()
             ? collect()
             : \App\Models\Masters\Assets::query()
             ->whereIn('id', $wanted)
