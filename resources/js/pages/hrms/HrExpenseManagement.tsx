@@ -255,11 +255,16 @@ export default function HrExpenseManagement() {
      30s; any mutation clears it so an approval shows at once. */
   const CLAIMS_FRESH_MS = 30_000;
   const claimsCache = useRef<Map<string, { rows: any[]; total: number; summary: ClaimsSummary | null; at: number }>>(new Map());
+  /* The status tiles + category spend depend only on the date window, so they
+     are asked for once per date (and on a mutation) — a tab switch, search or
+     page turn reuses the one on screen instead of recomputing it server-side. */
+  const summaryDateRef = useRef<string | null>(null);
 
   const refresh = async (opts?: { force?: boolean }) => {
     const token = ++claimsReqRef.current;
     const { from, to } = dateFilterRange(dateFilter);
     const sig = `${page}|${perPage}|${filter}|${debouncedSearch}|${dateFilter}`;
+    const needSummary = !!opts?.force || summaryDateRef.current !== dateFilter;
     if (opts?.force) {
       claimsCache.current.clear();
     } else {
@@ -284,6 +289,9 @@ export default function HrExpenseManagement() {
           ...(debouncedSearch ? { q: debouncedSearch } : {}),
           ...(from ? { date_from: from } : {}),
           ...(to ? { date_to: to } : {}),
+          // Skip the (date-only) summary on tab/search/page changes — keep the
+          // one on screen; only re-ask on first load, date change or force.
+          ...(needSummary ? {} : { with_summary: 0 }),
         },
       });
       if (token !== claimsReqRef.current) return;
@@ -295,7 +303,7 @@ export default function HrExpenseManagement() {
       const summary = (body.summary as ClaimsSummary) ?? null;
       setRows(list);
       setTotal(total);
-      if (summary) setSummary(summary);
+      if (summary) { setSummary(summary); summaryDateRef.current = dateFilter; }
       if (claimsCache.current.size > 30) claimsCache.current.clear();
       claimsCache.current.set(sig, { rows: list, total, summary, at: Date.now() });
     } catch (err: any) {
