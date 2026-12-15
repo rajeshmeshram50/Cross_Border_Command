@@ -21,6 +21,12 @@ import { resolveFileUrl } from '../../utils/resolveFileUrl';
 import '../../../css/recruitment.css';
 import { downloadFile, saveBlob } from '../../utils/downloadFile';
 
+/* Every exit save here awaits the PUT and reads nothing from its reply, while
+   the server spent two extra reads building the full record for it. This asks
+   for the acknowledgement alone; an older server ignores the flag and answers
+   as before. */
+const EXIT_SAVE_LITE = { params: { lite: 1 } } as const;
+
 /** A blob-typed request gets its JSON error as a Blob, so a 422 must be read
  *  back before `custom_fields` can be seen. Null = not that refusal. */
 async function blobCustomFields(err: any): Promise<string[] | null> {
@@ -199,8 +205,17 @@ export default function HrExitManagement() {
      table shows the state from before the exit. Only the latest request is
      allowed to write. */
   const listReqRef = useRef(0);
-  const loadEmployees = useCallback((silent = false) => {
+  const countsReqRef = useRef(0);
+  const loadCountsRef = useRef<() => void>(() => {});
+  const loadEmployees = useCallback((silent = false, withTiles = false) => {
     const token = ++listReqRef.current;
+    /* The tiles ride along with the rows when both are due (page open, a new
+       search, a reload after an exit action): one request instead of two sent
+       at the same moment, the second of which needed a connection of its own.
+       They have their own token, because a tab switch may supersede this list
+       request while its tiles are still the ones wanted. */
+    const tilesToken = withTiles ? ++countsReqRef.current : 0;
+    if (withTiles) setCountsLoading(true);
     /* Every fetch, not just the first. Paging and searching were instant while
        they happened in the browser, so the table never needed to say it was
        working; now they are requests, and without this the old rows sit there
@@ -221,9 +236,25 @@ export default function HrExitManagement() {
         per_page: perPage,
         exit_status: tab,
         ...(debouncedSearch ? { search: debouncedSearch } : {}),
+        ...(withTiles ? { with_exit_stats: 1 } : {}),
       },
     })
       .then(({ data }) => {
+        if (withTiles) {
+          const t: any = (data as any)?.exit_stats;
+          if (t && tilesToken === countsReqRef.current) {
+            setCounts({
+              total:      Number(t.total ?? 0),
+              active:     Number(t.active ?? 0),
+              inProgress: Number(t.inProgress ?? 0),
+              exited:     Number(t.exited ?? 0),
+              blacklisted: Number(t.blacklisted ?? 0),
+            });
+            setCountsLoading(false);
+          } else if (!t && tilesToken === countsReqRef.current) {
+            loadCountsRef.current();      // a server without the combined reply: ask as before
+          }
+        }
         if (token !== listReqRef.current) return;
         // `?? data` keeps this working if the envelope ever goes away — the
         // endpoint only paginates for callers that ask.
@@ -232,15 +263,25 @@ export default function HrExitManagement() {
         setEmployees(list.map(apiToExitRow));
         setTotal(Number(body.total ?? list.length) || 0);
       })
-      .catch(() => { if (token === listReqRef.current) { setEmployees([]); setTotal(0); } })
+      .catch(() => {
+        if (withTiles && tilesToken === countsReqRef.current) loadCountsRef.current();
+        if (token === listReqRef.current) { setEmployees([]); setTotal(0); }
+      })
       .finally(() => { if (token === listReqRef.current) setListLoading(false); });
   }, [page, perPage, tab, debouncedSearch]);
-  useEffect(() => { loadEmployees(); }, [loadEmployees]);
+  /* Tiles follow the search, not the tab or the page: they are asked for with
+     the rows only when the search they were last loaded for has changed. */
+  const tilesSearchRef = useRef<string | null>(null);
+  useEffect(() => {
+    const due = tilesSearchRef.current !== debouncedSearch;
+    tilesSearchRef.current = debouncedSearch;
+    loadEmployees(false, due);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loadEmployees]);
 
   /* Counts follow the search but NOT the tab — these tiles are the breakdown
      the tabs are cut from, and filtering them by tab would leave the current
      tab holding the total while every other tile read 0. */
-  const countsReqRef = useRef(0);
   const loadCounts = useCallback(() => {
     const token = ++countsReqRef.current;
     setCountsLoading(true);
@@ -260,13 +301,14 @@ export default function HrExitManagement() {
       .catch(() => { /* tiles keep their last good values */ })
       .finally(() => { if (token === countsReqRef.current) setCountsLoading(false); });
   }, [debouncedSearch]);
-  useEffect(() => { loadCounts(); }, [loadCounts]);
+  // Kept as the fallback for a server that does not send the tiles with the rows.
+  useEffect(() => { loadCountsRef.current = loadCounts; }, [loadCounts]);
 
   /* Processing an exit moves the row to another tab, so the rows AND every
      tile are stale together. Counts are not refreshed on plain paging — the
      roster doesn't change because you turned a page — so they are refetched
      here rather than inside loadEmployees. */
-  const reload = useCallback(() => { loadEmployees(true); loadCounts(); }, [loadEmployees, loadCounts]);
+  const reload = useCallback(() => { loadEmployees(true, true); }, [loadEmployees]);
 
 
   /* `employees` IS the current page: the server has already applied the tab
@@ -800,7 +842,7 @@ export default function HrExitManagement() {
                separately it would leave a termination briefly stored with no
                choice, which the server reads as pay-in-lieu — so a crash between
                the two calls would silently price a notice nobody agreed to. */
-            await api.put(`/employees/${emp.id}/exit`, { exit_type: value, notice_payment_choice: noticeChoice });
+            await api.put(`/employees/${emp.id}/exit`, { exit_type: value, notice_payment_choice: noticeChoice }, EXIT_SAVE_LITE);
             setInitiating(null);
             setProcessing(emp);
           } catch (err: any) {
@@ -1978,13 +2020,33 @@ function ExitProcessModal({ employee, onClose, onCompleted }: { employee: Employ
      2.0-4.3s EACH for 0.4-2.0 kB, so four trips were most of this screen's
      load. `fresh` goes to the individual endpoint, which is what every
      post-action refresh needs. (QA #13) */
+  /* The first stage shows the exit record and nothing else, but waited for the
+     whole bundle (direct reports and notice payment too). The record is now
+     asked for on its own first (?only=exit) and fills the stage as soon as it
+     lands; the other two parts follow on the same connection and reach their
+     readers as before. A server that does not know `only` answers with all
+     three, in which case that one reply serves everything and nothing more is
+     requested. */
+  const exitCoreRef = useRef<{ id: number; p: Promise<any> } | null>(null);
+  const getExitCore = (empId: number): Promise<any> => {
+    if (exitCoreRef.current?.id === empId) return exitCoreRef.current.p;
+    const p = api
+      .get(`/employees/${empId}/exit/overview`, { params: { only: 'exit' } })
+      .then(r => r.data ?? {})
+      .catch(() => ({}));
+    exitCoreRef.current = { id: empId, p };
+    return p;
+  };
   const exitOverviewRef = useRef<{ id: number; p: Promise<any> } | null>(null);
   const getExitOverview = (empId: number): Promise<any> => {
     if (exitOverviewRef.current?.id === empId) return exitOverviewRef.current.p;
-    const p = api
-      .get(`/employees/${empId}/exit/overview`)
-      .then(r => r.data ?? {})
-      .catch(() => ({}));
+    const p = getExitCore(empId).then((core) => {
+      if (core && ('direct_reports' in core || 'notice_payment' in core)) return core;
+      return api
+        .get(`/employees/${empId}/exit/overview`, { params: { only: 'direct_reports,notice_payment' } })
+        .then(r => ({ ...(core ?? {}), ...(r.data ?? {}) }))
+        .catch(() => core ?? {});
+    });
     exitOverviewRef.current = { id: empId, p };
     return p;
   };
@@ -1997,6 +2059,7 @@ function ExitProcessModal({ employee, onClose, onCompleted }: { employee: Employ
   useEffect(() => {
     exitBundleRef.current = null;
     exitOverviewRef.current = null;
+    exitCoreRef.current = null;
     duesUsedBundleRef.current = false;
   }, [employee?.id]);
 
@@ -2327,7 +2390,7 @@ function ExitProcessModal({ employee, onClose, onCompleted }: { employee: Employ
   useEffect(() => {
     if (!employee) return;
     let cancelled = false;
-    getExitOverview(employee.id)
+    getExitCore(employee.id)
       .then((b) => ({ data: b?.exit }))
       .then(({ data }) => {
         if (cancelled || !data) return;
@@ -2591,7 +2654,7 @@ function ExitProcessModal({ employee, onClose, onCompleted }: { employee: Employ
        when the wizard opened — so Complete Exit stayed disabled, still naming
        reports that had just been moved, until the page was reloaded. The
        bundle is cleared too, so nothing else serves that stale count either. */
-    if (fresh) exitOverviewRef.current = null;
+    if (fresh) { exitOverviewRef.current = null; exitCoreRef.current = null; }
     const src = fresh
       ? api.get(`/employees/${employee.id}/exit/direct-reports`, { params: { count_only: 1 } })
           .then(r => r.data ?? {})
@@ -2985,7 +3048,7 @@ function ExitProcessModal({ employee, onClose, onCompleted }: { employee: Employ
 
     setDraftSaving(true);
     try {
-      await api.put(`/employees/${employee.id}/exit`, payload);
+      await api.put(`/employees/${employee.id}/exit`, payload, EXIT_SAVE_LITE);
       commitExitBaseline(payload);
       if (!opts?.silent) toast.success('Draft saved', 'Your progress on this stage was saved.');
       return true;
@@ -3006,7 +3069,7 @@ function ExitProcessModal({ employee, onClose, onCompleted }: { employee: Employ
     setReleaseSaving(true);
     try {
       const payload = { ...buildExitPayload(), documents_released: next };
-      await api.put(`/employees/${employee.id}/exit`, payload);
+      await api.put(`/employees/${employee.id}/exit`, payload, EXIT_SAVE_LITE);
       commitExitBaseline(payload);
     } catch (err: any) {
       setDocsReleased(prev);
@@ -3229,7 +3292,7 @@ function ExitProcessModal({ employee, onClose, onCompleted }: { employee: Employ
 
     setStage1Saving(true);
     try {
-      await api.put(`/employees/${employee.id}/exit`, stage1Payload);
+      await api.put(`/employees/${employee.id}/exit`, stage1Payload, EXIT_SAVE_LITE);
       commitExitBaseline(stage1Payload);
       /* Only now does Stage 1's progress move. Everything above this line is a
          gate: required fields, the reporting-manager check and the date rules
@@ -3483,7 +3546,7 @@ function ExitProcessModal({ employee, onClose, onCompleted }: { employee: Employ
                earn: fnfTotals.earn, ded: fnfTotals.ded, monthly: settle.monthly,
                ...(fnf?.attachment ? { attachment: fnf.attachment } : {}) },
       };
-      await api.put(`/employees/${employee.id}/exit`, paidPayload);
+      await api.put(`/employees/${employee.id}/exit`, paidPayload, EXIT_SAVE_LITE);
       commitExitBaseline(paidPayload);
         // Record that the settlement was explicitly marked paid.
         setFnfMarkedPaid(true);

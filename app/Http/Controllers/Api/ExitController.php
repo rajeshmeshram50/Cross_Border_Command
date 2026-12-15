@@ -15,14 +15,20 @@ class ExitController extends Controller
 {
     private const DISPLAY_TZ = 'Asia/Kolkata';
 
-    public function show(Request $request, $employee)
+    /** The employee's exit row as show() reads it; the overview reads it once for two of its parts. */
+    public static function exitRowFor(Employee $employee): ?EmployeeExit
     {
-        // The exit overview has the employee already and hands it over.
-        $employee = $employee instanceof Employee ? $employee : Employee::withTrashed()->findOrFail($employee);
-        $this->guardSameTenant($request, $employee);
-        $row = EmployeeExit::with(['manager:id,first_name,middle_name,last_name,display_name,emp_code'])
+        return EmployeeExit::with(['manager:id,first_name,middle_name,last_name,display_name,emp_code'])
             ->where('employee_id', $employee->id)
             ->first();
+    }
+
+    public function show(Request $request, $employee, $exitRow = false)
+    {
+        // The exit overview has the employee (and the exit row) already and hands them over.
+        $employee = $employee instanceof Employee ? $employee : Employee::withTrashed()->findOrFail($employee);
+        $this->guardSameTenant($request, $employee);
+        $row = $exitRow === false ? self::exitRowFor($employee) : $exitRow;
         if ($row && $row->rehired_at) {
             $row = null;
         }
@@ -49,7 +55,7 @@ class ExitController extends Controller
         return false;
     }
 
-    private function activeDirectReports(Employee $employee)
+    private function activeDirectReports(Employee $employee, bool $withNames = true)
     {
         return Employee::query()
             ->where('reporting_manager_id', $employee->id)
@@ -59,7 +65,7 @@ class ExitController extends Controller
                 ->where(fn($w) => $w
                     ->where('exit_case_status', 'Closed')
                     ->orWhere('final_employee_status', 'Exited')))
-            ->with(['department:id,name', 'designation:id,name'])
+            ->when($withNames, fn ($q) => $q->with(['department:id,name', 'designation:id,name']))
             ->orderBy('display_name')
             ->get();
     }
@@ -197,6 +203,15 @@ class ExitController extends Controller
         if (!$row->exists) $row->created_by = $request->user()?->id;
         $row->save();
 
+        /* ?lite=1: the exit wizard saves on every Save Draft / Next and never
+           reads the saved record back from this reply, yet building it cost two
+           more reads (the reporting manager and the salary structure). A caller
+           that says so gets the acknowledgement alone; without the flag the
+           reply is what it always was. */
+        if ($request->boolean('lite')) {
+            return response()->json(['message' => 'Saved']);
+        }
+
         $row->load(['manager:id,first_name,middle_name,last_name,display_name,emp_code']);
         return response()->json([
             'message' => 'Saved',
@@ -321,7 +336,9 @@ class ExitController extends Controller
         $employee = $employee instanceof Employee ? $employee : Employee::withTrashed()->findOrFail($employee);
         $this->guardSameTenant($request, $employee);
 
-        $reports = $this->activeDirectReports($employee);
+        // count_only answers with id, name and code: the department and
+        // designation names the full list shows are not read for it.
+        $reports = $this->activeDirectReports($employee, !$request->boolean('count_only'));
 
         if ($request->boolean('count_only')) {
             return response()->json([

@@ -16,10 +16,15 @@ class ExitNoticePaymentController extends Controller
 {
     private const DISPLAY_TZ = 'Asia/Kolkata';
 
-    public function summary(Request $request, $employee)
+    public function summary(Request $request, $employee, $exitRow = false)
     {
         $employee = $this->scopedEmployee($request, $employee);
-        $exit     = $this->activeExit($employee);
+        /* An employee has one exit row (employee_id is unique), so the row the
+           overview has already read is activeExit()'s answer whenever it has
+           not been rehired, and there is none otherwise. */
+        $exit     = $exitRow === false
+            ? $this->activeExit($employee)
+            : (($exitRow && $exitRow->rehired_at === null) ? $exitRow : null);
         $due      = $this->amountDue($employee, $exit);
 
         /* The amount already approved and the company's bank accounts were two
