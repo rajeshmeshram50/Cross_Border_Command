@@ -81,5 +81,12 @@ export function useEasedProgress() {
 
   const stop = () => { clear(); setActive(false); setValue(0); };
 
-  return { value, active, start, finish, stop };
+  // Hand control to real progress (e.g. download bytes): stop the auto-ease and
+  // track the measured value, never going backward and never hitting 100 early.
+  const set = (n: number) => {
+    clear();
+    setValue(prev => Math.min(99, Math.max(prev, Math.round(n))));
+  };
+
+  return { value, active, start, finish, stop, set };
 }

@@ -15,14 +15,20 @@ class ExitController extends Controller
 {
     private const DISPLAY_TZ = 'Asia/Kolkata';
 
-    public function show(Request $request, $employee)
+    /** The employee's exit row as show() reads it; the overview reads it once for two of its parts. */
+    public static function exitRowFor(Employee $employee): ?EmployeeExit
     {
-        // The exit overview has the employee already and hands it over.
-        $employee = $employee instanceof Employee ? $employee : Employee::withTrashed()->findOrFail($employee);
-        $this->guardSameTenant($request, $employee);
-        $row = EmployeeExit::with(['manager:id,first_name,middle_name,last_name,display_name,emp_code'])
+        return EmployeeExit::with(['manager:id,first_name,middle_name,last_name,display_name,emp_code'])
             ->where('employee_id', $employee->id)
             ->first();
+    }
+
+    public function show(Request $request, $employee, $exitRow = false)
+    {
+        // The exit overview has the employee (and the exit row) already and hands them over.
+        $employee = $employee instanceof Employee ? $employee : Employee::withTrashed()->findOrFail($employee);
+        $this->guardSameTenant($request, $employee);
+        $row = $exitRow === false ? self::exitRowFor($employee) : $exitRow;
         if ($row && $row->rehired_at) {
             $row = null;
         }
@@ -49,7 +55,7 @@ class ExitController extends Controller
         return false;
     }
 
-    private function activeDirectReports(Employee $employee)
+    private function activeDirectReports(Employee $employee, bool $withNames = true)
     {
         return Employee::query()
             ->where('reporting_manager_id', $employee->id)
@@ -59,7 +65,7 @@ class ExitController extends Controller
                 ->where(fn($w) => $w
                     ->where('exit_case_status', 'Closed')
                     ->orWhere('final_employee_status', 'Exited')))
-            ->with(['department:id,name', 'designation:id,name'])
+            ->when($withNames, fn ($q) => $q->with(['department:id,name', 'designation:id,name']))
             ->orderBy('display_name')
             ->get();
     }
@@ -197,6 +203,15 @@ class ExitController extends Controller
         if (!$row->exists) $row->created_by = $request->user()?->id;
         $row->save();
 
+        /* ?lite=1: the exit wizard saves on every Save Draft / Next and never
+           reads the saved record back from this reply, yet building it cost two
+           more reads (the reporting manager and the salary structure). A caller
+           that says so gets the acknowledgement alone; without the flag the
+           reply is what it always was. */
+        if ($request->boolean('lite')) {
+            return response()->json(['message' => 'Saved']);
+        }
+
         $row->load(['manager:id,first_name,middle_name,last_name,display_name,emp_code']);
         return response()->json([
             'message' => 'Saved',
@@ -321,7 +336,9 @@ class ExitController extends Controller
         $employee = $employee instanceof Employee ? $employee : Employee::withTrashed()->findOrFail($employee);
         $this->guardSameTenant($request, $employee);
 
-        $reports = $this->activeDirectReports($employee);
+        // count_only answers with id, name and code: the department and
+        // designation names the full list shows are not read for it.
+        $reports = $this->activeDirectReports($employee, !$request->boolean('count_only'));
 
         if ($request->boolean('count_only')) {
             return response()->json([
@@ -593,6 +610,44 @@ class ExitController extends Controller
         ]);
     }
 
+    /**
+     * The uploaded Full & Final document, sent from this server.
+     *
+     * On the deployed server the file lives on Azure Blob, another origin that
+     * sends no CORS headers: the page's attempt to fetch it for saving was
+     * blocked by the browser after a full round trip, and it fell back to
+     * opening the file in a new tab. Streamed from here it is same-origin, so
+     * the Download button saves it under its own name wherever it is stored.
+     *
+     * Same access as reading the exit. The stored path is part of the fnf blob
+     * the page sends back on every save, so it is only honoured when it is a
+     * file this employee's own upload wrote (exit-fnf/{employee id}/...).
+     */
+    public function downloadFnfAttachment(Request $request, $employee)
+    {
+        $employee = Employee::withTrashed()->findOrFail($employee);
+        $this->guardSameTenant($request, $employee);
+
+        $row  = EmployeeExit::where('employee_id', $employee->id)->first();
+        $att  = is_array($row?->fnf) ? ($row->fnf['attachment'] ?? null) : null;
+        $path = is_array($att) ? ltrim(str_replace('\\', '/', trim((string) ($att['path'] ?? ''))), '/') : '';
+
+        if ($path === ''
+            || str_contains($path, '..')
+            || !str_starts_with($path, 'exit-fnf/' . $employee->id . '/')) {
+            abort(404, 'No Full & Final document has been uploaded for this employee.');
+        }
+
+        $disk = \Illuminate\Support\Facades\Storage::disk('public');
+        if (!$disk->exists($path)) {
+            abort(404, 'The Full & Final document is missing on storage.');
+        }
+
+        $name = trim((string) ($att['name'] ?? '')) ?: basename($path);
+
+        return $disk->download($path, $name);
+    }
+
     public function rehire(Request $request, $employee)
     {
         $employee = Employee::withTrashed()->findOrFail($employee);
@@ -725,9 +780,36 @@ class ExitController extends Controller
         return $payroll->earnedSalaryForExitMonth($employee, $lwd, $resignationDate);
     }
 
+    /**
+     * Whether one of the three tables the F&F figures read is there.
+     *
+     * The figures asked the database about each table separately, three
+     * catalogue queries on every open of the F&F stage. The database is still
+     * asked on every request; it is asked about all three in one query (the
+     * same test Schema::hasTable() makes, for PostgreSQL), and the answer is
+     * kept for the rest of that request only.
+     */
+    private function fnfTableExists(string $table): bool
+    {
+        $present = \App\Support\RequestMemo::once('exit:fnf-tables', function () {
+            $names = ['advance_requests', 'advance_recovery_ledger', 'expense_claims'];
+            if (DB::connection()->getDriverName() !== 'pgsql' || DB::connection()->getTablePrefix() !== '') {
+                return array_combine($names, array_map(fn ($n) => \Illuminate\Support\Facades\Schema::hasTable($n), $names));
+            }
+            $found = array_map(fn ($r) => $r->relname, DB::select(
+                'select c.relname from pg_class c, pg_namespace n where n.nspname = current_schema()'
+                . " and c.relname in (?, ?, ?) and c.relkind in ('r', 'p') and n.oid = c.relnamespace",
+                $names,
+            ));
+            return array_combine($names, array_map(fn ($n) => in_array($n, $found, true), $names));
+        });
+
+        return $present[$table] ?? \Illuminate\Support\Facades\Schema::hasTable($table);
+    }
+
     private function fnfAdvances(Employee $employee, \Carbon\Carbon $lwd): array
     {
-        if (!\Illuminate\Support\Facades\Schema::hasTable('advance_requests')) {
+        if (!$this->fnfTableExists('advance_requests')) {
             return ['total' => 0.0, 'items' => [], 'all_complete' => true, 'incomplete_count' => 0];
         }
 
@@ -755,7 +837,7 @@ class ExitController extends Controller
                 'settle_reimbursement_claim_id'
             ]);
 
-        $hasReturnLedger = \Illuminate\Support\Facades\Schema::hasTable('advance_recovery_ledger');
+        $hasReturnLedger = $this->fnfTableExists('advance_recovery_ledger');
         $items = [];
         $total = 0.0;
         $incomplete = 0;
@@ -903,7 +985,7 @@ class ExitController extends Controller
 
     private function fnfClaims(Employee $employee): array
     {
-        if (!\Illuminate\Support\Facades\Schema::hasTable('expense_claims')) {
+        if (!$this->fnfTableExists('expense_claims')) {
             return ['total' => 0.0, 'items' => []];
         }
 

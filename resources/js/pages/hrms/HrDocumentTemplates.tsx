@@ -9,6 +9,7 @@ import Tooltip from '../../components/ui/Tooltip';
 import AnimatedNumber from '../../components/ui/AnimatedNumber';
 import { Shimmer } from '../../components/ui/Shimmer';
 import DataTable, { ActionIcon, TruncCell, type DataTableColumn } from '../../components/ui/DataTable';
+import { ProgressRingModal, useEasedProgress } from '../../components/ui/ProgressRingModal';
 import { TemplateRow, EmployeeCategory, RoleType, DocStatus, ROLE_TYPES } from './doc-templates/TemplateForm';
 import CtcLivePreview from '../clm/operations/CtcLivePreview';
 import TemplateVersionsModal from './doc-templates/TemplateVersionsModal';
@@ -87,13 +88,25 @@ export default function HrDocumentTemplates() {
   /* Which row's PDF is being built — the render runs server-side and takes a
      moment, so the row's own button spins rather than the whole table. (#30) */
   const [pdfBusyId, setPdfBusyId] = useState<number | null>(null);
+  // The ~all of the wait is server-side render (TTFB), so real byte progress
+  // sits at 0 then jumps; ease 0→90% during the render, snap to 100 on arrival.
+  const pdfProgress = useEasedProgress();
+  const [pdfProgressName, setPdfProgressName] = useState('');
 
   /** Download the template as a PDF, letterhead and all. (#30) */
   const downloadPdf = async (r: TemplateRow) => {
     if (pdfBusyId !== null) return;
     setPdfBusyId(r.id);
+    setPdfProgressName(r.code || 'template');
+    pdfProgress.start();
     try {
-      const res = await api.get(`/hr-document-templates/${r.id}/download-pdf`, { responseType: 'blob' });
+      const res = await api.get(`/hr-document-templates/${r.id}/download-pdf`, {
+        responseType: 'blob',
+        // If the file is large and the transfer is the slow part, let real
+        // download bytes drive the bar once they start flowing.
+        onDownloadProgress: (e) => { if (e.total) pdfProgress.set(Math.round((e.loaded / e.total) * 100)); },
+      });
+      await pdfProgress.finish();
       const url = URL.createObjectURL(new Blob([res.data], { type: 'application/pdf' }));
       const a = document.createElement('a');
       a.href = url;
@@ -105,6 +118,7 @@ export default function HrDocumentTemplates() {
       // in some browsers before it has read the blob.
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (e: any) {
+      pdfProgress.stop();
       toast.error('Download failed', e?.response?.data?.message || 'Could not build the PDF. Please try again.');
     } finally {
       setPdfBusyId(null);
@@ -760,6 +774,14 @@ export default function HrDocumentTemplates() {
         open={!!versionsFor}
         template={versionsFor}
         onClose={() => setVersionsFor(null)}
+      />
+
+      <ProgressRingModal
+        open={pdfProgress.active}
+        value={pdfProgress.value}
+        title="Preparing PDF…"
+        subtitle={pdfProgressName ? `Rendering ${pdfProgressName}. Large templates take a little longer.` : 'Rendering the document.'}
+        color="#7c3aed"
       />
 
       <DeleteConfirmModal

@@ -7,7 +7,7 @@ import BusyLabel from '../../components/ui/BusyLabel';
 import { MasterSelect, MasterDatePicker, MasterFormStyles } from '../master/masterFormKit';
 import { useToast } from '../../contexts/ToastContext';
 import { useConfirm } from '../../contexts/ConfirmContext';
-import api from '../../api';
+import api, { activeBranchParam } from '../../api';
 import Tooltip from '../../components/ui/Tooltip';
 import { ciSort } from '../../utils/tableSort';
 import { bustAllMasterBundles } from '../../utils/bustMasterBundles';
@@ -437,7 +437,23 @@ export default function HrHoliday({ variant = 'violet' }: { variant?: 'violet' |
         description: String(pick(r, ['description', 'note', 'notes', 'remark', 'remarks']) || '').trim(),
       }));
 
-      const { data } = await api.post('/holidays/import', { rows: rowsToSend, holiday_group_id: targetGroupId });
+      /* The list this page is showing rides along as `refresh`, so the import's
+         own reply carries the refreshed page and the groups; re-reading both
+         afterwards was two more requests before the new rows appeared. The
+         active branch is added the way the API client adds it to every GET. */
+      const { data } = await api.post('/holidays/import', {
+        rows: rowsToSend,
+        holiday_group_id: targetGroupId,
+        refresh: {
+          page: page + 1,
+          per_page: perPage,
+          ...(debouncedSearch ? { search: debouncedSearch } : {}),
+          ...(typeFilter.length ? { type: typeFilter.join(',') } : {}),
+          ...(yearFilter.length ? { year: yearFilter.join(',') } : {}),
+          ...(groupFilter.length ? { holiday_group_id: groupFilter.join(',') } : {}),
+          ...activeBranchParam(),
+        },
+      });
       const errCount = Array.isArray(data?.errors) ? data.errors.length : 0;
       if (errCount > 0) {
         const first = data.errors.slice(0, 3).map((x: any) => `Row ${x.row}: ${x.message}`).join('  •  ');
@@ -445,7 +461,17 @@ export default function HrHoliday({ variant = 'violet' }: { variant?: 'violet' |
       } else {
         toast.success('Import complete', data?.message || `${data?.created || 0} holiday(s) added.`);
       }
-      refreshAll();
+      const fresh = data?.holidays;
+      if (fresh && Array.isArray(fresh.data) && Array.isArray(data?.groups)) {
+        reqRef.current++;                       // nothing still in flight may overwrite this
+        setRows(fresh.data);
+        setTotal(Number(fresh.total ?? fresh.data.length) || 0);
+        if (Array.isArray(fresh.years)) { setYears(fresh.years.map((y: any) => String(y))); yearsLoadedRef.current = true; }
+        setGroups(data.groups);
+        setLoading(false);
+      } else {
+        refreshAll();                           // an older server, or no access to the list
+      }
     } catch (err: any) {
       toast.error('Import failed', err?.response?.data?.message || 'Could not read or upload the file.');
     } finally {

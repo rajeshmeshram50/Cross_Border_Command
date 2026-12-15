@@ -3,6 +3,7 @@ import { Modal } from 'reactstrap';
 import api from '../../../api';
 import { SalaryModalStyles } from '../../../components/SalaryStructureModal';
 import FullPageLoader from '../../../components/ui/FullPageLoader';
+import { ProgressRingModal, useEasedProgress } from '../../../components/ui/ProgressRingModal';
 
 /* ─────────────────────────────────────────────────────────────────────────
  * Document template version history — every save a template has had, each
@@ -54,6 +55,9 @@ export default function TemplateVersionsModal({ open, onClose, template }: Props
   // "<versionId>:<format>" while that one download is building, so DOCX and
   // PDF on the same row can show their own spinner.
   const [busy, setBusy] = useState<string | null>(null);
+  // The wait is server-side render (DOCX/PDF); ease 0→90% then snap to 100.
+  const dlProgress = useEasedProgress();
+  const [dlLabel, setDlLabel] = useState('');
 
   useEffect(() => {
     if (!open || !template) return;
@@ -76,11 +80,17 @@ export default function TemplateVersionsModal({ open, onClose, template }: Props
   const download = async (v: TemplateVersion, format: 'docx' | 'pdf') => {
     if (!template || busy !== null) return;
     setBusy(`${v.id}:${format}`);
+    setDlLabel(`${v.code || 'template'} · ${v.version} · ${format.toUpperCase()}`);
+    dlProgress.start();
     try {
       const res = await api.get(
         `/hr-document-templates/${template.id}/versions/${v.id}/download`,
-        { params: { format }, responseType: 'blob' },
+        {
+          params: { format }, responseType: 'blob',
+          onDownloadProgress: (e) => { if (e.total) dlProgress.set(Math.round((e.loaded / e.total) * 100)); },
+        },
       );
+      await dlProgress.finish();
       const url = URL.createObjectURL(new Blob([res.data], { type: MIME[format] }));
       const a = document.createElement('a');
       a.href = url;
@@ -92,6 +102,7 @@ export default function TemplateVersionsModal({ open, onClose, template }: Props
       // some browsers before they have read the blob.
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (e: any) {
+      dlProgress.stop();
       setError(e?.response?.data?.message || `Could not build that version as ${format.toUpperCase()}.`);
     } finally {
       setBusy(null);
@@ -103,6 +114,7 @@ export default function TemplateVersionsModal({ open, onClose, template }: Props
      as a pause button. */
 
   return (
+    <>
     <Modal isOpen={open} toggle={onClose} centered className="tvm-modal" contentClassName="ssm-card">
       <SalaryModalStyles />
       <VersionStyles />
@@ -248,6 +260,14 @@ export default function TemplateVersionsModal({ open, onClose, template }: Props
         </div>
       </div>
     </Modal>
+    <ProgressRingModal
+      open={dlProgress.active}
+      value={dlProgress.value}
+      title="Preparing download…"
+      subtitle={dlLabel ? `Rendering ${dlLabel}. Large templates take a little longer.` : 'Rendering the document.'}
+      color="#7c3aed"
+    />
+    </>
   );
 }
 

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Col, Row, Modal, ModalBody } from 'reactstrap';
 import DataTable, { type DataTableColumn } from '../../components/ui/DataTable';
@@ -146,8 +146,28 @@ export default function HrLeaveApprovals() {
     return () => clearTimeout(t);
   }, [search]);
 
+  /* Same three things HrLeave.tsx does for this same endpoint.
+     - A tab, page or search that was on screen in the last minute is shown again
+       at once from memory, without the loader, while the request goes out as
+       before and replaces it when it lands. Every switch still fetches; an
+       approve / reject / waiver clears what is remembered.
+     - The newest request wins: a slow answer for a tab already left can no
+       longer overwrite the tab now on screen.
+     - Switching tab away from page one is followed by a reset to page one, and
+       that reset fetches; fetching here as well sent two requests for one click. */
+  const listCacheRef = useRef<Map<string, { rows: ApiLeaveRequest[]; total: number; at: number }>>(new Map());
+  const reqRef = useRef(0);
   const refetch = useCallback(async () => {
-    setLoading(true);
+    const sig = JSON.stringify([status, debouncedSearch, page, perPage]);
+    const seen = listCacheRef.current.get(sig);
+    if (seen && Date.now() - seen.at < 60_000) {
+      setRows(seen.rows);
+      setTotal(seen.total);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
+    const token = ++reqRef.current;
     try {
       const { data, total: n, counts } = await leaveRequestsApi.approvalsPage({
         /* Always sent, 'All' included. Omitting it does NOT mean "no filter":
@@ -165,19 +185,31 @@ export default function HrLeaveApprovals() {
         // just because another tab is the one currently loaded. (#60)
         with_counts: true,
       });
+      if (token !== reqRef.current) return;
       setRows(data);
       setTotal(n);
       if (counts) setStatusCounts(counts);
+      if (listCacheRef.current.size > 40) listCacheRef.current.clear();
+      listCacheRef.current.set(sig, { rows: data, total: n, at: Date.now() });
     } catch (err) {
+      if (token !== reqRef.current) return;
       console.warn('[HrLeaveApprovals] load failed', err);
       setRows([]);
       setTotal(0);
     } finally {
-      setLoading(false);
+      if (token === reqRef.current) setLoading(false);
     }
   }, [status, debouncedSearch, page, perPage]);
 
-  useEffect(() => { refetch(); }, [refetch]);
+  const filterKeyRef = useRef<string | null>(null);
+  useEffect(() => {
+    const filterKey = JSON.stringify([status, debouncedSearch, perPage]);
+    const filterChanged = filterKeyRef.current !== null && filterKeyRef.current !== filterKey;
+    filterKeyRef.current = filterKey;
+    if (filterChanged && page !== 1) return;
+    refetch();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [refetch]);
 
   /* Back to page 1 whenever the result set is replaced rather than moved
      through. Staying on page 6 while switching to a filter with two pages asks
@@ -221,6 +253,7 @@ export default function HrLeaveApprovals() {
       // Re-derive the "+N days" figure; waiving changes it to 0 and back.
       const meta = await leaveRequestsApi.showWithMeta(detail.id);
       setSandwich(meta.meta);
+      listCacheRef.current.clear();   // a decision or waiver changes rows on other tabs too
       await refetch();
     } catch (err: any) {
       toast.error(
@@ -249,6 +282,7 @@ export default function HrLeaveApprovals() {
         await leaveRequestsApi.reject(detail.id, comment || undefined);
       }
       closeDetail();
+      listCacheRef.current.clear();   // a decision or waiver changes rows on other tabs too
       await refetch();
       toast.success(
         action === 'approve' ? 'Leave approved' : 'Leave rejected',

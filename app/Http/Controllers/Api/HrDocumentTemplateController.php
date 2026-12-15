@@ -400,7 +400,13 @@ class HrDocumentTemplateController extends Controller
 
             $this->snapshotVersion($row, $auth?->id);
 
+            // Pre-render the PDF off the request path so the first download is a
+            // cache hit, not a live DOMPDF render (big templates take 20s+).
+            \App\Jobs\WarmHrTemplatePdf::dispatch($row->id, $auth?->id)->afterCommit();
+
             $row->load(self::WITH);
+            // Client already holds the content it just sent; don't echo it back.
+            $row->makeHidden('content_html');
             return response()->json($row, 201);
         });
     }
@@ -446,7 +452,13 @@ class HrDocumentTemplateController extends Controller
         $row->update($data);
         $this->snapshotVersion($row, $request->user()?->id);
 
+        // Pre-render the PDF off the request path so the first download is a
+        // cache hit, not a live DOMPDF render (big templates take 20s+).
+        \App\Jobs\WarmHrTemplatePdf::dispatch($row->id, $request->user()?->id)->afterCommit();
+
         $row->load(self::WITH);
+        // Client already holds the content it just sent; don't echo it back.
+        $row->makeHidden('content_html');
         return response()->json($row);
     }
 
@@ -542,7 +554,9 @@ class HrDocumentTemplateController extends Controller
         return $this->pdfResponse($row, $request, ($row->code ?: 'template') . '.pdf');
     }
 
-    private function pdfResponse($row, Request $request, string $filename)
+    /** Build the DOMPDF view payload for a template, resolved for one viewer
+     *  (the viewer only affects the header logo / company-name fallback). */
+    private function buildPdfData($row, $user): array
     {
         $headerCfg = is_array($row->header_config) ? $row->header_config : [];
         $footerCfg = is_array($row->footer_config) ? $row->footer_config : [];
@@ -552,20 +566,29 @@ class HrDocumentTemplateController extends Controller
             $html = '<p style="color:#9ca3af">(empty template)</p>';
         }
 
-        $data = [
+        return [
             'row'         => $row,
             'header'      => $headerCfg,
             'footer'      => $footerCfg,
-            'logoDataUri' => $this->previewLogoDataUri($headerCfg, $request->user()),
-            'companyName' => (string) (
-                $request->user()?->branch?->name
-                ?: $request->user()?->client?->org_name
-                ?: ''
-            ),
+            'logoDataUri' => $this->previewLogoDataUri($headerCfg, $user),
+            'companyName' => (string) ($user?->branch?->name ?: $user?->client?->org_name ?: ''),
             'bodyHtml'    => $this->inlineLocalImages($html),
         ];
+    }
 
-        $bytes = $this->cachedPdf($data, $row);
+    /** Render + cache a template's PDF off the request path (queued pre-warm),
+     *  so the user's later download is a disk-cache hit instead of a live render. */
+    public function warmPdfCache(int $templateId, ?int $userId): void
+    {
+        $row = HrDocumentTemplate::find($templateId);
+        if (!$row) return;
+        $user = $userId ? \App\Models\User::find($userId) : null;
+        $this->cachedPdf($this->buildPdfData($row, $user), $row);
+    }
+
+    private function pdfResponse($row, Request $request, string $filename)
+    {
+        $bytes = $this->cachedPdf($this->buildPdfData($row, $request->user()), $row);
 
         return response($bytes, 200, [
             'Content-Type'        => 'application/pdf',

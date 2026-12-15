@@ -286,6 +286,23 @@ export function resumeAll(): number {
   return batch.length;
 }
 
+/**
+ * `{ branch_id }` for the branch chosen in the switcher, or `{}` when none is.
+ * The request interceptor above adds this to every GET; a POST that asks the
+ * server to read a list on its behalf has to pass it along itself.
+ */
+export function activeBranchParam(): { branch_id?: number } {
+  try {
+    const userRaw = localStorage.getItem('cbc_user');
+    const user = userRaw ? JSON.parse(userRaw) : null;
+    if (!user?.id) return {};
+    const stored = localStorage.getItem(`cbc_selected_branch_id_${user.id}`);
+    if (!stored || stored === 'null') return {};
+    const branchId = Number(stored);
+    return Number.isFinite(branchId) && branchId > 0 ? { branch_id: branchId } : {};
+  } catch { return {}; }
+}
+
 /* ── Connection warm-up (HRMS pages) ───────────────────────────────────────
  *
  * The server closes an idle connection after 15 s (Keep-Alive: timeout=15).

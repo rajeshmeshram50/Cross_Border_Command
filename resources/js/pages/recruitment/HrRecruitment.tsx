@@ -444,6 +444,30 @@ export default function HrRecruitment() {
         },
       });
       if (token !== recReqRef.current) return;
+      applyBundle(bundle, listOnly);
+    } catch (err: any) {
+      if (token !== recReqRef.current) return;
+      toast.error('Could not load recruitments', err?.response?.data?.message || 'Please try again.');
+      setRecruitments([]);
+      setTotal(0);
+      setRecStats(ZERO_REC_STATS);
+      if (!listOnly) setHiringRequestCount(0);
+    } finally {
+      if (token === recReqRef.current) setLoadingRecruitments(false);
+    }
+  };
+  /* The list a save should leave on screen, as fetchRecruitments() asks for it
+     after a save: sent with the save so its reply carries it (`overview`). */
+  const overviewParams = () => ({
+    page: page + 1,
+    per_page: perPage,
+    status: tab,
+    ...(debouncedQ ? { search: debouncedQ } : {}),
+    only: 'recruitments,recruitment_stats,hiring_request_count',
+  });
+  /* Paint one overview bundle: what fetchRecruitments() does with its reply,
+     and what a save does with the overview its reply carries. */
+  const applyBundle = (bundle: any, listOnly: boolean) => {
       /* Unwrapped into the same four shapes the code below already reads, so
          the bundle stays a transport detail rather than a rewrite. */
       const listRes     = { data: bundle?.recruitments ?? { data: [], total: 0 } };
@@ -464,16 +488,6 @@ export default function HrRecruitment() {
           ? bundle.hiring_request_count
           : (hrRows ? hrRows.map(apiToHiringRequestRow).filter(r => r.status !== 'Draft').length : 0));
       }
-    } catch (err: any) {
-      if (token !== recReqRef.current) return;
-      toast.error('Could not load recruitments', err?.response?.data?.message || 'Please try again.');
-      setRecruitments([]);
-      setTotal(0);
-      setRecStats(ZERO_REC_STATS);
-      if (!listOnly) setHiringRequestCount(0);
-    } finally {
-      if (token === recReqRef.current) setLoadingRecruitments(false);
-    }
   };
   /* What the last full bundle was read for. Until one has been read, and
      whenever the search changes (the tiles follow the search), the whole
@@ -868,9 +882,20 @@ export default function HrRecruitment() {
         recruitments={recruitments}
         prefillFromHr={createPrefillFromHr}
         onClose={() => { setCreateOpen(false); setCreatePrefillFromHr(null); }}
-        onSaved={() => {
+        refreshParams={overviewParams()}
+        onSaved={(_row, overview) => {
           setCreateOpen(false);
           setCreatePrefillFromHr(null);
+          /* The save's reply carries the overview for this tab, page and search
+             (refreshParams): painted at once, no second request. A reply
+             without it (an older server) is followed by the refetch below. */
+          if (overview && typeof overview === 'object' && overview.recruitments) {
+            recReqRef.current++;              // nothing still in flight may overwrite this
+            fullSearchRef.current = debouncedQ;
+            applyBundle(overview, false);
+            setLoadingRecruitments(false);
+            return;
+          }
           /* Refetch rather than patch the row in place. (#7)
              The list is fetched per TAB (`status: tab`), so on the Expired tab
              the array IS the Expired page. Writing the saved row back into it
@@ -1980,7 +2005,9 @@ interface CreateRecruitmentModalProps {
   editingId: string | null;
   recruitments: RecruitmentRow[];
   prefillFromHr?: any | null;
-  onSaved: (row: RecruitmentRow) => void;
+  /** The overview the page is showing; sent with the save so its reply carries it. */
+  refreshParams?: Record<string, unknown>;
+  onSaved: (row: RecruitmentRow, overview?: any) => void;
   onClose: () => void;
 }
 
@@ -2226,7 +2253,7 @@ function buildRecMasters(deptData: any, desigData: any, roleData: any, empData: 
   return { deptOptions, desigOptions, desigByDept, roleOptions, employeeOptions, hrEmployeeOptions, hiringManagerOptions };
 }
 
-function CreateRecruitmentModal({ isOpen, mode, editingId, recruitments, prefillFromHr, onSaved, onClose }: CreateRecruitmentModalProps) {
+function CreateRecruitmentModal({ isOpen, mode, editingId, recruitments, prefillFromHr, refreshParams, onSaved, onClose }: CreateRecruitmentModalProps) {
   const toast = useToast();
   // The employee pickers below list this branch's people, so the masters cache
   // has to follow the branch switcher rather than outlive it.
@@ -2576,12 +2603,13 @@ function CreateRecruitmentModal({ isOpen, mode, editingId, recruitments, prefill
     setSaving(true);
     try {
       const isEdit = mode === 'edit' && editingId != null;
+      const body = refreshParams ? { ...payload, refresh: refreshParams } : payload;
       const { data } = isEdit
-        ? await api.put(`/recruitments/${editingId}`, payload)
-        : await api.post('/recruitments', payload);
+        ? await api.put(`/recruitments/${editingId}`, body)
+        : await api.post('/recruitments', body);
       toast.success(isEdit ? 'Recruitment updated' : 'Recruitment created',
         isEdit ? 'Changes saved successfully.' : `${data.code || 'New recruitment'} is now live.`);
-      onSaved(apiToRow(data));
+      onSaved(apiToRow(data), data?.overview);
     } catch (err: any) {
       if (err?.response?.status === 422 && err?.response?.data?.errors) {
         const serverErrs = err.response.data.errors as Record<string, string | string[]>;

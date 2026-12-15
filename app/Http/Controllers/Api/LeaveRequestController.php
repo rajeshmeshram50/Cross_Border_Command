@@ -1047,11 +1047,15 @@ class LeaveRequestController extends Controller
         $chain = $row->approval_chain ?? [];
 
         $employeeIds = collect($chain)->pluck('approver_employee_id')->filter()->unique()->all();
-        $employees = Employee::with('user:id,name,email')
-            ->whereIn('id', $employeeIds)
-            ->get()->keyBy('id');
+        // A chain names its approvers by employee or by user, rarely both: an
+        // empty list was still sent to the database as a query that matches nothing.
+        $employees = $employeeIds
+            ? Employee::with('user:id,name,email')->whereIn('id', $employeeIds)->get()->keyBy('id')
+            : Employee::query()->getModel()->newCollection();
         $userIds = collect($chain)->pluck('approver_user_id')->filter()->unique()->all();
-        $users = \App\Models\User::whereIn('id', $userIds)->get(['id', 'name', 'email'])->keyBy('id');
+        $users = $userIds
+            ? \App\Models\User::whereIn('id', $userIds)->get(['id', 'name', 'email'])->keyBy('id')
+            : (new \App\Models\User)->newCollection();
 
         $out = [];
         foreach ($chain as $i => $entry) {

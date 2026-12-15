@@ -573,6 +573,25 @@ export default function HrEmployees({ embedEditCode, onEmbedClose }: {
       // permanently empty.
       .catch(() => { statesInFlightRef.current.delete(id); });
   }, []);
+
+  /* Seed the per-country state cache from the edit bundle so the address
+     dropdowns are filled without the serial /master/states round trip the form
+     would otherwise fire once it learns the employee's country. Marking each id
+     in-flight makes ensureStates skip it. Same transform as ensureStates. */
+  const seedStatesFromBundle = useCallback((states: Record<string, any[]> | null | undefined) => {
+    if (!states || typeof states !== 'object') return;
+    setStatesByCountry(prev => {
+      const next = { ...prev };
+      for (const [cid, list] of Object.entries(states)) {
+        next[cid] = (Array.isArray(list) ? list : [])
+          .filter((s: any) => String(s.status ?? 'Active').toLowerCase() === 'active')
+          .sort((a: any, b: any) => String(a.name).localeCompare(String(b.name)))
+          .map((s: any) => ({ value: String(s.id), label: s.name }));
+        statesInFlightRef.current.add(String(cid));
+      }
+      return next;
+    });
+  }, []);
   /* The department filter is held as a NAME (it feeds a dropdown built from
      department names), but the API filters by id. Resolved here rather than
      changing the filter's shape, which the toolbar and the export both read. */
@@ -1481,6 +1500,7 @@ export default function HrEmployees({ embedEditCode, onEmbedClose }: {
       .then(b => {
         const raw = (b.employee as any)?.employee ?? b.employee;
         if (!raw?.id) throw new Error('not found');
+        seedStatesFromBundle((b as any).states);
         openEditEmployee(apiToRow(raw), raw);
       })
       .catch(() => {
@@ -3326,8 +3346,17 @@ const STEP_SAFE_FIELDS = new Set([
            that were actually sent, so absent fields are never filled and never
            overwritten. The first save of a record still sends everything: until
            one succeeds there is no trustworthy baseline to diff against. */
-        const body = changed
-          ? { ...Object.fromEntries(changed.map(k => [k, payload[k]])),
+        /* Salary is validated as a unit server-side (annual_salary +
+           salary_frequency + salary_effective_from): once the diff moves any
+           one — e.g. a date-format mismatch flags effective_from — the server
+           requires all three. Send the whole trio so a half block never trips
+           the "required" rule. */
+        const SALARY_KEYS = ['annual_salary', 'salary_frequency', 'salary_effective_from'];
+        const changedForBody = changed && SALARY_KEYS.some(k => changed.includes(k))
+          ? Array.from(new Set([...changed, ...SALARY_KEYS.filter(k => k in payload)]))
+          : changed;
+        const body = changedForBody
+          ? { ...Object.fromEntries(changedForBody.map(k => [k, payload[k]])),
               wizard_step_completed: payload.wizard_step_completed }
           : payload;
 
@@ -3337,8 +3366,8 @@ const STEP_SAFE_FIELDS = new Set([
            discards anyway. Anything the server will not take there comes back
            422 { fallback: true } and is re-sent to the PUT untouched, so the
            old path still runs for every save that needs its side effects. */
-        const narrow = !!changed && changed.length > 0
-          && changed.every(k => STEP_SAFE_FIELDS.has(k));
+        const narrow = !!changedForBody && changedForBody.length > 0
+          && changedForBody.every(k => STEP_SAFE_FIELDS.has(k));
 
         if (narrow) {
           try {

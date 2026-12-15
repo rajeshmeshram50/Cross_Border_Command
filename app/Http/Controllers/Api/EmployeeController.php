@@ -537,6 +537,15 @@ class EmployeeController extends Controller
                 return response()->json($page->toArray() + ['stats' => $this->countsFor($request)]);
             }
 
+            /* Exit Management's five tiles, on request, with the page of rows.
+               The page asked for them in a second call sent at the same moment;
+               over HTTP/1.1 that call needs a connection of its own, so the
+               tiles cost a second handshake. They are what /employees/exit-stats
+               returns for this same request (same scope, same search). */
+            if ($exitView && $request->boolean('with_exit_stats')) {
+                return response()->json($page->toArray() + ['exit_stats' => $this->exitStats($request)->getData(true)]);
+            }
+
             return response()->json($page);
         }
 

@@ -119,7 +119,7 @@ export default function HiringTab() {
                   <Tooltip label="View">
                     <button
                       type="button"
-                      className="btn btn-sm d-inline-flex align-items-center justify-content-center ht-edit-btn"
+                      className="hr-act"
                       aria-label="View hiring request"
                       onClick={() => setHiringViewing(r)}
                     >

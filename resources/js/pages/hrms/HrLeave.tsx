@@ -492,8 +492,24 @@ export default function HrLeave() {
     try { localStorage.setItem(PER_PAGE_KEY, String(perPage)); } catch { /* private mode */ }
   }, [perPage]);
 
+  /* A tab (or page, or filter) that was on screen in the last minute is shown
+     again at once from memory, without the loader, while the same request goes
+     out as before and replaces it when it lands. Every switch still fetches, so
+     nothing stays stale: only the wait for a view already seen is gone. An
+     approve / reject clears it, since a decision moves rows between tabs. Same
+     idea as the Employees and Onboarding lists, which serve the remembered page
+     outright; this one always re-reads as well. */
+  const listCacheRef = useRef<Map<string, { rows: LeaveRequest[]; total: number; at: number }>>(new Map());
   const loadRequests = useCallback(async () => {
-    setRequestsLoading(true);
+    const sig = JSON.stringify([status, debouncedSearch, type, department, payroll, page, perPage]);
+    const seen = listCacheRef.current.get(sig);
+    if (seen && Date.now() - seen.at < 60_000) {
+      setRequests(seen.rows);
+      setTotal(seen.total);
+      setRequestsLoading(false);
+    } else {
+      setRequestsLoading(true);
+    }
     // Newest-request token: a tab, a filter and a debounced search can each fire
     // while the previous request is still out.
     const token = ++reqRef.current;
@@ -512,9 +528,12 @@ export default function HrLeave() {
         with_counts: true,
       });
       if (token !== reqRef.current) return;
-      setRequests(res.data.map(apiToLeaveRequest));
+      const rows = res.data.map(apiToLeaveRequest);
+      setRequests(rows);
       setTotal(res.total);
       if (res.counts) setServerCounts(res.counts);
+      if (listCacheRef.current.size > 40) listCacheRef.current.clear();
+      listCacheRef.current.set(sig, { rows, total: res.total, at: Date.now() });
     } catch (err) {
       if (token !== reqRef.current) return;
       console.warn('[HrLeave] failed to load leave requests', err);
@@ -562,6 +581,7 @@ export default function HrLeave() {
       } else {
         await leaveRequestsApi.reject(id, comment.trim() || undefined);
       }
+      listCacheRef.current.clear();   // a decision moves rows between tabs
       await loadRequests();
       /* Say WHY this was yours to act on. Without it, acting on a colleague's
          leave as HR looks like a permissions accident rather than the
@@ -641,6 +661,7 @@ export default function HrLeave() {
       );
       const ok = results.filter(r => r.status === 'fulfilled').length;
       const failed = results.length - ok;
+      listCacheRef.current.clear();   // a decision moves rows between tabs
       await loadRequests();
       clearSelection();
       if (ok > 0) {

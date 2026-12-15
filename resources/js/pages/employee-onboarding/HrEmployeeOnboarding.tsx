@@ -2841,6 +2841,16 @@ const saveStage1 = async (markComplete: boolean, skipValidate = false, silent = 
             changed[k] = (fields as any)[k];
           }
         }
+        // The backend validates the salary block as a unit — once any one of
+        // these is present (e.g. a date-format mismatch flags effective_from as
+        // "changed"), it requires all three. So if the diff touches any salary
+        // field, send the whole trio, never a half block that trips "required".
+        const SALARY_KEYS = ['annual_salary', 'salary_frequency', 'salary_effective_from'];
+        if (SALARY_KEYS.some(k => k in changed)) {
+          for (const k of SALARY_KEYS) {
+            if (k in fields) changed[k] = (fields as any)[k];
+          }
+        }
         // The progress markers are not part of the diff — they move on every
         // Next — so they are carried across explicitly when this save sets them.
         if (wantStep !== undefined) changed.wizard_step_completed = wantStep;
