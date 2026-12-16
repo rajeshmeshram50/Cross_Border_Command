@@ -503,16 +503,57 @@ export default function AddProductModal(props: {
     return { ids, codes };
   }, [vendors, vendorEditingId]);
 
+  /* Suppliers are never loaded in bulk: the mapped ones by id, the Map Supplier list by a server search
+     (origin, segment, material, not yet mapped, typed text; first 50). vendorOpts holds every row seen. */
+  const mergeVendorOpts = useCallback((rows: VendorOpt[]) => setVendorOpts(prev => {
+    const m = new Map(prev.map(o => [o.id, o]));
+    rows.forEach(o => m.set(o.id, o));
+    return [...m.values()];
+  }), []);
+  const mappedIdsKey = vendors.map(v => String(v.vendorId ?? '')).filter(Boolean).join(',');
+  useEffect(() => {
+    const missing = mappedIdsKey ? mappedIdsKey.split(',').filter(id => !vendorOpts.some(o => o.id === id)) : [];
+    if (!missing.length) return;
+    let alive = true;
+    api.get<{ data?: BundleVendorRow[] }>('/products/vendor-options', { params: { ids: missing.join(',') } })
+      .then(r => { if (alive) mergeVendorOpts(mapVendorRows(r.data?.data)); })
+      .catch(() => {});
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mappedIdsKey]);
+  const [vendorQ, setVendorQ] = useState('');
+  const [vendorFound, setVendorFound] = useState<string[]>([]);
+  const [vendorFinding, setVendorFinding] = useState(false);
+  const [vendorFindTick, setVendorFindTick] = useState(0);
+  const excludeKey = [...mappedVendorKeys.ids].sort().join(',');
+  useEffect(() => {
+    if (!vendorDraftOpen) return;
+    let alive = true;
+    setVendorFinding(true);
+    const t = setTimeout(() => {
+      api.get<{ data?: BundleVendorRow[] }>('/products/vendor-options', { params: {
+        origin: vendorScope, segment_id: segmentId || undefined, q: vendorQ.trim() || undefined, exclude: excludeKey || undefined, per_page: 50,
+      } })
+        .then(r => { if (!alive) return; const rows = mapVendorRows(r.data?.data); mergeVendorOpts(rows); setVendorFound(rows.map(o => o.id)); })
+        .catch(() => { if (alive) setVendorFound([]); })
+        .finally(() => { if (alive) setVendorFinding(false); });
+    }, vendorQ.trim() ? 250 : 0);
+    return () => { alive = false; clearTimeout(t); };
+  }, [vendorDraftOpen, vendorScope, segmentId, vendorQ, excludeKey, vendorFindTick, mergeVendorOpts]);
+
   // Map Supplier list: only suppliers that deal in this product's segment (plus the one being edited).
-  const vendorPickOpts = useMemo(
-    () => vendorOpts.filter(v =>
+  const vendorPickOpts = useMemo(() => {
+    const byId = new Map(vendorOpts.map(o => [o.id, o]));
+    const list = vendorFound.map(id => byId.get(id)).filter((o): o is VendorOpt => !!o);
+    const sel = vendorSelectedCode ? vendorOpts.find(o => o.code === vendorSelectedCode) : undefined;
+    if (sel && !list.includes(sel)) list.unshift(sel);
+    return list.filter(v =>
       !mappedVendorKeys.ids.has(String(v.id))
       && !(v.code && mappedVendorKeys.codes.has(String(v.code)))
       && (v.origin === vendorScope || v.code === vendorSelectedCode)
       && (v.typeKind === 'material' || v.code === vendorSelectedCode)
-      && (!segmentId || (v.segmentIds ?? []).includes(Number(segmentId)) || v.code === vendorSelectedCode)),
-    [vendorOpts, mappedVendorKeys, vendorScope, vendorSelectedCode, segmentId],
-  );
+      && (!segmentId || (v.segmentIds ?? []).includes(Number(segmentId)) || v.code === vendorSelectedCode));
+  }, [vendorOpts, vendorFound, mappedVendorKeys, vendorScope, vendorSelectedCode, segmentId]);
   const [supplierGateOpen, setSupplierGateOpen] = useState(false);
   const [supplierAddScope, setSupplierAddScope] = useState<SupplierScope | null>(null);
 
@@ -528,20 +569,20 @@ export default function AddProductModal(props: {
     return () => document.body.classList.remove('apm-map-gate-open');
   }, [vendorMapGateOpen]);
 
-  const refreshVendorOpts = async (selectCompanyName?: string) => {
+  /* A supplier was just added: find it by name (in the origin it was added for) and select it. */
+  const refreshVendorOpts = async (selectCompanyName?: string, scope: SupplierScope = vendorScope) => {
+    const wanted = (selectCompanyName ?? '').trim();
     try {
-      const res = await api.get<{ vendors?: BundleVendorRow[] }>('/products/master-bundle');
-      writeProductMasterBundle(res.data);
-      const opts = mapVendorRows(res.data?.vendors);
-      setVendorOpts(opts);
-
-      const wanted = (selectCompanyName ?? '').trim().toLowerCase();
-      if (wanted) {
-        const hit = opts.find(o => o.name.trim().toLowerCase() === wanted);
-        if (hit?.code) setVendorSelectedCode(hit.code);
-      }
+      const res = await api.get<{ data?: BundleVendorRow[] }>('/products/vendor-options', { params: {
+        origin: scope, segment_id: segmentId || undefined, q: wanted || undefined, per_page: 50,
+      } });
+      const opts = mapVendorRows(res.data?.data);
+      mergeVendorOpts(opts);
+      const hit = wanted ? opts.find(o => o.name.trim().toLowerCase() === wanted.toLowerCase()) : undefined;
+      if (hit?.code) setVendorSelectedCode(hit.code);
     } catch {
     }
+    setVendorFindTick(n => n + 1);
   };
 
   const vendorSelected = useMemo(
@@ -952,7 +993,6 @@ export default function AddProductModal(props: {
       conditions:         Array<Row & { title?: string | null }>;
       packaging_material: Array<Row & { title?: string | null }>;
       gst_percentage:     Array<Row & { percentage?: number | string | null }>;
-      vendors:            BundleVendorRow[];
     };
 
     const toOpt = <T extends Row>(rows: T[], labelKey: keyof T, extraKeys?: Array<keyof T>): MasterOpt[] =>
@@ -984,7 +1024,6 @@ export default function AddProductModal(props: {
             return { ...o, label: `${clean}%` };
           })
       );
-      setVendorOpts(mapVendorRows(b.vendors));
     };
 
     const cached = readProductMasterBundle<Bundle>();
@@ -2001,6 +2040,7 @@ export default function AddProductModal(props: {
                         >
                           <SelectInput value={vendorSelectedCode} onChange={(v) => { setVendorSelectedCode(v); clearVendorError('vendor'); }} placeholder="Select Supplier Name"
                             disabled={saving} menuClassName="apm-mv-menu"
+                            onSearchChange={setVendorQ} loading={vendorFinding}
                             emptyText={segmentId
                               ? `No ${vendorIsIntl ? 'international' : 'domestic'} supplier in "${String(optSegments.find(o => o.value === segmentId)?.extra?.name ?? '') || "this product's segment"}" yet - add one with +`
                               : 'No suppliers available'}
@@ -2135,8 +2175,9 @@ export default function AddProductModal(props: {
                         canMapProducts={false}
                         onClose={() => setSupplierAddScope(null)}
                         onSubmit={(payload) => {
+                          const addedScope = supplierAddScope ?? vendorScope;
                           setSupplierAddScope(null);
-                          void refreshVendorOpts(payload.companyName);
+                          void refreshVendorOpts(payload.companyName, addedScope);
                         }}
                       />
                     </Suspense>

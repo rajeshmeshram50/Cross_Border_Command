@@ -11,7 +11,6 @@ import {
   MasterPopupCard, MasterPopupAction, MasterPopupEmpty, MasterPopupTableBox, MasterTable,
   MasterTabs, MasterSubTabs, MkSr, MkTwoLine, MkClip, MkLine, MkPill, MkDash, MkLoc, type MasterColumn, type MasterTab,
 } from '../../../../components/master-kit';
-import { readProductMasterBundle, writeProductMasterBundle } from './productBundleCache';
 
 // Loaded only when Edit is clicked.
 const AddProductModal = lazy(() => import('./AddProductModal'));
@@ -195,9 +194,10 @@ const SUP_COLS: MasterColumn<SupRow>[] = [
 function SuppliersTab(props: { maps: AnyRec[]; canMap: boolean; onMap: () => void }) {
   const { maps } = props;
   const [loc, setLoc] = useState<Record<string, VendorLoc>>({});
-  // State / country live on the supplier, not the mapping: read them from the cached master bundle.
+  // State / country live on the supplier, not the mapping: fetch the mapped suppliers by id.
+  const idsKey = maps.map(m => String(m.vendor_id ?? '')).filter(Boolean).join(',');
   useEffect(() => {
-    if (!maps.length) return;
+    if (!idsKey) return;
     let alive = true;
     const apply = (rows?: BundleVendor[] | null) => {
       if (!alive || !rows) return;
@@ -205,11 +205,9 @@ function SuppliersTab(props: { maps: AnyRec[]; canMap: boolean; onMap: () => voi
       rows.forEach(r => { m[String(r.id)] = { state: r.state ?? '', country: r.country ?? '', city: r.city ?? '', category: String(r.supplier_category ?? '').toLowerCase() }; });
       setLoc(m);
     };
-    const cached = readProductMasterBundle<{ vendors?: BundleVendor[] }>();
-    if (cached?.vendors) apply(cached.vendors);
-    else api.get<{ vendors?: BundleVendor[] }>('/products/master-bundle').then(r => { writeProductMasterBundle(r.data); apply(r.data?.vendors); }).catch(() => {});
+    api.get<{ data?: BundleVendor[] }>('/products/vendor-options', { params: { ids: idsKey } }).then(r => apply(r.data?.data)).catch(() => {});
     return () => { alive = false; };
-  }, [maps.length]);
+  }, [idsKey]);
   const rows = useMemo(() => maps.map(v => ({ v, l: loc[String(v.vendor_id ?? '')] })), [maps, loc]);
 
   return (

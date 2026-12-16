@@ -1589,19 +1589,9 @@ class ProductController extends Controller
                     ->select($cols);
             };
 
-            // The vendors and the seven masters in one round trip, the vendors' relations in two more.
+            // The seven masters in one round trip. Suppliers are not here: the Map Supplier list
+            // searches them (vendorOptions), so the bundle stays small whatever the supplier count.
             $read = RoundTrip::get([
-                'vendors'            => Vendor::query()
-                    ->forUser($user)
-                    ->with([
-                        'primaryAddress:id,vendor_id,country_id,state_id,state_code,city,contact_name,contact_no,email,designation',
-                        'primaryAddress.state:id,name',
-                        'primaryAddress.country:id,name',
-                        'vendorType:id,name,kind',
-                        'segments:id',
-                    ])
-                    ->orderByDesc('id')
-                    ->select(['id', 'vendor_code', 'company_name', 'website', 'primary_email', 'status', 'supplier_category', 'vendor_type_id', 'segment_id']),
                 'segments'           => $active(Segments::class,          ['id', 'name', 'regulatory_status']),
                 'haz_class'          => $active(HazClass::class,          ['id', 'name']),
                 'uom'                => $active(Uom::class,               ['id', 'title', 'short_code', 'unit_type']),
@@ -1611,40 +1601,6 @@ class ProductController extends Controller
                 'gst_percentage'     => $active(GstPercentage::class,     ['id', 'percentage']),
             ]);
 
-            $vendors = $read['vendors']
-                ->map(fn($v) => [
-                    'id'             => $v->id,
-                    'vendor_code'    => $v->vendor_code,
-                    'company_name'   => $v->company_name,
-                    'website'        => $v->website,
-                    'primary_email'  => $v->primary_email,
-                    'status'         => $v->status,
-                    'supplier_category' => $v->supplier_category,
-                    'vendor_type_name' => optional($v->vendorType)->name,
-                    'vendor_type_kind' => optional($v->vendorType)->kind,
-                    'segment_ids'    => array_values(array_unique(array_filter(array_merge(
-                        [$v->segment_id ? (int) $v->segment_id : null],
-                        $v->segments->pluck('id')->map(fn($x) => (int) $x)->all(),
-                    )))),
-                    'state'          => optional(optional($v->primaryAddress)->state)->name
-                        ?? (optional($v->primaryAddress)->state_code ?: null),
-                    'country'        => optional(optional($v->primaryAddress)->country)->name,
-                    'city'           => optional($v->primaryAddress)->city,
-                    'origin'         => \App\Support\SupplierPricing::originOf(
-                        optional(optional($v->primaryAddress)->country)->name,
-                    ),
-                    'currency'       => \App\Support\SupplierPricing::currencyFor(
-                        optional(optional($v->primaryAddress)->country)->name,
-                    ),
-                    'primary_address' => $v->primaryAddress ? [
-                        'contact_name' => $v->primaryAddress->contact_name,
-                        'contact_no'   => $v->primaryAddress->contact_no,
-                        'email'        => $v->primaryAddress->email,
-                        'designation'  => $v->primaryAddress->designation,
-                    ] : null,
-                ])
-                ->values();
-
             return [
                 'segments'           => $read['segments'],
                 'haz_class'          => $read['haz_class'],
@@ -1653,10 +1609,95 @@ class ProductController extends Controller
                 'conditions'         => $read['conditions'],
                 'packaging_material' => $read['packaging_material'],
                 'gst_percentage'     => $read['gst_percentage'],
-                'vendors'            => $vendors,
             ];
         });
 
         return response()->json($bundle);
+    }
+
+    /**
+     * Map Supplier list of the product form: the user's suppliers matching the filters, first page only.
+     * `ids` = these suppliers only (mapped rows, no other filter); otherwise `origin` (domestic /
+     * international by the main address country, as SupplierPricing::originOf), `segment_id`, material
+     * suppliers only, `exclude` (already mapped) and `q` (code or name). Rows as the old bundle `vendors`.
+     */
+    public function vendorOptions(Request $request)
+    {
+        $user = $request->user();
+        $csv = fn (string $k) => array_values(array_filter(array_map('intval', explode(',', (string) $request->query($k, '')))));
+        $ids = $csv('ids');
+
+        $q = Vendor::query()->forUser($user);
+        if ($ids) {
+            $q->whereIn('vendors.id', $ids);
+        } else {
+            $intl = fn ($c) => $c->whereRaw("btrim(name) <> '' and lower(btrim(name)) <> 'india'");
+            match ($request->query('origin')) {
+                'international' => $q->whereHas('primaryAddress.country', $intl),
+                'domestic'      => $q->whereDoesntHave('primaryAddress.country', $intl),
+                default         => null,
+            };
+            $q->whereHas('vendorType', fn ($t) => $t->where('kind', 'material'));
+            if ($seg = $request->integer('segment_id')) {
+                $q->where(fn ($w) => $w->where('vendors.segment_id', $seg)
+                    ->orWhereExists(fn ($e) => $e->selectRaw('1')->from('vendor_segments')
+                        ->whereColumn('vendor_segments.vendor_id', 'vendors.id')->where('vendor_segments.segment_id', $seg)));
+            }
+            if ($ex = $csv('exclude')) $q->whereNotIn('vendors.id', $ex);
+            if ($s = trim((string) $request->query('q', ''))) {
+                $like = '%' . addcslashes(mb_strtolower($s), '%_\\') . '%';
+                $q->where(fn ($w) => $w->whereRaw('lower(vendors.company_name) like ?', [$like])
+                    ->orWhereRaw('lower(vendors.vendor_code) like ?', [$like]));
+            }
+        }
+
+        $total = (clone $q)->count();
+        $perPage = $ids ? 200 : max(1, min((int) $request->query('per_page', 50), 100));
+        $rows = $q->with([
+                'primaryAddress:id,vendor_id,country_id,state_id,state_code,city,contact_name,contact_no,email,designation',
+                'primaryAddress.state:id,name',
+                'primaryAddress.country:id,name',
+                'vendorType:id,name,kind',
+                'segments:id',
+            ])
+            ->orderByRaw('lower(vendors.company_name)')->orderBy('vendors.id')
+            ->limit($perPage)
+            ->get(['vendors.id', 'vendor_code', 'company_name', 'website', 'primary_email', 'status', 'supplier_category', 'vendor_type_id', 'vendors.segment_id'])
+            ->map(fn ($v) => self::vendorOptionRow($v))
+            ->values();
+
+        return response()->json(['count' => $total, 'data' => $rows]);
+    }
+
+    private static function vendorOptionRow(Vendor $v): array
+    {
+        $pa = $v->primaryAddress;
+        $country = optional(optional($pa)->country)->name;
+        return [
+            'id'                => $v->id,
+            'vendor_code'       => $v->vendor_code,
+            'company_name'      => $v->company_name,
+            'website'           => $v->website,
+            'primary_email'     => $v->primary_email,
+            'status'            => $v->status,
+            'supplier_category' => $v->supplier_category,
+            'vendor_type_name'  => optional($v->vendorType)->name,
+            'vendor_type_kind'  => optional($v->vendorType)->kind,
+            'segment_ids'       => array_values(array_unique(array_filter(array_merge(
+                [$v->segment_id ? (int) $v->segment_id : null],
+                $v->segments->pluck('id')->map(fn ($x) => (int) $x)->all(),
+            )))),
+            'state'             => optional(optional($pa)->state)->name ?? (optional($pa)->state_code ?: null),
+            'country'           => $country,
+            'city'              => optional($pa)->city,
+            'origin'            => \App\Support\SupplierPricing::originOf($country),
+            'currency'          => \App\Support\SupplierPricing::currencyFor($country),
+            'primary_address'   => $pa ? [
+                'contact_name' => $pa->contact_name,
+                'contact_no'   => $pa->contact_no,
+                'email'        => $pa->email,
+                'designation'  => $pa->designation,
+            ] : null,
+        ];
     }
 }

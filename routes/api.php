@@ -163,6 +163,7 @@ Route::middleware(['auth:sanctum', 'user.active', 'tenant'])->group(function () 
     Route::get('/products/export',               [ProductController::class, 'export']);
 
     Route::get('/products/master-bundle',        [ProductController::class, 'masterBundle']);
+    Route::get('/products/vendor-options',       [ProductController::class, 'vendorOptions']);
     Route::get('/products',                      [ProductController::class, 'index']);
     Route::get('/products/{id}',                 [ProductController::class, 'show'])->whereNumber('id');
     Route::get('/products/{id}/usage',           [ProductController::class, 'usage'])->whereNumber('id');

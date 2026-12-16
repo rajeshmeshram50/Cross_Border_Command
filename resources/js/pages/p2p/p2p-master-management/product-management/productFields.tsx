@@ -59,6 +59,9 @@ export function SelectInput(props: {
   emptyText?: string;
   /** Extra class on the portalled menu, for a screen's own menu rows. */
   menuClassName?: string;
+  /** Server search: gets the typed text; `options` are already the matches. */
+  onSearchChange?: (q: string) => void;
+  loading?: boolean;
 }) {
   const normalized = props.options.map(o =>
     typeof o === 'string' ? { value: o, label: o } : o
@@ -72,6 +75,8 @@ export function SelectInput(props: {
       disabled={props.disabled}
       emptyText={props.emptyText}
       menuClassName={props.menuClassName}
+      onSearchChange={props.onSearchChange}
+      loading={props.loading}
       // menu as wide as its field so it never spills out of the popup
       fitWidth
     />
