@@ -1,5 +1,5 @@
-import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { segmentLabel, SegmentBadgeLine } from '../../../../components/ui/SegmentBadge';
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { SegmentBadgeLine } from '../../../../components/ui/SegmentBadge';
 import './product-form.css';
 import '../supplier-management/supplier-scope-gate-teal.css';
 import { createPortal } from 'react-dom';
@@ -10,14 +10,13 @@ import { useAuth } from '../../../../contexts/AuthContext';
 import Tooltip from '../../../../components/ui/Tooltip';
 import {
   MasterPopup, MasterPopupHeader, MasterPopupHeadButton, MasterPopupFooter, MasterPopupNote, MasterRequiredMark, MasterPopupButton,
-  MasterPopupCard, MasterPopupAction, MasterPopupTableBox, MasterPopupEmpty, MasterPopupTable, MasterTable, MasterField, MasterFieldSkeleton, MasterInput, MasterTextarea,
-  MkSr, MkTwoLine, MkClip, MkLine, MkPill, MkDash, MkActions, MkAction, MasterStages, MasterPrevSummary, MasterPrevStage, MasterPrevGroup, MasterPrevCell, MasterFormOverlay, MasterFormBox, MasterFormBody, MasterMapPopup, type MasterColumn,
+  MasterPopupCard, MasterPopupAction, MasterPopupTableBox, MasterPopupEmpty, MasterPopupTable, MasterTable, MasterField, MasterInput, MasterTextarea,
+  MkSr, MkClip, MkPill, MkActions, MkAction, MasterStages, MasterFormOverlay, MasterFormBox, MasterFormBody, MasterMapPopup,
   MasterFormWait, MasterGstPicker,
 } from '../../../../components/master-kit';
 import type { SegmentForm } from './ProductSegmentQuickAdd';
-import { readProductMasterBundle, isProductMasterBundleJustFetched } from './productBundleCache';
 import {
-  fetchProduct, fetchProductBundle, fetchProductUsage, fetchVendorOptions, saveProductCore, saveProductSales, saveProductVendors, type ProductUsage,
+  fetchProduct, fetchProductUsage, fetchVendorOptions, saveProductCore, saveProductSales, saveProductVendors, type ProductUsage,
 } from './productApi';
 import { createGstRate, createSegment, deleteGstRate } from '../masterDataApi';
 import { apiError } from '../../../../utils/apiError';
@@ -29,236 +28,20 @@ import type { SupplierScope } from '../supplier-management/SupplierScopeGate';
 import { lazyPage } from '../../../../utils/lazyPage';
 import { Field, SelectInput } from './productFields';
 import { ImageDrop, FileDrop } from './MediaDrop';
+import { useProductMasters, type MasterSlug } from './useProductMasters';
+import {
+  HAZ_TYPES, SHELF_FIELDS, TEMP_LIMIT, INTL_CURRENCIES, SEG_GATE_W, mapVendorRows, mapPopupIsTop, matchMapRow, fileSize, today, formatDate, parseDmyToIso,
+  type Tab, type MasterOpt, type ShelfKey, type VendorEntry, type VendorOpt, type BundleVendorRow,
+} from './productFormKit';
+import {
+  IcoFlag, IcoGlobe, SEG_WARN_ICO, CORE_SEC, GENERAL_SEC, mapColumns, SectionCard, SupplierSkeleton, FormSkeleton, PreviousStages,
+} from './ProductFormPieces';
+import { formatSupplierCode } from '../../../../utils/formatSupplierCode';
 const SupplierScopeGate = lazyPage(() => import('../supplier-management/SupplierScopeGate'));
 const AddVendorModal    = lazyPage(() => import('../supplier-management/AddVendorModal'));
 const ProductQuickAdd   = lazyPage(() => import('./ProductQuickAdd'));
 // Segment quick-add pulls in the CLM Segment page + CLM's big shared styles: load them only when opened.
 const ProductSegmentQuickAdd = lazyPage(() => import('./ProductSegmentQuickAdd'));
-
-export type VendorEntry = {
-  id: string;
-  vendorId: string;
-  productCode: string;
-  vendorCode: string;
-  vendorName: string;
-  website: string;
-  contactPerson: string;
-  contactNo: string;
-  email: string;
-  designation: string;
-  purchasePrice: number;
-  gstPct: number;
-  gstAmt: number;
-  totalAmt: number;
-  origin?: 'domestic' | 'international';
-  currency?: string;
-  exchangeRate?: number;
-  inrAmount?: number;
-  mapDate: string;
-  remarks: string;
-};
-
-const HAZ_TYPES = ['Non-Haz', 'Haz'];
-
-// Inventory Details (saved with step/core): Expires After counts from stock receipt; the rest back from expiry.
-type ShelfKey = 'exp' | 'best' | 'scrap' | 'alert';
-const SHELF_FIELDS: Array<{ key: ShelfKey; label: string; help: string; tip: string }> = [
-  { key: 'exp',   label: 'Expires After', help: 'Days after stock is received', tip: 'Number of days after the goods are received (GRN) on which the stock expires.' },
-  { key: 'best',  label: 'Best Before',   help: 'Days before expiry',           tip: 'Number of days before the expiry date.' },
-  { key: 'scrap', label: 'Scrap Alert',   help: 'Days before expiry',           tip: 'Number of days before the expiry date.' },
-  { key: 'alert', label: 'Send Alert',    help: 'Days before expiry',           tip: 'Number of days before the expiry date.' },
-];
-const TEMP_LIMIT = 100;
-
-export type VendorOpt = {
-  id: string;
-  code: string;
-  name: string;
-  website: string;
-  contact: string;
-  phone: string;
-  email: string;
-  designation: string;
-  status: string;
-  type: string;
-  typeKind: string;
-  state: string;
-  country: string;
-  city: string;
-  origin: SupplierScope;
-  currency: string;
-  segmentIds: number[];
-};
-
-type BundleVendorRow = {
-  id: number | string;
-  vendor_code?: string | null;
-  company_name?: string | null;
-  website?: string | null;
-  primary_email?: string | null;
-  status?: string | null;
-  vendor_type_name?: string | null;
-  vendor_type_kind?: string | null;
-  state?: string | null;
-  country?: string | null;
-  city?: string | null;
-  origin?: 'domestic' | 'international' | null;
-  currency?: string | null;
-  segment_ids?: Array<number | string> | null;
-  primary_address?: {
-    contact_name?: string | null;
-    contact_no?: string | null;
-    email?: string | null;
-    designation?: string | null;
-  } | null;
-};
-
-const mapVendorRows = (rows?: BundleVendorRow[] | null): VendorOpt[] =>
-  (rows || []).map(r => ({
-    id:          String(r.id),
-    code:        String(r.vendor_code ?? ''),
-    name:        String(r.company_name ?? ''),
-    website:     String(r.website ?? ''),
-    contact:     String(r.primary_address?.contact_name ?? ''),
-    phone:       String(r.primary_address?.contact_no ?? ''),
-    email:       String(r.primary_address?.email ?? r.primary_email ?? ''),
-    designation: String(r.primary_address?.designation ?? ''),
-    status:      String(r.status ?? '').toLowerCase(),
-    type:        String(r.vendor_type_name ?? ''),
-    typeKind:    String(r.vendor_type_kind ?? ''),
-    state:       String(r.state ?? ''),
-    country:     String(r.country ?? ''),
-    city:        String(r.city ?? ''),
-    origin:      (r.origin === 'international' ? 'international' : 'domestic') as SupplierScope,
-    currency:    String(r.currency ?? 'INR'),
-    segmentIds:  Array.isArray(r.segment_ids) ? r.segment_ids.map(Number).filter(Number.isFinite) : [],
-  }));
-
-const isIntlEntry = (v: VendorEntry) => v.origin === 'international';
-
-const money = (n: number) => n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-
-const IcoFlag = () => (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z" /><line x1="4" y1="22" x2="4" y2="15" />
-  </svg>
-);
-const IcoGlobe = () => (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <circle cx="12" cy="12" r="9" /><line x1="3" y1="12" x2="21" y2="12" /><path d="M12 3a15 15 0 0 1 0 18 15 15 0 0 1 0-18z" />
-  </svg>
-);
-type Tab = 'core' | 'sales';
-
-const INTL_CURRENCIES = ['USD', 'EUR', 'GBP', 'AED', 'SGD', 'JPY', 'CNY', 'AUD', 'CAD', 'CHF'];
-
-/* ── Map Product Suppliers popup (the kit MasterMapPopup, Figma 1100px) ── */
-/* The segment-change popup lists the same suppliers plus a Type column, so it is wider. */
-const SEG_GATE_W = 1220;
-const SEG_WARN_ICO = (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" /><line x1="12" y1="9" x2="12" y2="13" /><line x1="12" y1="17" x2="12.01" y2="17" /></svg>
-);
-const MAP_DEL = (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6" /><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" /><path d="M10 11v6" /><path d="M14 11v6" /><path d="M9 6V4h6v2" /></svg>
-);
-/** Core tab section heads: shared by the form and its loading skeleton. */
-const CORE_SEC = {
-  title: 'PRODUCT CORE INFORMATION',
-  icon: <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" /><polyline points="3.27 6.96 12 12.01 20.73 6.96" /><line x1="12" y1="22.08" x2="12" y2="12" /></svg>,
-};
-const GENERAL_SEC = {
-  title: 'PRODUCT GENERAL INFORMATION',
-  icon: <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /></svg>,
-};
-/** Escape belongs to the Supplier form when it is open over the popup. */
-const mapPopupIsTop = () => !document.querySelector('.avm-backdrop');
-type MapRow = { v: VendorEntry; opt?: VendorOpt | null };
-const inr = (n: number) => `₹ ${money(n)}`;   // no-break space: "₹" never wraps away from the amount
-/** Map popup search: name, code, place, contact or origin. */
-const matchMapRow = ({ v, opt }: MapRow, q: string) =>
-  [v.vendorName, v.vendorCode, formatSupplierCode(v.vendorCode), opt?.state, opt?.country, opt?.city, v.contactPerson,
-    isIntlEntry(v) ? 'international' : 'domestic']
-    .some(x => String(x ?? '').toLowerCase().includes(q));
-/** Mapped-suppliers columns, for the Map popup (edit + unmap) and the segment-change popup (unmap only). */
-function mapColumns(ctx: { busy: boolean; onEdit?: (v: VendorEntry) => void; onUnmap: (v: VendorEntry) => void; withType?: boolean; start?: number }): MasterColumn<MapRow>[] {
-  const cols: MasterColumn<MapRow>[] = [
-    { key: 'sr', label: 'Sr. No', width: 62, render: (_r, i) => <MkSr n={(ctx.start ?? 0) + i + 1} /> },
-    {
-      key: 'sup', label: 'Supplier', width: 170, align: 'left',
-      render: ({ v }) => <MkTwoLine title={v.vendorName ? <MkClip text={v.vendorName} max={15} /> : '—'}><MkLine teal>{formatSupplierCode(v.vendorCode)}</MkLine></MkTwoLine>,
-    },
-    ...(ctx.withType ? [{ key: 'type', label: 'Type', width: 110, align: 'left' as const, render: ({ opt }: MapRow) => <MkTwoLine title={opt?.type || '—'} /> }] : []),
-    {
-      key: 'org', label: 'Supplier Origin', width: 112,
-      render: ({ v }) => (isIntlEntry(v)
-        ? <MkPill tone="aqua" icon={<IcoGlobe />}>International</MkPill>
-        : <MkPill tone="green" icon={<IcoFlag />}>Domestic</MkPill>),
-    },
-    {
-      key: 'loc', label: 'State / Country', width: 124, align: 'left',
-      render: ({ v, opt }) => (isIntlEntry(v)
-        ? <MkTwoLine title={opt?.country ? <MkClip text={opt.country} max={12} /> : '—'} sub={opt?.city ? <MkClip text={opt.city} max={12} /> : undefined} />
-        : <MkTwoLine title={opt?.state ? <MkClip text={opt.state} max={12} /> : '—'} />),
-    },
-    { key: 'ct', label: 'Contact Person', width: 120, align: 'left', render: ({ v }) => <MkTwoLine title={v.contactPerson ? <MkClip text={v.contactPerson} max={12} /> : '—'} /> },
-    {
-      key: 'price', label: 'Price', width: 100, align: 'left',
-      render: ({ v }) => (isIntlEntry(v)
-        ? <MkTwoLine title={`${v.currency ?? ''} ${money(v.purchasePrice)}`} sub={v.exchangeRate ? `@ ₹${v.exchangeRate} / ${v.currency}` : undefined} />
-        : <MkTwoLine title={inr(v.purchasePrice)} />),
-    },
-    {
-      key: 'gst', label: 'GST (%)', width: 70, align: 'left',
-      render: ({ v }) => (isIntlEntry(v) ? <MkPill tone="grey">No GST</MkPill> : <MkPill tone="amber">{String(Number(v.gstPct.toFixed(2)))}%</MkPill>),
-    },
-    { key: 'gv', label: 'GST Value', width: 88, align: 'left', render: ({ v }) => (isIntlEntry(v) ? <MkDash /> : <MkTwoLine title={<MkClip text={inr(v.gstAmt)} max={12} />} />) },
-    {
-      key: 'tot', label: 'Total Cost', width: 104, align: 'left',
-      render: ({ v }) => (isIntlEntry(v)
-        ? <MkTwoLine title={<span className="apm-map-tot">{v.currency ?? ''} {money(v.totalAmt)}</span>} sub={v.inrAmount ? `≈ ₹${money(v.inrAmount)}` : undefined} />
-        : <MkTwoLine title={<span className="apm-map-tot">{inr(v.totalAmt)}</span>} />),
-    },
-    {
-      key: 'act', label: 'Action', width: 100,
-      render: ({ v }) => (
-        <MkActions>
-          {ctx.onEdit && <MkAction icon={SVC_ICONS.edit} label="Edit supplier" disabled={ctx.busy} onClick={() => ctx.onEdit?.(v)} />}
-          <MkAction soft icon={MAP_DEL} label="Unmap supplier" disabled={ctx.busy} onClick={() => ctx.onUnmap(v)} />
-        </MkActions>
-      ),
-    },
-  ];
-  return cols;
-}
-
-const formatSupplierCode = (raw: string): string => {
-  const m = String(raw ?? '').match(/(\d+)\s*$/);
-  return m ? `S-${m[1].padStart(3, '0')}` : String(raw ?? '');
-};
-
-const today = () => {
-  const d = new Date();
-  const dd = String(d.getDate()).padStart(2, '0');
-  const mm = String(d.getMonth() + 1).padStart(2, '0');
-  return `${dd}/${mm}/${d.getFullYear()}`;
-};
-
-const formatDate = (iso: string) => {
-  if (!iso) return '';
-  const datePart = iso.split('T')[0];
-  const [y, m, d] = datePart.split('-');
-  if (!y || !m || !d) return iso;
-  return `${d}/${m}/${y}`;
-};
-
-const parseDmyToIso = (dmy: string): string | null => {
-  if (!dmy) return null;
-  if (/^\d{4}-\d{2}-\d{2}$/.test(dmy)) return dmy;
-  const m = dmy.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
-  return m ? `${m[3]}-${m[2]}-${m[1]}` : null;
-};
-
-type MasterOpt = { value: string; label: string; extra?: Record<string, unknown> };
 
 export default function AddProductModal(props: {
   productId?: number | null;
@@ -369,17 +152,10 @@ export default function AddProductModal(props: {
     setConfidential(cleaned);
   };
 
-  type MasterSlug = 'segments' | 'haz_class' | 'uom' | 'hsn_codes' | 'conditions' | 'packaging_material' | 'gst_percentage';
   const [quickAdd, setQuickAdd] = useState<MasterSlug | null>(null);
-
-  const [optSegments, setOptSegments] = useState<MasterOpt[]>([]);
-  const [optHazClasses, setOptHazClasses] = useState<MasterOpt[]>([]);
-  const [optUoms, setOptUoms] = useState<MasterOpt[]>([]);
-  const [optHsn, setOptHsn] = useState<MasterOpt[]>([]);
-  const [optConditions, setOptConditions] = useState<MasterOpt[]>([]);
-  const [optPackaging, setOptPackaging] = useState<MasterOpt[]>([]);
-  const [optGst, setOptGst] = useState<MasterOpt[]>([]);
-  const [mastersLoading, setMastersLoading] = useState<boolean>(true);
+  const {
+    optSegments, optHazClasses, optUoms, optHsn, optConditions, optPackaging, optGst, mastersLoading, addMasterOpt, removeGstOpt,
+  } = useProductMasters();
 
   const [name, setName] = useState('');
   const [genericName, setGenericName] = useState('');
@@ -952,7 +728,7 @@ export default function AddProductModal(props: {
     setGstBusy(id);
     try {
       await deleteGstRate(id);
-      setOptGst(prev => prev.filter(o => o.value !== id));
+      removeGstOpt(id);
       if (gstId === id) setGstId('');
       if (gstMapValue === id) setGstMapValue('');
       toast.success('Rate removed', 'GST rate removed from the master');
@@ -969,117 +745,18 @@ export default function AddProductModal(props: {
     return () => { document.body.style.overflow = prev; };
   }, []);
 
-  useEffect(() => {
-    type Row = { id: number | string; status?: string | null };
-    type Bundle = {
-      segments:           Array<Row & { title?: string | null }>;
-      haz_class:          Array<Row & { name?: string | null }>;
-      uom:                Array<Row & { title?: string | null; short_code?: string | null; unit_type?: string | null }>;
-      hsn_codes:          Array<Row & { hsn_code?: string | null; description?: string | null }>;
-      conditions:         Array<Row & { title?: string | null }>;
-      packaging_material: Array<Row & { title?: string | null }>;
-      gst_percentage:     Array<Row & { percentage?: number | string | null }>;
-    };
-
-    const toOpt = <T extends Row>(rows: T[], labelKey: keyof T, extraKeys?: Array<keyof T>): MasterOpt[] =>
-      (rows || []).map(r => {
-        const extra: Record<string, unknown> = {};
-        extraKeys?.forEach(k => { extra[k as string] = r[k]; });
-        return { value: String(r.id), label: String(r[labelKey] ?? ''), extra };
-      });
-
-    const hydrate = (b: Bundle) => {
-      setOptSegments(toOpt(b.segments, 'title', ['regulatory_status' as keyof Row])
-        .map(o => ({ ...o, label: segmentLabel(o.label, o.extra?.regulatory_status as string), extra: { ...o.extra, name: o.label } })));
-      setOptHazClasses(toOpt(b.haz_class,                         'name'));
-      setOptUoms(
-        toOpt(b.uom, 'title', ['short_code', 'unit_type'])
-          .map(o => ({ ...o, label: o.label + (o.extra?.short_code ? ` (${o.extra.short_code})` : '') }))
-      );
-      setOptHsn(
-        toOpt(b.hsn_codes, 'hsn_code', ['description'])
-          .map(o => ({ ...o, label: o.label + (o.extra?.description ? ` — ${String(o.extra.description).slice(0, 40)}` : '') }))
-      );
-      setOptConditions(toOpt(b.conditions,                        'title'));
-      setOptPackaging(toOpt(b.packaging_material,                 'title'));
-      setOptGst(
-        toOpt(b.gst_percentage, 'percentage', ['percentage'])
-          .map(o => {
-            const n = parseFloat(o.label);
-            const clean = Number.isFinite(n) ? String(Number(n.toFixed(2))) : o.label;
-            return { ...o, label: `${clean}%` };
-          })
-      );
-    };
-
-    const cached = readProductMasterBundle<Bundle>();
-    if (cached) {
-      hydrate(cached);
-      setMastersLoading(false);
-      // The list fetched it a moment ago: no second download.
-      if (isProductMasterBundleJustFetched()) return;
-    }
-
-    (async () => {
-      try {
-        hydrate(await fetchProductBundle<Bundle>());
-      } catch {
-      } finally {
-        setMastersLoading(false);
-      }
-    })();
-  }, []);
-
+  /** A master row saved with "+": added to its list and selected in its field. */
   const onMasterAdded = (slug: MasterSlug, row: Record<string, unknown>) => {
-    const id = String(row.id ?? '');
+    const id = addMasterOpt(slug, row);
     if (!id) return;
-    bustAllMasterBundles();
-    const labelOf = (key: string) => String(row[key] ?? '');
     switch (slug) {
-      case 'segments':
-        setOptSegments(prev => [...prev, { value: id, label: segmentLabel(labelOf('title'), labelOf('regulatory_status')), extra: { name: labelOf('title'), regulatory_status: labelOf('regulatory_status') } }]);
-        void requestSegmentChange(id);
-        break;
-      case 'haz_class':
-        setOptHazClasses(prev => [...prev, { value: id, label: labelOf('name') }]);
-        setHazClassId(id);
-        clearFieldError('hazClassId');
-        break;
-      case 'uom': {
-        const short = labelOf('short_code');
-        const title = labelOf('title');
-        setOptUoms(prev => [...prev, { value: id, label: title + (short ? ` (${short})` : '') }]);
-        setUomId(id);
-        clearFieldError('uomId');
-        break;
-      }
-      case 'hsn_codes': {
-        const code = labelOf('hsn_code');
-        const desc = labelOf('description');
-        setOptHsn(prev => [...prev, { value: id, label: code + (desc ? ` — ${desc.slice(0, 40)}` : '') }]);
-        setHsnId(id);
-        clearFieldError('hsnId');
-        break;
-      }
-      case 'conditions':
-        setOptConditions(prev => [...prev, { value: id, label: labelOf('title') }]);
-        setConditionId(id);
-        clearFieldError('conditionId');
-        break;
-      case 'packaging_material':
-        setOptPackaging(prev => [...prev, { value: id, label: labelOf('title') }]);
-        setPackagingMaterialId(id);
-        clearFieldError('packagingMaterialId');
-        break;
-      case 'gst_percentage': {
-        const raw = labelOf('percentage');
-        const n = parseFloat(raw);
-        const clean = Number.isFinite(n) ? String(Number(n.toFixed(2))) : raw;
-        setOptGst(prev => [...prev, { value: id, label: `${clean}%`, extra: { percentage: row.percentage } }]);
-      }
-        setGstId(id);
-        clearFieldError('gstId');
-        break;
+      case 'segments':           void requestSegmentChange(id); break;
+      case 'haz_class':          setHazClassId(id); clearFieldError('hazClassId'); break;
+      case 'uom':                setUomId(id); clearFieldError('uomId'); break;
+      case 'hsn_codes':          setHsnId(id); clearFieldError('hsnId'); break;
+      case 'conditions':         setConditionId(id); clearFieldError('conditionId'); break;
+      case 'packaging_material': setPackagingMaterialId(id); clearFieldError('packagingMaterialId'); break;
+      case 'gst_percentage':     setGstId(id); clearFieldError('gstId'); break;
     }
   };
 
@@ -2298,80 +1975,4 @@ export default function AddProductModal(props: {
       )}
     </MasterFormOverlay>
   ), document.body);
-}
-
-/** A form section: the kit card, with the fields stacked 8px apart. */
-function SectionCard({ icon, title, badge, children }: { icon: ReactNode; title: string; badge?: ReactNode; children: ReactNode }) {
-  return (
-    <MasterPopupCard icon={icon} title={<>{title}{badge}</>}>
-      <div className="apm-section-body">{children}</div>
-    </MasterPopupCard>
-  );
-}
-
-/** The Map popup's columns, only counted by its loading shimmer. */
-const SKELETON_COLS = mapColumns({ busy: true, onUnmap: () => {} });
-/** Supplier-only mode, while the product loads: the Map Product Suppliers popup with shimmer rows. */
-function SupplierSkeleton({ onClose, zIndex }: { onClose: () => void; zIndex?: number }) {
-  return (
-    <MasterMapPopup loading zIndex={zIndex} icon={SVC_ICONS.mapUser} title="Map Product Suppliers" sub="Link suppliers with price & GST."
-      onClose={onClose} cardTitle="Mapped Product Suppliers" cardSub="Suppliers who can supply this product, with price & GST"
-      action={<MasterPopupAction disabled>{SVC_ICONS.plus}Map Supplier</MasterPopupAction>}
-      rows={[] as MapRow[]} rowKey={r => r.v.id} columns={SKELETON_COLS} unit="suppliers" emptyTitle="" />
-  );
-}
-
-/** The Core tab while it loads: its real section cards with shimmer fields in the same layout. */
-function FormSkeleton() {
-  const F = MasterFieldSkeleton;
-  return (
-    <>
-      <SectionCard {...CORE_SEC}>
-        <F label={18} height={42} />
-        <div className="apm-grid-2"><F label={30} height={42} /><F label={22} height={42} /></div>
-        <div className="apm-grid-2"><F label={34} height={80} /><F label={20} height={80} /></div>
-        <div className="apm-grid-2"><F label={28} height={80} /><F label={32} height={80} /></div>
-      </SectionCard>
-      <SectionCard {...GENERAL_SEC}>
-        <div className="apm-grid-3">{[44, 36, 30, 52, 40, 56].map((w, i) => <F key={i} label={w} height={42} />)}</div>
-      </SectionCard>
-    </>
-  );
-}
-
-
-
-/** GST % picker; the menu is portalled so the popup's rounded clip doesn't cut it off. */
-
-const fileSize = (n: number) =>
-  n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`;
-
-type PrevStage = {
-  name: string;
-  fields: { group?: string; label: string; value: string; node?: ReactNode; full?: boolean }[];
-};
-
-/** Summary strip: each stage's fields grouped by consecutive group name. */
-function PreviousStages({ open, onToggle, completed, stages }: { open: boolean; onToggle: () => void; completed: number; stages: PrevStage[] }) {
-  return (
-    <MasterPrevSummary open={open} onToggle={onToggle} done={completed}>
-      {stages.map((s, si) => {
-        const groups: Array<{ name: string; fields: PrevStage['fields'] }> = [];
-        for (const f of s.fields) {
-          const g = f.group ?? '';
-          if (!groups.length || groups[groups.length - 1].name !== g) groups.push({ name: g, fields: [] });
-          groups[groups.length - 1].fields.push(f);
-        }
-        return (
-          <MasterPrevStage key={s.name} num={si + 1} title={s.name}>
-            {groups.map(g => (
-              <MasterPrevGroup key={g.name} title={g.name}>
-                {g.fields.map(f => <MasterPrevCell key={f.label} label={f.label} value={f.value} node={f.node} full={f.full} />)}
-              </MasterPrevGroup>
-            ))}
-          </MasterPrevStage>
-        );
-      })}
-    </MasterPrevSummary>
-  );
 }

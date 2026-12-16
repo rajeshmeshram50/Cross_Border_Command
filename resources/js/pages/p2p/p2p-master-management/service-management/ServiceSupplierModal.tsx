@@ -21,6 +21,7 @@ import { supplierTypeForBucket } from '../supplier-management/serviceMapping';
 import { Field, SelectInput } from '../product-management/productFields';
 import '../product-management/product-form.css';
 import './service-suppliers.css';
+import { formatSupplierCode } from '../../../../utils/formatSupplierCode';
 
 const AddVendorModal = lazyPage(() => import('../supplier-management/AddVendorModal'));
 
@@ -60,11 +61,6 @@ const toVendors = (list: BundleVendor[]): VendorOpt[] => list.map(v => ({
 const toCurrencies = (b: ServiceBundle): CurrencyOpt[] => (b.currencies ?? [])
   .map(c => ({ code: String(c.code).toUpperCase(), rate: Number(c.exchange_rate) || 0 }))
   .filter(c => c.code && c.code !== 'INR');
-
-export const formatSupplierCode = (raw: string): string => {
-  const m = String(raw ?? '').match(/(\d+)\s*$/);
-  return m ? `S-${m[1].padStart(3, '0')}` : String(raw ?? '');
-};
 
 const MAX_PRICE = 9999999999.99;
 const MAX_RATE = 99999.9999;
