@@ -287,6 +287,9 @@ class RecruitmentController extends Controller
         $this->authorize($request, 'can_add');
         $data = $this->validatePayload($request);
 
+        $fast = $this->createInOneStatement($request, $data);
+        if ($fast) return $this->withOverview($request, $fast);
+
         return $this->withOverview($request, DB::transaction(function () use ($request, $data) {
             $auth = $request->user();
             [$clientId, $branchId] = $this->resolveOwnership($request);
@@ -305,6 +308,81 @@ class RecruitmentController extends Controller
 
             return response()->json($row, 201);
         }));
+    }
+
+    /**
+     * store() in one statement (PostgreSQL). The add was four round trips in a
+     * transaction: BEGIN, the branch's codes read under FOR UPDATE, the insert,
+     * COMMIT. Here the lock and the insert are one INSERT: a CTE takes the same
+     * rows under the same lock (FOR UPDATE, deleted rows included), the code is
+     * worked out from them as buildNext() does (highest REC-<n>, plus one,
+     * padded to three), and the statement is its own transaction, so the lock
+     * is held until the row is in, as before.
+     *
+     * The row is the model store() creates: filled the same way, stamped the
+     * same way, the same model events fired in the same order (saving,
+     * creating, created, saved), and the reply is the same JSON. When this
+     * model has its own saving / creating listener (one that could stop the
+     * save) or the database is not PostgreSQL, null: store() saves as before.
+     */
+    private function createInOneStatement(Request $request, array $data): ?\Illuminate\Http\JsonResponse
+    {
+        if (DB::connection()->getDriverName() !== 'pgsql' || DB::connection()->getTablePrefix() !== '') return null;
+        $events = Recruitment::getEventDispatcher();
+        $raw = $events ? $events->getRawListeners() : [];
+        foreach (['saving', 'creating'] as $ev) {
+            if (!empty($raw["eloquent.{$ev}: " . Recruitment::class])) return null;
+        }
+
+        $auth = $request->user();
+        [$clientId, $branchId] = $this->resolveOwnership($request);
+        $this->guardDuplicate($data, $clientId, $branchId, null);
+
+        // 'code' keeps its place among the attributes; its value comes from the insert.
+        $row = new Recruitment(array_merge($data, [
+            'client_id'  => $clientId,
+            'branch_id'  => $branchId,
+            'created_by' => $auth?->id,
+            'code'       => null,
+            'status'     => $data['status'] ?? 'In Progress',
+        ]));
+        if ($events && ($events->until('eloquent.saving: ' . Recruitment::class, $row) === false
+            || $events->until('eloquent.creating: ' . Recruitment::class, $row) === false)) {
+            return null;
+        }
+        $row->updateTimestamps();
+
+        $attrs = $row->getAttributes();
+        unset($attrs['code']);
+        $base    = $row->newQuery()->toBase();
+        $grammar = $base->getGrammar();
+
+        // allocateCode()'s read: this client's / branch's codes, deleted rows included, locked.
+        $lock = Recruitment::query()->withTrashed()->select('code')->lockForUpdate();
+        $clientId === null ? $lock->whereNull('client_id') : $lock->where('client_id', $clientId);
+        $branchId === null ? $lock->whereNull('branch_id') : $lock->where('branch_id', $branchId);
+
+        $code = "(select 'REC-' || case when length(n) >= 3 then n else lpad(n, 3, '0') end from ("
+            . "select (coalesce(max(substring(code from '^[Rr][Ee][Cc]-([0-9]+)\n?$')::numeric), 0) + 1)::text as n from locked) m)";
+        $cols = implode(', ', array_map(fn ($c) => $grammar->wrap($c), array_keys($attrs)));
+        $vals = implode(', ', array_fill(0, count($attrs), '?'));
+        $sql  = 'with locked as (' . $lock->toSql() . ') insert into ' . $grammar->wrapTable($row->getTable())
+            . " ({$cols}, \"code\") values ({$vals}, {$code}) returning \"id\", \"code\"";
+
+        $ret = DB::connection()->selectFromWriteConnection($sql, array_merge(
+            $lock->getBindings(),
+            $base->cleanBindings(array_values($attrs)),
+        ))[0];
+
+        $row->setAttribute('code', $ret->code);
+        $row->setAttribute($row->getKeyName(), is_numeric($ret->id) ? (int) $ret->id : $ret->id);
+        $row->exists = true;
+        $row->wasRecentlyCreated = true;
+        $events?->dispatch('eloquent.created: ' . Recruitment::class, $row);
+        $events?->dispatch('eloquent.saved: ' . Recruitment::class, $row);
+        $row->syncOriginal();
+
+        return response()->json($row, 201);
     }
 
     public function update(Request $request, $id)
@@ -576,6 +654,12 @@ class RecruitmentController extends Controller
         return $this->maybeExpire($row);
     }
 
+    /** The once-a-minute gate of expireOverdue(). */
+    public static function expireGateKey($user, ?int $branchFilter = null): string
+    {
+        return 'rec-expire-gate:' . ($user->client_id ?? 0) . ':' . ($branchFilter ?? 'all');
+    }
+
     private function expireOverdue($user, ?int $branchFilter = null): void
     {
         // Once a request: index() and stats() both call this, so the overview
@@ -585,8 +669,9 @@ class RecruitmentController extends Controller
                runs at most once a minute per tenant instead of writing on
                every list load, tab switch, page change and keystroke.
                Cache::add is atomic, so concurrent requests sweep once. */
-            $gate = 'rec-expire-gate:' . ($user->client_id ?? 0) . ':' . ($branchFilter ?? 'all');
-            if (!\Illuminate\Support\Facades\Cache::add($gate, 1, 60)) return 0;
+            $gate = self::expireGateKey($user, $branchFilter);
+            // Already known to be held (the overview read both sweeps' gates at once): add() would refuse.
+            if (RequestMemo::get("cache-gate-held:{$gate}") === true || !\Illuminate\Support\Facades\Cache::add($gate, 1, 60)) return 0;
 
             $q = Recruitment::query();
             $this->applyScope($q, $user, $branchFilter);

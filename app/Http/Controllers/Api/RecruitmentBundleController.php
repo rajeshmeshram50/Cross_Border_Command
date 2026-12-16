@@ -61,6 +61,26 @@ class RecruitmentBundleController extends Controller
            filter here), grouped by status, so the page total is among them and
            the list does not count again. A status the counts do not carry is
            counted as before. The reply keeps its order. */
+        /* The two overdue sweeps (recruitments, hiring requests) each check their
+           once-a-minute cache gate first, one cache read apiece. When both will
+           run, both gates are read in one go; a gate found held is noted for the
+           request, and its sweep skips exactly as add() refusing it would. A gate
+           not found is checked by its sweep as before. The parts' own requests
+           carry no branch_id, so the gates are the 'all' ones. */
+        $user = $request->user();
+        $gates = [];
+        if (isset($parts['recruitments']) || isset($parts['recruitment_stats'])) $gates[] = RecruitmentController::expireGateKey($user, null);
+        if (isset($parts['hiring_requests']) || isset($parts['hiring_request_count'])) $gates[] = HiringRequestController::autoRejectGateKey($user, null);
+        if ($user && count($gates) > 1) {
+            try {
+                foreach (\Illuminate\Support\Facades\Cache::many($gates) as $key => $value) {
+                    if ($value !== null) \App\Support\RequestMemo::put("cache-gate-held:{$key}", true);
+                }
+            } catch (\Throwable $e) {
+                // Unread: each sweep checks its own gate, as before.
+            }
+        }
+
         $statusKey = ['' => 'total', 'In Progress' => 'inProgress', 'Completed' => 'completed', 'Cancelled' => 'cancelled', 'Expired' => 'expired'][$status] ?? null;
 
         /* Opening the page and switching tabs ask for the rows and the tab
