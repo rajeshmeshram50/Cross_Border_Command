@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { MasterPopup, MasterPopupButton, MasterPopupCard, MasterPopupNote, MkPill } from '../../../../components/master-kit';
 import { ICO, Svg } from './importPreview';
+import type { ImportCol } from './importTemplate';
 import './import-bulk.css';
 
 /* Shared Import Bulk popup used by every module's bulk import: Step 1 (template), Step 2 (upload & review).
@@ -58,7 +59,7 @@ const POP_W = 340;
 const POPUP_W = 1380;
 
 /** Review-row status: "Valid", or the first issues with a "+N more" card listing them all. */
-export function ImportIssues({ issues, row }: { issues: string[]; row?: number }) {
+function ImportIssues({ issues, row }: { issues: string[]; row?: number }) {
   const moreRef = useRef<HTMLButtonElement>(null);
   const popRef = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ left: number; top?: number; bottom?: number } | null>(null);
@@ -120,6 +121,56 @@ export function ImportIssues({ issues, row }: { issues: string[]; row?: number }
         </div>,
         document.body,
       )}
+    </div>
+  );
+}
+
+/* ═════ Step 2 review table (Product, Supplier, Customer / Consignee) ═════ */
+const REVIEW_SR_W = 64;
+const REVIEW_STATUS_W = 320;
+/** A review column's width (px): wide enough for its template width and for its header text. */
+const reviewColPx = (c: ImportCol) => Math.max(110, Math.round(c.w * 7), Math.round(c.h.length * 7.6 + (c.req ? 12 : 0) + 30));
+
+/** Every checked row of the file: Sr No, the module's columns, then Status (Valid / its issues).
+ *  The module passes only what differs: its columns, which of them are left-aligned, and how a cell reads. */
+export function ImportReviewTable<R extends { issues: string[] }>({ rows, cols, leftCols, rowKey, srHint, cell }: {
+  rows: R[];
+  cols: ImportCol[];
+  /** Column keys shown left-aligned (text); the rest are centred. */
+  leftCols: ReadonlySet<string>;
+  rowKey: (r: R) => number | string;
+  /** Hover text on the Sr No (where the row is in the file). */
+  srHint: (r: R) => string;
+  cell: (r: R, key: string) => ReactNode;
+}) {
+  const width = REVIEW_SR_W + cols.reduce((t, c) => t + reviewColPx(c), 0) + REVIEW_STATUS_W;
+  const align = (k: string) => (leftCols.has(k) ? undefined : 'c');
+  return (
+    <div className="ibp-tw ibp-tw--wide">
+      <table className="ibp-rtbl ibp-rtbl--wide" style={{ width }}>
+        <colgroup>
+          <col style={{ width: REVIEW_SR_W }} />
+          {cols.map(c => <col key={c.k} style={{ width: reviewColPx(c) }} />)}
+          <col style={{ width: REVIEW_STATUS_W }} />
+        </colgroup>
+        <thead>
+          <tr>
+            <th className="c">Sr. No</th>
+            {cols.map(c => <th key={c.k} className={align(c.k)}>{c.h}{c.req && <i className="ibp-star">*</i>}</th>)}
+            <th>Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r, idx) => (
+            <tr key={rowKey(r)} className={r.issues.length ? 'is-bad' : undefined}>
+              {/* Shows 1, 2, 3…; the row's place in the file is in the hint and the error report. */}
+              <td className="c"><span className="ibp-sr" title={srHint(r)}>{idx + 1}</span></td>
+              {cols.map(c => <td key={c.k} className={align(c.k)}>{cell(r, c.k)}</td>)}
+              <td><ImportIssues issues={r.issues} row={idx + 1} /></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }

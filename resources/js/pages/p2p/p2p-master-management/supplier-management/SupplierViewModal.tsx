@@ -1,3 +1,4 @@
+/* Supplier View drawer (eye icon on the list): details, legal status counts, Map Product / Service and Purchase History tabs. */
 import { Suspense, useCallback, useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import {
   MasterViewDrawer, MasterViewPanel, MasterViewItem, MasterViewChips, MasterViewChip, MasterViewMore, MasterViewStatus,

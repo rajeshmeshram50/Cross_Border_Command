@@ -254,7 +254,6 @@ export default function Products() {
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
   const [statusTab, setStatusTab] = useState<ProductScope>('active');
-  const [q, setQ] = useState('');
   const [segment] = useState('All Segments');
   const [statusFilter] = useState('All Status');
   const [view, setView] = useState<'grid' | 'list'>('grid');
@@ -412,11 +411,8 @@ export default function Products() {
     document.head.appendChild(link);
   }, []);
 
+  /* The search box hands over the trimmed search once typing pauses. */
   const [debouncedQ, setDebouncedQ] = useState('');
-  useEffect(() => {
-    const t = setTimeout(() => setDebouncedQ(q.trim()), 300);
-    return () => clearTimeout(t);
-  }, [q]);
 
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(PAGE_SIZE);
@@ -636,8 +632,8 @@ export default function Products() {
         <MasterFilterButton count={appliedFilterCount} onClick={() => setFilterOpen(true)} title="Filter products" aria-label="Open filters" />
         <MasterSearch
           name="product-list-search"
-          value={q}
-          onChange={setQ}
+          value={debouncedQ}
+          onSearch={setDebouncedQ}
           placeholder="Search products by code, name, HSN or segment…"
         />
         <div className="prd-viewsw" role="tablist" aria-label="Product view">

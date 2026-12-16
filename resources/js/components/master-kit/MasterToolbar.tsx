@@ -2,7 +2,7 @@
  * MasterToolbar: the row above a list table. Pass <MasterTabs> as `tabs` and
  * <MasterFilterButton> / <MasterSearch> (or any node) as children.
  */
-import { forwardRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
+import { forwardRef, useEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import Tooltip from '../ui/Tooltip';
 import './tokens.css';
 import './MasterToolbar.css';
@@ -66,7 +66,8 @@ export function MasterTabs<K extends string>({ tabs, value, onChange, ariaLabel 
 
 /** Underlined tab strip for forms and popups; MasterTabs is the list-page tray. */
 export function MasterSubTabs<K extends string>({ tabs, value, onChange, ariaLabel, list, flush }: {
-  tabs: { key: K; label: ReactNode; icon?: ReactNode; count?: number }[];
+  /** disabled: shown but not clickable (e.g. while the form saves). */
+  tabs: { key: K; label: ReactNode; icon?: ReactNode; count?: number; disabled?: boolean }[];
   value: K;
   onChange: (key: K) => void;
   ariaLabel?: string;
@@ -80,7 +81,7 @@ export function MasterSubTabs<K extends string>({ tabs, value, onChange, ariaLab
       {tabs.map(t => {
         const on = t.key === value;
         return (
-          <button key={t.key} type="button" role="tab" aria-selected={on} className={cx('mk-stab', on && 'is-on')} onClick={() => { if (!on) onChange(t.key); }}>
+          <button key={t.key} type="button" role="tab" aria-selected={on} className={cx('mk-stab', on && 'is-on')} disabled={t.disabled} onClick={() => { if (!on) onChange(t.key); }}>
             {t.icon && <span className="mk-stab__ico">{t.icon}</span>}
             {t.label}
             {t.count != null && <span className="mk-stab__n">{t.count}</span>}
@@ -112,9 +113,17 @@ export const MasterFilterButton = forwardRef<HTMLButtonElement, FilterButtonProp
 });
 
 /* ── Search ── */
-export function MasterSearch({ value, onChange, placeholder, result, name = 'master-list-search' }: {
+/** Typing pause before a search is handed to the page; clearing hands it over at once. */
+const SEARCH_DELAY_MS = 300;
+
+/**
+ * The box keeps the typed text itself and hands the page the trimmed search only once typing pauses,
+ * so a keystroke re-renders this box, not the whole list page.
+ */
+export function MasterSearch({ value, onSearch, placeholder, result, name = 'master-list-search' }: {
+  /** The search the page last received (or set itself, e.g. a reset). */
   value: string;
-  onChange: (value: string) => void;
+  onSearch: (search: string) => void;
   placeholder: string;
   /** Optional chip after the text. */
   result?: ReactNode;
@@ -124,6 +133,20 @@ export function MasterSearch({ value, onChange, placeholder, result, name = 'mas
   /* Chrome ignores autoComplete="off" on a field it takes for an email (the placeholder mentions one) and drops
      the email just saved in a form into it. A search input that stays read-only until focused is never autofilled. */
   const [armed, setArmed] = useState(false);
+
+  const [typed, setTyped] = useState(value);
+  const sentRef = useRef(value);
+  const onSearchRef = useRef(onSearch);
+  onSearchRef.current = onSearch;
+  // The page changed the search itself: show it.
+  if (value !== sentRef.current) { sentRef.current = value; setTyped(value); }
+  useEffect(() => {
+    const next = typed.trim();
+    if (next === sentRef.current) return;
+    const t = window.setTimeout(() => { sentRef.current = next; onSearchRef.current(next); }, next ? SEARCH_DELAY_MS : 0);
+    return () => window.clearTimeout(t);
+  }, [typed]);
+
   return (
     <div className="mk-search">
       <span className="mk-search__ico">{ICON_SEARCH}</span>
@@ -138,12 +161,12 @@ export function MasterSearch({ value, onChange, placeholder, result, name = 'mas
         data-lpignore="true"
         data-form-type="other"
         placeholder={placeholder}
-        value={value}
-        onChange={e => onChange(e.target.value)}
+        value={typed}
+        onChange={e => setTyped(e.target.value)}
       />
-      {value && result != null && <span className="mk-search__result">{result}</span>}
-      <Tooltip label="Clear search" disabled={!value}>
-        <button type="button" className="mk-search__clear" aria-label="Clear search" hidden={!value} onClick={() => onChange('')}>
+      {typed && result != null && <span className="mk-search__result">{result}</span>}
+      <Tooltip label="Clear search" disabled={!typed}>
+        <button type="button" className="mk-search__clear" aria-label="Clear search" hidden={!typed} onClick={() => setTyped('')}>
           {ICON_X}
         </button>
       </Tooltip>

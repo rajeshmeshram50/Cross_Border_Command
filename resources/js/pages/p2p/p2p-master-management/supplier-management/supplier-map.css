@@ -1,6 +1,5 @@
 /* Supplier Map Product / Map Service popups: only what differs from the Product module's .apm-sup-* popup. */
 
-.sup-map .sup-map-tbl.sup-info-tbl { min-width: 0; }
 /* A header icon given as an icon-font glyph. */
 .sup-map .mk-pop-hd__ico i { font-size: 20px; line-height: 1; }
 /* Its first field spans the row. */
@@ -28,6 +27,9 @@
 .sup-pick__ph { flex: 1; color: #9fb0bf; font: 600 12.5px/1 var(--font-sans); }
 .sup-pick__val { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; }
 .sup-pick__val b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #0c2c3a; font: 800 12.5px/1.25 var(--font-sans); }
+/* Picked product: drawn like its list row (image, name, code · HSN · GST · segment, status), a smaller image. */
+.sup-pick__val--rich { gap: 12px; }
+.sup-pick__val--rich .sup-pick-opt__th { width: 38px; height: 38px; border-radius: 9px; }
 .sup-pick__code,
 .sup-pick-opt__code {
   display: inline-flex;
@@ -59,11 +61,11 @@
   color: #0e7490;
   font: 700 11px/1 var(--font-sans);
   white-space: nowrap;
+  overflow: hidden;
 }
 .sup-seg__tag:has(b) { padding-left: 4px; }
 .sup-seg__tag span { overflow: hidden; text-overflow: ellipsis; }
 /* Cap the name, not the tag: a capped tag still shrinks by full name length and squeezes its code chip. */
-.sup-seg__tag { overflow: hidden; }
 .sup-seg__tag b + span { max-width: 110px; }
 .sup-seg__tag b {
   flex-shrink: 0;
@@ -151,7 +153,7 @@
 
 .sup-seg-ft { flex-shrink: 0; display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-top: 1px solid #e8f3f6; background: #fbfeff; }
 .sup-seg-ft span { flex: 1; color: #0e7490; font: 700 11px var(--font-sans); }
-.sup-seg-ft button { height: 40px; padding: 0 16px; border-radius: 10px; font: 800 11.5px/1 var(--font-sans); cursor: pointer; }
+.sup-seg-ft button { height: 40px; padding: 0 16px; border-radius: 10px; font: 800 11.5px/1 var(--font-sans); cursor: pointer; transition: background .15s, border-color .15s, box-shadow .15s, transform .15s; }
 .sup-seg-ft button:disabled { opacity: .5; cursor: default; }
 .sup-seg-ft__clr { border: 1px solid #d4eef4; background: #fff; color: #0e7490; }
 .sup-seg-ft__done { border: 0; background: linear-gradient(135deg, #0e7490, #0891b2 60%, #22c3dd); color: #fff; box-shadow: 0 6px 14px -8px rgba(8, 145, 178, .8); }
@@ -192,6 +194,7 @@
   border-radius: 10px;
   background: #f4fbfd;
   color: #0891b2;
+  transition: border-color .15s, box-shadow .15s, background .15s;
 }
 .sup-pick-panel__search input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: 0; background: transparent; color: #0f172a; font: 500 12.5px var(--font-sans); }
 .sup-pick-panel__search input::placeholder { color: #9fb0bf; font-weight: 600; }
@@ -273,72 +276,7 @@
 
 .sup-map-both { display: flex; flex-direction: column; gap: 8px; }
 
-/* Search box: 500px beside the Map button in a card header; full width in the wizard's document tables. */
-.sup-map-search {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  flex: 0 1 500px;
-  min-width: 200px;
-  height: 48px;
-  /* A label: undo the base label bottom margin that lifted the box off-centre. */
-  margin: 0 0 0 auto;
-  padding: 0 10px 0 13px;
-  border: 1px solid #d8eef4;
-  border-radius: 12px;
-  background: #fff;
-  color: #94a3b8;
-  transition: border-color .15s, box-shadow .15s;
-}
-.sup-map-search:focus-within { border-color: #22d3ee; box-shadow: 0 0 0 3px rgba(34, 211, 238, .16); color: #0891b2; }
-.sup-map-search svg { flex-shrink: 0; }
-.sup-map-search input {
-  flex: 1;
-  min-width: 0;
-  height: 100%;
-  padding: 0;
-  border: 0;
-  outline: 0;
-  background: transparent;
-  color: #0f2b3d;
-  font: 500 12.5px var(--font-sans);
-}
-.sup-map-search input::placeholder { color: #94a3b8; font-weight: 400; }
-.sup-map-search__x {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  width: 22px;
-  height: 22px;
-  padding: 0;
-  border: 0;
-  border-radius: 7px;
-  background: #ecfeff;
-  color: #0e7490;
-  cursor: pointer;
-}
-.sup-map-search__x svg { width: 12px; height: 12px; }
-
-/* ── Mapped table: product cell from product-list.css; only the money cells are Supplier's own ── */
-/* Fits the card: the name column takes a third (max-width: 0 lets it end in an ellipsis), others fit content. */
-.sup-map .sup-map-tbl { min-width: 0; }
-
-.sup-map .sup-map-tbl .prd-lp { min-width: 0; gap: 12px; }
-.sup-map .sup-map-tbl .prd-lthumb { width: 42px; height: 42px; border-radius: 12px; }
-.sup-map .sup-map-tbl .prd-lpi { gap: 4px; }
-.sup-map .sup-map-tbl .prd-lpi b { font: 800 13px/1.25 var(--font-sans); color: #0b2a36; }
-.sup-map .sup-map-tbl .prd-lpi-gen { font-size: 11px; }
-.sup-map .sup-map-tbl .prd-lpi-meta { height: 20px; gap: 8px; font: 600 10.5px/1 var(--font-sans); color: #64748b; }
-.sup-map .sup-map-tbl .prd-lpi-meta em { font-weight: 700; color: #334155; }
-.sup-map .sup-map-tbl .prd-lpi-code { height: 20px; padding: 0 7px; border-radius: 6px; border-color: #bfe9f1; }
-[data-bs-theme="dark"] .sup-map .sup-map-tbl .prd-lpi b { color: #e2e8f0; }
-[data-bs-theme="dark"] .sup-map .sup-map-tbl .prd-lpi-meta { color: #94a8bb; }
-[data-bs-theme="dark"] .sup-map .sup-map-tbl .prd-lpi-meta em { color: #cbd5e1; }
-/* Dark: the code badge drops its outline (transparent keeps the 20px box). */
-[data-bs-theme="dark"] .sup-map .sup-map-tbl .prd-lpi-code { border-color: transparent; }
-/* Scrollbar starts below the sticky header; width / color reset so Chrome honours ::-webkit-scrollbar. */
-/* The wrapper's top band carries the header gradient, so the gutter beside the header is not white. */
+/* Mapped table: Supplier's own money cells. */
 .sup-map .sup-map-amt { color: #0f172a; font: 700 12px/1.2 var(--font-sans); white-space: nowrap; }
 .sup-map .sup-map-tot { color: #0e7490; font: 800 12.5px/1.2 var(--font-sans); white-space: nowrap; }
 .sup-map .sup-map-gst {
@@ -377,10 +315,6 @@
 [data-bs-theme="dark"] .sup-map .sup-map-tot { color: #67e8f9; }
 [data-bs-theme="dark"] .sup-map .sup-map-gst { border-color: rgba(34, 211, 238, .3); background: rgba(34, 211, 238, .12); color: #67e8f9; }
 [data-bs-theme="dark"] .sup-map .sup-map-gv { color: #94a8bb; }
-[data-bs-theme="dark"] .sup-map-search { background: #0f1b24; border-color: rgba(34, 211, 238, .22); color: #64748b; }
-[data-bs-theme="dark"] .sup-map-search input { color: #e2e8f0; }
-[data-bs-theme="dark"] .sup-map-search input::placeholder { color: #64748b; }
-[data-bs-theme="dark"] .sup-map-search__x { background: rgba(34, 211, 238, .12); color: #67e8f9; }
 
 :is(.sup-map, .sup-pick-panel) .sup-map-svc-sub { color: #64748b; font: 600 11.5px/1.2 var(--font-sans); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 [data-bs-theme="dark"] :is(.sup-map, .sup-pick-panel) .sup-map-svc-sub { color: #94a3b8; }
@@ -437,10 +371,8 @@
 [data-bs-theme="dark"] .sup-pick-opt--svc .sup-pick-opt__code { background: rgba(34, 211, 238, .1); }
 .sup-pick-opt--svc .sup-map-svctype { flex-shrink: 0; }
 
-.sup-seg-ft button { transition: background .15s, border-color .15s, box-shadow .15s, transform .15s; }
 .sup-seg-ft__clr:hover:not(:disabled) { border-color: #a5e8f2; background: #ecfeff; }
 .sup-seg-ft__done:hover:not(:disabled) { transform: translateY(-1px); background: linear-gradient(135deg, #0b5f75, #0e7490 60%, #0891b2); box-shadow: 0 10px 18px -8px rgba(8, 145, 178, .85); }
-.sup-pick-panel__search { transition: border-color .15s, box-shadow .15s, background .15s; }
 .sup-pick-panel__search:focus-within { border-color: var(--mk-field-focus); background: #fff; box-shadow: var(--mk-field-open-ring); }
 [data-bs-theme="dark"] .sup-seg-ft__clr:hover:not(:disabled) { border-color: rgba(34, 211, 238, .5); background: rgba(34, 211, 238, .12); }
 [data-bs-theme="dark"] .sup-pick-panel__search:focus-within { border-color: #22d3ee; background: rgba(255, 255, 255, .06); }

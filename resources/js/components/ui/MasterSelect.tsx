@@ -36,6 +36,10 @@ const badgeOutlineStyle = (tone?: OptBadgeSpec['tone']): CSSProperties => {
     form it does not render itself (e.g. the master quick-add form), without body:has(). */
 export const MasterSelectMenuClass = createContext<string | undefined>(undefined);
 
+/** Inside this provider a closed select builds no option rows (they are hidden while closed anyway, and the
+    menu is remounted in its portal on open), so typing in a big form does not rebuild every hidden list. */
+export const MasterSelectLazyMenu = createContext(false);
+
 const badgeToneStyle = (tone?: OptBadgeSpec['tone']): CSSProperties => {
   const dark = isDarkTheme();
   if (tone === 'red')    return dark ? { background: 'rgba(239,68,68,.18)',  color: '#fca5a5' } : { background: '#fee2e2', color: '#dc2626' };
@@ -208,6 +212,7 @@ export function MasterSelect({
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
   const ctxMenuClass = useContext(MasterSelectMenuClass);
+  const lazyMenu = useContext(MasterSelectLazyMenu);
   useEffect(() => {
     if (!open) { setSearch(''); onSearchChange?.(''); }
     else onOpen?.();
@@ -342,6 +347,7 @@ export function MasterSelect({
               : { minWidth: menuWidth, width: 'max-content', maxWidth: `min(${Math.round(menuWidth) + 260}px, calc(100vw - 24px))` }
           ) : undefined}
         >
+          {(!lazyMenu || (open && !disabled)) && (<>
           {showSearch && (
             <div
               className="master-select-search"
@@ -433,6 +439,7 @@ export function MasterSelect({
               </>
             )}
           </div>
+          </>)}
         </DropdownMenu>
       </Dropdown>
       {name !== undefined && <input type="hidden" name={name} value={currentValue} />}

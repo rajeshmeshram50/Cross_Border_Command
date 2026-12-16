@@ -145,11 +145,13 @@ const emptyVals = (kind: ServiceKind, otype?: OtherType): ServiceVals => ({
 });
 
 export default function ServiceFormModal({
-  input, onClose, onSubmit,
+  input, onClose, onSubmit, onChanged,
 }: {
   input: ServiceFormInput;
   onClose: () => void;
   onSubmit: (rec: ServiceRecord, isEdit: boolean) => void;
+  /** A save of the service or its suppliers was sent (even one that failed): the list must reload on close. */
+  onChanged?: () => void;
 }) {
   const toast = useToast();
   const { kind, record, code } = input;
@@ -194,22 +196,31 @@ export default function ServiceFormModal({
   const [removedAttIds, setRemovedAttIds] = useState<number[]>([]);
   const [imageUrls, setImageUrls] = useState<Record<number, string>>({});
 
+  /* Each saved image downloads once per open form (a save that re-lists the images reuses it);
+     every blob URL is released when the form closes. */
+  const imageAskRef = useRef(new Set<number>());
+  const imageUrlsRef = useRef<Record<number, string>>({});
+  const mountedRef = useRef(true);
   useEffect(() => {
-    let live = true;
-    const created: string[] = [];
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      Object.values(imageUrlsRef.current).forEach(u => URL.revokeObjectURL(u));
+    };
+  }, []);
+  useEffect(() => {
     savedImages.forEach(img => {
-      if (imageUrls[img.id]) return;
+      if (imageAskRef.current.has(img.id)) return;
+      imageAskRef.current.add(img.id);
       loadServiceFile(img.path)
         .then(url => {
-          if (!live) { URL.revokeObjectURL(url); return; }
-          created.push(url);
+          if (!mountedRef.current) { URL.revokeObjectURL(url); return; }
+          imageUrlsRef.current[img.id] = url;
           setImageUrls(m => ({ ...m, [img.id]: url }));
         })
-        .catch(() => {});
+        .catch(() => { imageAskRef.current.delete(img.id); });
     });
-    return () => { live = false; };
   }, [savedImages]);
-  useEffect(() => () => { Object.values(imageUrls).forEach(u => URL.revokeObjectURL(u)); }, []);
 
   const keptImages = savedImages.filter(i => !removedImageIds.includes(i.id));
   const mainKept = keptImages.some(i => i.isPrimary);
@@ -365,6 +376,7 @@ export default function ServiceFormModal({
       return;
     }
     setSaving(true);
+    onChanged?.();
     try {
       const ordered: CoreImage[] = [
         ...savedShown.map(i => ({ id: i.id })),
@@ -414,6 +426,7 @@ export default function ServiceFormModal({
     const prev = suppliers;
     setSuppliers(next);
     setSupBusy(true);
+    onChanged?.();
     try {
       setSuppliers(await syncServiceSuppliers(serviceId, prev, next));
     } catch (e) {
@@ -444,6 +457,7 @@ export default function ServiceFormModal({
   const submit = async () => {
     if (saving || serviceId == null) return;
     setSaving(true);
+    onChanged?.();
     try {
       await saveServiceSuppliersStep(serviceId, suppliers);
       const rec: ServiceRecord = {

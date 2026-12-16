@@ -18,8 +18,6 @@
   letter-spacing: .07em;
   text-transform: uppercase;
 }
-/* In a popup form the labels are teal. */
-:is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .sup-map--form :is(.avm-field-label, .mk-f__label) { color: #0e7490; }
 :is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .avm-req { margin-left: 0; color: #e11d48; }
 
 /* On / off switch in a field box (WhatsApp Enabled?, Expiry). */
@@ -125,9 +123,9 @@
   background: #fbfdfe;
   color: #0f172a;
   font: 600 12.5px var(--font-sans);
+  padding: 0 13px;
   box-shadow: inset 0 1px 2px rgba(15, 23, 42, .04);
 }
-:is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .avm-input { padding: 0 13px; }
 :is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) textarea.avm-input { height: auto; min-height: 74px; padding: 10px 13px; line-height: 1.5; resize: vertical; }
 :is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) :is(.avm-input, .avm-modal input, .avm-modal textarea)::placeholder,
 :is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .master-select-placeholder { color: #9fb0bf; font-size: 12.5px; font-weight: 600; opacity: 1; }
@@ -181,7 +179,6 @@
 
 /* Dark */
 [data-bs-theme="dark"] :is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .avm-field-label { color: #8fb1bf; }
-[data-bs-theme="dark"] :is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .sup-map--form :is(.avm-field-label, .mk-f__label) { color: #67e8f9; }
 [data-bs-theme="dark"] :is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .avm-input { border-color: rgba(34, 211, 238, .22); background: #0f1b24; color: #e2e8f0; box-shadow: none; }
 /* Hover, focus and read-only in dark: stay dark (the light rules turn the box white). */
 [data-bs-theme="dark"] :is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .avm-input:hover:not(:disabled):not([readonly]):not(:focus) { border-color: rgba(34, 211, 238, .4); background: #13232d; }
@@ -197,25 +194,10 @@
 [data-bs-theme="dark"] :is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .avm-auto .avm-input.avm-auto-input:placeholder-shown { border-color: rgba(34, 211, 238, .16); background: rgba(255, 255, 255, .03); }
 [data-bs-theme="dark"] :is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open) .avm-auto:has(.avm-auto-input:placeholder-shown) .avm-auto-pill { background: rgba(255, 255, 255, .14); }
 
-/* The next code a new document will get (read-only box in the DD / KYC document forms). */
-.mk-input.svw-code-input { color: #d97706; font-family: var(--font-mono, monospace); }
-[data-bs-theme="dark"] .mk-input.svw-code-input { color: #fbbf24; }
-
 /* ══ Section cards ══ */
 .avm-body .mk-pop-card__ico i { font-size: 14px; line-height: 1; }
 .svw-sec-body { display: flex; flex-direction: column; gap: 8px; }
 
-/* The wizard's tab strip: 40px tabs, 22px apart, the first card joined right under the tab line. */
-.svw-tabs.sup-kinds { gap: 22px; margin-bottom: 0; padding: 0; box-shadow: inset 0 -1px 0 #e2eef3; }
-[data-bs-theme="dark"] .svw-tabs.sup-kinds { box-shadow: inset 0 -1px 0 rgba(34, 211, 238, .14); }
-.svw-tabs .sup-kind { height: 40px; padding-bottom: 0; }
-/* Slate text when not selected (hover keeps the strip's teal). */
-.svw-tabs .sup-kind { letter-spacing: 0; }
-.svw-tabs .sup-kind:not(.is-on):not(:hover) { color: #64748b; }
-[data-bs-theme="dark"] .svw-tabs .sup-kind:not(.is-on):not(:hover) { color: #6b86a0; }
-/* A 3px underline, dark to bright (the list's type tabs keep theirs). */
-.svw-tabs .sup-kind::after { height: 3px; }
-.svw-tabs .sup-kind.is-on::after { background: linear-gradient(90deg, #0e7490, #0891b2 50%, #22d3ee); }
 
 /* Business card: the file chip with View / Download, or a grey "Not attached". */
 .svw-card {
@@ -243,50 +225,16 @@
   color: #0891b2;
 }
 .svw-card__n { flex: 1 1 auto; min-width: 0; overflow: hidden; color: #0f2b3d; font: 700 11.5px/1.2 var(--font-sans); text-align: left; text-overflow: ellipsis; white-space: nowrap; }
-.svw-card__acts { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 4px; margin-left: auto; padding-left: 6px; border-left: 1px solid #e3f1f5; }
-.svw-card__b {
-  width: 32px;
-  height: 32px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
-  border: 0;
-  border-radius: 9px;
-  background: linear-gradient(135deg, #22d3ee, #0891b2 65%, #0e7490);
-  color: #fff;
-  box-shadow: 0 4px 10px -4px rgba(8, 145, 178, .6);
-  cursor: pointer;
-  transition: transform .15s, filter .15s;
-}
-.svw-card__b svg { width: 14px; height: 14px; }
-.svw-card__b--dl { background: linear-gradient(135deg, #0e7490, #123f55); box-shadow: 0 4px 10px -4px rgba(18, 63, 85, .6); }
-.svw-card__b:hover:not(:disabled) { filter: brightness(1.1); transform: translateY(-1px); }
-.svw-card__b:disabled { opacity: .6; cursor: progress; }
 /* The same chip as a form field's uploaded file: full width, as tall as the upload strip. */
 .svw-card--field { width: 100%; padding: 0 8px 0 14px; border-width: 1.5px; }
 .svw-card--field .svw-card__ico { flex-basis: 36px; width: 36px; height: 36px; border-radius: 10px; }
 .svw-card--field .svw-card__n { font-size: 12.5px; }
-.svw-card--none {
-  width: auto;
-  height: 28px;
-  padding: 0 10px;
-  border-color: #e2e8f0;
-  border-radius: 8px;
-  background: #f8fafc;
-  box-shadow: none;
-  color: #94a3b8;
-  font: 600 11px/1 var(--font-sans);
-}
 
 [data-bs-theme="dark"] .svw-card { border-color: rgba(34, 211, 238, .22); background: rgba(255, 255, 255, .04); box-shadow: none; }
 [data-bs-theme="dark"] .svw-card__ico { border-color: rgba(34, 211, 238, .3); background: rgba(34, 211, 238, .1); color: #67e8f9; }
 [data-bs-theme="dark"] .svw-card__n { color: #e2e8f0; }
-[data-bs-theme="dark"] .svw-card__acts { border-left-color: rgba(34, 211, 238, .18); }
-[data-bs-theme="dark"] .svw-card--none { border-color: rgba(255, 255, 255, .1); background: rgba(255, 255, 255, .04); color: #94a3b8; }
 
 /* ══ Standard Documentation tables ══ */
-.svw-search.sup-map-search { flex: none; width: 100%; margin: 0; }
 /* Only the name and issuing authority read left; every other column is centred. */
 .svw-doc-name {
   display: block;
@@ -417,10 +365,12 @@
 [data-bs-theme="dark"] .svw-card__acts2 { border-left-color: rgba(34, 211, 238, .3); }
 
 /* The tab strip sticks to the top of the scrolling body; -8px covers the body's padding so nothing peeks above. */
-.avm-body > .svw-tabs.sup-kinds,
-.avm-body > .svw-pin.is-free > .svw-tabs.sup-kinds,
+.avm-body > .mk-stabs,
+.avm-body > .svw-pin.is-free > .mk-stabs,
 .avm-body > .svw-pin.is-pinned { position: sticky; top: -8px; z-index: 6; margin-top: -8px; padding-top: 8px; background: #f3fafc; } /* the body tint at the top, opaque so cards scroll under it */
-[data-bs-theme="dark"] :is(.avm-body > .svw-tabs.sup-kinds, .avm-body > .svw-pin.is-free > .svw-tabs.sup-kinds, .avm-body > .svw-pin.is-pinned) { background: #0c1a22; }
+[data-bs-theme="dark"] :is(.avm-body > .mk-stabs, .avm-body > .svw-pin.is-free > .mk-stabs, .avm-body > .svw-pin.is-pinned) { background: #0c1a22; }
 /* Stage 2: summary bar and tabs stick together; opened, the summary is too tall to pin, so only the tabs stick. */
 .svw-pin.is-free { display: contents; }
+/* Stage 1 and Stage 2 tabs: the first card joins right under the tab line. */
+:is(.avm-body, .svw-pin) > .mk-stabs { margin-bottom: 0; }
 

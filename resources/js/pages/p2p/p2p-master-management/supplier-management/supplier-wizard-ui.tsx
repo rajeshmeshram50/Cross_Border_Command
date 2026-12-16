@@ -1,4 +1,4 @@
-/* Supplier wizard UI pieces: icons, section cards, file chips, upload field, KYC table, date helpers, popup shell. */
+/* Supplier form UI pieces: icons, section cards, upload field and file checks, KYC table, date / expiry helpers, popup shell, API field errors. */
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   MasterPopupCard, MasterPopupTableBox, MasterPopupEmpty, MasterTable, type MasterColumn,
@@ -8,11 +8,20 @@ import { resolveFileUrl } from '../../../../utils/resolveFileUrl';
 import { useToast } from '../../../../contexts/ToastContext';
 import Tooltip from '../../../../components/ui/Tooltip';
 import AttachPicker from '../../procurement-management/sourcing-tracker/AttachPicker';
-import { downloadFile } from '../../../../utils/downloadFile';
 import { FORM_NOTE, MAP_ROW_ICO, MapFormFrame } from './supplier-map-kit';
 
 /** A form's field errors, by the form's own field keys. */
 export type FieldErrs = Record<string, string>;
+/** A 422's field errors renamed to form keys ("x.0" counts as "x"); fields the form lacks are dropped. */
+export const apiFieldErrors = (err: unknown, keys: Record<string, string>): FieldErrs => {
+  const errors = (err as { response?: { data?: { errors?: Record<string, string[]> } } })?.response?.data?.errors ?? {};
+  const out: FieldErrs = {};
+  for (const [field, msgs] of Object.entries(errors)) {
+    const key = keys[field] ?? keys[field.replace(/\.\d+$/, '')];
+    if (key && msgs?.[0] && !out[key]) out[key] = msgs[0];
+  }
+  return out;
+};
 
 export const svwSvg = (d: ReactNode, size: number, width = 2.2) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={width} strokeLinecap="round" strokeLinejoin="round" aria-hidden>{d}</svg>
@@ -43,33 +52,6 @@ export const SVW_ICO = {
   cal: svwSvg(<><rect x="3" y="4" width="18" height="18" rx="2" /><line x1="16" y1="2" x2="16" y2="6" /><line x1="8" y1="2" x2="8" y2="6" /><line x1="3" y1="10" x2="21" y2="10" /></>, 14),
   upload: svwSvg(<><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="17 8 12 3 7 8" /><line x1="12" y1="3" x2="12" y2="15" /></>, 22),
 };
-
-/** A table's file cell: the file with View / Download, or a grey "Not attached". */
-export function FileChip({ name, href, none = 'Not attached' }: { name: string; href: string; none?: string }) {
-  const toast = useToast();
-  const [busy, setBusy] = useState(false);
-  if (!name) return <span className="svw-card svw-card--none">{none}</span>;
-  const download = async () => {
-    if (busy || !href) return;
-    setBusy(true);
-    try { await downloadFile(href, name); }
-    catch { toast.error('Download failed', 'Could not download the file. Please try again.'); }
-    finally { setBusy(false); }
-  };
-  return (
-    <span className="svw-card" title={name}>
-      <span className="svw-card__ico">{SVW_ICO.file}</span>
-      <span className="svw-card__n">{name}</span>
-      {href && (
-        <span className="svw-card__acts">
-          <a href={href} target="_blank" rel="noopener noreferrer" className="svw-card__b" aria-label={`View ${name}`}>{MAP_ROW_ICO.eye}</a>
-          <button type="button" className="svw-card__b svw-card__b--dl" aria-label={`Download ${name}`} aria-busy={busy || undefined}
-            disabled={busy} onClick={() => { void download(); }}>{MAP_ROW_ICO.down}</button>
-        </span>
-      )}
-    </span>
-  );
-}
 
 /** A form section on the kit card: icon tile, title + note (stacked: note below), optional action, fields. */
 export function SectionCard(props: {
@@ -169,6 +151,13 @@ export const storedFileName = (path: string) => {
   const raw = path.split('/').pop() ?? '';
   return raw.includes('__') ? raw.slice(raw.indexOf('__') + 2) : raw;
 };
+/** Why an image / PDF upload is refused (toast title + body), or null when it is fine. */
+export function checkImgPdf(f: File): { title: string; body: string } | null {
+  if (FILE_DENY_EXT_RE.test(f.name)) return { title: 'Unsafe file type blocked', body: `${f.name} — executable / script files are not allowed` };
+  if (!(f.type && IMG_PDF_MIME_RE.test(f.type)) && !IMG_PDF_EXT_RE.test(f.name)) return { title: 'Unsupported file', body: `Only ${IMG_PDF_LABEL} files are allowed` };
+  if (f.size > FILE_MAX_BYTES) return { title: 'File too large', body: `${f.name} exceeds the 2 MB limit` };
+  return null;
+}
 export function UploadField(props: {
   file: File | null;
   existingUrl?: string;
@@ -191,9 +180,8 @@ export function UploadField(props: {
   const viewUrl = blobUrl || props.existingUrl || (props.existingPath ? resolveFileUrl(props.existingPath) : '');
   const fileName = props.file?.name || props.existingName || (props.existingPath ? storedFileName(props.existingPath) : '') || 'Attachment';
   const pick = (f: File) => {
-    if (FILE_DENY_EXT_RE.test(f.name)) { toast.error('Unsafe file type blocked', `${f.name} — executable / script files are not allowed`); return; }
-    if (!(f.type && IMG_PDF_MIME_RE.test(f.type)) && !IMG_PDF_EXT_RE.test(f.name)) { toast.error('Unsupported file', `Only ${IMG_PDF_LABEL} files are allowed`); return; }
-    if (f.size > FILE_MAX_BYTES) { toast.error('File too large', `${f.name} exceeds the 2 MB limit`); return; }
+    const refused = checkImgPdf(f);
+    if (refused) { toast.error(refused.title, refused.body); return; }
     void props.onPick(f);
   };
   return (

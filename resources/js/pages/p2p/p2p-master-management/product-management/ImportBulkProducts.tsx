@@ -2,9 +2,9 @@ import { useMemo, useRef, useState } from 'react';
 import api from '../../../../api';
 import { useToast } from '../../../../contexts/ToastContext';
 import Tooltip from '../../../../components/ui/Tooltip';
-import { COLS, SECTION_NAME, saveBlob, type Col, type ImportCol, type Lists, type Section } from './importTemplate';
+import { COLS, SECTION_NAME, saveBlob, type ImportCol, type Lists, type Section } from './importTemplate';
 import { TemplatePreview } from './importPreview';
-import ImportBulkPopup, { ImportIssues, ImportTag, importFileProblem, plural } from './ImportBulkPopup';
+import ImportBulkPopup, { ImportReviewTable, ImportTag, importFileProblem, plural } from './ImportBulkPopup';
 import './import-bulk.css';
 
 /* Import Bulk Products: download template -> upload -> dry run (dry_run=1) -> review -> import
@@ -63,10 +63,7 @@ const SEC_ICO: Record<Section, string> = {
   Inventory: '<rect x="3" y="4" width="18" height="18" rx="2"/><line x1="3" y1="10" x2="21" y2="10"/>',
   Sales: '<line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>',
 };
-/* Review table: every template column, each wide enough for its data and header. */
-const REVIEW_COLS = COLS;
-const colPx = (c: Col) => Math.max(110, Math.round(c.w * 7), Math.round(c.h.length * 7.6 + (c.req ? 12 : 0) + 30));
-const REVIEW_WIDTH = 64 + REVIEW_COLS.reduce((t, c) => t + colPx(c), 0) + 320;
+/* Review table: every template column; these show left-aligned text. */
 const TEXT_COLS = new Set(['name', 'generic', 'desc', 'make', 'confidential']);
 /* Text values show the full text in a tooltip on hover. */
 const textTip = (s: string, bold?: boolean) => (
@@ -236,35 +233,8 @@ export default function ImportBulkProducts({ onClose, onImported }: Props) {
   /* Built only when the rows change: a 500-row table rebuilt on every state change (Import → Importing…)
      held the button for seconds. The same element on a re-render lets React skip it. */
   const reviewTable = useMemo(() => (rows.length > 0 ? (
-    <div className="ibp-tw ibp-tw--wide">
-      <table className="ibp-rtbl ibp-rtbl--wide" style={{ width: REVIEW_WIDTH }}>
-        <colgroup>
-          <col style={{ width: 64 }} />
-          {REVIEW_COLS.map(c => <col key={c.k} style={{ width: colPx(c) }} />)}
-          <col style={{ width: 320 }} />
-        </colgroup>
-        <thead>
-          <tr>
-            <th className="c">Sr. No</th>
-            {REVIEW_COLS.map(c => <th key={c.k} className={TEXT_COLS.has(c.k) ? undefined : 'c'}>{c.h}{c.req && <i className="ibp-star">*</i>}</th>)}
-            <th>Status</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((r, idx) => {
-            const v = sheetRows[r.row] ?? {};
-            return (
-            <tr key={r.row} className={r.issues.length ? 'is-bad' : undefined}>
-              {/* Shows 1, 2, 3…; the real Excel row is in the hint and the error report */}
-              <td className="c"><span className="ibp-sr" title={`Excel row ${r.row}`}>{idx + 1}</span></td>
-              {REVIEW_COLS.map(c => <td key={c.k} className={TEXT_COLS.has(c.k) ? undefined : 'c'}>{reviewCell(c.k, c.k === 'name' ? (r.name || v.name) : v[c.k], v)}</td>)}
-              <td><ImportIssues issues={r.issues} row={idx + 1} /></td>
-            </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
+    <ImportReviewTable rows={rows} cols={COLS} leftCols={TEXT_COLS} rowKey={r => r.row} srHint={r => `Excel row ${r.row}`}
+      cell={(r, k) => { const v = sheetRows[r.row] ?? {}; return reviewCell(k, k === 'name' ? (r.name || v.name) : v[k], v); }} />
   ) : undefined), [rows, sheetRows]);
   const preview = useMemo(
     () => <TemplatePreview cols={COLS} lists={LISTS} sample={SAMPLE} sections={SECTIONS} sheet="Products" showVal={showVal} />,

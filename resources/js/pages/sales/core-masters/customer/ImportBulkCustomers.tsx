@@ -9,7 +9,7 @@ import {
   type CCol, type CLists, type CSection, type CheckedRow, type CustomerScope, type Party,
 } from './customerImportTemplate';
 import { loadPartyBundle } from '../PartyListKit';
-import ImportBulkPopup, { ImportIssues, ImportScope, ImportTag, ImportTags, importFileProblem, plural } from '../../../p2p/p2p-master-management/product-management/ImportBulkPopup';
+import ImportBulkPopup, { ImportReviewTable, ImportScope, ImportTag, ImportTags, importFileProblem, plural } from '../../../p2p/p2p-master-management/product-management/ImportBulkPopup';
 import './ImportBulkCustomers.css';
 
 /* Import Bulk Customers / Consignees on the shared Import Bulk popup. Each scope (Domestic / International)
@@ -60,7 +60,6 @@ const rowErrors = (a?: ImportAnswer): RowError[] => (Array.isArray(a?.errors) ? 
 const fileError = (a?: ImportAnswer): string => (a?.errors && !Array.isArray(a.errors) ? a.errors.file?.[0] ?? '' : '');
 
 const colWidth = (c: ImportCol) => Math.max(130, Math.min(280, c.w * 7.4));
-const colPx = (c: CCol) => Math.max(110, Math.round(c.w * 7), Math.round(c.h.length * 7.6 + (c.req ? 12 : 0) + 30));
 
 const textTip = (s: string, bold?: boolean) => (
   <Tooltip label={s} maxWidth={420}>
@@ -266,36 +265,12 @@ function ImportBulkCustomersPopup({ party, onClose, initialScope, onImported }: 
     : rows ? `${plural(rows.length, `${party} row`)} read`
     : '';
   const busy = phase === 'checking' || phase === 'importing';
-  const reviewWidth = 64 + cols.reduce((t, c) => t + colPx(c), 0) + 320;
   /* Built only when the rows change: a 500-row table rebuilt on every state change (Import → Importing…)
      held the button for seconds. The same element on a re-render lets React skip it. */
   const reviewTable = useMemo(() => (rows && rows.length > 0 ? (
-    <div className="ibp-tw ibp-tw--wide">
-      <table className="ibp-rtbl ibp-rtbl--wide" style={{ width: reviewWidth }}>
-        <colgroup>
-          <col style={{ width: 64 }} />
-          {cols.map(c => <col key={c.k} style={{ width: colPx(c) }} />)}
-          <col style={{ width: 320 }} />
-        </colgroup>
-        <thead>
-          <tr>
-            <th className="c">Sr. No</th>
-            {cols.map(c => <th key={c.k} className={LEFT.has(c.k) ? undefined : 'c'}>{c.h}{c.req && <i className="ibp-star">*</i>}</th>)}
-            <th>Status</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((r, idx) => (
-            <tr key={r.line} className={r.issues.length ? 'is-bad' : undefined}>
-              <td className="c"><span className="ibp-sr" title={`Row ${r.line} of the file (blank rows not counted)`}>{idx + 1}</span></td>
-              {cols.map(c => <td key={c.k} className={LEFT.has(c.k) ? undefined : 'c'}>{reviewCell(c.k, r.v[c.k])}</td>)}
-              <td><ImportIssues issues={r.issues} row={idx + 1} /></td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  ) : undefined), [rows, cols, reviewWidth]);
+    <ImportReviewTable rows={rows} cols={cols} leftCols={LEFT} rowKey={r => r.line}
+      srHint={r => `Row ${r.line} of the file (blank rows not counted)`} cell={(r, k) => reviewCell(k, r.v[k])} />
+  ) : undefined), [rows, cols]);
   const preview = useMemo(
     () => <PartyTemplatePreview key={`${party}-${scope}`} party={party} scope={scope} cols={cols} lists={lists} />,
     [party, scope, cols, lists],

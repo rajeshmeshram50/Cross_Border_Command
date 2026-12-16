@@ -162,12 +162,10 @@ function linkCustCacheKey(): string {
     return '';
   }
 }
-/** Every customer of the active branch (main contact included), fresh from the API; refreshes the cache. */
-async function fetchBranchCustomers(): Promise<LinkCust[]> {
-  const key = linkCustCacheKey();
-  const r = await api.get('/customers', { params: { tab: 'all' } });
-  const rows: ApiCustomerListRow[] = Array.isArray(r.data?.data) ? r.data.data : [];
-  const next: LinkCust[] = rows.filter((c): c is ApiCustomerListRow & { db_id: number } => typeof c.db_id === 'number').map(c => ({
+/** /customers rows as LinkCust (rows without a db id are dropped). */
+function toLinkCusts(data: unknown): LinkCust[] {
+  const rows: ApiCustomerListRow[] = Array.isArray(data) ? data : [];
+  return rows.filter((c): c is ApiCustomerListRow & { db_id: number } => typeof c.db_id === 'number').map(c => ({
     db_id: c.db_id, id: String(c.id ?? ''), name: c.company ?? '', legalName: c.legalName ?? c.company ?? '',
     type: c.type ?? '', classification: c.classification ?? '', risk: c.riskLevel ?? '', website: c.website ?? '',
     country: c.country ?? '', state: c.state ?? '', city: c.city ?? '', pin: c.pin ?? '',
@@ -178,8 +176,20 @@ async function fetchBranchCustomers(): Promise<LinkCust[]> {
     gstNumber: c.gstNumber ?? '',
     raw: c,
   }));
+}
+/** Every customer of the active branch (main contact included), fresh from the API; refreshes the cache. */
+async function fetchBranchCustomers(): Promise<LinkCust[]> {
+  const key = linkCustCacheKey();
+  const r = await api.get('/customers', { params: { tab: 'all' } });
+  const next = toLinkCusts(r.data?.data);
   linkCustCache = { key, rows: next };
   return next;
+}
+/** The active branch's customers the server search matches (name, code, email, phone, place…), first 50.
+    Enough for an exact email / phone check: every customer using that value is among the matches. */
+async function searchBranchCustomers(q: string): Promise<LinkCust[]> {
+  const r = await api.get('/customers', { params: { tab: 'all', q, page: 1, per_page: 50 } });
+  return toLinkCusts(r.data?.data);
 }
 
 export default function AddCustomerModal(props: Props) {
@@ -1645,7 +1655,9 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
               return r.data?.data?.available === false ? { cpEmail: r.data.data.message || 'This email is already in use.' } : null;
             } : async ({ email, phone }) => {
               const selfId = rec?.db_id ?? savedDbId;
-              const others = (await fetchBranchCustomers()).filter(c => c.db_id !== selfId);
+              // Only the customers matching this email / phone, not the whole branch.
+              const [byEmail, byPhone] = await Promise.all([searchBranchCustomers(email), phone ? searchBranchCustomers(phone) : []]);
+              const others = [...byEmail, ...byPhone].filter(c => c.db_id !== selfId);
               const errs: Partial<Record<'cpEmail' | 'cpContact', string>> = {};
               if (others.some(c => c.email.trim().toLowerCase() === email.toLowerCase())) errs.cpEmail = 'This email is already used by another customer in this branch.';
               if (others.some(c => c.phone.trim() === phone)) errs.cpContact = 'This phone number is already used by another customer in this branch.';

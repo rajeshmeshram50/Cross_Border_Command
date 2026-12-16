@@ -1,0 +1,16 @@
+/* Customer / Consignee / Supplier contact list and popup (PartyStage1): the list's error line and the WhatsApp toggle. */
+.acm-addr-err { margin: 0 14px 8px; padding: 8px 12px; border-radius: 8px; background: #fef2f2; border: 1px solid #fecaca; color: #b91c1c; font-size: 12px; font-weight: 600; display: flex; align-items: center; gap: 6px; }
+.acm-wa-tg { display: flex; align-items: center; gap: 10px; width: 100%; height: 42px; padding: 0 12px; border-radius: 12px; border: 1px dashed #d4e6ec; background: #f6fafb; cursor: pointer; font: inherit; box-sizing: border-box; transition: background .15s, border-color .15s; }
+.acm-wa-tg:hover { border-color: #c4e3ec; background: #fff; }
+.acm-wa-tg.is-on { border: 1px solid #bfe9f1; background: linear-gradient(135deg, #ecfeff, #f0fdfa); }
+.acm-wa-tg__sw { position: relative; width: 42px; height: 24px; flex: 0 0 42px; border-radius: 999px; background: #cbd5e1; transition: background .2s; }
+.acm-wa-tg__sw span { position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: linear-gradient(180deg, #fff, #f1f5f9); box-shadow: 0 2px 4px rgba(15,23,42,.25); transition: transform .2s; }
+.acm-wa-tg.is-on .acm-wa-tg__sw { background: linear-gradient(135deg, #22d3ee, #0891b2 60%, #0e7490); box-shadow: inset 0 1px 2px rgba(0,0,0,.15), 0 0 0 3px rgba(34,211,238,.15); }
+.acm-wa-tg.is-on .acm-wa-tg__sw span { transform: translateX(18px); }
+.acm-wa-tg__st { font-size: 12px; font-weight: 700; color: #94a3b8; }
+.acm-wa-tg.is-on .acm-wa-tg__st { color: #0e7490; font-weight: 800; }
+.acm-addr-err { margin: 0 0 8px; }
+[data-bs-theme="dark"] .acm-wa-tg { border-color: rgba(34,211,238,.22); background: rgba(34,211,238,.04); }
+[data-bs-theme="dark"] .acm-wa-tg.is-on { background: rgba(34,211,238,.1); border-color: rgba(34,211,238,.35); }
+[data-bs-theme="dark"] .acm-wa-tg.is-on .acm-wa-tg__st { color: #67e8f9; }
+[data-bs-theme="dark"] .acm-addr-err { background: rgba(239,68,68,.12); border-color: rgba(239,68,68,.35); color: #fca5a5; }

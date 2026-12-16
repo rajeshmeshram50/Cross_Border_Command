@@ -3,6 +3,7 @@
  * Size per form via --mk-form-w / -h / -max-h / -pad / -r / -z on the form's own class.
  */
 import { createContext, useCallback, useContext, useEffect, useState, type ComponentPropsWithRef } from 'react';
+import { MasterSelectLazyMenu } from '../ui/MasterSelect';
 import './MasterPopup.css';
 import './MasterForm.css';
 
@@ -17,8 +18,10 @@ export function MasterFormOverlay({ bare, instant, className, ...rest }: Compone
   const lock = useCallback((d: 1 | -1) => setLocks(n => Math.max(0, n + d)), []);
   return (
     <FormLockCtx.Provider value={lock}>
-      <div {...rest} className={cx('mk-form-ov', bare && 'is-bare', instant && 'is-instant', locks > 0 && 'is-locked', className)}
-        inert={locks > 0 || undefined} aria-busy={locks > 0 || undefined} />
+      <MasterSelectLazyMenu.Provider value>
+        <div {...rest} className={cx('mk-form-ov', bare && 'is-bare', instant && 'is-instant', locks > 0 && 'is-locked', className)}
+          inert={locks > 0 || undefined} aria-busy={locks > 0 || undefined} />
+      </MasterSelectLazyMenu.Provider>
     </FormLockCtx.Provider>
   );
 }

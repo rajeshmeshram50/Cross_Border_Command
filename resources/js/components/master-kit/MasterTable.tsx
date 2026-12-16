@@ -95,7 +95,7 @@ export type MasterColumn<R> = {
   render: (row: R, index: number) => ReactNode;
 };
 
-export function MasterTable<R>({ columns, rows, rowKey, rowClassName, empty, refetching, onRowClick, className, maxRows }: {
+export function MasterTable<R>({ columns, rows, rowKey, rowClassName, empty, refetching, onRowClick, className, maxRows, scrolls }: {
   columns: MasterColumn<R>[];
   rows: R[];
   rowKey: (row: R, index: number) => string | number;
@@ -109,6 +109,8 @@ export function MasterTable<R>({ columns, rows, rowKey, rowClassName, empty, ref
   className?: string;
   /** Rows beyond this scroll inside the table under a sticky header. */
   maxRows?: number;
+  /** The parent sizes the box and its rows scroll: same sticky header and under-header scrollbar as maxRows, no row cap. */
+  scrolls?: boolean;
 }) {
   const minWidth = columns.reduce((sum, c) => sum + c.width, 0);
 
@@ -140,7 +142,7 @@ export function MasterTable<R>({ columns, rows, rowKey, rowClassName, empty, ref
   }, [capped, maxRows, rows.length]);
 
   return (
-    <div ref={wrapRef} className={cx('mk-tblwrap', refetching && 'is-refetching', capped && 'is-capped', className)}>
+    <div ref={wrapRef} className={cx('mk-tblwrap', refetching && 'is-refetching', (capped || scrolls) && 'is-capped', className)}>
       <table className="mk-tbl" style={{ minWidth }}>
         <colgroup>
           {columns.map(c => <col key={c.key} style={{ width: c.width }} />)}

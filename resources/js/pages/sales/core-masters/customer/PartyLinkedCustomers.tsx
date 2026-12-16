@@ -209,7 +209,7 @@ export function LinkedCustomersPop({ origin, linked, all, sameAsId, consigneeCod
           ) : (
             <>
               <MasterPopupTableBox><MasterTable columns={cols} rows={slice} rowKey={c => c.db_id} empty="" /></MasterPopupTableBox>
-              <TableFooter plain hideNavWhenSinglePage unit={rows.length === 1 ? 'customer' : 'customers'} total={rows.length} page={pg} pageSize={LC_PAGE} onPage={setPage} />
+              <TableFooter plain unit={rows.length === 1 ? 'customer' : 'customers'} total={rows.length} page={pg} pageSize={LC_PAGE} onPage={setPage} />
             </>
           )}
         </MasterPopupCard>

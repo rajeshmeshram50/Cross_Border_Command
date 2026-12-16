@@ -1,14 +1,10 @@
-/* Add / Edit Supplier wizard form pieces: contact popup, type / segment pickers, locked fields, skeletons. */
-import { useMemo, useState } from 'react';
-import { MasterInput, MasterFieldSkeleton, MkSr, MkDash, MkTag, MkCodeChip, MkActions, MkAction, MkRow } from '../../../../components/master-kit';
-import SegmentBadge, { SegmentNameBadge } from '../../../../components/ui/SegmentBadge';
+/* Add / Edit Supplier form fields: Supplier Type picker and its list, contact-number check, locked field, City field, Step 1 skeletons. */
+import { useMemo } from 'react';
+import { MasterInput, MasterFieldSkeleton, MasterField } from '../../../../components/master-kit';
 import { createPortal } from 'react-dom';
-import { useConfirm } from '../../../../contexts/ConfirmContext';
 import { Shimmer } from '../../../../components/ui/Shimmer';
-import { formatProductCode } from '../../../../utils/formatProductCode';
-import { FORM_NOTE, Field, MAP_ICO, MAP_ROW_ICO, MapFormFrame, SEG_TAGS_SHOWN, usePickerPanel, type ProductMappingRow } from './supplier-map-kit';
-import { ClippedName, type FieldErrs, KycTable, SectionCard, SVW_ICO, UploadField } from './supplier-wizard-ui';
-import { sanitizeKycAlpha, sanitizeKycDesignation } from './SupplierKyc';
+import { MAP_ICO, SEG_TAGS_SHOWN, usePickerPanel } from './supplier-map-kit';
+import { SectionCard, SVW_ICO } from './supplier-wizard-ui';
 
 export function validateContactNumber(value: string, label = 'Contact No', isIndia = false): string {
   const v = (value ?? '').trim();
@@ -21,23 +17,6 @@ export function validateContactNumber(value: string, label = 'Contact No', isInd
   }
   if (v.length < 7 || v.length > 15) return `${label} must be 7 to 15 digits`;
   return '';
-}
-
-export const digitsOnly = (raw: string, max = 15): string => (raw || '').replace(/\D/g, '').slice(0, max);
-
-/** Contact number: digits only - 10 for an Indian supplier, up to 15 otherwise. */
-export function ContactNoInput(props: { value: string; onChange: (next: string) => void; isIndia: boolean }) {
-  const max = props.isIndia ? 10 : 15;
-  return (
-    <MasterInput
-      type="tel"
-      placeholder="Enter contact number"
-      inputMode="numeric"
-      maxLength={max}
-      value={props.value}
-      onChange={e => props.onChange(digitsOnly(e.target.value, max))}
-    />
-  );
 }
 
 /** `off`: shown but not selectable yet (a supplier that already has it can still untick it). */
@@ -72,122 +51,6 @@ export type PrimaryContactInput = {
   file: File | null;
   attachmentPath?: string;
 };
-
-export type ContactDraft = {
-  name: string;
-  designation: string;
-  phone: string;
-  email: string;
-  whatsapp: boolean;
-  attachmentName: string;
-  attachmentFile?: File | null;
-  attachmentPath?: string;
-  attachmentUrl?: string;
-};
-export function ContactAddPopup(props: {
-  draft: ContactDraft;
-  setDraft: (next: ContactDraft) => void;
-  onClose: () => void;
-  /** Resolves with the server's field errors when it refused the save. */
-  onSave: () => void | Promise<void | FieldErrs>;
-  /** Editing a saved contact: "Edit Contact Person" / "Update Contact". */
-  isEdit?: boolean;
-  isIndia?: boolean;
-  supplierName?: string;
-}) {
-  const { draft, setDraft, onClose, onSave, isEdit, isIndia = false } = props;
-  const confirm = useConfirm();
-  const set = <K extends keyof ContactDraft>(k: K, v: ContactDraft[K]) => setDraft({ ...draft, [k]: v });
-  const [errors, setErrors] = useState<{ name?: string; designation?: string; phone?: string; email?: string }>({});
-  const handleNameChange = (raw: string) => {
-    const { cleaned, error } = sanitizeKycAlpha(raw, 60);
-    setDraft({ ...draft, name: cleaned });
-    setErrors(prev => ({ ...prev, name: error }));
-  };
-  const handleDesignationChange = (raw: string) => {
-    const { cleaned, error } = sanitizeKycDesignation(raw, 60);
-    setDraft({ ...draft, designation: cleaned });
-    setErrors(prev => ({ ...prev, designation: error }));
-  };
-  /* Required fields are checked first; nothing is saved until they are filled. */
-  const save = async () => {
-    const errs: typeof errors = { ...errors };
-    errs.name        = draft.name.trim()        ? errs.name        : 'Contact Person Name is required';
-    errs.designation = draft.designation.trim() ? errs.designation : 'Designation is required';
-    errs.phone       = draft.phone.trim()       ? undefined        : 'Contact No is required';
-    errs.email       = draft.email.trim()       ? undefined        : 'Email is required';
-    setErrors(errs);
-    if (Object.values(errs).some(Boolean)) return;
-    const serverErrs = await onSave();
-    if (serverErrs && Object.keys(serverErrs).length) setErrors(prev => ({ ...prev, ...serverErrs }));
-  };
-  const pickCard = async (f: File | null) => {
-    if (!f && (draft.attachmentFile || draft.attachmentPath)) {
-      const ok = await confirm({
-        title: 'Remove Attachment?',
-        message: 'This attachment will be removed from this contact person. It is deleted for good once you save.',
-        confirmLabel: 'Remove',
-        cancelLabel: 'Cancel',
-        tone: 'danger',
-        icon: 'delete-bin-line',
-      });
-      if (!ok) return;
-    }
-    setDraft({ ...draft, attachmentFile: f, attachmentName: f?.name ?? '', attachmentPath: f ? draft.attachmentPath : undefined });
-  };
-  return (
-    <MapFormFrame
-      wide
-      title={isEdit ? 'Edit Contact Person' : 'Add Contact Person'}
-      sub={`${isEdit ? 'Update this' : 'Add a'} point of contact for ${props.supplierName ?? 'this supplier'}`}
-      icon={SVW_ICO.addUser}
-      saveLabel={isEdit ? 'Update Contact' : 'Save Contact'}
-      note={FORM_NOTE.required}
-      onClose={onClose}
-      onSave={save}
-    >
-      <SectionCard icon={SVW_ICO.user} title="Contact Person Details" subtitle="Name, designation and how to reach this person">
-        <div className="avm-grid-3">
-          <Field label="Contact Person Name" required error={errors.name}>
-            <MasterInput placeholder="Enter name" value={draft.name} maxLength={60} onChange={e => handleNameChange(e.target.value)} />
-          </Field>
-          <Field label="Designation" required error={errors.designation}>
-            <MasterInput placeholder="Enter designation" value={draft.designation} maxLength={60} onChange={e => handleDesignationChange(e.target.value)} />
-          </Field>
-          <Field label="Contact No" required error={errors.phone}>
-            <ContactNoInput value={draft.phone} isIndia={isIndia} onChange={(v) => { set('phone', v); setErrors(prev => ({ ...prev, phone: undefined })); }} />
-          </Field>
-          <Field label="Email" required error={errors.email}>
-            <MasterInput placeholder="Enter email" value={draft.email} onChange={e => { set('email', e.target.value.toLowerCase()); setErrors(prev => ({ ...prev, email: undefined })); }} />
-          </Field>
-          <Field label="WhatsApp Enabled?">
-            <button type="button" role="switch" aria-checked={draft.whatsapp} className={`avm-wa-switch${draft.whatsapp ? ' is-on' : ''}`} onClick={() => set('whatsapp', !draft.whatsapp)}>
-              <span className="avm-wa-switch__track"><span className="avm-wa-switch__knob" /></span>
-              <span className="avm-wa-switch__lbl">{draft.whatsapp ? 'Enabled' : 'Disabled'}</span>
-            </button>
-          </Field>
-        </div>
-      </SectionCard>
-      <SectionCard icon={SVW_ICO.clip} title="Business Card" subtitle="Optional — attach the contact person’s business card">
-        <Field label="Attachment (Business Card)" hint="Optional">
-          <UploadField
-            file={draft.attachmentFile ?? null}
-            existingPath={draft.attachmentFile ? undefined : draft.attachmentPath}
-            existingUrl={draft.attachmentFile ? undefined : draft.attachmentUrl}
-            existingName={draft.attachmentFile ? undefined : (draft.attachmentName || undefined)}
-            onPick={pickCard}
-            prompt="Click to upload business card"
-            camera={{ title: 'Take a photo of the business card', subject: 'business card', namePrefix: 'business-card' }}
-          />
-        </Field>
-      </SectionCard>
-    </MapFormFrame>
-  );
-}
-
-/** "Durgesh Urkude" -> "DU" (the contact row's avatar). */
-export const initialsOf = (name: string) =>
-  name.trim().split(/\s+/).map(w => w[0] ?? '').join('').slice(0, 2).toUpperCase() || '?';
 
 export function Step1ContactSkeleton() {
   return (
@@ -302,53 +165,16 @@ export function SupplierTypeSelect(props: {
   );
 }
 
-/** Products step table (wizard step 3, kept for the product-mapping integration): price, GST and total per product. */
-export function ProductMappingTable(props: { rows: ProductMappingRow[]; onRemove: (id: string) => void; onEdit?: (id: string) => void; busy?: boolean; readOnly?: boolean; allowRemove?: boolean; srOffset?: number }) {
-  const money = (n: number) => <span className="avm-num">₹{n.toFixed(2)}</span>;
-  return (
-    <KycTable<ProductMappingRow> rows={props.rows} rowKey={r => r.id}
-      empty={props.readOnly
-        ? 'No products mapped to this supplier yet.'
-        : 'No products mapped yet. Use “+ Add More Products” to link this supplier to one or more products.'}
-      columns={[
-        { key: 'sr', label: 'Sr No', width: 60, render: (_r, i) => <MkSr n={(props.srOffset ?? 0) + i + 1} pad /> },
-        { key: 'name', label: 'Product', width: 180, align: 'left', render: r => <ClippedName text={r.productName} /> },
-        { key: 'code', label: 'Code', width: 120, render: r => <MkCodeChip>{formatProductCode(r.productCode) || r.productCode}</MkCodeChip> },
-        { key: 'hsn', label: 'HSN/SAC', width: 100, render: r => r.hsnSacCode ? <span className="svw-mono">{r.hsnSacCode}</span> : <MkDash /> },
-        { key: 'seg', label: 'Segment', width: 200, render: r => {
-          if (!r.segment) return <MkDash />;
-          const name = r.segment.split(' · ')[0];
-          return (
-            <MkRow>
-              <MkTag title={name}>{name}</MkTag>
-              {r.segmentReg ? <SegmentBadge status={r.segmentReg} /> : <SegmentNameBadge name={name} style={{ marginLeft: 0 }} />}
-            </MkRow>
-          );
-        } },
-        { key: 'price', label: 'Price (₹)', width: 100, render: r => money(r.purchasePrice) },
-        { key: 'gstp', label: 'GST %', width: 80, render: r => Number.isFinite(r.gstPercentage) ? `${r.gstPercentage.toFixed(2)}%` : <MkDash /> },
-        { key: 'gst', label: 'GST (₹)', width: 100, render: r => money(r.gstAmount) },
-        { key: 'total', label: 'Total (₹)', width: 110, render: r => <b>{money(r.totalAmount)}</b> },
-        !props.readOnly && { key: 'act', label: 'Actions', width: 100, render: r => (
-          <MkActions>
-            {props.onEdit && <MkAction label="Edit product" icon={MAP_ROW_ICO.edit} disabled={props.busy} onClick={() => props.onEdit?.(r.id)} />}
-            {props.allowRemove !== false && <MkAction soft label="Remove product" icon={MAP_ROW_ICO.bin} disabled={props.busy} onClick={() => props.onRemove(r.id)} />}
-          </MkActions>
-        ) },
-      ]} />
-  );
-}
-
 export function CityField(props: { value: string; error?: string; onChange: (v: string) => void }) {
   return (
-    <Field label="City" required error={props.error}>
+    <MasterField label="City" required error={props.error}>
       <MasterInput
         placeholder="e.g. Pune"
         value={props.value}
         maxLength={60}
         onChange={e => props.onChange(e.target.value)}
       />
-    </Field>
+    </MasterField>
   );
 }
 

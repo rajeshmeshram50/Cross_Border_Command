@@ -1,7 +1,7 @@
 /* Supplier map kit: mapping types, pricing maths, map popup frames, pickers and field wrappers. */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
-  MasterPopup, MasterPopupButton, MasterPopupCard, MasterField, MasterSelectField,
+  MasterPopup, MasterPopupButton, MasterPopupCard,
   MasterPopupNote, type MasterColumn, MkSr, MkDash, MkPill, MkTag, MkId, MkActions, MkAction,
   MkStack, MkBadge, MkEntity, MkLine, MkLineSep, MkCodeChip, MkClip,
 } from '../../../../components/master-kit';
@@ -14,6 +14,7 @@ import { formatProductCode } from '../../../../utils/formatProductCode';
 import type { ServiceBucket } from './serviceMapping';
 import { SVC_ICONS } from '../service-management/serviceIcons';
 import { lazyPage } from '../../../../utils/lazyPage';
+import { S2_I, s2Ic } from '../../../sales/core-masters/customer/partyFormKit';
 
 export const AddProductModal = lazyPage(() => import('../product-management/AddProductModal'));
 
@@ -121,45 +122,6 @@ export async function loadMappableProducts(vendorId: number): Promise<{ opts: Pr
 }
 
 export const squashType = (s: string) => s.replace(/\s+/g, '').toLowerCase();
-
-/** One wizard field on the kit MasterField: label, "*", the "+" quick-add (`addNew`), hint, badge, error. */
-export function Field(props: {
-  label: string;
-  required?: boolean;
-  addNew?: boolean;
-  addLoading?: boolean;
-  onAdd?: () => void;
-  error?: string;
-  hint?: string;
-  badge?: string;
-  children: ReactNode;
-}) {
-  const { addNew, onAdd, ...rest } = props;
-  return <MasterField {...rest} onAdd={addNew && onAdd ? onAdd : undefined} />;
-}
-
-export type SelectOptBadge = { text: string; tone?: 'green' | 'red' | 'gray' | 'violet'; title?: string };
-
-export function SelectInput(props: {
-  value: string;
-  onChange: (v: string) => void;
-  placeholder?: string;
-  options: Array<string | { value: string; label: string; badges?: SelectOptBadge[] }>;
-  disabled?: boolean;
-  emptyText?: string;
-}) {
-  const normalized = props.options.map(o => typeof o === 'string' ? { value: o, label: o } : o);
-  return (
-    <MasterSelectField
-      value={props.value}
-      options={normalized}
-      placeholder={props.placeholder ?? 'Select'}
-      onChange={props.onChange}
-      disabled={props.disabled}
-      emptyText={props.emptyText}
-    />
-  );
-}
 
 /** Map popup search for a mapped product: name, code, HSN, segment, amounts, GST %. */
 export function matchProductRow(r: ProductMappingRow, q: string) {
@@ -269,7 +231,7 @@ export const productMapColumns = (ctx: { busy?: boolean; onEdit: (id: string) =>
         <MkEntity title={r.productName} maxChars={22}
           icon={r.imageUrl ? <img src={r.imageUrl} alt="" loading="lazy" decoding="async" /> : MAP_ROW_ICO.box}>
           {r.genericName && <MkLine teal icon={MAP_ROW_ICO.tag}><MkClip text={r.genericName} max={26} /></MkLine>}
-          <MkLine>
+          <MkLine kv>
             {code && <MkCodeChip>{code}</MkCodeChip>}<em>HSN</em>{r.hsnSacCode || '—'}<MkLineSep />
             <em>GST</em>{Number(r.gstPercentage.toFixed(2))}%
           </MkLine>
@@ -293,12 +255,11 @@ export const productMapColumns = (ctx: { busy?: boolean; onEdit: (id: string) =>
 /* Every map / edit saves when it happens, so Save Mapping only closes. */
 export const MAP_ICO = {
   tag: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z" /><line x1="7" y1="7" x2="7.01" y2="7" /></svg>,
-  plus: <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>,
-  close: <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>,
-  check: <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12" /></svg>,
-  search: <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" /></svg>,
+  plus: s2Ic(S2_I.plus, 13, 2.6),
+  check: s2Ic(S2_I.check, 14, 2.8),
+  search: s2Ic(S2_I.search, 14),
   chev: <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><polyline points="6 9 12 15 18 9" /></svg>,
-  info: <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10" /><line x1="12" y1="8" x2="12" y2="12" /><line x1="12" y1="16" x2="12.01" y2="16" /></svg>,
+  info: s2Ic(S2_I.info, 13),
   box: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" /><polyline points="3.27 6.96 12 12.01 20.73 6.96" /><line x1="12" y1="22.08" x2="12" y2="12" /></svg>,
   rupee: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M6 3h12" /><path d="M6 8h12" /><path d="M6 13l8.5 8" /><path d="M6 13h3a5 5 0 0 0 0-10" /></svg>,
   layers: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2" /><polyline points="2 17 12 22 22 17" /><polyline points="2 12 12 17 22 12" /></svg>,
@@ -573,6 +534,28 @@ export function ServicePicker(props: {
   );
 }
 
+/** A product as the picker draws it: image, name (+ generic name in the list), code · HSN · GST · segment, status. */
+function ProductOptBody({ o, withGeneric, noGst }: { o: ProductMappingOpt; withGeneric?: boolean; noGst?: boolean }) {
+  return (
+    <>
+      <span className="sup-pick-opt__th">{o.imageUrl ? <img src={o.imageUrl} alt="" loading="lazy" decoding="async" /> : MAP_ROW_ICO.box}</span>
+      <span className="sup-pick-opt__tx">
+        <b>{o.name}</b>
+        {withGeneric && o.genericName && <span className="sup-pick-opt__gen">{o.genericName}</span>}
+        <span className="sup-pick-opt__meta">
+          <span className="sup-pick-opt__code">{pickCode(o)}</span>
+          <span>HSN <em>{o.hsn || '—'}</em></span><i />
+          <span>GST <em>{o.gstPercentage === '' ? '—' : `${o.gstPercentage}%`}</em></span>
+          {(o.segmentName || o.segment) && <><i /><span>{o.segmentName || o.segment}</span></>}
+        </span>
+      </span>
+      {noGst
+        ? <span className="sup-pick-opt__st is-off"><i />No GST rate</span>
+        : o.active !== undefined && <span className={`sup-pick-opt__st${o.active ? '' : ' is-off'}`}><i />{o.active ? 'Active' : 'Inactive'}</span>}
+    </>
+  );
+}
+
 export function ProductPicker(props: {
   value: string;
   options: ProductMappingOpt[];
@@ -604,7 +587,7 @@ export function ProductPicker(props: {
       <button ref={trigRef} type="button" className={`sup-pick${open ? ' is-open' : ''}`} onClick={toggle} disabled={props.disabled}
         aria-haspopup="listbox" aria-expanded={open}>
         {selected
-          ? <span className="sup-pick__val"><b>{selected.name}</b><span className="sup-pick__code">{pickCode(selected)}</span></span>
+          ? <span className="sup-pick__val sup-pick__val--rich"><ProductOptBody o={selected} /></span>
           : <span className="sup-pick__ph">{props.placeholder}</span>}
         <span className="sup-pick__chev" aria-hidden>{MAP_ICO.chev}</span>
       </button>
@@ -626,20 +609,7 @@ export function ProductPicker(props: {
                 title={noGst ? (o.cannotMapReason || `${o.name} has no GST rate - set a GST % on the product first`) : undefined}
                 className={`sup-pick-opt${o.value === props.value ? ' is-on' : ''}${noGst ? ' is-off' : ''}`}
                 onClick={() => { if (!noGst) pick(o.value); }}>
-                <span className="sup-pick-opt__th">{o.imageUrl ? <img src={o.imageUrl} alt="" loading="lazy" decoding="async" /> : MAP_ROW_ICO.box}</span>
-                <span className="sup-pick-opt__tx">
-                  <b>{o.name}</b>
-                  {o.genericName && <span className="sup-pick-opt__gen">{o.genericName}</span>}
-                  <span className="sup-pick-opt__meta">
-                    <span className="sup-pick-opt__code">{pickCode(o)}</span>
-                    <span>HSN <em>{o.hsn || '—'}</em></span><i />
-                    <span>GST <em>{o.gstPercentage === '' ? '—' : `${o.gstPercentage}%`}</em></span>
-                    {(o.segmentName || o.segment) && <><i /><span>{o.segmentName || o.segment}</span></>}
-                  </span>
-                </span>
-                {noGst
-                  ? <span className="sup-pick-opt__st is-off"><i />No GST rate</span>
-                  : o.active !== undefined && <span className={`sup-pick-opt__st${o.active ? '' : ' is-off'}`}><i />{o.active ? 'Active' : 'Inactive'}</span>}
+                <ProductOptBody o={o} withGeneric noGst={noGst} />
               </button>
               );
             })}

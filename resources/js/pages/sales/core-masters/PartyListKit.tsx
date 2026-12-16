@@ -7,7 +7,9 @@ import { fetchCustomerMasterBundle, readCustomerMasterBundle, writeCustomerMaste
 import {
   MasterHeaderButton, MasterPopup, MasterPopupButton, MasterPopupNote, MasterPopupCard, MasterPopupTable,
   MkSr, MkCodeChip, MkTwoLine, MkTag, MkPill, MkBadge, MkDash, MkClip, MkSpin, useMasterPageLock, type MasterFilterOption, type MkTone,
+  MkCode, MkEntity, MkLine, MkLineSep, MkStack, MkId, MkPlace, MkLoc, MkPerson, type MasterColumn,
 } from '../../../components/master-kit';
+import { mailComposeLink } from './partyOrigin';
 
 /* Shared pieces of the Customer and Consignee lists: icons, flag / status / date helpers, filter-drawer
    model, contact rows and the "+N more" popup. */
@@ -313,3 +315,82 @@ export function PartyInfoPopup(props: {
 /* Default drawer option lists; values found in the data but not listed are offered after them. */
 export const CATEGORY_OPTS = ['Retailer', 'Wholesaler', 'Distributor', 'Dealer / Stockist', 'Manufacturer / OEM', 'Institutional / B2B', 'Government / PSU', 'Trading House', 'End User / Direct Buyer'];
 export const FLAG_OPTS = ['Standard', 'Premium', 'VIP', 'Strategic / Key Account', 'New / Probation', 'Credit Hold', 'Watchlist', 'Blacklisted'];
+
+/* ── List columns both pages show (each page adds its own and picks the order) ── */
+/** What a Customer / Consignee list row needs for the shared columns. */
+export type PartyListRow = {
+  code: string; name: string; category: string; flag: string; intl: boolean; created: Date | null;
+  state: string; country: string; iso: string; gst: string; zip: string;
+  contact: string; phone: string; email: string; wa: boolean; contacts: PartyContact[];
+  segs: { name: string; code: string; reg: 'hi' | 'lo' | null }[];
+  compliant: 'Compliant' | 'Non Compliant';
+};
+
+export function partyColumns<R extends PartyListRow>(o: {
+  /** "Customer" or "Consignee": column labels and the created-on hint. */
+  noun: string;
+  /** The Name column's icon (building / truck). */
+  icon: ReactNode;
+  /** Index of the page's first row, for Sr. No. */
+  start: number;
+  /** Column widths that differ between the two lists. */
+  widths: { seg: number; flag: number; loc: number };
+  /** "+N more" segments / "+N" contacts. */
+  onMore: (row: R, kind: 'seg' | 'contact') => void;
+}): Record<'sr' | 'code' | 'name' | 'seg' | 'flag' | 'loc' | 'contact' | 'comp', MasterColumn<R>> {
+  return {
+    sr: { key: 'sr', label: 'Sr. No', width: 46, render: (_, i) => <MkSr n={o.start + i + 1} /> },
+    code: { key: 'code', label: `${o.noun} Code`, width: 88, render: r => <MkCode code={r.code} date={dmy(r.created)} dateTitle={`${o.noun} created on`} /> },
+    name: {
+      key: 'name', label: o.noun, width: 205, align: 'left', indent: true,
+      render: r => (
+        <MkEntity icon={o.icon} title={r.name} maxChars={20}>
+          {r.category && <MkPill tone="teal" dot type title={r.category}>{r.category}</MkPill>}
+          {(r.state || r.country) && <MkLine teal icon={sv(P.pin, 11)}>{[r.state, r.country].filter(Boolean).join(', ')}</MkLine>}
+        </MkEntity>
+      ),
+    },
+    seg: {
+      key: 'seg', label: `${o.noun} Segment`, width: o.widths.seg,
+      render: r => {
+        const seg = r.segs[0];
+        if (!seg) return <MkDash />;
+        return (
+          <MkStack>
+            <MkTag title={seg.name}>{seg.name}</MkTag>
+            {seg.code && <MkId>{seg.code}</MkId>}
+            {seg.reg && <MkBadge tone={seg.reg === 'hi' ? 'crimson' : 'green'} dot>{seg.reg === 'hi' ? 'High' : 'Low'} Regulatory</MkBadge>}
+            {r.segs.length > 1 && <MkBadge title={`View all ${r.segs.length} segments`} onClick={() => o.onMore(r, 'seg')}>+{r.segs.length - 1} more</MkBadge>}
+          </MkStack>
+        );
+      },
+    },
+    flag: { key: 'flag', label: 'Classification & Flags', width: o.widths.flag, render: r => <PartyFlagPill flag={r.flag} /> },
+    loc: {
+      key: 'loc', label: 'Location', width: o.widths.loc, align: 'left',
+      render: r => (r.intl ? (
+        <MkPlace icon={sv(P.globe, 15)} title={r.country || '—'} maxChars={15} extra={r.iso ? <MkBadge title="Country code">{r.iso}</MkBadge> : undefined}>
+          <MkLine icon={sv(P.pin, 11)}>{r.state ? <MkClip text={r.state} max={14} /> : '—'}<MkLineSep /><em>ZIP</em>{r.zip ? <MkClip text={r.zip} max={10} /> : '—'}</MkLine>
+        </MkPlace>
+      ) : (
+        <MkLoc place={r.state || '—'} region={r.country || 'India'} sub={r.gst ? `GST ${r.gst}` : undefined} none="No GST state code" maxChars={15} />
+      )),
+    },
+    contact: {
+      key: 'contact', label: 'Contact Person', width: 160, align: 'left',
+      render: r => {
+        if (!r.contact && !r.phone && !r.email) return <MkDash />;
+        const extra = Math.max(0, r.contacts.length - 1);
+        return (
+          <MkPerson title={r.contact || '—'} maxChars={20} extra={extra > 0 ? <MkBadge tone="teal" title={`View all ${extra + 1} contacts`} onClick={() => o.onMore(r, 'contact')}>+{extra}</MkBadge> : undefined}>
+            {r.phone && (r.wa
+              ? <MkLine whatsapp icon={WA_GLYPH} title="WhatsApp enabled">{r.phone}</MkLine>
+              : <MkLine icon={sv(P.phone, 11)}>{r.phone}</MkLine>)}
+            {r.email && <MkLine icon={sv(P.mail, 11)}><a {...mailComposeLink(r.email)}><MkClip text={r.email} max={20} /></a></MkLine>}
+          </MkPerson>
+        );
+      },
+    },
+    comp: { key: 'comp', label: 'Compliant Status', width: 120, render: r => <MkPill tone={r.compliant === 'Compliant' ? 'green' : 'red'} dot>{r.compliant}</MkPill> },
+  };
+}

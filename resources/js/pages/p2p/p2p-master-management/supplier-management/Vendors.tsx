@@ -1,3 +1,5 @@
+/* P2P Supplier Management list page: toolbar, filters, table and the popups it opens
+   (Add / Edit form, View drawer, Map popups, Import, Evidence Vault), each loaded on demand. */
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type ComponentType, type ReactNode } from 'react';
 import { segmentLabel } from '../../../../components/ui/SegmentBadge';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -5,6 +7,7 @@ import { Card, CardBody, Col, Row } from 'reactstrap';
 import { useToast } from '../../../../contexts/ToastContext';
 import { useAuth } from '../../../../contexts/AuthContext';
 import api from '../../../../api';
+import { useWritesWhileOpen } from '../../../../hooks/useWritesWhileOpen';
 import type { SupplierScope } from './SupplierScopeGate';
 import type { SupplierVaultTarget } from './SupplierEvidenceVaultModal';
 
@@ -28,7 +31,6 @@ import './supplier-scope-gate-teal.css';
 import '../../../sales/core-masters/customer/SalesCustomers.css';
 import '../product-management/product-list.css';
 import './supplier-list.css';
-import './supplier-tabs.css';
 import { lazyPage } from '../../../../utils/lazyPage';
 import { saveBlob } from '../../../../utils/downloadFile';
 import { useBodyClass } from '../../../../utils/useBodyClass';
@@ -484,7 +486,6 @@ export default function Vendors() {
   const toast = useToast();
 
   const [vendors, setVendors] = useState<Vendor[]>([]);
-  const [search, setSearch] = useState('');
   const tab: SupplierTab = 'all';
 
   /* Facet counts come from the server: the list is one page, so counting its rows would undercount. */
@@ -600,6 +601,7 @@ export default function Vendors() {
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
   const reqRef = useRef(0);
+  /* The search box hands over the trimmed search once typing pauses (at once when cleared). */
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [rpp, setRpp] = useState(10);
 
@@ -655,14 +657,6 @@ export default function Vendors() {
       contacts,
     };
   };
-
-
-  useEffect(() => {
-    const next = search.trim();
-    if (!next) { setDebouncedSearch(''); return; }
-    const t = window.setTimeout(() => setDebouncedSearch(next), 300);
-    return () => window.clearTimeout(t);
-  }, [search]);
 
   /* List params without filters: the drawer counts its options inside them. */
   const listParams = useMemo<Record<string, string>>(() => ({
@@ -774,7 +768,15 @@ export default function Vendors() {
     setPage(1);   // same render as the scope: one request for page 1, not a stale page first
   };
   useEffect(() => { void refresh(); }, [refresh]);
-  useEffect(() => { setPage(1); }, [tab, debouncedSearch, scopeTab, kindTab, filterKey]);
+  /* A changed tab, search, scope, type or filter starts at page 1 in the same render,
+     so one list request goes out instead of the old page's first. */
+  const pageResetKey = JSON.stringify([tab, debouncedSearch, scopeTab, kindTab, filterKey]);
+  const [lastResetKey, setLastResetKey] = useState(pageResetKey);
+  if (lastResetKey !== pageResetKey) { setLastResetKey(pageResetKey); setPage(1); }
+
+  /* Any write the Add / Edit wizard sends (a step, a contact, a bank row, an upload, a quick-add):
+     closing it reloads the list only then. */
+  const wizardWroteRef = useWritesWhileOpen(addOpen);
 
   /* Last rendered table height, so the swap shimmer keeps it and the page does not jump. */
   const wrapRef = useRef<HTMLDivElement | null>(null);
@@ -881,7 +883,7 @@ export default function Vendors() {
     { key: 'sr', label: 'Sr. No', width: 58, render: (_v, i) => <MkSr n={start + i + 1} /> },
     { key: 'code', label: 'Supplier Code', width: 100, render: v => <MkCode code={v.code} date={v.createdOn} dateTitle="Supplier created on" /> },
     {
-      key: 'name', label: 'Supplier', width: 240, align: 'left', indent: true,
+      key: 'name', label: 'Supplier', width: 225, align: 'left', indent: true,
       render: v => {
         const types = supplierTypesOf(v.type);
         return (
@@ -950,7 +952,7 @@ export default function Vendors() {
       },
     },
     {
-      key: 'contact', label: 'Contact Person', width: 175, align: 'left',
+      key: 'contact', label: 'Contact Person', width: 165, align: 'left',
       render: v => (real(v.contactName) ? (
         <MkPerson title={v.contactName} maxChars={20}
           extra={v.contacts.length > 1 ? <MkBadge tone="teal" title={`View all ${v.contacts.length} contacts`} onClick={() => setContactsTarget(v)}>+{v.contacts.length - 1}</MkBadge> : undefined}>
@@ -960,7 +962,7 @@ export default function Vendors() {
       ) : <MkDash />),
     },
     {
-      key: 'mapped', label: 'Mapped Products / Services', width: 160,
+      key: 'mapped', label: 'Mapped Products / Services', width: 185,
       render: v => {
         /* A service-provider supplier counts and opens its SERVICES; every other type keeps its products. */
         const books = mapBooksOf(v.type);
@@ -1042,8 +1044,8 @@ export default function Vendors() {
             />
             <MasterSearch
               name="supplier-list-search"
-              value={search}
-              onChange={setSearch}
+              value={debouncedSearch}
+              onSearch={setDebouncedSearch}
               placeholder="Search by supplier code, name, type, state, country, contact, phone or email…"
             />
           </MasterToolbar>
@@ -1113,7 +1115,7 @@ export default function Vendors() {
           mappedServicesHint={editingId ? vendors.find(x => x.id === editingId)?.mappedServices : undefined}
           initialStep={editingStep ?? undefined}
           scope={addScope ?? undefined}
-          onClose={() => { setAddOpen(false); setEditingId(null); setEditingStep(null); setAddScope(null); returnToRef.current = null; void refresh({ silent: true }); }}
+          onClose={() => { setAddOpen(false); setEditingId(null); setEditingStep(null); setAddScope(null); returnToRef.current = null; if (wizardWroteRef.current) void refresh({ silent: true }); }}
           onSubmit={handleSave}
         />
         </Suspense>

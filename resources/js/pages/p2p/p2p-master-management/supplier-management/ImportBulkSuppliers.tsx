@@ -1,9 +1,11 @@
+/* Import Bulk Suppliers popup: pick Domestic / International, download the template, upload, review, import.
+   Columns live in supplierImportTemplate.ts, row checks in supplierImportCheck.ts; the popup frame is Product's ImportBulkPopup. */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import api from '../../../../api';
 import { useToast } from '../../../../contexts/ToastContext';
 import { saveBlob } from '../product-management/importTemplate';
 import { TemplatePreview } from '../product-management/importPreview';
-import ImportBulkPopup, { ImportIssues, ImportScope, ImportTag, ImportTags, importFileProblem, plural } from '../product-management/ImportBulkPopup';
+import ImportBulkPopup, { ImportReviewTable, ImportScope, ImportTag, ImportTags, importFileProblem, plural } from '../product-management/ImportBulkPopup';
 import { readVendorMasterBundle, writeVendorMasterBundle } from './vendorBundleCache';
 import { checkSupplierRows, readSupplierSheet, supplierErrorCsv, type CheckedRow } from './supplierImportCheck';
 import {
@@ -26,11 +28,8 @@ const MULTIPART = { headers: { 'Content-Type': 'multipart/form-data' } };
 const sameMsg = (m: string) => m.trim().replace(/\.$/, '').replace(/\s+/g, ' ').toLowerCase();
 
 
-type Col = ReturnType<typeof supplierCols>[number];
 const LEFT = new Set(['name', 'legal', 'web', 'addr', 'state', 'city', 'map', 'cname', 'desig', 'email', 'bank', 'branch', 'baddr']);
 const TAGGED = new Set(['gst', 'tin', 'phone', 'acc', 'ifsc', 'swift']);
-const colPx = (c: Col) => Math.max(110, Math.round(c.w * 7), Math.round(c.h.length * 7.6 + (c.req ? 12 : 0) + 30));
-const SR_W = 64, STATUS_W = 320;
 
 function reviewCell(k: string, val: string | undefined) {
   const s = String(val ?? '').trim();
@@ -212,31 +211,8 @@ export default function ImportBulkSuppliers({ initialScope = 'domestic', onClose
   /* Built only when the rows change: a 500-row table rebuilt on every state change (Import → Importing…)
      held the button for seconds. The same element on a re-render lets React skip it. */
   const reviewTable = useMemo(() => (rows && rows.length > 0 ? (
-    <div className="ibp-tw ibp-tw--wide">
-      <table className="ibp-rtbl ibp-rtbl--wide" style={{ width: SR_W + reviewCols.reduce((t, c) => t + colPx(c), 0) + STATUS_W }}>
-        <colgroup>
-          <col style={{ width: SR_W }} />
-          {reviewCols.map(c => <col key={c.k} style={{ width: colPx(c) }} />)}
-          <col style={{ width: STATUS_W }} />
-        </colgroup>
-        <thead>
-          <tr>
-            <th className="c">Sr. No</th>
-            {reviewCols.map(c => <th key={c.k} className={LEFT.has(c.k) ? undefined : 'c'}>{c.h}{c.req && <i className="ibp-star">*</i>}</th>)}
-            <th>Status</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((r, idx) => (
-            <tr key={r.line} className={r.issues.length ? 'is-bad' : undefined}>
-              <td className="c"><span className="ibp-sr" title={`Excel row ${r.line}`}>{idx + 1}</span></td>
-              {reviewCols.map(c => <td key={c.k} className={LEFT.has(c.k) ? undefined : 'c'}>{reviewCell(c.k, r.v[c.k])}</td>)}
-              <td><ImportIssues issues={r.issues} row={idx + 1} /></td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <ImportReviewTable rows={rows} cols={reviewCols} leftCols={LEFT} rowKey={r => r.line} srHint={r => `Excel row ${r.line}`}
+      cell={(r, k) => reviewCell(k, r.v[k])} />
   ) : undefined), [rows, reviewCols]);
   const preview = useMemo(
     () => <TemplatePreview key={scope} cols={cols} lists={lists} sample={sample} sections={SUPPLIER_SECTIONS} sheet="Suppliers" />,

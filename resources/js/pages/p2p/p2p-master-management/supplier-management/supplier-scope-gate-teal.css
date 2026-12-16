@@ -1,3 +1,5 @@
+/* Domestic / International chooser (SupplierScopeGate, .supch-*): teal theme on the Supplier list and form, violet on Sourcing.
+   Also loaded by the Product form. */
 :is(body.sup-list-on, body.apm-supplier-wizard-open) .supch-ov { background: rgba(8, 47, 73, .42); }
 /* Dark: near-black veil. */
 [data-bs-theme="dark"] :is(body.sup-list-on, body.apm-supplier-wizard-open) .supch-ov { background: rgba(1, 4, 9, .8); }
@@ -51,9 +53,9 @@ body.sct-page-on .supch-ov { background: rgba(20,10,40,.68); }
 :is(body.sup-list-on, body.sct-page-on, body.apm-supplier-wizard-open) .supch-iconbox {
   width: 42px; height: 42px; border-radius: 12px;
   background: var(--avmv-e0f7fb, #e0f7fb); border: 1px solid var(--avmv-c4ecf4, #c4ecf4); color: var(--avmv-0891b2, #0891b2); box-shadow: none;
+  transition: transform .22s cubic-bezier(.34, 1.56, .64, 1);
 }
 :is(body.sup-list-on, body.sct-page-on, body.apm-supplier-wizard-open) .supch-iconbox svg { stroke: var(--avmv-0891b2, #0891b2); }
-:is(body.sup-list-on, body.sct-page-on, body.apm-supplier-wizard-open) .supch-iconbox { transition: transform .22s cubic-bezier(.34, 1.56, .64, 1); }
 :is(body.sup-list-on, body.sct-page-on, body.apm-supplier-wizard-open) :is(.supch-card:hover, .supch-card.is-selected) .supch-iconbox { transform: scale(1.08) rotate(-3deg); }
 :is(body.sup-list-on, body.sct-page-on, body.apm-supplier-wizard-open) .supch-card-title { font-size: 14.5px; font-weight: 800; letter-spacing: -.2px; color: #0f172a; }
 :is(body.sup-list-on, body.sct-page-on, body.apm-supplier-wizard-open) .supch-card-desc { font-size: 11px; font-weight: 500; line-height: 1.4; margin-top: -4px; color: #64748b; }

@@ -4,7 +4,7 @@ import {
   MasterPopup, MasterPopupButton, MasterPopupNote, MasterPopupCard, MasterPopupTable, MasterInput,
   MasterPopupSearch, MasterPopupAction, MasterMapCard, MasterMapFrame, type MasterColumn, MkSr, MkDash, MkPill, MkClip,
   MkEntity, MkLine, MkLineSep, MkCodeChip,
-  MasterFormWait,
+  MasterFormWait, MasterField, MasterSelectField,
 } from '../../../../components/master-kit';
 import api from '../../../../api';
 import { useToast } from '../../../../contexts/ToastContext';
@@ -13,9 +13,9 @@ import { formatProductCode } from '../../../../utils/formatProductCode';
 import { supplierTypeForBucket, type ServiceBucket } from './serviceMapping';
 import { SVC_ICONS } from '../service-management/serviceIcons';
 import {
-  AddProductModal, EMPTY_MAPPING_DRAFT, Field, INR_FMT, MAP_ICO, MAP_LIST_CLASS, MAP_LIST_W, MapFormFrame,
+  AddProductModal, EMPTY_MAPPING_DRAFT, INR_FMT, MAP_ICO, MAP_LIST_CLASS, MAP_LIST_W, MapFormFrame,
   MapSection, ProductPicker, mapChangesNote, matchProductRow, productMapColumns, SERVICE_BUCKET_LABEL, SVC_TYPE_BADGE,
-  SelectInput, ServicePicker, auto, inrAmt, loadMappableProducts, mapActions, mapGstCell, mapSegCell, mapUomCell, money,
+  ServicePicker, auto, inrAmt, loadMappableProducts, mapActions, mapGstCell, mapSegCell, mapUomCell, money,
   recomputeMappingTotals, svcApiError, MAP_SVC_ROW_ICON,
   type CurrencyOpt, type MappedServiceRow, type MappingPricing, type ProductMappingDraft, type ProductMappingOpt,
   type ProductMappingRow, type ServiceListRow, type ServiceMappingApiRow, type Setter,
@@ -286,9 +286,9 @@ export function MappedServicesPopup(props: {
       return (
         <MkEntity icon={MAP_SVC_ROW_ICON} title={r.name} maxChars={20}>
           {r.category && <MkLine><MkClip text={r.category} max={26} /></MkLine>}
-          <MkLine>
+          <MkLine kv>
             <MkCodeChip>{r.code}</MkCodeChip><em>SAC</em>{r.hsn}<MkLineSep />
-            {intl ? <><em>{r.currency}</em>pricing</> : <><em>GST</em>{Number(r.gstPercentage.toFixed(2))}%</>}
+            {intl ? <>{r.currency}<em>pricing</em></> :<><em>GST</em>{Number(r.gstPercentage.toFixed(2))}%</>}
             {r.tds != null && <><MkLineSep /><em>TDS</em>{Number(r.tds.toFixed(2))}%</>}
           </MkLine>
         </MkEntity>
@@ -357,17 +357,17 @@ export function MappedServicesPopup(props: {
           <MapSection icon={SVC_ICONS.wrench} title="Service Details" note="Pick a service — code, SAC, type and GST fill in automatically">
             <div className="avm-grid-3">
               <div className="sup-map-span">
-                <Field label="Service Name" required error={err('service')}>
+                <MasterField label="Service Name" required error={err('service')}>
                   <ServicePicker value={serviceId} onChange={setServiceId}
                     services={pickable} typeName={bucketLabel}
                     placeholder={mappable === null ? 'Loading services…' : 'Select Service Name'}
                     disabled={mappable === null}
                     emptyText={`No unmapped service in ${bucketLabel}${bucket.classification ? ` (${bucket.classification})` : ''} — add one in Service Management.`} />
-                </Field>
+                </MasterField>
               </div>
-              <Field label="Service Code">{auto(picked?.code ?? editRow?.code ?? '', 'Auto-fills from service')}</Field>
-              <Field label="HSN / SAC Code">{auto(picked?.hsn_code ?? (editRow && editRow.hsn !== '—' ? editRow.hsn : ''), 'Auto-fills from service')}</Field>
-              <Field label="Service Type">{auto(editRow && !swapped ? (editRow.category || bucketLabel) : picked ? bucketLabel : '', 'Auto-fills from service')}</Field>
+              <MasterField label="Service Code">{auto(picked?.code ?? editRow?.code ?? '', 'Auto-fills from service')}</MasterField>
+              <MasterField label="HSN / SAC Code">{auto(picked?.hsn_code ?? (editRow && editRow.hsn !== '—' ? editRow.hsn : ''), 'Auto-fills from service')}</MasterField>
+              <MasterField label="Service Type">{auto(editRow && !swapped ? (editRow.category || bucketLabel) : picked ? bucketLabel : '', 'Auto-fills from service')}</MasterField>
             </div>
           </MapSection>
           <MapSection icon={international ? MAP_ICO.globe : MAP_ICO.rupee}
@@ -375,26 +375,26 @@ export function MappedServicesPopup(props: {
             note={international ? 'Enter the price in the supplier’s currency — the ₹ value is calculated' : 'Enter the purchase price — GST amount and total are calculated'}>
             {international ? (
               <div className="avm-grid-4">
-                <Field label="Currency" required error={err('currency')}>
-                  <SelectInput value={currency} onChange={pickCurrency} placeholder="Select Currency"
+                <MasterField label="Currency" required error={err('currency')}>
+                  <MasterSelectField value={currency} onChange={pickCurrency} placeholder="Select Currency"
                     options={currencies.map(c => ({ value: c.code.toUpperCase(), label: c.name ? `${c.code.toUpperCase()} · ${c.name}` : c.code.toUpperCase() }))} />
-                </Field>
-                <Field label={`Price${currency ? ` (${currency})` : ''}`} required error={err('price')}>
+                </MasterField>
+                <MasterField label={`Price${currency ? ` (${currency})` : ''}`} required error={err('price')}>
                   <MasterInput type="number" min="0" step="0.01" placeholder="Enter price" value={price} onChange={e => setPrice(e.target.value)} />
-                </Field>
-                <Field label="Exchange Rate (₹)" required error={err('rate')}>
+                </MasterField>
+                <MasterField label="Exchange Rate (₹)" required error={err('rate')}>
                   <MasterInput type="number" min="0" step="0.0001" placeholder="₹ per unit" value={rate} onChange={e => setRate(e.target.value)} />
-                </Field>
-                <Field label="₹ Value">{auto(p && fx ? inrAmt(Math.round(total * fx * 100) / 100) : '', 'Auto-computed')}</Field>
+                </MasterField>
+                <MasterField label="₹ Value">{auto(p && fx ? inrAmt(Math.round(total * fx * 100) / 100) : '', 'Auto-computed')}</MasterField>
               </div>
             ) : (
               <div className="avm-grid-4">
-                <Field label="Purchase Price (₹)" required error={err('price')}>
+                <MasterField label="Purchase Price (₹)" required error={err('price')}>
                   <MasterInput type="number" min="0" step="0.01" placeholder="Enter purchase price" value={price} onChange={e => setPrice(e.target.value)} />
-                </Field>
-                <Field label="GST %" error={err('gst')}>{auto((picked && picked.gst_percentage != null) || editRow ? String(gstPct) : '', 'From service')}</Field>
-                <Field label="GST Amount (₹)">{auto((picked || editRow) && p ? gstAmt.toFixed(2) : '', 'Auto-computed')}</Field>
-                <Field label="Total Amount (₹)">{auto((picked || editRow) && p ? total.toFixed(2) : '', 'Auto-computed')}</Field>
+                </MasterField>
+                <MasterField label="GST %" error={err('gst')}>{auto((picked && picked.gst_percentage != null) || editRow ? String(gstPct) : '', 'From service')}</MasterField>
+                <MasterField label="GST Amount (₹)">{auto((picked || editRow) && p ? gstAmt.toFixed(2) : '', 'Auto-computed')}</MasterField>
+                <MasterField label="Total Amount (₹)">{auto((picked || editRow) && p ? total.toFixed(2) : '', 'Auto-computed')}</MasterField>
               </div>
             )}
           </MapSection>
@@ -837,7 +837,7 @@ export function AddProductMappingPopup(props: {
       <MapSection icon={MAP_ICO.box} title="Product Details" note="Pick a product — code, HSN / SAC, segment and GST fill in automatically">
         <div className="avm-grid-3">
           <div className="sup-map-span">
-            <Field label="Product Name" required addNew={!!props.onAddProduct && !props.editing} addLoading={props.addingProduct} onAdd={props.onAddProduct}>
+            <MasterField label="Product Name" required addLoading={props.addingProduct} onAdd={props.onAddProduct && !props.editing ? props.onAddProduct : undefined}>
               <ProductPicker
                 value={draft.productId}
                 onChange={onProductChange}
@@ -846,30 +846,30 @@ export function AddProductMappingPopup(props: {
                 disabled={!props.optsLoaded}
                 emptyText="No product in this supplier’s segments — use + to create one."
               />
-            </Field>
+            </MasterField>
           </div>
-          <Field label="Product Code">{auto(formatProductCode(draft.productCode) || draft.productCode, 'Auto-fills from product')}</Field>
-          <Field label="HSN / SAC Code">{auto(draft.hsnSacCode, 'Auto-fills from product')}</Field>
-          <Field label="Segment">{auto(draft.segment, 'Auto-fills from product')}</Field>
+          <MasterField label="Product Code">{auto(formatProductCode(draft.productCode) || draft.productCode, 'Auto-fills from product')}</MasterField>
+          <MasterField label="HSN / SAC Code">{auto(draft.hsnSacCode, 'Auto-fills from product')}</MasterField>
+          <MasterField label="Segment">{auto(draft.segment, 'Auto-fills from product')}</MasterField>
         </div>
       </MapSection>
       <MapSection icon={MAP_ICO.rupee} title="Pricing & GST" note={pricing
         ? `Price in ${pricing.currency} — no GST from an overseas supplier${pricing.rate ? ` · 1 ${pricing.currency} = ${inrAmt(pricing.rate)}` : ''}${inrNote}`
         : 'Enter the purchase price — GST amount and total are calculated'}>
         <div className="avm-grid-4">
-          <Field label={`Purchase Price (${cur})`} required>
+          <MasterField label={`Purchase Price (${cur})`} required>
             <div className={`avm-rs${cur.length > 1 ? ' is-code' : ''}`}>
               <span className="avm-rs-sym" aria-hidden>{cur}</span>
               <MasterInput type="number" min="0" step="0.01" placeholder="Enter purchase price" value={draft.purchasePrice} onChange={e => setDraft(recompute({ ...draft, purchasePrice: e.target.value }))} />
             </div>
-          </Field>
-          <Field label="GST %">
+          </MasterField>
+          <MasterField label="GST %">
             {pricing
               ? auto('Not charged', '', 'An overseas supplier charges no GST')
               : auto(draft.gstPercentage ? `${draft.gstPercentage}%` : '', 'From product', "GST % comes from the product's Sales Config — not editable here")}
-          </Field>
-          <Field label={`GST Amount (${cur})`}>{auto(draft.gstAmount, 'Auto-computed')}</Field>
-          <Field label={`Total Amount (${cur})`}>{auto(draft.totalAmount, 'Auto-computed')}</Field>
+          </MasterField>
+          <MasterField label={`GST Amount (${cur})`}>{auto(draft.gstAmount, 'Auto-computed')}</MasterField>
+          <MasterField label={`Total Amount (${cur})`}>{auto(draft.totalAmount, 'Auto-computed')}</MasterField>
         </div>
       </MapSection>
     </MapFormFrame>

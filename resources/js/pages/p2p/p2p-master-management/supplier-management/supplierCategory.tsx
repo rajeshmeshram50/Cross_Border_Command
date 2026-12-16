@@ -1,5 +1,13 @@
 /* Supplier Category chip (vendors.supplier_category): label, tone class and glyph in one place. */
 
+/** The Supplier Category dropdown's options (value = vendors.supplier_category). */
+export const SUPPLIER_CATEGORY_OPTS: { value: string; label: string }[] = [
+  { value: 'star', label: 'Star Supplier' },
+  { value: 'general', label: 'General' },
+  { value: 'high_risk', label: 'High Risk' },
+  { value: 'blacklisted', label: 'Blacklisted' },
+];
+
 export type CatIcon = 'star' | 'medal' | 'warn' | 'ban';
 
 export function supplierCategory(cat?: string | null): { label: string; cls: string; icon: CatIcon } | null {

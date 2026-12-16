@@ -1,4 +1,4 @@
-import { Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import '../../p2p-common.css';
 import '../../purchase-management/order/po-list/order.css';
 import './service-management.css';
@@ -127,7 +127,7 @@ export default function ServiceManagement() {
   const reload = useCallback(() => setReloadKey(k => k + 1), []);
   const [tab, setTab] = useState<ServiceTab>('material');
   const [subs, setSubs] = useState<Record<ServiceTab, string>>({ material: 'all', soft: 'all', other: 'all' });
-  const [query, setQuery] = useState('');
+  /* The search box hands over the trimmed search once typing pauses. */
   const [debouncedQuery, setDebouncedQuery] = useState('');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
@@ -185,11 +185,6 @@ export default function ServiceManagement() {
       })
       .catch(() => {});
   }, []);
-
-  useEffect(() => {
-    const t = window.setTimeout(() => setDebouncedQuery(query.trim()), 350);
-    return () => window.clearTimeout(t);
-  }, [query]);
 
   useEffect(() => {
     const ctrl = new AbortController();
@@ -252,7 +247,10 @@ export default function ServiceManagement() {
   const selectTab = (k: ServiceTab) => { setTab(k); setPage(1); };
   const selectSub = (k: string) => { setSubs(s => ({ ...s, [tab]: k })); setPage(1); };
 
+  /* Set by the open form once it sends a save; closing reloads the list only then. */
+  const formChangedRef = useRef(false);
   const chooseType = useCallback((kind: ServiceKind, otype?: OtherType) => {
+    formChangedRef.current = false;
     setGateOpen(false);
     setFormKey(k => k + 1);
     setFormFor({ kind, otype, code: '…', loading: true });
@@ -266,6 +264,7 @@ export default function ServiceManagement() {
   }, []);
 
   const edit = async (r: ServiceRecord) => {
+    formChangedRef.current = false;
     if (r.id == null) { setFormFor({ kind: r.kind, record: r, code: r.code }); return; }
     setFormKey(k => k + 1);
     setFormFor({ kind: r.kind, record: r, code: r.code, loading: true });
@@ -365,7 +364,7 @@ export default function ServiceManagement() {
   const curSubLabel = sub === 'all'
     ? SVC_TYPES[tab].l
     : `${subTabs.find(s => s.k === sub)?.l ?? ''} services`;
-  const needle = query.trim();
+  const needle = debouncedQuery;
 
   const columns: MasterColumn<ServiceRecord>[] = COLUMNS[tab].map(c => ({
     key: c.key, label: c.label, width: c.width,
@@ -403,8 +402,8 @@ export default function ServiceManagement() {
           <MasterFilterButton count={nFilters} onClick={() => setDrawerOpen(true)} title="Filter services" />
           <MasterSearch
             name="service-list-search"
-            value={query}
-            onChange={v => { setQuery(v); setPage(1); }}
+            value={debouncedQuery}
+            onSearch={v => { setDebouncedQuery(v); setPage(1); }}
             placeholder="Search by service ID, name, category or supplier..."
           />
         </MasterToolbar>
@@ -476,7 +475,9 @@ export default function ServiceManagement() {
 
       {formFor && (
         <Suspense fallback={null}>
-          <ServiceFormModal key={formKey} input={formFor} onClose={() => { setFormFor(null); reload(); }} onSubmit={submitForm} />
+          <ServiceFormModal key={formKey} input={formFor} onSubmit={submitForm}
+            onChanged={() => { formChangedRef.current = true; }}
+            onClose={() => { setFormFor(null); if (formChangedRef.current) reload(); }} />
         </Suspense>
       )}
 

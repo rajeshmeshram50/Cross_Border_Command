@@ -76,7 +76,8 @@ export function MasterMapCard<T>(props: MasterMapCardProps<T>) {
   const start = (pageSafe - 1) * PAGE_SIZE;
   const paged = shown.slice(start, start + PAGE_SIZE);
   const columns = typeof props.columns === 'function' ? props.columns(start) : props.columns;
-  const canSearch = !!match && props.searchable !== false && !loading && rows.length > 0;
+  // Shown even with nothing mapped yet, as in Figma; hidden only while loading.
+  const canSearch = !!match && props.searchable !== false && !loading;
 
   return (
     <MasterPopupCard icon={props.icon} title={props.cardTitle} count={loading ? undefined : rows.length || undefined}

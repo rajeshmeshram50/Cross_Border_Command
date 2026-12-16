@@ -1,5 +1,7 @@
-/* Stage 2 document tabs (Company DD, Owner KYC, Trade Licence): segment-required doc tables and upload popup. */
+/* Stage 2 document tabs (Company DD, Owner KYC, Trade Licence): segment-required doc tables and upload popup.
+   The segment document table (SegmentRefTable / SegmentRefPanel) is shared with the Supplier form. */
 import { Suspense, useEffect, useMemo, useState } from 'react';
+import './PartyStage2Kyc.css';
 import { lazyPage } from '../../../../utils/lazyPage';
 import Tooltip from '../../../../components/ui/Tooltip';
 import { Shimmer } from '../../../../components/ui/Shimmer';
@@ -14,17 +16,17 @@ import {
 
 /* Reuses the Supplier form's upload popup; its field styles turn on via body.apm-supplier-wizard-open.
    It brings the Supplier KYC kit (~65 KB), so it loads on demand and is warmed while Stage 2 is open. */
-const loadUploadPopup = () => import('../../../p2p/p2p-master-management/supplier-management/SupplierSegmentDocs');
+const loadUploadPopup = () => import('../../../p2p/p2p-master-management/supplier-management/SegmentDocUploadPopup');
 const SegmentRefUploadPopup = lazyPage(() => loadUploadPopup().then(m => ({ default: m.SegmentRefUploadPopup })));
 import { type KycSubTab, type DocSubTab, S2_I, s2Ic, S2IssueDate, validateUpload, type ApiSegmentUpload, type SegDocRow, type SegmentDocs, type KycDocRowApi, type KycOwnerRowApi } from './partyFormKit';
 
-const STAGE2_TAB_LABEL: Record<KycSubTab, string> = {
+export const STAGE2_TAB_LABEL: Record<KycSubTab, string> = {
   'company-dd': 'Company Due Diligence', 'owner-kyc': 'Owner KYC', 'trade-licence': 'Trade Licence',
   'bank': 'Bank Details', 'gst': 'GST Scrutiny',
 };
 
 const KYC_PER_PAGE = 6;
-const KYC_TAB_META: Record<DocSubTab, { title: string; sub: string; nameCol: string; placeholder: string }> = {
+export const KYC_TAB_META: Record<DocSubTab, { title: string; sub: string; nameCol: string; placeholder: string }> = {
   'company-dd':   { title:'COMPANY DUE DILIGENCE', sub:'Licenses, statutory documents, and compliance proofs', nameCol:'DD Document Name',     placeholder:'Search DD document name...' },
   'owner-kyc':    { title:'OWNER KYC DETAILS',     sub:'Owner identity proofs, address proofs, and photographs', nameCol:'KYC Document Name', placeholder:'Search KYC document name...' },
   'trade-licence':{ title:'TRADE LICENCE',         sub:'Trade licence documents and regulatory approvals',     nameCol:'Document Name',         placeholder:'Search trade licence document...' },
@@ -184,7 +186,8 @@ function SegmentRefRowActions({ refKey, docName, docCode, authority, category, u
         issueDate: opts?.issueDate ?? null, expiryDate: opts?.expiryDate ?? null,
       } };
     });
-    await persistUpload(refKey, f, docName, opts);
+    /* A failed save has already told the user why; the popup stays open. */
+    try { await persistUpload(refKey, f, docName, opts); } catch { return false; }
     return true;
   };
 
@@ -229,10 +232,84 @@ const S2_TAB_ICON: Record<KycSubTab, React.ReactNode> = {
   'bank':          <><line x1="3" y1="22" x2="21" y2="22" /><line x1="6" y1="18" x2="6" y2="11" /><line x1="10" y1="18" x2="10" y2="11" /><line x1="14" y1="18" x2="14" y2="11" /><line x1="18" y1="18" x2="18" y2="11" /><polygon points="12 2 20 7 4 7" /></>,
   'gst':           <><path d="M12 2l8 4v6c0 5-3.5 8-8 10-4.5-2-8-5-8-10V6z" /><path d="M9 12l2 2 4-4" /></>,
 };
+/** The Company DD / Owner KYC / Trade Licence card of the Customer, Consignee and Supplier forms. */
+export function KycDocCard({ sub, count, countWord = 'document', children }: { sub: DocSubTab; count: number; countWord?: string; children: React.ReactNode }) {
+  const meta = KYC_TAB_META[sub];
+  return (
+    <MasterPopupCard subInline icon={s2Ic(S2_I.doc, 13)} title={meta.title} sub={meta.sub}
+      actions={<MasterPopupCount>{count} {countWord}{count === 1 ? '' : 's'}</MasterPopupCount>}>
+      {children}
+    </MasterPopupCard>
+  );
+}
 export function KycTabRail({ tabs, sub, setSub }: { tabs: KycSubTab[]; sub: KycSubTab; setSub: (s: KycSubTab) => void }) {
   return <MasterSubTabs ariaLabel="Documents" tabs={tabs.map(s => ({ key: s, label: STAGE2_TAB_LABEL[s], icon: s2Ic(S2_TAB_ICON[s], 12) }))} value={sub} onChange={setSub} />;
 }
-/* Stage 2 card head: icon · TITLE | note · "N documents" pill · optional add button. */
+/* ═════ Segment document table (Customer, Consignee, Supplier) ═════ */
+/** A segment-rule document as the table shows it. */
+export type SegRefDoc = { code: string; name: string; authority: string; expiry: string; status: 'mandatory' | 'optional' };
+export const segRefDocsOf = (rows: SegDocRow[]): SegRefDoc[] => rows.map(d => ({
+  code: d.code, name: d.name, authority: d.authority ?? '—', expiry: d.expiry ?? 'N/A',
+  status: d.requirement === 'M' ? 'mandatory' : 'optional',
+}));
+
+type SegRefTableProps = {
+  /** Uploads are keyed "<tabKey>::<doc code>". */
+  tabKey: string;
+  category: 'kyc' | 'dd' | 'tl';
+  nameCol: string;
+  uploads: Record<string, SegRefUploadEntry>;
+  setUploads: React.Dispatch<React.SetStateAction<Record<string, SegRefUploadEntry>>>;
+  persistUpload: (refKey: string, file: File, docName: string, opts?: { issueDate?: string; expiryDate?: string }) => Promise<void> | void;
+};
+
+const SR_COL_W = 56;
+const segRefColumns = ({ tabKey, category, nameCol, uploads, setUploads, persistUpload }: SegRefTableProps, start: number): MasterColumn<SegRefDoc>[] => [
+  { key: 'sr', label: 'Sr No', width: SR_COL_W, render: (_r, i) => <MkSr pad n={start + i + 1} /> },
+  { key: 'code', label: 'Document Code', width: 110, render: dl => <MkCodeChip>{dl.code}</MkCodeChip> },
+  { key: 'name', label: nameCol, width: 244, align: 'left', render: dl => <MkTwoLine title={dl.name.length > 32 ? <MkClip text={dl.name} max={32} /> : (dl.name || '—')} /> },
+  { key: 'auth', label: 'Issuing Authority', width: 200, align: 'left', render: dl => <S2Authority value={dl.authority} doc={dl.name || undefined} /> },
+  { key: 'idate', label: 'Issuing Date', width: 96, render: dl => <S2IssueDate value={uploads[`${tabKey}::${dl.code}`]?.issueDate} /> },
+  { key: 'exp', label: 'Expiry', width: 100, render: dl => <S2Expiry value={uploads[`${tabKey}::${dl.code}`]?.expiryDate} fallback={dl.expiry} /> },
+  { key: 'req', label: 'Requirement', width: 200, render: dl => <S2Requirement mandatory={dl.status === 'mandatory'} /> },
+  { key: 'act', label: 'Actions', width: 156, render: dl => (
+    <SegmentRefRowActions refKey={`${tabKey}::${dl.code}`} docName={dl.name} docCode={dl.code} authority={dl.authority}
+      category={category} uploads={uploads} setUploads={setUploads} persistUpload={persistUpload} />
+  ) },
+];
+
+/** One page of segment documents; `start` is the first row's index (for Sr No). */
+export function SegmentRefTable({ rows, start, empty, scrolls, ...props }: SegRefTableProps & { rows: SegRefDoc[]; start: number; empty: string; scrolls?: boolean }) {
+  return <MasterTable<SegRefDoc> rows={rows} rowKey={dl => dl.code} columns={segRefColumns(props, start)} empty={empty} scrolls={scrolls} />;
+}
+
+/** Search, table and pager for a form that has no Stage 2 card of its own around the table (the Supplier form). */
+export function SegmentRefPanel({ docs, placeholder, loading, ...props }: SegRefTableProps & { docs: SegRefDoc[]; placeholder: string; loading?: boolean }) {
+  const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
+  const [rpp, setRpp] = useState(KYC_PER_PAGE);
+  const q = search.toLowerCase().trim();
+  const filtered = useMemo(() => (q
+    ? docs.filter(d => d.code.toLowerCase().includes(q) || d.name.toLowerCase().includes(q) || d.authority.toLowerCase().includes(q))
+    : docs), [docs, q]);
+  const curPage = Math.min(page, Math.max(1, Math.ceil(filtered.length / rpp)));
+  const start = (curPage - 1) * rpp;
+  return (
+    <>
+      <MasterPopupSearch block value={search} onChange={setSearch} placeholder={placeholder} />
+      <MasterPopupTableBox>
+        {loading
+          ? <MasterTable<number> rows={[1, 2, 3, 4]} rowKey={r => r} empty="" columns={segRefColumns(props, 0).map(c => ({ ...c, render: () => <Shimmer height={12} width="70%" radius={4} /> })) as MasterColumn<number>[]} />
+          : <SegmentRefTable {...props} rows={filtered.slice(start, start + rpp)} start={start}
+              empty={q ? 'No reference documents match your search.' : 'No standard documents are configured for this segment yet.'} />}
+      </MasterPopupTableBox>
+      {!loading && filtered.length > KYC_PER_PAGE && (
+        <TableFooter plain total={filtered.length} page={curPage} pageSize={rpp}
+          onPage={setPage} onPageSize={(n) => { setRpp(n); setPage(1); }} />
+      )}
+    </>
+  );
+}
 
 export function Stage2KYC({ sub, page, setPage, search, setSearch,  docs, owners, loading,  segmentDocs, segmentRefUploads, setSegmentRefUploads, persistSegmentRefUpload,  onEditDoc, onDeleteDoc, onEditOwner, onDeleteOwner }:
   { sub: DocSubTab;
@@ -251,7 +328,6 @@ export function Stage2KYC({ sub, page, setPage, search, setSearch,  docs, owners
     onDeleteOwner: (id:number) => void;
   }) {
   const meta = KYC_TAB_META[sub];
-
   /* Warm the upload popup in idle time while Stage 2 is open, so the first "Upload" opens at once. */
   useEffect(() => {
     const w = window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number; cancelIdleCallback?: (id: number) => void };
@@ -285,16 +361,9 @@ export function Stage2KYC({ sub, page, setPage, search, setSearch,  docs, owners
       (o.official_email || '').toLowerCase().includes(q));
   }, [owners, q]);
   const segmentRefSource = useMemo(() => {
-    const norm = (rows: SegDocRow[]) => rows.map(d => ({
-      code:      d.code,
-      name:      d.name,
-      authority: d.authority ?? '—',
-      expiry:    d.expiry ?? 'N/A',
-      status:    d.requirement === 'M' ? 'mandatory' : 'optional',
-    }));
-    if (sub === 'company-dd')   return norm(segmentDocs.dd || []);
-    if (sub === 'owner-kyc')    return norm(segmentDocs.kyc || []);
-    if (sub === 'trade-licence') return norm(segmentDocs.tl || []);
+    if (sub === 'company-dd')   return segRefDocsOf(segmentDocs.dd || []);
+    if (sub === 'owner-kyc')    return segRefDocsOf(segmentDocs.kyc || []);
+    if (sub === 'trade-licence') return segRefDocsOf(segmentDocs.tl || []);
     return [];
   }, [sub, segmentDocs]);
   const filteredTradeLegacy = useMemo(() => {
@@ -328,30 +397,8 @@ export function Stage2KYC({ sub, page, setPage, search, setSearch,  docs, owners
     <MkTwoLine title={v.length > 32 ? <MkClip text={v} max={32} /> : (v || '—')} sub={sub || undefined} />
   );
   type DocRow = typeof docSlice[number];
-  type RefRow = typeof legacySlice[number];
   type OwnerRow = typeof ownerSlice[number];
-  const srCol = { key: 'sr', label: 'Sr No', width: 56, render: (_r: unknown, i: number) => <MkSr pad n={start + i + 1} /> };
-  const refCols: MasterColumn<RefRow>[] = [
-    srCol,
-    { key: 'code', label: 'Document Code', width: 110, render: dl => <MkCodeChip>{dl.code}</MkCodeChip> },
-    { key: 'name', label: nameCol, width: 244, align: 'left', render: dl => nameCell(dl.name || '') },
-    { key: 'auth', label: 'Issuing Authority', width: 200, align: 'left', render: dl => <S2Authority value={dl.authority} doc={dl.name || undefined} /> },
-    { key: 'idate', label: 'Issuing Date', width: 96, render: dl => <S2IssueDate value={segmentRefUploads[`${sub}::${dl.code}`]?.issueDate} /> },
-    { key: 'exp', label: 'Expiry', width: 100, render: dl => <S2Expiry value={segmentRefUploads[`${sub}::${dl.code}`]?.expiryDate} fallback={dl.expiry} /> },
-    { key: 'req', label: 'Requirement', width: 200, render: dl => <S2Requirement mandatory={dl.status === 'mandatory'} /> },
-    { key: 'act', label: 'Actions', width: 156, render: dl => (
-      <SegmentRefRowActions
-        refKey={`${sub}::${dl.code}`}
-        docName={dl.name}
-        docCode={dl.code}
-        authority={dl.authority}
-        category={sub === 'owner-kyc' ? 'kyc' : sub === 'trade-licence' ? 'tl' : 'dd'}
-        uploads={segmentRefUploads}
-        setUploads={setSegmentRefUploads}
-        persistUpload={persistSegmentRefUpload}
-      />
-    ) },
-  ];
+  const srCol = { key: 'sr', label: 'Sr No', width: SR_COL_W, render: (_r: unknown, i: number) => <MkSr pad n={start + i + 1} /> };
   const docCols: MasterColumn<DocRow>[] = [
     srCol,
     { key: 'code', label: 'Document Code', width: 110, render: (_d, i) => <MkCodeChip>{codeFor(kind.toUpperCase(), start + i + 1)}</MkCodeChip> },
@@ -387,28 +434,29 @@ export function Stage2KYC({ sub, page, setPage, search, setSearch,  docs, owners
   /* While loading: four rows of shimmer bars in the right columns. */
   const shimmerOf = <R,>(cols: MasterColumn<R>[]) => cols.map(c => ({ ...c, render: () => <Shimmer height={12} width="70%" radius={4} /> })) as MasterColumn<number>[];
   const table = loading
-    ? <MasterTable<number> rows={[1, 2, 3, 4]} rowKey={r => r} empty="" columns={isOwners ? shimmerOf(ownerCols) : shimmerOf(docCols)} />
+    ? <MasterTable<number> scrolls rows={[1, 2, 3, 4]} rowKey={r => r} empty="" columns={isOwners ? shimmerOf(ownerCols) : shimmerOf(docCols)} />
     : showSegmentRef
-      ? <MasterTable<RefRow> rows={legacySlice} rowKey={dl => dl.code} columns={refCols}
+      ? <SegmentRefTable scrolls rows={legacySlice} start={start} tabKey={sub} nameCol={nameCol}
+          category={sub === 'owner-kyc' ? 'kyc' : sub === 'trade-licence' ? 'tl' : 'dd'}
+          uploads={segmentRefUploads} setUploads={setSegmentRefUploads} persistUpload={persistSegmentRefUpload}
           empty={q ? 'No reference documents match your search.' : 'No standard documents are configured for this segment yet.'} />
       : isOwners
-        ? <MasterTable<OwnerRow> rows={ownerSlice} rowKey={o => o.id} columns={ownerCols}
+        ? <MasterTable<OwnerRow> scrolls rows={ownerSlice} rowKey={o => o.id} columns={ownerCols}
             empty={q ? 'No owners match your search.' : 'No owners captured yet. Click "+ Add Owner KYC Document" to add one.'} />
-        : <MasterTable<DocRow> rows={docSlice} rowKey={d => d.id} columns={docCols}
+        : <MasterTable<DocRow> scrolls rows={docSlice} rowKey={d => d.id} columns={docCols}
             empty={q ? 'No documents match your search.' : 'No documents in this bucket yet.'} />;
   const countWord = (!showSegmentRef && isOwners) ? 'owner' : 'document';
 
   return (
     <div className="acm-kyc-stage acm-s2">
-      <MasterPopupCard subInline icon={s2Ic(S2_I.doc, 13)} title={meta.title} sub={meta.sub}
-        actions={<MasterPopupCount>{totalRows} {countWord}{totalRows === 1 ? '' : 's'}</MasterPopupCount>}>
+      <KycDocCard sub={sub} count={totalRows} countWord={countWord}>
         <MasterPopupSearch block value={search} onChange={setSearch} placeholder={meta.placeholder} />
         <MasterPopupTableBox>{table}</MasterPopupTableBox>
         {totalRows > KYC_PER_PAGE && (
           <TableFooter plain total={totalRows} page={curPage} pageSize={rpp}
             onPage={(p) => setPage(sub, p)} onPageSize={(n) => { setRpp(n); setPage(sub, 1); }} />
         )}
-      </MasterPopupCard>
+      </KycDocCard>
     </div>
   );
 }
