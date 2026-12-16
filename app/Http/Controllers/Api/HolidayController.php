@@ -28,7 +28,8 @@ class HolidayController extends Controller
 
     public function index(Request $request)
     {
-        $this->authorizeAction($request, 'can_view');
+        // With the groups the user's grants are read anyway (their check), so this one is answered from them.
+        $this->authorizeAction($request, 'can_view', $request->boolean('with_groups'));
 
         $q = Holiday::query()->with(['group:id,name']);
         $this->applyScope($q, $request->user(), $request->integer('branch_id') ?: null);
@@ -79,13 +80,36 @@ class HolidayController extends Controller
                the paginator's own count: this query, without its ordering. */
             $dates = null;
             $total = null;
+            $groupsSub = null;
+            $groupNames = null;
             if (!$request->boolean('skip_years')) {
-                $read = \App\Support\FetchTogether::run([
+                $parts = [
                     'total' => $q->clone()->reorder()->toBase()->selectRaw('count(*) as aggregate'),
                     'dates' => $this->yearDatesQuery($request),
-                ]);
+                ];
+                /* ?with_groups=1: the groups list (as GET /holiday-groups reads it)
+                   and the names of the groups this calendar uses (what the rows'
+                   `group` relation reads for a page) come in the same round trip. */
+                $groupsQuery = null;
+                if ($request->boolean('with_groups')) {
+                    $groupsSub = $this->holidayGroupsRequest($request);
+                    $groupsQuery = (new HolidayGroupController())->listQuery($groupsSub);
+                    $parts['groups'] = $groupsQuery;
+                    $parts['group_names'] = HolidayGroup::query()
+                        ->whereIn('id', $q->clone()->reorder()->toBase()->select('holidays.holiday_group_id'))
+                        ->select(['id', 'name']);
+                }
+                $read = \App\Support\FetchTogether::run($parts);
                 $total = (int) ($read['total'][0]['aggregate'] ?? 0);
                 $dates = array_column($read['dates'], 'date');
+                if ($groupsQuery !== null) {
+                    \App\Support\RequestMemo::put(
+                        HolidayGroupController::listRowsKey($groupsQuery),
+                        \App\Support\FetchTogether::hydrate(HolidayGroup::class, $read['groups']),
+                    );
+                    $groupNames = \App\Support\FetchTogether::hydrate(HolidayGroup::class, $read['group_names'])->keyBy('id');
+                    $q->setEagerLoads(array_diff_key($q->getEagerLoads(), ['group' => true]));
+                }
             }
 
             /* The page number is taken from THIS request. Left to the paginator it
@@ -96,6 +120,12 @@ class HolidayController extends Controller
                before. */
             $pageNo = filter_var($request->query('page'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) ?: null;
             $page = $q->paginate($perPage, ['*'], 'page', $pageNo, $total);
+            if ($groupNames !== null) {
+                // `group` as with() would match it: by holiday_group_id, none when unset or not found.
+                foreach ($page->items() as $row) {
+                    $row->setRelation('group', $row->holiday_group_id !== null ? $groupNames->get($row->holiday_group_id) : null);
+                }
+            }
             $this->stripGroupCounts($page->items());
 
             $payload = $page->toArray();
@@ -122,9 +152,7 @@ class HolidayController extends Controller
                connection of its own. Left out if the caller may not read them,
                and the page then asks for them separately, as before. */
             if ($request->boolean('with_groups')) {
-                $sub = Request::create('/api/holiday-groups', 'GET',
-                    $request->query('branch_id') !== null ? ['branch_id' => $request->query('branch_id')] : []);
-                $sub->setUserResolver($request->getUserResolver());
+                $sub = $groupsSub ?? $this->holidayGroupsRequest($request);
                 try {
                     $groups = (new HolidayGroupController())->index($sub);
                     if ($groups->getStatusCode() === 200) $payload['groups'] = $groups->getData(true);
@@ -190,6 +218,15 @@ class HolidayController extends Controller
     }
 
     /** Every distinct holiday date in the caller's scope: what the year options are cut from. */
+    /** GET /holiday-groups as ?with_groups=1 asks it: for the same branch, as the same user. */
+    private function holidayGroupsRequest(Request $request): Request
+    {
+        $sub = Request::create('/api/holiday-groups', 'GET',
+            $request->query('branch_id') !== null ? ['branch_id' => $request->query('branch_id')] : []);
+        $sub->setUserResolver($request->getUserResolver());
+        return $sub;
+    }
+
     private function yearDatesQuery(Request $request)
     {
         $q = Holiday::query();
@@ -566,7 +603,8 @@ class HolidayController extends Controller
         return $q->exists() ? (int) $rawId : null;
     }
 
-    private function authorizeAction(Request $request, string $perm): void
+    /** $fromGrants: answer from the user's grants read once for the request (one row per user and module, unique). */
+    private function authorizeAction(Request $request, string $perm, bool $fromGrants = false): void
     {
         $user = $request->user();
         if (!$user) abort(401, 'Authentication required');
@@ -578,10 +616,12 @@ class HolidayController extends Controller
             abort(403, 'Holiday module not enabled.');
         }
 
-        $allowed = Permission::where('user_id', $user->id)
-            ->where('module_id', $moduleId)
-            ->where($perm, true)
-            ->exists();
+        $allowed = $fromGrants
+            ? \App\Support\UserPermissions::allows((int) $user->id, (int) $moduleId, $perm)
+            : Permission::where('user_id', $user->id)
+                ->where('module_id', $moduleId)
+                ->where($perm, true)
+                ->exists();
         if (!$allowed) abort(403, "Missing {$perm} on " . self::MODULE_SLUG);
     }
 

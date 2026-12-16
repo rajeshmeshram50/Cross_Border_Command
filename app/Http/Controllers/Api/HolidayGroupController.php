@@ -30,10 +30,20 @@ class HolidayGroupController extends Controller
         'creator:id,name,user_type,branch_id',
     ];
 
-    public function index(Request $request)
+    /** The list index() reads, before it is paged: for a caller that reads it ahead (see listRowsKey()). */
+    public function listQuery(Request $request)
     {
-        $this->authorizeAction($request, 'can_view');
+        return $this->baseListQuery($request)->orderBy('code');
+    }
 
+    /** Request memo key under which rows already read for this exact query are handed to index(). */
+    public static function listRowsKey($q): string
+    {
+        return 'holiday-groups:list-rows:' . md5($q->toSql() . '|' . json_encode($q->getBindings()));
+    }
+
+    private function baseListQuery(Request $request)
+    {
         $q = HolidayGroup::query()->withCount(['holidays', 'employees']);
         $this->applyScope($q, $request->user(), $request->integer('branch_id') ?: null);
 
@@ -49,7 +59,14 @@ class HolidayGroupController extends Controller
             $q->where('status', $status);
         }
 
-        $q->orderBy('code');
+        return $q;
+    }
+
+    public function index(Request $request)
+    {
+        $this->authorizeAction($request, 'can_view');
+
+        $q = $this->listQuery($request);
 
         /* The Masters page asks for a page (per_page / page) and reads the
            Laravel paginator shape (data + total). Every other caller (HR
@@ -83,7 +100,9 @@ class HolidayGroupController extends Controller
             return response()->json($paginator->through(fn ($row) => $this->withOwnership($row)));
         }
 
-        $rows = $q->get();
+        // Rows the holiday list already read with its own lookups (GET /holidays?with_groups=1), else read here.
+        $ahead = \App\Support\RequestMemo::get(self::listRowsKey($q));
+        $rows = $ahead instanceof EloquentCollection ? $ahead : $q->get();
         $this->loadOwnership($rows);
         return response()->json($rows->map(fn ($row) => $this->withOwnership($row)));
     }
