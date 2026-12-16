@@ -81,7 +81,7 @@ class SupplierManagementController extends Controller
 
         $q = $this->baseQuery($request);
         SupplierListQuery::ids($q, $request);
-        $ids = SupplierListQuery::bare($q)->pluck('vendors.id')->map(fn ($x) => (int) $x)->all();
+        $ids = SupplierListQuery::bare($q)->toBase()->pluck('vendors.id')->map(fn ($x) => (int) $x)->all();
         $compliance = SupplierListQuery::compliance($ids, $user);
         SupplierListQuery::filters($q, $request, $compliance);
 

@@ -244,6 +244,7 @@ const CREATED_EXTRA = (d: MasterFilterValue, set: (key: string, values: string[]
 
 export default function Products() {
   const { user } = useAuth();
+  const allowed = user?.user_type === 'branch_user' || user?.user_type === 'employee';
   const isSalesDept = (user?.department || '').trim().toLowerCase() === 'sales';
   const toast = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -345,6 +346,8 @@ export default function Products() {
       if (haz.length)  setHazClassOpts(dedupe(haz));
     };
 
+    // Users without access see the "not allowed" screen: no masters download for them.
+    if (!allowed) return;
     (async () => {
       const cached = readProductMasterBundle<Bundle>();
       if (cached) { applyBundle(cached); setMastersLoading(false); }
@@ -358,7 +361,7 @@ export default function Products() {
         setMastersLoading(false);
       }
     })();
-  }, []);
+  }, [allowed]);
 
   // Product owners: fetched once, the first time the drawer opens (retried on the next open if it failed).
   const ownersAsked = useRef(false);
@@ -400,7 +403,6 @@ export default function Products() {
   };
   const appliedFilterCount = useMemo(() => countFilters(appliedFilters), [appliedFilters]);
 
-  const allowed = user?.user_type === 'branch_user' || user?.user_type === 'employee';
 
   useEffect(() => {
     const id = 'sm-products-fonts';

@@ -11,7 +11,7 @@ use App\Models\PlanModule;
 use App\Models\Permission;
 use App\Models\User;
 use App\Services\InvoiceMailer;
-use App\Services\RazorpayService;
+use App\Services\RazorpayService;  
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -150,5 +150,5 @@ class RazorpayWebhookController extends Controller
         });
 
         $this->invoiceMailer->sendForPayment($payment->fresh());
-    }
+    }    
 }

@@ -271,27 +271,9 @@ final class PartyListQuery
     /** Facet values + counts over the rows the user can see (optionally inside one origin). */
     public static function customerOptions($user, Request $r): array
     {
-        $q = Customer::query()->forUser($user, $r->integer('branch_id') ?: null)
-            ->select(['id', 'type', 'classification', 'risk_level', 'status', 'segment', 'segment_ids', 'client_id', 'branch_id']);
+        $q = Customer::query()->forUser($user, $r->integer('branch_id') ?: null);
         self::origin($q, $r->query('origin'));
-        // The main contact inside the same query (see JsonRelations).
-        JsonRelations::select($q, ['primaryAddress']);
-        $rows = $q->get();
-        JsonRelations::hydrate($rows, ['primaryAddress']);
-        // Segment chips of every row in one query (rowsFor caches them per id).
-        SegmentGuard::rowsFor($rows->flatMap(fn ($c) => SegmentGuard::idsOf($c))->all());
-
-        $f = ['type' => [], 'classification' => [], 'risk_level' => [], 'status' => [], 'country' => [], 'whatsapp' => [], 'segment' => [], 'origin' => []];
-        foreach ($rows as $c) {
-            self::bucket($f['type'], $c->type);
-            self::bucket($f['classification'], $c->classification);
-            self::bucket($f['risk_level'], $c->risk_level);
-            self::bucket($f['status'], $c->status);
-            self::bucket($f['country'], $c->primaryAddress?->country);
-            self::bucket($f['whatsapp'], $c->primaryAddress?->cp_whatsapp);
-            self::bucket($f['origin'], Gst::isDomestic($c->primaryAddress?->country) ? 'domestic' : 'international');
-            foreach (SegmentGuard::idsOf($c) as $id) $f['segment'][(int) $id] = ($f['segment'][(int) $id] ?? 0) + 1;
-        }
+        $f = self::facetCounts($q, 'customer_addresses', 'customer_id', false);
 
         return [
             'type'           => self::facet($f['type']),
@@ -307,31 +289,14 @@ final class PartyListQuery
 
     public static function consigneeOptions($user, Request $r): array
     {
-        $q = Consignee::query()->forUser($user, $r->integer('branch_id') ?: null)
-            ->select(['id', 'type', 'classification', 'risk_level', 'status', 'segment', 'segment_ids', 'same_as_customer', 'client_id', 'branch_id']);
+        $q = Consignee::query()->forUser($user, $r->integer('branch_id') ?: null);
         self::origin($q, $r->query('origin'));
-        // The main contact and the mapped customers inside the same query (see JsonRelations).
-        JsonRelations::select($q, ['primaryAddress', 'customers']);
-        $rows = $q->get();
-        JsonRelations::hydrate($rows, ['primaryAddress', 'customers']);
-        SegmentGuard::rowsFor($rows->flatMap(fn ($c) => SegmentGuard::idsOf($c))->all());
+        $f = self::facetCounts($q, 'consignee_addresses', 'consignee_id', true);
 
-        $f = ['type' => [], 'classification' => [], 'risk_level' => [], 'status' => [], 'country' => [], 'whatsapp' => [], 'segment' => [], 'origin' => [], 'same_as_customer' => []];
         $customers = [];
-        foreach ($rows as $c) {
-            self::bucket($f['type'], $c->type);
-            self::bucket($f['classification'], $c->classification);
-            self::bucket($f['risk_level'], $c->risk_level);
-            self::bucket($f['status'], $c->status);
-            self::bucket($f['country'], $c->primaryAddress?->country);
-            self::bucket($f['whatsapp'], $c->primaryAddress?->cp_whatsapp);
-            self::bucket($f['origin'], Gst::isDomestic($c->primaryAddress?->country) ? 'domestic' : 'international');
-            self::bucket($f['same_as_customer'], $c->same_as_customer ? 'yes' : 'no');
-            foreach (SegmentGuard::idsOf($c) as $id) $f['segment'][(int) $id] = ($f['segment'][(int) $id] ?? 0) + 1;
-            foreach ($c->customers as $m) {
-                $customers[$m->id] ??= ['value' => $m->id, 'code' => $m->customer_code, 'label' => $m->company_name, 'count' => 0];
-                $customers[$m->id]['count']++;
-            }
+        foreach ($f['customer'] as $json => $n) {
+            [$id, $code, $label] = json_decode((string) $json, true);
+            $customers[] = ['value' => $id, 'code' => $code, 'label' => $label, 'count' => $n];
         }
         usort($customers, fn ($x, $y) => strnatcasecmp((string) $x['label'], (string) $y['label']));
 
@@ -345,7 +310,88 @@ final class PartyListQuery
             'origin'           => self::facet($f['origin']),
             'same_as_customer' => self::facet($f['same_as_customer']),
             'segment'          => self::segmentsFacet($f['segment']),
-            'customer'         => array_values($customers),
+            'customer'         => $customers,
         ];
+    }
+
+    /**
+     * Value => count for every facet of the rows of $q, counted by Postgres in ONE statement
+     * instead of loading every row into PHP (4-6 s at 20,000 rows; the same counts as the old
+     * row-by-row bucket() loop). Values are trimmed like PHP trim() and blanks are skipped.
+     *
+     * Segments: rows whose segment_ids is a plain id list are counted in SQL, each id once per
+     * row (SegmentGuard::ids()). Any other row that may still have segments (legacy names in
+     * `segment`, odd json) is read and resolved by SegmentGuard::idsOf() as before; there are few.
+     *
+     * $consignee adds `same_as_customer` and `customer` (key: json [id, code, name] of each
+     * mapped, not deleted customer, counted once per mapping).
+     */
+    private static function facetCounts(Builder $q, string $addrTable, string $fk, bool $consignee): array
+    {
+        $model = $q->getModel();
+        $t = $model->getTable();
+        // The main contact: one index lookup per row (on customer_id/consignee_id + is_primary).
+        $primary = \Illuminate\Support\Facades\DB::table($addrTable)
+            ->whereColumn("$addrTable.$fk", "$t.id")->where('is_primary', true)
+            ->orderBy('id')->limit(1)->select(['country as pa_country', 'cp_whatsapp as pa_whatsapp']);
+
+        $base = (clone $q)
+            ->select(array_merge(
+                ["$t.id", "$t.type", "$t.classification", "$t.risk_level", "$t.status", "$t.segment", "$t.segment_ids"],
+                $consignee ? ["$t.same_as_customer"] : [],
+                ['pa.pa_country', 'pa.pa_whatsapp']
+            ))
+            ->leftJoinLateral($primary, 'pa');
+
+        // PHP trim() characters (NUL cannot occur in Postgres text).
+        $trim = fn (string $c) => "btrim($c, E' \\t\\n\\r\\013')";
+        $plainIds = "coalesce(segment_ids::text, '') ~ '^\\[\\s*[0-9]+(\\s*,\\s*[0-9]+)*\\s*\\]$'";
+
+        // One pass over the rows for the single-value facets: each row unpivots into (facet, value) pairs.
+        $pairs = [
+            "('type', {$trim('type')})",
+            "('classification', {$trim('classification')})",
+            "('risk_level', {$trim('risk_level')})",
+            "('status', {$trim('status')})",
+            "('country', {$trim('pa_country')})",
+            "('whatsapp', {$trim('pa_whatsapp')})",
+            "('origin', case when {$trim("coalesce(pa_country, '')")} = ? then 'domestic' else 'international' end)",
+        ];
+        if ($consignee) $pairs[] = "('same_as_customer', case when same_as_customer then 'yes' else 'no' end)";
+
+        $parts = ["select p.k, p.v from base cross join lateral (values " . implode(', ', $pairs) . ") as p(k, v)"];
+        // The CASE keeps json_array_elements_text() off non-array json (it would raise an error).
+        $bPlain = str_replace('segment_ids', 'b.segment_ids', $plainIds);
+        $parts[] = "select 'segment', s.v from (select distinct b.id, e::bigint::text as v from base b
+                        cross join json_array_elements_text(case when $bPlain then b.segment_ids else '[]'::json end) e
+                        where e::bigint <> 0) s";
+        $parts[] = "select 'legacy', id::text from base where not ($plainIds)
+                        and (coalesce(segment_ids::text, '') not in ('', '[]', 'null') or {$trim("coalesce(segment, '')")} <> '')";
+        if ($consignee) {
+            $parts[] = "select 'customer', json_build_array(c.id, c.customer_code, c.company_name)::text from base b
+                            join consignee_customer cc on cc.consignee_id = b.id
+                            join customers c on c.id = cc.customer_id and c.deleted_at is null";
+        }
+
+        $sql = 'with base as materialized (' . $base->toSql() . ")\n"
+             . "select k, v, count(*) as n from (\n" . implode("\nunion all\n", $parts) . "\n) x\n"
+             . "where v is not null and v <> '' group by k, v";
+        $rows = $model->getConnection()->select($sql, array_merge($base->getBindings(), [Gst::DOMESTIC_COUNTRY]));
+
+        $f = ['type' => [], 'classification' => [], 'risk_level' => [], 'status' => [], 'country' => [],
+              'whatsapp' => [], 'segment' => [], 'origin' => [], 'same_as_customer' => [], 'customer' => []];
+        $legacy = [];
+        foreach ($rows as $row) {
+            if ($row->k === 'legacy') { $legacy[] = (int) $row->v; continue; }
+            $key = $row->k === 'segment' ? (int) $row->v : $row->v;
+            $f[$row->k][$key] = ($f[$row->k][$key] ?? 0) + (int) $row->n;
+        }
+        if ($legacy) {
+            $legacyRows = $model->newQuery()->whereIn('id', $legacy)->get(['id', 'segment', 'segment_ids', 'client_id', 'branch_id']);
+            foreach ($legacyRows as $c) {
+                foreach (SegmentGuard::idsOf($c) as $id) $f['segment'][(int) $id] = ($f['segment'][(int) $id] ?? 0) + 1;
+            }
+        }
+        return $f;
     }
 }
