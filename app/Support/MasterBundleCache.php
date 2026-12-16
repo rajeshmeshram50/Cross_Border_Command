@@ -34,6 +34,20 @@ class MasterBundleCache
         return $base . ':user:' . ($userId ?? 'guest') . ':v' . self::version();
     }
 
+    /* Shared by every user whose lookups come out the same: same client, user type,
+       branch and branch filter. Those are the only inputs the branch-scoped lookups read. */
+    public static function scopeKey(string $base, $user, $requestBranchId = null): string
+    {
+        $scope = implode(':', [
+            $user?->client_id ?? 'none',
+            $user?->user_type ?? 'guest',
+            $user?->branch_id ?? 'none',
+            $requestBranchId ?? 'none',
+        ]);
+
+        return $base . ':scope:' . $scope . ':v' . self::version();
+    }
+
     public static function remember(string $key, $ttl, Closure $build): mixed
     {
         return self::store()->remember($key, $ttl, $build);

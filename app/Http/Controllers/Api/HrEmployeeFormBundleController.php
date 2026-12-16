@@ -46,7 +46,7 @@ class HrEmployeeFormBundleController extends Controller
            on a master edit, which already bumps the version in this key, so
            the Branch, Client, Customer, Product, Vendor and Service bundles
            all cache them the same way. (#56 / local <100ms) */
-        $mastersKey = \App\Support\MasterBundleCache::key('hr:employee-form-bundle:masters', $request->user()?->id);
+        $mastersKey = \App\Support\MasterBundleCache::scopeKey('hr:employee-form-bundle:masters', $request->user(), $request->integer('branch_id') ?: null);
 
         /* The other five lookups ran every request — ~11 queries, and on a
            remote DB each query is a round trip (~30ms), so the request count was
@@ -54,10 +54,10 @@ class HrEmployeeFormBundleController extends Controller
            the same version key (a master/branch edit's bump() busts them at once)
            with a short TTL that self-heals a leave-plan / holiday-group create
            within a minute; those two creates also bump() for immediacy. */
-        $restKey = \App\Support\MasterBundleCache::key('hr:employee-form-bundle:rest', $request->user()?->id);
+        $restKey = \App\Support\MasterBundleCache::scopeKey('hr:employee-form-bundle:rest', $request->user(), $request->integer('branch_id') ?: null);
         $rest = \Illuminate\Support\Facades\Cache::remember(
             $restKey,
-            now()->addSeconds(60),
+            now()->addMinutes(10),
             fn () => [
                 'legal_entities' => $safe(fn () => $json((new BranchController())->legalEntityOptions($sub([]))), null),
                 'holiday_groups' => $safe(fn () => $json((new HolidayGroupController())->index($sub([]))), []),
@@ -70,7 +70,7 @@ class HrEmployeeFormBundleController extends Controller
         return response()->json([
             'masters' => \Illuminate\Support\Facades\Cache::remember(
                 $mastersKey,
-                now()->addMinutes(5),
+                now()->addMinutes(10),
                 fn () => $safe(fn () => $json((new MasterController())->bulk($sub([
                     'keys'   => 'departments,designations,roles,overtime_rates,countries',
                     'fields' => 'id,name,status',

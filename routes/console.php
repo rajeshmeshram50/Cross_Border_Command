@@ -15,3 +15,7 @@ Schedule::command('hr:send-probation-emails')
 Schedule::command('backup:email')
     ->dailyAt('02:00')
     ->withoutOverlapping();
+
+Schedule::command('onboarding:warm-lookups')
+    ->everyFiveMinutes()
+    ->withoutOverlapping();

@@ -763,8 +763,10 @@ class EmployeeController extends Controller
            leave-plan / holiday-group create (which bump() too). The
            employee-specific pieces below (assets, salary, doc set) stay live. */
         $jsonOf = fn ($res) => $res instanceof \Illuminate\Http\JsonResponse ? $res->getData(true) : $res;
-        $restKey = \App\Support\MasterBundleCache::key('hr:onboarding-bootstrap:rest', $request->user()?->id);
-        $rest = \Illuminate\Support\Facades\Cache::remember($restKey, now()->addSeconds(60), function () use ($sub, $branch, $jsonOf) {
+        /* Same keys as HrEmployeeFormBundleController: the lookups are identical,
+           so an Add/Edit open already warms this, and vice versa. */
+        $restKey = \App\Support\MasterBundleCache::scopeKey('hr:employee-form-bundle:rest', $request->user(), $request->integer('branch_id') ?: null);
+        $rest = \Illuminate\Support\Facades\Cache::remember($restKey, now()->addMinutes(10), function () use ($sub, $branch, $jsonOf) {
             $safe = function (callable $fn) use ($jsonOf) {
                 try { return $jsonOf($fn()); } catch (\Throwable $e) { return null; }
             };
@@ -779,6 +781,19 @@ class EmployeeController extends Controller
         $out = array_merge($out, $rest);
 
         if ($employeeId) {
+            /* The asset pickers read this employee's branch and current asset slots.
+               One read of the row serves both, with the same scope and the same
+               NULL for a trashed employee as the separate reads they replace. */
+            $u = $request->user();
+            $scoped = Employee::withTrashed()
+                ->when($u && !$u->isSuperAdmin() && $u->client_id, fn ($q) => $q->where('client_id', $u->client_id))
+                ->whereKey((int) $employeeId)
+                ->first(['id', 'branch_id', 'laptop_master_asset_id', 'mobile_master_asset_id', 'other_master_asset_ids']);
+            $cid = $u?->client_id ?? 0;
+            \App\Support\RequestMemo::put('assets:branch:' . $cid . ':' . (int) $employeeId,
+                $scoped && !$scoped->trashed() ? $scoped->branch_id : null);
+            \App\Support\RequestMemo::put('assets:self:' . $cid . ':' . (int) $employeeId, $scoped);
+
             foreach (['laptop', 'mobile', 'other'] as $cat) {
                 $take("assets_{$cat}", fn() => $this->availableAssets($sub([
                     'category' => $cat,
@@ -793,14 +808,14 @@ class EmployeeController extends Controller
 
         /* The same five lists the employee form bundle reads, cached the same
            way — a master edit bumps the version inside this key. (#106-#132) */
-        $mastersKey = \App\Support\MasterBundleCache::key('hr:onboarding-bootstrap:masters', $request->user()?->id);
+        $mastersKey = \App\Support\MasterBundleCache::scopeKey('hr:employee-form-bundle:masters', $request->user(), $request->integer('branch_id') ?: null);
         $take('masters', fn() => \Illuminate\Support\Facades\Cache::remember(
             $mastersKey,
-            now()->addMinutes(5),
-            fn () => app(\App\Http\Controllers\Api\MasterController::class)->bulk($sub([
+            now()->addMinutes(10),
+            fn () => $jsonOf(app(\App\Http\Controllers\Api\MasterController::class)->bulk($sub([
                 'keys'   => 'departments,designations,roles,overtime_rates,countries',
                 'fields' => 'id,name,status',
-            ])),
+            ]))),
         ));
 
         return response()->json(['data' => $out, 'skipped' => $skipped]);
