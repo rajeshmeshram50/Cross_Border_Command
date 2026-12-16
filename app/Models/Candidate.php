@@ -63,6 +63,14 @@ class Candidate extends Model
             return [];
         }
 
+        /* The import reads these for the whole file in one query beforehand
+           (rows are new there, so no own id to leave out). Only read here,
+           never stored, so no other save sees an answer from earlier on. */
+        if (!$this->exists) {
+            $key = self::emailOwnersMemoKey((int) $this->recruitment_id, $email);
+            if (\App\Support\RequestMemo::has($key)) return \App\Support\RequestMemo::get($key);
+        }
+
         $ids = static::query()
             ->whereRaw('LOWER(email) = ?', [$email])
             ->where('recruitment_id', '!=', $this->recruitment_id)
@@ -70,6 +78,12 @@ class Candidate extends Model
             ->pluck('id')->all();
 
         return array_map(fn ($id) => ['table' => 'candidates', 'id' => (int) $id], $ids);
+    }
+
+    /** Where the import leaves sameEmailOwnerRows() answers for a new row. */
+    public static function emailOwnersMemoKey(int $recruitmentId, string $needle): string
+    {
+        return "candidate-email-owners:{$recruitmentId}:" . md5($needle);
     }
 
     public function client(): BelongsTo

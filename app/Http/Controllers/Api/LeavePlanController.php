@@ -117,30 +117,52 @@ class LeavePlanController extends Controller
         if ($perPage > 0) {
             $perPage = min($perPage, 100);
             $page    = max(1, (int) $request->integer('page'));
-            $total   = (clone $q)->reorder()->count();
-            $rows    = \App\Support\FetchTogether::get($q->forPage($page, $perPage));
-        } else {
-            $rows = \App\Support\FetchTogether::get($q);
+            $countQuery = (clone $q)->reorder();
+            $q->forPage($page, $perPage);
         }
 
-        $planIds = $rows->pluck('id')->all();
-        $cfgQuery = fn () => DB::table('leave_plan_leave_types')
+        $cfgQuery = fn (array $planIds) => DB::table('leave_plan_leave_types')
             ->whereIn('leave_plan_id', $planIds)
             ->selectRaw('leave_plan_id, COUNT(*) as total, SUM(CASE WHEN is_setup THEN 1 ELSE 0 END) as configured')
             ->groupBy('leave_plan_id');
-        /* The Leave Plans screen (with_detail) needs two more things per page of
-           plans, and both depend only on the plan ids: how many of each plan's
-           types are set up, and the years leave was raised in. They were two
-           queries one after the other; they go in one round trip. */
+
+        /* After the page of plans, everything else this list reads depends only
+           on it (or on nothing): the client and branch names, the total, how many
+           of each plan's types are set up and the years leave was raised in. They
+           went as three round trips; on pgsql they go as one, beside the
+           relations. Leave types (many-to-many) still load on their own. */
         $raisedRows = null;
+        $together   = null;
+        if (DB::getDriverName() === 'pgsql') {
+            $with = $q->getEagerLoads();
+            $q->setEagerLoads([]);
+            $rows    = $q->get();
+            $planIds = $rows->pluck('id')->all();
+            $also = [];
+            if ($perPage > 0) $also['total'] = $countQuery->toBase()->cloneWithout(['columns'])->cloneWithoutBindings(['select'])->selectRaw('count(*) as aggregate');
+            if ($planIds) {
+                $also['cfg'] = $cfgQuery($planIds);
+                if ($request->boolean('with_detail')) $also['raised'] = self::raisedYearsQuery($planIds);
+            }
+            $together = \App\Support\FetchTogether::eager($rows, $with, $also);
+            if ($perPage > 0) $total = (int) ($together['total'][0]['aggregate'] ?? 0);
+        } else {
+            if ($perPage > 0) $total = $countQuery->count();
+            $rows    = \App\Support\FetchTogether::get($q);
+            $planIds = $rows->pluck('id')->all();
+        }
+
         if (empty($planIds)) {
             $cfgStats = collect();
+        } elseif ($together !== null) {
+            $cfgStats = collect($together['cfg'])->map(fn ($r) => (object) $r)->keyBy('leave_plan_id');
+            if ($request->boolean('with_detail')) $raisedRows = collect($together['raised'])->map(fn ($r) => (object) $r);
         } elseif ($request->boolean('with_detail')) {
-            $both = \App\Support\FetchTogether::run(['cfg' => $cfgQuery(), 'raised' => self::raisedYearsQuery($planIds)]);
+            $both = \App\Support\FetchTogether::run(['cfg' => $cfgQuery($planIds), 'raised' => self::raisedYearsQuery($planIds)]);
             $cfgStats   = collect($both['cfg'])->map(fn ($r) => (object) $r)->keyBy('leave_plan_id');
             $raisedRows = collect($both['raised'])->map(fn ($r) => (object) $r);
         } else {
-            $cfgStats = $cfgQuery()->get()->keyBy('leave_plan_id');
+            $cfgStats = $cfgQuery($planIds)->get()->keyBy('leave_plan_id');
         }
         $rows->each(function ($plan) use ($cfgStats) {
             $stat = $cfgStats->get($plan->id);
@@ -310,6 +332,9 @@ class LeavePlanController extends Controller
         $user = $request->user();
         if (!$user) abort(401);
 
+        $fast = $this->cloneInOneStatement($request, $user, $id);
+        if ($fast !== null) return $fast;
+
         $source = $this->findPlanOrFail($user, $id);
 
         $newName = trim((string) $request->input('plan_name', $source->plan_name . ' (Copy)'));
@@ -368,10 +393,116 @@ class LeavePlanController extends Controller
         return response()->json(['data' => $clone], 201);
     }
 
+    /**
+     * clone() in three round trips instead of seven: the plan and its leave
+     * types read together, then the copy and its types written by ONE insert
+     * statement (atomic on its own, so no BEGIN / COMMIT). The rows written,
+     * the model events and the reply are those of the path below it. Null when
+     * that path must run: not PostgreSQL, a table prefix, or any listener
+     * other than the wildcard ones on these two models' write events.
+     */
+    private function cloneInOneStatement(Request $request, $user, int $id)
+    {
+        if (DB::connection()->getDriverName() !== 'pgsql' || DB::connection()->getTablePrefix() !== '') return null;
+        $events = LeavePlans::getEventDispatcher();
+        if (!$events) return null;
+        $raw = $events->getRawListeners();
+        foreach ([LeavePlans::class, LeavePlanLeaveType::class] as $class) {
+            foreach (['saving', 'creating', 'created', 'saved'] as $e) {
+                if (isset($raw["eloquent.{$e}: {$class}"])) return null;
+            }
+        }
+
+        $planQ = LeavePlans::query();
+        $this->applyScope($planQ, $user, null);
+        $read = \App\Support\FetchTogether::run([
+            'plan'  => $planQ->where('id', $id)->limit(1),
+            'types' => LeavePlanLeaveType::where('leave_plan_id', $id),
+        ]);
+        if (!$read['plan']) abort(404, 'Leave plan not found.');
+        $source = \App\Support\FetchTogether::hydrate(LeavePlans::class, $read['plan'])->first();
+
+        $newName = trim((string) $request->input('plan_name', $source->plan_name . ' (Copy)'));
+        if ($newName === '') $newName = $source->plan_name . ' (Copy)';
+
+        // The copy, built exactly as clone() builds it before save().
+        $copy = $source->replicate(['is_default']);
+        $copy->plan_name = $newName;
+        $copy->is_default = false;
+        $copy->unlocked = true;
+        $copy->created_by = $user->id;
+        if ($events->until('eloquent.saving: ' . LeavePlans::class, $copy) === false
+            || $events->until('eloquent.creating: ' . LeavePlans::class, $copy) === false) {
+            return null;
+        }
+        if ($copy->usesTimestamps()) $copy->updateTimestamps();
+        $planValues = $copy->getAttributes();
+
+        // Its leave types, built as clone() builds them (same casts, same timestamps).
+        $typeRows = [];
+        foreach (\App\Support\FetchTogether::hydrate(LeavePlanLeaveType::class, $read['types']) as $row) {
+            $model = new LeavePlanLeaveType([
+                'leave_plan_id' => 0,
+                'leave_type_id' => $row->leave_type_id,
+                'config_json' => $row->config_json,
+                'quota_summary' => $row->quota_summary,
+                'eoy_summary' => $row->eoy_summary,
+                'is_setup' => $row->is_setup,
+            ]);
+            if ($events->until('eloquent.saving: ' . LeavePlanLeaveType::class, $model) === false
+                || $events->until('eloquent.creating: ' . LeavePlanLeaveType::class, $model) === false) {
+                continue;
+            }
+            $values = $model->getAttributes();
+            unset($values['leave_plan_id']);
+            if ($model->usesTimestamps()) {
+                $stamp = $model->fromDateTime($model->freshTimestamp());
+                $values += [$model->getUpdatedAtColumn() => $stamp, $model->getCreatedAtColumn() => $stamp];
+            }
+            $typeRows[] = $values;
+        }
+
+        $grammar = DB::connection()->getQueryGrammar();
+        $wrapCols = fn (array $cols) => implode(', ', array_map([$grammar, 'wrap'], $cols));
+        $bindings = array_values($planValues);
+        $sql = 'with p as (insert into ' . $grammar->wrapTable($copy->getTable())
+            . ' (' . $wrapCols(array_keys($planValues)) . ') values ('
+            . implode(', ', array_fill(0, count($planValues), '?')) . ') returning ' . $grammar->wrap($copy->getKeyName()) . ')';
+        if ($typeRows) {
+            /* insert() writes every row with the columns of the first, sorted;
+               the same here, plus the new plan's id. */
+            $cols = array_keys($typeRows[0]);
+            sort($cols);
+            $tuples = [];
+            foreach ($typeRows as $values) {
+                $tuples[] = '(' . implode(', ', array_fill(0, count($cols), '?')) . ', (select ' . $grammar->wrap($copy->getKeyName()) . ' from p))';
+                foreach ($cols as $c) $bindings[] = $values[$c] ?? null;
+            }
+            $sql .= ', t as (insert into ' . $grammar->wrapTable((new LeavePlanLeaveType)->getTable())
+                . ' (' . $wrapCols($cols) . ', ' . $grammar->wrap('leave_plan_id') . ') values ' . implode(', ', $tuples) . ')';
+        }
+        $sql .= ' select ' . $grammar->wrap($copy->getKeyName()) . ' from p';
+
+        $row = DB::selectFromWriteConnection($sql, $bindings)[0] ?? null;
+        if (!$row) return null;
+
+        $copy->setAttribute($copy->getKeyName(), (int) $row->{$copy->getKeyName()});
+        $copy->exists = true;
+        $copy->wasRecentlyCreated = true;
+        $events->dispatch('eloquent.created: ' . LeavePlans::class, $copy);
+        $events->dispatch('eloquent.saved: ' . LeavePlans::class, $copy);
+        $copy->syncOriginal();
+
+        return response()->json(['data' => $copy], 201);
+    }
+
     public function makeDefault(Request $request, int $id)
     {
         $user = $request->user();
         if (!$user) abort(401);
+
+        $fast = $this->makeDefaultInOneStatement($user, $id);
+        if ($fast !== null) return $fast;
 
         $plan = $this->findPlanOrFail($user, $id);
 
@@ -382,6 +513,44 @@ class LeavePlanController extends Controller
         });
 
         return response()->json(['data' => $plan->fresh()]);
+    }
+
+    /**
+     * makeDefault() in one statement: find the plan in the user's scope, clear
+     * the default of the other plans of its client and branch, mark this one
+     * and read it back. It was a lookup, BEGIN, two UPDATEs, COMMIT and a
+     * re-read: six round trips, now one. Same rows changed, same updated_at
+     * rule (only rows whose value changes), same 404 and the same JSON.
+     *
+     * Null (the caller goes the original way) off pgsql, with a table prefix,
+     * or when anything listens to the model's events.
+     */
+    private function makeDefaultInOneStatement($user, int $id)
+    {
+        if (DB::getDriverName() !== 'pgsql' || DB::getTablePrefix() !== '') return null;
+        $events = LeavePlans::getEventDispatcher();
+        if (!$events) return null;
+        foreach (['retrieved', 'saving', 'updating', 'updated', 'saved'] as $e) {
+            if ($events->hasListeners("eloquent.{$e}: " . LeavePlans::class)) return null;
+        }
+
+        $scoped = LeavePlans::query();
+        $this->applyScope($scoped, $user, null);
+        $scoped = $scoped->where('id', $id)->select(['id', 'client_id', 'branch_id'])->limit(1)->toBase();
+
+        $now = (new LeavePlans)->freshTimestampString();
+        $sql = 'with s as (' . $scoped->toSql() . '), '
+            . 'c as (update "master_leave_plans" m set "is_default" = false, "updated_at" = ? from s'
+            . ' where m."is_default" = true and m."client_id" is not distinct from s."client_id"'
+            . ' and m."branch_id" is not distinct from s."branch_id" and m."id" <> s."id"), '
+            . 'u as (update "master_leave_plans" m set "is_default" = true, "updated_at" = ? from s'
+            . ' where m."id" = s."id" and m."is_default" is distinct from true returning m.*) '
+            . 'select * from u union all select m.* from "master_leave_plans" m join s on m."id" = s."id"'
+            . ' where not exists (select 1 from u)';
+        $rows = DB::selectFromWriteConnection($sql, [...$scoped->getBindings(), $now, $now]);
+        if (!$rows) abort(404, 'Leave plan not found.');
+
+        return response()->json(['data' => LeavePlans::hydrate([(array) $rows[0]])->first()]);
     }
 
     public function assignTypes(Request $request, int $id)

@@ -8,6 +8,7 @@ use App\Models\Masters\Countries;
 use App\Support\Gst;
 use App\Support\SegmentGuard;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Http\Request;
 
 /**
@@ -150,27 +151,118 @@ final class PartyListQuery
         });
     }
 
-    /** Customer list filters (all except `origin` and `tab`). */
-    public static function customers(Builder $q, Request $r): void
+    /** Name of the CTE that holds the shared search (see sharedSearch()). */
+    private const SEARCH_CTE = '__search';
+
+    /**
+     * The search as a materialized CTE of the ids it selects (within the query's scope so far), read
+     * by the list query and its counts sub-select in the same statement. A list reads its rows and
+     * its counts from the same filters, so with the search inline every row was matched by ~15
+     * ILIKEs twice; this matches once, still in one round trip. Run the query with get() /
+     * countsOf() and the returned CTE.
+     */
+    private static function sharedSearch(Builder $q, \Closure $search): \Illuminate\Database\Query\Builder
     {
-        if ($s = self::str($r, 'q')) self::customerSearch($q, $s);
+        $b = (clone $q)->toBase();
+        $b->columns = null;
+        $b->orders = null;
+        $b->bindings['select'] = [];
+        $b->bindings['order'] = [];
+        $m = $q->getModel();
+        $search($m->newQueryWithoutScopes()->setQuery($b));
+        $key = $m->qualifyColumn($m->getKeyName());
+        $b->select($key);
+        $q->whereRaw("$key in (select {$m->getKeyName()} from \"" . self::SEARCH_CTE . '")');
+        return $b;
+    }
+
+    /**
+     * The page rows and countsQuery()'s counts. Without a shared search: $q with the counts as a
+     * sub-select column, as before. With one (customers() / consignees() with $shareSearch): one
+     * statement, the search CTE read by both, even when the page is empty (a second statement
+     * would run the search again). The page keeps its order through an explicit row number.
+     *
+     * @return array{0: \Illuminate\Database\Eloquent\Collection, 1: array<string, int>}
+     */
+    public static function pageAndCounts(Builder $q, \Illuminate\Database\Query\Builder $counts, ?\Illuminate\Database\Query\Builder $cte): array
+    {
+        if (!$cte || $q->getQuery()->bindings['order']) {
+            $q->selectSub($counts, '__counts');
+            $models = $cte ? self::getWithCte($q, $cte) : $q->get();
+            $n = self::countsOf($counts, $models->first(), '__counts', $cte);
+            $models->each(fn ($c) => $c->offsetUnset('__counts'));
+            return [$models, $n];
+        }
+        $scoped = $q->applyScopes();
+        $base = clone $scoped->getQuery();
+        $over = '';
+        if ($base->orders) {
+            $o = $base->newQuery()->from($base->from);
+            $o->orders = $base->orders;
+            $o = $o->toSql();
+            $over = substr($o, strpos($o, ' order by ') + 1);
+        }
+        // The page's own ORDER BY again on its (at most per_page) rows when it only names the
+        // page's columns (every sort() ends on the id, so the order is total); otherwise a row number.
+        $plain = $over !== '' && !str_contains($over, '.') && !str_contains($over, '?');
+        if (!$plain) $base->selectRaw("row_number() over ($over) as \"__rn\"");
+        $sql = 'with "' . self::SEARCH_CTE . '" as materialized (' . $cte->toSql() . ') '
+             . 'select "__p".*, ' . ($plain ? '"__p"."id" is not null as "__rn", ' : '') . '(' . $counts->toSql() . ') as "__counts" from (select 1) as "__one" '
+             . 'left join (' . $base->toSql() . ') as "__p" on true ' . ($plain ? $over : 'order by "__p"."__rn"');
+        $rows = $base->getConnection()->select($sql, array_merge($cte->getBindings(), $counts->getBindings(), $base->getBindings()));
+        $n = array_map('intval', json_decode((string) ($rows[0]->__counts ?? ''), true) ?: []);
+        $rows = array_values(array_filter($rows, fn ($r) => $r->__rn !== null && $r->__rn !== false));
+        foreach ($rows as $r) unset($r->__rn, $r->__counts);
+        $models = $scoped->hydrate($rows)->all();
+        if ($models && $scoped->getEagerLoads()) $models = $scoped->eagerLoadRelations($models);
+        return [$scoped->getModel()->newCollection($models), $n];
+    }
+
+    private static function getWithCte(Builder $q, \Illuminate\Database\Query\Builder $cte): \Illuminate\Database\Eloquent\Collection
+    {
+        $scoped = $q->applyScopes();
+        $base = $scoped->getQuery();
+        $rows = $base->getConnection()->select(self::withCte($cte, $base->toSql()), array_merge($cte->getBindings(), $base->getBindings()));
+        $models = $scoped->hydrate($rows)->all();
+        if ($models && $scoped->getEagerLoads()) $models = $scoped->eagerLoadRelations($models);
+        return $scoped->getModel()->newCollection($models);
+    }
+
+    private static function withCte(\Illuminate\Database\Query\Builder $cte, string $sql): string
+    {
+        return 'with "' . self::SEARCH_CTE . '" as materialized (' . $cte->toSql() . ') ' . $sql;
+    }
+
+    /** Customer list filters (all except `origin` and `tab`). With $shareSearch the search is a CTE
+     *  (returned; run the query with get() / countsOf()), else it is inline. */
+    public static function customers(Builder $q, Request $r, bool $shareSearch = false): ?\Illuminate\Database\Query\Builder
+    {
+        $cte = null;
+        if ($s = self::str($r, 'q')) {
+            $shareSearch ? $cte = self::sharedSearch($q, fn ($b) => self::customerSearch($b, $s)) : self::customerSearch($q, $s);
+        }
         self::common($q, $r, 'customer_code');
         if ($v = self::arr($r, 'type')) $q->whereIn('type', $v);
         if ($has = self::yesNo($r, 'has_consignees')) {
             $has === 'yes' ? $q->whereHas('consignees') : $q->whereDoesntHave('consignees');
         }
+        return $cte;
     }
 
-    /** Consignee list filters (all except `origin`). */
-    public static function consignees(Builder $q, Request $r): void
+    /** Consignee list filters (all except `origin`). $shareSearch: as customers(). */
+    public static function consignees(Builder $q, Request $r, bool $shareSearch = false): ?\Illuminate\Database\Query\Builder
     {
-        if ($s = self::str($r, 'q')) self::consigneeSearch($q, $s);
+        $cte = null;
+        if ($s = self::str($r, 'q')) {
+            $shareSearch ? $cte = self::sharedSearch($q, fn ($b) => self::consigneeSearch($b, $s)) : self::consigneeSearch($q, $s);
+        }
         self::common($q, $r, 'consignee_code');
         if ($v = self::arr($r, 'type')) $q->whereIn('type', $v);
         if ($same = self::yesNo($r, 'same_as_customer')) $q->where('same_as_customer', $same === 'yes');
 
         $cust = array_filter(array_map('intval', array_merge(self::arr($r, 'customer_ids'), self::arr($r, 'customer_id'))));
         if ($cust) $q->whereHas('customers', fn ($w) => $w->whereIn('customers.id', $cust));
+        return $cte;
     }
 
     /** Counts for the Domestic / International tabs on a filtered query. */
@@ -212,27 +304,44 @@ final class PartyListQuery
         $sub->orders = null;
         $sub->bindings['select'] = [];
         $sub->bindings['order'] = [];
+        // Origin conditions (originCondition / domesticCondition) read one "main contact in India"
+        // flag joined once: as EXISTS each was its own index probe per row, three per row in all.
+        if (str_contains(implode(' ', $parts), '"' . self::DOM . '"')) {
+            $model = $q->getModel();
+            $rel = Relation::noConstraints(fn () => $model->primaryAddress());
+            $fk = $rel->getForeignKeyName();
+            $sub->leftJoinSub(
+                $rel->getQuery()->toBase()->where('country', Gst::DOMESTIC_COUNTRY)->whereNotNull($fk)->distinct()->select("$fk as pid"),
+                self::DOM, self::DOM . '.pid', '=', $model->qualifyColumn($model->getKeyName())
+            );
+        }
         return $sub->selectRaw('json_build_object(' . implode(', ', $parts) . ') as counts', $bindings);
     }
 
     /** The counts of countsQuery() as ints, from a page row's sub-select (or its own query when the page is empty). */
-    public static function countsOf(\Illuminate\Database\Query\Builder $counts, $row = null, string $column = '__counts'): array
+    public static function countsOf(\Illuminate\Database\Query\Builder $counts, $row = null, string $column = '__counts', ?\Illuminate\Database\Query\Builder $cte = null): array
     {
-        $json = $row ? $row->getAttribute($column) : $counts->value('counts');
+        $json = $row ? $row->getAttribute($column)
+            : ($cte ? $counts->getConnection()->selectOne(self::withCte($cte, $counts->toSql()), array_merge($cte->getBindings(), $counts->getBindings()))?->counts
+                : $counts->value('counts'));
         return array_map('intval', json_decode((string) $json, true) ?: []);
     }
 
-    /** The origin condition of origin() as a countsQuery() condition (null when no origin tab is picked). */
+    /** countsQuery()'s joined "main contact in India" flag (its party id, null when not domestic). */
+    private const DOM = '__dom';
+
+    /** The origin condition of origin() as a countsQuery() condition (null when no origin tab is
+     *  picked). Only for countsQuery(): it reads the flag countsQuery() joins. */
     public static function originCondition($origin): ?\Closure
     {
         if (!is_string($origin) || !in_array($origin, ['domestic', 'international'], true)) return null;
-        return fn (Builder $w) => self::origin($w, $origin);
+        return $origin === 'domestic' ? self::domesticCondition() : fn (Builder $w) => $w->whereNull(self::DOM . '.pid');
     }
 
     /** Domestic rows (main contact in India) as a countsQuery() condition. */
     public static function domesticCondition(): \Closure
     {
-        return fn (Builder $w) => self::origin($w, 'domestic');
+        return fn (Builder $w) => $w->whereNotNull(self::DOM . '.pid');
     }
 
     /* ─────────────────────────── filter options ─────────────────────────── */
@@ -264,7 +373,8 @@ final class PartyListQuery
             $id = (int) ($row['id'] ?? 0);
             $out[] = $row + ['value' => $id, 'label' => $row['name'] ?? (string) $id, 'count' => $b[$id] ?? 0];
         }
-        usort($out, fn ($x, $y) => strnatcasecmp((string) $x['label'], (string) $y['label']));
+        // Same-name segments in id order, so the list does not depend on the row order of the counts.
+        usort($out, fn ($x, $y) => strnatcasecmp((string) $x['label'], (string) $y['label']) ?: $x['value'] <=> $y['value']);
         return $out;
     }
 
@@ -330,53 +440,61 @@ final class PartyListQuery
     {
         $model = $q->getModel();
         $t = $model->getTable();
-        // The main contact: one index lookup per row (on customer_id/consignee_id + is_primary).
-        $primary = \Illuminate\Support\Facades\DB::table($addrTable)
-            ->whereColumn("$addrTable.$fk", "$t.id")->where('is_primary', true)
-            ->orderBy('id')->limit(1)->select(['country as pa_country', 'cp_whatsapp as pa_whatsapp']);
-
-        $base = (clone $q)
+        // The main contact (first primary address by id), read once for the rows of the list with
+        // DISTINCT ON and hash-joined: a lateral lookup per row (index probe + sort) cost ~2x more.
+        $base0 = (clone $q)
             ->select(array_merge(
                 ["$t.id", "$t.type", "$t.classification", "$t.risk_level", "$t.status", "$t.segment", "$t.segment_ids"],
-                $consignee ? ["$t.same_as_customer"] : [],
-                ['pa.pa_country', 'pa.pa_whatsapp']
-            ))
-            ->leftJoinLateral($primary, 'pa');
+                $consignee ? ["$t.same_as_customer"] : []
+            ));
+        $with = "with base0 as materialized ({$base0->toSql()}),\n"
+              . "pa as (select distinct on ($fk) $fk as pid, country as pa_country, cp_whatsapp as pa_whatsapp from $addrTable"
+              . " where is_primary = true and $fk in (select id from base0) order by $fk, id),\n"
+              . "base as (select base0.*, pa.pa_country, pa.pa_whatsapp from base0 left join pa on pa.pid = base0.id)\n";
 
         // PHP trim() characters (NUL cannot occur in Postgres text).
         $trim = fn (string $c) => "btrim($c, E' \\t\\n\\r\\013')";
         $plainIds = "coalesce(segment_ids::text, '') ~ '^\\[\\s*[0-9]+(\\s*,\\s*[0-9]+)*\\s*\\]$'";
 
-        // One pass over the rows for the single-value facets: each row unpivots into (facet, value) pairs.
-        $pairs = [
-            "('type', {$trim('type')})",
-            "('classification', {$trim('classification')})",
-            "('risk_level', {$trim('risk_level')})",
-            "('status', {$trim('status')})",
-            "('country', {$trim('pa_country')})",
-            "('whatsapp', {$trim('pa_whatsapp')})",
-            "('origin', case when {$trim("coalesce(pa_country, '')")} = ? then 'domestic' else 'international' end)",
+        // The single-value facets in ONE scan with GROUPING SETS (one hash table per facet), instead of
+        // unpivoting every row into one (facet, value) row per facet (~140k rows at 20,000).
+        $cols = [
+            'type'           => $trim('type'),
+            'classification' => $trim('classification'),
+            'risk_level'     => $trim('risk_level'),
+            'status'         => $trim('status'),
+            'country'        => $trim('pa_country'),
+            'whatsapp'       => $trim('pa_whatsapp'),
+            'origin'         => "case when {$trim("coalesce(pa_country, '')")} = ? then 'domestic' else 'international' end",
         ];
-        if ($consignee) $pairs[] = "('same_as_customer', case when same_as_customer then 'yes' else 'no' end)";
+        if ($consignee) $cols['same_as_customer'] = "case when same_as_customer then 'yes' else 'no' end";
+        $sel = []; $sets = []; $kCase = []; $vs = [];
+        foreach ($cols as $k => $expr) {
+            $sel[] = "$expr as c_$k";
+            $sets[] = "(c_$k)";
+            $kCase[] = "when grouping(c_$k) = 0 then '$k'";
+            $vs[] = "c_$k";
+        }
 
-        $parts = ["select p.k, p.v from base cross join lateral (values " . implode(', ', $pairs) . ") as p(k, v)"];
+        $parts = ["select case " . implode(' ', $kCase) . " end as k, coalesce(" . implode(', ', $vs) . ") as v, count(*) as n
+                        from (select " . implode(', ', $sel) . " from base) g group by grouping sets (" . implode(', ', $sets) . ")"];
         // The CASE keeps json_array_elements_text() off non-array json (it would raise an error).
         $bPlain = str_replace('segment_ids', 'b.segment_ids', $plainIds);
-        $parts[] = "select 'segment', s.v from (select distinct b.id, e::bigint::text as v from base b
+        $parts[] = "select 'segment', s.v, 1 from (select distinct b.id, e::bigint::text as v from base b
                         cross join json_array_elements_text(case when $bPlain then b.segment_ids else '[]'::json end) e
                         where e::bigint <> 0) s";
-        $parts[] = "select 'legacy', id::text from base where not ($plainIds)
+        $parts[] = "select 'legacy', id::text, 1 from base where not ($plainIds)
                         and (coalesce(segment_ids::text, '') not in ('', '[]', 'null') or {$trim("coalesce(segment, '')")} <> '')";
         if ($consignee) {
-            $parts[] = "select 'customer', json_build_array(c.id, c.customer_code, c.company_name)::text from base b
+            $parts[] = "select 'customer', json_build_array(c.id, c.customer_code, c.company_name)::text, 1 from base b
                             join consignee_customer cc on cc.consignee_id = b.id
                             join customers c on c.id = cc.customer_id and c.deleted_at is null";
         }
 
-        $sql = 'with base as materialized (' . $base->toSql() . ")\n"
-             . "select k, v, count(*) as n from (\n" . implode("\nunion all\n", $parts) . "\n) x\n"
+        $sql = $with
+             . "select k, v, sum(n) as n from (\n" . implode("\nunion all\n", $parts) . "\n) x\n"
              . "where v is not null and v <> '' group by k, v";
-        $rows = $model->getConnection()->select($sql, array_merge($base->getBindings(), [Gst::DOMESTIC_COUNTRY]));
+        $rows = $model->getConnection()->select($sql, array_merge($base0->getBindings(), [Gst::DOMESTIC_COUNTRY]));
 
         $f = ['type' => [], 'classification' => [], 'risk_level' => [], 'status' => [], 'country' => [],
               'whatsapp' => [], 'segment' => [], 'origin' => [], 'same_as_customer' => [], 'customer' => []];

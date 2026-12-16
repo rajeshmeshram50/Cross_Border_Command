@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import api from '../../../../api';
 import { useToast } from '../../../../contexts/ToastContext';
@@ -190,17 +190,40 @@ export default function LeadAckReasonModal({ open, editing = null, presetType = 
 
   if (!open) return null;
 
+  // Master Control Center (teal): the popup wears the other masters' form classes
+  // (.mp-tealf in master.css, .spi-mdl-* / .whm-* ) on top of its own.
+  const teal = variant === 'teal';
+  const overlayCls = teal ? ' master-modal mp-tealf' : '';
+  const boxCls     = teal ? ' modal-content whm-addmdl mp-tealf-content' : '';
+  const bodyCls    = teal ? ' modal-body mp-tealf-body' : '';
+  const inCard = (fields: ReactNode) => (teal ? <div className="whm-card">{fields}</div> : fields);
+  const tealHead = (icon: string, title: string, sub: string) => (
+    <div className="spi-mdl-head">
+      <div className="spi-mdl-head-left">
+        <div className="spi-mdl-head-ico"><i className={icon} style={{ fontSize: 20 }} /></div>
+        <div className="min-w-0">
+          <div className="spi-mdl-title">{title}</div>
+          <div className="spi-mdl-sub">{sub}</div>
+        </div>
+      </div>
+      <button type="button" className="spi-mdl-x" onClick={close} disabled={saving} aria-label="Close">
+        <i className="ri-close-line" style={{ fontSize: 18 }} />
+      </button>
+    </div>
+  );
+
   return createPortal((
     <div className="lam-modal-scope">
-      <style>{variant === 'teal' ? LEAD_ACK_CSS_TEAL : LEAD_ACK_CSS}{SCOPE_CSS}</style>
+      <style>{teal ? LEAD_ACK_CSS_TEAL : LEAD_ACK_CSS}{SCOPE_CSS}</style>
 
       {/* ── Opportunity-type selector ── */}
       {/* No backdrop-click-to-close — users were losing partially filled
           forms by misclicking the overlay. Close only via the X / Cancel
           button or the ESC key. */}
       {step === 'select' && (
-        <div className="lam-overlay">
-          <div className="lam-modal lam-modal-md" onMouseDown={e => e.stopPropagation()}>
+        <div className={`lam-overlay${overlayCls}`}>
+          <div className={`lam-modal lam-modal-md${boxCls}`} onMouseDown={e => e.stopPropagation()}>
+            {teal ? tealHead('ri-folder-add-line', 'Select Opportunity Type', 'Choose where to store this reason') : (
             <div className="lam-modal-header">
               <div className="lam-modal-hicon"><i className="ri-folder-add-line" /></div>
               <div className="lam-modal-htext">
@@ -211,7 +234,8 @@ export default function LeadAckReasonModal({ open, editing = null, presetType = 
                 <i className="ri-close-line" />
               </button>
             </div>
-            <div className="lam-modal-body">
+            )}
+            <div className={`lam-modal-body${bodyCls}`}>
               <p className="lam-modal-helper">Select the opportunity type for which you want to add a new reason:</p>
               <div className="lam-opp-options">
                 <button type="button" className="lam-opp lam-opp-qualified" onClick={() => startForm('qualified')}>
@@ -249,8 +273,13 @@ export default function LeadAckReasonModal({ open, editing = null, presetType = 
       {step === 'form' && pendingType && (
         /* No backdrop-click-to-close — users were losing partially filled
            forms by misclicking the overlay. Close only via Cancel or ESC. */
-        <div className="lam-overlay lam-overlay-strong">
-          <div className="lam-modal lam-modal-lg lam-modal-noclose" onMouseDown={e => e.stopPropagation()}>
+        <div className={`lam-overlay lam-overlay-strong${overlayCls}`}>
+          <div className={`lam-modal lam-modal-lg lam-modal-noclose${boxCls}`} onMouseDown={e => e.stopPropagation()}>
+            {teal ? tealHead(
+              editing ? 'ri-edit-line' : 'ri-add-circle-line',
+              editing ? 'Edit Reason' : `Add ${TYPE_SHORT[pendingType]} Reason`,
+              LEAD_ACK_TYPE_LABELS[pendingType],
+            ) : (
             <div className="lam-modal-header lam-modal-header-rich">
               <span className="lam-mh-orb lam-mh-orb-tr" aria-hidden />
               <span className="lam-mh-orb lam-mh-orb-br" aria-hidden />
@@ -264,9 +293,10 @@ export default function LeadAckReasonModal({ open, editing = null, presetType = 
                 <div className="lam-modal-sub">{LEAD_ACK_TYPE_LABELS[pendingType]}</div>
               </div>
             </div>
+            )}
 
-            <div className="lam-modal-body">
-              {formLoading ? (
+            <div className={`lam-modal-body${bodyCls}`}>
+              {inCard(formLoading ? (
                 /* Field skeleton — mirrors the real form shape (label +
                    textarea, then the Status / DQ Status row) so the inputs
                    resolve in place rather than popping in cold. */
@@ -293,7 +323,7 @@ export default function LeadAckReasonModal({ open, editing = null, presetType = 
               <div className="lam-fld">
                 <label className="lam-lbl">Reason <span className="lam-req">*</span></label>
                 <textarea
-                  className="lam-textarea"
+                  className={`lam-textarea${teal ? ' form-control' : ''}`}
                   placeholder="Enter reason (max 500 characters)"
                   maxLength={500}
                   rows={3}
@@ -335,9 +365,21 @@ export default function LeadAckReasonModal({ open, editing = null, presetType = 
               </div>
 
               {formError && <div className="lam-error"><i className="ri-error-warning-line" /> {formError}</div>}
-              </>)}
+              </>))}
             </div>
 
+            {teal ? (
+            <div className="spi-mdl-foot">
+              <span className="whm-footnote"><i className="ri-information-line" style={{ fontSize: 15, color: '#0891b2' }} /> Fields marked * are required</span>
+              <div className="spi-mdl-foot-btns">
+                <button type="button" className="spi-mdl-cancel" onClick={close} disabled={saving}>Cancel</button>
+                <button type="button" className="spi-mdl-confirm" onClick={save} disabled={saving} aria-busy={saving || undefined}>
+                  {saving ? <span className="spi-mdl-spin" aria-hidden /> : <i className="ri-check-line" style={{ fontSize: 16 }} />}
+                  {saving ? (editing ? 'Updating...' : 'Saving...') : (editing ? 'Update Reason' : 'Save Reason')}
+                </button>
+              </div>
+            </div>
+            ) : (
             <div className="lam-modal-footer lam-modal-footer-right">
               <div className="lam-footer-actions">
                 <button type="button" className="lam-btn lam-btn-light" onClick={close} disabled={saving}>Cancel</button>
@@ -352,6 +394,7 @@ export default function LeadAckReasonModal({ open, editing = null, presetType = 
                 </button>
               </div>
             </div>
+            )}
             {/* While saving, lock the whole form so no other field/button can be used. */}
             {saving && (
               <div className="lam-save-lock" aria-live="polite" aria-busy="true">

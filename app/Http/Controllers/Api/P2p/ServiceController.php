@@ -21,6 +21,7 @@ use App\Services\P2p\ServiceSupplierMapping;
 use App\Support\JsonEagerLoad;
 use App\Support\MasterBundleCache;
 use App\Support\MasterVisibility;
+use App\Support\RelatedIn;
 use App\Support\SupplierPricing;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
@@ -373,13 +374,14 @@ class ServiceController extends Controller
                     ->orWhere('description', 'ilike', $like)
                     ->orWhere('provider_brand', 'ilike', $like)
                     ->orWhere('delivery_type', 'ilike', $like)
-                    ->orWhere('billing_frequency', 'ilike', $like)
-                    ->orWhereHas('category', fn ($r) => $r->where('name', 'ilike', $like))
-                    ->orWhereHas('segment', fn ($r) => $r->where('name', 'ilike', $like))
-                    ->orWhereHas('hsn', fn ($r) => $r->where('hsn_code', 'ilike', $like))
-                    ->orWhereHas('uom', fn ($r) => $r->where('title', 'ilike', $like)->orWhere('short_code', 'ilike', $like))
-                    ->orWhereHas('condition', fn ($r) => $r->where('title', 'ilike', $like))
-                    ->orWhereHas('activeSuppliers.vendor', fn ($r) => $r->where('company_name', 'ilike', $like)->orWhere('vendor_code', 'ilike', $like));
+                    ->orWhere('billing_frequency', 'ilike', $like);
+                // Related names as `IN (select …)`: matched once, not once per service (see RelatedIn).
+                RelatedIn::orWhereHas($w, 'category', fn ($r) => $r->where('name', 'ilike', $like));
+                RelatedIn::orWhereHas($w, 'segment', fn ($r) => $r->where('name', 'ilike', $like));
+                RelatedIn::orWhereHas($w, 'hsn', fn ($r) => $r->where('hsn_code', 'ilike', $like));
+                RelatedIn::orWhereHas($w, 'uom', fn ($r) => $r->where('title', 'ilike', $like)->orWhere('short_code', 'ilike', $like));
+                RelatedIn::orWhereHas($w, 'condition', fn ($r) => $r->where('title', 'ilike', $like));
+                RelatedIn::orWhereHas($w, 'activeSuppliers.vendor', fn ($r) => $r->where('company_name', 'ilike', $like)->orWhere('vendor_code', 'ilike', $like));
             });
         }
 
@@ -526,8 +528,19 @@ class ServiceController extends Controller
             ->filter(fn ($r) => (! $type || $r->service_type === $type) && (! $class || $r->classification === $class))
             ->sum(fn ($r) => (int) $r->n);
 
-        $page = JsonEagerLoad::select($query, self::LIST_TREE)
-            ->paginate((int) $request->query('per_page', 10), ['*'], 'page', null, $total);
+        // The page's ids first (sort + limit on the bare rows), then the rows with their counts and
+        // embedded relations for those ids only: the planner may otherwise build the embeds for
+        // every service before the sort / limit (~200 ms at 20,000 services).
+        $perPage = (int) $request->query('per_page', 10);
+        $pageNo = \Illuminate\Pagination\Paginator::resolveCurrentPage('page');
+        $pageIds = (clone $query)->toBase()->select('p2p_services.id')->forPage($pageNo, $perPage)->pluck('id')->all();
+        $rows = $pageIds
+            ? JsonEagerLoad::select((clone $query)->whereIn('p2p_services.id', $pageIds), self::LIST_TREE)->get()
+            : new \Illuminate\Database\Eloquent\Collection();
+        $page = new \Illuminate\Pagination\LengthAwarePaginator($rows, $total, $perPage, $pageNo, [
+            'path' => \Illuminate\Pagination\Paginator::resolveCurrentPath(),
+            'pageName' => 'page',
+        ]);
         JsonEagerLoad::hydrate($page->getCollection(), self::LIST_TREE);
         $page->setCollection($page->getCollection()->map(fn (Service $s) => $this->listRow($s)));
 

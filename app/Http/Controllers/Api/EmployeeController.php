@@ -1025,15 +1025,19 @@ class EmployeeController extends Controller
                 ->whereIn('status', ['Approved', 'Pending'])->select('id')->limit(1),
             'kyc' => \App\Models\EmployeeDocument::where('employee_id', $row->id)
                 ->whereIn('document_key', ['aadhaar', 'pan', 'photo'])->select('document_key'),
+            // Same rule as ExitInProgress::employeeIds() for this one employee.
+            'exit' => \App\Models\EmployeeExit::query()
+                ->where('employee_id', $row->id)
+                ->whereNotNull('exit_type')
+                ->where('exit_case_status', 'Open')
+                ->whereNull('rehired_at')
+                ->select('employee_id')->limit(1),
         ]));
         $row->setAttribute('password_status', $this->passwordStatusFor(
             $row,
             isset($extra['password'][0]) ? (object) $extra['password'][0] : null,
         ));
-        $row->setAttribute(
-            'exit_in_progress',
-            in_array((int) $row->id, \App\Support\ExitInProgress::employeeIds(null, [(int) $row->id]), true),
-        );
+        $row->setAttribute('exit_in_progress', !empty($extra['exit']));
         // Once an employee has leave on record, their leave plan can't be switched —
         // balances/history are tied to it. The form greys the field on this flag.
         $row->setAttribute('has_leave_taken', !empty($extra['leave']));

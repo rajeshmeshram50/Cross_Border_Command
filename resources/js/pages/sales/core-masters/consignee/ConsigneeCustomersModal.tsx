@@ -58,11 +58,29 @@ const segInfo = (sg: SegRow) => ({ name: sg.name, code: sg.code ?? '', reg: sg.r
 const BLDG = <><rect x="4" y="2" width="16" height="20" rx="2" /><line x1="9" y1="6" x2="9.01" y2="6" /><line x1="15" y1="6" x2="15.01" y2="6" /><line x1="9" y1="10" x2="9.01" y2="10" /><line x1="15" y1="10" x2="15.01" y2="10" /><line x1="9" y1="14" x2="9.01" y2="14" /><line x1="15" y1="14" x2="15.01" y2="14" /><path d="M10 22v-4h4v4" /></>;
 const USERS = <><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M23 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" /></>;
 
+/* This consignee's side (origin) of its linked customers, by db id (chunks of 200, the list API's page
+   cap) — never the whole customer master. */
+async function fetchByIds(ids: number[], origin: string): Promise<CuRow[]> {
+  const out: CuRow[] = [];
+  for (let i = 0; i < ids.length; i += 200) {
+    const r = await api.get('/customers', { params: { tab: 'all', origin, ids: ids.slice(i, i + 200).join(','), page: 1, per_page: 200 } });
+    out.push(...(Array.isArray(r.data?.data) ? r.data.data : []).map(toRow));
+  }
+  return out;
+}
+/* The first 50 same-origin customers matching q (A–Z) and how many match. */
+async function searchCustomers(q: string, origin: string, perPage = 50): Promise<{ rows: CuRow[]; total: number }> {
+  const r = await api.get('/customers', { params: { tab: 'all', origin, q: q || undefined, sort: 'name_asc', page: 1, per_page: perPage } });
+  return { rows: (Array.isArray(r.data?.data) ? r.data.data : []).map(toRow), total: Number(r.data?.count ?? 0) };
+}
+
 export default function ConsigneeCustomersModal({ open, consignee, onClose, onChanged }: {
   open: boolean; consignee: ConsigneeLite | null; onClose: () => void; onChanged?: () => void;
 }) {
   const toast = useToast();
+  /* The linked customers' rows, and how many same-origin customers the branch has (for "N available"). */
   const [all, setAll] = useState<CuRow[]>([]);
+  const [originTotal, setOriginTotal] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
   const [linkedIds, setLinkedIds] = useState<number[]>([]);
   const [listPop, setListPop] = useState<{ kind: 'seg' | 'contact'; code: string; name: string; segs: ReturnType<typeof segInfo>[]; contacts: PartyContact[] } | null>(null);
@@ -79,13 +97,16 @@ export default function ConsigneeCustomersModal({ open, consignee, onClose, onCh
   const intl = !isIndia(consignee?.country);
   const origin = intl ? 'international' : 'domestic';
 
-  /* This consignee's side only (origin): its linked customers and the ones it can link are all on it. */
-  const loadAll = () => {
+  /* The linked customers (by id) and the same-origin count, in parallel. Was the whole same-origin
+     customer master on every open (unbounded; ran out of memory at 20,000 customers). */
+  const loadSeq = useRef(0);
+  const loadAll = (ids: number[] = linkedIds) => {
+    const seq = ++loadSeq.current;
     setLoading(true);
-    return api.get('/customers', { params: { tab: 'all', origin } })
-      .then(r => setAll((Array.isArray(r.data?.data) ? r.data.data : []).map(toRow)))
-      .catch(e => { setAll([]); toast.error('Failed to load customers', e?.response?.data?.message ?? 'Please try again.'); })
-      .finally(() => setLoading(false));
+    return Promise.all([fetchByIds(ids, origin), searchCustomers('', origin, 1)])
+      .then(([rows, count]) => { if (seq === loadSeq.current) { setAll(rows); setOriginTotal(count.total); } })
+      .catch(e => { if (seq === loadSeq.current) { setAll([]); setOriginTotal(null); toast.error('Failed to load customers', e?.response?.data?.message ?? 'Please try again.'); } })
+      .finally(() => { if (seq === loadSeq.current) setLoading(false); });
   };
   /* Add New Customer — the new customer is mapped to this consignee as soon as the form saves it. */
   const mapNewCustomer = async (custId?: number | null) => {
@@ -95,22 +116,25 @@ export default function ConsigneeCustomersModal({ open, consignee, onClose, onCh
     try {
       const r = await api.post(`/consignees/${consignee.db_id}/map-customer`, { customer_ids: [custId] });
       const back = r.data?.data?.customers;
-      setLinkedIds(prev => Array.isArray(back) ? back.map((m: { id: number }) => Number(m.id)) : [...prev, custId]);
+      const next = Array.isArray(back) ? back.map((m: { id: number }) => Number(m.id)) : [...linkedIds, custId];
+      setLinkedIds(next);
       toast.success(`New customer mapped to ${consignee.company}`);
       onChanged?.();
+      loadAll(next);
     } catch (e: unknown) {
       mappedNewRef.current.delete(custId);
       toast.error('Customer saved but could not be mapped', `${mapErrorOf(e)} Map it from Link Existing Customers.`);
+      loadAll();
     } finally {
       setMappingNew(false);
     }
-    loadAll();
   };
 
   useEffect(() => {
-    if (!open) { setStep('list'); setChoice('new'); setAddOpen(false); return; }
-    setLinkedIds((consignee?.customers ?? []).map(c => Number(c.id)));
-    loadAll();
+    if (!open) { setStep('list'); setChoice('new'); setAddOpen(false); setAll([]); setOriginTotal(null); return; }
+    const ids = (consignee?.customers ?? []).map(c => Number(c.id));
+    setLinkedIds(ids);
+    loadAll(ids);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, consignee?.db_id]);
 
@@ -119,10 +143,9 @@ export default function ConsigneeCustomersModal({ open, consignee, onClose, onCh
   }, [open, step]);
 
   const rows = useMemo(() => all.filter(c => linkedIds.includes(c.db_id)), [all, linkedIds]);
-  /* Same-origin customers not linked to this consignee yet. */
-  const available = useMemo(() => all
-    .filter(c => isIndia(c.country) === !intl && !linkedIds.includes(c.db_id))
-    .sort((a, b) => a.company.localeCompare(b.company)), [all, linkedIds, intl]);
+  /* How many same-origin customers are not linked yet: the origin's count less the linked ones of that origin. */
+  const available = originTotal === null ? null
+    : Math.max(0, originTotal - rows.filter(c => isIndia(c.country) === !intl).length);
 
   /* Map list search (the kit card pages and filters): code, name, segments, place, contact, status. */
   const matchRow = (r: CuRow, q: string) =>
@@ -264,8 +287,8 @@ export default function ConsigneeCustomersModal({ open, consignee, onClose, onCh
                 icon={ic(I.link, 20)} tag="Link" title="Link Existing Customers"
                 desc={<>Pick one or more existing {origin} customers and map them to {consignee.company}.</>}
                 points={['Multi-select from the customer master', `Only ${origin} customers not yet mapped`,
-                  loading ? 'Checking available customers…' : `${available.length} customer${available.length === 1 ? '' : 's'} available`]}
-                disabled={!loading && available.length === 0}
+                  loading || available === null ? 'Checking available customers…' : `${available} customer${available === 1 ? '' : 's'} available`]}
+                disabled={!loading && available === 0}
                 selected={choice === 'link'} onSelect={() => setChoice('link')}
               />
             </MasterChoices>
@@ -286,9 +309,9 @@ export default function ConsigneeCustomersModal({ open, consignee, onClose, onCh
 
       {step === 'link' && consignee.db_id && (
         <LinkCustomers
-          consignee={{ ...consignee, db_id: consignee.db_id }} linkedIds={linkedIds} origin={origin} available={available} loading={loading}
+          consignee={{ ...consignee, db_id: consignee.db_id }} linkedIds={linkedIds} origin={origin}
           onBack={() => setStep('choose')}
-          onMapped={ids => { setLinkedIds(ids); setStep('list'); onChanged?.(); }}
+          onMapped={ids => { setLinkedIds(ids); setStep('list'); onChanged?.(); loadAll(ids); }}
         />
       )}
       <DeleteConfirmModal
@@ -326,14 +349,37 @@ export default function ConsigneeCustomersModal({ open, consignee, onClose, onCh
 }
 
 /* Link Customers: rich multi-select + selected preview. */
-function LinkCustomers({ consignee, linkedIds, origin, available, loading, onBack, onMapped }: {
-  consignee: ConsigneeLite & { db_id: number }; linkedIds: number[]; origin: string; available: CuRow[]; loading: boolean;
+function LinkCustomers({ consignee, linkedIds, origin, onBack, onMapped }: {
+  consignee: ConsigneeLite & { db_id: number }; linkedIds: number[]; origin: string;
   onBack: () => void; onMapped: (linkedIds: number[]) => void;
 }) {
   const toast = useToast();
   const [sel, setSel] = useState<string[]>([]);
   const [err, setErr] = useState(false);
   const [busy, setBusy] = useState(false);
+  /* Server search (debounced; an older answer never replaces a newer one). Picked rows are kept so they
+     stay listed after the search changes. */
+  const [q, setQ] = useState('');
+  const [found, setFound] = useState<{ rows: CuRow[]; total: number } | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [kept, setKept] = useState<Map<string, CuRow>>(new Map());
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    const t = setTimeout(() => {
+      searchCustomers(q.trim(), origin)
+        .then(r => { if (!cancelled) setFound(r); })
+        .catch(() => { if (!cancelled) setFound({ rows: [], total: 0 }); })
+        .finally(() => { if (!cancelled) setLoading(false); });
+    }, q.trim() ? 300 : 0);
+    return () => { cancelled = true; clearTimeout(t); };
+  }, [q, origin]);
+  const intl = origin === 'international';
+  /* Same-origin customers not linked to this consignee yet. */
+  const results = (found?.rows ?? []).filter(c => isIndia(c.country) === !intl && !linkedIds.includes(c.db_id));
+  const excluded = (found?.rows ?? []).length - results.length;
+  const total = found ? Math.max(results.length, found.total - (q.trim() ? excluded : linkedIds.length)) : null;
+  const available = [...sel.map(v => kept.get(v)).filter((c): c is CuRow => !!c), ...results.filter(c => !sel.includes(String(c.db_id)))];
   const picked = available.filter(c => sel.includes(String(c.db_id)));
 
   const options: MasterPickOption[] = available.map(c => {
@@ -348,7 +394,6 @@ function LinkCustomers({ consignee, linkedIds, origin, available, loading, onBac
       status: { label: st, ok: st === 'Compliant' },
     };
   });
-
   const doMap = async () => {
     if (!sel.length) { setErr(true); return; }
     setBusy(true);
@@ -383,13 +428,18 @@ function LinkCustomers({ consignee, linkedIds, origin, available, loading, onBac
       <MasterPopupCard
         icon={ic(USERS)}
         title="Select Customers"
-        sub={loading ? 'Loading customers…' : `${available.length} ${origin} customer${available.length === 1 ? '' : 's'} available · already linked customers are hidden`}
+        sub={loading && total === null ? 'Loading customers…' : `${total ?? 0} ${origin} customer${total === 1 ? '' : 's'} available · already linked customers are hidden`}
       >
         <MasterField label="Customers" required error={err ? 'Select at least one customer to map' : undefined}>
           <MasterPicker
             options={options}
             selected={sel}
-            onChange={v => { setErr(false); setSel(v); }}
+            onChange={v => {
+              setErr(false); setSel(v);
+              setKept(prev => { const m = new Map(prev); for (const c of available) if (v.includes(String(c.db_id))) m.set(String(c.db_id), c); return m; });
+            }}
+            onSearch={setQ}
+            total={total}
             loading={loading}
             placeholder={`Select ${origin} customers`}
             groupTitle={`${origin === 'international' ? 'International' : 'Domestic'} Customers`}

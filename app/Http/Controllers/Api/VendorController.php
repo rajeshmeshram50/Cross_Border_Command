@@ -312,12 +312,44 @@ class VendorController extends Controller
     private function flagsOf(\Illuminate\Database\Eloquent\Builder $outer, array $variants): array
     {
         $parts = ['vendors.id', 'vendors.supplier_category']; $bindings = [];
+        $base = $outer->getQuery();
+        $grammar = $base->getGrammar();
         foreach ($variants as $name => $variant) {
-            $sub = $variant->select('vendors.id')->toBase();
-            $parts[] = "vendors.id in ({$sub->toSql()}) as \"{$name}\"";
-            array_push($bindings, ...$sub->getBindings());
+            $vq = $variant->toBase();
+            // A variant is the outer query plus conditions: for a row of the outer query the flag is
+            // just those conditions (no second scan of the suppliers per variant). Anything else
+            // (other joins, a different start) keeps the sub-select.
+            $extra = self::extraWheres($base, $vq);
+            if ($extra === []) {
+                $parts[] = "true as \"{$name}\"";
+            } elseif ($extra !== null) {
+                $w = $base->newQuery()->from('vendors');
+                $w->wheres = $extra;
+                // Where bindings are kept in the order the wheres were added: the extra ones are the tail.
+                $w->bindings['where'] = array_slice($vq->bindings['where'], count($base->bindings['where']));
+                $parts[] = 'coalesce((' . substr($grammar->compileWheres($w), 6) . "), false) as \"{$name}\"";
+                array_push($bindings, ...$w->getBindings());
+            } else {
+                $sub = $variant->select('vendors.id')->toBase();
+                $parts[] = "vendors.id in ({$sub->toSql()}) as \"{$name}\"";
+                array_push($bindings, ...$sub->getBindings());
+            }
         }
         return (clone $outer)->selectRaw(implode(', ', $parts), $bindings)->toBase()->get()->all();
+    }
+
+    /** The wheres $variant adds after the ones of $base (null when it is not $base plus wheres). */
+    private static function extraWheres(\Illuminate\Database\Query\Builder $base, \Illuminate\Database\Query\Builder $variant): ?array
+    {
+        if ($variant->from !== $base->from || $variant->joins || $base->joins || $variant->unions || $variant->groups || $variant->havings) return null;
+        $n = count($base->wheres);
+        if (count($variant->wheres) < $n) return null;
+        $grammar = $base->getGrammar();
+        $head = $base->newQuery()->from($base->from);
+        $head->wheres = array_slice($variant->wheres, 0, $n);
+        $head->bindings['where'] = array_slice($variant->bindings['where'], 0, count($base->bindings['where']));
+        if ($grammar->compileWheres($head) !== $grammar->compileWheres($base) || $head->bindings['where'] !== $base->bindings['where']) return null;
+        return array_slice($variant->wheres, $n);
     }
 
     /** get() with the relations of $spec read inside the same query (see EmbeddedRelations). */

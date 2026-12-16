@@ -843,4 +843,30 @@ const TEAL_MAP: [RegExp, string][] = [
 
 export const toLeadAckTeal = (css: string) => TEAL_MAP.reduce((s, [re, to]) => s.replace(re, to), css);
 
-export const LEAD_ACK_CSS_TEAL = toLeadAckTeal(LEAD_ACK_CSS);
+/* Master Control Center only: rows take the other masters' tints (.mp-inv .dt-table in
+   master.css) instead of this sheet's own cell fills. */
+const MASTER_ONLY_CSS = `
+/* The card ends where the other masters' cards end. */
+.lam-root.mp-inv { padding-bottom: 0; }
+.lam-root.mp-inv .lam-table tbody tr:nth-child(even) td,
+.lam-root.mp-inv .lam-table tbody tr:hover td { background: transparent !important; }
+
+/* Add / Edit popups: the other masters' backdrop, entrance and 8px body.
+   The card itself comes from .master-modal.mp-tealf in master.css. */
+.lam-overlay.mp-tealf {
+  background: radial-gradient(1200px 600px at 50% 0%, rgba(8, 145, 178, .35), rgba(8, 47, 73, .55));
+  backdrop-filter: blur(8px) saturate(1.05); -webkit-backdrop-filter: blur(8px) saturate(1.05);
+  animation: lam-fade .15s linear;
+}
+[data-bs-theme="dark"] .lam-overlay.mp-tealf { background: radial-gradient(1200px 600px at 50% 0%, rgba(8, 145, 178, .22), rgba(2, 6, 23, .75)); }
+.mp-tealf > .lam-modal { animation: lam-drop .3s ease-out; }
+.mp-tealf > .lam-modal-lg { width: min(94vw, 620px); }
+@keyframes lam-drop { from { transform: translate(0, -50px); } to { transform: none; } }
+.mp-tealf .lam-modal-helper { margin: 4px 4px 8px; }
+.mp-tealf .lam-opp-options { gap: 8px; }
+.mp-tealf .whm-card > .lam-row { margin-top: 8px; }
+.mp-tealf .lam-textarea { min-height: 96px; font-size: 13px; }
+@media (prefers-reduced-motion: reduce) { .lam-overlay.mp-tealf, .mp-tealf > .lam-modal { animation: none; } }
+`;
+
+export const LEAD_ACK_CSS_TEAL = toLeadAckTeal(LEAD_ACK_CSS) + MASTER_ONLY_CSS;
