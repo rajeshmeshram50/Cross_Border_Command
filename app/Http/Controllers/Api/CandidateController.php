@@ -267,9 +267,14 @@ class CandidateController extends Controller
                they then read the answers. Same order of checks, same messages. */
             $email = trim((string) ($data['email'] ?? ''));
             if ($email !== '' && $parent->client_id) {
+                /* The saving hook asks the candidate question with the address's
+                   rows in other recruitments ignored (sameEmailOwnerRows()); when
+                   askStoreChecksTogether() read those, ask it the same way, or the
+                   answer kept here is not the one the hook looks up. */
+                $owners = $this->storeChecks['owners:' . (int) $data['recruitment_id'] . ':' . mb_strtolower($email)] ?? [];
                 \App\Support\EmailGuard::warmTogether([
                     ['employee', $email, (int) $parent->client_id, [], $parent->branch_id === null ? null : (int) $parent->branch_id],
-                    ['candidate', $email, $parent->client_id, [], $parent->branch_id],
+                    ['candidate', $email, $parent->client_id, $owners, $parent->branch_id],
                     ['login', $email, (int) $parent->client_id, [], $parent->branch_id === null ? null : (int) $parent->branch_id],
                 ]);
             }
@@ -277,7 +282,7 @@ class CandidateController extends Controller
             $this->guardDuplicate($data, (int) $data['recruitment_id'], null, $parent);
             // A brand-new candidate may be created straight as Selected — honour
             // the openings-full rule here too.
-            $this->assertOpeningAvailable((int) $parent->id, $data['status'] ?? null);
+            $this->assertOpeningAvailable((int) $parent->id, $data['status'] ?? null, null, null, $this->storeChecks['opening:' . (int) $parent->id] ?? null);
 
             $payload = array_merge($data, [
                 'client_id'  => $parent->client_id,
@@ -395,25 +400,51 @@ class CandidateController extends Controller
      * Shared by store(), update() and updateStatus() so no path can bypass it.
      * $excludeId / $currentStatus are null when creating a brand-new candidate.
      */
-    private function assertOpeningAvailable(int $recruitmentId, ?string $newStatus, ?int $excludeId = null, ?string $currentStatus = null): void
+    private const OCCUPYING = ['Selected', 'Offered'];
+
+    /** Whether assertOpeningAvailable() has anything to check for this change. */
+    private static function claimsOpening(?string $newStatus, ?string $currentStatus): bool
     {
-        $occupying = ['Selected', 'Offered'];
         // Only guards a transition INTO an occupying status; re-saving a
         // candidate that is already Selected/Offered is fine.
-        if (!$newStatus || !in_array($newStatus, $occupying, true) || in_array($currentStatus, $occupying, true)) {
-            return;
-        }
-        $rec = Recruitment::find($recruitmentId);
-        if (!$rec) {
-            return;
-        }
+        return $newStatus && in_array($newStatus, self::OCCUPYING, true) && !in_array($currentStatus, self::OCCUPYING, true);
+    }
+
+    /** The two reads assertOpeningAvailable() makes, for a caller sending them with others. */
+    private static function openingQueries(int $recruitmentId, ?int $excludeId): array
+    {
         $query = Candidate::query()
             ->where('recruitment_id', $recruitmentId)
-            ->whereIn('status', $occupying);
+            ->whereIn('status', self::OCCUPYING);
         if ($excludeId) {
             $query->where('id', '!=', $excludeId);
         }
-        $filled = $query->count();
+        return [
+            'opening_rec'    => Recruitment::query()->whereKey($recruitmentId)->select(['id', 'code', 'openings'])->limit(1),
+            'opening_filled' => $query->toBase()->selectRaw('count(*) as aggregate'),
+        ];
+    }
+
+    /** @param array|null $pre openingQueries()' rows, when the caller already read them */
+    private function assertOpeningAvailable(int $recruitmentId, ?string $newStatus, ?int $excludeId = null, ?string $currentStatus = null, ?array $pre = null): void
+    {
+        if (!self::claimsOpening($newStatus, $currentStatus)) {
+            return;
+        }
+        if ($pre !== null) {
+            $rec    = isset($pre['opening_rec'][0]) ? (object) $pre['opening_rec'][0] : null;
+            $filled = (int) ($pre['opening_filled'][0]['aggregate'] ?? 0);
+            if (!$rec) {
+                return;
+            }
+        } else {
+            $rec = Recruitment::find($recruitmentId);
+            if (!$rec) {
+                return;
+            }
+            $q = self::openingQueries($recruitmentId, $excludeId);
+            $filled = $q['opening_filled']->count();
+        }
         if ($filled >= (int) $rec->openings) {
             throw ValidationException::withMessages([
                 'status' => [sprintf(
@@ -428,7 +459,9 @@ class CandidateController extends Controller
     public function updateStatus(Request $request, $id)
     {
         $this->authorize($request, 'can_edit');
-        $row = $this->resolveRow($request, (int) $id);
+        $q = Candidate::query();
+        $this->applyScope($q, $request->user());
+        $row = $q->findOrFail((int) $id);
 
         $data = $request->validate([
             'status'           => ['required', Rule::in(self::STATUSES)],
@@ -436,7 +469,24 @@ class CandidateController extends Controller
             'status_notes'     => 'nullable|string',
         ]);
 
-        $this->assertOpeningAvailable($row->recruitment_id, $data['status'], $row->id, $row->status);
+        /* After the candidate, this used to read its recruitment, then the
+           recruitment again and the selected count for the openings check, then
+           the client's name for the decision mail: one round trip each. They
+           depend only on the candidate, so they go together, beside the
+           recruitment relation; the checks and the mail use what was read. */
+        $also = [];
+        if (self::claimsOpening($data['status'], $row->status)) {
+            $also += self::openingQueries((int) $row->recruitment_id, $row->id);
+        }
+        $mails = ($data['status'] === 'Selected' && $row->status !== 'Selected')
+            || ($data['status'] === 'Rejected' && $row->status !== 'Rejected');
+        if ($mails) {
+            $also['org'] = \App\Models\Client::query()->whereKey($row->client_id)->select('org_name')->limit(1);
+        }
+        $pre = \App\Support\FetchTogether::eager([$row], self::WITH, $also);
+        $org = $mails ? ['org_name' => $pre['org'][0]['org_name'] ?? null] : null;
+
+        $this->assertOpeningAvailable($row->recruitment_id, $data['status'], $row->id, $row->status, $also ? $pre : null);
 
         $previousStatus = $row->status;
         $row->update($data);
@@ -448,16 +498,17 @@ class CandidateController extends Controller
            request already holds. The queued mail stores the candidate's id
            and loads it again when it is sent, so what is mailed is the same. */
         if ($data['status'] === 'Selected' && $previousStatus !== 'Selected') {
-            $this->notifyCandidateDecision($row, 'selected', $data['status_notes'] ?? null);
+            $this->notifyCandidateDecision($row, 'selected', $data['status_notes'] ?? null, null, $org);
         } elseif ($data['status'] === 'Rejected' && $previousStatus !== 'Rejected') {
-            $this->notifyCandidateDecision($row, 'rejected', $data['status_notes'] ?? null, $data['rejection_reason'] ?? null);
+            $this->notifyCandidateDecision($row, 'rejected', $data['status_notes'] ?? null, $data['rejection_reason'] ?? null, $org);
         }
 
         $row->loadMissing(self::WITH);
         return response()->json($this->serialize($row));
     }
 
-    private function notifyCandidateDecision(Candidate $candidate, string $decision, ?string $notes = null, ?string $reason = null): void
+    /** @param array|null $client ['org_name' => ...] of the candidate's client, when the caller already read it */
+    private function notifyCandidateDecision(Candidate $candidate, string $decision, ?string $notes = null, ?string $reason = null, ?array $client = null): void
     {
         if (!\App\Support\Settings::shouldSendMail()) return;
         $email = trim((string) ($candidate->email ?? ''));
@@ -465,7 +516,7 @@ class CandidateController extends Controller
 
         try {
             $candidate->loadMissing('recruitment:id,code,job_title');
-            $orgName = \App\Models\Client::find($candidate->client_id)?->org_name
+            $orgName = ($client !== null ? $client['org_name'] : \App\Models\Client::find($candidate->client_id)?->org_name)
                 ?? config('mail.from.name', 'Cross Border Command');
             $jobTitle = $candidate->recruitment?->job_title;
 
@@ -579,14 +630,17 @@ class CandidateController extends Controller
            file was 456 queries and 49s on the server. The same client_id and
            branch_id go on each row below, so these are the exact lookups the
            saving hook is about to make. (#145/#146 import) */
-        \App\Support\EmailGuard::warm(
-            'candidate',
-            array_map(fn ($row) => $this->mapImportRow($row, $colIdx)['email'] ?? null, $dataRows),
-            $parent->client_id,
-            [],
-            $parent->branch_id,
-        );
+        $fileEmails = array_map(fn ($row) => $this->mapImportRow($row, $colIdx)['email'] ?? null, $dataRows);
 
+        /* The saving hook first asks Candidate::sameEmailOwnerRows() which
+           candidates hold the address in OTHER recruitments (one query per
+           row), then asks the guard with those rows ignored, a key warm() below
+           does not cover when there are any (an address already used in another
+           recruitment: one more query per source, per row). A 258-row file
+           re-imported into a second recruitment was ~28s. Both are answered
+           here for the whole file: the owners in one query, the guard questions
+           that carry them in one round trip. Same queries' answers, same order
+           of checks; the hook reads them instead of asking. */
         $existingEmails = Candidate::query()
             ->where('recruitment_id', $parent->id)
             ->whereNotNull('email')
@@ -594,6 +648,40 @@ class CandidateController extends Controller
             ->map(fn ($e) => mb_strtolower(trim((string) $e)))
             ->filter()
             ->flip();
+
+        // An address this recruitment already has is turned away as a duplicate
+        // before any save, so nothing will ask about it.
+        $needles = [];
+        foreach ($fileEmails as $e) {
+            $n = \App\Support\EmailGuard::normalise($e);
+            if ($n !== '' && !isset($existingEmails[$n])) $needles[$n] = [];
+        }
+        if ($needles) {
+            $ownerRows = Candidate::query()
+                ->whereIn(DB::raw('LOWER(email)'), array_map('strval', array_keys($needles)))
+                ->where('recruitment_id', '!=', $parent->id)
+                ->toBase()
+                ->get(['id', DB::raw('LOWER(email) as eg_needle')]);
+            foreach ($ownerRows as $r) {
+                if (array_key_exists((string) $r->eg_needle, $needles)) {
+                    $needles[(string) $r->eg_needle][] = ['table' => 'candidates', 'id' => (int) $r->id];
+                }
+            }
+            $asks = [];
+            foreach ($needles as $n => $owners) {
+                \App\Support\RequestMemo::put(Candidate::emailOwnersMemoKey((int) $parent->id, (string) $n), $owners);
+                if ($owners) $asks[] = ['candidate', (string) $n, $parent->client_id, $owners, $parent->branch_id];
+            }
+            if ($asks) \App\Support\EmailGuard::warmTogether($asks);
+        }
+
+        \App\Support\EmailGuard::warm(
+            'candidate',
+            array_values(array_filter(array_keys($needles), fn ($n) => !$needles[$n])),
+            $parent->client_id,
+            [],
+            $parent->branch_id,
+        );
 
         /* One INSERT for the file instead of one per row. Against a database on
            another machine each row's own INSERT was a round trip, and that was
@@ -784,7 +872,33 @@ class CandidateController extends Controller
             ];
         })->all();
 
-        return $this->csvResponse('candidates_export.csv', array_merge([$exportHeader], $data));
+        $rows = array_merge([$exportHeader], $data);
+
+        /* The server compresses JSON but not text/csv, so the file went out
+           whole: ~30 kB for a few hundred candidates, more than the first TCP
+           window, which cost the download an extra round trip (~230ms on dev).
+           When the client accepts gzip (every browser does), the same CSV bytes
+           go compressed; the browser unpacks them, so the file saved is byte
+           for byte what it was. Otherwise it streams exactly as before. */
+        if (in_array('gzip', $request->getEncodings(), true) && function_exists('gzencode')) {
+            $fh = fopen('php://temp', 'w+');
+            fwrite($fh, "\xEF\xBB\xBF");
+            foreach ($rows as $row) {
+                fputcsv($fh, $row);
+            }
+            rewind($fh);
+            $csv = stream_get_contents($fh);
+            fclose($fh);
+
+            return response(gzencode($csv, 6), 200, [
+                'Content-Type'        => 'text/csv; charset=UTF-8',
+                'Content-Disposition' => \Symfony\Component\HttpFoundation\HeaderUtils::makeDisposition('attachment', 'candidates_export.csv', 'candidates_export.csv'),
+                'Content-Encoding'    => 'gzip',
+                'Vary'                => 'Accept-Encoding',
+            ]);
+        }
+
+        return $this->csvResponse('candidates_export.csv', $rows);
     }
 
     private function csvResponse(string $filename, array $rows): \Symfony\Component\HttpFoundation\StreamedResponse
@@ -1209,6 +1323,17 @@ class CandidateController extends Controller
                     ->where('recruitment_id', $recId)
                     ->whereRaw('LOWER(email) = ?', [$email])
                     ->limit(1);
+                // What Candidate::sameEmailOwnerRows() asks when the row is saved.
+                $q['owners'] = Candidate::query()->select('id')
+                    ->whereRaw('LOWER(email) = ?', [$email])
+                    ->where('recruitment_id', '!=', $recId);
+                $ownersFor = [$recId, $email];
+            }
+            // The openings check of an add straight into Selected / Offered.
+            $status = $request->input('status');
+            if (is_string($status) && self::claimsOpening($status, null)) {
+                $q += self::openingQueries($recId, null);
+                $openingFor = $recId;
             }
             $mobile = $request->input('mobile');
             if (is_string($mobile) && ($digits = preg_replace('/\D/', '', $mobile)) !== '') {
@@ -1225,6 +1350,17 @@ class CandidateController extends Controller
         if (count($q) < 2) return;
 
         foreach (\App\Support\FetchTogether::run($q) as $key => $rows) {
+            if ($key === 'owners') {
+                // Left where the model's saving hook reads it, in the order it would read it.
+                $owners = array_map(fn ($r) => ['table' => 'candidates', 'id' => (int) $r['id']], $rows);
+                \App\Support\RequestMemo::put(Candidate::emailOwnersMemoKey($ownersFor[0], $ownersFor[1]), $owners);
+                $this->storeChecks["owners:{$ownersFor[0]}:{$ownersFor[1]}"] = $owners;
+                continue;
+            }
+            if ($key === 'opening_rec' || $key === 'opening_filled') {
+                $this->storeChecks["opening:{$openingFor}"][$key] = $rows;
+                continue;
+            }
             $this->storeChecks[$key] = $rows[0] ?? null;
         }
     }
