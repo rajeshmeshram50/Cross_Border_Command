@@ -613,7 +613,7 @@ class HrDocumentTemplateController extends Controller
 
         return response($bytes, 200, [
             'Content-Type'        => 'application/pdf',
-            'Content-Disposition' => 'attachment; filename="' . addslashes($filename) . '"',
+            'Content-Disposition' => 'attachment; filename="' . addslashes(self::safeFilename($filename)) . '"',
             'Content-Length'      => (string) strlen($bytes),
         ]);
     }
@@ -1456,7 +1456,17 @@ class HrDocumentTemplateController extends Controller
     public function renderDocx($row, string $filename, bool $withHeaderFooter = true)
     {
         $tmp = $this->buildDocxFile($row, $withHeaderFooter);
-        return response()->download($tmp, $filename)->deleteFileAfterSend(true);
+        return response()->download($tmp, self::safeFilename($filename))->deleteFileAfterSend(true);
+    }
+
+    /**
+     * A download name built from a template / employee name ("Exit / Relieving Letter") may hold
+     * "/" or "\", which Symfony refuses in Content-Disposition (InvalidArgumentException -> 500).
+     */
+    public static function safeFilename(string $filename): string
+    {
+        $name = trim(preg_replace('/\s+/', ' ', preg_replace('#[\\\\/\x00-\x1F\x7F]+#u', '-', $filename)));
+        return $name !== '' ? $name : 'document';
     }
 
     private function authorizeTemplateWrite(Request $request, $template): void
