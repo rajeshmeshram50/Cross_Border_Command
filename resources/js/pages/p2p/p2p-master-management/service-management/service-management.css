@@ -22,5 +22,4 @@
 [data-bs-theme="dark"] .svm-page .svl-desc { color: #94a3b8; }
 [data-bs-theme="dark"] .svm-page .svl-b { color: #e2e8f0; }
 
-/* Long headers wrap to two lines so the columns fit without a side scroll. */
-.svm-tbl .mk-tbl thead th { white-space: normal; line-height: 1.35; }
+.svm-tbl .mk-tbl thead th { line-height: 1.35; }

@@ -1,5 +1,5 @@
 /* MasterStages: the stage cards under a form header. */
-.mk-stages { flex-shrink: 0; display: flex; align-items: stretch; padding: 8px 8px 0; background: linear-gradient(#f6fdfe, #fff); }
+.mk-stages { flex-shrink: 0; display: flex; align-items: stretch; padding: 8px 22px 0; background: linear-gradient(#f6fdfe, #fff); }
 .mk-stage {
   position: relative;
   overflow: hidden;

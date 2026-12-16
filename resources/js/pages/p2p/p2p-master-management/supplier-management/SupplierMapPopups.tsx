@@ -285,7 +285,7 @@ export function MappedServicesPopup(props: {
       const intl = r.origin === 'international';
       return (
         <MkEntity icon={MAP_SVC_ROW_ICON} title={r.name} maxChars={20}>
-          {r.category && <MkLine><MkClip text={r.category} max={26} /></MkLine>}
+          {bucketLabel && <MkLine><MkClip text={bucketLabel} max={26} /></MkLine>}
           <MkLine kv>
             <MkCodeChip>{r.code}</MkCodeChip><em>SAC</em>{r.hsn}<MkLineSep />
             {intl ? <>{r.currency}<em>pricing</em></> :<><em>GST</em>{Number(r.gstPercentage.toFixed(2))}%</>}

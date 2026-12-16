@@ -79,12 +79,16 @@
   padding: 14px 22px;
   background: linear-gradient(120deg, #0b4f63, var(--mk-teal-700) 38%, var(--mk-teal-600) 70%, var(--mk-teal-400));
 }
+/* Figma sf-head: two soft glows and a white sheen on the top half; no circle ring. */
 .mk-pop-hd.is-form::before {
-  opacity: .55;
-  background: radial-gradient(420px 160px at 88% -20%, rgba(255, 255, 255, .45), transparent 60%),
-              radial-gradient(260px 120px at 12% 140%, rgba(103, 232, 249, .45), transparent 60%);
+  opacity: .5;
+  background: radial-gradient(circle at 18% 120%, rgba(255, 255, 255, .18), transparent 42%),
+              radial-gradient(circle at 88% -30%, rgba(179, 231, 255, .4), transparent 45%);
 }
-.mk-pop-hd.is-form::after { top: -60px; right: -40px; width: 220px; height: 220px; border: 26px solid rgba(255, 255, 255, .08); }
+.mk-pop-hd.is-form::after {
+  inset: 0 0 50%; width: auto; height: auto; border-radius: 0;
+  background: linear-gradient(180deg, rgba(255, 255, 255, .16), transparent);
+}
 .mk-pop-hd.is-form .mk-pop-hd__ico {
   width: 50px; height: 50px; border-radius: 16px;
   background: linear-gradient(145deg, #fff, #e0f7fb);
@@ -293,7 +297,6 @@
 /* A list table (MasterTable) inside a popup card */
 .mk-pop-tblbox { overflow: hidden; border: 1px solid #dcedf2; border-radius: 14px; }
 .mk-pop-tblbox .mk-tblwrap { border-top: 0; }
-.mk-pop-tblbox .mk-tbl th { white-space: normal; }
 /* dense: tighter rows; the row icon buttons shrink from 40px to 32px. */
 .mk-pop-tblbox.is-dense .mk-tbl :is(th, td) { padding-top: 7px; padding-bottom: 7px; }
 .mk-pop-tblbox.is-dense .mk-act { min-width: 32px; height: 32px; border-radius: 9px; }

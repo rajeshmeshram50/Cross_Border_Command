@@ -23,7 +23,6 @@
 }
 
 /* ── List view (kit MasterTable); custom cells use the .prd-l* styles below. ── */
-.prd-mtbl .mk-tbl thead th { white-space: normal; }   /* a long header wraps rather than running into the next one */
 .prd-mtbl.is-shim tbody tr { pointer-events: none; }  /* loading rows: no hover */
 
 /* ── Toolbar: kit MasterToolbar plus the card / list switch. ── */
