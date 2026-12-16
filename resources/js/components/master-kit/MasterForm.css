@@ -1,14 +1,14 @@
 /* MasterForm: frame of the big master forms; sized per form via --mk-form-* variables. */
 
-/* ── Overlay: Figma's form veil (navy .42 plus a light 4px blur) ── */
+/* ── Overlay: Figma's form veil (popBgTheme): teal radial tint, darker at the edges, 8px blur ── */
 .mk-form-ov {
   position: fixed; inset: 0; z-index: var(--mk-form-z, 1090);
   display: flex; align-items: safe center; justify-content: center;
   padding: var(--mk-form-pad, 24px 20px);
   overflow-y: auto;
-  background: rgba(8, 47, 73, .42);
-  -webkit-backdrop-filter: blur(4px);
-  backdrop-filter: blur(4px);
+  background: radial-gradient(ellipse 80% 70% at 50% 45%, rgba(14, 116, 144, .34) 0%, rgba(8, 47, 73, .58) 60%, rgba(4, 30, 46, .72) 100%);
+  -webkit-backdrop-filter: blur(8px) saturate(1.1);
+  backdrop-filter: blur(8px) saturate(1.1);
   font-family: var(--mk-font);
 }
 /* Dark: a near-black veil, so the page behind doesn't read as a teal haze. */

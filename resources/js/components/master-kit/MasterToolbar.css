@@ -23,7 +23,8 @@
   border: 0; border-radius: 11px; background: transparent;
   font: 800 12.5px/1 var(--mk-font); letter-spacing: -.1px; white-space: nowrap;
   color: #5f7d8b; cursor: pointer;
-  transition: color .15s, background .15s, box-shadow .15s;
+  /* Colour snaps with the gradient (which can't animate), so dark text never shows on the teal tab. */
+  transition: box-shadow .15s;
 }
 .mk-tab:hover { color: #0f2d38; background: rgba(255, 255, 255, .65); }
 .mk-tab__ico {
