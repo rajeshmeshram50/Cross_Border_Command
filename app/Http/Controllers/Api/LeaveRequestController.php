@@ -228,10 +228,21 @@ class LeaveRequestController extends Controller
 
         $data = $request->validate([
             'employee_id' => ['nullable', 'integer', 'exists:employees,id'],
-            'leave_type_id' => ['required', 'integer', Rule::exists('master_leave_types', 'id')->where(function ($q) use ($user) {
-                if ($user->user_type === 'super_admin') return;
-                $q->whereNull('client_id')->orWhere('client_id', $user->client_id);
-            })],
+            /* For a plain id the check reads the leave type through leaveTypeOnce(),
+               the row the notice-period guard reads a few lines later, instead of a
+               separate exists query: the same test (a global type, or one of this
+               client's, for anyone but a super admin) and the same message.
+               Anything else keeps the original rule. */
+            'leave_type_id' => ['required', 'integer', (is_int($request->input('leave_type_id')) || (is_string($request->input('leave_type_id')) && $request->input('leave_type_id') !== '' && strlen($request->input('leave_type_id')) <= 18 && ctype_digit($request->input('leave_type_id'))))
+                ? function ($attr, $value, $fail) use ($user) {
+                    $t = $this->leaveTypeOnce((int) $value);
+                    $ok = $t && ($user->user_type === 'super_admin' || $t->client_id === null || ($user->client_id !== null && (int) $t->client_id === (int) $user->client_id));
+                    if (!$ok) $fail('validation.exists')->translate();
+                }
+                : Rule::exists('master_leave_types', 'id')->where(function ($q) use ($user) {
+                    if ($user->user_type === 'super_admin') return;
+                    $q->whereNull('client_id')->orWhere('client_id', $user->client_id);
+                })],
             'from_date' => ['required', 'date'],
             'to_date' => ['required', 'date', 'after_or_equal:from_date', 'before_or_equal:' . now()->addYear()->toDateString()],
             'day_type' => ['nullable', Rule::in(['full', 'first_half', 'second_half'])],
@@ -729,19 +740,20 @@ class LeaveRequestController extends Controller
         }
 
         $counts = null;
-        if ($request->boolean('with_counts') && $isAdminScope) {
-            $byStatus = (clone $q)->reorder()
-                ->select('status', DB::raw('count(*) as n'))
-                ->groupBy('status')
-                ->pluck('n', 'status');
-
-            $counts = [
-                'All'       => (int) $byStatus->sum(),
-                'Pending'   => (int) ($byStatus['Pending']   ?? 0),
-                'Approved'  => (int) ($byStatus['Approved']  ?? 0),
-                'Rejected'  => (int) ($byStatus['Rejected']  ?? 0),
-                'Cancelled' => (int) ($byStatus['Cancelled'] ?? 0),
-            ];
+        $countsQ = ($request->boolean('with_counts') && $isAdminScope)
+            ? (clone $q)->reorder()->select('status', DB::raw('count(*) as n'))->groupBy('status')
+            : null;
+        $countsOf = fn ($byStatus) => [
+            'All'       => (int) $byStatus->sum(),
+            'Pending'   => (int) ($byStatus['Pending']   ?? 0),
+            'Approved'  => (int) ($byStatus['Approved']  ?? 0),
+            'Rejected'  => (int) ($byStatus['Rejected']  ?? 0),
+            'Cancelled' => (int) ($byStatus['Cancelled'] ?? 0),
+        ];
+        // A page with counts reads them with the page's names, below.
+        if ($countsQ !== null && !$request->filled('per_page')) {
+            $byStatus = $countsQ->pluck('n', 'status');
+            $counts = $countsOf($byStatus);
         }
 
         // The per-tab counts are computed by PHP-filtering a second fetch of the
@@ -765,7 +777,16 @@ class LeaveRequestController extends Controller
         /* The relations of a page (employee, department, photos, manager, leave
            type) were one query each; FetchTogether loads each level of them in
            one round trip. */
-        if ($perPage && $isAdminScope) {
+        $rmPre = null;
+        if ($perPage && $isAdminScope && $countsQ !== null) {
+            /* The HR list with its tab counts: the page, then its names with the
+               counts, then the next level of names with everything the
+               "RM unavailable" flag reads: three round trips instead of seven.
+               This tab's total is the count for its status, or the sum of them. */
+            [$rows, $byStatus, $rmPre] = $this->approvalsPageTogether($q->forPage($page, $perPage), $countsQ);
+            $counts = $countsOf($byStatus);
+            $total  = ($status && $status !== 'All') ? (int) ($byStatus[$status] ?? 0) : $counts['All'];
+        } elseif ($perPage && $isAdminScope) {
             /* The tab totals above were counted under these same filters, so
                this tab's total is already known: the count for its status, or
                the sum of them all. It was asked of the table a second time. */
@@ -817,7 +838,7 @@ class LeaveRequestController extends Controller
         }
 
         $isHrScope = in_array($user->user_type, ['client_admin', 'branch_user'], true);
-        $rmAway = $this->rmUnavailableMap($rows);
+        $rmAway = $this->rmUnavailableMap($rows, $rmPre);
         $rows->each(function (LeaveRequest $row) use ($user, $isHrScope, $rmAway) {
             $chain = is_array($row->approval_chain) ? $row->approval_chain : [];
             $idx = max(0, ((int) ($row->current_approval_level ?? 1)) - 1);
@@ -1469,7 +1490,81 @@ class LeaveRequestController extends Controller
         return $out;
     }
 
-    private function rmUnavailableMap($rows): array
+    /**
+     * approvals()'s HR page with its tab counts in three round trips: the page
+     * (on its own: its `days` is numeric, which only PDO hands back as the
+     * string the reply has always carried), then its employee and leave type
+     * with the counts, then the employees' department, photo, reporting
+     * manager and manager user with the managers' photos and what
+     * rmUnavailableMap() reads (the managers, which of them are on leave today
+     * and the users whose status it checks). Same relations, columns and
+     * matching as the with() list on $pageQ; same counts.
+     *
+     * @return array{0: \Illuminate\Support\Collection, 1: \Illuminate\Support\Collection, 2: array}
+     */
+    private function approvalsPageTogether($pageQ, $countsQ): array
+    {
+        $with = $pageQ->getEagerLoads();
+        $rows = (clone $pageQ)->setEagerLoads([])->get();
+
+        $top = array_filter($with, fn ($k) => !str_contains($k, '.'), ARRAY_FILTER_USE_KEY);
+        $got = \App\Support\FetchTogether::eager($rows, $top, ['counts' => $countsQ]);
+        $byStatus = collect($got['counts'] ?? [])->pluck('n', 'status');
+
+        $employees = $rows->map(fn ($r) => $r->relationLoaded('employee') ? $r->getRelation('employee') : null)->filter()->values();
+        $rmEmpIds  = $employees->pluck('reporting_manager_id')->filter()->unique()->values()->all();
+        $rmUserIds = $employees->pluck('reporting_manager_user_id')->filter()->unique()->values()->all();
+
+        $also = [];
+        if ($rmEmpIds) {
+            $todayStr = now(self::DISPLAY_TZ)->toDateString();
+            $also['rm_photos'] = \App\Models\EmployeeDocument::query()
+                ->where('document_key', 'photo')->whereIn('employee_id', $rmEmpIds)
+                ->select(['id', 'employee_id', 'document_key', 'file_path']);
+            $also['managers'] = Employee::whereIn('id', $rmEmpIds)->select(['id', 'status', 'user_id']);
+            $also['on_leave'] = LeaveRequest::whereIn('employee_id', $rmEmpIds)
+                ->where('status', 'Approved')
+                ->whereDate('from_date', '<=', $todayStr)
+                ->whereDate('to_date', '>=', $todayStr)
+                ->select('employee_id');
+        }
+        if ($rmEmpIds || $rmUserIds) {
+            // The managers' own users and the employees' manager users, as rmUnavailableMap() gathers them.
+            $also['users'] = User::query()->where(function ($w) use ($rmEmpIds, $rmUserIds) {
+                if ($rmUserIds) $w->whereIn('id', $rmUserIds);
+                if ($rmEmpIds)  $w->orWhereIn('id', Employee::whereIn('id', $rmEmpIds)->whereNotNull('user_id')->select('user_id')->toBase());
+            })->select(['id', 'status']);
+        }
+
+        $nested = [];
+        foreach ($with as $k => $c) {
+            if (str_starts_with($k, 'employee.') && substr_count($k, '.') === 1) $nested[substr($k, 9)] = $c;
+        }
+        $more = \App\Support\FetchTogether::eager($employees, $nested, $also);
+
+        // employee.reportingManager.photoDocument: a hasOne, so each manager gets its first photo row.
+        if (isset($with['employee.reportingManager.photoDocument'])) {
+            $docs = [];
+            foreach ($more['rm_photos'] ?? [] as $d) $docs[(int) $d['employee_id']] ??= $d;
+            foreach ($employees as $e) {
+                $rm = $e->relationLoaded('reportingManager') ? $e->getRelation('reportingManager') : null;
+                if (!$rm) continue;
+                $d = $docs[(int) $rm->id] ?? null;
+                $rm->setRelation('photoDocument', $d ? \App\Support\FetchTogether::hydrate(\App\Models\EmployeeDocument::class, [$d])->first() : null);
+            }
+        }
+
+        $pre = [
+            'managers' => $more['managers'] ?? [],
+            'on_leave' => $more['on_leave'] ?? [],
+            'users'    => collect($more['users'] ?? [])->map(fn ($r) => (object) $r)->keyBy('id'),
+        ];
+
+        return [$rows, $byStatus, $pre];
+    }
+
+    /** $pre: what approvalsPageTogether() already read for these rows. */
+    private function rmUnavailableMap($rows, ?array $pre = null): array
     {
         if ($rows->isEmpty()) return [];
 
@@ -1497,23 +1592,27 @@ class LeaveRequestController extends Controller
         /* The managers, and which of them are on approved leave today, depend
            only on the manager ids: asked together, in one round trip. */
         $todayStr = now(self::DISPLAY_TZ)->toDateString();
-        $both = $rmEmpIds ? \App\Support\FetchTogether::run([
+        $both = $pre !== null ? ['managers' => $pre['managers'], 'on_leave' => $pre['on_leave']] : ($rmEmpIds ? \App\Support\FetchTogether::run([
             'managers' => Employee::whereIn('id', $rmEmpIds)->select(['id', 'status', 'user_id']),
             'on_leave' => LeaveRequest::whereIn('employee_id', $rmEmpIds)
                 ->where('status', 'Approved')
                 ->whereDate('from_date', '<=', $todayStr)
                 ->whereDate('to_date', '>=', $todayStr)
                 ->select('employee_id'),
-        ]) : ['managers' => [], 'on_leave' => []];
+        ]) : ['managers' => [], 'on_leave' => []]);
         $rmEmployees = collect($both['managers'])->map(fn ($r) => (object) $r)->keyBy('id');
 
-        $userIds = array_values(array_unique(array_merge(
-            $rmEmployees->pluck('user_id')->filter()->all(),
-            $rmUserIds,
-        )));
-        $users = $userIds
-            ? User::whereIn('id', $userIds)->get(['id', 'status'])->keyBy('id')
-            : collect();
+        if ($pre !== null) {
+            $users = $pre['users'];
+        } else {
+            $userIds = array_values(array_unique(array_merge(
+                $rmEmployees->pluck('user_id')->filter()->all(),
+                $rmUserIds,
+            )));
+            $users = $userIds
+                ? User::whereIn('id', $userIds)->get(['id', 'status'])->keyBy('id')
+                : collect();
+        }
 
         $onLeave = collect($both['on_leave'])->pluck('employee_id')->map(fn ($v) => (int) $v)->flip();
 

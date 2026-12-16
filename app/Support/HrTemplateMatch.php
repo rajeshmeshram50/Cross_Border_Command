@@ -114,7 +114,11 @@ class HrTemplateMatch
             } else {
                 $tp->whereRaw('LOWER(TRIM(module_name)) = ?', [strtolower($exact)]);
             }
-            $ids = $tp->pluck('id')->all();
+            // The documents bundle matches templates twice for the same keyword.
+            $ids = RequestMemo::once(
+                'tpl-trigger:' . ($keyword !== '' ? 'k:' . strtolower($keyword) : 'e:' . strtolower($exact)),
+                fn () => $tp->pluck('id')->all(),
+            );
             if (empty($ids)) return null;
             $q->whereIn('trigger_point_id', $ids);
         }

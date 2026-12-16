@@ -163,10 +163,47 @@ class CandidateController extends Controller
     {
         $request->query->set('recruitment_id', $recruitmentId);
 
-        return response()->json([
+        $out = [
             'recruitment' => $this->recruitmentSummary($request, $recruitmentId)->getData(true)['recruitment'] ?? null,
             'stats'       => $this->stats($request)->getData(true),
-        ]);
+        ];
+
+        /* ?with_list=1: the page of candidates under the header, in the same
+           reply. Opening the screen sent this and GET /candidates at the same
+           moment; over HTTP/1.1 the second needed a connection of its own. The
+           list's own parameters come prefixed (list_page, list_per_page,
+           list_status_group, list_search) so they cannot change the counts
+           above; the list is exactly what GET /candidates answers for them. */
+        if ($request->boolean('with_list')) {
+            $list = $this->candidateListFor($request, (int) $recruitmentId, [
+                'page'         => $request->query('list_page'),
+                'per_page'     => $request->query('list_per_page'),
+                'status_group' => $request->query('list_status_group'),
+                'search'       => $request->query('list_search'),
+            ]);
+            // A list the endpoint would refuse is left out: the page then asks
+            // GET /candidates itself and gets that refusal, as it always did.
+            if ($list !== null) $out['list'] = $list;
+        }
+
+        return response()->json($out);
+    }
+
+    /** GET /candidates for one recruitment, as a sub-request: same scope, branch and filters. Null when it would not answer 200. */
+    private function candidateListFor(Request $request, int $recruitmentId, array $params): ?array
+    {
+        $query = array_filter($params, fn ($v) => $v !== null && $v !== '') + ['recruitment_id' => $recruitmentId];
+        if ($request->query('branch_id') !== null) $query['branch_id'] = $request->query('branch_id');
+        $sub = Request::create('/api/candidates', 'GET', $query);
+        $sub->setUserResolver($request->getUserResolver());
+
+        try {
+            $res = $this->index($sub);
+        } catch (\Symfony\Component\HttpKernel\Exception\HttpExceptionInterface | \Illuminate\Validation\ValidationException $e) {
+            return null;
+        }
+
+        return $res->getStatusCode() === 200 ? $res->getData(true) : null;
     }
 
     public function recruitmentSummary(Request $request, $recruitmentId)
@@ -222,6 +259,20 @@ class CandidateController extends Controller
             $auth = $request->user();
             $parent = $this->loadParentRecruitment($request, (int) $data['recruitment_id']);
             $this->guardRecruitmentOpen($parent);
+
+            /* The two address checks an add makes (already an employee of this
+               branch, in guardDuplicate(); already a candidate or invite, in the
+               model's saving hook) were four queries, one per source. Asked here
+               together, with the same arguments both make, in one round trip;
+               they then read the answers. Same order of checks, same messages. */
+            $email = trim((string) ($data['email'] ?? ''));
+            if ($email !== '' && $parent->client_id) {
+                \App\Support\EmailGuard::warmTogether([
+                    ['employee', $email, (int) $parent->client_id, [], $parent->branch_id === null ? null : (int) $parent->branch_id],
+                    ['candidate', $email, $parent->client_id, [], $parent->branch_id],
+                    ['login', $email, (int) $parent->client_id, [], $parent->branch_id === null ? null : (int) $parent->branch_id],
+                ]);
+            }
 
             $this->guardDuplicate($data, (int) $data['recruitment_id'], null, $parent);
             // A brand-new candidate may be created straight as Selected — honour
@@ -1085,6 +1136,21 @@ class CandidateController extends Controller
                 if ($conflict) {
                     throw ValidationException::withMessages([
                         'email' => ['This email is already taken by an employee ' . $conflict['where'] . '.'],
+                    ]);
+                }
+
+                // ...and must not already be a USER login in this branch — a branch
+                // admin / HR user who is not on the employee roster. (QA #82)
+                $userConflict = \App\Support\EmailGuard::conflict(
+                    'login',
+                    $email,
+                    (int) $rec->client_id,
+                    [],
+                    $rec->branch_id === null ? null : (int) $rec->branch_id,
+                );
+                if ($userConflict) {
+                    throw ValidationException::withMessages([
+                        'email' => ['This email is already registered to a user ' . $userConflict['where'] . '.'],
                     ]);
                 }
             }

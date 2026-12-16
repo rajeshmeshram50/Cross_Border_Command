@@ -913,6 +913,7 @@ Route::middleware(['auth:sanctum', 'user.active', 'tenant'])->group(function () 
 
     Route::get  ('/employees/{employee}/exit/document-bundle',        [\App\Http\Controllers\Api\ExitDocumentBundleController::class, 'show']);
     Route::get  ('/employees/{employee}/exit/overview',               [\App\Http\Controllers\Api\ExitDocumentBundleController::class, 'overview']);
+    Route::get  ('/employees/{employee}/onboarding-stage5-bundle',    [\App\Http\Controllers\Api\HrOnboardingDocSetController::class, 'stage5Bundle']);
     Route::get  ('/employees/{employee}/onboarding-doc-set',          [\App\Http\Controllers\Api\HrOnboardingDocSetController::class, 'show']);
     Route::put  ('/employees/{employee}/onboarding-doc-set',          [\App\Http\Controllers\Api\HrOnboardingDocSetController::class, 'save']);
     Route::post ('/employees/{employee}/onboarding-doc-set/finalize', [\App\Http\Controllers\Api\HrOnboardingDocSetController::class, 'finalize']);
@@ -1221,6 +1222,7 @@ Route::middleware(['auth:sanctum', 'user.active', 'tenant'])->group(function () 
 
     Route::get('/modules', [PermissionController::class, 'modules']);
     Route::get('/permissions/users', [PermissionController::class, 'manageableUsers']);
+    Route::get('/permissions/bundle/{userId}', [PermissionController::class, 'bundle']);
     Route::get('/permissions/user/{userId}', [PermissionController::class, 'getUserPermissions']);
     Route::post('/permissions/user/{userId}', [PermissionController::class, 'savePermissions']);
     Route::get('/permissions/department/{departmentId}', [PermissionController::class, 'getDepartmentPermissions']);

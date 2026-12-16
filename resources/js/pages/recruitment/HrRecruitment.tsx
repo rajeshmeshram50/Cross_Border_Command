@@ -373,6 +373,9 @@ export default function HrRecruitment() {
 
   const [recruitments, setRecruitments] = useState<RecruitmentRow[]>([]);
   const [loadingRecruitments, setLoadingRecruitments] = useState(true);
+  /* The tiles shimmer only while they are being re-read: a tab switch reads
+     the rows alone and leaves the counts on screen as they are. */
+  const [loadingCounts, setLoadingCounts] = useState(true);
   const [tab, setTab] = useState<RecruitmentStatus>('In Progress');
   const [q, setQ] = useState('');
   /* Paging lives in <DataTable> now. */
@@ -428,6 +431,7 @@ export default function HrRecruitment() {
        the previous tab's rows on screen with no indication a request was in
        flight. This drives both the KPI shimmers and the DataTable loader. */
     setLoadingRecruitments(true);
+    if (!listOnly) setLoadingCounts(true);
     try {
       /* One request for all four reads. Measured on the server, each of them
          cost 1.45-2.18s for 0.5-5 kB — the trip, not the query — and this
@@ -440,7 +444,11 @@ export default function HrRecruitment() {
           per_page: perPage,
           status: tab,
           ...(debouncedQ ? { search: debouncedQ } : {}),
-          only: listOnly ? 'recruitments,recruitment_stats' : 'recruitments,recruitment_stats,hiring_request_count',
+          /* A tab switch or page turn asks for the rows alone. The tab counts are
+             the same whichever tab is open (they follow the search, not the
+             tab), so they are read with the full bundle: on opening, on a new
+             search and after a save. */
+          only: listOnly ? 'recruitments' : 'recruitments,recruitment_stats,hiring_request_count',
         },
       });
       if (token !== recReqRef.current) return;
@@ -453,7 +461,7 @@ export default function HrRecruitment() {
       setRecStats(ZERO_REC_STATS);
       if (!listOnly) setHiringRequestCount(0);
     } finally {
-      if (token === recReqRef.current) setLoadingRecruitments(false);
+      if (token === recReqRef.current) { setLoadingRecruitments(false); setLoadingCounts(false); }
     }
   };
   /* The list a save should leave on screen, as fetchRecruitments() asks for it
@@ -479,7 +487,8 @@ export default function HrRecruitment() {
       const rows: any[] = Array.isArray(body) ? body : (body?.data ?? []);
       setRecruitments(rows.map(apiToRow));
       setTotal(Number(body?.total ?? rows.length));
-      setRecStats({ ...ZERO_REC_STATS, ...(recStatsRes.data || {}) });
+      // Only when the bundle carries them: a rows-only read keeps the counts shown.
+      if (bundle && 'recruitment_stats' in bundle) setRecStats({ ...ZERO_REC_STATS, ...(recStatsRes.data || {}) });
       if (!listOnly) {
         /* A server that does not know the count yet (frontend deployed first)
            ignores `only` and sends the list: count it the way this page did. */
@@ -784,7 +793,7 @@ export default function HrRecruitment() {
                     <div className="rec-kpi-text">
                       <span className="rec-kpi-label">{k.label}</span>
                       <span className="rec-kpi-num">
-                        {loadingRecruitments
+                        {loadingCounts
                           ? <Shimmer height={22} width={56} />
                           : <AnimatedNumber value={(counts as any)[k.key]} />}
                       </span>
@@ -894,6 +903,7 @@ export default function HrRecruitment() {
             fullSearchRef.current = debouncedQ;
             applyBundle(overview, false);
             setLoadingRecruitments(false);
+            setLoadingCounts(false);
             return;
           }
           /* Refetch rather than patch the row in place. (#7)

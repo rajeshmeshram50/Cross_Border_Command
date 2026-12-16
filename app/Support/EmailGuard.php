@@ -281,6 +281,67 @@ final class EmailGuard
     }
 
     /** The uncached body of conflict(). */
+    /**
+     * Answer several conflict() questions in ONE round trip.
+     *
+     * Each item is the argument list conflict() would be given:
+     * [scope, email, clientId, ignore, branchId]. Every source query of every
+     * question is the one findConflict() runs, they are sent together, and each
+     * answer is worked out exactly as findConflict() does (the first source in
+     * order with a hit) and kept under conflict()'s own per-request key, so the
+     * conflict() calls that follow are answered without a query. A question
+     * asked differently later simply misses that key and is asked as before.
+     *
+     * @param array<int, array{0:string,1:?string,2:?int,3:array,4:?int}> $asks
+     */
+    public static function warmTogether(array $asks): void
+    {
+        $plans = [];
+        $queries = [];
+        $n = 0;
+        foreach ($asks as [$scope, $email, $clientId, $ignore, $branchId]) {
+            $needle = self::normalise($email);
+            if ($needle === '') continue;
+            $cfg = config("email_uniqueness.scopes.$scope");
+            if (!is_array($cfg) || empty($cfg['sources'])) continue;
+
+            $mode     = self::mode($cfg);
+            $clientId = self::clientOfBranch($clientId === null ? null : (int) $clientId, $branchId === null ? null : (int) $branchId);
+            $branchId = $branchId === null ? null : (int) $branchId;
+            $ignores  = isset($ignore['table']) ? [$ignore] : $ignore;
+            $key      = self::memoKey($scope, $needle, $mode, $clientId, $branchId, $ignores);
+
+            $srcKeys = [];
+            foreach ($cfg['sources'] as $src) {
+                $q = self::sourceQuery($src, $needle, $mode, $clientId, $branchId, $ignores);
+                if (!$q) continue;
+                $k = 'eg' . $n++;
+                $queries[$k] = $q->select($src['table'] . '.id')->limit(1);
+                $srcKeys[] = [$k, $src['table']];
+            }
+            $plans[] = [$key, $cfg, $srcKeys, $mode, $clientId, $branchId];
+        }
+        if (!$queries) return;
+
+        $rows = FetchTogether::run($queries);
+        foreach ($plans as [$key, $cfg, $srcKeys, $mode, $clientId, $branchId]) {
+            $answer = null;
+            foreach ($srcKeys as [$k, $table]) {
+                $hit = $rows[$k][0]['id'] ?? null;
+                if ($hit !== null) {
+                    $answer = [
+                        'label' => $cfg['label'] ?? 'another record',
+                        'table' => $table,
+                        'id'    => $hit,
+                        'where' => self::whereText($mode, $clientId, $branchId),
+                    ];
+                    break;
+                }
+            }
+            RequestMemo::once($key, fn () => $answer);
+        }
+    }
+
     private static function findConflict(array $cfg, string $needle, $mode, ?int $clientId, ?int $branchId, array $ignores): ?array
     {
         foreach ($cfg['sources'] as $src) {

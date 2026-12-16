@@ -194,7 +194,14 @@ class ExpenseClaimController extends Controller
                     'total'     => $p->total(),
                     'last_page' => $p->lastPage(),
                 ],
-                'summary' => $this->claimsSummary($base),
+                // The summary (status tiles + category spend) depends only on the
+                // date window, not on status/search/page — so a tab switch, a
+                // search or a page turn can skip it with ?with_summary=0 and keep
+                // the one it already has. Default true keeps every other caller
+                // unchanged.
+                'summary' => $request->boolean('with_summary', true)
+                    ? $this->claimsSummary($base)
+                    : null,
             ]);
         }
 

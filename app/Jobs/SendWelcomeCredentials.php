@@ -12,6 +12,7 @@ use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 
@@ -49,6 +50,10 @@ class SendWelcomeCredentials implements ShouldQueue
             $user->forceFill(['password_encrypted' => null])->save();
             return;
         }
+
+        // The real cost-12 hash, moved off the create request (it is ~300ms).
+        // Saved before the email so the password works the instant it arrives.
+        $user->forceFill(['password' => Hash::make($raw)])->save();
 
         Mail::to($user->email)->send(new WelcomeCredentialsMail(
             $user->name,

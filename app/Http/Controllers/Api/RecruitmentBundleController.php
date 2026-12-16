@@ -56,6 +56,49 @@ class RecruitmentBundleController extends Controller
         );
         if ($only) $parts = array_intersect_key($parts + $optional, array_flip($only));
 
+        /* When the rows and the tab counts are both asked for, the counts are
+           read first: they are this same list (same scope and search, no other
+           filter here), grouped by status, so the page total is among them and
+           the list does not count again. A status the counts do not carry is
+           counted as before. The reply keeps its order. */
+        $statusKey = ['' => 'total', 'In Progress' => 'inProgress', 'Completed' => 'completed', 'Cancelled' => 'cancelled', 'Expired' => 'expired'][$status] ?? null;
+
+        /* Opening the page and switching tabs ask for the rows and the tab
+           counts (and on opening the hiring request count) and nothing else:
+           those are read in one round trip instead of one each. Same parts,
+           same order; if that read cannot be made, the parts are asked one by
+           one below, as before. */
+        $fast = ['recruitments', 'recruitment_stats', 'hiring_request_count'];
+        if ($statusKey !== null && isset($parts['recruitments'], $parts['recruitment_stats'])
+            && !array_diff(array_keys($parts), $fast)) {
+            $withCount = isset($parts['hiring_request_count']);
+            $got = $recruitment->openingOverview(
+                $sub($listQuery),
+                $sub($search !== '' ? ['search' => $search] : []),
+                $statusKey,
+                $withCount ? fn () => (new HiringRequestController())->submittedCountQuery($sub([])) : null,
+            );
+            if ($got !== null) {
+                $out = [];
+                foreach (array_keys($parts) as $k) {
+                    $out[$k] = $k === 'hiring_request_count' ? $got['count'] : $got[$k];
+                }
+                return response()->json($out);
+            }
+        }
+
+        if (isset($parts['recruitments'], $parts['recruitment_stats']) && $statusKey !== null) {
+            $stats = $parts['recruitment_stats']();
+            $parts['recruitment_stats'] = fn () => $stats;
+            if (is_array($stats) && isset($stats[$statusKey])) {
+                $parts['recruitments'] = function () use ($safe, $json, $recruitment, $sub, $listQuery, $stats, $statusKey) {
+                    $r = $sub($listQuery);
+                    $r->attributes->set('known_total', (int) $stats[$statusKey]);
+                    return $safe(fn () => $json($recruitment->index($r)), ['data' => [], 'total' => 0]);
+                };
+            }
+        }
+
         return response()->json(array_map(fn ($part) => $part(), $parts));
     }
 }

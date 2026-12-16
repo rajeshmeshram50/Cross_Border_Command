@@ -394,11 +394,25 @@ class EmployeeController extends Controller
            and fetched together, in one round trip, once the rows are known. */
         $with = $q->getEagerLoads();
         $q->setEagerLoads([]);
-        $withLookups = function ($rows) use ($with) {
-            \App\Support\FetchTogether::eager(
-                $rows instanceof \Illuminate\Pagination\AbstractPaginator ? $rows->items() : $rows,
-                $with,
-            );
+        /* The ancillary role names (and on the exit list, the other assigned
+           assets) were read in a round trip of their own once the page had its
+           names. They depend only on columns of the rows, so they go in the same
+           round trip as the other lookups; the batch helpers then use them. */
+        $prefetched = ['roles' => null, 'assets' => null];
+        $withLookups = function ($rows) use ($with, $listView, $exitView, $onbView, &$prefetched) {
+            $items = $rows instanceof \Illuminate\Pagination\AbstractPaginator ? $rows->items() : $rows;
+            $also = [];
+            if ($listView || $exitView || $onbView) {
+                $roleIds = collect($items)->flatMap(fn ($r) => $this->ancillaryRoleIdsOf($r))->unique()->values()->all();
+                if ($roleIds) $also['roles'] = \App\Models\Masters\Roles::query()->whereIn('id', $roleIds)->select('id', 'name');
+            }
+            if ($exitView) {
+                $assetIds = collect($items)->flatMap(fn ($r) => $this->otherAssetIdsOf($r))->unique()->values()->all();
+                if ($assetIds) $also['assets'] = \App\Models\Masters\Assets::query()->whereIn('id', $assetIds)->select('id', 'asset_name', 'code', 'asset_number');
+            }
+            $extra = \App\Support\FetchTogether::eager($items, $with, $also);
+            if (isset($also['roles']))  $prefetched['roles']  = \App\Support\FetchTogether::hydrate(\App\Models\Masters\Roles::class, $extra['roles'] ?? [])->keyBy('id');
+            if (isset($also['assets'])) $prefetched['assets'] = \App\Support\FetchTogether::hydrate(\App\Models\Masters\Assets::class, $extra['assets'] ?? [])->keyBy('id');
             return $rows;
         };
 
@@ -434,7 +448,7 @@ class EmployeeController extends Controller
             ])->values());
         }
 
-        $trimAppends = function ($rows) use ($listView, $exitView, $onbView) {
+        $trimAppends = function ($rows) use ($listView, $exitView, $onbView, &$prefetched) {
             $items = $rows instanceof \Illuminate\Pagination\AbstractPaginator
                 ? $rows->items()
                 : $rows;
@@ -463,9 +477,9 @@ class EmployeeController extends Controller
                 }
             }
 
-            $this->batchAncillaryRoles($items);
+            $this->batchAncillaryRoles($items, $prefetched['roles']);
             if ($exitView) {
-                $this->batchOtherAssets($items);
+                $this->batchOtherAssets($items, $prefetched['assets']);
                 $this->stringifyExitDates($items);
             }
 
@@ -552,16 +566,25 @@ class EmployeeController extends Controller
         return response()->json($stampDocCategory($stampExitFreeze($trimAppends($withLookups($q->get())))));
     }
 
-    private function batchAncillaryRoles(iterable $items): void
+    private function ancillaryRoleIdsOf($row): array
     {
-        $idsFor = function ($row): array {
-            $ids = (array) ($row->ancillary_role_ids ?: []);
-            if (!$ids && $row->ancillary_role_id) $ids = [$row->ancillary_role_id];
-            return $ids;
-        };
+        $ids = (array) ($row->ancillary_role_ids ?: []);
+        if (!$ids && $row->ancillary_role_id) $ids = [$row->ancillary_role_id];
+        return $ids;
+    }
+
+    private function otherAssetIdsOf($row): array
+    {
+        return array_values(array_filter((array) ($row->other_master_asset_ids ?: [])));
+    }
+
+    /** $byId: the role rows by id when the caller has already read them (see $withLookups). */
+    private function batchAncillaryRoles(iterable $items, $byId = null): void
+    {
+        $idsFor = fn ($row): array => $this->ancillaryRoleIdsOf($row);
 
         $wanted = collect($items)->flatMap($idsFor)->unique()->values();
-        $byId = $wanted->isEmpty()
+        $byId ??= $wanted->isEmpty()
             ? collect()
             : \App\Models\Masters\Roles::query()->whereIn('id', $wanted)->get(['id', 'name'])->keyBy('id');
 
@@ -573,14 +596,13 @@ class EmployeeController extends Controller
         }
     }
 
-    private function batchOtherAssets(iterable $items): void
+    /** $byId: the asset rows by id when the caller has already read them (see $withLookups). */
+    private function batchOtherAssets(iterable $items, $byId = null): void
     {
-        $idsFor = fn($row): array => array_values(
-            array_filter((array) ($row->other_master_asset_ids ?: []))
-        );
+        $idsFor = fn($row): array => $this->otherAssetIdsOf($row);
 
         $wanted = collect($items)->flatMap($idsFor)->unique()->values();
-        $byId = $wanted->isEmpty()
+        $byId ??= $wanted->isEmpty()
             ? collect()
             : \App\Models\Masters\Assets::query()
             ->whereIn('id', $wanted)
@@ -719,11 +741,27 @@ class EmployeeController extends Controller
 
         $branch = app(\App\Http\Controllers\Api\BranchController::class);
 
-        $take('managers',       fn() => $this->managers($sub([])));
-        $take('legal_entities', fn() => $branch->legalEntityOptions($sub([])));
-        $take('branch_shifts',  fn() => $branch->shiftOptions($sub([])));
-        $take('leave_plans',    fn() => app(\App\Http\Controllers\Api\LeavePlanController::class)->index($sub([])));
-        $take('holiday_groups', fn() => app(\App\Http\Controllers\Api\HolidayGroupController::class)->index($sub([])));
+        /* The five reusable lookups (branch/client scoped, NOT employee-specific)
+           ran every bootstrap - ~11 queries, and on the server that is one DB
+           round trip apiece. Cache them like the employee form-bundle: a
+           master/branch edit's bump() busts them, and a 60s TTL self-heals a
+           leave-plan / holiday-group create (which bump() too). The
+           employee-specific pieces below (assets, salary, doc set) stay live. */
+        $jsonOf = fn ($res) => $res instanceof \Illuminate\Http\JsonResponse ? $res->getData(true) : $res;
+        $restKey = \App\Support\MasterBundleCache::key('hr:onboarding-bootstrap:rest', $request->user()?->id);
+        $rest = \Illuminate\Support\Facades\Cache::remember($restKey, now()->addSeconds(60), function () use ($sub, $branch, $jsonOf) {
+            $safe = function (callable $fn) use ($jsonOf) {
+                try { return $jsonOf($fn()); } catch (\Throwable $e) { return null; }
+            };
+            return [
+                'managers'       => $safe(fn() => $this->managers($sub([]))),
+                'legal_entities' => $safe(fn() => $branch->legalEntityOptions($sub([]))),
+                'branch_shifts'  => $safe(fn() => $branch->shiftOptions($sub([]))),
+                'leave_plans'    => $safe(fn() => app(\App\Http\Controllers\Api\LeavePlanController::class)->index($sub([]))),
+                'holiday_groups' => $safe(fn() => app(\App\Http\Controllers\Api\HolidayGroupController::class)->index($sub([]))),
+            ];
+        });
+        $out = array_merge($out, $rest);
 
         if ($employeeId) {
             foreach (['laptop', 'mobile', 'other'] as $cat) {
@@ -1568,11 +1606,21 @@ class EmployeeController extends Controller
 
                 $this->assertBranchUserCap($branchId);
 
+                // Allocate the code first so it goes straight into User::create
+                // — a second UPDATE on users just to set employee_code was a wasted
+                // write on every create.
+                $empCode = $this->allocateCode($clientId, $branchId);
+
                 $rawPassword = $this->generatePassword();
                 $loginUser = User::create([
                     'name' => Employee::composeDisplayName($data['first_name'], $data['middle_name'] ?? null, $data['last_name'] ?? null),
                     'email' => $data['email'],
-                    'password' => Hash::make(Str::random(40)),
+                    // Throwaway placeholder: a random 40-char string the employee
+                    // never sees, replaced by the real (cost-12) hash at Step 4's
+                    // welcome email. Hashing it at cost 12 was ~400ms of pure CPU
+                    // (the whole php: time in the trace) for a value never used to
+                    // log in — cost 4 makes it ~4ms with no real security loss.
+                    'password' => Hash::make(Str::random(40), ['rounds' => 4]),
                     'password_encrypted' => null,
                     'phone'         => $data['mobile'] ?? null,
                     'user_type'     => 'employee',
@@ -1580,10 +1628,8 @@ class EmployeeController extends Controller
                     'branch_id'     => $branchId,
                     'status'        => 'active',
                     'designation'   => $request->input('designation_name'),
-                    'employee_code' => null,
+                    'employee_code' => $empCode,
                 ]);
-
-                $empCode = $this->allocateCode($clientId, $branchId);
 
                 $stepCompleted = max(1, min(4, (int) $request->input('wizard_step_completed', 1)));
 
@@ -1604,8 +1650,6 @@ class EmployeeController extends Controller
                 }
 
                 $this->syncLeavePlanPivot($employee, $data['leave_plan'] ?? null, $auth?->id);
-
-                $loginUser->update(['employee_code' => $empCode]);
 
                 $this->grantSelfServicePermissions($loginUser, $clientId, $branchId, $auth?->id);
 
@@ -1713,7 +1757,9 @@ class EmployeeController extends Controller
     public function update(Request $request, $id)
     {
         $this->authorize($request, 'can_edit');
-        $row = $this->resolveRow($request, (int) $id);
+        // Light resolve: update() discards relations (unsetRelations) and loads
+        // only 'user', so the full 24-relation profile load was pure waste here.
+        $row = $this->resolveRowLight($request, (int) $id);
 
         $incomingStatus = (string) $request->input('status', '');
         $reactivating   = $incomingStatus !== ''
@@ -1976,10 +2022,15 @@ class EmployeeController extends Controller
         $frozenCycles = collect();
         if (!empty(array_intersect($payrollFields, array_keys($data)))) {
             try {
-                app(\App\Services\PayrollService::class)->recomputeEmployeePayslips(
+                // Recompute off the request path — heavy for an employee with
+                // existing payslip cycles. $frozenCycles below is read directly
+                // (it reports cycles already frozen, which the recompute never
+                // changes), so the warning in the response is still accurate.
+                $from = $openFrom ?? $this->openPayslipWindowStart((int) $row->id);
+                \App\Jobs\RecomputeEmployeePayslips::dispatch(
                     (int) $row->id,
-                    $openFrom ?? $this->openPayslipWindowStart((int) $row->id),
-                );
+                    $from ? \Carbon\Carbon::parse($from)->toDateString() : null,
+                )->afterCommit();
 
                 $frozenCycles = \App\Models\Payslip::where('employee_id', $row->id)
                     ->whereHas('run', fn($q) => $q->whereNotIn('status', ['draft', 'generated']))
@@ -2008,8 +2059,12 @@ class EmployeeController extends Controller
             try {
                 $rawPassword = $this->generatePassword();
 
+                // The real cost-12 hash is ~300ms. Set a cheap placeholder now
+                // and let the queued welcome job do the real hash off the request
+                // — the employee can't log in until that job emails this password
+                // anyway, so the real hash is never needed before the job runs.
                 $row->user->forceFill([
-                    'password' => Hash::make($rawPassword),
+                    'password' => Hash::make(Str::random(40), ['rounds' => 4]),
                     'password_encrypted' => Crypt::encryptString($rawPassword),
                 ])->save();
 
@@ -2413,6 +2468,16 @@ class EmployeeController extends Controller
         // The profile's lookups in one round trip instead of one query each.
         \App\Support\FetchTogether::eager([$row], self::fullWith());
         return $row;
+    }
+
+    /** Same row, scope and 404 as resolveRow() but WITHOUT the 24-relation
+     *  fullWith() load — for update(), which unsetRelations() then loadMissing()s
+     *  only what it needs and strips relations from its response anyway. */
+    private function resolveRowLight(Request $request, int $id): Employee
+    {
+        $q = Employee::query()->withTrashed();
+        $this->applyScope($q, $request->user());
+        return $q->findOrFail($id);
     }
 
     /** $u: the users row when the caller has already read it (null = no such row); false = read it here. */
@@ -3181,27 +3246,29 @@ class EmployeeController extends Controller
 
     private function grantSelfServicePermissions(User $user, $clientId, $branchId, $grantedBy): void
     {
-        $alwaysOnSlugs = ['dashboard', 'profile'];
+        // Only ever called for a just-created user, so these rows cannot exist
+        // yet — one bulk insert instead of a firstOrCreate (select + insert) per
+        // module. All columns are nullable/defaulted, so a raw insert is safe.
+        $moduleIds = Module::whereIn('slug', ['dashboard', 'profile'])->pluck('id');
+        if ($moduleIds->isEmpty()) return;
 
-        $modules = Module::whereIn('slug', $alwaysOnSlugs)->get();
-
-        foreach ($modules as $m) {
-            Permission::firstOrCreate(
-                ['user_id' => $user->id, 'module_id' => $m->id],
-                [
-                    'client_id'   => $clientId,
-                    'branch_id'   => $branchId,
-                    'role'        => 'employee',
-                    'can_view'    => true,
-                    'can_add'     => false,
-                    'can_edit'    => false,
-                    'can_delete'  => false,
-                    'can_export'  => false,
-                    'can_import'  => false,
-                    'can_approve' => false,
-                    'granted_by'  => $grantedBy,
-                ],
-            );
-        }
+        $now = now();
+        Permission::insert($moduleIds->map(fn ($mid) => [
+            'user_id'     => $user->id,
+            'module_id'   => $mid,
+            'client_id'   => $clientId,
+            'branch_id'   => $branchId,
+            'role'        => 'employee',
+            'can_view'    => true,
+            'can_add'     => false,
+            'can_edit'    => false,
+            'can_delete'  => false,
+            'can_export'  => false,
+            'can_import'  => false,
+            'can_approve' => false,
+            'granted_by'  => $grantedBy,
+            'created_at'  => $now,
+            'updated_at'  => $now,
+        ])->all());
     }
 }

@@ -198,6 +198,36 @@ class PermissionController extends Controller
         ]);
     }
 
+    /**
+     * The permission screen's three reads (module list + the employee's grants +
+     * the admin's own grants, to know what they may grant) in ONE request. They
+     * were three parallel calls, each paying the request floor; bundled, the
+     * floor is paid once. Per-key safe: a piece the caller may not read comes
+     * back null rather than failing the whole call.
+     */
+    public function bundle(Request $request, $userId)
+    {
+        $authUser = $request->user();
+        $json = fn ($r) => $r instanceof \Illuminate\Http\JsonResponse ? $r->getData(true) : $r;
+        $safe = function (callable $fn, $fallback) {
+            try {
+                return $fn();
+            } catch (\Throwable $e) {
+                return $fallback;
+            }
+        };
+
+        return response()->json([
+            'modules' => $safe(fn () => $json($this->modules()), []),
+            'target'  => $safe(fn () => $json($this->getUserPermissions($request, $userId)), null),
+            // The admin's own grants gate which rows they can hand out. Super-admins
+            // grant everything, so the screen skips this for them.
+            'mine'    => ($authUser && !$authUser->isSuperAdmin())
+                ? $safe(fn () => $json($this->getUserPermissions($request, $authUser->id)), null)
+                : null,
+        ]);
+    }
+
     public function manageableUsers(Request $request)
     {
         $authUser = $request->user();

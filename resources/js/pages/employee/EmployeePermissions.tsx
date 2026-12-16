@@ -89,18 +89,16 @@ export default function EmployeePermissions({ employeeId, employee, onBack }: Pr
     setLoading(true);
     (async () => {
       try {
-        /* All three in one round trip's worth of time, not three.
-           None depends on another's result, and they used to run as three
-           sequential awaits - about 6 s on the server, 2 s of it useful. */
-        const [modRes, permRes, meRes] = await Promise.all([
-          api.get('/modules'),
-          numericId > 0
-            ? api.get(`/permissions/user/${numericId}`).catch(() => null)
-            : Promise.resolve(null),
-          authUser && !isSuperAdmin
-            ? api.get(`/permissions/user/${authUser.id}`).catch(() => null)
-            : Promise.resolve(null),
-        ]);
+        /* One request, not three. The module list, the employee's grants and the
+           admin's own grants were three parallel calls, each paying the request
+           floor (~6s on the server as three sequential awaits originally). The
+           bundle pays the floor once and returns all three; mapped back to the
+           same shapes so the parsing below is unchanged. (A super-admin needs no
+           "mine"; the server returns mine: null for them.) */
+        const { data: bundle } = await api.get(`/permissions/bundle/${numericId}`);
+        const modRes = { data: bundle.modules ?? [] };
+        const permRes = bundle.target ? { data: bundle.target } : null;
+        const meRes = (authUser && !isSuperAdmin && bundle.mine) ? { data: bundle.mine } : null;
 
         const all: PermModule[] = withSupplierWording((modRes.data as PermModule[]).filter(m => !HIDDEN_SLUGS.has(m.slug)));
         const mods = dropEmptiedParents(all, all.filter(mod => !TEMP_HIDDEN_SLUGS.has(mod.slug)));

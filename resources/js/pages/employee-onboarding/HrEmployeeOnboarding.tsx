@@ -4,6 +4,7 @@ import HrEmployees from '../hrms/HrEmployees';
 import { MasterSelect, MasterMultiSelect, MasterDatePicker, MasterFormStyles } from '../master/masterFormKit';
 import { useToast } from '../../contexts/ToastContext';
 import { ciSort } from '../../utils/tableSort';
+import { compressImageFile } from '../../utils/compressImage';
 import { useModulePermission } from '../../hooks/useModulePermission';
 import { useScrollLock } from '../../hooks/useScrollLock';
 import api from '../../api';
@@ -929,6 +930,12 @@ export default function HrEmployeeOnboarding() {
         onClose={closeInitiate}
         emp={initiateRow}
         onSaved={() => {
+          /* Refetch is REQUIRED, not just for the list row: the wizard reads
+             emp.raw.onboarding_stage_completed (macroCompleted) to gate stage
+             completion and the Complete-Onboarding button. bumpMacroStage PATCHes
+             the server then relies on this to refresh emp.raw — without it, a
+             "send-for-signature = No" stage 5 advance left emp.raw stale and the
+             Complete button stayed disabled. */
           const dbId = initiateRow?.dbId;
           if (!dbId) return;
           api.get(`/employees/${dbId}`).then(r => {
@@ -5506,7 +5513,9 @@ const Stage2Documents = forwardRef<Stage2DocumentsHandle, {
       setUploadingKey(docKey);
       try {
         const fd = new FormData();
-        fd.append('file', file);
+        // Shrink photographed images before upload (ID scans are 1-2 MB but need
+        // far less); PDFs pass through untouched.
+        fd.append('file', await compressImageFile(file));
         fd.append('document_key', docKey);
         const resp = await api.post(`/employees/${emp.dbId}/documents`, fd, {
           headers: { 'Content-Type': undefined as unknown as string },

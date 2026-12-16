@@ -118,16 +118,58 @@ class HrDocumentTemplateController extends Controller
         $page = $rowsQ->paginate($perPage);
         $this->stampOutForSignature(collect($page->items()));
 
-        // Facet counts — each GROUP BY carries the exact scope its client memo
-        // used, so the category tabs, level tabs, KPI tiles and filter tiles read
-        // identically to the pre-pagination page.
-        $groupCount = function ($q, string $col): array {
-            return $q->groupBy($col)->selectRaw("{$col} as k, count(*) as c")
-                ->pluck('c', 'k')->map(fn ($v) => (int) $v)->all();
-        };
+        /* Facet counts in ONE query (UNION ALL) instead of six — on the server
+           each GROUP BY was its own round trip. Each member keeps the exact scope
+           its client memo used; a `facet` discriminator splits them back out.
+           Output is byte-identical to the six-query version (verified across
+           no-filter, status and search scopes, including null role/trigger keys). */
+        $lvlQ = $withSearch($scoped());                                     // category + trigger + status + search
+        if ($cat)    $lvlQ->where('employee_category', $cat);
+        if ($trig)   $lvlQ->where('trigger_point_id', $trig);
+        if ($status) $lvlQ->where('status', $status);
 
-        $byCategory = $groupCount($scoped(), 'employee_category');          // scope only
-        $statusInCat = $cat ? $groupCount($scoped()->where('employee_category', $cat), 'status') : [];
+        $trgQ = $withSearch($scoped());                                     // category + role + status + search
+        if ($cat)    $trgQ->where('employee_category', $cat);
+        if ($role)   $trgQ->where('role_type', $role);
+        if ($status) $trgQ->where('status', $status);
+
+        $stsQ = $withSearch($scoped());                                     // category + role + trigger + search
+        if ($cat)   $stsQ->where('employee_category', $cat);
+        if ($role)  $stsQ->where('role_type', $role);
+        if ($trig)  $stsQ->where('trigger_point_id', $trig);
+
+        // category + role + search, before trigger/status — the "of N" the filter
+        // panel shows its result count against.
+        $fbQ = $withSearch($scoped());
+        if ($cat)  $fbQ->where('employee_category', $cat);
+        if ($role) $fbQ->where('role_type', $role);
+
+        $facetSelect = function ($q, string $disc, ?string $col) {
+            return $col === null
+                ? $q->selectRaw("'{$disc}' as facet, NULL::text as k, count(*) as c")
+                : $q->groupBy($col)->selectRaw("'{$disc}' as facet, {$col}::text as k, count(*) as c");
+        };
+        $union = $facetSelect($scoped(), 'cat', 'employee_category');       // scope only
+        if ($cat) $union->unionAll($facetSelect($scoped()->where('employee_category', $cat), 'sic', 'status'));
+        $union->unionAll($facetSelect($lvlQ, 'lvl', 'role_type'));
+        $union->unionAll($facetSelect($trgQ, 'trg', 'trigger_point_id'));
+        $union->unionAll($facetSelect($stsQ, 'sts', 'status'));
+        $union->unionAll($facetSelect($fbQ, 'fbt', null));
+
+        $byCategory = []; $statusInCat = []; $levelCounts = [];
+        $triggerCounts = []; $statusCounts = []; $facetBaseTotal = 0;
+        foreach ($union->get() as $r) {
+            $c = (int) $r->c;
+            switch ($r->facet) {
+                case 'cat': $byCategory[$r->k ?? '']    = $c; break;
+                case 'sic': $statusInCat[$r->k ?? '']   = $c; break;
+                case 'lvl': $levelCounts[$r->k ?? '']   = $c; break;
+                case 'trg': $triggerCounts[$r->k ?? ''] = $c; break;
+                case 'sts': $statusCounts[$r->k ?? '']  = $c; break;
+                case 'fbt': $facetBaseTotal = $c; break;
+            }
+        }
+
         $stats = [
             'total'      => array_sum($statusInCat),
             'active'     => $statusInCat['Active'] ?? 0,
@@ -135,31 +177,6 @@ class HrDocumentTemplateController extends Controller
             'deprecated' => $statusInCat['Deprecated'] ?? 0,
             'by_category'=> $byCategory,
         ];
-
-        $lvlQ = $withSearch($scoped());                                     // category + trigger + status + search
-        if ($cat)    $lvlQ->where('employee_category', $cat);
-        if ($trig)   $lvlQ->where('trigger_point_id', $trig);
-        if ($status) $lvlQ->where('status', $status);
-        $levelCounts = $groupCount($lvlQ, 'role_type');
-
-        $trgQ = $withSearch($scoped());                                     // category + role + status + search
-        if ($cat)    $trgQ->where('employee_category', $cat);
-        if ($role)   $trgQ->where('role_type', $role);
-        if ($status) $trgQ->where('status', $status);
-        $triggerCounts = $groupCount($trgQ, 'trigger_point_id');
-
-        $stsQ = $withSearch($scoped());                                     // category + role + trigger + search
-        if ($cat)   $stsQ->where('employee_category', $cat);
-        if ($role)  $stsQ->where('role_type', $role);
-        if ($trig)  $stsQ->where('trigger_point_id', $trig);
-        $statusCounts = $groupCount($stsQ, 'status');
-
-        // category + role + search, before trigger/status — the "of N" the filter
-        // panel shows its result count against.
-        $fbQ = $withSearch($scoped());
-        if ($cat)  $fbQ->where('employee_category', $cat);
-        if ($role) $fbQ->where('role_type', $role);
-        $facetBaseTotal = $fbQ->count();
 
         return response()->json([
             'data'         => $page->items(),
@@ -538,6 +555,10 @@ class HrDocumentTemplateController extends Controller
     public function downloadDocx(Request $request, $id)
     {
         $this->authorize($request, 'can_view');
+        // A large template's DOCX render can exceed PHP's default limits — raise
+        // them so a big document downloads instead of failing.
+        @ini_set('memory_limit', '512M');
+        @set_time_limit(120);
         $row = $this->resolveRow($request, (int) $id);
 
         return $this->renderDocx($row, ($row->code ?: 'template') . '.docx', true);
@@ -801,6 +822,10 @@ class HrDocumentTemplateController extends Controller
     public function generateForEmployee(Request $request, $id)
     {
         $this->authorize($request, 'can_view');
+        // A large template's DOCX merge can run past PHP's default 30s / memory
+        // cap and fail outright — raise both, as the PDF paths already do.
+        @ini_set('memory_limit', '512M');
+        @set_time_limit(120);
         $request->validate(['employee_id' => 'required|integer|exists:employees,id']);
 
         $row = $this->resolveRow($request, (int) $id);
@@ -1398,10 +1423,12 @@ class HrDocumentTemplateController extends Controller
             if (in_array($user->user_type, ['client_admin', 'branch_user'], true)) return;
             abort(403, 'Document Templates module not enabled.');
         }
-        $allowed = Permission::where('user_id', $user->id)
+        // The same question, asked once per request: the exit documents bundle
+        // runs this check in two controllers for the same user and module.
+        $allowed = \App\Support\RequestMemo::once("perm-exists:{$user->id}:{$moduleId}:{$perm}", fn () => Permission::where('user_id', $user->id)
             ->where('module_id', $moduleId)
             ->where($perm, true)
-            ->exists();
+            ->exists());
         if (!$allowed) {
             abort(403, self::denialMessage($perm));
         }

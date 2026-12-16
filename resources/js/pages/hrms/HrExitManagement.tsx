@@ -164,10 +164,12 @@ export default function HrExitManagement() {
 
   /* Typing is not a request. Without this every letter fires a page-1 fetch and
      the answers arrive out of order — the response for "nai" landing after the
-     response for "nair". */
+     response for "nair". The wait is 200 ms, not 350: the search request is
+     about 0.5 s on the server, so a shorter pause gets results on screen
+     sooner; an answer for an older search is still dropped (listReqRef). */
   const [debouncedSearch, setDebouncedSearch] = useState('');
   useEffect(() => {
-    const t = setTimeout(() => setDebouncedSearch(search.trim()), 350);
+    const t = setTimeout(() => setDebouncedSearch(search.trim()), 200);
     return () => clearTimeout(t);
   }, [search]);
 
