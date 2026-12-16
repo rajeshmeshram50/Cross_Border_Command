@@ -258,7 +258,7 @@ class HrDocumentSignatureController extends Controller
             'custom_values.*' => 'nullable',
         ]);
 
-        return DB::transaction(function () use ($request, $data) {
+        return $this->withRuns($request, DB::transaction(function () use ($request, $data) {
             $user = $request->user();
 
             $tpl = HrDocumentTemplate::findOrFail((int) $data['template_id']);
@@ -331,7 +331,7 @@ class HrDocumentSignatureController extends Controller
             $ref = new \ReflectionClass($hrTplController);
             $buildCtx = $ref->getMethod('buildTokenContext'); $buildCtx->setAccessible(true);
             $resolve  = $ref->getMethod('resolveTokens');     $resolve->setAccessible(true);
-            $ctx = $buildCtx->invoke($hrTplController, $emp->loadMissing(['client']), $signersTpl);
+            $ctx = $buildCtx->invoke($hrTplController, $emp, $signersTpl); // loads client, branch, legal entity together
 
             foreach ($resolved as $r) {
                 $n = ((int) $r['index']) + 1;
@@ -390,7 +390,36 @@ class HrDocumentSignatureController extends Controller
             StoreSignedDocumentPdf::dispatch($row->id)->afterCommit();
 
             return response()->json($this->fillSignerDesignations(collect([$row]))->first(), $resend ? 200 : 201);
-        });
+        }), (int) $data['employee_id']);
+    }
+
+    /**
+     * ?with_runs=1: after sending a document or a reminder, the exit wizard
+     * re-read the employee's signature runs (GET /hr-document-signatures
+     * ?employee_id=) to redraw its list: a second round trip. The reply carries
+     * that list, made by index() itself once the action is committed, under
+     * `runs`. Without the flag, or if the list cannot be read, the reply is
+     * unchanged.
+     */
+    private function withRuns(Request $request, \Illuminate\Http\JsonResponse $reply, int $employeeId): \Illuminate\Http\JsonResponse
+    {
+        if (!$request->boolean('with_runs') || $reply->getStatusCode() >= 300) return $reply;
+
+        $sub = Request::create('/api/hr-document-signatures', 'GET', ['employee_id' => $employeeId]);
+        $sub->setUserResolver($request->getUserResolver());
+        try {
+            $runs = $this->index($sub);
+        } catch (\Symfony\Component\HttpKernel\Exception\HttpExceptionInterface $e) {
+            return $reply;
+        }
+
+        // Spliced into the reply's own text, so neither part is decoded and re-encoded.
+        $own = (string) $reply->getContent();
+        $list = (string) $runs->getContent();
+        if ($runs->getStatusCode() !== 200 || !str_starts_with($own, '{') || !str_ends_with($own, '}') || !str_starts_with($list, '[')) return $reply;
+
+        return (new \Illuminate\Http\JsonResponse(null, $reply->getStatusCode()))
+            ->setJson(substr($own, 0, -1) . ($own === '{}' ? '' : ',') . '"runs":' . $list . '}');
     }
 
     public function action(Request $request, $id)
@@ -691,10 +720,10 @@ class HrDocumentSignatureController extends Controller
         ]);
         $row->save();
 
-        return response()->json([
+        return $this->withRuns($request, response()->json([
             'message' => 'Reminder sent — the signer will see it in their Inbox.',
             'signer'  => $signerName,
-        ]);
+        ]), (int) $row->employee_id);
     }
 
     private function clearTurnNotifications(HrDocumentSignature $row): void

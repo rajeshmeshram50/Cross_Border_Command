@@ -6,7 +6,7 @@ import BusyLabel from '../../components/ui/BusyLabel';
 import { MasterFormStyles } from '../master/masterFormKit';
 import { useToast } from '../../contexts/ToastContext';
 import { useConfirm } from '../../contexts/ConfirmContext';
-import api from '../../api';
+import api, { recallPage, rememberPage, pageEpoch } from '../../api';
 import Tooltip from '../../components/ui/Tooltip';
 import DataTable, { ActionIcon, type DataTableColumn } from '../../components/ui/DataTable';
 import '../../../css/recruitment.css';
@@ -205,7 +205,21 @@ export default function HrBroadcastCentre() {
   const statsDueRef = useRef(true);
   const fetchList = useCallback(async () => {
     const token = ++reqRef.current;
-    setLoading(true);
+    /* Page memory (api.ts): the same page, search and filters answered under a
+       minute ago, and the tiles, are painted at once; the request below still
+       refreshes them. */
+    const memKey = 'ann:list:' + JSON.stringify([page, perPage, search.trim(), facets.type, facets.status, facets.priority]);
+    const seen = recallPage<any>(memKey);
+    const seenStats = statsDueRef.current ? recallPage<any>('ann:stats') : undefined;
+    if (seenStats) setStats({ ...ZERO_STATS, ...seenStats });
+    if (seen) {
+      setRows(seen.rows);
+      setTotal(seen.total);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
+    const sentAt = pageEpoch();
     try {
       const res = await api.get('/announcements', {
         params: {
@@ -220,6 +234,11 @@ export default function HrBroadcastCentre() {
         },
       });
       const body = res.data ?? {};
+      if (body.stats) rememberPage('ann:stats', body.stats, sentAt);
+      rememberPage(memKey, {
+        rows: Array.isArray(body.data) ? body.data : (Array.isArray(body) ? body : []),
+        total: Number(body.total ?? (Array.isArray(body) ? body.length : 0)) || 0,
+      }, sentAt);
       if (body.stats) { setStats({ ...ZERO_STATS, ...body.stats }); statsDueRef.current = false; }
       if (token !== reqRef.current) return;
       setRows(Array.isArray(body.data) ? body.data : (Array.isArray(body) ? body : []));

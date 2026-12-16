@@ -7,7 +7,7 @@ import BusyLabel from '../../components/ui/BusyLabel';
 import { MasterSelect, MasterDatePicker, MasterFormStyles } from '../master/masterFormKit';
 import { useToast } from '../../contexts/ToastContext';
 import { useConfirm } from '../../contexts/ConfirmContext';
-import api, { activeBranchParam } from '../../api';
+import api, { activeBranchParam, recallPage, rememberPage, pageEpoch } from '../../api';
 import Tooltip from '../../components/ui/Tooltip';
 import { ciSort } from '../../utils/tableSort';
 import { bustAllMasterBundles } from '../../utils/bustMasterBundles';
@@ -190,7 +190,23 @@ export default function HrHoliday({ variant = 'violet' }: { variant?: 'violet' |
   const groupsDueRef = useRef(true);
   const fetchHolidays = useCallback(async () => {
     const token = ++reqRef.current;
-    setLoading(true);
+    /* Page memory (api.ts): the same page and filters answered under a minute
+       ago (and the groups and year options with them) are painted at once; the
+       request below still refreshes them. */
+    const memKey = 'hol:list:' + JSON.stringify([page, perPage, debouncedSearch, typeFilter, yearFilter, groupFilter]);
+    const seen = recallPage<any>(memKey);
+    const seenGroups = groupsDueRef.current ? recallPage<any[]>('hol:groups') : undefined;
+    const seenYears  = !yearsLoadedRef.current ? recallPage<any[]>('hol:years') : undefined;
+    if (seenGroups) setGroups(seenGroups);
+    if (seenYears) setYears(seenYears.map((y: any) => String(y)));
+    if (seen) {
+      setRows(seen.data);
+      setTotal(seen.total);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
+    const sentAt = pageEpoch();
     try {
       const res = await api.get('/holidays', {
         params: {
@@ -205,6 +221,12 @@ export default function HrHoliday({ variant = 'violet' }: { variant?: 'violet' |
         },
       });
       const body = res.data ?? {};
+      if (Array.isArray(body.groups)) rememberPage('hol:groups', body.groups, sentAt);
+      if (Array.isArray(body.years))  rememberPage('hol:years', body.years, sentAt);
+      rememberPage(memKey, {
+        data: Array.isArray(body.data) ? body.data : (Array.isArray(body) ? body : []),
+        total: Number(body.total ?? (Array.isArray(body) ? body.length : 0)) || 0,
+      }, sentAt);
       const askedGroups = !!res.config?.params?.with_groups;
       if (askedGroups && groupsDueRef.current) {
         if (Array.isArray(body.groups)) { setGroups(body.groups); groupsDueRef.current = false; }

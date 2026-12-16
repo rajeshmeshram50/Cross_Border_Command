@@ -4,7 +4,7 @@ import { Card, CardBody, Col, Row, Input, Popover, PopoverBody } from 'reactstra
 import { MasterFormStyles, MasterDatePicker } from '../master/masterFormKit';
 import { useToast } from '../../contexts/ToastContext';
 import { Turtle } from 'lucide-react';
-import api from '../../api';
+import api, { recallPage, rememberPage, pageEpoch } from '../../api';
 import RegularizationModal, { type RegPrefillPunch } from './RegularizationModal';
 import type { ApiRegularization } from './regularizationApi';
 import WorklistPager from '../../components/ui/WorklistPager';
@@ -527,24 +527,27 @@ export default function HrAttendance() {  const navigate = useNavigate();
   const prefilledDetailRef = useRef<string | null>(null);
   const loadRoster = useCallback((silent = false) => {
     const token = ++rosterReqRef.current;
-    const wantFirstDetail = !silent && selectedIdRef.current == null;    if (!silent) {
-      setEmployeesLoading(true);
-      setEmployeesError(null);
-    }
-    const fetchRoster = () => api.get('/attendance/daily-view', { params: { date: viewDate, ...(includeExited ? { include_exited: 1 } : {}), ...(wantFirstDetail ? { with_detail: 'first' } : {}) } });
-    // Opening the page: use the request the menu hover started, if there is
-    // one for exactly this view; if that one failed, ask again as usual.
-    const warm = wantFirstDetail && !includeExited ? takeWarmAttendance(viewDate) : null;
-    return (warm ? warm.catch(fetchRoster) : fetchRoster())
-      .then((res) => {
-        if (token !== rosterReqRef.current) return;
+    const wantFirstDetail = !silent && selectedIdRef.current == null;
+    /* Page memory (api.ts): the same day's roster answered under a minute ago
+       is painted at once on an ordinary load; the request still refreshes it.
+       A background poll neither shows nor waits for it. */
+    const memKey = 'att:roster:' + JSON.stringify([viewDate, includeExited, wantFirstDetail]);
+    const seen = silent ? undefined : recallPage<any>(memKey);
+    const sentAt = pageEpoch();
+    /* Paint one roster reply. `fromMemory`: a remembered one, shown while the
+       fresh one is on its way; the fresh one then replaces it, the first
+       employee's record included when it was asked for with the roster and
+       that employee is still the one selected. */
+    function applyRoster(data: any, fromMemory: boolean, withFirst: boolean) {
         /* { roster, detail } when the first record rode along; a bare array
            otherwise (and from a server that does not know the parameter). */
-        const bundled = !Array.isArray(res.data) && Array.isArray(res.data?.roster);
-        const rows: AttendanceEmployee[] = bundled ? res.data.roster : (Array.isArray(res.data) ? res.data : []);
-        const firstDetail: AttendanceEmployee | undefined = bundled && Array.isArray(res.data.detail) ? res.data.detail[0] : undefined;
-        if (firstDetail && selectedIdRef.current == null && rows[0]?.id === firstDetail.id) {
-          prefilledDetailRef.current = `${firstDetail.id}|${viewDate}|${includeExited ? 1 : 0}`;
+        const bundled = !Array.isArray(data) && Array.isArray(data?.roster);
+        const rows: AttendanceEmployee[] = bundled ? data.roster : (Array.isArray(data) ? data : []);
+        const firstDetail: AttendanceEmployee | undefined = bundled && Array.isArray(data.detail) ? data.detail[0] : undefined;
+        const firstIsSelected = !fromMemory && withFirst && firstDetail != null
+          && selectedIdRef.current === firstDetail.id && rows[0]?.id === firstDetail.id;
+        if (firstDetail && ((selectedIdRef.current == null && rows[0]?.id === firstDetail.id) || firstIsSelected)) {
+          if (selectedIdRef.current == null) prefilledDetailRef.current = `${firstDetail.id}|${viewDate}|${includeExited ? 1 : 0}`;
           setDetail({
             ...firstDetail,
             punches: Array.isArray(firstDetail.punches) ? firstDetail.punches : [],
@@ -575,6 +578,26 @@ export default function HrAttendance() {  const navigate = useNavigate();
           if (prev != null && hydrated.some((e) => e.id === prev)) return prev;
           return hydrated[0]?.id ?? null;
         });
+    }
+    if (seen) {
+      applyRoster(seen, true, wantFirstDetail);
+      setEmployeesError(null);
+      setEmployeesLoading(false);
+      setRosterLoaded(true);
+    } else if (!silent) {
+      setEmployeesLoading(true);
+      setEmployeesError(null);
+    }
+    const fetchRoster = () => api.get('/attendance/daily-view', { params: { date: viewDate, ...(includeExited ? { include_exited: 1 } : {}), ...(wantFirstDetail ? { with_detail: 'first' } : {}) } });
+    // Opening the page: use the request the menu hover started, if there is
+    // one for exactly this view; if that one failed, ask again as usual.
+    const warm = wantFirstDetail && !includeExited ? takeWarmAttendance(viewDate) : null;
+    return (warm ? warm.catch(fetchRoster) : fetchRoster())
+      .then((res) => {
+        if (res?.data != null) rememberPage(memKey, res.data, sentAt);
+        if (token !== rosterReqRef.current) return;
+        applyRoster(res.data, false, wantFirstDetail);
+        if (seen) setEmployeesError(null);
       })
       .catch((err) => {
         if (token !== rosterReqRef.current || silent) return;
@@ -586,6 +609,7 @@ export default function HrAttendance() {  const navigate = useNavigate();
         if (!silent) setEmployeesLoading(false);
         setRosterLoaded(true);
       });
+
   }, [viewDate, includeExited]);
 
   useEffect(() => { loadRoster(); }, [loadRoster, attVersion]);
@@ -603,7 +627,15 @@ export default function HrAttendance() {  const navigate = useNavigate();
       return Promise.resolve();
     }
     prefilledDetailRef.current = null;
-    const token = ++detailReqRef.current;    if (!silent) setDetailLoading(true);
+    const token = ++detailReqRef.current;
+    // Page memory (api.ts): this record as read under a minute ago, shown while it is read again.
+    const detailMemKey = 'att:detail:' + JSON.stringify([selectedId, viewDate, includeExited]);
+    const seenDetail = silent ? undefined : recallPage<any>(detailMemKey);
+    const detailSentAt = pageEpoch();
+    if (seenDetail !== undefined) {
+      setDetail(seenDetail);
+      setDetailLoading(false);
+    } else if (!silent) setDetailLoading(true);
     /* The flag rides along on the detail read as well: without it the selected
        leaver is filtered out of the very query meant to load their record, and
        clicking their name would empty the panel (#91). */
@@ -618,6 +650,7 @@ export default function HrAttendance() {  const navigate = useNavigate();
               logs:    Array.isArray(row.logs)    ? row.logs    : [],
             }
           : null;
+        if (hydrated) rememberPage(detailMemKey, hydrated, detailSentAt);
         setDetail(hydrated);
 
         /* Keep the LIST row in step with the panel.

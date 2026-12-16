@@ -894,11 +894,33 @@ class HrDocumentTemplateController extends Controller
         ]);
     }
 
+    /**
+     * The employee's branch, legal entity, company and reporting manager, read in one
+     * round trip instead of one query each. legalEntity is a branch too, and the
+     * branch's company is nearly always the employee's own: that row is already in
+     * hand, so it is reused (its own copy) rather than read again. Whatever is not
+     * covered here is still loaded the usual way by the loadMissing() after it.
+     */
+    public static function loadOrgRelations(Employee $emp, array $more = []): void
+    {
+        $want = array_merge(['branch', 'legalEntity', 'client', 'reportingManager'], $more);
+        $need = array_values(array_filter($want, fn ($r) => !$emp->relationLoaded($r)));
+        if ($need) \App\Support\FetchTogether::eager([$emp], $need);
+
+        $branch = $emp->branch;
+        $client = $emp->client;
+        if ($branch && $client && !$branch->relationLoaded('client') && !$client->getRelations()
+            && $branch->client_id !== null && (int) $branch->client_id === (int) $client->getKey()) {
+            $branch->setRelation('client', clone $client);
+        }
+    }
+
     private function buildTokenContext(Employee $emp, $signers): array
     {
         $signers = is_array($signers) ? $signers : (is_string($signers) ? json_decode($signers, true) : []);
         $signers = is_array($signers) ? $signers : [];
 
+        self::loadOrgRelations($emp);
         $emp->loadMissing(['branch.client', 'legalEntity', 'client']);
 
         $empBranch = $emp->branch;

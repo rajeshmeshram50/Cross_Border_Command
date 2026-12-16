@@ -209,6 +209,27 @@ class ExitController extends Controller
            that says so gets the acknowledgement alone; without the flag the
            reply is what it always was. */
         if ($request->boolean('lite')) {
+            /* &with=exit: the save that starts an exit (Continue in the type
+               picker) is followed at once by the wizard reading the record back
+               (GET .../exit/overview?only=exit). The reply carries that read,
+               made by the same code after the save, so the wizard opens after
+               one round trip instead of two. If the read cannot be made, the
+               reply is the plain acknowledgement and the wizard reads it itself. */
+            if ($request->query('with') === 'exit') {
+                $sub = Request::create('/api/employees/' . $employee->id . '/exit/overview', 'GET', ['only' => 'exit']);
+                $sub->setUserResolver($request->getUserResolver());
+                try {
+                    $read = (new ExitDocumentBundleController())->overview($sub, (int) $employee->id);
+                } catch (\Symfony\Component\HttpKernel\Exception\HttpExceptionInterface $e) {
+                    $read = null;
+                }
+                // The read's own text, as the GET sends it, placed in the reply as is.
+                $text = $read ? (string) $read->getContent() : '';
+                if ($read && $read->getStatusCode() === 200 && str_starts_with($text, '{"exit":')) {
+                    return (new \Illuminate\Http\JsonResponse(null, 200))
+                        ->setJson('{"message":"Saved","overview":' . $text . '}');
+                }
+            }
             return response()->json(['message' => 'Saved']);
         }
 

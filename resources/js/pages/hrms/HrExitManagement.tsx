@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Card, CardBody, Col, Row, Modal, ModalBody, Input } from 'reactstrap';
 import { MasterSelect, MasterDatePicker, MasterFormStyles } from '../master/masterFormKit';
-import api from '../../api';
+import api, { recallPage, rememberPage, pageEpoch } from '../../api';
 import { useToast } from '../../contexts/ToastContext';
 import { useAuth } from '../../contexts/AuthContext';
 import { useModulePermission } from '../../hooks/useModulePermission';
@@ -26,6 +26,19 @@ import { downloadFile, saveBlob } from '../../utils/downloadFile';
    for the acknowledgement alone; an older server ignores the flag and answers
    as before. */
 const EXIT_SAVE_LITE = { params: { lite: 1 } } as const;
+
+/* The save that starts an exit (Continue in the type picker) asks for the
+   exit record in its reply (&with=exit): the same answer the wizard's first
+   read (GET .../exit/overview?only=exit) gives once the save is in. It is
+   handed to the wizard here, once, for that employee, for a few seconds; the
+   wizard then opens without a second round trip. A server that does not send
+   it leaves nothing here, and the wizard reads the record itself as before. */
+let seededExitCore: { id: number; at: number; data: any } | null = null;
+function takeSeededExitCore(empId: number): any | null {
+  const s = seededExitCore;
+  seededExitCore = null;
+  return s && s.id === empId && Date.now() - s.at < 10_000 ? s.data : null;
+}
 
 /** A blob-typed request gets its JSON error as a Blob, so a 422 must be read
  *  back before `custom_fields` can be seen. Null = not that refusal. */
@@ -217,12 +230,34 @@ export default function HrExitManagement() {
        They have their own token, because a tab switch may supersede this list
        request while its tiles are still the ones wanted. */
     const tilesToken = withTiles ? ++countsReqRef.current : 0;
-    if (withTiles) setCountsLoading(true);
+    const applyTiles = (t: any) => setCounts({
+      total:      Number(t.total ?? 0),
+      active:     Number(t.active ?? 0),
+      inProgress: Number(t.inProgress ?? 0),
+      exited:     Number(t.exited ?? 0),
+      blacklisted: Number(t.blacklisted ?? 0),
+    });
+    const applyList = (body: any) => {
+      const list = Array.isArray(body.data) ? body.data : (Array.isArray(body) ? body : []);
+      setEmployees(list.map(apiToExitRow));
+      setTotal(Number(body.total ?? list.length) || 0);
+    };
+    /* Page memory (api.ts): the same page, tab and search answered under a
+       minute ago is shown at once, and the request below still refreshes it. */
+    const listKey  = 'exit:list:' + JSON.stringify([page, perPage, tab, debouncedSearch]);
+    const tilesKey = 'exit:tiles:' + debouncedSearch;
+    const seenList  = recallPage<any>(listKey);
+    const seenTiles = withTiles ? recallPage<any>(tilesKey) : undefined;
+    if (seenTiles) applyTiles(seenTiles);
+    if (seenList) applyList(seenList);
+    const sentAt = pageEpoch();
+    if (withTiles && !seenTiles) setCountsLoading(true);
     /* Every fetch, not just the first. Paging and searching were instant while
        they happened in the browser, so the table never needed to say it was
        working; now they are requests, and without this the old rows sit there
        looking like the click did nothing. */
-    if (!silent) setListLoading(true);
+    if (seenList) setListLoading(false);
+    else if (!silent) setListLoading(true);
     /* view=exit — the module's slice of /employees. Unnamed, this endpoint
        answers with the profile payload: the client, the branch and its shifts,
        the login user, the legal entity, six country/state pairs and the whole
@@ -244,26 +279,20 @@ export default function HrExitManagement() {
       .then(({ data }) => {
         if (withTiles) {
           const t: any = (data as any)?.exit_stats;
+          if (t) rememberPage(tilesKey, t, sentAt);
           if (t && tilesToken === countsReqRef.current) {
-            setCounts({
-              total:      Number(t.total ?? 0),
-              active:     Number(t.active ?? 0),
-              inProgress: Number(t.inProgress ?? 0),
-              exited:     Number(t.exited ?? 0),
-              blacklisted: Number(t.blacklisted ?? 0),
-            });
+            applyTiles(t);
             setCountsLoading(false);
           } else if (!t && tilesToken === countsReqRef.current) {
             loadCountsRef.current();      // a server without the combined reply: ask as before
           }
         }
-        if (token !== listReqRef.current) return;
         // `?? data` keeps this working if the envelope ever goes away — the
         // endpoint only paginates for callers that ask.
         const body: any = data ?? {};
-        const list = Array.isArray(body.data) ? body.data : (Array.isArray(body) ? body : []);
-        setEmployees(list.map(apiToExitRow));
-        setTotal(Number(body.total ?? list.length) || 0);
+        rememberPage(listKey, body, sentAt);
+        if (token !== listReqRef.current) return;
+        applyList(body);
       })
       .catch(() => {
         if (withTiles && tilesToken === countsReqRef.current) loadCountsRef.current();
@@ -844,7 +873,8 @@ export default function HrExitManagement() {
                separately it would leave a termination briefly stored with no
                choice, which the server reads as pay-in-lieu — so a crash between
                the two calls would silently price a notice nobody agreed to. */
-            await api.put(`/employees/${emp.id}/exit`, { exit_type: value, notice_payment_choice: noticeChoice }, EXIT_SAVE_LITE);
+            const { data: saved } = await api.put(`/employees/${emp.id}/exit`, { exit_type: value, notice_payment_choice: noticeChoice }, { params: { lite: 1, with: 'exit' } });
+            seededExitCore = saved?.overview?.exit ? { id: emp.id, at: Date.now(), data: saved.overview } : null;
             setInitiating(null);
             setProcessing(emp);
           } catch (err: any) {
@@ -2032,6 +2062,12 @@ function ExitProcessModal({ employee, onClose, onCompleted }: { employee: Employ
   const exitCoreRef = useRef<{ id: number; p: Promise<any> } | null>(null);
   const getExitCore = (empId: number): Promise<any> => {
     if (exitCoreRef.current?.id === empId) return exitCoreRef.current.p;
+    const seeded = takeSeededExitCore(empId);
+    if (seeded) {
+      const ps = Promise.resolve(seeded);
+      exitCoreRef.current = { id: empId, p: ps };
+      return ps;
+    }
     const p = api
       .get(`/employees/${empId}/exit/overview`, { params: { only: 'exit' } })
       .then(r => r.data ?? {})
@@ -2296,10 +2332,12 @@ function ExitProcessModal({ employee, onClose, onCompleted }: { employee: Employ
     if (remindingRunId !== null) return;
     setRemindingRunId(run.id);
     try {
-      const res = await api.post(`/hr-document-signatures/${run.id}/remind`);
+      // with_runs: the reply carries the runs list as GET /hr-document-signatures gives it after the reminder.
+      const res = await api.post(`/hr-document-signatures/${run.id}/remind`, undefined, { params: { with_runs: 1 } });
       const signer = res?.data?.signer || run.signers?.[run.current_index]?.name || 'the current signer';
       toast.success('Reminder sent', `${signer} will see it in their Inbox.`);
-      fetchRuns(true);   // after an action: current data, not the open bundle
+      if (Array.isArray(res?.data?.runs)) setRuns(res.data.runs);
+      else fetchRuns(true);   // after an action: current data, not the open bundle
     } catch (err: any) {
       const status = err?.response?.status;
       const msg = err?.response?.data?.message || 'Please try again.';
@@ -2318,13 +2356,15 @@ function ExitProcessModal({ employee, onClose, onCompleted }: { employee: Employ
     if (!sendForTpl || !employee) return;
     setSending(true);
     try {
+      // with_runs: the reply carries the runs list as GET /hr-document-signatures gives it after the send.
       const { data } = await api.post('/hr-document-signatures', {
         template_id: sendForTpl.id,
         employee_id: employee.id,
-      });
+      }, { params: { with_runs: 1 } });
       toast.success('Sent for signing', `${data.code || data.template?.code || 'Document'} entered the workflow.`);
       setSendForTpl(null);
-      fetchRuns(true);
+      if (Array.isArray(data?.runs)) setRuns(data.runs);
+      else fetchRuns(true);
     } catch (err: any) {
       toast.error('Could not send', err?.response?.data?.message || 'Please try again.');
     } finally {

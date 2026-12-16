@@ -318,6 +318,8 @@ class HrGeneratedDocumentController extends Controller
 
     private function resolveTokens(Employee $emp, array $customValues, ?HrDocumentTemplate $tpl): array
     {
+        // One round trip for these instead of one query each; the same rows load either way.
+        HrDocumentTemplateController::loadOrgRelations($emp, ['department', 'designation', 'reportingManagerUser']);
         $emp->loadMissing([
             'department', 'designation', 'reportingManager', 'reportingManagerUser',
             'legalEntity', 'branch.client',

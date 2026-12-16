@@ -12,7 +12,7 @@ import FullPageLoader from '../../components/ui/FullPageLoader';
 import { useAuth } from '../../contexts/AuthContext';
 import { useToast } from '../../contexts/ToastContext';
 import { useTheme } from '../../contexts/ThemeContext';
-import api from '../../api';
+import api, { recallPage, rememberPage, pageEpoch, forgetPages } from '../../api';
 import { leaveRequestsApi, ApiLeaveRequest } from './leavePlansApi';
 import '../../../css/recruitment.css';
 import '../../../css/leave.css';
@@ -499,13 +499,17 @@ export default function HrLeave() {
      approve / reject clears it, since a decision moves rows between tabs. Same
      idea as the Employees and Onboarding lists, which serve the remembered page
      outright; this one always re-reads as well. */
-  const listCacheRef = useRef<Map<string, { rows: LeaveRequest[]; total: number; at: number }>>(new Map());
+  /* Kept in the shared page memory (api.ts), so it also survives leaving the
+     page and coming back within the minute, and belongs to one login and one
+     branch; any write clears it. */
   const loadRequests = useCallback(async () => {
-    const sig = JSON.stringify([status, debouncedSearch, type, department, payroll, page, perPage]);
-    const seen = listCacheRef.current.get(sig);
-    if (seen && Date.now() - seen.at < 60_000) {
+    const sig = 'leave:hr:' + JSON.stringify([status, debouncedSearch, type, department, payroll, page, perPage]);
+    const seen = recallPage<{ rows: LeaveRequest[]; total: number; counts?: any }>(sig);
+    const sentAt = pageEpoch();
+    if (seen) {
       setRequests(seen.rows);
       setTotal(seen.total);
+      if (seen.counts) setServerCounts(seen.counts);
       setRequestsLoading(false);
     } else {
       setRequestsLoading(true);
@@ -532,8 +536,7 @@ export default function HrLeave() {
       setRequests(rows);
       setTotal(res.total);
       if (res.counts) setServerCounts(res.counts);
-      if (listCacheRef.current.size > 40) listCacheRef.current.clear();
-      listCacheRef.current.set(sig, { rows, total: res.total, at: Date.now() });
+      rememberPage(sig, { rows, total: res.total, counts: res.counts }, sentAt);
     } catch (err) {
       if (token !== reqRef.current) return;
       console.warn('[HrLeave] failed to load leave requests', err);
@@ -581,7 +584,7 @@ export default function HrLeave() {
       } else {
         await leaveRequestsApi.reject(id, comment.trim() || undefined);
       }
-      listCacheRef.current.clear();   // a decision moves rows between tabs
+      forgetPages();   // a decision moves rows between tabs
       await loadRequests();
       /* Say WHY this was yours to act on. Without it, acting on a colleague's
          leave as HR looks like a permissions accident rather than the
@@ -661,7 +664,7 @@ export default function HrLeave() {
       );
       const ok = results.filter(r => r.status === 'fulfilled').length;
       const failed = results.length - ok;
-      listCacheRef.current.clear();   // a decision moves rows between tabs
+      forgetPages();   // a decision moves rows between tabs
       await loadRequests();
       clearSelection();
       if (ok > 0) {
