@@ -1,9 +1,10 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { fillHeight } from '../../../../utils/fillHeight';
 import api from '../../../../api';
 import { useToast } from '../../../../contexts/ToastContext';
 import { useAuth } from '../../../../contexts/AuthContext';
 import Tooltip from '../../../../components/ui/Tooltip';
+import SearchClear from '../../../../components/ui/SearchClear';
 import '../../../../components/ui/DataTable.css';
 import '../../../p2p/p2p-master-management/supplier-management/supplier-management.css';
 import DeleteConfirmModal from '../../../../components/ui/DeleteConfirmModal';
@@ -67,6 +68,12 @@ export function prefetchLeadAckReasons(): void {
 
 const TAB_KEYS: OppType[] = ['qualified', 'disqualified', 'clarity_pending'];
 const TAB_LABELS = LEAD_ACK_TYPE_LABELS;
+/* Tab icons on the Master Control Center page, drawn like the other masters' tabs. */
+const TAB_ICONS: Record<OppType, ReactNode> = {
+  qualified: <><circle cx="12" cy="12" r="9" /><polyline points="8.5 12.5 11 15 15.5 9.5" /></>,
+  disqualified: <><circle cx="12" cy="12" r="9" /><line x1="6" y1="18" x2="18" y2="6" /></>,
+  clarity_pending: <><circle cx="12" cy="12" r="9" /><polyline points="12 7 12 12 15.5 14" /></>,
+};
 const COLUMN_HEADERS: Record<OppType, string> = {
   qualified: 'Reason For Qualified Opportunity',
   disqualified: 'Reason For Disqualified Opportunity',
@@ -292,7 +299,7 @@ export default function SalesLeadAckMaster({ variant = 'violet' }: { variant?: '
   }
 
   return (
-    <div className="lam-root" ref={rootRef}>
+    <div className={`lam-root${teal ? ' whm-page mp-inv' : ''}`} ref={rootRef}>
       <style>{SCOPED_CSS}</style>
 
       {/* ── Header strip — the Supplier list's header (.sup-fig .cstrip), same as
@@ -345,9 +352,51 @@ export default function SalesLeadAckMaster({ variant = 'violet' }: { variant?: '
 
       {/* ── Table card — the Customers list card (dt-root hr-dt): toolbar with the
               list tab rail + search, the list header band, and the worklist pager. ── */}
-      <div className="lam-table-card dt-root hr-dt" data-accent={teal ? 'teal' : 'violet'}>
+      <div className={`lam-table-card dt-root ${teal ? 'ord-list' : 'hr-dt'}`} data-accent={teal ? 'teal' : 'violet'}>
+        {teal ? (
+        /* Master Control Center: the same tab rail and search as the other masters (MasterPage). */
+        <div className="dt-toolbar">
+          <div className="dt-lead">
+            <div className="spi-segrow">
+              <div className="spi-seg" role="tablist" aria-label="Opportunity type">
+                {TAB_KEYS.map(t => (
+                  <button
+                    key={t} type="button" role="tab"
+                    aria-selected={tab === t}
+                    className={`spi-seg-btn${tab === t ? ' is-active' : ''}`}
+                    onClick={() => switchTab(t)}
+                  >
+                    <span className="spi-seg-ico">
+                      <svg width={15} height={15} viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                        strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{TAB_ICONS[t]}</svg>
+                    </span>
+                    {TAB_LABELS[t]}
+                    <span className="spi-seg-c">{(data[t] || []).length}</span>
+                  </button>
+                ))}
+              </div>
+              <div className="spi-search">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                  strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" />
+                </svg>
+                <input
+                  type="text"
+                  value={q}
+                  onChange={e => { setQ(e.target.value); setPage(1); }}
+                  name="lead-ack-list-search"
+                  placeholder="Search reasons..."
+                  aria-label="Search reasons"
+                  autoComplete="off"
+                />
+                <SearchClear show={q} onClear={() => { setQ(''); setPage(1); }} />
+              </div>
+            </div>
+          </div>
+        </div>
+        ) : (
         <div className="lam-toolbar">
-          <div className="dt-tabrail hr-dt flex-shrink-0" data-accent={teal ? 'teal' : 'violet'}>
+          <div className="dt-tabrail hr-dt flex-shrink-0" data-accent="violet">
             <div className="dt-tabs" role="tablist">
               {TAB_KEYS.map(t => (
                 <button
@@ -379,6 +428,7 @@ export default function SalesLeadAckMaster({ variant = 'violet' }: { variant?: '
             )}
           </div>
         </div>
+        )}
         <div className="lam-table-wrap" ref={scrollRef}>
           <table className="lam-table dt-table" style={{ tableLayout: 'fixed', minWidth: 560 }}>
             <thead>
@@ -467,7 +517,7 @@ export default function SalesLeadAckMaster({ variant = 'violet' }: { variant?: '
           </table>
         </div>
 
-        <TableFooter accent="violet" total={total} page={safePage} pageSize={rpp} onPage={setPage}
+        <TableFooter accent={teal ? undefined : 'violet'} total={total} page={safePage} pageSize={rpp} onPage={setPage}
           onPageSize={n => { autoFitRef.current = false; setRpp(n); setPage(1); }}
           pageSizeOptions={[5, 10, 15, 25, 50]} />
       </div>
