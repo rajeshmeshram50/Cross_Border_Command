@@ -1119,12 +1119,39 @@ class EmployeeController extends Controller
             return $default;
         }
 
-        $rehiredAt = \App\Models\EmployeeExit::where('employee_id', $employeeId)
-            ->whereNotNull('rehired_at')
-            ->orderByDesc('rehired_at')
-            ->value('rehired_at');
+        $rehiredAt = $this->exitRowsOf((int) $employeeId)
+            ->filter(fn ($x) => $x->getRawOriginal('rehired_at') !== null)
+            ->sortByDesc(fn ($x) => $x->getRawOriginal('rehired_at'))
+            ->first()?->getRawOriginal('rehired_at');
 
         return $rehiredAt ? Carbon::parse($rehiredAt)->toDateString() : $default;
+    }
+
+    /* The employee's exit rows, read once per request for the update checks below. */
+    private function exitRowsOf(int $employeeId): \Illuminate\Support\Collection
+    {
+        return \App\Support\RequestMemo::once('exit:rows:' . $employeeId, fn () => \App\Models\EmployeeExit::query()
+            ->where('employee_id', $employeeId)
+            ->get(['id', 'employee_id', 'exit_type', 'notice_date', 'last_working_day', 'exit_case_status', 'current_stage', 'rehired_at']));
+    }
+
+    /* The open exit that locks the profile. Same rule as ExitInProgress::initiatedFor(). */
+    private function initiatedExitOf(int $employeeId)
+    {
+        return $this->exitRowsOf($employeeId)->first(fn ($x) => $x->rehired_at === null
+            && $x->exit_case_status === 'Open'
+            && (($x->exit_type !== null && $x->exit_type !== '')
+                || $x->notice_date !== null
+                || $x->last_working_day !== null
+                || ($x->current_stage !== null && (int) $x->current_stage >= 1)));
+    }
+
+    /* An open exit with an exit type: the salary lock. Same rule as ExitInProgress::employeeIds(). */
+    private function hasOpenExitTypeOf(int $employeeId): bool
+    {
+        return $this->exitRowsOf($employeeId)->contains(fn ($x) => $x->exit_type !== null
+            && $x->exit_case_status === 'Open'
+            && $x->rehired_at === null);
     }
 
     /** Public so the edit bundle can resolve a code once, for all three pieces. */
@@ -1764,7 +1791,7 @@ class EmployeeController extends Controller
             return;
         }
 
-        if (!in_array((int) $row->id, \App\Support\ExitInProgress::employeeIds(null, [(int) $row->id]), true)) {
+        if (!$this->hasOpenExitTypeOf((int) $row->id)) {
             return;
         }
 
@@ -1807,7 +1834,7 @@ class EmployeeController extends Controller
 
         $this->assertExitNotInitiated($row);
 
-        $data = $this->validatePayload($request, $row->id);
+        $data = $this->validatePayload($request, $row->id, $row);
         $data = $this->mirrorAncillaryRoles($data);
         $data = $this->syncNoticePeriodDays($data);
         $this->assertSalaryNotLockedByExit($row, $data);
@@ -2058,17 +2085,25 @@ class EmployeeController extends Controller
                 // existing payslip cycles. $frozenCycles below is read directly
                 // (it reports cycles already frozen, which the recompute never
                 // changes), so the warning in the response is still accurate.
-                $from = $openFrom ?? $this->openPayslipWindowStart((int) $row->id);
+                /* One read of the employee's payslip cycles serves both the open window
+                   and the frozen list. The filters are applied here with SQL's NULL rules. */
+                $cycles = \App\Models\Payslip::where('employee_id', $row->id)
+                    ->whereHas('run')
+                    ->with('run.period')
+                    ->get();
+                $openWindow = $cycles->filter(fn ($s) => in_array($s->run->status, ['draft', 'generated'], true)
+                    && $s->run->period !== null
+                    && $s->run->period->status !== null
+                    && $s->run->period->status !== 'locked');
+                $from = $openFrom ?? $openWindow->map(fn ($s) => $s->run->period?->period_start)->filter()->min();
                 \App\Jobs\RecomputeEmployeePayslips::dispatch(
                     (int) $row->id,
                     $from ? \Carbon\Carbon::parse($from)->toDateString() : null,
                 )->afterCommit();
 
-                $frozenCycles = \App\Models\Payslip::where('employee_id', $row->id)
-                    ->whereHas('run', fn($q) => $q->whereNotIn('status', ['draft', 'generated']))
-                    ->with('run.period')
-                    ->get()
-                    ->map(fn($s) => $s->run?->period?->label)
+                $frozenCycles = $cycles->filter(fn ($s) => $s->run->status !== null
+                    && !in_array($s->run->status, ['draft', 'generated'], true))
+                    ->map(fn ($s) => $s->run->period?->label)
                     ->filter()
                     ->unique()
                     ->values();
@@ -2167,7 +2202,7 @@ class EmployeeController extends Controller
 
     private function assertExitNotInitiated(Employee $employee): void
     {
-        $exit = \App\Support\ExitInProgress::initiatedFor((int) $employee->id);
+        $exit = $this->initiatedExitOf((int) $employee->id);
         if (!$exit) {
             return;
         }
@@ -2766,12 +2801,15 @@ class EmployeeController extends Controller
         }
     }
 
-    private function validatePayload(Request $request, ?int $employeeId = null): array
+    private function validatePayload(Request $request, ?int $employeeId = null, ?Employee $existing = null): array
     {
         $ignoreUserId = null;
         $isUpdate = $employeeId !== null;
+        // update() passes the row it already loaded, so these reads are not repeated.
         if ($isUpdate) {
-            $ignoreUserId = Employee::withTrashed()->where('id', $employeeId)->value('user_id');
+            $ignoreUserId = $existing
+                ? $existing->user_id
+                : Employee::withTrashed()->where('id', $employeeId)->value('user_id');
         }
 
         $this->stripDanglingAssetRefs($request);
@@ -2783,7 +2821,9 @@ class EmployeeController extends Controller
         if ($request->filled('pan_number')) {
             $request->merge(['pan_number' => mb_strtoupper(trim($request->input('pan_number')))]);
         }
-        $scopeRow = $isUpdate ? Employee::withTrashed()->find($employeeId, ['id', 'client_id', 'branch_id']) : null;
+        $scopeRow = $isUpdate
+            ? ($existing ?? Employee::withTrashed()->find($employeeId, ['id', 'client_id', 'branch_id']))
+            : null;
         [$scopeClientId, $scopeBranchId] = $isUpdate
             ? [$scopeRow?->client_id, $scopeRow?->branch_id]
             : $this->resolveOwnership($request);
@@ -2870,10 +2910,10 @@ class EmployeeController extends Controller
 
         $isFinalStep   = (int) $request->input('wizard_step_completed', 0) >= 4;
         $payrollOn     = (bool) $request->input('enable_payroll', true);
-        $storedSalary = $employeeId
+        $storedSalary = $existing ?? ($employeeId
             ? Employee::withTrashed()->whereKey($employeeId)
             ->first(['annual_salary', 'salary_frequency', 'salary_effective_from'])
-            : null;
+            : null);
         $hasStoredSalary = $storedSalary
             && $storedSalary->annual_salary !== null
             && (float) $storedSalary->annual_salary > 0;
@@ -2887,7 +2927,9 @@ class EmployeeController extends Controller
             : ['nullable',  'numeric', 'min:0',    "max:{$salaryMax}"];
         $salaryFreqRule = $requireSalary ? ['required', 'string', 'max:30']   : ['nullable', 'string', 'max:30'];
         $joiningForSalary = $request->input('date_of_joining')
-            ?: ($employeeId ? Employee::whereKey($employeeId)->value('date_of_joining') : null);
+            ?: ($existing
+                ? $existing->getRawOriginal('date_of_joining')
+                : ($employeeId ? Employee::whereKey($employeeId)->value('date_of_joining') : null));
         $joiningForSalary = $joiningForSalary
             ? Carbon::parse($joiningForSalary)->toDateString()
             : null;
