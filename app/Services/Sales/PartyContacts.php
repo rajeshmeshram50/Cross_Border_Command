@@ -5,6 +5,7 @@ namespace App\Services\Sales;
 use App\Support\Gst;
 use App\Support\PostalCode;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 
@@ -89,14 +90,26 @@ final class PartyContacts
 
     public static function rules(array $input): array
     {
-        return [
+        // State is required only when the address country has states in the master list.
+        // Many countries (e.g. Aland Islands on some servers) have none, so the form cannot
+        // offer one. Set per row: a closure rule would be skipped for an empty value.
+        $stateRules = [];
+        foreach ((array) ($input['contacts'] ?? []) as $i => $c) {
+            $country = is_array($c) ? ($c['country'] ?? null) : null;
+            $stateRules["contacts.{$i}.state"] = [
+                self::countryHasStates(is_string($country) ? $country : null) ? 'required' : 'nullable',
+                'string', 'max:64',
+            ];
+        }
+
+        return $stateRules + [
             'contacts'                  => 'required|array|min:1|max:50',
             'contacts.*'                => 'array',
             'contacts.*.id'             => 'nullable|integer',
             'contacts.*.type'           => 'required|string|max:64',
             'contacts.*.address_line'   => 'required|string|min:4|max:75',
             'contacts.*.country'        => 'required|string|max:64',
-            'contacts.*.state'          => 'required|string|max:64',
+            'contacts.*.state'          => 'nullable|string|max:64',   // per-row required, see above
             'contacts.*.city'           => 'required|string|max:64',
             'contacts.*.pin'            => ['required', 'string', PostalCode::locationRule($input, 'contacts')],
             'contacts.*.cp_name'        => 'required|string|max:255',
@@ -105,6 +118,20 @@ final class PartyContacts
             'contacts.*.cp_email'       => ['required', 'email', 'max:255', 'regex:' . self::EMAIL_RE],
             'contacts.*.cp_whatsapp'    => 'nullable|in:yes,no',
         ];
+    }
+
+    /** True when the country (by name) has at least one active state in master_states. */
+    public static function countryHasStates(?string $country): bool
+    {
+        static $cache = [];
+        $key = strtolower(trim((string) $country));
+        if ($key === '') return false;
+        return $cache[$key] ??= DB::table('master_states')
+            // master_states.country_id is a varchar column, so compare as text.
+            ->join('master_countries', DB::raw('CAST(master_countries.id AS VARCHAR)'), '=', 'master_states.country_id')
+            ->whereRaw('LOWER(TRIM(master_countries.name)) = ?', [$key])
+            ->whereRaw('LOWER(master_states.status) = ?', ['active'])
+            ->exists();
     }
 
     public static function attributes(): array

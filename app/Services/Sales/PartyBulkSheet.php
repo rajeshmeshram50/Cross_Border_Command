@@ -66,7 +66,7 @@ final class PartyBulkSheet
         'type'           => ['Address Type', true, 'address_type', 22, 'Pick from the list. More than one Registered Office is allowed.'],
         'address_line'   => ['Address', true, null, 40, '4 to 75 characters.'],
         'country'        => ['Country', true, 'country', 20, 'India = domestic. All contacts of one record must be in India, or all outside it.'],
-        'state'          => ['State', true, 'state', 20, 'Pick from the list (must belong to the Country).'],
+        'state'          => ['State', false, 'state', 20, 'Required when the Country has states in the list: pick one that belongs to the Country. Leave blank for countries with no states (e.g. Aland Islands).'],
         'city'           => ['City', true, null, 16, 'City name.'],
         'pin'            => ['PIN / ZIP Code', true, null, 14, 'India: exactly 6 digits. Other countries: up to 12 letters / digits.'],
         'cp_name'        => ['Contact Person Name', true, null, 24, 'Full name.'],
