@@ -486,7 +486,11 @@ class EmployeeController extends Controller
             return $rows;
         };
 
-        $stampExitFreeze = function ($rows) use ($exitView) {
+        $stampExitFreeze = function ($rows) use ($exitView, $onbView) {
+            // Onboarding list never reads exit_in_progress; skip the exits lookup.
+            if ($onbView) {
+                return $rows;
+            }
             $items = $rows instanceof \Illuminate\Pagination\AbstractPaginator
                 ? $rows->items()
                 : $rows;
@@ -542,13 +546,24 @@ class EmployeeController extends Controller
                 ? min(self::MAX_PER_PAGE, (int) $requested)
                 : self::DEFAULT_PER_PAGE;
 
-            $page = $stampDocCategory($stampExitFreeze($trimAppends($withLookups($q->paginate($perPage)))));
+            /* The page total and the tab counts are read in ONE round trip, and the
+               total is handed to the paginator so it does not count a third time. */
+            $withStats = $request->boolean('with_stats');
+            $total = null;
+            $stats = null;
+            if ($withStats) {
+                $both = \App\Support\FetchTogether::run([
+                    'total' => (clone $q)->reorder()->toBase()->select(DB::raw('count(*) as aggregate')),
+                    'stats' => $this->countsQuery($request),
+                ]);
+                $total = (int) ($both['total'][0]['aggregate'] ?? 0);
+                $stats = $this->statsFromRow($both['stats'][0] ?? []);
+            }
 
-            /* The tab counts ride along: they change with exactly the same
-               filters as the rows, so fetching them separately was a second
-               request per tab switch and per search. */
-            if ($request->boolean('with_stats')) {
-                return response()->json($page->toArray() + ['stats' => $this->countsFor($request)]);
+            $page = $stampDocCategory($stampExitFreeze($trimAppends($withLookups($q->paginate($perPage, ['*'], 'page', null, $total)))));
+
+            if ($withStats) {
+                return response()->json($page->toArray() + ['stats' => $stats]);
             }
 
             /* Exit Management's five tiles, on request, with the page of rows.
@@ -934,7 +949,8 @@ class EmployeeController extends Controller
      * index() returns these beside the rows when ?with_stats=1, so a tab switch
      * or a search costs one request instead of two - they always move together.
      */
-    private function countsFor(Request $request): array
+    /* The tab counts as a plain query, so index() can send it with the page total. */
+    private function countsQuery(Request $request)
     {
         $q = Employee::query()->withTrashed();
         $this->applyScope($q, $request->user(), $request->integer('branch_id') ?: null);
@@ -944,21 +960,29 @@ class EmployeeController extends Controller
         $stage   = 'COALESCE(onboarding_stage_completed, 0)';
         $step    = 'COALESCE(wizard_step_completed, 0)';
 
-        $row = $q->selectRaw("
+        return $q->selectRaw("
             COUNT(*)                                                              AS total,
             SUM(CASE WHEN {$enabled} THEN 1 ELSE 0 END)                           AS active,
             SUM(CASE WHEN {$enabled} THEN 0 ELSE 1 END)                           AS disabled,
             SUM(CASE WHEN {$enabled} AND {$stage} >= 6 THEN 1 ELSE 0 END)        AS onboarding_completed,
             SUM(CASE WHEN {$enabled} AND {$stage} < 6 AND ({$stage} > 0 OR {$step} > 0)
                      THEN 1 ELSE 0 END)                                           AS new_joiners
-        ")->first();
+        ")->toBase();
+    }
 
+    private function countsFor(Request $request): array
+    {
+        return $this->statsFromRow((array) ($this->countsQuery($request)->first() ?? []));
+    }
+
+    private function statsFromRow(array $row): array
+    {
         return [
-            'total'                => (int) ($row->total ?? 0),
-            'active'               => (int) ($row->active ?? 0),
-            'disabled'             => (int) ($row->disabled ?? 0),
-            'onboarding_completed' => (int) ($row->onboarding_completed ?? 0),
-            'new_joiners'          => (int) ($row->new_joiners ?? 0),
+            'total'                => (int) ($row['total'] ?? 0),
+            'active'               => (int) ($row['active'] ?? 0),
+            'disabled'             => (int) ($row['disabled'] ?? 0),
+            'onboarding_completed' => (int) ($row['onboarding_completed'] ?? 0),
+            'new_joiners'          => (int) ($row['new_joiners'] ?? 0),
         ];
     }
 
@@ -1529,13 +1553,17 @@ class EmployeeController extends Controller
 
         $ownSlotIds = [];
         if ($excludeEmployeeId) {
-            $self = Employee::withTrashed()
-                ->when(
-                    $u && !$u->isSuperAdmin() && $u->client_id,
-                    fn($q) => $q->where('client_id', $u->client_id)
-                )
-                ->whereKey((int) $excludeEmployeeId)
-                ->first(['id', 'laptop_master_asset_id', 'mobile_master_asset_id', 'other_master_asset_ids']);
+            // Same row for all three categories; read once per request.
+            $self = \App\Support\RequestMemo::once(
+                'assets:self:' . ($u?->client_id ?? 0) . ':' . (int) $excludeEmployeeId,
+                fn () => Employee::withTrashed()
+                    ->when(
+                        $u && !$u->isSuperAdmin() && $u->client_id,
+                        fn($q) => $q->where('client_id', $u->client_id)
+                    )
+                    ->whereKey((int) $excludeEmployeeId)
+                    ->first(['id', 'laptop_master_asset_id', 'mobile_master_asset_id', 'other_master_asset_ids']),
+            );
             if ($self) {
                 if ($category === 'laptop' && $self->laptop_master_asset_id) {
                     $ownSlotIds[] = (int) $self->laptop_master_asset_id;
@@ -1649,7 +1677,7 @@ class EmployeeController extends Controller
                     OnboardingGuard::assertDocumentsSigned($employee);
                 }
 
-                $this->syncLeavePlanPivot($employee, $data['leave_plan'] ?? null, $auth?->id);
+                $this->syncLeavePlanPivot($employee, $data['leave_plan'] ?? null, $auth?->id, true);
 
                 $this->grantSelfServicePermissions($loginUser, $clientId, $branchId, $auth?->id);
 
@@ -3203,11 +3231,15 @@ class EmployeeController extends Controller
         return $out;
     }
 
-    private function syncLeavePlanPivot(Employee $employee, $rawValue, ?int $assignedBy): void
+    private function syncLeavePlanPivot(Employee $employee, $rawValue, ?int $assignedBy, bool $isNew = false): void
     {
+        // A just-created employee has no plan row and no leave, so a create with
+        // no plan has nothing to read or delete.
+        if ($isNew && ($rawValue === null || $rawValue === '')) return;
+
         // Once the employee has leave on record, their plan is frozen — balances
         // and history are tied to it, so neither a switch nor a removal is applied.
-        $currentPlanId = (int) (DB::table('leave_plan_employees')
+        $currentPlanId = $isNew ? 0 : (int) (DB::table('leave_plan_employees')
             ->where('employee_id', $employee->id)
             ->value('leave_plan_id') ?? 0);
         $planFrozen = $currentPlanId > 0
@@ -3249,11 +3281,18 @@ class EmployeeController extends Controller
         // Only ever called for a just-created user, so these rows cannot exist
         // yet — one bulk insert instead of a firstOrCreate (select + insert) per
         // module. All columns are nullable/defaulted, so a raw insert is safe.
-        $moduleIds = Module::whereIn('slug', ['dashboard', 'profile'])->pluck('id');
-        if ($moduleIds->isEmpty()) return;
+        // Module ids are seeded and rarely change, so they come from the
+        // notifications store (not the database) once a day.
+        $store = \Illuminate\Support\Facades\Cache::store(config('cache.notifications') ?: null);
+        $moduleIds = $store->get('modules:self-service-ids');
+        if ($moduleIds === null) {
+            $moduleIds = Module::whereIn('slug', ['dashboard', 'profile'])->pluck('id')->all();
+            if ($moduleIds) $store->put('modules:self-service-ids', $moduleIds, 86400);
+        }
+        if (!$moduleIds) return;
 
         $now = now();
-        Permission::insert($moduleIds->map(fn ($mid) => [
+        Permission::insert(collect($moduleIds)->map(fn ($mid) => [
             'user_id'     => $user->id,
             'module_id'   => $mid,
             'client_id'   => $clientId,

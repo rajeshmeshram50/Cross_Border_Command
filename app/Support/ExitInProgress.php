@@ -12,7 +12,9 @@ class ExitInProgress
     private static ?bool $tableExists = null;
     private static function hasTable(): bool
     {
-        return self::$tableExists ??= Schema::hasTable('employee_exits');
+        // Cached across requests: the table's existence doesn't change at runtime.
+        return self::$tableExists ??= \Illuminate\Support\Facades\Cache::store(config('cache.notifications') ?: null)
+            ->rememberForever('exit:employee_exits_table', fn () => Schema::hasTable('employee_exits'));
     }
 
     public static function employeeIds(?int $clientId = null, ?array $employeeIds = null): array
