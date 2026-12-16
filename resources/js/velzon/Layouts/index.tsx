@@ -6,7 +6,6 @@ import withRouter from '../Components/Common/withRouter';
 import Header from './Header';
 import Sidebar from './Sidebar';
 import IdimsHeader from './IdimsHeader';
-import Footer from './Footer';
 import RightSidebar from '../Components/Common/RightSidebar';
 import ScrollShield from '../../components/ScrollShield';
 
@@ -188,16 +187,12 @@ const Layout = (props : any) => {
                         edges. This selector carries an extra class, so it wins
                         over app.css whatever that file says — the top gap is set
                         HERE, and app.css only looks like it owns it. */}
-                    <style>{'.idims-active .main-content{margin-left:0!important;margin-top:0!important;padding-top:0!important;}.idims-active .page-content{margin-top:0!important;padding-top:8px!important;}.idims-active > .footer{position:static!important;left:0!important;right:0!important;flex-shrink:0;}'}</style>
+                    <style>{'.idims-active .main-content{margin-left:0!important;margin-top:0!important;padding-top:0!important;}.idims-active .page-content{margin-top:0!important;padding-top:8px!important;}'}</style>
                     <IdimsHeader />
                     <div ref={scrollerRef} className="main-content" style={{ flex: '1 1 auto', minHeight: 0, overflowY: 'auto', overflowX: 'hidden' }}>
                         <ScrollShield scrollerRef={scrollerRef} />
                         {props.children}
                     </div>
-                    {/* Sibling of the scroller, not a child — otherwise it rides
-                        along with the page content instead of pinning to the
-                        bottom of the frame. */}
-                    <Footer />
                 </div>
                 <RightSidebar />
             </React.Fragment>
@@ -216,7 +211,6 @@ const Layout = (props : any) => {
                 />
                 <div className="main-content mb-2">
                     {props.children}
-                    <Footer />
                 </div>
             </div>
             <RightSidebar />
