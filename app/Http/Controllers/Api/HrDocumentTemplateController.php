@@ -759,9 +759,29 @@ class HrDocumentTemplateController extends Controller
         ]));
     }
 
-    private function matchGroup(Request $request, Employee $emp, string $keyword, string $exactName, array $meta): array
+    /**
+     * The templates query matchGroup() runs (trigger point, the viewer's scope,
+     * newest first), unrun; null when no trigger point matches. The exit
+     * documents bundle sends it along with the doc set's template read.
+     */
+    public function matchTemplatesQuery(Request $request, Employee $emp, string $keyword, string $exactName = '')
     {
         $q = HrTemplateMatch::query($emp, $keyword, $exactName);
+        if (!$q) return null;
+        $this->applyScope($q, $request->user(), $request->integer('branch_id') ?: null);
+
+        return $q->orderByDesc('id');
+    }
+
+    /** Where rows read ahead for a matchTemplatesQuery() are kept for the request: the query's own SQL and bindings. */
+    public static function matchRowsKey($q): string
+    {
+        return 'match-tpl-rows:' . md5($q->toSql() . '|' . json_encode($q->getBindings()));
+    }
+
+    private function matchGroup(Request $request, Employee $emp, string $keyword, string $exactName, array $meta): array
+    {
+        $q = $this->matchTemplatesQuery($request, $emp, $keyword, $exactName);
         if (!$q) {
             return $meta + [
                 'trigger_point_name' => $exactName ?: null,
@@ -771,15 +791,15 @@ class HrDocumentTemplateController extends Controller
         }
         $q->with(self::WITH);
 
-        $this->applyScope($q, $request->user(), $request->integer('branch_id') ?: null);
-
         /* The templates, then their trigger points together with the custom-field
            names below (which depend on nothing here) in one round trip. */
         $fieldQ = HrCustomField::query();
         $this->applyScope($fieldQ, $request->user(), $request->integer('branch_id') ?: null);
         $with = $q->getEagerLoads();
         $q->setEagerLoads([]);
-        $templates = $q->orderByDesc('id')->get();
+        // Rows of this very query (same SQL, same bindings) already read in this request, else read here.
+        $pre = \App\Support\RequestMemo::get(self::matchRowsKey($q));
+        $templates = $pre instanceof \Illuminate\Database\Eloquent\Collection ? $pre : $q->get();
         $fieldRows = \App\Support\FetchTogether::eager($templates, $with, ['fields' => (clone $fieldQ)->select('name')])['fields'] ?? [];
 
         /* The employee's runs, when this request has read them already (the exit

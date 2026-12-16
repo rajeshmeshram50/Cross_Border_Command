@@ -123,11 +123,33 @@ class HrOnboardingDocSetController extends Controller
 
     private function templatesFor(Employee $emp, string $kind)
     {
-        return \App\Support\RequestMemo::once("docset:templates:{$emp->id}:{$kind}", fn () => ($kind === 'exit'
+        return \App\Support\RequestMemo::once("docset:templates:{$emp->id}:{$kind}", fn () => $this->templatesWithCompanion($emp, $kind) ?? ($kind === 'exit'
             ? HrTemplateMatch::exitTemplatesFor($emp)
             : HrTemplateMatch::onboardingTemplatesFor($emp))
             ->reject(fn ($t) => preg_match('/\b(leave|attendance)\b/i', (string) $t->name) === 1)
             ->values());
+    }
+
+    /**
+     * The exit documents bundle hands over the template query its match will run
+     * (RequestMemo 'docset:companion-templates'). Both go in one round trip: this
+     * doc set's templates are returned, the match's rows are kept under that
+     * query's key for the match to take. Null (read as before) when there is no
+     * such query or either side has no trigger point.
+     */
+    private function templatesWithCompanion(Employee $emp, string $kind)
+    {
+        $companion = \App\Support\RequestMemo::get('docset:companion-templates');
+        if (!$companion instanceof \Closure || ($kind !== 'exit' && $kind !== 'onboarding')) return null;
+        $own   = HrTemplateMatch::templatesQueryForKeyword($emp, $kind);
+        $other = $own ? $companion($emp) : null;
+        if (!$other) return null;
+
+        $rows = \App\Support\FetchTogether::run(['own' => $own, 'match' => $other]);
+        $hydrate = fn (array $set) => \App\Support\FetchTogether::hydrate(\App\Models\HrDocumentTemplate::class, array_map([self::class, 'pdoTimes'], $set));
+        \App\Support\RequestMemo::put(HrDocumentTemplateController::matchRowsKey($other), $hydrate($rows['match']));
+
+        return $this->keepDocTemplates($hydrate($rows['own']));
     }
 
     /** What exitTemplatesFor() / onboardingTemplatesFor() and templatesFor() keep of the matched rows. */

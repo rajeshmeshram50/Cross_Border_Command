@@ -131,7 +131,14 @@ class HrGeneratedDocumentController extends Controller
             $q->where('template_id', (int) $request->integer('template_id'));
         }
 
-        return response()->json(\App\Support\FetchTogether::get($q->orderByDesc('id')));
+        $rows = \App\Support\FetchTogether::get($q->orderByDesc('id'));
+        /* Inside the exit documents bundle: each row's employee looked up its photo
+           on its own while the reply was written; read for all of them at once. */
+        if (\App\Support\RequestMemo::get('exit-bundle') === true) {
+            Employee::primeAppends($rows->pluck('employee')->filter());
+        }
+
+        return response()->json($rows);
     }
 
     public function show(Request $request, $id)

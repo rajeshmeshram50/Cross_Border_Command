@@ -61,6 +61,19 @@ class ExitDocumentBundleController extends Controller
 
         $json = fn ($response) => json_decode($response->getContent(), true);
 
+        /* Read savings that apply inside this bundle only (the parts' own endpoints,
+           which onboarding also calls, are unchanged):
+            - the match's template query is sent in the same round trip as the doc
+              set's own template read, and the match takes its rows from there;
+            - the runs list reads its relations in the runs query itself;
+            - the generated documents' employee photos are read in one query.
+           Each part's reply is what its endpoint gives. */
+        \App\Support\RequestMemo::put('exit-bundle', true);
+        $matchRequest = $sub(['employee_id' => $employee, 'trigger_keyword' => $keyword]);
+        $templateCtl  = new HrDocumentTemplateController();
+        \App\Support\RequestMemo::put('docset:companion-templates',
+            fn (\App\Models\Employee $emp) => $templateCtl->matchTemplatesQuery($matchRequest, $emp, $keyword));
+
         /* The doc set is worked out FIRST: it reads the employee, the department
            chain, the trigger points and the signature runs in one round trip, and
            the template match below then finds those instead of querying them again.
@@ -73,9 +86,7 @@ class ExitDocumentBundleController extends Controller
             $docSetError = $e;
         }
 
-        $match = $json((new HrDocumentTemplateController())->matchForEmployee(
-            $sub(['employee_id' => $employee, 'trigger_keyword' => $keyword])
-        ));
+        $match = $json($templateCtl->matchForEmployee($matchRequest));
         $runs = $json((new HrDocumentSignatureController())->index(
             $sub(['employee_id' => $employee])
         ));

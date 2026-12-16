@@ -57,7 +57,16 @@ class HrDocumentSignatureController extends Controller
         if ($status = $request->query('status'))          $q->where('status', $status);
         if ($tplId  = $request->integer('template_id'))   $q->where('template_id', $tplId);
 
-        $rows = $this->fillSignerDesignations(\App\Support\FetchTogether::get($q->orderByDesc('id')));
+        /* Inside the exit documents bundle the relations come with the runs, in
+           the runs query itself (the inbox's inline form: same columns, same
+           soft-delete rules as withRelations()), instead of three more round
+           trips. Everywhere else, as before. */
+        if (\App\Support\RequestMemo::get('exit-bundle') === true && DB::connection()->getDriverName() === 'pgsql') {
+            $q->setEagerLoads([]);
+            $rows = $this->fillSignerDesignations($this->inboxRows($this->selectRelationsInline($q)->orderByDesc('id')));
+        } else {
+            $rows = $this->fillSignerDesignations(\App\Support\FetchTogether::get($q->orderByDesc('id')));
+        }
         return response()->json($rows->map(function ($row) {
             $triggerPointName = $row->template?->triggerPoint?->module_name ?? null;
             $triggerKeyword = $this->inferTriggerKeyword($triggerPointName, $row->template?->doc_type);
@@ -94,7 +103,22 @@ class HrDocumentSignatureController extends Controller
 
     private function scopedInboxQuery($user)
     {
-        $q = HrDocumentSignature::query()
+        $q = $this->selectRelationsInline(HrDocumentSignature::query());
+        $this->applyScope($q, $user);
+        $q->where(function ($w) use ($user) {
+            $w->where('created_by', $user->id)
+              ->orWhereRaw("CASE WHEN jsonb_typeof(signers::jsonb) = 'array' THEN EXISTS (
+                    SELECT 1 FROM jsonb_array_elements(signers::jsonb) e
+                     WHERE (e->>'user_id') ~ '^[0-9]+$' AND (e->>'user_id')::bigint = ?
+                ) ELSE false END", [(int) $user->id]);
+        });
+        return $q;
+    }
+
+    /** The run row plus withRelations() as JSON columns, which inboxRows() turns back into the relations. */
+    private function selectRelationsInline($q)
+    {
+        return $q
             ->select('hr_document_signatures.*')
             ->selectRaw("(SELECT json_build_object(
                     'id', t.id, 'code', t.code, 'name', t.name, 'doc_type', t.doc_type,
@@ -115,15 +139,6 @@ class HrDocumentSignatureController extends Controller
                 WHERE b.id = hr_document_signatures.branch_id AND b.deleted_at IS NULL) AS __branch")
             ->selectRaw("(SELECT json_build_object('id', c.id, 'org_name', c.org_name, 'logo', c.logo)::text FROM clients c
                 WHERE c.id = hr_document_signatures.client_id AND c.deleted_at IS NULL) AS __client");
-        $this->applyScope($q, $user);
-        $q->where(function ($w) use ($user) {
-            $w->where('created_by', $user->id)
-              ->orWhereRaw("CASE WHEN jsonb_typeof(signers::jsonb) = 'array' THEN EXISTS (
-                    SELECT 1 FROM jsonb_array_elements(signers::jsonb) e
-                     WHERE (e->>'user_id') ~ '^[0-9]+$' AND (e->>'user_id')::bigint = ?
-                ) ELSE false END", [(int) $user->id]);
-        });
-        return $q;
     }
 
     private function inboxRows($q)
