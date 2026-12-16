@@ -4,6 +4,7 @@ import { Col, Row, Modal, ModalBody } from 'reactstrap';
 import DataTable, { type DataTableColumn } from '../../components/ui/DataTable';
 import { ciSort } from '../../utils/tableSort';
 import { leaveRequestsApi, ApiLeaveRequest, ApiLeaveApprover, ApiSandwichMeta } from './leavePlansApi';
+import { recallPage, rememberPage, pageEpoch, forgetPages } from '../../api';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useToast } from '../../contexts/ToastContext';
 import '../../../css/recruitment.css';
@@ -155,14 +156,16 @@ export default function HrLeaveApprovals() {
        longer overwrite the tab now on screen.
      - Switching tab away from page one is followed by a reset to page one, and
        that reset fetches; fetching here as well sent two requests for one click. */
-  const listCacheRef = useRef<Map<string, { rows: ApiLeaveRequest[]; total: number; at: number }>>(new Map());
+  // Kept in the shared page memory (api.ts): it survives leaving the page, per login and branch.
   const reqRef = useRef(0);
   const refetch = useCallback(async () => {
-    const sig = JSON.stringify([status, debouncedSearch, page, perPage]);
-    const seen = listCacheRef.current.get(sig);
-    if (seen && Date.now() - seen.at < 60_000) {
+    const sig = 'leave:approvals:' + JSON.stringify([status, debouncedSearch, page, perPage]);
+    const seen = recallPage<{ rows: ApiLeaveRequest[]; total: number; counts?: any }>(sig);
+    const sentAt = pageEpoch();
+    if (seen) {
       setRows(seen.rows);
       setTotal(seen.total);
+      if (seen.counts) setStatusCounts(seen.counts);
       setLoading(false);
     } else {
       setLoading(true);
@@ -189,8 +192,7 @@ export default function HrLeaveApprovals() {
       setRows(data);
       setTotal(n);
       if (counts) setStatusCounts(counts);
-      if (listCacheRef.current.size > 40) listCacheRef.current.clear();
-      listCacheRef.current.set(sig, { rows: data, total: n, at: Date.now() });
+      rememberPage(sig, { rows: data, total: n, counts }, sentAt);
     } catch (err) {
       if (token !== reqRef.current) return;
       console.warn('[HrLeaveApprovals] load failed', err);
@@ -253,7 +255,7 @@ export default function HrLeaveApprovals() {
       // Re-derive the "+N days" figure; waiving changes it to 0 and back.
       const meta = await leaveRequestsApi.showWithMeta(detail.id);
       setSandwich(meta.meta);
-      listCacheRef.current.clear();   // a decision or waiver changes rows on other tabs too
+      forgetPages();   // a decision or waiver changes rows on other tabs too
       await refetch();
     } catch (err: any) {
       toast.error(
@@ -282,7 +284,7 @@ export default function HrLeaveApprovals() {
         await leaveRequestsApi.reject(detail.id, comment || undefined);
       }
       closeDetail();
-      listCacheRef.current.clear();   // a decision or waiver changes rows on other tabs too
+      forgetPages();   // a decision or waiver changes rows on other tabs too
       await refetch();
       toast.success(
         action === 'approve' ? 'Leave approved' : 'Leave rejected',

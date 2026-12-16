@@ -61,16 +61,41 @@ class ExitDocumentBundleController extends Controller
 
         $json = fn ($response) => json_decode($response->getContent(), true);
 
+        /* Read savings that apply inside this bundle only (the parts' own endpoints,
+           which onboarding also calls, are unchanged):
+            - the match's template query is sent in the same round trip as the doc
+              set's own template read, and the match takes its rows from there;
+            - the runs list reads its relations in the runs query itself;
+            - the generated documents' employee photos are read in one query.
+           Each part's reply is what its endpoint gives. */
+        \App\Support\RequestMemo::put('exit-bundle', true);
+        $matchRequest = $sub(['employee_id' => $employee, 'trigger_keyword' => $keyword]);
+        $templateCtl  = new HrDocumentTemplateController();
+        \App\Support\RequestMemo::put('docset:companion-templates',
+            fn (\App\Models\Employee $emp) => $templateCtl->matchTemplatesQuery($matchRequest, $emp, $keyword));
+
+        /* The doc set is worked out FIRST: it reads the employee, the department
+           chain, the trigger points and the signature runs in one round trip, and
+           the template match below then finds those instead of querying them again.
+           The reply keeps its order, and so do its errors: should the doc set fail,
+           that failure is raised where it was, after the match and the runs. */
+        $docSet = null; $docSetError = null;
+        try {
+            $docSet = $json((new HrOnboardingDocSetController())->show($sub(['kind' => $keyword]), $employee));
+        } catch (\Throwable $e) {
+            $docSetError = $e;
+        }
+
+        $match = $json($templateCtl->matchForEmployee($matchRequest));
+        $runs = $json((new HrDocumentSignatureController())->index(
+            $sub(['employee_id' => $employee])
+        ));
+        if ($docSetError) throw $docSetError;
+
         return response()->json([
-            'match' => $json((new HrDocumentTemplateController())->matchForEmployee(
-                $sub(['employee_id' => $employee, 'trigger_keyword' => $keyword])
-            )),
-            'runs' => $json((new HrDocumentSignatureController())->index(
-                $sub(['employee_id' => $employee])
-            )),
-            'doc_set' => $json((new HrOnboardingDocSetController())->show(
-                $sub(['kind' => $keyword]), $employee
-            )),
+            'match' => $match,
+            'runs' => $runs,
+            'doc_set' => $docSet,
             'generated' => $json((new HrGeneratedDocumentController())->index(
                 $sub(['employee_id' => $employee])
             )),

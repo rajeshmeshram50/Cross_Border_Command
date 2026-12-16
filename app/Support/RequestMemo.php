@@ -23,6 +23,23 @@ class RequestMemo
         return self::$values[$key];
     }
 
+    /** A value read ahead (with others, in one round trip) for once() / get() to find. */
+    public static function put(string $key, mixed $value): void
+    {
+        self::$values[$key] = $value;
+    }
+
+    /** The value put() or once() left under $key, or $default when there is none. */
+    public static function get(string $key, mixed $default = null): mixed
+    {
+        return array_key_exists($key, self::$values) ? self::$values[$key] : $default;
+    }
+
+    public static function has(string $key): bool
+    {
+        return array_key_exists($key, self::$values);
+    }
+
     public static function clear(): void
     {
         self::$values = [];

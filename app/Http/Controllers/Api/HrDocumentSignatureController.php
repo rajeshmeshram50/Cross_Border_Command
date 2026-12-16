@@ -57,7 +57,16 @@ class HrDocumentSignatureController extends Controller
         if ($status = $request->query('status'))          $q->where('status', $status);
         if ($tplId  = $request->integer('template_id'))   $q->where('template_id', $tplId);
 
-        $rows = $this->fillSignerDesignations(\App\Support\FetchTogether::get($q->orderByDesc('id')));
+        /* Inside the exit documents bundle the relations come with the runs, in
+           the runs query itself (the inbox's inline form: same columns, same
+           soft-delete rules as withRelations()), instead of three more round
+           trips. Everywhere else, as before. */
+        if (\App\Support\RequestMemo::get('exit-bundle') === true && DB::connection()->getDriverName() === 'pgsql') {
+            $q->setEagerLoads([]);
+            $rows = $this->fillSignerDesignations($this->inboxRows($this->selectRelationsInline($q)->orderByDesc('id')));
+        } else {
+            $rows = $this->fillSignerDesignations(\App\Support\FetchTogether::get($q->orderByDesc('id')));
+        }
         return response()->json($rows->map(function ($row) {
             $triggerPointName = $row->template?->triggerPoint?->module_name ?? null;
             $triggerKeyword = $this->inferTriggerKeyword($triggerPointName, $row->template?->doc_type);
@@ -94,7 +103,22 @@ class HrDocumentSignatureController extends Controller
 
     private function scopedInboxQuery($user)
     {
-        $q = HrDocumentSignature::query()
+        $q = $this->selectRelationsInline(HrDocumentSignature::query());
+        $this->applyScope($q, $user);
+        $q->where(function ($w) use ($user) {
+            $w->where('created_by', $user->id)
+              ->orWhereRaw("CASE WHEN jsonb_typeof(signers::jsonb) = 'array' THEN EXISTS (
+                    SELECT 1 FROM jsonb_array_elements(signers::jsonb) e
+                     WHERE (e->>'user_id') ~ '^[0-9]+$' AND (e->>'user_id')::bigint = ?
+                ) ELSE false END", [(int) $user->id]);
+        });
+        return $q;
+    }
+
+    /** The run row plus withRelations() as JSON columns, which inboxRows() turns back into the relations. */
+    private function selectRelationsInline($q)
+    {
+        return $q
             ->select('hr_document_signatures.*')
             ->selectRaw("(SELECT json_build_object(
                     'id', t.id, 'code', t.code, 'name', t.name, 'doc_type', t.doc_type,
@@ -115,15 +139,6 @@ class HrDocumentSignatureController extends Controller
                 WHERE b.id = hr_document_signatures.branch_id AND b.deleted_at IS NULL) AS __branch")
             ->selectRaw("(SELECT json_build_object('id', c.id, 'org_name', c.org_name, 'logo', c.logo)::text FROM clients c
                 WHERE c.id = hr_document_signatures.client_id AND c.deleted_at IS NULL) AS __client");
-        $this->applyScope($q, $user);
-        $q->where(function ($w) use ($user) {
-            $w->where('created_by', $user->id)
-              ->orWhereRaw("CASE WHEN jsonb_typeof(signers::jsonb) = 'array' THEN EXISTS (
-                    SELECT 1 FROM jsonb_array_elements(signers::jsonb) e
-                     WHERE (e->>'user_id') ~ '^[0-9]+$' AND (e->>'user_id')::bigint = ?
-                ) ELSE false END", [(int) $user->id]);
-        });
-        return $q;
     }
 
     private function inboxRows($q)
@@ -258,11 +273,18 @@ class HrDocumentSignatureController extends Controller
             'custom_values.*' => 'nullable',
         ]);
 
-        return DB::transaction(function () use ($request, $data) {
+        return $this->withRuns($request, DB::transaction(function () use ($request, $data) {
             $user = $request->user();
 
             $tpl = HrDocumentTemplate::findOrFail((int) $data['template_id']);
-            $emp = Employee::with(['department', 'designation'])->findOrFail((int) $data['employee_id']);
+            // Department and designation read with the branch, legal entity and company
+            // the document needs later on, in one round trip.
+            $emp = Employee::findOrFail((int) $data['employee_id']);
+            if ($emp->department_id !== null || $emp->designation_id !== null) {
+                \App\Support\FetchTogether::eager([$emp], ['department', 'designation', 'branch', 'legalEntity', 'client']);
+            } else {
+                $emp->load(['department', 'designation']); // nothing to read: as before
+            }
 
             $customValues = (array) ($data['custom_values'] ?? []);
             if (empty($customValues)) {
@@ -331,7 +353,7 @@ class HrDocumentSignatureController extends Controller
             $ref = new \ReflectionClass($hrTplController);
             $buildCtx = $ref->getMethod('buildTokenContext'); $buildCtx->setAccessible(true);
             $resolve  = $ref->getMethod('resolveTokens');     $resolve->setAccessible(true);
-            $ctx = $buildCtx->invoke($hrTplController, $emp->loadMissing(['client']), $signersTpl);
+            $ctx = $buildCtx->invoke($hrTplController, $emp, $signersTpl); // loads client, branch, legal entity together
 
             foreach ($resolved as $r) {
                 $n = ((int) $r['index']) + 1;
@@ -390,7 +412,36 @@ class HrDocumentSignatureController extends Controller
             StoreSignedDocumentPdf::dispatch($row->id)->afterCommit();
 
             return response()->json($this->fillSignerDesignations(collect([$row]))->first(), $resend ? 200 : 201);
-        });
+        }), (int) $data['employee_id']);
+    }
+
+    /**
+     * ?with_runs=1: after sending a document or a reminder, the exit wizard
+     * re-read the employee's signature runs (GET /hr-document-signatures
+     * ?employee_id=) to redraw its list: a second round trip. The reply carries
+     * that list, made by index() itself once the action is committed, under
+     * `runs`. Without the flag, or if the list cannot be read, the reply is
+     * unchanged.
+     */
+    private function withRuns(Request $request, \Illuminate\Http\JsonResponse $reply, int $employeeId): \Illuminate\Http\JsonResponse
+    {
+        if (!$request->boolean('with_runs') || $reply->getStatusCode() >= 300) return $reply;
+
+        $sub = Request::create('/api/hr-document-signatures', 'GET', ['employee_id' => $employeeId]);
+        $sub->setUserResolver($request->getUserResolver());
+        try {
+            $runs = $this->index($sub);
+        } catch (\Symfony\Component\HttpKernel\Exception\HttpExceptionInterface $e) {
+            return $reply;
+        }
+
+        // Spliced into the reply's own text, so neither part is decoded and re-encoded.
+        $own = (string) $reply->getContent();
+        $list = (string) $runs->getContent();
+        if ($runs->getStatusCode() !== 200 || !str_starts_with($own, '{') || !str_ends_with($own, '}') || !str_starts_with($list, '[')) return $reply;
+
+        return (new \Illuminate\Http\JsonResponse(null, $reply->getStatusCode()))
+            ->setJson(substr($own, 0, -1) . ($own === '{}' ? '' : ',') . '"runs":' . $list . '}');
     }
 
     public function action(Request $request, $id)
@@ -691,10 +742,10 @@ class HrDocumentSignatureController extends Controller
         ]);
         $row->save();
 
-        return response()->json([
+        return $this->withRuns($request, response()->json([
             'message' => 'Reminder sent — the signer will see it in their Inbox.',
             'signer'  => $signerName,
-        ]);
+        ]), (int) $row->employee_id);
     }
 
     private function clearTurnNotifications(HrDocumentSignature $row): void

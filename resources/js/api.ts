@@ -303,6 +303,72 @@ export function activeBranchParam(): { branch_id?: number } {
   } catch { return {}; }
 }
 
+/* ── Page memory (HRMS lists) ───────────────────────────────────────────────
+ *
+ * Going back to a page or tab used to wait for its list again, with the
+ * spinner, although the same answer had arrived a moment earlier. A page now
+ * keeps its last answer here, keyed by exactly what it asked for, shows it at
+ * once when it asks the same thing again, and still asks the server, painting
+ * the fresh answer when it lands. So a revisit shows the rows straight away and
+ * is never left on an old answer.
+ *
+ *  - Kept 60 s, in memory only (gone on reload).
+ *  - Belongs to one login and one selected branch: another token or another
+ *    branch in the switcher never sees it.
+ *  - Any write (POST, PUT, PATCH, DELETE), succeeded or not, clears all of it,
+ *    so nothing remembered from before a change is shown after it.
+ */
+const PAGE_MEMORY_MS = 60_000;
+const PAGE_MEMORY_MAX = 80;
+const pageMemory = new Map<string, { at: number; owner: string; data: unknown }>();
+let pageMemoryEpoch = 0;
+
+function pageMemoryOwner(): string {
+  try {
+    return (localStorage.getItem('cbc_token') || '') + '|' + (activeBranchParam().branch_id ?? '');
+  } catch { return ''; }
+}
+
+/** The answer remembered for `key`, if it is under 60 s old and this login's and branch's. */
+export function recallPage<T = unknown>(key: string): T | undefined {
+  const hit = pageMemory.get(key);
+  if (!hit) return undefined;
+  if (Date.now() - hit.at >= PAGE_MEMORY_MS || hit.owner !== pageMemoryOwner()) {
+    pageMemory.delete(key);
+    return undefined;
+  }
+  return hit.data as T;
+}
+
+/** A stamp to take when a request is sent and hand to rememberPage() with its answer. */
+export function pageEpoch(): number {
+  return pageMemoryEpoch;
+}
+
+/**
+ * Remember `data` as the answer for `key`. With `sentAt` (pageEpoch() taken
+ * when the request left), an answer to a request sent before a write that has
+ * since finished is not kept: it may predate the change.
+ */
+export function rememberPage(key: string, data: unknown, sentAt?: number): void {
+  if (sentAt !== undefined && sentAt !== pageMemoryEpoch) return;
+  if (pageMemory.size >= PAGE_MEMORY_MAX) pageMemory.clear();
+  pageMemory.set(key, { at: Date.now(), owner: pageMemoryOwner(), data });
+}
+
+/** Forget every remembered answer. */
+export function forgetPages(): void {
+  pageMemory.clear();
+  pageMemoryEpoch++;
+}
+
+const isWrite = (config?: { method?: string }) =>
+  !['get', 'head', 'options'].includes((config?.method || 'get').toLowerCase());
+api.interceptors.response.use(
+  (response) => { if (isWrite(response.config)) forgetPages(); return response; },
+  (error) => { if (isWrite(error?.config)) forgetPages(); return Promise.reject(error); },
+);
+
 /* ── Connection warm-up (HRMS pages) ───────────────────────────────────────
  *
  * The server closes an idle connection after 15 s (Keep-Alive: timeout=15).

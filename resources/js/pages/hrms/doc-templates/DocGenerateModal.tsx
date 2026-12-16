@@ -66,15 +66,19 @@ export interface DocGenerateModalProps {
   templateCode?: string | null;
   employeeId: number | null;
   employeeName?: string | null;
-  /** Called after a signing run is created so the parent can refetch runs. */
-  onSent?: () => void;
+  /** Called after a signing run is created so the parent can refetch runs.
+   *  Receives the send reply; with `withRuns` that reply also carries `runs`. */
+  onSent?: (reply?: any) => void;
+  /** Ask the send to return the employee's runs list in the same reply
+   *  (?with_runs=1), so the parent can skip its follow-up GET. Off by default. */
+  withRuns?: boolean;
   /** Called after a generated-document record is saved so the parent can
    *  refresh its "Generated" count / list. */
   onGenerated?: () => void;
 }
 
 export default function DocGenerateModal({
-  isOpen, onClose, templateId, templateName, templateCode, employeeId, employeeName, onSent, onGenerated,
+  isOpen, onClose, templateId, templateName, templateCode, employeeId, employeeName, onSent, onGenerated, withRuns = false,
 }: DocGenerateModalProps) {
   const toast = useToast();
 
@@ -321,9 +325,9 @@ export default function DocGenerateModal({
         template_id: templateId,
         employee_id: employeeId,
         custom_values: values,
-      });
+      }, withRuns ? { params: { with_runs: 1 } } : undefined);
       toast.success('Sent for signing', `${data?.code || data?.template?.code || displayName} entered the workflow.`);
-      onSent?.();
+      onSent?.(data);
       onClose();
     } catch (err: any) {
       toast.error('Could not send', err?.response?.data?.message || 'Please try again.');

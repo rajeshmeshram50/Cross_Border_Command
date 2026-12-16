@@ -708,7 +708,10 @@ class HrDocumentTemplateController extends Controller
             'trigger_keywords'    => 'sometimes|nullable|string|max:400',
         ]);
 
-        $emp = Employee::with(['department:id,name', 'designation:id,name,level'])
+        /* The exit documents bundle has read this employee (with department and
+           designation) for the doc set already; only names and the level are used. */
+        $pre = \App\Support\RequestMemo::get('docset:employee:' . (int) $request->query('employee_id'));
+        $emp = $pre instanceof Employee ? $pre : Employee::with(['department:id,name', 'designation:id,name,level'])
             ->find((int) $request->query('employee_id'));
 
         if (!$emp) {
@@ -756,9 +759,29 @@ class HrDocumentTemplateController extends Controller
         ]));
     }
 
-    private function matchGroup(Request $request, Employee $emp, string $keyword, string $exactName, array $meta): array
+    /**
+     * The templates query matchGroup() runs (trigger point, the viewer's scope,
+     * newest first), unrun; null when no trigger point matches. The exit
+     * documents bundle sends it along with the doc set's template read.
+     */
+    public function matchTemplatesQuery(Request $request, Employee $emp, string $keyword, string $exactName = '')
     {
         $q = HrTemplateMatch::query($emp, $keyword, $exactName);
+        if (!$q) return null;
+        $this->applyScope($q, $request->user(), $request->integer('branch_id') ?: null);
+
+        return $q->orderByDesc('id');
+    }
+
+    /** Where rows read ahead for a matchTemplatesQuery() are kept for the request: the query's own SQL and bindings. */
+    public static function matchRowsKey($q): string
+    {
+        return 'match-tpl-rows:' . md5($q->toSql() . '|' . json_encode($q->getBindings()));
+    }
+
+    private function matchGroup(Request $request, Employee $emp, string $keyword, string $exactName, array $meta): array
+    {
+        $q = $this->matchTemplatesQuery($request, $emp, $keyword, $exactName);
         if (!$q) {
             return $meta + [
                 'trigger_point_name' => $exactName ?: null,
@@ -768,14 +791,32 @@ class HrDocumentTemplateController extends Controller
         }
         $q->with(self::WITH);
 
-        $this->applyScope($q, $request->user(), $request->integer('branch_id') ?: null);
+        /* The templates, then their trigger points together with the custom-field
+           names below (which depend on nothing here) in one round trip. */
+        $fieldQ = HrCustomField::query();
+        $this->applyScope($fieldQ, $request->user(), $request->integer('branch_id') ?: null);
+        $with = $q->getEagerLoads();
+        $q->setEagerLoads([]);
+        // Rows of this very query (same SQL, same bindings) already read in this request, else read here.
+        $pre = \App\Support\RequestMemo::get(self::matchRowsKey($q));
+        $templates = $pre instanceof \Illuminate\Database\Eloquent\Collection ? $pre : $q->get();
+        $fieldRows = \App\Support\FetchTogether::eager($templates, $with, ['fields' => (clone $fieldQ)->select('name')])['fields'] ?? [];
 
-        $templates = $q->orderByDesc('id')->get();
-
-        $runs = HrDocumentSignature::where('employee_id', $emp->id)
-            ->whereIn('template_id', $templates->pluck('id'))
-            ->orderBy('id')
-            ->get(['id', 'template_id', 'status', 'code']);
+        /* The employee's runs, when this request has read them already (the exit
+           documents bundle does, for the doc set): the same rows, kept to these
+           templates, in id order. Otherwise read as before. */
+        $memoRuns = \App\Support\RequestMemo::get("docset:runs:{$emp->id}");
+        if (is_array($memoRuns)) {
+            $ids  = array_flip($templates->pluck('id')->map(fn ($x) => (int) $x)->all());
+            $runs = collect($memoRuns)
+                ->filter(fn ($r) => $r['template_id'] !== null && isset($ids[(int) $r['template_id']]))
+                ->map(fn ($r) => (object) $r)->values();
+        } else {
+            $runs = HrDocumentSignature::where('employee_id', $emp->id)
+                ->whereIn('template_id', $templates->pluck('id'))
+                ->orderBy('id')
+                ->get(['id', 'template_id', 'status', 'code']);
+        }
 
         /* Whether a template references a custom field, worked out HERE.
          *
@@ -788,9 +829,7 @@ class HrDocumentTemplateController extends Controller
          * Same rule, same regex, one extra query for the field names; and
          * content_html is dropped from the payload below, because nothing
          * left on the client reads it. (QA #116) */
-        $fieldQ = HrCustomField::query();
-        $this->applyScope($fieldQ, $request->user(), $request->integer('branch_id') ?: null);
-        $customNames = $fieldQ->pluck('name')
+        $customNames = collect($fieldRows)->pluck('name')
             ->filter(fn ($n) => trim((string) $n) !== '')
             ->flip();
 
@@ -829,13 +868,15 @@ class HrDocumentTemplateController extends Controller
         $request->validate(['employee_id' => 'required|integer|exists:employees,id']);
 
         $row = $this->resolveRow($request, (int) $id);
-        $emp = Employee::with([
+        // The same relations, read in one round trip with the branch and company.
+        $emp = Employee::findOrFail((int) $request->query('employee_id'));
+        self::loadOrgRelations($emp, [
             'department:id,name',
             'designation:id,name,level',
             'primaryRole:id,name',
             'reportingManager:id,display_name,first_name,last_name',
             'workCountry:id,name',
-        ])->findOrFail((int) $request->query('employee_id'));
+        ]);
 
         $context = $this->buildTokenContext($emp, $row->signers ?? []);
         $resolvedHtml = $this->resolveTokens((string) $row->content_html, $context);
@@ -862,12 +903,14 @@ class HrDocumentTemplateController extends Controller
         $request->validate(['employee_id' => 'required|integer|exists:employees,id']);
 
         $row = $this->resolveRow($request, (int) $id);
-        $emp = Employee::with([
+        // The same relations, read in one round trip with the branch and company.
+        $emp = Employee::findOrFail((int) $request->query('employee_id'));
+        self::loadOrgRelations($emp, [
             'department:id,name',
             'designation:id,name,level',
             'primaryRole:id,name',
             'reportingManager:id,display_name,first_name,last_name',
-        ])->findOrFail((int) $request->query('employee_id'));
+        ]);
 
         $context = $this->buildTokenContext($emp, $row->signers ?? []);
         $resolvedHtml = $this->resolveTokens((string) $row->content_html, $context);
@@ -894,11 +937,42 @@ class HrDocumentTemplateController extends Controller
         ]);
     }
 
+    /**
+     * The employee's branch, legal entity, company and reporting manager, read in one
+     * round trip instead of one query each. legalEntity is a branch too, and the
+     * branch's company is nearly always the employee's own: that row is already in
+     * hand, so it is reused (its own copy) rather than read again. Whatever is not
+     * covered here is still loaded the usual way by the loadMissing() after it.
+     */
+    public static function loadOrgRelations(Employee $emp, array $more = []): void
+    {
+        // By relation name; a caller's 'name:columns' replaces the plain default.
+        $want = [];
+        foreach (array_merge(['branch', 'legalEntity', 'client', 'reportingManager'], $more) as $r) {
+            $want[explode(':', $r, 2)[0]] = $r;
+        }
+        $need = [];
+        foreach ($want as $name => $r) {
+            if (!$emp->relationLoaded($name)) $need[] = $r;
+        }
+        // One relation alone is one query either way: loaded the ordinary way.
+        if (count($need) === 1) $emp->loadMissing($need);
+        elseif ($need) \App\Support\FetchTogether::eager([$emp], $need);
+
+        $branch = $emp->branch;
+        $client = $emp->client;
+        if ($branch && $client && !$branch->relationLoaded('client') && !$client->getRelations()
+            && $branch->client_id !== null && (int) $branch->client_id === (int) $client->getKey()) {
+            $branch->setRelation('client', clone $client);
+        }
+    }
+
     private function buildTokenContext(Employee $emp, $signers): array
     {
         $signers = is_array($signers) ? $signers : (is_string($signers) ? json_decode($signers, true) : []);
         $signers = is_array($signers) ? $signers : [];
 
+        self::loadOrgRelations($emp);
         $emp->loadMissing(['branch.client', 'legalEntity', 'client']);
 
         $empBranch = $emp->branch;

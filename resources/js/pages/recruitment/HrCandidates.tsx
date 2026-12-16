@@ -6,7 +6,7 @@ import { MasterSelect, MasterFormStyles } from '../master/masterFormKit';
 import { useToast } from '../../contexts/ToastContext';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useModulePermission } from '../../hooks/useModulePermission';
-import api from '../../api';
+import api, { recallPage, rememberPage, pageEpoch } from '../../api';
 import Tooltip from '../../components/ui/Tooltip';
 import DataTable, { ActionIcon, TruncCell, type DataTableColumn } from '../../components/ui/DataTable';
 import '../../../css/recruitment.css';
@@ -258,7 +258,14 @@ export default function HrCandidates() {
   useEffect(() => {
     if (!recruitmentId) return;
     const token = ++listReqRef.current;
-    setLoading(true);
+    /* Page memory (api.ts): the same list, and the header, answered under a
+       minute ago are painted at once; the requests below still refresh them. */
+    const listMemKey = 'cand:list:' + JSON.stringify([recruitmentId, tab, page, perPage, debouncedSearch]);
+    const headMemKey = 'cand:head:' + recruitmentId;
+    const seenList = recallPage<any>(listMemKey);
+    if (seenList) { applyList(seenList); setLoading(false); }
+    else setLoading(true);
+    const sentAt = pageEpoch();
     const listParams = {
       status_group: tab,
       page: page + 1,
@@ -273,7 +280,9 @@ export default function HrCandidates() {
 
     let listPromise: Promise<any>;
     if (headDue) {
-      setRecStatusKnown(false);
+      const seenHead = recallPage<any>(headMemKey);
+      if (seenHead) applyHeader(seenHead);
+      else setRecStatusKnown(false);
       listPromise = api.get(`/recruitments/${recruitmentId}/candidates/overview`, {
         params: {
           with_list: 1,
@@ -284,6 +293,7 @@ export default function HrCandidates() {
         },
       })
         .then(({ data }) => {
+          if (data) rememberPage(headMemKey, { recruitment: data.recruitment, stats: data.stats }, sentAt);
           if (headKeyRef.current === headKey) applyHeader(data);
           return data && typeof data.list === 'object' && data.list !== null ? data.list : fetchList();
         })
@@ -296,7 +306,10 @@ export default function HrCandidates() {
     }
 
     listPromise
-      .then((body) => { if (token === listReqRef.current) applyList(body); })
+      .then((body) => {
+        rememberPage(listMemKey, body, sentAt);
+        if (token === listReqRef.current) applyList(body);
+      })
       .catch((err: any) => {
         if (token !== listReqRef.current) return;
         toast.error('Could not load candidates', err?.response?.data?.message || 'Please try again.');

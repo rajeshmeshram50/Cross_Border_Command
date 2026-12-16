@@ -131,7 +131,14 @@ class HrGeneratedDocumentController extends Controller
             $q->where('template_id', (int) $request->integer('template_id'));
         }
 
-        return response()->json($q->orderByDesc('id')->get());
+        $rows = \App\Support\FetchTogether::get($q->orderByDesc('id'));
+        /* Inside the exit documents bundle: each row's employee looked up its photo
+           on its own while the reply was written; read for all of them at once. */
+        if (\App\Support\RequestMemo::get('exit-bundle') === true) {
+            Employee::primeAppends($rows->pluck('employee')->filter());
+        }
+
+        return response()->json($rows);
     }
 
     public function show(Request $request, $id)
@@ -318,6 +325,8 @@ class HrGeneratedDocumentController extends Controller
 
     private function resolveTokens(Employee $emp, array $customValues, ?HrDocumentTemplate $tpl): array
     {
+        // One round trip for these instead of one query each; the same rows load either way.
+        HrDocumentTemplateController::loadOrgRelations($emp, ['department', 'designation', 'reportingManagerUser']);
         $emp->loadMissing([
             'department', 'designation', 'reportingManager', 'reportingManagerUser',
             'legalEntity', 'branch.client',

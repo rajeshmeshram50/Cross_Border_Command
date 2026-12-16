@@ -5,7 +5,7 @@ import { MasterSelect, MasterDatePicker, MasterFormStyles } from '../master/mast
 import { useToast } from '../../contexts/ToastContext';
 import { useBranchSwitcher } from '../../contexts/BranchSwitcherContext';
 import { useModulePermission } from '../../hooks/useModulePermission';
-import api from '../../api';
+import api, { recallPage, rememberPage, pageEpoch } from '../../api';
 import Tooltip from '../../components/ui/Tooltip';
 import DataTable, { ActionIcon, TruncCell, type DataTableColumn } from '../../components/ui/DataTable';
 import { Shimmer } from '../../components/ui/Shimmer';
@@ -430,8 +430,19 @@ export default function HrRecruitment() {
        nothing ever set it back — so switching In Progress -> Cancelled left
        the previous tab's rows on screen with no indication a request was in
        flight. This drives both the KPI shimmers and the DataTable loader. */
-    setLoadingRecruitments(true);
-    if (!listOnly) setLoadingCounts(true);
+    /* Page memory (api.ts): the same tab, page and search answered under a
+       minute ago is painted at once, and the request below still refreshes it. */
+    const memKey = 'rec:overview:' + JSON.stringify([page, perPage, tab, debouncedQ, listOnly]);
+    const seen = recallPage<any>(memKey);
+    if (seen) {
+      applyBundle(seen, listOnly);
+      setLoadingRecruitments(false);
+      setLoadingCounts(false);
+    } else {
+      setLoadingRecruitments(true);
+      if (!listOnly) setLoadingCounts(true);
+    }
+    const sentAt = pageEpoch();
     try {
       /* One request for all four reads. Measured on the server, each of them
          cost 1.45-2.18s for 0.5-5 kB — the trip, not the query — and this
@@ -451,6 +462,7 @@ export default function HrRecruitment() {
           only: listOnly ? 'recruitments' : 'recruitments,recruitment_stats,hiring_request_count',
         },
       });
+      rememberPage(memKey, bundle, sentAt);
       if (token !== recReqRef.current) return;
       applyBundle(bundle, listOnly);
     } catch (err: any) {

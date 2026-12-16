@@ -479,6 +479,10 @@ export default function HrLeavePlans() {
   const planPageRef = useRef(1);
   const planPerPageRef = useRef(10);
   const planSearchRef = useRef('');
+  /* Plans deleted here since the list was loaded. Each one moves the server's
+     later rows up a place, so the next page would start one row too far on and
+     skip a plan; the infinite scroll reads this to start where it should. */
+  const planShiftRef = useRef(0);
   /* Mirrors of the two loading flags, read inside the IntersectionObserver.
      The observer closes over its creation render, so reading the state
      directly there would test a stale value and let a second page fire while
@@ -490,14 +494,16 @@ export default function HrLeavePlans() {
   useEffect(() => { loadingRef.current = loading; }, [loading]);
   useEffect(() => { loadingMoreRef.current = loadingMore; }, [loadingMore]);
 
-  const loadPlans = useCallback(async () => {
+  const loadPlans = useCallback(async (mode?: 'append') => {
     // Drive the body shimmer for the FULL reload lifecycle (list + per-plan
     // detail fetches) so every dataset refresh — including the one right after
     // creating a new plan — shows the skeleton until the data is ready, rather
     // than snapping in instantly.
     /* The body shimmer is for a FIRST page only. Appending page 2 must not
        blank the plan already open on the right — it is a scroll, not a reload. */
-    if (planPageRef.current <= 1) setLoading(true); else setLoadingMore(true);
+    const append = mode === 'append' || planPageRef.current > 1;
+    if (!append) planShiftRef.current = 0;
+    if (!append) setLoading(true); else setLoadingMore(true);
     try {
       /* One request, detail included. This was a list() followed by a show()
          per plan — 1+N round trips, each re-running the same heavy eager load
@@ -512,7 +518,7 @@ export default function HrLeavePlans() {
          between two pages shifts the ordering, and the same row can arrive
          twice. (QA #8) */
       setPlans(prev => {
-        if (planPageRef.current <= 1) return mapped;
+        if (!append) return mapped;
         const seen = new Set(prev.map(p => p.id));
         return [...prev, ...mapped.filter(p => !seen.has(p.id))];
       });
@@ -527,12 +533,15 @@ export default function HrLeavePlans() {
           if (t.pivot?.raised_years) seededRaised[`${p.id}::${t.id}`] = t.pivot.raised_years;
         });
       });
-      setRaisedYears(seededRaised);
+      /* A later page ADDS its plans' settings; replacing them dropped the saved
+         config of every plan loaded before it (they then showed defaults). */
+      setRaisedYears(prev => (append ? { ...prev, ...seededRaised } : seededRaised));
       // Preserve the config the user is actively editing in an open Setup modal
       // so this (often background) reload doesn't reset the form mid-edit (#71).
       setTypeConfigs(prev => {
         const key = activeSetupKeyRef.current;
-        return key && prev[key] ? { ...seeded, [key]: prev[key] } : seeded;
+        const base = append ? { ...prev, ...seeded } : seeded;
+        return key && prev[key] ? { ...base, [key]: prev[key] } : base;
       });
       setActivePlanId(curr => curr || mapped[0]?.id || '');
     } catch (err) {
@@ -557,9 +566,16 @@ export default function HrLeavePlans() {
       if (!entries[0]?.isIntersecting) return;
       // Guard against a second trigger while the first page is still in flight.
       if (loadingRef.current || loadingMoreRef.current) return;
-      planPageRef.current += 1;
+      const per = planPerPageRef.current;
+      const shift = planShiftRef.current;
+      planShiftRef.current = 0;
+      /* After deletes the first row not loaded yet sits at offset page*per - shift:
+         fetch the page holding it (rows already here are skipped by id). */
+      planPageRef.current = shift > 0
+        ? Math.floor(Math.max(0, planPageRef.current * per - shift) / per) + 1
+        : planPageRef.current + 1;
       setPlanPage(planPageRef.current);
-      loadPlans();
+      loadPlans('append');
     }, { root: node.parentElement, rootMargin: '80px' });
     io.observe(node);
     return () => io.disconnect();
@@ -739,10 +755,20 @@ export default function HrLeavePlans() {
     setActionBusy('Deleting leave plan…');
     try {
       await leavePlansApi.remove(Number(activePlanId));
+      /* Updated here, not re-read: the list already holds every loaded plan with
+         its detail, and the delete is all that changed. The re-read cost a second
+         request and, past the first page, left the deleted plan in the list. */
+      const goneKey = `${activePlanId}::`;
+      const dropGone = <T,>(rec: Record<string, T>) =>
+        Object.fromEntries(Object.entries(rec).filter(([k]) => !k.startsWith(goneKey))) as Record<string, T>;
       const remaining = plans.filter(p => p.id !== activePlanId);
+      setPlans(remaining);
+      setPlanTotal(t => Math.max(0, t - 1));
+      planShiftRef.current += 1;
+      setTypeConfigs(prev => dropGone(prev));
+      setRaisedYears(prev => dropGone(prev));
       setActivePlanId(remaining[0]?.id ?? '');
       toast.success('Leave plan deleted', 'Leave plan deleted successfully!');
-      await loadPlans();
     } catch (err: any) {
       const msg = err?.response?.data?.message || err?.message || 'Delete failed';
       toast.error('Delete failed', msg);
@@ -758,8 +784,37 @@ export default function HrLeavePlans() {
     setActionBusy('Duplicating leave plan…');
     try {
       const cloned = await leavePlansApi.clone(Number(activePlanId), `${source.name} (Copy)`);
-      await loadPlans();
-      setActivePlanId(String(cloned.id));
+      /* The copy is the source plan with its leave types and their settings,
+         no employees, never default, unlocked: built here from the source rather
+         than re-reading the page (the re-read only showed it if it fell on the
+         last page loaded). Shown right after the source. */
+      const newId = String(cloned.id);
+      const copy: LeavePlan = {
+        ...source,
+        id: newId,
+        name: cloned.plan_name ?? `${source.name} (Copy)`,
+        isDefault: false,
+        unlocked: true,
+        employees: [],
+        employeeCount: 0,
+        leaveTypes: source.leaveTypes.map(t => ({ ...t })),
+      };
+      const srcKey = `${source.id}::`;
+      setPlans(prev => {
+        const at = prev.findIndex(p => p.id === source.id);
+        const next = prev.filter(p => p.id !== newId);
+        next.splice(at < 0 ? next.length : at + 1, 0, copy);
+        return next;
+      });
+      setPlanTotal(t => t + 1);
+      setTypeConfigs(prev => {
+        const add: Record<string, LeaveTypeConfig> = {};
+        Object.entries(prev).forEach(([k, v]) => {
+          if (k.startsWith(srcKey)) add[`${newId}::${k.slice(srcKey.length)}`] = JSON.parse(JSON.stringify(v));
+        });
+        return { ...prev, ...add };
+      });
+      setActivePlanId(newId);
     } catch (err) {
       console.error('[HrLeavePlans] clone failed', err);
     } finally {

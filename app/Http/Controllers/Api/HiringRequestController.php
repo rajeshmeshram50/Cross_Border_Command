@@ -358,13 +358,20 @@ class HiringRequestController extends Controller
         $q->where('branch_id', $branchFilter);
     }
 
+    /** The once-a-minute gate of autoRejectOverdue(). */
+    public static function autoRejectGateKey($user, ?int $branchFilter = null): string
+    {
+        return 'hr-autoreject-gate:' . ($user->client_id ?? 0) . ':' . ($branchFilter ?? 'all');
+    }
+
     private function autoRejectOverdue($user, ?int $branchFilter = null): void
     {
         /* A target date passing is a clock event, so this sweeps at most once
            a minute per tenant rather than writing on every list read — the
            recruitment overview calls this on every load and tab switch. */
-        $gate = 'hr-autoreject-gate:' . ($user->client_id ?? 0) . ':' . ($branchFilter ?? 'all');
-        if (!\Illuminate\Support\Facades\Cache::add($gate, 1, 60)) return;
+        $gate = self::autoRejectGateKey($user, $branchFilter);
+        // Already known to be held (the recruitment overview read both sweeps' gates at once): add() would refuse.
+        if (\App\Support\RequestMemo::get("cache-gate-held:{$gate}") === true || !\Illuminate\Support\Facades\Cache::add($gate, 1, 60)) return;
 
         $q = HiringRequest::query();
         $this->applyScope($q, $user, $branchFilter);

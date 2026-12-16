@@ -48,6 +48,30 @@ class Candidate extends Model
 
     protected $appends = ['cv_url', 'initials', 'accent'];
 
+    /**
+     * A candidate email is unique PER RECRUITMENT, not per branch — the same
+     * person may apply to several recruitments. The EnforcesUniqueEmail trait
+     * checks the `candidate` scope branch-wide; ignore same-email candidates that
+     * belong to OTHER recruitments so only this recruitment (and onboarding
+     * invites) block. Same-recruitment duplicates and employee emails are still
+     * caught (here and in CandidateController::guardDuplicate). (QA 83)
+     */
+    public function sameEmailOwnerRows(): array
+    {
+        $email = \App\Support\EmailGuard::normalise($this->email ?? '');
+        if ($email === '' || !$this->recruitment_id) {
+            return [];
+        }
+
+        $ids = static::query()
+            ->whereRaw('LOWER(email) = ?', [$email])
+            ->where('recruitment_id', '!=', $this->recruitment_id)
+            ->when($this->exists, fn ($q) => $q->where('id', '!=', $this->getKey()))
+            ->pluck('id')->all();
+
+        return array_map(fn ($id) => ['table' => 'candidates', 'id' => (int) $id], $ids);
+    }
+
     public function client(): BelongsTo
     {
         return $this->belongsTo(Client::class);
