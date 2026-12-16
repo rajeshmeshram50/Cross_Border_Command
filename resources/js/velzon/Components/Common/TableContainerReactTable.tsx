@@ -1,6 +1,5 @@
 import React, { Fragment, useEffect, useState } from "react";
 import { CardBody, Col, Row, Table } from "reactstrap";
-import { Link } from "react-router-dom";
 
 import {
   Column,
@@ -16,7 +15,7 @@ import {
 } from '@tanstack/react-table';
 
 import { rankItem } from '@tanstack/match-sorter-utils';
-import { RowsPerPageSelect } from '../../../components/ui/TablePager';
+import TableFooter from '../../../components/ui/TableFooter';
 
 // Column Filter
 const Filter = ({
@@ -89,21 +88,7 @@ interface TableContainerProps {
   handleContactClick?: any;
   handleTicketClick?: any;
   isBordered?: any;
-  /** When true, the pagination bar always renders the compact
-   *  "1 ... 3 ... 12" form — first + current + last with ellipses
-   *  for any gaps — instead of the default windowed view that lists
-   *  every page when the total is ≤7. Pass it from list pages that
-   *  want the tighter bar even at small page counts. */
-  condensedPagination?: boolean;
-  /** When true, the pagination renders a single "current / total" indicator
-   *  (e.g. "1 / 2") between the prev/next arrows instead of numbered page
-   *  buttons. Opt-in per list page; default keeps the numbered view. */
-  pageOfTotalPagination?: boolean;
-  /** When true, renders the "My Workplace" style footer: a "Showing X–Y of Z"
-   *  range, a Rows-per-page selector, a "page / pages" indicator and ‹ ›
-   *  arrow buttons — instead of the default Showing/numbered-pagination bar. */
-  worklistPagination?: boolean;
-  /** Page-size options for the worklist Rows-per-page selector. */
+  /** Rows-per-page options for the footer (TableFooter). */
   pageSizeOptions?: number[];
   /** Fired when the user picks a new size in the Rows-per-page selector.
    *  Lets the parent stop any auto-fit page sizing so the manual choice sticks. */
@@ -111,6 +96,8 @@ interface TableContainerProps {
   /** Optional per-row class — receives the TanStack row, returns a className
    *  for its <tr> (e.g. a loading-shimmer class). */
   rowClassName?: (row: any) => string | undefined;
+  /** Set when the page pages the rows itself and renders its own TableFooter. */
+  hideFooter?: boolean;
 }
 
 const TableContainer = ({
@@ -125,12 +112,9 @@ const TableContainer = ({
   divClass,
   SearchPlaceholder,
   isBordered,
-  condensedPagination = false,
-  pageOfTotalPagination = false,
-  worklistPagination = false,
   pageSizeOptions = [10, 25, 50],
   rowClassName,
-
+  hideFooter = false,
 }: TableContainerProps) => {
   const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([]);
   const [globalFilter, setGlobalFilter] = useState('');
@@ -165,12 +149,7 @@ const TableContainer = ({
   const {
     getHeaderGroups,
     getRowModel,
-    getCanPreviousPage,
-    getCanNextPage,
-    getPageOptions,
     setPageIndex,
-    nextPage,
-    previousPage,
     setPageSize,
     getState
   } = table;
@@ -282,124 +261,16 @@ const TableContainer = ({
         </Table>
       </div>
 
-      {worklistPagination ? (() => {
-        // "My Workplace" style footer: range + rows-per-page + page/pages + ‹ ›.
-        const pageSize = getState().pagination.pageSize;
-        const pageIndex = getState().pagination.pageIndex;
-        const total = data.length;
-        const pages = Math.max(getPageOptions().length, 1);
-        const start = pageIndex * pageSize;
-        return (
-          <div className="tc-wl-pag">
-            <span className="tc-wl-info">
-              {total === 0
-                ? 'No records'
-                : <>Showing <span className="tc-wl-hl">{start + 1}–{Math.min(start + pageSize, total)}</span> of <span className="tc-wl-hl">{total}</span></>}
-            </span>
-            <div className="tc-wl-right">
-              <span className="tc-wl-rows">
-                Rows per page:
-                <RowsPerPageSelect pageSize={pageSize} options={pageSizeOptions} onChange={setPageSize} />
-              </span>
-              <span className="tc-wl-range">{pageIndex + 1} / {pages}</span>
-              <div className="tc-wl-nav">
-                <button type="button" className="tc-wl-btn" disabled={!getCanPreviousPage()} onClick={previousPage} aria-label="Previous page">
-                  <i className="ri-arrow-left-s-line"></i>
-                </button>
-                <button type="button" className="tc-wl-btn" disabled={!getCanNextPage()} onClick={nextPage} aria-label="Next page">
-                  <i className="ri-arrow-right-s-line"></i>
-                </button>
-              </div>
-            </div>
-          </div>
-        );
-      })() : (
-      <Row className="align-items-center mt-2 g-3 text-center text-sm-start">
-        <div className="col-sm">
-          <div className="text-muted">Showing<span className="fw-semibold ms-1">{getRowModel().rows.length}</span> of <span className="fw-semibold">{data.length}</span> Results
-          </div>
-        </div>
-        <div className="col-sm-auto">
-          <ul className="pagination pagination-separated pagination-md justify-content-center justify-content-sm-start mb-0">
-            <li className={!getCanPreviousPage() ? "page-item disabled" : "page-item"}>
-              <Link to="#" className="page-link" onClick={previousPage}><i className="ri-arrow-left-s-line"></i></Link>
-            </li>
-            {(() => {
-              // Two pagination modes:
-              //   - Windowed (default): bar holds ~9 items. First, last,
-              //     current ± 1, ellipsis for gaps. With ≤7 pages every
-              //     number renders (no ellipsis needed).
-              //   - Condensed (opt-in via `condensedPagination`): always
-              //     first + current + last with ellipses for any gap.
-              //     Renders as "1 … 3 … 12" even at small page counts.
-              const total = getPageOptions().length;
-              const current = getState().pagination.pageIndex;
-              // "1 / 2" mode — a single read-only indicator between the arrows.
-              if (pageOfTotalPagination) {
-                return (
-                  <li className="page-item">
-                    <span className="page-link page-of-total" style={{ cursor: 'default' }}>{current + 1} / {Math.max(total, 1)}</span>
-                  </li>
-                );
-              }
-              const items: Array<number | 'ellipsis-l' | 'ellipsis-r'> = [];
-              if (condensedPagination) {
-                // Sliding 2-button window: always show two page numbers
-                // (current + next). On the last page, slide back to show
-                // penultimate + last so the user keeps a sibling. Prev/
-                // next arrows move the window forward/backward by one.
-                if (total <= 1) {
-                  items.push(0);
-                } else if (current >= total - 1) {
-                  items.push(total - 2);
-                  items.push(total - 1);
-                } else {
-                  items.push(current);
-                  items.push(current + 1);
-                }
-              } else {
-                const siblings = 1;
-                if (total <= 7) {
-                  for (let i = 0; i < total; i++) items.push(i);
-                } else {
-                  const left = Math.max(current - siblings, 1);
-                  const right = Math.min(current + siblings, total - 2);
-                  items.push(0);
-                  if (left > 1) items.push('ellipsis-l');
-                  for (let i = left; i <= right; i++) items.push(i);
-                  if (right < total - 2) items.push('ellipsis-r');
-                  items.push(total - 1);
-                }
-              }
-              return items.map((item, key) => {
-                if (item === 'ellipsis-l' || item === 'ellipsis-r') {
-                  return (
-                    <li key={`${item}-${key}`} className="page-item disabled">
-                      <span className="page-link" style={{ cursor: 'default' }}>…</span>
-                    </li>
-                  );
-                }
-                const isActive = current === item;
-                return (
-                  <li key={item} className="page-item">
-                    <Link
-                      to="#"
-                      className={isActive ? "page-link active" : "page-link"}
-                      style={isActive ? { backgroundColor: 'var(--vz-secondary)', borderColor: 'var(--vz-secondary)', color: '#fff' } : undefined}
-                      onClick={() => setPageIndex(item)}
-                    >
-                      {item + 1}
-                    </Link>
-                  </li>
-                );
-              });
-            })()}
-            <li className={!getCanNextPage() ? "page-item disabled" : "page-item"}>
-              <Link to="#" className="page-link" onClick={nextPage}><i className="ri-arrow-right-s-line"></i></Link>
-            </li>
-          </ul>
-        </div>
-      </Row>
+      {/* The app's one table footer. */}
+      {!hideFooter && (
+        <TableFooter
+          total={table.getPrePaginationRowModel().rows.length}
+          page={getState().pagination.pageIndex + 1}
+          pageSize={getState().pagination.pageSize}
+          onPage={p => setPageIndex(p - 1)}
+          onPageSize={setPageSize}
+          pageSizeOptions={pageSizeOptions}
+        />
       )}
     </Fragment>
   );

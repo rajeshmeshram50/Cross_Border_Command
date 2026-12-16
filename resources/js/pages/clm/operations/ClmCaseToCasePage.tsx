@@ -10,7 +10,7 @@ import { VersionHistoryModal, AgreementTimelineModal, type CtcVersion, type CtcS
 import { Shimmer } from '../../../components/ui/Shimmer';
 import Tooltip from '../../../components/ui/Tooltip';
 import SearchClear from '../../../components/ui/SearchClear';
-import RowsPerPageSelect from '../../../components/ui/RowsPerPageSelect';
+import TableFooter from '../../../components/ui/TableFooter';
 import { clmBottomReserve } from '../shared/clmShared';
 import { PopName } from '../shared/clmCommon';
 
@@ -377,8 +377,7 @@ export default function ClmCaseToCasePage() {
     return tab === 'all' ? f : f.filter(c => c.status === tab);
   }, [search, tab, rows]);
 
-  const totalPages = Math.max(1, Math.ceil(list.length / pageSize));
-  const safe = Math.min(page, totalPages);
+  const safe = Math.min(page, Math.max(1, Math.ceil(list.length / pageSize)));
   const start = (safe - 1) * pageSize;
   const slice = list.slice(start, start + pageSize);
 
@@ -403,7 +402,7 @@ export default function ClmCaseToCasePage() {
       if (manualSize) return;
       const toolbarH = (el.firstElementChild as HTMLElement | null)?.offsetHeight || 0;
       const theadH   = (el.querySelector('table thead') as HTMLElement | null)?.offsetHeight || 0;
-      const footerH  = (el.querySelector('.tc-wl-pag') as HTMLElement | null)?.offsetHeight || 0;
+      const footerH  = (el.querySelector('.wl-pg') as HTMLElement | null)?.offsetHeight || 0;
       /* Measured, or not at all. A search that matches nothing leaves no row
          to measure, and the old 44px fallback then produced a DIFFERENT
          rows-per-page from the real one - so clearing the box re-laid the
@@ -674,40 +673,16 @@ export default function ClmCaseToCasePage() {
                 </div>
               )}
               </div>
-              <div className="tc-wl-pag" style={{ margin: 0 }}>
-                <span className="tc-wl-info">
-                  {list.length === 0
-                    ? 'No records'
-                    : <>Showing <span className="tc-wl-hl">{start + 1}–{Math.min(start + pageSize, list.length)}</span> of <span className="tc-wl-hl">{list.length}</span></>}
-                </span>
-                <div className="tc-wl-right">
-                  <span className="tc-wl-rows">
-                    Rows per page:
-                    {/* The app's picker, not a native <select>. A native one
-                        draws its list with the OS widget — system blue
-                        highlight, system font, opening wherever the platform
-                        decides — so this single footer looked like it came
-                        from another product while every other CLM pager (and
-                        the SPI pager this follows) used the styled control.
-                        RowsPerPageSelect is theme-neutral and accents with
-                        currentColor, so it takes this pager's violet. */}
-                    <RowsPerPageSelect
-                      value={pageSize}
-                      options={PAGE_SIZE_OPTIONS}
-                      onChange={n => { setManualSize(true); setPageSize(n); setPage(1); }}
-                    />
-                  </span>
-                  <span className="tc-wl-range">{safe} / {totalPages}</span>
-                  <div className="tc-wl-nav">
-                    <button type="button" className="tc-wl-btn" disabled={safe <= 1 || lifecycleBusy !== null} onClick={() => setPage(p => Math.max(1, p - 1))} aria-label="Previous page">
-                      <i className="ri-arrow-left-s-line"></i>
-                    </button>
-                    <button type="button" className="tc-wl-btn" disabled={safe >= totalPages || lifecycleBusy !== null} onClick={() => setPage(p => Math.min(totalPages, p + 1))} aria-label="Next page">
-                      <i className="ri-arrow-right-s-line"></i>
-                    </button>
-                  </div>
-                </div>
-              </div>
+              <TableFooter
+                accent="violet"
+                total={list.length}
+                page={safe}
+                pageSize={pageSize}
+                onPage={setPage}
+                onPageSize={n => { setManualSize(true); setPageSize(n); setPage(1); }}
+                pageSizeOptions={PAGE_SIZE_OPTIONS}
+                refetching={lifecycleBusy !== null}
+              />
         </div>
       </div>
 

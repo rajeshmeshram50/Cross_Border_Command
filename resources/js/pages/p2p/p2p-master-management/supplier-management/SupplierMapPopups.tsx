@@ -1,0 +1,877 @@
+/* Map Product / Map Service popups, the Supplier Info popup and the product-mapping form. */
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  MasterPopup, MasterPopupButton, MasterPopupNote, MasterPopupCard, MasterPopupTable, MasterInput,
+  MasterPopupSearch, MasterPopupAction, MasterMapCard, MasterMapFrame, type MasterColumn, MkSr, MkDash, MkPill, MkClip,
+  MkEntity, MkLine, MkLineSep, MkCodeChip,
+  MasterFormWait, MasterField, MasterSelectField,
+} from '../../../../components/master-kit';
+import api from '../../../../api';
+import { useToast } from '../../../../contexts/ToastContext';
+import { useConfirm } from '../../../../contexts/ConfirmContext';
+import { formatProductCode } from '../../../../utils/formatProductCode';
+import { supplierTypeForBucket, type ServiceBucket } from './serviceMapping';
+import { SVC_ICONS } from '../service-management/serviceIcons';
+import {
+  AddProductModal, EMPTY_MAPPING_DRAFT, INR_FMT, MAP_ICO, MAP_LIST_CLASS, MAP_LIST_W, MapFormFrame,
+  MapSection, ProductPicker, mapChangesNote, matchProductRow, productMapColumns, SERVICE_BUCKET_LABEL, SVC_TYPE_BADGE,
+  ServicePicker, auto, inrAmt, loadMappableProducts, mapActions, mapGstCell, mapSegCell, mapUomCell, money,
+  recomputeMappingTotals, svcApiError, MAP_SVC_ROW_ICON,
+  type CurrencyOpt, type MappedServiceRow, type MappingPricing, type ProductMappingDraft, type ProductMappingOpt,
+  type ProductMappingRow, type ServiceListRow, type ServiceMappingApiRow, type Setter,
+} from './supplier-map-kit';
+
+/** Map Services search: name, code, SAC, amounts, GST %. */
+function matchServiceRow(r: MappedServiceRow, q: string) {
+  const amounts = (n: number) => Number.isFinite(n) ? [String(n), n.toFixed(2), INR_FMT.format(n), inrAmt(n)] : [];
+  return [
+    r.name, r.code, r.hsn, money(r.price, r.currency),
+    ...amounts(r.price), ...amounts(r.gstAmount), ...amounts(r.total), ...amounts(r.inr),
+    `${Number(r.gstPercentage.toFixed(2))}%`,
+  ].some(v => String(v ?? '').toLowerCase().includes(q));
+}
+
+/** Tells a parent frame when a card's own save starts and ends (the combined Map popup locks on it). */
+function useReportBusy(busy: boolean, report?: (busy: boolean) => void) {
+  const ref = useRef(report);
+  ref.current = report;
+  useEffect(() => { ref.current?.(busy); }, [busy]);
+}
+
+export function MappedServicesPopup(props: {
+  vendorId: number;
+  bucket: ServiceBucket;
+  international: boolean;
+  /** Popup close; not used when `inline`. */
+  onClose?: () => void;
+  onChanged?: () => void;
+  code?: string;
+  name?: string;
+  /** Only the card (the Supplier View drawer), not the Map popup around it. */
+  inline?: boolean;
+  /** Reports the mapped count once loaded and after every change. */
+  onCount?: (n: number) => void;
+  /** Inline in a parent frame: a save started (true) or ended (false). */
+  onBusy?: (busy: boolean) => void;
+}) {
+  const toast = useToast();
+  const confirm = useConfirm();
+  const { vendorId } = props;
+  const [serverKind, setServerKind] = useState<{ bucket: ServiceBucket | null; international: boolean } | null>(null);
+  const bucket: ServiceBucket = serverKind?.bucket ?? props.bucket;
+  const international = serverKind ? serverKind.international : props.international;
+  const servesNone = serverKind !== null && serverKind.bucket === null;
+  /* GET /vendors/{id}/mappable-services: unmapped services only; null while loading. */
+  const [mappable, setMappable] = useState<ServiceListRow[] | null>(null);
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [busyId, setBusyId] = useState<number | null>(null);
+  useReportBusy(busyId !== null, props.onBusy);
+  const [rows, setRows] = useState<MappedServiceRow[] | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  const [formOpen, setFormOpen] = useState(false);
+  const [serviceId, setServiceId] = useState('');
+  const [price, setPrice] = useState('');
+  const [currency, setCurrency] = useState('');
+  const [rate, setRate] = useState('');
+  const [remarks, setRemarks] = useState('');
+  const [tried, setTried] = useState(false);
+  const [currencies, setCurrencies] = useState<CurrencyOpt[]>([]);
+
+  /* One call: each live mapping carries its service's SAC, segment, UOM and regulatory level. */
+  const load = useCallback(async () => {
+    try {
+      const mapRes = await api.get<{
+        data?: ServiceMappingApiRow[];
+        meta?: { supplier_service_type?: ServiceBucket['serviceType'] | null; supplier_classification?: string | null; origin?: string | null };
+      }>(`/vendors/${vendorId}/service-mappings`, { params: { status: 'active' } });
+      const meta = mapRes.data?.meta;
+      const kind = {
+        bucket: meta?.supplier_service_type
+          ? { serviceType: meta.supplier_service_type, classification: meta.supplier_classification ?? null }
+          : null,
+        international: meta?.origin === 'international',
+      };
+      setServerKind(kind);
+      const num = (v: unknown) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+      setRows((mapRes.data?.data ?? [])
+        .filter(m => (m.status ?? 'active') === 'active')
+        .map((m): MappedServiceRow => ({
+          mapId: Number(m.id), serviceId: Number(m.service_id),
+          code: m.service_code || '—', name: m.service_name || '—',
+          hsn: m.hsn_code || '—',
+          origin: m.origin === 'international' ? 'international' : 'domestic',
+          currency: m.currency || 'INR', price: num(m.price),
+          exchangeRate: m.exchange_rate != null ? num(m.exchange_rate) : null,
+          gstPercentage: num(m.gst_percentage), gstAmount: num(m.gst_amount),
+          total: num(m.total_amount), inr: num(m.inr_amount ?? m.total_amount), remarks: m.remarks ?? '',
+          category: m.category || '', segment: m.segment || '', uom: m.uom || '',
+          segmentCode: m.segment_code || '',
+          segmentReg: m.segment_regulatory_status ?? null,
+          tds: m.tds_percentage == null || m.tds_percentage === '' ? null : num(m.tds_percentage),
+          serviceType: m.service_type ?? kind.bucket?.serviceType ?? null,
+        })));
+      setFailed(false);
+    } catch {
+      setFailed(true);
+      setRows([]);
+      toast.error('Load failed', 'Could not load the services for this supplier.');
+    }
+  }, [vendorId]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { void load(); }, [load]);
+  const onCount = props.onCount;
+  useEffect(() => { if (rows) onCount?.(rows.length); }, [rows, onCount]);
+
+  useEffect(() => {
+    if (!international) return;
+    api.get<{ currencies?: CurrencyOpt[] }>('/p2p/services/master-bundle')
+      .then(r => setCurrencies((r.data?.currencies ?? []).filter(c => c.code && c.code.toUpperCase() !== 'INR')))
+      .catch(() => setCurrencies([]));
+  }, [international]);
+
+
+  const mapped = useMemo(() => new Set((rows ?? []).map(r => r.serviceId)), [rows]);
+  const editRow = editingId != null ? (rows ?? []).find(r => r.mapId === editingId) ?? null : null;
+  /* Unmapped services; in Edit the row's own service is added so it can be picked back. */
+  const pickable = useMemo(() => {
+    const free = (mappable ?? []).filter(s => !mapped.has(s.id));
+    if (!editRow) return free;
+    const own: ServiceListRow = {
+      id: editRow.serviceId, code: editRow.code, name: editRow.name, category: editRow.category || null,
+      hsn_code: editRow.hsn !== '—' ? editRow.hsn : null, gst_percentage: editRow.gstPercentage,
+      segment: editRow.segment || null, uom: editRow.uom || null, service_type: editRow.serviceType,
+      segment_code: editRow.segmentCode || null, segment_regulatory_status: editRow.segmentReg, tds_percentage: editRow.tds,
+    };
+    return [own, ...free];
+  }, [mappable, mapped, editRow]);
+  const picked = pickable.find(s => String(s.id) === serviceId) ?? null;
+  /* Edit with another service picked saves as "map the new one, then unmap the old one". */
+  const swapped = !!editRow && serviceId !== String(editRow.serviceId);
+
+  const p = Number(price) || 0;
+  const gstPct = Number(picked?.gst_percentage ?? editRow?.gstPercentage ?? 0);
+  const gstAmt = international ? 0 : Math.round(p * gstPct) / 100;
+  const total = Math.round((p + gstAmt) * 100) / 100;
+  const fx = Number(rate) || 0;
+
+  const errs = {
+    service: !serviceId ? 'Select a service' : '',
+    price: !(p > 0) ? 'Enter a price greater than 0' : '',
+    currency: international && !currency ? 'Select the supplier’s currency' : '',
+    rate: international && !(fx > 0) ? 'Enter the exchange rate (₹ per unit)' : '',
+    gst: !international && (!editRow || swapped) && picked && picked.gst_percentage == null ? 'This service has no GST % yet — set it in Service Management first' : '',
+  };
+  const err = (k: keyof typeof errs) => (tried ? errs[k] || undefined : undefined);
+
+  const loadMappable = async () => {
+    setMappable(null);
+    type Row = {
+      service_id: number; service_code?: string | null; service_name?: string | null; hsn_sac_code?: string | null;
+      service_type?: ServiceBucket['serviceType'] | null; category?: string | null;
+      gst_percentage?: number | string | null; status?: string | null;
+      segment?: string | null; segment_code?: string | null; segment_regulatory_status?: string | null;
+      uom?: string | null; tds_percentage?: number | string | null;
+    };
+    try {
+      /* One call: each row carries its own SAC, GST, segment, UOM and TDS, for every service type. */
+      const res = await api.get<{ data?: Row[] }>(`/vendors/${vendorId}/mappable-services`, { params: { limit: 200 } });
+      setMappable((res.data?.data ?? []).map((r): ServiceListRow => ({
+        id: Number(r.service_id), code: r.service_code ?? '', name: r.service_name ?? '',
+        category: r.category ?? null, hsn_code: r.hsn_sac_code ?? null,
+        gst_percentage: r.gst_percentage != null ? Number(r.gst_percentage) : null, status: r.status ?? undefined,
+        service_type: r.service_type ?? null,
+        segment: r.segment ?? null, uom: r.uom ?? null, segment_code: r.segment_code ?? null,
+        segment_regulatory_status: r.segment_regulatory_status ?? null, tds_percentage: r.tds_percentage ?? null,
+      })));
+    } catch {
+      setMappable([]);
+      toast.error('Load failed', 'Could not load the services this supplier can map.');
+    }
+  };
+
+  const openForm = () => {
+    setEditingId(null);
+    setServiceId(''); setPrice(''); setRemarks(''); setTried(false);
+    setCurrency(''); setRate('');
+    setFormOpen(true);
+    void loadMappable();
+  };
+  const openEdit = (r: MappedServiceRow) => {
+    setEditingId(r.mapId);
+    setServiceId(String(r.serviceId)); setPrice(String(r.price)); setRemarks(r.remarks); setTried(false);
+    setCurrency(r.origin === 'international' ? r.currency.toUpperCase() : '');
+    setRate(r.exchangeRate != null ? String(r.exchangeRate) : '');
+    setFormOpen(true);
+    void loadMappable();   // the other services it can be switched to
+  };
+  const closeForm = () => { setFormOpen(false); setEditingId(null); };
+
+  const unmap = async (r: MappedServiceRow) => {
+    const ok = await confirm({
+      title: 'Unmap this service?',
+      message: `${r.name} will no longer be mapped to this supplier. You can map it again later.`,
+      confirmLabel: 'Unmap',
+      cancelLabel: 'Cancel',
+      tone: 'danger',
+      icon: 'delete-bin-line',
+    });
+    if (!ok) return;
+    setBusyId(r.mapId);
+    try {
+      await api.delete(`/vendors/${vendorId}/service-mappings/${r.mapId}`);
+      toast.success('Service unmapped', `${r.name} is no longer mapped to this supplier.`);
+      await load();
+      props.onChanged?.();
+    } catch (e) {
+      toast.error('Could not unmap the service', svcApiError(e, 'Please try again.'));
+    } finally { setBusyId(null); }
+  };
+  const pickCurrency = (c: string) => {
+    setCurrency(c);
+    const r = currencies.find(x => x.code.toUpperCase() === c)?.exchange_rate;
+    setRate(r != null && Number(r) > 0 ? String(Number(r)) : '');
+  };
+
+  const save = async () => {
+    setTried(true);
+    if (Object.values(errs).some(Boolean)) {
+      toast.warning('Fill in the service details', Object.values(errs).filter(Boolean)[0]);
+      return;
+    }
+    try {
+      if (editRow && !swapped) {
+        await api.patch(`/vendors/${vendorId}/service-mappings/${editRow.mapId}`, {
+          price: p,
+          ...(international ? { currency, exchange_rate: fx } : {}),
+          remarks: remarks.trim() || null,
+        });
+        toast.success('Service updated', `${editRow.name} has been updated for this supplier.`);
+      } else {
+        /* One row: GST comes from the service on the server; international sends currency + rate. */
+        const res = await api.post<{ data?: { id?: number | string } }>(`/vendors/${vendorId}/service-mappings`, {
+          service_id: Number(serviceId),
+          price: p,
+          ...(international ? { currency, exchange_rate: fx } : {}),
+          remarks: remarks.trim() || null,
+        });
+        if (editRow) {
+          /* The update API cannot change a mapping's service: map the new one, unmap the old, roll back on failure. */
+          try {
+            await api.delete(`/vendors/${vendorId}/service-mappings/${editRow.mapId}`);
+          } catch (delErr) {
+            const newId = res.data?.data?.id;
+            if (newId != null) await api.delete(`/vendors/${vendorId}/service-mappings/${newId}`).catch(() => undefined);
+            throw delErr;
+          }
+          toast.success('Service updated', `${editRow.name} was replaced by ${picked?.name ?? 'the new service'} for this supplier.`);
+        } else {
+          toast.success('Service mapped', `${picked?.name ?? 'The service'} is now mapped to this supplier.`);
+        }
+      }
+      closeForm();
+      await load();
+      props.onChanged?.();
+    } catch (e) {
+      toast.error(editRow ? 'Could not update the service' : 'Could not map the service', svcApiError(e, 'Please try again.'));
+    }
+  };
+
+  // The card's note names the supplier type, else the bucket.
+  const bucketLabel = supplierTypeForBucket(bucket.serviceType, bucket.classification) ?? SERVICE_BUCKET_LABEL[bucket.serviceType];
+
+  const svcColumns = (start: number): MasterColumn<MappedServiceRow>[] => [
+    { key: 'sr', label: 'Sr. No', width: 56, render: (_r, i) => <MkSr n={start + i + 1} /> },
+    { key: 'svc', label: 'Service', width: 260, align: 'left', render: r => {
+      const intl = r.origin === 'international';
+      return (
+        <MkEntity icon={MAP_SVC_ROW_ICON} title={r.name} maxChars={20}>
+          {r.category && <MkLine><MkClip text={r.category} max={26} /></MkLine>}
+          <MkLine kv>
+            <MkCodeChip>{r.code}</MkCodeChip><em>SAC</em>{r.hsn}<MkLineSep />
+            {intl ? <>{r.currency}<em>pricing</em></> :<><em>GST</em>{Number(r.gstPercentage.toFixed(2))}%</>}
+            {r.tds != null && <><MkLineSep /><em>TDS</em>{Number(r.tds.toFixed(2))}%</>}
+          </MkLine>
+        </MkEntity>
+      );
+    } },
+    { key: 'type', label: 'Service Type', width: 195, render: r => {
+      const type = r.serviceType ? SVC_TYPE_BADGE[r.serviceType] : null;
+      return type ? <span className={`sup-map-svctype sup-map-svctype--${type.tone}`}><i />{type.label}</span> : <MkDash />;
+    } },
+    { key: 'seg', label: 'Segment', width: 170, render: r => mapSegCell(r.segment, r.segmentCode, r.segmentReg) },
+    { key: 'uom', label: 'UOM', width: 70, render: r => mapUomCell(r.uom) },
+    { key: 'price', label: 'Price', width: 100, render: r => <span className="sup-map-amt">{money(r.price, r.currency)}</span> },
+    { key: 'gst', label: 'GST (%)', width: 95, render: r => (r.origin === 'international' ? <MkPill tone="grey">No GST</MkPill> : mapGstCell(r.gstPercentage, r.gstAmount)) },
+    { key: 'tot', label: 'Total Cost', width: 110, render: r => (r.origin === 'international'
+      ? <><b className="sup-map-tot">{money(r.total, r.currency)}</b><small className="sup-map-gv">≈ {inrAmt(r.inr)}</small></>
+      : <b className="sup-map-tot">{inrAmt(r.inr)}</b>) },
+    { key: 'act', label: 'Action', width: 96, render: r => mapActions(busyId !== null, () => openEdit(r), () => { void unmap(r); }, 'service') },
+  ];
+
+  const card = (
+    <MasterMapCard
+      icon={SVC_ICONS.wrench}
+      cardTitle="Mapped Services"
+      cardSub={bucketLabel}
+      action={(
+        <MasterPopupAction onClick={openForm} disabled={rows === null || servesNone}
+          title={servesNone ? 'This supplier’s type does not supply services' : undefined}>
+          {MAP_ICO.plus}Map Service
+        </MasterPopupAction>
+      )}
+      rows={rows ?? []} rowKey={r => r.mapId} columns={svcColumns} loading={rows === null}
+      searchPlaceholder="Search service, code, SAC or segment…" match={matchServiceRow}
+      unit="services"
+      emptyTitle="No services mapped yet"
+      emptyText={failed ? 'Could not load the services. Close and open this popup to try again.'
+        : servesNone ? 'This supplier’s type does not supply services, so no service can be mapped.'
+        : <>Use <em>Map Service</em> to link the services this supplier can deliver for <em>{bucketLabel}</em>.</>}
+    />
+  );
+
+  return (
+    <>
+      {props.inline ? card : (
+        <MasterMapFrame width={MAP_LIST_W} className={MAP_LIST_CLASS}
+          title={props.code ? `Map Services · ${props.code}` : 'Map Services'}
+          sub={`${props.name ? `${props.name} — ` : ''}link services this supplier can deliver.`}
+          icon={SVC_ICONS.wrench}
+          busy={busyId !== null}
+          onClose={() => props.onClose?.()}
+          note={mapChangesNote(props.code)}
+          onSave={() => props.onClose?.()}
+        >
+          {card}
+        </MasterMapFrame>
+      )}
+
+      {formOpen && (
+        <MapFormFrame
+          title={editRow ? 'Edit Mapped Service' : 'Map Service'}
+          sub={<>Link a service with purchase price &amp; GST for {props.name ? <b>{props.name}</b> : 'this supplier'}</>}
+          icon={SVC_ICONS.wrench}
+          saveLabel={editRow ? 'Update Service' : 'Save Service'}
+          onClose={closeForm}
+          onSave={save}
+        >
+          <MapSection icon={SVC_ICONS.wrench} title="Service Details" note="Pick a service — code, SAC, type and GST fill in automatically">
+            <div className="avm-grid-3">
+              <div className="sup-map-span">
+                <MasterField label="Service Name" required error={err('service')}>
+                  <ServicePicker value={serviceId} onChange={setServiceId}
+                    services={pickable} typeName={bucketLabel}
+                    placeholder={mappable === null ? 'Loading services…' : 'Select Service Name'}
+                    disabled={mappable === null}
+                    emptyText={`No unmapped service in ${bucketLabel}${bucket.classification ? ` (${bucket.classification})` : ''} — add one in Service Management.`} />
+                </MasterField>
+              </div>
+              <MasterField label="Service Code">{auto(picked?.code ?? editRow?.code ?? '', 'Auto-fills from service')}</MasterField>
+              <MasterField label="HSN / SAC Code">{auto(picked?.hsn_code ?? (editRow && editRow.hsn !== '—' ? editRow.hsn : ''), 'Auto-fills from service')}</MasterField>
+              <MasterField label="Service Type">{auto(editRow && !swapped ? (editRow.category || bucketLabel) : picked ? bucketLabel : '', 'Auto-fills from service')}</MasterField>
+            </div>
+          </MapSection>
+          <MapSection icon={international ? MAP_ICO.globe : MAP_ICO.rupee}
+            title={international ? 'Pricing & Exchange Rate' : 'Pricing & GST'}
+            note={international ? 'Enter the price in the supplier’s currency — the ₹ value is calculated' : 'Enter the purchase price — GST amount and total are calculated'}>
+            {international ? (
+              <div className="avm-grid-4">
+                <MasterField label="Currency" required error={err('currency')}>
+                  <MasterSelectField value={currency} onChange={pickCurrency} placeholder="Select Currency"
+                    options={currencies.map(c => ({ value: c.code.toUpperCase(), label: c.name ? `${c.code.toUpperCase()} · ${c.name}` : c.code.toUpperCase() }))} />
+                </MasterField>
+                <MasterField label={`Price${currency ? ` (${currency})` : ''}`} required error={err('price')}>
+                  <MasterInput type="number" min="0" step="0.01" placeholder="Enter price" value={price} onChange={e => setPrice(e.target.value)} />
+                </MasterField>
+                <MasterField label="Exchange Rate (₹)" required error={err('rate')}>
+                  <MasterInput type="number" min="0" step="0.0001" placeholder="₹ per unit" value={rate} onChange={e => setRate(e.target.value)} />
+                </MasterField>
+                <MasterField label="₹ Value">{auto(p && fx ? inrAmt(Math.round(total * fx * 100) / 100) : '', 'Auto-computed')}</MasterField>
+              </div>
+            ) : (
+              <div className="avm-grid-4">
+                <MasterField label="Purchase Price (₹)" required error={err('price')}>
+                  <MasterInput type="number" min="0" step="0.01" placeholder="Enter purchase price" value={price} onChange={e => setPrice(e.target.value)} />
+                </MasterField>
+                <MasterField label="GST %" error={err('gst')}>{auto((picked && picked.gst_percentage != null) || editRow ? String(gstPct) : '', 'From service')}</MasterField>
+                <MasterField label="GST Amount (₹)">{auto((picked || editRow) && p ? gstAmt.toFixed(2) : '', 'Auto-computed')}</MasterField>
+                <MasterField label="Total Amount (₹)">{auto((picked || editRow) && p ? total.toFixed(2) : '', 'Auto-computed')}</MasterField>
+              </div>
+            )}
+          </MapSection>
+        </MapFormFrame>
+      )}
+    </>
+  );
+}
+
+/** A Map card: icon, title + count, note, search and action. Also the Supplier View's Purchase Orders card. */
+export function MapCard(props: {
+  icon: ReactNode;
+  title: string;
+  count: number;
+  sub: string;
+  search: string;
+  onSearch: (v: string) => void;
+  placeholder: string;
+  action?: ReactNode;
+  className?: string;
+  children: ReactNode;
+}) {
+  const searchable = props.count > 0 || !!props.search;
+  return (
+    <MasterPopupCard className={props.className} icon={props.icon} title={props.title} count={props.count || undefined} sub={props.sub}
+      actions={(searchable || props.action) ? <>
+        {searchable && <MasterPopupSearch value={props.search} onChange={props.onSearch} placeholder={props.placeholder} />}
+        {props.action}
+      </> : undefined}>
+      {props.children}
+    </MasterPopupCard>
+  );
+}
+
+export function MappedProductsViewPopup(props: {
+  vendorId: number;
+  code: string;
+  name: string;
+  segments?: string[];
+  /** Popup close; not used when `inline`. */
+  onClose?: () => void;
+  onChanged?: () => void;
+  /** Only the card (the Supplier View drawer), not the Map popup around it. */
+  inline?: boolean;
+  /** Reports the mapped count once loaded and after every change. */
+  onCount?: (n: number) => void;
+  /** Hands back the mapped rows once loaded and after every change (the wizard keeps its copy in step). */
+  onRowsChange?: (rows: ProductMappingRow[]) => void;
+  /** Inline in a parent frame: a save started (true) or ended (false). */
+  onBusy?: (busy: boolean) => void;
+}) {
+  const toast = useToast();
+  const confirm = useConfirm();
+  const [rows, setRows] = useState<ProductMappingRow[] | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  const [mapOpen,     setMapOpen]     = useState(false);
+  const [mapEditingId, setMapEditingId] = useState<string | null>(null);
+  const [mapDraft,    setMapDraft]    = useState<ProductMappingDraft>(EMPTY_MAPPING_DRAFT);
+  const [productOpts, setProductOpts] = useState<ProductMappingOpt[]>([]);
+  const [saving,      setSaving]      = useState(false);
+  useReportBusy(saving, props.onBusy);
+
+  const [newProductOpen, setNewProductOpen] = useState(false);
+  const [newProductId,   setNewProductId]   = useState<number | null>(null);
+  const [newProductBusy, setNewProductBusy] = useState(false);
+  const [pricing, setPricing] = useState<MappingPricing | null>(null);
+
+  /* Only the newest load may fill the table, so a slow earlier answer never overwrites the current list. */
+  const loadSeq = useRef(0);
+  const loadMappings = async (): Promise<ProductMappingRow[]> => {
+    const seq = ++loadSeq.current;
+    const isCurrent = () => seq === loadSeq.current;
+    type ApiRow = {
+      id: number; product_id?: number | null;
+      product_code?: string | null; product_name?: string | null;
+      hsn_sac_code?: string | null; segment?: string | null; segment_regulatory_status?: string | null; batch_serial_lot?: string | null;
+      purchase_price?: number | string | null; gst_percentage?: number | string | null;
+      gst_amount?: number | string | null; total_amount?: number | string | null;
+      currency?: string | null; inr_amount?: number | string | null;
+      /* Not sent yet by VendorController::productMappings; shown once they are. */
+      generic_name?: string | null; primary_image_url?: string | null; haz_type?: string | null;
+      hazardous_class?: string | null; uom?: string | null; segment_code?: string | null;
+    };
+    try {
+      const res = await api.get<{ data?: ApiRow[] }>(`/vendors/${props.vendorId}/product-mappings`);
+      const list = Array.isArray(res.data) ? res.data as ApiRow[] : (res.data?.data ?? []);
+      const mapped: ProductMappingRow[] = list.map(m => ({
+        id: String(m.id),
+        productId: m.product_id ?? null,
+        productCode: m.product_code ?? '',
+        productName: m.product_name ?? '—',
+        hsnSacCode: m.hsn_sac_code ?? '',
+        segment: m.segment ?? '',
+        segmentReg: m.segment_regulatory_status ?? null,
+        batchSerialLot: m.batch_serial_lot ?? '',
+        purchasePrice: Number(m.purchase_price ?? 0),
+        gstPercentage: Number(m.gst_percentage ?? 0),
+        gstAmount: Number(m.gst_amount ?? 0),
+        totalAmount: Number(m.total_amount ?? 0),
+        genericName: m.generic_name ?? '',
+        imageUrl: m.primary_image_url ?? '',
+        hazardous: m.haz_type ? !/non/i.test(m.haz_type) : null,
+        hazardClass: m.hazardous_class ?? '',
+        uom: m.uom ?? '',
+        segmentCode: m.segment_code ?? '',
+        currency: m.currency || 'INR',
+        inr: Number(m.inr_amount ?? m.total_amount ?? 0),
+      }));
+      if (isCurrent()) {
+        setRows(mapped);
+        setFailed(false);
+      }
+      return mapped;
+    } catch {
+      if (isCurrent()) {
+        setFailed(true);
+        setRows([]);
+        toast.error('Load failed', 'Could not load the mapped products for this supplier.');
+      }
+      return [];
+    }
+  };
+
+  useEffect(() => {
+    void loadMappings();
+    // Cleanup (another supplier, or the popup closed): the load still in flight is no longer current.
+    return () => { loadSeq.current++; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.vendorId]);
+  const { onCount, onRowsChange } = props;
+  useEffect(() => { if (rows) { onCount?.(rows.length); onRowsChange?.(rows); } }, [rows, onCount, onRowsChange]);
+
+  /* The server limits the list to this supplier's segments and unmapped products; Edit adds the row's own back. */
+  const editingRow = mapEditingId ? (rows ?? []).find(r => r.id === mapEditingId) ?? null : null;
+  const mappableOpts = useMemo(() => {
+    const row = editingRow;
+    if (!row || row.productId == null || productOpts.some(o => o.value === String(row.productId))) return productOpts;
+    const code = formatProductCode(row.productCode) || row.productCode;
+    return [{
+      value: String(row.productId), label: `${code} — ${row.productName}`.replace(/^ — /, ''), code: row.productCode,
+      name: row.productName, hsn: row.hsnSacCode, segment: row.segment, segmentId: null,
+      basePrice: '', gstPercentage: String(row.gstPercentage ?? ''), genericName: row.genericName, imageUrl: row.imageUrl,
+    }, ...productOpts];
+  }, [productOpts, editingRow]);
+
+  /* Read again after every map / unmap: the server's list changes with them. */
+  const ensureProductOpts = async () => {
+    if (productOpts.length) return;
+    try { const r = await loadMappableProducts(props.vendorId); setProductOpts(r.opts); setPricing(r.pricing); }
+    catch { toast.error('Load failed', 'Could not load the product list.'); }
+  };
+
+  const openMapForm = async () => {
+    setMapEditingId(null);
+    setMapDraft(EMPTY_MAPPING_DRAFT);
+    setMapOpen(true);
+    await ensureProductOpts();
+  };
+
+  const openEditForm = async (rowId: string) => {
+    const row = (rows ?? []).find(r => r.id === rowId);
+    if (!row) return;
+    setMapEditingId(rowId);
+    setMapDraft({
+      productId:      row.productId != null ? String(row.productId) : '',
+      productCode:    row.productCode,
+      productName:    row.productName,
+      hsnSacCode:     row.hsnSacCode,
+      segment:        row.segment,
+      batchSerialLot: row.batchSerialLot,
+      purchasePrice:  String(row.purchasePrice ?? ''),
+      gstPercentage:  String(row.gstPercentage ?? ''),
+      gstAmount:      String(row.gstAmount ?? ''),
+      totalAmount:    String(row.totalAmount ?? ''),
+    });
+    setMapOpen(true);
+    await ensureProductOpts();
+  };
+
+  const reloadProductOpts = async (newId: number) => {
+    setNewProductBusy(true);
+    try {
+      const { opts, pricing: p } = await loadMappableProducts(props.vendorId);
+      setProductOpts(opts);
+      setPricing(p);
+      const fresh = opts.find(o => o.value === String(newId));
+      if (!fresh) {
+        toast.info('Not in the list yet', `The product was saved, but it isn't in one of ${props.code}'s segments, so it can't be mapped here.`);
+        return;
+      }
+      toast.success('Product created', `Select ${fresh.name || 'it'} in Product Name to map it.`);
+    } catch {
+      toast.error('Could not refresh', 'The product was saved — reopen this form to select it.');
+    } finally { setNewProductBusy(false); }
+  };
+
+  const onMapProductChange = (productIdStr: string) => {
+    const picked = mappableOpts.find(p => p.value === productIdStr);
+    setMapDraft(d => recomputeMappingTotals({
+      ...d,
+      productId:     productIdStr,
+      productCode:   picked?.code ?? '',
+      productName:   picked?.name ?? '',
+      hsnSacCode:    picked?.hsn  ?? '',
+      segment:       picked?.segment ?? '',
+      // An overseas supplier charges no GST (the server saves 0).
+      gstPercentage: pricing ? '0' : picked?.gstPercentage ?? d.gstPercentage,
+    }));
+  };
+
+  const saveMapping = async () => {
+    if (!mapDraft.productId)      { toast.error('Missing field', 'Pick a Product Name'); return; }
+    if (!mapDraft.purchasePrice)  { toast.error('Missing field', 'Enter a Purchase Price'); return; }
+    setSaving(true);
+    try {
+      /* One row at a time: add = POST, edit = PATCH. The server takes GST, currency and rate from its masters. */
+      const body = { purchase_price: Number(mapDraft.purchasePrice || 0), batch_serial_lot: mapDraft.batchSerialLot || null };
+      const old = editingRow;
+      const swapped = !!old && String(old.productId ?? '') !== mapDraft.productId;
+      if (old && !swapped) await api.patch(`/vendors/${props.vendorId}/product-mappings/${old.id}`, body);
+      else {
+        const res = await api.post<{ data?: { id: number | string }[] }>(`/vendors/${props.vendorId}/product-mappings`, { product_id: Number(mapDraft.productId), ...body });
+        /* The update API cannot change a mapping's product: map the new one, remove the old, roll back on failure. */
+        if (old && swapped) {
+          try {
+            await api.delete(`/vendors/${props.vendorId}/product-mappings/${old.id}`);
+          } catch (delErr) {
+            const newId = res.data?.data?.[0]?.id;
+            if (newId != null) await api.delete(`/vendors/${props.vendorId}/product-mappings/${newId}`).catch(() => undefined);
+            throw delErr;
+          }
+        }
+      }
+      setProductOpts([]);
+      setMapOpen(false);
+      setMapEditingId(null);
+      await loadMappings();
+      props.onChanged?.();
+      toast.success(
+        old ? 'Mapping updated' : 'Product mapped',
+        swapped && old
+          ? `${old.productName || 'The product'} was replaced by ${mapDraft.productName || 'the new product'} for ${props.code}.`
+          : old
+            ? `${mapDraft.productName || 'Product'} has been updated for ${props.code}.`
+            : `${mapDraft.productName || 'Product'} is now linked to ${props.code}.`,
+      );
+    } catch (err: unknown) {
+      const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message || 'Could not save the product mapping';
+      toast.error('Save failed', msg);
+    } finally { setSaving(false); }
+  };
+
+  /* Unmap = DELETE this row; the server refuses (422) when the product is on this supplier's POs. */
+  const unmapProduct = async (row: ProductMappingRow) => {
+    const ok = await confirm({
+      title: 'Unmap this product?',
+      message: `${row.productName} will no longer be linked to ${props.code}.`,
+      confirmLabel: 'Unmap',
+      cancelLabel: 'Cancel',
+      tone: 'danger',
+      icon: 'delete-bin-line',
+    });
+    if (!ok) return;
+    setSaving(true);
+    try {
+      await api.delete(`/vendors/${props.vendorId}/product-mappings/${row.id}`);
+      setProductOpts([]);
+      await loadMappings();
+      props.onChanged?.();
+      toast.success('Product unmapped', `${row.productName} is no longer linked to ${props.code}.`);
+    } catch (err: unknown) {
+      const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message || 'Could not unmap the product';
+      toast.error('Unmap failed', msg);
+    } finally { setSaving(false); }
+  };
+
+  const card = (
+    <MasterMapCard
+      icon={MAP_ICO.tag}
+      cardTitle="Mapped Products"
+      cardSub="Material / Goods this supplier can supply"
+      action={<MasterPopupAction onClick={openMapForm} disabled={saving}>{MAP_ICO.plus}Map Product</MasterPopupAction>}
+      rows={rows ?? []} rowKey={r => r.id} loading={rows === null}
+      columns={productMapColumns({ busy: saving, onEdit: openEditForm, onUnmap: row => { void unmapProduct(row); } })}
+      searchPlaceholder="Search product, code, HSN or segment…" match={matchProductRow}
+      unit="products"
+      emptyTitle="No products mapped yet"
+      emptyText={failed
+        ? 'Could not load the mapped products. Close and try again.'
+        : <>Use <em>Map Product</em> to link the <em>Material / Goods</em> this supplier can supply, with price &amp; GST.</>}
+    />
+  );
+
+  return (
+    <>
+    {props.inline ? card : (
+      <MasterMapFrame width={MAP_LIST_W} className={MAP_LIST_CLASS}
+        title={`Map Products · ${props.code}`}
+        sub={`${props.name} — link products this supplier can supply.`}
+        icon={MAP_ICO.tag}
+        busy={saving}
+        onClose={() => props.onClose?.()}
+        note={mapChangesNote(props.code)}
+        onSave={() => props.onClose?.()}
+      >
+        {card}
+      </MasterMapFrame>
+    )}
+
+    {newProductOpen && (
+      <Suspense fallback={<MasterFormWait />}>
+        <style>{'.apm-backdrop{z-index:1120;}'}</style>
+        <AddProductModal
+          productId={newProductId}
+          hideSupplierMapping
+          onClose={() => { setNewProductOpen(false); setNewProductId(null); }}
+          onSaved={(productId, finalised) => {
+            if (!finalised) { setNewProductId(productId); return; }
+            setNewProductOpen(false);
+            setNewProductId(null);
+            void reloadProductOpts(productId);
+          }}
+        />
+      </Suspense>
+    )}
+
+    {mapOpen && (
+      <AddProductMappingPopup
+        supplierName={props.name}
+        optsLoaded
+        draft={mapDraft}
+        setDraft={setMapDraft}
+        productOpts={mappableOpts}
+        pricing={pricing}
+        onProductChange={onMapProductChange}
+        recompute={recomputeMappingTotals}
+        editing={mapEditingId !== null}
+        onAddProduct={mapEditingId === null ? () => setNewProductOpen(true) : undefined}
+        addingProduct={newProductBusy}
+        onClose={() => { setMapOpen(false); setMapEditingId(null); }}
+        onSave={saveMapping}
+      />
+    )}
+    </>
+  );
+}
+
+/** Goods + service supplier: one Map popup with both cards, each saving on its own. */
+export function MappedProductsServicesPopup(props: {
+  vendorId: number;
+  code: string;
+  name: string;
+  segments?: string[];
+  bucket: ServiceBucket;
+  international: boolean;
+  onClose: () => void;
+  onChanged?: () => void;
+  /** The mapped products after every change (the wizard keeps its copy in step). */
+  onProductRowsChange?: (rows: ProductMappingRow[]) => void;
+}) {
+  /* Either card saving locks the frame (Close, Escape, Cancel, the other card). */
+  const [prodBusy, setProdBusy] = useState(false);
+  const [svcBusy, setSvcBusy] = useState(false);
+  return (
+    <MasterMapFrame width={MAP_LIST_W} className={MAP_LIST_CLASS} busy={prodBusy || svcBusy}
+      title={`Map Products & Services · ${props.code}`}
+      sub={`${props.name} — link products and services this supplier can supply.`}
+      icon={SVC_ICONS.mapUser}
+      onClose={props.onClose}
+      note={mapChangesNote(props.code)}
+      onSave={() => props.onClose?.()}
+    >
+      <div className="sup-map-both">
+        <MappedProductsViewPopup inline vendorId={props.vendorId} code={props.code} name={props.name}
+          segments={props.segments} onChanged={props.onChanged} onRowsChange={props.onProductRowsChange} onBusy={setProdBusy} />
+        <MappedServicesPopup inline vendorId={props.vendorId} bucket={props.bucket} international={props.international}
+          code={props.code} name={props.name} onChanged={props.onChanged} onBusy={setSvcBusy} />
+      </div>
+    </MasterMapFrame>
+  );
+}
+
+/** Read-only "+N" list (Supplier Types / Segments); .sup-info-tbl keeps the type pill colours. */
+export function SupplierInfoPopup(props: {
+  title: string;
+  sub: string;
+  icon: 'tag' | 'layers';
+  cardTitle: string;
+  head: string[];
+  rows: ReactNode[][];
+  /** Text columns left-aligned (all but Sr. No) - the Supplier Types / Segments lists. */
+  alignLeft?: boolean;
+  onClose: () => void;
+}) {
+  const icon = props.icon === 'tag' ? MAP_ICO.tag : MAP_ICO.layers;
+  return (
+    <MasterPopup size="narrow" width={760} icon={icon} title={props.title} sub={props.sub} onClose={props.onClose}
+      footerStart={<MasterPopupNote icon={MAP_ICO.info}>Read-only · edit from Edit Supplier</MasterPopupNote>}
+      footer={<MasterPopupButton primary onClick={props.onClose}>Close</MasterPopupButton>}>
+      <MasterPopupCard icon={icon} title={props.cardTitle} count={props.rows.length}>
+        <div className="sup-info-tbl">
+          <MasterPopupTable alignLeft={props.alignLeft} maxRows={5} head={props.head} rows={props.rows} />
+        </div>
+      </MasterPopupCard>
+    </MasterPopup>
+  );
+}
+
+export function AddProductMappingPopup(props: {
+  draft: ProductMappingDraft;
+  setDraft: Setter<ProductMappingDraft>;
+  productOpts: ProductMappingOpt[];
+  onProductChange: (productIdStr: string) => void;
+  recompute: (d: ProductMappingDraft) => ProductMappingDraft;
+  onClose: () => void;
+  onSave: () => void | Promise<void>;
+  onAddProduct?: () => void;
+  addingProduct?: boolean;
+  optsLoaded?: boolean;
+  editing?: boolean;
+  /** Shown in the subtitle ("…for <supplier>"). */
+  supplierName?: string;
+  /** An international supplier: priced in its currency, no GST (as the server saves it). */
+  pricing?: MappingPricing | null;
+}) {
+  const { draft, setDraft, productOpts, onProductChange, recompute, onClose, onSave, pricing } = props;
+  const cur = pricing ? pricing.currency : '₹';
+  const totalNum = parseFloat(draft.totalAmount);
+  const inrNote = pricing?.rate && Number.isFinite(totalNum) ? ` · ≈ ${inrAmt(totalNum * pricing.rate)}` : '';
+  return (
+    <MapFormFrame
+      title={props.editing ? 'Edit Mapped Product' : 'Map Product'}
+      sub={<>Link a product with purchase price &amp; GST for {props.supplierName ? <b>{props.supplierName}</b> : 'this supplier'}</>}
+      icon={MAP_ICO.box}
+      saveLabel={props.editing ? 'Save Changes' : 'Save Product'}
+      onClose={onClose}
+      onSave={onSave}
+    >
+      <MapSection icon={MAP_ICO.box} title="Product Details" note="Pick a product — code, HSN / SAC, segment and GST fill in automatically">
+        <div className="avm-grid-3">
+          <div className="sup-map-span">
+            <MasterField label="Product Name" required addLoading={props.addingProduct} onAdd={props.onAddProduct && !props.editing ? props.onAddProduct : undefined}>
+              <ProductPicker
+                value={draft.productId}
+                onChange={onProductChange}
+                placeholder={props.optsLoaded ? 'Select Product Name' : 'Loading products…'}
+                options={productOpts}
+                disabled={!props.optsLoaded}
+                emptyText="No product in this supplier’s segments — use + to create one."
+              />
+            </MasterField>
+          </div>
+          <MasterField label="Product Code">{auto(formatProductCode(draft.productCode) || draft.productCode, 'Auto-fills from product')}</MasterField>
+          <MasterField label="HSN / SAC Code">{auto(draft.hsnSacCode, 'Auto-fills from product')}</MasterField>
+          <MasterField label="Segment">{auto(draft.segment, 'Auto-fills from product')}</MasterField>
+        </div>
+      </MapSection>
+      <MapSection icon={MAP_ICO.rupee} title="Pricing & GST" note={pricing
+        ? `Price in ${pricing.currency} — no GST from an overseas supplier${pricing.rate ? ` · 1 ${pricing.currency} = ${inrAmt(pricing.rate)}` : ''}${inrNote}`
+        : 'Enter the purchase price — GST amount and total are calculated'}>
+        <div className="avm-grid-4">
+          <MasterField label={`Purchase Price (${cur})`} required>
+            <div className={`avm-rs${cur.length > 1 ? ' is-code' : ''}`}>
+              <span className="avm-rs-sym" aria-hidden>{cur}</span>
+              <MasterInput type="number" min="0" step="0.01" placeholder="Enter purchase price" value={draft.purchasePrice} onChange={e => setDraft(recompute({ ...draft, purchasePrice: e.target.value }))} />
+            </div>
+          </MasterField>
+          <MasterField label="GST %">
+            {pricing
+              ? auto('Not charged', '', 'An overseas supplier charges no GST')
+              : auto(draft.gstPercentage ? `${draft.gstPercentage}%` : '', 'From product', "GST % comes from the product's Sales Config — not editable here")}
+          </MasterField>
+          <MasterField label={`GST Amount (${cur})`}>{auto(draft.gstAmount, 'Auto-computed')}</MasterField>
+          <MasterField label={`Total Amount (${cur})`}>{auto(draft.totalAmount, 'Auto-computed')}</MasterField>
+        </div>
+      </MapSection>
+    </MapFormFrame>
+  );
+}

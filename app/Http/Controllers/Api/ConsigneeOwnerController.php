@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Consignee;
 use App\Models\ConsigneeOwner;
+use App\Services\Sales\JsonRelations;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -19,9 +20,19 @@ class ConsigneeOwnerController extends Controller
 
     public function index(Request $request, $consigneeId): JsonResponse
     {
-        $consignee = $this->resolveConsignee($request, $consigneeId);
-        $rows = $consignee->owners()->get()->map(fn ($o) => $this->shape($o))->all();
+        // The consignee (same scope as resolveConsignee()) and its owners in one query.
+        $q = Consignee::query()->forUser($request->user());
+        JsonRelations::select($q, ['owners']);
+        $consignee = $q->findOrFail($consigneeId);
+        JsonRelations::hydrate($consignee, ['owners']);
+        $rows = $consignee->owners->map(fn ($o) => $this->shape($o))->all();
         return response()->json(['data' => $rows, 'count' => count($rows)]);
+    }
+
+    /** One owner as index() returns it. */
+    public static function shapeRow(ConsigneeOwner $o): array
+    {
+        return (new self())->shape($o);
     }
 
     public function show(Request $request, $consigneeId, $id): JsonResponse

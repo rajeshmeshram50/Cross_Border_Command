@@ -7,8 +7,12 @@ use App\Models\ClmSegment;
 use App\Models\ClmSegmentRule;
 use App\Models\ClmSignatureRequest;
 use App\Models\SegmentDocUpload;
+use App\Models\Masters\Segments;
 use App\Models\Vendor;
+use App\Models\VendorAddress;
+use App\Services\P2p\Supplier\JsonBatch;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 
 class SupplierCompliance
 {
@@ -26,51 +30,97 @@ class SupplierCompliance
 
         $today = Carbon::today();
 
-        $vendors = Vendor::query()
-            ->whereIn('id', $vendorIds)
-            ->with(['segments:id', 'primaryAddress:id,vendor_id,country_id', 'primaryAddress.country:id,name'])
-            ->get(['id', 'segment_id']);
+        // Everything below in one round trip (each part the same query it was on its own,
+        // with only the columns used here). Segments: those of these suppliers - the ids
+        // are narrowed to the suppliers' own segments below, as the old whereIn did.
+        // The ids as ONE array parameter: 20,000 ids written out in each of the 8 parts made a
+        // ~1 MB statement that took ~1 s to parse and plan. Same rows as whereIntegerInRaw().
+        $idArray = '{' . implode(',', $vendorIds) . '}';
+        $inIds = fn ($q, string $col) => $q->whereRaw("$col = any(?::bigint[])", [$idArray]);
 
+        $vendorQuery = Vendor::query()->tap(fn ($w) => $inIds($w, 'id'))->select(['id', 'segment_id']);
+        $segmentIdsOfVendors = DB::table('vendor_segments')->tap(fn ($w) => $inIds($w, 'vendor_id'))->select('segment_id')
+            ->union(DB::table('vendors')->tap(fn ($w) => $inIds($w, 'id'))->whereNotNull('segment_id')->select('segment_id'));
+        $data = JsonBatch::get([
+            'vendors'    => $vendorQuery,
+            // The suppliers' segments (vendor->segments: the pivot, Segments' own scopes) and
+            // main contact country (vendor->primaryAddress->country), as rows for all suppliers
+            // at once: per-supplier sub-selects cost ~2.2 s of SQL at 20,000 suppliers.
+            'vendor_segments' => Segments::query()
+                ->join('vendor_segments', 'vendor_segments.segment_id', '=', 'clm_segments.id')
+                ->tap(fn ($w) => $inIds($w, 'vendor_segments.vendor_id'))
+                ->select(['vendor_segments.vendor_id', 'clm_segments.id']),
+            'primary_countries' => VendorAddress::query()
+                ->leftJoin('master_countries', 'master_countries.id', '=', 'vendor_addresses.country_id')
+                ->where('vendor_addresses.is_primary', true)
+                ->tap(fn ($w) => $inIds($w, 'vendor_addresses.vendor_id'))
+                ->orderBy('vendor_addresses.id')
+                ->select(['vendor_addresses.vendor_id', 'master_countries.name']),
+            'rules'      => ClmSegmentRule::where('client_id', $clientId)->select(['segment_id', 'document_type', 'doc_selections']),
+            'uploads'    => SegmentDocUpload::query()
+                ->where('uploadable_type', Vendor::class)
+                ->tap(fn ($w) => $inIds($w, 'uploadable_id'))
+                ->select(['uploadable_id', 'category', 'doc_code', 'expiry_date']),
+            'segments'   => ClmSegment::where('client_id', $clientId)->whereIn('id', $segmentIdsOfVendors)
+                ->select(['id', 'name', 'code', 'regulatory_status']),
+            'library'    => ClmAgreementLibrary::where('client_id', $clientId)
+                ->where('agr_status', 'Active')
+                ->orderBy('id')
+                ->select(['id', 'regulatory', 'segment', 'segment_ids', 'party']),
+            'signatures' => ClmSignatureRequest::query()
+                ->where('client_id', $clientId)
+                ->where('model_name', 'Vendor')
+                ->where('document_type', ClmSignatureRequest::DOC_AGREEMENT)
+                ->where('status', 'completed')
+                ->tap(fn ($w) => $inIds($w, 'party_id'))
+                ->orderBy('id')
+                ->select(['id', 'party_id', 'trade_doc_id', 'trade_doc_ids', 'expiry_date']),
+            'po_vendors' => DB::table('p2p_purchase_orders')
+                ->where('client_id', $clientId)
+                ->tap(fn ($w) => $inIds($w, 'vendor_id'))
+                ->whereNull('deleted_at')
+                ->distinct()
+                ->select('vendor_id'),
+        ]);
+
+        // No Vendor models: building one (plus segment, address and country models) per
+        // supplier took ~8 s at 20,000 suppliers. Same values as the relations gave:
+        // segments->pluck('id') unique (else segment_id), primaryAddress->country->name.
+        $segsOf = [];
+        foreach ($data['vendor_segments'] as $row) {
+            $vid = (int) $row['vendor_id'];
+            $sid = (int) $row['id'];
+            if (!in_array($sid, $segsOf[$vid] ?? [], true)) $segsOf[$vid][] = $sid;
+        }
+        $countryOf = [];
+        foreach ($data['primary_countries'] as $row) {
+            $countryOf[(int) $row['vendor_id']] ??= $row['name'];   // hasOne: the first row
+        }
         $segIdsByVendor = [];
         $docTypeByVendor = [];
-        foreach ($vendors as $v) {
-            $ids = $v->segments->pluck('id')->map(fn ($x) => (int) $x)->unique()->values()->all();
-            if (empty($ids) && $v->segment_id) $ids = [(int) $v->segment_id];
-            $segIdsByVendor[$v->id] = $ids;
-
-            $country = optional(optional($v->primaryAddress)->country)->name;
-            $docTypeByVendor[$v->id] = trim((string) $country) === 'India' ? 'domestic' : 'international';
+        foreach ($data['vendors'] as $v) {
+            $vid = (int) $v['id'];
+            $ids = $segsOf[$vid] ?? [];
+            if (empty($ids) && $v['segment_id']) $ids = [(int) $v['segment_id']];
+            $segIdsByVendor[$vid] = $ids;
+            $docTypeByVendor[$vid] = trim((string) ($countryOf[$vid] ?? null)) === 'India' ? 'domestic' : 'international';
         }
 
         $rulesBySegment = [];
-        foreach (ClmSegmentRule::where('client_id', $clientId)->get() as $rule) {
-            $rulesBySegment[(int) $rule->segment_id][] = $rule;
+        foreach ($data['rules'] as $rule) {
+            $rulesBySegment[(int) $rule['segment_id']][] = (object) $rule;
         }
 
         $uploadsByVendor = [];
-        SegmentDocUpload::query()
-            ->where('uploadable_type', Vendor::class)
-            ->whereIn('uploadable_id', $vendorIds)
-            ->get(['uploadable_id', 'category', 'doc_code', 'expiry_date'])
-            ->each(function ($u) use (&$uploadsByVendor) {
-                $uploadsByVendor[(int) $u->uploadable_id][$u->category . '::' . $u->doc_code] = $u->expiry_date;
-            });
+        foreach ($data['uploads'] as $u) {
+            $uploadsByVendor[(int) $u['uploadable_id']][$u['category'] . '::' . $u['doc_code']] = $u['expiry_date'];
+        }
 
         $allSegIds = collect($segIdsByVendor)->flatten()->unique()->values()->all();
-        $agreementsBySegment = self::agreementLibrary($clientId, $allSegIds);
-        $signedByVendor      = self::signedAgreements($clientId, $vendorIds);
+        $agreementsBySegment = self::agreementLibrary($allSegIds, $data['segments'], $data['library']);
+        $signedByVendor      = self::signedAgreements($data['signatures']);
 
-        $hasPo = array_fill_keys(
-            \Illuminate\Support\Facades\DB::table('p2p_purchase_orders')
-                ->where('client_id', $clientId)
-                ->whereIn('vendor_id', $vendorIds)
-                ->whereNull('deleted_at')
-                ->distinct()
-                ->pluck('vendor_id')
-                ->map(fn ($x) => (int) $x)
-                ->all(),
-            true
-        );
+        $hasPo = array_fill_keys(array_map(fn ($r) => (int) $r['vendor_id'], $data['po_vendors']), true);
 
         $out = [];
         foreach ($vendorIds as $vid) {
@@ -144,27 +194,25 @@ class SupplierCompliance
         return self::COMPLIANT;
     }
 
-    private static function agreementLibrary(int $clientId, array $segIds): array
+    /** Rows are the JSON rows statuses() read (json columns already decoded, as the model casts did). */
+    private static function agreementLibrary(array $segIds, array $segmentRows, array $libraryRows): array
     {
         if (empty($segIds)) return [];
 
-        $segments = ClmSegment::where('client_id', $clientId)->whereIn('id', $segIds)->get();
-        if ($segments->isEmpty()) return [];
-
-        $library = ClmAgreementLibrary::where('client_id', $clientId)
-            ->where('agr_status', 'Active')
-            ->orderBy('id')
-            ->get();
-        if ($library->isEmpty()) return [];
+        // The suppliers' segments of the client (the rows came for a superset of the ids).
+        $segments = array_filter($segmentRows, fn ($s) => in_array((int) $s['id'], $segIds));
+        if (empty($segments)) return [];
+        if (empty($libraryRows)) return [];
 
         $bySegment = [];
         foreach ($segments as $seg) {
+            $seg = (object) $seg;
             $ids = [];
-            foreach ($library as $row) {
+            foreach ($libraryRows as $row) {
                 // By segment id when the row has ids, else name/code as before.
                 if (!LibrarySegments::matches($row, $seg)) continue;
-                if (!self::supplierApplicable($row->party)) continue;
-                $ids[] = (int) $row->id;
+                if (!self::supplierApplicable($row['party'])) continue;
+                $ids[] = (int) $row['id'];
             }
             $bySegment[(int) $seg->id] = $ids;
         }
@@ -181,23 +229,14 @@ class SupplierCompliance
         return false;
     }
 
-    private static function signedAgreements(int $clientId, array $vendorIds): array
+    private static function signedAgreements(array $rows): array
     {
-        $rows = ClmSignatureRequest::query()
-            ->where('client_id', $clientId)
-            ->where('model_name', 'Vendor')
-            ->where('document_type', ClmSignatureRequest::DOC_AGREEMENT)
-            ->where('status', 'completed')
-            ->whereIn('party_id', $vendorIds)
-            ->orderBy('id')
-            ->get(['id', 'party_id', 'trade_doc_id', 'trade_doc_ids', 'expiry_date']);
-
         $out = [];
         foreach ($rows as $r) {
-            $ids = is_array($r->trade_doc_ids) && $r->trade_doc_ids ? $r->trade_doc_ids : [$r->trade_doc_id];
+            $ids = is_array($r['trade_doc_ids']) && $r['trade_doc_ids'] ? $r['trade_doc_ids'] : [$r['trade_doc_id']];
             foreach ((array) $ids as $id) {
                 $id = (int) $id;
-                if ($id) $out[(int) $r->party_id][$id] = $r->expiry_date;
+                if ($id) $out[(int) $r['party_id']][$id] = $r['expiry_date'];
             }
         }
         return $out;

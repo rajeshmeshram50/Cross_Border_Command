@@ -25,6 +25,8 @@ class MyTeamController extends Controller
         'department:id,name',
         'designation:id,name,level',
         'reportingManager:id,display_name,first_name,last_name,emp_code',
+        // The manager is an Employee too: its appended photo_url ran one query per row (~400) without this.
+        'reportingManager.photoDocument:id,employee_id,document_key,file_path',
         'reportingManagerUser:id,name',
         'branch:id,name',
         'photoDocument:id,employee_id,document_key,file_path',

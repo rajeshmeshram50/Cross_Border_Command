@@ -78,14 +78,27 @@ folder("Branches", [
 # ----------------------------- PRODUCTS ------------------------------------
 folder("Products", [
     ep("GET", "/products/stats", "Stats"),
-    ep("GET", "/products/owners", "Owners"),
+    ep("GET", "/products/owners", "Owners",
+       desc="Product Owner filter options: creators of the visible products, with product_count. Filter with owner[]=<id>."),
+    ep("GET", "/products/filter-options", "Filter Options",
+       desc="Filter drawer facets with counts + quick filters (hazardous_only, added_this_month, cold_chain)."),
+    ep("GET", "/products/import/template", "Import Template",
+       desc="Excel template (.xlsx) with dropdowns from the user's masters."),
+    ep("POST", "/products/import", "Import (multipart)", "form",
+       desc="file (.xlsx/.csv, <=5 MB, <=500 rows); dry_run=1 validates only; skip_invalid=1 saves the valid rows."),
+    ep("GET", "/products/export", "Export",
+       query=[("format", "xlsx")],
+       desc="Export the list as filtered (same params as GET /products, ids[] for selected rows). format=xlsx|csv."),
     ep("GET", "/products/master-bundle", "Master Bundle"),
-    ep("GET", "/products", "List"),
+    ep("GET", "/products", "List",
+       desc="Filters: q, status, supplier, segment[], hsn[], haz_class[], condition[], uom[], packaging[], gst_rate[], haz_type[], "
+            "hazardous_only, added_this_month, cold_chain, owner[], created_bucket[] (this_month|last_7|last_30|last_90|older), created_from, created_to, vendor[], sort."),
     ep("GET", "/products/:id", "Show"),
     ep("GET", "/products/:id/vendor-maps", "Vendor Maps"),
-    ep("POST", "/products/step/core", "Step: Core",
-       J({"name": "Basmati Rice 1121", "hsn_code": "10063020", "uom_id": 1, "category": "Rice",
-          "description": "Premium long grain", "core_status": "completed"})),
+    ep("POST", "/products/step/core", "Step: Core (multipart)", "form",
+       desc="Product Images = one list: images[i][file] | images[i][path], images[i][is_primary]. "
+            "Optional shelf life: expires_after_days, best_before_days, scrap_alert_days, send_alert_days. "
+            "See postman/P2P-Product-Management.postman_collection.json."),
     ep("PUT", "/products/:id/step/sales", "Step: Sales",
        J({"selling_price": 1200, "currency_id": 1, "min_order_qty": 100, "sales_status": "completed"})),
     ep("PUT", "/products/:id/step/quality", "Step: Quality",

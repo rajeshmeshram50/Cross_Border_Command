@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useScrollLock } from '../../../../../hooks/useScrollLock';
-import WorklistPager from '../../../../../components/ui/WorklistPager';
+import TableFooter from '../../../../../components/ui/TableFooter';
 import { useConfirm } from '../../../../../contexts/ConfirmContext';
 import { downloadFile } from '../../../../../utils/downloadFile';
 import type { OrderRow } from '../po-list/Order';
@@ -404,7 +404,7 @@ export default function MakePoPaymentModal({
                   </span>
                 </div>
               ))}
-              <WorklistPager
+              <TableFooter
                 className="wl-teal"
                 total={payments.length}
                 page={payPage}

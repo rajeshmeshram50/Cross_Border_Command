@@ -24,13 +24,16 @@ use App\Models\VendorOwner;
 use App\Models\VendorProductMapping;
 use App\Models\P2p\ServiceSupplier;
 use App\Services\P2p\ServiceSupplierMapping;
+use App\Services\P2p\Supplier\EmbeddedRelations;
+use App\Services\P2p\Supplier\JsonBatch;
+use App\Services\P2p\Supplier\SupplierMapEmbeds;
 use App\Support\MasterBundleCache;
 use App\Support\MasterVisibility;
 use App\Support\SupplierCompliance;
+use App\Support\SupplierContactEmail;
 use App\Support\SupplierPricing;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -70,10 +73,11 @@ class VendorController extends Controller
         'gstScrutiny',
         'productMappings.product:id,product_code,name',
         'vendorType:id,name',
+        'vendorTypes:id,name,kind,service_type,classification',
         'riskLevel:id,name',
         'vendorBehaviour:id,name',
-        'segment:id,name,regulatory_status',
-        'segments:id,name,regulatory_status',
+        'segment:id,code,name,regulatory_status',
+        'segments:id,code,name,regulatory_status',
         'complianceBehaviour:id,name',
         'classification:id,name',
         'client:id,org_name',
@@ -81,15 +85,66 @@ class VendorController extends Controller
         'creator:id,name,user_type',
     ];
 
-    private const SHOW_WITH_LITE = [
-        'primaryAddress.country:id,name',
-        'primaryAddress.state:id,name',
-        'gstScrutiny',
-        'productMappings',
-        'vendorType:id,name',
-        'riskLevel:id,name',
-        'segments:id,name',
-        'segment',
+    /** The list's relations, read inside the page query (EmbeddedRelations): same columns as its with() had. */
+    private const LIST_EMBED = [
+        'primaryAddress'      => ['cols' => ['id', 'vendor_id', 'city', 'pincode', 'country_id', 'state_id', 'state_code', 'contact_name', 'email', 'contact_no', 'designation', 'whatsapp_enabled'],
+                                  'with' => ['state' => ['cols' => ['id', 'name']], 'country' => ['cols' => ['id', 'name']]]],
+        'addresses'           => ['cols' => ['id', 'vendor_id', 'is_primary', 'contact_name', 'designation', 'contact_no', 'email', 'whatsapp_enabled']],
+        'vendorType'          => ['cols' => ['id', 'name', 'kind', 'service_type', 'classification']],
+        'vendorTypes'         => ['cols' => ['id', 'name', 'kind', 'service_type', 'classification']],
+        'segment'             => ['cols' => ['id', 'code', 'name', 'regulatory_status']],
+        // Still its own eager load (index() keeps with('segments')): that query has no order, so only it returns them in the same order.
+        'segments'            => ['eager' => true],
+        'riskLevel'           => ['cols' => ['id', 'name']],
+        'vendorBehaviour'     => ['cols' => ['id', 'name']],
+        'complianceBehaviour' => ['cols' => ['id', 'name']],
+    ];
+
+    /** GET /vendors/{id}: the relations shape() reads, with the columns it reads (segments: own eager load). */
+    private const SHOW_EMBED = [
+        'addresses'           => ['cols' => self::ADDRESS_COLS],
+        'documents'           => ['cols' => ['id', 'vendor_id', 'kind', 'code', 'document_name', 'license_type_id', 'license_number', 'issuing_authority', 'expiry', 'issue_date', 'expiry_date', 'mandatory', 'attachment_path'],
+                                  'with' => ['licenseType' => ['cols' => ['id', 'name']]]],
+        'owners'              => ['cols' => ['id', 'vendor_id', 'code', 'document_name', 'issuing_authority', 'document_number', 'issue_date', 'expiry', 'status', 'attachment_path']],
+        'bankAccounts'        => ['cols' => ['id', 'vendor_id', 'bank_name', 'branch_name', 'account_number', 'ifsc', 'branch_address', 'cheque_path']],
+        'gstScrutiny'         => ['cols' => self::GST_COLS],
+        'productMappings'     => ['cols' => ['id', 'vendor_id', 'product_id', 'batch_serial_lot', 'origin', 'currency_code', 'purchase_price:text', 'exchange_rate:text', 'gst_percentage:text', 'gst_amount:text', 'total_amount:text', 'inr_amount:text'],
+                                  'with' => ['product' => ['cols' => ['id', 'product_code', 'name']]]],
+        'vendorType'          => ['cols' => ['id', 'name', 'kind', 'service_type', 'classification']],
+        'vendorTypes'         => ['cols' => ['id', 'name', 'kind', 'service_type', 'classification']],
+        'riskLevel'           => ['cols' => ['id', 'name']],
+        'vendorBehaviour'     => ['cols' => ['id', 'name']],
+        'segment'             => ['cols' => ['id', 'code', 'name', 'regulatory_status']],
+        'segments'            => ['eager' => true],
+        'complianceBehaviour' => ['cols' => ['id', 'name']],
+        'classification'      => ['cols' => ['id', 'name']],
+        'primaryAddress'      => ['cols' => self::ADDRESS_COLS, 'with' => ['country' => ['cols' => ['id', 'name']], 'state' => ['cols' => ['id', 'name']]]],
+    ];
+
+    /** GET /vendors/{id}?lite=1: what shapeLite() reads. */
+    private const SHOW_EMBED_LITE = [
+        'primaryAddress'  => ['cols' => self::ADDRESS_COLS, 'with' => ['country' => ['cols' => ['id', 'name']], 'state' => ['cols' => ['id', 'name']]]],
+        'gstScrutiny'     => ['cols' => self::GST_COLS],
+        'productMappings' => ['cols' => ['id', 'vendor_id', 'product_id', 'purchase_price:text']],
+        'vendorType'      => ['cols' => ['id', 'name']],
+        'vendorTypes'     => ['cols' => ['id', 'name', 'kind']],
+        'riskLevel'       => ['cols' => ['id', 'name']],
+        'segments'        => ['eager' => true],
+        'segment'         => ['cols' => ['id', 'code', 'name', 'regulatory_status']],
+    ];
+
+    private const ADDRESS_COLS = ['id', 'vendor_id', 'address_type', 'address_line', 'country_id', 'state_id', 'state_code', 'city', 'pincode', 'google_location',
+        'contact_name', 'designation', 'contact_no', 'email', 'whatsapp_enabled', 'attachment_path', 'is_primary'];
+
+    private const GST_COLS = ['id', 'vendor_id', 'gst_number', 'status', 'last_filing_date', 'prev_non_gst_2a_invoice', 'red_flags', 'created_at:text'];
+
+    /** What vendorIsIndian() reads. */
+    private const ORIGIN_EMBED = [
+        'primaryAddress' => ['cols' => ['id', 'vendor_id', 'country_id'], 'with' => ['country' => ['cols' => ['id', 'name']]]],
+    ];
+
+    private const LIGHT_EMBED = [
+        'primaryAddress' => ['cols' => ['id', 'vendor_id', 'country_id', 'contact_no', 'email'], 'with' => ['country' => ['cols' => ['id', 'name']]]],
     ];
 
     /**
@@ -113,14 +168,11 @@ class VendorController extends Controller
         $user = $request->user();
 
         if ($request->boolean('light')) {
-            $rows = Vendor::query()
+            $q = Vendor::query()
                 ->forUser($user, $request->integer('branch_id') ?: null)
-                ->with([
-                    'primaryAddress:id,vendor_id,country_id,contact_no,email',
-                    'primaryAddress.country:id,name',
-                ])
-                ->orderBy('company_name')
-                ->get(['id', 'vendor_code', 'company_name', 'primary_email'])
+                ->select(['id', 'vendor_code', 'company_name', 'primary_email'])
+                ->orderBy('company_name');
+            $rows = $this->getEmbedded($q, self::LIGHT_EMBED)
                 ->map(fn(Vendor $v) => [
                     'id'            => $v->id,
                     'db_id'         => $v->id,
@@ -135,156 +187,101 @@ class VendorController extends Controller
             return response()->json(['count' => count($rows), 'data' => $rows]);
         }
 
+        // List + tabs + Filter drawer — see SupplierListQuery for every query param.
+        $L = \App\Services\P2p\Supplier\SupplierListQuery::class;
         $q = Vendor::query()
             ->forUser($user, $request->integer('branch_id') ?: null)
-            ->with([
-                'primaryAddress:id,vendor_id,city,country_id,state_id,state_code,contact_name,email,contact_no,designation',
-                'primaryAddress.state:id,name',
-                'primaryAddress.country:id,name',
-                'addresses:id,vendor_id,is_primary,contact_name,designation,contact_no,email',
-                'vendorType:id,name,kind,service_type,classification',
-                'segment:id,name,regulatory_status',
-                'segments:id,name,regulatory_status',
-                'riskLevel:id,name',
-                'complianceBehaviour:id,name',
-            ])
-            ->withCount('productMappings')
-            ->addSelect(DB::raw('0 as opportunity_count'))
-            ->orderByDesc('id');
+            ->with('segments:id,code,name,regulatory_status')
+            ->withCount(['productMappings', 'serviceMappings' => fn ($s) => $s->where('status', 'active')])
+            ->addSelect(DB::raw('0 as opportunity_count'));
 
-        if ($search = trim((string) $request->query('q', ''))) {
-            $catTerm = str_replace(' ', '_', mb_strtolower($search));
-
-            $q->where(function ($w) use ($search, $catTerm) {
-                $w->where('company_name', 'ilike', "%{$search}%")
-                    ->orWhere('legal_name',   'ilike', "%{$search}%")
-                    ->orWhere('vendor_code',  'ilike', "%{$search}%")
-                    ->orWhere('primary_email', 'ilike', "%{$search}%")
-                    ->orWhere('gst_number',   'ilike', "%{$search}%")
-                    ->orWhere('supplier_category', 'ilike', "%{$catTerm}%")
-                    ->orWhereHas('addresses', function ($a) use ($search) {
-                        $a->where('contact_name', 'ilike', "%{$search}%")
-                            ->orWhere('contact_no', 'ilike', "%{$search}%")
-                            ->orWhere('email',      'ilike', "%{$search}%")
-                            ->orWhere('city',       'ilike', "%{$search}%")
-                            ->orWhere('state_code', 'ilike', "%{$search}%");
-                    })
-                    ->orWhereHas('primaryAddress.state',   fn($s) => $s->where('name', 'ilike', "%{$search}%"))
-                    ->orWhereHas('primaryAddress.country', fn($c) => $c->where('name', 'ilike', "%{$search}%"))
-                    ->orWhereHas('vendorType',             fn($t) => $t->where('name', 'ilike', "%{$search}%"))
-                    ->orWhereHas('segments',               fn($g) => $g->where('name', 'ilike', "%{$search}%"));
-            });
-        }
+        $L::search($q, $request->query('q'));
         if ($status = $request->query('status')) {
-            $q->where('status', $status);
+            $q->where('vendors.status', $status);
         }
 
-        $scope = $request->query('scope');
-        $applyScope = function ($b, string $sc) {
-            $india = fn($a) => $a->whereHas('country', fn($c) => $c->whereRaw('LOWER(name) = ?', ['india']));
-            if ($sc === 'domestic') {
-                $b->where(fn($w) => $w->whereHas('primaryAddress', $india)
-                    ->orWhereDoesntHave('primaryAddress')
-                    ->orWhereHas('primaryAddress', fn($a) => $a->whereNull('country_id')));
-            } else {
-                $b->whereHas('primaryAddress', fn($a) => $a->whereNotNull('country_id')
-                    ->whereHas('country', fn($c) => $c->whereRaw('LOWER(name) <> ?', ['india'])));
-            }
-            return $b;
-        };
-        $scopeCount = function (string $sc) use ($q, $applyScope) {
-            $b = clone $q;
-            $b->setEagerLoads([]);
-            $b->reorder();
-            $b->getQuery()->columns = null;
-            return $applyScope($b, $sc)->count();
-        };
-        $scopeCounts = ['domestic' => $scopeCount('domestic'), 'international' => $scopeCount('international')];
-        if ($scope === 'domestic' || $scope === 'international') {
-            $applyScope($q, $scope);
-        }
-
-        $tab = $request->query('tab');
-        if ($tab === 'recurring') {
+        // Every supplier of the search (before the scope tab) in one read, with flags for the
+        // scope tabs, this tab's list, the drawer filters and the type tabs - each flag is
+        // "vendors.id in (<the query that count() ran before>)" - so all counts below are
+        // counted from these rows. The compliance filter needs the statuses, so it is applied
+        // from them (as the page query applies it).
+        $base = $L::bare($q);
+        $L::scope($q, $request->query('scope'));
+        if ($request->query('tab') === 'recurring') {
             $q->whereRaw('1 = 0');
         }
-
-        $facet = function () use ($q) {
-            $b = clone $q;
-            $b->setEagerLoads([]);
-            $b->reorder();
-            $b->getQuery()->columns = null;
-            return $b;
-        };
-
-        $grandTotal = $facet()->count();
-
-        $catCounts = $facet()
-            ->select('supplier_category')
-            ->selectRaw('count(*) as c')
-            ->groupBy('supplier_category')
-            ->pluck('c', 'supplier_category');
-
-        $scopedIds = $facet()->pluck('vendors.id')->map(fn($x) => (int) $x)->all();
-        $complianceById = SupplierCompliance::statuses(
-            $scopedIds,
-            (int) ($user->client_id ?? optional($user->branch ?? null)->client_id ?? 0)
-        );
-
-        $compliantIds    = [];
-        $nonCompliantIds = [];
-        foreach ($complianceById as $vid => $status) {
-            if ($status === SupplierCompliance::COMPLIANT) $compliantIds[] = $vid;
-            else                                           $nonCompliantIds[] = $vid;
+        $active = $L::activeFilters($request);
+        $variants = [
+            'domestic'      => tap($L::bare($base), fn ($b) => $L::scope($b, 'domestic')),
+            'international' => tap($L::bare($base), fn ($b) => $L::scope($b, 'international')),
+            'scoped'        => $L::bare($q),
+        ];
+        if (array_diff($active, ['compliance'])) {
+            $variants['filtered'] = tap($L::bare($q), fn ($b) => $L::filters($b, $request, [], 'compliance'));
         }
-        $compliantCount    = count($compliantIds);
-        $nonCompliantCount = count($nonCompliantIds);
+        foreach (array_keys($L::KINDS) as $k) {
+            $variants[$k] = tap($L::bare($base), fn ($b) => $L::kind($b, $k));
+        }
+        $rows = $this->flagsOf($base, $variants);
 
-        $csv = fn(string $key) => array_values(array_filter(array_map(
-            'trim',
-            explode(',', (string) $request->query($key, ''))
-        )));
+        $scopeCounts = ['domestic' => 0, 'international' => 0];
+        $scopedRows = [];
+        foreach ($rows as $r) {
+            $scopeCounts['domestic'] += (int) $r->domestic;
+            $scopeCounts['international'] += (int) $r->international;
+            if ($r->scoped) $scopedRows[] = $r;
+        }
+        $scopedIds = array_map(fn ($r) => (int) $r->id, $scopedRows);
+        $grandTotal = count($scopedIds);
+        $complianceById = $L::compliance($scopedIds, $user);
 
-        if ($cats = $csv('categories')) {
-            $q->whereIn('supplier_category', $cats);
+        // Category / compliance chip counts: over the scoped list, before the drawer filters (as before).
+        $catCounts = [];
+        $compliantCount = 0;
+        foreach ($scopedRows as $r) {
+            $catCounts[(string) $r->supplier_category] = ($catCounts[(string) $r->supplier_category] ?? 0) + 1;
+            if (($complianceById[(int) $r->id] ?? SupplierCompliance::COMPLIANT) === SupplierCompliance::COMPLIANT) $compliantCount++;
         }
 
-        if ($comp = $csv('compliance')) {
-            $wanted = [];
-            if (in_array('compliant', $comp, true))     $wanted = array_merge($wanted, $compliantIds);
-            if (in_array('non_compliant', $comp, true)) $wanted = array_merge($wanted, $nonCompliantIds);
-            $q->whereIn('vendors.id', $wanted ?: [0]);
-        }
+        // Filter drawer (type, segment, regulatory, category, risk, behaviour, country, state, compliance, mapped, since)
+        $L::filters($q, $request, $complianceById);
+        $wantCompliance = in_array('compliance', $active, true) ? $L::list($request, 'compliance') : null;
+        $filteredRows = array_filter($scopedRows, function ($r) use ($complianceById, $wantCompliance) {
+            if (isset($r->filtered) && !$r->filtered) return false;
+            if ($wantCompliance === null) return true;
+            $isC = ($complianceById[(int) $r->id] ?? null) === SupplierCompliance::COMPLIANT;
+            return ($isC && in_array('compliant', $wantCompliance, true)) || (!$isC && in_array('non_compliant', $wantCompliance, true));
+        });
 
-        // Supplier-type tabs (All / Material / FFD / Service): counted here with one grouped query
-        // over the filtered list, and `kind` narrows the list in SQL. The list page used to download
-        // every supplier (per_page=1000) just to count and filter these on screen.
-        $typeCounts = $facet()
-            ->select('vendors.vendor_type_id')
-            ->selectRaw('count(*) as c')
-            ->groupBy('vendors.vendor_type_id')
-            ->pluck('c', 'vendor_type_id');
-        $typeIds = $typeCounts->keys()->filter(fn($k) => $k !== '' && $k !== null)->map(fn($k) => (int) $k)->all();
-        $typeNames = $typeIds ? VendorTypes::query()->whereIn('id', $typeIds)->pluck('name', 'id') : collect();
-        $kindCounts = ['all' => 0, 'material' => 0, 'logistics' => 0, 'services' => 0];
-        $kindTypeIds = ['material' => [], 'logistics' => [], 'services' => []];
-        foreach ($typeCounts as $typeId => $c) {
-            $kindCounts['all'] += (int) $c;
-            $kind = self::supplierKind($typeNames[(int) $typeId] ?? null);
-            if ($kind !== null) {
-                $kindCounts[$kind] += (int) $c;
-                $kindTypeIds[$kind][] = (int) $typeId;
-            }
+        // Type sub-tabs (All / Material / FFD / Service). A supplier with several types counts in each of its tabs.
+        $kindCounts = ['all' => count($filteredRows), 'material' => 0, 'logistics' => 0, 'services' => 0];
+        foreach ($filteredRows as $r) {
+            foreach (array_keys($L::KINDS) as $k) $kindCounts[$k] += (int) $r->{$k};
         }
         $kind = (string) $request->query('kind', '');
-        if (isset($kindTypeIds[$kind])) {
-            $q->whereIn('vendors.vendor_type_id', $kindTypeIds[$kind] ?: [0]);
-        }
+        $L::kind($q, $kind);
 
-        $page = $q->paginate((int) $request->query('per_page', 24));
+        $q->orderByDesc('vendors.id');
+        EmbeddedRelations::select($q, self::LIST_EMBED);
+        // The page query is the filtered list narrowed by its type tab, so its total is that tab's count.
+        $page = $q->paginate(min(200, max(1, (int) $request->query('per_page', 24))), ['*'], 'page', null,
+            isset($L::KINDS[$kind]) ? $kindCounts[$kind] : count($filteredRows));
+        EmbeddedRelations::hydrate($page->getCollection(), self::LIST_EMBED);
 
-        $page->getCollection()->transform(function ($v) use ($complianceById) {
+        $page->getCollection()->transform(function ($v) use ($complianceById, $L) {
+            $mapped = (int) $v->product_mappings_count + (int) $v->service_mappings_count;
             $v->setAttribute('compliance_status', $complianceById[(int) $v->id] ?? SupplierCompliance::COMPLIANT);
+            $v->setAttribute('mapped_count', $mapped);
+            $v->setAttribute('vendor_types_list', $v->typeList()->map(fn ($t) => ['id' => $t->id, 'name' => $t->name, 'kind' => $t->kind])->values()->all());
+            $v->setAttribute('origin', \App\Support\SupplierPricing::originOf($v->primaryAddress?->country?->name ?: 'India'));
+            $regs = $v->segments->map(fn ($s) => $L::regKey($s->regulatory_status))->filter()->unique()->values()->all();
+            $v->setAttribute('regulatory_levels', $regs);
+            $v->setAttribute('contacts_count', $v->addresses->count());
+            // Leaner rows: what the list does not read. vendor_types repeats
+            // vendor_types_list, pivots repeat the ids, and these ids are not shown.
+            $v->segments->each->makeHidden('pivot');
+            $v->vendorTypes->each->makeHidden('pivot');
+            $v->makeHidden(['vendorTypes', 'client_id', 'branch_id', 'created_by', 'zoho_contact_id', 'risk_level_id', 'vendor_behaviour_id']);
             return $v;
         });
 
@@ -294,46 +291,54 @@ class VendorController extends Controller
                 'scope'       => $scopeCounts,
                 'category' => [
                     'star'        => (int) ($catCounts['star'] ?? 0),
-                    'general'     => (int) ($catCounts['general'] ?? 0),
+                    'general'     => (int) ($catCounts['general'] ?? 0) + (int) ($catCounts[''] ?? 0),
                     'high_risk'   => (int) ($catCounts['high_risk'] ?? 0),
                     'blacklisted' => (int) ($catCounts['blacklisted'] ?? 0),
                 ],
                 'compliance' => [
                     'compliant'     => $compliantCount,
-                    'non_compliant' => $nonCompliantCount,
+                    'non_compliant' => count($scopedIds) - $compliantCount,
                 ],
                 'kind' => $kindCounts,
             ],
         ]));
     }
 
+    /**
+     * One row per supplier of $outer: id, supplier_category and a boolean per variant
+     * (a complete query, a subset of $outer): vendors.id in (<variant>), i.e. whether
+     * that variant's query returns this supplier.
+     */
+    private function flagsOf(\Illuminate\Database\Eloquent\Builder $outer, array $variants): array
+    {
+        $parts = ['vendors.id', 'vendors.supplier_category']; $bindings = [];
+        foreach ($variants as $name => $variant) {
+            $sub = $variant->select('vendors.id')->toBase();
+            $parts[] = "vendors.id in ({$sub->toSql()}) as \"{$name}\"";
+            array_push($bindings, ...$sub->getBindings());
+        }
+        return (clone $outer)->selectRaw(implode(', ', $parts), $bindings)->toBase()->get()->all();
+    }
+
+    /** get() with the relations of $spec read inside the same query (see EmbeddedRelations). */
+    private function getEmbedded(\Illuminate\Database\Eloquent\Builder $q, array $spec)
+    {
+        $rows = EmbeddedRelations::select($q, $spec)->get();
+        EmbeddedRelations::hydrate($rows, $spec);
+        return $rows;
+    }
+
     public function productMappings(Request $request, int $id): JsonResponse
     {
-        $vendor = Vendor::query()->forUser($request->user())->findOrFail($id);
+        // The supplier with its primary address and mapped products (ROW_WITH) in one query.
+        $spec = SupplierMapEmbeds::VENDOR + SupplierMapEmbeds::PRODUCT_ROWS;
+        $vendor = Vendor::query()->forUser($request->user())->tap(fn ($q) => EmbeddedRelations::select($q, $spec))->findOrFail($id);
+        EmbeddedRelations::hydrate([$vendor], $spec);
+        $svc = new \App\Services\P2p\Supplier\SupplierProductMapping($request->user());
+        $home = \App\Services\P2p\Supplier\SupplierProductMapping::homeStateCode($request->user());
 
-        $rows = VendorProductMapping::query()
-            ->where('vendor_id', $vendor->id)
-            ->with([
-                'product:id,product_code,name,hsn_id,segment_id',
-                'product.hsn:id,hsn_code',
-                'product.segment:id,name,regulatory_status',
-            ])
-            ->orderBy('id')
-            ->get()
-            ->map(fn(VendorProductMapping $m) => [
-                'id'               => $m->id,
-                'product_id'       => $m->product_id,
-                'product_code'     => $m->product?->product_code,
-                'product_name'     => $m->product?->name,
-                'hsn_sac_code'     => $m->product?->hsn?->hsn_code,
-                'segment'          => $m->product?->segment?->name,
-                'segment_regulatory_status' => $m->product?->segment?->regulatory_status,
-                'batch_serial_lot' => $m->batch_serial_lot,
-                'purchase_price'   => $m->purchase_price,
-                'gst_percentage'   => $m->gst_percentage,
-                'gst_amount'       => $m->gst_amount,
-                'total_amount'     => $m->total_amount,
-            ]);
+        $rows = $vendor->productMappings
+            ->map(fn (VendorProductMapping $m) => $svc->row($m, $home, $vendor->primaryAddress?->state_code));
 
         return response()->json([
             'data' => $rows,
@@ -341,39 +346,103 @@ class VendorController extends Controller
                 'vendor_id'   => $vendor->id,
                 'vendor_code' => $vendor->vendor_code,
                 'vendor_name' => $vendor->company_name,
+                'origin'      => \App\Services\P2p\Supplier\SupplierProductMapping::origin($vendor),
+                'currency'    => \App\Services\P2p\Supplier\SupplierProductMapping::currency($vendor),
                 'count'       => $rows->count(),
             ],
         ]);
+    }
+
+    /** GET /vendors/{id}/bank-accounts — Bank Details table. */
+    public function bankAccounts(Request $request, int $id): JsonResponse
+    {
+        // The supplier, its primary address country (domestic / international) and its banks in one query.
+        $spec = self::ORIGIN_EMBED + ['bankAccounts' => ['cols' => ['id', 'vendor_id', 'bank_name', 'branch_name', 'account_number', 'ifsc', 'branch_address', 'cheque_path']]];
+        $vendor = Vendor::query()->forUser($request->user())->tap(fn ($q) => EmbeddedRelations::select($q, $spec))->findOrFail($id);
+        EmbeddedRelations::hydrate([$vendor], $spec);
+        $intl = !$this->vendorIsIndian($vendor);
+        $rows = $vendor->bankAccounts->map(fn ($b) => $this->shapeBank($b, $intl))->values();
+        return response()->json(['data' => $rows, 'meta' => [
+            'origin'        => $intl ? 'international' : 'domestic',
+            'routing_label' => $intl ? 'SWIFT / BIC Code' : 'IFSC Code',
+            'account_label' => $intl ? 'Account No / IBAN' : 'Account Number',
+            'count'         => $rows->count(),
+        ]]);
+    }
+
+    /** GET /vendors/{id}/gst-scrutiny — GST Scrutiny table (domestic suppliers). */
+    public function gstScrutinyList(Request $request, int $id): JsonResponse
+    {
+        // The supplier, its primary address country and its GST scrutiny rows in one query. The rows keep
+        // the order they had: the relation's id asc, then the orderByDesc('id') added to it.
+        $spec = self::ORIGIN_EMBED + ['gstScrutiny' => ['cols' => self::GST_COLS, 'order' => ['"id" asc', '"id" desc']]];
+        $vendor = Vendor::query()->forUser($request->user())->tap(fn ($q) => EmbeddedRelations::select($q, $spec))->findOrFail($id);
+        EmbeddedRelations::hydrate([$vendor], $spec);
+        $rows = $vendor->gstScrutiny->map(fn ($g) => $this->shapeGst($g))->values();
+        $latest = $rows->first();
+        $fresh = $latest && $latest['scrutiny_date'] && now()->diffInMonths(\Illuminate\Support\Carbon::parse($latest['scrutiny_date'])->startOfDay(), true) < 3;
+        return response()->json(['data' => $rows, 'meta' => [
+            'applicable'     => $this->vendorIsIndian($vendor),
+            'gst_number'     => $vendor->gst_number,
+            'latest_status'  => $latest['status'] ?? null,
+            'is_fresh'       => (bool) $fresh,
+            'freshness_note' => $latest && !$fresh ? 'GST scrutiny is older than the 3-month window — refresh before the next PO.' : null,
+            'count'          => $rows->count(),
+        ]]);
     }
 
     public function show(Request $request, int $id): JsonResponse
     {
         $user = $request->user();
         $lite = $request->boolean('lite');
-        $vendor = Vendor::query()->forUser($user)
-            ->with($lite ? self::SHOW_WITH_LITE : self::SHOW_WITH)
-            ->findOrFail($id);
+        // The supplier with its relations in one query (EmbeddedRelations); segments keep their own eager load.
+        $spec = $lite ? self::SHOW_EMBED_LITE : self::SHOW_EMBED;
+        $q = Vendor::query()->forUser($user)->with($lite ? 'segments:id,code,name' : 'segments:id,code,name,regulatory_status');
+        EmbeddedRelations::select($q, $spec);
+        if (!$lite) {
+            // state_locked: the supplier has a PO of its client (read with the supplier, see below).
+            $po = \App\Models\P2p\PurchaseOrder::withoutGlobalScope('tenant')->selectRaw('1')
+                ->whereRaw('p2p_purchase_orders.client_id is not distinct from vendors.client_id')
+                ->whereColumn('p2p_purchase_orders.vendor_id', 'vendors.id')->toBase();
+            $q->selectRaw("exists({$po->toSql()}) as __has_po", $po->getBindings());
+        }
+        $vendor = $q->findOrFail($id);
+        EmbeddedRelations::hydrate([$vendor], $spec);
+        $hasPo = (bool) $vendor->getAttribute('__has_po');
+        $vendor->offsetUnset('__has_po');
+        $vendor->syncOriginal();
 
         if ($lite) {
+            $data = $this->shapeLite($vendor);
+            // Opt-in extras for View Supplier (?include=po_count,vault_summary), so it needs
+            // no /p2p/orders or vault call of its own. Other ?lite=1 callers (Supplier Invoice)
+            // do not ask for them and keep the same, quick response.
+            $include = array_filter(array_map('trim', explode(',', (string) $request->query('include', ''))));
+            if (in_array('po_count', $include, true)) {
+                // What /p2p/orders?vendor_id= totals on its "All" tab (same tenant scope).
+                $data['po_count'] = \App\Models\P2p\PurchaseOrder::query()->where('vendor_id', $vendor->id)->count();
+            }
+            if (in_array('vault_summary', $include, true)) {
+                $data['vault_summary'] = $this->vaultSummary($request, (int) $vendor->id);
+            }
+
             return response()->json([
-                'data'            => $this->shapeLite($vendor),
+                'data'            => $data,
                 'segment_uploads' => ['data' => [], 'by_category' => [], 'count' => 0],
             ]);
         }
 
         $segmentUploads = $this->safeDelegate(
-            fn() => (new \App\Http\Controllers\Api\SegmentDocUploadController())->index($request, 'supplier', $id)
+            fn() => (new \App\Http\Controllers\Api\SegmentDocUploadController())->indexForLoaded($request, 'supplier', $vendor)
         );
 
         $data = $this->shape($vendor);
-        $lockSrc  = \App\Support\SegmentGuard::vendorLockSources((int) $vendor->id, (int) $vendor->client_id);
+        // Lock sources, product-mapping names, committed document, the segments' required doc keys and
+        // the uploaded doc keys in one round trip (SegmentGuard::vendorShowLocks, same answers).
+        $lockSrc  = \App\Support\SegmentGuard::vendorShowLocks((int) $vendor->id, (int) $vendor->client_id);
         $poNames  = $lockSrc['po'];
         $spiNames = $lockSrc['spi'];
-        $prodNames = \App\Support\SegmentGuard::productMappingSegmentNames(
-            \App\Models\Vendor::class,
-            (int) $vendor->id,
-            (int) $vendor->client_id,
-        );
+        $prodNames = $lockSrc['product'];
 
         $allNames = array_values(array_unique(array_merge($poNames, $spiNames, $prodNames)));
         $rows = empty($allNames) ? collect() : DB::table('clm_segments')
@@ -402,29 +471,50 @@ class VendorController extends Controller
         }
         $data['locked_segment_reasons'] = $reasons;
 
-        $data['state_locked'] = \App\Models\P2p\PurchaseOrder::withoutGlobalScope('tenant')
-            ->where('client_id', $vendor->client_id)->where('vendor_id', $vendor->id)->exists();
+        $data['state_locked'] = $hasPo;
 
-        $data['vendor_type_lock'] = \App\Support\SegmentGuard::vendorCommittedDocument(
-            (int) $vendor->id,
-            (int) $vendor->client_id,
+        // Supplier Types the form must not untick: they serve a mapped service (type id => name + service codes).
+        $data['locked_type_ids'] = (object) (new ServiceSupplierMapping())->typesServingMapped(
+            $vendor,
+            $vendor->typeList(),   // id order, with the columns typesServingMapped() reads (SHOW_EMBED)
         );
 
-        $segReq = [];
-        foreach (DB::table('vendor_segments as vsg')->join('clm_segments as cs', 'cs.id', '=', 'vsg.segment_id')->where('vsg.vendor_id', $vendor->id)->get(['cs.id', 'cs.name']) as $s) {
-            $segReq[(string) $s->id] = \App\Support\SegmentGuard::docKeys((int) $vendor->client_id, $s->name);
-        }
-        $data['segment_required_doc_keys'] = $segReq;
-        $data['uploaded_doc_keys'] = \App\Support\SegmentGuard::uploadedDocKeys(
-            \App\Models\Vendor::class,
-            (int) $vendor->id,
-            (int) $vendor->client_id,
-        );
+        $data['vendor_type_lock'] = $lockSrc['committed'];
+        $data['segment_required_doc_keys'] = $lockSrc['segment_doc_keys'];
+        $data['uploaded_doc_keys'] = $lockSrc['uploaded'];
 
         return response()->json([
             'data'            => $data,
             'segment_uploads' => $segmentUploads ?: ['data' => [], 'by_category' => [], 'count' => 0],
         ]);
+    }
+
+    /**
+     * The Evidence Vault's document counts, worked out as the Supplier View does
+     * (vaultCounts.ts vaultLegalCounts): Standard = KYC + DD + licences, done once a
+     * file is attached; Case to Case = every deal's documents and agreements, done
+     * once signed. Read from the vault endpoint itself; null if it cannot be read.
+     */
+    private function vaultSummary(Request $request, int $vendorId): ?array
+    {
+        $vault = $this->safeDelegate(fn () => (new \App\Http\Controllers\Api\SegmentDocUploadController())->vault($request, 'supplier', $vendorId));
+        $d = $vault['data'] ?? null;
+        if (!is_array($d)) return null;
+
+        $set = fn ($x) => $x !== null && $x !== '' && $x !== false && $x !== 0;   // JS truthiness
+        $uploaded = fn ($doc) => $set($doc['attachment_url'] ?? null) || ($set($doc['attachment'] ?? null) && ($doc['attachment'] ?? null) !== '—');
+        $signed = fn ($doc) => ($doc['status'] ?? null) === 'Signed' || mb_strtolower((string) ($doc['sig_state'] ?? '')) === 'completed';
+
+        $standard = array_merge($d['company_dd'] ?? [], $d['owner_kyc'] ?? [], $d['trade_licenses'] ?? []);
+        $caseDocs = [];
+        foreach (array_merge($d['vendor_with_shipment'] ?? [], $d['vendor_without_shipment'] ?? []) as $deal) {
+            $caseDocs = array_merge($caseDocs, $deal['docs'] ?? [], $deal['agreements'] ?? []);
+        }
+
+        return [
+            'standard'     => ['done' => count(array_filter($standard, $uploaded)), 'total' => count($standard)],
+            'case_to_case' => ['done' => count(array_filter($caseDocs, $signed)), 'total' => count($caseDocs)],
+        ];
     }
 
     private function safeDelegate(\Closure $call): ?array
@@ -467,6 +557,7 @@ class VendorController extends Controller
             'gst_applicable'           => 'nullable|string|in:Yes,No',
             'gst_number'               => 'nullable|string|max:30',
             'vendor_type_id'           => 'nullable|integer|exists:master_vendor_types,id',
+            'vendor_type_ids'          => 'nullable',
             'vendor_type'              => 'nullable|string|max:255',
             'risk_level_id'            => 'nullable|integer|exists:master_risk_levels,id',
             'vendor_behaviour_id'      => 'nullable|integer|exists:master_vendor_behaviour,id',
@@ -503,9 +594,35 @@ class VendorController extends Controller
         }
         unset($data['vendor_type']);
 
-        if (!empty($data['id']) && array_key_exists('vendor_type_id', $data)) {
-            $existing = Vendor::query()->forUser($user)->find($data['id']);
-            if ($existing && (int) $existing->vendor_type_id !== (int) $data['vendor_type_id']) {
+        // Supplier Type is multi-select: vendor_type_ids[] (or "1,2"); vendor_type_id alone still works.
+        // vendors.vendor_type_id keeps the first (primary) type.
+        $typeIds = $this->normalizeTypeIds($request->input('vendor_type_ids'), $data['vendor_type_id'] ?? null, $user);
+        $typesGiven = $request->has('vendor_type_ids') || array_key_exists('vendor_type_id', $data);
+        unset($data['vendor_type_ids']);
+        if ($typesGiven) {
+            $data['vendor_type_id'] = $typeIds[0] ?? null;
+        }
+
+        if (!empty($data['id']) && $typesGiven) {
+            $existing = Vendor::query()->forUser($user)
+                ->with(['vendorType:id,name,kind,service_type,classification', 'vendorTypes:id,name,kind,service_type,classification'])
+                ->find($data['id']);
+            $oldTypeIds = $existing ? $existing->typeList()->pluck('id')->map(fn ($x) => (int) $x)->all() : [];
+            $removed = array_diff($oldTypeIds, $typeIds);
+            if ($existing && $removed) {
+                // A type that serves a mapped service stays until those services are unmapped.
+                $held = (new ServiceSupplierMapping())->typesServingMapped(
+                    $existing,
+                    $existing->typeList()->filter(fn ($t) => in_array((int) $t->id, $removed, true)),
+                );
+                if ($held) {
+                    $parts = array_map(fn ($h) => $h['name'] . ' (' . implode(', ', $h['services']) . ')', $held);
+                    throw ValidationException::withMessages([
+                        'vendor_type' => ['Supplier Type ' . implode(', ', $parts) . ' has services mapped to this supplier. Unmap those services first, then remove the type.'],
+                    ]);
+                }
+            }
+            if ($existing && $removed) {
                 $held = \App\Support\SegmentGuard::vendorCommittedDocument(
                     (int) $existing->id,
                     (int) $existing->client_id,
@@ -513,7 +630,7 @@ class VendorController extends Controller
                 if ($held) {
                     $doc = $held === 'po' ? 'a Purchase Order' : 'a Supplier Invoice';
                     throw \Illuminate\Validation\ValidationException::withMessages([
-                        'vendor_type' => ["This supplier is already on {$doc}, so its Supplier Type can no longer be changed."],
+                        'vendor_type' => ["This supplier is already on {$doc}, so its existing Supplier Type(s) can no longer be removed (new types can still be added)."],
                     ]);
                 }
             }
@@ -572,16 +689,48 @@ class VendorController extends Controller
             ], 422);
         }
 
-        if (($data['gst_applicable'] ?? null) === 'Yes' && !empty($data['gst_number'])) {
-            $stateCode = trim((string) ($data['address']['state_code'] ?? ''));
-            if ($stateCode !== '') {
-                $expected = str_pad($stateCode, 2, '0', STR_PAD_LEFT);
-                if (substr(strtoupper(trim((string) $data['gst_number'])), 0, 2) !== $expected) {
+        if ($isIndia && trim((string) ($data['gst_number'] ?? '')) === '') {
+            return response()->json([
+                'message' => 'GST Number is required for a domestic supplier.',
+                'errors'  => ['gst_number' => ['GST Number is required for a domestic supplier.']],
+            ], 422);
+        }
+
+        if ($isIntl) {
+            // International: GST does not apply (stored as "No"), and no GST state code.
+            $data['gst_applicable'] = 'No';
+            if (is_array($address)) $address['state_code'] = null;
+        } elseif (($data['gst_applicable'] ?? null) === 'Yes' && !empty($data['gst_number'])) {
+            $gst = strtoupper(trim((string) $data['gst_number']));
+            if (!preg_match('/^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/', $gst)) {
+                return response()->json([
+                    'message' => 'GST Number must be a valid 15-character GSTIN, e.g. 27AAAAA0000A1Z5.',
+                    'errors'  => ['gst_number' => ['GST Number must be a valid 15-character GSTIN.']],
+                ], 422);
+            }
+            $data['gst_number'] = $gst;
+
+            // Domestic: State Code is required, comes from the State when not sent,
+            // and must equal the first 2 digits of the GSTIN.
+            if (!is_array($address) && !empty($data['id'])) {
+                // No address in this call: check against the saved one.
+                $saved = DB::table('vendor_addresses')->where('vendor_id', (int) $data['id'])->where('is_primary', true)->first(['state_id', 'state_code']);
+                $savedCode = $saved ? $this->domesticStateCode($saved->state_id, $saved->state_code) : null;
+                if ($savedCode && ($err = $this->stateCodeError($savedCode, null, $gst))) {
+                    return response()->json(['message' => $err, 'errors' => ['gst_number' => [$err]]], 422);
+                }
+            } elseif (is_array($address)) {
+                $stateCode = $this->domesticStateCode($address['state_id'] ?? null, $address['state_code'] ?? null);
+                if ($stateCode === null) {
                     return response()->json([
-                        'message' => "GST Number must start with the state code {$expected}.",
-                        'errors'  => ['gst_number' => ["GST Number must start with the state code {$expected}."]],
+                        'message' => 'State Code is required for a domestic supplier.',
+                        'errors'  => ['address.state_code' => ['State Code is required for a domestic supplier.']],
                     ], 422);
                 }
+                if ($err = $this->stateCodeError($stateCode, $address['state_id'] ?? null, $gst)) {
+                    return response()->json(['message' => $err, 'errors' => ['address.state_code' => [$err]]], 422);
+                }
+                $address['state_code'] = $stateCode;
             }
         }
 
@@ -644,7 +793,7 @@ class VendorController extends Controller
             }
         }
 
-        DB::transaction(function () use (&$vendor, $isEdit, $user, $data, $segIds, $address, $oldSegIds, $orphanUploads, $confirmDocRemoval) {
+        DB::transaction(function () use (&$vendor, $isEdit, $user, $data, $segIds, $address, $oldSegIds, $orphanUploads, $confirmDocRemoval, $typeIds, $typesGiven) {
             if ($isEdit) {
                 $vendor->fill($data);
                 $vendor->step_completed = max((int) $vendor->step_completed, 1);
@@ -665,6 +814,9 @@ class VendorController extends Controller
             }
 
             $vendor->segments()->sync($segIds);
+            if ($typesGiven) {
+                $vendor->vendorTypes()->sync($typeIds);
+            }
 
             if ($confirmDocRemoval && $orphanUploads->isNotEmpty()) {
                 foreach ($orphanUploads as $u) {
@@ -729,6 +881,56 @@ class VendorController extends Controller
         return $ids->filter(fn($id) => $existing->has($id))->values()->all();
     }
 
+    /** Supplier Type ids from vendor_type_ids (array or "1,2") with vendor_type_id as fallback; only visible, existing types. */
+    private function normalizeTypeIds($raw, $fallbackId, $user): array
+    {
+        $ids = collect(is_array($raw) ? $raw : (is_string($raw) || is_int($raw) ? explode(',', (string) $raw) : []))
+            ->map(fn ($v) => (int) trim((string) $v))->filter(fn ($v) => $v > 0);
+        if ($ids->isEmpty() && $fallbackId) $ids = collect([(int) $fallbackId]);
+        $ids = $ids->unique()->values();
+        if ($ids->isEmpty()) return [];
+
+        $found = VendorTypes::query()->whereIn('id', $ids->all())
+            ->tap(fn ($q) => MasterVisibility::applyReadScope($q, $user))
+            ->pluck('id')->map(fn ($x) => (int) $x)->flip();
+        $missing = $ids->reject(fn ($id) => $found->has($id))->values()->all();
+        if ($missing) {
+            throw ValidationException::withMessages(['vendor_type_ids' => ['Unknown Supplier Type id(s): ' . implode(', ', $missing) . '.']]);
+        }
+        return $ids->all();
+    }
+
+    /** Domestic GST state code: the one sent, else the State's code from the State Code master. */
+    private function domesticStateCode($stateId, $stateCode): ?string
+    {
+        $code = trim((string) $stateCode);
+        if ($code === '' && $stateId) {
+            $code = (string) DB::table('master_state_codes')->where('state_id', (string) $stateId)
+                ->orderByRaw('client_id IS NULL DESC')->value('state_code');
+        }
+        if ($code === '') return null;
+        return ctype_digit($code) ? str_pad($code, 2, '0', STR_PAD_LEFT) : $code;
+    }
+
+    private function stateCodeError(string $code, $stateId, ?string $gst): ?string
+    {
+        if (!preg_match('/^\d{2}$/', $code)) return 'State Code must be 2 digits, e.g. 27.';
+        if ($stateId) {
+            $expected = DB::table('master_state_codes')->where('state_id', (string) $stateId)->pluck('state_code')
+                ->map(fn ($c) => str_pad((string) $c, 2, '0', STR_PAD_LEFT))->all();
+            if ($expected && !in_array($code, $expected, true)) {
+                return "State Code {$code} does not belong to the selected State (its code is " . implode(' / ', $expected) . ').';
+            }
+        }
+        if ($gst && substr(strtoupper($gst), 0, 2) !== $code) {
+            $stateName = $stateId ? DB::table('master_states')->where('id', $stateId)->value('name') : null;
+            return $stateName
+                ? "GST Number must start with {$code}, the state code of {$stateName}."
+                : "GST Number must start with the state code {$code}.";
+        }
+        return null;
+    }
+
     public function storeContacts(Request $request, int $id): JsonResponse
     {
         $user = $request->user();
@@ -762,6 +964,21 @@ class VendorController extends Controller
             'convert_supplier_id'                      => 'nullable|integer',
         ], [], self::FIELD_LABELS);
 
+        // Same address rule as Stage 1: domestic keeps a 2-digit GST State Code that
+        // matches the GSTIN; an international address has no State Code.
+        $pa = $data['primary_address'];
+        $paCountry = $pa['country_id'] ?? DB::table('vendor_addresses')->where('vendor_id', $vendor->id)->where('is_primary', true)->value('country_id');
+        $paIndia = !$paCountry || DB::table('master_countries')->where('id', $paCountry)->whereRaw('LOWER(name) = ?', ['india'])->exists();
+        if (!$paIndia) {
+            $data['primary_address']['state_code'] = null;
+        } elseif (!empty($pa['state_id']) || !empty($pa['state_code'])) {
+            $code = $this->domesticStateCode($pa['state_id'] ?? null, $pa['state_code'] ?? null);
+            if ($code && ($err = $this->stateCodeError($code, $pa['state_id'] ?? null, $vendor->gst_applicable === 'Yes' ? $vendor->gst_number : null))) {
+                return response()->json(['message' => $err, 'errors' => ['primary_address.state_code' => [$err]]], 422);
+            }
+            $data['primary_address']['state_code'] = $code;
+        }
+
         $convertSource = null;
         if (! empty($data['convert_supplier_id'])) {
             $convertSource = \App\Models\P2p\Supplier::where('client_id', $user->client_id)->find($data['convert_supplier_id']);
@@ -776,7 +993,13 @@ class VendorController extends Controller
         $oldPrimaryAttachment = optional($vendor->addresses()->where('is_primary', true)->first())->attachment_path;
 
         try {
+            $this->assertContactEmailFree($vendor, $data['primary_address']['email'] ?? null, 'primary_address.email', null, true);
+
             DB::transaction(function () use ($request, $vendor, $data, $oldPrimaryAttachment) {
+                // Lock the supplier so parallel saves cannot both pass the email check.
+                Vendor::whereKey($vendor->id)->lockForUpdate()->first();
+                $this->assertContactEmailFree($vendor, $data['primary_address']['email'] ?? null, 'primary_address.email', null, true);
+
                 $vendor->addresses()->where('is_primary', true)->delete();
 
                 $primaryAttachment = $this->absorbFile(
@@ -847,18 +1070,32 @@ class VendorController extends Controller
         }
 
         $data = $this->validateContact($request);
+        $this->assertContactEmailFree($vendor, $data['email'] ?? null, 'email');
         $path = $this->absorbFile($request, 'attachment', $vendor->id, 'contact', $data['attachment_path'] ?? null);
 
-        $row = VendorAddress::create([
-            'vendor_id'        => $vendor->id,
-            'is_primary'       => false,
-            'contact_name'     => $data['contact_name'],
-            'designation'      => $data['designation'] ?? null,
-            'contact_no'       => $data['contact_no'] ?? null,
-            'email'            => $data['email'] ?? null,
-            'whatsapp_enabled' => $data['whatsapp_enabled'] ?? false,
-            'attachment_path'  => $path,
-        ]);
+        try {
+            $row = DB::transaction(function () use ($vendor, $data, $path) {
+                // Lock the supplier so a double-click / parallel request cannot add the same email twice.
+                Vendor::whereKey($vendor->id)->lockForUpdate()->first();
+                $this->assertContactEmailFree($vendor, $data['email'] ?? null, 'email');
+
+                return VendorAddress::create([
+                    'vendor_id'        => $vendor->id,
+                    'is_primary'       => false,
+                    'contact_name'     => $data['contact_name'],
+                    'designation'      => $data['designation'] ?? null,
+                    'contact_no'       => $data['contact_no'] ?? null,
+                    'email'            => $data['email'] ?? null,
+                    'whatsapp_enabled' => $data['whatsapp_enabled'] ?? false,
+                    'attachment_path'  => $path,
+                ]);
+            });
+        } catch (ValidationException $e) {
+            if ($path && $path !== ($data['attachment_path'] ?? null)) {
+                try { Storage::disk('public')->delete($path); } catch (\Throwable $ignored) {}
+            }
+            throw $e;
+        }
 
         return response()->json(['data' => $this->shapeContact($row)], 201);
     }
@@ -876,19 +1113,32 @@ class VendorController extends Controller
             ->findOrFail($contactId);
 
         $data = $this->validateContact($request);
+        $this->assertContactEmailFree($vendor, $data['email'] ?? null, 'email', $row->id);
         $old = $row->attachment_path;
         $removeAttachment = filter_var($request->input('remove_attachment', false), FILTER_VALIDATE_BOOLEAN);
         $fallback = $removeAttachment ? null : ($data['attachment_path'] ?? $old);
         $path = $this->absorbFile($request, 'attachment', $vendor->id, 'contact', $fallback);
 
-        $row->update([
-            'contact_name'     => $data['contact_name'],
-            'designation'      => $data['designation'] ?? null,
-            'contact_no'       => $data['contact_no'] ?? null,
-            'email'            => $data['email'] ?? null,
-            'whatsapp_enabled' => $data['whatsapp_enabled'] ?? false,
-            'attachment_path'  => $path,
-        ]);
+        try {
+            DB::transaction(function () use ($vendor, $row, $data, $path) {
+                Vendor::whereKey($vendor->id)->lockForUpdate()->first();
+                $this->assertContactEmailFree($vendor, $data['email'] ?? null, 'email', $row->id);
+
+                $row->update([
+                    'contact_name'     => $data['contact_name'],
+                    'designation'      => $data['designation'] ?? null,
+                    'contact_no'       => $data['contact_no'] ?? null,
+                    'email'            => $data['email'] ?? null,
+                    'whatsapp_enabled' => $data['whatsapp_enabled'] ?? false,
+                    'attachment_path'  => $path,
+                ]);
+            });
+        } catch (ValidationException $e) {
+            if ($path && $path !== $fallback) {
+                try { Storage::disk('public')->delete($path); } catch (\Throwable $ignored) {}
+            }
+            throw $e;
+        }
 
         if ($old && $old !== $path) {
             try {
@@ -941,6 +1191,15 @@ class VendorController extends Controller
         }
 
         return $data;
+    }
+
+    /** Supplier / contact-person email must be unique (same supplier and across suppliers). */
+    private function assertContactEmailFree(Vendor $vendor, ?string $email, string $field, ?int $exceptAddressId = null, bool $replacingPrimary = false): void
+    {
+        $msg = SupplierContactEmail::conflict($vendor, $vendor->client_id, $email, $exceptAddressId, $replacingPrimary);
+        if ($msg) {
+            throw ValidationException::withMessages([$field => [$msg]]);
+        }
     }
 
     private function shapeContact(VendorAddress $a): array
@@ -1062,6 +1321,15 @@ class VendorController extends Controller
     {
         $isIntl = $vendor !== null && !$this->vendorIsIndian($vendor);
 
+        // International form sends "SWIFT / BIC Code" — stored in the same routing column as IFSC.
+        if ($request->filled('swift_code') && !$request->filled('ifsc')) {
+            $request->merge(['ifsc' => $request->input('swift_code')]);
+        }
+        $request->merge(array_filter([
+            'ifsc'           => $request->filled('ifsc') ? strtoupper(preg_replace('/\s+/', '', (string) $request->input('ifsc'))) : null,
+            'account_number' => $request->filled('account_number') ? preg_replace('/\s+/', '', (string) $request->input('account_number')) : null,
+        ], fn ($v) => $v !== null));
+
         $routingRule = $isIntl
             ? 'regex:/^[A-Za-z]{6}[A-Za-z0-9]{2}([A-Za-z0-9]{3})?$/'
             : 'regex:/^[A-Za-z]{4}0[A-Za-z0-9]{6}$/';
@@ -1070,10 +1338,10 @@ class VendorController extends Controller
             : 'IFSC Code is invalid (format: 4 letters + 0 + 6 characters, e.g. HDFC0001234).';
 
         $accountRule = $isIntl
-            ? 'regex:/^[A-Za-z0-9]{8,34}$/'
+            ? 'regex:/^[A-Za-z0-9]{6,34}$/'
             : 'regex:/^[0-9]{9,18}$/';
         $accountMsg = $isIntl
-            ? 'Account Number must be 8–34 letters or digits, with no spaces.'
+            ? 'Account No / IBAN must be 6–34 letters or digits, with no spaces.'
             : 'Account Number must be 9–18 digits.';
 
         return $request->validate([
@@ -1081,6 +1349,7 @@ class VendorController extends Controller
             'branch_name'    => 'required|string|max:255',
             'account_number' => ['required', 'string', $accountRule],
             'ifsc'           => ['required', 'string', $routingRule],
+            'swift_code'     => 'nullable|string|max:16',
             'branch_address' => 'nullable|string|max:500',
             'cheque'         => 'nullable|file|mimes:jpg,jpeg,png,webp,pdf|max:' . self::MAX_UPLOAD_KB,
             'cheque_path'    => 'nullable|string|max:500',
@@ -1092,6 +1361,12 @@ class VendorController extends Controller
 
     private function vendorIsIndian(Vendor $vendor): bool
     {
+        // Read with the supplier (ORIGIN_EMBED): the same answer without the two reads below.
+        if ($vendor->relationLoaded('primaryAddress') && (!$vendor->primaryAddress || $vendor->primaryAddress->relationLoaded('country'))) {
+            $p = $vendor->primaryAddress;
+            if (!$p?->country_id) return true;
+            return $p->country !== null && mb_strtolower((string) $p->country->name) === 'india';
+        }
         $countryId = $vendor->primaryAddress?->country_id
             ?? $vendor->addresses()->where('is_primary', true)->value('country_id');
         if (!$countryId) return true;
@@ -1101,14 +1376,18 @@ class VendorController extends Controller
             ->exists();
     }
 
-    private function shapeBank(VendorBankAccount $b): array
+    private function shapeBank(VendorBankAccount $b, ?bool $intl = null): array
     {
+        $intl ??= $b->vendor ? !$this->vendorIsIndian($b->vendor) : false;
         return [
             'id'             => $b->id,
             'bank_name'      => $b->bank_name,
             'branch_name'    => $b->branch_name,
             'account_number' => $b->account_number,
             'ifsc'           => $b->ifsc,
+            'swift_code'     => $intl ? $b->ifsc : null,
+            'ifsc_code'      => $intl ? null : $b->ifsc,
+            'routing_label'  => $intl ? 'SWIFT / BIC Code' : 'IFSC Code',
             'branch_address' => $b->branch_address,
             'cheque_path'    => $b->cheque_path,
             'cheque_url'     => file_url($b->cheque_path),
@@ -1123,8 +1402,15 @@ class VendorController extends Controller
             return response()->json(['message' => $denial], 403);
         }
 
+        if ($resp = $this->gstScrutinyDenied($vendor)) return $resp;
         $data = $this->validateGst($request);
         $gst = strtoupper($data['gst_number']);
+        if ($vendor->gst_number && strtoupper((string) $vendor->gst_number) !== $gst) {
+            return response()->json([
+                'message' => "GST Scrutiny must be for the supplier's GST Number {$vendor->gst_number}.",
+                'errors'  => ['gst_number' => ["Use the supplier's GST Number {$vendor->gst_number} (change it in Supplier Legal Identity first)."]],
+            ], 422);
+        }
         $this->assertGstNumberUnique($vendor, $gst);
         $row = VendorGstScrutiny::create([
             'vendor_id'               => $vendor->id,
@@ -1150,8 +1436,15 @@ class VendorController extends Controller
         }
 
         $row = VendorGstScrutiny::where('vendor_id', $vendor->id)->findOrFail($gstId);
+        if ($resp = $this->gstScrutinyDenied($vendor)) return $resp;
         $data = $this->validateGst($request);
         $gst = strtoupper($data['gst_number']);
+        if ($vendor->gst_number && strtoupper((string) $vendor->gst_number) !== $gst) {
+            return response()->json([
+                'message' => "GST Scrutiny must be for the supplier's GST Number {$vendor->gst_number}.",
+                'errors'  => ['gst_number' => ["Use the supplier's GST Number {$vendor->gst_number} (change it in Supplier Legal Identity first)."]],
+            ], 422);
+        }
         $this->assertGstNumberUnique($vendor, $gst);
         $row->update([
             'gst_number'              => $gst,
@@ -1208,15 +1501,30 @@ class VendorController extends Controller
         }
     }
 
+    /** GST Scrutiny is for domestic (Indian) suppliers only. */
+    private function gstScrutinyDenied(Vendor $vendor): ?JsonResponse
+    {
+        if ($this->vendorIsIndian($vendor)) return null;
+        return response()->json([
+            'message' => 'GST Scrutiny is only for domestic suppliers — an international supplier has no GST.',
+            'errors'  => ['gst_number' => ['GST Scrutiny is only for domestic suppliers.']],
+        ], 422);
+    }
+
     private function validateGst(Request $request): array
     {
+        if ($request->filled('gst_number')) {
+            $request->merge(['gst_number' => strtoupper(preg_replace('/\s+/', '', (string) $request->input('gst_number')))]);
+        }
         return $request->validate([
-            'gst_number'              => 'required|string|max:16',
-            'status'                  => ['nullable', Rule::in(['Active', 'Inactive'])],
+            'gst_number'              => ['required', 'string', 'regex:/^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/'],
+            'status'                  => ['nullable', Rule::in(['Active', 'Suspended', 'Cancelled', 'Inactive'])],
             'last_filing_date'        => 'nullable|date',
             'prev_non_gst_2a_invoice' => 'nullable|string|max:255',
             'red_flags'               => 'nullable|string|max:2000',
-        ], [], self::FIELD_LABELS);
+        ], [
+            'gst_number.regex' => 'GST Number must be a valid 15-character GSTIN, e.g. 27AAAAA0000A1Z5.',
+        ], self::FIELD_LABELS);
     }
 
     private function shapeGst(VendorGstScrutiny $g): array
@@ -1351,6 +1659,12 @@ class VendorController extends Controller
         return response()->json(['data' => $this->shape($vendor)]);
     }
 
+    /**
+     * Stage "Map Product": replaces the supplier's whole product list (rows not
+     * sent are removed). For one row at a time use POST / PATCH / DELETE
+     * /vendors/{id}/product-mappings. Prices follow SupplierProductMapping:
+     * domestic GST comes from the product, international uses currency + rate.
+     */
     public function storeProducts(Request $request, int $id): JsonResponse
     {
         $user = $request->user();
@@ -1361,93 +1675,41 @@ class VendorController extends Controller
 
         $data = $request->validate([
             'mappings'                    => 'present|array',
-            'mappings.*.product_id'       => 'required|integer|exists:products,id',
+            'mappings.*.product_id'       => 'required|integer|distinct|exists:products,id',
             'mappings.*.batch_serial_lot' => 'nullable|string|max:128',
-            'mappings.*.purchase_price'   => 'required|numeric|min:0',
+            'mappings.*.purchase_price'   => 'required|numeric|gt:0',
+            'mappings.*.currency'         => 'nullable|string|size:3|alpha',
+            'mappings.*.exchange_rate'    => 'nullable|numeric|gt:0',
+            // accepted for backwards compatibility; recomputed on the server
             'mappings.*.gst_percentage'   => 'nullable|numeric|min:0',
             'mappings.*.gst_amount'       => 'nullable|numeric|min:0',
             'mappings.*.total_amount'     => 'nullable|numeric|min:0',
-        ], [], self::FIELD_LABELS);
+        ], [
+            'mappings.*.product_id.distinct' => 'A product can only be mapped once per supplier.',
+        ], self::FIELD_LABELS);
 
-        $productIds = array_column($data['mappings'], 'product_id');
-        if (count($productIds) !== count(array_unique($productIds))) {
-            return response()->json([
-                'message' => 'A product can only be mapped once per supplier.',
-            ], 422);
+        $svc = new \App\Services\P2p\Supplier\SupplierProductMapping($user);
+        if ($data['mappings']) {
+            $svc->assertSuppliesProducts($vendor, 'mappings');
         }
 
-        // CS-2327: a product with no GST mapped (gst_id null, shown as 0%) cannot
-        // be mapped to a supplier — set its GST rate on the product first.
-        $noGst = \App\Models\Product::whereIn('id', $productIds)->whereNull('gst_id')->pluck('name', 'id');
-        if ($noGst->isNotEmpty()) {
-            return response()->json([
-                'message' => 'These products have no GST rate and cannot be mapped to a supplier — set a GST on the product first: '.$noGst->values()->implode(', ').'.',
-                'errors'  => ['mappings' => ['One or more products have no GST rate mapped.']],
-            ], 422);
+        $products = \App\Models\Product::query()->whereIn('id', array_column($data['mappings'], 'product_id'))->with('segment:id,name')->get()->keyBy('id');
+        $priced = [];
+        foreach ($data['mappings'] as $i => $row) {
+            $product = $products->get((int) $row['product_id']);
+            $priced[] = [$product, $svc->price($vendor, $product, $row, "mappings.$i.")];
         }
 
-        DB::transaction(function () use ($vendor, $data, $user) {
-            $userId = $user?->id;
+        $keep = array_map(fn ($p) => (int) $p[0]->id, $priced);
+        $dropped = VendorProductMapping::where('vendor_id', $vendor->id)
+            ->when($keep, fn ($q) => $q->whereNotIn('product_id', $keep))->get();
 
-            $vendor->productMappings()->forceDelete();
-
-            $primary = $vendor->primaryAddress;
-            $vendorSnapshot = [
-                'vendor_id'      => $vendor->id,
-                'vendor_code'    => $vendor->vendor_code,
-                'vendor_name'    => $vendor->company_name,
-                'vendor_website' => $vendor->website,
-                'contact_person' => $primary?->contact_name,
-                'contact_no'     => $primary?->contact_no,
-                'email'          => $primary?->email ?? $vendor->primary_email,
-                'designation'    => $primary?->designation,
-            ];
-
-            $nowMappedProductIds = [];
-
-            foreach ($data['mappings'] as $row) {
-                $productId = (int) $row['product_id'];
-                $nowMappedProductIds[] = $productId;
-
-                VendorProductMapping::create([
-                    'vendor_id'        => $vendor->id,
-                    'product_id'       => $productId,
-                    'batch_serial_lot' => $row['batch_serial_lot'] ?? null,
-                    'purchase_price'   => $row['purchase_price'],
-                    'gst_percentage'   => $row['gst_percentage'] ?? 0,
-                    'gst_amount'       => $row['gst_amount'] ?? 0,
-                    'total_amount'     => $row['total_amount'] ?? $row['purchase_price'],
-                    'created_by'       => $userId,
-                ]);
-
-                \App\Models\ProductVendorMap::updateOrCreate(
-                    ['product_id' => $productId, 'vendor_id' => $vendor->id],
-                    array_merge($vendorSnapshot, [
-                        'purchase_price' => $row['purchase_price'],
-                        'gst_percentage' => $row['gst_percentage'] ?? 0,
-                        'gst_amount'     => $row['gst_amount'] ?? 0,
-                        'total_amount'   => $row['total_amount'] ?? $row['purchase_price'],
-                        'map_date'       => now()->toDateString(),
-                    ])
-                );
+        DB::transaction(function () use ($vendor, $priced, $dropped, $svc) {
+            foreach ($dropped as $m) {
+                $svc->delete($vendor, $m);
             }
-
-            if (!empty($nowMappedProductIds)) {
-                \App\Models\Product::whereIn('id', array_unique($nowMappedProductIds))
-                    ->update([
-                        'status'         => 'active',
-                        'step_completed' => DB::raw('GREATEST(step_completed, 4)'),
-                    ]);
-            }
-
-            \App\Models\ProductVendorMap::where('vendor_id', $vendor->id)
-                ->when(!empty($nowMappedProductIds), fn($q) => $q->whereNotIn('product_id', $nowMappedProductIds))
-                ->delete();
-
-            if (!empty($nowMappedProductIds)) {
-                $vendor->step_completed = 4;
-                $vendor->status         = 'active';
-                $vendor->save();
+            foreach ($priced as [$product, $fields]) {
+                $svc->save($vendor, $product, $fields);
             }
         });
 
@@ -1500,6 +1762,14 @@ class VendorController extends Controller
             'classification'       => $s?->classification,
             'classification_label' => $s?->classification_label,
             'category'             => $s?->category?->name,
+            // The service's catalogue details, as /p2p/services lists them, so the
+            // View / Map popups need not load the whole catalogue to fill them in.
+            'hsn_code'                  => $s?->hsn?->hsn_code,
+            'segment'                   => $s?->segment?->name,
+            'segment_code'              => $s?->segment?->code,
+            'segment_regulatory_status' => $s?->segment?->regulatory_status,
+            'uom'                       => $s?->uom?->short_code ?: $s?->uom?->title,
+            'tds_percentage'            => null,   // services have no TDS column yet (see ServiceController::filterOptions)
             'service_status'       => $s?->status,
             'vendor_id'            => $vendor->id,
             'origin'               => $m->origin ?: SupplierPricing::DOMESTIC,
@@ -1517,18 +1787,25 @@ class VendorController extends Controller
         ] + $this->serviceMapping()->gstSplit($m, $card, $user);
     }
 
-    private function serviceMapsPayload(Request $request, Vendor $vendor): array
+    /** $maps: the rows vendorServiceMaps() reads, when the caller already has them. */
+    private function serviceMapsPayload(Request $request, Vendor $vendor, ?\Illuminate\Support\Collection $maps = null): array
     {
         $vendor->loadMissing(ServiceSupplierMapping::VENDOR_WITH);
         $card = $this->serviceMapping()->vendorCard($vendor);
-        $maps = $this->vendorServiceMaps($request, $vendor)
-            ->with(['service', 'service.category:id,name'])
+        $maps ??= $this->vendorServiceMaps($request, $vendor)
+            ->with(['service', 'service.category:id,name', 'service.hsn:id,hsn_code',
+                'service.segment:id,code,name,regulatory_status', 'service.uom:id,title,short_code'])
             ->orderBy('id')
             ->get();
         $active = $maps->where('status', 'active');
 
+        // ?status=active: only live mappings in data (unmapped rows stay out of the
+        // payload). Without it every row comes back, as before. The summary below
+        // always covers all rows.
+        $rows = $request->query('status') === 'active' ? $active : $maps;
+
         return [
-            'data'    => $maps->map(fn (ServiceSupplier $m) => $this->serviceMapRow($m, $vendor, $card, $request->user()))->values(),
+            'data'    => $rows->map(fn (ServiceSupplier $m) => $this->serviceMapRow($m, $vendor, $card, $request->user()))->values(),
             'summary' => [
                 'count'               => $active->count(),
                 'domestic_count'      => $active->where('origin', '!=', SupplierPricing::INTERNATIONAL)->count(),
@@ -1576,9 +1853,12 @@ class VendorController extends Controller
 
     public function serviceMappings(Request $request, int $id): JsonResponse
     {
-        $vendor = Vendor::query()->forUser($request->user())->findOrFail($id);
+        // The supplier, its card relations and its mapped services in one query.
+        $spec = SupplierMapEmbeds::VENDOR + SupplierMapEmbeds::services($request->user(), false, true);
+        $vendor = Vendor::query()->forUser($request->user())->tap(fn ($q) => EmbeddedRelations::select($q, $spec))->findOrFail($id);
+        EmbeddedRelations::hydrate([$vendor], $spec);
 
-        return response()->json($this->serviceMapsPayload($request, $vendor));
+        return response()->json($this->serviceMapsPayload($request, $vendor, $vendor->serviceMappings));
     }
 
     public function storeServices(Request $request, int $id): JsonResponse
@@ -1702,22 +1982,7 @@ class VendorController extends Controller
 
     private function nextVendorCode(?int $clientId, ?int $branchId = null): string
     {
-        $codes = Vendor::withTrashed()
-            ->where('client_id', $clientId)
-            ->when(
-                $branchId === null,
-                fn($q) => $q->whereNull('branch_id'),
-                fn($q) => $q->where('branch_id', $branchId)
-            )
-            ->pluck('vendor_code');
-
-        $max = 0;
-        foreach ($codes as $code) {
-            if ($code && preg_match('/(\d+)$/', (string) $code, $m)) {
-                $max = max($max, (int) $m[1]);
-            }
-        }
-        return 'S-' . str_pad((string) ($max + 1), 3, '0', STR_PAD_LEFT);
+        return \App\Services\P2p\Supplier\SupplierCode::next($clientId, $branchId);
     }
 
     private function absorbFile(Request $request, string $inputKey, int $vendorId, string $slug, ?string $existingPath): ?string
@@ -1766,11 +2031,13 @@ class VendorController extends Controller
             'gst_number'        => $v->gst_number,
             'supplier_category' => $v->supplier_category,
             'vendor_type_name'  => optional($v->vendorType)->name,
+            'vendor_types'      => $v->typeList()->map(fn ($t) => ['id' => $t->id, 'name' => $t->name, 'kind' => $t->kind ?? null])->values()->all(),
+            'origin'            => $this->originOf($v),
             'risk_level_name'   => optional($v->riskLevel)->name,
 
             'segments' => $v->segments->isNotEmpty()
-                ? $v->segments->map(fn($s) => ['id' => $s->id, 'name' => $s->name])->all()
-                : ($v->segment_id ? [['id' => $v->segment_id, 'name' => optional($v->segment)->title]] : []),
+                ? $v->segments->map(fn($s) => ['id' => $s->id, 'name' => $s->name, 'code' => $s->code])->all()
+                : ($v->segment_id ? [['id' => $v->segment_id, 'name' => optional($v->segment)->title, 'code' => optional($v->segment)->code]] : []),
 
             'primary_address' => $p ? [
                 'address_line' => $p->address_line,
@@ -1801,6 +2068,14 @@ class VendorController extends Controller
         ];
     }
 
+    /** domestic | international from the primary address country (no country yet = domestic). */
+    private function originOf(Vendor $v): string
+    {
+        $p = $v->relationLoaded('primaryAddress') ? $v->primaryAddress : $v->primaryAddress()->with('country:id,name')->first();
+        $country = $p?->country?->name;
+        return \App\Support\SupplierPricing::originOf($country ?: 'India');
+    }
+
     private function shape(Vendor $v): array
     {
         $primary = $v->primaryAddress;
@@ -1821,6 +2096,12 @@ class VendorController extends Controller
 
             'vendor_type_id'           => $v->vendor_type_id,
             'vendor_type_name'         => optional($v->vendorType)->name,
+            'vendor_type_ids'          => $v->typeList()->pluck('id')->map(fn ($x) => (int) $x)->values()->all(),
+            'vendor_types'             => $v->typeList()->map(fn ($t) => [
+                'id' => $t->id, 'name' => $t->name, 'kind' => $t->kind ?? null,
+                'service_type' => $t->service_type ?? null, 'classification' => $t->classification ?? null,
+            ])->values()->all(),
+            'origin'                   => $this->originOf($v),
             'risk_level_id'            => $v->risk_level_id,
             'risk_level_name'          => optional($v->riskLevel)->name,
             'vendor_behaviour_id'      => $v->vendor_behaviour_id,
@@ -1831,8 +2112,8 @@ class VendorController extends Controller
                 ? $v->segments->pluck('id')->all()
                 : array_values(array_filter([$v->segment_id])),
             'segments'                 => $v->segments->isNotEmpty()
-                ? $v->segments->map(fn($s) => ['id' => $s->id, 'name' => $s->name])->all()
-                : ($v->segment_id ? [['id' => $v->segment_id, 'name' => optional($v->segment)->title]] : []),
+                ? $v->segments->map(fn($s) => ['id' => $s->id, 'name' => $s->name, 'code' => $s->code])->all()
+                : ($v->segment_id ? [['id' => $v->segment_id, 'name' => optional($v->segment)->title, 'code' => optional($v->segment)->code]] : []),
             'compliance_behaviour_id'  => $v->compliance_behaviour_id,
             'supplier_category'        => $v->supplier_category,
             'compliance_behaviour_name' => optional($v->complianceBehaviour)->name,
@@ -1908,16 +2189,7 @@ class VendorController extends Controller
                 'attachment_url'    => file_url($o->attachment_path),
             ])->all(),
 
-            'bank_accounts' => $v->bankAccounts->map(fn($b) => [
-                'id'             => $b->id,
-                'bank_name'      => $b->bank_name,
-                'branch_name'    => $b->branch_name,
-                'account_number' => $b->account_number,
-                'ifsc'           => $b->ifsc,
-                'branch_address' => $b->branch_address,
-                'cheque_path'    => $b->cheque_path,
-                'cheque_url'     => file_url($b->cheque_path),
-            ])->all(),
+            'bank_accounts' => $v->bankAccounts->map(fn($b) => $this->shapeBank($b, $this->originOf($v) === 'international'))->all(),
 
             'gst_scrutiny' => $v->gstScrutiny->map(fn($g) => [
                 'id'                       => $g->id,
@@ -1935,10 +2207,14 @@ class VendorController extends Controller
                 'product_code'      => optional($m->product)->product_code,
                 'product_name'      => optional($m->product)->name,
                 'batch_serial_lot'  => $m->batch_serial_lot,
+                'origin'            => $m->origin ?: 'domestic',
+                'currency'          => $m->origin === 'international' ? $m->currency_code : 'INR',
                 'purchase_price'    => (float) $m->purchase_price,
+                'exchange_rate'     => $m->exchange_rate !== null ? (float) $m->exchange_rate : null,
                 'gst_percentage'    => (float) $m->gst_percentage,
                 'gst_amount'        => (float) $m->gst_amount,
                 'total_amount'      => (float) $m->total_amount,
+                'inr_amount'        => (float) ($m->inr_amount ?? $m->total_amount),
             ])->all(),
 
             'created_at' => optional($v->created_at)->toDateTimeString(),
@@ -1951,40 +2227,105 @@ class VendorController extends Controller
         $user = $request->user();
         $cacheKey = MasterBundleCache::key('vendor:master-bundle', $user?->id);
 
-        $bundle = Cache::remember($cacheKey, now()->addMinutes(5), function () use ($user) {
-            $scope = fn($q) => MasterVisibility::applyReadScope($q, $user);
+        // Cached as plain arrays (same JSON): unserializing ~5,000 state models on every hit was most of this call's time.
+        $bundle = MasterBundleCache::remember($cacheKey, now()->addMinutes(5), fn () => json_decode(json_encode($this->buildMasterBundle($user)), true));
+        return response()->json($bundle);
+    }
 
-            $active = function (string $modelClass, array $cols) use ($scope) {
-                return $modelClass::query()
-                    ->whereRaw('LOWER(status) = ?', ['active'])
-                    ->tap($scope)
-                    ->orderBy('id')
-                    ->get($cols);
-            };
+    /** GET /vendors/master-bundle/states?country_id= — one country's states, same rules as the bundle. */
+    public function masterBundleStates(Request $request): JsonResponse
+    {
+        $countryId = (int) $request->query('country_id');
+        if ($countryId <= 0) return response()->json(['states' => []]);
+        return response()->json(['states' => $this->activeStates($request->user(), [$countryId])]);
+    }
 
-            $stateCodes = StateCodes::query()
+    private function activeStates($user, array $countryIds)
+    {
+        if (!$countryIds) return collect();
+        return $this->activeStatesQuery($user)->whereIn('country_id', array_map('strval', $countryIds))->get();
+    }
+
+    private function activeStatesQuery($user)
+    {
+        return States::query()
+            ->whereRaw('LOWER(status) = ?', ['active'])
+            ->tap(fn ($q) => MasterVisibility::applyReadScope($q, $user))
+            ->orderBy('id')
+            ->select(['id', 'name', 'country_id']);
+    }
+
+    private function buildMasterBundle($user): array
+    {
+        $scope = fn($q) => MasterVisibility::applyReadScope($q, $user);
+
+        $active = function (string $modelClass, array $cols) use ($scope) {
+            return $modelClass::query()
                 ->whereRaw('LOWER(status) = ?', ['active'])
                 ->tap($scope)
-                ->with('state:id,name,country_id')
-                ->statutoryFirst()
-                ->get(['id', 'state_id', 'state_code', 'status']);
+                ->orderBy('id')
+                ->select($cols);
+        };
+        $models = [
+            'vendor_types'          => [VendorTypes::class,             ['id', 'name', 'kind', 'service_type', 'classification']],
+            'risk_levels'           => [RiskLevels::class,              ['id', 'name']],
+            'vendor_behaviour'      => [VendorBehaviour::class,         ['id', 'name']],
+            'segments'              => [Segments::class,                ['id', 'code', 'name', 'regulatory_status']],
+            'compliance_behaviours' => [ComplianceBehaviours::class,    ['id', 'name']],
+            'classifications'       => [CustomerClassifications::class, ['id', 'name']],
+            'address_types'         => [AddressTypes::class,            ['id', 'name']],
+            'countries'             => [Countries::class,               ['id', 'name']],
+            'license_name'          => [LicenseName::class,             ['id', 'name']],
+            // numeric: read as text, the string PDO returns
+            'gst_percentage'        => [GstPercentage::class,           ['id', DB::raw('percentage::text as percentage')]],
+            'state_codes'           => [StateCodes::class,              ['id', 'state_id', 'state_code', 'status']],
+        ];
 
-            return [
-                'vendor_types'          => $active(VendorTypes::class,          ['id', 'name', 'kind', 'service_type', 'classification'])
-                    ->map(fn ($t) => $t->toArray() + ['group' => $t->group])->values(),
-                'risk_levels'           => $active(RiskLevels::class,           ['id', 'name']),
-                'vendor_behaviour'      => $active(VendorBehaviour::class,      ['id', 'name']),
-                'segments'              => $active(Segments::class,             ['id', 'code', 'name', 'regulatory_status']),
-                'compliance_behaviours' => $active(ComplianceBehaviours::class, ['id', 'name']),
-                'classifications'       => $active(CustomerClassifications::class, ['id', 'name']),
-                'address_types'         => $active(AddressTypes::class,           ['id', 'name']),
-                'countries'             => $active(Countries::class,            ['id', 'name']),
-                'state_codes'           => $stateCodes,
-                'states'                => $active(States::class,               ['id', 'name', 'country_id']),
-                'license_name'          => $active(LicenseName::class,          ['id', 'name']),
-                'gst_percentage'        => $active(GstPercentage::class,        ['id', 'percentage']),
-            ];
-        });
-        return response()->json($bundle);
+        // Every master in one round trip; each part the query it was on its own, rows made
+        // into the same models (so the same JSON) from it.
+        $queries = [];
+        foreach ($models as $key => [$class, $cols]) {
+            $queries[$key] = $key === 'state_codes'
+                ? StateCodes::query()->whereRaw('LOWER(status) = ?', ['active'])->tap($scope)->statutoryFirst()->select($cols)
+                : $active($class, $cols);
+        }
+        $rows = JsonBatch::get($queries);
+        $list = [];
+        foreach ($models as $key => [$class]) {
+            $list[$key] = $class::hydrate($rows[$key]);
+        }
+
+        // The state codes' states (as with('state:id,name,country_id')) and the active states of
+        // those countries - the GST state-code countries (India): the full world list was ~255 KB of
+        // this bundle; any other country's states come from GET /vendors/master-bundle/states?country_id=
+        // when picked - in a second round trip. The countries are those of the code states that
+        // have one, as pluck('state.country_id')->filter() took them.
+        $stateIds = $list['state_codes']->pluck('state_id')->filter(fn ($x) => $x !== null)->unique()->values()->all();
+        $codeStates = States::query()->whereIntegerInRaw('id', $stateIds)->select(['id', 'name', 'country_id']);
+        $countryIds = States::query()->whereIntegerInRaw('id', $stateIds)
+            ->whereNotNull('country_id')->whereNotIn('country_id', ['', '0'])->select('country_id');
+        $more = JsonBatch::get([
+            'code_states' => $codeStates,
+            'states'      => $this->activeStatesQuery($user)->whereIn('country_id', $countryIds),
+        ]);
+        $byId = States::hydrate($more['code_states'])->keyBy('id');
+        foreach ($list['state_codes'] as $sc) {
+            $sc->setRelation('state', $sc->state_id !== null ? $byId->get($sc->state_id) : null);
+        }
+
+        return [
+            'vendor_types'          => $list['vendor_types']->map(fn ($t) => $t->toArray() + ['group' => $t->group])->values(),
+            'risk_levels'           => $list['risk_levels'],
+            'vendor_behaviour'      => $list['vendor_behaviour'],
+            'segments'              => $list['segments'],
+            'compliance_behaviours' => $list['compliance_behaviours'],
+            'classifications'       => $list['classifications'],
+            'address_types'         => $list['address_types'],
+            'countries'             => $list['countries'],
+            'state_codes'           => $list['state_codes'],
+            'states'                => $more['states'] ? States::hydrate($more['states']) : collect(),
+            'license_name'          => $list['license_name'],
+            'gst_percentage'        => $list['gst_percentage'],
+        ];
     }
 }

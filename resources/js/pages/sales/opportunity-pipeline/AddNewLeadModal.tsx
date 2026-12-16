@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import api from '../../../api';
+import { fetchCustomerMasterBundle } from '../core-masters/customer/customerBundleCache';
 import { useToast } from '../../../contexts/ToastContext';
 import { MasterSelect, MasterFormStyles } from '../../master/masterFormKit';
 
@@ -112,14 +113,13 @@ export default function AddNewLeadModal(props: {
   useEffect(() => {
     if (!open) return;
     let alive = true;
-    api
-      .get<{ countries?: any[]; states?: any[] }>('/customers/master-bundle')
-      .then(r => {
+    fetchCustomerMasterBundle<{ countries?: any[]; states?: any[] }>()
+      .then(b => {
         if (!alive) return;
-        const cs = (r.data?.countries ?? [])
+        const cs = (b?.countries ?? [])
           .map((c: any) => ({ id: Number(c.id), name: String(c.name ?? '').trim() }))
           .filter((c: { name: string }) => c.name);
-        const st = (r.data?.states ?? [])
+        const st = (b?.states ?? [])
           .map((s: any) => ({ id: Number(s.id), name: String(s.name ?? '').trim(), country_id: Number(s.country_id ?? 0) }))
           .filter((s: { name: string }) => s.name);
         setMasterCountries(cs);

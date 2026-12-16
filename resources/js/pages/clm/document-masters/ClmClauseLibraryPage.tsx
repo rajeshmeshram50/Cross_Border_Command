@@ -1,5 +1,5 @@
 import { forwardRef, memo, useCallback, useEffect, useRef, useState } from 'react';
-import WorklistPager from "../../../components/ui/WorklistPager";
+import TableFooter from "../../../components/ui/TableFooter";
 import { createPortal } from 'react-dom';
 import api from '../../../api';
 import { ShimmerClmMaster, ShimmerTableRows } from '../../../components/ui/Shimmer';
@@ -305,7 +305,7 @@ function TypesPane({ reloadKey, reload, onBooted }: { reloadKey: number; reload:
             )}
             {/* Shown when empty too (QA #47): the footer is part of the card, and without it an empty list was a bare box with nothing at the bottom. */}
             {booted && (
-              <WorklistPager total={total} page={safePage} pageSize={rpp} onPage={setPage} onPageSize={(n) => { autoFitRef.current = false; setRpp(n); setPage(1); }} />
+              <TableFooter total={total} page={safePage} pageSize={rpp} onPage={setPage} onPageSize={(n) => { autoFitRef.current = false; setRpp(n); setPage(1); }} />
             )}
           </div>
       </div>
@@ -450,7 +450,7 @@ function LibraryPane({ types, reloadKey, reload, onBooted }: { types: ClType[]; 
             )}
             {/* Shown when empty too (QA #47): the footer is part of the card, and without it an empty list was a bare box with nothing at the bottom. */}
             {booted && (
-              <WorklistPager total={total} page={safePage} pageSize={rpp} onPage={setPage} onPageSize={(n) => { autoFitRef.current = false; setRpp(n); setPage(1); }} />
+              <TableFooter total={total} page={safePage} pageSize={rpp} onPage={setPage} onPageSize={(n) => { autoFitRef.current = false; setRpp(n); setPage(1); }} />
             )}
           </div>
       </div>

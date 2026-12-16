@@ -2,9 +2,12 @@ import { Suspense, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useToast } from '../../../../contexts/ToastContext';
 import { useConfirm } from '../../../../contexts/ConfirmContext';
-import { MasterSelect } from '../../../../components/ui/MasterSelect';
-import Tooltip from '../../../../components/ui/Tooltip';
-import WorklistPager from '../../../../components/ui/WorklistPager';
+import {
+  MasterPopup, MasterPopupButton, MasterPopupAction, MasterMapCard, MasterMapFrame, MasterOriginCards, MasterOriginCard,
+  MkSr, MkLine, MkClip, MkTwoLine, MkPill, MkDash, MkActions, MkAction,
+  MasterInput, type MasterColumn,
+  MasterFormWait,
+} from '../../../../components/master-kit';
 import { lazyPage } from '../../../../utils/lazyPage';
 import type { SupplierScope } from '../supplier-management/SupplierScopeGate';
 import {
@@ -13,15 +16,22 @@ import {
 } from './serviceData';
 import { loadServiceBundle, loadSupplierPool, type ApiServiceType, type BundleVendor, type ServiceBundle, type SupplierBucket } from './serviceApi';
 import { SVC_ICONS } from './serviceIcons';
-import { SavingLock, ShimSupplierRows } from './serviceLoading';
+import Tooltip from '../../../../components/ui/Tooltip';
 import { supplierTypeForBucket } from '../supplier-management/serviceMapping';
-import '../product-management/product-management.css';
-import './service-management.css';
+import { Field, SelectInput } from '../product-management/productFields';
+import '../product-management/product-form.css';
 import './service-suppliers.css';
 
 const AddVendorModal = lazyPage(() => import('../supplier-management/AddVendorModal'));
 
-const SUP_VISIBLE_ROWS = 4;
+/** Map popup search: name, code, origin, place, contact or currency. */
+const matchSupplierRow = ({ s }: { s: MappedSupplier }, q: string) =>
+  [s.name, s.code, formatSupplierCode(s.code), isIntl(s) ? 'international' : 'domestic', s.state, s.country, s.contact, s.currency]
+    .some(v => String(v ?? '').toLowerCase().includes(q));
+
+/** True when no nested popup or Supplier form is above this one, so Escape closes only the top layer. */
+const isTopLayer = (nested: boolean) =>
+  !document.querySelector('.avm-backdrop') && (!nested || document.querySelectorAll('.mk-pop-ov').length <= 1);
 
 type VendorOpt = {
   id: string; code: string; name: string; type: string; state: string; contact: string;
@@ -82,53 +92,51 @@ const FLAG = (
 const GLOBE = (
   <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10" /><line x1="2" y1="12" x2="22" y2="12" /><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" /></svg>
 );
+const DEL = (
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6" /><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" /><path d="M10 11v6M14 11v6" /><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" /></svg>
+);
+/* Origin card icons and content. */
+const osv = (children: ReactNode) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{children}</svg>
+);
+const O = {
+  home: osv(<><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /><polyline points="9 22 9 12 15 12 15 22" /></>),
+  globe: osv(<><circle cx="12" cy="12" r="9.5" /><line x1="2.5" y1="12" x2="21.5" y2="12" /><path d="M12 2.5c2.6 2.6 4 6 4 9.5s-1.4 6.9-4 9.5c-2.6-2.6-4-6-4-9.5s1.4-6.9 4-9.5z" /></>),
+  truck: osv(<><rect x="1" y="3" width="15" height="13" /><polygon points="16 8 20 8 23 11 23 16 16 16 16 8" /><circle cx="5.5" cy="18.5" r="2.5" /><circle cx="18.5" cy="18.5" r="2.5" /></>),
+  ship: osv(<><path d="M2 20c2 1 4 1 6 0s4-1 6 0 4 1 6 0" /><path d="M4 17l-1-5h18l-1 5" /><path d="M6 12V7h12v5" /><path d="M12 3v4" /></>),
+  cur: osv(<><line x1="12" y1="1" x2="12" y2="23" /><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" /></>),
+  pct: osv(<><line x1="19" y1="5" x2="5" y2="19" /><circle cx="6.5" cy="6.5" r="2.5" /><circle cx="17.5" cy="17.5" r="2.5" /></>),
+  doc: osv(<><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /></>),
+  arrow: osv(<><line x1="5" y1="12" x2="19" y2="12" /><polyline points="12 5 19 12 12 19" /></>),
+};
+const ORIGIN_CARDS = [
+  { o: 'domestic' as const, icon: O.home, tag: { label: 'Local Purchase', icon: O.truck }, title: 'Domestic Supplier',
+    desc: 'Supplier based in India — we purchase in ₹ with GST.',
+    flow: ['Indian supplier', 'Purchase in India'] as [string, string],
+    rows: [{ icon: O.cur, k: 'Currency', v: 'INR (₹)' }, { icon: O.pct, k: 'GST', v: 'Charged on supplier invoice' }, { icon: O.doc, k: 'Tax ID', v: 'GST Number · PAN' }],
+    pills: ['Price in ₹', 'GST %', 'State & GST Code'] },
+  { o: 'international' as const, icon: O.globe, tag: { label: 'Import', icon: O.ship }, title: 'International Supplier',
+    desc: 'Supplier based outside India — we import in foreign currency.',
+    flow: ['Overseas supplier', 'Import to India'] as [string, string],
+    rows: [{ icon: O.cur, k: 'Currency', v: 'Foreign · USD, EUR, AED…' }, { icon: O.pct, k: 'GST', v: 'Not charged by supplier' }, { icon: O.doc, k: 'Tax ID', v: 'TIN · supplier country' }],
+    pills: ['Price in Currency', 'Exchange Rate', 'INR Equivalent'] },
+];
 
-function SvmsField(props: { label: ReactNode; required?: boolean; auto?: boolean; extra?: ReactNode; error?: string; children: ReactNode }) {
-  return (
-    <div className={`svms-f${props.error ? ' is-err' : ''}`}>
-      <span className="svms-l">
-        {props.label}
-        {props.required && <span className="svms-req">*</span>}
-        {props.auto && <span className="svms-auto">Auto</span>}
-        {props.extra}
-      </span>
-      {props.children}
-      {props.error && <span className="svms-err">{props.error}</span>}
-    </div>
-  );
-}
-
-function OriginCard({ origin, available, onPick }: { origin: SupplierOrigin; available: number; onPick: () => void }) {
-  const intl = origin === 'international';
-  const pills = intl ? ['Currency', 'Exchange Rate', 'No GST'] : ['INR (₹)', 'GST %', 'State'];
-  return (
-    <button type="button" className={`svms-oc svms-oc--${intl ? 'intl' : 'dom'}`} onClick={onPick}>
-      <span className="svms-oc__ico">
-        {intl ? (
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10" /><line x1="2" y1="12" x2="22" y2="12" /><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" /></svg>
-        ) : (
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 21V4" /><path d="M3 4h13l-2 4 2 4H3" /></svg>
-        )}
-      </span>
-      <span className="svms-oc__t">
-        {intl ? 'International Supplier' : 'Domestic Supplier'}
-        <em>{available} available</em>
-      </span>
-      <span className="svms-oc__d">
-        {intl ? 'Overseas supplier — price in its currency, no GST charged' : 'Supplier based in India — price in ₹ with GST applied'}
-      </span>
-      <span className="svms-oc__ft">
-        <span className="svms-oc__pills">
-          {pills.map(p => <span key={p}>{SVC_ICONS.check}{p}</span>)}
-        </span>
-        <span className="svms-oc__go">{SVC_ICONS.chevron}</span>
-      </span>
-    </button>
-  );
+/** Amount cut after 8 digits (signs, spaces and commas not counted); full amount in the tooltip. */
+const AMOUNT_DIGITS = 8;
+function Amount({ text }: { text: string }) {
+  let digits = 0, cut = -1;
+  for (let k = 0; k < text.length; k++) {
+    if (!/\d/.test(text[k])) continue;
+    if (digits === AMOUNT_DIGITS) { cut = k; break; }
+    digits++;
+  }
+  if (cut < 0) return <>{text}</>;
+  return <Tooltip label={text}><span className="mk-clip">{text.slice(0, cut).replace(/[,.\s]+$/, '')}…</span></Tooltip>;
 }
 
 export function SupplierMapPanel({
-  serviceName, suppliers, onChange, defaultGst, loading = false, bucket = null,
+  serviceName, suppliers, onChange, defaultGst, loading = false, bucket = null, searchable = true,
 }: {
   serviceName: string;
   suppliers: MappedSupplier[];
@@ -136,6 +144,8 @@ export function SupplierMapPanel({
   loading?: boolean;
   defaultGst?: number;
   bucket?: SupplierBucket | null;
+  /** Show the search box in the card header (off in the Service form's Stage 2). */
+  searchable?: boolean;
 }) {
   const toast = useToast();
   const gstDefault = String(defaultGst ?? 18);
@@ -161,13 +171,8 @@ export function SupplierMapPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [toast, bKey]);
 
-  const [supPage, setSupPage] = useState(1);
-  const [supPageSize, setSupPageSize] = useState(10);
-  const supPages = Math.max(1, Math.ceil(suppliers.length / supPageSize));
-  const supPageSafe = Math.min(supPage, supPages);
-  const supStart = (supPageSafe - 1) * supPageSize;
-  const pageSuppliers = suppliers.slice(supStart, supStart + supPageSize);
-  const overflow = pageSuppliers.length > SUP_VISIBLE_ROWS;
+  /* Rows keep their index in suppliers for Edit / Unmap (search and paging live in the kit card). */
+  const rows = useMemo(() => suppliers.map((s, i) => ({ s, i })), [suppliers]);
 
   const [step, setStep] = useState<'closed' | 'choose' | 'form'>('closed');
   const [origin, setOrigin] = useState<SupplierOrigin>('domestic');
@@ -180,6 +185,8 @@ export function SupplierMapPanel({
   const rateOf = (c: string) => currencies.find(x => x.code === c)?.rate ?? 0;
   const [fx, setFx] = useState('');
   const [errors, setErrors] = useState<{ supplier?: string; price?: string; fx?: string }>({});
+  const [editIdx, setEditIdx] = useState<number | null>(null);
+  const editRow = editIdx != null ? suppliers[editIdx] ?? null : null;
 
   const [addScope, setAddScope] = useState<SupplierScope | null>(null);
   const [editVendorId, setEditVendorId] = useState<number | null>(null);
@@ -189,12 +196,12 @@ export function SupplierMapPanel({
   }, [addScope, editVendorId]);
 
   const mappedDom = useMemo(
-    () => new Set(suppliers.filter(s => !isIntl(s)).map(s => formatSupplierCode(s.code))),
-    [suppliers],
+    () => new Set(suppliers.filter((s, k) => !isIntl(s) && k !== editIdx).map(s => formatSupplierCode(s.code))),
+    [suppliers, editIdx],
   );
   const mappedIntl = useMemo(
-    () => new Set(suppliers.filter(isIntl).map(s => formatSupplierCode(s.code))),
-    [suppliers],
+    () => new Set(suppliers.filter((s, k) => isIntl(s) && k !== editIdx).map(s => formatSupplierCode(s.code))),
+    [suppliers, editIdx],
   );
   const domPool = useMemo(
     () => vendors.filter(v => v.origin === 'domestic' && v.code && !mappedDom.has(formatSupplierCode(v.code))),
@@ -205,15 +212,20 @@ export function SupplierMapPanel({
     [vendors, mappedIntl],
   );
 
-  const toOpt = (v: VendorOpt, withCountry: boolean) => ({
-    value: v.code,
-    label: `${formatSupplierCode(v.code)}: ${v.name}${withCountry ? ` · ${v.country}` : ''}`,
-  });
-  const pickOpts = intl ? intlPool.map(v => toOpt(v, true)) : domPool.map(v => toOpt(v, false));
-
-  const domSel = !intl ? domPool.find(v => v.code === selCode) ?? null : null;
-  const intlSel = intl ? intlPool.find(v => v.code === selCode) ?? null : null;
+  const fromRow: VendorOpt | null = editRow ? {
+    id: editRow.vendorId ?? '', code: editRow.code, name: editRow.name, type: editRow.type,
+    state: intl ? '' : editRow.state, contact: editRow.contact, origin,
+    country: editRow.country ?? (intl ? '' : 'India'), city: intl ? editRow.state : '',
+    gstStateCode: editRow.gstStateCode ?? '', currency: editRow.currency ?? 'INR',
+    serviceType: null, classification: null,
+  } : null;
+  const domSel = !intl ? domPool.find(v => v.code === selCode) ?? (editRow ? fromRow : null) : null;
+  const intlSel = intl ? intlPool.find(v => v.code === selCode) ?? (editRow ? fromRow : null) : null;
   const selVendor = domSel ?? intlSel;
+  /** Suppliers the select offers: only the one being edited, or the not-yet-mapped pool of this origin. */
+  const pickVendors: VendorOpt[] = editRow
+    ? [selVendor ?? fromRow].filter((v): v is VendorOpt => v != null)
+    : intl ? intlPool : domPool;
   const editableId = selVendor && /^\d+$/.test(selVendor.id) ? Number(selVendor.id) : null;
 
   const refreshVendors = (selectName?: string) => {
@@ -240,9 +252,31 @@ export function SupplierMapPanel({
   const resetForm = () => {
     setSelCode(''); setPrice(''); setGst(gstDefault); setCurrency(currencies[0]?.code ?? 'USD'); setFx(currencies[0] ? String(currencies[0].rate) : ''); setErrors({});
   };
-  const openChooser = () => { resetForm(); setStep('choose'); };
-  const pickOrigin = (o: SupplierOrigin) => { resetForm(); setOrigin(o); setStep('form'); };
-  const close = () => setStep('closed');
+  const openChooser = () => { resetForm(); setEditIdx(null); setStep('choose'); };
+  const pickOrigin = (o: SupplierOrigin) => { resetForm(); setEditIdx(null); setOrigin(o); setStep('form'); };
+  const close = () => { setStep('closed'); setEditIdx(null); };
+  const openEdit = (i: number) => {
+    const s = suppliers[i];
+    if (!s) return;
+    const foreign = isIntl(s);
+    setErrors({});
+    setEditIdx(i);
+    setOrigin(foreign ? 'international' : 'domestic');
+    setSelCode(s.code);
+    setPrice(String(s.price));
+    setGst(String(s.gst ?? gstDefault));
+    if (foreign) { setCurrency(s.currency ?? 'USD'); setFx(s.fx != null ? String(s.fx) : ''); }
+    setStep('form');
+  };
+
+  // The form step isn't a kit popup, so handle Escape here unless the Supplier form is on top.
+  useEffect(() => {
+    if (step !== 'form') return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !document.querySelector('.avm-backdrop')) close(); };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [step]);
 
   const changeCurrency = (c: string) => {
     setCurrency(c);
@@ -275,11 +309,15 @@ export function SupplierMapPanel({
       return;
     }
 
-    onChange([...suppliers, row]);
-    toast.success(
-      'Supplier mapped',
-      `${row.name} mapped as ${intl ? 'International' : 'Domestic'} supplier · ${intl ? fmtCurrency(row.currency!, row.price) : money(row.total)}`,
-    );
+    const amount = intl ? fmtCurrency(row.currency!, row.price) : money(row.total);
+    if (editIdx != null) {
+      const prev = suppliers[editIdx];
+      onChange(suppliers.map((s, k) => (k === editIdx ? { ...row, mapId: prev?.mapId } : s)));
+      toast.success('Supplier updated', `${row.name} · ${amount}`);
+    } else {
+      onChange([...suppliers, row]);
+      toast.success('Supplier mapped', `${row.name} mapped as ${intl ? 'International' : 'Domestic'} supplier · ${amount}`);
+    }
     close();
   };
 
@@ -295,308 +333,202 @@ export function SupplierMapPanel({
   };
 
   const auto = (v?: string) => (v == null ? '' : (v || '—'));
+  const svc = serviceName || 'this service';
+  const [chosen, setChosen] = useState<SupplierOrigin | null>(null);
+
+  /* Same widths as the Product map popup (fit Figma 1100). */
+  const cols: MasterColumn<{ s: MappedSupplier; i: number }>[] = [
+    { key: 'sr', label: 'Sr. No', width: 62, render: ({ i }) => <MkSr n={i + 1} /> },
+    {
+      key: 'sup', label: 'Supplier', width: 170, align: 'left',
+      render: ({ s }) => <MkTwoLine title={s.name ? <MkClip text={s.name} max={15} /> : '—'}><MkLine teal>{formatSupplierCode(s.code)}</MkLine></MkTwoLine>,
+    },
+    {
+      key: 'org', label: 'Supplier Origin', width: 112,
+      render: ({ s }) => (isIntl(s)
+        ? <MkPill tone="aqua" icon={GLOBE}>International</MkPill>
+        : <MkPill tone="green" icon={FLAG}>Domestic</MkPill>),
+    },
+    {
+      key: 'loc', label: 'State / Country', width: 124, align: 'left',
+      render: ({ s }) => (isIntl(s)
+        ? <MkTwoLine title={s.country ? <MkClip text={s.country} max={12} /> : '—'} sub={s.state ? <MkClip text={s.state} max={12} /> : undefined} />
+        : <MkTwoLine title={s.state && s.state !== '—' ? <MkClip text={s.state} max={12} /> : '—'} />),
+    },
+    { key: 'ct', label: 'Contact Person', width: 120, align: 'left', render: ({ s }) => <MkTwoLine title={s.contact ? <MkClip text={s.contact} max={12} /> : '—'} /> },
+    {
+      key: 'price', label: 'Price', width: 100, align: 'left',
+      render: ({ s }) => (isIntl(s)
+        ? <MkTwoLine title={<Amount text={fmtCurrency(s.currency ?? 'USD', s.price)} />} sub={`@ ₹${(s.fx ?? 0).toLocaleString('en-IN', { maximumFractionDigits: 4 })} / ${s.currency}`} />
+        : <MkTwoLine title={<Amount text={money(s.price)} />} />),
+    },
+    {
+      key: 'gst', label: 'GST (%)', width: 70, align: 'left',
+      render: ({ s }) => (isIntl(s) ? <MkPill tone="grey">No GST</MkPill> : <MkPill tone="amber">{String(Number(s.gst.toFixed(2)))}%</MkPill>),
+    },
+    { key: 'gv', label: 'GST Value', width: 88, align: 'left', render: ({ s }) => (isIntl(s) ? <MkDash /> : <MkTwoLine title={<MkClip text={money(s.gstAmt)} max={12} />} />) },
+    {
+      key: 'tot', label: 'Total Cost', width: 104, align: 'left',
+      render: ({ s }) => (isIntl(s)
+        ? <MkTwoLine title={<span className="svm-tot"><Amount text={fmtCurrency(s.currency ?? 'USD', s.total)} /></span>} sub={`≈ ${money(s.inr ?? 0)}`} />
+        : <MkTwoLine title={<span className="svm-tot"><Amount text={money(s.total)} /></span>} />),
+    },
+    {
+      key: 'act', label: 'Action', width: 100,
+      render: ({ s, i }) => (
+        <MkActions>
+          <MkAction icon={SVC_ICONS.edit} label={`Edit price · ${s.name}`} onClick={() => openEdit(i)} />
+          <MkAction soft icon={DEL} label={`Unmap ${s.name}`} onClick={() => { void remove(i); }} />
+        </MkActions>
+      ),
+    },
+  ];
 
   return (
     <>
-      <div className="svs-card">
-        <div className="svs-card-head">
-          <span className="svs-card-ico">{SVC_ICONS.mapUser}</span>
-          <span className="svs-card-title">Mapped Service Suppliers</span>
-          {!loading && suppliers.length > 0 && <span className="svs-card-count">{suppliers.length}</span>}
-          <button type="button" className="svs-btn svs-btn--primary svs-card-act" onClick={openChooser} disabled={loading}>
-            {SVC_ICONS.plus} Map Supplier
-          </button>
-        </div>
+      <MasterMapCard icon={SVC_ICONS.mapUser} cardTitle="Mapped Service Suppliers"
+        cardSub="Suppliers who can deliver this service, with price & GST"
+        action={<MasterPopupAction onClick={() => { setChosen(null); openChooser(); }} disabled={loading}>{SVC_ICONS.plus}Map Supplier</MasterPopupAction>}
+        rows={rows} rowKey={({ s, i }) => `${s.code}-${i}`} columns={cols}
+        searchable={searchable} searchPlaceholder="Search supplier, code, state or contact..." match={matchSupplierRow}
+        unit="suppliers" loading={loading}
+        emptyTitle="No suppliers mapped yet"
+        emptyText={<>Use <em>Map Supplier</em> to link a Domestic supplier (price with GST) or an International supplier (price in its currency) to this service.</>} />
 
-        {loading ? (
-          <ShimSupplierRows />
-        ) : suppliers.length === 0 ? (
-          <div className="svs-empty">
-            <b>No suppliers mapped yet</b>
-            <span>
-              Use <b>Map Supplier</b> to link a <b>Domestic</b> supplier (price with GST) or an <b>International</b> supplier (price in its currency) to this service.
-            </span>
-          </div>
-        ) : (
-          <div className={`svs-tablewrap${overflow ? ' is-scroll' : ''}`}>
-            <div className="svs-tablescroll">
-            <table className="svs-table">
-              <thead>
-                <tr>
-                  <th>Sr. No</th><th className="is-l">Supplier</th><th className="is-l">Supplier Type</th><th>Supplier Origin</th>
-                  <th className="is-l">State / Country</th><th className="is-l">Contact Person</th><th className="is-r">Price</th>
-                  <th>GST (%)</th><th className="is-r">GST Value</th><th className="is-r">Total Service Cost</th><th>Action</th>
-                </tr>
-              </thead>
-              <tbody>
-                {pageSuppliers.map((s, k) => {
-                  const i = supStart + k;
-                  const foreign = isIntl(s);
-                  return (
-                    <tr key={`${s.code}-${i}`}>
-                      <td><span className="svs-sr">{i + 1}</span></td>
-                      <td className="is-l">
-                        <span className="svs-sup">
-                          <b title={s.name}>{s.name || '—'}</b>
-                          <em>{formatSupplierCode(s.code)}</em>
-                        </span>
-                      </td>
-                      <td className="is-l">{s.type && s.type !== '—' ? <span className="svs-pill">{s.type}</span> : <span className="svms-dash">—</span>}</td>
-                      <td>
-                        <span className={`svms-org svms-org--${foreign ? 'intl' : 'dom'}`}>
-                          {foreign ? GLOBE : FLAG}{foreign ? 'International' : 'Domestic'}
-                        </span>
-                      </td>
-                      <td className="is-l">
-                        {foreign ? (s.country || '—') : (s.state || '—')}
-                        {foreign && s.state && <small className="svms-sub">{s.state}</small>}
-                      </td>
-                      <td className="is-l">{s.contact || '—'}</td>
-                      <td className="is-r svms-num">
-                        {foreign ? (
-                          <>
-                            {fmtCurrency(s.currency ?? 'USD', s.price)}
-                            <small>@ ₹{(s.fx ?? 0).toLocaleString('en-IN', { maximumFractionDigits: 4 })} / {s.currency}</small>
-                          </>
-                        ) : money(s.price)}
-                      </td>
-                      <td>
-                        {foreign
-                          ? <span className="svs-gst svms-gst--na">No GST</span>
-                          : <span className="svs-gst">{String(Number(s.gst.toFixed(2)))}%</span>}
-                      </td>
-                      <td className="is-r">{foreign ? <span className="svms-dash">—</span> : money(s.gstAmt)}</td>
-                      <td className="is-r svms-num">
-                        {foreign ? (
-                          <>
-                            <b className="svs-total">{fmtCurrency(s.currency ?? 'USD', s.total)}</b>
-                            <small>≈ {money(s.inr ?? 0)}</small>
-                          </>
-                        ) : <b className="svs-total">{money(s.total)}</b>}
-                      </td>
-                      <td>
-                        <Tooltip label="Unmap supplier">
-                          <button type="button" className="svs-del" aria-label={`Unmap ${s.name}`} onClick={() => { void remove(i); }}>
-                            {SVC_ICONS.trash}
-                          </button>
-                        </Tooltip>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-            </div>
-            <WorklistPager
-              className="wl-teal svs-pager"
-              total={suppliers.length}
-              page={supPageSafe}
-              pageSize={supPageSize}
-              onPage={setSupPage}
-              onPageSize={(n) => { setSupPageSize(n); setSupPage(1); }}
-              pageSizeOptions={[10, 25, 50]}
-            />
-          </div>
-        )}
-      </div>
+      {/* Step 1: Domestic or International. */}
+      {step === 'choose' && (
+        <MasterPopup size="form" width={820} className="mk-pop--plainhd" icon={SVC_ICONS.mapUser} title="Map Supplier"
+          sub={<>Choose the supplier type for <b>{svc}</b></>} onClose={() => { if (isTopLayer(false)) close(); }}
+          footer={<>
+            <MasterPopupButton onClick={close}>Cancel</MasterPopupButton>
+            <MasterPopupButton primary disabled={!chosen} onClick={() => { if (chosen) pickOrigin(chosen); }}>Continue{O.arrow}</MasterPopupButton>
+          </>}>
+          <MasterOriginCards toneTags>
+            {ORIGIN_CARDS.map(({ o, ...c }) => {
+              const n = o === 'domestic' ? domPool.length : intlPool.length;
+              return (
+                <MasterOriginCard key={o} kind={o} {...c}
+                  desc={<>{c.desc} <b>{vendorsLoading ? 'Loading…' : `${n} available`}</b></>}
+                  selected={chosen === o} onSelect={() => setChosen(o)} onPick={() => pickOrigin(o)} />
+              );
+            })}
+          </MasterOriginCards>
+        </MasterPopup>
+      )}
 
-      {step === 'choose' && createPortal((
-        <div className="apm-mv-backdrop svms-ov">
-          <div className="svms-box svms-box--choose" role="dialog" aria-modal="true" aria-label="Map Supplier">
-            <div className="svms-hd">
-              <div className="svms-hd__ico">{SVC_ICONS.mapUser}</div>
-              <div className="svms-hd__txt">
-                <div className="svms-hd__t">Map Supplier</div>
-                <div className="svms-hd__s">Choose the supplier type for <b>{serviceName || 'this service'}</b></div>
-              </div>
-              <button type="button" className="svms-x" onClick={close} aria-label="Close">{SVC_ICONS.x}</button>
-            </div>
-            <div className="svms-bd">
-              <div className="svms-ocgrid">
-                <OriginCard origin="domestic" available={vendorsLoading ? 0 : domPool.length} onPick={() => pickOrigin('domestic')} />
-                <OriginCard origin="international" available={vendorsLoading ? 0 : intlPool.length} onPick={() => pickOrigin('international')} />
-              </div>
-            </div>
-            <div className="svms-ft">
-              <button type="button" className="svx-btn svx-btn--ghost" onClick={close}>Cancel</button>
-            </div>
-          </div>
-        </div>
-      ), document.body)}
-
-      {step === 'form' && createPortal((
-        <div className="apm-mv-backdrop svms-ov">
-          <div className="svms-box" role="dialog" aria-modal="true" aria-label={`Map ${intl ? 'International' : 'Domestic'} Supplier`}>
-            <div className="svms-hd">
-              <div className="svms-hd__ico">{SVC_ICONS.mapUser}</div>
-              <div className="svms-hd__txt">
-                <div className="svms-hd__t">
-                  Map Supplier
-                  <span className={`svms-hd__tag svms-hd__tag--${intl ? 'intl' : 'dom'}`}>{intl ? GLOBE : FLAG}{intl ? 'International' : 'Domestic'}</span>
-                </div>
-                <div className="svms-hd__s">
-                  {intl
-                    ? <>Link an overseas supplier with its price in foreign currency for <b>{serviceName || 'this service'}</b></>
-                    : <>Link an Indian supplier with price &amp; GST for <b>{serviceName || 'this service'}</b></>}
-                </div>
-              </div>
-              <button type="button" className="svms-x" onClick={close} aria-label="Close">{SVC_ICONS.x}</button>
-            </div>
-
-            <div className="svms-bd">
-              <div className="svms-subhd">{intl ? GLOBE : FLAG}Supplier Details</div>
-              <div className="svms-grid">
-                <SvmsField label="Supplier Name" required error={errors.supplier}
-                  extra={(
-                    <Tooltip label={`Add a new ${intl ? 'international' : 'domestic'} supplier`}>
-                      <button type="button" className="svms-mini" aria-label="Add a new supplier" onClick={() => setAddScope(origin)}>{SVC_ICONS.plus}</button>
-                    </Tooltip>
-                  )}>
-                  <div className="svms-selrow">
-                  <div className="svms-select is-key">
-                    <MasterSelect
-                      menuClassName="svf-select-menu"
-                      value={selCode}
-                      options={pickOpts}
-                      placeholder="Select Supplier Name"
-                      searchable
-                      searchPlaceholder={intl ? 'Search supplier code, name or country' : 'Search supplier code or name'}
-                      loading={vendorsLoading}
-                      emptyText={bucket
-                        ? 'No suppliers of this service type — add one, or set its Supplier Type.'
-                        : 'No suppliers available'}
-                      invalid={!!errors.supplier}
-                      onChange={(v) => { setSelCode(v); setErrors(e => ({ ...e, supplier: undefined })); }}
-                    />
-                  </div>
-                  {selCode && (
-                    <Tooltip label="Edit the selected supplier">
-                      <button type="button" className="svms-editsq" aria-label="Edit the selected supplier"
-                        disabled={editableId == null} onClick={() => setEditVendorId(editableId)}>
-                        {SVC_ICONS.edit}
-                      </button>
-                    </Tooltip>
-                  )}
-                  </div>
-                </SvmsField>
-                <SvmsField label="Supplier Code" auto>
-                  <input className="svms-i is-ro" value={selCode ? formatSupplierCode(selCode) : ''} readOnly tabIndex={-1} placeholder="Auto-fills from supplier" />
-                </SvmsField>
-                <SvmsField label="Supplier Type" auto>
-                  <input className="svms-i is-ro" value={auto(intl ? intlSel?.type : domSel?.type)} readOnly tabIndex={-1} placeholder="—" />
-                </SvmsField>
+      {/* Step 2: the supplier and its price (reuses the Product module's Map Supplier fields). */}
+      {step === 'form' && (
+        <MasterPopup size="wide" width={1240} className="apm-mv-pop" icon={SVC_ICONS.mapUser}
+          title={editRow ? 'Edit Mapped Supplier' : 'Map Supplier'}
+          titleTag={<span className={`apm-mv-origin ${intl ? 'is-intl' : 'is-dom'}`}>{intl ? GLOBE : FLAG}{intl ? 'International' : 'Domestic'}</span>}
+          sub={<>{intl ? 'Link an overseas supplier with its price in foreign currency for ' : 'Link an Indian supplier with price & GST for '}<b><MkClip text={svc} max={15} /></b></>}
+          onClose={() => { if (isTopLayer(false)) close(); }}
+          footerStart={!editRow ? (
+            <MasterPopupButton onClick={() => { setChosen(origin); setStep('choose'); }}>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><polyline points="15 6 9 12 15 18" /></svg>
+              Back
+            </MasterPopupButton>
+          ) : undefined}
+          footer={<>
+            <MasterPopupButton onClick={close}>Cancel</MasterPopupButton>
+            <MasterPopupButton primary onClick={saveDraft}>{SVC_ICONS.check}{editRow ? 'Save Changes' : 'Save'}</MasterPopupButton>
+          </>}>
+            <div>
+              <div className="apm-mv-sec">{intl ? GLOBE : FLAG}Supplier Details</div>
+              <div className="apm-mv-grid apm-mv-grid-sup">
+                <Field label="Supplier Name" required error={errors.supplier}
+                  addNew={!editRow} addTitle={`Add a new ${intl ? 'international' : 'domestic'} supplier`} onAdd={() => setAddScope(origin)}
+                  onEdit={selCode ? () => { if (editableId != null) setEditVendorId(editableId); } : undefined}
+                  editTitle="Edit the selected supplier" editDisabled={editableId == null}>
+                  <SelectInput value={selCode} disabled={!!editRow}
+                    onChange={v => { setSelCode(v); setErrors(e => ({ ...e, supplier: undefined })); }}
+                    placeholder={vendorsLoading ? 'Loading suppliers…' : 'Select Supplier Name'}
+                    emptyText={bucket ? 'No suppliers of this service type — add one, or set its Supplier Type.' : 'No suppliers available'}
+                    options={pickVendors.map(v => ({
+                      value: v.code, code: formatSupplierCode(v.code), label: intl && v.country ? `${v.name} · ${v.country}` : v.name,
+                      badges: v.type ? [{ text: v.type, tone: 'cyan' as const }] : [],
+                    }))} />
+                </Field>
+                <Field label="Supplier Code" auto>
+                  <MasterInput className="apm-readonly" value={selCode ? formatSupplierCode(selCode) : ''} readOnly placeholder="Auto-fills from supplier" />
+                </Field>
+                <Field label="Supplier Type" auto>
+                  <MasterInput className="apm-readonly" value={auto(selVendor?.type)} readOnly placeholder="—" />
+                </Field>
                 {intl ? (
                   <>
-                    <SvmsField label="Country" auto>
-                      <input className="svms-i is-ro" value={auto(intlSel?.country)} readOnly tabIndex={-1} placeholder="—" />
-                    </SvmsField>
-                    <SvmsField label="City / Region" auto>
-                      <input className="svms-i is-ro" value={auto(intlSel?.city)} readOnly tabIndex={-1} placeholder="—" />
-                    </SvmsField>
+                    <Field label="Country" auto>
+                      <MasterInput className="apm-readonly" value={auto(intlSel?.country)} readOnly placeholder="—" />
+                    </Field>
+                    <Field label="City / Region" auto>
+                      <MasterInput className="apm-readonly" value={auto(intlSel?.city)} readOnly placeholder="—" />
+                    </Field>
+                  </>
+                ) : (
+                  <Field label="State" auto>
+                    <MasterInput className="apm-readonly" value={auto(domSel?.state)} readOnly placeholder="—" />
+                  </Field>
+                )}
+                <Field label="Contact Person" auto>
+                  <MasterInput className="apm-readonly" value={auto(selVendor?.contact)} readOnly placeholder="—" />
+                </Field>
+              </div>
+
+              <div className="apm-mv-sec">
+                {intl ? GLOBE : <b className="apm-mv-sec-rs" aria-hidden>₹</b>}
+                {intl ? 'Price & Currency' : 'Price & GST'}
+                {intl && <span className="apm-mv-sec-note">No GST — overseas supplier</span>}
+              </div>
+              <div className="apm-mv-grid">
+                {intl ? (
+                  <>
+                    <Field label="Currency" required>
+                      <SelectInput value={currency} onChange={changeCurrency} placeholder="Select currency"
+                        options={currencies.map(c => ({ value: c.code, label: c.code }))} />
+                    </Field>
+                    <Field label={`Price (${currency})`} required error={errors.price}>
+                      <MasterInput type="number" min={0} step={0.01} placeholder="Price in supplier currency"
+                        value={price} onChange={e => { setPrice(e.target.value); setErrors(er => ({ ...er, price: undefined })); }} />
+                    </Field>
+                    <Field label={`Exchange Rate (₹ per ${currency})`} required error={errors.fx}>
+                      <MasterInput type="number" min={0} step={0.0001} placeholder="e.g. 83.50"
+                        value={fx} onChange={e => { setFx(e.target.value); setErrors(er => ({ ...er, fx: undefined })); }} />
+                    </Field>
+                    <Field label="INR Equivalent (₹)" auto>
+                      <MasterInput className="apm-readonly" readOnly placeholder="Auto-computed"
+                        value={price.trim() === '' || !(fxNum > 0) ? '' : (priceNum * fxNum).toFixed(2)} />
+                    </Field>
                   </>
                 ) : (
                   <>
-                    <SvmsField label="State" auto>
-                      <input className="svms-i is-ro" value={auto(domSel?.state)} readOnly tabIndex={-1} placeholder="—" />
-                    </SvmsField>
-                    <SvmsField label="GST State Code" auto>
-                      <input className="svms-i is-ro" value={domSel ? (domSel.gstStateCode || '—') : ''} readOnly tabIndex={-1} placeholder="—" />
-                    </SvmsField>
+                    <Field label="Price (₹)" required error={errors.price}>
+                      <MasterInput type="number" min={0} step={0.01} placeholder="Enter service price"
+                        value={price} onChange={e => { setPrice(e.target.value); setErrors(er => ({ ...er, price: undefined })); }} />
+                    </Field>
+                    {defaultGst != null ? (
+                      <Field label="GST %" auto autoLabel="Mapped">
+                        <MasterInput className="apm-readonly" value={`${defaultGst}%`} readOnly title="GST % comes from the GST mapped on this service" />
+                      </Field>
+                    ) : (
+                      <Field label="GST %" required>
+                        <SelectInput value={gst} onChange={setGst} placeholder="Select GST %" options={gstOpts} />
+                      </Field>
+                    )}
+                    <Field label="GST Amount (₹)" auto>
+                      <MasterInput className="apm-readonly" value={price.trim() === '' ? '' : gstAmt.toFixed(2)} readOnly placeholder="Auto-computed" />
+                    </Field>
+                    <Field label="Total Amount (₹)" auto>
+                      <MasterInput className="apm-readonly" value={price.trim() === '' ? '' : domTotal.toFixed(2)} readOnly placeholder="Auto-computed" />
+                    </Field>
                   </>
                 )}
-                <SvmsField label="Contact Person" auto>
-                  <input className="svms-i is-ro" value={auto(intl ? intlSel?.contact : domSel?.contact)} readOnly tabIndex={-1} placeholder="—" />
-                </SvmsField>
               </div>
-
-              {intl ? (
-                <>
-                  <div className="svms-subhd">
-                    {GLOBE}Price &amp; Currency
-                    <span className="svms-nogst">No GST — overseas supplier</span>
-                  </div>
-                  <div className="svms-grid svms-grid--4">
-                    <SvmsField label="Currency" required>
-                      <div className="svms-select is-key">
-                        <MasterSelect
-                          menuClassName="svf-select-menu"
-                          value={currency}
-                          options={currencies.map(c => ({ value: c.code, label: c.code }))}
-                          placeholder="Select currency"
-                          onChange={changeCurrency}
-                        />
-                      </div>
-                    </SvmsField>
-                    <SvmsField label={`Price (${currency})`} required error={errors.price}>
-                      <input className="svms-i is-key" type="number" min={0} step={0.01} placeholder="Price in supplier currency"
-                        value={price} onChange={e => { setPrice(e.target.value); setErrors(er => ({ ...er, price: undefined })); }} />
-                    </SvmsField>
-                    <SvmsField label={`Exchange Rate (₹ per ${currency})`} required error={errors.fx}>
-                      <input className="svms-i is-key" type="number" min={0} step={0.0001}
-                        value={fx} onChange={e => { setFx(e.target.value); setErrors(er => ({ ...er, fx: undefined })); }} />
-                    </SvmsField>
-                    <SvmsField label={`Total Amount (${currency})`} auto>
-                      <input className="svms-i is-calc" readOnly tabIndex={-1} placeholder="Auto-computed"
-                        value={price.trim() === '' ? '' : fmtCurrency(currency, priceNum)} />
-                    </SvmsField>
-                  </div>
-                  {price.trim() !== '' && fxNum > 0 && (
-                    <div className="svms-inr">≈ {money(+(priceNum * fxNum).toFixed(2))} at ₹{fxNum} / {currency}</div>
-                  )}
-                </>
-              ) : (
-                <>
-                  <div className="svms-subhd">₹ Price &amp; GST</div>
-                  <div className="svms-grid svms-grid--4">
-                    <SvmsField label="Price (₹)" required error={errors.price}>
-                      <input className="svms-i is-key" type="number" min={0} step={0.01} placeholder="Enter service price"
-                        value={price} onChange={e => { setPrice(e.target.value); setErrors(er => ({ ...er, price: undefined })); }} />
-                    </SvmsField>
-                    {defaultGst != null ? (
-                      <SvmsField label="GST %" auto>
-                        <input className="svms-i is-calc" value={`${defaultGst}%`} readOnly tabIndex={-1}
-                          title="GST % comes from the GST mapped on this service" />
-                      </SvmsField>
-                    ) : (
-                      <SvmsField label="GST %" required>
-                        <div className="svms-select is-key">
-                          <MasterSelect
-                            menuClassName="svf-select-menu"
-                            value={gst}
-                            options={gstOpts}
-                            placeholder="Select GST %"
-                            onChange={setGst}
-                          />
-                        </div>
-                      </SvmsField>
-                    )}
-                    <SvmsField label="GST Amount (₹)" auto>
-                      <input className="svms-i is-calc" value={price.trim() === '' ? '' : gstAmt.toFixed(2)} readOnly tabIndex={-1} placeholder="Auto-computed" />
-                    </SvmsField>
-                    <SvmsField label="Total Amount (₹)" auto>
-                      <input className="svms-i is-calc" value={price.trim() === '' ? '' : domTotal.toFixed(2)} readOnly tabIndex={-1} placeholder="Auto-computed" />
-                    </SvmsField>
-                  </div>
-                </>
-              )}
             </div>
-
-            <div className="svms-ft">
-              <button type="button" className="svx-btn svx-btn--ghost svms-back" onClick={() => setStep('choose')}>
-                <span className="svms-back__chev">{SVC_ICONS.chevron}</span> Back
-              </button>
-              <span className="svms-ft__sp" />
-              <button type="button" className="svx-btn svx-btn--ghost" onClick={close}>Cancel</button>
-              <button type="button" className="svx-btn svx-btn--primary" onClick={saveDraft}>
-                {SVC_ICONS.check} Save
-              </button>
-            </div>
-          </div>
-        </div>
-      ), document.body)}
+        </MasterPopup>
+      )}
 
       {addScope !== null && createPortal((
-        <Suspense fallback={null}>
+        <Suspense fallback={<MasterFormWait />}>
           <AddVendorModal
             scope={addScope}
             canMapProducts={false}
@@ -611,7 +543,7 @@ export function SupplierMapPanel({
       ), document.body)}
 
       {editVendorId !== null && createPortal((
-        <Suspense fallback={null}>
+        <Suspense fallback={<MasterFormWait />}>
           <AddVendorModal
             vendorId={editVendorId}
             scope={origin}
@@ -629,6 +561,7 @@ export function SupplierMapPanel({
   );
 }
 
+/* Map Service Suppliers: Map / Edit / Unmap change a draft; Save Mapping sends it, Cancel drops it. */
 export default function ServiceSupplierModal({
   code, serviceName, suppliers, onClose, onChange, defaultGst, loading = false, busy = false, bucket = null,
 }: {
@@ -639,38 +572,22 @@ export default function ServiceSupplierModal({
   busy?: boolean;
   suppliers: MappedSupplier[];
   onClose: () => void;
-  onChange: (next: MappedSupplier[]) => void;
+  onChange: (next: MappedSupplier[]) => Promise<void> | void;
   bucket?: SupplierBucket | null;
 }) {
+  const [draft, setDraft] = useState<MappedSupplier[]>(suppliers);
+  useEffect(() => { setDraft(suppliers); }, [suppliers]);
+  const dirty = draft !== suppliers;
+  const save = async () => { await onChange(draft); onClose(); };
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !document.querySelector('.apm-mv-backdrop')) onClose(); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
-
-  return createPortal((
-    <div className="svs-overlay svs-teal">
-      <div className="svs-modal" role="dialog" aria-modal="true" aria-label={`Map Service Suppliers · ${code}`}>
-        {busy && <SavingLock label="Saving suppliers…" />}
-        <div className="svs-head">
-          <div className="svs-head-ico">{SVC_ICONS.mapUser}</div>
-          <div className="svs-head-txt">
-            <div className="svs-title">Map Service Suppliers · {code}</div>
-            <div className="svs-sub">{serviceName} — link domestic or international suppliers with their price.</div>
-          </div>
-          <button type="button" className="svs-close" onClick={onClose} aria-label="Close">{SVC_ICONS.x}</button>
-        </div>
-        <div className="svs-body">
-          <SupplierMapPanel serviceName={serviceName} suppliers={suppliers} onChange={onChange} defaultGst={defaultGst} loading={loading} bucket={bucket} />
-        </div>
-        <div className="svs-foot">
-          <span className="svs-note">{SVC_ICONS.info} Changes apply to <code>{code}</code></span>
-          <div className="svs-foot-right">
-            <button type="button" className="svs-btn svs-btn--ghost" onClick={onClose}>Cancel</button>
-          </div>
-        </div>
-      </div>
-    </div>
-  ), document.body);
+  return (
+    <MasterMapFrame icon={SVC_ICONS.mapUser} title={`Map Service Suppliers · ${code}`} busy={busy}
+      sub={`${serviceName} — link suppliers with price & GST.`}
+      onClose={() => { if (isTopLayer(true)) onClose(); }}
+      note={<>Changes apply to <b>{code}</b></>}
+      /* Save sends the draft, so it waits for a change. */
+      onSave={() => { void save(); }} saveDisabled={!dirty} loading={loading}>
+      <SupplierMapPanel serviceName={serviceName} suppliers={draft} onChange={setDraft} defaultGst={defaultGst} loading={loading} bucket={bucket} />
+    </MasterMapFrame>
+  );
 }

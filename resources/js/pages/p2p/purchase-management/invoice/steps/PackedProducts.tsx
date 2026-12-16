@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import Tooltip from '../../../../../components/ui/Tooltip';
 import { IcoBox, IcoPencil, IcoPrinter } from '../../../icons';
 import { truncateName, NAME_MAX, type ProductLine } from '../invoice-products';
-import WorklistPager from '../../../../../components/ui/WorklistPager';
+import TableFooter from '../../../../../components/ui/TableFooter';
 import BoxStickerModal from './BoxStickerModal';
 import { putId } from '../spi-api';
 
@@ -482,7 +482,7 @@ export default function PackedProducts({
           Not gated on shown.length either: an unused scenario is the one tab
           where the footer disappearing is most obvious, and "No records" is a
           better answer there than a missing bar. */}
-      <WorklistPager
+      <TableFooter
         className="wl-teal invf-pb-pager"
         total={shown.length}
         page={safePage}

@@ -1,0 +1,366 @@
+/* Stage 2: the documents card fills the stage; only its table scrolls. */
+.acm-kyc-stage > .mk-pop-card { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; margin: 0; }
+.acm-kyc-stage > .mk-pop-card > .mk-pop-tblbox { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.acm-kyc-stage > .mk-pop-card > .mk-pop-tblbox > .mk-tblwrap { flex: 1 1 auto; min-height: 0; overflow: auto; }
+.acm-kyc-stage > .mk-stabs { flex-shrink: 0; }
+
+body.po-supplier-teal .master-select-badge-pop-item { background: #cffafe; color: #0e7490; }
+
+@keyframes acm-cust-spin { to { transform: rotate(360deg); } }
+.acm-cust-spin { animation: acm-cust-spin .9s linear infinite; transform-origin: 50% 50%; }
+
+@keyframes acmSlideUp { from { opacity: 0; transform: translateY(16px) scale(.98); } to { opacity: 1; transform: none; } }
+
+/* While saving: an invisible layer blocks clicks without washing out the form. */
+.acm-save-lock { position: absolute; inset: 0; z-index: 60; cursor: progress; }
+
+.acm-kyc-stage { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+/* Short screens: the card never shrinks below its rows, so a long table scrolls the body instead. */
+@media (max-height: 820px) {
+  .acm-kyc-stage { flex: 1 0 auto; min-height: 0; }
+}
+/* Previous-stages summary open: the KYC card keeps its full height and the body scrolls. */
+.acm-body.is-hist .acm-kyc-stage { flex: 1 0 auto; }
+
+/* International address row has 5 fields: 3 on top, 2 halves below (no hole in slot 6). */
+.acm-row-3:has(> :nth-child(5):last-child) { grid-template-columns: repeat(6, 1fr); }
+.acm-row-3:has(> :nth-child(5):last-child) > * { grid-column: span 2; }
+.acm-row-3:has(> :nth-child(5):last-child) > :nth-child(n+4) { grid-column: span 3; }
+
+/* Field chrome comes from add-vendor-modal.css (avm-*); only the customer-specific GST states live here. */
+.acm-field .avm-field-label { font-weight: 500; }
+.acm-field .avm-input.acm-input-error { border-color: #ef4444; }
+.acm-field .avm-input.acm-input-error:focus { box-shadow: 0 0 0 3px rgba(239,68,68,.15); }
+
+.acm-attach-link {
+  display: inline-flex; align-items: center; gap: 5px;
+  color: #0891b2; font-family: inherit;
+  font-size: 12px; font-weight: 700;
+  cursor: pointer; background: none; border: none; padding: 0;
+  text-decoration: none;
+}
+.acm-attach-link:hover { color: #155e75; text-decoration: underline; }
+
+.acm-sub-modal { position: fixed; inset: 0; z-index: 10001; display: flex; align-items: center; justify-content: center; padding: 18px; background: rgba(20,20,30,.45); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+.acm-sub-card { width: 100%; max-width: 880px; max-height: calc(100vh - 36px); background: #fff; border: 1px solid #e6f3f5; border-radius: 14px; overflow: hidden; display: flex; flex-direction: column; box-shadow: 0 20px 56px -16px rgba(15,15,30,.32), 0 8px 24px rgba(15,15,30,.14); animation: acmSlideUp .24s cubic-bezier(.22, 1, .36, 1); }
+.acm-sub-header { background: linear-gradient(110deg, #0891b2 0%, #06b6d4 60%, #22d3ee 100%); padding: 14px 22px; display: flex; align-items: center; justify-content: space-between; flex-shrink: 0; }
+.acm-sub-title { font-size: 16px; font-weight: 800; color: #fff; letter-spacing: -.3px; }
+.acm-sub-close { width: 30px; height: 30px; border-radius: 50%; border: 1.5px solid rgba(255,255,255,.4); background: rgba(255,255,255,.15); color: #fff; cursor: pointer; display: flex; align-items: center; justify-content: center; padding: 0; }
+.acm-sub-close:hover { background: rgba(255,255,255,.32); transform: rotate(90deg); }
+.acm-sub-body { flex: 1; padding: 20px 24px; overflow-y: auto; background: linear-gradient(180deg, #fff 0%, #fafeff 100%); }
+.acm-sub-footer { padding: 14px 22px; display: flex; justify-content: center; gap: 12px; border-top: 1px solid #eaf7f9; background: #f7fdfe; flex-shrink: 0; }
+.acm-btn-save { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; height: 40px; padding: 0 18px; border-radius: 10px; border: none; background: linear-gradient(135deg, #0891b2, #155e75); color: #fff; font-family: inherit; font-size: 11.5px; font-weight: 700; cursor: pointer; box-shadow: 0 3px 10px rgba(40,187,217,.35); }
+
+.acm-doc-sub-card { max-width: 920px; border-radius: 18px; background: #fff; box-shadow: 0 24px 60px -16px rgba(15,15,30,.32), 0 8px 24px rgba(15,15,30,.14); }
+.acm-doc-sub-header {
+  background: linear-gradient(135deg, #164e63 0%, #0e7490 35%, #0891b2 70%, #06b6d4 100%);
+  /* Right padding keeps the left-aligned title clear of the close button. */
+  border-bottom: none; padding: 16px 64px 16px 22px; justify-content: flex-start; position: relative;
+}
+.acm-doc-sub-title { color: #fff; font-size: 17px; font-weight: 800; letter-spacing: -.2px; }
+.acm-doc-sub-header .acm-sub-close {
+  position: absolute; top: 50%; right: 18px; transform: translateY(-50%);
+  width: 32px; height: 32px; border-radius: 50%;
+  background: rgba(255,255,255,0.15); border: 1px solid rgba(255,255,255,0.35);
+  color: #fff;
+  z-index: 2;
+}
+.acm-doc-sub-header .acm-sub-close:hover { background: rgba(255,255,255,0.28); transform: translateY(-50%) rotate(90deg); }
+.acm-doc-sub-card .acm-sub-body { background: #fff; padding: 18px 26px 8px; }
+.acm-doc-sub-footer { background: #fff; border-top: none; padding: 6px 22px 22px; justify-content: flex-end; }
+.acm-doc-sub-footer .acm-btn-mini-cancel {
+  background: #fff; border: 1.5px solid #67e8f9; color: #0891b2;
+  padding: 0 22px; border-radius: 10px; font-weight: 700; font-size: 11.5px; cursor: pointer;
+}
+.acm-doc-sub-footer .acm-btn-mini-cancel:hover { background: #f5fdff; }
+.acm-btn-save.acm-doc-save, .acm-btn-save.acm-doc-save:hover {
+  background: linear-gradient(135deg, #164e63 0%, #0e7490 35%, #0891b2 70%, #06b6d4 100%);
+  box-shadow: 0 4px 12px rgba(40,187,217,.35);
+  padding: 0 44px; min-width: 120px; font-size: 11.5px; gap: 7px;
+}
+/* Saving: the spinner shows, the doc-type save icon steps aside. */
+.acm-btn-save.acm-doc-save:disabled { cursor: progress; opacity: .85; }
+.acm-btn-save.acm-doc-save:has(.mk-spin) > svg { display: none; }
+.acm-btn-save.acm-doc-save:hover { filter: brightness(1.08); box-shadow: 0 6px 16px rgba(40,187,217,.45); }
+.acm-doc-name-row { display: flex; align-items: stretch; gap: 8px; }
+.acm-doc-plus-btn {
+  flex-shrink: 0; width: 38px; height: 38px; border-radius: 9px;
+  border: 1.5px solid #67e8f9; background: #f5fdff; color: #0891b2;
+  cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
+  transition: background .15s, border-color .15s;
+}
+.acm-doc-plus-btn:hover { background: #cffafe; border-color: #0891b2; }
+
+.acm-fileslot-drop {
+  display: inline-flex; align-items: center; gap: 8px;
+  width: 100%; height: 40px;
+  padding: 0 12px;
+  border: 1.5px dashed #67e8f9; border-radius: 10px;
+  background: #f0fdff; color: #0e7490;
+  cursor: pointer; transition: all .18s;
+  font-family: inherit;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.acm-fileslot-drop:hover { border-color: #0891b2; background: #cffafe; }
+.acm-fileslot-drop.acm-input-error { border-color: #ef4444; background: #fef2f2; }
+.acm-fileslot-drop-icon { display: inline-flex; flex-shrink: 0; color: #0891b2; }
+.acm-fileslot-drop-title { font-size: 12px; font-weight: 700; color: #155e75; flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.acm-fileslot-drop-size {
+  flex-shrink: 0;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(8,145,178,0.10);
+  color: #0e7490;
+  font-size: 10px; font-weight: 700;
+  letter-spacing: .03em;
+}
+
+.acm-fileslot-chip {
+  display: flex; align-items: center; gap: 8px;
+  width: 100%; min-height: 40px; padding: 6px 8px 6px 10px;
+  border: 1.5px solid #d9f2f7; border-radius: 10px;
+  background: #fff;
+}
+.acm-fileslot-chip.is-existing { border-color: #67e8f9; background: linear-gradient(180deg, #f0fdff, #e6fbff); }
+.acm-fileslot-chip.is-new      { border-color: #86efac; background: linear-gradient(180deg, #f0fdf4, #ecfdf5); }
+.acm-fileslot-icon {
+  width: 26px; height: 26px; border-radius: 7px;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: #cffafe; color: #0e7490; flex-shrink: 0;
+}
+.acm-fileslot-chip.is-new .acm-fileslot-icon { background: #d1fae5; color: #047857; }
+.acm-fileslot-name {
+  flex: 1; min-width: 0;
+  font-size: 11.5px; color: #075464; font-weight: 600;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.acm-fileslot-actions { display: inline-flex; gap: 4px; flex-shrink: 0; }
+.acm-fileslot-btn {
+  width: 26px; height: 26px; border-radius: 7px;
+  border: 1px solid #d9f2f7; background: #fff;
+  color: #0891b2; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center;
+  padding: 0; transition: all .15s;
+}
+.acm-fileslot-btn:hover:not(:disabled) { background: #cffafe; border-color: #67e8f9; }
+.acm-fileslot-btn:disabled { opacity: .45; cursor: not-allowed; }
+.acm-fileslot-btn-view { border-color: #67e8f9; background: linear-gradient(135deg, #ecfeff, #cffafe); color: #0e7490; }
+.acm-fileslot-btn-view:hover:not(:disabled) { background: linear-gradient(135deg, #22d3ee, #0891b2); color: #fff; border-color: #0891b2; }
+.acm-fileslot-btn-del { color: #ef4444; }
+.acm-fileslot-btn-del:hover:not(:disabled) { background: #fee2e2; border-color: #fca5a5; }
+
+.acm-fileslot-removed {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  width: 100%; min-height: 40px; padding: 6px 8px 6px 12px;
+  border: 1.5px dashed #fca5a5; border-radius: 10px;
+  background: #fef2f2;
+}
+.acm-fileslot-removed-text { font-size: 11.5px; color: #b91c1c; font-weight: 600; }
+
+[data-bs-theme="dark"] .acm-fileslot-drop { background: rgba(8,145,178,0.10); border-color: rgba(34,211,238,0.40); color: #67e8f9; }
+[data-bs-theme="dark"] .acm-fileslot-drop:hover { background: rgba(8,145,178,0.18); border-color: #22d3ee; }
+[data-bs-theme="dark"] .acm-fileslot-drop-title { color: #bfeaf2; }
+[data-bs-theme="dark"] .acm-fileslot-drop-size { background: rgba(34,211,238,0.22); color: #bfeaf2; }
+[data-bs-theme="dark"] .acm-fileslot-chip { background: #11182a; border-color: rgba(255,255,255,0.10); }
+[data-bs-theme="dark"] .acm-fileslot-chip.is-existing { background: rgba(8,145,178,0.10); border-color: rgba(34,211,238,0.30); }
+[data-bs-theme="dark"] .acm-fileslot-chip.is-new { background: rgba(16,185,129,0.10); border-color: rgba(110,231,183,0.40); }
+[data-bs-theme="dark"] .acm-fileslot-icon { background: rgba(34,211,238,0.22); color: #67e8f9; }
+[data-bs-theme="dark"] .acm-fileslot-chip.is-new .acm-fileslot-icon { background: rgba(16,185,129,0.22); color: #6ee7b7; }
+[data-bs-theme="dark"] .acm-fileslot-name { color: #ecfdf5; }
+[data-bs-theme="dark"] .acm-fileslot-btn { background: rgba(255,255,255,0.04); border-color: rgba(255,255,255,0.12); color: #67e8f9; }
+[data-bs-theme="dark"] .acm-fileslot-btn:hover:not(:disabled) { background: rgba(34,211,238,0.18); border-color: rgba(34,211,238,0.40); }
+[data-bs-theme="dark"] .acm-fileslot-btn-del { color: #fca5a5; }
+[data-bs-theme="dark"] .acm-fileslot-btn-del:hover:not(:disabled) { background: rgba(239,68,68,0.18); border-color: rgba(252,165,165,0.50); }
+[data-bs-theme="dark"] .acm-fileslot-removed { background: rgba(239,68,68,0.10); border-color: rgba(252,165,165,0.40); }
+[data-bs-theme="dark"] .acm-fileslot-removed-text { color: #fca5a5; }
+
+.acm-doc-type-sub-modal { z-index: 10002; }
+.acm-doc-type-master-card { max-width: 560px; border-radius: 18px; }
+.acm-doc-type-master-head { justify-content: space-between; padding: 18px 24px; }
+.acm-doc-type-master-head-left { display: flex; align-items: center; gap: 14px; }
+.acm-doc-type-master-icon {
+  width: 44px; height: 44px; border-radius: 12px;
+  background: rgba(255,255,255,0.20); border: 1px solid rgba(255,255,255,0.35);
+  display: inline-flex; align-items: center; justify-content: center;
+  color: #fff; flex-shrink: 0;
+}
+.acm-doc-type-master-sub { font-size: 11px; color: rgba(255,255,255,0.85); margin-top: 3px; }
+.acm-sub-body.acm-doc-type-master-body { padding: 18px 24px 4px; }
+.acm-doc-type-master-body .acm-row { margin-bottom: 14px; }
+.acm-doc-type-master-footer { padding: 8px 24px 22px; justify-content: flex-end; }
+.acm-btn-save.acm-doc-type-master-save, .acm-btn-save.acm-doc-type-master-save:hover {
+  background: linear-gradient(135deg, #1e3a8a 0%, #1e40af 60%, #2563eb 100%);
+  display: inline-flex; align-items: center; gap: 8px;
+  min-width: 200px;
+}
+.acm-btn-save.acm-doc-type-master-save:hover { filter: brightness(1.1); }
+[data-bs-theme="dark"] .acm-btn-save.acm-doc-type-master-save, [data-bs-theme="dark"] .acm-btn-save.acm-doc-type-master-save:hover {
+  background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 60%, #1e40af 100%);
+}
+
+[data-bs-theme="dark"] .acm-doc-sub-card {
+  background: #11182a;
+  border: 1px solid rgba(255,255,255,0.08);
+  box-shadow: 0 24px 60px -16px rgba(0,0,0,.65), 0 8px 24px rgba(0,0,0,.45);
+}
+[data-bs-theme="dark"] .acm-doc-sub-header {
+  background: linear-gradient(135deg, #105765 0%, #164e63 35%, #0e7490 70%, #0891b2 100%);
+}
+[data-bs-theme="dark"] .acm-doc-sub-title { color: #fff; }
+[data-bs-theme="dark"] .acm-doc-sub-header .acm-sub-close {
+  background: rgba(255,255,255,0.15);
+  border-color: rgba(255,255,255,0.35);
+  color: #fff;
+}
+[data-bs-theme="dark"] .acm-doc-sub-header .acm-sub-close:hover { background: rgba(255,255,255,0.28); }
+[data-bs-theme="dark"] .acm-doc-sub-card .acm-sub-body { background: #11182a; }
+[data-bs-theme="dark"] .acm-doc-sub-footer { background: #11182a; }
+[data-bs-theme="dark"] .acm-doc-sub-footer .acm-btn-mini-cancel {
+  background: transparent; border-color: rgba(34,211,238,0.45); color: #67e8f9;
+}
+[data-bs-theme="dark"] .acm-doc-sub-footer .acm-btn-mini-cancel:hover { background: rgba(34,211,238,0.12); }
+[data-bs-theme="dark"] .acm-btn-save.acm-doc-save, [data-bs-theme="dark"] .acm-btn-save.acm-doc-save:hover {
+  background: linear-gradient(135deg, #105765 0%, #164e63 35%, #0e7490 70%, #0891b2 100%);
+  color: #fff;
+  box-shadow: 0 4px 12px rgba(0,0,0,.55);
+}
+[data-bs-theme="dark"] .acm-doc-save:hover { filter: brightness(1.15); }
+[data-bs-theme="dark"] .acm-doc-plus-btn {
+  background: rgba(34,211,238,0.10);
+  border-color: rgba(34,211,238,0.45);
+  color: #67e8f9;
+}
+[data-bs-theme="dark"] .acm-doc-plus-btn:hover { background: rgba(34,211,238,0.20); border-color: #22d3ee; color: #cffafe; }
+.acm-btn-save:hover { background: linear-gradient(135deg, #0e7490, #164e63); transform: translateY(-1px); }
+.acm-btn-mini-cancel { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; height: 40px; padding: 0 18px; border-radius: 10px; border: 1.5px solid rgba(8,145,178,.3); background: #fff; color: #155e75; font-family: inherit; font-size: 11.5px; font-weight: 700; cursor: pointer; }
+.acm-btn-mini-cancel:hover { border-color: #0891b2; }
+
+@media (max-width: 900px) {
+  
+  .acm-row-3, .acm-row-4 { grid-template-columns: repeat(2, 1fr); }
+}
+@media (max-width: 680px) {
+  .acm-row-2, .acm-row-3, .acm-row-4 { grid-template-columns: 1fr; }
+
+}
+
+[data-bs-theme="dark"] .acm-top-progress { background: rgba(34,211,238,.14); }
+[data-bs-theme="dark"] .acm-top-progress > span { background: linear-gradient(90deg, transparent, #22d3ee 30%, #67e8f9 70%, transparent); }
+
+/* Hover and open come from the kit; only the error state is Customer's (!important: MasterSelect.css uses it). */
+.acm-root .master-select-wrap.invalid .master-select-toggle { border-color: #ef4444 !important; }
+.acm-root .master-select-wrap.invalid.show .master-select-toggle { box-shadow: 0 0 0 3px rgba(239,68,68,.15) !important; }
+
+[data-bs-theme="dark"] .acm-root .master-datepicker-toggle {
+  background: #131c33;
+  border-color: rgba(34,211,238,0.50);
+  color: #ffffff;
+}
+[data-bs-theme="dark"] .acm-root .master-datepicker-toggle:hover { border-color: rgba(34,211,238,0.75); }
+[data-bs-theme="dark"] .acm-root .master-datepicker-toggle::placeholder { color: #94a3b8; }
+[data-bs-theme="dark"] .acm-root .master-datepicker-toggle:disabled { color: #94a3b8; }
+
+.acm-root .master-select-placeholder {
+  opacity: 1;
+  color: color-mix(in srgb, var(--vz-secondary-color) 65%, transparent);
+}
+[data-bs-theme="dark"] .acm-field .avm-input.acm-input-error { background: rgba(239,68,68,0.10); border-color: #ef4444; }
+[data-bs-theme="dark"] .acm-attach-link { color: #67e8f9; }
+[data-bs-theme="dark"] .acm-attach-link:hover { color: #cffafe; }
+
+@media (max-width: 1280px) {
+  .acm-row-4 { grid-template-columns: 1fr 1fr; }
+
+}
+
+@media (max-width: 1024px) {
+
+  .acm-row-4 { grid-template-columns: 1fr 1fr; }
+  .acm-row-3 { grid-template-columns: 1fr 1fr; }
+  .acm-row-2 { grid-template-columns: 1fr 1fr; }
+  
+}
+
+@media (max-width: 640px) {
+  
+  .acm-row-4, .acm-row-3, .acm-row-2 { grid-template-columns: 1fr; }
+  .acm-row-3:has(> :nth-child(5):last-child) { grid-template-columns: 1fr; }
+  .acm-row-3:has(> :nth-child(5):last-child) > * { grid-column: auto; }
+  .acm-row { gap: 10px; }
+  .acm-sub-modal { padding: 0; align-items: stretch; }
+  .acm-sub-card { border-radius: 0; max-height: 100vh; height: 100vh; width: 100vw; }
+  .acm-sub-header { padding: 14px 16px; }
+  .acm-sub-body { padding: 14px; }
+  .acm-sub-footer {
+    padding: 12px 14px 14px;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+  .acm-btn-mini-cancel, .acm-btn-save, .acm-doc-save { width: 100%; flex: 0 0 auto; }
+}
+/* ═════ 8px rhythm + typography: the form and every popup it opens ═════ */
+
+.acm-root .acm-kyc-stage { gap: 8px; }
+.acm-root .acm-kyc-stage > * { margin-top: 0; margin-bottom: 0; }
+/* Field rows: 8px gap across and down. */
+:is(.acm-root, .acm-sub-modal) .acm-row { gap: 8px; margin-bottom: 8px; }
+:is(.acm-root, .acm-sub-modal) .acm-row:last-child { margin-bottom: 0; }
+/* Address list error: a plain red line like a field error (no box). */
+.acm-root .acm-addr-err { padding: 0 2px; border: 0; border-radius: 0; background: none; color: #ef4444; font-size: 11.5px; font-weight: 600; }
+[data-bs-theme="dark"] .acm-root .acm-addr-err { background: none; color: #f87171; }
+
+/* Field labels: small uppercase slate, 5px above the input. */
+:is(.acm-root, .acm-sub-modal) .avm-field-label { display: inline-flex; align-items: center; gap: 4px; height: 16px; margin: 0 0 5px; line-height: 1; font-size: 9.5px; font-weight: 800; letter-spacing: .07em; text-transform: uppercase; color: #45707f; }
+:is(.acm-root, .acm-sub-modal) .avm-field-label .avm-req { color: #f43f5e; margin-left: 0; }
+:is(.acm-root, .acm-sub-modal) .acm-field.has-error .avm-field-label { color: #45707f; }
+[data-bs-theme="dark"] :is(.acm-root, .acm-sub-modal) .avm-field-label { color: #cbd5e1; }
+/* Previous-stages summary */
+.acm-root .acm-pin > .mk-prev { margin: 0 0 8px; }
+
+.acm-root .acm-body > .acm-kyc-stage { margin-top: 0; padding-top: 0; }
+.acm-root .acm-kyc-stage { gap: 8px; }
+/* Stage 2: 8px between the summary bar, the tabs and the cards. */
+.acm-root .acm-kyc-stage { row-gap: 8px; gap: 8px; }
+/* Stage 2: summary bar + tabs stick under the stepper. Opened, the summary is too tall to pin, so the
+   wrapper uses display: contents and only the tabs stick; -8px offsets cover the body's top padding. */
+.acm-root .acm-pin { display: contents; }
+.acm-root .acm-pin > .mk-stabs { margin-bottom: 0; }
+.acm-root .acm-pin.is-pinned,
+.acm-root .acm-pin:not(.is-pinned) > .mk-stabs { position: sticky; top: -8px; z-index: 6; flex-shrink: 0; margin-top: -8px; padding-top: 8px; background: transparent; }
+.acm-root .acm-pin.is-pinned { display: block; }
+/* Background only once the form has scrolled under the strip; at the top it blends into the form. */
+.acm-root .acm-body.is-scrolled :is(.acm-pin.is-pinned, .acm-pin:not(.is-pinned) > .mk-stabs) { background: #f5fdfe; }
+[data-bs-theme="dark"] .acm-root .acm-body.is-scrolled :is(.acm-pin.is-pinned, .acm-pin:not(.is-pinned) > .mk-stabs) { background: #0c1322; }
+
+/* ═════ Consignee mode ═════ */
+/* Header buttons: 40px, translucent; .is-on = white with teal text. */
+.acm-hd-cnt { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 18px; padding: 0 6px; border-radius: 999px; background: #fff; color: #0e7490; font: 800 10.5px/1 'DM Sans', sans-serif; }
+.acm-wait { display: flex; align-items: center; justify-content: center; }
+.acm-wait__spin { width: 34px; height: 34px; border-radius: 50%; border: 3px solid rgba(255,255,255,.35); border-top-color: #fff; animation: acmSpin .8s linear infinite; }
+@keyframes acmSpin { to { transform: rotate(360deg); } }
+
+/* Frame: rounded, translucent white border + soft ring (main card and its popups). Phones stay full-screen. */
+@media (min-width: 641px) {
+  .acm-sub-modal .acm-sub-card { border-radius: 26px; border: 1px solid rgba(255,255,255,.7); box-shadow: 0 50px 120px -30px rgba(8,47,73,.7), 0 0 0 6px rgba(255,255,255,.12); }
+
+}
+[data-bs-theme="dark"] .acm-root .acm-body.is-scrolled :is(.acm-pin.is-pinned, .acm-pin:not(.is-pinned) > .mk-stabs) { background: #0a171f; }
+[data-bs-theme="dark"] .acm-root .acm-card > .mk-pop-ft { background: rgba(34,211,238,.04); border-top-color: rgba(34,211,238,.18); }
+[data-bs-theme="dark"] .acm-root .acm-kyc-stage > .mk-pop-card {
+  background: rgba(16,34,43,.72);
+  border-color: rgba(34,211,238,.22);
+  box-shadow: 0 4px 18px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.04);
+}
+
+/* Stage 1 "+" quick-add: a little wider, 8px around the field card and the footer. */
+.master-modal.mp-tealf.acm-qadd .modal-dialog { max-width: 620px; }
+.master-modal.mp-tealf.acm-qadd .modal-body.mp-tealf-body { padding: 8px; }
+.master-modal.mp-tealf.acm-qadd .spi-mdl-foot { padding: 8px; }
+
+/* app.css slides rows up 12px on appear, which flashes a scrollbar in scrolling tables; fade only here. */
+.acm-root tbody tr { animation-name: fadeIn; }
+
+/* Stage 2 upload popup (kit MasterPopup at 1095) lifted above this form (10000). */
+.mk-pop-ov:has(> .sup-map) { z-index: 10020; }

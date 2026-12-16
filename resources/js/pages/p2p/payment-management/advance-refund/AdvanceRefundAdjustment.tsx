@@ -5,7 +5,7 @@ import { Suspense, lazy, useCallback, useEffect, useRef, useState, type ReactNod
 import { useSearchParams } from 'react-router-dom';
 import Badge from '../../../../components/ui/Badge';
 import Tooltip from '../../../../components/ui/Tooltip';
-import WorklistPager from '../../../../components/ui/WorklistPager';
+import TableFooter from '../../../../components/ui/TableFooter';
 import SearchClear from '../../../../components/ui/SearchClear';
 import { useToast } from '../../../../contexts/ToastContext';
 import { useDebouncedValue } from '../../../../hooks/useDebouncedValue';
@@ -161,7 +161,7 @@ export default function AdvanceRefundAdjustment() {
       const bar = wrap ? wrap.offsetHeight - wrap.clientHeight : 0;
       const row = qh('.arf-table tbody tr:not(.arf-empty-row)') || rowH.current;
       rowH.current = row;
-      const pager = card.querySelector<HTMLElement>('.wl-pager');
+      const pager = card.querySelector<HTMLElement>('.wl-pg');
       const pagerH = pager ? pager.offsetHeight + parseFloat(getComputedStyle(pager).marginTop) : 0;
       const room = cardH - 2 - qh('.spi-segrow') - qh('.arf-table thead') - bar - pagerH;
       // As in the Segment Master: what fits, never fewer than 10 (server caps at 50).
@@ -309,7 +309,7 @@ export default function AdvanceRefundAdjustment() {
           </table>
         </div>
 
-        <WorklistPager total={total} page={page} pageSize={pageSize} onPage={setPage}
+        <TableFooter total={total} page={page} pageSize={pageSize} onPage={setPage}
           onPageSize={(n) => { autoFit.current = false; setPageSize(n); setPage(1); }} pageSizeOptions={PAGE_SIZES} />
       </div>
 

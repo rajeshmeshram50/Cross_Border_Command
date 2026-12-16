@@ -28,8 +28,6 @@ export type OpsTokens = {
   searchBg: string;      // search box background
   searchBorder: string;  // search box border
   searchText: string;    // search input text
-  pagerBg: string;       // pagination footer background
-  pagerBtn: string;      // inactive pager button background
 };
 
 /* ─────────────────────────────────────────────────────────────────────────
@@ -185,8 +183,6 @@ export function useOpsTheme(accent: 'cyan' | 'violet'): OpsTokens {
       searchBg: accent === 'cyan' ? '#F0FDFF' : '#F8F6FF',
       searchBorder: accent === 'cyan' ? '#A5F3FC' : '#EDE9FE',
       searchText: accent === 'cyan' ? '#0F172A' : '#1E1050',
-      pagerBg: accent === 'cyan' ? 'linear-gradient(110deg,#F0FDFF,#CFFAFE)' : 'linear-gradient(110deg,#F5F3FF,#EDE9FE)',
-      pagerBtn: accent === 'cyan' ? 'rgba(240,253,255,.7)' : 'rgba(245,243,255,.7)',
     };
   }
   // dark
@@ -202,7 +198,5 @@ export function useOpsTheme(accent: 'cyan' | 'violet'): OpsTokens {
     searchBg: 'rgba(255,255,255,.05)',
     searchBorder: 'rgba(148,163,184,.22)',
     searchText: '#e2e8f0',
-    pagerBg: 'rgba(255,255,255,.03)',
-    pagerBtn: 'rgba(255,255,255,.05)',
   };
 }

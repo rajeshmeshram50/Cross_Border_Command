@@ -177,7 +177,7 @@ export default function BatchPaymentModal({ open, onClose, onDone }: {
   };
 
   /* The shared table's columns. Sr No comes from <DataTable serial> and the
-     pager rides inside the card, so histPage / histSlice / WorklistPager are
+     pager rides inside the card, so histPage / histSlice / TableFooter are
      no longer needed. (QA 114 / 129) */
   const historyColumns = useMemo<DataTableColumn<any>[]>(() => [
     {

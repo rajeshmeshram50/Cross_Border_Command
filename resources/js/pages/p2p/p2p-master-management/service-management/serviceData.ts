@@ -32,7 +32,6 @@ export interface ServiceVals {
   provider?: string;
   hsn?: string;
   uom?: string;
-  contract?: 'Required' | 'Not Required';
   att?: string;
   remark?: string;
   segment?: string;
@@ -50,6 +49,8 @@ export interface ServiceVals {
   confidential?: string;
   gstId?: string;
   gstPct?: number;
+  tdsSec?: string;
+  tdsPct?: number;
 }
 
 export interface ServiceRecord {

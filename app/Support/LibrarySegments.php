@@ -156,7 +156,7 @@ class LibrarySegments
     /** Whether the table has the segment_ids column yet (cached per request). */
     public static function tableHasIds(string $table): bool
     {
-        return self::$hasIds[$table] ??= \Illuminate\Support\Facades\Schema::hasColumn($table, 'segment_ids');
+        return self::$hasIds[$table] ??= \App\Support\TableColumns::has($table, 'segment_ids');
     }
 
     /**

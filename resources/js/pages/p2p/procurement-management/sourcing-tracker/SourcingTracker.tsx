@@ -2,7 +2,7 @@ import { Suspense, lazy, memo, useCallback, useEffect, useRef, useState, type Re
 import Tooltip from '../../../../components/ui/Tooltip';
 import { Shimmer } from '../../../../components/ui/Shimmer';
 import FullPageLoader from '../../../../components/ui/FullPageLoader';
-import WorklistPager from '../../../../components/ui/WorklistPager';
+import TableFooter from '../../../../components/ui/TableFooter';
 import { useFitPageSize } from '../../../../hooks/useFitPageSize';
 import { useToast } from '../../../../contexts/ToastContext';
 import { useAuth } from '../../../../contexts/AuthContext';
@@ -17,6 +17,7 @@ import {
 import type { ReportProduct } from './targetProducts';
 import { dmy, initials } from './format';
 import './sourcing-tracker.css';
+import { useBodyClass } from '../../../../utils/useBodyClass';
 import { IcoBars, IcoClock, IcoEdit, IcoPen, IcoPlus, IcoSearch, IcoUser, IcoX, Svg } from './icons';
 
 /* Every popup is lazy-loaded: each opens only on a click, so it (and its CSS) downloads the first
@@ -230,6 +231,7 @@ const HEAD = (
 
 /* ── Page ───────────────────────────────────────────────────────────────── */
 export default function SourcingTracker() {
+  useBodyClass('sct-page-on');   // page scope for this page's CSS (see utils/useBodyClass)
   const toast = useToast();
   const { user } = useAuth();
   const myId = user?.id != null ? String(user.id) : null;
@@ -565,7 +567,7 @@ export default function SourcingTracker() {
         </div>
 
         {isTargets && (
-          <WorklistPager
+          <TableFooter
             className="wl-teal"
             total={total}
             page={page}

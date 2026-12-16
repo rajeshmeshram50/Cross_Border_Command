@@ -18,6 +18,7 @@ use App\Models\P2p\ServiceImage;
 use App\Models\P2p\ServiceSupplier;
 use App\Models\Vendor;
 use App\Services\P2p\ServiceSupplierMapping;
+use App\Support\JsonEagerLoad;
 use App\Support\MasterBundleCache;
 use App\Support\MasterVisibility;
 use App\Support\SupplierPricing;
@@ -53,6 +54,60 @@ class ServiceController extends Controller
         return $this->scoped($request)->find($id) ?? abort(404, 'Service not found.');
     }
 
+    /** The service with everything detail() shows, in one query (same scope and 404 as findService). */
+    private function findDetailed(Request $request, int $id): Service
+    {
+        $service = JsonEagerLoad::select($this->scoped($request), $this->detailTree())->find($id)
+            ?? abort(404, 'Service not found.');
+        JsonEagerLoad::hydrate($service, $this->detailTree());
+
+        return $service;
+    }
+
+    /** Same row as $service->fresh() (no scopes, write connection), with detail()'s relations. */
+    private function freshDetailed(Service $service): Service
+    {
+        $query = $service->newQueryWithoutScopes()->whereKey($service->getKey())->useWritePdo();
+        $fresh = JsonEagerLoad::select($query, $this->detailTree())->first();
+        JsonEagerLoad::hydrate($fresh, $this->detailTree());
+
+        return $fresh;
+    }
+
+    /** Relations shown by detail() (JsonEagerLoad tree; same columns and order as the former with()). */
+    private function detailTree(): array
+    {
+        return [
+            'category' => ['id', 'name', 'service_type', 'classification'],
+            'segment' => ['id', 'name'],
+            'hsn' => ['id', 'hsn_code', 'description'],
+            'uom' => ['id', 'title', 'short_code'],
+            'hazClass' => ['id', 'name'],
+            'condition' => ['id', 'title'],
+            'packaging' => ['id', 'title'],
+            'department' => ['id', 'name', 'code'],
+            'gst' => ['id', 'percentage'],
+            'images' => ['scope' => fn ($q) => $q->orderByDesc('is_primary')->orderBy('sort_order')->orderBy('id')],
+            'attachments' => ['scope' => fn ($q) => $q->orderBy('id')],
+            'creator' => ['id', 'name'],
+            'suppliers' => [
+                'scope' => fn ($q) => $q->orderBy('id'),
+                'with' => ['vendor' => ['cols' => ['id', 'vendor_code', 'company_name', 'vendor_type_id', 'status'], 'with' => self::MAPPED_VENDOR_TREE]],
+            ],
+        ];
+    }
+
+    /** What supplierRow() reads from a mapped vendor (vendorTypes: Vendor::typeList()). */
+    private const MAPPED_VENDOR_TREE = [
+        'vendorType' => ['id', 'name'],
+        'primaryAddress' => [
+            'cols' => ['id', 'vendor_id', 'country_id', 'state_id', 'state_code', 'city', 'contact_name', 'contact_no', 'email'],
+            'with' => ['state' => ['id', 'name'], 'country' => ['id', 'name']],
+        ],
+        'vendorTypes' => ['*'],
+    ];
+
+    /** ServiceSupplierMapping::VENDOR_WITH as a JsonEagerLoad tree (vendorCard()). */
     private function findMapping(Service $service, int $mapId): ServiceSupplier
     {
         return $service->suppliers()->find($mapId) ?? abort(404, 'Supplier mapping not found for this service.');
@@ -97,7 +152,7 @@ class ServiceController extends Controller
     }
 
     private const BUNDLE_SECTIONS = [
-        'service_types', 'delivery_types', 'billing_frequencies', 'haz_types', 'contract_options',
+        'service_types', 'delivery_types', 'billing_frequencies', 'haz_types',
         'service_categories', 'segments', 'hsn_codes', 'uom', 'haz_class', 'conditions',
         'packaging_material', 'departments', 'gst_percentage', 'supplier_origins', 'currencies',
     ];
@@ -122,24 +177,14 @@ class ServiceController extends Controller
         $type = $request->query('service_type');
         $key = MasterBundleCache::key('service:master-bundle:v4:'.md5(implode(',', $only).':'.($type ?? 'all')), $user?->id);
 
-        $bundle = Cache::remember($key, now()->addMinutes(5), function () use ($user, $only, $type) {
-            $active = fn (string $cls, array $cols) => $this->masterQuery($cls, $user)->orderBy('id')->get($cols);
-            $sections = [
-                'service_types' => fn () => $this->taxonomy(),
-                'delivery_types' => fn () => Service::DELIVERY_TYPES,
-                'billing_frequencies' => fn () => Service::BILLING_FREQUENCIES,
-                'haz_types' => fn () => Service::HAZ_TYPES,
-                'contract_options' => fn () => [['value' => true, 'label' => 'Required'], ['value' => false, 'label' => 'Not Required']],
+        $bundle = MasterBundleCache::remember($key, now()->addMinutes(5), function () use ($user, $only, $type) {
+            $active = fn (string $cls, array $cols) => $this->masterQuery($cls, $user)->orderBy('id')->select($cols);
+            // Master lists: all requested ones are read in ONE query (JsonEagerLoad::many).
+            $queries = array_intersect_key([
                 'service_categories' => fn () => $this->masterQuery(ServiceCategory::class, $user)
                     ->when($type, fn ($q) => $q->where('service_type', $type))
-                    ->orderBy('id')->get(['id', 'name', 'service_type', 'classification']),
-                'segments' => fn () => $active(Segments::class, ['id', 'name', 'regulatory_status'])
-                    ->map(fn ($seg) => [
-                        'id' => $seg->id,
-                        'name' => $seg->name,
-                        'title' => $seg->title,
-                        'regulatory_status' => strtolower((string) $seg->regulatory_status) === 'highly' ? 'High' : 'Low',
-                    ])->values(),
+                    ->orderBy('id')->select(['id', 'name', 'service_type', 'classification']),
+                'segments' => fn () => $active(Segments::class, ['id', 'name', 'regulatory_status']),
                 'hsn_codes' => fn () => $active(HsnCodes::class, ['id', 'hsn_code', 'description']),
                 'uom' => fn () => $active(Uom::class, ['id', 'title', 'short_code', 'unit_type']),
                 'haz_class' => fn () => $active(HazClass::class, ['id', 'name']),
@@ -147,18 +192,34 @@ class ServiceController extends Controller
                 'packaging_material' => fn () => $active(PackagingMaterial::class, ['id', 'title']),
                 'departments' => fn () => $active(Departments::class, ['id', 'name', 'code']),
                 'gst_percentage' => fn () => $active(GstPercentage::class, ['id', 'percentage']),
+                'currencies' => fn () => $active(Currencies::class, ['id', 'code', 'name', 'symbol', 'exchange_rate']),
+            ], array_flip($only));
+            $rows = $queries ? JsonEagerLoad::many(array_map(fn ($q) => $q(), $queries)) : [];
+
+            $sections = [
+                'service_types' => fn () => $this->taxonomy(),
+                'delivery_types' => fn () => Service::DELIVERY_TYPES,
+                'billing_frequencies' => fn () => Service::BILLING_FREQUENCIES,
+                'haz_types' => fn () => Service::HAZ_TYPES,
+                'segments' => fn () => $rows['segments']
+                    ->map(fn ($seg) => [
+                        'id' => $seg->id,
+                        'name' => $seg->name,
+                        'title' => $seg->title,
+                        'regulatory_status' => strtolower((string) $seg->regulatory_status) === 'highly' ? 'High' : 'Low',
+                    ])->values(),
                 'supplier_origins' => fn () => [
                     ['value' => SupplierPricing::DOMESTIC,      'label' => 'Domestic Supplier',      'note' => 'Supplier based in India — price in ₹ with GST applied'],
                     ['value' => SupplierPricing::INTERNATIONAL, 'label' => 'International Supplier', 'note' => 'Overseas supplier — price in its currency, no GST'],
                 ],
-                'currencies' => fn () => $active(Currencies::class, ['id', 'code', 'name', 'symbol', 'exchange_rate'])
+                'currencies' => fn () => $rows['currencies']
                     ->reject(fn ($c) => strtoupper((string) $c->code) === 'INR')->values(),
             ];
 
             $out = [];
             foreach (self::BUNDLE_SECTIONS as $name) {
                 if (in_array($name, $only, true)) {
-                    $out[$name] = $sections[$name]();
+                    $out[$name] = isset($sections[$name]) ? $sections[$name]() : $rows[$name];
                 }
             }
 
@@ -182,6 +243,11 @@ class ServiceController extends Controller
         ]);
         $user = $request->user();
 
+        // The service is looked up once (404 as before); its active suppliers are left out by sub-query.
+        $mapped = ($sid = $data['service_id'] ?? null)
+            ? $this->findService($request, (int) $sid)->suppliers()->where('status', 'active')->select('vendor_id')
+            : null;
+
         $abroad = fn ($q) => $q->whereRaw('LOWER(name) <> ?', ['india']);
         $base = fn () => Vendor::query()->forUser($user)
             ->when($data['q'] ?? null, function ($q, $term) {
@@ -189,10 +255,7 @@ class ServiceController extends Controller
                 $q->where(fn ($w) => $w->whereRaw('LOWER(company_name) LIKE ?', [$like])->orWhereRaw('LOWER(vendor_code) LIKE ?', [$like]));
             })
             ->when($data['status'] ?? null, fn ($q, $st) => $q->whereRaw('LOWER(status) = ?', [$st]))
-            ->when($data['service_id'] ?? null, function ($q, $sid) use ($request) {
-                $service = $this->findService($request, (int) $sid);
-                $q->whereNotIn('id', $service->suppliers()->where('status', 'active')->pluck('vendor_id'));
-            })
+            ->when($mapped, fn ($q) => $q->whereNotIn('id', $mapped))
             ->when($data['service_type'] ?? null, function ($q, $st) use ($data) {
                 $cls = $data['classification'] ?? null;
                 $legacy = array_keys(array_filter(
@@ -220,11 +283,27 @@ class ServiceController extends Controller
             ? $q->whereHas('primaryAddress.country', $abroad)
             : $q->whereDoesntHave('primaryAddress.country', $abroad);
 
-        $page = $base()
+        // Both origin counts in one query. Every vendor is either domestic or international,
+        // so they also give the page total (no separate count query).
+        $count = fn (string $o) => $origin($base(), $o)->toBase()->selectRaw('count(*)');
+        $counts = DB::query()
+            ->selectSub($count(SupplierPricing::DOMESTIC), 'domestic')
+            ->selectSub($count(SupplierPricing::INTERNATIONAL), 'international')
+            ->first();
+        $counts = ['domestic' => (int) $counts->domestic, 'international' => (int) $counts->international];
+        $total = match ($data['origin'] ?? null) {
+            null => $counts['domestic'] + $counts['international'],
+            SupplierPricing::INTERNATIONAL => $counts['international'],
+            default => $counts['domestic'],
+        };
+
+        $rows = $base()
             ->when($data['origin'] ?? null, $origin)
-            ->with(self::VENDOR_WITH)
-            ->orderBy('company_name')
-            ->paginate($data['per_page'] ?? 20, ['id', 'vendor_code', 'company_name', 'status', 'vendor_type_id']);
+            ->select(['id', 'vendor_code', 'company_name', 'status', 'vendor_type_id'])
+            ->orderBy('company_name');
+        $page = JsonEagerLoad::select($rows, ServiceSupplierMapping::VENDOR_TREE)
+            ->paginate($data['per_page'] ?? 20, ['*'], 'page', null, $total);
+        JsonEagerLoad::hydrate($page->getCollection(), ServiceSupplierMapping::VENDOR_TREE);
 
         return response()->json([
             'data' => collect($page->items())->map(fn ($v) => $this->vendorCard($v))->values(),
@@ -232,10 +311,7 @@ class ServiceController extends Controller
             'last_page' => $page->lastPage(),
             'per_page' => $page->perPage(),
             'total' => $page->total(),
-            'counts' => [
-                'domestic' => $origin($base(), SupplierPricing::DOMESTIC)->count(),
-                'international' => $origin($base(), SupplierPricing::INTERNATIONAL)->count(),
-            ],
+            'counts' => $counts,
         ]);
     }
 
@@ -275,7 +351,7 @@ class ServiceController extends Controller
             'supplier' => 'nullable|in:mapped,zero',
         ]);
 
-        return response()->json($this->tabCounts($request));
+        return response()->json($this->tabCounts($this->tabCountRows($request)));
     }
 
     private function applyRowFilters($query, Request $request): void
@@ -306,17 +382,94 @@ class ServiceController extends Controller
                     ->orWhereHas('activeSuppliers.vendor', fn ($r) => $r->where('company_name', 'ilike', $like)->orWhere('vendor_code', 'ilike', $like));
             });
         }
+
+        // ── faceted filter drawer (multi-select; each param is an array) ──
+        $idIn = function (string $param, string $col) use ($query, $request) {
+            $vals = array_values(array_filter(array_map('intval', (array) $request->query($param, []))));
+            if ($vals) $query->whereIn($col, $vals);
+        };
+        $idIn('category_id', 'category_id');
+        $idIn('segment_id', 'segment_id');
+        $idIn('hsn_id', 'hsn_id');
+        $idIn('condition_id', 'condition_id');
+        $idIn('uom_id', 'uom_id');
+        $idIn('department_id', 'department_id');
+        $idIn('gst_id', 'gst_id');
+
+        $strIn = function (string $param, string $col) use ($query, $request) {
+            $vals = array_values(array_filter(array_map(fn ($v) => trim((string) $v), (array) $request->query($param, [])), fn ($v) => $v !== ''));
+            if ($vals) $query->whereIn($col, $vals);
+        };
+        $strIn('delivery_type', 'delivery_type');
+        $strIn('billing_frequency', 'billing_frequency');
+        $strIn('provider_brand', 'provider_brand');
+
+        // Regulatory Type (High / Low) resolves through the service's segment.
+        $reg = array_filter(array_map(fn ($v) => strtolower(trim((string) $v)), (array) $request->query('regulatory', [])));
+        if ($reg) {
+            $wantHigh = array_intersect($reg, ['high', 'highly']) !== [];
+            $wantLow = array_intersect($reg, ['low', 'less']) !== [];
+            if ($wantHigh xor $wantLow) {
+                $op = $wantHigh ? '=' : '<>';
+                $query->whereHas('segment', fn ($q) => $q->whereRaw('LOWER(regulatory_status) '.$op.' ?', ['highly']));
+            }
+        }
+
+        // Mapped-supplier buckets: none / 1–2 / 3+ (OR across the chosen buckets).
+        $buckets = array_filter(array_map(fn ($v) => strtolower(trim((string) $v)), (array) $request->query('suppliers', [])));
+        if ($buckets) {
+            $query->where(function ($w) use ($buckets) {
+                foreach ($buckets as $b) {
+                    if (in_array($b, ['none', '0', 'zero'], true)) {
+                        $w->orWhereDoesntHave('activeSuppliers');
+                    } elseif (in_array($b, ['1-2', '1_2', 'few'], true)) {
+                        $w->orWhere(fn ($x) => $x->has('activeSuppliers', '>=', 1)->has('activeSuppliers', '<=', 2));
+                    } elseif (in_array($b, ['3+', '3plus', '3_plus', 'many'], true)) {
+                        $w->orHas('activeSuppliers', '>=', 3);
+                    }
+                }
+            });
+        }
+
+        // Creation-date buckets.
+        $created = array_filter(array_map(fn ($v) => strtolower(trim((string) $v)), (array) $request->query('created', [])));
+        if ($created) {
+            $query->where(function ($w) use ($created) {
+                foreach ($created as $c) {
+                    match (str_replace([' ', '–'], ['', '-'], $c)) {
+                        'last7', 'last-7' => $w->orWhere('created_at', '>=', now()->subDays(7)),
+                        '8-30' => $w->orWhereBetween('created_at', [now()->subDays(30), now()->subDays(8)]),
+                        '31-90' => $w->orWhereBetween('created_at', [now()->subDays(90), now()->subDays(31)]),
+                        'older', 'older90', 'older-90' => $w->orWhere('created_at', '<', now()->subDays(90)),
+                        default => null,
+                    };
+                }
+            });
+        }
+
+        // Quick-filter preset chips.
+        if ($request->boolean('no_supplier_mapped')) $query->whereDoesntHave('activeSuppliers');
+        if ($request->boolean('added_this_week')) $query->where('created_at', '>=', now()->subDays(7));
+        if ($request->boolean('well_covered')) $query->has('activeSuppliers', '>=', 3);
+        if ($request->boolean('high_regulatory')) {
+            $query->whereHas('segment', fn ($q) => $q->whereRaw('LOWER(regulatory_status) = ?', ['highly']));
+        }
     }
 
-    private function tabCounts(Request $request): array
+    /** Service counts per (service_type, classification) under the row filters (not the tab). */
+    private function tabCountRows(Request $request)
     {
         $query = $this->scoped($request, true);
         $this->applyRowFilters($query, $request);
-        $rows = $query
+
+        return $query
             ->selectRaw('service_type, classification, COUNT(*) AS n')
             ->groupBy('service_type', 'classification')
             ->get();
+    }
 
+    private function tabCounts($rows): array
+    {
         $counts = [];
         foreach (Service::TYPES as $type => $t) {
             $counts[$type] = ['total' => 0] + array_fill_keys(array_keys($t['classifications']), 0);
@@ -347,23 +500,15 @@ class ServiceController extends Controller
         ]);
 
         $query = $this->scoped($request, true)
-            ->with([
-                'category:id,name',
-                'segment:id,name',
-                'hsn:id,hsn_code',
-                'uom:id,title,short_code',
-                'condition:id,title',
-                'department:id,name',
-                'primaryImage:id,service_id,file_path,original_name',
-                'activeSuppliers:id,service_id,vendor_id,status',
-                'activeSuppliers.vendor:id,vendor_code,company_name',
-            ])
-            ->withCount(['activeSuppliers as suppliers_count']);
+            // A deleted supplier's mapping stays on file but is not counted or named in the list.
+            ->withCount(['activeSuppliers as suppliers_count' => fn ($q) => $q->whereHas('vendor', fn ($v) => $v->whereNull('vendors.deleted_at'))]);
 
-        if ($type = $request->query('service_type')) {
+        $type = $request->query('service_type');
+        $class = $request->query('classification');
+        if ($type) {
             $query->where('service_type', $type);
         }
-        if ($class = $request->query('classification')) {
+        if ($class) {
             $query->where('classification', $class);
         }
         $this->applyRowFilters($query, $request);
@@ -374,11 +519,136 @@ class ServiceController extends Controller
             default => $query->orderByDesc('created_at')->orderByDesc('id'),
         };
 
-        $page = $query->paginate((int) $request->query('per_page', 10));
+        // The tab counts are grouped by type / classification under the same row filters,
+        // so the page total (this tab) is their sum — no separate count query.
+        $countRows = $this->tabCountRows($request);
+        $total = $countRows
+            ->filter(fn ($r) => (! $type || $r->service_type === $type) && (! $class || $r->classification === $class))
+            ->sum(fn ($r) => (int) $r->n);
+
+        $page = JsonEagerLoad::select($query, self::LIST_TREE)
+            ->paginate((int) $request->query('per_page', 10), ['*'], 'page', null, $total);
+        JsonEagerLoad::hydrate($page->getCollection(), self::LIST_TREE);
         $page->setCollection($page->getCollection()->map(fn (Service $s) => $this->listRow($s)));
 
-        return response()->json($page->toArray() + ['counts' => $this->tabCounts($request)]);
+        return response()->json($page->toArray() + ['counts' => $this->tabCounts($countRows)]);
     }
+
+    /**
+     * Facets + counts for the service list filter drawer (same idea as
+     * /products/filter-options). Counts are within the current tab
+     * (service_type / classification) but not re-narrowed by the other facets,
+     * so each option shows how many services it would match.
+     * NOTE: a "TDS %" facet is intentionally absent — there is no tds column
+     * on services yet; add tds_section/tds_percentage first to surface it.
+     */
+    public function filterOptions(Request $request)
+    {
+        $request->validate([
+            'service_type' => ['nullable', Rule::in(array_keys(Service::TYPES))],
+            'classification' => 'nullable|string|max:30',
+        ]);
+
+        $base = function () use ($request) {
+            $q = $this->scoped($request, true);
+            if ($t = $request->query('service_type')) $q->where('service_type', $t);
+            if ($c = $request->query('classification')) $q->where('classification', $c);
+            return $q;
+        };
+
+        // Every facet's distinct values and their labels are read in ONE query: per facet the
+        // same "select distinct" as before, plus its labels for exactly those ids.
+        $idFacets = [
+            'category' => ['category_id', ServiceCategory::class, 'name'],
+            'segment' => ['segment_id', Segments::class, 'name'],
+            'hsn' => ['hsn_id', HsnCodes::class, 'hsn_code'],
+            'condition' => ['condition_id', Conditions::class, 'title'],
+            'uom' => ['uom_id', Uom::class, 'title'],
+            'department' => ['department_id', Departments::class, 'name'],
+            'gst' => ['gst_id', GstPercentage::class, 'percentage'],
+        ];
+        $strFacets = ['provider_brand', 'delivery_type', 'billing_frequency'];
+        $queries = [];
+        foreach ($idFacets as $key => [$col, $modelClass, $labelCol]) {
+            $ids = fn () => (clone $base())->whereNotNull($col)->distinct()->select($col);
+            $queries[$key] = $ids()->toBase();
+            $queries[$key.'_labels'] = $modelClass::whereIn('id', $ids())->select([$labelCol, 'id'])->toBase();
+        }
+        foreach ($strFacets as $col) {
+            $queries[$col] = (clone $base())->whereNotNull($col)->where($col, '<>', '')->distinct()->select($col)->toBase();
+        }
+        $found = JsonEagerLoad::rows($queries);
+
+        $facetId = function (string $key, ?callable $fmt = null) use ($idFacets, $found) {
+            [$col, , $labelCol] = $idFacets[$key];
+            $ids = collect(array_column($found[$key], $col));
+            if ($ids->isEmpty()) return [];
+            $labels = array_column($found[$key.'_labels'], $labelCol, 'id');
+            return $ids->map(fn ($id) => [
+                'value' => (int) $id,
+                'label' => $fmt ? $fmt($labels[$id] ?? $id) : (string) ($labels[$id] ?? $id),
+            ])->sortBy('label', SORT_NATURAL | SORT_FLAG_CASE)->values();
+        };
+
+        $facetStr = fn (string $col) => collect(array_column($found[$col], $col))
+            ->map(fn ($v) => ['value' => (string) $v, 'label' => (string) $v])
+            ->sortBy('label', SORT_NATURAL | SORT_FLAG_CASE)->values();
+
+        $pct = fn ($v) => rtrim(rtrim(number_format((float) $v, 2, '.', ''), '0'), '.') ?: '0';
+
+        $supplierBuckets = [
+            ['value' => 'none', 'label' => 'No supplier'],
+            ['value' => '1-2',  'label' => '1 – 2 suppliers'],
+            ['value' => '3+',   'label' => '3+ suppliers'],
+        ];
+        $created = [
+            ['value' => 'last7', 'label' => 'Last 7 days'],
+            ['value' => '8-30',  'label' => '8 – 30 days ago'],
+            ['value' => '31-90', 'label' => '31 – 90 days ago'],
+            ['value' => 'older', 'label' => 'Older than 90 days'],
+        ];
+        $regulatory = [
+            ['value' => 'High', 'label' => 'High Regulatory'],
+            ['value' => 'Low',  'label' => 'Low Regulatory'],
+        ];
+
+        return response()->json(['data' => [
+            'category'          => $facetId('category'),
+            'segment'           => $facetId('segment'),
+            'regulatory_type'   => $regulatory,
+            'hsn'               => $facetId('hsn'),
+            'condition'         => $facetId('condition'),
+            'uom'               => $facetId('uom'),
+            'department'        => $facetId('department'),
+            'gst'               => $facetId('gst', fn ($v) => $pct($v).'%'),
+            'provider_brand'    => $facetStr('provider_brand'),
+            'delivery_type'     => $facetStr('delivery_type'),
+            'billing_frequency' => $facetStr('billing_frequency'),
+            'suppliers'         => $supplierBuckets,
+            'created'           => $created,
+            'quick' => [
+                ['param' => 'no_supplier_mapped', 'label' => 'No supplier mapped'],
+                ['param' => 'added_this_week',    'label' => 'Added this week'],
+                ['param' => 'well_covered',       'label' => 'Well covered'],
+                ['param' => 'high_regulatory',    'label' => 'High regulatory'],
+            ],
+        ]]);
+    }
+
+    /** Relations read by listRow() (JsonEagerLoad tree, same columns as the former with()). */
+    private const LIST_TREE = [
+        'category' => ['id', 'name'],
+        'segment' => ['id', 'name'],
+        'hsn' => ['id', 'hsn_code'],
+        'uom' => ['id', 'title', 'short_code'],
+        'condition' => ['id', 'title'],
+        'department' => ['id', 'name'],
+        'primaryImage' => ['id', 'service_id', 'file_path', 'original_name'],
+        'activeSuppliers' => [
+            'cols' => ['id', 'service_id', 'vendor_id', 'status'],
+            'with' => ['vendor' => ['id', 'vendor_code', 'company_name', 'deleted_at']],
+        ],
+    ];
 
     private function listRow(Service $s): array
     {
@@ -403,44 +673,24 @@ class ServiceController extends Controller
             'gst_percentage' => $s->gst_percentage !== null ? (float) $s->gst_percentage : null,
             'uom' => $s->uom?->short_code ?: $s->uom?->title,
             'condition' => $s->condition?->title,
-            'contract_required' => (bool) $s->contract_required,
             'status' => $s->status,
             'step_completed' => $s->step_completed,
             'primary_image' => $s->primaryImage?->file_path,
             'suppliers_count' => (int) $s->suppliers_count,
 
-            'supplier_names' => $s->activeSuppliers->map(fn ($m) => $m->vendor?->company_name)->filter()->values(),
+            'supplier_names' => $s->activeSuppliers->filter(fn ($m) => $m->vendor && !$m->vendor->trashed())
+                ->map(fn ($m) => $m->vendor->company_name)->filter()->values(),
         ];
     }
 
     public function show(Request $request, int $id)
     {
-        return response()->json($this->detail($this->findService($request, $id)));
+        return response()->json($this->detail($this->findDetailed($request, $id)));
     }
 
+    /** $service must come from findDetailed() / freshDetailed() (relations loaded). */
     private function detail(Service $service): array
     {
-        $service->load([
-            'category:id,name,service_type,classification',
-            'segment:id,name',
-            'hsn:id,hsn_code,description',
-            'uom:id,title,short_code',
-            'hazClass:id,name',
-            'condition:id,title',
-            'packaging:id,title',
-            'department:id,name,code',
-            'gst:id,percentage',
-            'images' => fn ($q) => $q->orderByDesc('is_primary')->orderBy('sort_order')->orderBy('id'),
-            'attachments' => fn ($q) => $q->orderBy('id'),
-            'creator:id,name',
-            'suppliers' => fn ($q) => $q->orderBy('id'),
-            'suppliers.vendor' => fn ($q) => $q->select('id', 'vendor_code', 'company_name', 'vendor_type_id', 'status'),
-            'suppliers.vendor.vendorType:id,name',
-            'suppliers.vendor.primaryAddress:id,vendor_id,country_id,state_id,state_code,city,contact_name,contact_no,email',
-            'suppliers.vendor.primaryAddress.state:id,name',
-            'suppliers.vendor.primaryAddress.country:id,name',
-        ]);
-
         $data = $service->toArray();
         $data['suppliers'] = $service->suppliers->map(fn ($m) => $this->supplierRow($m))->values();
         $active = $service->suppliers->where('status', 'active');
@@ -455,8 +705,6 @@ class ServiceController extends Controller
 
         return $data;
     }
-
-    private const VENDOR_WITH = ServiceSupplierMapping::VENDOR_WITH;
 
     private const VENDOR_TYPE_BY_NAME = ServiceSupplierMapping::VENDOR_TYPE_BY_NAME;
 
@@ -514,12 +762,14 @@ class ServiceController extends Controller
 
         $data = $this->validateCore($request, $service);
 
-        if ($data['service_type'] === Service::TYPE_SELF && ! $request->hasFile('primary_image_file')) {
-            $removing = array_map('intval', (array) $request->input('remove_image_ids', []));
-            $keepsOne = $service && $service->service_type === Service::TYPE_SELF
-                && $service->images()->where('is_primary', true)->whereNotIn('id', $removing ?: [0])->exists();
-            if (! $keepsOne) {
-                throw ValidationException::withMessages(['primary_image_file' => ['A primary image is required for Self-Consumable services.']]);
+        if ($data['service_type'] === Service::TYPE_SELF && is_array($request->input('images'))) {
+            // Every kept "id" must be one of this service's own images.
+            $ownIds = $service ? $service->images()->pluck('id')->all() : [];
+            foreach ((array) $request->input('images') as $it) {
+                $id = (int) ($it['id'] ?? 0);
+                if ($id && ! in_array($id, $ownIds, true)) {
+                    throw ValidationException::withMessages(['images' => ['An image is not part of this service — upload it as a new file.']]);
+                }
             }
         }
 
@@ -539,7 +789,7 @@ class ServiceController extends Controller
             $owned = Service::TYPE_FIELDS[$data['service_type']];
             foreach (Service::SWITCHABLE_FIELDS as $col) {
                 if (! in_array($col, $owned, true)) {
-                    $data[$col] = $col === 'contract_required' ? false : null;
+                    $data[$col] = null;
                 }
             }
             if (($data['haz_type'] ?? null) !== 'Hazardous') {
@@ -562,18 +812,12 @@ class ServiceController extends Controller
             return $service;
         });
 
-        return response()->json($this->detail($service->fresh()), $request->filled('id') ? 200 : 201);
+        return response()->json($this->detail($this->freshDetailed($service)), $request->filled('id') ? 200 : 201);
     }
 
     private function normaliseCoreInput(Request $request): void
     {
         $merge = [];
-        if ($request->has('contract_required')) {
-            $v = $request->input('contract_required');
-            $merge['contract_required'] = is_string($v)
-                ? in_array(strtolower(trim($v)), ['1', 'true', 'yes', 'on', 'required'], true)
-                : (bool) $v;
-        }
         foreach (['description', 'remark', 'confidential_info'] as $f) {
             if (is_string($request->input($f))) {
                 $merge[$f] = str_replace(["\r\n", "\r"], "\n", $request->input($f));
@@ -626,32 +870,41 @@ class ServiceController extends Controller
                 'condition_id' => ['required', 'integer', $exists(Conditions::class)],
                 'packaging_id' => ['required', 'integer', $exists(PackagingMaterial::class)],
                 'confidential_info' => 'nullable|string|max:2000',
-                'primary_image_file' => 'nullable|file|mimes:'.self::IMAGE_MIMES.'|max:2048',
-                'secondary_image_files' => 'nullable|array|max:10',
-                'secondary_image_files.*' => 'file|mimes:'.self::IMAGE_MIMES.'|max:2048',
-                'remove_image_ids' => 'nullable|array',
-                'remove_image_ids.*' => 'integer',
+                // Single ordered image list (first = Main / primary unless one is
+                // flagged is_primary). Each item keeps an existing image by id or
+                // adds a new one by file. Same shape as the product image list.
+                'images' => [$request->filled('id') ? 'sometimes' : 'required', 'array', 'min:1', 'max:10'],
+                'images.*' => 'array',
+                'images.*.id' => 'nullable|integer',
+                'images.*.file' => 'nullable|file|mimes:'.self::IMAGE_MIMES.'|max:2048|required_without:images.*.id',
+                'images.*.is_primary' => 'nullable|in:0,1,true,false',
             ];
         } elseif ($type === Service::TYPE_SOFT) {
             $rules += [
                 'category_id' => ['required', 'integer'],
                 'segment_id' => ['required', 'integer'],
                 'delivery_type' => ['required', Rule::in(Service::DELIVERY_TYPES)],
-                'contract_required' => 'nullable|boolean',
                 'remark' => 'nullable|string|max:2000',
             ];
         } elseif ($type === Service::TYPE_OTHER) {
             $rules += [
                 'classification' => ['required', Rule::in(Service::classificationsOf(Service::TYPE_OTHER))],
                 'category_id' => ['required', 'integer'],
+                'segment_id' => ['required', 'integer'],
                 'department_id' => ['required', 'integer', $exists(Departments::class)],
                 'billing_frequency' => ['required', Rule::in(Service::BILLING_FREQUENCIES)],
-                'contract_required' => 'nullable|boolean',
                 'remark' => 'nullable|string|max:2000',
             ];
         }
 
-        $data = $request->validate($rules, ['gst_id.required' => 'Map a GST % to this service (GST is mandatory).']);
+        $data = $request->validate($rules, [
+            'gst_id.required' => 'Map a GST % to this service (GST is mandatory).',
+            'images.required' => 'Add at least one service image.',
+            'images.min' => 'Add at least one service image.',
+            'images.max' => 'You can add up to 10 service images.',
+            'images.*.file.mimes' => 'Service images must be PNG or JPG.',
+            'images.*.file.max' => 'Each service image must be 2 MB or smaller.',
+        ]);
         $errors = [];
 
         if (array_key_exists('category_id', $data)) {
@@ -677,43 +930,64 @@ class ServiceController extends Controller
 
         $data['gst_percentage'] = (float) GstPercentage::whereKey($data['gst_id'])->value('percentage');
 
-        if (! array_key_exists('contract_required', $data) && $type !== Service::TYPE_SELF) {
-            $data['contract_required'] = (bool) ($existing?->contract_required ?? false);
-        }
-
         return $data;
     }
 
+    /**
+     * One ordered image list (like the product form): each item either keeps an
+     * existing image by id or adds a new one by file; the list order is the
+     * sort order and the first item (or the one flagged is_primary) is primary.
+     * Images are a Self-Consumable concept only; other types never carry any.
+     */
     private function syncImages(Request $request, Service $service): void
     {
-        $disk = $this->disk();
+        $existing = $service->images()->get()->keyBy('id');
 
-        $remove = $service->service_type === Service::TYPE_SELF
-            ? $service->images()->whereIn('id', (array) $request->input('remove_image_ids', []))->get()
-            : $service->images()->get();
-
-        if ($service->service_type === Service::TYPE_SELF && $request->hasFile('primary_image_file')) {
-            $remove = $remove->merge($service->images()->where('is_primary', true)->get())->unique('id');
-        }
-        foreach ($remove as $img) {
-            $this->deleteFile($img->file_path);
-            $img->delete();
-        }
+        // Non-SELF services hold no images — clear any that linger and stop.
         if ($service->service_type !== Service::TYPE_SELF) {
+            foreach ($existing as $img) {
+                $this->deleteFile($img->file_path);
+                $img->delete();
+            }
             return;
         }
 
-        if ($file = $request->file('primary_image_file')) {
-            $service->images()->create($this->fileRow($file, "p2p/services/images/{$service->id}", $disk, $service) + ['is_primary' => true]);
+        $items = $request->input('images');
+        if (! is_array($items)) {
+            return;   // edit that didn't touch images → leave them as they are
+        }
+        $items = array_values($items);
+
+        $disk = $this->disk();
+        $flagged = collect($items)->contains(fn ($it) => filter_var($it['is_primary'] ?? false, FILTER_VALIDATE_BOOLEAN));
+        $keepIds = [];
+        $primaryDone = false;
+        $order = 0;
+
+        foreach ($items as $i => $it) {
+            $wantPrimary = $flagged ? filter_var($it['is_primary'] ?? false, FILTER_VALIDATE_BOOLEAN) : ($i === 0);
+            $isPrimary = $wantPrimary && ! $primaryDone;
+            if ($isPrimary) $primaryDone = true;
+
+            $id = (int) ($it['id'] ?? 0);
+            $file = $request->file("images.$i.file");
+
+            if ($id && $existing->has($id)) {
+                $existing[$id]->update(['is_primary' => $isPrimary, 'sort_order' => $order++]);
+                $keepIds[] = $id;
+            } elseif ($file) {
+                $service->images()->create(
+                    $this->fileRow($file, "p2p/services/images/{$service->id}", $disk, $service)
+                    + ['is_primary' => $isPrimary, 'sort_order' => $order++]
+                );
+            }
         }
 
-        $order = (int) ServiceImage::where('service_id', $service->id)->max('sort_order');
-        foreach ((array) $request->file('secondary_image_files', []) as $file) {
-            if (! $file) {
-                continue;
+        foreach ($existing as $id => $img) {
+            if (! in_array($id, $keepIds, true)) {
+                $this->deleteFile($img->file_path);
+                $img->delete();
             }
-            $service->images()->create($this->fileRow($file, "p2p/services/images/{$service->id}", $disk, $service)
-                + ['is_primary' => false, 'sort_order' => ++$order]);
         }
     }
 
@@ -721,7 +995,7 @@ class ServiceController extends Controller
     {
         $disk = $this->disk();
         $ids = (array) $request->input('remove_attachment_ids', []);
-        foreach ($service->attachments()->whereIn('id', $ids)->get() as $att) {
+        foreach ($ids ? $service->attachments()->whereIn('id', $ids)->get() : [] as $att) {
             $this->deleteFile($att->file_path);
             $att->delete();
         }
@@ -806,12 +1080,12 @@ class ServiceController extends Controller
             $service->save();
         });
 
-        return response()->json($this->detail($service->fresh()));
+        return response()->json($this->detail($this->freshDetailed($service)));
     }
 
     public function suppliers(Request $request, int $id)
     {
-        $service = $this->findService($request, $id);
+        $service = $this->findDetailed($request, $id);
         $detail = $this->detail($service);
 
         return response()->json([
@@ -957,13 +1231,14 @@ class ServiceController extends Controller
 
     private function supplierRowFresh(ServiceSupplier $map): array
     {
-        $map->load([
-            'vendor:id,vendor_code,company_name,vendor_type_id,status',
-            'vendor.vendorType:id,name',
-            'vendor.primaryAddress:id,vendor_id,country_id,state_id,state_code,city,contact_name,contact_no,email',
-            'vendor.primaryAddress.state:id,name',
-            'vendor.primaryAddress.country:id,name',
-        ]);
+        // The vendor with what supplierRow() reads, in one query.
+        $vendor = null;
+        if ($map->vendor_id !== null) {
+            $query = $map->vendor()->getQuery()->select(['id', 'vendor_code', 'company_name', 'vendor_type_id', 'status']);
+            $vendor = JsonEagerLoad::select($query, self::MAPPED_VENDOR_TREE)->first();
+            JsonEagerLoad::hydrate($vendor, self::MAPPED_VENDOR_TREE);
+        }
+        $map->setRelation('vendor', $vendor);
 
         return $this->supplierRow($map);
     }

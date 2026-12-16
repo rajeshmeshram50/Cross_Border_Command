@@ -705,7 +705,7 @@ class ClientController extends Controller
         $user = $request->user();
         $cacheKey = \App\Support\MasterBundleCache::key('client:form-bundle', $user?->id);
 
-        $bundle = Cache::remember($cacheKey, now()->addMinutes(5), function () use ($user) {
+        $bundle = \App\Support\MasterBundleCache::remember($cacheKey, now()->addMinutes(5), function () use ($user) {
             $scope = fn ($q) => \Illuminate\Support\Facades\Schema::hasColumn($q->getModel()->getTable(), 'client_id')
                 ? \App\Support\MasterVisibility::applyReadScope($q, $user)
                 : $q;

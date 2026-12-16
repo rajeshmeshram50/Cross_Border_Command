@@ -5,7 +5,7 @@ import { useToast } from '../../../../contexts/ToastContext';
 import RemindersForLeadModal from './RemindersForLeadModal';
 import DeleteConfirmModal from '../../../../components/ui/DeleteConfirmModal';
 import Tooltip from '../../../../components/ui/Tooltip';
-import WorklistPager from '../../../../components/ui/WorklistPager';
+import TableFooter from '../../../../components/ui/TableFooter';
 
 /* ─────────────────────────────────────────────────────────────────────────
  * Reminders Directory — list of every reminder against the current
@@ -275,12 +275,12 @@ export default function RemindersListModal({ open, oppId, oppDate, onClose }: Pr
                 </tbody>
               </table>
             </div>
-            {/* Same WorklistPager the Customer / master lists and the sibling
+            {/* Same TableFooter the Customer / master lists and the sibling
                 matrix modals use, so the controls read identically wherever a
                 table is paged. Hidden while loading and when there is nothing
                 to page — a pager over an empty table is noise. */}
             {!loading && totalRows > 0 && (
-              <WorklistPager
+              <TableFooter accent="violet"
                 total={totalRows}
                 page={safePage}
                 pageSize={perPage}

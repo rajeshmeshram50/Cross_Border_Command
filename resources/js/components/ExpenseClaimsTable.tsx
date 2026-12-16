@@ -589,7 +589,7 @@ export default function ExpenseClaimsTable({
       <style>{EXPENSE_CLAIM_BADGE_CSS}</style>
       {/* Search and paging stay OFF here: the callers (employee profile expense
           tab) already own the sub-tabs, filter chips and their own
-          WorklistPager, and hand this component the page slice. */}
+          TableFooter, and hand this component the page slice. */}
       <DataTable<ExpenseClaimRow>
         data={rows}
         columns={columns}
@@ -684,6 +684,13 @@ function ExpenseActionCell({
     && !!onEmailReimbursement;
   const canEmail = showEmail && c.status === 'approved' && settleDone && !!c.zoho_all_synced;
   const emailedAlready = !!c.reimbursement_emailed_at;
+
+  // The kebab is the row's only control when no approve/review/settle/email/
+  // view-payment button renders (e.g. a rejected claim) — show it filled then.
+  const reviewShown = (canManagerAct || canHrReview) && !!onReview;
+  const verdictShown = !reviewShown && (canManagerAct || canHrAct);
+  const viewPayShown = !!onViewPayments && c.status === 'approved';
+  const soloAction = !(reviewShown || verdictShown || canSettle || showEmail || viewPayShown);
 
   const verdictBtn = (stage: 'manager' | 'hr', verdict: 'approve' | 'reject') => (
     <Tooltip label={verdict === 'approve' ? 'Approve' : 'Reject'}>
@@ -781,7 +788,7 @@ function ExpenseActionCell({
             </button>
           </Tooltip>
         )}
-        <AuditLogTrigger open={menuOpen} setOpen={setMenuOpen} claim={c} viewerMode={mode} />
+        <AuditLogTrigger open={menuOpen} setOpen={setMenuOpen} claim={c} viewerMode={mode} solo={soloAction} />
       </div>
 
       <ExpenseConfirmModal
@@ -1018,13 +1025,16 @@ function ExpenseClaimRowView({
  * doesn't fall off the right edge of the page.
  */
 function AuditLogTrigger({
-  open, setOpen, claim, viewerMode,
+  open, setOpen, claim, viewerMode, solo = false,
 }: {
   open: boolean;
   setOpen: (v: boolean) => void;
   claim: ExpenseClaimRow;
   /** HR/Finance viewer ('hr') doesn't see the reporting manager's remark (QA #103). */
   viewerMode?: 'mine' | 'team' | 'hr';
+  /** When it's the only action in the row (e.g. a rejected claim), render it
+   *  as the filled tile instead of the soft one. */
+  solo?: boolean;
 }) {
   const btnRef = useRef<HTMLButtonElement | null>(null);
   const popRef = useRef<HTMLDivElement | null>(null);

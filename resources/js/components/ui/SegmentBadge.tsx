@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties } from 'react';
+import { useEffect, useState, type CSSProperties, type MouseEvent as ReactMouseEvent } from 'react';
 import api from '../../api';
 
 export type RegulatoryStatus = 'highly' | 'less';
@@ -14,6 +14,25 @@ const TONES: Record<RegulatoryStatus, { color: string; bg: string; border: strin
 
 /** Dark-mode text colour for the segment rule-type tags (INT / DOM / +2) in the segment pickers. */
 export const SEG_TAG_DARK: Record<string, string> = { INT: '#a5b4fc', DOM: '#5eead4', '+2': '#c4b5fd' };
+
+/** Light colours of the rule-type tags: INT indigo, DOM teal, +2 (both, collapsed) violet. */
+const SEG_TAG_LIGHT: Record<SegmentTypeTag, { color: string; bg: string; border: string }> = {
+  INT: { color: '#3730a3', bg: '#eef2ff', border: '#c7d2fe' },
+  DOM: { color: '#0f766e', bg: '#ecfdf5', border: '#99f6e4' },
+  '+2': { color: '#6d28d9', bg: '#f5f3ff', border: '#ddd6fe' },
+};
+export type SegmentTypeTag = 'INT' | 'DOM' | '+2';
+
+/** Rule-type tag of a segment in a segment picker: INT / DOM, or +2 when it has both (click to expand). */
+export function SegmentTypeBadge({ tag, title, onClick }: { tag: SegmentTypeTag; title: string; onClick?: (e: ReactMouseEvent) => void }) {
+  const t = SEG_TAG_LIGHT[tag];
+  return (
+    <span className="seg-type-badge" title={title} onClick={onClick} style={{
+      fontSize: 9.5, fontWeight: 700, letterSpacing: '.02em', padding: '1px 6px', borderRadius: 10, whiteSpace: 'nowrap',
+      color: t.color, background: t.bg, border: `1px solid ${t.border}`, cursor: onClick ? 'pointer' : undefined, '--sb-dk': SEG_TAG_DARK[tag],
+    } as CSSProperties}>{tag}</span>
+  );
+}
 
 /* One global dark rule for .seg-reg-badge and .seg-type-badge: the light
  * colours are inline, so dark mode reads the badge's --sb-dk tone and

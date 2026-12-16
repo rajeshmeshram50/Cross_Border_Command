@@ -12,7 +12,7 @@ import {
   inits, pad2, PER_PAGE,
 } from './clmOpsData';
 import { useOpsTheme, OPS_SEARCH_CSS, type OpsTokens } from './useOpsTheme';
-import WorklistPager from '../../../components/ui/WorklistPager';
+import TableFooter from '../../../components/ui/TableFooter';
 import { VersionHistoryModal, AgreementTimelineModal, type CtcVersion, type CtcSigner } from './clmCtcModals';
 import { ShimmerTable } from '../../../components/ui/Shimmer';
 import Tooltip from '../../../components/ui/Tooltip';
@@ -265,7 +265,7 @@ export default function ClmAgreementsSentPage() {
       const toolbarH = (el.querySelector('.aws-toolbar') as HTMLElement | null)?.offsetHeight || 0;
       const theadH   = (el.querySelector('table thead') as HTMLElement | null)?.offsetHeight || 0;
       const rowH     = (el.querySelector('table tbody tr') as HTMLElement | null)?.offsetHeight || 48;
-      const pagerH   = (el.querySelector('.wl-pager') as HTMLElement | null)?.offsetHeight || 54;
+      const pagerH   = (el.querySelector('.wl-pg') as HTMLElement | null)?.offsetHeight || 54;
       const rowsFit  = Math.floor((fh - toolbarH - theadH - pagerH - 20) / rowH);
       if (!autoFitRef.current) return;
       setPageSize(prev => { const next = Math.max(4, rowsFit); return prev === next ? prev : next; });
@@ -715,7 +715,7 @@ function StandardTable({ searching, rows, page, setPage, pageSize, onPageSize, t
             </table>
             {slice.length === 0 && <EmptyState msg={empty} searching={searching} t={t} />}
           </div>
-          <WorklistPager total={rows.length} page={safe} pageSize={pageSize} onPage={setPage} onPageSize={onPageSize} className="wl-teal" />
+          <TableFooter total={rows.length} page={safe} pageSize={pageSize} onPage={setPage} onPageSize={onPageSize} className="wl-teal" />
     </div>
   );
 }
@@ -783,7 +783,7 @@ function RejectedTable({ searching, rows, ata, page, setPage, pageSize, onPageSi
             </table>
             {slice.length === 0 && <EmptyState msg="No rejected contracts." searching={searching} t={t} />}
           </div>
-          <WorklistPager total={rows.length} page={safe} pageSize={pageSize} onPage={setPage} onPageSize={onPageSize} className="wl-teal" />
+          <TableFooter total={rows.length} page={safe} pageSize={pageSize} onPage={setPage} onPageSize={onPageSize} className="wl-teal" />
     </div>
   );
 }
@@ -864,7 +864,7 @@ function ClarifyTable({ rows, searching, page, setPage, pageSize, onPageSize, on
             icon={<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#0891b2" strokeWidth="2" strokeLinecap="round"><polyline points="20 6 9 17 4 12" /></svg>} />
         )}
       </div>
-      <WorklistPager total={rows.length} page={safe} pageSize={pageSize} onPage={setPage} onPageSize={onPageSize} className="wl-teal" />
+      <TableFooter total={rows.length} page={safe} pageSize={pageSize} onPage={setPage} onPageSize={onPageSize} className="wl-teal" />
     </div>
   );
 }

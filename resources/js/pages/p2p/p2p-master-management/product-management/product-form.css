@@ -1,0 +1,753 @@
+@import '../../../../components/master-kit/tokens.css';
+
+.apm-busy-veil {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  background: rgba(250, 247, 255, .35);
+  cursor: progress;
+}
+
+[data-bs-theme="dark"] .apm-modal .apm-gstlock .mk-input { background: rgba(8, 145, 178, .1); color: #67e8f9; }
+[data-bs-theme="dark"] .apm-modal .mk-input.apm-calc { background: rgba(8, 145, 178, .1); color: #67e8f9; }
+
+[data-bs-theme="dark"] .apm-busy-veil {
+  background: rgba(20, 16, 42, .35);
+}
+
+.apm-modal *,
+.apm-modal *::before,
+.apm-modal *::after {
+  box-sizing: border-box;
+}
+
+.apm-section-body {
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.apm-grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.apm-grid-3 {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 8px;
+}
+
+.apm-span-2 {
+  grid-column: span 2;
+  min-width: 0;
+}
+
+.apm-temp-range {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.apm-temp-input {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+
+.apm-modal .apm-temp-input .mk-input {
+  padding: 0 34px 0 36px;
+  border-color: #e6eef3;
+  border-radius: 11px;
+  background: #fff;
+  box-shadow: none;
+}
+.apm-modal .apm-temp-input .mk-input:disabled { background: #f1f5f9; }
+/* Native number spinner restyled as two teal arrows, always shown (hidden while disabled). */
+:is(.apm-modal, .sup-map--form) input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+:is(.apm-modal, .sup-map--form) input[type="number"]::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  width: 16px; height: 26px; margin: 0 0 0 6px; opacity: 1; cursor: pointer;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='26' viewBox='0 0 16 26'%3E%3Crect x='.5' y='.5' width='15' height='25' rx='7.5' fill='%23ecfeff' stroke='%23c5ecf4'/%3E%3Cpath d='M8 4.5l3.5 4h-7z' fill='%230891b2'/%3E%3Cpath d='M8 21.5l3.5-4h-7z' fill='%230891b2'/%3E%3C/svg%3E") no-repeat center / 16px 26px;
+}
+:is(.apm-modal, .sup-map--form) input[type="number"]:disabled::-webkit-inner-spin-button { visibility: hidden; }
+[data-bs-theme="dark"] :is(.apm-modal, .sup-map--form) input[type="number"]::-webkit-inner-spin-button {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='26' viewBox='0 0 16 26'%3E%3Crect x='.5' y='.5' width='15' height='25' rx='7.5' fill='%2310303c' stroke='%231f5566'/%3E%3Cpath d='M8 4.5l3.5 4h-7z' fill='%2367e8f9'/%3E%3Cpath d='M8 21.5l3.5-4h-7z' fill='%2367e8f9'/%3E%3C/svg%3E");
+}
+
+.apm-temp-ico {
+  position: absolute;
+  left: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: #0891b2;
+  pointer-events: none;
+}
+.apm-coldchain-box:not(.is-on) .apm-temp-ico { color: #94a3b8; }
+
+.apm-temp-input .mk-input:disabled+.apm-temp-unit,
+.apm-temp-input .mk-input:disabled~.apm-temp-unit {
+  opacity: .6;
+}
+
+.apm-coldchain-box {
+  border: 1px solid #cdeef5;
+  background: #fff;
+  border-radius: 14px;
+  padding: 8px;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  transition: border-color .15s, background .15s;
+}
+/* Both label rows get 24px height so they line up with the range badges in the Temperature label. */
+.apm-coldchain-box .mk-f__label { min-height: 24px; }
+
+.apm-coldchain-hint {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: #5b7a83;
+}
+
+.apm-switch {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 42px;
+  padding: 0 14px;
+  border: 1px dashed #c4e3eb;
+  border-radius: 12px;
+  background: #f7fbfc;
+  font-family: inherit;
+  cursor: pointer;
+  text-align: left;
+  transition: border-color .15s, background .15s;
+}
+.apm-switch:hover { border-color: #8fd6e6; }
+.apm-switch-track {
+  position: relative;
+  flex-shrink: 0;
+  width: 38px;
+  height: 22px;
+  border-radius: 999px;
+  background: #e2e8f0;
+  box-shadow: inset 0 1px 2px rgba(15, 23, 42, .12);
+  transition: background .2s;
+}
+.apm-switch-knob {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, .25);
+  transition: transform .2s;
+}
+.apm-switch-txt { font-size: 12.5px; font-weight: 700; line-height: 1; color: #94a3b8; }
+.apm-switch.is-on { border-style: solid; border-color: #67e8f9; background: #ecfeff; }
+.apm-switch.is-on .apm-switch-track { background: linear-gradient(135deg, #22d3ee, #0891b2); }
+.apm-switch.is-on .apm-switch-knob { transform: translateX(16px); }
+.apm-switch.is-on .apm-switch-txt { color: #0e7490; }
+
+/* ── Product Inventory Details ── */
+/* "Optional" chip after the card title. */
+.apm-opt {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  margin-left: 6px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid #e2e8f0;
+  background: #f1f5f9;
+  color: #64748b;
+  font-size: 9px;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: .05em;
+  text-transform: uppercase;
+}
+.apm-shelf { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.apm-shelf-f { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.apm-shelf-f .mk-f__label { min-height: 0; gap: 5px; line-height: 15px; }
+.apm-shelf-q {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 9px;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: 0;
+  color: #0891b2;
+  background: #ecfeff;
+  border: 1px solid #a5f3fc;
+  cursor: help;
+}
+.apm-shelf-in { position: relative; }
+.apm-modal .apm-shelf-in .mk-input {
+  padding-right: 64px;
+  border-color: #e6eef3;
+  border-radius: 11px;
+  background: #fff;
+  color: #0c2c3a;
+  font-size: 14px;
+  font-weight: 700;
+}
+.apm-modal .apm-shelf-in .mk-input::placeholder { font-size: 14px; font-weight: 700; }
+.apm-shelf-u {
+  position: absolute;
+  right: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  padding: 4px 8px;
+  border-radius: 999px;
+  border: 1px solid #a5f3fc;
+  background: #ecfeff;
+  color: #0e7490;
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1;
+  pointer-events: none;
+}
+.apm-shelf-h { font-size: 10.5px; font-weight: 500; line-height: 1.3; color: #5b7a83; }
+.apm-shelf-hint { margin-top: 0; font-size: 11px; font-weight: 500; line-height: 1.45; color: #64748b; }
+.apm-shelf-hint.is-err { color: #b91c1c; font-weight: 600; }
+.apm-modal .apm-shelf-f.is-err .mk-input { border-color: #f87171; box-shadow: 0 0 0 3px rgba(248, 113, 113, .15); }
+@media (max-width: 900px) { .apm-shelf { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+[data-bs-theme="dark"] .apm-coldchain-box {
+  background: rgba(255, 255, 255, .02);
+  border-color: rgba(34, 211, 238, .16);
+}
+
+[data-bs-theme="dark"] .apm-coldchain-hint,
+[data-bs-theme="dark"] .apm-shelf-h,
+[data-bs-theme="dark"] .apm-shelf-hint { color: #8fb1bf; }
+[data-bs-theme="dark"] .apm-switch { background: rgba(255, 255, 255, .04); border-color: rgba(34, 211, 238, .25); }
+[data-bs-theme="dark"] .apm-switch-track { background: rgba(255, 255, 255, .14); }
+/* Dark, switched on: the box and pill keep their off look; only the track and text turn teal. */
+[data-bs-theme="dark"] .apm-switch.is-on { background: rgba(255, 255, 255, .04); border-color: rgba(34, 211, 238, .25); }
+[data-bs-theme="dark"] .apm-switch.is-on .apm-switch-txt { color: #67e8f9; }
+[data-bs-theme="dark"] .apm-opt { background: rgba(255, 255, 255, .06); border-color: rgba(255, 255, 255, .14); color: #cbd5e1; }
+[data-bs-theme="dark"] :is(.apm-shelf-q, .apm-shelf-u) { background: rgba(8, 145, 178, .18); border-color: rgba(34, 211, 238, .3); color: #67e8f9; }
+[data-bs-theme="dark"] .apm-modal .apm-shelf-in .mk-input { background: rgba(255, 255, 255, .04); border-color: rgba(34, 211, 238, .22); color: #e2e8f0; }
+[data-bs-theme="dark"] .apm-shelf-hint.is-err { color: #fca5a5; }
+
+.apm-temp-unit {
+  position: absolute;
+  right: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #64748b;
+  pointer-events: none;
+}
+
+.apm-temp-to {
+  font-size: 12px;
+  font-weight: 700;
+  color: #64748b;
+}
+
+.apm-field-label-extra {
+  margin-left: auto;
+  display: inline-flex;
+}
+
+.apm-temp-presets {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 6px;
+}
+
+.apm-temp-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  border: 1px solid #bfe9f1;
+  background: #fff;
+  color: #45707f;
+  border-radius: 999px;
+  padding: 0 9px;
+  font-family: inherit;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1;
+  cursor: default;
+  text-transform: none;
+  letter-spacing: normal;
+  transition: background .15s, border-color .15s;
+}
+/* Preset badges: faded while cold chain is off; the one matching min/max is filled. */
+.apm-temp-chip.is-off { opacity: .45; }
+.apm-temp-chip.is-on { background: linear-gradient(135deg, #22d3ee, #0891b2); border-color: transparent; color: #e0fbff; }
+.apm-temp-chip.is-on b { color: #fff; }
+
+.apm-temp-chip b {
+  color: #0e7490;
+  font-weight: 800;
+  margin-right: 3px;
+}
+
+[data-bs-theme="dark"] .apm-temp-chip {
+  background: #0a161c;
+  border-color: #1f4655;
+  color: #8fb1bf;
+}
+
+[data-bs-theme="dark"] .apm-temp-chip b {
+  color: #67e8f9;
+}
+[data-bs-theme="dark"] .apm-temp-chip.is-on { background: linear-gradient(135deg, #22d3ee, #0891b2); border-color: transparent; color: #e0fbff; }
+[data-bs-theme="dark"] .apm-temp-chip.is-on b { color: #fff; }
+[data-bs-theme="dark"] .apm-modal .apm-temp-input .mk-input { background: rgba(255, 255, 255, .04); border-color: rgba(34, 211, 238, .22); box-shadow: none; }
+[data-bs-theme="dark"] .apm-modal .apm-temp-range .apm-temp-input .mk-input:disabled { background: rgba(255, 255, 255, .02); border-color: rgba(34, 211, 238, .12); }
+[data-bs-theme="dark"] .apm-temp-unit { color: #8fb1bf; }
+[data-bs-theme="dark"] .apm-coldchain-box:not(.is-on) .apm-temp-ico { color: #3d6b7a; }
+
+@media (max-width: 768px) {
+.apm-span-2 {
+    grid-column: auto;
+  }
+}
+
+/* Counter strip painted in the box colour so text scrolls under it; stops short of the right edge
+   to keep the scrollbar and resize handle visible. */
+.apm-ta-box { position: relative; }
+.apm-ta-box .apm-textarea { display: block; scroll-padding-bottom: 26px; }
+.apm-modal .apm-ta-box .apm-textarea { padding-bottom: 26px; }
+.apm-char-count {
+  position: absolute;
+  left: 1px;
+  right: 18px;
+  bottom: 1px;
+  height: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding: 0 2px 0 12px;
+  border-radius: 0 0 0 11px;
+  --apm-ta-bg: #fbfdfe;
+  background: var(--apm-ta-bg);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+  color: #9fb0bf;
+  pointer-events: none;
+  font-variant-numeric: tabular-nums;
+}
+/* short fade above the strip, so a half-hidden line melts away instead of showing its tips */
+.apm-char-count::before { content: ""; position: absolute; left: 0; right: 0; bottom: 100%; height: 10px; background: linear-gradient(to bottom, transparent, var(--apm-ta-bg)); }
+.apm-ta-box:has(.apm-textarea:focus) .apm-char-count { --apm-ta-bg: #fff; }
+[data-bs-theme="dark"] .apm-char-count { --apm-ta-bg: #0a161c; color: #6b8f9c; }
+[data-bs-theme="dark"] .apm-ta-box:has(.apm-textarea:focus) .apm-char-count { --apm-ta-bg: #0c1a22; }
+
+.apm-field-edit {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: #0891b2;
+  color: #fff;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background .15s;
+}
+
+.apm-field-edit:hover:not(:disabled) {
+  background: #0e7490;
+}
+
+.apm-field-edit:disabled {
+  background: #67e8f9;
+  cursor: not-allowed;
+}
+
+.apm-modal .apm-textarea {
+  height: 74px;
+  padding: 10px 13px 20px;
+}
+
+.apm-input-icon {
+  position: relative;
+}
+
+body.apm-supplier-wizard-open .supch-ov,
+body.apm-supplier-wizard-open .avm-backdrop {
+  z-index: 1200;
+}
+
+body.apm-supplier-wizard-open .avm-cp-backdrop {
+  z-index: 1210;
+}
+
+body.apm-supplier-wizard-open .apm-backdrop {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+body.apm-map-gate-open .supch-ov {
+  z-index: 1120;
+}
+
+/* Sales tab: locked GST % (mapped from the header button) and calculated fields */
+.apm-gstlock { position: relative; }
+/* The mapped GST % reads like the calculated fields. */
+.apm-modal .apm-gstlock .mk-input {
+  padding-right: 36px;
+  background: #f0fcfe;
+  color: #166b7c;
+  font-weight: 700;
+  cursor: not-allowed;
+}
+.apm-gstlock-ico { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); color: #0891b2; pointer-events: none; }
+.apm-modal .apm-auto-chip { border-color: #a5e8f2; background: #ecfeff; color: #0e7490; }
+[data-bs-theme="dark"] .apm-modal .apm-auto-chip { border-color: rgba(34, 211, 238, .3); background: rgba(8, 145, 178, .16); color: #67e8f9; }
+.apm-modal .mk-input.apm-calc { background: #f0fcfe; color: #166b7c; font-weight: 700; }
+
+.apm-spinner {
+  width: 13px;
+  height: 13px;
+  border: 2px solid rgba(255, 255, 255, .35);
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: apm-spin .8s linear infinite;
+}
+
+@media (max-width: 880px) {
+.apm-grid-2,
+.apm-grid-3 {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+@media (max-width: 540px) {
+.apm-grid-2,
+.apm-grid-3 {
+    grid-template-columns: 1fr;
+  }
+
+}
+
+/* GST (%) Master: the new-rate box beside Add Rate. */
+.apm-gstm-new { width: 110px; height: 40px; min-height: 40px; }
+
+/* Map Product Suppliers table: Total Cost. */
+.apm-map-tot { color: #0e7490; font-weight: 800; }
+[data-bs-theme="dark"] .apm-map-tot { color: #67e8f9; }
+
+/* "— PRD-0001" after the title in the kit header (Edit Product). */
+.apm-title-code {
+  margin-left: 7px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* Supplier-only mode: the form box stays hidden, only its popups show (the overlay is bare). */
+.apm-modal.apm-modal-hidden { display: none; }
+
+/* Form frame: kit MasterForm with the Product sizes and body layout. */
+.apm-backdrop { --mk-form-pad: 16px 20px; }
+.apm-modal { --mk-form-max-h: calc(100vh - 32px); }
+/* The kit spaces the cards 8px apart; a gap here would double it. */
+.apm-body { display: flex; flex-direction: column; }
+@media (max-width: 1440px) {
+  .apm-backdrop { --mk-form-pad: 10px; }
+  .apm-modal { --mk-form-w: min(1240px, calc(100vw - 20px)); --mk-form-max-h: min(94vh, calc(100vh - 16px)); }
+}
+@media (max-width: 1024px) {
+  .apm-backdrop { --mk-form-pad: 8px; }
+  .apm-modal { --mk-form-w: calc(100vw - 16px); --mk-form-max-h: min(96vh, calc(100vh - 12px)); }
+}
+@media (max-width: 640px) {
+  .apm-backdrop { --mk-form-pad: 0; }
+  .apm-modal { --mk-form-r: 0; --mk-form-w: 100vw; --mk-form-h: 100vh; --mk-form-max-h: 100vh; }
+}
+
+.apm-seg-gate-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 14px;
+  padding: 11px 13px;
+  border: 1px solid #fde68a;
+  border-radius: 11px;
+  background: #fffbeb;
+  color: #92400e;
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+/* Segment names can be one long unbroken word: let it wrap inside the note. */
+.apm-seg-gate-note span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.apm-seg-gate-note i {
+  flex-shrink: 0;
+  font-size: 15px;
+  line-height: 1.35;
+  color: #d97706;
+}
+
+.apm-seg-gate-note b {
+  font-weight: 800;
+  color: #78350f;
+}
+
+[data-bs-theme="dark"] .apm-seg-gate-note {
+  background: rgba(120, 53, 15, .28);
+  border-color: rgba(217, 119, 6, .45);
+  color: #fcd34d;
+}
+
+[data-bs-theme="dark"] .apm-seg-gate-note b {
+  color: #fde68a;
+}
+
+.apm-mv-sec {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0 0 8px;
+  font-size: 11.5px;
+  font-weight: 800;
+  line-height: 1.5;
+  letter-spacing: .09em;
+  text-transform: uppercase;
+  color: #0e7490;
+}
+
+.apm-mv-sec-rs { font-size: 12px; font-weight: 800; }
+
+.apm-grid-3 + .apm-mv-sec {
+  margin-top: 8px;
+}
+
+.apm-mv-pop .mk-f__label {
+  min-height: 22px;
+}
+
+.apm-auto-chip {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid #d5dee5;
+  background: #eef3f6;
+  font-size: 8.5px;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: .04em;
+  color: #64748b;
+  text-transform: uppercase;
+}
+
+.apm-f.is-auto .mk-input.apm-readonly {
+  padding-right: 30px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2394a3b8' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='11' width='18' height='11' rx='2'/%3E%3Cpath d='M7 11V7a5 5 0 0 1 10 0v4'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  background-size: 13px 13px;
+}
+
+.apm-mv-origin {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 99px;
+  border: 1px solid rgba(255, 255, 255, .35);
+  background: rgba(255, 255, 255, .18);
+  font-size: 10.5px;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: .21px;
+  color: #fff;
+}
+
+[data-bs-theme="dark"] .apm-auto-chip {
+  background: rgba(255, 255, 255, .06);
+  border-color: rgba(255, 255, 255, .14);
+  color: #94a3b8;
+}
+
+[data-bs-theme="dark"] .apm-mv-sec {
+  color: #67e8f9;
+}
+
+.apm-mv-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.apm-mv-grid-sup { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+
+.apm-mv-grid + .apm-mv-sec {
+  margin-top: 8px;
+}
+
+@media (max-width: 880px) {
+.apm-mv-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 540px) {
+.apm-mv-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.apm-mv-sec svg {
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
+}
+
+.apm-mv-sec-note {
+  order: 3;
+  margin-left: auto;
+  padding: 3px 10px;
+  border: 1px solid #bfeaf2;
+  border-radius: 999px;
+  background: #ecfeff;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0;
+  text-transform: none;
+  color: #0e7490;
+}
+
+.apm-mv-origin svg {
+  width: 11px;
+  height: 11px;
+  flex-shrink: 0;
+}
+
+[data-bs-theme="dark"] .apm-mv-sec-note {
+  background: rgba(8, 145, 178, .18);
+  border-color: rgba(34, 211, 238, .3);
+  color: #67e8f9;
+}
+
+.apm-mv-pop .mk-input {
+  padding: 0 14px;
+  border: 1px solid #7dd3e6;
+  background: #fff;
+  box-shadow: 0 0 0 3px rgba(34, 211, 238, .1), 0 4px 12px -8px rgba(8, 145, 178, .45);
+}
+
+/* Supplier Name dropdown: same editable look as the price input. */
+.apm-mv-pop .mk-select .master-select-wrap:not(.disabled) .master-select-toggle {
+  background: #fff;
+  border-color: #7dd3e6;
+  box-shadow: 0 0 0 3px rgba(34, 211, 238, .1), 0 4px 12px -8px rgba(8, 145, 178, .45);
+}
+
+.apm-mv-pop .mk-input:focus,
+.apm-mv-pop .mk-input:focus-visible {
+  border-color: #22d3ee;
+  box-shadow: 0 0 0 4px rgba(34, 211, 238, .16);
+}
+
+.apm-mv-pop .apm-f.is-auto .mk-input.apm-readonly {
+  padding-right: 36px;
+  border: 1px dashed #cdd9e1;
+  background-color: #eef3f6;
+  box-shadow: none;
+  color: #334155;
+  font-weight: 700;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2394a3b8' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='11' width='18' height='11' rx='2'/%3E%3Cpath d='M7 11V7a5 5 0 0 1 10 0v4'/%3E%3C/svg%3E");
+}
+
+[data-bs-theme="dark"] .apm-mv-pop .mk-input,
+[data-bs-theme="dark"] .apm-mv-pop .mk-select .master-select-wrap:not(.disabled) .master-select-toggle {
+  background: rgba(255, 255, 255, .04);
+  border-color: rgba(34, 211, 238, .3);
+  color: #e2e8f0;
+  box-shadow: 0 0 0 3px rgba(34, 211, 238, .1), 0 4px 12px -8px rgba(8, 145, 178, .45);
+}
+
+[data-bs-theme="dark"] .apm-mv-pop .apm-f.is-auto .mk-input.apm-readonly {
+  background-color: rgba(255, 255, 255, .06);
+  border-color: rgba(255, 255, 255, .1);
+  color: #94a3b8;
+}
+
+@keyframes apm-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Dropdown arrow drawn as a currentColor mask instead of the icon-font glyph, so one colour rule themes it. */
+:is(.apm-modal, .apm-mv-pop) .mk-select .master-select-wrap .master-select-toggle { padding-right: 12px; }
+:is(.apm-modal, .apm-mv-pop) .mk-select .master-select-wrap .master-select-chev {
+  width: 12px;
+  height: 12px;
+  margin: 0 0 0 10px;
+  font-size: 0;
+  color: #0891b2;
+  border-radius: 0;
+  background-color: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E") center / 12px 12px no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E") center / 12px 12px no-repeat;
+}
+:is(.apm-modal, .apm-mv-pop) .mk-select .master-select-chev::before { content: none; }
+:is(.apm-modal, .apm-mv-pop) .mk-select .master-select-wrap.show .master-select-chev { color: #0891b2; }
+:is(.apm-modal, .apm-mv-pop) .mk-select .master-select-wrap.disabled .master-select-chev { color: #94a3b8; }
+
+[data-bs-theme="dark"] :is(.apm-modal, .apm-mv-pop) .mk-select :is(.master-select-wrap, .master-select-wrap.show) .master-select-chev { color: #22d3ee; }
+[data-bs-theme="dark"] :is(.apm-modal, .apm-mv-pop) .mk-select .master-select-wrap.disabled .master-select-chev { color: #3d6b7a; }
+
+/* Supplier Name menu rows (portalled to body, tagged apm-mv-menu via menuClassName). */
+.master-select-menu.apm-mv-menu .master-select-item .master-select-code + span { font-weight: 600; color: #0f172a; }
+
+[data-bs-theme="dark"] .master-select-menu.apm-mv-menu .master-select-item .master-select-code + span { color: #e0f7fb; }
+
+/* Quick-add master form: the Master page's 620px width rule only exists while that page is mounted. */
+.master-modal.mp-tealf.apm-qadd .modal-dialog:not(.modal-lg):not(.modal-xl) { max-width: 620px; }
+
+/* Gradient under a transparent border: no dark edge line. */
+.apm-temp-chip { background-origin: border-box; }
+
+/* ── Product fields: only where the Product design differs from the kit ── */
+.apm-f .mk-f__req { font-weight: 800; }
+/* 1px lines (the kit draws 1.5px). */
+:is(.apm-modal, .apm-mv-pop) :is(.mk-input, .mk-select .master-select-wrap .master-select-toggle) { border-width: 1px; }
+:is(.apm-modal, .apm-mv-pop) :is(.mk-input, .mk-select .master-select-wrap .master-select-toggle) { line-height: 1.5; }
+.apm-modal :is(.mk-input, .mk-select .master-select-toggle) { letter-spacing: normal; }
+:is(.apm-modal, .apm-mv-pop) .mk-input::placeholder,
+.apm-modal .mk-select .master-select-placeholder { color: #94a3b8; font-weight: 500; }
+/* Hover changes only the line and the fill; the box keeps its own shadow. */
+.apm-modal .mk-input:hover:not(:disabled):not([readonly]):not(:focus) { box-shadow: inset 0 1px 2px rgba(15, 23, 42, .04); }
+.apm-mv-pop .mk-input:hover:not(:disabled):not([readonly]):not(:focus) { box-shadow: 0 0 0 3px rgba(34, 211, 238, .1), 0 4px 12px -8px rgba(8, 145, 178, .45); }
+.apm-f .mk-select .master-select-wrap.disabled .master-select-toggle { background: #f1f7f9; color: #0e7490; box-shadow: inset 0 1px 2px rgba(15, 23, 42, .04); }
+
+[data-bs-theme="dark"] :is(.apm-modal, .apm-mv-pop) .mk-f__label { color: #22d3ee; }
+/* Dark fill, hover, open and error come from the kit (MasterField.css). */
+[data-bs-theme="dark"] .apm-f .mk-select .master-select-wrap.disabled .master-select-toggle { background: color-mix(in srgb, #22d3ee 12%, #0a161c); border-color: #1f4655; color: #6b8f9c; box-shadow: inset 0 1px 2px rgba(15, 23, 42, .04); }
+[data-bs-theme="dark"] .apm-modal .mk-input::placeholder,
+[data-bs-theme="dark"] :is(.apm-modal, .apm-mv-pop) .mk-select .master-select-placeholder { color: #6b8f9c; }
+/* Read-only (locked) fields keep their lock icon: no focus fill on them. */
+[data-bs-theme="dark"] .apm-mv-pop .mk-input:focus:not([readonly]) { background-color: #0c1a22; box-shadow: 0 0 0 3px rgba(34, 211, 238, .18); }

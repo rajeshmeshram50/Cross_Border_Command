@@ -936,7 +936,264 @@
                 "products",
                 "owners"
               ]
-            }
+            },
+            "description": "Product Owner filter options: users who created the products this user can see, with product_count. Filter the list with owner[]=<id>."
+          }
+        },
+        {
+          "name": "GET Filter Options",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/products/filter-options",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "products",
+                "filter-options"
+              ]
+            },
+            "description": "Filter drawer facets (segment, hsn, haz_class, condition, uom, packaging, gst_rate, haz_type, created_bucket) with counts, quick filters (hazardous_only, added_this_month, cold_chain) and total."
+          }
+        },
+        {
+          "name": "GET Import Template",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/products/import/template",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "products",
+                "import",
+                "template"
+              ]
+            },
+            "description": "Excel template (.xlsx): Products sheet with dropdowns from the user's masters, Instructions, hidden Lists. Send and Download."
+          }
+        },
+        {
+          "name": "POST Import",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/products/import",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "products",
+                "import"
+              ]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "description": "required · filled template or CSV with the same header",
+                  "src": []
+                },
+                {
+                  "key": "dry_run",
+                  "type": "text",
+                  "description": "1 = validate only",
+                  "value": "1"
+                },
+                {
+                  "key": "skip_invalid",
+                  "type": "text",
+                  "description": "1 = import valid rows, skip the rest",
+                  "value": "1",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Bulk import (.xlsx / .csv, ≤5 MB, ≤500 rows). dry_run=1 validates only; default is all-or-nothing (422 on any bad row); skip_invalid=1 saves the valid rows. Response: summary, errors[{row, name, messages}], imported[]."
+          }
+        },
+        {
+          "name": "GET Export",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/products/export?format=xlsx",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "products",
+                "export"
+              ],
+              "query": [
+                {
+                  "key": "format",
+                  "value": "xlsx",
+                  "description": "xlsx | csv"
+                },
+                {
+                  "key": "ids[]",
+                  "value": "1",
+                  "description": "only these products",
+                  "disabled": true
+                },
+                {
+                  "key": "q",
+                  "value": "rice",
+                  "description": "search: name, code, brand, generic name, HSN",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "active",
+                  "description": "active | inactive (incl. draft) | draft",
+                  "disabled": true
+                },
+                {
+                  "key": "supplier",
+                  "value": "mapped",
+                  "description": "mapped | zero",
+                  "disabled": true
+                },
+                {
+                  "key": "segment[]",
+                  "value": "Rice",
+                  "description": "segment name",
+                  "disabled": true
+                },
+                {
+                  "key": "hsn[]",
+                  "value": "10063020",
+                  "description": "HSN code",
+                  "disabled": true
+                },
+                {
+                  "key": "haz_class[]",
+                  "value": "Class 3 – Flammable Liquids",
+                  "description": "haz class name",
+                  "disabled": true
+                },
+                {
+                  "key": "condition[]",
+                  "value": "New",
+                  "description": "condition title",
+                  "disabled": true
+                },
+                {
+                  "key": "uom[]",
+                  "value": "KG",
+                  "description": "UOM short code or title",
+                  "disabled": true
+                },
+                {
+                  "key": "packaging[]",
+                  "value": "PP Bag",
+                  "description": "NEW · packaging material title",
+                  "disabled": true
+                },
+                {
+                  "key": "gst_rate[]",
+                  "value": "18",
+                  "description": "GST %",
+                  "disabled": true
+                },
+                {
+                  "key": "haz_type[]",
+                  "value": "HAZ",
+                  "description": "HAZ | NON HAZ",
+                  "disabled": true
+                },
+                {
+                  "key": "hazardous_only",
+                  "value": "1",
+                  "description": "NEW · quick filter: Hazardous only",
+                  "disabled": true
+                },
+                {
+                  "key": "added_this_month",
+                  "value": "1",
+                  "description": "NEW · quick filter: created this calendar month",
+                  "disabled": true
+                },
+                {
+                  "key": "cold_chain",
+                  "value": "yes",
+                  "description": "NEW · yes | no",
+                  "disabled": true
+                },
+                {
+                  "key": "owner[]",
+                  "value": "1",
+                  "description": "Product Owner — user id from GET /products/owners",
+                  "disabled": true
+                },
+                {
+                  "key": "created_bucket[]",
+                  "value": "this_month",
+                  "description": "this_month (NEW) | last_7 | last_30 | last_90 | older | last:<n>",
+                  "disabled": true
+                },
+                {
+                  "key": "created_from",
+                  "value": "2026-11-01",
+                  "description": "YYYY-MM-DD",
+                  "disabled": true
+                },
+                {
+                  "key": "created_to",
+                  "value": "2026-11-30",
+                  "description": "YYYY-MM-DD",
+                  "disabled": true
+                },
+                {
+                  "key": "vendor[]",
+                  "value": "Reliance Industries",
+                  "description": "mapped supplier name",
+                  "disabled": true
+                },
+                {
+                  "key": "sort",
+                  "value": "price-asc",
+                  "description": "price-asc | price-desc",
+                  "disabled": true
+                },
+                {
+                  "key": "lite",
+                  "value": "1",
+                  "description": "lighter rows",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Export the list as filtered (every GET /products filter + supplier tab + sort; ids[] for selected rows). format=xlsx (default) | csv. Selling prices blank for the Purchase department."
           }
         },
         {
@@ -972,14 +1229,153 @@
               }
             ],
             "url": {
-              "raw": "{{base_url}}/products",
+              "raw": "{{base_url}}/products?page=1&per_page=24",
               "host": [
                 "{{base_url}}"
               ],
               "path": [
                 "products"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1",
+                  "description": ""
+                },
+                {
+                  "key": "per_page",
+                  "value": "24",
+                  "description": "≤200"
+                },
+                {
+                  "key": "q",
+                  "value": "rice",
+                  "description": "search: name, code, brand, generic name, HSN",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "active",
+                  "description": "active | inactive (incl. draft) | draft",
+                  "disabled": true
+                },
+                {
+                  "key": "supplier",
+                  "value": "mapped",
+                  "description": "mapped | zero",
+                  "disabled": true
+                },
+                {
+                  "key": "segment[]",
+                  "value": "Rice",
+                  "description": "segment name",
+                  "disabled": true
+                },
+                {
+                  "key": "hsn[]",
+                  "value": "10063020",
+                  "description": "HSN code",
+                  "disabled": true
+                },
+                {
+                  "key": "haz_class[]",
+                  "value": "Class 3 – Flammable Liquids",
+                  "description": "haz class name",
+                  "disabled": true
+                },
+                {
+                  "key": "condition[]",
+                  "value": "New",
+                  "description": "condition title",
+                  "disabled": true
+                },
+                {
+                  "key": "uom[]",
+                  "value": "KG",
+                  "description": "UOM short code or title",
+                  "disabled": true
+                },
+                {
+                  "key": "packaging[]",
+                  "value": "PP Bag",
+                  "description": "NEW · packaging material title",
+                  "disabled": true
+                },
+                {
+                  "key": "gst_rate[]",
+                  "value": "18",
+                  "description": "GST %",
+                  "disabled": true
+                },
+                {
+                  "key": "haz_type[]",
+                  "value": "HAZ",
+                  "description": "HAZ | NON HAZ",
+                  "disabled": true
+                },
+                {
+                  "key": "hazardous_only",
+                  "value": "1",
+                  "description": "NEW · quick filter: Hazardous only",
+                  "disabled": true
+                },
+                {
+                  "key": "added_this_month",
+                  "value": "1",
+                  "description": "NEW · quick filter: created this calendar month",
+                  "disabled": true
+                },
+                {
+                  "key": "cold_chain",
+                  "value": "yes",
+                  "description": "NEW · yes | no",
+                  "disabled": true
+                },
+                {
+                  "key": "owner[]",
+                  "value": "1",
+                  "description": "Product Owner — user id from GET /products/owners",
+                  "disabled": true
+                },
+                {
+                  "key": "created_bucket[]",
+                  "value": "this_month",
+                  "description": "this_month (NEW) | last_7 | last_30 | last_90 | older | last:<n>",
+                  "disabled": true
+                },
+                {
+                  "key": "created_from",
+                  "value": "2026-11-01",
+                  "description": "YYYY-MM-DD",
+                  "disabled": true
+                },
+                {
+                  "key": "created_to",
+                  "value": "2026-11-30",
+                  "description": "YYYY-MM-DD",
+                  "disabled": true
+                },
+                {
+                  "key": "vendor[]",
+                  "value": "Reliance Industries",
+                  "description": "mapped supplier name",
+                  "disabled": true
+                },
+                {
+                  "key": "sort",
+                  "value": "price-asc",
+                  "description": "price-asc | price-desc",
+                  "disabled": true
+                },
+                {
+                  "key": "lite",
+                  "value": "1",
+                  "description": "lighter rows",
+                  "disabled": true
+                }
               ]
-            }
+            },
+            "description": "Paginated product list. Enable the filters you need (all combine with AND). Rows include images[] and the shelf-life fields."
           }
         },
         {
@@ -1045,10 +1441,6 @@
             "method": "POST",
             "header": [
               {
-                "key": "Content-Type",
-                "value": "application/json"
-              },
-              {
                 "key": "Accept",
                 "value": "application/json"
               }
@@ -1065,14 +1457,175 @@
               ]
             },
             "body": {
-              "mode": "raw",
-              "raw": "{\n  \"name\": \"Basmati Rice 1121\",\n  \"hsn_code\": \"10063020\",\n  \"uom_id\": 1,\n  \"category\": \"Rice\",\n  \"description\": \"Premium long grain\",\n  \"core_status\": \"completed\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "id",
+                  "type": "text",
+                  "description": "omit to create · product id to edit",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "name",
+                  "type": "text",
+                  "description": "required (≤100)",
+                  "value": "Basmati Rice 1121 Premium"
+                },
+                {
+                  "key": "generic_name",
+                  "type": "text",
+                  "description": "≤255",
+                  "value": "Basmati Rice"
+                },
+                {
+                  "key": "description",
+                  "type": "text",
+                  "description": "printable description (≤10000)",
+                  "value": "Extra long grain, aged 12 months."
+                },
+                {
+                  "key": "brand",
+                  "type": "text",
+                  "description": "make / brand / specifications",
+                  "value": "India Gate"
+                },
+                {
+                  "key": "segment_id",
+                  "type": "text",
+                  "description": "segments id",
+                  "value": "1"
+                },
+                {
+                  "key": "haz_type",
+                  "type": "text",
+                  "description": "Haz | Non-Haz",
+                  "value": "Non-Haz"
+                },
+                {
+                  "key": "haz_class_id",
+                  "type": "text",
+                  "description": "required in the UI when Haz",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "uom_id",
+                  "type": "text",
+                  "description": "UOM id",
+                  "value": "1"
+                },
+                {
+                  "key": "hsn_id",
+                  "type": "text",
+                  "description": "HSN id",
+                  "value": "1"
+                },
+                {
+                  "key": "condition_id",
+                  "type": "text",
+                  "description": "condition id",
+                  "value": "1"
+                },
+                {
+                  "key": "packaging_material_id",
+                  "type": "text",
+                  "description": "packaging material id",
+                  "value": "1"
+                },
+                {
+                  "key": "gst_id",
+                  "type": "text",
+                  "description": "required on create · GST % id",
+                  "value": "1"
+                },
+                {
+                  "key": "cold_chain",
+                  "type": "text",
+                  "description": "0 | 1",
+                  "value": "0"
+                },
+                {
+                  "key": "cold_chain_temp_min",
+                  "type": "text",
+                  "description": "required when cold_chain = 1",
+                  "value": "2",
+                  "disabled": true
+                },
+                {
+                  "key": "cold_chain_temp_max",
+                  "type": "text",
+                  "description": "required when cold_chain = 1",
+                  "value": "8",
+                  "disabled": true
+                },
+                {
+                  "key": "confidential_info",
+                  "type": "text",
+                  "description": "≤2000",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "expires_after_days",
+                  "type": "text",
+                  "description": "NEW · optional · days after stock is received · ≥1",
+                  "value": "365"
+                },
+                {
+                  "key": "best_before_days",
+                  "type": "text",
+                  "description": "NEW · optional · days before expiry · < expires_after_days",
+                  "value": "30"
+                },
+                {
+                  "key": "scrap_alert_days",
+                  "type": "text",
+                  "description": "NEW · optional · days before expiry · < expires_after_days",
+                  "value": "7"
+                },
+                {
+                  "key": "send_alert_days",
+                  "type": "text",
+                  "description": "NEW · optional · days before expiry · < expires_after_days",
+                  "value": "60"
+                },
+                {
+                  "key": "images[0][file]",
+                  "type": "file",
+                  "description": "NEW · PRODUCT IMAGES item 0 · upload · png/jpg/webp ≤2 MB",
+                  "src": []
+                },
+                {
+                  "key": "images[0][is_primary]",
+                  "type": "text",
+                  "description": "1 on exactly one item (none → item 0)",
+                  "value": "1"
+                },
+                {
+                  "key": "images[1][path]",
+                  "type": "text",
+                  "description": "keep an existing image (path from images[] of Show)",
+                  "value": "products/images/xxxx__back.png",
+                  "disabled": true
+                },
+                {
+                  "key": "images[1][is_primary]",
+                  "type": "text",
+                  "description": "",
+                  "value": "0",
+                  "disabled": true
+                },
+                {
+                  "key": "product_attachment_file",
+                  "type": "file",
+                  "description": "pdf, doc, docx, xls, xlsx, images · ≤10 MB",
+                  "src": [],
+                  "disabled": true
                 }
-              }
-            }
+              ]
+            },
+            "description": "Stage 1 (multipart). Product Images = ONE list: images[i][file] (upload) or images[i][path] (existing image), images[i][is_primary]=1 on one item; max 10; ≥1 on create. Replaces primary_image_file / secondary_image_files. Optional shelf life: expires_after_days, best_before_days, scrap_alert_days, send_alert_days (last three < expires_after_days). Full examples: postman/P2P-Product-Management.postman_collection.json."
           }
         },
         {

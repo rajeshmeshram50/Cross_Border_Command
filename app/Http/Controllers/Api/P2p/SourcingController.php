@@ -284,7 +284,8 @@ class SourcingController extends Controller
         return $this->ok([
             'segments' => Segments::query()->tap($scope)->tap($active)->orderBy('name')->get(['id', 'name', 'regulatory_status']),
             'countries' => Countries::query()->tap($scope)->tap($active)->orderBy('name')->get(['id', 'name']),
-            'states' => States::query()->tap($scope)->tap($active)->orderBy('name')->get(['id', 'country_id', 'name']),
+            // Plain rows (States has no casts / appends, so the JSON is the same) - skips hydrating ~5,000 models per call.
+            'states' => States::query()->tap($scope)->tap($active)->orderBy('name')->toBase()->get(['id', 'country_id', 'name']),
             'stateCodes' => StateCodes::query()->tap($scope)->tap($active)->statutoryFirst()->get(['id', 'state_id', 'state_code']),
 
             'supplierOrigins' => [

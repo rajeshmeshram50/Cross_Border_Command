@@ -7,7 +7,7 @@ import { Turtle } from 'lucide-react';
 import api, { recallPage, rememberPage, pageEpoch } from '../../api';
 import RegularizationModal, { type RegPrefillPunch } from './RegularizationModal';
 import type { ApiRegularization } from './regularizationApi';
-import WorklistPager from '../../components/ui/WorklistPager';
+import TableFooter from '../../components/ui/TableFooter';
 import { Shimmer, ShimmerTable } from '../../components/ui/Shimmer';
 import BusyOverlay from '../../components/ui/BusyOverlay';
 import '../../../css/recruitment.css';
@@ -1855,7 +1855,7 @@ function LogsRequestsCard({
               </table>
             </div>
 
-            <WorklistPager
+            <TableFooter
               total={filteredLogs.length}
               page={safePage}
               pageSize={pageSize}

@@ -3,6 +3,7 @@ import api from '../../../api';
 import { useToast } from '../../../contexts/ToastContext';
 import { SigningTrackerModal } from './SigningTrackerModal';
 import SearchClear from '../../../components/ui/SearchClear';
+import TableFooter from '../../../components/ui/TableFooter';
 
 /* ───────────────────────────────────────────────────────────────────────
  * Sales Matrix → Sign Document Tracker
@@ -326,17 +327,7 @@ export default function SalesSignTracker() {
           </table>
         </div>
 
-        {/* ── Pagination footer ── */}
-        <div className="sdt-foot">
-          <span className="sdt-foot-info">
-            Showing <b>{filtered.length === 0 ? 0 : (safePage - 1) * PAGE_SIZE + 1}–{(safePage - 1) * PAGE_SIZE + pageRows.length}</b> of <b>{filtered.length}</b>
-          </span>
-          <div className="sdt-pager">
-            <button type="button" disabled={safePage <= 1} onClick={() => setPage(p => Math.max(1, p - 1))}>‹ Prev</button>
-            <span className="sdt-page-of">Page {safePage} of {pageCount}</span>
-            <button type="button" disabled={safePage >= pageCount} onClick={() => setPage(p => Math.min(pageCount, p + 1))}>Next ›</button>
-          </div>
-        </div>
+        <TableFooter accent="green" total={filtered.length} page={safePage} pageSize={PAGE_SIZE} onPage={setPage} />
       </div>
 
       {trackFor && (

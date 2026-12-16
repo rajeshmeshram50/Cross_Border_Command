@@ -9,6 +9,7 @@ use App\Support\Gst;
 use App\Support\MasterVisibility;
 use App\Support\SupplierPricing;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 class ServiceSupplierMapping
@@ -18,6 +19,17 @@ class ServiceSupplierMapping
         'primaryAddress.state:id,name',
         'primaryAddress.country:id,name',
         'vendorType:id,name,kind,service_type,classification',
+        'vendorTypes:id,name,kind,service_type,classification',
+    ];
+
+    /** VENDOR_WITH as a JsonEagerLoad tree (same relations and columns, read in one query). Keep the two in step. */
+    public const VENDOR_TREE = [
+        'primaryAddress' => [
+            'cols' => ['id', 'vendor_id', 'country_id', 'state_id', 'state_code', 'city', 'contact_name', 'contact_no', 'email', 'designation'],
+            'with' => ['state' => ['id', 'name'], 'country' => ['id', 'name']],
+        ],
+        'vendorType' => ['id', 'name', 'kind', 'service_type', 'classification'],
+        'vendorTypes' => ['id', 'name', 'kind', 'service_type', 'classification'],
     ];
 
     public const VENDOR_TYPE_BY_NAME = [
@@ -71,15 +83,21 @@ class ServiceSupplierMapping
 
     public function assertServes(Vendor $vendor, Service $service, string $field = 'service_id'): void
     {
-        $vendor->loadMissing('vendorType:id,name,kind,service_type,classification');
-        $type = $vendor->vendorType;
-        [$st, $cls] = $this->vendorServiceType($type);
-
-        if ($st === $service->service_type && ($cls ?: null) === ($service->classification ?: null)) {
-            return;
+        $vendor->loadMissing(['vendorType:id,name,kind,service_type,classification', 'vendorTypes:id,name,kind,service_type,classification']);
+        // A supplier can carry several Supplier Types — any one that serves the service is enough.
+        $types = $vendor->typeList();
+        $st = null;
+        foreach ($types as $t) {
+            [$tSt, $tCls] = $this->vendorServiceType($t);
+            if ($tSt === $service->service_type && ($tCls ?: null) === ($service->classification ?: null)) {
+                $this->assertSegment($vendor, $service, $field);
+                return;
+            }
+            $st = $st ?? $tSt;
         }
+        $type = $types->first();
 
-        $typeName = $type?->name ?: 'no supplier type';
+        $typeName = $types->isNotEmpty() ? $types->pluck('name')->implode(', ') : 'no supplier type';
         $wanted = $service->classification_label ?: $service->service_type_label ?: $service->service_type;
 
         $message = match (true) {
@@ -91,18 +109,69 @@ class ServiceSupplierMapping
         throw ValidationException::withMessages([$field => [$message]]);
     }
 
+    /**
+     * Supplier Types that serve one of the supplier's active mapped services:
+     * type id => ['name' => type name, 'services' => [service codes]]. Such a type
+     * cannot be removed from the supplier until those services are unmapped.
+     */
+    public function typesServingMapped(Vendor $vendor, iterable $types): array
+    {
+        $serviceIds = ServiceSupplier::where('vendor_id', $vendor->id)->where('status', 'active')->pluck('service_id');
+        if ($serviceIds->isEmpty()) return [];
+        $services = Service::query()->withoutGlobalScopes()->whereIn('id', $serviceIds)->whereNull('deleted_at')
+            ->orderBy('code')->get(['id', 'code', 'service_type', 'classification']);
+
+        $out = [];
+        foreach ($types as $t) {
+            [$st, $cls] = $this->vendorServiceType($t);
+            if (!$st) continue;
+            $codes = $services->filter(fn ($s) => $s->service_type === $st && ($cls ?: null) === ($s->classification ?: null))
+                ->pluck('code')->values()->all();
+            if ($codes) $out[(int) $t->id] = ['name' => $t->name, 'services' => $codes];
+        }
+        return $out;
+    }
+
+    /** The supplier's segments: its primary segment plus every segment on vendor_segments (same rule as products). */
+    public function vendorSegmentIds(Vendor $vendor): array
+    {
+        return array_values(array_unique(array_filter(array_merge(
+            [$vendor->segment_id ? (int) $vendor->segment_id : null],
+            DB::table('vendor_segments')->where('vendor_id', $vendor->id)->pluck('segment_id')->map(fn ($x) => (int) $x)->all(),
+        ))));
+    }
+
+    /** A service with a segment can only go to a supplier that carries that segment (as products do). */
+    public function assertSegment(Vendor $vendor, Service $service, string $field = 'service_id'): void
+    {
+        if (!$service->segment_id) return;
+        if (in_array((int) $service->segment_id, $this->vendorSegmentIds($vendor), true)) return;
+
+        $seg = $service->segment()->value('name') ?: 'its segment';
+        throw ValidationException::withMessages([$field => [
+            "{$service->code} is in the segment \"{$seg}\", which is not one of this supplier's segments. Add the segment to the supplier first.",
+        ]]);
+    }
+
     public function vendorCard(Vendor $v): array
     {
         $addr = $v->primaryAddress;
         $country = $addr?->country?->name;
-        [$st, $cls] = $this->vendorServiceType($v->vendorType);
+        $types = $v->typeList();
+        // The first service-providing type decides the card's service type.
+        [$st, $cls] = [null, null];
+        foreach ($types as $t) {
+            [$st, $cls] = $this->vendorServiceType($t);
+            if ($st !== null) break;
+        }
 
         return [
             'id' => $v->id,
             'vendor_code' => $v->vendor_code,
             'company_name' => $v->company_name,
             'status' => $v->status,
-            'supplier_type' => $v->vendorType?->name,
+            'supplier_type' => $types->first()?->name,   // primary type (screens compare on one name)
+            'supplier_types' => $types->pluck('name')->values()->all(),
             'supplier_service_type' => $st,
             'supplier_classification' => $cls,
             'origin' => SupplierPricing::originOf($country),
@@ -118,7 +187,9 @@ class ServiceSupplierMapping
 
     public function priceFields($user, array $in, Service $service, string $prefix = ''): array
     {
-        $vendor = Vendor::query()->with(self::VENDOR_WITH)->find($in['vendor_id']);
+        // The vendor with its card relations in one query (VENDOR_WITH took 6: one per relation).
+        $vendor = \App\Support\JsonEagerLoad::select(Vendor::query()->whereKey($in['vendor_id']), self::VENDOR_TREE)->first();
+        if ($vendor) \App\Support\JsonEagerLoad::hydrate($vendor, self::VENDOR_TREE);
         $card = $vendor ? $this->vendorCard($vendor) : ['origin' => SupplierPricing::DOMESTIC, 'country' => null, 'currency' => 'INR'];
         $origin = $in['origin'] ?? $card['origin'];
 
@@ -177,7 +248,8 @@ class ServiceSupplierMapping
             return ['gst_type' => SupplierPricing::GST_NONE, 'cgst_amount' => 0.0, 'sgst_amount' => 0.0, 'igst_amount' => 0.0];
         }
 
-        $home = Gst::homeStateCode($user?->branch_id);
+        // Same rule as Gst::homeStateCode(), from the branch auth already loaded (was one branches read per row).
+        $home = \App\Services\P2p\Supplier\SupplierProductMapping::homeStateCode($user);
         $type = SupplierPricing::gstTypeFor($card['state'] ?? null, $card['gst_state_code'] ?? null, null, $home);
         $s = SupplierPricing::domestic((float) $m->price, (float) $m->gst_percentage, $type);
 

@@ -24,6 +24,8 @@ export function MasterRecordModal({
   onSaved,
   defaults,
   variant,
+  zIndex = 1200,
+  className,
 }: {
   slug: string;
   onClose: () => void;
@@ -33,6 +35,10 @@ export function MasterRecordModal({
       The caller loads its styles (master.css, warehouse-master.css,
       p2p-common.css). Omitted, the form keeps its original look. */
   variant?: 'teal';
+  /** Raise it when opened over a form that sits above the default modal layer (the Customer form is 10000). */
+  zIndex?: number;
+  /** Extra class on the modal wrapper, for a caller's own sizing. */
+  className?: string;
 }) {
   const cfg = getMasterConfig(slug);
   const toast = useToast();
@@ -118,12 +124,12 @@ export function MasterRecordModal({
           isOpen
           toggle={() => { /* explicit Cancel only */ }}
           centered
-          modalClassName="master-modal mp-tealf"
+          modalClassName={`master-modal mp-tealf${className ? ` ${className}` : ''}`}
           contentClassName="whm-addmdl mp-tealf-content"
           backdropClassName="mp-tealf-backdrop"
           backdrop="static"
           keyboard={false}
-          zIndex={1200}
+          zIndex={zIndex}
         >
           <div className="spi-mdl-head">
             <div className="spi-mdl-head-left">
@@ -172,7 +178,7 @@ export function MasterRecordModal({
         modalClassName="master-modal"
         backdrop="static"
         keyboard={false}
-        zIndex={1200}
+        zIndex={zIndex}
       >
         <div
           className="position-relative overflow-hidden"

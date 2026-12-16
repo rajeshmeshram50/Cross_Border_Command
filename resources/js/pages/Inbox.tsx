@@ -7,7 +7,7 @@ import { useToast } from '../contexts/ToastContext';
 import { useConfirm } from '../contexts/ConfirmContext';
 import { ShimmerTableRows, Shimmer } from '../components/ui/Shimmer';
 import DataTable, { type DataTableColumn } from '../components/ui/DataTable';
-import WorklistPager from '../components/ui/WorklistPager';
+import TableFooter from '../components/ui/TableFooter';
 import SignaturePad, { consentLabel } from '../components/ui/SignaturePad';
 
 import ExpenseSettlementModal from '../components/ExpenseSettlementModal';
@@ -566,8 +566,15 @@ export default function Inbox() {
   const paginate = <T,>(arr: T[], page: number): T[] => arr.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
   const Pager = ({ total, page, onChange }: { total: number; page: number; onChange: (n: number) => void }) => {
     if (total <= PAGE_SIZE) return null;
+    /* The app's own pager, as every other list uses — a plain "Page 1 of 3"
+       with two text buttons matched nothing else in the product, and this is
+       the page QA reached from a notification. (QA #32)
+       The index is converted here rather than at the six call sites: the
+       Inbox counts pages from 0, TableFooter from 1. No rows-per-page
+       chooser — the sections are fixed at four and a chooser whose only
+       setting is the one it has is a control with nothing to do. */
     return (
-      <WorklistPager
+      <TableFooter
         total={total}
         page={page + 1}
         pageSize={PAGE_SIZE}

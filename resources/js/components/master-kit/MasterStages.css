@@ -1,0 +1,136 @@
+/* MasterStages: the stage cards under a form header. */
+.mk-stages { flex-shrink: 0; display: flex; align-items: stretch; padding: 8px 8px 0; background: linear-gradient(#f6fdfe, #fff); }
+.mk-stage {
+  position: relative;
+  overflow: hidden;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  padding: 12px 16px;
+  border: 1.5px solid #e2eef2;
+  border-radius: 14px;
+  background: #fff;
+  transition: background .25s, border-color .25s, box-shadow .25s;
+}
+.mk-stage::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 50%;
+  pointer-events: none;
+  background: linear-gradient(180deg, rgba(255, 255, 255, .5), transparent);
+}
+.mk-stage.is-current {
+  border: 1px solid #67e8f9;
+  border-radius: 15px;
+  background: linear-gradient(135deg, #f0fdff, #e0f7fb);
+  box-shadow: 0 10px 26px -10px rgba(8, 145, 178, .35), 0 0 0 3px rgba(34, 211, 238, .12);
+}
+.mk-stage.is-done {
+  border: 1px solid #86efac;
+  background: linear-gradient(135deg, #f0fdf4, #dcfce7);
+  box-shadow: 0 8px 22px rgba(34, 197, 94, .14);
+}
+/* A form with one stage: the card keeps the width it has beside a second one. */
+.mk-stages.is-solo .mk-stage { flex: 0 1 calc(50% - 18px); }
+/* Stages the user can jump to (onGoto) and the ones not reached yet. */
+.mk-stage.is-link { cursor: pointer; }
+.mk-stage.is-link:focus-visible { outline: 2px solid #22d3ee; outline-offset: 2px; }
+.mk-stage.is-locked { cursor: not-allowed; }
+
+.mk-stage__ico {
+  position: relative;
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid #c4ecf4;
+  border-radius: 12px;
+  background: #e0f7fb;
+  color: #0891b2;
+}
+.mk-stage__ico > svg { width: 18px; height: 18px; }
+.mk-stage.is-current .mk-stage__ico {
+  border: 0;
+  background: linear-gradient(135deg, #22d3ee, #0891b2 60%, #0e7490);
+  color: #fff;
+  box-shadow: 0 6px 16px rgba(8, 145, 178, .45), inset 0 1px 0 rgba(255, 255, 255, .4);
+}
+.mk-stage.is-done .mk-stage__ico {
+  border: 0;
+  background: linear-gradient(135deg, #22c55e, #16a34a);
+  color: #fff;
+  box-shadow: 0 6px 16px rgba(34, 197, 94, .4);
+}
+.mk-stage__num {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1.5px solid #d4f4fa;
+  border-radius: 8px;
+  background: #fff;
+  color: #0891b2;
+  font: 800 9px/1 var(--font-sans);
+  box-shadow: 0 2px 5px rgba(15, 118, 110, .25);
+}
+.mk-stage.is-current .mk-stage__num { border-color: #bfe9f1; background: #fff; color: #0e7490; }
+.mk-stage.is-done .mk-stage__num { border-color: #fff; background: linear-gradient(135deg, #16a34a, #15803d); color: #fff; }
+
+.mk-stage__txt { position: relative; z-index: 1; flex: 1; min-width: 0; }
+.mk-stage__name { color: #0c2c3a; font: 800 13.5px/1.3 var(--font-sans); letter-spacing: -.2px; }
+.mk-stage__desc { margin-top: 1px; color: #64748b; font: 500 10px/1.3 var(--font-sans); }
+.mk-stage.is-current .mk-stage__desc { color: #0e7490; }
+.mk-stage.is-done .mk-stage__name { color: #14532d; }
+.mk-stage.is-done .mk-stage__desc { color: #15803d; }
+
+.mk-stage__flag {
+  position: relative;
+  z-index: 1;
+  flex-shrink: 0;
+  padding: 4px 10px;
+  border-radius: 20px;
+  background: linear-gradient(135deg, #22d3ee, #0891b2);
+  color: #fff;
+  font: 800 8.5px/1.2 var(--font-sans);
+  letter-spacing: .05em;
+  text-transform: uppercase;
+  box-shadow: 0 3px 8px rgba(8, 145, 178, .35);
+}
+.mk-stage__flag--done { background: linear-gradient(135deg, #22c55e, #16a34a); box-shadow: 0 3px 8px rgba(34, 197, 94, .35); }
+
+/* The line between two cards; green once the stage before it is done. */
+.mk-stage-link { flex-shrink: 0; align-self: center; width: 36px; height: 3px; border-radius: 3px; background: linear-gradient(90deg, #cbf0f7, #b5f1fd); }
+.mk-stage-link.is-done { background: linear-gradient(90deg, #22c55e, #86efac); }
+
+@media (max-width: 720px) {
+  .mk-stages { flex-direction: column; gap: 8px; }
+  .mk-stages.is-solo .mk-stage { flex: 1; }
+  .mk-stage-link { display: none; }
+}
+
+/* ── Dark ── */
+[data-bs-theme="dark"] .mk-stages { background: transparent; }
+[data-bs-theme="dark"] .mk-stage { border-color: rgba(103, 232, 249, .16); background: #10222b; }
+[data-bs-theme="dark"] .mk-stage::after { display: none; }
+[data-bs-theme="dark"] .mk-stage.is-current { border-color: rgba(34, 211, 238, .55); background: linear-gradient(135deg, rgba(8, 145, 178, .22), #10222b); box-shadow: 0 0 0 3px rgba(34, 211, 238, .1); }
+[data-bs-theme="dark"] .mk-stage.is-done { border-color: rgba(74, 222, 128, .35); background: linear-gradient(135deg, rgba(34, 197, 94, .16), #10222b); box-shadow: none; }
+[data-bs-theme="dark"] .mk-stage__ico { border-color: rgba(34, 211, 238, .3); background: rgba(34, 211, 238, .1); color: #67e8f9; }
+[data-bs-theme="dark"] .mk-stage__num { border-color: rgba(34, 211, 238, .3); background: #0c1a22; color: #67e8f9; }
+[data-bs-theme="dark"] .mk-stage.is-current .mk-stage__num { border-color: rgba(34, 211, 238, .45); background: #0c1a22; color: #67e8f9; }
+[data-bs-theme="dark"] .mk-stage__name { color: #e2f3f7; }
+[data-bs-theme="dark"] .mk-stage__desc { color: #94b4bf; }
+[data-bs-theme="dark"] .mk-stage.is-current .mk-stage__desc { color: #67e8f9; }
+[data-bs-theme="dark"] .mk-stage.is-done .mk-stage__name { color: #bbf7d0; }
+[data-bs-theme="dark"] .mk-stage.is-done .mk-stage__desc { color: #86efac; }
+[data-bs-theme="dark"] .mk-stage-link { background: rgba(103, 232, 249, .2); }

@@ -14,7 +14,7 @@ import LeadDetailsModal from './LeadDetailsModal';
 import LeadActivityModal from './LeadActivityModal';
 import LeadFilterModal, { type LeadFilters, countFilterValues } from './LeadFilterModal';
 import SearchClear from '../../../components/ui/SearchClear';
-import { RowsPerPageSelect } from '../../../components/ui/TablePager';
+import TableFooter from '../../../components/ui/TableFooter';
 import '../../../components/ui/DataTable.css';
 
 
@@ -400,7 +400,6 @@ export default function SalesLeadWorksheet() {
   const rows = leads;
   const pages = Math.max(1, lastPage);
   const safePage = Math.min(page, pages);
-  const startIdx = (safePage - 1) * rpp;
 
   const pageIds = rows.filter(r => !r.readOnly).map(r => r.oppId);
   const allChecked = pageIds.length > 0 && pageIds.every(id => selected.has(id));
@@ -1096,34 +1095,8 @@ export default function SalesLeadWorksheet() {
           </table>
         </div>
 
-        <div className="lwp-pagination">
-          <span className="lwp-pag-info">
-            {loading
-              ? <span className="lwp-skel lwp-skel-lg" aria-label="Loading" />
-              : total === 0
-                ? 'No leads found'
-                : <>Showing <span className="lwp-hl">{startIdx + 1}–{Math.min(startIdx + rpp, total)}</span> of <span className="lwp-hl">{total}</span></>}
-          </span>
-          <div className="lwp-pag-right">
-            <div className="lwp-rows-sel">
-              Rows per page:
-              <RowsPerPageSelect pageSize={rpp} options={ROWS_PER_PAGE_OPTIONS} onChange={changeRowsPerPage} />
-            </div>
-            <span className="lwp-pag-range">{safePage} / {pages}</span>
-            <div className="lwp-page-nav">
-              <button className="lwp-pg-btn" disabled={safePage <= 1} onClick={() => goToPage(safePage - 1)}>
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                  <polyline points="15 18 9 12 15 6" />
-                </svg>
-              </button>
-              <button className="lwp-pg-btn" disabled={safePage >= pages || total === 0} onClick={() => goToPage(safePage + 1)}>
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                  <polyline points="9 18 15 12 9 6" />
-                </svg>
-              </button>
-            </div>
-          </div>
-        </div>
+        <TableFooter total={total} page={safePage} pageSize={rpp} onPage={goToPage} loading={loading} unit="leads"
+          onPageSize={changeRowsPerPage} pageSizeOptions={ROWS_PER_PAGE_OPTIONS} />
       </div>
 
       {selected.size > 0 && (

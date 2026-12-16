@@ -11,7 +11,7 @@ import { TypingIndicator } from '../../../components/TypingIndicator';
 import api from '../../../api';
 import { type AtaContract, inits, pad2, PER_PAGE } from './clmOpsData';
 import { useOpsTheme, OPS_SEARCH_CSS, type OpsTokens } from './useOpsTheme';
-import WorklistPager from '../../../components/ui/WorklistPager';
+import TableFooter from '../../../components/ui/TableFooter';
 import { ShimmerTable } from '../../../components/ui/Shimmer';
 import Tooltip from '../../../components/ui/Tooltip';
 import SearchClear from '../../../components/ui/SearchClear';
@@ -328,7 +328,7 @@ export default function ClmAgreementsToApprovePage() {
       if (!autoFitRef.current) return;
       const toolbarH = (el.firstElementChild as HTMLElement | null)?.offsetHeight || 0;
       const theadH   = (el.querySelector('table thead') as HTMLElement | null)?.offsetHeight || 0;
-      const footerH  = (el.querySelector('.wl-pager') as HTMLElement | null)?.offsetHeight || 54;
+      const footerH  = (el.querySelector('.wl-pg') as HTMLElement | null)?.offsetHeight || 54;
       const rowH     = (el.querySelector('table tbody tr') as HTMLElement | null)?.offsetHeight || 48;
       const rowsFit  = Math.floor((fh - toolbarH - theadH - footerH - 20) / rowH);
       setPageSize(prev => { const next = Math.max(4, rowsFit); return prev === next ? prev : next; });
@@ -517,23 +517,6 @@ function StatCard({ t, accent, value, label, icon }: {
         <div style={{ fontSize: 20, fontWeight: 600, color: t.dark ? t.textStrong : 'var(--vz-heading-color, var(--vz-body-color))', lineHeight: 1 }}>{value}</div>
       </div>
       <div style={{ width: 38, height: 38, borderRadius: 10, background: `linear-gradient(135deg,${c1},${c2})`, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, boxShadow: '0 4px 12px rgba(0,0,0,.10)' }}>{icon}</div>
-    </div>
-  );
-}
-
-function Pager({ total, page, setPage, t }: { total: number; page: number; setPage: (n: number) => void; t: OpsTokens }) {
-  const totalPages = Math.max(1, Math.ceil(total / PER_PAGE));
-  const safe = Math.min(page, totalPages);
-  const start = (safe - 1) * PER_PAGE;
-  return (
-    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 16px', background: t.pagerBg, borderTop: `1.5px solid ${t.dark ? t.border : '#A5F3FC'}` }}>
-      <span style={{ fontSize: 11.5, color: t.dark ? '#67e8f9' : '#0e7490', fontWeight: 500 }}>Showing <b style={{ color: t.dark ? '#cffafe' : '#164e63', fontWeight: 800 }}>{total === 0 ? 0 : start + 1}–{Math.min(start + PER_PAGE, total)}</b> of <b style={{ color: t.dark ? '#cffafe' : '#164e63', fontWeight: 800 }}>{total}</b></span>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-        {Array.from({ length: totalPages }, (_, i) => i + 1).map(p => {
-          const a = p === safe;
-          return <button key={p} onClick={() => setPage(p)} disabled={a} style={{ minWidth: 30, height: 30, padding: '0 7px', borderRadius: 7, border: `1.5px solid ${a ? '#0891b2' : 'rgba(8,145,178,.2)'}`, background: a ? 'linear-gradient(135deg,#06b6d4,#0891b2)' : t.pagerBtn, color: a ? '#fff' : (t.dark ? '#67e8f9' : '#0891b2'), fontFamily: 'inherit', fontSize: 12, fontWeight: a ? 900 : 600, cursor: a ? 'default' : 'pointer' }}>{p}</button>;
-        })}
-      </div>
     </div>
   );
 }
@@ -731,7 +714,7 @@ function StandardTable({ searching, rows, tab, page, setPage, pageSize, onPageSi
           <AtaEmpty t={t} title={searching ? 'No Matching Agreements' : 'No Agreements Found'} sub={searching ? 'No results match the current search.' : `No ${tab === 'all' ? 'agreements received' : tab + ' agreements'} yet.`} />
         )}
       </div>
-      <WorklistPager total={rows.length} page={safe} pageSize={pageSize} onPage={setPage} onPageSize={onPageSize} className="wl-teal" />
+      <TableFooter total={rows.length} page={safe} pageSize={pageSize} onPage={setPage} onPageSize={onPageSize} className="wl-teal" />
     </div>
   );
 }
@@ -809,7 +792,7 @@ function ClarificationTable({ searching, rows, page, setPage, pageSize, onPageSi
           <AtaEmpty t={t} title={searching ? 'No Matching Agreements' : 'No Clarification Requests'} sub={searching ? 'No results match the current search.' : 'No agreements are awaiting clarification.'} />
         )}
       </div>
-      <WorklistPager total={rows.length} page={safe} pageSize={pageSize} onPage={setPage} onPageSize={onPageSize} className="wl-teal" />
+      <TableFooter total={rows.length} page={safe} pageSize={pageSize} onPage={setPage} onPageSize={onPageSize} className="wl-teal" />
     </div>
   );
 }

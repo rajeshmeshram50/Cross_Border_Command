@@ -5,7 +5,7 @@ import { saveAs } from 'file-saver';
 import api from '../../../api';
 import Tooltip from '../../../components/ui/Tooltip';
 import { ShimmerTableRows } from '../../../components/ui/Shimmer';
-import WorklistPager from '../../../components/ui/WorklistPager';
+import TableFooter from '../../../components/ui/TableFooter';
 import '../../../components/ui/DataTable.css';
 import { useToast } from '../../../contexts/ToastContext';
 import { downloadFile } from '../../../utils/downloadFile';
@@ -83,7 +83,7 @@ interface Props {
 type TabKey = 'company-dd' | 'owner-kyc' | 'trade-licenses';
 
 /* Rows shown per page in the document table. Fixed — the pager deliberately
- * omits WorklistPager's Rows-per-page selector here. */
+ * omits TableFooter's Rows-per-page selector here. */
 const PAGE_SIZE = 5;
 
 const TABS: {
@@ -607,7 +607,7 @@ export default function LeadEvidenceVaultModal({ open, target, onClose, consigne
               </table>
               </div>
 
-              {/* Pagination — the shared WorklistPager (Showing X–Y of Z pill,
+              {/* Pagination — the shared TableFooter (Showing X–Y of Z pill,
                   page/total pill and ‹ › arrows) used by the Customer / master
                   lists and the Segment Details popup, so every table in the
                   product pages the same way. No `onPageSize`, so the
@@ -615,7 +615,7 @@ export default function LeadEvidenceVaultModal({ open, target, onClose, consigne
                   rows. Rendered as the table card's own footer bar: flush under
                   the rows, not floating on the body background. */}
               {docsForTab.length > 0 && (
-                <WorklistPager
+                <TableFooter accent="violet"
                   total={docsForTab.length}
                   page={safePage}
                   pageSize={PAGE_SIZE}
@@ -1132,7 +1132,7 @@ const LEV_CSS = `
 [data-bs-theme="dark"] .lev-act-cert     { background: rgba(124,58,237,.22); color: #c4b5fd; border-color: rgba(167,139,250,.42); }
 
 /* ── Pagination ──
-   WorklistPager's own .wl-pager band supplies the padding / violet gradient /
+   TableFooter's own .wl-pager band supplies the padding / violet gradient /
    top border, so all that is left here is seating it in the table card: no
    gap above it, and square corners because the card already rounds and clips
    its own. */

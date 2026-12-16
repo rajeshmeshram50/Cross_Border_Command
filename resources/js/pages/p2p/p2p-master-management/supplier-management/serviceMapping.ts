@@ -1,7 +1,4 @@
-/* Map Product / Service for SERVICE-provider suppliers — the one place both the supplier form
-   (AddVendorModal) and the Supplier list (Vendors) read, so they can never disagree.
-
-   A small module on purpose: the list imports it without pulling in the form's chunk. */
+/* Which service bucket a Supplier Type maps; kept tiny so the list can import it without the form's chunk. */
 
 /** The Service Management bucket a supplier serves, as [service_type, classification]. */
 export type ServiceBucket = {
@@ -39,3 +36,20 @@ export const supplierTypeForBucket = (serviceType: string | null | undefined, cl
     const b = BUCKET_BY_TYPE[squash(n)];
     return b.serviceType === serviceType && (b.classification ?? null) === (classification ?? null);
   }) ?? null;
+
+/** A supplier's types from its type text: every saved type, comma-separated. */
+export const supplierTypesOf = (typeName: string | null | undefined): string[] =>
+  (typeName ?? '').split(',').map(t => t.trim()).filter(Boolean);
+
+const isGoodsType = (t: string) => t.replace(/\s+/g, '').toLowerCase() === 'material/goods';
+
+/** What a supplier maps (server rule): products for Material/ Goods, services for its first service type. */
+export function mapBooksOf(typeName: string | null | undefined): { goods: boolean; serviceType: string | null; bucket: ServiceBucket | null } {
+  const types = supplierTypesOf(typeName);
+  const serviceType = types.find(t => serviceBucketOf(t)) ?? null;
+  return {
+    goods: types.some(isGoodsType),
+    serviceType,
+    bucket: serviceBucketOf(serviceType),
+  };
+}

@@ -8,6 +8,7 @@ import {
   BUYER_OVERVIEW, CONSIGNEE_OVERVIEW, SUPPLIER_OVERVIEW,
   type WsRow, type WosRow, type DocProg, type DocKey, type WosScope, type PartyOverview,
 } from './clmAnalyticsData';
+import TableFooter from '../../../components/ui/TableFooter';
 
 /* ─────────────────────────────────────────────────────────────────────────
  * CLM Analytics — faithful port of the `rAnalytics()` view from the CLM_(28)
@@ -446,8 +447,7 @@ export default function ClmAnalyticsPage() {
   }, [wsFilter, wsSourceRows]);
 
   const PER = 10;
-  const totalPages = Math.max(1, Math.ceil(filteredRows.length / PER));
-  const page = Math.min(Math.max(1, wsPage), totalPages);
+  const page = Math.min(Math.max(1, wsPage), Math.max(1, Math.ceil(filteredRows.length / PER)));
   const startIdx = (page - 1) * PER;
   const pageRows = filteredRows.slice(startIdx, startIdx + PER);
 
@@ -486,8 +486,7 @@ export default function ClmAnalyticsPage() {
     });
   }, [wosFilter, wosSourceRows]);
 
-  const wosTotalPages = Math.max(1, Math.ceil(wosFilteredRows.length / PER));
-  const wosPg = Math.min(Math.max(1, wosPage), wosTotalPages);
+  const wosPg = Math.min(Math.max(1, wosPage), Math.max(1, Math.ceil(wosFilteredRows.length / PER)));
   const wosStart = (wosPg - 1) * PER;
   const wosPageRows = wosFilteredRows.slice(wosStart, wosStart + PER);
   const toggleWosFilter = (f: WsFilter) => { setWosFilter(prev => (prev === f ? null : f)); setWosPage(1); };
@@ -518,8 +517,7 @@ export default function ClmAnalyticsPage() {
     if (c2cFilter === 'clarification') return ctcList.filter(c => c.approval === 'pending');
     return ctcList.filter(c => c.status === c2cFilter);
   }, [ctcList, c2cFilter]);
-  const c2cTotalPages = Math.max(1, Math.ceil(c2cFilteredRows.length / PER));
-  const c2cPg = Math.min(Math.max(1, c2cPage), c2cTotalPages);
+  const c2cPg = Math.min(Math.max(1, c2cPage), Math.max(1, Math.ceil(c2cFilteredRows.length / PER)));
   const c2cStart = (c2cPg - 1) * PER;
   const c2cPageRows = c2cFilteredRows.slice(c2cStart, c2cStart + PER);
   const toggleC2cFilter = (f: C2cFilter) => { setC2cFilter(prev => (prev === f ? null : f)); setC2cPage(1); };
@@ -830,16 +828,7 @@ export default function ClmAnalyticsPage() {
               </div>
 
               {filteredRows.length > 0 && (
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', marginTop: 12 }}>
-                  <span style={{ fontSize: 10.5, fontWeight: 600, color: '#0891b2' }}>Showing <strong>{startIdx + 1}–{Math.min(startIdx + PER, filteredRows.length)}</strong> of <strong>{filteredRows.length}</strong></span>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-                    <PagerBtn label="‹ Prev" disabled={page <= 1} onClick={() => setWsPage(page - 1)} />
-                    {Array.from({ length: totalPages }, (_, i) => i + 1).map(p => (
-                      <PagerBtn key={p} label={String(p)} active={p === page} onClick={() => setWsPage(p)} />
-                    ))}
-                    <PagerBtn label="Next ›" disabled={page >= totalPages} onClick={() => setWsPage(page + 1)} />
-                  </div>
-                </div>
+                <TableFooter total={filteredRows.length} page={page} pageSize={PER} onPage={setWsPage} />
               )}
             </div>
           </div>
@@ -937,16 +926,7 @@ export default function ClmAnalyticsPage() {
               </div>
 
               {wosFilteredRows.length > 0 && (
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', marginTop: 12 }}>
-                  <span style={{ fontSize: 10.5, fontWeight: 600, color: '#0891b2' }}>Showing <strong>{wosStart + 1}–{Math.min(wosStart + PER, wosFilteredRows.length)}</strong> of <strong>{wosFilteredRows.length}</strong></span>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-                    <PagerBtn label="‹ Prev" disabled={wosPg <= 1} onClick={() => setWosPage(wosPg - 1)} />
-                    {Array.from({ length: wosTotalPages }, (_, i) => i + 1).map(p => (
-                      <PagerBtn key={p} label={String(p)} active={p === wosPg} onClick={() => setWosPage(p)} />
-                    ))}
-                    <PagerBtn label="Next ›" disabled={wosPg >= wosTotalPages} onClick={() => setWosPage(wosPg + 1)} />
-                  </div>
-                </div>
+                <TableFooter total={wosFilteredRows.length} page={wosPg} pageSize={PER} onPage={setWosPage} />
               )}
             </div>
           </div>
@@ -1046,16 +1026,7 @@ export default function ClmAnalyticsPage() {
               </div>
 
               {c2cFilteredRows.length > 0 && (
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', marginTop: 12 }}>
-                  <span style={{ fontSize: 10.5, fontWeight: 600, color: '#0891b2' }}>Showing <strong>{c2cStart + 1}–{Math.min(c2cStart + PER, c2cFilteredRows.length)}</strong> of <strong>{c2cFilteredRows.length}</strong></span>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-                    <PagerBtn label="‹ Prev" disabled={c2cPg <= 1} onClick={() => setC2cPage(c2cPg - 1)} />
-                    {Array.from({ length: c2cTotalPages }, (_, i) => i + 1).map(p => (
-                      <PagerBtn key={p} label={String(p)} active={p === c2cPg} onClick={() => setC2cPage(p)} />
-                    ))}
-                    <PagerBtn label="Next ›" disabled={c2cPg >= c2cTotalPages} onClick={() => setC2cPage(c2cPg + 1)} />
-                  </div>
-                </div>
+                <TableFooter total={c2cFilteredRows.length} page={c2cPg} pageSize={PER} onPage={setC2cPage} />
               )}
             </div>
           </div>
@@ -1077,17 +1048,6 @@ export default function ClmAnalyticsPage() {
 
       {chip && <StatModal chipKey={chip} stats={stats} tk={t} onClose={() => setChip(null)} />}
     </div>
-  );
-}
-
-// ── pager button ─────────────────────────────────────────────────────────────
-function PagerBtn({ label, onClick, disabled, active }: { label: string; onClick: () => void; disabled?: boolean; active?: boolean }) {
-  if (disabled) return <span style={{ fontSize: 10.5, fontWeight: 700, color: '#cbd5e1', padding: '5px 10px' }}>{label}</span>;
-  return (
-    <button onClick={onClick}
-      style={{ fontSize: 10.5, fontWeight: 700, minWidth: 28, height: 28, padding: '0 9px', borderRadius: 7, cursor: 'pointer', border: `1.5px solid ${active ? 'transparent' : 'rgba(6,182,212,.25)'}`, color: active ? '#fff' : '#0891b2', background: active ? 'linear-gradient(135deg,#0891b2,#0e7490)' : '#fff', fontFamily: 'inherit' }}>
-      {label}
-    </button>
   );
 }
 

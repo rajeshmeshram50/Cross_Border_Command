@@ -69,13 +69,13 @@ class Service extends Model
 
     public const TYPE_FIELDS = [
         self::TYPE_SELF => ['segment_id', 'haz_type', 'haz_class_id', 'condition_id', 'packaging_id', 'confidential_info'],
-        self::TYPE_SOFT => ['category_id', 'segment_id', 'delivery_type', 'contract_required', 'remark'],
-        self::TYPE_OTHER => ['category_id', 'department_id', 'billing_frequency', 'contract_required', 'remark'],
+        self::TYPE_SOFT => ['category_id', 'segment_id', 'delivery_type', 'remark'],
+        self::TYPE_OTHER => ['category_id', 'segment_id', 'department_id', 'billing_frequency', 'remark'],
     ];
 
     public const SWITCHABLE_FIELDS = [
         'category_id', 'segment_id', 'delivery_type', 'haz_type', 'haz_class_id', 'condition_id',
-        'packaging_id', 'department_id', 'billing_frequency', 'contract_required', 'remark', 'confidential_info',
+        'packaging_id', 'department_id', 'billing_frequency', 'remark', 'confidential_info',
     ];
 
     public const DELIVERY_TYPES = ['Cloud / SaaS', 'On-Premise', 'Web / Browser', 'Mobile App', 'API', 'Remote Support', 'On-site Support', 'Hybrid'];
@@ -89,12 +89,11 @@ class Service extends Model
         'code', 'name', 'description',
         'service_type', 'classification', 'category_id', 'provider_brand', 'delivery_type', 'haz_type',
         'segment_id', 'hsn_id', 'uom_id', 'haz_class_id', 'condition_id', 'packaging_id', 'department_id',
-        'billing_frequency', 'gst_id', 'gst_percentage', 'contract_required', 'remark', 'confidential_info',
+        'billing_frequency', 'gst_id', 'gst_percentage', 'remark', 'confidential_info',
         'status', 'step_completed',
     ];
 
     protected $casts = [
-        'contract_required' => 'boolean',
         'gst_percentage' => 'decimal:2',
         'step_completed' => 'integer',
     ];

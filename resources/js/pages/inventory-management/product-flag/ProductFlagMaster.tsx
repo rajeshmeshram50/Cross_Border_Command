@@ -6,7 +6,7 @@ import '../warehouse/warehouse-master.css';
 import './product-flag.css';
 import SearchClear from '../../../components/ui/SearchClear';
 import { Shimmer, ShimmerTableRows } from '../../../components/ui/Shimmer';
-import WorklistPager from '../../../components/ui/WorklistPager';
+import TableFooter from '../../../components/ui/TableFooter';
 import { useFitPageSize } from '../../../hooks/useFitPageSize';
 import { useCardFloor } from '../../../hooks/useCardFloor';
 import { useToast } from '../../../contexts/ToastContext';
@@ -297,7 +297,7 @@ export default function ProductFlagMaster() {
           </div>
         )}
 
-        <WorklistPager
+        <TableFooter
           loading={loading}
           className="wl-teal"
           total={total}

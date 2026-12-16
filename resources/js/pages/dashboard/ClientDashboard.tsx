@@ -1,6 +1,7 @@
 import { useState, useEffect, type CSSProperties } from 'react';
 import { useNavigate } from 'react-router-dom';
 import ComingSoon from '../../components/ui/ComingSoon';
+import TableFooter from '../../components/ui/TableFooter';
 import { Card, CardBody, Col, Row } from 'reactstrap';
 import { BarChart, Bar, PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, LabelList } from 'recharts';
 import api from '../../api';
@@ -774,22 +775,7 @@ function ClientDashboardAnalytics() {
                 </div>
               </CardBody>
               {totalPages > 1 && (
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 18px', borderTop: '1px solid var(--vz-border-color)' }}>
-                  <span style={{ fontSize: 11.5, color: 'var(--vz-secondary-color)', fontWeight: 600 }}>
-                    Showing {start + 1}–{Math.min(start + pageSize, access.users.length)} of {access.users.length}
-                  </span>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                    <button type="button" onClick={() => setAccessPage(Math.max(0, page - 1))} disabled={page === 0}
-                      style={{ width: 30, height: 30, borderRadius: 8, border: '1px solid var(--vz-border-color)', background: 'var(--vz-card-bg)', color: 'var(--vz-body-color)', cursor: page === 0 ? 'not-allowed' : 'pointer', opacity: page === 0 ? 0.45 : 1, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                      <i className="ri-arrow-left-s-line" style={{ fontSize: 18 }} />
-                    </button>
-                    <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--vz-heading-color, var(--vz-body-color))', minWidth: 48, textAlign: 'center' }}>{page + 1} / {totalPages}</span>
-                    <button type="button" onClick={() => setAccessPage(Math.min(totalPages - 1, page + 1))} disabled={page >= totalPages - 1}
-                      style={{ width: 30, height: 30, borderRadius: 8, border: '1px solid var(--vz-border-color)', background: 'var(--vz-card-bg)', color: 'var(--vz-body-color)', cursor: page >= totalPages - 1 ? 'not-allowed' : 'pointer', opacity: page >= totalPages - 1 ? 0.45 : 1, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                      <i className="ri-arrow-right-s-line" style={{ fontSize: 18 }} />
-                    </button>
-                  </div>
-                </div>
+                <TableFooter total={access.users.length} page={page + 1} pageSize={pageSize} onPage={p => setAccessPage(p - 1)} unit="users" />
               )}
             </Card>
           </Col>

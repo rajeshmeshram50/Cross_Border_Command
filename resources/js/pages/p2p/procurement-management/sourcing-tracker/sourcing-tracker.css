@@ -1290,25 +1290,25 @@
    and CredVault (.cvx): the shared MasterSelect.css only turns its teal theme on for those, so the
    open border, search focus and picked row here fell back to the default indigo. Same values,
    keyed to .sct-page; the menus render on <body>, which is why the selector starts at body. */
-body:has(.sct-page) .master-select-toggle:hover:not(:disabled) {
+body.sct-page-on .master-select-toggle:hover:not(:disabled) {
   border-color: rgba(8, 145, 178, .55);
   box-shadow: 0 2px 6px rgba(8, 145, 178, .08);
 }
-body:has(.sct-page) .master-select-wrap.show .master-select-toggle {
+body.sct-page-on .master-select-wrap.show .master-select-toggle {
   border-color: #0891b2 !important;
   box-shadow: 0 0 0 3px rgba(34, 211, 238, .15), 0 4px 12px rgba(8, 145, 178, .12) !important;
 }
-body:has(.sct-page) .master-select-wrap.show .master-select-chev { color: #0891b2; }
-body:has(.sct-page) .master-select-search-input:focus { border-color: #0891b2; box-shadow: 0 0 0 2px rgba(34, 211, 238, .18); }
-body:has(.sct-page) .master-select-item:hover,
-body:has(.sct-page) .master-select-item:focus { background: rgba(8, 145, 178, .08) !important; }
-body:has(.sct-page) .master-select-item.active { background: rgba(8, 145, 178, .10) !important; color: #0e7490 !important; }
-[data-bs-theme="dark"] body:has(.sct-page) .master-select-wrap.show .master-select-toggle { border-color: #22d3ee !important; }
-[data-bs-theme="dark"] body:has(.sct-page) .master-select-wrap.show .master-select-chev { color: #67e8f9; }
-[data-bs-theme="dark"] body:has(.sct-page) .master-select-search-input:focus { border-color: #22d3ee; }
-[data-bs-theme="dark"] body:has(.sct-page) .master-select-item:hover,
-[data-bs-theme="dark"] body:has(.sct-page) .master-select-item:focus { background: rgba(34, 211, 238, .18) !important; }
-[data-bs-theme="dark"] body:has(.sct-page) .master-select-item.active { background: rgba(34, 211, 238, .16) !important; color: #67e8f9 !important; }
+body.sct-page-on .master-select-wrap.show .master-select-chev { color: #0891b2; }
+body.sct-page-on .master-select-search-input:focus { border-color: #0891b2; box-shadow: 0 0 0 2px rgba(34, 211, 238, .18); }
+body.sct-page-on .master-select-item:hover,
+body.sct-page-on .master-select-item:focus { background: rgba(8, 145, 178, .08) !important; }
+body.sct-page-on .master-select-item.active { background: rgba(8, 145, 178, .10) !important; color: #0e7490 !important; }
+[data-bs-theme="dark"] body.sct-page-on .master-select-wrap.show .master-select-toggle { border-color: #22d3ee !important; }
+[data-bs-theme="dark"] body.sct-page-on .master-select-wrap.show .master-select-chev { color: #67e8f9; }
+[data-bs-theme="dark"] body.sct-page-on .master-select-search-input:focus { border-color: #22d3ee; }
+[data-bs-theme="dark"] body.sct-page-on .master-select-item:hover,
+[data-bs-theme="dark"] body.sct-page-on .master-select-item:focus { background: rgba(34, 211, 238, .18) !important; }
+[data-bs-theme="dark"] body.sct-page-on .master-select-item.active { background: rgba(34, 211, 238, .16) !important; color: #67e8f9 !important; }
 
 /* RFQ (Create RFQ button + RFQ Management tab) is out of scope here (BR 1.2): frozen —
    visible but muted, no hover lift, not clickable. The wrapper carries the "coming soon" tooltip. */

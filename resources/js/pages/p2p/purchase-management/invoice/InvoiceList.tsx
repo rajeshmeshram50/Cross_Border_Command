@@ -7,7 +7,7 @@ import { NEXT_INVOICE_NO } from './data';
 import type { StorageWarehouse } from './types';
 import { InvoiceTable } from './InvoiceTable';
 import { invoiceColumnsFor } from './columns';
-import WorklistPager from '../../../../components/ui/WorklistPager';
+import TableFooter from '../../../../components/ui/TableFooter';
 import SearchClear from '../../../../components/ui/SearchClear';
 import { useFitPageSize } from '../../../../hooks/useFitPageSize';
 import { useServerList } from '../../../../hooks/useServerList';
@@ -355,7 +355,7 @@ export default function InvoiceList() {
             : 'No supplier purchase invoices in this category yet. Create one to see it here.'}
         />
 
-        <WorklistPager
+        <TableFooter
           className="wl-teal"
           total={total}
           page={page}

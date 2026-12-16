@@ -17,6 +17,7 @@ import { poDocumentApi } from '../../purchase-management/order/api/po-api';
 
 import { SegmentRefUploadPopup } from './AddVendorModal';
 import { SigningTrackerModal } from '../../../sales/opportunity-pipeline/SigningTrackerModal';
+import { isVaultDocUploaded, isVaultDocSigned } from './vaultCounts';
 import './supplier-evidence-vault.css';
 
 async function fetchVaultBlob(rawUrl: string): Promise<Blob | null> {
@@ -680,7 +681,7 @@ export default function SupplierEvidenceVaultModal({ open, supplier, onClose, da
     : tab === 'trade-documents' ? vault.trade_documents
     : [];
 
-  const isUploaded = (d: VaultDoc) => !!(d.attachment_url || (d.attachment && d.attachment !== '—'));
+  const isUploaded = isVaultDocUploaded;
 
   const stdAll: VaultDoc[] = [...vault.company_dd, ...vault.owner_kyc, ...vault.trade_licenses];
   const upOf = (rows: VaultDoc[]) => rows.filter(isUploaded).length;
@@ -700,7 +701,7 @@ export default function SupplierEvidenceVaultModal({ open, supplier, onClose, da
   const dealDocs  = dealRows.flatMap(r => r.docs ?? []);
   const dealAgrs  = dealRows.flatMap(r => r.agreements ?? []);
   const caseAll   = [...dealDocs, ...dealAgrs];
-  const isSigned  = (d: VaultDoc) => d.status === 'Signed' || (d.sig_state ?? '').toLowerCase() === 'completed';
+  const isSigned  = isVaultDocSigned;
   const caseSigned  = caseAll.filter(isSigned).length;
   const caseWaiting = caseAll.filter(d => d.signature_request_id && !isSigned(d)).length;
   /* Whatever is neither signed nor in flight. Counting "has no signature
@@ -747,7 +748,7 @@ export default function SupplierEvidenceVaultModal({ open, supplier, onClose, da
   return createPortal(
     <VaultViewOnlyCtx.Provider value={viewOnly}>
     <ActionLockProvider>
-    <div className="cev-overlay sev-overlay" role="dialog" aria-modal="true" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="cev-overlay sev-overlay" role="dialog" aria-modal="true">
       <div className="cev-card sev spev" onMouseDown={(e) => e.stopPropagation()}>
 
         <div className="cev-header">
@@ -1174,7 +1175,7 @@ export default function SupplierEvidenceVaultModal({ open, supplier, onClose, da
 
         void overviewPage;
         return (
-          <div className={`cev-ov-overlay sev-ov spev-ov${isStd ? ' spev-ov-std' : ''}`} role="dialog" aria-modal="true" onMouseDown={(e) => { if (e.target === e.currentTarget) closeOverview(); }}>
+          <div className={`cev-ov-overlay sev-ov spev-ov${isStd ? ' spev-ov-std' : ''}`} role="dialog" aria-modal="true">
             <div className="cev-ov-card">
               <div className="cev-ov-head">
                 <span className="cev-ov-head-icon"><Glyph d={VAULT_GLYPHS.list} size={18} /></span>
@@ -1835,7 +1836,7 @@ export function VaultReuploadPopup({ doc, category, busy, onClose, onSubmit, cla
      supplier-evidence-vault.css. The className hook stays: it is how the
      Consignee vault recolours this dialog to match its own header. */
   return createPortal(
-    <div className={`cev-reup-ov${className ? ` ${className}` : ''}`} onMouseDown={e => { if (e.target === e.currentTarget && !busy) onClose(); }}>
+    <div className={`cev-reup-ov${className ? ` ${className}` : ''}`}>
       <div className="cev-reup-card" role="dialog" aria-modal="true">
         <div className="cev-reup-hd">
           <div className="cev-reup-hd-l">

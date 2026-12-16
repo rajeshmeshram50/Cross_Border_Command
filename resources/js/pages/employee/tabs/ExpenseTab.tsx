@@ -3,7 +3,7 @@ import { Card, Col, Row, Dropdown, DropdownToggle, DropdownMenu, DropdownItem } 
 import ExpenseClaimsTable from '../../../components/ExpenseClaimsTable';
 import ExpenseSettlementModal from '../../../components/ExpenseSettlementModal';
 import AdvanceRequestsTable from '../../../components/AdvanceRequestsTable';
-import WorklistPager from '../../../components/ui/WorklistPager';
+import TableFooter from '../../../components/ui/TableFooter';
 import DraftListView from './DraftListView';
 import { useToast } from '../../../contexts/ToastContext';
 import { useEmployeeProfile } from '../EmployeeProfileContext';
@@ -39,7 +39,7 @@ export default function ExpenseTab() {
      are a different shape from a table and need no header. */
   const hasSavedDrafts = (expenseModuleTab === 'advance' ? advanceDrafts : expenseDrafts).length > 0;
 
-  // Client-side pagination — same WorklistPager (Showing X–Y of Z + rows-per-page
+  // Client-side pagination — same TableFooter (Showing X–Y of Z + rows-per-page
   // + ‹ ›) the Clients / Branches lists use. Only one module's table is mounted at
   // a time, so a single page index serves both; it resets whenever the visible set
   // changes (module, My/Team, status filter, search) so we never land past the end.
@@ -673,13 +673,13 @@ export default function ExpenseTab() {
                 />
               )}
 
-              {/* Pagination — the shared WorklistPager, same as the Clients /
+              {/* Pagination — the shared TableFooter, same as the Clients /
                   Branches lists. It carries the "Showing X–Y of Z" count that
                   used to live in the footer below. Drafts are a short resumable
                   list rendered by DraftListView, so they stay unpaged and keep
                   the plain bordered footer. */}
               {(expenseFilter !== 'draft' || !hasSavedDrafts) && (
-                <WorklistPager
+                <TableFooter
                   /* Flush under the table, like the Evidence Vault tab where
                      DataTable draws its own footer. The pager already carries
                      the top border and the bottom corners for that; only the

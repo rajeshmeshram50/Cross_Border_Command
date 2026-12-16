@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { createPortal } from 'react-dom';
 import { useScrollLock } from '../../../../hooks/useScrollLock';
 import { useToast } from '../../../../contexts/ToastContext';
-import WorklistPager from '../../../../components/ui/WorklistPager';
+import TableFooter from '../../../../components/ui/TableFooter';
 import {
   Box, PoSummaryCards, Stat, STAT_ICONS, ICON_X, money, initials, shortDate, TdsChips,
 } from '../order/manage-payment/payment-shared';
@@ -577,7 +577,7 @@ export default function InvoicePaymentsModal({ row, onClose }: {
                         </div>
                       );
                     })}
-                    <WorklistPager
+                    <TableFooter
                       className="wl-teal"
                       total={list.length}
                       page={reqPage}

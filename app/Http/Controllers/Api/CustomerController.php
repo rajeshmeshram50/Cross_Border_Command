@@ -19,10 +19,13 @@ use App\Models\Masters\States;
 use App\Support\Gst;
 use App\Support\MasterBundleCache;
 use App\Support\MasterVisibility;
-use App\Support\PostalCode;
+use App\Services\Sales\ConsigneeLinks;
+use App\Services\Sales\CustomerForm;
+use App\Services\Sales\JsonRelations;
+use App\Services\Sales\PartyContacts;
+use App\Services\Sales\PartyListQuery;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 
@@ -34,9 +37,12 @@ class CustomerController extends Controller
             $user = $request->user();
             $rows = Customer::query()
                 ->forUser($user, $request->integer('branch_id') ?: null)
-                ->with(['primaryAddress:id,customer_id,is_primary,country,cp_contact,cp_email'])
+                ->select(['id', 'customer_code', 'company_name'])
                 ->orderByDesc('id')
-                ->get(['id', 'customer_code', 'company_name'])
+                // The main contact inside the same query (see JsonRelations).
+                ->tap(fn ($q) => JsonRelations::select($q, ['primaryAddress']))
+                ->get()
+                ->each(fn ($c) => JsonRelations::hydrate($c, ['primaryAddress']))
                 ->map(fn(Customer $c) => [
                     'id'      => $c->customer_code ?: ('C-' . str_pad((string) $c->id, 3, '0', STR_PAD_LEFT)),
                     'db_id'   => $c->id,
@@ -54,36 +60,21 @@ class CustomerController extends Controller
 
         $q = Customer::query()
             ->forUser($user, $request->integer('branch_id') ?: null)
-            ->with(['addresses'])
-            ->withCount(['consignees', 'consignees as same_as_customer_consignees_count' => function ($q) {
-                $q->where('same_as_customer', true);
+            ->withCount(['consignees', 'bankAccounts', 'gstScrutiny', 'consignees as same_as_customer_consignees_count' => function ($q) {
+                // Only the Same-as-Customer consignee copied from THIS customer (its source). A mirror
+                // consignee also linked to other customers is a normal link for them, not their copy.
+                $q->where('same_as_customer', true)->whereColumn('consignees.customer_id', 'customers.id');
             }])
             ->addSelect(['is_recurring' => \DB::table('leads')
                 ->selectRaw('1')
                 ->whereColumn('leads.customer_id', 'customers.id')
                 ->whereNull('leads.deleted_at')
-                ->limit(1)])
-            ->orderByDesc('id');
+                ->limit(1)]);
 
-        if ($search = trim((string) $request->query('q', ''))) {
-            $exact = mb_strtoupper($search);
-            $q->where(function ($w) use ($search, $exact) {
-                $w->where('customer_code', $exact)
-                    ->orWhere('primary_email', 'ilike', $search . '%')
-                    ->orWhere('company_name',  'ilike', "%{$search}%")
-                    ->orWhere('legal_name',    'ilike', "%{$search}%")
-                    ->orWhere('segment',       'ilike', "%{$search}%")
-                    ->orWhere('type',          'ilike', "%{$search}%")
-                    ->orWhereHas('addresses', function ($a) use ($search) {
-                        $a->where('is_primary', true)
-                            ->where(function ($x) use ($search) {
-                                $x->where('country',    'ilike', "%{$search}%")
-                                    ->orWhere('cp_name',  'ilike', "%{$search}%")
-                                    ->orWhere('cp_contact', 'ilike', "%{$search}%");
-                            });
-                    });
-            });
-        }
+        // Search + filters (see PartyListQuery), then the Domestic / International tab.
+        PartyListQuery::customers($q, $request);
+        $origin = $request->query('origin');
+        $originCond = PartyListQuery::originCondition($origin);
 
         $hasLead = function ($w) {
             $w->select(\DB::raw(1))
@@ -92,13 +83,20 @@ class CustomerController extends Controller
                 ->whereNull('leads.deleted_at');
         };
 
-        $allCount       = (clone $q)->count();
-        $recurringCount = (clone $q)->whereExists($hasLead)->count();
-        $tabCounts = [
-            'all'       => $allCount,
-            'recurring' => $recurringCount,
-            'fresh'     => $allCount - $recurringCount,
-        ];
+        // Origin counts (before the origin tab), tab counts (inside it) and the page total in one
+        // query, read from the page query itself (see PartyListQuery::countsQuery).
+        $counts = PartyListQuery::countsQuery($q, [
+            'origin_all' => null,
+            'domestic'   => PartyListQuery::domesticCondition(),
+            'all'        => $originCond,
+            'recurring'  => function ($w) use ($originCond, $hasLead) {
+                if ($originCond) $originCond($w);
+                $w->whereExists($hasLead);
+            },
+        ]);
+
+        PartyListQuery::origin($q, $origin);
+        PartyListQuery::sort($q, $request->query('sort'), 'customer_code');
 
         $tab = $request->query('tab', 'fresh');
         if ($tab === 'recurring') {
@@ -107,81 +105,111 @@ class CustomerController extends Controller
             $q->whereNotExists($hasLead);
         }
 
+        $q->selectSub($counts, '__counts');
+        JsonRelations::select($q, ['addresses']);
+
         $page    = (int) $request->query('page', 0);
         $perPage = min((int) $request->query('per_page', 0), 200);
-
-        if ($page > 0 || $perPage > 0) {
+        $paged   = $page > 0 || $perPage > 0;
+        if ($paged) {
             $perPage = $perPage > 0 ? $perPage : 50;
             $page    = $page > 0 ? $page : 1;
-            $total   = (clone $q)->count();
-            $rows    = $q->forPage($page, $perPage)
-                ->get()
-                ->map(fn($c) => $this->shape($c))
-                ->all();
-            return response()->json([
-                'tab'        => $tab,
-                'count'      => $total,
-                'tab_counts' => $tabCounts,
-                'page'       => $page,
-                'per_page'   => $perPage,
-                'data'       => $rows,
+            $q->forPage($page, $perPage);
+        }
+
+        $models = $q->get();
+        $n = PartyListQuery::countsOf($counts, $models->first());
+        $models->each(fn ($c) => $c->offsetUnset('__counts'));
+        JsonRelations::hydrate($models, ['addresses']);
+        // Segment chips of the whole page in one query (rowsFor caches them per id).
+        \App\Support\SegmentGuard::rowsFor($models->flatMap(fn ($c) => \App\Support\SegmentGuard::idsOf($c))->all());
+        $rows = $models->map(fn($c) => $this->shape($c))->all();
+
+        $recurring = $n['recurring'];
+        $meta = [
+            'tab'           => $tab,
+            'origin'        => in_array($origin, ['domestic', 'international'], true) ? $origin : 'all',
+            'tab_counts'    => [
+                'all'       => $n['all'],
+                'recurring' => $recurring,
+                'fresh'     => $n['all'] - $recurring,
+            ],
+            'origin_counts' => ['all' => $n['origin_all'], 'domestic' => $n['domestic'], 'international' => $n['origin_all'] - $n['domestic']],
+        ];
+
+        if ($paged) {
+            $total = match ($tab) {
+                'recurring' => $recurring,
+                'fresh'     => $n['all'] - $recurring,
+                default     => $n['all'],
+            };
+            return response()->json($meta + [
+                'count'     => $total,
+                'page'      => $page,
+                'per_page'  => $perPage,
+                'last_page' => max(1, (int) ceil($total / $perPage)),
+                'data'      => $rows,
             ]);
         }
 
-        $rows = $q->get()->map(fn($c) => $this->shape($c))->all();
-
-        return response()->json([
-            'tab'        => $tab,
-            'count'      => count($rows),
-            'tab_counts' => $tabCounts,
-            'data'       => $rows,
+        return response()->json($meta + [
+            'count' => count($rows),
+            'data'  => $rows,
         ]);
+    }
+
+    /** GET /customers/filter-options — values + counts for the list filter drawer. */
+    public function filterOptions(Request $request): JsonResponse
+    {
+        return response()->json(['data' => PartyListQuery::customerOptions($request->user(), $request)]);
     }
 
     public function show(Request $request, $id): JsonResponse
     {
         $user = $request->user();
-        $row = Customer::query()
+        // The customer and all its child lists in one query (see JsonRelations); documents keep
+        // the filters of their own list endpoint.
+        $relations = [
+            'addresses', 'gstScrutiny', 'bankAccounts', 'owners',
+            'documents' => fn ($d) => CustomerDocumentController::filter($d, $request),
+        ];
+        $q = Customer::query()
             ->forUser($user)
-            ->with(['primaryAddress', 'addresses', 'gstScrutiny'])
-            ->findOrFail($id);
+            ->withCount(['consignees', 'bankAccounts', 'gstScrutiny']);
+        JsonRelations::select($q, $relations);
+        // Same rows as SegmentGuard::uploadedDocKeys().
+        $q->selectSub(
+            \App\Models\SegmentDocUpload::query()
+                ->where('uploadable_type', Customer::class)
+                ->whereColumn('uploadable_id', 'customers.id')
+                ->whereColumn('segment_doc_uploads.client_id', 'customers.client_id')
+                ->selectRaw("coalesce(json_agg(json_build_array(category, doc_code)), '[]')"),
+            '__uploaded_doc_keys'
+        );
+        $row = $q->findOrFail($id);
+        JsonRelations::hydrate($row, $relations);
+        $uploadedDocKeys = collect(json_decode((string) $row->getAttribute('__uploaded_doc_keys'), true) ?: [])
+            ->map(fn ($r) => $r[0] . '|' . $r[1])->unique()->values()->all();
+        $row->offsetUnset('__uploaded_doc_keys');
 
-        $documents = $this->safeDelegate(
-            fn() => (new CustomerDocumentController())->index($request, $id)
-        );
-        $owners = $this->safeDelegate(
-            fn() => (new CustomerOwnerController())->index($request, $id)
-        );
+        $documents = ['data' => $row->documents->map(fn ($d) => CustomerDocumentController::shapeRow($d))->all()];
+        $owners    = ['data' => $row->owners->map(fn ($o) => CustomerOwnerController::shapeRow($o))->all()];
         $segmentUploads = $this->safeDelegate(
-            fn() => (new SegmentDocUploadController())->index($request, 'customer', $id)
+            fn() => (new SegmentDocUploadController())->indexForLoaded($request, 'customer', $row)
         );
 
         $data = $this->shape($row);
-        $piLocked = \App\Support\SegmentGuard::lockedSegmentNames(
-            \App\Models\Customer::class,
-            (int) $row->id,
-            (int) $row->client_id,
-        );
-        $productLocked = \App\Support\SegmentGuard::productMappingSegmentNames(
-            \App\Models\Customer::class,
-            (int) $row->id,
-            (int) $row->client_id,
-        );
+        // lockedSegmentNames() + productMappingSegmentNames() in one round trip.
+        $locks = \App\Support\SegmentGuard::partyLocks(\App\Models\Customer::class, (int) $row->id, (int) $row->client_id);
+        $piLocked = $locks['locked'];
+        $productLocked = $locks['product'];
         $data['locked_segments'] = array_values(array_unique(array_merge($piLocked, $productLocked)));
         $reasons = [];
         foreach ($productLocked as $n) $reasons[mb_strtolower(trim((string) $n))] = 'product';
         foreach ($piLocked      as $n) $reasons[mb_strtolower(trim((string) $n))] = 'pi';
         $data['locked_segment_reasons'] = $reasons;
-        $segReq = [];
-        foreach (\App\Support\SegmentGuard::names($row->segment) as $segName) {
-            $segReq[$segName] = \App\Support\SegmentGuard::docKeys((int) $row->client_id, $segName, \App\Support\SegmentGuard::idsOf($row));
-        }
-        $data['segment_required_doc_keys'] = $segReq;
-        $data['uploaded_doc_keys'] = \App\Support\SegmentGuard::uploadedDocKeys(
-            \App\Models\Customer::class,
-            (int) $row->id,
-            (int) $row->client_id,
-        );
+        $data['segment_required_doc_keys'] = $this->segmentRequiredDocKeys($row);
+        $data['uploaded_doc_keys'] = $uploadedDocKeys;
 
         return response()->json([
             'data'            => $data,
@@ -189,7 +217,56 @@ class CustomerController extends Controller
             'owners'          => $owners['data'] ?? [],
             'segment_uploads' => $segmentUploads ?: ['data' => [], 'by_category' => [], 'count' => 0],
             'gst_scrutiny'    => $row->gstScrutiny->map(fn($g) => $this->shapeGst($g))->all(),
+            'bank_accounts'   => $row->bankAccounts->map(fn($b) => PartyBankAccountController::shapeRow($b))->all(),
         ]);
+    }
+
+    /**
+     * SegmentGuard::docKeys() for every segment name of the customer, with the segments and
+     * rules of all names read in one query instead of two per name. A name that is not one of
+     * the customer's own segment ids falls back to SegmentGuard::docKeys() itself.
+     */
+    private function segmentRequiredDocKeys(Customer $row): array
+    {
+        $names = \App\Support\SegmentGuard::names($row->segment);
+        if (!$names) return [];
+        $clientId = (int) $row->client_id;
+        $ownerIds = \App\Support\SegmentGuard::idsOf($row);
+
+        $byName = [];
+        $rules = [];
+        if ($ownerIds) {
+            $res = DB::query()
+                ->selectSub(\App\Models\ClmSegment::withoutGlobalScopes()->whereIn('id', $ownerIds)
+                    ->selectRaw("coalesce(json_agg(json_build_array(id, name)), '[]')"), 'segs')
+                ->selectSub(\App\Models\ClmSegmentRule::query()->where('client_id', $clientId)->whereIn('segment_id', $ownerIds)
+                    ->selectRaw("coalesce(json_agg(json_build_array(segment_id, doc_selections)), '[]')"), 'rules')
+                ->first();
+            foreach (json_decode($res->segs, true) as [$sid, $name]) {
+                $byName[mb_strtolower(trim((string) $name))][] = (int) $sid;
+            }
+            $rules = json_decode($res->rules, true);
+        }
+
+        $out = [];
+        foreach ($names as $segName) {
+            $segIds = $byName[mb_strtolower(trim($segName))] ?? null;
+            if ($segIds === null) {
+                $out[$segName] = \App\Support\SegmentGuard::docKeys($clientId, $segName, $ownerIds);
+                continue;
+            }
+            $keys = [];
+            foreach ($rules as [$sid, $sel]) {
+                if (!in_array((int) $sid, $segIds, true)) continue;
+                foreach (is_array($sel) ? $sel : [] as $cat => $codes) {
+                    foreach (array_keys((array) $codes) as $code) {
+                        $keys[] = $cat . '|' . (string) $code;
+                    }
+                }
+            }
+            $out[$segName] = array_values(array_unique($keys));
+        }
+        return $out;
     }
 
     private function safeDelegate(\Closure $call): ?array
@@ -209,51 +286,10 @@ class CustomerController extends Controller
         $user = $request->user();
         [$clientId, $branchId] = $this->resolveOwnership($user);
 
-        $data = $this->validatePayload($request, null, $clientId, $branchId);
+        $data = CustomerForm::validate($request->all(), null, $clientId, $branchId);
         $data = $this->withSegmentIds($data, $clientId, $branchId, []);
 
-        $row = DB::transaction(function () use ($data, $user, $clientId, $branchId) {
-            $primary = $data['primary_address'];
-
-            if ($clientId !== null) {
-                DB::table('clients')->where('id', $clientId)->lockForUpdate()->first();
-            }
-            $code = $this->nextCustomerCode($clientId, $branchId);
-
-            $customer = Customer::create([
-                'client_id'      => $clientId,
-                'branch_id'      => $branchId,
-                'created_by'     => optional($user)->id,
-                'customer_code'  => $code,
-                'company_name'   => $data['company_name'],
-                'legal_name'     => $data['legal_name']     ?? null,
-                'type'           => $data['type']           ?? null,
-                'segment'        => $data['segment']        ?? null,
-                'segment_ids'    => $data['segment_ids']    ?? null,
-                'classification' => $data['classification'] ?? null,
-                'risk_level'     => $data['risk_level']     ?? null,
-                'gst_applicable' => $data['gst_applicable'] ?? null,
-                'gst_number'     => ($data['gst_applicable'] ?? null) === 'Yes' ? ($data['gst_number'] ?? null) : null,
-                'website'        => $data['website']        ?? null,
-                'primary_email'  => $primary['cp_email']    ?? null,
-                'status'         => $data['status']         ?? 'Active',
-                'is_map_lead'    => 'No',
-            ]);
-
-            CustomerAddress::create(array_merge($primary, [
-                'customer_id' => $customer->id,
-                'is_primary'  => true,
-            ]));
-
-            foreach ($data['locations'] ?? [] as $loc) {
-                CustomerAddress::create(array_merge($loc, [
-                    'customer_id' => $customer->id,
-                    'is_primary'  => false,
-                ]));
-            }
-
-            return $customer->load(['primaryAddress', 'addresses']);
-        });
+        $row = CustomerForm::create($data, $user, $clientId, $branchId);
 
         return response()->json(['data' => $this->shape($row)], 201);
     }
@@ -267,7 +303,7 @@ class CustomerController extends Controller
             return response()->json(['message' => $denial], 403);
         }
 
-        $data = $this->validatePayload($request, (int) $customer->id, $customer->client_id, $customer->branch_id);
+        $data = CustomerForm::validate($request->all(), (int) $customer->id, $customer->client_id, $customer->branch_id);
         $data = $this->withSegmentIds($data, $customer->client_id, $customer->branch_id, \App\Support\SegmentGuard::ids($customer->segment_ids ?? []));
 
         $removedSegs = \App\Support\SegmentGuard::removedNames($customer->segment, $data['segment'] ?? null);
@@ -327,8 +363,6 @@ class CustomerController extends Controller
         }
 
         $row = DB::transaction(function () use ($customer, $data, $orphanUploads, $confirmDocRemoval) {
-            $primary = $data['primary_address'];
-
             if ($confirmDocRemoval && $orphanUploads->isNotEmpty()) {
                 foreach ($orphanUploads as $u) {
                     if ($u->attachment_path) {
@@ -341,41 +375,21 @@ class CustomerController extends Controller
                 }
             }
 
-            $customer->update([
-                'company_name'   => $data['company_name'],
-                'legal_name'     => $data['legal_name']     ?? null,
-                'type'           => $data['type']           ?? null,
-                'segment'        => $data['segment']        ?? null,
-                'segment_ids'    => $data['segment_ids']    ?? null,
-                'classification' => $data['classification'] ?? null,
-                'risk_level'     => $data['risk_level']     ?? null,
-                'gst_applicable' => $data['gst_applicable'] ?? null,
-                'gst_number'     => ($data['gst_applicable'] ?? null) === 'Yes' ? ($data['gst_number'] ?? null) : null,
-                'website'        => $data['website']        ?? null,
-                'primary_email'  => $primary['cp_email']    ?? null,
-                'status'         => $data['status']         ?? $customer->status,
+            $customer->update(CustomerForm::columns($data) + [
+                'status' => $data['status'] ?? $customer->status,
             ]);
 
             $this->syncMappedConsigneeSegments($customer->fresh());
 
-            $newGst = ($data['gst_applicable'] ?? null) === 'Yes' ? ($data['gst_number'] ?? null) : null;
+            $newGst = $data['gst_number'] ?? null;
             if ($newGst) {
                 CustomerGstScrutiny::where('customer_id', $customer->id)
                     ->where('gst_number', '!=', $newGst)
                     ->update(['gst_number' => $newGst]);
             }
 
-            CustomerAddress::where('customer_id', $customer->id)->delete();
-            CustomerAddress::create(array_merge($primary, [
-                'customer_id' => $customer->id,
-                'is_primary'  => true,
-            ]));
-            foreach ($data['locations'] ?? [] as $loc) {
-                CustomerAddress::create(array_merge($loc, [
-                    'customer_id' => $customer->id,
-                    'is_primary'  => false,
-                ]));
-            }
+            // Contacts: update by id, add new, remove the rest (creation order is kept).
+            PartyContacts::sync($customer, CustomerAddress::class, 'customer_id', $data['contacts'], 'customer_contacts/');
 
             return $customer->load(['primaryAddress', 'addresses']);
         });
@@ -386,7 +400,13 @@ class CustomerController extends Controller
             \Illuminate\Support\Facades\Log::warning('Consignee core mirror failed: ' . $e->getMessage());
         }
 
-        return response()->json(['data' => $this->shape($row)]);
+        // Same-as-Customer consignees carry the customer's GST number / TIN.
+        \App\Models\Consignee::query()
+            ->where('customer_id', $row->id)
+            ->where('same_as_customer', true)
+            ->update(['gst_applicable' => $row->gst_applicable, 'gst_number' => $row->gst_number, 'tin' => $row->tin]);
+
+        return response()->json(['data' => $this->shape($row->load(['primaryAddress', 'addresses'])->loadCount(['consignees', 'bankAccounts', 'gstScrutiny']))]);
     }
 
     public function destroy(Request $request, $id): JsonResponse
@@ -436,33 +456,64 @@ class CustomerController extends Controller
     private function syncMappedConsigneeSegments(Customer $customer): void
     {
         foreach ($customer->consignees()->get() as $consignee) {
-            $custIds    = $consignee->customers()->pluck('customers.id')->all();
-            $derived    = \App\Support\SegmentGuard::forCustomers($custIds);
-            $oldSegment = $consignee->segment;
-            $removed    = \App\Support\SegmentGuard::removedNames($oldSegment, $derived);
-
-            $keep = array_values(array_unique(array_merge(
-                \App\Support\SegmentGuard::blockedByCompletedDocs(
-                    \App\Models\Consignee::class,
-                    (int) $consignee->id,
-                    (int) $consignee->client_id,
-                    $removed,
-                ),
-                \App\Support\SegmentGuard::blockedByOrphanDocs(
-                    \App\Models\Consignee::class,
-                    (int) $consignee->id,
-                    (int) $consignee->client_id,
-                    $removed,
-                    \App\Support\SegmentGuard::names($derived),
-                ),
-            )));
-            $finalSegment = \App\Support\SegmentGuard::mergeRetained($derived, $keep);
-            $finalIds     = \App\Support\SegmentGuard::consigneeIds($custIds, $keep, $consignee);
-            $consignee->update([
-                'segment'     => $finalSegment !== '' ? $finalSegment : null,
-                'segment_ids' => $finalIds ?: null,
-            ]);
+            ConsigneeLinks::resyncSegments($consignee);
         }
+    }
+
+    /* ───────────── Customer ⇄ Consignee mapping ───────────── */
+
+    /** POST /customers/{id}/map-consignees  { consignee_ids: [..] } — map one or more existing consignees. */
+    public function mapConsignees(Request $request, int $id): JsonResponse
+    {
+        $user = $request->user();
+        $customer = Customer::query()->forUser($user)->with('primaryAddress')->findOrFail($id);
+        $data = $request->validate([
+            'consignee_ids'   => 'required|array|min:1|max:100',
+            'consignee_ids.*' => 'integer|distinct',
+        ]);
+
+        $consignees = \App\Models\Consignee::query()->forUser($user)->with('primaryAddress')
+            ->whereIn('id', $data['consignee_ids'])->get();
+        if ($consignees->count() !== count($data['consignee_ids'])) abort(404, 'Consignee not found');
+
+        foreach ($consignees as $cn) {
+            if ($denial = MasterVisibility::hierarchicalDenial($user, $cn, 'edit')) {
+                return response()->json(['message' => $denial], 403);
+            }
+        }
+
+        DB::transaction(function () use ($consignees, $customer) {
+            foreach ($consignees as $cn) ConsigneeLinks::map($cn, $customer);
+        });
+
+        return $this->mappedConsignees($request, $customer, $consignees->count() . ' consignee(s) mapped to ' . $customer->company_name . '.');
+    }
+
+    /** DELETE /customers/{id}/consignees/{consignee} — unmap a consignee from this customer. */
+    public function unmapConsignee(Request $request, int $id, int $consigneeId): JsonResponse
+    {
+        $user = $request->user();
+        $customer = Customer::query()->forUser($user)->findOrFail($id);
+        $consignee = \App\Models\Consignee::query()->forUser($user)->findOrFail($consigneeId);
+
+        if ($denial = MasterVisibility::hierarchicalDenial($user, $consignee, 'edit')) {
+            return response()->json(['message' => $denial], 403);
+        }
+
+        ConsigneeLinks::unmap($consignee, $customer);
+
+        return $this->mappedConsignees($request, $customer, $consignee->company_name . ' unmapped from ' . $customer->company_name . '.');
+    }
+
+    private function mappedConsignees(Request $request, Customer $customer, string $message): JsonResponse
+    {
+        $rows = $customer->consignees()->forUser($request->user())->with(['primaryAddress', 'addresses', 'customers.primaryAddress'])->get();
+
+        return response()->json([
+            'message' => $message,
+            'count'   => $rows->count(),
+            'data'    => $rows->map(fn ($c) => ConsigneeController::shapeRow($c))->all(),
+        ]);
     }
 
     public function gstAvailable(Request $request): JsonResponse
@@ -498,7 +549,10 @@ class CustomerController extends Controller
     public function indexGstScrutiny(Request $request, int $id): JsonResponse
     {
         $user = $request->user();
-        $customer = Customer::query()->forUser($user)->with('gstScrutiny')->findOrFail($id);
+        $q = Customer::query()->forUser($user);
+        JsonRelations::select($q, ['gstScrutiny']);
+        $customer = $q->findOrFail($id);
+        JsonRelations::hydrate($customer, ['gstScrutiny']);
         return response()->json(['data' => $customer->gstScrutiny->map(fn($g) => $this->shapeGst($g))->all()]);
     }
 
@@ -533,7 +587,7 @@ class CustomerController extends Controller
         }
 
         $row = CustomerGstScrutiny::where('customer_id', $customer->id)->findOrFail($gstId);
-        $data = $this->validateGst($request, $customer);
+        $data = $this->validateGst($request, $customer, $row->id);
         $row->update([
             'gst_number'              => strtoupper($data['gst_number']),
             'status'                  => $data['status'] ?? 'Active',
@@ -557,37 +611,38 @@ class CustomerController extends Controller
         return response()->json(['message' => 'GST scrutiny deleted']);
     }
 
-    private function validateGst(Request $request, Customer $customer): array
+    private function validateGst(Request $request, $customerOrId, ?int $ignoreId = null): array
     {
-        $request->merge(['gst_number' => strtoupper((string) $request->input('gst_number'))]);
-
-        $clientId = $customer->client_id;
-        $branchId = $customer->branch_id;
+        $customer = $customerOrId instanceof Customer ? $customerOrId : Customer::findOrFail((int) $customerOrId);
+        $request->merge(['gst_number' => strtoupper(trim((string) ($request->input('gst_number') ?: $customer->gst_number)))]);
 
         return $request->validate([
             'gst_number'              => [
                 'required',
                 'string',
-                'regex:/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/',
-                // Branch-wise, matching the customer's own GST check: only other
-                // live customers of this customer's client + branch count as a clash.
-                Rule::unique('customer_gst_scrutiny', 'gst_number')
-                    ->where(fn($q) => $q
-                        ->where('customer_id', '!=', $customer->id)
-                        ->whereNull('deleted_at')
-                        ->whereIn('customer_id', Customer::query()
-                            ->select('id')
-                            ->whereNull('deleted_at')
-                            ->where(fn($c) => $clientId === null ? $c->whereNull('client_id') : $c->where('client_id', $clientId))
-                            ->where(fn($c) => $branchId === null ? $c->whereNull('branch_id') : $c->where('branch_id', $branchId)))),
+                'regex:' . CustomerForm::GSTIN_RE,
+                // Branch-wise: the same GST number can't sit on another customer of this branch.
+                function ($attribute, $value, $fail) use ($customer) {
+                    $taken = CustomerGstScrutiny::query()
+                        ->whereNull('customer_gst_scrutiny.deleted_at')
+                        ->where('customer_gst_scrutiny.gst_number', $value)
+                        ->where('customer_gst_scrutiny.customer_id', '!=', $customer->id)
+                        ->whereHas('customer', function ($q) use ($customer) {
+                            $customer->client_id === null ? $q->whereNull('client_id') : $q->where('client_id', $customer->client_id);
+                            $customer->branch_id === null ? $q->whereNull('branch_id') : $q->where('branch_id', $customer->branch_id);
+                        })
+                        ->exists();
+                    if ($taken) $fail('This GST number is already registered to another customer in this branch.');
+                },
             ],
-            'status'                  => ['nullable', Rule::in(['Active', 'Inactive'])],
-            'last_filing_date'        => 'nullable|date',
+            'status'                  => ['required', Rule::in(['Active', 'Inactive'])],
+            'last_filing_date'        => 'nullable|date|before_or_equal:today',
             'prev_non_gst_2a_invoice' => 'nullable|string|max:255',
             'red_flags'               => 'nullable|string|max:2000',
         ], [
-            'gst_number.regex'  => 'Invalid GST format. Expected 15 characters: 2 digits, 5 letters, 4 digits, 1 letter, 1 digit/letter, Z, 1 digit/letter (e.g. 27AADCI6120M1ZH).',
-            'gst_number.unique' => 'This GST number is already registered to another customer in this branch.',
+            'gst_number.regex' => CustomerForm::GSTIN_MSG,
+            'status.required'  => 'Select the GST status (Active or Inactive).',
+            'status.in'        => 'GST status must be Active or Inactive.',
         ]);
     }
 
@@ -600,6 +655,7 @@ class CustomerController extends Controller
             'last_filing_date'         => optional($g->last_filing_date)->toDateString(),
             'prev_non_gst_2a_invoice'  => $g->prev_non_gst_2a_invoice,
             'red_flags'                => $g->red_flags,
+            'created_at'               => optional($g->created_at)->toIso8601String(),
         ];
     }
 
@@ -652,8 +708,9 @@ class CustomerController extends Controller
     private function shape(Customer $c): array
     {
         $primary = $c->relationLoaded('addresses')
-            ? $c->addresses->firstWhere('is_primary', true)
+            ? ($c->addresses->firstWhere('is_primary', true) ?? $c->addresses->sortBy('id')->first())
             : $c->primaryAddress;
+        $contacts = $c->relationLoaded('addresses') ? PartyContacts::list($c->addresses) : [];
         return [
             'id'              => $c->customer_code ?: ('C-' . str_pad((string) $c->id, 3, '0', STR_PAD_LEFT)),
             'db_id'           => $c->id,
@@ -667,11 +724,14 @@ class CustomerController extends Controller
             'riskLevel'       => $c->risk_level,
             'gstApplicable'   => $c->gst_applicable,
             'gstNumber'       => $c->gst_number,
+            'tin'             => $c->tin,
             'website'         => $c->website,
             'status'          => $c->status,
             'isMapLead'       => $c->is_map_lead ?: 'No',
             'country'         => $primary?->country,
+            'country_name'    => $primary?->country,
             'country_iso'     => \App\Models\Masters\Countries::isoFor($primary?->country),
+            'origin'          => Gst::isDomestic($primary?->country) ? 'domestic' : 'international',
             'state'           => $primary?->state,
             'stateCode'       => $primary?->state_code,
             'city'            => $primary?->city,
@@ -687,6 +747,13 @@ class CustomerController extends Controller
             'recurring'       => (bool) ($c->is_recurring ?? false),
             'hasSameAsCustomerConsignees' => ((int) ($c->same_as_customer_consignees_count ?? 0)) > 0,
             'sameAsCustomerConsigneeCount' => (int) ($c->same_as_customer_consignees_count ?? 0),
+            'bank_accounts_count' => (int) ($c->bank_accounts_count ?? 0),
+            'gst_scrutiny_count'  => (int) ($c->gst_scrutiny_count ?? 0),
+            'created_at'      => optional($c->created_at)->toIso8601String(),
+            // All address & contact persons, oldest first (no primary / secondary).
+            'contacts'        => $contacts,
+            'contacts_count'  => count($contacts),
+            // Legacy keys kept for the current screens.
             'locations'       => $c->addresses
                 ->where('is_primary', false)
                 ->values()
@@ -715,182 +782,6 @@ class CustomerController extends Controller
         ];
     }
 
-    private function validatePayload(Request $request, ?int $customerId, $clientId, $branchId = null): array
-    {
-        if ($request->filled('gst_number')) {
-            $request->merge(['gst_number' => strtoupper(trim((string) $request->input('gst_number')))]);
-        }
-
-        $request->merge([
-            'gst_applicable' => Gst::applicableFor($request->input('primary_address.country')),
-        ]);
-
-        $data = $request->validate([
-            'company_name'   => 'required|string|max:255',
-            'legal_name'     => [
-                'nullable',
-                'string',
-                'max:255',
-                function ($attribute, $value, $fail) use ($clientId, $customerId, $branchId) {
-                    if (!trim((string) $value)) return;
-                    $exists = \App\Models\Customer::query()
-                        ->whereNull('deleted_at')
-                        ->where(function ($q) use ($clientId) {
-                            $clientId === null ? $q->whereNull('client_id') : $q->where('client_id', $clientId);
-                        })
-                        ->where(function ($q) use ($branchId) {
-                            $branchId === null ? $q->whereNull('branch_id') : $q->where('branch_id', $branchId);
-                        })
-                        ->whereRaw('LOWER(legal_name) = ?', [mb_strtolower(trim((string) $value))])
-                        ->when($customerId, fn($q) => $q->where('id', '!=', $customerId))
-                        ->exists();
-                    if ($exists) {
-                        $fail('This legal name is already used by another customer in this branch.');
-                    }
-                },
-            ],
-            'type'           => 'nullable|string|max:64',
-            'segment'        => 'nullable|string|max:1024',
-            'segment_ids'    => 'nullable|array',
-            'segment_ids.*'  => 'integer',
-            'classification' => 'nullable|string|max:64',
-            'risk_level'     => 'nullable|string|max:32',
-            'gst_applicable' => ['nullable', Rule::in(['Yes', 'No'])],
-            'gst_number'     => [
-                'nullable',
-                'required_if:gst_applicable,Yes',
-                'string',
-                'regex:/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/',
-                function ($attribute, $value, $fail) use ($request, $clientId, $customerId, $branchId) {
-                    if ($request->input('gst_applicable') !== 'Yes') return;
-                    $v = strtoupper(trim((string) $value));
-                    if ($v === '') return;
-                    $exists = \App\Models\Customer::query()
-                        ->whereNull('deleted_at')
-                        ->where('gst_number', $v)
-                        ->where(function ($q) use ($clientId) {
-                            $clientId === null ? $q->whereNull('client_id') : $q->where('client_id', $clientId);
-                        })
-                        ->where(function ($q) use ($branchId) {
-                            $branchId === null ? $q->whereNull('branch_id') : $q->where('branch_id', $branchId);
-                        })
-                        ->when($customerId, fn($q) => $q->where('id', '!=', $customerId))
-                        ->exists();
-                    if ($exists) {
-                        $fail('This GST Number is already used by another customer in this branch.');
-                    }
-                },
-                function ($attribute, $value, $fail) use ($request) {
-                    if ($request->input('gst_applicable') !== 'Yes') return;
-                    $v = strtoupper(trim((string) $value));
-                    if ($v === '') return;
-                    $stateCode = Gst::stateCodeFor($request->input('primary_address.state'));
-                    if ($stateCode && substr($v, 0, 2) !== $stateCode) {
-                        $fail("GST state code (" . substr($v, 0, 2) . ") does not match the selected state's code ({$stateCode}).");
-                    }
-                },
-            ],
-            'website'        => 'nullable|string|max:500',
-            'status'         => 'nullable|in:Active,Inactive',
-
-            'primary_address'                => 'required|array',
-            'primary_address.type'           => 'required|string|max:64',
-            'primary_address.address_line'   => 'required|string|min:4|max:75',
-            'primary_address.country'        => 'nullable|string|max:64',
-            'primary_address.state'          => 'nullable|string|max:64',
-            'primary_address.state_code'     => 'nullable|string|max:32',
-            'primary_address.city'           => 'nullable|string|max:64',
-            'primary_address.pin'            => [
-                'nullable',
-                'string',
-                PostalCode::rule(fn() => $request->input('primary_address.country')),
-            ],
-            'primary_address.cp_name'        => 'required|string|max:255',
-            'primary_address.cp_designation' => 'nullable|string|max:128',
-            'primary_address.cp_contact'     => [
-                'required',
-                'string',
-                'regex:/^\+?[0-9\s-]{7,15}$/',
-                function ($attribute, $value, $fail) use ($clientId, $customerId, $branchId) {
-                    if (!trim((string) $value)) return;
-                    $exists = \App\Models\CustomerAddress::query()
-                        ->where('cp_contact', $value)
-                        ->where('is_primary', true)
-                        ->whereHas('customer', function ($q) use ($clientId, $customerId, $branchId) {
-                            $q->whereNull('deleted_at');
-                            $clientId === null ? $q->whereNull('client_id') : $q->where('client_id', $clientId);
-                            $branchId === null ? $q->whereNull('branch_id') : $q->where('branch_id', $branchId);
-                            if ($customerId) $q->where('id', '!=', $customerId);
-                        })
-                        ->exists();
-                    if ($exists) {
-                        $fail('This phone number is already used by another customer in this branch.');
-                    }
-                },
-            ],
-            'primary_address.cp_email'       => [
-                'required',
-                'email',
-                'max:255',
-                'regex:/^[A-Za-z0-9._%+-]+@[A-Za-z0-9][A-Za-z0-9.-]*\.[A-Za-z]{2,}$/',
-                Rule::unique('customers', 'primary_email')
-                    ->where(function ($q) use ($clientId, $branchId) {
-                        $q->whereNull('deleted_at');
-                        $clientId === null ? $q->whereNull('client_id') : $q->where('client_id', $clientId);
-                        $branchId === null ? $q->whereNull('branch_id') : $q->where('branch_id', $branchId);
-                    })
-                    ->ignore($customerId),
-            ],
-            'primary_address.cp_whatsapp'    => 'nullable|in:yes,no',
-
-            'locations'                  => 'sometimes|array',
-            'locations.*.type'           => 'required_with:locations|string|max:64',
-            'locations.*.address_line'   => 'required_with:locations|string|min:4|max:75',
-            'locations.*.country'        => 'nullable|string|max:64',
-            'locations.*.state'          => 'nullable|string|max:64',
-            'locations.*.city'           => 'nullable|string|max:64',
-            'locations.*.pin'            => ['nullable', 'string', PostalCode::locationRule($request->all())],
-            'locations.*.cp_name'        => 'required_with:locations|string|max:255',
-            'locations.*.cp_designation' => 'nullable|string|max:128',
-            'locations.*.cp_contact'     => ['nullable', 'string', 'regex:/^\+?[0-9\s-]{7,15}$/'],
-            'locations.*.cp_email'       => ['nullable', 'email', 'max:255', 'regex:/^[A-Za-z0-9._%+-]+@[A-Za-z0-9][A-Za-z0-9.-]*\.[A-Za-z]{2,}$/'],
-            'locations.*.cp_whatsapp'    => 'nullable|in:yes,no',
-        ], [
-            'gst_number.required_if' => 'GST Number is required for an India (domestic) customer.',
-            'gst_number.regex'       => 'Invalid GST format. Expected 15 characters: 2 digits, 5 letters, 4 digits, 1 letter, 1 digit/letter, Z, 1 digit/letter (e.g. 27AADCI6120M1ZH).',
-        ]);
-
-        $data['primary_address']['state_code'] = Gst::isDomestic($data['primary_address']['country'] ?? null)
-            ? Gst::stateCodeFor($data['primary_address']['state'] ?? null)
-            : null;
-
-        $primary       = $data['primary_address'] ?? [];
-        $seenEmails    = [];
-        $seenPhones    = [];
-        $primaryEmail  = strtolower(trim((string) ($primary['cp_email']   ?? '')));
-        $primaryPhone  = trim((string) ($primary['cp_contact'] ?? ''));
-        if ($primaryEmail) $seenEmails[$primaryEmail] = 'primary_address';
-        if ($primaryPhone) $seenPhones[$primaryPhone] = 'primary_address';
-        $errors = [];
-        foreach ($data['locations'] ?? [] as $i => $loc) {
-            $email = strtolower(trim((string) ($loc['cp_email']   ?? '')));
-            $phone = trim((string) ($loc['cp_contact'] ?? ''));
-            if ($email && isset($seenEmails[$email])) {
-                $errors["locations.{$i}.cp_email"]   = ['This email is already used by another address on this customer.'];
-            }
-            if ($phone && isset($seenPhones[$phone])) {
-                $errors["locations.{$i}.cp_contact"] = ['This phone number is already used by another address on this customer.'];
-            }
-            if ($email) $seenEmails[$email] = "locations.{$i}";
-            if ($phone) $seenPhones[$phone] = "locations.{$i}";
-        }
-        if (!empty($errors)) {
-            throw \Illuminate\Validation\ValidationException::withMessages($errors);
-        }
-
-        return $data;
-    }
-
     private function resolveOwnership($user): array
     {
         if (!$user) return [null, null];
@@ -900,78 +791,160 @@ class CustomerController extends Controller
         return [$clientId, $branchId];
     }
 
-    private function nextCustomerCode($clientId, $branchId = null): string
-    {
-        $codes = Customer::withTrashed()
-            ->when(
-                $clientId === null,
-                fn($q) => $q->whereNull('client_id'),
-                fn($q) => $q->where('client_id', $clientId)
-            )
-            ->when(
-                $branchId === null,
-                fn($q) => $q->whereNull('branch_id'),
-                fn($q) => $q->where('branch_id', $branchId)
-            )
-            ->pluck('customer_code');
-
-        $max = 0;
-        foreach ($codes as $c) {
-            if (preg_match('/^C-0*(\d+)$/', (string) $c, $m)) {
-                $n = (int) $m[1];
-                if ($n > $max) $max = $n;
-            }
-        }
-
-        return 'C-' . str_pad((string) ($max + 1), 3, '0', STR_PAD_LEFT);
-    }
-
     public function masterBundle(Request $request): JsonResponse
     {
         $user = $request->user();
-        $cacheKey = MasterBundleCache::key('customer:master-bundle', $user?->id);
+        // `?packed=1` (the Sales screens): `states` packed by packStates(), about 80 KB instead of 270 KB.
+        $packed = $request->boolean('packed');
+        $cacheKey = MasterBundleCache::key('customer:master-bundle' . ($packed ? ':packed' : ''), $user?->id);
 
-        $bundle = Cache::remember($cacheKey, now()->addMinutes(5), function () use ($user) {
+        $build = function () use ($user) {
             $scope = fn($q) => MasterVisibility::applyReadScope($q, $user);
 
             $active = function (string $modelClass, array $cols) use ($scope) {
-                return $modelClass::query()
+                return [$modelClass::query()
                     ->whereRaw('LOWER(status) = ?', ['active'])
                     ->tap($scope)
-                    ->orderBy('id')
-                    ->get($cols);
+                    ->orderBy('id'), $cols];
             };
 
-            $ruleQuery = \App\Models\ClmSegmentRule::query()
-                ->whereRaw('(COALESCE(mandatory_count, 0) + COALESCE(optional_count, 0)) > 0');
-            $scope($ruleQuery);
-            $segmentCodesWithDocs = $ruleQuery->distinct()->pluck('segment_code')->filter()->all();
+            // Segments with a document rule: codes of the rules (empty / "0" codes ignored),
+            // or code '' when there is no such rule.
+            $ruleCodes = \App\Models\ClmSegmentRule::query()
+                ->whereRaw('(COALESCE(mandatory_count, 0) + COALESCE(optional_count, 0)) > 0')
+                ->tap($scope)
+                ->whereNotNull('segment_code')
+                ->whereNotIn('segment_code', ['', '0'])
+                ->select('segment_code');
             $segments = Segments::query()
                 ->whereRaw('LOWER(status) = ?', ['active'])
                 ->tap($scope)
-                ->whereIn('code', $segmentCodesWithDocs ?: [''])
-                ->orderBy('id')
-                ->get(['id', 'name', 'code', 'regulatory_status']);
+                ->where(fn ($w) => $w->whereIn('code', $ruleCodes)
+                    ->orWhere(fn ($e) => $e->where('code', '')->whereNotExists($ruleCodes->toBase())))
+                ->orderBy('id');
 
-            return [
+            // The state of each state code (as with('state:id,name,country_id') loads it; state_id
+            // is text, matched when it is the id written as a plain number).
+            $stateCodes = StateCodes::query()
+                ->whereRaw('LOWER(status) = ?', ['active'])
+                ->tap($scope)
+                ->statutoryFirst();
+            $state = "(select json_build_object('id', s.id, 'name', s.name, 'country_id', s.country_id) from master_states s where s.id = case when master_state_codes.state_id ~ '^(0|[1-9][0-9]{0,17})$' then master_state_codes.state_id::bigint end)";
+
+            // Every list in one round trip (see readLists).
+            $lists = self::readLists([
                 'customer_types'           => $active(CustomerTypes::class,           ['id', 'name']),
-                'segments'                 => $segments,
+                'segments'                 => [$segments, ['id', 'name', 'code', 'regulatory_status']],
                 'customer_classifications' => $active(CustomerClassifications::class, ['id', 'name']),
                 'risk_levels'              => $active(RiskLevels::class,              ['id', 'name']),
                 'address_types'            => $active(AddressTypes::class,            ['id', 'name']),
                 'countries'                => $active(Countries::class,               ['id', 'name']),
                 'states'                   => $active(States::class,                  ['id', 'name', 'country_id']),
-                'state_codes'              => StateCodes::query()
-                    ->whereRaw('LOWER(status) = ?', ['active'])
-                    ->tap($scope)
-                    ->with('state:id,name,country_id')
-                    ->statutoryFirst()
-                    ->get(['id', 'state_id', 'state_code', 'status']),
+                'state_codes'              => [$stateCodes, ['id', 'state_id', 'state_code', 'status', '__state' => $state]],
                 'designations'             => $active(Designations::class,            ['id', 'name']),
                 'document_type'            => $active(DocumentType::class,            ['id', 'title']),
-            ];
+            ]);
+            foreach ($lists['state_codes'] as $code) {
+                $row = $code->getAttributes()['__state'] ?? null;
+                $code->offsetUnset('__state');
+                $code->setRelation('state', $row ? (new States())->newFromBuilder($row) : null);
+            }
+
+            return $lists;
+        };
+        // Cached as plain arrays (same JSON): unserializing ~5,000 state models on every hit was most of this call's time.
+        $bundle = MasterBundleCache::remember($cacheKey, now()->addMinutes(5), function () use ($build, $packed) {
+            $bundle = json_decode(json_encode($build()), true);
+            return $packed ? self::packStates($bundle) : $bundle;
         });
 
         return response()->json($bundle);
+    }
+
+    /**
+     * Runs several `->get($columns)` list queries in one round trip: each becomes a
+     * `json_agg(json_build_object(<columns>) order by <its own order>)` column of a single
+     * SELECT, and its rows are hydrated back into models of its own class. Only for plain
+     * text / integer columns (they come back from json exactly as PDO returns them).
+     * A column may be given as alias => raw SQL expression.
+     *
+     * @param array<string, array{0: \Illuminate\Database\Eloquent\Builder, 1: array}> $lists
+     * @return array<string, \Illuminate\Database\Eloquent\Collection>
+     */
+    private static function readLists(array $lists): array
+    {
+        $all = DB::query();
+        foreach ($lists as $name => [$query, $columns]) {
+            $base = $query->toBase();
+            $grammar = $base->getGrammar();
+            $pairs = [];
+            foreach ($columns as $alias => $col) {
+                $pairs[] = is_int($alias) ? "'{$col}', " . $grammar->wrap($col) : "'{$alias}', {$col}";
+            }
+            $orders = [];
+            foreach ((array) $base->orders as $o) {
+                $orders[] = isset($o['column']) ? $grammar->wrap($o['column']) . ' ' . $o['direction'] : $o['sql'];
+            }
+            $orderBindings = $base->bindings['order'];
+            $base->orders = null;
+            $base->bindings['order'] = [];
+            $base->columns = null;
+            $base->bindings['select'] = [];
+            $base->selectRaw(
+                "coalesce(json_agg(json_build_object(" . implode(', ', $pairs) . ')'
+                . ($orders ? ' order by ' . implode(', ', $orders) : '') . "), '[]')",
+                $orderBindings
+            );
+            $all->selectSub($base, $name);
+        }
+
+        $row = (array) $all->first();
+        $out = [];
+        foreach ($lists as $name => [$query]) {
+            $out[$name] = $query->getModel()->hydrate(json_decode((string) $row[$name], true) ?: []);
+        }
+        return $out;
+    }
+
+    /**
+     * Replaces `states` (~5,000 rows of {id, name, country_id}) with `states_packed`: per country
+     * the runs of consecutive state ids, [[country_id, [[first_id, [name, ...]], ...]], ...].
+     * Unpacked by unpackStates() in customerBundleCache.ts into the same rows, ordered by id.
+     * The rows are left as they are if the packed form would not unpack to exactly them.
+     */
+    private static function packStates(array $bundle): array
+    {
+        $rows = $bundle['states'] ?? [];
+        $packed = [];
+        $at = [];
+        foreach ($rows as $s) {
+            if (array_keys($s) !== ['id', 'name', 'country_id'] || !is_int($s['id'])) return $bundle;
+            $key = 'c' . $s['country_id'];
+            if (!isset($at[$key])) {
+                $at[$key] = count($packed);
+                $packed[] = [$s['country_id'], []];
+            }
+            $runs = &$packed[$at[$key]][1];
+            $last = count($runs) - 1;
+            if ($last >= 0 && $runs[$last][0] + count($runs[$last][1]) === $s['id']) {
+                $runs[$last][1][] = $s['name'];
+            } else {
+                $runs[] = [$s['id'], [$s['name']]];
+            }
+            unset($runs);
+        }
+
+        $unpacked = [];
+        foreach ($packed as [$countryId, $runs]) {
+            foreach ($runs as [$first, $names]) {
+                foreach ($names as $i => $name) $unpacked[] = ['id' => $first + $i, 'name' => $name, 'country_id' => $countryId];
+            }
+        }
+        usort($unpacked, fn ($a, $b) => $a['id'] <=> $b['id']);
+        if ($unpacked !== $rows) return $bundle;
+
+        $out = [];
+        foreach ($bundle as $k => $v) $out[$k === 'states' ? 'states_packed' : $k] = $k === 'states' ? $packed : $v;
+        return $out;
     }
 }

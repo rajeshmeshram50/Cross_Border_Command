@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { useScrollLock } from '../../../hooks/useScrollLock';
 import { useToast } from '../../../contexts/ToastContext';
 import Tooltip from '../../../components/ui/Tooltip';
-import WorklistPager from '../../../components/ui/WorklistPager';
+import TableFooter from '../../../components/ui/TableFooter';
 import '../../p2p/p2p-common.css';
 import '../warehouse/warehouse-master.css';
 import { ShimmerTableRows } from '../../../components/ui/Shimmer';
@@ -289,7 +289,7 @@ export default function RackShelvesModal({ rack: r, warehouse: w, zone: z, onClo
         </div>
 
         <div className="spi-mdl-foot rks-foot">
-          <WorklistPager
+          <TableFooter
             loading={busy}
             className="wl-teal rks-pager"
             total={shelves.length}

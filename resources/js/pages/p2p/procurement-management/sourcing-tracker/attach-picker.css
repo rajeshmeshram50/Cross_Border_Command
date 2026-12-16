@@ -25,7 +25,7 @@
 }
 .sta-att--below::before { top: -7px; border-right: 0; border-bottom: 0; }
 .sta-att--above::before { bottom: -7px; border-left: 0; border-top: 0; }
-[data-bs-theme="dark"] .sta-att::before { border-color: #1f2d42; }
+[data-bs-theme="dark"] .sta-att::before { border-color: rgba(34, 211, 238, .25); }
 
 .sta-att__hd {
   padding: 4px 8px 8px;
@@ -107,9 +107,19 @@
   background: linear-gradient(135deg, #7c3aed, #a855f7);
 }
 
+/* Dark: teal-tinted panel; the arrow inherits the same solid background. */
 [data-bs-theme="dark"] .sta-att {
-  background: #0f1827;
-  border-color: #1f2d42;
+  background: #0c1a22;
+  border-color: rgba(34, 211, 238, .25);
+  box-shadow: 0 18px 40px -12px rgba(0, 0, 0, .6);
+}
+
+[data-bs-theme="dark"] .sta-att__hd {
+  color: #6b8f9c;
+}
+
+[data-bs-theme="dark"] .sta-att__opt i {
+  color: #7fa3b0;
 }
 
 [data-bs-theme="dark"] .sta-att__opt:hover {
@@ -121,15 +131,16 @@
 }
 
 [data-bs-theme="dark"] .sta-att__opt+.sta-att__opt {
-  border-top-color: #1f2d42;
+  border-top-color: rgba(34, 211, 238, .14);
 }
 
 /* Take photo — the shared CameraCaptureModal's backdrop (.spi-mdl-backdrop) gets its base layout
    (fixed, full screen, centred, dimmed) from p2p-common.css, which this module does not load. Without
    it the camera rendered as a plain block at the bottom of the page, BEHIND the clarity popup.
-   The same base rule, copied here and scoped to the camera (.cam-layer) on this page only;
+   The same base rule, copied here and scoped to the camera (.cam-layer) on this page and the
+   Add/Edit Product popup (which also uses AttachPicker);
    camera-capture.css keeps its own z-index 12000, above every popup of this module. */
-body:has(.sct-page) .spi-mdl-backdrop.cam-layer {
+body:has(.sct-page, .apm-modal) .spi-mdl-backdrop.cam-layer {
     position: fixed;
     inset: 0;
     display: flex;
@@ -141,13 +152,13 @@ body:has(.sct-page) .spi-mdl-backdrop.cam-layer {
     overflow-y: auto;
 }
 
-[data-bs-theme="dark"] body:has(.sct-page) .spi-mdl-backdrop.cam-layer {
+[data-bs-theme="dark"] body:has(.sct-page, .apm-modal) .spi-mdl-backdrop.cam-layer {
     background: rgba(0, 6, 16, .7);
 }
 
 /* Phones: the whole screen is the camera (as camera-capture.css intends). */
 @media (max-width: 640px) {
-    body:has(.sct-page) .spi-mdl-backdrop.cam-layer {
+    body:has(.sct-page, .apm-modal) .spi-mdl-backdrop.cam-layer {
         padding: 0;
     }
 }

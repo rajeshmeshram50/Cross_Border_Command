@@ -3,7 +3,7 @@ import api from '../../../api';
 import { useToast } from '../../../contexts/ToastContext';
 import { useNavigateContext } from '../../../components/App';
 import LeadsKpiModal, { type KpiFilter } from './LeadsKpiModal';
-import { RowsPerPageSelect } from '../../../components/ui/TablePager';
+import TableFooter from '../../../components/ui/TableFooter';
 
 
 type Row = {
@@ -292,42 +292,8 @@ export default function AssignedLeadsModal() {
           </div>
 
           {!loading && totalCount > 0 && (
-            <div className="ldp-pagination">
-              <div className="ldp-pagination-info">
-                Showing {startIdx + 1}–{endIdx} of {totalCount}
-              </div>
-              <div className="ldp-pagination-controls">
-                <span className="ldp-rows-per-page">
-                  <span>Rows per page:</span>
-                  <RowsPerPageSelect pageSize={pageSize} options={[10, 25, 50]} onChange={n => { setPageSize(n); setPage(1); }} />
-                </span>
-                <div className="ldp-page-indicator">
-                  {safePage}/{totalPages}
-                </div>
-                <button
-                  type="button"
-                  className="ldp-page-btn"
-                  disabled={safePage <= 1}
-                  onClick={() => setPage(p => Math.max(1, p - 1))}
-                  aria-label="Previous page"
-                >
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                    <polyline points="15 18 9 12 15 6" />
-                  </svg>
-                </button>
-                <button
-                  type="button"
-                  className="ldp-page-btn"
-                  disabled={safePage >= totalPages}
-                  onClick={() => setPage(p => Math.min(totalPages, p + 1))}
-                  aria-label="Next page"
-                >
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                    <polyline points="9 18 15 12 9 6" />
-                  </svg>
-                </button>
-              </div>
-            </div>
+            <TableFooter total={totalCount} page={safePage} pageSize={pageSize} onPage={setPage}
+              onPageSize={n => { setPageSize(n); setPage(1); }} pageSizeOptions={[10, 25, 50]} />
           )}
         </div>
       </div>

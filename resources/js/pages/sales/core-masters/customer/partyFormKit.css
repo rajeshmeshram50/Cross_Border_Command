@@ -1,0 +1,46 @@
+/* DropBox (partyFormKit): the upload box of the Customer, Consignee and Supplier forms (business card, bank proof, ...). */
+.acm-drop { position: relative; display: flex; align-items: center; gap: 10px; height: 42px; padding: 0 12px 0 6px; border-radius: 12px; border: 1.5px dashed #a5e9f3; background: #f5fdfe; cursor: pointer; min-width: 0; box-sizing: border-box; transition: background .15s, border-color .15s; }
+.acm-drop:hover { background: #ecfeff; border-color: #22d3ee; }
+.acm-drop.is-invalid { border-color: #ef4444; background: #fef2f2; }
+.acm-drop.has-file { border-style: solid; border-color: #a5e9f3; background: #fff; }
+.acm-drop__ico { flex: 0 0 28px; width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; background: linear-gradient(135deg, #22d3ee, #0891b2 60%, #0e7490); color: #fff; }
+.acm-drop__t { font-size: 12.5px; font-weight: 800; color: #0e7490; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; max-width: 60%; }
+.acm-drop__s { margin-left: auto; font-size: 10.5px; font-weight: 600; color: #64748b; white-space: nowrap; }
+button.acm-drop { width: 100%; font: inherit; text-align: left; }
+
+/* Its Upload / Take photo menu and the camera sit above every popup of the Customer / Consignee form
+   (po-supplier-teal) and the Supplier page (sup-list-on): popups go up to 10020. */
+:is(body.po-supplier-teal, body.sup-list-on) .sta-att { z-index: 100100; }
+/* The camera backdrop's full-screen layout lives in p2p-common.css, which these pages don't load. */
+:is(body.po-supplier-teal, body.sup-list-on) .spi-mdl-backdrop.cam-layer {
+  z-index: 100200;
+  position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+  padding: 16px; background: rgba(8,47,73,.45); backdrop-filter: blur(4px); overflow-y: auto;
+}
+[data-bs-theme="dark"] :is(body.po-supplier-teal, body.sup-list-on) .spi-mdl-backdrop.cam-layer { background: rgba(0,6,16,.7); }
+@media (max-width: 640px) { :is(body.po-supplier-teal, body.sup-list-on) .spi-mdl-backdrop.cam-layer { padding: 0; } }
+.acm-drop__info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.acm-drop__info b { font: 800 12.5px/1.2 'DM Sans', sans-serif; color: #0e7490; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.acm-drop__info span { font: 600 10.5px/1.2 'DM Sans', sans-serif; color: #64748b; white-space: nowrap; }
+.acm-drop.has-file { cursor: default; padding-right: 6px; }
+/* Read-only and empty (a Same-as consignee's card): solid, muted, not clickable. */
+.acm-drop.is-readonly { cursor: default; border-style: solid; border-color: #e2e8f0; background: #f8fafc; }
+.acm-drop.is-readonly:hover { border-color: #e2e8f0; background: #f8fafc; }
+.acm-drop.is-readonly .acm-drop__ico { background: #e2e8f0; color: #64748b; }
+.acm-drop.is-readonly .acm-drop__t { color: #64748b; font-weight: 700; max-width: 70%; }
+.acm-attacts { flex: 0 0 auto; display: flex; align-items: center; gap: 6px; padding-left: 10px; border-left: 1px dashed #bfe6ef; }
+.acm-attact { width: 30px; height: 30px; border-radius: 9px; border: 0; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; color: #0e7490;
+  background: linear-gradient(150deg, #ffffff 0%, #e6fafd 100%); box-shadow: 0 2px 6px -2px rgba(8,145,178,.35), inset 0 1px 0 #fff;
+  transition: background .18s, color .18s, transform .18s, box-shadow .18s; }
+.acm-attact:hover { transform: translateY(-1px); color: #fff; background: linear-gradient(140deg, #22d3ee 0%, #0891b2 55%, #0e7490 100%); box-shadow: 0 8px 16px -6px rgba(8,145,178,.7), inset 0 1px 0 rgba(255,255,255,.3); }
+[data-bs-theme="dark"] .acm-attacts { border-left-color: rgba(34,211,238,.3); }
+[data-bs-theme="dark"] .acm-attact { color: #67e8f9; background: rgba(34,211,238,.08); box-shadow: inset 0 0 0 1px rgba(34,211,238,.25); }
+[data-bs-theme="dark"] .acm-drop__info b { color: #67e8f9; }
+
+[data-bs-theme="dark"] .acm-drop { background: rgba(34,211,238,.06); border-color: rgba(34,211,238,.35); }
+/* An empty required attachment stays red in dark mode too (the rule above would repaint it teal). */
+[data-bs-theme="dark"] .acm-drop.is-invalid { background: rgba(239,68,68,.10); border-color: #f87171; }
+[data-bs-theme="dark"] .acm-drop__t { color: #bfeaf2; }
+[data-bs-theme="dark"] .acm-drop.is-readonly, [data-bs-theme="dark"] .acm-drop.is-readonly:hover { background: rgba(148,163,184,.06); border-color: rgba(148,163,184,.22); }
+[data-bs-theme="dark"] .acm-drop.is-readonly .acm-drop__ico { background: rgba(148,163,184,.16); color: #94a3b8; }
+[data-bs-theme="dark"] .acm-drop.is-readonly .acm-drop__t { color: #94a3b8; }

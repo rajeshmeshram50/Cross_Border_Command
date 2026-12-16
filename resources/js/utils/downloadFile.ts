@@ -138,6 +138,15 @@ export function saveBlob(blob: Blob, name: string): void {
   setTimeout(() => URL.revokeObjectURL(objUrl), 1500);
 }
 
+/** Save a blob API response under the name the server sent (Content-Disposition), else the fallback. Returns the name used. */
+export function saveBlobResponse(res: { data: Blob; headers?: unknown }, fallback: string): string {
+  const cd = String((res.headers as Record<string, unknown> | undefined)?.['content-disposition'] ?? '');
+  const m = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(cd);
+  const name = m ? decodeURIComponent(m[1]) : fallback;
+  saveBlob(res.data, name);
+  return name;
+}
+
 /** Save what a same-origin URL points at. The caller owns the URL's lifetime. */
 function saveUrl(url: string, name: string): void {
   const a = document.createElement('a');
