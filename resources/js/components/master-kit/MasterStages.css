@@ -113,10 +113,15 @@
 .mk-stage-link { flex-shrink: 0; align-self: center; width: 36px; height: 3px; border-radius: 3px; background: linear-gradient(90deg, #cbf0f7, #b5f1fd); }
 .mk-stage-link.is-done { background: linear-gradient(90deg, #22c55e, #86efac); }
 
+/* Small screens: the cards stay side by side as one short strip (icon + name), so the fields keep the height. */
 @media (max-width: 720px) {
-  .mk-stages { flex-direction: column; gap: 8px; }
+  .mk-stages { gap: 8px; }
   .mk-stages.is-solo .mk-stage { flex: 1; }
-  .mk-stage-link { display: none; }
+  .mk-stage-link, .mk-stage__desc, .mk-stage__flag { display: none; }
+  .mk-stage { min-width: 0; gap: 9px; padding: 8px 10px; }
+  .mk-stage__ico { width: 30px; height: 30px; border-radius: 10px; }
+  .mk-stage__ico > svg { width: 15px; height: 15px; }
+  .mk-stage__name { overflow: hidden; font-size: 12.5px; white-space: nowrap; text-overflow: ellipsis; }
 }
 
 /* ── Dark ── */

@@ -79,3 +79,8 @@
 [data-bs-theme="dark"] .mk-form-bd::-webkit-scrollbar-thumb:hover { background: rgba(34, 211, 238, .5); }
 
 @media (prefers-reduced-motion: reduce) { .mk-form { animation: none; } }
+/* Small screens: a one-line header subtitle, and no footer note (the red * stays on each field), so the body keeps the height. */
+@media (max-width: 720px) {
+  .mk-form > .mk-pop-hd .mk-pop-hd__sub { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .mk-form > .mk-pop-ft .mk-pop-note { display: none; }
+}

@@ -12,7 +12,6 @@
   position: fixed;
   inset: 0;
   z-index: 2000000;
-  background: rgba(11, 38, 44, .42);
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
@@ -521,8 +520,9 @@
   }
 }
 
-/* Smooth scrolling: no backdrop blur (repainted every frame); own layers + paint containment. */
-.mk-fx-overlay { background: rgba(11, 38, 44, .5); }
+/* Figma pfd-overlay (pm-teal): a light teal tint with a 2px blur.
+   The opaque drawer sits on its own layer, so scrolling it never repaints the blurred page behind. */
+.mk-fx-overlay { background: rgba(11, 38, 44, .42); -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px); }
 .mk-fx-drawer { contain: layout paint; will-change: transform; }
 .mk-fx-body { overflow-anchor: none; contain: paint; will-change: scroll-position; }
 
