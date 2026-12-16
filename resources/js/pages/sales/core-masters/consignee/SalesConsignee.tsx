@@ -293,7 +293,6 @@ export default function SalesConsignee() {
             value={list.needle}
             onSearch={list.onSearch}
             placeholder="Search by consignee code, name, linked customer, category, segment, state, country, contact, phone or email..."
-            result={`${total} result${total === 1 ? '' : 's'}`}
           />
         </MasterToolbar>
 
@@ -325,7 +324,6 @@ export default function SalesConsignee() {
         applied={list.filt}
         resultCount={total}
         onApply={drawer.apply}
-        countFor={drawer.countFor}
         quick={quickFilters}
         groups={filterGroups}
       />

@@ -343,6 +343,7 @@ export function MasterFilterDrawer(props: {
   /** Show Results; resolve once the filtered list has loaded. */
   onApply: (draft: MasterFilterValue) => Promise<void> | void;
   /** Count-only lookup for a changed draft; without it N shows "…". */
+  /** Live "Show Results (N)" count for the draft; leave out for no count (and no count requests). */
   countFor?: (draft: MasterFilterValue) => Promise<number> | number;
   groups: MasterFilterGroup[];
   quick?: MasterQuickFilter[];
@@ -374,12 +375,13 @@ export function MasterFilterDrawer(props: {
     let live = true;
     setMatchN(null);
     const t = window.setTimeout(() => {
-      Promise.resolve(countFor(draft)).then(n => { if (live) setMatchN(n); }).catch(() => {});
+      // A failed count shows "—" (Show Results still works), never an endless "…".
+      Promise.resolve(countFor(draft)).then(n => { if (live) setMatchN(n); }).catch(() => { if (live) setMatchN(-1); });
     }, 250);
     return () => { live = false; window.clearTimeout(t); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, same, draftSig]);
-  const shownN = same ? props.resultCount : matchN;
+  const shownN = same ? props.resultCount : matchN === -1 ? '—' : matchN;
 
   const [applying, setApplying] = useState(false);
   const cancel = useCallback(() => { if (!applying) onClose(); }, [onClose, applying]);
@@ -438,7 +440,8 @@ export function MasterFilterDrawer(props: {
             <div className="mk-fx-head-title">{props.title}</div>
             <div className="mk-fx-head-sub">
               {draftCount ? `${draftCount} filter${draftCount === 1 ? '' : 's'} applied` : 'No filters applied'}
-              {' · '}{shownN ?? '…'} of {props.total} {props.scopeLabel.toLowerCase()}
+              {/* No countFor: no live count, only the list's total. */}
+              {' · '}{countFor ? <>{shownN ?? '…'} of </> : null}{props.total} {props.scopeLabel.toLowerCase()}
             </div>
           </div>
           <button type="button" className="mk-fx-clear-all" onClick={clearDraft} disabled={!draftCount}>Clear All</button>
@@ -500,7 +503,7 @@ export function MasterFilterDrawer(props: {
           </button>
           <button type="button" className="mk-fx-fbtn primary" onClick={() => void showResults()} disabled={applying} aria-busy={applying || undefined}>
             {fxSvg(CHECK, 14)}
-            {applying ? 'Applying…' : <>Show Results <span className="mk-fx-fbtn-cnt">({shownN ?? '…'})</span></>}
+            {applying ? 'Applying…' : 'Show Results'}
           </button>
         </div>
       </aside>

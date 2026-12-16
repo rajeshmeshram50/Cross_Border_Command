@@ -178,8 +178,6 @@ export function usePartyList<R extends { c: { db_id?: number } }, K extends stri
       optsLoading: drawerOpen && !opts,
       /** Show Results: apply the draft on page 1 (and jump to the other tab if only it has matches). */
       apply: (draft: MasterFilterValue) => { jumpToMatchesRef.current = true; setFilt({ ...config.emptyFilt(), ...draft } as Filt); setPage(1); },
-      /** The filters cover both tabs: a draft counts its matches on both sides. */
-      countFor: (draft: MasterFilterValue) => query({ ...config.emptyFilt(), ...draft } as Filt, 1, 1, 'all').then(r => r.total),
       /** The drawer's "of M": every record on both tabs (filter-options counts each side). */
       scopeTotal: (opts?.origin ?? []).reduce((n, o) => n + Number(o.count || 0), 0)
         || (Number(originCounts.domestic ?? 0) + Number(originCounts.international ?? 0)),

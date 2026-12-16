@@ -120,13 +120,11 @@ const SEARCH_DELAY_MS = 300;
  * The box keeps the typed text itself and hands the page the trimmed search only once typing pauses,
  * so a keystroke re-renders this box, not the whole list page.
  */
-export function MasterSearch({ value, onSearch, placeholder, result, name = 'master-list-search' }: {
+export function MasterSearch({ value, onSearch, placeholder, name = 'master-list-search' }: {
   /** The search the page last received (or set itself, e.g. a reset). */
   value: string;
   onSearch: (search: string) => void;
   placeholder: string;
-  /** Optional chip after the text. */
-  result?: ReactNode;
   /** Unique per page, so browsers don't autofill one list's search into another. */
   name?: string;
 }) {
@@ -164,7 +162,6 @@ export function MasterSearch({ value, onSearch, placeholder, result, name = 'mas
         value={typed}
         onChange={e => setTyped(e.target.value)}
       />
-      {typed && result != null && <span className="mk-search__result">{result}</span>}
       <Tooltip label="Clear search" disabled={!typed}>
         <button type="button" className="mk-search__clear" aria-label="Clear search" hidden={!typed} onClick={() => setTyped('')}>
           {ICON_X}

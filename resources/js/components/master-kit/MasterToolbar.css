@@ -98,11 +98,6 @@
 .mk-search__input::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; }
 /* Paint over Chrome's autofill fill and text colour. */
 .mk-search__input:-webkit-autofill { -webkit-text-fill-color: #0f172a; caret-color: #0f172a; box-shadow: inset 0 0 0 1000px var(--mk-surface); transition: background-color 9999s; }
-.mk-search__result {
-  flex: 0 0 auto; padding: 3px 8px;
-  border: 1px solid #bae6fd; border-radius: 8px; background: #ecfeff;
-  font-size: 10.5px; font-weight: 700; line-height: 15.75px; white-space: nowrap; color: var(--mk-teal-700);
-}
 /* Clear stays in the layout (just hidden) so the box never changes width while typing. */
 .mk-search__clear {
   flex: 0 0 auto; width: 26px; height: 26px; padding: 0;
@@ -143,7 +138,6 @@
 [data-bs-theme="dark"] .mk-search:focus-within { box-shadow: inset 0 0 0 1px #22d3ee, 0 0 0 3px rgba(34, 211, 238, .16); }
 [data-bs-theme="dark"] .mk-search__input::placeholder { color: #64748b; }
 [data-bs-theme="dark"] .mk-search__input:-webkit-autofill { -webkit-text-fill-color: #e2e8f0; caret-color: #e2e8f0; box-shadow: inset 0 0 0 1000px #0f1b24; }
-[data-bs-theme="dark"] .mk-search__result { color: #67e8f9; background: rgba(34, 211, 238, .12); border-color: rgba(34, 211, 238, .3); }
 [data-bs-theme="dark"] .mk-search__clear { color: #67e8f9; background: rgba(34, 211, 238, .12); }
 
 /* ── Sub-tabs. The strip's line is an inset shadow: it scrolls sideways and a border would clip the underline. ── */
