@@ -87,16 +87,8 @@
               radial-gradient(260px 120px at 12% 140%, rgba(103, 232, 249, .45), transparent 60%);
 }
 .mk-pop-hd.is-form::after { top: -60px; right: -40px; width: 220px; height: 220px; border: 26px solid rgba(255, 255, 255, .08); }
-/* Figma sf-head (the big stage forms): softer glows and a white sheen on the top half; no ring. */
-.mk-form > .mk-pop-hd.is-form::before {
-  opacity: .5;
-  background: radial-gradient(circle at 18% 120%, rgba(255, 255, 255, .18), transparent 42%),
-              radial-gradient(circle at 88% -30%, rgba(179, 231, 255, .4), transparent 45%);
-}
-.mk-form > .mk-pop-hd.is-form::after {
-  inset: 0 0 50%; width: auto; height: auto; border: 0; border-radius: 0;
-  background: linear-gradient(180deg, rgba(255, 255, 255, .16), transparent);
-}
+/* Figma sf-head (the big stage forms): the same glows, with a soft white circle instead of the ring. */
+.mk-form > .mk-pop-hd.is-form::after { border: 0; }
 .mk-pop-hd.is-form .mk-pop-hd__ico {
   width: 50px; height: 50px; border-radius: 16px;
   background: linear-gradient(145deg, #fff, #e0f7fb);
@@ -440,14 +432,8 @@
 /* Long popup lists: rows scroll inside the table under a sticky header, so the popup chrome stays put. */
 .mk-pop .mk-pop-tblbox .mk-tblwrap { max-height: max(240px, calc(100vh - 400px)); overflow: auto; }
 .mk-pop .mk-pop-tblbox .mk-tbl thead th { position: sticky; top: 0; z-index: 2; }
-/* Reset app.css scrollbar-width/-color so the styled bar applies; it starts under the header (--mk-hd). */
-.mk-pop .mk-pop-tblbox .mk-tblwrap { scrollbar-width: auto; scrollbar-color: auto; }
-.mk-pop .mk-pop-tblbox .mk-tblwrap::-webkit-scrollbar { width: 6px; height: 6px; }
-.mk-pop .mk-pop-tblbox .mk-tblwrap::-webkit-scrollbar-track { margin-top: var(--mk-hd, 44px); background: transparent; }
-.mk-pop .mk-pop-tblbox .mk-tblwrap::-webkit-scrollbar-thumb { border-radius: 99px; background: #b6e3ec; }
-.mk-pop .mk-pop-tblbox .mk-tblwrap::-webkit-scrollbar-thumb:hover { background: #7cc9da; }
-.mk-pop .mk-pop-tblbox .mk-tblwrap::-webkit-scrollbar-corner { background: transparent; }
-[data-bs-theme="dark"] .mk-pop .mk-pop-tblbox .mk-tblwrap::-webkit-scrollbar-thumb { background: rgba(34, 211, 238, .3); }
+/* The thin teal bar comes from MasterTable.css; here it starts under the header (--mk-hd). */
+.mk-pop .mk-pop-tblbox .mk-tblwrap::-webkit-scrollbar-track { margin-top: var(--mk-hd, 44px); }
 /* Header band painted on the scroll box (which stays put) so it also spans the scrollbar lane. */
 .mk-pop .mk-pop-tblbox .mk-tblwrap {
   background:
