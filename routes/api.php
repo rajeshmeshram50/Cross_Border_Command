@@ -1071,6 +1071,7 @@ Route::middleware(['auth:sanctum', 'user.active', 'tenant'])->group(function () 
         Route::post  ('/dev/backdate-joining',[\App\Http\Controllers\Api\EmployeeJoiningTestController::class, 'backdate']);
     }
 
+    Route::get ('/payroll/page-bundle',         [\App\Http\Controllers\Api\PayrollPageBundleController::class, 'show']);
     Route::get ('/payroll/cycles',              [\App\Http\Controllers\Api\PayrollController::class, 'cycles']);
     Route::get ('/payroll/history',             [\App\Http\Controllers\Api\PayrollController::class, 'history']);
     Route::get ('/payroll/execution-history',   [\App\Http\Controllers\Api\PayrollController::class, 'executionHistory']);
