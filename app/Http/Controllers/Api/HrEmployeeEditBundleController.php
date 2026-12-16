@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Support\RequestMemo;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -49,8 +50,19 @@ class HrEmployeeEditBundleController extends Controller
            particular is looked up by employee_id and cannot take a code. */
         $id = $employees->resolveIdParam($id);
 
+        /* The record is read first: the branch and the country pair the asset
+           and state pieces need are already on it, so they are not read again. */
+        $employee = $safe(fn () => $json($employees->show($sub([]), $id)), null);
+
+        if (is_array($employee)) {
+            RequestMemo::put(
+                'assets:branch:' . ($request->user()?->client_id ?? 0) . ':' . (int) $id,
+                $employee['branch_id'] ?? null,
+            );
+        }
+
         return response()->json([
-            'employee'  => $safe(fn () => $json($employees->show($sub([]), $id)), null),
+            'employee'  => $employee,
             'documents' => $safe(fn () => $json((new EmployeeDocumentController())->index($sub([]), $id)), null),
             'salary'    => $safe(fn () => $json((new SalaryStructureController())->index($sub([
                 'employee_id' => $id,
@@ -80,12 +92,11 @@ class HrEmployeeEditBundleController extends Controller
                not with, everything else. Keyed by country id, matching
                /master/states — the form seeds its cache from these and skips the
                call. Safe per key: a miss just falls back to the live fetch. */
-            'states'    => $safe(function () use ($id, $sub, $json) {
-                $emp = \App\Models\Employee::withTrashed()->find($id, ['country_id', 'perm_country_id']);
-                if (!$emp) return null;
+            'states'    => $safe(function () use ($employee, $sub, $json) {
+                if (!is_array($employee)) return null;
                 $master = app(\App\Http\Controllers\Api\MasterController::class);
                 $out = [];
-                foreach (array_unique(array_filter([$emp->country_id, $emp->perm_country_id])) as $cid) {
+                foreach (array_unique(array_filter([$employee['country_id'] ?? null, $employee['perm_country_id'] ?? null])) as $cid) {
                     $out[(string) $cid] = $json($master->list($sub([
                         'country_id' => $cid, 'fields' => 'id,name,status',
                     ]), 'states'));

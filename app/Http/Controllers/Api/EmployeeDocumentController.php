@@ -29,12 +29,19 @@ class EmployeeDocumentController extends Controller
         $this->authorizeEmployeeAccess($request, $employee);
 
         $docs = EmployeeDocument::where('employee_id', $employee->id)
-            ->with('uploader:id,name', 'verifier:id,name')
             ->orderBy('document_key')
             ->get();
 
-        // Resolved once for the whole list, not per row.
-        $prevNames = $this->prevCompanyNames($docs);
+        /* The uploader and verifier names and the previous-company names are
+           read in ONE round trip, once the rows are known (same answers as
+           with() and prevCompanyNames(), which this replaces on the list path). */
+        $prevIds = $this->prevIdsOf($docs);
+        $also = $prevIds ? ['prev' => \App\Models\PreviousEmployment::whereIn('id', $prevIds)->select(['id', 'company_name'])] : [];
+        $extra = \App\Support\FetchTogether::eager($docs, ['uploader:id,name', 'verifier:id,name'], $also);
+        $prevNames = [];
+        foreach ($extra['prev'] ?? [] as $r) {
+            if (trim((string) $r['company_name']) !== '') $prevNames[(int) $r['id']] = $r['company_name'];
+        }
         $rows = $docs->map(fn ($d) => $this->formatRow($d, $prevNames));
 
         return response()->json($rows);
@@ -180,6 +187,19 @@ class EmployeeDocumentController extends Controller
         }
     }
 
+    /** The previous-employment ids the documents refer to, in key order. */
+    private function prevIdsOf($docs): array
+    {
+        return $docs
+            ->map(function ($d) {
+                return preg_match('/^prev_(\d+)_/', (string) $d->document_key, $m) ? (int) $m[1] : null;
+            })
+            ->filter()
+            ->unique()
+            ->values()
+            ->all();
+    }
+
     /**
      * company_name for every previous employment referenced by these documents.
      *
@@ -193,14 +213,7 @@ class EmployeeDocumentController extends Controller
      */
     private function prevCompanyNames($docs): array
     {
-        $ids = $docs
-            ->map(function ($d) {
-                return preg_match('/^prev_(\d+)_/', (string) $d->document_key, $m) ? (int) $m[1] : null;
-            })
-            ->filter()
-            ->unique()
-            ->values()
-            ->all();
+        $ids = $this->prevIdsOf($docs);
         if (!$ids) return [];
 
         return \App\Models\PreviousEmployment::whereIn('id', $ids)

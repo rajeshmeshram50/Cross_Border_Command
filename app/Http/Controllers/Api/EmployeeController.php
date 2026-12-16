@@ -1504,24 +1504,28 @@ class EmployeeController extends Controller
             $assetQ->where('branch_id', $branchId);
         }
 
-        if ($category === 'laptop') {
-            if (empty($laptopCatIds)) return response()->json([]);
-            $assetQ->whereIn('asset_type_id', $laptopCatIds);
-        } elseif ($category === 'mobile') {
-            if (empty($mobileCatIds)) return response()->json([]);
-            $assetQ->whereIn('asset_type_id', $mobileCatIds);
-        } elseif ($category === 'other') {
-            $excludeIds = array_merge($laptopCatIds, $mobileCatIds);
-            if (!empty($excludeIds)) {
-                $assetQ->whereNotIn('asset_type_id', $excludeIds);
-            }
-        }
+        if ($category === 'laptop' && empty($laptopCatIds)) return response()->json([]);
+        if ($category === 'mobile' && empty($mobileCatIds)) return response()->json([]);
 
         $assetQ->where(function ($w) {
             $w->whereNull('status')->orWhere('status', 'Active');
         });
 
-        $assets = $assetQ->orderBy('asset_name')->get();
+        /* The branch's active assets are read once per request, then split by
+           category here, instead of one near-identical query per picker. A NULL
+           type is left out of 'other', as SQL's NOT IN left it out. */
+        $all = \App\Support\RequestMemo::once(
+            'assets:base:' . ($u?->id ?? 0) . ':' . ($branchId ?? 0),
+            fn () => (clone $assetQ)->orderBy('asset_name')->get(),
+        );
+        $assets = $all->filter(function ($a) use ($category, $laptopCatIds, $mobileCatIds) {
+            $t = $a->asset_type_id;
+            if ($t === null) return false;
+            $t = (int) $t;
+            if ($category === 'laptop') return in_array($t, $laptopCatIds, true);
+            if ($category === 'mobile') return in_array($t, $mobileCatIds, true);
+            return !in_array($t, array_merge($laptopCatIds, $mobileCatIds), true);
+        })->values();
         $assetIds = $assets->pluck('id')->all();
 
         $bookedIds = collect();
@@ -2599,10 +2603,14 @@ class EmployeeController extends Controller
     private function assertBranchUserCap(?int $branchId): void
     {
         if (!$branchId) return;
-        $branch = Branch::find($branchId);
-        if (!$branch) return;
-
-        $cap = (int) ($branch->max_users ?? 0);
+        // The validation step has already loaded this branch's cap for the save, when it is the same branch.
+        if (\App\Support\RequestMemo::has('branch:max_users:' . $branchId)) {
+            $cap = (int) \App\Support\RequestMemo::get('branch:max_users:' . $branchId);
+        } else {
+            $branch = Branch::find($branchId);
+            if (!$branch) return;
+            $cap = (int) ($branch->max_users ?? 0);
+        }
         if ($cap <= 0) return;
 
         $current = User::where('branch_id', $branchId)
@@ -2923,13 +2931,23 @@ class EmployeeController extends Controller
             'legal_entity_id' => [
                 'nullable',
                 'integer',
-                Rule::exists('branches', 'id')->where(function ($q) use ($request) {
+                /* Same check as Rule::exists('branches') with the owner's scope, but the
+                   branch row is kept: its user cap is read by assertBranchUserCap()
+                   later in the save, instead of loading the branch a second time. */
+                function ($attribute, $value, $fail) use ($request) {
                     [$ownerClientId] = $this->resolveOwnership($request);
-                    if ($ownerClientId !== null) {
-                        $q->where('client_id', $ownerClientId);
+                    $id = (int) $value;
+                    $row = DB::table('branches')
+                        ->where('id', $id)
+                        ->whereNull('deleted_at')
+                        ->when($ownerClientId !== null, fn ($q) => $q->where('client_id', $ownerClientId))
+                        ->first(['id', 'max_users']);
+                    if (!$row) {
+                        $fail('The selected legal entity id is invalid.');
+                        return;
                     }
-                    $q->whereNull('deleted_at');
-                }),
+                    \App\Support\RequestMemo::put('branch:max_users:' . $id, (int) ($row->max_users ?? 0));
+                },
             ],
             'location'        => array_merge(['nullable', 'string', 'max:191'], $noTags),
             'department_id'   => 'nullable|integer',
@@ -3263,6 +3281,19 @@ class EmployeeController extends Controller
         $plan = LeavePlans::find($planId);
         if (!$plan) return;
         if ($plan->client_id !== null && $plan->client_id !== $employee->client_id) return;
+
+        // A new employee has no link yet, so it is inserted without the existence check.
+        if ($isNew) {
+            DB::table('leave_plan_employees')->insert([
+                'employee_id'   => $employee->id,
+                'leave_plan_id' => $planId,
+                'assigned_at'   => now(),
+                'assigned_by'   => $assignedBy,
+                'updated_at'    => now(),
+                'created_at'    => now(),
+            ]);
+            return;
+        }
 
         DB::table('leave_plan_employees')->updateOrInsert(
             ['employee_id' => $employee->id],
