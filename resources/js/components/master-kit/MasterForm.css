@@ -39,14 +39,14 @@
 /* Header, stage cards and footer keep their height; only the body scrolls between them. */
 .mk-form > :is(.mk-pop-hd, .mk-stages, .mk-pop-ft) { flex: 0 0 auto; }
 
-/* ── Body: Figma's 22px sides; the right padding plus the 6px scrollbar lane equals the left ── */
+/* ── Body: 8px sides; the right padding plus the 6px scrollbar lane equals the left ── */
 .mk-form-bd {
   position: relative;
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
   scrollbar-gutter: stable;
-  padding: 8px 16px 8px 22px;
+  padding: 8px 2px 8px 8px;
   background: transparent;
   /* Not contain / transform: those would misplace dropdowns opened inside the body. */
   will-change: scroll-position;
