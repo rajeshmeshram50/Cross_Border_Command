@@ -20,6 +20,7 @@ use App\Services\Products\ProductBulkSheet;
 use App\Services\Products\RoundTrip;
 use App\Support\MasterBundleCache;
 use App\Support\MasterVisibility;
+use App\Support\RelatedIn;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -49,13 +50,14 @@ class ProductController extends Controller
                 $w->where('name', 'ilike', $like)
                     ->orWhere('product_code', 'ilike', $like)
                     ->orWhere('brand', 'ilike', $like)
-                    ->orWhere('generic_name', 'ilike', $like)
-                    ->orWhereHas('hsn', fn($h) => $h->where('hsn_code', 'ilike', $like))
-                    // List-view columns: Segment, UOM, Condition, Packaging Material.
-                    ->orWhereHas('segment', fn($s) => $s->where('name', 'ilike', $like)->orWhere('code', 'ilike', $like))
-                    ->orWhereHas('uom', fn($u) => $u->where('title', 'ilike', $like)->orWhere('short_code', 'ilike', $like))
-                    ->orWhereHas('condition', fn($c) => $c->where('title', 'ilike', $like))
-                    ->orWhereHas('packagingMaterial', fn($p) => $p->where('title', 'ilike', $like));
+                    ->orWhere('generic_name', 'ilike', $like);
+                // Related names as `IN (select …)`: matched once, not once per product (see RelatedIn).
+                RelatedIn::orWhereHas($w, 'hsn', fn($h) => $h->where('hsn_code', 'ilike', $like));
+                // List-view columns: Segment, UOM, Condition, Packaging Material.
+                RelatedIn::orWhereHas($w, 'segment', fn($s) => $s->where('name', 'ilike', $like)->orWhere('code', 'ilike', $like));
+                RelatedIn::orWhereHas($w, 'uom', fn($u) => $u->where('title', 'ilike', $like)->orWhere('short_code', 'ilike', $like));
+                RelatedIn::orWhereHas($w, 'condition', fn($c) => $c->where('title', 'ilike', $like));
+                RelatedIn::orWhereHas($w, 'packagingMaterial', fn($p) => $p->where('title', 'ilike', $like));
 
                 $this->applyColdChainSearch($w, $q);
 
@@ -549,9 +551,10 @@ class ProductController extends Controller
      */
     private function supplierCounts($query): array
     {
-        $mapped = 'exists (select * from "product_vendor_maps" where "products"."id" = "product_vendor_maps"."product_id")';
-        $row = (clone $query)->toBase()
-            ->selectRaw("count(*) filter (where {$mapped}) as mapped, count(*) filter (where not {$mapped}) as zero")
+        // The mapped product ids once, hash-joined (an EXISTS per product, twice, was ~150 ms at 20,000).
+        $row = (clone $query)->toBase()->reorder()
+            ->leftJoinSub(DB::table('product_vendor_maps')->select('product_id')->distinct(), '__pm', '__pm.product_id', '=', 'products.id')
+            ->selectRaw('count(__pm.product_id) as mapped, count(*) - count(__pm.product_id) as zero')
             ->first();
 
         return ['mapped' => (int) $row->mapped, 'zero' => (int) $row->zero];
@@ -1350,8 +1353,12 @@ class ProductController extends Controller
         foreach ($facets as $param => [$fk, $model, $col]) {
             $queries["{$param}:counts"] = $base()->whereNotNull($fk)
                 ->selectRaw("{$fk} AS k, COUNT(*) AS c")->groupBy($fk)->toBase();
-            $queries["{$param}:masters"] = $model::whereIn('id', $base()->whereNotNull($fk)->select($fk)->toBase())
-                ->select(['id', $col]);
+            // Joined to the products' distinct ids (read once): an IN (sub-select) could be planned
+            // as one scan of the products per master row (~150 ms for segments at 20,000 products).
+            $mt = (new $model)->getTable();
+            $queries["{$param}:masters"] = $model::query()
+                ->joinSub($base()->whereNotNull($fk)->distinct()->select($fk)->toBase(), '__used', "__used.{$fk}", '=', "{$mt}.id")
+                ->select(["{$mt}.id", "{$mt}.{$col}"]);
         }
         $read = RoundTrip::get($queries);
 
@@ -1631,13 +1638,19 @@ class ProductController extends Controller
         if ($ids) {
             $q->whereIn('vendors.id', $ids);
         } else {
-            $intl = fn ($c) => $c->whereRaw("btrim(name) <> '' and lower(btrim(name)) <> 'india'");
+            // International = primary address in a named country other than India; domestic = not that.
+            // The set is read once (hash semi / anti join): as (NOT) EXISTS the planner probed the
+            // address and country of every supplier one at a time.
+            $intl = DB::table('vendor_addresses as va')->join('master_countries as mc', 'mc.id', '=', 'va.country_id')
+                ->where('va.is_primary', true)->whereNotNull('va.vendor_id')
+                ->whereRaw("btrim(mc.name) <> '' and lower(btrim(mc.name)) <> 'india'")
+                ->distinct()->select('va.vendor_id');
             match ($request->query('origin')) {
-                'international' => $q->whereHas('primaryAddress.country', $intl),
-                'domestic'      => $q->whereDoesntHave('primaryAddress.country', $intl),
+                'international' => $q->joinSub($intl, '__intl', '__intl.vendor_id', '=', 'vendors.id'),
+                'domestic'      => $q->leftJoinSub($intl, '__intl', '__intl.vendor_id', '=', 'vendors.id')->whereNull('__intl.vendor_id'),
                 default         => null,
             };
-            $q->whereHas('vendorType', fn ($t) => $t->where('kind', 'material'));
+            \App\Support\RelatedIn::whereHas($q, 'vendorType', fn ($t) => $t->where('kind', 'material'));
             if ($seg = $request->integer('segment_id')) {
                 $q->where(fn ($w) => $w->where('vendors.segment_id', $seg)
                     ->orWhereExists(fn ($e) => $e->selectRaw('1')->from('vendor_segments')
@@ -1651,23 +1664,32 @@ class ProductController extends Controller
             }
         }
 
-        $total = (clone $q)->count();
+        // One query: the relations as JSON columns (JsonEagerLoad) and the match count as a
+        // window over the whole result, taken before LIMIT (was a count + 5 eager loads).
         $perPage = $ids ? 200 : max(1, min((int) $request->query('per_page', 50), 100));
-        $rows = $q->with([
-                'primaryAddress:id,vendor_id,country_id,state_id,state_code,city,contact_name,contact_no,email,designation',
-                'primaryAddress.state:id,name',
-                'primaryAddress.country:id,name',
-                'vendorType:id,name,kind',
-                'segments:id',
-            ])
+        $q->select(['vendors.id', 'vendor_code', 'company_name', 'website', 'primary_email', 'status', 'supplier_category', 'vendor_type_id', 'vendors.segment_id'])
+            ->selectRaw('count(*) over () as __total')
             ->orderByRaw('lower(vendors.company_name)')->orderBy('vendors.id')
-            ->limit($perPage)
-            ->get(['vendors.id', 'vendor_code', 'company_name', 'website', 'primary_email', 'status', 'supplier_category', 'vendor_type_id', 'vendors.segment_id'])
+            ->limit($perPage);
+        \App\Support\JsonEagerLoad::select($q, self::VENDOR_OPTION_TREE);
+        $models = $q->get();
+        \App\Support\JsonEagerLoad::hydrate($models, self::VENDOR_OPTION_TREE);
+        $total = (int) ($models->first()?->__total ?? 0);
+        $rows = $models
             ->map(fn ($v) => self::vendorOptionRow($v))
             ->values();
 
         return response()->json(['count' => $total, 'data' => $rows]);
     }
+
+    private const VENDOR_OPTION_TREE = [
+        'primaryAddress' => [
+            'cols' => ['id', 'vendor_id', 'country_id', 'state_id', 'state_code', 'city', 'contact_name', 'contact_no', 'email', 'designation'],
+            'with' => ['state' => ['id', 'name'], 'country' => ['id', 'name']],
+        ],
+        'vendorType' => ['id', 'name', 'kind'],
+        'segments' => ['id'],
+    ];
 
     private static function vendorOptionRow(Vendor $v): array
     {

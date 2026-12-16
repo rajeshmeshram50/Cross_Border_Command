@@ -56,7 +56,7 @@ class ConsigneeController extends Controller
             ->withCount(['customers', 'bankAccounts', 'gstScrutiny']);
 
         // Search + filters (see PartyListQuery), then the Domestic / International tab.
-        PartyListQuery::consignees($q, $request);
+        $searchCte = PartyListQuery::consignees($q, $request, true);
         $origin = $request->query('origin');
         // Origin counts (before the origin tab) and the page total in one query, read from the
         // page query itself (see PartyListQuery::countsQuery).
@@ -68,7 +68,6 @@ class ConsigneeController extends Controller
         PartyListQuery::origin($q, $origin);
         PartyListQuery::sort($q, $request->query('sort'), 'consignee_code');
 
-        $q->selectSub($counts, '__counts');
         JsonRelations::select($q, self::LIST_RELATIONS);
 
         $page    = (int) $request->query('page', 0);
@@ -80,9 +79,8 @@ class ConsigneeController extends Controller
             $q->forPage($page, $perPage);
         }
 
-        $models = $q->get();
-        $n = PartyListQuery::countsOf($counts, $models->first());
-        $models->each(fn ($c) => $c->offsetUnset('__counts'));
+        // Page rows and counts in one statement (see PartyListQuery::pageAndCounts).
+        [$models, $n] = PartyListQuery::pageAndCounts($q, $counts, $searchCte);
         self::hydrateListRelations($models);
         $rows = $models->map(fn($c) => $this->shape($c))->all();
 

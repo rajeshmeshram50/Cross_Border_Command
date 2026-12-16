@@ -74,6 +74,7 @@ export function writeCustomerMasterBundle<T = unknown>(data: T): void {
 
 /** A master was edited: drop every branch's entry (masters are shared across the client's branches). */
 export function bustCustomerMasterBundle(): void {
+  inflight.clear(); // a request started before the edit may carry the old masters
   const storage = safeStorage();
   if (!storage) return;
   try {
@@ -100,10 +101,21 @@ export function unpackStates(packed: PackedStates): MasterStateRow[] {
   return rows.sort((a, b) => a.id - b.id);
 }
 
+/* One request per user + branch at a time: the list's idle warm-up, the filter drawer and the
+   Add / Edit form asked for the bundle (~85 KB) separately and could overlap. */
+const inflight = new Map<string, Promise<unknown>>();
+
 /** GET /customers/master-bundle with the states packed (about 80 KB instead of 270 KB), returned in the usual shape. */
-export async function fetchCustomerMasterBundle<T = Record<string, unknown>>(): Promise<T> {
-  const data = (await api.get('/customers/master-bundle', { params: { packed: 1 } })).data ?? {};
-  if (!Array.isArray(data.states_packed)) return data as T;
-  const { states_packed: packed, ...rest } = data;
-  return { ...rest, states: unpackStates(packed as PackedStates) } as T;
+export function fetchCustomerMasterBundle<T = Record<string, unknown>>(): Promise<T> {
+  const key = cacheKey();
+  const running = inflight.get(key);
+  if (running) return running as Promise<T>;
+  const p = (async () => {
+    const data = (await api.get('/customers/master-bundle', { params: { packed: 1 } })).data ?? {};
+    if (!Array.isArray(data.states_packed)) return data as T;
+    const { states_packed: packed, ...rest } = data;
+    return { ...rest, states: unpackStates(packed as PackedStates) } as T;
+  })().finally(() => { if (inflight.get(key) === p) inflight.delete(key); });
+  inflight.set(key, p);
+  return p;
 }

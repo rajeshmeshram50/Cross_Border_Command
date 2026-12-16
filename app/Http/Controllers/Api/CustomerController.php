@@ -72,7 +72,7 @@ class CustomerController extends Controller
                 ->limit(1)]);
 
         // Search + filters (see PartyListQuery), then the Domestic / International tab.
-        PartyListQuery::customers($q, $request);
+        $searchCte = PartyListQuery::customers($q, $request, true);
         $origin = $request->query('origin');
         $originCond = PartyListQuery::originCondition($origin);
 
@@ -105,7 +105,6 @@ class CustomerController extends Controller
             $q->whereNotExists($hasLead);
         }
 
-        $q->selectSub($counts, '__counts');
         JsonRelations::select($q, ['addresses']);
 
         $page    = (int) $request->query('page', 0);
@@ -117,9 +116,8 @@ class CustomerController extends Controller
             $q->forPage($page, $perPage);
         }
 
-        $models = $q->get();
-        $n = PartyListQuery::countsOf($counts, $models->first());
-        $models->each(fn ($c) => $c->offsetUnset('__counts'));
+        // Page rows and counts in one statement (see PartyListQuery::pageAndCounts).
+        [$models, $n] = PartyListQuery::pageAndCounts($q, $counts, $searchCte);
         JsonRelations::hydrate($models, ['addresses']);
         // Segment chips of the whole page in one query (rowsFor caches them per id).
         \App\Support\SegmentGuard::rowsFor($models->flatMap(fn ($c) => \App\Support\SegmentGuard::idsOf($c))->all());

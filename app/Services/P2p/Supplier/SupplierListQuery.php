@@ -227,7 +227,8 @@ final class SupplierListQuery
     public static function compliance(array $vendorIds, $user): array
     {
         $clientId = (int) ($user->client_id ?? optional($user->branch ?? null)->client_id ?? 0);
-        return $vendorIds ? SupplierCompliance::statuses($vendorIds, $clientId) : [];
+        // Stored per client and recomputed only when its inputs changed (see cachedStatuses()).
+        return $vendorIds ? SupplierCompliance::cachedStatuses($vendorIds, $clientId) : [];
     }
 
     /**
@@ -258,52 +259,72 @@ final class SupplierListQuery
             }
         }
         $sets = array_map(fn ($rows) => array_map(fn ($x) => (int) $x['id'], $rows), JsonBatch::get($reads));
-        $in = function (string $facet) use ($setOf, $sets, $allIds) {
+        // A facet's suppliers: its filtered id set, or (no other filter) all of them. Sent as one
+        // array parameter (a sub-select of the base query instead re-runs its scope in every part: slower).
+        $in = function ($q, string $col, string $facet) use ($setOf, $sets, $allIds) {
             $ids = isset($setOf[$facet]) ? $sets[$setOf[$facet]] : $allIds;
-            return $ids ?: [0];
+            return $q->whereRaw("$col = any(?::bigint[])", [self::idArray($ids ?: [0])]);
         };
+        $regCase = "case when lower(btrim(s.regulatory_status, E' \\t\\n\\r\\013')) in ('highly','high') then 'high'"
+            . " when lower(btrim(s.regulatory_status, E' \\t\\n\\r\\013')) in ('less','low') then 'low' end";
 
         // Every facet's counts in one round trip (each part the query it was on its own).
-        $n = self::mappedCountSql();
         $rows = JsonBatch::get([
             // Supplier Type (pivot, with fallback to vendor_type_id)
             'types' => DB::table('master_vendor_types as t')
                 ->leftJoin('vendor_vendor_types as vt', 'vt.vendor_type_id', '=', 't.id')
-                ->whereRaw('vt.vendor_id = any(?::bigint[])', [self::idArray($in('type_ids'))])
+                ->tap(fn ($w) => $in($w, 'vt.vendor_id', 'type_ids'))
                 ->groupBy('t.id', 't.name', 't.kind')
                 ->orderBy('t.id')
                 ->select(['t.id', 't.name', 't.kind', DB::raw('count(distinct vt.vendor_id) as c')]),
-            'legacy' => DB::table('vendors')->whereRaw('id = any(?::bigint[])', [self::idArray($in('type_ids'))])->whereNotNull('vendor_type_id')
+            'legacy' => DB::table('vendors')->tap(fn ($w) => $in($w, 'id', 'type_ids'))->whereNotNull('vendor_type_id')
                 ->whereNotExists(fn ($s) => $s->select(DB::raw(1))->from('vendor_vendor_types')->whereColumn('vendor_vendor_types.vendor_id', 'vendors.id'))
                 ->groupBy('vendor_type_id')->selectRaw('vendor_type_id, count(*) as c'),
             // The types a legacy count may need that the pivot rows did not bring.
             'legacy_types' => DB::table('master_vendor_types')
-                ->whereIn('id', DB::table('vendors')->whereRaw('id = any(?::bigint[])', [self::idArray($in('type_ids'))])->whereNotNull('vendor_type_id')->select('vendor_type_id'))
+                ->whereIn('id', DB::table('vendors')->tap(fn ($w) => $in($w, 'id', 'type_ids'))->whereNotNull('vendor_type_id')->select('vendor_type_id'))
                 ->select(['id', 'name', 'kind']),
-            // Segment
-            'segments' => DB::table('vendor_segments as vs')->join('clm_segments as s', 's.id', '=', 'vs.segment_id')
-                ->whereRaw('vs.vendor_id = any(?::bigint[])', [self::idArray($in('segment_ids'))])
-                ->groupBy('s.id', 's.code', 's.name', 's.regulatory_status')->orderBy('s.name')
-                ->select(['s.id', 's.code', 's.name', 's.regulatory_status', DB::raw('count(distinct vs.vendor_id) as count')]),
-            // Regulatory level
-            'regulatory' => DB::table('vendor_segments as vs')->join('clm_segments as s', 's.id', '=', 'vs.segment_id')
-                ->whereRaw('vs.vendor_id = any(?::bigint[])', [self::idArray($in('regulatory'))])
-                ->select(['vs.vendor_id', 's.regulatory_status']),
+            // Segment. (vendor_id, segment_id) is unique, so a plain count is the distinct count.
+            'segments' => DB::query()->fromSub(DB::table('vendor_segments as vs')
+                    ->tap(fn ($w) => $in($w, 'vs.vendor_id', 'segment_ids'))
+                    ->groupBy('vs.segment_id')->select(['vs.segment_id', DB::raw('count(*) as count')]), 'n')
+                ->join('clm_segments as s', 's.id', '=', 'n.segment_id')
+                ->orderBy('s.name')->orderBy('s.id')
+                ->select(['s.id', 's.code', 's.name', 's.regulatory_status', 'n.count']),
+            // Regulatory level. "offset 0" keeps the level worked out once per segment: inlined,
+            // Postgres evaluated the lower(btrim()) case once per supplier-segment link.
+            'regulatory' => DB::query()->fromSub(DB::table('vendor_segments as vs')
+                    ->joinSub(DB::table('clm_segments as s')->whereRaw("$regCase is not null")->selectRaw("s.id, $regCase as k")->offset(0), 'rs', 'rs.id', '=', 'vs.segment_id')
+                    ->tap(fn ($w) => $in($w, 'vs.vendor_id', 'regulatory'))
+                    ->distinct()->select(['vs.vendor_id', 'rs.k']), 'r')
+                ->groupBy('k')->selectRaw('k, count(*) as c'),
             // Category
-            'categories' => DB::table('vendors')->whereRaw('id = any(?::bigint[])', [self::idArray($in('categories'))])->groupBy('supplier_category')->selectRaw('supplier_category, count(*) as c'),
+            'categories' => DB::table('vendors')->tap(fn ($w) => $in($w, 'id', 'categories'))->groupBy('supplier_category')->selectRaw('supplier_category, count(*) as c'),
             // Country / State (primary address)
-            'countries' => DB::table('vendor_addresses as a')->join('master_countries as c', 'c.id', '=', 'a.country_id')
-                ->where('a.is_primary', true)->whereRaw('a.vendor_id = any(?::bigint[])', [self::idArray($in('country_ids'))])
-                ->groupBy('c.id', 'c.name')->orderBy('c.name')
-                ->select(['c.id', 'c.name', DB::raw('count(distinct a.vendor_id) as count')]),
-            'states' => DB::table('vendor_addresses as a')->join('master_states as s', 's.id', '=', 'a.state_id')
-                ->where('a.is_primary', true)->whereRaw('a.vendor_id = any(?::bigint[])', [self::idArray($in('state_ids'))])
-                ->groupBy('s.id', 's.name', 'a.country_id')->orderBy('s.name')
-                ->select(['s.id', 's.name', 'a.country_id', DB::raw('count(distinct a.vendor_id) as count')]),
+            'countries' => DB::query()->fromSub(DB::query()->fromSub(DB::table('vendor_addresses as a')
+                    ->where('a.is_primary', true)->tap(fn ($w) => $in($w, 'a.vendor_id', 'country_ids'))
+                    ->distinct()->select(['a.vendor_id', 'a.country_id']), 'd')
+                    ->groupBy('d.country_id')->select(['d.country_id', DB::raw('count(*) as count')]), 'n')
+                ->join('master_countries as c', 'c.id', '=', 'n.country_id')
+                ->orderBy('c.name')->orderBy('c.id')
+                ->select(['c.id', 'c.name', 'n.count']),
+            'states' => DB::query()->fromSub(DB::query()->fromSub(DB::table('vendor_addresses as a')
+                    ->where('a.is_primary', true)->tap(fn ($w) => $in($w, 'a.vendor_id', 'state_ids'))
+                    ->distinct()->select(['a.vendor_id', 'a.state_id', 'a.country_id']), 'd')
+                    ->groupBy('d.state_id', 'd.country_id')->select(['d.state_id', 'd.country_id', DB::raw('count(*) as count')]), 'n')
+                ->join('master_states as s', 's.id', '=', 'n.state_id')
+                ->orderBy('s.name')->orderBy('s.id')->orderBy('n.country_id')
+                ->select(['s.id', 's.name', 'n.country_id', 'n.count']),
             // Mapped products / services
-            'mapped' => DB::table('vendors')->whereRaw('id = any(?::bigint[])', [self::idArray($in('mapped'))])->selectRaw("$n as n"),
+            // Same count as mappedCountSql(), from two grouped reads joined once (not two sub-selects per supplier).
+            'mapped' => DB::table('vendors')->tap(fn ($w) => $in($w, 'vendors.id', 'mapped'))
+                ->leftJoinSub(DB::table('vendor_product_mappings')->whereNull('deleted_at')->groupBy('vendor_id')->selectRaw('vendor_id, count(*) as c'), 'pm', 'pm.vendor_id', '=', 'vendors.id')
+                ->leftJoinSub(DB::table('p2p_service_suppliers')->where('status', 'active')->groupBy('vendor_id')->selectRaw('vendor_id, count(*) as c'), 'ps', 'ps.vendor_id', '=', 'vendors.id')
+                ->groupByRaw('coalesce(pm.c, 0) + coalesce(ps.c, 0)')
+                ->selectRaw('coalesce(pm.c, 0) + coalesce(ps.c, 0) as n, count(*) as c'),
             // Supplier since
-            'since' => DB::table('vendors')->whereRaw('id = any(?::bigint[])', [self::idArray($in('since'))])->select('created_at'),
+            'since' => DB::table('vendors')->tap(fn ($w) => $in($w, 'vendors.id', 'since'))->whereNotNull('created_at')
+                ->groupBy('created_at')->selectRaw('created_at, count(*) as c'),
         ]);
 
         $types = [];
@@ -321,13 +342,11 @@ final class SupplierListQuery
         $segments = array_map(fn ($s) => ['id' => (int) $s['id'], 'code' => $s['code'], 'name' => $s['name'], 'regulatory' => self::regKey($s['regulatory_status']), 'count' => (int) $s['count']], $rows['segments']);
 
         // One pass over the rows (was one pass per level): distinct suppliers per level.
-        $regVendors = [];
-        foreach ($rows['regulatory'] as $x) {
-            if ($k = self::regKey($x['regulatory_status'] ?? null)) $regVendors[$k][(string) $x['vendor_id']] = true;
-        }
+        // Distinct suppliers per level, counted in SQL (regCase = regKey()).
+        $regN = array_column($rows['regulatory'], 'c', 'k');
         $regulatory = [];
         foreach (self::REGULATORY as $k => $label) {
-            $regulatory[] = ['key' => $k, 'label' => $label, 'count' => count($regVendors[$k] ?? [])];
+            $regulatory[] = ['key' => $k, 'label' => $label, 'count' => (int) ($regN[$k] ?? 0)];
         }
 
         // pluck('c', 'supplier_category') as before: a null category is keyed ''.
@@ -352,7 +371,7 @@ final class SupplierListQuery
         $mappedCounts = [];
         foreach ($rows['mapped'] as $x) {
             $n = (int) $x['n'];
-            if ($n >= 0) $mappedCounts[self::mappedKey($n)] = ($mappedCounts[self::mappedKey($n)] ?? 0) + 1;
+            if ($n >= 0) $mappedCounts[self::mappedKey($n)] = ($mappedCounts[self::mappedKey($n)] ?? 0) + (int) $x['c'];
         }
         $mapped = [];
         foreach (self::MAPPED_BUCKETS as $k => $label) {
@@ -365,7 +384,7 @@ final class SupplierListQuery
             $d = $x['created_at'] ?? null;
             if (!$d) continue;
             $key = $sinceKeyOf[$d] ??= self::sinceKey($d);
-            $sinceCounts[$key] = ($sinceCounts[$key] ?? 0) + 1;
+            $sinceCounts[$key] = ($sinceCounts[$key] ?? 0) + (int) $x['c'];
         }
         $since = [];
         foreach (self::SINCE_BUCKETS as $k => $label) {
