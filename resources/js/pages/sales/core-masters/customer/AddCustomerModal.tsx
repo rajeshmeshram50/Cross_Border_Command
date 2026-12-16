@@ -27,7 +27,7 @@ import { Stage1Identification, Stage1AddressContacts, LocationSubModal, HistoryS
 import { GstScrutinyPanel, BankDetailsPanel, gstNumberError, gstErrsOf, bankRowOf, type BankRow, type GstRow, type GstDraft, type GstErrs } from './PartyGstBankPanels';
 import { Stage2KYC, KycTabRail, segRefUploadsOf, type SegRefUploadEntry } from './PartyStage2Kyc';
 import { DocumentSubModal, OwnerDDSubModal } from './PartyKycDocModals';
-import { CustomerPickStep, LinkedCustomersPop, SameAsPop, LC_I, lcIc } from './PartyLinkedCustomers';
+import { CustomerPickStep, LinkedCustomersPop, SameAsPop, LC_I, lcIc, type CustomerSearch } from './PartyLinkedCustomers';
 import { readCustomerMasterBundle, writeCustomerMasterBundle, bustCustomerMasterBundle, isCustomerMasterBundleJustFetched, fetchCustomerMasterBundle } from './customerBundleCache';
 import '../../../p2p/p2p-master-management/supplier-management/add-vendor-modal.css';
 import '../../../p2p/purchase-management/order/create-po/po-supplier-theme.css';
@@ -151,17 +151,6 @@ interface Props {
   preselectedCustomerDbId?: number;
 }
 
-/* Consignee mode's customer list, kept between opens. Keyed by user + active branch (the branch the
-   API client sends), so another branch's customers are never shown. */
-let linkCustCache: { key: string; rows: LinkCust[] } | null = null;
-function linkCustCacheKey(): string {
-  try {
-    const uid = JSON.parse(localStorage.getItem('cbc_user') ?? 'null')?.id ?? '';
-    return `${uid}:${localStorage.getItem(`cbc_selected_branch_id_${uid}`) ?? ''}`;
-  } catch {
-    return '';
-  }
-}
 /** /customers rows as LinkCust (rows without a db id are dropped). */
 function toLinkCusts(data: unknown): LinkCust[] {
   const rows: ApiCustomerListRow[] = Array.isArray(data) ? data : [];
@@ -177,14 +166,16 @@ function toLinkCusts(data: unknown): LinkCust[] {
     raw: c,
   }));
 }
-/** Every customer of the active branch (main contact included), fresh from the API; refreshes the cache. */
-async function fetchBranchCustomers(): Promise<LinkCust[]> {
-  const key = linkCustCacheKey();
-  const r = await api.get('/customers', { params: { tab: 'all' } });
-  const next = toLinkCusts(r.data?.data);
-  linkCustCache = { key, rows: next };
-  return next;
+/** These customers of the active branch (the consignee's linked ones), by db id. */
+async function fetchCustomersByIds(ids: number[]): Promise<LinkCust[]> {
+  const r = await api.get('/customers', { params: { tab: 'all', ids: ids.join(','), page: 1, per_page: 200 } });
+  return toLinkCusts(r.data?.data);
 }
+/** Consignee customer pickers: the first 50 same-origin customers matching q (A–Z), and how many match. */
+const searchLinkCustomers: CustomerSearch = async (q, origin) => {
+  const r = await api.get('/customers', { params: { tab: 'all', origin, q: q || undefined, sort: 'name_asc', page: 1, per_page: 50 } });
+  return { rows: toLinkCusts(r.data?.data), total: Number(r.data?.count ?? 0) };
+};
 /** The active branch's customers the server search matches (name, code, email, phone, place…), first 50.
     Enough for an exact email / phone check: every customer using that value is among the matches. */
 async function searchBranchCustomers(q: string): Promise<LinkCust[]> {
@@ -344,7 +335,6 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
 
   /* ── Consignee mode: linked customers (first = primary), Same as Customer ── */
   const [linkCusts, setLinkCusts] = useState<LinkCust[]>([]);
-  const [linkCustsLoading, setLinkCustsLoading] = useState(false);
   const [primaryCustId, setPrimaryCustId] = useState<number | null>(null);
   const [extraCustIds, setExtraCustIds] = useState<number[]>([]);
   const [sameAs, setSameAs] = useState(false);
@@ -357,21 +347,35 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
   const newCustLinkedRef = useRef<Set<number>>(new Set());
   const linkedIds = primaryCustId ? [primaryCustId, ...extraCustIds.filter(x => x !== primaryCustId)] : [];
   const linkedRows = linkedIds.map(id => linkCusts.find(c => c.db_id === id)).filter((x): x is LinkCust => !!x);
+  /* Only the linked customers are loaded (by id), never the whole customer master; the pickers search the server. */
+  const mergeLinkCusts = useCallback((rows: LinkCust[]) => setLinkCusts(prev => {
+    const m = new Map(prev.map(c => [c.db_id, c]));
+    rows.forEach(c => m.set(c.db_id, c));
+    return [...m.values()];
+  }), []);
+  useEffect(() => { if (!open) setLinkCusts([]); }, [open]);
+  const linkedKey = linkedIds.join(',');
   useEffect(() => {
     if (!open || !C) return;
+    const missing = linkedIds.filter(id => !linkCusts.some(c => c.db_id === id));
+    if (!missing.length) return;
     let cancelled = false;
-    /* The last list for this user + branch shows at once; the fresh one replaces it when it arrives. */
-    const cacheKey = linkCustCacheKey();
-    const cached = linkCustCache?.key === cacheKey ? linkCustCache.rows : null;
-    if (cached) setLinkCusts(cached);
-    setLinkCustsLoading(!cached);
-    fetchBranchCustomers()
-      .then(next => { if (!cancelled) setLinkCusts(next); })
-      .catch(() => { if (!cancelled && !cached) setLinkCusts([]); })
-      .finally(() => { if (!cancelled) setLinkCustsLoading(false); });
+    fetchCustomersByIds(missing)
+      .then(rows => { if (!cancelled) mergeLinkCusts(rows); })
+      .catch(() => { /* the linked rows stay hidden; the ids are kept and saved as they are */ });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, C, linkReload]);
+  }, [open, C, linkedKey, linkReload]);
+  /* Map Consignee with only the customer code: look that customer up by its code. */
+  useEffect(() => {
+    if (!open || !C || isEdit || primaryCustId || preselectedCustomerDbId || !preselectedCustomerId) return;
+    let cancelled = false;
+    searchBranchCustomers(preselectedCustomerId)
+      .then(rows => { if (!cancelled) mergeLinkCusts(rows.filter(c => c.id === preselectedCustomerId)); })
+      .catch(() => {});
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, C, isEdit, preselectedCustomerId, preselectedCustomerDbId]);
   /* Opened from a customer's Map Consignee: that customer is the primary and sets the origin. */
   useEffect(() => {
     if (!open || !C || isEdit || primaryCustId) return;
@@ -1396,14 +1400,14 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
         <style>{SCOPED_CSS}</style>
         <CustomerPickStep
           origin={origin}
-          options={linkCusts}
-          loading={linkCustsLoading}
+          search={searchLinkCustomers}
           onBack={() => setOriginPick(null)}
           onCancel={handleClose}
-          onContinue={(ids) => {
-            setPrimaryCustId(ids[0]); setExtraCustIds(ids.slice(1));
+          onContinue={(rows) => {
+            mergeLinkCusts(rows);
+            setPrimaryCustId(rows[0].db_id); setExtraCustIds(rows.slice(1).map(c => c.db_id));
             /* International consignee: start the address in the primary customer's country (domestic is always India). */
-            const primary = linkCusts.find(c => c.db_id === ids[0]);
+            const primary = rows[0];
             if (origin === 'international' && primary?.country && !isDomesticCountry(primary.country)) {
               setForm(prev => ((prev.country ?? '').trim() ? prev : { ...prev, country: primary.country }));
             }
@@ -1775,10 +1779,12 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
         <LinkedCustomersPop
           origin={origin}
           linked={linkedRows}
-          all={linkCusts}
+          search={searchLinkCustomers}
           sameAsId={sameAs ? primaryCustId : null}
           consigneeCode={rec?.id || 'this consignee'}
-          onLink={(ids) => {
+          onLink={(rows) => {
+            mergeLinkCusts(rows);
+            const ids = rows.map(c => c.db_id);
             setExtraCustIds(prev => [...prev, ...ids.filter(id => id !== primaryCustId && !prev.includes(id))]);
             toast.success(`${ids.length} customer${ids.length > 1 ? 's' : ''} linked to this consignee`, 'Saved with the consignee.');
           }}

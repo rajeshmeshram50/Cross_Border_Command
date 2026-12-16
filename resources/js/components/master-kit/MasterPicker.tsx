@@ -65,7 +65,7 @@ function Status({ o }: { o: MasterPickOption }) {
   return o.status ? <span className={cx('mk-pick__st', !o.status.ok && 'is-no')}><i />{o.status.label}</span> : null;
 }
 
-export function MasterPicker({ options, selected, onChange, placeholder, groupTitle, searchPlaceholder, loading, disabled, emptyHint, emptyIcon, noun = 'item' }: {
+export function MasterPicker({ options, selected, onChange, placeholder, groupTitle, searchPlaceholder, loading, disabled, emptyHint, emptyIcon, noun = 'item', onSearch, total }: {
   options: MasterPickOption[];
   selected: string[];
   onChange: (values: string[]) => void;
@@ -80,6 +80,10 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
   emptyIcon?: ReactNode;
   /** Singular noun for the "N … selected" text. */
   noun?: string;
+  /** Server search: gets the typed text, and `options` are already the matches (no filtering here). */
+  onSearch?: (q: string) => void;
+  /** With onSearch: how many records match in all (options may hold only the first page). */
+  total?: number | null;
 }) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
@@ -91,7 +95,7 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
   const byValue = new Map(options.map(o => [o.value, o]));
   const picked = selected.map(v => byValue.get(v)).filter((o): o is MasterPickOption => !!o);
   const needle = q.trim().toLowerCase();
-  const list = needle
+  const list = needle && !onSearch
     ? options.filter(o => [o.title, o.code, o.tag?.label, o.keywords, ...(o.meta ?? []).map(m => m.text)].join(' ').toLowerCase().includes(needle))
     : options;
   const allOn = list.length > 0 && list.every(o => selected.includes(o.value));
@@ -118,6 +122,8 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
     });
   };
   useLayoutEffect(() => { if (open) place(); }, [open]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { onSearch?.(q); }, [q]);
   useEffect(() => {
     if (!open) { setQ(''); return; }
     const onDown = (e: MouseEvent) => {
@@ -194,7 +200,7 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
             {list.length ? (
               <>
                 <div className="mk-pick__gh">
-                  {groupTitle}<span className="mk-pick__gh-n">{list.length}</span>
+                  {groupTitle}<span className="mk-pick__gh-n">{onSearch && total != null ? total : list.length}</span>
                   <button type="button" className="mk-pick__all" onClick={toggleAll}>{allOn ? 'Deselect all' : 'Select all'}</button>
                 </div>
                 {list.map(o => {
@@ -208,10 +214,13 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
                     </button>
                   );
                 })}
+                {onSearch && total != null && total > list.length && (
+                  <div className="mk-pick__none">Showing {list.length} of {total} · type to narrow the list</div>
+                )}
               </>
             ) : (
               <div className="mk-pick__none" aria-busy={loading || undefined}>
-                {loading ? `Loading ${noun}s…` : options.length ? `Nothing matches “${q.trim()}”` : 'Nothing left to pick'}
+                {loading ? `Loading ${noun}s…` : options.length || (onSearch && needle) ? `Nothing matches “${q.trim()}”` : 'Nothing left to pick'}
               </div>
             )}
           </div>

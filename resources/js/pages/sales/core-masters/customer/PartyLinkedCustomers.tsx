@@ -1,5 +1,5 @@
 /* Consignee mode of the Customer / Consignee form: linked-customer picker, Linked Customers and Same as Customer popups. */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   MasterChoice, MasterChoices, type MasterColumn, MasterField, TableFooter, type MasterPickOption, MasterPicker, MasterPopup,
   MasterPopupAction, MasterPopupButton, MasterPopupCard, MasterPopupEmpty, MasterPopupInfo, MasterPopupInfoItem, MasterPopupNote,
@@ -45,20 +45,53 @@ const lcOption = (c: LinkCust, tag?: MasterPickOption['tag']): MasterPickOption 
   status: { label: lcStatus(c), ok: lcStatus(c) === 'Compliant' },
 });
 
+/** Server search of the branch's customers of one origin: the first page of matches and the match count. */
+export type CustomerSearch = (q: string, origin: Origin) => Promise<{ rows: LinkCust[]; total: number }>;
+
+/* Same-origin customers matching the typed text, fetched from the server (debounced); never the whole master.
+   `exclude` (already linked) is dropped from the rows and from the count. */
+function useCustomerSearch(search: CustomerSearch, origin: Origin, exclude: number[] = []) {
+  const [q, setQ] = useState('');
+  const [res, setRes] = useState<{ rows: LinkCust[]; total: number } | null>(null);
+  const [loading, setLoading] = useState(true);
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    const t = setTimeout(() => {
+      search(q.trim(), origin)
+        .then(r => { if (!cancelled) setRes(r); })
+        .catch(() => { if (!cancelled) setRes({ rows: [], total: 0 }); })
+        .finally(() => { if (!cancelled) setLoading(false); });
+    }, q.trim() ? 250 : 0);
+    return () => { cancelled = true; clearTimeout(t); };
+  }, [search, origin, q]);
+  const domestic = origin === 'domestic';
+  const rows = (res?.rows ?? []).filter(c => isDomesticCountry(c.country) === domestic && !exclude.includes(c.db_id));
+  const excluded = (res?.rows ?? []).length - rows.length;
+  const total = res ? Math.max(rows.length, res.total - (q.trim() ? excluded : exclude.length)) : null;
+  return { setQ, rows, total, loading };
+}
+
 /* Multi-select of same-origin customers. With primaryTag the first pick is tagged "Primary". */
-function CustomerMultiPick({ options, value, onChange, origin, loading, primaryTag = true }: {
-  options: LinkCust[]; value: number[]; onChange: (v: number[]) => void; origin: Origin; loading?: boolean; primaryTag?: boolean;
+function CustomerMultiPick({ results, total, onSearch, value, onChange, origin, loading, primaryTag = true }: {
+  results: LinkCust[]; total: number | null; onSearch: (q: string) => void;
+  value: LinkCust[]; onChange: (v: LinkCust[]) => void; origin: Origin; loading?: boolean; primaryTag?: boolean;
 }) {
   const word = origin === 'international' ? 'international' : 'domestic';
+  /* The picks stay listed (and shown as chips) even when the current search no longer returns them. */
+  const options = [...value, ...results.filter(c => !value.some(v => v.db_id === c.db_id))];
+  const byId = new Map(options.map(c => [String(c.db_id), c]));
   const opts = options.map(c => lcOption(c,
-    primaryTag && value[0] === c.db_id ? { label: 'Primary', icon: lcIc(LC_I.check, 10, 3), title: 'The first customer picked is the primary' }
+    primaryTag && value[0]?.db_id === c.db_id ? { label: 'Primary', icon: lcIc(LC_I.check, 10, 3), title: 'The first customer picked is the primary' }
       : c.sameAsCount > 0 ? { label: 'Used for Consignee', tone: 'amber', icon: lcIc(LC_I.copy, 10), title: 'Already the Same as Customer source of another consignee — can only be linked' }
         : undefined));
   return (
     <MasterPicker
       options={opts}
-      selected={value.map(String)}
-      onChange={v => onChange(v.map(Number))}
+      selected={value.map(c => String(c.db_id))}
+      onChange={v => onChange(v.map(id => byId.get(id)).filter((c): c is LinkCust => !!c))}
+      onSearch={onSearch}
+      total={total}
       loading={loading}
       placeholder={`Select ${word} customers`}
       groupTitle={`${origin === 'international' ? 'International' : 'Domestic'} Customers`}
@@ -71,12 +104,12 @@ function CustomerMultiPick({ options, value, onChange, origin, loading, primaryT
 }
 
 /* Add Consignee — step 1: choose the customers this consignee is mapped to (first = primary). */
-export function CustomerPickStep({ origin, options, loading, onBack, onCancel, onContinue }: {
-  origin: Origin; options: LinkCust[]; loading: boolean; onBack: () => void; onCancel: () => void; onContinue: (ids: number[]) => void;
+export function CustomerPickStep({ origin, search, onBack, onCancel, onContinue }: {
+  origin: Origin; search: CustomerSearch; onBack: () => void; onCancel: () => void; onContinue: (rows: LinkCust[]) => void;
 }) {
-  const [sel, setSel] = useState<number[]>([]);
+  const [sel, setSel] = useState<LinkCust[]>([]);
   const word = origin === 'international' ? 'international' : 'domestic';
-  const avail = options.filter(c => isDomesticCountry(c.country) === (origin === 'domestic')).sort((a, b) => a.name.localeCompare(b.name));
+  const found = useCustomerSearch(search, origin);
   return (
     <MasterPopup size="form" width={900} zIndex={10000} icon={lcIc(LC_I.truck, 22)} title="Add Consignee" sub={`Select the customers you want to map this ${word} consignee to`} onClose={onCancel}
       footerStart={<MasterPopupNote icon={IC_INFO}>Fields marked * are required</MasterPopupNote>}
@@ -86,7 +119,7 @@ export function CustomerPickStep({ origin, options, loading, onBack, onCancel, o
       </>}>
       <MasterPopupCard icon={lcIc(LC_I.users, 14)} title="Select Customers" sub={`Showing ${word} customers only · the consignee is linked to every selected customer · the first one is the primary`}>
         <MasterField label="Customers" required>
-          <CustomerMultiPick options={avail} value={sel} onChange={setSel} origin={origin} loading={loading} />
+          <CustomerMultiPick results={found.rows} total={found.total} onSearch={found.setQ} value={sel} onChange={setSel} origin={origin} loading={found.loading} />
         </MasterField>
       </MasterPopupCard>
     </MasterPopup>
@@ -100,17 +133,18 @@ const lcSeg = (s: LinkCust['segments'][number]) => ({ name: s.name, code: s.code
 
 /* Consignee header > Linked Customers: view, link more (same origin), unlink; saved with the consignee.
    z 10000 = the form layer; its own steps and "+N more" lists open above it. */
-export function LinkedCustomersPop({ origin, linked, all, sameAsId, consigneeCode, onLink, onUnlink, onAddNew, onClose }: {
-  origin: Origin; linked: LinkCust[]; all: LinkCust[]; sameAsId: number | null; consigneeCode: string;
-  onLink: (ids: number[]) => void; onUnlink: (id: number) => void; onAddNew: () => void; onClose: () => void;
+export function LinkedCustomersPop({ origin, linked, search, sameAsId, consigneeCode, onLink, onUnlink, onAddNew, onClose }: {
+  origin: Origin; linked: LinkCust[]; search: CustomerSearch; sameAsId: number | null; consigneeCode: string;
+  onLink: (rows: LinkCust[]) => void; onUnlink: (id: number) => void; onAddNew: () => void; onClose: () => void;
 }) {
   /* Link Customer: "How do you want to link?" (Add New / Link Existing), then the picker. */
   const [step, setStep] = useState<'choose' | 'link' | null>(null);
   const [choice, setChoice] = useState<'new' | 'link'>('new');
-  const [sel, setSel] = useState<number[]>([]);
+  const [sel, setSel] = useState<LinkCust[]>([]);
   const [q, setQ] = useState('');
   const word = origin === 'international' ? 'international' : 'domestic';
-  const avail = all.filter(c => isDomesticCountry(c.country) === (origin === 'domestic') && !linked.some(l => l.db_id === c.db_id)).sort((a, b) => a.name.localeCompare(b.name));
+  const found = useCustomerSearch(search, origin, linked.map(l => l.db_id));
+  const availN = found.total ?? 0;
   const ql = q.trim().toLowerCase();
   const rows = linked.filter(c => !ql || [c.id, c.name, c.type, c.classification, c.country, c.state, c.contact, c.segments.map(s => `${s.code ?? ''} ${s.name}`).join(' ')].join(' ').toLowerCase().includes(ql));
   const [page, setPage] = useState(1);
@@ -238,8 +272,8 @@ export function LinkedCustomersPop({ origin, linked, all, sameAsId, consigneeCod
                 selected={choice === 'new'} onSelect={() => setChoice('new')} />
               <MasterChoice icon={lcIc(LC_I.link, 20)} tag="Link" title="Link Existing Customers"
                 desc={`Pick one or more existing ${word} customers and link them to this consignee.`}
-                points={['Multi-select from the customer master', `Only ${word} customers not yet linked`, `${avail.length} customer${avail.length === 1 ? '' : 's'} available`]}
-                disabled={avail.length === 0} selected={choice === 'link'} onSelect={() => setChoice('link')} />
+                points={['Multi-select from the customer master', `Only ${word} customers not yet linked`, found.loading && found.total == null ? 'Counting customers…' : `${availN} customer${availN === 1 ? '' : 's'} available`]}
+                disabled={!found.loading && availN === 0} selected={choice === 'link'} onSelect={() => setChoice('link')} />
             </MasterChoices>
           </MasterPopupCard>
         </MasterPopup>
@@ -253,9 +287,9 @@ export function LinkedCustomersPop({ origin, linked, all, sameAsId, consigneeCod
               {lcIc(LC_I.link, 14)}{sel.length > 1 ? `Link ${sel.length} Customers` : 'Link Customer'}
             </MasterPopupButton>
           </>}>
-          <MasterPopupCard icon={lcIc(LC_I.users, 14)} title="Select Customers" sub={`${avail.length} ${word} customer${avail.length === 1 ? '' : 's'} available · already linked customers are hidden`}>
+          <MasterPopupCard icon={lcIc(LC_I.users, 14)} title="Select Customers" sub={`${availN} ${word} customer${availN === 1 ? '' : 's'} available · already linked customers are hidden`}>
             <MasterField label="Customers" required>
-              <CustomerMultiPick options={avail} value={sel} onChange={setSel} origin={origin} primaryTag={false} />
+              <CustomerMultiPick results={found.rows} total={found.total} onSearch={found.setQ} value={sel} onChange={setSel} origin={origin} loading={found.loading} primaryTag={false} />
             </MasterField>
           </MasterPopupCard>
         </MasterPopup>
