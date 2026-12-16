@@ -37,6 +37,32 @@ class HrDocumentTemplateController extends Controller
 
     private const MODULE_SLUG = 'hr.doc_templates';
 
+    /* Sets $row->triggerPoint exactly as the eager load (id, module_name) would, from
+       the scope's cached trigger points. */
+    private function attachTriggerPoints($rows, Request $request): void
+    {
+        $ids = collect($rows)->pluck('trigger_point_id')->filter()->unique()->values()->all();
+        $byId = [];
+        if ($ids) {
+            $all = \App\Support\MasterBundleCache::remember(
+                \App\Support\MasterBundleCache::scopeKey('hr:doc-templates:trigger-points', $request->user(), $request->integer('branch_id') ?: null),
+                now()->addMinutes(10),
+                fn () => \App\Models\Masters\TriggerPoints::query()->get(['id', 'module_name'])
+                    ->map(fn ($t) => ['id' => $t->id, 'module_name' => $t->module_name])->all(),
+            );
+            foreach ($all as $t) {
+                $byId[(int) $t['id']] = $t;
+            }
+        }
+
+        foreach ($rows as $row) {
+            $t = $row->trigger_point_id !== null ? ($byId[(int) $row->trigger_point_id] ?? null) : null;
+            $row->setRelation('triggerPoint', $t
+                ? (new \App\Models\Masters\TriggerPoints)->newFromBuilder($t)
+                : null);
+        }
+    }
+
     private const CATEGORIES   = ['IT', 'Non-IT', 'Legal'];
     private const ROLE_TYPES   = ['Director / CEO', 'Head of Department (HOD)', 'Team Leader', 'Executive', 'Employee', 'Intern / Trainee'];
     private const STATUSES     = ['Draft', 'Active', 'Deprecated'];
@@ -115,8 +141,27 @@ class HrDocumentTemplateController extends Controller
 
         $perPage = (int) $request->query('per_page', 10);
         $perPage = ($perPage > 0 && $perPage <= 100) ? $perPage : 10;
-        $page = $rowsQ->paginate($perPage);
-        $this->stampOutForSignature(collect($page->items()));
+        // The trigger-point names are master data: read from the scope's cache, not per page.
+        $rowsQ->setEagerLoads([]);
+        /* The total comes back on the same row (a window count), so the page costs one
+           query. A page past the end has no row to carry it, so it is counted. */
+        $pageNo = max(1, (int) $request->query('page', 1));
+        $rowsQ->addSelect(\Illuminate\Support\Facades\DB::raw('count(*) over () as __total'));
+        // The out-for-signature flag is read in the same query (same rule as stampOutForSignature()).
+        $rowsQ->addSelect(\Illuminate\Support\Facades\DB::raw("exists (select 1 from hr_document_signatures s where s.template_id = hr_document_templates.id and s.status in ('Pending', 'In Progress')) as __live"));
+        $items = $rowsQ->forPage($pageNo, $perPage)->get();
+        if ($items->isNotEmpty()) {
+            $total = (int) $items->first()->getAttribute('__total');
+            $items->each(function ($r) {
+                $live = filter_var($r->getAttribute('__live'), FILTER_VALIDATE_BOOLEAN);
+                $r->setRawAttributes(\Illuminate\Support\Arr::except($r->getAttributes(), ['__total', '__live']));
+                $r->setAttribute('out_for_signature', $live);
+            });
+        } else {
+            $total = $pageNo === 1 ? 0 : (int) (clone $rowsQ)->toBase()->getCountForPagination();
+        }
+        $page = new \Illuminate\Pagination\LengthAwarePaginator($items->all(), $total, $perPage, $pageNo);
+        $this->attachTriggerPoints(collect($page->items()), $request);
 
         /* Facet counts in ONE query (UNION ALL) instead of six — on the server
            each GROUP BY was its own round trip. Each member keeps the exact scope
