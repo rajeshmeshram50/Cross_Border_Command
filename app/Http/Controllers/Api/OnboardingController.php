@@ -35,13 +35,14 @@ class OnboardingController extends Controller
         $data = $request->validate([
             'invitee_name'       => 'required|string|max:255',
             'invitee_email'      => 'required|email|max:191',
-            'department_id'      => 'nullable|integer|exists:master_departments,id',
-            'designation_id'     => 'nullable|integer|exists:master_designations,id',
-            'primary_role_id'    => 'nullable|integer|exists:master_roles,id',
+            'department_id'      => 'nullable|integer',
+            'designation_id'     => 'nullable|integer',
+            'primary_role_id'    => 'nullable|integer',
             'expected_join_date' => 'nullable|date|after_or_equal:' . now()->subYear()->toDateString() . '|before_or_equal:' . now()->addYears(2)->toDateString(),
             'expiry_days'        => 'nullable|integer|in:3,7,15,30',
             'app_origin'         => 'nullable|url|max:255',
         ]);
+        $this->assertLookupsExist($data);
 
         [$clientId, $branchId] = $this->resolveOwnership($user);
 
@@ -365,6 +366,40 @@ class OnboardingController extends Controller
             }
         }
         return $base;
+    }
+
+    /* The department, designation and role must exist. One round trip checks all three,
+       and the messages are the ones Rule::exists() gives. */
+    private function assertLookupsExist(array $data): void
+    {
+        $tables = [
+            'department_id'   => 'master_departments',
+            'designation_id'  => 'master_designations',
+            'primary_role_id' => 'master_roles',
+        ];
+
+        $parts = [];
+        $bindings = [];
+        foreach ($tables as $field => $table) {
+            if (($data[$field] ?? null) === null) continue;
+            $parts[] = "select ? as f, id from {$table} where id = ?";
+            array_push($bindings, $field, (int) $data[$field]);
+        }
+        if (!$parts) return;
+
+        $found = [];
+        foreach (\Illuminate\Support\Facades\DB::select(implode(' union all ', $parts), $bindings) as $row) {
+            $found[$row->f] = true;
+        }
+
+        $errors = [];
+        foreach ($tables as $field => $table) {
+            if (($data[$field] ?? null) === null || isset($found[$field])) continue;
+            $errors[$field] = ['The selected ' . str_replace('_', ' ', $field) . ' is invalid.'];
+        }
+        if ($errors) {
+            throw ValidationException::withMessages($errors);
+        }
     }
 
     private function buildShortUrl(string $slug, ?string $appOrigin = null): string

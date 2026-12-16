@@ -141,6 +141,18 @@ class HrDocumentSignatureController extends Controller
                 WHERE c.id = hr_document_signatures.client_id AND c.deleted_at IS NULL) AS __client");
     }
 
+    /** withRelations() onto one saved run, read in one query by selectRelationsInline(). False: not done, eager-load as usual. */
+    private function relationsInlineOnto(HrDocumentSignature $row): bool
+    {
+        if (!$row->exists || DB::connection()->getDriverName() !== 'pgsql') return false;
+        $fresh = $this->inboxRows($this->selectRelationsInline(HrDocumentSignature::query()->whereKey($row->getKey())))->first();
+        if (!$fresh) return false;
+        foreach (['template', 'employee', 'creator', 'branch', 'client'] as $name) {
+            $row->setRelation($name, $fresh->getRelation($name));
+        }
+        return true;
+    }
+
     private function inboxRows($q)
     {
         $make = function (string $class, ?array $attrs) {
@@ -400,7 +412,10 @@ class HrDocumentSignatureController extends Controller
                     'created_by' => $user?->id,
                 ]);
             }
-            \App\Support\FetchTogether::eager([$row], self::withRelations());
+            // The exit wizard (with_runs): the same relations in one read; otherwise as before.
+            if (!($request->boolean('with_runs') && $this->relationsInlineOnto($row))) {
+                \App\Support\FetchTogether::eager([$row], self::withRelations());
+            }
 
             $askNow = $this->isParallel($row) ? $resolved : array_slice($resolved, 0, 1);
             $this->notifySignersOfTurn($row, array_column($askNow, 'user_id'), $user?->name);
@@ -429,10 +444,17 @@ class HrDocumentSignatureController extends Controller
 
         $sub = Request::create('/api/hr-document-signatures', 'GET', ['employee_id' => $employeeId]);
         $sub->setUserResolver($request->getUserResolver());
+        /* Only the exit wizard sends with_runs, so the list is read as inside its
+           documents bundle: the relations in the runs query itself (same rows,
+           same JSON) instead of three more round trips. */
+        $wasBundle = \App\Support\RequestMemo::get('exit-bundle');
+        \App\Support\RequestMemo::put('exit-bundle', true);
         try {
             $runs = $this->index($sub);
         } catch (\Symfony\Component\HttpKernel\Exception\HttpExceptionInterface $e) {
             return $reply;
+        } finally {
+            \App\Support\RequestMemo::put('exit-bundle', $wasBundle);
         }
 
         // Spliced into the reply's own text, so neither part is decoded and re-encoded.
@@ -657,7 +679,13 @@ class HrDocumentSignatureController extends Controller
     public function remind(Request $request, $id)
     {
         $row = $this->loadForRead($request, (int) $id);
-        \App\Support\FetchTogether::eager([$row], self::withRelations());
+        /* The reply carries no run, and of the relations only the template's
+           name is read below: the exit wizard (with_runs) loads just that. */
+        if ($request->boolean('with_runs')) {
+            $row->load('template:id,name');
+        } else {
+            \App\Support\FetchTogether::eager([$row], self::withRelations());
+        }
 
         if (!in_array($row->status, ['Pending', 'In Progress'], true)) {
             abort(422, 'Reminders only apply to in-flight workflows. Current status: ' . $row->status);
