@@ -808,17 +808,8 @@ class EmployeeController extends Controller
                 ->show($sub([]), $employeeId));
         }
 
-        /* The same five lists the employee form bundle reads, cached the same
-           way — a master edit bumps the version inside this key. (#106-#132) */
-        $mastersKey = \App\Support\MasterBundleCache::scopeKey('hr:employee-form-bundle:masters', $request->user(), $request->integer('branch_id') ?: null);
-        $take('masters', fn() => \Illuminate\Support\Facades\Cache::remember(
-            $mastersKey,
-            now()->addMinutes(10),
-            fn () => $jsonOf(app(\App\Http\Controllers\Api\MasterController::class)->bulk($sub([
-                'keys'   => 'departments,designations,roles,overtime_rates,countries',
-                'fields' => 'id,name,status',
-            ]))),
-        ));
+        /* The masters are not part of this response: the onboarding page loads them
+           once, outside the popup, from /master/bulk. */
 
         return response()->json(['data' => $out, 'skipped' => $skipped]);
     }

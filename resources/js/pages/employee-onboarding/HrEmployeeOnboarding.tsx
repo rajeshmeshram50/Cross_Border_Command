@@ -1820,39 +1820,46 @@ function InitiateOnboardingModal({
   const [mHolidayGroups, setMHolidayGroups] = useState<any[]>([]);
   const [branchShiftOpts, setBranchShiftOpts] = useState<{ value: string; label: string }[]>([]);
   const [mastersLoading, setMastersLoading] = useState(true);
+  /* Fills the master dropdowns from a /master/bulk response. */
+  const applyMasters = (bulk: any) => {
+    const d = bulk?.data ?? bulk ?? {};
+    const rows = (k: string): any[] => {
+      const v = d[k];
+      return Array.isArray(v) ? v : Array.isArray(v?.data) ? v.data : [];
+    };
+    setMDepts(rows('departments'));
+    setMDesignations(rows('designations'));
+    setMRoles(rows('roles'));
+    setMCountries(
+      [...rows('countries')].sort((a: any, b: any) => String(a.name).localeCompare(String(b.name))),
+    );
+    setOvertimeRateOpts(toOvertimeRateOpts(rows('overtime_rates')));
+  };
+
+  /* The masters load once, when the onboarding page opens, not on every popup open.
+     They are master data, so the same lists serve every employee in this view. */
+  const mastersReadyRef = useRef<Promise<void> | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    mastersReadyRef.current = api.get('/master/bulk', {
+      params: { keys: 'departments,designations,roles,overtime_rates,countries', fields: 'id,name,status' },
+    })
+      .then(r => { if (!cancelled) applyMasters(r.data); })
+      .catch(() => { if (!cancelled) applyMasters(null); });
+    return () => { cancelled = true; };
+  }, []);
+
   useEffect(() => {
     if (!isOpen) return;
     let cancelled = false;
     setMastersLoading(true);
     setCoreReady(false);
-    /* The masters used to be a /master/bulk request of their own, CHAINED
-       before the bootstrap (masters.then(loadRest)) — so the popup paid two
-       serial round trips. Measured on the server that was 3.51s then 5.28s,
-       and the server-side work of both together is about 110ms: it was the
-       trips, not the queries. The bootstrap returns them under `masters` now,
-       identical bytes, so this is one request. */
-    const applyMasters = (bulk: any) => {
-      const d = bulk?.data ?? bulk ?? {};
-      const rows = (k: string): any[] => {
-        const v = d[k];
-        return Array.isArray(v) ? v : Array.isArray(v?.data) ? v.data : [];
-      };
-      setMDepts(rows('departments'));
-      setMDesignations(rows('designations'));
-      setMRoles(rows('roles'));
-      setMCountries(
-        [...rows('countries')].sort((a: any, b: any) => String(a.name).localeCompare(String(b.name))),
-      );
-      setOvertimeRateOpts(toOvertimeRateOpts(rows('overtime_rates')));
-    };
-
     const loadRest = () => api.get('/employees/onboarding-form-bootstrap', {
       params: emp?.dbId ? { employee_id: emp.dbId } : {},
     }).then(r => {
       if (cancelled) return;
       const d = r.data?.data ?? {};
 
-      applyMasters(d.masters);
       bootstrapSalaryRef.current = d.salary_structures ?? null;
       bootstrapDocSetRef.current = d.doc_set ?? null;
 
@@ -1911,9 +1918,11 @@ function InitiateOnboardingModal({
         // A failed bootstrap must still clear the loading gates, or the form
         // stays behind its skeleton forever.
         if (cancelled) return;
-        applyMasters(null);
       })
-      .then(() => {
+      .then(async () => {
+        if (cancelled) return;
+        // The masters come from the page's own request: the dropdowns wait for it.
+        await mastersReadyRef.current;
         if (cancelled) return;
         setMastersLoading(false);
         setCoreReady(true);
