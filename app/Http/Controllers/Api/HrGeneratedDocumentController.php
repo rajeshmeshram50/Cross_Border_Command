@@ -131,7 +131,7 @@ class HrGeneratedDocumentController extends Controller
             $q->where('template_id', (int) $request->integer('template_id'));
         }
 
-        return response()->json($q->orderByDesc('id')->get());
+        return response()->json(\App\Support\FetchTogether::get($q->orderByDesc('id')));
     }
 
     public function show(Request $request, $id)

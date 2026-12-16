@@ -262,7 +262,14 @@ class HrDocumentSignatureController extends Controller
             $user = $request->user();
 
             $tpl = HrDocumentTemplate::findOrFail((int) $data['template_id']);
-            $emp = Employee::with(['department', 'designation'])->findOrFail((int) $data['employee_id']);
+            // Department and designation read with the branch, legal entity and company
+            // the document needs later on, in one round trip.
+            $emp = Employee::findOrFail((int) $data['employee_id']);
+            if ($emp->department_id !== null || $emp->designation_id !== null) {
+                \App\Support\FetchTogether::eager([$emp], ['department', 'designation', 'branch', 'legalEntity', 'client']);
+            } else {
+                $emp->load(['department', 'designation']); // nothing to read: as before
+            }
 
             $customValues = (array) ($data['custom_values'] ?? []);
             if (empty($customValues)) {
