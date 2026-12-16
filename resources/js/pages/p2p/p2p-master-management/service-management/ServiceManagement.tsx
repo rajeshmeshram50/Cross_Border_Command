@@ -234,13 +234,22 @@ export default function ServiceManagement() {
     return totals.reduce((a, b) => a + b, 0);
   };
 
+  /* The server counts apply the row filters but not Service Type (it picks the sub-tabs to load,
+     see subsFor), so a sub-tab left out by it counts 0 and the totals add up only the picked ones. */
+  const typeCounts = counts?.[TAB_TO_TYPE[tab]];
+  const subCounts: Record<string, number> = { ...(typeCounts ?? {}) };
+  const subKeys = SVC_TYPES[tab].subs.map(s => s.k).filter(k => k !== 'all');
+  const typePicked = (filters.stype ?? []).filter(k => subKeys.includes(k));
+  if (typePicked.length) subKeys.forEach(k => { if (!typePicked.includes(k)) subCounts[k] = 0; });
+  subCounts.all = typePicked.length
+    ? typePicked.reduce((n, k) => n + (subCounts[k] ?? 0), 0)
+    : typeCounts?.total ?? 0;
   const tabCounts: Record<ServiceTab, number> = {
     material: counts?.self_consumable?.total ?? 0,
     soft: counts?.soft_digital?.total ?? 0,
     other: counts?.other_operational?.total ?? 0,
+    [tab]: subCounts.all,
   };
-  const typeCounts = counts?.[TAB_TO_TYPE[tab]];
-  const subCounts: Record<string, number> = { ...(typeCounts ?? {}), all: typeCounts?.total ?? 0 };
 
   const start = (page - 1) * pageSize;
 
@@ -464,7 +473,7 @@ export default function ServiceManagement() {
       <ServiceFilterDrawer
         open={drawerOpen}
         tab={tab}
-        total={subCounts.all ?? 0}
+        total={typeCounts?.total ?? 0}
         results={total}
         filters={filters}
         onApply={next => { setFilters(next); setPage(1); }}
