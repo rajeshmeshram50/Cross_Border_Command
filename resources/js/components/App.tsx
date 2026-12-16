@@ -54,6 +54,7 @@ const MasterDashboard = lazyPage(() => import('../pages/MasterDashboard'));
 const MasterPage = lazyPage(() => import('../pages/master/MasterPage'));
 const SalesCustomers = lazyPage(() => import('../pages/sales/core-masters/customer/SalesCustomers'));
 const SalesConsignee = lazyPage(() => import('../pages/sales/core-masters/consignee/SalesConsignee'));
+const LeadAckMaster = lazyPage(() => import('../pages/master/LeadAckMaster'));
 const SalesLeadAckMaster = lazyPage(() => import('../pages/sales/core-masters/lead-ack/SalesLeadAckMaster'));
 const SalesLeadWorksheet = lazyPage(() => import('../pages/sales/opportunity-pipeline/SalesLeadWorksheet'));
 const LeadDistributionPage = lazyPage(() => import('../pages/sales/opportunity-pipeline/AssignedLeadsModal'));
@@ -728,7 +729,7 @@ function DashboardRoutesInner({ user }: { user: any }) {
               <Route path="/master/clm/agreements"       element={<ClmInMaster><ClmAgreementsPage /></ClmInMaster>} />
               <Route path="/master/clm/clause-library"   element={<ClmInMaster><ClmClauseLibraryPage /></ClmInMaster>} />
               <Route path="/master/holiday" element={<Navigate to="/master/holiday_groups" replace />} />
-              <Route path="/master/lead-ack" element={<SalesLeadAckMaster variant="teal" />} />
+              <Route path="/master/lead-ack" element={<LeadAckMaster />} />
               <Route path="/master/:slug" element={<MasterPage />} />
               <Route path="/sales/customers" element={<SalesCustomers />} />
               <Route path="/sales/consignee" element={<SalesConsignee />} />

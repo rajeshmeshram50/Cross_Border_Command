@@ -788,8 +788,10 @@ class EmployeeController extends Controller
             $scoped = Employee::withTrashed()
                 ->when($u && !$u->isSuperAdmin() && $u->client_id, fn ($q) => $q->where('client_id', $u->client_id))
                 ->whereKey((int) $employeeId)
-                ->first(['id', 'branch_id', 'laptop_master_asset_id', 'mobile_master_asset_id', 'other_master_asset_ids']);
+                ->first(['id', 'branch_id', 'deleted_at', 'pf_type', 'laptop_master_asset_id', 'mobile_master_asset_id', 'other_master_asset_ids']);
             $cid = $u?->client_id ?? 0;
+            // The salary list reads this employee's pay type from the same row.
+            \App\Support\RequestMemo::put('employee:pf:' . (int) $employeeId, $scoped && !$scoped->trashed() ? $scoped->pf_type : null);
             \App\Support\RequestMemo::put('assets:branch:' . $cid . ':' . (int) $employeeId,
                 $scoped && !$scoped->trashed() ? $scoped->branch_id : null);
             \App\Support\RequestMemo::put('assets:self:' . $cid . ':' . (int) $employeeId, $scoped);
@@ -1498,13 +1500,21 @@ class EmployeeController extends Controller
            three times (laptop/mobile/other) in one request. (#106-#132) */
         $catRows = \App\Support\RequestMemo::once(
             'assets:cats:' . ($request->user()?->client_id ?? 0),
-            fn () => \App\Models\Masters\AssetCategories::query()
-                ->whereRaw('LOWER(name) IN (?, ?)', ['laptop', 'mobile'])
-                ->when($request->user() && !$request->user()->isSuperAdmin(), function ($q) use ($request) {
-                    $cid = $request->user()->client_id;
-                    $q->where(fn($w) => $w->whereNull('client_id')->orWhere('client_id', $cid));
-                })
-                ->get(['id', 'name']),
+            /* Asset categories are master data: cached per scope and cleared by the master
+               version bump, so a picker open does not re-read them. */
+            fn () => collect(\App\Support\MasterBundleCache::remember(
+                \App\Support\MasterBundleCache::scopeKey('assets:categories', $request->user()),
+                now()->addMinutes(10),
+                fn () => \App\Models\Masters\AssetCategories::query()
+                    ->whereRaw('LOWER(name) IN (?, ?)', ['laptop', 'mobile'])
+                    ->when($request->user() && !$request->user()->isSuperAdmin(), function ($q) use ($request) {
+                        $cid = $request->user()->client_id;
+                        $q->where(fn($w) => $w->whereNull('client_id')->orWhere('client_id', $cid));
+                    })
+                    ->get(['id', 'name'])
+                    ->map(fn ($c) => ['id' => $c->id, 'name' => $c->name])
+                    ->all(),
+            ))->map(fn ($c) => (object) $c),
         );
         $laptopCatIds = [];
         $mobileCatIds = [];

@@ -502,6 +502,33 @@ export default function HrLeave() {
   /* Kept in the shared page memory (api.ts), so it also survives leaving the
      page and coming back within the minute, and belongs to one login and one
      branch; any write clears it. */
+  /* The "on leave" panel (below) for the date the page opens on is answered by
+     the table's first read, in the same reply (?with_on_leave=), instead of a
+     second request at the same moment. Any other date, and that one again
+     later, asks on its own as before; if the reply comes back without it, the
+     panel asks on its own too. */
+  const [onLeaveToday, setOnLeaveToday] = useState<LeaveRequest[]>([]);
+  const onLeaveFirstRef = useRef<{ date: string; state: 'want' | 'asked' | 'done' }>({ date: localToday(), state: 'want' });
+  const onLeaveDateRef = useRef<string>(onLeaveFirstRef.current.date);
+  const fetchOnLeave = useCallback((date: string, isCurrent: () => boolean) => {
+    leaveRequestsApi
+      .approvals({ status: 'Approved', on_leave_on: date })
+      .then(list => { if (isCurrent()) setOnLeaveToday(list.map(apiToLeaveRequest)); })
+      .catch(err => {
+        if (!isCurrent()) return;
+        console.warn('[HrLeave] on-leave lookup failed', err);
+        setOnLeaveToday([]);
+      });
+  }, []);
+  const settleFirstOnLeave = (list: ApiLeaveRequest[] | undefined) => {
+    const first = onLeaveFirstRef.current;
+    if (first.state === 'done') return;
+    first.state = 'done';
+    if (onLeaveDateRef.current !== first.date) return;   // the panel moved on; its own request answers it
+    if (list) setOnLeaveToday(list.map(apiToLeaveRequest));
+    else fetchOnLeave(first.date, () => onLeaveDateRef.current === first.date);
+  };
+
   const loadRequests = useCallback(async () => {
     const sig = 'leave:hr:' + JSON.stringify([status, debouncedSearch, type, department, payroll, page, perPage]);
     const seen = recallPage<{ rows: LeaveRequest[]; total: number; counts?: any }>(sig);
@@ -517,6 +544,9 @@ export default function HrLeave() {
     // Newest-request token: a tab, a filter and a debounced search can each fire
     // while the previous request is still out.
     const token = ++reqRef.current;
+    const first = onLeaveFirstRef.current;
+    const withOnLeave = first.state === 'want' ? first.date : undefined;
+    if (withOnLeave) first.state = 'asked';
     try {
       const res = await leaveRequestsApi.approvalsPage({
         /* Always sent, 'All' included. Omitting it does NOT mean "no filter" —
@@ -530,7 +560,9 @@ export default function HrLeave() {
         page: page + 1,                            // the API counts from 1
         per_page: perPage,
         with_counts: true,
+        with_on_leave: withOnLeave,
       });
+      if (withOnLeave) settleFirstOnLeave(res.onLeave);   // whether or not this page is still the latest
       if (token !== reqRef.current) return;
       const rows = res.data.map(apiToLeaveRequest);
       setRequests(rows);
@@ -538,6 +570,7 @@ export default function HrLeave() {
       if (res.counts) setServerCounts(res.counts);
       rememberPage(sig, { rows, total: res.total, counts: res.counts }, sentAt);
     } catch (err) {
+      if (withOnLeave) settleFirstOnLeave(undefined);
       if (token !== reqRef.current) return;
       console.warn('[HrLeave] failed to load leave requests', err);
       setRequests([]);
@@ -713,19 +746,15 @@ export default function HrLeave() {
      straddles the chosen date may sit on any of them. Unpaged deliberately —
      the answer is "who is out today", which is a handful of people, not a
      table. */
-  const [onLeaveToday, setOnLeaveToday] = useState<LeaveRequest[]>([]);
   useEffect(() => {
+    onLeaveDateRef.current = onLeaveDate;
+    // The opening date rides on the table's first read (see onLeaveFirstRef).
+    const first = onLeaveFirstRef.current;
+    if (first.state !== 'done' && onLeaveDate === first.date) return;
     let cancelled = false;
-    leaveRequestsApi
-      .approvals({ status: 'Approved', on_leave_on: onLeaveDate })
-      .then(list => { if (!cancelled) setOnLeaveToday(list.map(apiToLeaveRequest)); })
-      .catch(err => {
-        if (cancelled) return;
-        console.warn('[HrLeave] on-leave lookup failed', err);
-        setOnLeaveToday([]);
-      });
+    fetchOnLeave(onLeaveDate, () => !cancelled);
     return () => { cancelled = true; };
-  }, [onLeaveDate]);
+  }, [onLeaveDate, fetchOnLeave]);
 
   /* `requests` IS the filtered page — status, search, type, payroll and
      department are all applied by the endpoint now. The client-side pass that

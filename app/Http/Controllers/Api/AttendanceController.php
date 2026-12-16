@@ -519,9 +519,13 @@ class AttendanceController extends Controller
             if ($isSubBranchUser) {
                 $empQ->where('branch_id', $user->branch_id);
             } elseif ($branchFilter !== null) {
-                $belongs = Branch::where('id', $branchFilter)
-                    ->where('client_id', $user->client_id)
-                    ->exists();
+                // Once a request: ?with_detail=first asks it for the roster and again for its first employee.
+                $belongs = \App\Support\RequestMemo::once(
+                    "att-branch-belongs:{$user->client_id}:{$branchFilter}",
+                    fn () => Branch::where('id', $branchFilter)
+                        ->where('client_id', $user->client_id)
+                        ->exists(),
+                );
                 if ($belongs) $empQ->where('branch_id', $branchFilter);
             }
         } elseif ($branchFilter = $request->integer('branch_id') ?: null) {
@@ -549,39 +553,93 @@ class AttendanceController extends Controller
 
         $empIds = $employees->pluck('id')->all();
 
-        $dailyRows = Attendance::with('punches')
+        $dailyQ = fn () => Attendance::whereIn('employee_id', $empIds)
+            ->whereDate('attendance_date', $date);
+        $monthCols = [
+            'employee_id', 'attendance_date', 'status', 'check_in_at', 'check_out_at',
+            'shift_name', 'shift_start', 'shift_end',
+        ];
+        $monthQ = fn () => Attendance::whereIn('employee_id', $empIds)
+            ->whereBetween('attendance_date', [$monthStart, $monthEnd]);
+        $historyQ = fn () => Attendance::whereIn('employee_id', $empIds)
+            ->whereBetween('attendance_date', [$histStart, $histEnd])
+            ->orderByDesc('attendance_date');
+        $correctionsQ = fn () => DB::table('attendance_regularizations')
             ->whereIn('employee_id', $empIds)
-            ->whereDate('attendance_date', $date)
-            ->get()
-            ->keyBy('employee_id');
-
-        // MTD present/late/missing is rendered only in the selected employee's
-        // detail header (fetched in detail mode), so loading the whole month for
-        // every employee is pure waste on the roster list (QA 232/233).
-        $monthRows = $detailMode
-            ? Attendance::whereIn('employee_id', $empIds)
-                ->whereBetween('attendance_date', [$monthStart, $monthEnd])
-                ->get([
-                    'employee_id', 'attendance_date', 'status', 'check_in_at', 'check_out_at',
-                    'shift_name', 'shift_start', 'shift_end',
-                ])
-                ->groupBy('employee_id')
-            : collect();
-
-        $historyRows = $detailMode
-            ? Attendance::with('punches')
-                ->whereIn('employee_id', $empIds)
-                ->whereBetween('attendance_date', [$histStart, $histEnd])
-                ->orderByDesc('attendance_date')
-                ->get()
-                ->groupBy('employee_id')
-            : collect();
+            ->whereDate('regularization_date', $date)
+            ->where('status', 'Pending')
+            ->orderByDesc('id');
+        $approvedLeave = fn (string $from, string $to) => \App\Models\LeaveRequest::query()
+            ->whereIn('employee_id', $empIds)
+            ->where('status', 'Approved')
+            ->whereDate('from_date', '<=', $to)
+            ->whereDate('to_date', '>=', $from);
+        $monthStartC = (clone $dateC)->startOfMonth();
+        $monthEndC   = (clone $dateC)->endOfMonth();
 
         $holidayGroupIds = $employees->pluck('holiday_group_id')->filter()->unique()->values()->all();
         $holidayScopeClient = $employees->first()?->client_id;
         $holidayScopeBranch = $employees->pluck('branch_id')->filter()->unique()->count() === 1
             ? $employees->pluck('branch_id')->filter()->first()
             : null;
+
+        /* The reads below depend only on the employees, not on each other: the
+           day's attendance, the month and 90-day history (detail), the pending
+           corrections, approved leave and the holiday calendar. They were one
+           round trip each; on PostgreSQL they are asked together, each the
+           query it was (created_at read as text, the form PDO gives it), and
+           the punches of the day and the history in one more. */
+        $together = null;
+        if (DB::connection()->getDriverName() === 'pgsql') {
+            $parts = ['daily' => $dailyQ()];
+            if ($detailMode) {
+                $parts['month']   = $monthQ()->select($monthCols);
+                $parts['history'] = $historyQ();
+            }
+            $parts['corrections'] = $correctionsQ()->select(['id', 'employee_id', 'regularization_date', 'type', 'reason'])
+                ->selectRaw('created_at::text as created_at');
+            $parts['leave_day'] = $approvedLeave($date, $date)->select('employee_id');
+            if ($detailMode) {
+                $parts['leave_month'] = $approvedLeave($monthStartC->toDateString(), $monthEndC->toDateString())->select('employee_id', 'from_date', 'to_date');
+                $parts['leave_log']   = $approvedLeave($histStart, $histEnd)->select('employee_id', 'from_date', 'to_date', 'leave_type_id', 'day_type');
+            }
+            $holidayKey = json_encode([$holidayGroupIds, $holidayScopeClient, $holidayScopeBranch]);
+            $readHolidays = !isset($this->holidayRowsMemo[$holidayKey])
+                && ($this->holidaysTableExists ??= \Illuminate\Support\Facades\Schema::hasTable('holidays'));
+            if ($readHolidays) {
+                $parts['holidays'] = $this->holidayRowsQuery($holidayGroupIds, $holidayScopeClient, $holidayScopeBranch);
+            }
+
+            $together = \App\Support\FetchTogether::run($parts);
+            if ($readHolidays) {
+                $this->holidayRowsMemo[$holidayKey] = collect($together['holidays'])->map(fn ($r) => (object) $r);
+            }
+
+            $daily   = \App\Support\FetchTogether::hydrate(Attendance::class, $together['daily']);
+            $history = $detailMode
+                ? \App\Support\FetchTogether::hydrate(Attendance::class, $together['history'])
+                : new \Illuminate\Database\Eloquent\Collection();
+            (new \Illuminate\Database\Eloquent\Collection([...$daily->all(), ...$history->all()]))->load('punches');
+
+            $dailyRows   = $daily->keyBy('employee_id');
+            $monthRows   = $detailMode
+                ? \App\Support\FetchTogether::hydrate(Attendance::class, $together['month'])->groupBy('employee_id')
+                : collect();
+            $historyRows = $detailMode ? $history->groupBy('employee_id') : collect();
+        } else {
+            $dailyRows = $dailyQ()->with('punches')->get()->keyBy('employee_id');
+
+            // MTD present/late/missing is rendered only in the selected employee's
+            // detail header (fetched in detail mode), so loading the whole month for
+            // every employee is pure waste on the roster list (QA 232/233).
+            $monthRows = $detailMode
+                ? $monthQ()->get($monthCols)->groupBy('employee_id')
+                : collect();
+
+            $historyRows = $detailMode
+                ? $historyQ()->with('punches')->get()->groupBy('employee_id')
+                : collect();
+        }
         $holidayByGroup  = $detailMode
             ? $this->holidayDatesForGroups(
                 $holidayGroupIds, (clone $dateC)->startOfMonth(), (clone $dateC)->endOfMonth(),
@@ -609,7 +667,11 @@ class AttendanceController extends Controller
 
         $pendingCorrections = [];
         $empIdsForCorrection = $employees->pluck('id')->filter()->all();
-        if ($empIdsForCorrection) {
+        if ($together !== null) {
+            $pendingCorrections = collect($together['corrections'])->map(fn ($r) => (object) $r)
+                ->keyBy('employee_id')
+                ->all();
+        } elseif ($empIdsForCorrection) {
             $pendingCorrections = DB::table('attendance_regularizations')
                 ->whereIn('employee_id', $empIdsForCorrection)
                 ->whereDate('regularization_date', $date)
@@ -632,18 +694,22 @@ class AttendanceController extends Controller
            the month, across the 90-day log): the same table, three round trips.
            They are asked together; each is the query it was. The roster only
            needs the first, and asks it alone as before. */
-        $leaveRead = ($detailMode && !empty($empIdsForLeave))
+        $leaveRead = ($together !== null && $detailMode)
+            ? ['day' => $together['leave_day'], 'month' => $together['leave_month'], 'log' => $together['leave_log']]
+            : (($detailMode && !empty($empIdsForLeave))
             ? \App\Support\FetchTogether::run([
                 'day'   => $approvedLeave($date, $date)->select('employee_id'),
                 'month' => $approvedLeave($monthStartC->toDateString(), $monthEndC->toDateString())->select('employee_id', 'from_date', 'to_date'),
                 'log'   => $approvedLeave($histStart, $histEnd)->select('employee_id', 'from_date', 'to_date', 'leave_type_id', 'day_type'),
             ])
-            : null;
+            : null);
 
         if (!empty($empIdsForLeave)) {
             $leaveEmpIds = $leaveRead !== null
                 ? array_column($leaveRead['day'], 'employee_id')
-                : $approvedLeave($date, $date)->pluck('employee_id')->all();
+                : ($together !== null
+                    ? array_column($together['leave_day'], 'employee_id')
+                    : $approvedLeave($date, $date)->pluck('employee_id')->all());
             foreach ($leaveEmpIds as $lid) $onLeaveSet[(int) $lid] = true;
         }
 
@@ -932,6 +998,26 @@ class AttendanceController extends Controller
 
     public const HOLIDAY_COMPANY_KEY = 0;
 
+    /** The holiday calendar rows holidayDatesForGroups() works from (also read by dailyView() with its other lookups). */
+    private function holidayRowsQuery(array $groupIds, ?int $clientId, ?int $branchId)
+    {
+        return DB::table('holidays')
+            ->whereNull('deleted_at')
+            ->where(function ($q) use ($groupIds, $clientId, $branchId) {
+                $q->where(function ($w) use ($clientId, $branchId) {
+                    $w->whereNull('holiday_group_id');
+                    if ($clientId) $w->where('client_id', $clientId);
+                    if ($branchId) {
+                        $w->where(fn ($b) => $b->whereNull('branch_id')->orWhere('branch_id', $branchId));
+                    }
+                });
+                if (!empty($groupIds)) {
+                    $q->orWhereIn('holiday_group_id', $groupIds);
+                }
+            })
+            ->select(['holiday_group_id', 'name', 'date', 'is_recurring']);
+    }
+
     private function holidayDatesForGroups(
         array $groupIds,
         \Carbon\Carbon $start,
@@ -949,21 +1035,7 @@ class AttendanceController extends Controller
            detail view asks for three ranges and read the same calendar three
            times. Kept for this request only. */
         $memoKey = json_encode([$groupIds, $clientId, $branchId]);
-        $rows = $this->holidayRowsMemo[$memoKey] ??= DB::table('holidays')
-            ->whereNull('deleted_at')
-            ->where(function ($q) use ($groupIds, $clientId, $branchId) {
-                $q->where(function ($w) use ($clientId, $branchId) {
-                    $w->whereNull('holiday_group_id');
-                    if ($clientId) $w->where('client_id', $clientId);
-                    if ($branchId) {
-                        $w->where(fn ($b) => $b->whereNull('branch_id')->orWhere('branch_id', $branchId));
-                    }
-                });
-                if (!empty($groupIds)) {
-                    $q->orWhereIn('holiday_group_id', $groupIds);
-                }
-            })
-            ->get(['holiday_group_id', 'name', 'date', 'is_recurring']);
+        $rows = $this->holidayRowsMemo[$memoKey] ??= $this->holidayRowsQuery($groupIds, $clientId, $branchId)->get();
 
         $map = [];
         $company = [];

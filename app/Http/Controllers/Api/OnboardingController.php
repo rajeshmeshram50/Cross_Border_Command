@@ -67,22 +67,32 @@ class OnboardingController extends Controller
 
         $expiryDays = (int) ($data['expiry_days'] ?? 15);
         $token      = $this->generateToken();
-        $slug       = $this->generateSlug();
-        $invite = EmployeeOnboardingInvite::create([
-            'client_id'          => $clientId,
-            'branch_id'          => $branchId,
-            'created_by'         => $user->id,
-            'invitee_name'       => $data['invitee_name'],
-            'invitee_email'      => $data['invitee_email'],
-            'department_id'      => $data['department_id'] ?? null,
-            'designation_id'     => $data['designation_id'] ?? null,
-            'primary_role_id'    => $data['primary_role_id'] ?? null,
-            'expected_join_date' => $data['expected_join_date'] ?? null,
-            'token'              => $token,
-            'slug'               => $slug,
-            'expires_at'         => now()->addDays($expiryDays),
-            'status'             => 'pending',
-        ]);
+        /* The slug column is unique, so the database is the check: a clash (vanishingly
+           rare at 10 characters) is retried with a new slug, instead of a lookup before every insert. */
+        $slug = Str::random(10);
+        $invite = null;
+        for ($attempt = 1; $invite === null; $attempt++) {
+            try {
+                $invite = EmployeeOnboardingInvite::create([
+                    'client_id'          => $clientId,
+                    'branch_id'          => $branchId,
+                    'created_by'         => $user->id,
+                    'invitee_name'       => $data['invitee_name'],
+                    'invitee_email'      => $data['invitee_email'],
+                    'department_id'      => $data['department_id'] ?? null,
+                    'designation_id'     => $data['designation_id'] ?? null,
+                    'primary_role_id'    => $data['primary_role_id'] ?? null,
+                    'expected_join_date' => $data['expected_join_date'] ?? null,
+                    'token'              => $token,
+                    'slug'               => $slug,
+                    'expires_at'         => now()->addDays($expiryDays),
+                    'status'             => 'pending',
+                ]);
+            } catch (QueryException $e) {
+                if ($e->getCode() !== '23505' || $attempt >= 3) throw $e;
+                $slug = Str::random(10);
+            }
+        }
 
         $url = $this->buildShortUrl($slug, $data['app_origin'] ?? null);
 
@@ -338,14 +348,6 @@ class OnboardingController extends Controller
     private function generateToken(): string
     {
         return Str::random(64);
-    }
-
-    private function generateSlug(): string
-    {
-        do {
-            $slug = Str::random(10);
-        } while (EmployeeOnboardingInvite::where('slug', $slug)->exists());
-        return $slug;
     }
 
     private function resolveShareBase(?string $appOrigin = null): string

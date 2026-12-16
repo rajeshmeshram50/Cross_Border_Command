@@ -72,7 +72,7 @@ const ROUTES: Record<string, () => Promise<unknown>> = {
   '/inventory/scan-log':                    () => import('../pages/inventory/InventoryScanLog'),
   '/inventory/stickers':                    () => import('../pages/inventory/InventoryStickers'),
   '/master':                                () => import('../pages/MasterDashboard'),
-  '/master/lead-ack':                       () => import('../pages/sales/core-masters/lead-ack/SalesLeadAckMaster'),
+  '/master/lead-ack':                       () => import('../pages/master/LeadAckMaster'),
   '/master/clm/authority':                 () => import('../pages/clm/compliance/ClmAuthorityPage'),
   '/master/clm/kyc':                       () => import('../pages/clm/compliance/ClmKycPage'),
   '/master/clm/due-diligence':             () => import('../pages/clm/compliance/ClmDdPage'),

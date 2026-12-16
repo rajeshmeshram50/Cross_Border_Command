@@ -26,8 +26,9 @@
 .mk-pop {
   position: relative; width: 100%; max-width: min(1240px, calc(100vw - 32px)); margin: auto; overflow: hidden;
   background: linear-gradient(#f4fbfd, #eef7fa);
-  border: 1px solid #a5f3fc; border-radius: 20px;
-  box-shadow: 0 30px 80px rgba(8, 47, 73, .5), 0 0 0 1px rgba(165, 243, 252, .6);
+  /* Figma's popup frame: a white hairline inside a soft 6px white ring, over a deep teal shadow. */
+  border: 1px solid rgba(255, 255, 255, .7); border-radius: 20px;
+  box-shadow: 0 40px 90px -30px rgba(8, 47, 73, .7), 0 0 0 6px rgba(255, 255, 255, .12);
   animation: mkPopIn .24s cubic-bezier(.22, 1, .36, 1);
 }
 .mk-pop--form { max-width: min(860px, calc(100vw - 32px)); }
@@ -79,14 +80,21 @@
   padding: 14px 22px;
   background: linear-gradient(120deg, #0b4f63, var(--mk-teal-700) 38%, var(--mk-teal-600) 70%, var(--mk-teal-400));
 }
-/* Figma sf-head: two soft glows and a white sheen on the top half; no circle ring. */
+/* Figma cpo-hd (form popups): two soft glows and a circle ring on the right. */
 .mk-pop-hd.is-form::before {
+  opacity: .55;
+  background: radial-gradient(420px 160px at 88% -20%, rgba(255, 255, 255, .45), transparent 60%),
+              radial-gradient(260px 120px at 12% 140%, rgba(103, 232, 249, .45), transparent 60%);
+}
+.mk-pop-hd.is-form::after { top: -60px; right: -40px; width: 220px; height: 220px; border: 26px solid rgba(255, 255, 255, .08); }
+/* Figma sf-head (the big stage forms): softer glows and a white sheen on the top half; no ring. */
+.mk-form > .mk-pop-hd.is-form::before {
   opacity: .5;
   background: radial-gradient(circle at 18% 120%, rgba(255, 255, 255, .18), transparent 42%),
               radial-gradient(circle at 88% -30%, rgba(179, 231, 255, .4), transparent 45%);
 }
-.mk-pop-hd.is-form::after {
-  inset: 0 0 50%; width: auto; height: auto; border-radius: 0;
+.mk-form > .mk-pop-hd.is-form::after {
+  inset: 0 0 50%; width: auto; height: auto; border: 0; border-radius: 0;
   background: linear-gradient(180deg, rgba(255, 255, 255, .16), transparent);
 }
 .mk-pop-hd.is-form .mk-pop-hd__ico {

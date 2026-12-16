@@ -157,11 +157,6 @@ html:has(#layout-wrapper.idims-active) #app {
     overflow-x: hidden;
     margin-bottom: 0 !important;
   }
-
-  :is([data-layout="vertical"], [data-layout="twocolumn"]) .main-content>.footer {
-    position: sticky;
-    bottom: 0;
-  }
 }
 
 .page-content>.container-fluid {
@@ -383,10 +378,6 @@ input.form-control[type="file"]::file-selector-button:hover {
 input.form-control[type="file"]:disabled::file-selector-button {
   cursor: default;
   opacity: .6;
-}
-
-.footer {
-  position: static;
 }
 
 .wl-pager {

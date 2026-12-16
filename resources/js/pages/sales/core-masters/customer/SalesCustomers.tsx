@@ -263,7 +263,6 @@ export default function SalesCustomers() {
             value={list.needle}
             onSearch={list.onSearch}
             placeholder="Search by customer code, name, category, segment, state, country, contact, phone or email..."
-            result={`${total} result${total === 1 ? '' : 's'}`}
           />
         </MasterToolbar>
 
@@ -301,7 +300,6 @@ export default function SalesCustomers() {
         applied={list.filt}
         resultCount={total}
         onApply={drawer.apply}
-        countFor={drawer.countFor}
         quick={quickFilters}
         groups={filterGroups}
       />

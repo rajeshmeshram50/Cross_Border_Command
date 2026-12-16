@@ -132,7 +132,13 @@ class SalaryStructureController extends Controller
     {
         $user = $request->user();
         // serialize() reads employee->pf_type: load it with the list, not once per row.
-        $q = SalaryStructure::query()->with('employee:id,pf_type')->orderByDesc('id');
+        // The onboarding bootstrap has already read it for this employee, and hands it over.
+        $employeeId = $request->integer('employee_id') ?: null;
+        $handedPf   = $employeeId ? \App\Support\RequestMemo::get('employee:pf:' . $employeeId, '__none__') : '__none__';
+        $q = SalaryStructure::query()->orderByDesc('id');
+        if ($handedPf === '__none__') {
+            $q->with('employee:id,pf_type');
+        }
 
         if ($user && $user->client_id) {
             $q->where('client_id', $user->client_id);
@@ -150,7 +156,14 @@ class SalaryStructureController extends Controller
             $q->where('status', 'active');
         }
 
-        return response()->json(['data' => $q->get()->map(fn ($s) => $this->serialize($s))]);
+        $rows = $q->get();
+        if ($handedPf !== '__none__') {
+            foreach ($rows as $s) {
+                $s->setRelation('employee', $handedPf === null ? null : new \App\Models\Employee(['pf_type' => $handedPf]));
+            }
+        }
+
+        return response()->json(['data' => $rows->map(fn ($s) => $this->serialize($s))]);
     }
 
     public function show(Request $request, int $id)

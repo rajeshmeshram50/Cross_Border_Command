@@ -83,15 +83,11 @@ class ExpenseClaimController extends Controller
                 'employee' => fn ($r) => $r->withTrashed()
                     ->select('id', 'first_name', 'middle_name', 'last_name', 'display_name', 'emp_code', 'reporting_manager_id', 'reporting_manager_user_id', 'department_id'),
                 'employee.department:id,name',
-                'employee.reportingManagerUser:id,name',
                 'manager' => fn ($r) => $r->withTrashed()
                     ->select('id', 'first_name', 'middle_name', 'last_name', 'display_name', 'emp_code'),
                 'category:id,name,code',
-                'creator:id,name,user_type',
-                'hrUser:id,name,user_type',
                 'reimbursedAdvance:id,advance_no,settle_reimbursement_claim_id',
-                'managerActor:id,name',
-                'payments' => fn ($r) => $r->with('payer:id,name'),
+                'payments',
             ])
             ->orderByDesc('id');
 
@@ -185,6 +181,7 @@ class ExpenseClaimController extends Controller
             $page    = max(1, (int) $request->query('page', 1));
 
             $p = $q->paginate($perPage, ['*'], 'page', $page);
+            \App\Support\UserRelations::preloadGroups(\App\Support\UserRelations::claimGroups($p->items()));
 
             return response()->json([
                 'data'    => collect($p->items())->map(fn ($r) => $this->serialize($r))->values(),

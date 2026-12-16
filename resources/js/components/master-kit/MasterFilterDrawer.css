@@ -446,7 +446,6 @@
 .mk-fx-fbtn.ghost:hover:not(:disabled) { background: #ecfeff; }
 .mk-fx-fbtn.primary { border: 0; color: #fff; font-size: 12.5px; font-weight: 800; background: linear-gradient(135deg, #0e7490, #0891b2 55%, #22d3ee); box-shadow: 0 8px 18px -10px rgba(8, 145, 178, .55); }
 .mk-fx-fbtn.primary:hover { transform: translateY(-1px); }
-.mk-fx-fbtn-cnt { margin-left: 2px; }
 .mk-fx-fbtn:disabled { opacity: .5; cursor: not-allowed; transform: none; }
 @media (max-width: 720px) {
   .mk-fx-drawer { width: 100%; }

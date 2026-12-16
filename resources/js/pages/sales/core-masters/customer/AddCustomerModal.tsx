@@ -28,7 +28,7 @@ import { GstScrutinyPanel, BankDetailsPanel, gstNumberError, gstErrsOf, bankRowO
 import { Stage2KYC, KycTabRail, segRefUploadsOf, type SegRefUploadEntry } from './PartyStage2Kyc';
 import { DocumentSubModal, OwnerDDSubModal } from './PartyKycDocModals';
 import { CustomerPickStep, LinkedCustomersPop, SameAsPop, LC_I, lcIc, type CustomerSearch } from './PartyLinkedCustomers';
-import { readCustomerMasterBundle, writeCustomerMasterBundle, bustCustomerMasterBundle, isCustomerMasterBundleJustFetched, fetchCustomerMasterBundle } from './customerBundleCache';
+import { readCustomerMasterBundle, writeCustomerMasterBundle, bustCustomerMasterBundle, fetchCustomerMasterBundle } from './customerBundleCache';
 import '../../../p2p/p2p-master-management/supplier-management/add-vendor-modal.css';
 import '../../../p2p/purchase-management/order/create-po/po-supplier-theme.css';
 
@@ -294,11 +294,13 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
       });
     };
 
+    /* The 5-minute cache is trusted as is: every master edit (Master page, CLM Segment / DCP, quick-add) clears it,
+       so a second download on each open only added load. */
     const cached = readCustomerMasterBundle<Bundle>();
     if (cached) {
       hydrate(cached);
       setMastersLoading(false);
-      if (isCustomerMasterBundleJustFetched()) return;
+      return;
     }
 
     (async () => {
@@ -1517,7 +1519,7 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
           )}
           {stage === 2 && !showShimmer && <KycTabRail tabs={kycTabs} sub={effSub} setSub={(s) => { setKycSub(s); setKycSearch(''); }} />}
           </div>
-          {stage === 1 && showShimmer && <Stage1FormShimmer />}
+          {stage === 1 && showShimmer && <Stage1FormShimmer empty={!isEdit} />}
           {stage === 1 && !showShimmer && (<>
             <Stage1Identification domestic={domesticOrigin} isEdit={isEdit} onQuickAdd={openQuickAdd} quickAddLoading={quickAddLoading} form={form} setF={setF} masters={masters} errors={errors} currentCustomerId={savedDbId ?? rec?.db_id ?? null} mirror={C && sameAs} unruledSegments={segRulesLoaded ? masters.segments.filter(s => !ruledSegCodes.has(s.code ?? '')).map(s => String(s.id)) : []} clearErr={(k) => setErrors(e => { if (!e[k]) return e; const n = { ...e }; delete n[k]; return n; })} validateField={validateField} segTypesById={segTypesById} onGstGate={reportGstGate} guardSegmentRemove={(prev, vs) => {
               const removed = prev.filter(s => !vs.includes(s));
