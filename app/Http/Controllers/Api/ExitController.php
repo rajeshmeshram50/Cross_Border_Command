@@ -758,20 +758,142 @@ class ExitController extends Controller
         $employee = Employee::withTrashed()->findOrFail($employee);
         $this->guardSameTenant($request, $employee);
 
-        $exit = EmployeeExit::where('employee_id', $employee->id)->first();
+        /* The exit row, the three-table check, the payroll period, the
+           advances and the claims were six round trips one after another. On
+           PostgreSQL they go as two (FetchTogether): the exit row with the table
+           check, then the period, advances and claims, which need the last
+           working day and the check. Each keeps its own SQL; values a caller
+           reads come back as text, the form PDO gives them, so every figure is
+           computed from the same inputs. PayrollService is not touched: the
+           employee it prices is read as before. Other drivers keep the old path. */
+        $ahead = $this->fnfReadAhead($employee);
+        $exit  = $ahead ? $ahead['exit'] : EmployeeExit::where('employee_id', $employee->id)->first();
         $lwd  = $exit?->last_working_day
             ? \Carbon\Carbon::parse($exit->last_working_day)->startOfDay()
             : \Carbon\Carbon::now(self::DISPLAY_TZ)->startOfDay();
+        $rows = $ahead ? $this->fnfReadRest($employee, $lwd) : null;
 
         return response()->json(['data' => [
             'last_working_day' => $lwd->toDateString(),
-            'payroll'          => $this->fnfEarnedSalary($employee, $lwd, $exit?->notice_date),
-            'advances'         => $this->fnfAdvances($employee, $lwd),
-            'claims'           => $this->fnfClaims($employee),
+            'payroll'          => $this->fnfEarnedSalary($employee, $lwd, $exit?->notice_date, $rows ? $rows['period'] : false),
+            'advances'         => $this->fnfAdvances($employee, $lwd, $rows['advances'] ?? null),
+            'claims'           => $this->fnfClaims($employee, $rows['claims'] ?? null),
         ]]);
     }
 
-    private function fnfEarnedSalary(Employee $employee, \Carbon\Carbon $lwd, $resignationDate = null): array
+    private const FNF_TABLES = ['advance_requests', 'advance_recovery_ledger', 'expense_claims'];
+
+    private const FNF_ADVANCE_COLUMNS = [
+        'id', 'advance_no', 'advance_type', 'amount', 'used_for', 'recovery_start', 'recovery_mode',
+        'recovery_months', 'monthly_emi', 'recovery_direct_payments', 'employee_settled_at', 'settle_type',
+        'settle_balance', 'settle_approval_status', 'settle_returned_at', 'settle_return_scheduled_at',
+        'settle_return_payments', 'settle_reimbursement_claim_id',
+    ];
+
+    private const FNF_CLAIM_COLUMNS = ['id', 'claim_no', 'title', 'category_name', 'amount', 'sanctioned_amount', 'total_paid'];
+
+    /** PostgreSQL, no table prefix: the only setup FetchTogether and the one-query table check serve. */
+    private function fnfCanReadAhead(): bool
+    {
+        return DB::connection()->getDriverName() === 'pgsql' && DB::connection()->getTablePrefix() === '';
+    }
+
+    /**
+     * Round one of fnfSummary: the exit row's two dates and the table check.
+     * The check is the query fnfTableExists() makes and is kept for this
+     * request the same way. Null when the read-ahead does not apply.
+     *
+     * @return array{exit: ?EmployeeExit}|null
+     */
+    private function fnfReadAhead(Employee $employee): ?array
+    {
+        if (!$this->fnfCanReadAhead()) return null;
+
+        $rows = \App\Support\FetchTogether::run([
+            // Only the two dates are read; as text they are the strings PDO returns for a date column.
+            'exit'   => EmployeeExit::where('employee_id', $employee->id)
+                ->selectRaw('last_working_day::text as last_working_day, notice_date::text as notice_date')
+                ->limit(1),
+            'tables' => DB::table(DB::raw('pg_class c, pg_namespace n'))
+                ->whereRaw("n.nspname = current_schema() and c.relname in (?, ?, ?) and c.relkind in ('r', 'p') and n.oid = c.relnamespace", self::FNF_TABLES)
+                ->select('c.relname'),
+        ]);
+
+        $found = array_column($rows['tables'], 'relname');
+        \App\Support\RequestMemo::put('exit:fnf-tables', array_combine(
+            self::FNF_TABLES,
+            array_map(fn ($n) => in_array($n, $found, true), self::FNF_TABLES),
+        ));
+
+        // Same casts as a model PDO filled: the dates come out as the Carbon values the exit row gives.
+        $exit = $rows['exit'] ? (new EmployeeExit())->setRawAttributes($rows['exit'][0], true) : null;
+        if ($exit) $exit->exists = true;
+
+        return ['exit' => $exit];
+    }
+
+    /**
+     * Round two: the payroll period of the exit month, the approved advances
+     * and the open claims, each only where fnfEarnedSalary / fnfAdvances /
+     * fnfClaims would read it. Numeric, json and timestamp columns are read
+     * as text, the strings PDO hands back for them.
+     *
+     * @return array{period: ?\App\Models\PayrollPeriod, advances: ?\Illuminate\Support\Collection, claims: ?\Illuminate\Support\Collection}
+     */
+    private function fnfReadRest(Employee $employee, \Carbon\Carbon $lwd): array
+    {
+        $text = fn (array $cols, array $asIs) => implode(', ', array_map(
+            fn ($c) => in_array($c, $asIs, true) ? "\"{$c}\"" : "\"{$c}\"::text as \"{$c}\"", $cols));
+
+        $queries = [
+            // warmAdjustments() reads the period's id, client, branch, month and year, all integers.
+            'period' => $this->fnfPeriodQuery($employee, $lwd)->select(['id', 'client_id', 'branch_id', 'month', 'year'])->limit(1),
+        ];
+        if ($this->fnfTableExists('advance_requests')) {
+            $queries['advances'] = $this->fnfAdvancesQuery($employee)
+                ->selectRaw($text(self::FNF_ADVANCE_COLUMNS, ['id', 'recovery_months', 'settle_reimbursement_claim_id']));
+        }
+        if ($this->fnfTableExists('expense_claims')) {
+            $queries['claims'] = $this->fnfClaimsQuery($employee)
+                ->selectRaw($text(self::FNF_CLAIM_COLUMNS, ['id']));
+        }
+
+        $rows = \App\Support\FetchTogether::run($queries);
+        $objects = fn (string $key) => isset($rows[$key]) ? collect(array_map(fn ($r) => (object) $r, $rows[$key])) : null;
+
+        return [
+            'period'   => $rows['period'] ? \App\Models\PayrollPeriod::hydrate([$rows['period'][0]])->first() : null,
+            'advances' => $objects('advances'),
+            'claims'   => $objects('claims'),
+        ];
+    }
+
+    private function fnfPeriodQuery(Employee $employee, \Carbon\Carbon $lwd)
+    {
+        return \App\Models\PayrollPeriod::where('client_id', $employee->client_id)
+            ->where('branch_id', $employee->branch_id)
+            ->where('month', (int) $lwd->month)
+            ->where('year', (int) $lwd->year);
+    }
+
+    private function fnfAdvancesQuery(Employee $employee)
+    {
+        return DB::table('advance_requests')
+            ->where('employee_id', $employee->id)
+            ->whereRaw('LOWER(hr_status) = ?', ['approved']);
+    }
+
+    private function fnfClaimsQuery(Employee $employee)
+    {
+        return DB::table('expense_claims')
+            ->where('employee_id', $employee->id)
+            ->whereRaw('LOWER(hr_status) = ?', ['approved'])
+            ->where(fn($q) => $q->whereNull('settlement_status')
+                ->orWhereRaw('LOWER(settlement_status) <> ?', ['paid']));
+    }
+
+    /** $period: false to look it up here, as before; otherwise the period fnfReadRest() found (or null). */
+    private function fnfEarnedSalary(Employee $employee, \Carbon\Carbon $lwd, $resignationDate = null, $period = false): array
     {
         /* The exit-month calculation reads this employee's approved payroll
            adjustments five times (bonus, incentive, deduction and their lines),
@@ -785,11 +907,7 @@ class ExitController extends Controller
            unsaved one stands in when the month has no period yet, exactly as
            it does there. */
         $payroll = app(\App\Services\PayrollService::class);
-        $period  = \App\Models\PayrollPeriod::where('client_id', $employee->client_id)
-            ->where('branch_id', $employee->branch_id)
-            ->where('month', (int) $lwd->month)
-            ->where('year', (int) $lwd->year)
-            ->first()
+        $period  = ($period === false ? $this->fnfPeriodQuery($employee, $lwd)->first() : $period)
             ?: new \App\Models\PayrollPeriod([
                 'client_id' => $employee->client_id,
                 'branch_id' => $employee->branch_id,
@@ -813,7 +931,7 @@ class ExitController extends Controller
     private function fnfTableExists(string $table): bool
     {
         $present = \App\Support\RequestMemo::once('exit:fnf-tables', function () {
-            $names = ['advance_requests', 'advance_recovery_ledger', 'expense_claims'];
+            $names = self::FNF_TABLES;
             if (DB::connection()->getDriverName() !== 'pgsql' || DB::connection()->getTablePrefix() !== '') {
                 return array_combine($names, array_map(fn ($n) => \Illuminate\Support\Facades\Schema::hasTable($n), $names));
             }
@@ -828,35 +946,14 @@ class ExitController extends Controller
         return $present[$table] ?? \Illuminate\Support\Facades\Schema::hasTable($table);
     }
 
-    private function fnfAdvances(Employee $employee, \Carbon\Carbon $lwd): array
+    /** $rows: the advances fnfReadRest() already read, or null to read them here. */
+    private function fnfAdvances(Employee $employee, \Carbon\Carbon $lwd, $rows = null): array
     {
         if (!$this->fnfTableExists('advance_requests')) {
             return ['total' => 0.0, 'items' => [], 'all_complete' => true, 'incomplete_count' => 0];
         }
 
-        $rows = DB::table('advance_requests')
-            ->where('employee_id', $employee->id)
-            ->whereRaw('LOWER(hr_status) = ?', ['approved'])
-            ->get([
-                'id',
-                'advance_no',
-                'advance_type',
-                'amount',
-                'used_for',
-                'recovery_start',
-                'recovery_mode',
-                'recovery_months',
-                'monthly_emi',
-                'recovery_direct_payments',
-                'employee_settled_at',
-                'settle_type',
-                'settle_balance',
-                'settle_approval_status',
-                'settle_returned_at',
-                'settle_return_scheduled_at',
-                'settle_return_payments',
-                'settle_reimbursement_claim_id'
-            ]);
+        $rows ??= $this->fnfAdvancesQuery($employee)->get(self::FNF_ADVANCE_COLUMNS);
 
         $hasReturnLedger = $this->fnfTableExists('advance_recovery_ledger');
         $items = [];
@@ -1004,18 +1101,14 @@ class ExitController extends Controller
         ];
     }
 
-    private function fnfClaims(Employee $employee): array
+    /** $rows: the claims fnfReadRest() already read, or null to read them here. */
+    private function fnfClaims(Employee $employee, $rows = null): array
     {
         if (!$this->fnfTableExists('expense_claims')) {
             return ['total' => 0.0, 'items' => []];
         }
 
-        $rows = DB::table('expense_claims')
-            ->where('employee_id', $employee->id)
-            ->whereRaw('LOWER(hr_status) = ?', ['approved'])
-            ->where(fn($q) => $q->whereNull('settlement_status')
-                ->orWhereRaw('LOWER(settlement_status) <> ?', ['paid']))
-            ->get(['id', 'claim_no', 'title', 'category_name', 'amount', 'sanctioned_amount', 'total_paid']);
+        $rows ??= $this->fnfClaimsQuery($employee)->get(self::FNF_CLAIM_COLUMNS);
 
         $items = [];
         $total = 0.0;

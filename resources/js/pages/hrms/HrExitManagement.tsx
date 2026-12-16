@@ -5571,7 +5571,10 @@ function ExitProcessModal({ employee, onClose, onCompleted }: { employee: Employ
       employeeName={employee?.name}
       /* fresh=true: both default to the memoised bundle, which still holds
          the pre-send response, so the row kept showing Send for Signature. */
-      onSent={() => fetchRuns(true)}
+      /* with_runs: the send reply carries the runs list as GET
+         /hr-document-signatures gives it after the send, so no second request. */
+      withRuns
+      onSent={(reply) => { if (Array.isArray(reply?.runs)) setRuns(reply.runs); else fetchRuns(true); }}
       onGenerated={() => fetchGenerated(true)}
     />
 
