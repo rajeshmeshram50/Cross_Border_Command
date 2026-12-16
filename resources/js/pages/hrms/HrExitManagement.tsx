@@ -1639,10 +1639,18 @@ function ExitProcessModal({ employee, onClose, onCompleted }: { employee: Employ
   /** Whether the dues have already been served from the opening bundle once. */
   const duesUsedBundleRef = useRef(false);
   useEffect(() => {
-    if (currentKey !== 'fnf') { duesFetchedForRef.current = null; return; }
+    /* Coming back to F&F (e.g. Previous from stage 4) read the summary again,
+       ~0.8s on dev, though nothing it is computed from had changed. Within one
+       open of the form it is read again only when the inputs this form can
+       change differ: the employee, the last working day and the notice date
+       (stage 1, saved before stage 1 is left). The summary reads nothing else
+       this form edits. A failed read is retried on the next entry, as before;
+       closing the form (or another employee) clears it, see the reset below. */
+    if (currentKey !== 'fnf') return;
     if (!employee || duesLoading) return;
-    if (duesFetchedForRef.current === String(employee.id)) return;
-    duesFetchedForRef.current = String(employee.id);
+    const duesKey = `${employee.id}|${lwd}|${noticeDate}`;
+    if (duesFetchedForRef.current === duesKey) return;
+    duesFetchedForRef.current = duesKey;
     setDuesLoading(true);
     /* F&F is no longer bundled into the opening overview — it ran a full
        payroll computation that stages 1–3 never show (QA 292). It is fetched
@@ -1652,7 +1660,7 @@ function ExitProcessModal({ employee, onClose, onCompleted }: { employee: Employ
     const dues: Promise<any> = api.get(`/employees/${employee.id}/exit/fnf-summary`).then(r => r.data);
     dues
       .then((d) => setFnfDues(d?.data ?? null))
-      .catch(() => setFnfDues(null))
+      .catch(() => { setFnfDues(null); duesFetchedForRef.current = null; })
       .finally(() => setDuesLoading(false));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentKey, employee?.id]);
@@ -2099,6 +2107,7 @@ function ExitProcessModal({ employee, onClose, onCompleted }: { employee: Employ
     exitOverviewRef.current = null;
     exitCoreRef.current = null;
     duesUsedBundleRef.current = false;
+    duesFetchedForRef.current = null;
   }, [employee?.id]);
 
   const fetchRuns = async (fresh = false) => {
