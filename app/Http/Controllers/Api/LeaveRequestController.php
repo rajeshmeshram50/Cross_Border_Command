@@ -613,6 +613,37 @@ class LeaveRequestController extends Controller
         $user = $request->user();
         if (!$user) abort(401);
 
+        /* ?with_on_leave=YYYY-MM-DD: the HR Leave page opens with its table and
+           its "on leave today" panel, two requests at the same moment (the
+           second one on a connection of its own over HTTP/1.1). The reply
+           carries, under `on_leave`, exactly what
+           ?status=Approved&on_leave_on=<date> answers for the same user and
+           branch, next to the table's own reply, which is unchanged. */
+        $onLeaveOn = (string) $request->query('with_on_leave', '');
+        if ($onLeaveOn !== '') {
+            $sub = function (array $q) use ($request): Request {
+                $r = Request::create($request->getPathInfo(), 'GET', $q);
+                $r->setUserResolver($request->getUserResolver());
+                return $r;
+            };
+            $query = $request->query();
+            unset($query['with_on_leave']);
+            $main = $this->approvals($sub($query));
+            if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $onLeaveOn) || $main->getStatusCode() !== 200) return $main;
+
+            $sideQuery = ['status' => 'Approved', 'on_leave_on' => $onLeaveOn];
+            if ($request->query('branch_id') !== null) $sideQuery['branch_id'] = $request->query('branch_id');
+            $side = $this->approvals($sub($sideQuery));
+
+            // Spliced into the reply's own text, so neither part is decoded and re-encoded.
+            $own = (string) $main->getContent();
+            $list = (string) $side->getContent();
+            if ($side->getStatusCode() !== 200 || !str_starts_with($own, '{') || !str_ends_with($own, '}') || !str_starts_with($list, '{')) return $main;
+
+            return (new \Illuminate\Http\JsonResponse(null, 200))
+                ->setJson(substr($own, 0, -1) . ($own === '{}' ? '' : ',') . '"on_leave":' . $list . '}');
+        }
+
         $status = $request->input('status', 'Pending');
         $q = LeaveRequest::query()
             ->with([

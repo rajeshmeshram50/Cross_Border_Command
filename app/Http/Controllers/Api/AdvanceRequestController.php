@@ -37,13 +37,9 @@ class AdvanceRequestController extends Controller
                 'employee' => fn ($r) => $r->withTrashed()
                     ->select('id', 'first_name', 'middle_name', 'last_name', 'display_name', 'emp_code', 'reporting_manager_id', 'reporting_manager_user_id', 'department_id'),
                 'employee.department:id,name',
-                'employee.reportingManagerUser:id,name',
                 'manager' => fn ($r) => $r->withTrashed()
                     ->select('id', 'first_name', 'middle_name', 'last_name', 'display_name', 'emp_code'),
-                'creator:id,name,user_type',
-                'hrUser:id,name,user_type',
-                'managerActor:id,name',
-                'payments' => fn ($r) => $r->with('payer:id,name'),
+                'payments',
             ])
             ->orderByDesc('id');
 
@@ -98,6 +94,7 @@ class AdvanceRequestController extends Controller
         }
 
         $rows = $q->get();
+        \App\Support\UserRelations::preloadGroups(\App\Support\UserRelations::claimGroups($rows));
         $this->primeLedger($rows->pluck('id')->all());
         return response()->json($rows->map(fn ($r) => $this->serialize($r)));
     }

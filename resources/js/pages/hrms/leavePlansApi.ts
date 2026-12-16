@@ -410,13 +410,17 @@ export const leaveRequestsApi = {
     page: number; per_page: number;
     /** Ask for per-status totals across every tab, under the filters in force. */
     with_counts?: boolean;
+    /** Also answer approvals({ status: 'Approved', on_leave_on: <date> }) in the
+     *  same reply, as `onLeave` (undefined when the server did not include it). */
+    with_on_leave?: string;
   }) =>
-    api.get<{ data: ApiLeaveRequest[]; total: number; counts?: Record<string, number> }>(
+    api.get<{ data: ApiLeaveRequest[]; total: number; counts?: Record<string, number>; on_leave?: { data?: ApiLeaveRequest[] } }>(
       '/leave-requests/approvals', { params },
     ).then(r => ({
       data: r.data.data ?? [],
       total: Number(r.data.total ?? 0),
       counts: r.data.counts,
+      onLeave: Array.isArray(r.data.on_leave?.data) ? r.data.on_leave!.data : undefined,
     })),
 };
 
