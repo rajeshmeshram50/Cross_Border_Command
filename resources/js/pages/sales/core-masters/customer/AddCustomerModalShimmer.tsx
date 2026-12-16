@@ -1,6 +1,6 @@
 import { createPortal } from 'react-dom';
 import { Shimmer } from '../../../../components/ui/Shimmer';
-import { MasterPopupHeader, MasterStagesSkeleton, MasterFormOverlay, MasterFormBox, MasterFormBody, MasterPopupCard, MasterPopupTableBox, MasterFormGrid, MasterFieldSkeleton } from '../../../../components/master-kit';
+import { MasterPopupHeader, MasterPopupFooter, MasterPopupNote, MasterRequiredMark, MasterStagesSkeleton, MasterFormOverlay, MasterFormBox, MasterFormBody, MasterPopupCard, MasterPopupEmpty, MasterPopupTableBox, MasterFormGrid, MasterFieldSkeleton } from '../../../../components/master-kit';
 
 // Kept out of the AddCustomerModal chunk so the list page can show the skeleton while that chunk loads.
 export const ACM_SHELL_CSS = `
@@ -57,13 +57,16 @@ export const ACM_SHELL_CSS = `
   align-items: center; column-gap: 12px; row-gap: 14px; padding: 13px 12px 14px;
 }
 .acm-sk-tbl > :nth-child(-n + 7) { margin-bottom: 6px; }
+/* New record: the real empty state with its text hidden under shimmer bars (same height as the loaded card). */
+.acm-sk-empty .mk-pop-empty .shimmer { display: inline-block; color: transparent; border-radius: 6px; }
 
 `;
 
 /* Stage 1 skeleton, the same shape as Stage 1: Basic Details (8 fields, 4 across), then the Address & Contact table. */
 const SK_ICON = <Shimmer width={30} height={30} radius={9} />;
 const SK_COLS = 7;
-export function Stage1FormShimmer() {
+/** empty: a new record. Its address card loads as the real empty state (text hidden), so it keeps the same height. */
+export function Stage1FormShimmer({ empty }: { empty?: boolean }) {
   return (
     <>
       <MasterPopupCard className="acm-sk" icon={SK_ICON} title={<Shimmer height={11} width={170} radius={4} />}
@@ -73,12 +76,20 @@ export function Stage1FormShimmer() {
         </MasterFormGrid>
       </MasterPopupCard>
       <MasterPopupCard className="acm-sk" icon={SK_ICON} title={<Shimmer height={11} width={230} radius={4} />}
-        sub={<Shimmer height={9} width={180} radius={4} />} actions={<Shimmer width={160} height={34} radius={10} />}>
-        <MasterPopupTableBox>
-          <div className="acm-sk-tbl">
-            {Array.from({ length: SK_COLS * 3 }, (_, i) => <Shimmer key={i} height={i < SK_COLS ? 9 : 26} radius={i < SK_COLS ? 4 : 8} />)}
+        sub={<Shimmer height={9} width={180} radius={4} />} actions={<Shimmer width={160} height={40} radius={12} />}>
+        {empty ? (
+          <div className="acm-sk-empty">
+            <MasterPopupEmpty icon={<i />} title={<span className="shimmer">No addresses or contact persons added yet</span>}>
+              <span className="shimmer">Use Add Contact Person to add an address and point of contact for this customer.</span>
+            </MasterPopupEmpty>
           </div>
-        </MasterPopupTableBox>
+        ) : (
+          <MasterPopupTableBox>
+            <div className="acm-sk-tbl">
+              {Array.from({ length: SK_COLS * 3 }, (_, i) => <Shimmer key={i} height={i < SK_COLS ? 9 : 26} radius={i < SK_COLS ? 4 : 8} />)}
+            </div>
+          </MasterPopupTableBox>
+        )}
       </MasterPopupCard>
     </>
   );
@@ -106,11 +117,15 @@ export default function AddCustomerModalShimmer({ title }: { title: string }) {
   return createPortal((
     <MasterFormOverlay className="acm-root">
       <style>{ACM_SHELL_CSS}</style>
-      <MasterFormBox className="acm-card">
+      {/* Same frame as the form's own Stage 1 loading state (fit height + footer), so the swap does not resize it. */}
+      <MasterFormBox className="acm-card is-fit">
         <MasterPopupHeader form busy icon={ICON_ADD_PARTY} title={title} sub="Loading…" onClose={() => {}} />
         <div className="acm-top-progress" role="progressbar" aria-label="Loading"><span /></div>
         <MasterStagesSkeleton />
-        <MasterFormBody className="acm-body"><Stage1FormShimmer /></MasterFormBody>
+        <MasterFormBody className="acm-body"><Stage1FormShimmer empty={!title.startsWith('Edit')} /></MasterFormBody>
+        <MasterPopupFooter busy start={<MasterPopupNote>Fields marked with <MasterRequiredMark /> are required</MasterPopupNote>}>
+          <Shimmer width={150} height={40} radius={12} />
+        </MasterPopupFooter>
       </MasterFormBox>
     </MasterFormOverlay>
   ), document.body);

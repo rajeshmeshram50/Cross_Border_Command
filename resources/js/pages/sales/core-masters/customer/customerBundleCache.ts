@@ -44,21 +44,6 @@ export function readCustomerMasterBundle<T = unknown>(): T | null {
   }
 }
 
-/** Just fetched (e.g. by the list a moment ago): callers can skip their own re-check instead of downloading it twice. */
-const JUST_FETCHED_MS = 60 * 1000;
-export function isCustomerMasterBundleJustFetched(): boolean {
-  const storage = safeStorage();
-  if (!storage) return false;
-  try {
-    const raw = storage.getItem(cacheKey());
-    if (!raw) return false;
-    const env = JSON.parse(raw) as Envelope<unknown>;
-    return !!env && env.v === 1 && typeof env.ts === 'number' && Date.now() - env.ts < JUST_FETCHED_MS;
-  } catch {
-    return false;
-  }
-}
-
 /** Write the bundle to cache. Silently no-op if storage is unavailable. */
 export function writeCustomerMasterBundle<T = unknown>(data: T): void {
   const storage = safeStorage();
