@@ -1,4 +1,4 @@
-/* Import Bulk Customers / Consignees: only what the shared import-bulk.css doesn't cover. */
+/* Import Bulk Customers / Consignees: only what the shared import-kit/import-bulk.css doesn't cover. */
 
 .ibp-modal.ibc-ov { border-radius: 26px; border: 1px solid rgba(255,255,255,.7); box-shadow: 0 50px 120px -30px rgba(8,47,73,.7), 0 0 0 6px rgba(255,255,255,.12); }
 [data-bs-theme="dark"] .ibp-modal.ibc-ov { border-color: rgba(148,163,184,.22); box-shadow: 0 50px 120px -30px rgba(0,0,0,.8), 0 0 0 6px rgba(255,255,255,.05); }

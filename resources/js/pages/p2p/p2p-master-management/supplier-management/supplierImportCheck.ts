@@ -130,11 +130,3 @@ export function checkSupplierRows(
 
   return rows.length ? { rows, fileError: '' } : { rows: [], fileError: 'No supplier rows found below the header row.' };
 }
-
-/** CSV of the rows with errors: every column plus the problems, to fix and upload again. */
-export function supplierErrorCsv(rows: CheckedRow[], cols: SupplierCol[]): Blob {
-  const q = (s: unknown) => { const t = String(s ?? ''); return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
-  const lines = [['Row', ...cols.map(c => c.h), 'Errors'].map(q).join(',')];
-  rows.filter(r => r.issues.length).forEach(r => lines.push([r.line, ...cols.map(c => r.v[c.k]), r.issues.join('; ')].map(q).join(',')));
-  return new Blob([`﻿${lines.join('\r\n')}`], { type: 'text/csv' });
-}

@@ -1,19 +1,15 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { createPortal } from 'react-dom';
-import api from '../../../../api';
+import { useEffect, useMemo, useState } from 'react';
+import { createGstRate, deleteGstRate, fetchGstRates, type GstMasterRow } from '../masterDataApi';
 import { useToast } from '../../../../contexts/ToastContext';
 import {
   MasterPopup, MasterPopupButton, MasterPopupCard, MasterPopupAction, MasterPopupTable, MasterPopupEmpty,
-  MasterField, MasterInput, MkSr, MkPill, MkActions, MkAction, MkClip,
+  MasterField, MasterInput, MasterGstPicker, MkSr, MkPill, MkActions, MkAction, MkClip,
 } from '../../../../components/master-kit';
-import '../product-management/product-form.css';
 import { SVC_ICONS } from './serviceIcons';
 
 export interface GstRate { id: string; pct: number; label: string }
 
-type Row = { id: number | string; percentage?: number | string | null; status?: string | null };
-
-const toRate = (r: Row): GstRate | null => {
+const toRate = (r: GstMasterRow): GstRate | null => {
   const n = parseFloat(String(r.percentage ?? ''));
   if (!Number.isFinite(n)) return null;
   const pct = Number(n.toFixed(2));
@@ -47,9 +43,9 @@ export default function ServiceGstModal({
 
   useEffect(() => {
     let live = true;
-    api.get<Row[]>('/master/gst_percentage', { params: { fields: 'id,percentage,status' } })
-      .then(res => {
-        const list = (Array.isArray(res.data) ? res.data : [])
+    fetchGstRates()
+      .then(rows => {
+        const list = rows
           .filter(r => !r.status || String(r.status).toLowerCase() === 'active')
           .map(toRate)
           .filter((r): r is GstRate => r !== null);
@@ -80,8 +76,7 @@ export default function ServiceGstModal({
     }
     setBusy('add');
     try {
-      const res = await api.post<Row>('/master/gst_percentage', { percentage: num, status: 'Active' });
-      const added = toRate(res.data);
+      const added = toRate(await createGstRate(num));
       if (added) {
         sync([...rates, added]);
         setPick(added.id);
@@ -98,7 +93,7 @@ export default function ServiceGstModal({
   const removeRate = async (id: string) => {
     setBusy(id);
     try {
-      await api.delete(`/master/gst_percentage/${id}`);
+      await deleteGstRate(id);
       sync(rates.filter(r => r.id !== id));
       if (pick === id) setPick('');
       onRemoved(id);
@@ -133,7 +128,7 @@ export default function ServiceGstModal({
         <MasterPopupCard icon={SVC_ICONS.pct} title="GST Details"
           actions={mapped ? <MkPill tone="teal" dot>Mapped · {mapped.label}</MkPill> : undefined}>
           <MasterField label="GST %" required onAdd={() => setMasterOpen(true)}>
-            <GstRatePicker value={pick} onChange={setPick} rates={sorted} loading={loading} />
+            <MasterGstPicker value={pick} onChange={setPick} rates={sorted} loading={loading} />
           </MasterField>
         </MasterPopupCard>
       </MasterPopup>
@@ -166,107 +161,6 @@ export default function ServiceGstModal({
             )}
           </MasterPopupCard>
         </MasterPopup>
-      )}
-    </>
-  );
-}
-
-/** GST % picker; the menu is portalled so the popup's rounded clip doesn't cut it off. */
-function GstRatePicker(props: { value: string; onChange: (v: string) => void; rates: GstRate[]; loading?: boolean }) {
-  const [open, setOpen] = useState(false);
-  const [hl, setHl] = useState(-1);
-  const [pos, setPos] = useState<{ left: number; width: number; top?: number; bottom?: number } | null>(null);
-  const trigRef = useRef<HTMLButtonElement | null>(null);
-  const panelRef = useRef<HTMLDivElement | null>(null);
-
-  const rows = useMemo(() => props.rates.map(r => {
-    const n = r.pct;
-    const pct = `${n}%`;
-    const half = `${Math.round((n / 2) * 1000) / 1000}%`;
-    return {
-      value: r.id,
-      name: `GST ${pct}`,
-      chip: pct,
-      sub: n ? `CGST ${half} + SGST ${half}` : 'Nil rated',
-      tag: n ? `IGST ${pct}` : 'No GST charged',
-    };
-  }), [props.rates]);
-  const selIdx = rows.findIndex(r => r.value === props.value);
-  const sel = selIdx >= 0 ? rows[selIdx] : null;
-
-  const place = useCallback(() => {
-    const r = trigRef.current?.getBoundingClientRect();
-    if (!r) return;
-    const want = Math.min(278, rows.length * 58 + 28);
-    const below = window.innerHeight - r.bottom - 12;
-    setPos(below >= want || below >= r.top - 12
-      ? { left: r.left, width: r.width, top: r.bottom + 6 }
-      : { left: r.left, width: r.width, bottom: window.innerHeight - r.top + 6 });
-  }, [rows.length]);
-
-  useEffect(() => {
-    if (!open) return;
-    place();
-    setHl(selIdx);
-    const onDown = (e: MouseEvent) => {
-      const tg = e.target as Node;
-      if (!trigRef.current?.contains(tg) && !panelRef.current?.contains(tg)) setOpen(false);
-    };
-    document.addEventListener('mousedown', onDown);
-    window.addEventListener('resize', place);
-    window.addEventListener('scroll', place, true);
-    return () => {
-      document.removeEventListener('mousedown', onDown);
-      window.removeEventListener('resize', place);
-      window.removeEventListener('scroll', place, true);
-    };
-  }, [open, place, selIdx]);
-
-  useEffect(() => {
-    if (open && hl >= 0) panelRef.current?.querySelectorAll('.apm-gstp-opt')[hl]?.scrollIntoView({ block: 'nearest' });
-  }, [open, hl]);
-
-  const pick = (v: string) => { props.onChange(v); setOpen(false); trigRef.current?.focus(); };
-  const onKey = (e: ReactKeyboardEvent) => {
-    if (!open) {
-      if (e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOpen(true); }
-      return;
-    }
-    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setOpen(false); }
-    else if (e.key === 'ArrowDown') { e.preventDefault(); setHl(h => Math.min(rows.length - 1, h + 1)); }
-    else if (e.key === 'ArrowUp') { e.preventDefault(); setHl(h => Math.max(0, h - 1)); }
-    else if ((e.key === 'Enter' || e.key === ' ') && hl >= 0) { e.preventDefault(); pick(rows[hl].value); }
-  };
-
-  return (
-    <>
-      <button ref={trigRef} type="button" className={`apm-gstp-trig${open ? ' is-open' : ''}`} aria-haspopup="listbox" aria-expanded={open}
-        disabled={props.loading} onClick={() => setOpen(v => !v)} onKeyDown={onKey}>
-        {sel
-          ? <><span className="apm-gstp-chip">{sel.chip}</span><span className="apm-gstp-val">{sel.name}</span></>
-          : <span className="apm-gstp-ph">{props.loading ? 'Loading GST rates…' : 'Select GST %'}</span>}
-        <i className="apm-gstp-chev" aria-hidden="true" />
-      </button>
-      {open && pos && createPortal(
-        <div ref={panelRef} className="apm-gstp-panel" role="listbox" onKeyDown={onKey}
-          style={{ left: pos.left, width: pos.width, top: pos.top, bottom: pos.bottom }}>
-          <div className="apm-gstp-list">
-            {rows.length === 0 && <div className="apm-gstp-empty">No GST rates yet — add one with the + button.</div>}
-            {rows.map((r, i) => (
-              <button key={r.value} type="button" role="option" aria-selected={r.value === props.value}
-                className={`apm-gstp-opt${r.value === props.value ? ' is-on' : ''}${i === hl ? ' is-hl' : ''}`}
-                onMouseEnter={() => setHl(i)} onClick={() => pick(r.value)}>
-                <span className="apm-gstp-av" aria-hidden="true">%</span>
-                <span className="apm-gstp-txt"><b>{r.name}</b><span>{r.sub}</span></span>
-                <span className="apm-gstp-r"><span className="apm-gstp-chip">{r.chip}</span><span className="apm-gstp-tag">{r.tag}</span></span>
-                <span className="apm-gstp-ck" aria-hidden="true">
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12" /></svg>
-                </span>
-              </button>
-            ))}
-          </div>
-        </div>,
-        document.body,
       )}
     </>
   );

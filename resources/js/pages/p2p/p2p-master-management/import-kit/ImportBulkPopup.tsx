@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { MasterPopup, MasterPopupButton, MasterPopupCard, MasterPopupNote, MkPill } from '../../../../components/master-kit';
 import { ICO, Svg } from './importPreview';
-import type { ImportCol } from './importTemplate';
+import type { ImportCol } from './importColumns';
 import './import-bulk.css';
 
 /* Shared Import Bulk popup used by every module's bulk import: Step 1 (template), Step 2 (upload & review).
@@ -230,8 +230,6 @@ export type ImportBulkPopupProps = {
   onImport?: () => void;
   importing?: boolean;
   importDisabled: boolean;
-  /** Hover text on Import, e.g. why it is off. */
-  importTitle?: string;
 };
 
 export default function ImportBulkPopup(p: ImportBulkPopupProps) {
@@ -239,8 +237,11 @@ export default function ImportBulkPopup(p: ImportBulkPopupProps) {
   const [over, setOver] = useState(false);
   const Noun = p.noun.charAt(0).toUpperCase() + p.noun.slice(1);
 
-  const pickList = (list: FileList | null) => { const f = list?.[0]; if (f) p.onPick(f); };
+  const pickList = (list: FileList | null) => { const f = list?.[0]; if (f && !p.locked) p.onPick(f); };
   const resultBad = p.fileErr || (p.checked && !p.valid);
+  /* Hover text on Import: why it is off, or that rows with errors are skipped. */
+  const importTitle = !p.checked ? 'Upload the filled template first' : !p.valid ? 'No valid rows to import'
+    : p.invalid ? `Imports the ${plural(p.valid, 'valid row')}; ${plural(p.invalid, 'row')} with errors ${p.invalid === 1 ? 'is' : 'are'} skipped` : undefined;
 
   return (
     <MasterPopup size="wide" width={POPUP_W} className={`ibp-modal${p.className ? ` ${p.className}` : ''}`}
@@ -248,7 +249,7 @@ export default function ImportBulkPopup(p: ImportBulkPopupProps) {
       footerStart={<MasterPopupNote icon={<Svg d={ICO.info} size={13} />}>Columns marked <span className="ibp-chip" aria-label="star"><Svg d={ICO.star} size={10} w={2.6} /></span> are required</MasterPopupNote>}
       footer={<>
         <MasterPopupButton onClick={p.onClose} disabled={p.locked}>Cancel</MasterPopupButton>
-        <MasterPopupButton primary disabled={p.importDisabled} title={p.importTitle} onClick={p.onImport} busy={p.importing}>
+        <MasterPopupButton primary disabled={p.importDisabled} title={importTitle} onClick={p.onImport} busy={p.importing}>
           <Svg d={ICO.up} /><span>{p.importing ? 'Importing…' : p.valid ? `Import ${plural(p.valid, Noun)}` : `Import ${Noun}s`}</span>
         </MasterPopupButton>
       </>}>
@@ -258,7 +259,7 @@ export default function ImportBulkPopup(p: ImportBulkPopupProps) {
       <MasterPopupCard icon={<Svg d={ICO.xls} />} title={p.step1Title} sub={p.step1Sub}
         actions={<>
           <span className={`ibp-st ${p.downloaded ? 'ibp-st--ok' : 'ibp-st--cur'}`}><i />{p.downloaded ? 'Downloaded' : 'Start here'}</span>
-          <button type="button" className="ibp-tpl" onClick={p.onDownload} disabled={p.locked} aria-busy={p.downloading}>
+          <button type="button" className="ibp-tpl" onClick={p.onDownload} disabled={p.locked || p.busy} aria-busy={p.downloading}>
             <Svg d={ICO.dl} />{p.downloading ? 'Downloading…' : 'Download Template'}
           </button>
         </>}>
@@ -293,9 +294,9 @@ export default function ImportBulkPopup(p: ImportBulkPopupProps) {
             <button type="button" className="ibp-rm" title="Remove file" aria-label="Remove file" onClick={p.onClear} disabled={p.locked}><Svg d={ICO.x} /></button>
           </div>
         ) : (
-          <div className={`ibp-drop${over ? ' is-over' : ''}`} role="button" tabIndex={0}
-            onClick={() => fileRef.current?.click()}
-            onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileRef.current?.click(); } }}
+          <div className={`ibp-drop${over ? ' is-over' : ''}`} role="button" tabIndex={0} aria-disabled={p.locked || undefined}
+            onClick={() => { if (!p.locked) fileRef.current?.click(); }}
+            onKeyDown={e => { if ((e.key === 'Enter' || e.key === ' ') && !p.locked) { e.preventDefault(); fileRef.current?.click(); } }}
             onDragOver={e => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
             onDrop={e => { e.preventDefault(); setOver(false); pickList(e.dataTransfer.files); }}>
             <span className="ibp-dic"><Svg d={ICO.up} size={22} /></span>

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { MasterSubTabs } from '../../../../components/master-kit';
-import { colFormat, colL, colType, type ImportCol } from './importTemplate';
+import { colFormat, colL, colType, type ImportCol } from './importColumns';
 
 /* Shared Import Bulk pieces: line icons and the Step 1 template preview (data + Instructions sheets). */
 
@@ -113,7 +113,7 @@ export function TemplatePreview({ cols, lists, sample, sections, sheet, showVal 
         ) : (
           <div className="ibp-scroll ibp-scroll--v">
             <table className="ibp-itbl">
-              <colgroup><col style={{ width: 72 }} /><col style={{ width: 250 }} /><col style={{ width: 200 }} /><col style={{ width: 120 }} /><col /><col style={{ width: 300 }} /></colgroup>
+              <colgroup><col /><col /><col /><col /><col /><col /></colgroup>
               <thead><tr><th className="ibp-rn">Sr. No</th><th>Column</th><th>Form Section</th><th className="c">Required</th><th>Allowed Values / Format</th><th>Notes</th></tr></thead>
               <tbody>
                 {cols.map((c, i) => {

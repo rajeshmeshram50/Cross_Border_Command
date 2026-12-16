@@ -625,3 +625,7 @@
 [data-bs-theme="dark"] .pvx-frz__step-ico { background: rgba(8, 145, 178, .18); border-color: rgba(34, 211, 238, .3); color: #67e8f9; }
 [data-bs-theme="dark"] .pvx-frz__flow { border-top-color: rgba(34, 211, 238, .16); }
 
+/* Loading placeholders (shared Shimmer): square image tiles, the full-width tab bar, the text lines. */
+.pvx-shim-sq { aspect-ratio: 1 / 1; }
+.pvx-shim-fit { max-width: 100%; }
+.pvx-shim-line { margin-bottom: 12px; }

@@ -1,4 +1,4 @@
-import type { ImportCol } from '../product-management/importTemplate';
+import type { ImportCol } from '../import-kit/importColumns';
 
 /* Import Bulk Suppliers template columns; Domestic and International differ only in tax / state / bank. */
 

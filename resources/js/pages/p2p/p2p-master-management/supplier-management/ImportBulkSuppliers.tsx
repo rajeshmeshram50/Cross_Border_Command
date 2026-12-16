@@ -1,13 +1,14 @@
 /* Import Bulk Suppliers popup: pick Domestic / International, download the template, upload, review, import.
    Columns live in supplierImportTemplate.ts, row checks in supplierImportCheck.ts; the popup frame is Product's ImportBulkPopup. */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import api from '../../../../api';
 import { useToast } from '../../../../contexts/ToastContext';
-import { saveBlob } from '../product-management/importTemplate';
-import { TemplatePreview } from '../product-management/importPreview';
-import ImportBulkPopup, { ImportReviewTable, ImportScope, ImportTag, ImportTags, importFileProblem, plural } from '../product-management/ImportBulkPopup';
+import { saveBlob } from '../../../../utils/downloadFile';
+import { TemplatePreview } from '../import-kit/importPreview';
+import ImportBulkPopup, { ImportReviewTable, ImportScope, ImportTag, ImportTags } from '../import-kit/ImportBulkPopup';
+import { importErrorCsv, useImportFlow } from '../import-kit/useImportFlow';
 import { readVendorMasterBundle, writeVendorMasterBundle } from './vendorBundleCache';
-import { checkSupplierRows, readSupplierSheet, supplierErrorCsv, type CheckedRow } from './supplierImportCheck';
+import { checkSupplierRows, readSupplierSheet, type CheckedRow } from './supplierImportCheck';
 import {
   SUPPLIER_SAMPLE, SUPPLIER_SECTIONS, buildSupplierTemplate, supplierCols, supplierLists,
   type SupplierImportScope, type SupplierMasterNames,
@@ -69,15 +70,7 @@ export default function ImportBulkSuppliers({ initialScope = 'domestic', onClose
   const toast = useToast();
   const [scope, setScope] = useState<SupplierImportScope>(initialScope);
   const [masters, setMasters] = useState<Bundle | null>(() => readVendorMasterBundle<Bundle>());
-  const [downloaded, setDownloaded] = useState(false);
-  const [downloading, setDownloading] = useState(false);
-  const [file, setFile] = useState<File | null>(null);
-  const [fileErr, setFileErr] = useState('');
-  const [checking, setChecking] = useState(false);
   const [rows, setRows] = useState<CheckedRow[] | null>(null);
-  const [serverChecking, setServerChecking] = useState(false);
-  const [importing, setImporting] = useState(false);
-  const reqRef = useRef(0);
 
   // Segment / Country lists come from the supplier masters (5-min cache shared with the Add form).
   useEffect(() => {
@@ -95,32 +88,6 @@ export default function ImportBulkSuppliers({ initialScope = 'domestic', onClose
   const lists = useMemo(() => supplierLists(scope, masterNames(masters)), [scope, masters]);
   /* The example record shows the user's first segment, as the server's template does. */
   const sample = useMemo(() => ({ ...SUPPLIER_SAMPLE[scope], segment: lists.segment[0] ?? '' }), [scope, lists]);
-
-  const clear = () => { reqRef.current++; setFile(null); setFileErr(''); setRows(null); setChecking(false); setServerChecking(false); };
-  // A file filled for one scope does not fit the other: switching starts Step 2 again.
-  // Downloading, checking or importing: the scope stays put.
-  const scopeLocked = downloading || checking || serverChecking || importing;
-  const switchScope = (k: SupplierImportScope) => {
-    if (k === scope || scopeLocked) return;
-    setScope(k); setDownloaded(false); clear();
-  };
-
-  const download = async () => {
-    setDownloading(true);
-    try {
-      /* The server's own template (its columns, dropdowns and instructions) - the one its import reads. */
-      const blob = await api.get<Blob>('/vendors/import/template', { params: { scope }, responseType: 'blob' })
-        .then(r => r.data)
-        .catch(() => buildSupplierTemplate(scope, cols, lists));
-      saveBlob(blob, `Supplier_Bulk_Import_${LABEL[scope]}.xlsx`);
-      setDownloaded(true);
-      toast.success('Template downloaded', `${LABEL[scope]} supplier template · ${cols.length} columns`);
-    } catch {
-      toast.error('Template not downloaded', 'Please try again.');
-    } finally {
-      setDownloading(false);
-    }
-  };
 
   /* The file as the server takes it: multipart file + scope (+ dry_run / skip_invalid). */
   const importForm = (f: File, extra: Record<string, string>) => {
@@ -140,74 +107,60 @@ export default function ImportBulkSuppliers({ initialScope = 'domestic', onClose
     });
   };
 
-  /** Reads the file and checks every row (browser, then a server dry run); a newer pick or Remove cancels it. */
-  const check = async (f: File) => {
-    const req = ++reqRef.current;
-    setChecking(true);
-    let local: CheckedRow[] | null = null;
-    try {
+  const valid = rows ? rows.filter(r => !r.issues.length).length : 0;
+  const flow = useImportFlow({
+    noun: 'supplier',
+    counts: rows && { total: rows.length, valid, invalid: rows.length - valid },
+    downloadTemplate: async () => {
+      /* The server's own template (its columns, dropdowns and instructions) - the one its import reads. */
+      const blob = await api.get<Blob>('/vendors/import/template', { params: { scope }, responseType: 'blob' })
+        .then(r => r.data)
+        .catch(() => buildSupplierTemplate(scope, cols, lists));
+      saveBlob(blob, `Supplier_Bulk_Import_${LABEL[scope]}.xlsx`);
+      return `${LABEL[scope]} supplier template · ${cols.length} columns`;
+    },
+    /* Every row is checked in the browser, then by the server's own rules in a dry run
+       (unique GST / name / email, master lists, wrong template for the tab). */
+    check: async (f, ctx) => {
       const res = checkSupplierRows(await readSupplierSheet(f), scope, cols, lists);
-      if (req !== reqRef.current) return;
-      setFileErr(res.fileError); setRows(res.fileError ? null : res.rows);
-      if (!res.fileError) local = res.rows;
-    } catch (e) {
-      if (req !== reqRef.current) return;
-      setFileErr(e instanceof Error && e.message ? e.message : 'The file could not be read.');
-    } finally {
-      if (req === reqRef.current) setChecking(false);
-    }
-    if (!local || req !== reqRef.current) return;
-    // The server's own rules (unique GST / name / email, master lists, wrong template for the tab).
-    setServerChecking(true);
-    try {
-      const r = await api.post<ImportAnswer>('/vendors/import', importForm(f, { dry_run: '1' }), MULTIPART);
-      if (req === reqRef.current) setRows(withServerErrors(local, r.data));
-    } catch (e) {
-      if (req !== reqRef.current) return;
-      const a = importAnswer(e);
-      if (a?.errors?.length) setRows(withServerErrors(local, a));
-      else if (a?.message) setFileErr(a.message);
-      else toast.warning('Server check not done', 'The rows were checked here; the server checks them again on Import.');
-    } finally {
-      if (req === reqRef.current) setServerChecking(false);
-    }
-  };
-
-  /** Imports the file: every row, or only the valid ones when some have errors (the bad rows are skipped). */
-  const runImport = async () => {
-    if (!file || !rows) return;
-    setImporting(true);
-    try {
-      const r = await api.post<ImportAnswer>('/vendors/import', importForm(file, invalid ? { skip_invalid: '1' } : {}), MULTIPART);
-      const n = r.data?.summary?.imported ?? valid;
-      toast.success(`${plural(n, 'supplier')} imported`, r.data?.message ?? 'They start as Non Compliant until KYC is completed.');
-      onImported?.();
-      onClose();
-    } catch (e) {
+      if (!ctx.isCurrent()) return;
+      if (res.fileError) throw new Error(res.fileError);
+      setRows(res.rows);
+      ctx.serverStage();
+      try {
+        const r = await api.post<ImportAnswer>('/vendors/import', importForm(f, { dry_run: '1' }), MULTIPART);
+        if (ctx.isCurrent()) setRows(withServerErrors(res.rows, r.data));
+      } catch (e) {
+        if (!ctx.isCurrent()) return;
+        const a = importAnswer(e);
+        if (a?.errors?.length) setRows(withServerErrors(res.rows, a));
+        else if (a?.message) throw new Error(a.message);
+        else toast.warning('Server check not done', 'The rows were checked here; the server checks them again on Import.');
+      }
+    },
+    resetRows: () => setRows(null),
+    runImport: async (f, skipInvalid) => {
+      const r = await api.post<ImportAnswer>('/vendors/import', importForm(f, skipInvalid ? { skip_invalid: '1' } : {}), MULTIPART);
+      return { imported: r.data?.summary?.imported, message: r.data?.message };
+    },
+    importFailed: e => {
       const a = importAnswer(e);
       if (a?.errors?.length) setRows(prev => (prev ? withServerErrors(prev, a) : prev));
-      toast.error('Import failed', a?.message ?? 'Please try again.');
-    } finally {
-      setImporting(false);
-    }
+      return { message: a?.message };
+    },
+    importedNote: 'They start as Non Compliant until KYC is completed.',
+    errorReport: () => ({ blob: importErrorCsv(rows ?? [], cols), name: 'Supplier_Import_Errors.csv' }),
+    onImported,
+    onClose,
+  });
+
+  // A file filled for one scope does not fit the other: switching starts Step 1 and Step 2 again.
+  const switchScope = (k: SupplierImportScope) => {
+    if (k === scope || flow.scopeLocked) return;
+    setScope(k);
+    flow.restart();
   };
 
-  const pick = (f: File) => {
-    reqRef.current++;
-    setFile(f); setRows(null); setChecking(false);
-    const problem = importFileProblem(f);
-    setFileErr(problem);
-    if (!problem) void check(f);
-  };
-
-  const valid = rows ? rows.filter(r => !r.issues.length).length : 0;
-  const invalid = rows ? rows.length - valid : 0;
-  const status = checking ? { cls: ' ibp-st--cur', txt: 'Checking file…' }
-    : serverChecking ? { cls: ' ibp-st--cur', txt: 'Checking with the server…' }
-    : fileErr ? { cls: ' ibp-st--bad', txt: 'File not accepted' }
-    : rows ? { cls: !valid ? ' ibp-st--bad' : invalid ? ' ibp-st--warn' : ' ibp-st--ok', txt: `${valid} ready${invalid ? ` · ${invalid} skipped` : ''}` }
-    : { cls: '', txt: 'Awaiting file' };
-  const fileLine = checking ? 'checking every row…' : serverChecking ? 'checking with the server…' : fileErr || (rows ? `${plural(rows.length, 'supplier row')} read` : '');
   /* Built only when the rows change: a 500-row table rebuilt on every state change (Import → Importing…)
      held the button for seconds. The same element on a re-render lets React skip it. */
   const reviewTable = useMemo(() => (rows && rows.length > 0 ? (
@@ -218,44 +171,23 @@ export default function ImportBulkSuppliers({ initialScope = 'domestic', onClose
     () => <TemplatePreview key={scope} cols={cols} lists={lists} sample={sample} sections={SUPPLIER_SECTIONS} sheet="Suppliers" />,
     [scope, cols, lists, sample],
   );
-  const errorReport = () => { if (rows) saveBlob(supplierErrorCsv(rows, cols), 'Supplier_Import_Errors.csv'); };
 
   return (
     <ImportBulkPopup
+      {...flow.popup}
       title="Import Bulk Suppliers"
       sub="Onboard many Domestic or International suppliers at once — KYC documents and product / service mapping are completed after import from Edit Supplier."
       noun="supplier"
-      onClose={onClose}
-      locked={downloading || importing}
       top={(
-        <ImportScope label="Supplier scope" value={scope} onChange={switchScope} locked={scopeLocked}
+        <ImportScope label="Supplier scope" value={scope} onChange={switchScope} locked={flow.scopeLocked}
           options={SCOPES.map(o => ({ key: o.k, title: o.t, sub: o.s, icon: o.ico }))} />
       )}
       step1Title={`Step 1 · Download ${LABEL[scope]} Template`}
       step1Sub="Download the template, fill one supplier per row following the columns below, then upload it in Step 2"
-      downloaded={downloaded}
-      downloading={downloading}
-      onDownload={download}
       preview={preview}
       step2Sub="Upload the filled template · every row is checked with the same rules as the Add Supplier form and rows with errors are skipped"
       dropWhat={`the filled ${LABEL[scope]} template`}
-      file={file}
-      fileErr={fileErr}
-      busy={checking || serverChecking}
-      fileLine={fileLine}
-      status={status}
-      checked={!!rows}
-      valid={valid}
-      invalid={invalid}
-      onPick={pick}
-      onClear={clear}
-      onErrorReport={errorReport}
       table={reviewTable}
-      onImport={() => { void runImport(); }}
-      importing={importing}
-      importDisabled={!rows || !valid || checking || serverChecking || importing}
-      importTitle={!rows ? 'Upload the filled template first' : !valid ? 'No valid rows to import'
-        : invalid ? `Imports the ${plural(valid, 'valid row')}; ${plural(invalid, 'row')} with errors ${invalid === 1 ? 'is' : 'are'} skipped` : undefined}
     />
   );
 }

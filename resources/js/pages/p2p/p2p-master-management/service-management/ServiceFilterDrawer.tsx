@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { MasterFilterDrawer, type MasterFilterGroup, type MasterFilterOption, type MasterFilterValue, type MasterQuickFilter } from '../../../../components/master-kit';
 import { SVC_TYPES, type ServiceTab } from './serviceData';
-import { apiError, fetchServiceFilterOptions, loadSegmentInfo, type FacetKey, type ServiceFilterOptions, type SegmentInfo } from './serviceApi';
+import { fetchServiceFilterOptions, type FacetKey, type ServiceFilterOptions } from './serviceApi';
+import { loadSegmentInfo, type SegmentInfo } from '../masterDataApi';
+import { apiError } from '../../../../utils/apiError';
 import { useToast } from '../../../../contexts/ToastContext';
 
 /* Service filter drawer on the kit MasterFilterDrawer: the fields per service tab and their options. */

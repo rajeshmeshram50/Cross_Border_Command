@@ -11,10 +11,12 @@ import {
   type MappedSupplier, type OtherType, type ServiceKind, type ServiceRecord, type ServiceVals,
 } from './serviceData';
 import {
-  apiError, fetchServiceSuppliers, loadSegmentCodes, loadServiceBundle, loadServiceCategories, loadServiceFile, saveServiceCore, saveServiceSuppliersStep, segmentReg,
-  syncServiceSuppliers,
-  type CoreImage, type ExistingImage, type Opt, type SavedAttachment, type ServiceBundle, type ServiceCategoryRow,
+  fetchServiceSuppliers, loadServiceBundle, loadServiceCategories, loadServiceFile, saveServiceCore,
+  saveServiceSuppliersStep, syncServiceSuppliers, type CoreImage, type ExistingImage, type Opt, type
+  SavedAttachment, type ServiceBundle, type ServiceCategoryRow,
 } from './serviceApi';
+import { createSegment, loadSegmentCodes, segmentReg } from '../masterDataApi';
+import { apiError } from '../../../../utils/apiError';
 import { SupplierMapPanel } from './ServiceSupplierModal';
 import ServiceGstModal from './ServiceGstModal';
 import ServiceTdsModal from './ServiceTdsModal';
@@ -22,7 +24,6 @@ import { SVC_ICONS } from './serviceIcons';
 import type { SegmentForm } from '../../../clm/compliance/ClmSegmentPage';
 import { lazyPage } from '../../../../utils/lazyPage';
 import { bustAllMasterBundles } from '../../../../utils/bustMasterBundles';
-import api from '../../../../api';
 import { SavingLock, ShimServiceForm } from './serviceLoading';
 import { Shimmer } from '../../../../components/ui/Shimmer';
 import { ImageDrop, FileDrop } from '../product-management/MediaDrop';
@@ -570,8 +571,7 @@ export default function ServiceFormModal({
             onClose={() => setQuickAdd(null)}
             onSave={async (form: SegmentForm) => {
               try {
-                const { data } = await api.post('/clm/segments', form);
-                const row = (data?.data ?? data) as Record<string, unknown>;
+                const row = await createSegment(form);
                 toast.success('Segment added', String(row?.name ?? form.name ?? ''));
                 await masterAdded('segment', row, 'segment');
               } catch (e) {

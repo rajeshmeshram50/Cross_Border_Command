@@ -1,15 +1,16 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import api from '../../../../api';
-import { useToast } from '../../../../contexts/ToastContext';
 import Tooltip from '../../../../components/ui/Tooltip';
-import { saveBlob, type ImportCol } from '../../../p2p/p2p-master-management/product-management/importTemplate';
-import { TemplatePreview } from '../../../p2p/p2p-master-management/product-management/importPreview';
+import type { ImportCol } from '../../../p2p/p2p-master-management/import-kit/importColumns';
+import { saveBlob } from '../../../../utils/downloadFile';
+import { TemplatePreview } from '../../../p2p/p2p-master-management/import-kit/importPreview';
 import {
   SECN, TEMPLATE_FILE, buildLists, partyCols, partySample, readPartySheet, withServerErrors,
   type CCol, type CLists, type CSection, type CheckedRow, type CustomerScope, type Party,
 } from './customerImportTemplate';
 import { loadPartyBundle } from '../PartyListKit';
-import ImportBulkPopup, { ImportReviewTable, ImportScope, ImportTag, ImportTags, importFileProblem, plural } from '../../../p2p/p2p-master-management/product-management/ImportBulkPopup';
+import ImportBulkPopup, { ImportReviewTable, ImportScope, ImportTag, ImportTags } from '../../../p2p/p2p-master-management/import-kit/ImportBulkPopup';
+import { importErrorCsv, useImportFlow } from '../../../p2p/p2p-master-management/import-kit/useImportFlow';
 import './ImportBulkCustomers.css';
 
 /* Import Bulk Customers / Consignees on the shared Import Bulk popup. Each scope (Domestic / International)
@@ -121,7 +122,6 @@ export default function ImportBulkCustomers({ open, party = 'customer', onClose,
 }
 
 function ImportBulkCustomersPopup({ party, onClose, initialScope, onImported }: Omit<Props, 'open'> & { party: Party; initialScope: CustomerScope }) {
-  const toast = useToast();
   const W = PARTY[party];
   const [scope, setScope] = useState<CustomerScope>(initialScope);
   // Each scope's template drops the other side's tax column (Domestic: no TIN, International: no GST).
@@ -134,44 +134,10 @@ function ImportBulkCustomersPopup({ party, onClose, initialScope, onImported }: 
     return () => { live = false; };
   }, []);
 
-  const [downloaded, setDownloaded] = useState(false);
-  const [downloading, setDownloading] = useState(false);
-  const [reporting, setReporting] = useState(false);
-  const [file, setFile] = useState<File | null>(null);
-  const [fileErr, setFileErr] = useState('');
-  const [phase, setPhase] = useState<'idle' | 'checking' | 'checked' | 'importing'>('idle');
   const [rows, setRows] = useState<CheckedRow[] | null>(null);
-  const reqRef = useRef(0);
+  const LABEL = scope === 'domestic' ? 'Domestic' : 'International';
 
-  const locked = downloading || reporting || phase === 'importing';
-  // The file is still being checked too: the scope stays put.
-  const scopeLocked = locked || phase === 'checking';
-
-  const clear = () => { reqRef.current++; setFile(null); setFileErr(''); setRows(null); setPhase('idle'); };
-
-  // Each scope has its own template and check, so a picked file is dropped when the scope changes.
-  const switchScope = (sc: CustomerScope) => {
-    if (sc === scope || scopeLocked) return;
-    if (file) clear();
-    setScope(sc);
-  };
-
-  const download = async () => {
-    setDownloading(true);
-    try {
-      /* The server's own template (its columns, dropdowns and instructions): the one its import reads. */
-      const r = await api.get<Blob>(`${W.base}/import/template`, { params: { scope }, responseType: 'blob' });
-      saveBlob(r.data, TEMPLATE_FILE[party].replace('_Import_', `_${scope === 'domestic' ? 'Domestic' : 'International'}_Import_`));
-      setDownloaded(true);
-      toast.success('Template downloaded', `${scope === 'domestic' ? 'Domestic' : 'International'} ${W.Noun} template · ${cols.length} columns`);
-    } catch {
-      toast.error('Template not downloaded', 'Please try again.');
-    } finally {
-      setDownloading(false);
-    }
-  };
-
-  /* The file as the server takes it: multipart file (+ dry_run / skip_invalid). */
+  /* The file as the server takes it: multipart file + scope (+ dry_run / skip_invalid). */
   const importForm = (f: File, extra: Record<string, string>) => {
     const fd = new FormData();
     fd.append('file', f);
@@ -180,91 +146,52 @@ function ImportBulkCustomersPopup({ party, onClose, initialScope, onImported }: 
     return fd;
   };
 
-  /** Reads rows for the review table, then the server dry-runs them; a newer pick or Remove cancels it. */
-  const check = async (f: File) => {
-    const req = ++reqRef.current;
-    setPhase('checking'); setRows(null); setFileErr('');
-    let read: CheckedRow[];
-    try {
-      read = await readPartySheet(f, party);
-    } catch (e) {
-      if (req !== reqRef.current) return;
-      setFileErr(e instanceof Error && e.message ? e.message : 'The file could not be read.');
-      setPhase('idle');
-      return;
-    }
-    try {
-      const r = await api.post<ImportAnswer>(`${W.base}/import`, importForm(f, { dry_run: '1' }), MULTIPART);
-      if (req !== reqRef.current) return;
-      setRows(withServerErrors(read, rowErrors(r.data), party));
-      setPhase('checked');
-    } catch (e) {
-      if (req !== reqRef.current) return;
-      const a = importAnswer(e);
-      setFileErr(fileError(a) || a?.message || 'The server could not check this file. Please try again.');
-      setPhase('idle');
-    }
-  };
-
-  const pick = (f: File) => {
-    reqRef.current++;
-    setFile(f); setRows(null);
-    const problem = importFileProblem(f);
-    if (problem) { setFileErr(problem); setPhase('idle'); return; }
-    void check(f);
-  };
-
   const valid = rows?.filter(r => !r.issues.length).length ?? 0;
-  const invalid = (rows?.length ?? 0) - valid;
+  const flow = useImportFlow({
+    noun: party,
+    counts: rows && { total: rows.length, valid, invalid: rows.length - valid },
+    downloadTemplate: async () => {
+      /* The server's own template (its columns, dropdowns and instructions): the one its import reads. */
+      const r = await api.get<Blob>(`${W.base}/import/template`, { params: { scope }, responseType: 'blob' });
+      saveBlob(r.data, TEMPLATE_FILE[party].replace('_Import_', `_${LABEL}_Import_`));
+      return `${LABEL} ${W.Noun} template · ${cols.length} columns`;
+    },
+    /* Reads the rows for the review table, then the server dry-runs them. */
+    check: async (f, ctx) => {
+      const read = await readPartySheet(f, party);
+      if (!ctx.isCurrent()) return;
+      ctx.serverStage();
+      try {
+        const r = await api.post<ImportAnswer>(`${W.base}/import`, importForm(f, { dry_run: '1' }), MULTIPART);
+        if (ctx.isCurrent()) setRows(withServerErrors(read, rowErrors(r.data), party));
+      } catch (e) {
+        const ans = importAnswer(e);
+        throw new Error(fileError(ans) || ans?.message || 'The server could not check this file. Please try again.');
+      }
+    },
+    resetRows: () => setRows(null),
+    runImport: async (f, skipInvalid) => {
+      const r = await api.post<ImportAnswer>(`${W.base}/import`, importForm(f, skipInvalid ? { skip_invalid: '1' } : {}), MULTIPART);
+      return { imported: r.data?.summary?.imported, message: r.data?.message };
+    },
+    importFailed: e => {
+      const ans = importAnswer(e);
+      if (rowErrors(ans).length) setRows(prev => (prev ? withServerErrors(prev, rowErrors(ans), party) : prev));
+      return { fileError: fileError(ans), message: ans?.message };
+    },
+    importedNote: W.after,
+    errorReport: () => ({ blob: importErrorCsv(rows ?? [], cols), name: `${W.Noun}_Import_Errors.csv` }),
+    onImported,
+    onClose,
+  });
 
-  /** Error report: Row, every column as read, and the errors — rows with errors only. */
-  const errorReport = async () => {
-    if (!rows || reporting) return;
-    setReporting(true);
-    const started = Date.now();
-    try {
-      await new Promise(r => setTimeout(r, 0));
-      const q = (v: unknown) => { const s = String(v ?? ''); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
-      const lines = [['Row', ...cols.map(c => c.h), 'Errors'].map(q).join(',')];
-      rows.filter(r => r.issues.length).forEach(r => lines.push([r.line, ...cols.map(c => r.v[c.k]), r.issues.join('; ')].map(q).join(',')));
-      saveBlob(new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv' }), `${W.Noun}_Import_Errors.csv`);
-    } catch {
-      toast.error('Error report not downloaded', 'Please try again.');
-    } finally {
-      const left = 500 - (Date.now() - started);
-      if (left > 0) await new Promise(r => setTimeout(r, left));
-      setReporting(false);
-    }
+  // Each scope has its own template and check: switching starts Step 1 and Step 2 again.
+  const switchScope = (sc: CustomerScope) => {
+    if (sc === scope || flow.scopeLocked) return;
+    setScope(sc);
+    flow.restart();
   };
 
-  /** Imports the file: every record, or only the valid ones when some rows have errors (skip_invalid). */
-  const importNow = async () => {
-    if (!file || !rows || !valid) return;
-    setPhase('importing');
-    try {
-      const r = await api.post<ImportAnswer>(`${W.base}/import`, importForm(file, invalid ? { skip_invalid: '1' } : {}), MULTIPART);
-      const n = r.data?.summary?.imported ?? 0;
-      toast.success(`${plural(n, party)} imported`, r.data?.message ?? W.after);
-      onImported?.();
-      onClose();
-    } catch (e) {
-      const a = importAnswer(e);
-      if (rowErrors(a).length) setRows(prev => (prev ? withServerErrors(prev, rowErrors(a), party) : prev));
-      setPhase('checked');
-      toast.error('Nothing imported', fileError(a) || a?.message || 'Please try again.');
-    }
-  };
-
-  const status = phase === 'checking' ? { cls: ' ibp-st--cur', txt: 'Checking with the server…' }
-    : phase === 'importing' ? { cls: ' ibp-st--cur', txt: 'Importing…' }
-    : fileErr ? { cls: ' ibp-st--bad', txt: 'File not accepted' }
-    : rows ? { cls: !valid ? ' ibp-st--bad' : invalid ? ' ibp-st--warn' : ' ibp-st--ok', txt: `${valid} ready${invalid ? ` · ${invalid} skipped` : ''}` }
-    : { cls: '', txt: 'Awaiting file' };
-  const fileLine = phase === 'checking' ? 'checking every row…'
-    : fileErr ? fileErr
-    : rows ? `${plural(rows.length, `${party} row`)} read`
-    : '';
-  const busy = phase === 'checking' || phase === 'importing';
   /* Built only when the rows change: a 500-row table rebuilt on every state change (Import → Importing…)
      held the button for seconds. The same element on a re-render lets React skip it. */
   const reviewTable = useMemo(() => (rows && rows.length > 0 ? (
@@ -278,40 +205,21 @@ function ImportBulkCustomersPopup({ party, onClose, initialScope, onImported }: 
 
   return (
     <ImportBulkPopup
+      {...flow.popup}
       className="ibc-ov"
       title={`Import Bulk ${W.sheet}`}
       sub={W.sub}
       noun={party}
-      onClose={onClose}
-      locked={locked}
       top={(
-        <ImportScope label={`${W.Noun} type`} value={scope} onChange={switchScope} locked={scopeLocked}
+        <ImportScope label={`${W.Noun} type`} value={scope} onChange={switchScope} locked={flow.scopeLocked}
           options={SCOPES.map(([k, lbl, ico, sub]) => ({ key: k, title: `${lbl} ${W.Noun}`, sub, icon: ico }))} />
       )}
       step1Title={`Step 1 · Download ${W.Noun} Template`}
       step1Sub={`Download the template, fill one ${party} per row following the columns below, then upload it in Step 2`}
-      downloaded={downloaded}
-      downloading={downloading}
-      onDownload={download}
       preview={preview}
       step2Sub={`Upload the filled template · every row is checked with the same rules as the ${W.form} form and rows with errors are skipped`}
       dropWhat={`the filled ${W.Noun} template`}
-      file={file}
-      fileErr={fileErr}
-      busy={busy}
-      fileLine={fileLine}
-      status={status}
-      checked={!!rows}
-      valid={valid}
-      invalid={invalid}
-      onPick={pick}
-      onClear={clear}
-      onErrorReport={() => { void errorReport(); }}
-      reporting={reporting}
       table={reviewTable}
-      onImport={() => { void importNow(); }}
-      importing={phase === 'importing'}
-      importDisabled={!valid || busy || locked || !!fileErr}
     />
   );
 }

@@ -1,7 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import './product-view.css';
 import { useNavigate, useParams } from 'react-router-dom';
-import api from '../../../../api';
 import { resolveFileUrl } from '../../../../utils/resolveFileUrl';
 import { useToast } from '../../../../contexts/ToastContext';
 import { useAuth } from '../../../../contexts/AuthContext';
@@ -11,6 +10,7 @@ import {
   MasterPopupCard, MasterPopupAction, MasterPopupEmpty, MasterPopupTableBox, MasterTable,
   MasterTabs, MasterSubTabs, MkSr, MkTwoLine, MkClip, MkLine, MkPill, MkDash, MkLoc, type MasterColumn, type MasterTab,
 } from '../../../../components/master-kit';
+import { fetchProduct, fetchVendorOptions } from './productApi';
 
 // Loaded only when Edit is clicked.
 const AddProductModal = lazy(() => import('./AddProductModal'));
@@ -205,7 +205,7 @@ function SuppliersTab(props: { maps: AnyRec[]; canMap: boolean; onMap: () => voi
       rows.forEach(r => { m[String(r.id)] = { state: r.state ?? '', country: r.country ?? '', city: r.city ?? '', category: String(r.supplier_category ?? '').toLowerCase() }; });
       setLoc(m);
     };
-    api.get<{ data?: BundleVendor[] }>('/products/vendor-options', { params: { ids: idsKey } }).then(r => apply(r.data?.data)).catch(() => {});
+    fetchVendorOptions<BundleVendor>({ ids: idsKey }).then(apply).catch(() => {});
     return () => { alive = false; };
   }, [idsKey]);
   const rows = useMemo(() => maps.map(v => ({ v, l: loc[String(v.vendor_id ?? '')] })), [maps, loc]);
@@ -334,8 +334,7 @@ export default function ProductView(props: {
     if (!id || props.preview) return;
     if (!silent) setLoading(true);
     try {
-      const res = await api.get<ProductDto>(`/products/${id}`);
-      setProduct(res.data);
+      setProduct(await fetchProduct<ProductDto>(id));
       setActiveImg(0);
     } catch {
       toast.error('Not Found', 'Product not available');
@@ -380,16 +379,16 @@ export default function ProductView(props: {
           <section className="pvx-col pvx-col--left">
             <div className="pvx-col__hd"><Shimmer width={34} height={34} radius={10} /><Shimmer width={150} height={12} /></div>
             <div className="pvx-col__body pvx-col__body--l">
-              <Shimmer height="auto" radius={16} style={{ aspectRatio: '1 / 1' }} />
-              <div className="pvx-thumbs">{[0, 1, 2, 3].map(i => <Shimmer key={i} height="auto" radius={12} style={{ aspectRatio: '1 / 1' }} />)}</div>
+              <Shimmer height="auto" radius={16} className="pvx-shim-sq" />
+              <div className="pvx-thumbs">{[0, 1, 2, 3].map(i => <Shimmer key={i} height="auto" radius={12} className="pvx-shim-sq" />)}</div>
               <Shimmer width="70%" height={16} />
               <Shimmer height={150} radius={16} />
             </div>
           </section>
           <section className="pvx-col pvx-col--right">
             <div className="pvx-col__hd"><Shimmer width={34} height={34} radius={10} /><Shimmer width={260} height={12} /></div>
-            <div className="pvx-rtop"><Shimmer width={860} height={54} radius={16} style={{ maxWidth: '100%' }} /></div>
-            <div className="pvx-pane">{['96%', '90%', '72%', '94%', '60%'].map((w, i) => <Shimmer key={i} width={w} height={12} style={{ marginBottom: 12 }} />)}</div>
+            <div className="pvx-rtop"><Shimmer width={860} height={54} radius={16} className="pvx-shim-fit" /></div>
+            <div className="pvx-pane">{['96%', '90%', '72%', '94%', '60%'].map((w, i) => <Shimmer key={i} width={w} height={12} className="pvx-shim-line" />)}</div>
           </section>
         </div>
       </div>

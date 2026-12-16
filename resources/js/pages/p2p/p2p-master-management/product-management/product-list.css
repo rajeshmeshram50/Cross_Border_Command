@@ -597,6 +597,16 @@
 [data-bs-theme="dark"] .prd-pcard--shim .prd-pcard-thumb { background: rgba(34, 211, 238, .06); }
 .prd-pcard--shim:hover { transform: none; border-color: #e2f2f5; box-shadow: 0 2px 6px rgba(15, 23, 42, .05), 0 8px 22px rgba(17, 156, 184, .07); }
 
+/* Card image and title open the product's View. */
+.prd-pcard-thumb, .prd-pcard-title { cursor: pointer; }
+
+/* Loading placeholders (shared Shimmer) in the shape of the card / row content. */
+.prd-shim-c { margin: 0 auto; }
+.prd-shim-grow { flex: 1; }
+.prd-shim-fix { flex-shrink: 0; }
+.prd-shim-stack { display: flex; flex-direction: column; align-items: center; gap: 5px; }
+.prd-shim-stack.is-start { align-items: flex-start; }
+
 .prd-vendor-banner {
   display: flex;
   align-items: center;

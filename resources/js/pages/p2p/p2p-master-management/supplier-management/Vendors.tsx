@@ -32,7 +32,7 @@ import '../../../sales/core-masters/customer/SalesCustomers.css';
 import '../product-management/product-list.css';
 import './supplier-list.css';
 import { lazyPage } from '../../../../utils/lazyPage';
-import { saveBlob } from '../../../../utils/downloadFile';
+import { saveBlobResponse } from '../../../../utils/downloadFile';
 import { useBodyClass } from '../../../../utils/useBodyClass';
 import { serviceBucketOf, mapBooksOf, supplierTypesOf } from './serviceMapping';
 import { supplierCategory, CategoryChip } from './supplierCategory';
@@ -677,10 +677,7 @@ export default function Vendors() {
     setExporting(true);
     try {
       const res = await api.get<Blob>('/vendors/export', { responseType: 'blob', params: { ...listParams, ...filterQuery, format: 'xlsx' } });
-      const cd = String(res.headers?.['content-disposition'] ?? '');
-      const m = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(cd);
-      const name = m ? decodeURIComponent(m[1]) : `Suppliers_${new Date().toISOString().slice(0, 10)}.xlsx`;
-      saveBlob(res.data, name);
+      const name = saveBlobResponse(res, `Suppliers_${new Date().toISOString().slice(0, 10)}.xlsx`);
       toast.success('Export ready', `${name} has been downloaded.`);
     } catch {
       toast.error('Export failed', 'Could not export the suppliers. Please try again.');

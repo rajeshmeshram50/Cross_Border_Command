@@ -349,6 +349,12 @@
 
 /* Instructions sheet */
 .ibp-itbl { width: 100%; min-width: 1100px; border-collapse: separate; border-spacing: 0; table-layout: fixed; }
+/* Column widths: Sr. No, Column, Form Section, Required, Allowed Values (takes the rest), Notes. */
+.ibp-itbl col:nth-child(1) { width: 72px; }
+.ibp-itbl col:nth-child(2) { width: 250px; }
+.ibp-itbl col:nth-child(3) { width: 200px; }
+.ibp-itbl col:nth-child(4) { width: 120px; }
+.ibp-itbl col:nth-child(6) { width: 300px; }
 .ibp-itbl thead th {
   position: sticky;
   top: 0;

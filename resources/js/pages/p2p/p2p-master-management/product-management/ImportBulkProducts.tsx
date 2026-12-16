@@ -1,11 +1,11 @@
-import { useMemo, useRef, useState } from 'react';
-import api from '../../../../api';
-import { useToast } from '../../../../contexts/ToastContext';
+import { useMemo, useState } from 'react';
 import Tooltip from '../../../../components/ui/Tooltip';
-import { COLS, SECTION_NAME, saveBlob, type ImportCol, type Lists, type Section } from './importTemplate';
-import { TemplatePreview } from './importPreview';
-import ImportBulkPopup, { ImportReviewTable, ImportTag, importFileProblem, plural } from './ImportBulkPopup';
-import './import-bulk.css';
+import { COLS, SECTION_NAME, type Lists, type Section } from './productImportColumns';
+import type { ImportCol } from '../import-kit/importColumns';
+import { downloadProductImportTemplate, importProducts } from './productApi';
+import { TemplatePreview } from '../import-kit/importPreview';
+import ImportBulkPopup, { ImportReviewTable, ImportTag } from '../import-kit/ImportBulkPopup';
+import { csvBlob, useImportFlow } from '../import-kit/useImportFlow';
 
 /* Import Bulk Products: download template -> upload -> dry run (dry_run=1) -> review -> import
    (skip_invalid=1 when some rows have errors). */
@@ -114,104 +114,44 @@ const fileProblem = (e: unknown) => {
 type Props = { onClose: () => void; onImported: () => void };
 
 export default function ImportBulkProducts({ onClose, onImported }: Props) {
-  const toast = useToast();
-  const [downloaded, setDownloaded] = useState(false);
-  const [downloading, setDownloading] = useState(false);
-  const [reporting, setReporting] = useState(false);   // building + saving the error report
-  const [file, setFile] = useState<File | null>(null);
-  const [fileErr, setFileErr] = useState('');
-  const [phase, setPhase] = useState<'idle' | 'checking' | 'checked' | 'importing'>('idle');
   const [result, setResult] = useState<CheckResult | null>(null);
   const [sheetRows, setSheetRows] = useState<Record<number, SheetRow>>({});
-  const reqRef = useRef(0);
 
-  // The server builds the template from this user's own active masters, so a filled file passes import.
-  const download = async () => {
-    setDownloading(true);
-    try {
-      const res = await api.get<Blob>('/products/import/template', { responseType: 'blob' });
-      const cd = String(res.headers?.['content-disposition'] ?? '');
-      const name = /filename="?([^";]+)"?/i.exec(cd)?.[1] ?? 'Product_Import_Template.xlsx';
-      saveBlob(res.data, name);
-      setDownloaded(true);
-      toast.success('Template downloaded', `${COLS.length} columns with dropdowns from your masters`);
-    } catch {
-      toast.error('Template not downloaded', 'Please try again.');
-    } finally {
-      setDownloading(false);
-    }
-  };
-
-  /** Dry run: the server checks every row with the Add Product rules; nothing is saved. */
-  const check = async (f: File) => {
-    const req = ++reqRef.current;
-    setPhase('checking'); setResult(null); setFileErr(''); setSheetRows({});
-    readSheetRows(f).then(r => { if (req === reqRef.current) setSheetRows(r); }).catch(() => { /* table just shows the name */ });
-    const fd = new FormData();
-    fd.append('file', f);
-    fd.append('dry_run', '1');
-    try {
-      const res = await api.post<CheckResult>('/products/import', fd, { headers: { 'Content-Type': 'multipart/form-data' } });
-      if (req !== reqRef.current) return;
-      setResult(res.data);
-      setPhase('checked');
-    } catch (e) {
-      if (req !== reqRef.current) return;
-      setFileErr(fileProblem(e));
-      setPhase('idle');
-    }
-  };
-
-  const pick = (f: File) => {
-    setFile(f); setResult(null);
-    const bad = importFileProblem(f);
-    if (bad) { setFileErr(bad); setPhase('idle'); return; }
-    void check(f);
-  };
-  const clear = () => { reqRef.current++; setFile(null); setFileErr(''); setResult(null); setSheetRows({}); setPhase('idle'); };
-
-  const errorReport = async () => {
-    if (!result || reporting) return;
-    setReporting(true);
-    const started = Date.now();
-    try {
-      await new Promise(r => setTimeout(r, 0)); // let the spinner paint before the work starts
-      const q = (v: unknown) => { const s = String(v ?? ''); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
-      const lines = ['Row,Product Name,Errors', ...result.errors.map(r => [r.row, r.name ?? '', r.messages.join('; ')].map(q).join(','))];
-      saveBlob(new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv' }), 'Product_Import_Errors.csv');
-    } catch {
-      toast.error('Error report not downloaded', 'Please try again.');
-    } finally {
-      const left = 500 - (Date.now() - started); // keep the spinner visible briefly so the click is seen
-      if (left > 0) await new Promise(r => setTimeout(r, left));
-      setReporting(false);
-    }
-  };
-
-  /** Import: the valid rows are saved (rows with errors skipped and reported). */
-  const importNow = async () => {
-    if (!file || !result?.summary.valid) return;
-    setPhase('importing');
-    const fd = new FormData();
-    fd.append('file', file);
-    if (result.summary.invalid) fd.append('skip_invalid', '1');
-    try {
-      const res = await api.post<CheckResult>('/products/import', fd, { headers: { 'Content-Type': 'multipart/form-data' } });
-      const n = res.data.summary?.imported ?? result.summary.valid;
-      toast.success(`${plural(n, 'product')} imported`, 'Listed under Zero Supplier Products until suppliers are mapped.');
-      onImported();
-      onClose();
-    } catch (e) {
-      // Rows changed since the check (e.g. a name taken meanwhile): show the server's current view.
+  const flow = useImportFlow({
+    noun: 'product',
+    // From the server's summary: its preview lists only the first 50 valid rows.
+    counts: result && { total: result.summary.total, valid: result.summary.valid, invalid: result.summary.invalid },
+    // The server builds the template from this user's own active masters, so a filled file passes import.
+    downloadTemplate: async () => {
+      await downloadProductImportTemplate();
+      return `${COLS.length} columns with dropdowns from your masters`;
+    },
+    /** Dry run: the server checks every row with the Add Product rules; nothing is saved. */
+    check: async (f, ctx) => {
+      readSheetRows(f).then(r => { if (ctx.isCurrent()) setSheetRows(r); }).catch(() => { /* table just shows the name */ });
+      ctx.serverStage();
+      let checked: CheckResult;
+      try { checked = await importProducts<CheckResult>(f, { dryRun: true }); }
+      catch (e) { throw new Error(fileProblem(e)); }
+      if (ctx.isCurrent()) setResult(checked);
+    },
+    resetRows: () => { setResult(null); setSheetRows({}); },
+    runImport: async (file, skipInvalid) => ({ imported: (await importProducts<CheckResult>(file, { skipInvalid })).summary?.imported }),
+    // Rows changed since the check (e.g. a name taken meanwhile): show the server's current view.
+    importFailed: e => {
       const d = (e as { response?: { data?: ImportFail } })?.response?.data;
-      if (d && Array.isArray(d.errors) && d.summary) { setResult({ summary: d.summary, errors: d.errors, message: d.message }); setPhase('checked'); }
-      else { setFileErr(fileProblem(e)); setPhase('idle'); }
-      toast.error('Nothing imported', d?.message ?? 'Please try again.');
-    }
-  };
+      if (d && Array.isArray(d.errors) && d.summary) { setResult({ summary: d.summary, errors: d.errors, message: d.message }); return { message: d.message }; }
+      return { fileError: fileProblem(e) };
+    },
+    importedNote: 'Listed under Zero Supplier Products until suppliers are mapped.',
+    errorReport: () => ({
+      blob: csvBlob([['Row', 'Product Name', 'Errors'], ...(result?.errors ?? []).map(r => [r.row, r.name ?? '', r.messages.join('; ')])]),
+      name: 'Product_Import_Errors.csv',
+    }),
+    onImported,
+    onClose,
+  });
 
-  const valid = result?.summary.valid ?? 0;
-  const invalid = result?.summary.invalid ?? 0;
   const rows = useMemo(() => {
     if (!result) return [];
     const bad = result.errors.map(r => ({ row: r.row, name: r.name, issues: r.messages }));
@@ -219,17 +159,6 @@ export default function ImportBulkProducts({ onClose, onImported }: Props) {
     return [...bad, ...good].sort((a, b) => a.row - b.row);
   }, [result]);
 
-  const status = phase === 'checking' ? { cls: ' ibp-st--cur', txt: 'Checking file…' }
-    : phase === 'importing' ? { cls: ' ibp-st--cur', txt: 'Importing…' }
-    : fileErr ? { cls: ' ibp-st--bad', txt: 'File not accepted' }
-    : result ? { cls: !valid ? ' ibp-st--bad' : invalid ? ' ibp-st--warn' : ' ibp-st--ok', txt: `${valid} ready${invalid ? ` · ${invalid} skipped` : ''}` }
-    : { cls: '', txt: 'Awaiting file' };
-  const fileLine = phase === 'checking' ? 'checking every row…'
-    : fileErr ? fileErr
-    : result ? `${plural(result.summary.total, 'product row')} read`
-    : '';
-  const busy = phase === 'checking' || phase === 'importing';
-  const locked = downloading || reporting || phase === 'importing';
   /* Built only when the rows change: a 500-row table rebuilt on every state change (Import → Importing…)
      held the button for seconds. The same element on a re-render lets React skip it. */
   const reviewTable = useMemo(() => (rows.length > 0 ? (
@@ -243,34 +172,15 @@ export default function ImportBulkProducts({ onClose, onImported }: Props) {
 
   return (
     <ImportBulkPopup
+      {...flow.popup}
       title="Import Bulk Products"
       sub="Create many products at once from the Excel template — imported products start as Zero Supplier (Inactive) until suppliers are mapped."
       noun="product"
-      onClose={onClose}
-      locked={locked}
       step1Title="Step 1 · Download Excel Template"
       step1Sub="Download the template, fill one product per row following the columns below, then upload it in Step 2"
-      downloaded={downloaded}
-      downloading={downloading}
-      onDownload={download}
       preview={preview}
       step2Sub="Upload the filled template · every row is checked with the same rules as the Add Product form and rows with errors are skipped"
-      file={file}
-      fileErr={fileErr}
-      busy={busy}
-      fileLine={fileLine}
-      status={status}
-      checked={!!result}
-      valid={valid}
-      invalid={invalid}
-      onPick={pick}
-      onClear={clear}
-      onErrorReport={errorReport}
-      reporting={reporting}
       table={reviewTable}
-      onImport={importNow}
-      importing={phase === 'importing'}
-      importDisabled={!valid || busy || locked || !!fileErr}
     />
   );
 }

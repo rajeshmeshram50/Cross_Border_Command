@@ -1,9 +1,8 @@
-import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { segmentLabel, SegmentBadgeLine } from '../../../../components/ui/SegmentBadge';
 import './product-form.css';
 import '../supplier-management/supplier-scope-gate-teal.css';
 import { createPortal } from 'react-dom';
-import api from '../../../../api';
 import { resolveFileUrl } from '../../../../utils/resolveFileUrl';
 import { useToast } from '../../../../contexts/ToastContext';
 import { useConfirm } from '../../../../contexts/ConfirmContext';
@@ -13,10 +12,15 @@ import {
   MasterPopup, MasterPopupHeader, MasterPopupHeadButton, MasterPopupFooter, MasterPopupNote, MasterRequiredMark, MasterPopupButton,
   MasterPopupCard, MasterPopupAction, MasterPopupTableBox, MasterPopupEmpty, MasterPopupTable, MasterTable, MasterField, MasterFieldSkeleton, MasterInput, MasterTextarea,
   MkSr, MkTwoLine, MkClip, MkLine, MkPill, MkDash, MkActions, MkAction, MasterStages, MasterPrevSummary, MasterPrevStage, MasterPrevGroup, MasterPrevCell, MasterFormOverlay, MasterFormBox, MasterFormBody, MasterMapPopup, type MasterColumn,
-  MasterFormWait,
+  MasterFormWait, MasterGstPicker,
 } from '../../../../components/master-kit';
 import type { SegmentForm } from './ProductSegmentQuickAdd';
-import { readProductMasterBundle, writeProductMasterBundle, isProductMasterBundleJustFetched } from './productBundleCache';
+import { readProductMasterBundle, isProductMasterBundleJustFetched } from './productBundleCache';
+import {
+  fetchProduct, fetchProductBundle, fetchProductUsage, fetchVendorOptions, saveProductCore, saveProductSales, saveProductVendors, type ProductUsage,
+} from './productApi';
+import { createGstRate, createSegment, deleteGstRate } from '../masterDataApi';
+import { apiError } from '../../../../utils/apiError';
 import { COLD_CHAIN_PRESETS } from './coldChain';
 import { SVC_ICONS } from '../service-management/serviceIcons';
 import { bustAllMasterBundles } from '../../../../utils/bustMasterBundles';
@@ -252,15 +256,6 @@ const parseDmyToIso = (dmy: string): string | null => {
   if (/^\d{4}-\d{2}-\d{2}$/.test(dmy)) return dmy;
   const m = dmy.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
   return m ? `${m[3]}-${m[2]}-${m[1]}` : null;
-};
-
-const extractError = (e: unknown, fallback: string): string => {
-  const err = e as { response?: { data?: { message?: string; errors?: Record<string, string[]> } } };
-  if (err?.response?.data?.errors) {
-    const first = Object.values(err.response.data.errors)[0];
-    if (first?.[0]) return first[0];
-  }
-  return err?.response?.data?.message || fallback;
 };
 
 type MasterOpt = { value: string; label: string; extra?: Record<string, unknown> };
@@ -515,8 +510,8 @@ export default function AddProductModal(props: {
     const missing = mappedIdsKey ? mappedIdsKey.split(',').filter(id => !vendorOpts.some(o => o.id === id)) : [];
     if (!missing.length) return;
     let alive = true;
-    api.get<{ data?: BundleVendorRow[] }>('/products/vendor-options', { params: { ids: missing.join(',') } })
-      .then(r => { if (alive) mergeVendorOpts(mapVendorRows(r.data?.data)); })
+    fetchVendorOptions<BundleVendorRow>({ ids: missing.join(',') })
+      .then(rows => { if (alive) mergeVendorOpts(mapVendorRows(rows)); })
       .catch(() => {});
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -531,10 +526,10 @@ export default function AddProductModal(props: {
     let alive = true;
     setVendorFinding(true);
     const t = setTimeout(() => {
-      api.get<{ data?: BundleVendorRow[] }>('/products/vendor-options', { params: {
+      fetchVendorOptions<BundleVendorRow>({
         origin: vendorScope, segment_id: segmentId || undefined, q: vendorQ.trim() || undefined, exclude: excludeKey || undefined, per_page: 50,
-      } })
-        .then(r => { if (!alive) return; const rows = mapVendorRows(r.data?.data); mergeVendorOpts(rows); setVendorFound(rows.map(o => o.id)); })
+      })
+        .then(found => { if (!alive) return; const rows = mapVendorRows(found); mergeVendorOpts(rows); setVendorFound(rows.map(o => o.id)); })
         .catch(() => { if (alive) setVendorFound([]); })
         .finally(() => { if (alive) setVendorFinding(false); });
     }, vendorQ.trim() ? 250 : 0);
@@ -573,10 +568,9 @@ export default function AddProductModal(props: {
   const refreshVendorOpts = async (selectCompanyName?: string, scope: SupplierScope = vendorScope) => {
     const wanted = (selectCompanyName ?? '').trim();
     try {
-      const res = await api.get<{ data?: BundleVendorRow[] }>('/products/vendor-options', { params: {
+      const opts = mapVendorRows(await fetchVendorOptions<BundleVendorRow>({
         origin: scope, segment_id: segmentId || undefined, q: wanted || undefined, per_page: 50,
-      } });
-      const opts = mapVendorRows(res.data?.data);
+      }));
       mergeVendorOpts(opts);
       const hit = wanted ? opts.find(o => o.name.trim().toLowerCase() === wanted.toLowerCase()) : undefined;
       if (hit?.code) setVendorSelectedCode(hit.code);
@@ -720,16 +714,9 @@ export default function AddProductModal(props: {
 
     if (productId) {
       setSegChecking(true);
-      let usage: {
-        in_po_or_spi?: boolean;
-        latest_po_code?: string | null;
-        latest_spi_code?: string | null;
-        blocking_leads?: [
-          { opp_code: string; lead_id: number; product_id: number; }
-        ];
-      } = {};
+      let usage: ProductUsage = {};
       try {
-        usage = (await api.get(`/products/${productId}/usage`)).data?.data ?? {};
+        usage = await fetchProductUsage(productId);
       } catch {
        
         toast.error('Could not verify', 'Please try again.');
@@ -952,12 +939,11 @@ export default function AddProductModal(props: {
     }
     setGstBusy('add');
     try {
-      const res = await api.post<Record<string, unknown>>('/master/gst_percentage', { percentage: num, status: 'Active' });
-      onMasterAdded('gst_percentage', res.data);
+      onMasterAdded('gst_percentage', await createGstRate(num));
       setNewGstRate('');
       toast.success('Rate added', `${num}% added to the GST master`);
     } catch (e: unknown) {
-      toast.error('Failed', extractError(e, 'Could not add the GST rate.'));
+      toast.error('Failed', apiError(e, 'Could not add the GST rate.'));
     } finally {
       setGstBusy(null);
     }
@@ -965,13 +951,13 @@ export default function AddProductModal(props: {
   const removeGstRate = async (id: string) => {
     setGstBusy(id);
     try {
-      await api.delete(`/master/gst_percentage/${id}`);
+      await deleteGstRate(id);
       setOptGst(prev => prev.filter(o => o.value !== id));
       if (gstId === id) setGstId('');
       if (gstMapValue === id) setGstMapValue('');
       toast.success('Rate removed', 'GST rate removed from the master');
     } catch (e: unknown) {
-      toast.error('Failed', extractError(e, 'Could not remove the GST rate.'));
+      toast.error('Failed', apiError(e, 'Could not remove the GST rate.'));
     } finally {
       setGstBusy(null);
     }
@@ -1036,9 +1022,7 @@ export default function AddProductModal(props: {
 
     (async () => {
       try {
-        const res = await api.get<Bundle>('/products/master-bundle');
-        hydrate(res.data);
-        writeProductMasterBundle(res.data);
+        hydrate(await fetchProductBundle<Bundle>());
       } catch {
       } finally {
         setMastersLoading(false);
@@ -1124,7 +1108,7 @@ export default function AddProductModal(props: {
         };
         const p: ProductDto = initialProduct
           ? (initialProduct as ProductDto)
-          : (await api.get<ProductDto>(`/products/${initialId}`)).data;
+          : await fetchProduct<ProductDto>(initialId);
         setProductId(p.id);
         setProductCodeFromApi(p.product_code ?? '');
         setName(p.name ?? '');
@@ -1353,43 +1337,33 @@ export default function AddProductModal(props: {
       fd.append('product_attachment', prodAttachmentPath ?? '');
       if (prodAttachmentFile) fd.append('product_attachment_file', prodAttachmentFile);
 
-      const res = await api.post<{
-        id: number; product_code?: string;
-        primary_image?: string | null; secondary_images?: string[] | null;
-        primary_image_url?: string | null; secondary_images_url?: string[] | null;
-        product_attachment?: string | null; product_attachment_url?: string | null;
-        step_completed?: number;
-      }>(
-        '/products/step/core',
-        fd,
-        { headers: { 'Content-Type': 'multipart/form-data' } }
-      );
+      const saved = await saveProductCore(fd);
 
-      setProductId(res.data.id);
-      setProductCodeFromApi(res.data.product_code ?? '');
-      setPrimaryImagePath(res.data.primary_image ?? null);
-      setPrimaryImageUrl(res.data.primary_image_url ?? (res.data.primary_image ? resolveFileUrl(res.data.primary_image) : null));
+      setProductId(saved.id);
+      setProductCodeFromApi(saved.product_code ?? '');
+      setPrimaryImagePath(saved.primary_image ?? null);
+      setPrimaryImageUrl(saved.primary_image_url ?? (saved.primary_image ? resolveFileUrl(saved.primary_image) : null));
       setPrimaryImageFile(null);
-      setSecondaryImagePaths(res.data.secondary_images ?? []);
-      setSecondaryImageUrls(res.data.secondary_images_url ?? (res.data.secondary_images ?? []).map(s => resolveFileUrl(s)));
+      setSecondaryImagePaths(saved.secondary_images ?? []);
+      setSecondaryImageUrls(saved.secondary_images_url ?? (saved.secondary_images ?? []).map(s => resolveFileUrl(s)));
       setSecondaryImageFiles([]);
-      setProdAttachmentPath(res.data.product_attachment ?? null);
-      setProdAttachmentUrl(res.data.product_attachment_url ?? (res.data.product_attachment ? resolveFileUrl(res.data.product_attachment) : null));
+      setProdAttachmentPath(saved.product_attachment ?? null);
+      setProdAttachmentUrl(saved.product_attachment_url ?? (saved.product_attachment ? resolveFileUrl(saved.product_attachment) : null));
       setProdAttachmentFile(null);
       coreBaselineArmedRef.current = true;
 
       if (isPurchaseDept) {
-        onSaved(res.data.id, true);
+        onSaved(saved.id, true);
         if (!gstToCommit) toast.success('Product saved', 'Product created successfully');
         return true;
       }
-      onSaved(res.data.id, false);
+      onSaved(saved.id, false);
       if (opts?.successToast) toast.success('Product updated', opts.successToast);
       else if (!gstToCommit) toast.success('Core saved', 'Product Core Information saved');
       if (advance) setTab('sales');
       return true;
     } catch (e: unknown) {
-      const msg = extractError(e, 'Failed to save Core information.');
+      const msg = apiError(e, 'Failed to save Core information.');
       toast.error('Save failed', msg);
       return false;
     } finally {
@@ -1405,9 +1379,9 @@ export default function AddProductModal(props: {
 
     if (gstId) {
       setGstChecking(true);
-      let usage: { gst_locked?: boolean; gst_lock_codes?: string[]; gst_lock_suppliers?: string[] } = {};
+      let usage: ProductUsage = {};
       try {
-        usage = (await api.get(`/products/${productId}/usage`)).data?.data ?? {};
+        usage = await fetchProductUsage(productId);
       } catch {
         toast.error('Could not verify', 'Please try again.');
         setGstChecking(false);
@@ -1483,7 +1457,7 @@ export default function AddProductModal(props: {
     setFieldErrors({});
     setSaving(true);
     try {
-      await api.put(`/products/${productId}/step/sales`, {
+      await saveProductSales(productId, {
         base_price: basePriceNum || null,
         gst_id: gstId ? Number(gstId) : null,
         gst_amount: gstAmt || null,
@@ -1493,7 +1467,7 @@ export default function AddProductModal(props: {
       onSaved(productId, true);
       toast.success('Product saved', 'Product created successfully');
     } catch (e: unknown) {
-      const msg = extractError(e, 'Failed to save Sales information.');
+      const msg = apiError(e, 'Failed to save Sales information.');
       toast.error('Save failed', msg);
     } finally {
       setSaving(false);
@@ -1503,30 +1477,28 @@ export default function AddProductModal(props: {
   const persistVendors = async (list: VendorEntry[]): Promise<boolean> => {
     if (!productId) return false;
     try {
-      await api.put(`/products/${productId}/step/vendors`, {
-        vendors: list.map(v => ({
-          vendor_id: v.vendorId ? Number(v.vendorId) : null,
-          vendor_code: v.vendorCode,
-          vendor_name: v.vendorName,
-          vendor_website: v.website,
-          contact_person: v.contactPerson,
-          contact_no: v.contactNo,
-          email: v.email,
-          designation: v.designation,
-          origin: v.origin ?? 'domestic',
-          currency: v.origin === 'international' ? (v.currency ?? 'USD') : null,
-          exchange_rate: v.origin === 'international' ? (v.exchangeRate ?? null) : null,
-          purchase_price: v.purchasePrice,
-          gst_percentage: v.gstPct,
-          gst_amount: v.gstAmt,
-          total_amount: v.totalAmt,
-          map_date: parseDmyToIso(v.mapDate),
-          remarks: v.remarks,
-        })),
-      });
+      await saveProductVendors(productId, list.map(v => ({
+        vendor_id: v.vendorId ? Number(v.vendorId) : null,
+        vendor_code: v.vendorCode,
+        vendor_name: v.vendorName,
+        vendor_website: v.website,
+        contact_person: v.contactPerson,
+        contact_no: v.contactNo,
+        email: v.email,
+        designation: v.designation,
+        origin: v.origin ?? 'domestic',
+        currency: v.origin === 'international' ? (v.currency ?? 'USD') : null,
+        exchange_rate: v.origin === 'international' ? (v.exchangeRate ?? null) : null,
+        purchase_price: v.purchasePrice,
+        gst_percentage: v.gstPct,
+        gst_amount: v.gstAmt,
+        total_amount: v.totalAmt,
+        map_date: parseDmyToIso(v.mapDate),
+        remarks: v.remarks,
+      })));
       return true;
     } catch (e: unknown) {
-      toast.error('Save failed', extractError(e, 'Failed to save suppliers.'));
+      toast.error('Save failed', apiError(e, 'Failed to save suppliers.'));
       return false;
     }
   };
@@ -2249,7 +2221,8 @@ export default function AddProductModal(props: {
           <MasterPopupCard icon={SVC_ICONS.pct} title="GST Details"
             actions={gstRow ? <MkPill tone="teal" dot>Mapped · {+gstPctNum}%</MkPill> : undefined}>
             <MasterField label="GST %" required onAdd={() => setGstMasterOpen(true)}>
-              <GstRatePicker value={gstMapValue} onChange={setGstMapValue} options={optGstSorted} />
+              <MasterGstPicker value={gstMapValue} onChange={setGstMapValue}
+                rates={optGstSorted.map(o => ({ id: o.value, pct: parseFloat(String(o.extra?.percentage ?? o.label)), label: o.label }))} />
             </MasterField>
           </MasterPopupCard>
         </MasterPopup>
@@ -2296,8 +2269,7 @@ export default function AddProductModal(props: {
             onClose={() => setQuickAdd(null)}
             onSave={async (form: SegmentForm) => {
               try {
-                const { data } = await api.post('/clm/segments', form);
-                const row = (data?.data ?? data) as Record<string, unknown>;
+                const row = await createSegment(form);
                 onMasterAdded('segments', { ...row, title: row.title ?? row.name });
                 setQuickAdd(null);
                 toast.success('Segment added', String(row.name ?? row.title ?? form.name));
@@ -2370,107 +2342,6 @@ function FormSkeleton() {
 
 
 /** GST % picker; the menu is portalled so the popup's rounded clip doesn't cut it off. */
-function GstRatePicker(props: { value: string; onChange: (v: string) => void; options: MasterOpt[] }) {
-  const [open, setOpen] = useState(false);
-  const [hl, setHl] = useState(-1);
-  const [pos, setPos] = useState<{ left: number; width: number; top?: number; bottom?: number } | null>(null);
-  const trigRef = useRef<HTMLButtonElement | null>(null);
-  const panelRef = useRef<HTMLDivElement | null>(null);
-
-  const rows = useMemo(() => props.options.map(o => {
-    const n = parseFloat(String(o.extra?.percentage ?? o.label));
-    const ok = Number.isFinite(n);
-    const pct = ok ? `${n}%` : o.label;
-    const half = ok ? `${Math.round((n / 2) * 1000) / 1000}%` : '';
-    return {
-      value: o.value,
-      name: `GST ${pct}`,
-      chip: pct,
-      sub: !ok ? '' : n ? `CGST ${half} + SGST ${half}` : 'Nil rated',
-      tag: !ok ? '' : n ? `IGST ${pct}` : 'No GST charged',
-    };
-  }), [props.options]);
-  const selIdx = rows.findIndex(r => r.value === props.value);
-  const sel = selIdx >= 0 ? rows[selIdx] : null;
-
-  const place = useCallback(() => {
-    const r = trigRef.current?.getBoundingClientRect();
-    if (!r) return;
-    const want = Math.min(278, rows.length * 58 + 28);
-    const below = window.innerHeight - r.bottom - 12;
-    setPos(below >= want || below >= r.top - 12
-      ? { left: r.left, width: r.width, top: r.bottom + 6 }
-      : { left: r.left, width: r.width, bottom: window.innerHeight - r.top + 6 });
-  }, [rows.length]);
-
-  useEffect(() => {
-    if (!open) return;
-    place();
-    setHl(selIdx);
-    const onDown = (e: MouseEvent) => {
-      const t = e.target as Node;
-      if (!trigRef.current?.contains(t) && !panelRef.current?.contains(t)) setOpen(false);
-    };
-    document.addEventListener('mousedown', onDown);
-    window.addEventListener('resize', place);
-    window.addEventListener('scroll', place, true);
-    return () => {
-      document.removeEventListener('mousedown', onDown);
-      window.removeEventListener('resize', place);
-      window.removeEventListener('scroll', place, true);
-    };
-  }, [open, place, selIdx]);
-
-  useEffect(() => {
-    if (open && hl >= 0) panelRef.current?.querySelectorAll('.apm-gstp-opt')[hl]?.scrollIntoView({ block: 'nearest' });
-  }, [open, hl]);
-
-  const pick = (v: string) => { props.onChange(v); setOpen(false); trigRef.current?.focus(); };
-  const onKey = (e: KeyboardEvent) => {
-    if (!open) {
-      if (e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOpen(true); }
-      return;
-    }
-    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setOpen(false); }
-    else if (e.key === 'ArrowDown') { e.preventDefault(); setHl(h => Math.min(rows.length - 1, h + 1)); }
-    else if (e.key === 'ArrowUp') { e.preventDefault(); setHl(h => Math.max(0, h - 1)); }
-    else if ((e.key === 'Enter' || e.key === ' ') && hl >= 0) { e.preventDefault(); pick(rows[hl].value); }
-  };
-
-  return (
-    <>
-      <button ref={trigRef} type="button" className={`apm-gstp-trig${open ? ' is-open' : ''}`} aria-haspopup="listbox" aria-expanded={open}
-        onClick={() => setOpen(v => !v)} onKeyDown={onKey}>
-        {sel
-          ? <><span className="apm-gstp-chip">{sel.chip}</span><span className="apm-gstp-val">{sel.name}</span></>
-          : <span className="apm-gstp-ph">Select GST %</span>}
-        <i className="apm-gstp-chev" aria-hidden="true" />
-      </button>
-      {open && pos && createPortal(
-        <div ref={panelRef} className="apm-gstp-panel" role="listbox" onKeyDown={onKey}
-          style={{ left: pos.left, width: pos.width, top: pos.top, bottom: pos.bottom }}>
-          <div className="apm-gstp-list">
-            {rows.length === 0 && <div className="apm-gstp-empty">No GST rates yet — add one with the + button.</div>}
-            {rows.map((r, i) => (
-              <button key={r.value} type="button" role="option" aria-selected={r.value === props.value}
-                className={`apm-gstp-opt${r.value === props.value ? ' is-on' : ''}${i === hl ? ' is-hl' : ''}`}
-                onMouseEnter={() => setHl(i)} onClick={() => pick(r.value)}>
-                <span className="apm-gstp-av" aria-hidden="true">%</span>
-                <span className="apm-gstp-txt"><b>{r.name}</b>{r.sub && <span>{r.sub}</span>}</span>
-                <span className="apm-gstp-r"><span className="apm-gstp-chip">{r.chip}</span>{r.tag && <span className="apm-gstp-tag">{r.tag}</span>}</span>
-                <span className="apm-gstp-ck" aria-hidden="true">
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12" /></svg>
-                </span>
-              </button>
-            ))}
-          </div>
-        </div>,
-        document.body,
-      )}
-    </>
-  );
-}
-
 
 const fileSize = (n: number) =>
   n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`;

@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react';
 import api from '../../../api';
 import Tooltip from '../../../components/ui/Tooltip';
 import { useToast } from '../../../contexts/ToastContext';
-import { saveBlob } from '../../../utils/downloadFile';
+import { saveBlobResponse } from '../../../utils/downloadFile';
 import { fetchCustomerMasterBundle, readCustomerMasterBundle, writeCustomerMasterBundle } from './customer/customerBundleCache';
 import {
   MasterHeaderButton, MasterPopup, MasterPopupButton, MasterPopupNote, MasterPopupCard, MasterPopupTable,
@@ -78,10 +78,7 @@ export function PartyExportButton({ base, noun, total, getParams }: {
     setBusy(true);
     try {
       const res = await api.get<Blob>(`${base}/export`, { responseType: 'blob', params: { ...(await getParams()), format: 'xlsx' } });
-      const cd = String(res.headers?.['content-disposition'] ?? '');
-      const m = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(cd);
-      const name = m ? decodeURIComponent(m[1]) : `${plural}_${new Date().toISOString().slice(0, 10)}.xlsx`;
-      saveBlob(res.data, name);
+      const name = saveBlobResponse(res, `${plural}_${new Date().toISOString().slice(0, 10)}.xlsx`);
       toast.success('Export ready', `${name} has been downloaded.`);
     } catch {
       toast.error('Export failed', `Could not export the ${plural.toLowerCase()}. Please try again.`);

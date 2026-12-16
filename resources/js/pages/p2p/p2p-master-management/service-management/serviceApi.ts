@@ -271,13 +271,6 @@ export async function loadSupplierPool(bucket?: SupplierBucket | null): Promise<
   return out;
 }
 
-export const segmentReg = (v?: string | null): 'highly' | 'less' | null => {
-  const s = String(v ?? '').trim().toLowerCase();
-  if (s === 'high' || s === 'highly') return 'highly';
-  if (s === 'low' || s === 'less') return 'less';
-  return null;
-};
-
 export type Opt = {
   value: string; label: string;
   code?: string;
@@ -285,31 +278,6 @@ export type Opt = {
   fullLabel?: string;
   badges?: Array<{ text: string; reg?: string | null; tone?: 'green' | 'red' | 'gray' | 'violet' }>;
 };
-
-/* The CLM segment list, shared by the list page, the filter drawer and the form (one cached
-   request). `lite`: the same rows without the per-segment usage lookups (in_use / used_in),
-   which nothing here reads. */
-export type SegmentRow = { id: number; name?: string; code?: string; regulatory_status?: string | null };
-let segRowsPromise: Promise<SegmentRow[]> | null = null;
-export function loadSegmentRows(force = false): Promise<SegmentRow[]> {
-  if (!segRowsPromise || force) {
-    const p = api.get<{ data?: SegmentRow[] }>('/clm/segments', { params: { lite: 1 } }).then(r => r.data?.data ?? []);
-    p.catch(() => { if (segRowsPromise === p) segRowsPromise = null; });
-    segRowsPromise = p;
-  }
-  return segRowsPromise;
-}
-
-/** Segment id → code and regulatory level ('highly' | 'less' | null), from /clm/segments (cached). */
-export type SegmentInfo = { code: string; reg: 'highly' | 'less' | null };
-export function loadSegmentInfo(force = false): Promise<Record<string, SegmentInfo>> {
-  return loadSegmentRows(force)
-    .then(rows => Object.fromEntries(rows.map(s => [String(s.id), { code: s.code ?? '', reg: segmentReg(s.regulatory_status) }])));
-}
-
-export function loadSegmentCodes(force = false): Promise<Record<string, string>> {
-  return loadSegmentRows(force).then(rows => Object.fromEntries(rows.map(s => [String(s.id), s.code ?? ''])));
-}
 
 interface ApiDetail {
   id: number;
@@ -512,12 +480,6 @@ export const repriced = (prev: MappedSupplier[], next: MappedSupplier[]): Mapped
 export async function unmapServiceSupplier(id: number, mapId: number): Promise<void> {
   await api.patch(`/p2p/services/${id}/suppliers/${mapId}/status`, { status: 'inactive' });
 }
-
-export const apiError = (e: unknown, fallback: string): string => {
-  const d = (e as { response?: { data?: { message?: string; errors?: Record<string, string[]> } } })?.response?.data;
-  const first = d?.errors ? Object.values(d.errors)[0]?.[0] : undefined;
-  return first || d?.message || fallback;
-};
 
 export async function syncServiceSuppliers(id: number, prev: MappedSupplier[], next: MappedSupplier[]): Promise<MappedSupplier[]> {
   const keep = new Set(next.filter(s => s.mapId != null).map(s => s.mapId));

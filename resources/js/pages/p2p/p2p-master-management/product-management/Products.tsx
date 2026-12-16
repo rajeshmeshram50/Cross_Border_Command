@@ -7,14 +7,15 @@ import {
   type MasterStep, type MasterTab, type MasterColumn, type MasterFilterValue, type MasterFilterGroup, type MasterQuickFilter,
 } from '../../../../components/master-kit';
 import { Shimmer } from '../../../../components/ui/Shimmer';
-import { readProductMasterBundle, writeProductMasterBundle, isProductMasterBundleJustFetched } from './productBundleCache';
+import { readProductMasterBundle, isProductMasterBundleJustFetched } from './productBundleCache';
+import { countProducts, exportProducts, fetchProductBundle, fetchProductOwners, fetchProducts } from './productApi';
+import { loadSegmentRows } from '../masterDataApi';
 import { coldChainPreset } from './coldChain';
-import { saveBlob } from './importTemplate';
 import { createPortal } from 'react-dom';
 import { useSearchParams } from 'react-router-dom';
 import { useToast } from '../../../../contexts/ToastContext';
 import { useAuth } from '../../../../contexts/AuthContext';
-import api, { isCanceled } from '../../../../api';
+import { isCanceled } from '../../../../api';
 // Popups load on demand (Add Product is large) and are prefetched when idle so opening stays instant.
 const loadAddProduct = () => import('./AddProductModal');
 const loadProductView = () => import('./ProductView');
@@ -354,9 +355,7 @@ export default function Products() {
       // Fetched a moment ago (this page or the form): no second download.
       if (cached && isProductMasterBundleJustFetched()) return;
       try {
-        const res = await api.get<Bundle>('/products/master-bundle');
-        applyBundle(res.data);
-        writeProductMasterBundle(res.data);
+        applyBundle(await fetchProductBundle<Bundle>());
       } catch {  } finally {
         setMastersLoading(false);
       }
@@ -370,8 +369,8 @@ export default function Products() {
     ownersAsked.current = true;
     let alive = true;
     let done = false;
-    api.get<{ data?: Array<{ id: number; name: string }> }>('/products/owners')
-      .then(res => { if (alive) setOwnerOpts((res.data.data ?? []).map(o => ({ id: String(o.id), name: o.name }))); })
+    fetchProductOwners()
+      .then(owners => { if (alive) setOwnerOpts(owners); })
       .catch(() => { ownersAsked.current = false; /* the owner list just stays empty */ })
       .finally(() => { done = true; if (alive) setOwnersLoading(false); });
     // Drawer closed before the answer came: ask again next time.
@@ -383,10 +382,10 @@ export default function Products() {
   useEffect(() => {
     if (!filterOpen || segCodesAsked.current) return;
     segCodesAsked.current = true;
-    api.get<{ data?: Array<{ name?: string; code?: string }> }>('/clm/segments', { params: { lite: 1 } })
-      .then(res => {
+    loadSegmentRows()
+      .then(rows => {
         const m: Record<string, string> = {};
-        (res.data.data ?? []).forEach(s => { if (s.name && s.code) m[s.name] = s.code; });
+        rows.forEach(s => { if (s.name && s.code) m[s.name] = s.code; });
         setSegmentCodes(m);
       })
       .catch(() => { segCodesAsked.current = false; /* menu still works without codes */ });
@@ -458,10 +457,8 @@ export default function Products() {
     [baseParams, appliedFilters]);
 
   // Show Results (N) for a draft: a count-only request with the same scope.
-  const countProducts = (draft: MasterFilterValue) =>
-    api.get<{ total?: number }>('/products', {
-      params: { ...baseParams, ...filterParams(fromDraft(draft)), supplier: statusTab === 'active' ? 'mapped' : 'zero', page: 1, per_page: 1 },
-    }).then(res => Number(res.data?.total ?? 0) || 0);
+  const countFor = (draft: MasterFilterValue) =>
+    countProducts({ ...baseParams, ...filterParams(fromDraft(draft)), supplier: statusTab === 'active' ? 'mapped' : 'zero' });
 
   // Search is already debounced above; toolbar and drawer changes are single clicks, so they apply at once.
   const appliedParams = listParams;
@@ -481,14 +478,7 @@ export default function Products() {
     if (exporting) return;
     setExporting(true);
     try {
-      const res = await api.get<Blob>('/products/export', {
-        responseType: 'blob',
-        params: { ...appliedParams, supplier: statusTab === 'active' ? 'mapped' : 'zero', sort, format: 'xlsx' },
-      });
-      const cd = String(res.headers?.['content-disposition'] ?? '');
-      const m = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(cd);
-      const name = m ? decodeURIComponent(m[1]) : `Products_${new Date().toISOString().slice(0, 10)}.xlsx`;
-      saveBlob(res.data, name);
+      const name = await exportProducts({ ...appliedParams, supplier: statusTab === 'active' ? 'mapped' : 'zero', sort });
       toast.success('Export ready', `${name} has been downloaded.`);
     } catch {
       toast.error('Export failed', 'Could not export the products. Please try again.');
@@ -508,22 +498,14 @@ export default function Products() {
     listAbortRef.current = controller;
     setLoading(true);
     try {
-      const res = await api.get<{
-        data?: Record<string, unknown>[];
-        total?: number;
-        counts?: { active?: number; inactive?: number };
-      }>('/products', {
-        signal: controller.signal,
-        params: {
-          ...appliedParams,
-          supplier: statusTab === 'active' ? 'mapped' : 'zero',
-          sort,
-          page,
-          per_page: pageSize,
-        },
-      });
+      const body = await fetchProducts({
+        ...appliedParams,
+        supplier: statusTab === 'active' ? 'mapped' : 'zero',
+        sort,
+        page,
+        per_page: pageSize,
+      }, controller.signal);
       if (token !== listReqRef.current) return;
-      const body = res.data ?? {};
       setProducts((Array.isArray(body.data) ? body.data : []).map(apiToCard));
       setTotal(Number(body.total ?? 0) || 0);
       setStats({
@@ -761,7 +743,7 @@ export default function Products() {
         applied={toDraft(appliedFilters)}
         resultCount={total}
         onApply={d => setAppliedFilters(fromDraft(d))}
-        countFor={countProducts}
+        countFor={countFor}
         quick={PRD_QUICK}
         groups={[
           {
@@ -840,7 +822,7 @@ function ProductCard(props: {
 
   return (
     <div className="prd-pcard" style={{ '--acc': accent } as CSSProperties}>
-      <div className="prd-pcard-thumb" onClick={() => onAction('View')} style={{ cursor: 'pointer' }}>
+      <div className="prd-pcard-thumb" onClick={() => onAction('View')}>
         {showImg ? (
           <img className="prd-pcard-img" src={img} alt={product.name} loading="lazy" decoding="async" onError={() => setImgOk(false)} />
         ) : (
@@ -879,7 +861,7 @@ function ProductCard(props: {
 
       <div className="prd-pcard-body">
         <Tooltip label={`${product.id} | ${product.name}`}>
-          <div className="prd-pcard-title" onClick={() => onAction('View')} style={{ cursor: 'pointer' }}>
+          <div className="prd-pcard-title" onClick={() => onAction('View')}>
             <span className="prd-pcard-code">{product.id}</span>
             <span className="prd-pcard-sep">|</span>
             <span className="prd-pcard-nm">{product.name}</span>
@@ -1069,40 +1051,37 @@ function productColumns({ start, me, canViewSuppliers, booting, onAction }: List
 }
 
 /* Loading placeholders in the real card / row shapes, so the page keeps its shape. Card view: */
-const SHIM_CENTER: CSSProperties = { margin: '0 auto' };
-const SHIM_GROW: CSSProperties = { flex: 1 };
 function ProductCardShimmer() {
   return (
     <div className="prd-pcard prd-pcard--shim" aria-hidden>
       {/* The image area as on a card without a photo: the frame, and the icon tile shimmering. */}
       <div className="prd-pcard-thumb"><Shimmer width={66} height={66} radius={18} /></div>
       <div className="prd-pcard-body">
-        <Shimmer width="78%" height={14} style={SHIM_CENTER} />
+        <Shimmer width="78%" height={14} className="prd-shim-c" />
         <Shimmer height={36} radius={10} />
         <Shimmer width={118} height={24} radius={999} />
       </div>
       <div className="prd-pcard-foot">
-        <Shimmer height={40} radius={999} style={SHIM_GROW} />
-        <Shimmer height={40} radius={999} style={SHIM_GROW} />
+        <Shimmer height={40} radius={999} className="prd-shim-grow" />
+        <Shimmer height={40} radius={999} className="prd-shim-grow" />
       </div>
     </div>
   );
 }
 
 /* List view: each cell a shimmer in the shape of its content. */
-const shim = (width: number | string, height: number, radius = 8) => <Shimmer width={width} height={height} radius={radius} style={SHIM_CENTER} />;
-const SHIM_STACK: CSSProperties = { display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 5 };
+const shim = (width: number | string, height: number, radius = 8) => <Shimmer width={width} height={height} radius={radius} className="prd-shim-c" />;
 const SHIM_CELLS: Record<string, ReactNode> = {
   sr: shim(26, 26),
   product: (
     <div className="mk-entity">
-      <Shimmer width={32} height={32} radius={10} style={{ flexShrink: 0 }} />
-      <div style={{ ...SHIM_STACK, alignItems: 'flex-start', flex: 1 }}>
+      <Shimmer width={32} height={32} radius={10} className="prd-shim-fix" />
+      <div className="prd-shim-stack is-start prd-shim-grow">
         <Shimmer width="72%" height={12} /><Shimmer width="48%" height={10} /><Shimmer width="60%" height={10} />
       </div>
     </div>
   ),
-  segment: <div style={SHIM_STACK}>{shim(90, 19)}{shim(40, 9)}</div>,
+  segment: <div className="prd-shim-stack">{shim(90, 19)}{shim(40, 9)}</div>,
   haz: shim(120, 24, 999),
   uom: shim(40, 11),
   condition: shim(70, 24, 999),
@@ -1111,8 +1090,8 @@ const SHIM_CELLS: Record<string, ReactNode> = {
   mapped: shim(40, 40, 11),
   createdBy: (
     <div className="mk-entity">
-      <Shimmer width={32} height={32} radius={10} style={{ flexShrink: 0 }} />
-      <div style={{ ...SHIM_STACK, alignItems: 'flex-start' }}><Shimmer width={80} height={11} /><Shimmer width={60} height={9} /></div>
+      <Shimmer width={32} height={32} radius={10} className="prd-shim-fix" />
+      <div className="prd-shim-stack is-start"><Shimmer width={80} height={11} /><Shimmer width={60} height={9} /></div>
     </div>
   ),
   action: <MkActions>{[0, 1, 2, 3].map(i => <Shimmer key={i} width={40} height={40} radius={10} />)}</MkActions>,

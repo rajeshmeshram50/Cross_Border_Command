@@ -18,10 +18,11 @@ import {
   type MappedSupplier, type OtherType, type ServiceKind, type ServiceRecord, type ServiceTab,
 } from './serviceData';
 import {
-  TAB_TO_TYPE, addServiceSupplier, apiError, fetchServiceDetail, fetchServiceList, fetchServiceSuppliers, loadSegmentRows, segmentReg,
-  repriced, rowToRecord, setServiceStatus, unmapServiceSupplier, updateServiceSupplier,
-  type ServiceCounts,
+  TAB_TO_TYPE, addServiceSupplier, fetchServiceDetail, fetchServiceList, fetchServiceSuppliers, repriced,
+  rowToRecord, setServiceStatus, unmapServiceSupplier, updateServiceSupplier, type ServiceCounts,
 } from './serviceApi';
+import { loadSegmentRows, segmentReg } from '../masterDataApi';
+import { apiError } from '../../../../utils/apiError';
 import { SVC_ICONS } from './serviceIcons';
 import type { ServiceFormInput } from './ServiceFormModal';
 import { lazyPage } from '../../../../utils/lazyPage';
