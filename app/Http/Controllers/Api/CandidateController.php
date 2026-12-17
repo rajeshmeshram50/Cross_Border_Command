@@ -62,6 +62,53 @@ class CandidateController extends Controller
     {
         $this->authorize($request, 'can_view');
 
+        $q = $this->listQuery($request);
+        if ($q instanceof \Illuminate\Http\JsonResponse) return $q;
+
+        if ($request->filled('per_page')) {
+            $perPage = max(1, min(200, (int) $request->query('per_page')));
+            $pageNo  = max(1, (int) $request->query('page', 1));
+
+            /* Set only by recruitmentOverview() on its own sub-request (never
+               from the client): the total it already counted beside the header,
+               and the recruitment it already loaded, which is every row's
+               recruitment here (the list is filtered to it). */
+            $pre = $request->attributes->get('cand.list_pre');
+            if (is_array($pre)) {
+                $q->setEagerLoads([]);
+                $page = $q->paginate($perPage, ['*'], 'page', $pageNo, (int) $pre['total']);
+                $rec  = $pre['recruitment'];
+                $rows = $page->getCollection();
+                if ($rows->every(fn ($c) => (int) $c->recruitment_id === (int) $rec->getRawOriginal('id'))) {
+                    foreach ($rows as $c) {
+                        $c->setRelation('recruitment', (new Recruitment)->newFromBuilder([
+                            'id'        => $rec->getRawOriginal('id'),
+                            'code'      => $rec->getRawOriginal('code'),
+                            'job_title' => $rec->getRawOriginal('job_title'),
+                        ]));
+                    }
+                } else {
+                    $rows->load(self::WITH);
+                }
+            } else {
+                $page = $q->paginate($perPage, ['*'], 'page', $pageNo);
+            }
+
+            return response()->json([
+                'data'         => collect($page->items())->map(fn ($c) => $this->serialize($c))->values(),
+                'total'        => $page->total(),
+                'per_page'     => $page->perPage(),
+                'current_page' => $page->currentPage(),
+                'last_page'    => $page->lastPage(),
+            ]);
+        }
+
+        return response()->json($q->get()->map(fn ($c) => $this->serialize($c)));
+    }
+
+    /** The list index() reads (filters, scope, order), or the 422 it answers for a bad filter. */
+    private function listQuery(Request $request)
+    {
         $q = Candidate::query()->with(self::WITH);
         $this->applyScope($q, $request->user(), $request->integer('branch_id') ?: null);
 
@@ -97,21 +144,7 @@ class CandidateController extends Controller
 
         $q->orderByDesc('id');
 
-        if ($request->filled('per_page')) {
-            $perPage = max(1, min(200, (int) $request->query('per_page')));
-            $pageNo  = max(1, (int) $request->query('page', 1));
-            $page    = $q->paginate($perPage, ['*'], 'page', $pageNo);
-
-            return response()->json([
-                'data'         => collect($page->items())->map(fn ($c) => $this->serialize($c))->values(),
-                'total'        => $page->total(),
-                'per_page'     => $page->perPage(),
-                'current_page' => $page->currentPage(),
-                'last_page'    => $page->lastPage(),
-            ]);
-        }
-
-        return response()->json($q->get()->map(fn ($c) => $this->serialize($c)));
+        return $q;
     }
 
     public function show(Request $request, $id)
@@ -125,16 +158,11 @@ class CandidateController extends Controller
     {
         $this->authorize($request, 'can_view');
 
-        $q = Candidate::query();
-        $this->applyScope($q, $request->user(), $request->integer('branch_id') ?: null);
-        if ($recId = $request->query('recruitment_id')) {
-            $q->where('recruitment_id', $recId);
-        }
-
-        $rows = (clone $q)
-            ->selectRaw('status, COUNT(*) as c')
-            ->groupBy('status')
-            ->pluck('c', 'status');
+        // Set only by recruitmentOverview(): these rows, read beside the header.
+        $pre = $request->attributes->get('cand.stats_rows');
+        $rows = is_array($pre)
+            ? collect($pre)->pluck('c', 'status')
+            : $this->statsQuery($request)->pluck('c', 'status');
 
         $get = fn (string $s) => (int) ($rows[$s] ?? 0);
 
@@ -151,6 +179,18 @@ class CandidateController extends Controller
         ]);
     }
 
+    /** The per-status counts stats() reads. */
+    private function statsQuery(Request $request)
+    {
+        $q = Candidate::query();
+        $this->applyScope($q, $request->user(), $request->integer('branch_id') ?: null);
+        if ($recId = $request->query('recruitment_id')) {
+            $q->where('recruitment_id', $recId);
+        }
+
+        return $q->selectRaw('status, COUNT(*) as c')->groupBy('status');
+    }
+
     /**
      * Summary + stats in one trip.
      *
@@ -163,10 +203,49 @@ class CandidateController extends Controller
     {
         $request->query->set('recruitment_id', $recruitmentId);
 
+        /* After the recruitment, its names went in one round trip, then the
+           status counts, the list's total and the list's recruitment one each.
+           The counts and the total depend on nothing the names do, so they go
+           in the names' round trip; the list then takes the total as counted
+           and the recruitment as loaded. Same queries, same answers. */
+        $together = DB::getDriverName() === 'pgsql';
+        $listSub  = null;
+        $also     = [];
+        if ($together) {
+            $also['stats'] = $this->statsQuery($request);
+            if ($request->boolean('with_list')) {
+                $listSub = $this->candidateListRequest($request, (int) $recruitmentId, $this->overviewListParams($request));
+                $lq = $this->listQuery($listSub);
+                if (!($lq instanceof \Illuminate\Http\JsonResponse) && $listSub->filled('per_page')) {
+                    $also['list_total'] = $lq->toBase()
+                        ->cloneWithout(['columns', 'orders', 'limit', 'offset'])
+                        ->cloneWithoutBindings(['select', 'order'])
+                        ->selectRaw('count(*) as aggregate');
+                }
+            }
+            $request->attributes->set('cand.summary_also', $also);
+        }
+
+        $summary = $this->recruitmentSummary($request, $recruitmentId)->getData(true)['recruitment'] ?? null;
+        $pre = $request->attributes->get('cand.summary_rows', []);
+        $rec = $request->attributes->get('cand.summary_rec');
+        $request->attributes->remove('cand.summary_also');
+        $request->attributes->remove('cand.summary_rows');
+        $request->attributes->remove('cand.summary_rec');
+
+        if (array_key_exists('stats', $pre)) $request->attributes->set('cand.stats_rows', $pre['stats']);
         $out = [
-            'recruitment' => $this->recruitmentSummary($request, $recruitmentId)->getData(true)['recruitment'] ?? null,
+            'recruitment' => $summary,
             'stats'       => $this->stats($request)->getData(true),
         ];
+        $request->attributes->remove('cand.stats_rows');
+
+        if ($listSub !== null && array_key_exists('list_total', $pre) && $rec instanceof Recruitment) {
+            $listSub->attributes->set('cand.list_pre', [
+                'total'       => (int) ($pre['list_total'][0]['aggregate'] ?? 0),
+                'recruitment' => $rec,
+            ]);
+        }
 
         /* ?with_list=1: the page of candidates under the header, in the same
            reply. Opening the screen sent this and GET /candidates at the same
@@ -175,12 +254,7 @@ class CandidateController extends Controller
            list_status_group, list_search) so they cannot change the counts
            above; the list is exactly what GET /candidates answers for them. */
         if ($request->boolean('with_list')) {
-            $list = $this->candidateListFor($request, (int) $recruitmentId, [
-                'page'         => $request->query('list_page'),
-                'per_page'     => $request->query('list_per_page'),
-                'status_group' => $request->query('list_status_group'),
-                'search'       => $request->query('list_search'),
-            ]);
+            $list = $this->candidateListFor($request, (int) $recruitmentId, $this->overviewListParams($request), $listSub);
             // A list the endpoint would refuse is left out: the page then asks
             // GET /candidates itself and gets that refusal, as it always did.
             if ($list !== null) $out['list'] = $list;
@@ -190,12 +264,9 @@ class CandidateController extends Controller
     }
 
     /** GET /candidates for one recruitment, as a sub-request: same scope, branch and filters. Null when it would not answer 200. */
-    private function candidateListFor(Request $request, int $recruitmentId, array $params): ?array
+    private function candidateListFor(Request $request, int $recruitmentId, array $params, ?Request $sub = null): ?array
     {
-        $query = array_filter($params, fn ($v) => $v !== null && $v !== '') + ['recruitment_id' => $recruitmentId];
-        if ($request->query('branch_id') !== null) $query['branch_id'] = $request->query('branch_id');
-        $sub = Request::create('/api/candidates', 'GET', $query);
-        $sub->setUserResolver($request->getUserResolver());
+        $sub ??= $this->candidateListRequest($request, $recruitmentId, $params);
 
         try {
             $res = $this->index($sub);
@@ -204,6 +275,28 @@ class CandidateController extends Controller
         }
 
         return $res->getStatusCode() === 200 ? $res->getData(true) : null;
+    }
+
+    /** The list's own parameters of an overview request (list_*), as GET /candidates takes them. */
+    private function overviewListParams(Request $request): array
+    {
+        return [
+            'page'         => $request->query('list_page'),
+            'per_page'     => $request->query('list_per_page'),
+            'status_group' => $request->query('list_status_group'),
+            'search'       => $request->query('list_search'),
+        ];
+    }
+
+    /** The GET /candidates sub-request candidateListFor() answers. */
+    private function candidateListRequest(Request $request, int $recruitmentId, array $params): Request
+    {
+        $query = array_filter($params, fn ($v) => $v !== null && $v !== '') + ['recruitment_id' => $recruitmentId];
+        if ($request->query('branch_id') !== null) $query['branch_id'] = $request->query('branch_id');
+        $sub = Request::create('/api/candidates', 'GET', $query);
+        $sub->setUserResolver($request->getUserResolver());
+
+        return $sub;
     }
 
     public function recruitmentSummary(Request $request, $recruitmentId)
@@ -218,8 +311,19 @@ class CandidateController extends Controller
         ]);
         $this->applyRecruitmentScope($rec, $request->user());
         // The four names in one round trip instead of one query each.
-        $rec = \App\Support\FetchTogether::first($rec->whereKey((int) $recruitmentId))
-            ?? throw (new \Illuminate\Database\Eloquent\ModelNotFoundException)->setModel(Recruitment::class, [(int) $recruitmentId]);
+        $also = $request->attributes->get('cand.summary_also');
+        if (is_array($also) && $also) {
+            // recruitmentOverview(): its counts go in the names' round trip.
+            $with = $rec->getEagerLoads();
+            $rec->setEagerLoads([]);
+            $rec = $rec->whereKey((int) $recruitmentId)->first()
+                ?? throw (new \Illuminate\Database\Eloquent\ModelNotFoundException)->setModel(Recruitment::class, [(int) $recruitmentId]);
+            $request->attributes->set('cand.summary_rows', \App\Support\FetchTogether::eager([$rec], $with, $also));
+            $request->attributes->set('cand.summary_rec', $rec);
+        } else {
+            $rec = \App\Support\FetchTogether::first($rec->whereKey((int) $recruitmentId))
+                ?? throw (new \Illuminate\Database\Eloquent\ModelNotFoundException)->setModel(Recruitment::class, [(int) $recruitmentId]);
+        }
 
         $mgrName = $rec->hiringManager?->display_name
             ?: trim(($rec->hiringManager?->first_name ?? '') . ' ' . ($rec->hiringManager?->last_name ?? ''));
@@ -255,7 +359,7 @@ class CandidateController extends Controller
         $data = $this->validatePayload($request);
         $this->normaliseReferral($data);
 
-        return DB::transaction(function () use ($request, $data) {
+        $created = DB::transaction(function () use ($request, $data) {
             $auth = $request->user();
             $parent = $this->loadParentRecruitment($request, (int) $data['recruitment_id']);
             $this->guardRecruitmentOpen($parent);
@@ -308,6 +412,44 @@ class CandidateController extends Controller
 
             return response()->json($this->serialize($row), 201);
         });
+
+        return $this->withOverviewAfterCreate($request, $created, (int) $data['recruitment_id']);
+    }
+
+    /**
+     * with_overview=1 on an add: the screen re-reads the recruitment's header,
+     * tile counts and current page of candidates straight after every add (GET
+     * /recruitments/{id}/candidates/overview?with_list=1...), a second round
+     * trip from the browser. The add answers it too, once its row is committed,
+     * under `overview`: exactly what that GET answers for the same user, with
+     * the parameters the screen would send it (overview_list_page,
+     * overview_list_per_page, overview_list_status_group, overview_list_search,
+     * overview_branch_id). Without the flag, or if the overview would not
+     * answer 200, the reply is the add's own, unchanged.
+     */
+    private function withOverviewAfterCreate(Request $request, $created, int $recruitmentId)
+    {
+        if (!$request->boolean('with_overview') || $created->getStatusCode() !== 201) return $created;
+
+        $query = ['with_list' => 1];
+        foreach (['list_page', 'list_per_page', 'list_status_group', 'list_search', 'branch_id'] as $k) {
+            $v = $request->input('overview_' . $k);
+            if ($v !== null && $v !== '') $query[$k] = $v;
+        }
+        $sub = Request::create("/api/recruitments/{$recruitmentId}/candidates/overview", 'GET', $query);
+        $sub->setUserResolver($request->getUserResolver());
+
+        try {
+            $overview = $this->recruitmentOverview($sub, $recruitmentId);
+        } catch (\Symfony\Component\HttpKernel\Exception\HttpExceptionInterface | \Illuminate\Validation\ValidationException | \Illuminate\Database\Eloquent\ModelNotFoundException $e) {
+            return $created;
+        }
+
+        $own  = (string) $created->getContent();
+        $side = (string) $overview->getContent();
+        if ($overview->getStatusCode() !== 200 || !str_starts_with($own, '{') || !str_ends_with($own, '}') || !str_starts_with($side, '{')) return $created;
+
+        return $created->setJson(substr($own, 0, -1) . ($own === '{}' ? '' : ',') . '"overview":' . $side . '}');
     }
 
     public function update(Request $request, $id)
