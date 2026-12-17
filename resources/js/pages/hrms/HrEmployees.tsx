@@ -2335,7 +2335,8 @@ export default function HrEmployees({ embedEditCode, onEmbedClose }: {
   }, []);
 
   useEffect(() => {
-    if (!empOpen) return;
+    // Only Work Details shows the device pickers, so the lists load when it opens.
+    if (!empOpen || empStep !== 3) return;
     /* Wait for the id on an edit. Opening by employee code (the pencil, and any
        deep link) shows the dialog before the lookup returns, so this effect ran
        once with no id and again with it — the same three category calls twice,
@@ -2368,16 +2369,13 @@ export default function HrEmployees({ embedEditCode, onEmbedClose }: {
       if (editingDbId) {
         const b = await getEmployeeEditBundle(editingDbId).catch(() => null);
         if (cancelled) return;
+        // The bundle always carries the three lists once it has answered, so the
+        // direct calls below are only for a failed or older bundle.
         const a = b?.assets;
-        if (a && (a.laptop || a.mobile || a.other)) {
-          if (a.laptop) setLaptopAssetOpts(toOpts(a.laptop));
-          if (a.mobile) setMobileAssetOpts(toOpts(a.mobile));
-          if (a.other)  setOtherAssetOpts(toOpts(a.other));
-          await Promise.allSettled([
-            a.laptop ? Promise.resolve() : fetchCat('laptop', setLaptopAssetOpts),
-            a.mobile ? Promise.resolve() : fetchCat('mobile', setMobileAssetOpts),
-            a.other  ? Promise.resolve() : fetchCat('other', setOtherAssetOpts),
-          ]);
+        if (a) {
+          setLaptopAssetOpts(toOpts(a.laptop ?? []));
+          setMobileAssetOpts(toOpts(a.mobile ?? []));
+          setOtherAssetOpts(toOpts(a.other ?? []));
           return;
         }
       }
@@ -2389,7 +2387,7 @@ export default function HrEmployees({ embedEditCode, onEmbedClose }: {
     };
     void fill();
     return () => { cancelled = true; };
-  }, [empOpen, editingDbId, empMode]);
+  }, [empOpen, editingDbId, empMode, empStep]);
 
   useEffect(() => {
     if (!empOpen) return;

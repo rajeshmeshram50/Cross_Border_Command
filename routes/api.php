@@ -968,6 +968,8 @@ Route::middleware(['auth:sanctum', 'user.active', 'tenant'])->group(function () 
     Route::patch ('/employees/{id}/step',         [EmployeeController::class, 'updateStep']);
     Route::get   ('/employees/{id}/onboarding-progress', [EmployeeController::class, 'onboardingProgress']);
     Route::patch ('/employees/{id}/onboarding-progress', [EmployeeController::class, 'updateOnboardingProgress']);
+    Route::patch ('/employees/{id}/onboarding-stage-3', [EmployeeController::class, 'updateOnboardingStage3']);
+    Route::patch ('/employees/{id}/prior-experience', [EmployeeController::class, 'updatePriorExperience']);
     Route::apiResource('employees', EmployeeController::class);
 
     Route::get  ('/employees/{employee}/documents', [EmployeeDocumentController::class, 'index']);

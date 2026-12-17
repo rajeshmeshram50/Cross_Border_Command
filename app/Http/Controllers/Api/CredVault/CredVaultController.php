@@ -458,7 +458,31 @@ class CredVaultController extends Controller
         [$c, $acc] = $this->findCredential($u, $id);
         $d = $this->detail($c, $u, $acc, true);
 
-        return response()->json(['status' => true, 'data' => $d], 200);
+        $body = ['status' => true, 'data' => $d];
+        // ?with_activity=1 (the details drawer): an unlocked credential's first activity page rides
+        // along, so the drawer does not ask for it with a second request after this one.
+        if ($request->boolean('with_activity') && empty($d['locked']) && ($a = $this->activityAlong($u, $id))) {
+            $body['activity'] = $a;
+        }
+
+        return response()->json($body, 200);
+    }
+
+    /**
+     * GET credentials/{id}/activity (page 1) for show(), read by a new controller instance:
+     * the same answer as that request, with its own access check. Null when it cannot be
+     * read (the drawer then asks for it as before).
+     */
+    protected function activityAlong(User $u, int $id): ?array
+    {
+        $sub = Request::create("/api/credvault/credentials/{$id}/activity", 'GET', ['page' => 1]);
+        $sub->setUserResolver(fn () => $u);
+        try {
+            $res = app(self::class)->activity($sub, $id);
+            return $res->getStatusCode() === 200 ? $res->getData(true) : null;
+        } catch (\Throwable) {
+            return null;
+        }
     }
 
     /**
@@ -1858,7 +1882,7 @@ class CredVaultController extends Controller
         $key = "credvault:health:{$u->client_id}:{$u->id}:" . md5(json_encode([$cred, $share, $ctx, $pol]));
         $this->memo['health.key'] = $key;
         $hit = $this->healthCacheGet($key);
-        if (is_array($hit) && isset($hit['iss'], $hit['order'], $hit['text'], $hit['summary'], $hit['tabs'], $hit['by_type'])) return $hit;
+        if (is_array($hit) && isset($hit['iss'], $hit['order'], $hit['text'], $hit['summary'], $hit['tabs'], $hit['by_type'], $hit['crank'])) return $hit;
 
         $hx = $this->healthIndexFull($u, $pol);
         $this->healthCachePut($key, $hx);
@@ -1919,14 +1943,19 @@ class CredVaultController extends Controller
      * only), 'fix' (can_fix) and, with $withText, 'text' (the card fields search reads),
      * plus the summary counts.
      */
-    protected function healthIndex(User $u, array $pol, bool $withText): array
+    /**
+     * The share counts healthKindsOfRow() needs, for fetchTogether(): 'live' (live shares and
+     * Full Access ones per credential) and 'expo' (exposureRows(): distinct recipients since
+     * the password's last change). Only credentials that can reach "Shared too widely" are
+     * returned: at least the policy's limit of shares, or a Full Access one. Any other
+     * credential's counts cannot reach the limit, so they are read as 0, as before in effect.
+     */
+    protected function healthShareQueries(User $u, array $pol, ?array $ids = null): array
     {
-        $scope = $this->visibleQuery($u)->where(fn ($w) => $w->where('credvault_credentials.owner_id', $u->id)->orWhere('credvault_credentials.scope', 'team'));
-        // Share counts only where they can raise "Shared too widely": at least the policy's
-        // limit of live shares, or a Full Access one (critical credentials). Any other
-        // credential's counts cannot reach the limit, so they are read as 0, as before in effect.
         $limit = (int) $pol['overshare_limit'];
-        $live = CredentialShare::live()->where('client_id', $u->client_id)
+        // $ids: only these credentials — the rest are not read.
+        $only = fn ($q, string $col) => $ids === null ? $q : $this->whereIds($q, $col, $ids);
+        $live = $only(CredentialShare::live()->where('client_id', $u->client_id), 'credential_id')
             ->selectRaw("credential_id, count(*) as n, count(*) filter (where permission = 'full') as f")->groupBy('credential_id')
             ->havingRaw("count(*) >= ? or count(*) filter (where permission = 'full') > 0", [$limit]);
         // exposureRows(): distinct recipients whose share was not revoked / expired before
@@ -1934,18 +1963,33 @@ class CredVaultController extends Controller
         // credentials with at least $limit share rows, the only ones it can reach the limit on.
         $since = 'coalesce(c.password_changed_at, c.created_at)';
         $expo = DB::table('credvault_shares as s')->join('credvault_credentials as c', 'c.id', '=', 's.credential_id')
-            ->whereIn('s.credential_id', DB::table('credvault_shares')->where('client_id', $u->client_id)
+            ->whereIn('s.credential_id', $only(DB::table('credvault_shares')->where('client_id', $u->client_id), 'credential_id')
                 ->groupBy('credential_id')->havingRaw('count(*) >= ?', [$limit])->select('credential_id'))
             ->whereRaw("not ({$since} is not null and ((s.revoked_at is not null and s.revoked_at <= {$since}) or (s.expires_at is not null and s.expires_at <= {$since})))")
             ->selectRaw("s.credential_id, count(distinct s.recipient_type || ':' || coalesce(s.recipient_user_id::text, s.recipient_department_id::text, '')) as n")
             ->groupBy('s.credential_id');
+
+        return ['live' => $live, 'expo' => $expo];
+    }
+
+    /** healthShareQueries()' rows as [credential id => [live, full], credential id => exposed]. */
+    protected function healthShareCounts(array $r): array
+    {
+        $sh = []; foreach ($r['live'] as $x) $sh[(int) $x['credential_id']] = [(int) $x['n'], (int) $x['f']];
+        $ex = []; foreach ($r['expo'] as $x) $ex[(int) $x['credential_id']] = (int) $x['n'];
+
+        return [$sh, $ex];
+    }
+
+    protected function healthIndex(User $u, array $pol, bool $withText): array
+    {
+        $scope = $this->visibleQuery($u)->where(fn ($w) => $w->where('credvault_credentials.owner_id', $u->id)->orWhere('credvault_credentials.scope', 'team'));
         // Passwords used more than once in the wider set (own + team, before the access
         // check): only these can be "reused" in scope, so only their hashes are kept below.
         $dups = (clone $scope)->toBase()->where('credvault_credentials.has_password', true)->whereNotNull('credvault_credentials.secret_hash')
             ->groupBy('credvault_credentials.secret_hash')->havingRaw('count(*) > 1')->select('credvault_credentials.secret_hash as h');
-        $r = $this->fetchTogether(['live' => $live, 'expo' => $expo, 'dups' => $dups]);
-        $sh = []; foreach ($r['live'] as $x) $sh[(int) $x['credential_id']] = [(int) $x['n'], (int) $x['f']];
-        $ex = []; foreach ($r['expo'] as $x) $ex[(int) $x['credential_id']] = (int) $x['n'];
+        $r = $this->fetchTogether($this->healthShareQueries($u, $pol) + ['dups' => $dups]);
+        [$sh, $ex] = $this->healthShareCounts($r);
         $dup = []; foreach ($r['dups'] as $x) $dup[$x['h']] = true;
         unset($r);
 
@@ -2029,6 +2073,8 @@ class CredVaultController extends Controller
             }
             if ($reused === false) unset($hx['hash'][$k]);
         }
+        // Each credential's place in code order, kept for Health attention's sort.
+        $hx['crank'] = $codeRank;
         unset($hx['kinds'], $codeRank, $hashN);
         sort($keys, SORT_NUMERIC);
         foreach ($keys as $i => $key) $keys[$i] = $key & 0x1FFFFFF;
@@ -2071,10 +2117,18 @@ class CredVaultController extends Controller
         $rot = $this->healthRotation($a, $pol);
         if ($rot === 'over') $out[] = [3, $crit ? $sv['critical'] : $sv['high'], 4];
         elseif ($rot === 'soon') $out[] = [3, $sv['medium'], 5];
-        $exposed = max($exposed, $live);
-        if ($exposed >= $pol['overshare_limit'] || ($crit && $full > 0)) $out[] = [4, $crit ? $sv['high'] : $sv['medium'], 6];
+        if (($sev = $this->healthSharedKind($crit, $pol, $live, $full, $exposed)) !== null) $out[] = [4, $sev, 6];
 
         return $out;
+    }
+
+    /** "Shared too widely" (issuesOfRow()'s rule): its severity rank, or null when not raised. */
+    protected function healthSharedKind(bool $crit, array $pol, int $live, int $full, int $exposed): ?int
+    {
+        $exposed = max($exposed, $live);
+        if ($exposed >= $pol['overshare_limit'] || ($crit && $full > 0)) return $crit ? self::SEVERITY_RANK['high'] : self::SEVERITY_RANK['medium'];
+
+        return null;
     }
 
     /**
@@ -2113,8 +2167,10 @@ class CredVaultController extends Controller
      * Returns [issues, rows of $extra]: $extra (key => query) is read in the same round
      * trip as the page's own reads.
      */
-    protected function healthPageIssues(User $u, array $pol, array $hx, array $keys, array $extra = []): array
+    protected function healthPageIssues(User $u, array $pol, array $hx, array $keys, array $extra = [], bool $capReuse = true): array
     {
+        // !$capReuse (Health attention): every other credential with the password is named,
+        // in the index's order, as healthIssuesRows() + withReuse() name them.
         $ks  = array_values(array_unique(array_map(fn ($s) => $hx['iss'][$s] >> 9, $keys)));
         $ids = array_map(fn ($k) => $hx['cid'][$k], $ks);
         $hashes = array_values(array_unique(array_filter(array_map(fn ($k) => $hx['hash'][$k] ?? null, $ks))));
@@ -2141,9 +2197,9 @@ class CredVaultController extends Controller
                 }
                 $named = [];
                 foreach ($members as $h => $list) {
-                    sort($list, SORT_NUMERIC);
+                    if ($capReuse) sort($list, SORT_NUMERIC);
                     $members[$h] = $list;
-                    foreach (array_slice($list, 0, self::REUSE_LISTED + 1) as $id) $named[$id] = true;
+                    foreach ($capReuse ? array_slice($list, 0, self::REUSE_LISTED + 1) : $list as $id) $named[$id] = true;
                 }
                 $q['hp.reuse'] = Credential::whereIn('id', array_keys($named))->select(['id', 'code', 'name']);
             }
@@ -2181,12 +2237,12 @@ class CredVaultController extends Controller
             foreach ($group as $oid) {
                 if ($oid === (int) $id || !isset($names[$oid])) continue;
                 $others[] = $names[$oid];
-                if (count($others) === self::REUSE_LISTED) break;
+                if ($capReuse && count($others) === self::REUSE_LISTED) break;
             }
             $type = self::HEALTH_TYPES[($hx['iss'][$s] >> 6) & 7];
             foreach ($this->issuesOfRow($a, $pol, $others, $breakdown[$id] ?? [], $exposure[$id] ?? 0) as $i) {
                 if ($i['type'] !== $type) continue;
-                if ($type === 'reused' && $othersTotal > self::REUSE_LISTED) {
+                if ($capReuse && $type === 'reused' && $othersTotal > self::REUSE_LISTED) {
                     $i['detail'] .= ' and ' . ($othersTotal - self::REUSE_LISTED) . ' more';
                     $i['details']['same_as_total'] = $othersTotal;
                 }
@@ -2279,9 +2335,10 @@ class CredVaultController extends Controller
 
     public function healthAttention(Request $request)
     {
-        $u = $this->tenantUser($request);
+        $u = $this->tenantUser($request, true, $this->healthStampQueries());
         $f = $request->validate($this->listRules(array_merge(['all'], self::HEALTH_TYPES)));
         $pol = Policy::for($u->client_id);
+        if (trim((string) ($f['q'] ?? '')) === '') return $this->healthAttentionIndexed($u, $pol, $f);
         $creds = $this->healthScopeRows($u);
         $issues = collect($this->healthIssuesRows($creds, $pol, $u, true));
 
@@ -2319,6 +2376,74 @@ class CredVaultController extends Controller
                 fn ($i) => array_intersect_key($this->withReuse($i), array_flip(['type', 'severity', 'issue', 'detail', 'details', 'action'])), $r['issues'])])),
             'tabs'   => $counts,
             'meta'   => ['current_page' => $pg, 'per_page' => $per, 'total' => $list->count(), 'last_page' => max(1, (int) ceil($list->count() / $per))],
+        ], 200);
+    }
+
+    /**
+     * healthAttention() without a search, from the Password Health index (kept while the
+     * vault is unchanged): the same credentials, grouping, order, badges and page, but the
+     * full issues are built for the page's credentials only (was every issue of the vault:
+     * ~6 s for 60,000 credentials). The search reads each issue's text, so it keeps the
+     * full path above.
+     */
+    protected function healthAttentionIndexed(User $u, array $pol, array $f)
+    {
+        $hx = $this->healthIndexCached($u, $pol);
+        // Per credential, its issue keys in the index's order (severity, code), as groupBy() kept them.
+        $groups = [];
+        foreach ($hx['order'] as $s) $groups[$hx['iss'][$s] >> 9][] = $s;
+        $sortKey = []; $types = [];
+        foreach ($groups as $k => $list) {
+            $sev = 9; $ts = [];
+            foreach ($list as $s) {
+                $v = $hx['iss'][$s];
+                $sev = min($sev, ($v >> 3) & 7);
+                $ts[self::HEALTH_TYPES[($v >> 6) & 7]] = true;
+            }
+            $types[$k] = array_keys($ts);
+            $sortKey[$k] = [$sev, -count($list), $hx['crank'][$k]];
+        }
+        // sortBy([severity, -issue_count, code]): the code's place in code order (equal
+        // codes in credential order, as the groups came); asort keeps ties in group order.
+        asort($sortKey);
+        $rows = array_keys($sortKey);
+        unset($sortKey);
+
+        $tab = $f['tab'] ?? 'all';
+        $counts = ['all' => count($rows)];
+        foreach (self::HEALTH_TYPES as $t) $counts[$t] = 0;
+        foreach ($rows as $k) foreach ($types[$k] as $t) $counts[$t]++;
+        $list = $tab === 'all' ? $rows : array_values(array_filter($rows, fn ($k) => in_array($tab, $types[$k], true)));
+        $per = $f['per_page'] ?? self::PAGE_SIZE;
+        $pg  = $f['page'] ?? 1;
+
+        $page = array_slice($list, ($pg - 1) * $per, $per);
+        $keys = [];
+        foreach ($page as $k) array_push($keys, ...$groups[$k]);
+        [$issues] = $this->healthPageIssues($u, $pol, $hx, $keys, [], false);
+        $byCred = [];
+        foreach ($issues as $i) $byCred[$i['credential']['id']][] = $i;
+        $sevName = array_flip(self::SEVERITY_RANK);
+        $data = [];
+        foreach ($page as $k) {
+            $mine = $byCred[$hx['cid'][$k]] ?? [];
+            if (!$mine) continue;
+            $sev = 9; foreach ($mine as $i) $sev = min($sev, self::SEVERITY_RANK[$i['severity']] ?? 9);
+            $data[] = [
+                'credential'  => $mine[0]['credential'],
+                'can_fix'     => $mine[0]['can_fix'],
+                'issue_count' => count($mine),
+                'types'       => $types[$k],
+                'severity'    => $sevName[$sev] ?? null,
+                'issues'      => array_map(fn ($i) => array_intersect_key($i, array_flip(['type', 'severity', 'issue', 'detail', 'details', 'action'])), $mine),
+            ];
+        }
+
+        return response()->json([
+            'status' => true,
+            'data'   => $data,
+            'tabs'   => $counts,
+            'meta'   => ['current_page' => $pg, 'per_page' => $per, 'total' => count($list), 'last_page' => max(1, (int) ceil(count($list) / $per))],
         ], 200);
     }
 
@@ -2421,7 +2546,9 @@ class CredVaultController extends Controller
 
     public function policies(Request $request)
     {
-        $u   = $this->tenantUser($request);
+        // The vault's change stamp rides the context round trip, so the insights can reuse
+        // a kept Password Health index (healthIndexCached()).
+        $u   = $this->tenantUser($request, true, $this->healthStampQueries());
         $row = Policy::where('client_id', $u->client_id)->first();
         $pol = Policy::for($u->client_id);
         $admins = User::whereIn('id', $this->adminIds($u->client_id))->get(['id', 'name']);
@@ -2455,43 +2582,58 @@ class CredVaultController extends Controller
 
     protected function policyInsights(User $u, array $pol): array
     {
-        $creds   = $this->healthScope($u);
-        $pw      = $creds->where('has_password', true);
-        $issues  = collect($this->healthIssues($creds, $pol, null, true));
-        $shares  = $this->liveShareCounts($creds->pluck('id')->all());
-        $bin     = $this->binQuery($u)->orderBy('deleted_at')->select(['id', 'code', 'name', 'risk', 'deleted_at'])->selectRaw(self::BIN_BRANCH_SQL . ' as bin_branch')->get();
-        $admin   = $this->isAdmin($u);
-        $reqs    = AccessRequest::where('client_id', $u->client_id)
+        // The same credentials as healthScope() (own + team, the same access check) and the
+        // same issue counts as healthIssues(), taken from the Password Health index (kept
+        // while the vault is unchanged) instead of loading every credential as a model and
+        // building every issue (~30 s for a 60,000-credential vault). The per-credential
+        // counts are counted by the database for those credentials, in one round trip.
+        $hx  = $this->healthIndexCached($u, $pol);
+        $ids = array_values($hx['ids']);
+        $r = $ids ? $this->fetchTogether([
+            'mix'    => $this->whereIds(DB::table('credvault_credentials'), 'id', $ids)
+                ->selectRaw('risk, twofa, has_password, strength, count(*) as n')->groupBy('risk', 'twofa', 'has_password', 'strength'),
+            'crit'   => $this->whereIds(DB::table('credvault_credentials'), 'id', $ids)->where('risk', 'critical')->select('id'),
+            'shares' => $this->shareBreakdownQuery($ids),
+        ]) : ['mix' => [], 'crit' => [], 'shares' => []];
+        $shares  = collect($this->breakdownFrom($r['shares']))->map(fn ($p) => ['n' => array_sum($p), 'full' => $p['full'] ?? 0])->all();
+        $critIds = array_map(fn ($x) => (int) $x['id'], $r['crit']);
+        $mix = array_map(fn ($m) => ['risk' => $m['risk'], 'twofa' => $m['twofa'], 'pw' => (bool) $m['has_password'],
+            'strength' => $m['strength'] === null ? null : (int) $m['strength'], 'n' => (int) $m['n']], $r['mix']);
+        unset($r);
+        // How many credentials pass $keep — Collection::where() on each credential, as before.
+        $count = fn (callable $keep) => array_sum(array_map(fn ($m) => $keep($m) ? $m['n'] : 0, $mix));
+        $bin   = $this->dashboardBin($u, $pol, true);
+        $admin = $this->isAdmin($u);
+        $reqs  = AccessRequest::where('client_id', $u->client_id)
             ->when(!$admin, fn ($q) => $q->where(fn ($w) => $w->where('requester_id', $u->id)->orWhere('admin_user_id', $u->id)->orWhere('manager_user_id', $u->id)));
-        $required = $creds->whereIn('risk', $pol['twofa_risks']);
-        $critIds  = $creds->where('risk', 'critical')->pluck('id')->all();
-        $soonBin  = $bin->filter(fn ($c) => $c->deleted_at->copy()->addDays(Policy::binDays($pol, $c->bin_branch))->lte(now()->addDays(7)));
+        $top   = collect($shares)->sortByDesc('n')->take(3);
+        $cards = $top->isEmpty() ? [] : DB::table('credvault_credentials')->whereIn('id', $top->keys()->all())->get(['id', 'code', 'name', 'risk'])->keyBy('id')->all();
 
         return [
             'password' => [
-                'strength_mix'  => collect([4 => 'strong', 3 => 'good', 2 => 'fair', 1 => 'weak'])->mapWithKeys(fn ($k, $s) => [$k => $pw->where('strength', $s)->count()]),
-                'with_password' => $pw->count(),
-                'below_policy'  => $pw->where('strength', '<', $pol['min_strength'])->count(),
-                'rotation_due'  => $issues->where('type', 'rotation')->count(),
+                'strength_mix'  => collect([4 => 'strong', 3 => 'good', 2 => 'fair', 1 => 'weak'])->mapWithKeys(fn ($k, $s) => [$k => $count(fn ($m) => $m['pw'] && $m['strength'] == $s)]),
+                'with_password' => $count(fn ($m) => $m['pw']),
+                'below_policy'  => $count(fn ($m) => $m['pw'] && $m['strength'] < $pol['min_strength']),
+                'rotation_due'  => $hx['tabs']['rotation'],
             ],
             'twofa' => [
                 'by_risk' => collect(Policy::RISK_ORDER)->map(fn ($r) => [
                     'risk'     => $r,
                     'required' => in_array($r, $pol['twofa_risks'], true),
-                    'enabled'  => $creds->where('risk', $r)->where('twofa', 'yes')->count(),
-                    'applies'  => $creds->where('risk', $r)->whereIn('twofa', ['yes', 'no'])->count(),
-                    'total'    => $creds->where('risk', $r)->count(),
+                    'enabled'  => $count(fn ($m) => $m['risk'] == $r && $m['twofa'] == 'yes'),
+                    'applies'  => $count(fn ($m) => $m['risk'] == $r && in_array($m['twofa'], ['yes', 'no'])),
+                    'total'    => $count(fn ($m) => $m['risk'] == $r),
                 ])->values(),
-                'enabled'            => $creds->where('twofa', 'yes')->count(),
-                'missing'            => $issues->where('type', 'twofa')->count(),
-                'in_required_levels' => $required->count(),
+                'enabled'            => $count(fn ($m) => $m['twofa'] == 'yes'),
+                'missing'            => $hx['tabs']['twofa'],
+                'in_required_levels' => $count(fn ($m) => in_array($m['risk'], $pol['twofa_risks'])),
             ],
             'sharing' => [
                 'active_shares'      => array_sum(array_column($shares, 'n')),
                 'shares_on_critical' => array_sum(array_column(array_intersect_key($shares, array_flip($critIds)), 'n')),
-                'over_shared'        => $issues->where('type', 'shared')->count(),
-                'most_shared'        => collect($shares)->sortByDesc('n')->take(3)->map(function ($s, $id) use ($creds, $pol) {
-                    $c = $creds->firstWhere('id', $id);
+                'over_shared'        => $hx['tabs']['shared'],
+                'most_shared'        => $top->map(function ($s, $id) use ($cards, $pol) {
+                    $c = $cards[$id] ?? null;
                     return ['id' => $id, 'code' => $c?->code, 'name' => $c?->name, 'risk' => $c?->risk, 'shares' => $s['n'], 'over_limit' => $s['n'] >= $pol['overshare_limit']];
                 })->values(),
             ],
@@ -2502,13 +2644,10 @@ class CredVaultController extends Controller
                 'checks'               => count(array_filter([$pol['cp_admin'], $pol['cp_manager'], $pol['cp_otp']])),
             ],
             'bin' => [
-                'bin_items'          => $bin->count(),
-                'expiring_soon'      => $soonBin->count(),
-                'critical_items'     => $bin->where('risk', 'critical')->count(),
-                'next_bin_deletions' => $bin->take(3)->map(fn ($c) => [
-                    'id' => $c->id, 'code' => $c->code, 'name' => $c->name,
-                    'purges_at' => $c->deleted_at->copy()->addDays(Policy::binDays($pol, $c->bin_branch))->toIso8601String(),
-                ])->values(),
+                'bin_items'          => $bin['n'],
+                'expiring_soon'      => $bin['soon'],
+                'critical_items'     => $bin['critical'],
+                'next_bin_deletions' => $bin['next'],
             ],
         ];
     }
@@ -2576,20 +2715,21 @@ class CredVaultController extends Controller
                     'at'         => $e->created_at->toIso8601String(),
                 ];
             }),
-            'stats'  => $this->policyHistoryStats($u),
+            // The page counted the same rows (client, action 'policy') as the stats' total.
+            'stats'  => $this->policyHistoryStats($u, $page->total()),
             'meta'   => $this->pageMeta($page),
         ], 200);
     }
 
-    protected function policyHistoryStats(User $u): array
+    protected function policyHistoryStats(User $u, ?int $total = null): array
     {
         $q = AuditLog::where('client_id', $u->client_id)->where('action', 'policy');
 
         return [
-            'total'  => (clone $q)->count(),
+            'total'  => $total ?? (clone $q)->count(),
             'today'  => (clone $q)->where('created_at', '>=', now()->startOfDay())->count(),
             'people' => (clone $q)->distinct()->count('user_id'),
-            'latest' => (clone $q)->max('created_at') ? Carbon::parse((clone $q)->max('created_at'))->toIso8601String() : null,
+            'latest' => ($latest = (clone $q)->max('created_at')) ? Carbon::parse($latest)->toIso8601String() : null,
         ];
     }
 
@@ -2612,12 +2752,16 @@ class CredVaultController extends Controller
         $per   = (int) ($f['per_page'] ?? 15);
         $pg    = (int) ($f['page'] ?? 1);
         $pageQ = fn () => $this->auditQuery($u, $f)->orderByDesc('created_at')->orderByDesc('id')->forPage($pg, $per);
-        $pageReads = [
-            'page'  => $pageQ(),
-            'users' => User::whereIn('id', $pageQ()->select('credvault_audit_logs.user_id'))->select(['id', 'name', 'user_type']),
-            'creds' => Credential::withTrashed()->whereIn('id', $pageQ()->select('credvault_audit_logs.credential_id'))->select(['id', 'risk', 'type', 'vault']),
-        ];
-        foreach ($this->userInfoQueries($pageQ()->select('credvault_audit_logs.user_id')) as $k => $iq) $pageReads["ui.{$k}"] = $iq;
+        // With a search the page is the expensive read (a text match over the range), and
+        // each read of what its rows show would run it again as its sub-query (six more
+        // times). Then the page comes with the summary and the rest is read by its ids.
+        $searching = trim((string) ($f['q'] ?? '')) !== '';
+        $pageReads = ['page' => $pageQ()];
+        if (!$searching) {
+            $pageReads['users'] = $this->whereInOnce(User::query(), 'id', $pageQ()->select('credvault_audit_logs.user_id'))->select(['id', 'name', 'user_type']);
+            $pageReads['creds'] = $this->whereInOnce(Credential::withTrashed(), 'id', $pageQ()->select('credvault_audit_logs.credential_id'))->select(['id', 'risk', 'type', 'vault']);
+            foreach ($this->userInfoQueries($pageQ()->select('credvault_audit_logs.user_id'), true) as $k => $iq) $pageReads["ui.{$k}"] = $iq;
+        }
         $pre = $this->fetchTogether($pageReads + [
             'summary' => (clone $ranged)->selectRaw(
                 "count(*) as total,
@@ -2633,6 +2777,17 @@ class CredVaultController extends Controller
                 ->groupBy('user_id')->orderByDesc('n')->limit(1),
             'days' => $this->auditQuery($u, $f)->selectRaw("{$day} as d, count(*) as n", [$f['tz']])->groupBy('d'),
         ]);
+        if ($searching) {
+            $ids = fn (string $c) => array_values(array_unique(array_filter(array_column($pre['page'], $c), fn ($v) => $v !== null)));
+            $userIds = $ids('user_id'); $credIds = $ids('credential_id');
+            $more = [];
+            if ($userIds) {
+                $more['users'] = User::whereIn('id', $userIds)->select(['id', 'name', 'user_type']);
+                foreach ($this->userInfoQueries($userIds) as $k => $iq) $more["ui.{$k}"] = $iq;
+            }
+            if ($credIds) $more['creds'] = Credential::withTrashed()->whereIn('id', $credIds)->select(['id', 'risk', 'type', 'vault']);
+            $pre += ($more ? $this->fetchTogether($more) : []) + ['users' => [], 'creds' => [], 'ui.users' => [], 'ui.emps' => [], 'ui.deps' => []];
+        }
         $summary = (object) ($pre['summary'][0] ?? []);
         $top = isset($pre['top'][0]) ? (object) $pre['top'][0] : null;
         $dayCounts = array_column($pre['days'], 'n', 'd');
@@ -3386,8 +3541,18 @@ class CredVaultController extends Controller
 
     protected function exportSet(User $u, array $d, bool $light = false): Collection
     {
+        $q = $this->exportQuery($u, $d)->with(['owner:id,name', 'department:id,name']);
+        $all = $q->orderBy('code')->get($light ? self::LIGHT_COLUMNS : ['*']);
+        $acc = $this->accessMap($all, $u);
+
+        return $all->each(fn ($c) => $c->setAttribute('_rank', $acc[$c->id][0] ?? self::RANK_USE)->setAttribute('_via', $acc[$c->id][1] ?? null))->values();
+    }
+
+    /** The credentials an export of $d covers (exportSet() without loading them). */
+    protected function exportQuery(User $u, array $d): Builder
+    {
         $tab = $this->exportTab($d);
-        $q = $this->visibleQuery($u)->with(['owner:id,name', 'department:id,name']);
+        $q = $this->visibleQuery($u);
         foreach (['vault' => 'vault', 'risk' => 'risk', 'type' => 'type'] as $k => $col) {
             if (!empty($d[$k])) $q->where("credvault_credentials.{$col}", $d[$k]);
         }
@@ -3400,10 +3565,8 @@ class CredVaultController extends Controller
             if (!empty($d['department_id'])) $q->where('department_id', $d['department_id']);
         }
         $this->credentialSearch($q, $u, $d['q'] ?? null);
-        $all = $q->orderBy('code')->get($light ? self::LIGHT_COLUMNS : ['*']);
-        $acc = $this->accessMap($all, $u);
 
-        return $all->each(fn ($c) => $c->setAttribute('_rank', $acc[$c->id][0] ?? self::RANK_USE)->setAttribute('_via', $acc[$c->id][1] ?? null))->values();
+        return $q;
     }
 
     public function exportPreview(Request $request)
@@ -3411,19 +3574,39 @@ class CredVaultController extends Controller
         $u = $this->tenantUser($request);
         $d = $request->validate($this->exportRules());
         $tab = $this->exportTab($d);
-        $creds = $this->exportSet($u, $d, true);
-        $picked = !empty($d['groups']) ? $creds->whereIn('category_group', $d['groups']) : $creds;
+        // Counted by the database in one round trip: the export's credentials per category
+        // group with how many are protected (isProtected(): a critical-vault credential with a
+        // lock step the policy turns on), and both tabs' totals. It loaded every credential of
+        // the export three times to count them (12 s at 45,000 credentials). Same numbers.
+        $pol  = Policy::for($u->client_id);
+        $lock = array_keys(array_filter(['lock_admin' => $pol['cp_admin'], 'lock_manager' => $pol['cp_manager'], 'lock_otp' => $pol['cp_otp']]));
+        $prot = $lock ? "credvault_credentials.vault = 'critical' and ("
+            . implode(' or ', array_map(fn ($c) => "coalesce(credvault_credentials.{$c}, false)", $lock)) . ')' : 'false';
+        $r = $this->fetchTogether([
+            'groups' => $this->exportQuery($u, $d)->toBase()
+                ->selectRaw("credvault_credentials.category_group as g, count(*) as n, count(*) filter (where {$prot}) as p")
+                ->groupBy('credvault_credentials.category_group'),
+            'mine'   => $this->exportQuery($u, ['tab' => 'mine'] + $d)->toBase()->selectRaw('count(*) as n'),
+            'team'   => $this->exportQuery($u, ['tab' => 'team'] + $d)->toBase()->selectRaw('count(*) as n'),
+        ]);
+        $picks = $d['groups'] ?? [];
+        $byGroup = []; $total = 0; $selected = 0; $protected = 0;
+        foreach ($r['groups'] as $x) {
+            $total += (int) $x['n'];
+            if ($x['g'] !== null) $byGroup[$x['g']] = (int) $x['n'];
+            if (!$picks || in_array($x['g'], $picks)) { $selected += (int) $x['n']; $protected += (int) $x['p']; }
+        }
 
         return response()->json(['status' => true, 'data' => [
             'tab'       => $tab,
             'scope'     => $tab === 'mine' ? 'personal' : 'team',
             'filters'   => array_filter(array_intersect_key($d, array_flip(['department_id', 'vault', 'risk', 'type', 'q', 'groups'])), fn ($v) => $v !== null && $v !== '' && $v !== []),
-            'total'     => $creds->count(),
-            'selected'  => $picked->count(),
-            'groups'    => collect(Credential::GROUPS)->map(fn ($g) => ['group' => $g, 'count' => $creds->where('category_group', $g)->count(),
+            'total'     => $total,
+            'selected'  => $selected,
+            'groups'    => collect(Credential::GROUPS)->map(fn ($g) => ['group' => $g, 'count' => $byGroup[$g] ?? 0,
                 'selected' => empty($d['groups']) || in_array($g, $d['groups'], true)])->values(),
-            'protected' => $picked->filter(fn ($c) => $c->isProtected())->count(),
-            'tabs'      => ['mine' => $this->exportSet($u, ['tab' => 'mine'] + $d, true)->count(), 'team' => $this->exportSet($u, ['tab' => 'team'] + $d, true)->count()],
+            'protected' => $protected,
+            'tabs'      => ['mine' => (int) ($r['mine'][0]['n'] ?? 0), 'team' => (int) ($r['team'][0]['n'] ?? 0)],
             'columns'   => ['always' => self::EXPORT_COLUMNS, 'with_passwords' => 'Password / Secret', 'with_notes' => 'Notes'],
         ]], 200);
     }
@@ -4004,18 +4187,10 @@ class CredVaultController extends Controller
         $this->sweepUnlocks($u->client_id);
         $this->purgeExpired($u->client_id, $pol);
 
-        $all    = $this->visibleQuery($u)->select(self::LIGHT_COLUMNS)->with('owner:id,name')->get();
-        $access = $this->accessMap($all, $u);
-        $own    = $all->filter(fn ($c) => ($access[$c->id][1] ?? null) !== 'share')->values();
-        $issues = collect($this->healthIssues($own, $pol, null, true));
-        $risky  = $issues->pluck('credential.id')->unique();
-        $shared = $all->filter(fn ($c) => $c->owner_id !== $u->id && ($access[$c->id][1] ?? null) === 'share');
-
-        $rot = ['ok' => 0, 'soon' => 0, 'over' => 0];
-        foreach ($own as $c) if ($s = $this->rotationState($c, $pol)['state']) $rot[$s]++;
+        $unlocked = array_flip(AccessRequest::where('requester_id', $u->id)->where('status', 'unlocked')->where('expires_at', '>', now())->pluck('credential_id')->all());
+        $v = $this->dashboardVault($u, $pol, $unlocked);
+        $rot  = $v['rot'];
         $rotN = array_sum($rot);
-        $tw   = $own->whereIn('twofa', ['yes', 'no']);
-        $pw   = $own->where('has_password', true);
 
         $bk = Transfer::where('client_id', $u->client_id)->where('kind', 'backup');
         $bkStats = (clone $bk)->selectRaw(
@@ -4030,24 +4205,25 @@ class CredVaultController extends Controller
         $byFormat = (clone $bk)->where('status', 'done')->selectRaw('format, count(*) as n')->groupBy('format')->pluck('n', 'format');
 
         $pct = fn ($n, $of) => $of ? (int) round($n / $of * 100) : 0;
-        $hp  = $pct($own->count() - $risky->count(), $own->count());
-        $tp  = $pct($tw->where('twofa', 'yes')->count(), $tw->count());
+        $hp  = $pct($v['own'] - $v['risky'], $v['own']);
+        $tp  = $pct($v['tw_yes'], $v['tw']);
         $rp  = $pct($rot['ok'] + $rot['soon'], $rotN);
         $bkp = (int) round(($lastOk && $lastOk->created_at->gt(now()->subDays(7)) ? 50 : ($lastOk && $lastOk->created_at->gt(now()->subDays(30)) ? 30 : 0))
             + ($okN ? 50 * (int) $bkStats->locked / $okN : 0));
         $score = (int) round($hp * .4 + $tp * .25 + $rp * .2 + $bkp * .15);
 
-        $critical = $all->where('risk', 'critical');
-        $unlocked = AccessRequest::where('requester_id', $u->id)->where('status', 'unlocked')->where('expires_at', '>', now())->pluck('credential_id')->all();
         $reqQ     = AccessRequest::where('client_id', $u->client_id)
             ->when(!$this->isAdmin($u), fn ($q) => $q->where(fn ($w) => $w->where('requester_id', $u->id)->orWhere('admin_user_id', $u->id)->orWhere('manager_user_id', $u->id)));
         $pending  = (clone $reqQ)->where('status', 'pending')->get(['id', 'admin_required', 'admin_status', 'created_at']);
         $reqTotal = (clone $reqQ)->count();
 
-        $myShares = $this->whereIds(CredentialShare::live(), 'credential_id', $all->where('owner_id', $u->id)->pluck('id')->all())->get(['credential_id', 'expires_at']);
-        $endWeek  = $myShares->filter(fn ($s) => $s->expires_at && $s->expires_at->lte(now()->addDays(7)))->count();
-        $bin      = $this->binQuery($u)->select(['id', 'deleted_at', 'deleted_by'])->selectRaw(self::BIN_BRANCH_SQL . ' as bin_branch')->get();
-        $binSoon  = $bin->filter(fn ($b) => $b->deleted_at->copy()->addDays(Policy::binDays($pol, $b->bin_branch))->lte(now()->addDays(7)))->count();
+        // Live shares of my credentials, counted by the database (were loaded as models).
+        $myShares = $this->whereIds(CredentialShare::live(), 'credential_id', $v['mine_ids'])->toBase()
+            ->selectRaw('count(*) as n, count(distinct credential_id) as creds, count(*) filter (where expires_at is not null and expires_at <= ?) as week', [now()->addDays(7)])
+            ->first();
+        $endWeek  = (int) $myShares->week;
+        $bin      = $this->dashboardBin($u, $pol);
+        $binSoon  = $bin['soon'];
 
         $startLocal = now($tz)->subDays($range - 1)->startOfDay();
         $from = $startLocal->copy()->utc();
@@ -4075,57 +4251,67 @@ class CredVaultController extends Controller
         $imQ     = Transfer::where('client_id', $u->client_id)->where('kind', 'import');
         $imStats = (clone $imQ)->selectRaw('count(*) as runs, coalesce(sum(items),0) as items, coalesce(sum(weak),0) as weak, coalesce(sum(duplicates),0) as dup, coalesce(sum(skipped),0) as skipped, count(distinct user_id) as people')->first();
 
-        $ownerDept = $this->departmentsOfUsers($all->pluck('owner_id')->unique()->all());
-        $deptOf    = fn ($c) => $c->department_id ?: ($ownerDept[$c->owner_id] ?? null);
+        // The department of each credential: its own, else its owner's (one lookup for all owners).
+        $ownerDept = $this->departmentsOfUsers(array_keys($v['owners']));
+        $deptN = $v['dept']; $deptCrit = $v['dept_crit'];
+        foreach ($v['by_owner_dept'] as $ownerId => [$n, $crit]) {
+            $d = $ownerDept[$ownerId] ?? null;
+            if ($d === null) continue;
+            $deptN[$d] = ($deptN[$d] ?? 0) + $n;
+            $deptCrit[$d] = ($deptCrit[$d] ?? 0) + $crit;
+        }
         $members   = $this->memberCounts($u->client_id, $this->teamBranchFor($request, $u));
-        $departments = $this->clientDepartments($u)->filter(fn ($x) => ($members[$x->id] ?? 0) > 0)->map(function ($x) use ($all, $deptOf, $members) {
-            $g = $all->filter(fn ($c) => $deptOf($c) === $x->id);
-            return ['id' => $x->id, 'name' => $x->name, 'count' => $g->count(), 'critical' => $g->where('risk', 'critical')->count(), 'members' => $members[$x->id] ?? 0];
-        })->sortByDesc('count')->values();
+        $departments = $this->clientDepartments($u)->filter(fn ($x) => ($members[$x->id] ?? 0) > 0)->map(fn ($x) => [
+            'id' => $x->id, 'name' => $x->name, 'count' => $deptN[$x->id] ?? 0, 'critical' => $deptCrit[$x->id] ?? 0, 'members' => $members[$x->id] ?? 0,
+        ])->sortByDesc('count')->values();
 
+        $iss = $v['issues'];
         $attention = array_values(array_filter([
-            ['level' => 'bad',  'key' => 'critical_issues', 'label' => 'Critical password issues',       'sub' => 'Weak, reused or unprotected critical logins',     'count' => $issues->where('severity', 'critical')->count(), 'open' => 'health'],
-            ['level' => 'bad',  'key' => 'twofa_missing',   'label' => '2FA missing on high-risk logins', 'sub' => 'The password alone is enough to sign in',        'count' => $issues->where('type', 'twofa')->count(), 'open' => 'health'],
+            ['level' => 'bad',  'key' => 'critical_issues', 'label' => 'Critical password issues',       'sub' => 'Weak, reused or unprotected critical logins',     'count' => $iss['critical'], 'open' => 'health'],
+            ['level' => 'bad',  'key' => 'twofa_missing',   'label' => '2FA missing on high-risk logins', 'sub' => 'The password alone is enough to sign in',        'count' => $iss['twofa'], 'open' => 'health'],
             ['level' => 'bad',  'key' => 'backup_failed',   'label' => 'Failed backup attempts',          'sub' => 'In the last 30 days',                            'count' => (int) $bkStats->failed30, 'open' => 'backup'],
             ['level' => 'warn', 'key' => 'requests',        'label' => 'Access requests waiting',         'sub' => 'People waiting to open a critical credential',   'count' => $pending->count(), 'open' => 'access-requests'],
-            ['level' => 'warn', 'key' => 'rotation',        'label' => 'Rotation overdue or due soon',    'sub' => 'Older than the policy allows',                   'count' => $issues->where('type', 'rotation')->count(), 'open' => 'health'],
-            ['level' => 'warn', 'key' => 'weak',            'label' => 'Weak passwords',                  'sub' => 'Below the policy minimum strength',              'count' => $issues->where('type', 'weak')->count(), 'open' => 'health'],
-            ['level' => 'warn', 'key' => 'reused',          'label' => 'Reused passwords',                'sub' => 'Same password on more than one credential',      'count' => $issues->where('type', 'reused')->count(), 'open' => 'health'],
-            ['level' => 'warn', 'key' => 'shared',          'label' => 'Shared too widely',               'sub' => 'More people have access than needed',            'count' => $issues->where('type', 'shared')->count(), 'open' => 'health'],
+            ['level' => 'warn', 'key' => 'rotation',        'label' => 'Rotation overdue or due soon',    'sub' => 'Older than the policy allows',                   'count' => $iss['rotation'], 'open' => 'health'],
+            ['level' => 'warn', 'key' => 'weak',            'label' => 'Weak passwords',                  'sub' => 'Below the policy minimum strength',              'count' => $iss['weak'], 'open' => 'health'],
+            ['level' => 'warn', 'key' => 'reused',          'label' => 'Reused passwords',                'sub' => 'Same password on more than one credential',      'count' => $iss['reused'], 'open' => 'health'],
+            ['level' => 'warn', 'key' => 'shared',          'label' => 'Shared too widely',               'sub' => 'More people have access than needed',            'count' => $iss['shared'], 'open' => 'health'],
             ['level' => 'warn', 'key' => 'backup_unlocked', 'label' => 'Backups without a password',      'sub' => 'Anyone with the file can read it',               'count' => $okN - (int) $bkStats->locked, 'open' => 'backup'],
             ['level' => 'info', 'key' => 'bin_expiring',    'label' => 'Deleted for good this week',      'sub' => 'Restore from the Recycle Bin if needed',         'count' => $binSoon, 'open' => 'recycle-bin'],
         ], fn ($r) => $r['count'] > 0));
-        $team = $own->where('scope', 'team')->count();
+        $team = $v['team'];
+        $typeRow = fn ($n, $t) => ['type' => $t, 'label' => Credential::typeDef($t)['label'] ?? $t, 'count' => $n];
+        $topOwners = collect($v['other_owners'])->sortDesc()->take(3);
+        $ownerNames = $topOwners->isEmpty() ? [] : User::whereIn('id', $topOwners->keys()->filter(fn ($k) => $k !== '')->all())->pluck('name', 'id')->all();
 
         return response()->json(['status' => true, 'data' => [
             'updated_at' => now()->toIso8601String(),
             'score' => [
                 'value' => $score,
                 'level' => $score >= 80 ? 'Strong' : ($score >= 60 ? 'Needs care' : 'At risk'),
-                'healthy' => $own->count() - $risky->count(), 'checked' => $own->count(),
+                'healthy' => $v['own'] - $v['risky'], 'checked' => $v['own'],
                 'factors' => [
                     ['key' => 'health',   'label' => 'Password health',    'weight' => 40, 'value' => $hp],
-                    ['key' => 'twofa',    'label' => 'Two-factor sign-in', 'weight' => 25, 'value' => $tp, 'enabled' => $tw->where('twofa', 'yes')->count(), 'applies' => $tw->count()],
+                    ['key' => 'twofa',    'label' => 'Two-factor sign-in', 'weight' => 25, 'value' => $tp, 'enabled' => $v['tw_yes'], 'applies' => $v['tw']],
                     ['key' => 'rotation', 'label' => 'Rotation on time',   'weight' => 20, 'value' => $rp, 'overdue' => $rot['over'], 'due_soon' => $rot['soon']],
                     ['key' => 'backups',  'label' => 'Backups',            'weight' => 15, 'value' => $bkp, 'locked' => (int) $bkStats->locked, 'downloaded' => $okN, 'last_backup_at' => $lastOk?->created_at?->toIso8601String()],
                 ],
             ],
             'kpis' => [
-                'total'     => ['value' => $all->count(), 'mine' => $all->where('owner_id', $u->id)->count(), 'personal' => $own->count() - $team, 'team' => $team, 'shared_with_me' => $shared->count()],
-                'critical'  => ['value' => $critical->count(), 'unlocked_now' => $critical->whereIn('id', $unlocked)->count(), 'locked' => $critical->count() - $critical->whereIn('id', $unlocked)->count(), 'open_requests' => $pending->count()],
+                'total'     => ['value' => $v['all'], 'mine' => $v['mine'], 'personal' => $v['own'] - $team, 'team' => $team, 'shared_with_me' => $v['shared']],
+                'critical'  => ['value' => $v['critical'], 'unlocked_now' => $v['critical_open'], 'locked' => $v['critical'] - $v['critical_open'], 'open_requests' => $pending->count()],
                 'approvals' => ['value' => $pending->count(), 'total' => $reqTotal, 'admin_stage' => $pending->where('admin_status', 'pending')->count(), 'manager_stage' => $pending->where('admin_status', '!=', 'pending')->count(), 'oldest_at' => $pending->min('created_at')?->toIso8601String()],
-                'issues'    => ['value' => $issues->count(), 'credentials' => $risky->count(), 'of' => $own->count(), 'critical' => $issues->where('severity', 'critical')->count(), 'high' => $issues->where('severity', 'high')->count(), 'medium' => $issues->where('severity', 'medium')->count()],
-                'shares'    => ['value' => $myShares->count(), 'credentials' => $myShares->pluck('credential_id')->unique()->count(), 'of' => $all->where('owner_id', $u->id)->count(), 'ongoing' => $myShares->count() - $endWeek, 'ending_this_week' => $endWeek],
-                'bin'       => ['value' => $bin->count(), 'by_me' => $bin->where('deleted_by', $u->id)->count(), 'by_team' => $bin->where('deleted_by', '!=', $u->id)->count(), 'expiring' => $binSoon],
+                'issues'    => ['value' => $iss['n'], 'credentials' => $v['risky'], 'of' => $v['own'], 'critical' => $iss['critical'], 'high' => $iss['high'], 'medium' => $iss['medium']],
+                'shares'    => ['value' => (int) $myShares->n, 'credentials' => (int) $myShares->creds, 'of' => $v['mine'], 'ongoing' => (int) $myShares->n - $endWeek, 'ending_this_week' => $endWeek],
+                'bin'       => ['value' => $bin['n'], 'by_me' => $bin['by_me'], 'by_team' => $bin['n'] - $bin['by_me'], 'expiring' => $binSoon],
             ],
-            'by_group'   => collect(Credential::GROUPS)->map(fn ($g) => ['group' => $g, 'count' => $all->where('category_group', $g)->count(),
-                'top_types' => $all->where('category_group', $g)->countBy('type')->sortDesc()->take(4)->map(fn ($n, $t) => ['type' => $t, 'label' => Credential::typeDef($t)['label'] ?? $t, 'count' => $n])->values()]),
-            'top_types'  => $all->countBy('type')->sortDesc()->take(3)->map(fn ($n, $t) => ['type' => $t, 'label' => Credential::typeDef($t)['label'] ?? $t, 'count' => $n])->values(),
-            'by_risk'    => collect(Credential::RISKS)->mapWithKeys(fn ($r) => [$r => $all->where('risk', $r)->count()]),
+            'by_group'   => collect(Credential::GROUPS)->map(fn ($g) => ['group' => $g, 'count' => $v['groups'][$g] ?? 0,
+                'top_types' => collect($v['group_types'][$g] ?? [])->sortDesc()->take(4)->map($typeRow)->values()]),
+            'top_types'  => collect($v['types'])->sortDesc()->take(3)->map($typeRow)->values(),
+            'by_risk'    => collect(Credential::RISKS)->mapWithKeys(fn ($r) => [$r => $v['risks'][$r] ?? 0]),
             'where'      => [
-                'personal' => $own->count() - $team, 'team' => $team, 'shared_with_me' => $shared->count(),
-                'owned_by_me' => $all->where('owner_id', $u->id)->count(), 'owned_by_others' => $all->where('owner_id', '!=', $u->id)->count(),
-                'top_owners' => $all->where('owner_id', '!=', $u->id)->groupBy('owner_id')->map(fn ($g) => ['name' => $g->first()->owner?->name, 'count' => $g->count()])->sortByDesc('count')->take(3)->values(),
+                'personal' => $v['own'] - $team, 'team' => $team, 'shared_with_me' => $v['shared'],
+                'owned_by_me' => $v['mine'], 'owned_by_others' => $v['all'] - $v['mine'],
+                'top_owners' => $topOwners->map(fn ($n, $id) => ['name' => $ownerNames[$id] ?? null, 'count' => $n])->values(),
             ],
             'activity'   => [
                 'range' => $range, 'timezone' => $tz, 'days' => array_values($days),
@@ -4136,10 +4322,10 @@ class CredVaultController extends Controller
                 'critical' => array_sum(array_column($days, 'critical')), 'warnings' => array_sum(array_column($days, 'warn')),
             ],
             'hygiene'    => [
-                'strength' => ['strong' => $pw->where('strength', 4)->count(), 'good' => $pw->where('strength', 3)->count(), 'fair' => $pw->where('strength', 2)->count(), 'weak' => $pw->where('strength', 1)->count(),
-                               'meets_policy' => $pw->where('strength', '>=', $pol['min_strength'])->count(), 'with_password' => $pw->count(),
-                               'pct' => $pct($pw->where('strength', '>=', $pol['min_strength'])->count(), $pw->count())],
-                'twofa'    => ['enabled' => $tw->where('twofa', 'yes')->count(), 'disabled' => $tw->where('twofa', 'no')->count(), 'pct' => $tp],
+                'strength' => ['strong' => $v['strength'][4], 'good' => $v['strength'][3], 'fair' => $v['strength'][2], 'weak' => $v['strength'][1],
+                               'meets_policy' => $v['pw_policy'], 'with_password' => $v['pw'],
+                               'pct' => $pct($v['pw_policy'], $v['pw'])],
+                'twofa'    => ['enabled' => $v['tw_yes'], 'disabled' => $v['tw_no'], 'pct' => $tp],
                 'rotation' => $rot + ['pct' => $rp],
                 'policy'   => ['min_strength' => $pol['min_strength'], 'min_strength_label' => Credential::STRENGTH_LABELS[$pol['min_strength']],
                                'rotation_default' => $pol['rotation_default'], 'twofa_risks' => $pol['twofa_risks']],
@@ -4164,6 +4350,151 @@ class CredVaultController extends Controller
                 'latest' => (clone $imQ)->with('user:id,name')->orderByDesc('id')->limit(3)->get()->map(fn ($t) => $this->transferRow($t, $u))->values(),
             ],
         ]], 200);
+    }
+
+    /** Rows per accessMapRows() call in dashboardVault(): its decision for a row does not depend on the other rows. */
+    protected const DASHBOARD_CHUNK = 20000;
+
+    /**
+     * Everything the dashboard counts over the viewer's visible credentials, in one pass over
+     * plain rows. It used to load every visible credential as a model with its owner, run the
+     * model-based health engine and scan the collection ~40 times (60 s and 416 MB of PHP for
+     * 60,000 credentials). The same rows (visibleQuery()), the same access decision
+     * (accessMapRows(), per DASHBOARD_CHUNK rows), the same issue rules (healthKindsOfRow():
+     * healthIssuesRows()' conditions, severities and share counts) and rotation state
+     * (healthRotation()), so every number is unchanged.
+     *
+     * "Own" = every visible credential not reached through a share (as before, including
+     * oversight / branch-critical ones); issues and hygiene are counted over those. A
+     * "reused" issue needs another own credential with the same password hash.
+     * Counters keep the order credentials were first seen in, so ties sort as before.
+     */
+    protected function dashboardVault(User $u, array $pol, array $unlocked): array
+    {
+        $sevName = array_flip(self::SEVERITY_RANK);
+        $v = ['all' => 0, 'mine' => 0, 'own' => 0, 'team' => 0, 'shared' => 0, 'critical' => 0, 'critical_open' => 0,
+            'tw' => 0, 'tw_yes' => 0, 'tw_no' => 0, 'pw' => 0, 'pw_policy' => 0, 'strength' => [1 => 0, 2 => 0, 3 => 0, 4 => 0],
+            'rot' => ['ok' => 0, 'soon' => 0, 'over' => 0], 'risks' => [], 'groups' => [], 'group_types' => [], 'types' => [],
+            'other_owners' => [], 'owners' => [], 'dept' => [], 'dept_crit' => [], 'by_owner_dept' => [], 'mine_ids' => [],
+            'issues' => ['n' => 0, 'critical' => 0, 'high' => 0, 'medium' => 0, 'weak' => 0, 'reused' => 0, 'twofa' => 0, 'rotation' => 0, 'shared' => 0],
+            'risky' => 0];
+        $risky = []; $reuse = []; $hashN = []; $ownCrit = [];
+        $count = function (int $id, int $t, int $sev) use (&$v, &$risky, $sevName) {
+            $v['issues']['n']++;
+            $v['issues'][$sevName[$sev]]++;
+            $v['issues'][self::HEALTH_TYPES[$t]]++;
+            $risky[$id] = true;
+        };
+        $min = $pol['min_strength'];
+        $take = function (array $chunk) use (&$v, &$reuse, &$hashN, &$ownCrit, $count, $u, $pol, $unlocked, $min) {
+            $acc = $this->accessMapRows($chunk, $u);
+            foreach ($chunk as $a) {
+                $id = (int) $a['id'];
+                $owner = $a['owner_id'];
+                $via = $acc[$id][1] ?? null;
+                $crit = $a['risk'] == 'critical';
+                $v['all']++;
+                if ($owner == $u->id) { $v['mine']++; $v['mine_ids'][] = $id; }
+                else $v['other_owners'][$owner ?? ''] = ($v['other_owners'][$owner ?? ''] ?? 0) + 1;
+                if ($owner !== null) $v['owners'][$owner] = true;
+                if ($crit) { $v['critical']++; if (isset($unlocked[$id])) $v['critical_open']++; }
+                $v['risks'][$a['risk'] ?? ''] = ($v['risks'][$a['risk'] ?? ''] ?? 0) + 1;
+                $g = $a['category_group'] ?? ''; $t = $a['type'] ?? '';
+                $v['groups'][$g] = ($v['groups'][$g] ?? 0) + 1;
+                $v['group_types'][$g][$t] = ($v['group_types'][$g][$t] ?? 0) + 1;
+                $v['types'][$t] = ($v['types'][$t] ?? 0) + 1;
+                if ($a['department_id']) {
+                    $d = (int) $a['department_id'];
+                    $v['dept'][$d] = ($v['dept'][$d] ?? 0) + 1;
+                    if ($crit) $v['dept_crit'][$d] = ($v['dept_crit'][$d] ?? 0) + 1;
+                } else {
+                    $o = $owner ?? '';
+                    $v['by_owner_dept'][$o] ??= [0, 0];
+                    $v['by_owner_dept'][$o][0]++;
+                    if ($crit) $v['by_owner_dept'][$o][1]++;
+                }
+                if ($via === 'share') {
+                    if ($owner !== $u->id) $v['shared']++;
+                    continue;
+                }
+
+                // Own: hygiene, rotation and health issues.
+                $v['own']++;
+                if ($a['scope'] == 'team') $v['team']++;
+                if (in_array($a['twofa'], ['yes', 'no'])) { $v['tw']++; $v['tw_' . $a['twofa']]++; }
+                $hasPw = isset($a['has_password']) && (bool) $a['has_password'];
+                if ($a['has_password'] == true) {
+                    $v['pw']++;
+                    if (isset($v['strength'][$a['strength']]) && in_array($a['strength'], [1, 2, 3, 4], true)) $v['strength'][$a['strength']]++;
+                    if ($a['strength'] >= $min) $v['pw_policy']++;
+                }
+                if ($s = $this->healthRotation($a, $pol)) $v['rot'][$s]++;
+                if ($hasPw && ($a['secret_hash'] ?? null)) $hashN[$a['secret_hash']] = ($hashN[$a['secret_hash']] ?? 0) + 1;
+                // Every issue but "Shared too widely", which needs share counts: read below for
+                // the own credentials only (healthKindsOfRow() with no shares never raises it
+                // unless the limit is 0, so it is decided below for every own credential).
+                foreach ($this->healthKindsOfRow($a, $pol, 0, 0, 0) as [$t, $sev]) {
+                    if ($t === 1) $reuse[] = [$id, $a['secret_hash'], $sev];   // counted once every hash is known
+                    elseif ($t !== 4) $count($id, $t, $sev);
+                }
+                $ownCrit[$id] = $crit;
+            }
+        };
+        $cols = ['id', 'owner_id', 'scope', 'vault', 'branch_id', 'department_id', 'type', 'category_group', 'risk', 'twofa',
+            'has_password', 'strength', 'rotation_days', 'password_changed_at', 'updated_at', 'secret_hash'];
+        $chunk = [];
+        foreach ($this->visibleQuery($u)->select($cols)->toBase()->cursor() as $row) {
+            $chunk[] = (array) $row;
+            if (count($chunk) === self::DASHBOARD_CHUNK) { $take($chunk); $chunk = []; }
+        }
+        if ($chunk) $take($chunk);
+        foreach ($reuse as [$id, $hash, $sev]) if ($hashN[$hash] > 1) $count($id, 1, $sev);
+
+        // "Shared too widely": live / Full Access shares and exposure of the own credentials.
+        [$sh, $ex] = $ownCrit ? $this->healthShareCounts($this->fetchTogether($this->healthShareQueries($u, $pol, array_keys($ownCrit)))) : [[], []];
+        foreach ($ownCrit as $id => $crit) {
+            [$n, $f] = $sh[$id] ?? [0, 0];
+            if (($sev = $this->healthSharedKind($crit, $pol, $n, $f, $ex[$id] ?? 0)) !== null) $count($id, 4, $sev);
+        }
+        $v['risky'] = count($risky);
+
+        return $v;
+    }
+
+    /** The dashboard's Recycle Bin counts: how many, how many I removed, how many go for good within 7 days. */
+    /**
+     * The bin's counts as plain rows: n, by_me, soon (purged within 7 days). $detail (Policy
+     * insights): also 'critical' and 'next', the next three purges in deleted_at order.
+     */
+    protected function dashboardBin(User $u, array $pol, bool $detail = false): array
+    {
+        $q = $this->binQuery($u)->toBase()->select($detail ? ['id', 'code', 'name', 'risk', 'deleted_at', 'deleted_by'] : ['deleted_at', 'deleted_by'])
+            ->selectRaw(self::BIN_BRANCH_SQL . ' as bin_branch');
+        $rows = ($detail ? $q->orderBy('deleted_at') : $q)->get();
+        $by = now()->addDays(7);
+        $limit = $by->getTimestamp() + (int) $by->format('u') / 1e6;
+        $zone = $this->appZone();
+        $fast = $zone['fixed'] && $this->fixedOffset($by);
+        $out = ['n' => 0, 'by_me' => 0, 'soon' => 0] + ($detail ? ['critical' => 0, 'next' => []] : []);
+        foreach ($rows as $b) {
+            $out['n']++;
+            if ($b->deleted_by == $u->id) $out['by_me']++;
+            $days = Policy::binDays($pol, $b->bin_branch);
+            // deleted_at + days <= now + 7 days, as the datetime cast and addDays() read it.
+            if ($fast && is_string($b->deleted_at) && preg_match('/^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2})$/', $b->deleted_at, $m)) {
+                $ts = gmmktime((int) $m[4], (int) $m[5], (int) $m[6], (int) $m[2], (int) $m[3], (int) $m[1]) - $zone['offset'];
+                $soon = $ts + $days * 86400 <= $limit;
+            } else {
+                $soon = Credential::castDate($b->deleted_at)->addDays($days)->lte($by);
+            }
+            if ($soon) $out['soon']++;
+            if (!$detail) continue;
+            if ($b->risk == 'critical') $out['critical']++;
+            if (count($out['next']) < 3) $out['next'][] = ['id' => $b->id, 'code' => $b->code, 'name' => $b->name,
+                'purges_at' => Credential::castDate($b->deleted_at)->addDays($days)->toIso8601String()];
+        }
+
+        return $out;
     }
 
     protected function departmentsOfUsers(array $ids): array
@@ -4788,6 +5119,19 @@ class CredVaultController extends Controller
         if ($f) $this->loadRequestsTogether([$f]);
 
         return $f;
+    }
+
+    /**
+     * A request this request found (findRequest(): every column, REQUEST_RELATIONS loaded)
+     * and then wrote with status / time columns only, as the response row — without
+     * freshRequest()'s two reads. The model already holds what the database now holds
+     * (dates are stored as the same 'Y-m-d H:i:s' strings), and none of the columns
+     * written point at a relation. Not for a write that changes an approver or decider
+     * (decide()): those relations would be stale.
+     */
+    protected function writtenRequest(AccessRequest $r): AccessRequest
+    {
+        return $r;
     }
 
     /** The column list of a REQUEST_RELATIONS entry ('credential:id,code,…' → [id, code, …]). */
@@ -5879,9 +6223,9 @@ class CredVaultController extends Controller
         $pageQ = fn () => (clone $list)->forPage($pg, $per);
         $q = [
             'page'  => $pageQ()->select('credvault_transfers.*')->selectRaw('count(*) over () as cv_page_total'),
-            'users' => User::whereIn('id', $pageQ()->select('credvault_transfers.user_id'))->select(['id', 'name']),
+            'users' => $this->whereInOnce(User::query(), 'id', $pageQ()->select('credvault_transfers.user_id'))->select(['id', 'name']),
         ];
-        foreach ($this->userInfoQueries($pageQ()->select('credvault_transfers.user_id')) as $k => $iq) $q["ui.{$k}"] = $iq;
+        foreach ($this->userInfoQueries($pageQ()->select('credvault_transfers.user_id'), true) as $k => $iq) $q["ui.{$k}"] = $iq;
         foreach ($extra as $k => $eq) $q["x.{$k}"] = $eq;
         $r = $this->fetchTogether($q);
         foreach ($extra as $k => $_) $extraRows[$k] = $r["x.{$k}"];
@@ -6434,18 +6778,36 @@ class CredVaultController extends Controller
      * departments of either: sent in ONE round trip (fetchTogether), alone or with other reads.
      */
     /** @param array|\Illuminate\Database\Eloquent\Builder $missing ids, or a query selecting them */
-    protected function userInfoQueries(array|Builder $missing): array
+    /** $page: $missing is a page sub-query (ORDER BY … LIMIT): read it once (whereInOnce()). */
+    protected function userInfoQueries(array|Builder $missing, bool $page = false): array
     {
+        $in = fn ($q, string $col) => $page && $missing instanceof Builder ? $this->whereInOnce($q, $col, $missing) : $q->whereIn($col, $missing);
+
         return [
-            'users' => User::whereIn('id', $missing)->select(['id', 'name', 'designation', 'department_id', 'employee_code', 'client_id', 'user_type']),
-            'emps'  => Employee::whereIn('user_id', $missing)->select(['id', 'user_id', 'department_id', 'designation_id'])
+            'users' => $in(User::query(), 'id')->select(['id', 'name', 'designation', 'department_id', 'employee_code', 'client_id', 'user_type']),
+            'emps'  => $in(Employee::query(), 'user_id')->select(['id', 'user_id', 'department_id', 'designation_id'])
                 ->addSelect(['designation_name' => Designations::select('name')
                     ->whereColumn('master_designations.id', 'employees.designation_id')->limit(1)]),
             'deps'  => Departments::where(fn ($w) => $w
-                ->whereIn('id', User::whereIn('id', $missing)->whereNotNull('department_id')->select('department_id'))
-                ->orWhereIn('id', Employee::whereIn('user_id', $missing)->whereNotNull('department_id')->select('department_id')))
+                ->whereIn('id', $in(User::query(), 'id')->whereNotNull('department_id')->select('department_id'))
+                ->orWhereIn('id', $in(Employee::query(), 'user_id')->whereNotNull('department_id')->select('department_id')))
                 ->select(['id', 'name']),
         ];
+    }
+
+    /**
+     * whereIn($col, $sub) for a page sub-query (ORDER BY … LIMIT, a few ids), written as
+     * $col = any(array($sub)) so the page runs once (an InitPlan). As IN ($sub) the planner
+     * may make it a semi join that runs the page again for every row of the outer table when
+     * its row estimate is off (Audit Logs: the page 39 times, 141 ms, for a page with no
+     * rows). Same rows: NULLs in the page match nothing either way. Not for large sub-queries:
+     * IN hashes them, = any() compares every element.
+     */
+    protected function whereInOnce($q, string $col, $sub, string $boolean = 'and')
+    {
+        $base = $sub instanceof Builder ? $sub->toBase() : $sub;
+
+        return $q->whereRaw(DB::getQueryGrammar()->wrap($col) . ' = any(array(' . $base->toSql() . '))', $base->getBindings(), $boolean);
     }
 
     /** @param array{users: array, emps: array, deps: array} $r rows of userInfoQueries($missing) */

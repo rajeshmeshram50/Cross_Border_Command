@@ -5,6 +5,7 @@ import { useToast } from '../../../contexts/ToastContext';
 import { MasterDatePicker } from '../../../components/ui/MasterDatePicker';
 import { saveApiBlob } from '../../../utils/downloadFile';
 import Tooltip from '../../../components/ui/Tooltip';
+import { loadKnownTokens } from './knownTokensCache';
 /* .rec-form-content — the shared dialog shell used by every other popup. */
 import '../../../../css/recruitment.css';
 
@@ -135,11 +136,11 @@ export default function DocGenerateModal({
           // Still caught, so a missing catalogue never blocks the template
           // itself from opening — but the failure is now RECORDED rather than
           // flattened into "there are none".
-          api.get('/hr-custom-fields/known-tokens').catch(() => null),
+          loadKnownTokens(),
         ]);
         if (cancelled) return;
         setTemplate(tplRes.data as TemplateRow);
-        if (tokRes) setKnownTokens(tokRes.data as KnownTokens);
+        if (tokRes) setKnownTokens(tokRes);
         else setTokensFailed(true);
       } catch (err: any) {
         if (!cancelled) {

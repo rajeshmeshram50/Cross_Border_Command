@@ -78,14 +78,28 @@ class HolidayController extends Controller
                were two round trips; they are asked together, and the count is
                handed to the paginator in place of the one it would run. It is
                the paginator's own count: this query, without its ordering. */
-            $dates = null;
+            /* The page number is taken from THIS request. Left to the paginator it
+               is read from the request the browser sent, which is the same thing
+               for GET /holidays but not when the import answers with a refreshed
+               list: that list would always have been page one. Anything that is
+               not a whole number of one or more falls back to the paginator, as
+               before. */
+            $pageNo = filter_var($request->query('page'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) ?: null;
+
+            $years = null;
             $total = null;
             $groupsSub = null;
             $groupNames = null;
+            $pageRows = null;
             if (!$request->boolean('skip_years')) {
+                /* The year options were read as every distinct date of the
+                   calendar, each parsed for its year in PHP; with a few thousand
+                   holidays that was most of the reply's work. The years
+                   themselves are asked instead: the same set. */
                 $parts = [
                     'total' => $q->clone()->reorder()->toBase()->selectRaw('count(*) as aggregate'),
-                    'dates' => $this->yearDatesQuery($request),
+                    'years' => $this->yearDatesQuery($request)->toBase()->cloneWithout(['columns', 'distinct'])
+                        ->selectRaw('distinct extract(year from date)::int as y'),
                 ];
                 /* ?with_groups=1: the groups list (as GET /holiday-groups reads it)
                    and the names of the groups this calendar uses (what the rows'
@@ -98,10 +112,23 @@ class HolidayController extends Controller
                     $parts['group_names'] = HolidayGroup::query()
                         ->whereIn('id', $q->clone()->reorder()->toBase()->select('holidays.holiday_group_id'))
                         ->select(['id', 'name']);
+                    /* The page itself depends on nothing above either (the
+                       group relation is set from group_names): it comes in the
+                       same round trip, as paginate() would read it. */
+                    $parts['page'] = $q->clone()->forPage($pageNo ?: \Illuminate\Pagination\Paginator::resolveCurrentPage('page'), $perPage);
                 }
                 $read = \App\Support\FetchTogether::run($parts);
                 $total = (int) ($read['total'][0]['aggregate'] ?? 0);
-                $dates = array_column($read['dates'], 'date');
+                $years = array_column($read['years'], 'y');
+                if (array_key_exists('page', $read)) {
+                    // As PDO hands the columns over: timestamps with a space, not ISO's 'T'.
+                    $pageRows = Holiday::hydrate(array_map(function ($r) {
+                        foreach (['created_at', 'updated_at', 'deleted_at'] as $c) {
+                            if (isset($r[$c]) && is_string($r[$c]) && ($r[$c][10] ?? '') === 'T') $r[$c][10] = ' ';
+                        }
+                        return $r;
+                    }, $read['page']));
+                }
                 if ($groupsQuery !== null) {
                     \App\Support\RequestMemo::put(
                         HolidayGroupController::listRowsKey($groupsQuery),
@@ -112,14 +139,19 @@ class HolidayController extends Controller
                 }
             }
 
-            /* The page number is taken from THIS request. Left to the paginator it
-               is read from the request the browser sent, which is the same thing
-               for GET /holidays but not when the import answers with a refreshed
-               list: that list would always have been page one. Anything that is
-               not a whole number of one or more falls back to the paginator, as
-               before. */
-            $pageNo = filter_var($request->query('page'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) ?: null;
-            $page = $q->paginate($perPage, ['*'], 'page', $pageNo, $total);
+            if ($pageRows !== null) {
+                // What paginate() builds from these rows and this total.
+                $resolved = $pageNo ?: \Illuminate\Pagination\Paginator::resolveCurrentPage('page');
+                $page = app()->makeWith(\Illuminate\Pagination\LengthAwarePaginator::class, [
+                    'items'       => $total ? $pageRows : $q->getModel()->newCollection(),
+                    'total'       => $total,
+                    'perPage'     => $perPage,
+                    'currentPage' => $resolved,
+                    'options'     => ['path' => \Illuminate\Pagination\Paginator::resolveCurrentPath(), 'pageName' => 'page'],
+                ]);
+            } else {
+                $page = $q->paginate($perPage, ['*'], 'page', $pageNo, $total);
+            }
             if ($groupNames !== null) {
                 // `group` as with() would match it: by holiday_group_id, none when unset or not found.
                 foreach ($page->items() as $row) {
@@ -134,7 +166,9 @@ class HolidayController extends Controller
                page that already has them says so (?skip_years=1) and they are
                not read again; without the flag they are returned as before. */
             if (!$request->boolean('skip_years')) {
-                $payload['years'] = $this->yearOptions($request, $dates);
+                $payload['years'] = $years !== null
+                    ? collect($years)->map(fn ($y) => $y === null ? null : (int) $y)->filter()->unique()->sortDesc()->values()->all()
+                    : $this->yearOptions($request);
             }
             /* The filter sheet's options and counts, on request only.
              *
@@ -435,9 +469,12 @@ class HolidayController extends Controller
                 $created++;
             }
 
-            // Chunked: one statement is the goal, but a 1000-row file would
-            // otherwise build a single query with ~14,000 bound parameters.
-            foreach (array_chunk($toInsert, 200) as $chunk) {
+            /* One statement for the file. It went in chunks of 200 rows (five
+               round trips for 1000) to keep the bound parameters down, but
+               PostgreSQL takes up to 65,535 of them and a full 1000-row file is
+               ~13,000; chunks are kept only for a file that would pass that. */
+            $perRow = $toInsert ? count($toInsert[0]) : 1;
+            foreach (array_chunk($toInsert, max(200, intdiv(60000, max(1, $perRow)))) as $chunk) {
                 Holiday::insert($chunk);
             }
         });
@@ -467,10 +504,25 @@ class HolidayController extends Controller
                 return $r;
             };
             try {
-                $reply['holidays'] = $this->index($sub($listQuery))->getData(true);
-                $reply['groups']   = (new HolidayGroupController())->index(
-                    $sub(array_intersect_key($listQuery, ['branch_id' => true])),
-                )->getData(true);
+                /* Asked with_groups: the list then reads the groups (the same
+                   GET /holiday-groups for the same branch) in its own first round
+                   trip and answers them under `groups`, which is moved out of
+                   the list here; the groups were four more round trips after it.
+                   A list that does not carry them (unpaged, or the user may not
+                   read the groups) leaves them to be asked as before. */
+                $paged = array_key_exists('page', $listQuery) || array_key_exists('per_page', $listQuery);
+                $list = $paged ? $this->index($sub($listQuery + ['with_groups' => 1]))->getData(true) : null;
+                if (is_array($list) && array_key_exists('groups', $list) && array_key_exists('data', $list)) {
+                    $groups = $list['groups'];
+                    unset($list['groups']);
+                } else {
+                    $list   = $this->index($sub($listQuery))->getData(true);
+                    $groups = (new HolidayGroupController())->index(
+                        $sub(array_intersect_key($listQuery, ['branch_id' => true])),
+                    )->getData(true);
+                }
+                $reply['holidays'] = $list;
+                $reply['groups']   = $groups;
             } catch (\Symfony\Component\HttpKernel\Exception\HttpExceptionInterface $e) {
                 unset($reply['holidays'], $reply['groups']);
             }

@@ -6,7 +6,7 @@ import { MasterSelect, MasterFormStyles } from '../master/masterFormKit';
 import { useToast } from '../../contexts/ToastContext';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useModulePermission } from '../../hooks/useModulePermission';
-import api, { recallPage, rememberPage, pageEpoch } from '../../api';
+import api, { recallPage, rememberPage, pageEpoch, activeBranchParam } from '../../api';
 import Tooltip from '../../components/ui/Tooltip';
 import DataTable, { ActionIcon, TruncCell, type DataTableColumn } from '../../components/ui/DataTable';
 import '../../../css/recruitment.css';
@@ -255,6 +255,10 @@ export default function HrCandidates() {
      is detected and the list is asked for separately. */
   const listReqRef = useRef(0);
   const headKeyRef = useRef<string | null>(null);
+  /* The overview an add already answered (POST /candidates with_overview), for
+     the reload that follows it: same header key and list parameters, so the
+     request it would send is not sent again. Used once. */
+  const primedOverviewRef = useRef<{ headKey: string; listKey: string; data: any } | null>(null);
   useEffect(() => {
     if (!recruitmentId) return;
     const token = ++listReqRef.current;
@@ -280,18 +284,25 @@ export default function HrCandidates() {
 
     let listPromise: Promise<any>;
     if (headDue) {
-      const seenHead = recallPage<any>(headMemKey);
-      if (seenHead) applyHeader(seenHead);
-      else setRecStatusKnown(false);
-      listPromise = api.get(`/recruitments/${recruitmentId}/candidates/overview`, {
-        params: {
-          with_list: 1,
-          list_status_group: tab,
-          list_page: page + 1,
-          list_per_page: perPage,
-          ...(debouncedSearch ? { list_search: debouncedSearch } : {}),
-        },
-      })
+      const overviewParams = {
+        with_list: 1,
+        list_status_group: tab,
+        list_page: page + 1,
+        list_per_page: perPage,
+        ...(debouncedSearch ? { list_search: debouncedSearch } : {}),
+      };
+      const primed = primedOverviewRef.current;
+      primedOverviewRef.current = null;
+      const usePrimed = primed !== null && primed.headKey === headKey
+        && primed.listKey === JSON.stringify(overviewParams);
+      if (!usePrimed) {
+        const seenHead = recallPage<any>(headMemKey);
+        if (seenHead) applyHeader(seenHead);
+        else setRecStatusKnown(false);
+      }
+      listPromise = (usePrimed
+        ? Promise.resolve({ data: primed!.data })
+        : api.get(`/recruitments/${recruitmentId}/candidates/overview`, { params: overviewParams }))
         .then(({ data }) => {
           if (data) rememberPage(headMemKey, { recruitment: data.recruitment, stats: data.stats }, sentAt);
           if (headKeyRef.current === headKey) applyHeader(data);
@@ -526,8 +537,28 @@ export default function HrCandidates() {
     }
 
     try {
-      const { data } = await api.patch(`/candidates/${c.id}/status`, payload);
-      setCandidates(prev => prev.map(r => r.id === c.id ? data : r));
+      /* with_overview: the header and this page of the list, read after the
+         change, come back with it (as for an add), so the reload below does
+         not ask for them again. */
+      const listParams = {
+        list_status_group: tab,
+        list_page: page + 1,
+        list_per_page: perPage,
+        ...(debouncedSearch ? { list_search: debouncedSearch } : {}),
+      };
+      const branch = activeBranchParam().branch_id;
+      const body: Record<string, any> = { ...payload, with_overview: 1 };
+      for (const [k, v] of Object.entries({ ...listParams, ...(branch ? { branch_id: branch } : {}) })) body['overview_' + k] = v;
+      const { data: reply } = await api.patch(`/candidates/${c.id}/status`, body);
+      const { overview, ...data } = reply as CandidateRow & { overview?: any };
+      setCandidates(prev => prev.map(r => r.id === c.id ? data as CandidateRow : r));
+      if (overview && typeof overview === 'object' && recruitmentId) {
+        primedOverviewRef.current = {
+          headKey: `${recruitmentId}:${dataVersion + 1}`,
+          listKey: JSON.stringify({ with_list: 1, ...listParams }),
+          data: overview,
+        };
+      }
       /* Selecting or rejecting moves the row out of the tab it was on and
          changes every count above it — refetch rather than let the page and
          the tiles drift apart. */
@@ -736,13 +767,37 @@ export default function HrCandidates() {
         readOnly={viewOnly}
         recruitmentId={recruitmentId ? Number(recruitmentId) : null}
         onClose={() => { setModalOpen(false); setEditing(null); setViewOnly(false); }}
-        onSaved={(row) => {
+        overviewParams={() => ({
+          list_status_group: tab,
+          list_page: page + 1,
+          list_per_page: perPage,
+          ...(debouncedSearch ? { list_search: debouncedSearch } : {}),
+          ...(activeBranchParam().branch_id ? { branch_id: activeBranchParam().branch_id! } : {}),
+        })}
+        onSaved={(saved) => {
+          /* An add answers the header and this page of the list with it
+             (with_overview); the reload below then uses that instead of asking
+             again. The overview is not part of the row. */
+          const { overview, ...row } = saved as CandidateRow & { overview?: any };
           /* An edit can be patched in place — the row is on this page by
              definition. A new candidate cannot: it belongs wherever the
              server's ordering and the current tab put it, which may not be
              this page at all, so ask for the page again. */
           const known = candidates.some(r => r.id === row.id);
-          if (known) setCandidates(prev => prev.map(r => (r.id === row.id ? row : r)));
+          if (known) setCandidates(prev => prev.map(r => (r.id === row.id ? row as CandidateRow : r)));
+          if (overview && typeof overview === 'object') {
+            primedOverviewRef.current = {
+              headKey: `${recruitmentId}:${dataVersion + 1}`,
+              listKey: JSON.stringify({
+                with_list: 1,
+                list_status_group: tab,
+                list_page: page + 1,
+                list_per_page: perPage,
+                ...(debouncedSearch ? { list_search: debouncedSearch } : {}),
+              }),
+              data: overview,
+            };
+          }
           reload();
           setModalOpen(false);
           setEditing(null);
@@ -1318,13 +1373,15 @@ function warmConnection(): void {
 }
 
 function CandidateFormModal({
-  open, editing, recruitmentId, onClose, onSaved, readOnly = false,
+  open, editing, recruitmentId, onClose, onSaved, readOnly = false, overviewParams,
 }: {
   open: boolean;
   editing: CandidateRow | null;
   recruitmentId: number | null;
   onClose: () => void;
   onSaved: (row: CandidateRow) => void;
+  /** On an add, the overview the screen reloads next (list_* and branch_id), asked for with the add. */
+  overviewParams?: () => Record<string, string | number>;
   /** Read-only profile view (rejected candidates): every field is locked, the
    *  CV picker is replaced by a download link and Submit is not rendered. */
   readOnly?: boolean;
@@ -1538,6 +1595,10 @@ function CandidateFormModal({
       const isEdit = editing != null;
       const url = isEdit ? `/candidates/${editing!.id}` : '/candidates';
       if (isEdit) fd.append('_method', 'PUT');
+      if (!isEdit && overviewParams) {
+        fd.append('with_overview', '1');
+        for (const [k, v] of Object.entries(overviewParams())) fd.append('overview_' + k, String(v));
+      }
       const { data } = await api.post(url, fd, { headers: { 'Content-Type': 'multipart/form-data' } });
       toast.success(isEdit ? 'Candidate updated' : 'Candidate added', `${data.name} saved successfully.`);
       onSaved(data);

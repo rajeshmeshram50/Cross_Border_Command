@@ -96,19 +96,41 @@ class AccessRequestController extends CredVaultController
         $searching = (bool) ($f['q'] ?? null);
         $pageQ = fn () => (clone $search)->orderByDesc('id')->forPage($pg, $per);
         $col   = fn (string $c) => $pageQ()->select("credvault_access_requests.{$c}");
-        $q = [
-            'counts'     => $countQ,
-            // Without a search term the page is that tab's badge query, so its total is
-            // the badge; with one, the rows carry their total (count(*) over ()).
-            'page'       => $searching ? $pageQ()->select('credvault_access_requests.*')->selectRaw('count(*) over () as cv_page_total') : $pageQ(),
-            'creds'      => Credential::withTrashed()->whereIn('id', $col('credential_id'))
-                ->select(['id', 'client_id', 'branch_id', 'code', 'vault', 'name', 'type', 'category_group', 'risk', 'url', 'owner_id', 'twofa_method', 'twofa_email', 'deleted_at']),
-            'requesters' => User::whereIn('id', $col('requester_id'))->select(['id', 'name', 'designation', 'department_id', 'branch_id', 'employee_code', 'client_id', 'user_type']),
-            'people'     => User::whereIn('id', \Illuminate\Support\Facades\DB::query()->fromSub($pageQ()->select(['admin_user_id', 'manager_user_id', 'admin_decided_by', 'manager_decided_by']), 'r')
-                ->selectRaw('unnest(array[r.admin_user_id, r.manager_user_id, r.admin_decided_by, r.manager_decided_by])'))->select(['id', 'name', 'designation']),
-        ];
-        foreach ($this->userInfoQueries($col('requester_id')) as $k => $iq) $q["ui.{$k}"] = $iq;
-        $r = $this->fetchTogether($q);
+        $pageRead = $searching ? $pageQ()->select('credvault_access_requests.*')->selectRaw('count(*) over () as cv_page_total') : $pageQ();
+        $credCols = ['id', 'client_id', 'branch_id', 'code', 'vault', 'name', 'type', 'category_group', 'risk', 'url', 'owner_id', 'twofa_method', 'twofa_email', 'deleted_at'];
+        if ($searching) {
+            // With a search the page is the expensive part (the term is matched against
+            // credentials, people and departments), and every read below would run it again
+            // as its sub-query (eight times). So the badges and the page come first and the
+            // rest is read by the page's ids: one more round trip, the search once.
+            $r = $this->fetchTogether(['counts' => $countQ, 'page' => $pageRead]);
+            $pick = fn (array $cols) => array_values(array_unique(array_filter(array_merge(...array_map(
+                fn ($c) => array_map(fn ($x) => $x[$c] ?? null, $r['page']), $cols)), fn ($v) => $v !== null)));
+            $credIds = $pick(['credential_id']); $reqIds = $pick(['requester_id']);
+            $peopleIds = $pick(['admin_user_id', 'manager_user_id', 'admin_decided_by', 'manager_decided_by']);
+            $q = [];
+            if ($credIds) $q['creds'] = Credential::withTrashed()->whereIn('id', $credIds)->select($credCols);
+            if ($reqIds) {
+                $q['requesters'] = User::whereIn('id', $reqIds)->select(['id', 'name', 'designation', 'department_id', 'branch_id', 'employee_code', 'client_id', 'user_type']);
+                foreach ($this->userInfoQueries($reqIds) as $k => $iq) $q["ui.{$k}"] = $iq;
+            }
+            if ($peopleIds) $q['people'] = User::whereIn('id', $peopleIds)->select(['id', 'name', 'designation']);
+            $r += ($q ? $this->fetchTogether($q) : []) + ['creds' => [], 'requesters' => [], 'people' => [], 'ui.users' => [], 'ui.emps' => [], 'ui.deps' => []];
+        } else {
+            $q = [
+                'counts'     => $countQ,
+                // Without a search term the page is that tab's badge query, so its total is
+                // the badge.
+                'page'       => $pageRead,
+                // Each read against the page once (whereInOnce()), not once per row of its table.
+                'creds'      => $this->whereInOnce(Credential::withTrashed(), 'id', $col('credential_id'))->select($credCols),
+                'requesters' => $this->whereInOnce(User::query(), 'id', $col('requester_id'))->select(['id', 'name', 'designation', 'department_id', 'branch_id', 'employee_code', 'client_id', 'user_type']),
+                'people'     => $this->whereInOnce(User::query(), 'id', \Illuminate\Support\Facades\DB::query()->fromSub($pageQ()->select(['admin_user_id', 'manager_user_id', 'admin_decided_by', 'manager_decided_by']), 'r')
+                    ->selectRaw('unnest(array[r.admin_user_id, r.manager_user_id, r.admin_decided_by, r.manager_decided_by])'))->select(['id', 'name', 'designation']),
+            ];
+            foreach ($this->userInfoQueries($col('requester_id'), true) as $k => $iq) $q["ui.{$k}"] = $iq;
+            $r = $this->fetchTogether($q);
+        }
 
         $tabs  = $this->readCountVariants($r['counts'][0] ?? [], $aliases);
         $rows  = $this->hydrateRows(AccessRequest::class, $r['page']);
@@ -351,7 +373,7 @@ class AccessRequestController extends CredVaultController
         return response()->json([
             'status'  => true,
             'message' => 'Forwarded to the reporting manager.',
-            'data'    => $this->requestRow($this->freshRequest($r), $u),
+            'data'    => $this->requestRow($this->writtenRequest($r), $u),
         ] + $this->detailPart($request, $u, $r->credential_id), 200);
     }
 
@@ -371,7 +393,7 @@ class AccessRequestController extends CredVaultController
             return $r;
         });
 
-        return response()->json(['status' => true, 'message' => 'Request cancelled.', 'data' => $this->requestRow($this->freshRequest($r), $u)]
+        return response()->json(['status' => true, 'message' => 'Request cancelled.', 'data' => $this->requestRow($this->writtenRequest($r), $u)]
             + $this->detailPart($request, $u, $r->credential_id), 200);
     }
 
@@ -450,7 +472,7 @@ class AccessRequestController extends CredVaultController
         return response()->json([
             'status'  => true,
             'message' => "Unlocked for {$r->duration_minutes} min.",
-            'data'    => $this->requestRow($this->freshRequest($r), $u),
+            'data'    => $this->requestRow($this->writtenRequest($r), $u),
         ] + $this->detailPart($request, $u, $r->credential_id), 200);
     }
 
@@ -469,7 +491,7 @@ class AccessRequestController extends CredVaultController
             return $r;
         });
 
-        return response()->json(['status' => true, 'message' => 'Locked.', 'data' => $this->requestRow($this->freshRequest($r), $u)], 200);
+        return response()->json(['status' => true, 'message' => 'Locked.', 'data' => $this->requestRow($this->writtenRequest($r), $u)], 200);
     }
 
     /** ['detail' => …] for the response when the caller asked for it (detailAlong()), else nothing. */

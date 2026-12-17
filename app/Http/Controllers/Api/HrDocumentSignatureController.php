@@ -57,11 +57,13 @@ class HrDocumentSignatureController extends Controller
         if ($status = $request->query('status'))          $q->where('status', $status);
         if ($tplId  = $request->integer('template_id'))   $q->where('template_id', $tplId);
 
-        /* Inside the exit documents bundle the relations come with the runs, in
-           the runs query itself (the inbox's inline form: same columns, same
-           soft-delete rules as withRelations()), instead of three more round
-           trips. Everywhere else, as before. */
-        if (\App\Support\RequestMemo::get('exit-bundle') === true && DB::connection()->getDriverName() === 'pgsql') {
+        /* The relations come with the runs, in the runs query itself (the
+           inbox's inline form: same columns, same soft-delete rules as
+           withRelations(); the masters it joins have no soft deletes), instead
+           of more round trips. It began inside the exit documents bundle; the
+           list every screen reads (exit, profile, onboarding, evidence vault,
+           generate) answers the same rows the same way. Other drivers as before. */
+        if (DB::connection()->getDriverName() === 'pgsql') {
             $q->setEagerLoads([]);
             $rows = $this->fillSignerDesignations($this->inboxRows($this->selectRelationsInline($q)->orderByDesc('id')));
         } else {
@@ -243,12 +245,12 @@ class HrDocumentSignatureController extends Controller
     public function previewSigners(Request $request)
     {
         $data = $request->validate([
-            'template_id' => 'required|integer|exists:hr_document_templates,id',
-            'employee_id' => 'required|integer|exists:employees,id',
+            'template_id' => 'required|integer',
+            'employee_id' => 'required|integer',
         ]);
 
-        $tpl = HrDocumentTemplate::findOrFail((int) $data['template_id']);
-        $emp = Employee::with(['department', 'designation'])->findOrFail((int) $data['employee_id']);
+        $tpl = $this->findOrInvalid(HrDocumentTemplate::class, 'hr_document_templates', (int) $data['template_id'], 'template_id', 'template');
+        $emp = $this->findOrInvalid(Employee::class, 'employees', (int) $data['employee_id'], 'employee_id', 'employee', ['department', 'designation']);
 
         $user = $request->user();
         if ($user && $user->user_type !== 'super_admin') {
@@ -279,19 +281,22 @@ class HrDocumentSignatureController extends Controller
     public function store(Request $request)
     {
         $data = $request->validate([
-            'template_id' => 'required|integer|exists:hr_document_templates,id',
-            'employee_id' => 'required|integer|exists:employees,id',
+            'template_id' => 'required|integer',
+            'employee_id' => 'required|integer',
             'custom_values'   => 'nullable|array',
             'custom_values.*' => 'nullable',
         ]);
 
+        // Signer photos and designations read for the reply are reused by the runs list after it.
+        if ($request->boolean('with_runs')) $this->sharedLookups = ['photos' => [], 'asked' => [], 'titles' => []];
+
         return $this->withRuns($request, DB::transaction(function () use ($request, $data) {
             $user = $request->user();
 
-            $tpl = HrDocumentTemplate::findOrFail((int) $data['template_id']);
+            $tpl = $this->findOrInvalid(HrDocumentTemplate::class, 'hr_document_templates', (int) $data['template_id'], 'template_id', 'template');
             // Department and designation read with the branch, legal entity and company
             // the document needs later on, in one round trip.
-            $emp = Employee::findOrFail((int) $data['employee_id']);
+            $emp = $this->findOrInvalid(Employee::class, 'employees', (int) $data['employee_id'], 'employee_id', 'employee');
             if ($emp->department_id !== null || $emp->designation_id !== null) {
                 \App\Support\FetchTogether::eager([$emp], ['department', 'designation', 'branch', 'legalEntity', 'client']);
             } else {
@@ -428,6 +433,21 @@ class HrDocumentSignatureController extends Controller
 
             return response()->json($this->fillSignerDesignations(collect([$row]))->first(), $resend ? 200 : 201);
         }), (int) $data['employee_id']);
+    }
+
+    /* The row, or the 422 the old exists: rule gave for a missing id. A row that
+       exists but is soft-deleted is still a 404, as findOrFail was. */
+    private function findOrInvalid(string $model, string $table, int $id, string $field, string $label, array $with = []): object
+    {
+        $row = $model::with($with)->find($id);
+        if ($row) return $row;
+
+        if (!DB::table($table)->where('id', $id)->exists()) {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                $field => ["The selected {$label} id is invalid."],
+            ]);
+        }
+        abort(404);
     }
 
     /**
@@ -680,9 +700,17 @@ class HrDocumentSignatureController extends Controller
     {
         $row = $this->loadForRead($request, (int) $id);
         /* The reply carries no run, and of the relations only the template's
-           name is read below: the exit wizard (with_runs) loads just that. */
+           name is read below: the exit wizard (with_runs) loads just that.
+           The current signer's user (only its id and name are used below) is
+           read in the same round trip. */
+        $preSigner = false;
         if ($request->boolean('with_runs')) {
-            $row->load('template:id,name');
+            $sid = (int) ((($row->signers ?? [])[(int) ($row->current_index ?? 0)] ?? [])['user_id'] ?? 0);
+            $got = \App\Support\FetchTogether::eager([$row], ['template:id,name'],
+                $sid ? ['signer' => \App\Models\User::query()->whereKey($sid)->select(['id', 'name'])] : []);
+            if ($sid) {
+                $preSigner = \App\Support\FetchTogether::hydrate(\App\Models\User::class, $got['signer'] ?? [])->first();
+            }
         } else {
             \App\Support\FetchTogether::eager([$row], self::withRelations());
         }
@@ -703,7 +731,7 @@ class HrDocumentSignatureController extends Controller
             abort(422, 'The current signer has no user account linked — reminder cannot be sent.');
         }
 
-        $signerUser = \App\Models\User::find($userId);
+        $signerUser = $preSigner !== false ? $preSigner : \App\Models\User::find($userId);
         $signerName = $current['name'] ?? ($signerUser?->name ?? 'Signer');
 
         $sixHoursAgo = now()->subHours(6);
@@ -1351,9 +1379,35 @@ class HrDocumentSignatureController extends Controller
         ) ?? $html;
     }
 
+    /**
+     * Set by store() for with_runs only: the employee photos and signer
+     * designations its reply read, so the runs list read right after it, in
+     * the same request, does not ask the same rows again. Nothing in between
+     * writes to employees or their documents.
+     *
+     * @var array{photos: array<int, mixed>, asked: array<int, true>, titles: array<int, string>}|null
+     */
+    private ?array $sharedLookups = null;
+
     private function fillSignerDesignations($rows)
     {
-        Employee::primeAppends(collect($rows)->pluck('employee')->filter());
+        $employees = collect($rows)->pluck('employee')->filter();
+        if ($this->sharedLookups !== null) {
+            foreach ($employees as $e) {
+                if ($e instanceof Employee && !$e->relationLoaded('photoDocument')
+                    && array_key_exists((int) $e->id, $this->sharedLookups['photos'])) {
+                    $e->setRelation('photoDocument', $this->sharedLookups['photos'][(int) $e->id]);
+                }
+            }
+        }
+        Employee::primeAppends($employees);
+        if ($this->sharedLookups !== null) {
+            foreach ($employees as $e) {
+                if ($e instanceof Employee && $e->relationLoaded('photoDocument')) {
+                    $this->sharedLookups['photos'][(int) $e->id] ??= $e->getRelation('photoDocument');
+                }
+            }
+        }
 
         $missing = [];
         foreach ($rows as $row) {
@@ -1365,12 +1419,24 @@ class HrDocumentSignatureController extends Controller
         }
         if (!$missing) return $rows;
 
-        $titles = Employee::with('designation:id,name')
-            ->whereIn('user_id', array_keys($missing))
-            ->get(['id', 'user_id', 'designation_id'])
+        // The employees and their designation names in one round trip.
+        $lookup = fn (array $userIds) => \App\Support\FetchTogether::get(
+            Employee::with('designation:id,name')->whereIn('user_id', $userIds), ['id', 'user_id', 'designation_id'],
+        )
             ->mapWithKeys(fn ($e) => [(int) $e->user_id => $e->designation?->name])
             ->filter()
             ->all();
+        if ($this->sharedLookups !== null) {
+            $ask = array_values(array_diff(array_keys($missing), array_keys($this->sharedLookups['asked'])));
+            if ($ask) {
+                // Later answers never replace earlier ones: the same rows, as the first read saw them.
+                $this->sharedLookups['titles'] += $lookup($ask);
+                foreach ($ask as $u) $this->sharedLookups['asked'][$u] = true;
+            }
+            $titles = array_intersect_key($this->sharedLookups['titles'], $missing);
+        } else {
+            $titles = $lookup(array_keys($missing));
+        }
         if (!$titles) return $rows;
 
         foreach ($rows as $row) {

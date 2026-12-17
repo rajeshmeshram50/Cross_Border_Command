@@ -551,6 +551,18 @@ class EmployeeController extends Controller
             $withStats = $request->boolean('with_stats');
             $total = null;
             $stats = null;
+            /* Exit Management's tiles the same way: the page total and the
+               five tile counts in one round trip, instead of a count before
+               the page and the tiles' own query after it. */
+            $exitTiles = null;
+            if (!$withStats && $exitView && $request->boolean('with_exit_stats')) {
+                $both = \App\Support\FetchTogether::run([
+                    'total' => (clone $q)->reorder()->toBase()->select(DB::raw('count(*) as aggregate')),
+                    'tiles' => $this->exitStatsQuery($request),
+                ]);
+                $total     = (int) ($both['total'][0]['aggregate'] ?? 0);
+                $exitTiles = $this->exitStatsFromRow((object) ($both['tiles'][0] ?? []));
+            }
             if ($withStats) {
                 $both = \App\Support\FetchTogether::run([
                     'total' => (clone $q)->reorder()->toBase()->select(DB::raw('count(*) as aggregate')),
@@ -572,6 +584,9 @@ class EmployeeController extends Controller
                tiles cost a second handshake. They are what /employees/exit-stats
                returns for this same request (same scope, same search). */
             if ($exitView && $request->boolean('with_exit_stats')) {
+                if ($exitTiles !== null) {
+                    return response()->json($page->toArray() + ['exit_stats' => $exitTiles]);
+                }
                 return response()->json($page->toArray() + ['exit_stats' => $this->exitStats($request)->getData(true)]);
             }
 
@@ -808,17 +823,8 @@ class EmployeeController extends Controller
                 ->show($sub([]), $employeeId));
         }
 
-        /* The same five lists the employee form bundle reads, cached the same
-           way — a master edit bumps the version inside this key. (#106-#132) */
-        $mastersKey = \App\Support\MasterBundleCache::scopeKey('hr:employee-form-bundle:masters', $request->user(), $request->integer('branch_id') ?: null);
-        $take('masters', fn() => \Illuminate\Support\Facades\Cache::remember(
-            $mastersKey,
-            now()->addMinutes(10),
-            fn () => $jsonOf(app(\App\Http\Controllers\Api\MasterController::class)->bulk($sub([
-                'keys'   => 'departments,designations,roles,overtime_rates,countries',
-                'fields' => 'id,name,status',
-            ]))),
-        ));
+        /* The masters are not part of this response: the onboarding page loads them
+           once, outside the popup, from /master/bulk. */
 
         return response()->json(['data' => $out, 'skipped' => $skipped]);
     }
@@ -872,6 +878,12 @@ class EmployeeController extends Controller
     {
         $this->authorize($request, 'can_view');
 
+        return response()->json($this->exitStatsFromRow($this->exitStatsQuery($request)->first()));
+    }
+
+    /** The five tiles' counts for this request's scope and search, as one row. */
+    private function exitStatsQuery(Request $request)
+    {
         $q = Employee::query()->withTrashed();
         $this->applyScope($q, $request->user(), $request->integer('branch_id') ?: null);
         $this->applySearch($q, $request->query('search'));
@@ -881,22 +893,25 @@ class EmployeeController extends Controller
         $prog        = $this->sqlInProgress();
         $blacklisted = $this->sqlBlacklisted();
 
-        $row = $q->selectRaw("
+        return $q->selectRaw("
             COUNT(*)                                                    AS total,
             SUM(CASE WHEN {$exited} THEN 1 ELSE 0 END)                  AS exited,
             SUM(CASE WHEN NOT {$exited} AND {$prog} THEN 1 ELSE 0 END)  AS in_progress,
             SUM(CASE WHEN NOT {$exited} AND NOT {$prog}
                      THEN 1 ELSE 0 END)                                 AS active,
             SUM(CASE WHEN {$blacklisted} THEN 1 ELSE 0 END)             AS blacklisted
-        ")->first();
+        ");
+    }
 
-        return response()->json([
+    private function exitStatsFromRow($row): array
+    {
+        return [
             'total'       => (int) ($row->total ?? 0),
             'active'      => (int) ($row->active ?? 0),
             'inProgress'  => (int) ($row->in_progress ?? 0),
             'exited'      => (int) ($row->exited ?? 0),
             'blacklisted' => (int) ($row->blacklisted ?? 0),
-        ]);
+        ];
     }
 
     private const TRAINEE_WORDS = ['intern', 'trainee', 'apprentice', 'articleship'];
@@ -2553,6 +2568,73 @@ class EmployeeController extends Controller
                 'wizard_step_completed'      => (int) ($row->wizard_step_completed ?? 0),
                 'onboarding_stage_completed' => (int) ($row->onboarding_stage_completed ?? 0),
             ],
+        ]);
+    }
+
+    /* Stage 3 writes only its own columns. update() would re-validate and
+       re-derive salary, designation and uniqueness for a body that carries none
+       of them. Kept from update(): disabled, exit and asset double-booking guards. */
+    public function updateOnboardingStage3(Request $request, $id)
+    {
+        $this->authorize($request, 'can_edit');
+        $row = $this->resolveRowLight($request, (int) $id);
+
+        if ($row->isDisabled()) {
+            return response()->json([
+                'message' => 'This employee is disabled — restore/re-activate them from the HR Employees page before editing or continuing onboarding.',
+            ], 422);
+        }
+        $this->assertExitNotInitiated($row);
+
+        $this->stripDanglingAssetRefs($request);
+        $data = $request->validate([
+            'laptop_assigned'          => 'nullable|string|max:20',
+            'mobile_assigned'          => 'nullable|string|max:20',
+            'laptop_master_asset_id'   => 'nullable|integer|exists:master_assets,id',
+            'mobile_master_asset_id'   => 'nullable|integer|exists:master_assets,id',
+            'other_master_asset_ids'   => 'nullable|array',
+            'other_master_asset_ids.*' => 'integer|exists:master_assets,id',
+            'biometric_status'         => 'nullable|in:Not Registered,Registered,Pending,Failed',
+            'desk_workstation_no'      => 'nullable|string|max:50',
+            'id_card_status'           => 'nullable|in:Not Printed,Printed,Issued,Lost,Reissued',
+        ]);
+        $this->assertAssetsNotDoubleBooked($data, $row->id, $row->client_id);
+
+        // Forward-only, same as update(): a stage-3 save never lowers the watermark.
+        $data['onboarding_stage_completed'] = max((int) $row->onboarding_stage_completed, 3);
+        $row->forceFill($data);
+        if ($row->isDirty()) {
+            $row->save();
+        }
+
+        return response()->json([
+            'message' => 'Stage 3 saved.',
+            'data'    => ['onboarding_stage_completed' => (int) $row->onboarding_stage_completed],
+        ]);
+    }
+
+    /* Stage 2's one boolean. The full employee PUT ran the whole update path to write it. */
+    public function updatePriorExperience(Request $request, $id)
+    {
+        $this->authorize($request, 'can_edit');
+        $row = $this->resolveRowLight($request, (int) $id);
+
+        if ($row->isDisabled()) {
+            return response()->json([
+                'message' => 'This employee is disabled — restore/re-activate them from the HR Employees page before editing or continuing onboarding.',
+            ], 422);
+        }
+        $this->assertExitNotInitiated($row);
+
+        $data = $request->validate(['has_prior_experience' => 'required|boolean']);
+        $row->forceFill($data);
+        if ($row->isDirty()) {
+            $row->save();
+        }
+
+        return response()->json([
+            'message' => 'Saved.',
+            'data'    => ['has_prior_experience' => (bool) $row->has_prior_experience],
         ]);
     }
 

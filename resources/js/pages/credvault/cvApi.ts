@@ -460,6 +460,15 @@ export const cvApi = {
       return r.data;
     });
   },
+  /** show() that also brings the first activity page when the credential is not locked (the
+   *  details drawer), so the drawer does not read it with a second request after the detail. */
+  showWithActivity: (id: number): Promise<{ detail: CredentialDetail; activity: { data: AuditEvent[]; meta: PageMeta } | null }> =>
+    get<{ data: CredentialDetail; activity?: { data: AuditEvent[]; meta: PageMeta } }>(`/credentials/${id}`, { with_activity: 1 }).then(r => {
+      const at = Date.now();
+      recentDetails.set(id, { d: r.data, at });
+      justFetched.set(id, { d: r.data, at });
+      return { detail: r.data, activity: r.activity ?? null };
+    }),
   // `light`: the server answers with just id / code / name / vault / type / scope / risk / updated_at
   // (+ health on update) instead of rebuilding the full detail — for callers that reload their list anyway.
   // These three also bring back the list page on screen when one is registered (setListSync).

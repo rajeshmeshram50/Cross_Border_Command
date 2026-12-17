@@ -200,6 +200,13 @@ class MasterController extends Controller
 
     /** OWNERSHIP_WITH minus the relations a model doesn't define: organization_types has
      *  no client, branch or creator, and eager-loading a missing relation throws. */
+    /** The client, branch and creator a reply names, in one round trip; the
+     *  creator's own branch is left out, withOwnership() never reads it. */
+    private function loadOwnerNames(\Illuminate\Database\Eloquent\Model $row): void
+    {
+        \App\Support\FetchTogether::eager([$row], array_values(array_diff($this->ownershipWith($row), ['creator.branch:id,name'])));
+    }
+
     private function ownershipWith(\Illuminate\Database\Eloquent\Model $model): array
     {
         return array_values(array_filter(self::OWNERSHIP_WITH,
@@ -1097,9 +1104,11 @@ class MasterController extends Controller
 
         MasterBundleCache::bump();
 
-        // The owner names for the response (client, branch, creator and the
-        // creator's branch): two round trips instead of one query each.
-        \App\Support\FetchTogether::eager([$row], $this->ownershipWith($row));
+        // The owner names for the response (client, branch, creator), in one
+        // round trip. The creator's own branch is left out: withOwnership()
+        // drops the creator object and reads only its name and user_type, so
+        // that relation was a second round trip for nothing in the reply.
+        $this->loadOwnerNames($row);
         $body = $this->withOwnership($row);
         if ($slug === 'roles') {
             $body = $this->attachRoleCodes(collect([$body]))->first();
@@ -1111,7 +1120,10 @@ class MasterController extends Controller
     {
         $this->authorizeMaster($request, $slug, 'can_edit');
         $modelClass = $this->resolveModel($slug);
-        $q = $modelClass::query()->with($this->ownershipWith(new $modelClass));
+        /* The owner names (client, branch, creator) are only for the reply:
+           read once after the save, in one round trip (loadOwnerNames()),
+           instead of before it and again after it, a query each. */
+        $q = $modelClass::query();
         $this->applyScope($q, $request->user());
         $row = $q->findOrFail($id);
 
@@ -1132,7 +1144,7 @@ class MasterController extends Controller
             }
             $row->update(['status' => $status]);
             MasterBundleCache::bump();
-            $row->load($this->ownershipWith($row));
+            $this->loadOwnerNames($row);
             $body = $this->withOwnership($row);
             if ($slug === 'roles') $body = $this->attachRoleCodes(collect([$body]))->first();
             return response()->json($body);
@@ -1157,7 +1169,7 @@ class MasterController extends Controller
                 }
                 $row->update(['status' => $status]);
                 MasterBundleCache::bump();
-                $row->load($this->ownershipWith($row));
+                $this->loadOwnerNames($row);
                 $body = $this->withOwnership($row);
                 if ($slug === 'roles') $body = $this->attachRoleCodes(collect([$body]))->first();
                 return response()->json($body);
@@ -1171,7 +1183,7 @@ class MasterController extends Controller
             ], 409);
         }
 
-        $data = $this->validatePayload($request, $slug, $id);
+        $data = $this->validatePayload($request, $slug, $id, $row);
         if ($slug === 'service_categories') $data = $this->normaliseServiceCategory($data, $row);
 
         $data = $this->absorbUploads($request, $modelClass, $slug, $data, $row);
@@ -1183,7 +1195,7 @@ class MasterController extends Controller
 
         MasterBundleCache::bump();
 
-        $row->load($this->ownershipWith($row));
+        $this->loadOwnerNames($row);
         $body = $this->withOwnership($row);
         if ($slug === 'roles') $body = $this->attachRoleCodes(collect([$body]))->first();
         return response()->json($body);
@@ -1831,7 +1843,8 @@ class MasterController extends Controller
         }
     }
 
-    private function validatePayload(Request $request, string $slug, $id = null): array
+    /** $existing: the row being updated, when the caller has just read it (the same row find($id) returns). */
+    private function validatePayload(Request $request, string $slug, $id = null, ?\Illuminate\Database\Eloquent\Model $existing = null): array
     {
         $schema = self::SCHEMAS[$slug] ?? ['fields' => [], 'uFields' => []];
         $fields = $schema['fields'] ?? [];
@@ -1863,7 +1876,7 @@ class MasterController extends Controller
         $tenantClientId = null;
         $tenantBranchId = null;
         if ($id !== null) {
-            $existing = $modelClass::find($id);
+            $existing = $existing ?? $modelClass::find($id);
             $tenantClientId = $existing?->client_id;
             $tenantBranchId = $existing?->branch_id;
         } else {
@@ -1953,6 +1966,12 @@ class MasterController extends Controller
         $validated = $request->validate($rules, $messages);
 
         $caseInsensitiveCols = array_values(array_unique(array_merge($uEach, $singleTextUFields)));
+
+        /* Each column's duplicate check (and, on a table with system rows, its
+           system-row check) was a query of its own, one after another; they
+           only read, so they are asked together in one round trip and then
+           answered in the same order as before: the same first message wins. */
+        $dupQueries = [];
         foreach ($caseInsensitiveCols as $colName) {
             $value = $validated[$colName] ?? null;
             if ($value === null || $value === '') continue;
@@ -1969,7 +1988,31 @@ class MasterController extends Controller
                 ? $query->whereNull('branch_id')
                 : $query->where('branch_id', $tenantBranchId);
 
-            $clash = $query->first();
+            $dupQueries['c:' . $colName] = $query->limit(1);
+
+            if ($this->tableHasColumn((new $modelClass)->getTable(), 'is_system')) {
+                $sysQuery = $modelClass::query()
+                    ->whereNull('client_id')
+                    ->whereNull('branch_id')
+                    ->where('is_system', true)
+                    ->whereRaw('LOWER(' . DB::getQueryGrammar()->wrap($colName) . ') = LOWER(?)', [(string) $value]);
+                if ($id) $sysQuery->where('id', '!=', $id);
+                $dupQueries['s:' . $colName] = $sysQuery->select(DB::raw('1 as hit'))->limit(1);
+            }
+        }
+        $dupRows = count($dupQueries) > 1 ? \App\Support\FetchTogether::run($dupQueries) : null;
+
+        foreach ($caseInsensitiveCols as $colName) {
+            $value = $validated[$colName] ?? null;
+            if ($value === null || $value === '') continue;
+
+            if ($dupRows !== null) {
+                $clash = $dupRows['c:' . $colName]
+                    ? \App\Support\FetchTogether::hydrate($modelClass, $dupRows['c:' . $colName])->first()
+                    : null;
+            } else {
+                $clash = $dupQueries['c:' . $colName]->first();
+            }
             if ($clash) {
                 $labels = [
                     'gstin' => 'GSTIN',
@@ -2000,15 +2043,11 @@ class MasterController extends Controller
                 ]);
             }
 
-            $tableName = (new $modelClass)->getTable();
-            if ($this->tableHasColumn($tableName, 'is_system')) {
-                $sysQuery = $modelClass::query()
-                    ->whereNull('client_id')
-                    ->whereNull('branch_id')
-                    ->where('is_system', true)
-                    ->whereRaw('LOWER(' . DB::getQueryGrammar()->wrap($colName) . ') = LOWER(?)', [(string) $value]);
-                if ($id) $sysQuery->where('id', '!=', $id);
-                if ($sysQuery->exists()) {
+            if (isset($dupQueries['s:' . $colName])) {
+                $sysHit = $dupRows !== null
+                    ? !empty($dupRows['s:' . $colName])
+                    : $dupQueries['s:' . $colName]->exists();
+                if ($sysHit) {
                     $label = $labels[$colName] ?? ucfirst(str_replace('_', ' ', $colName));
                     throw ValidationException::withMessages([
                         $colName => "\"{$value}\" is a system-managed {$label} and cannot be re-created.",

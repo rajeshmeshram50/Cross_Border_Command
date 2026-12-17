@@ -33,6 +33,19 @@ export function prefetchKnownTokens(): Promise<KnownTokens> {
   return inFlight;
 }
 
+/** Same cache as prefetchKnownTokens, but resolves null when the fetch fails,
+ *  so a caller can tell "no tokens" from "could not load". */
+export function loadKnownTokens(): Promise<KnownTokens | null> {
+  if (cache && Date.now() - filledAt < TTL_MS) return Promise.resolve(cache);
+  return api.get<KnownTokens>('/hr-custom-fields/known-tokens')
+    .then(({ data }) => {
+      cache = data ?? EMPTY;
+      filledAt = Date.now();
+      return cache;
+    })
+    .catch(() => null);
+}
+
 export function bustKnownTokens(): void {
   cache = null;
   filledAt = 0;
