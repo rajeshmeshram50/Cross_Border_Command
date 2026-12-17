@@ -207,6 +207,9 @@ class PermissionController extends Controller
      */
     public function bundle(Request $request, $userId)
     {
+        // The screen reads only module_id, the can_* flags, is_auto and module.slug:
+        // the slim view carries exactly those, without the full module rows.
+        $request->query->set('view', 'slim');
         $authUser = $request->user();
         $json = fn ($r) => $r instanceof \Illuminate\Http\JsonResponse ? $r->getData(true) : $r;
         $safe = function (callable $fn, $fallback) {
