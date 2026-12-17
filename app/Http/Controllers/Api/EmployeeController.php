@@ -551,6 +551,18 @@ class EmployeeController extends Controller
             $withStats = $request->boolean('with_stats');
             $total = null;
             $stats = null;
+            /* Exit Management's tiles the same way: the page total and the
+               five tile counts in one round trip, instead of a count before
+               the page and the tiles' own query after it. */
+            $exitTiles = null;
+            if (!$withStats && $exitView && $request->boolean('with_exit_stats')) {
+                $both = \App\Support\FetchTogether::run([
+                    'total' => (clone $q)->reorder()->toBase()->select(DB::raw('count(*) as aggregate')),
+                    'tiles' => $this->exitStatsQuery($request),
+                ]);
+                $total     = (int) ($both['total'][0]['aggregate'] ?? 0);
+                $exitTiles = $this->exitStatsFromRow((object) ($both['tiles'][0] ?? []));
+            }
             if ($withStats) {
                 $both = \App\Support\FetchTogether::run([
                     'total' => (clone $q)->reorder()->toBase()->select(DB::raw('count(*) as aggregate')),
@@ -572,6 +584,9 @@ class EmployeeController extends Controller
                tiles cost a second handshake. They are what /employees/exit-stats
                returns for this same request (same scope, same search). */
             if ($exitView && $request->boolean('with_exit_stats')) {
+                if ($exitTiles !== null) {
+                    return response()->json($page->toArray() + ['exit_stats' => $exitTiles]);
+                }
                 return response()->json($page->toArray() + ['exit_stats' => $this->exitStats($request)->getData(true)]);
             }
 
@@ -863,6 +878,12 @@ class EmployeeController extends Controller
     {
         $this->authorize($request, 'can_view');
 
+        return response()->json($this->exitStatsFromRow($this->exitStatsQuery($request)->first()));
+    }
+
+    /** The five tiles' counts for this request's scope and search, as one row. */
+    private function exitStatsQuery(Request $request)
+    {
         $q = Employee::query()->withTrashed();
         $this->applyScope($q, $request->user(), $request->integer('branch_id') ?: null);
         $this->applySearch($q, $request->query('search'));
@@ -872,22 +893,25 @@ class EmployeeController extends Controller
         $prog        = $this->sqlInProgress();
         $blacklisted = $this->sqlBlacklisted();
 
-        $row = $q->selectRaw("
+        return $q->selectRaw("
             COUNT(*)                                                    AS total,
             SUM(CASE WHEN {$exited} THEN 1 ELSE 0 END)                  AS exited,
             SUM(CASE WHEN NOT {$exited} AND {$prog} THEN 1 ELSE 0 END)  AS in_progress,
             SUM(CASE WHEN NOT {$exited} AND NOT {$prog}
                      THEN 1 ELSE 0 END)                                 AS active,
             SUM(CASE WHEN {$blacklisted} THEN 1 ELSE 0 END)             AS blacklisted
-        ")->first();
+        ");
+    }
 
-        return response()->json([
+    private function exitStatsFromRow($row): array
+    {
+        return [
             'total'       => (int) ($row->total ?? 0),
             'active'      => (int) ($row->active ?? 0),
             'inProgress'  => (int) ($row->in_progress ?? 0),
             'exited'      => (int) ($row->exited ?? 0),
             'blacklisted' => (int) ($row->blacklisted ?? 0),
-        ]);
+        ];
     }
 
     private const TRAINEE_WORDS = ['intern', 'trainee', 'apprentice', 'articleship'];
