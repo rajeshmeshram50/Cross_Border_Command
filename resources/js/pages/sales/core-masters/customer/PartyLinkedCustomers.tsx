@@ -4,12 +4,12 @@ import {
   MasterChoice, MasterChoices, type MasterColumn, MasterField, TableFooter, type MasterPickOption, MasterPicker, MasterPopup,
   MasterPopupAction, MasterPopupButton, MasterPopupCard, MasterPopupEmpty, MasterPopupInfo, MasterPopupInfoItem, MasterPopupNote,
   MasterPopupSearch, MasterPopupTableBox, MasterRadioList, type MasterRadioOption, MasterTable, MkAction, MkActions, MkBadge, MkClip,
-  MkCode, MkDash, MkEntity, MkId, MkLine, MkPerson, MkPill, MkSr, MkStack, MkTag,
+  MkCode, MkDash, MkEntity, MkId, MkLine, MkPerson, MkPill, MkSr, MkStack, MkTag, MasterIcon,
 } from '../../../../components/master-kit';
 import { compliantOf, riskOf, isHighReg, PartyInfoPopup, WA_GLYPH, dmy, parseDate, contactsOf, type PartyContact, PartyFlagPill } from '../PartyListKit';
 import { isDomesticCountry, mailComposeLink } from '../partyOrigin';
 import { ic as cic, I as CI, PartyLocCell } from './CustomerConsigneesModal';
-import { type LinkCust, type Origin, IC_INFO } from './partyFormKit';
+import { type LinkCust, type Origin } from './partyFormKit';
 
 /* ═════ Consignee mode — linked customers ═════ */
 const lcInitials = (n: string) => String(n || '?').split(/\s+/).filter(w => /\w/.test(w)).map(w => w[0]).join('').slice(0, 2).toUpperCase() || '?';
@@ -21,16 +21,14 @@ export const LC_I = {
   link:  <><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></>,
   unlink:<><path d="M18.84 12.25l1.72-1.71a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M5.17 11.75l-1.71 1.71a5 5 0 0 0 7.07 7.07l1.71-1.71"/><line x1="8" y1="2" x2="8" y2="5"/><line x1="2" y1="8" x2="5" y2="8"/><line x1="16" y1="19" x2="16" y2="22"/><line x1="19" y1="16" x2="22" y2="16"/></>,
   cat:   <><path d="M3 9l1-5h16l1 5"/><path d="M3 9h18v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/></>,
-  pin:   <><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></>,
-  user:  <><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></>,
-  x:     <><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></>,
-  check: <polyline points="20 6 9 17 4 12"/>,
-  chev:  <polyline points="6 9 12 15 18 9"/>,
+  pin:   MasterIcon.mapPin.paths,
+  user:  MasterIcon.user.paths,
+  check: MasterIcon.check.paths,
   search:<><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></>,
   back:  <><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></>,
   next:  <><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></>,
   lock:  <><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></>,
-  plus:  <><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></>,
+  plus:  MasterIcon.plus.paths,
 };
 export const lcIc = (d: React.ReactNode, w = 14, sw = 2.2) => <svg width={w} height={w} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round">{d}</svg>;
 
@@ -39,8 +37,8 @@ const lcOption = (c: LinkCust, tag?: MasterPickOption['tag']): MasterPickOption 
   value: String(c.db_id), title: c.name || '—', initials: lcInitials(c.name), code: c.id, tag,
   meta: [
     { icon: lcIc(LC_I.cat, 11), text: c.type },
-    { icon: lcIc(LC_I.pin, 11), text: [c.state, c.country].filter(Boolean).join(', ') },
-    { icon: lcIc(LC_I.user, 11), text: c.contact },
+    { icon: MasterIcon.mapPin(11), text: [c.state, c.country].filter(Boolean).join(', ') },
+    { icon: MasterIcon.user(11), text: c.contact },
   ],
   status: { label: lcStatus(c), ok: lcStatus(c) === 'Compliant' },
 });
@@ -82,7 +80,7 @@ function CustomerMultiPick({ results, total, onSearch, value, onChange, origin, 
   const options = [...value, ...results.filter(c => !value.some(v => v.db_id === c.db_id))];
   const byId = new Map(options.map(c => [String(c.db_id), c]));
   const opts = options.map(c => lcOption(c,
-    primaryTag && value[0]?.db_id === c.db_id ? { label: 'Primary', icon: lcIc(LC_I.check, 10, 3), title: 'The first customer picked is the primary' }
+    primaryTag && value[0]?.db_id === c.db_id ? { label: 'Primary', icon: MasterIcon.check(10), title: 'The first customer picked is the primary' }
       : c.sameAsCount > 0 ? { label: 'Used for Consignee', tone: 'amber', icon: lcIc(LC_I.copy, 10), title: 'Already the Same as Customer source of another consignee — can only be linked' }
         : undefined));
   return (
@@ -112,7 +110,7 @@ export function CustomerPickStep({ origin, search, onBack, onCancel, onContinue 
   const found = useCustomerSearch(search, origin);
   return (
     <MasterPopup size="form" width={900} zIndex={10000} icon={lcIc(LC_I.truck, 22)} title="Add Consignee" sub={`Select the customers you want to map this ${word} consignee to`} onClose={onCancel}
-      footerStart={<MasterPopupNote icon={IC_INFO}>Fields marked * are required</MasterPopupNote>}
+      footerStart={<MasterPopupNote icon={MasterIcon.info()}>Fields marked * are required</MasterPopupNote>}
       footer={<>
         <MasterPopupButton onClick={onBack}>{lcIc(LC_I.back, 14)}Back</MasterPopupButton>
         <MasterPopupButton primary disabled={!sel.length} onClick={() => onContinue(sel)}>Continue{lcIc(LC_I.next, 14)}</MasterPopupButton>
@@ -128,7 +126,6 @@ export function CustomerPickStep({ origin, search, onBack, onCancel, onContinue 
 
 const LC_PAGE = 5;
 const LC_USERS = <><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M23 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" /></>;
-const LC_BLDG = <><rect x="4" y="2" width="16" height="20" rx="2" /><line x1="9" y1="6" x2="9.01" y2="6" /><line x1="15" y1="6" x2="15.01" y2="6" /><line x1="9" y1="10" x2="9.01" y2="10" /><line x1="15" y1="10" x2="15.01" y2="10" /><line x1="9" y1="14" x2="9.01" y2="14" /><line x1="15" y1="14" x2="15.01" y2="14" /><path d="M10 22v-4h4v4" /></>;
 const lcSeg = (s: LinkCust['segments'][number]) => ({ name: s.name, code: s.code ?? '', reg: s.regulatory_status ? (isHighReg(s.regulatory_status) ? 'hi' as const : 'lo' as const) : null });
 
 /* Consignee header > Linked Customers: view, link more (same origin), unlink; saved with the consignee.
@@ -159,9 +156,9 @@ export function LinkedCustomersPop({ origin, linked, search, sameAsId, consignee
     {
       key: 'name', label: 'Customer', width: 255, align: 'left', indent: true,
       render: c => (
-        <MkEntity icon={lcIc(LC_BLDG, 15)} title={c.name || '—'} maxChars={20}>
+        <MkEntity icon={MasterIcon.building(15, 2.2)} title={c.name || '—'} maxChars={20}>
           {c.type && <MkPill tone="teal" dot type title={c.type}>{c.type}</MkPill>}
-          {(c.state || c.country) && <MkLine teal icon={lcIc(LC_I.pin, 11)}><MkClip text={[c.state, c.country].filter(Boolean).join(', ')} max={22} /></MkLine>}
+          {(c.state || c.country) && <MkLine teal icon={MasterIcon.mapPin(11)}><MkClip text={[c.state, c.country].filter(Boolean).join(', ')} max={22} /></MkLine>}
           {sameAsId === c.db_id
             ? <MkPill tone="amber" icon={lcIc(LC_I.copy, 10)} title={`Used as the Same as Customer source for ${consigneeCode}`}>Used for Consignee – {consigneeCode}</MkPill>
             : c.sameAsCount > 0 && <MkPill tone="amber" icon={lcIc(LC_I.copy, 10)} title="Already the Same as Customer source of another consignee">Used for another consignee{c.sameAsCount > 1 ? ` +${c.sameAsCount - 1}` : ''}</MkPill>}
@@ -224,15 +221,15 @@ export function LinkedCustomersPop({ origin, linked, search, sameAsId, consignee
   return (
     <>
       <MasterPopup size="list" formHeader width={1400} zIndex={10000} icon={lcIc(LC_USERS, 22)} title="Linked Customers" sub={`Customers linked to this ${word} consignee`} onClose={onClose}
-        footerStart={<MasterPopupNote icon={IC_INFO}>Changes apply to <MkCode code={consigneeCode} /> · only {word} customers can be linked</MasterPopupNote>}
+        footerStart={<MasterPopupNote icon={MasterIcon.info()}>Changes apply to <MkCode code={consigneeCode} /> · only {word} customers can be linked</MasterPopupNote>}
         footer={<>
           <MasterPopupButton onClick={onClose}>Cancel</MasterPopupButton>
-          <MasterPopupButton primary onClick={onClose}>{lcIc(LC_I.check, 14)}Save Mapping</MasterPopupButton>
+          <MasterPopupButton primary onClick={onClose}>{MasterIcon.check(14, 2.2)}Save Mapping</MasterPopupButton>
         </>}>
         <MasterPopupCard icon={lcIc(LC_USERS, 14)} title="Linked Customers" count={linked.length} sub="Customers this consignee receives goods for"
           actions={<>
             <MasterPopupSearch value={q} onChange={v => { setQ(v); setPage(1); }} placeholder="Search customer, code, segment or country..." />
-            <MasterPopupAction onClick={() => { setSel([]); setChoice('new'); setStep('choose'); }}>{lcIc(LC_I.plus, 13)}Link Customer</MasterPopupAction>
+            <MasterPopupAction onClick={() => { setSel([]); setChoice('new'); setStep('choose'); }}>{MasterIcon.plus(13, 2.2)}Link Customer</MasterPopupAction>
           </>}>
           {linked.length === 0 ? (
             <MasterPopupEmpty icon={lcIc(LC_USERS, 22)} title="No customers linked yet">
@@ -256,7 +253,7 @@ export function LinkedCustomersPop({ origin, linked, search, sameAsId, consignee
 
       {step === 'choose' && (
         <MasterPopup size="form" width={900} zIndex={10010} icon={lcIc(LC_I.users, 22)} title="Link Customer" sub={<>{consigneeCode} · add a new customer or link existing ones</>} onClose={() => setStep(null)}
-          footerStart={<MasterPopupNote icon={IC_INFO}>Customers are linked to consignees of the same origin</MasterPopupNote>}
+          footerStart={<MasterPopupNote icon={MasterIcon.info()}>Customers are linked to consignees of the same origin</MasterPopupNote>}
           footer={<>
             <MasterPopupButton onClick={() => setStep(null)}>{lcIc(LC_I.back, 14)}Back</MasterPopupButton>
             <MasterPopupButton primary onClick={() => {
@@ -266,7 +263,7 @@ export function LinkedCustomersPop({ origin, linked, search, sameAsId, consignee
           </>}>
           <MasterPopupCard icon={lcIc(LC_I.users, 14)} title="How do you want to link?" sub="Choose how the customer for this consignee should be added">
             <MasterChoices>
-              <MasterChoice icon={lcIc(LC_I.plus, 20)} tag="Create" title="Add New Customer"
+              <MasterChoice icon={MasterIcon.plus(20, 2.2)} tag="Create" title="Add New Customer"
                 desc={`Create a new ${word} customer — it is linked to this consignee as soon as it is saved.`}
                 points={['Full customer form · stage 1 & 2', 'Linked to this consignee on save', 'Saved to the customer master']}
                 selected={choice === 'new'} onSelect={() => setChoice('new')} />
@@ -280,7 +277,7 @@ export function LinkedCustomersPop({ origin, linked, search, sameAsId, consignee
       )}
       {step === 'link' && (
         <MasterPopup size="form" width={900} zIndex={10010} icon={lcIc(LC_I.link, 22)} title="Link Customers" sub={`Link one or more ${word} customers to this consignee`} onClose={() => setStep(null)}
-          footerStart={<MasterPopupNote icon={IC_INFO}>Fields marked * are required</MasterPopupNote>}
+          footerStart={<MasterPopupNote icon={MasterIcon.info()}>Fields marked * are required</MasterPopupNote>}
           footer={<>
             <MasterPopupButton onClick={() => setStep('choose')}>{lcIc(LC_I.back, 14)}Back</MasterPopupButton>
             <MasterPopupButton primary disabled={!sel.length} onClick={() => { onLink(sel); setSel([]); setStep(null); }}>
@@ -314,8 +311,8 @@ export function SameAsPop({ linked, sameAsId, ownSourceId, busy, onApply, onTurn
       value: String(c.db_id), title: c.name, initials: lcInitials(c.name), code: c.id,
       meta: [
         { icon: lcIc(LC_I.cat, 11), text: c.type || '—' },
-        { icon: lcIc(LC_I.pin, 11), text: [c.state, c.country].filter(Boolean).join(', ') || '—' },
-        nAddr ? { icon: lcIc(LC_I.users, 11), text: `${nAddr} address${nAddr === 1 ? '' : 'es'} & contact${nAddr === 1 ? '' : 's'}` } : { icon: lcIc(LC_I.user, 11), text: c.contact || '—' },
+        { icon: MasterIcon.mapPin(11), text: [c.state, c.country].filter(Boolean).join(', ') || '—' },
+        nAddr ? { icon: lcIc(LC_I.users, 11), text: `${nAddr} address${nAddr === 1 ? '' : 'es'} & contact${nAddr === 1 ? '' : 's'}` } : { icon: MasterIcon.user(11), text: c.contact || '—' },
       ],
       status: { label: lcStatus(c), ok: lcStatus(c) === 'Compliant' },
       badges: [
@@ -327,7 +324,7 @@ export function SameAsPop({ linked, sameAsId, ownSourceId, busy, onApply, onTurn
   });
   return (
     <MasterPopup size="form" zIndex={10010} busy={busy} icon={lcIc(LC_I.copy, 22)} title="Same as Customer" sub="Copy a linked customer's details into this consignee" onClose={onClose}
-      footerStart={<MasterPopupNote icon={IC_INFO}>Only linked customers are listed ·<button type="button" onClick={onManage}>Manage linked customers</button></MasterPopupNote>}
+      footerStart={<MasterPopupNote icon={MasterIcon.info()}>Only linked customers are listed ·<button type="button" onClick={onManage}>Manage linked customers</button></MasterPopupNote>}
       footer={<>
         {sameAsId && <MasterPopupButton onClick={onTurnOff} disabled={busy}>Turn off</MasterPopupButton>}
         <MasterPopupButton onClick={onClose} disabled={busy}>Cancel</MasterPopupButton>
@@ -342,13 +339,13 @@ export function SameAsPop({ linked, sameAsId, ownSourceId, busy, onApply, onTurn
           <>
             <MasterRadioList ariaLabel="Linked customer to copy from" options={options} value={pick ? String(pick) : null} onChange={v => setPick(Number(v))} />
             {!free.length && (
-              <MasterPopupInfo title="Nothing to copy" icon={IC_INFO}>
+              <MasterPopupInfo title="Nothing to copy" icon={MasterIcon.info()}>
                 <span className="mk-pop-info__i">Every linked customer has already been used to create another consignee. They stay linked, but their details can't be copied — fill the details manually or link another customer.</span>
               </MasterPopupInfo>
             )}
           </>
         )}
-        <MasterPopupInfo title="What will be copied" icon={IC_INFO} note="Existing consignee values will be replaced and stay editable.">
+        <MasterPopupInfo title="What will be copied" icon={MasterIcon.info()} note="Existing consignee values will be replaced and stay editable.">
           <MasterPopupInfoItem tone="ok" label="Copied">All text fields, addresses &amp; contact persons.</MasterPopupInfoItem>
           <MasterPopupInfoItem tone="ok" label="Shared">Documents &amp; business cards — they come from the customer; manage them there.</MasterPopupInfoItem>
         </MasterPopupInfo>

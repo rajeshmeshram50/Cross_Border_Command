@@ -3,7 +3,7 @@ import './product-list.css';
 import {
   MasterPage, MasterHeader, MasterHeaderButton, MasterPanel, MasterScrollArea, MasterToolbar, MasterTabs, MasterFilterButton, MasterSearch,
   MasterTable, MasterListEmpty, MasterListEmptyAction, TableFooter, MasterFilterDrawer,
-  MkSr, MkStack, MkTag, MkId, MkBadge, MkPill, MkLine, MkLineSep, MkEntity, MkCodeChip, MkClip, MkDash, MkCount, MkSpin, MkActions, MkAction,
+  MkSr, MkStack, MkTag, MkId, MkBadge, MkPill, MkLine, MkLineSep, MkEntity, MkCodeChip, MkClip, MkDash, MkCount, MkSpin, MkActions, MkAction, MasterIcon,
   type MasterStep, type MasterTab, type MasterColumn, type MasterFilterValue, type MasterFilterGroup, type MasterQuickFilter,
 } from '../../../../components/master-kit';
 import { Shimmer } from '../../../../components/ui/Shimmer';
@@ -31,30 +31,23 @@ import { useBodyClass } from '../../../../utils/useBodyClass';
 const svgIco = (children: ReactNode, sw = 2.4, size?: number) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{children}</svg>
 );
-const PRD_ICO = {
-  tag: svgIco(<><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z" /><line x1="7" y1="7" x2="7.01" y2="7" /></>, 2.2),
-  upload: svgIco(<><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="17 8 12 3 7 8" /><line x1="12" y1="3" x2="12" y2="15" /></>, 2.4, 14),
-  download: svgIco(<><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></>, 2.4, 14),
-  plus: svgIco(<><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></>, 2.8, 13),
-};
 /* "What We Are Doing Here" steps. */
 const PRD_STEPS: MasterStep[] = [
-  { icon: PRD_ICO.plus, title: 'Product Registration', desc: 'Create and manage product master records.' },
+  { icon: MasterIcon.plus(13, 2.8), title: 'Product Registration', desc: 'Create and manage product master records.' },
   { icon: svgIco(<><rect x="3" y="3" width="7" height="7" /><rect x="14" y="3" width="7" height="7" /><rect x="14" y="14" width="7" height="7" /><rect x="3" y="14" width="7" height="7" /></>), title: 'Pricing & Sales Configuration', desc: 'Configure pricing, GST, and sales details.' },
   { icon: svgIco(<><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" /><polyline points="9 12 11 14 15 10" /></>), title: 'Quality & Compliance Management', desc: 'Manage quality and regulatory requirements.' },
-  { icon: svgIco(<><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><line x1="19" y1="8" x2="19" y2="14" /><line x1="22" y1="11" x2="16" y2="11" /></>), title: 'Supplier Mapping & Sourcing', desc: 'Link products with approved suppliers.' },
+  { icon: MasterIcon.userPlus(null, 2.4), title: 'Supplier Mapping & Sourcing', desc: 'Link products with approved suppliers.' },
   { icon: svgIco(<><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" /><polyline points="22 4 12 14.01 9 11.01" /></>), title: 'Product Readiness & Activation', desc: 'Approve products for operational use.' },
 ];
 /* Scope tabs; the counts are added at render. */
 type ProductScope = 'active' | 'inactive';
-const BOX_PATHS = <><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" /><polyline points="3.27 6.96 12 12.01 20.73 6.96" /><line x1="12" y1="22.08" x2="12" y2="12" /></>;
 const PRD_SCOPES: MasterTab<ProductScope>[] = [
-  { key: 'active', label: 'Supplier Mapped Products', sub: '(Active Products)', icon: svgIco(BOX_PATHS, 2.1) },
-  { key: 'inactive', label: 'Zero Supplier Products', sub: '(Inactive Products)', icon: svgIco(<>{BOX_PATHS}<line x1="2" y1="2" x2="22" y2="22" strokeWidth="2.4" /></>, 2.1) },
+  { key: 'active', label: 'Supplier Mapped Products', sub: '(Active Products)', icon: MasterIcon.box(null, 2.1) },
+  { key: 'inactive', label: 'Zero Supplier Products', sub: '(Inactive Products)', icon: svgIco(<>{MasterIcon.box.paths}<line x1="2" y1="2" x2="22" y2="22" strokeWidth="2.4" /></>, 2.1) },
 ];
 /* Card / list switch. */
 const VIEW_ICO = {
-  grid: <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /></svg>,
+  grid: MasterIcon.grid(16),
   list: <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><line x1="9" y1="6" x2="21" y2="6" /><line x1="9" y1="12" x2="21" y2="12" /><line x1="9" y1="18" x2="21" y2="18" /><circle cx="4.5" cy="6" r="1.2" /><circle cx="4.5" cy="12" r="1.2" /><circle cx="4.5" cy="18" r="1.2" /></svg>,
 };
 
@@ -201,17 +194,17 @@ const fromDraft = (d: MasterFilterValue): FilterState => {
 /* Drawer icons: svg children, sized by the kit. */
 const FX_ICO = {
   bolt: <polyline points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />,
-  alert: <><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" /><line x1="12" y1="9" x2="12" y2="13" /><line x1="12" y1="17" x2="12.01" y2="17" /></>,
-  star: <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />,
+  alert: MasterIcon.warning.paths,
+  star: MasterIcon.star.paths,
   cal: <><rect x="3" y="4" width="18" height="18" rx="2" /><line x1="16" y1="2" x2="16" y2="6" /><line x1="8" y1="2" x2="8" y2="6" /><line x1="3" y1="10" x2="21" y2="10" /></>,
-  ban: <><circle cx="12" cy="12" r="10" /><line x1="4.93" y1="4.93" x2="19.07" y2="19.07" /></>,
+  ban: MasterIcon.ban.paths,
   grid: <><rect x="3" y="3" width="7" height="7" /><rect x="14" y="3" width="7" height="7" /><rect x="14" y="14" width="7" height="7" /><rect x="3" y="14" width="7" height="7" /></>,
   tag: <><path d="M20.59 13.41 13.42 20.58a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z" /><line x1="7" y1="7" x2="7.01" y2="7" /></>,
   hash: <><line x1="4" y1="9" x2="20" y2="9" /><line x1="4" y1="15" x2="20" y2="15" /><line x1="10" y1="3" x2="8" y2="21" /><line x1="16" y1="3" x2="14" y2="21" /></>,
   shield: <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />,
   check: <><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" /><polyline points="22 4 12 14.01 9 11.01" /></>,
   clock: <><circle cx="12" cy="12" r="10" /><polyline points="12 6 12 12 16 14" /></>,
-  user: <><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" /></>,
+  user: MasterIcon.user.paths,
   pulse: <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />,
   inbox: <><polyline points="22 12 16 12 14 15 10 15 8 12 2 12" /><path d="M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z" /></>,
   doc: <><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /><line x1="8" y1="13" x2="16" y2="13" /><line x1="8" y1="17" x2="13" y2="17" /></>,
@@ -541,7 +534,7 @@ export default function Products() {
       <div className="prd-root">
         <div className="prd-noaccess">
           <div className="prd-noaccess-icon">
-            <svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.2"><circle cx="12" cy="12" r="10" /><line x1="4.93" y1="4.93" x2="19.07" y2="19.07" /></svg>
+            {MasterIcon.ban(38, 2.2, { stroke: '#fff' })}
           </div>
           <div className="prd-noaccess-title">Branch / Employee only</div>
           <div className="prd-noaccess-desc">The Products module is available only to branch users and employees. Ask your branch admin for access.</div>
@@ -581,18 +574,18 @@ export default function Products() {
   return (
     <MasterPage className="prd-root" busy={exporting}>
       <MasterHeader
-        icon={PRD_ICO.tag}
+        icon={MasterIcon.tag(null)}
         title="Product Management"
         subtitle="Create and manage products with pricing, compliance, quality controls, and supplier mapping for procurement and sales readiness."
         actions={<>
-          <MasterHeaderButton ghost onClick={() => setImportOpen(true)}>{PRD_ICO.upload}Import Bulk Products</MasterHeaderButton>
+          <MasterHeaderButton ghost onClick={() => setImportOpen(true)}>{MasterIcon.upload(14, 2.4)}Import Bulk Products</MasterHeaderButton>
           <Tooltip label={total ? `Download the ${total} product${total === 1 ? '' : 's'} in this list as Excel` : 'No products to export'}>
             <MasterHeaderButton onClick={exportList} disabled={exporting || !total} aria-busy={exporting || undefined}>
-              {exporting ? <MkSpin /> : PRD_ICO.download}
+              {exporting ? <MkSpin /> : MasterIcon.download(14, 2.4)}
               {exporting ? 'Exporting…' : 'Export All Products'}
             </MasterHeaderButton>
           </Tooltip>
-          <MasterHeaderButton onClick={() => { setEditingId(null); setAddOpen(true); }}>{PRD_ICO.plus}Add Product</MasterHeaderButton>
+          <MasterHeaderButton onClick={() => { setEditingId(null); setAddOpen(true); }}>{MasterIcon.plus(13, 2.8)}Add Product</MasterHeaderButton>
         </>}
         brief={{
           label: 'Product Management',
@@ -660,7 +653,7 @@ export default function Products() {
             <MasterTable columns={SHIM_COLUMNS} rows={Array.from({ length: shimmerRows }, (_, i) => i)} rowKey={i => i} className="prd-mtbl is-shim" empty="" />
           )
         ) : products.length === 0 ? (
-          <MasterListEmpty icon={IcoBox} title={vendorFilterId ? 'No products mapped to this supplier yet' : 'No products found'}>
+          <MasterListEmpty icon={MasterIcon.box(16, 2)} title={vendorFilterId ? 'No products mapped to this supplier yet' : 'No products found'}>
             {vendorFilterId
               ? <>Open any product and map {vendorFilterCode || 'this supplier'} on Step 2 — or <MasterListEmptyAction onClick={() => setSearchParams({})}>clear the filter</MasterListEmptyAction> to browse all products.</>
               : <>Try clearing filters, or use <MasterListEmptyAction onClick={() => { setEditingId(null); setAddOpen(true); }}>Add Product</MasterListEmptyAction> to create a new one.</>}
@@ -827,7 +820,7 @@ function ProductCard(props: {
           <img className="prd-pcard-img" src={img} alt={product.name} loading="lazy" decoding="async" onError={() => setImgOk(false)} />
         ) : (
           <span className="prd-pcard-thumb-ico">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" /><polyline points="3.27 6.96 12 12.01 20.73 6.96" /><line x1="12" y1="22.08" x2="12" y2="12" /></svg>
+            {MasterIcon.box(null, 1.9)}
           </span>
         )}
         <span className="prd-pcard-thumb-grad" />
@@ -854,7 +847,7 @@ function ProductCard(props: {
           >
             {editBusy
               ? <MkSpin />
-              : <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20h9" /><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z" /></svg>}
+              : MasterIcon.editAlt()}
           </button>
         </Tooltip>
       </div>
@@ -884,13 +877,13 @@ function ProductCard(props: {
               >
                 {supBusy
                   ? <MkSpin />
-                  : <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><line x1="19" y1="8" x2="19" y2="14" /><line x1="22" y1="11" x2="16" y2="11" /></svg>}
+                  : MasterIcon.userPlus(11, 2.3)}
                 {suppliers} Supplier{suppliers !== 1 ? 's' : ''}
               </button>
             </Tooltip>
           ) : (
             <span className="prd-pcard-info-item prd-pcard-info-item--supplier">
-              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><line x1="19" y1="8" x2="19" y2="14" /><line x1="22" y1="11" x2="16" y2="11" /></svg>
+              {MasterIcon.userPlus(11, 2.3)}
               {suppliers} Supplier{suppliers !== 1 ? 's' : ''}
             </span>
           )}
@@ -900,14 +893,14 @@ function ProductCard(props: {
           {product.hazClass === 'HAZ' ? (
             <Tooltip label={product.hazClassName ? `Hazardous: ${product.hazClassName}` : 'Hazardous'}>
             <span className="prd-pcard-haz prd-pcard-haz--yes">
-              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" /><line x1="12" y1="9" x2="12" y2="13" /><line x1="12" y1="17" x2="12.01" y2="17" /></svg>
+              {MasterIcon.warning()}
               <span className="prd-pcard-haz-txt">{product.hazClassName ? `Hazardous: ${product.hazClassName}` : 'Hazardous'}</span>
             </span>
             </Tooltip>
           ) : (
             <Tooltip label="Non-Hazardous">
             <span className="prd-pcard-haz prd-pcard-haz--no">
-              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12" /></svg>
+              {MasterIcon.check(11, 2.6)}
               <span className="prd-pcard-haz-txt">Non-Hazardous</span>
             </span>
             </Tooltip>
@@ -917,11 +910,11 @@ function ProductCard(props: {
 
       <div className="prd-pcard-foot">
         <button type="button" className="prd-pcard-cta prd-pcard-cta--wish" onClick={() => onAction('Wishlist')}>
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" /></svg>
+          {MasterIcon.heart()}
           Add to Wishlist
         </button>
         <button type="button" className="prd-pcard-cta prd-pcard-cta--cart" onClick={() => onAction('Cart')}>
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><circle cx="9" cy="21" r="1.4" /><circle cx="19" cy="21" r="1.4" /><path d="M2.5 3h2.2l2.6 12.6a1.6 1.6 0 0 0 1.6 1.3h8.7a1.6 1.6 0 0 0 1.6-1.25l1.6-7.55H6" /></svg>
+          {MasterIcon.cart()}
           Add to Cart
         </button>
       </div>
@@ -937,19 +930,6 @@ const fmtDate = (iso: string) => {
 const initialsOf = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase();
 const fmtTemp = (v: number | null) => (v == null ? '' : `${Number.isInteger(v) ? v : v.toFixed(1)}°C`);
 
-const IcoTag = <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z" /><line x1="7" y1="7" x2="7.01" y2="7" /></svg>;
-const IcoBox = <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" /><polyline points="3.27 6.96 12 12.01 20.73 6.96" /><line x1="12" y1="22.08" x2="12" y2="12" /></svg>;
-const IcoUser = <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" /></svg>;
-
-const ACT_ICO = {
-  edit: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20h9" /><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z" /></svg>,
-  view: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" /><circle cx="12" cy="12" r="3" /></svg>,
-  cart: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><circle cx="9" cy="21" r="1.4" /><circle cx="19" cy="21" r="1.4" /><path d="M2.5 3h2.2l2.6 12.6a1.6 1.6 0 0 0 1.6 1.3h8.7a1.6 1.6 0 0 0 1.6-1.25l1.6-7.55H6" /></svg>,
-  wish: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" /></svg>,
-  haz: <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" /><line x1="12" y1="9" x2="12" y2="13" /><line x1="12" y1="17" x2="12.01" y2="17" /></svg>,
-  safe: <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12" /></svg>,
-};
-
 /** Photo + name, generic name and code · HSN · GST. */
 function ProductCell({ p }: { p: Product }) {
   const [imgOk, setImgOk] = useState(true);
@@ -957,8 +937,8 @@ function ProductCell({ p }: { p: Product }) {
     <MkEntity title={p.name} maxChars={34}
       icon={p.images[0] && imgOk
         ? <img src={p.images[0]} alt="" loading="lazy" decoding="async" onError={() => setImgOk(false)} />
-        : IcoBox}>
-      {p.genericName && <MkLine teal icon={IcoTag}><MkClip text={p.genericName} max={34} /></MkLine>}
+        : MasterIcon.box(16, 2)}>
+      {p.genericName && <MkLine teal icon={MasterIcon.tag(11)}><MkClip text={p.genericName} max={34} /></MkLine>}
       <MkLine kv><MkCodeChip>{p.id}</MkCodeChip><em>HSN</em>{p.hsn}<MkLineSep /><em>GST</em>{p.gstRate}%</MkLine>
     </MkEntity>
   );
@@ -996,7 +976,7 @@ function productColumns({ start, me, canViewSuppliers, booting, onAction }: List
       key: 'haz', label: 'Hazardous Status', width: 140, render: p => {
         const haz = p.hazClass === 'HAZ';
         const label = haz ? (p.hazClassName ? `Hazardous: ${p.hazClassName}` : 'Hazardous') : 'Non Hazardous';
-        return <MkPill tone={haz ? 'amber' : 'green'} icon={haz ? ACT_ICO.haz : ACT_ICO.safe} title={label}><span>{label}</span></MkPill>;
+        return <MkPill tone={haz ? 'amber' : 'green'} icon={haz ? MasterIcon.warning() : MasterIcon.check(11, 2.6)} title={label}><span>{label}</span></MkPill>;
       },
     },
     { key: 'uom', label: 'UOM', width: 60, render: p => textCell(p.uom) },
@@ -1027,7 +1007,7 @@ function productColumns({ start, me, canViewSuppliers, booting, onAction }: List
         // The list API sends only created_by; the name is known when it is the signed-in user.
         const creator = p.creatorName || (me && p.createdBy === me.id ? me.name : '');
         return (
-          <MkEntity icon={creator ? initialsOf(creator) : IcoUser} title={creator || '—'} maxChars={14}>
+          <MkEntity icon={creator ? initialsOf(creator) : MasterIcon.user()} title={creator || '—'} maxChars={14}>
             <MkLine>{fmtDate(p.createdAt)}</MkLine>
           </MkEntity>
         );
@@ -1038,11 +1018,11 @@ function productColumns({ start, me, canViewSuppliers, booting, onAction }: List
         const editBusy = busyOf(p) === 'Edit';
         return (
           <MkActions>
-            <MkAction icon={editBusy ? <MkSpin /> : ACT_ICO.edit} label={editBusy ? 'Opening edit form...' : 'Edit Product'}
+            <MkAction icon={editBusy ? <MkSpin /> : MasterIcon.edit(null)} label={editBusy ? 'Opening edit form...' : 'Edit Product'}
               busy={editBusy} disabled={booting != null} onClick={() => onAction(p, 'Edit')} />
-            <MkAction soft icon={ACT_ICO.view} label="View Product Details" onClick={() => onAction(p, 'View')} />
-            <MkAction soft icon={ACT_ICO.cart} label="Add to Cart" onClick={() => onAction(p, 'Cart')} />
-            <MkAction soft icon={ACT_ICO.wish} label="Add to Wishlist" onClick={() => onAction(p, 'Wishlist')} />
+            <MkAction soft icon={MasterIcon.eyeWide(null)} label="View Product Details" onClick={() => onAction(p, 'View')} />
+            <MkAction soft icon={MasterIcon.cart(null)} label="Add to Cart" onClick={() => onAction(p, 'Cart')} />
+            <MkAction soft icon={MasterIcon.heart(null)} label="Add to Wishlist" onClick={() => onAction(p, 'Wishlist')} />
           </MkActions>
         );
       },

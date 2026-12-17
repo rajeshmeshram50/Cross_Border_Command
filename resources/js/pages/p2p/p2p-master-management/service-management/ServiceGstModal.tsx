@@ -3,7 +3,7 @@ import { createGstRate, deleteGstRate, fetchGstRates, type GstMasterRow } from '
 import { useToast } from '../../../../contexts/ToastContext';
 import {
   MasterPopup, MasterPopupButton, MasterPopupCard, MasterPopupAction, MasterPopupTable, MasterPopupEmpty,
-  MasterField, MasterInput, MasterGstPicker, MkSr, MkPill, MkActions, MkAction, MkClip,
+  MasterField, MasterInput, MasterGstPicker, MkSr, MkPill, MkActions, MkAction, MkClip, MasterIcon,
 } from '../../../../components/master-kit';
 import { SVC_ICONS } from './serviceIcons';
 
@@ -123,7 +123,7 @@ export default function ServiceGstModal({
         onClose={() => { if (!masterOpen) onClose(); }}
         footer={<>
           <MasterPopupButton onClick={onClose}>Cancel</MasterPopupButton>
-          <MasterPopupButton primary disabled={!pick} onClick={mapRate}>{SVC_ICONS.check}Map GST</MasterPopupButton>
+          <MasterPopupButton primary disabled={!pick} onClick={mapRate}>{MasterIcon.check()}Map GST</MasterPopupButton>
         </>}>
         <MasterPopupCard icon={SVC_ICONS.pct} title="GST Details"
           actions={mapped ? <MkPill tone="teal" dot>Mapped · {mapped.label}</MkPill> : undefined}>
@@ -137,12 +137,12 @@ export default function ServiceGstModal({
         <MasterPopup size="form" width={560} zIndex={1120} icon={SVC_ICONS.pct} title="GST (%) Master" busy={!!busy}
           sub="Manage the GST percentage values available across products and services"
           onClose={() => setMasterOpen(false)}
-          footer={<MasterPopupButton primary onClick={() => setMasterOpen(false)} disabled={!!busy}><span className="svf-btn-chev is-back">{SVC_ICONS.chevron}</span>Back to Map GST</MasterPopupButton>}>
+          footer={<MasterPopupButton primary onClick={() => setMasterOpen(false)} disabled={!!busy}><span className="svf-btn-chev is-back">{MasterIcon.chevronDown(10, 2.8)}</span>Back to Map GST</MasterPopupButton>}>
           <MasterPopupCard icon={SVC_ICONS.pct} title="GST Rates" count={rates.length}
             actions={<>
               <MasterInput className="svm-gst-new" type="number" min="0" max="100" step="0.5" placeholder="e.g. 18"
                 value={newRate} onChange={e => setNewRate(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') void addRate(); }} />
-              <MasterPopupAction busy={busy === 'add'} disabled={!!busy} onClick={() => { void addRate(); }}>{SVC_ICONS.plus}Add Rate</MasterPopupAction>
+              <MasterPopupAction busy={busy === 'add'} disabled={!!busy} onClick={() => { void addRate(); }}>{MasterIcon.plus(13, 2.6)}Add Rate</MasterPopupAction>
             </>}>
             {loading ? (
               <MasterPopupEmpty>Loading GST rates…</MasterPopupEmpty>
@@ -155,7 +155,7 @@ export default function ServiceGstModal({
                   <MkSr key="sr" n={i + 1} pad />,
                   <MkPill key="rate" tone="teal">{r.label}</MkPill>,
                   <MkActions key="act">
-                    <MkAction soft icon={SVC_ICONS.trash} label="Remove rate" busy={busy === r.id} disabled={!!busy} onClick={() => { void removeRate(r.id); }} />
+                    <MkAction soft icon={MasterIcon.trash()} label="Remove rate" busy={busy === r.id} disabled={!!busy} onClick={() => { void removeRate(r.id); }} />
                   </MkActions>,
                 ])} />
             )}

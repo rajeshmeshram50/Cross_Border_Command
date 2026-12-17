@@ -4,6 +4,7 @@
  */
 import { useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { MasterIcon } from './MasterIcon';
 import './tokens.css';
 import './MasterPopup.css';
 
@@ -11,11 +12,7 @@ export type MasterPopupSize = 'list' | 'form' | 'wide' | 'medium' | 'narrow';
 
 const cx = (...names: (string | false | null | undefined)[]) => names.filter(Boolean).join(' ');
 
-const ICON_X = (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true">
-    <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
-  </svg>
-);
+const ICON_X = MasterIcon.x(null);
 
 /** 40px popup footer button. Default = white Cancel style; `primary` = teal.
  *  `busy`: its request is running, so it is locked and a spinner takes the icon's place. */
@@ -241,9 +238,7 @@ export function MasterPopupTableBox({ dense, children }: {
   return <div className={cx('mk-pop-tblbox', dense && 'is-dense')}>{children}</div>;
 }
 
-const ICON_TICK = (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12" /></svg>
-);
+const ICON_TICK = MasterIcon.check(null);
 
 /** Two (or more) "pick one" option cards. */
 export function MasterChoices({ children }: { children: ReactNode }) {

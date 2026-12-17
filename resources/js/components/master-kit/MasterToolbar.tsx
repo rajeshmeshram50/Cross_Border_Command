@@ -4,6 +4,7 @@
  */
 import { forwardRef, useEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import Tooltip from '../ui/Tooltip';
+import { MasterIcon } from './MasterIcon';
 import './tokens.css';
 import './MasterToolbar.css';
 
@@ -19,7 +20,7 @@ const ICON_FILTER = svg(<>
   <line x1="1" y1="14" x2="7" y2="14" /><line x1="9" y1="8" x2="15" y2="8" /><line x1="17" y1="16" x2="23" y2="16" />
 </>);
 const ICON_SEARCH = svg(<><circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" /></>);
-const ICON_X = svg(<><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></>, 2.6);
+const ICON_X = MasterIcon.x(null, 2.6);
 
 /* ── Row ── */
 export function MasterToolbar({ tabs, children, className }: { tabs?: ReactNode; children?: ReactNode; className?: string }) {

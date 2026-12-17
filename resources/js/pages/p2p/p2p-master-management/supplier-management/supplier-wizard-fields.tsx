@@ -1,10 +1,10 @@
 /* Add / Edit Supplier form fields: Supplier Type picker and its list, contact-number check, locked field, City field, Step 1 skeletons. */
 import { useMemo } from 'react';
-import { MasterInput, MasterFieldSkeleton, MasterField } from '../../../../components/master-kit';
+import { MasterInput, MasterFieldSkeleton, MasterField, MasterIcon } from '../../../../components/master-kit';
 import { createPortal } from 'react-dom';
 import { Shimmer } from '../../../../components/ui/Shimmer';
 import { MAP_ICO, SEG_TAGS_SHOWN, usePickerPanel } from './supplier-map-kit';
-import { SectionCard, SVW_ICO } from './supplier-wizard-ui';
+import { SectionCard } from './supplier-wizard-ui';
 
 export function validateContactNumber(value: string, label = 'Contact No', isIndia = false): string {
   const v = (value ?? '').trim();
@@ -55,7 +55,7 @@ export type PrimaryContactInput = {
 export function Step1ContactSkeleton() {
   return (
     <>
-      <SectionCard stacked icon={SVW_ICO.addUserSm} title="Contact Persons Details" subtitle="Points of contact for this supplier"
+      <SectionCard stacked icon={MasterIcon.userPlus(14)} title="Contact Persons Details" subtitle="Points of contact for this supplier"
         headerAction={<Shimmer width={194} height={40} radius={11} />}>
         <div className="avm-skel-tbl" aria-hidden>
           {[0, 1, 2].map(r => (

@@ -9,7 +9,7 @@ import AddCustomerModalShimmer from '../customer/AddCustomerModalShimmer';
 import {
   MasterPopup, MasterPopupButton, MasterPopupNote, MasterPopupCard, MasterPopupAction, MasterChoices, MasterChoice, MasterMapPopup,
   MasterField, MasterPicker, MkSr, MkCode, MkTag, MkStack, MkId, MkPill, MkBadge, MkEntity, MkPerson, MkLine,
-  MkDash, MkActions, MkAction, MkClip, type MasterColumn, type MasterPickOption,
+  MkDash, MkActions, MkAction, MkClip, type MasterColumn, type MasterPickOption, MasterIcon,
 } from '../../../../components/master-kit';
 
 /* Consignee > Linked Customers, the mirror of Customer > Map Consignee: list, unmap, Add New or Link Existing. */
@@ -55,7 +55,6 @@ const segsOf = (r: CuRow): SegRow[] => r.segments.length
 const initials = (n: string) => String(n || '?').split(/\s+/).filter(w => /\w/.test(w)).map(w => w[0]).join('').slice(0, 2).toUpperCase() || '?';
 const statusOf = (r: CuRow) => compliantOf(r.classification || '', riskOf(r.risk));
 const segInfo = (sg: SegRow) => ({ name: sg.name, code: sg.code ?? '', reg: sg.regulatory_status ? (isHighReg(sg.regulatory_status) ? 'hi' as const : 'lo' as const) : null });
-const BLDG = <><rect x="4" y="2" width="16" height="20" rx="2" /><line x1="9" y1="6" x2="9.01" y2="6" /><line x1="15" y1="6" x2="15.01" y2="6" /><line x1="9" y1="10" x2="9.01" y2="10" /><line x1="15" y1="10" x2="15.01" y2="10" /><line x1="9" y1="14" x2="9.01" y2="14" /><line x1="15" y1="14" x2="15.01" y2="14" /><path d="M10 22v-4h4v4" /></>;
 const USERS = <><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M23 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" /></>;
 
 /* This consignee's side (origin) of its linked customers, by db id (chunks of 200, the list API's page
@@ -163,9 +162,9 @@ export default function ConsigneeCustomersModal({ open, consignee, onClose, onCh
     {
       key: 'name', label: 'Customer', width: 255, align: 'left', indent: true,
       render: r => (
-        <MkEntity icon={ic(BLDG, 15)} title={r.company || '—'} maxChars={20}>
+        <MkEntity icon={MasterIcon.building(15, 2.2)} title={r.company || '—'} maxChars={20}>
           {r.type && <MkPill tone="teal" dot type title={r.type}>{r.type}</MkPill>}
-          {(r.state || r.country) && <MkLine teal icon={ic(I.pin, 11)}><MkClip text={[r.state, r.country].filter(Boolean).join(', ')} max={22} /></MkLine>}
+          {(r.state || r.country) && <MkLine teal icon={MasterIcon.mapPin(11)}><MkClip text={[r.state, r.country].filter(Boolean).join(', ')} max={22} /></MkLine>}
           {r.db_id === sourceId && <MkPill tone="amber" icon={ic(I.copy, 10)} title={`Used as the source profile for ${consignee.id} ${consignee.company}`}>Used for Consignee – {consignee.id}</MkPill>}
         </MkEntity>
       ),
@@ -209,7 +208,7 @@ export default function ConsigneeCustomersModal({ open, consignee, onClose, onCh
             {r.phone && (r.wa
               ? <MkLine whatsapp icon={WA_GLYPH} title="WhatsApp enabled">{r.phone}</MkLine>
               : <MkLine icon={ic(I.phone, 11)}>{r.phone}</MkLine>)}
-            {r.email && <MkLine icon={ic(I.mail, 11)}><a {...mailComposeLink(r.email)}><MkClip text={r.email} max={20} /></a></MkLine>}
+            {r.email && <MkLine icon={MasterIcon.mail()}><a {...mailComposeLink(r.email)}><MkClip text={r.email} max={20} /></a></MkLine>}
           </MkPerson>
         );
       },
@@ -249,7 +248,7 @@ export default function ConsigneeCustomersModal({ open, consignee, onClose, onCh
           cardIcon={ic(USERS)}
           cardTitle="Linked Customers"
           cardSub="Customers this consignee receives goods for"
-          action={<MasterPopupAction onClick={() => { setChoice('new'); setStep('choose'); }} disabled={!consignee.db_id}>{ic(I.plus, 13)}Link Customer</MasterPopupAction>}
+          action={<MasterPopupAction onClick={() => { setChoice('new'); setStep('choose'); }} disabled={!consignee.db_id}>{MasterIcon.plus(13, 2.2)}Link Customer</MasterPopupAction>}
           rows={rows} rowKey={r => r.db_id || r.id} columns={cols} loading={loading}
           searchPlaceholder="Search customer, code, segment or country..." match={matchRow}
           unit="customers"
@@ -266,7 +265,7 @@ export default function ConsigneeCustomersModal({ open, consignee, onClose, onCh
           title="Link Customer"
           sub={<>{consignee.company} · {consignee.id} · add a new customer or link existing ones</>}
           onClose={() => setStep('list')}
-          footerStart={<MasterPopupNote icon={ic(I.info, 13)}>Customers are mapped to consignees of the same origin</MasterPopupNote>}
+          footerStart={<MasterPopupNote icon={MasterIcon.info()}>Customers are mapped to consignees of the same origin</MasterPopupNote>}
           footer={<>
             <MasterPopupButton onClick={() => setStep('list')}>{ic(I.back)}Back</MasterPopupButton>
             <MasterPopupButton primary onClick={() => {
@@ -278,7 +277,7 @@ export default function ConsigneeCustomersModal({ open, consignee, onClose, onCh
           <MasterPopupCard icon={ic(USERS)} title="How do you want to map?" sub={<>Choose how the customer for {consignee.company} should be added</>}>
             <MasterChoices>
               <MasterChoice
-                icon={ic(I.plus, 20)} tag="Create" title="Add New Customer"
+                icon={MasterIcon.plus(20, 2.2)} tag="Create" title="Add New Customer"
                 desc={<>Create a new {origin} customer — it is mapped to {consignee.company} as soon as it is saved.</>}
                 points={['Full customer form · stage 1 & 2', `Mapped to ${consignee.company} on save`, 'Saved to the customer master']}
                 selected={choice === 'new'} onSelect={() => setChoice('new')}
@@ -388,8 +387,8 @@ function LinkCustomers({ consignee, linkedIds, origin, onBack, onMapped }: {
       value: String(c.db_id), title: c.company || '—', initials: initials(c.company), code: c.id,
       meta: [
         { icon: ic(I.cat, 11), text: c.type },
-        { icon: ic(I.pin, 11), text: [c.state, c.country].filter(Boolean).join(', ') },
-        { icon: ic(I.user, 11), text: c.contact },
+        { icon: MasterIcon.mapPin(11), text: [c.state, c.country].filter(Boolean).join(', ') },
+        { icon: MasterIcon.user(11), text: c.contact },
       ],
       status: { label: st, ok: st === 'Compliant' },
     };
@@ -417,7 +416,7 @@ function LinkCustomers({ consignee, linkedIds, origin, onBack, onMapped }: {
       sub={<>Link one or more {origin} customers to {consignee.company}</>}
       onClose={onBack}
       busy={busy}
-      footerStart={<MasterPopupNote icon={ic(I.info, 13)}>Fields marked * are required</MasterPopupNote>}
+      footerStart={<MasterPopupNote icon={MasterIcon.info()}>Fields marked * are required</MasterPopupNote>}
       footer={<>
         <MasterPopupButton onClick={onBack} disabled={busy}>{ic(I.back)}Back</MasterPopupButton>
         <MasterPopupButton primary onClick={doMap} busy={busy} disabled={!sel.length}>

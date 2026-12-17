@@ -1,6 +1,6 @@
 import { createPortal } from 'react-dom';
 import { Shimmer } from '../../../../components/ui/Shimmer';
-import { MasterPopupHeader, MasterPopupFooter, MasterPopupNote, MasterRequiredMark, MasterStagesSkeleton, MasterFormOverlay, MasterFormBox, MasterFormBody, MasterPopupCard, MasterPopupEmpty, MasterPopupTableBox, MasterFormGrid, MasterFieldSkeleton } from '../../../../components/master-kit';
+import { MasterPopupHeader, MasterPopupFooter, MasterPopupNote, MasterRequiredMark, MasterStagesSkeleton, MasterFormOverlay, MasterFormBox, MasterFormBody, MasterPopupCard, MasterPopupEmpty, MasterPopupTableBox, MasterFormGrid, MasterFieldSkeleton, MasterIcon } from '../../../../components/master-kit';
 
 // Kept out of the AddCustomerModal chunk so the list page can show the skeleton while that chunk loads.
 export const ACM_SHELL_CSS = `
@@ -107,9 +107,7 @@ export const ICON_CONSIGNEE = (
 
 /** Header icon of the Add Customer form. */
 export const ICON_ADD_PARTY = (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><line x1="19" y1="8" x2="19" y2="14" /><line x1="22" y1="11" x2="16" y2="11" />
-  </svg>
+  MasterIcon.userPlus(null, 2.1)
 );
 
 export default function AddCustomerModalShimmer({ title }: { title: string }) {

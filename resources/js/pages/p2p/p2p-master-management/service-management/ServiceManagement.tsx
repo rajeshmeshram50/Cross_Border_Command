@@ -6,7 +6,7 @@ import {
   MasterPage, MasterHeader, MasterHeaderButton, MasterPanel, MasterScrollArea, MasterToolbar, MasterTabs, MasterSubTabs, MasterFilterButton,
   MasterSearch, MasterTable, MasterListEmpty, MasterListEmptyAction, TableFooter,
   MkSr, MkCode, MkEntity, MkTag, MkStack, MkId, MkBadge, MkPill, MkCodeChip, MkLine, MkDash,
-  MkCount, MkSwitch, MkActions, MkAction,
+  MkCount, MkSwitch, MkActions, MkAction, MasterIcon,
   type MasterColumn,
 } from '../../../../components/master-kit';
 import { ShimmerTable } from '../../../../components/ui/Shimmer';
@@ -44,8 +44,8 @@ const bucketOf = (r: ServiceRecord | null) => {
 };
 
 const STEPS = [
-  { title: 'Create Service', desc: 'Define service name, code, scope and description.', icon: SVC_ICONS.tag },
-  { title: 'Service Classification', desc: 'Classify as Self-Consumable, Soft / Digital or Other Operational.', icon: SVC_ICONS.layers },
+  { title: 'Create Service', desc: 'Define service name, code, scope and description.', icon: MasterIcon.tag(16, 2.1) },
+  { title: 'Service Classification', desc: 'Classify as Self-Consumable, Soft / Digital or Other Operational.', icon: MasterIcon.layers(16, 2.1) },
   { title: 'SLA & Pricing Terms', desc: 'Set SLAs, billing cycle, renewal and pricing terms.', icon: SVC_ICONS.note },
   { title: 'Supplier Mapping', desc: 'Link services with eligible service providers.', icon: SVC_ICONS.link },
 ];
@@ -389,7 +389,7 @@ export default function ServiceManagement() {
         icon={SVC_ICONS.wrench}
         title="Service Management"
         subtitle="Manage the service catalogue, service classification, SLA & pricing terms, and supplier mapping for service procurement."
-        actions={<MasterHeaderButton onClick={() => { setGateOpen(true); import('./ServiceFormModal').catch(() => { }); }}>{SVC_ICONS.plus}Add Service</MasterHeaderButton>}
+        actions={<MasterHeaderButton onClick={() => { setGateOpen(true); import('./ServiceFormModal').catch(() => { }); }}>{MasterIcon.plus(13, 2.6)}Add Service</MasterHeaderButton>}
         brief={{
           label: 'Service Management',
           subtitle: 'Creating services, classifying them, setting SLA & pricing terms, and mapping service providers for procurement.',
@@ -592,8 +592,8 @@ function renderCell(key: ColKey, r: ServiceRecord, index: number, act: Actions, 
       const on = r.status ? r.status === 'active' : r.active;
       return (
         <MkActions>
-          <MkAction icon={SVC_ICONS.edit} label={r.active ? `Edit ${r.code}` : 'Activate this service to edit it'} disabled={!r.active || act.busyCode === r.code} onClick={() => act.edit(r)} />
-          <MkAction soft icon={SVC_ICONS.mapUser} label={r.active ? `Map suppliers to ${r.code}` : 'Activate this service to map suppliers'} disabled={!r.active || act.busyCode === r.code} onClick={() => act.map(r)} />
+          <MkAction icon={MasterIcon.edit()} label={r.active ? `Edit ${r.code}` : 'Activate this service to edit it'} disabled={!r.active || act.busyCode === r.code} onClick={() => act.edit(r)} />
+          <MkAction soft icon={MasterIcon.userPlus()} label={r.active ? `Map suppliers to ${r.code}` : 'Activate this service to map suppliers'} disabled={!r.active || act.busyCode === r.code} onClick={() => act.map(r)} />
           <MkSwitch on={on} busy={act.busyCode === r.code} disabled={r.status === 'draft' || !!act.busyCode} onClick={() => act.toggle(r)}
             label={r.status === 'draft' ? 'Draft — map suppliers (Stage 2) to activate' : on ? 'Active — click to deactivate' : 'Inactive — click to activate'} />
         </MkActions>

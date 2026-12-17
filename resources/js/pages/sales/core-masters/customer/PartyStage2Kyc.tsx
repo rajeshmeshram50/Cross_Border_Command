@@ -11,7 +11,7 @@ import { resolveFileUrl } from '../../../../utils/resolveFileUrl';
 import '../../../p2p/p2p-master-management/supplier-management/supplier-wizard.css';
 import {
   type MasterColumn, TableFooter, MasterPopup, MasterPopupButton, MasterPopupCard, MasterPopupCount, MasterPopupSearch,
-  MasterPopupTable, MasterPopupTableBox, MasterSubTabs, MasterTable, MkClip, MkCodeChip, MkDash, MkSr, MkTwoLine, MasterFormWait,
+  MasterPopupTable, MasterPopupTableBox, MasterSubTabs, MasterTable, MkClip, MkCodeChip, MkDash, MkSr, MkTwoLine, MasterFormWait, MasterIcon,
 } from '../../../../components/master-kit';
 
 /* Reuses the Supplier form's upload popup; its field styles turn on via body.apm-supplier-wizard-open.
@@ -91,8 +91,8 @@ function S2Requirement({ mandatory }: { mandatory: boolean | null }) {
   if (mandatory === null) return <span className="acm-s2idate is-na">—</span>;
   return (
     <span className="acm-s2req" role="group" aria-label={`Requirement: ${mandatory ? 'Mandatory' : 'Optional'}`}>
-      <span className={`acm-s2req-b${mandatory ? ' is-on' : ''}`}>{mandatory && s2Ic(S2_I.check, 10, 3)}Mandatory</span>
-      <span className={`acm-s2req-b${!mandatory ? ' is-on' : ''}`}>{!mandatory && s2Ic(S2_I.check, 10, 3)}Optional</span>
+      <span className={`acm-s2req-b${mandatory ? ' is-on' : ''}`}>{mandatory && MasterIcon.check(10)}Mandatory</span>
+      <span className={`acm-s2req-b${!mandatory ? ' is-on' : ''}`}>{!mandatory && MasterIcon.check(10)}Optional</span>
     </span>
   );
 }
@@ -110,10 +110,10 @@ function S2Authority({ value, doc }: { value?: string | null; doc?: string }) {
         <button type="button" className="acm-s2auth-more" onClick={() => setOpen(true)} aria-label={`View all ${list.length} issuing authorities`}>+{list.length - 1}</button>
       </Tooltip>
       {open && (
-        <MasterPopup size="narrow" zIndex={10020} icon={s2Ic(S2_I.doc, 20)} title="Issuing Authorities"
+        <MasterPopup size="narrow" zIndex={10020} icon={MasterIcon.file(20, 2.2)} title="Issuing Authorities"
           sub={`${doc ? `${doc} — ` : ''}${list.length} issuing authorities`} onClose={() => setOpen(false)}
           footer={<MasterPopupButton primary onClick={() => setOpen(false)}>Close</MasterPopupButton>}>
-          <MasterPopupCard icon={s2Ic(S2_I.doc, 14)} title="Issuing Authorities" count={list.length}>
+          <MasterPopupCard icon={MasterIcon.file(14, 2.2)} title="Issuing Authorities" count={list.length}>
             <MasterPopupTable maxRows={5} alignLeft head={['Sr. No', 'Issuing Authority']}
               rows={list.map((a, i) => [<MkSr key="sr" n={i + 1} />, <MkClip key="a" text={a} max={40} />])} />
           </MasterPopupCard>
@@ -226,7 +226,7 @@ function SegmentRefRowActions({ refKey, docName, docCode, authority, category, u
 }
 
 const S2_TAB_ICON: Record<KycSubTab, React.ReactNode> = {
-  'company-dd':    <><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /></>,
+  'company-dd':    MasterIcon.file.paths,
   'owner-kyc':     <><rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="9" cy="11" r="2.5" /><line x1="14" y1="10" x2="18" y2="10" /><line x1="14" y1="14" x2="18" y2="14" /><path d="M5.5 17a3.5 3.5 0 0 1 7 0" /></>,
   'trade-licence': <><circle cx="12" cy="8" r="6" /><polyline points="8.2 13.9 7 22 12 19 17 22 15.8 13.9" /></>,
   'bank':          <><line x1="3" y1="22" x2="21" y2="22" /><line x1="6" y1="18" x2="6" y2="11" /><line x1="10" y1="18" x2="10" y2="11" /><line x1="14" y1="18" x2="14" y2="11" /><line x1="18" y1="18" x2="18" y2="11" /><polygon points="12 2 20 7 4 7" /></>,
@@ -236,7 +236,7 @@ const S2_TAB_ICON: Record<KycSubTab, React.ReactNode> = {
 export function KycDocCard({ sub, count, countWord = 'document', children }: { sub: DocSubTab; count: number; countWord?: string; children: React.ReactNode }) {
   const meta = KYC_TAB_META[sub];
   return (
-    <MasterPopupCard subInline icon={s2Ic(S2_I.doc, 13)} title={meta.title} sub={meta.sub}
+    <MasterPopupCard subInline icon={MasterIcon.file(13, 2.2)} title={meta.title} sub={meta.sub}
       actions={<MasterPopupCount>{count} {countWord}{count === 1 ? '' : 's'}</MasterPopupCount>}>
       {children}
     </MasterPopupCard>

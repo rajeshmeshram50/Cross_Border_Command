@@ -7,7 +7,7 @@ import { useAuth } from '../../../../contexts/AuthContext';
 import Tooltip from '../../../../components/ui/Tooltip';
 import { Shimmer } from '../../../../components/ui/Shimmer';
 import {
-  MasterPopupCard, MasterPopupAction, MasterPopupEmpty, MasterPopupTableBox, MasterTable,
+  MasterPopupCard, MasterPopupAction, MasterPopupEmpty, MasterPopupTableBox, MasterTable, MasterIcon,
   MasterTabs, MasterSubTabs, MkSr, MkTwoLine, MkClip, MkLine, MkPill, MkDash, MkLoc, type MasterColumn, type MasterTab,
 } from '../../../../components/master-kit';
 import { fetchProduct, fetchVendorOptions } from './productApi';
@@ -74,21 +74,11 @@ const svg = (d: ReactNode, size = 15, w = 2.2) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={w} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{d}</svg>
 );
 const I = {
-  tag: (s = 15) => svg(<><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z" /><line x1="7" y1="7" x2="7.01" y2="7" /></>, s),
-  edit: () => svg(<><path d="M12 20h9" /><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z" /></>, 13),
-  userPlus: (s = 13) => svg(<><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><line x1="19" y1="8" x2="19" y2="14" /><line x1="22" y1="11" x2="16" y2="11" /></>, s),
-  x: () => svg(<><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></>, 15, 2.6),
-  box: (s = 15) => svg(<><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" /><polyline points="3.27 6.96 12 12.01 20.73 6.96" /><line x1="12" y1="22.08" x2="12" y2="12" /></>, s),
   chart: () => svg(<><path d="M3 3v18h18" /><path d="M7 15l4-4 3 3 5-6" /></>),
-  chevL: (s = 14) => svg(<polyline points="15 18 9 12 15 6" />, s, 2.6),
-  chevR: (s = 14) => svg(<polyline points="9 18 15 12 9 6" />, s, 2.6),
   hash: () => svg(<><line x1="4" y1="9" x2="20" y2="9" /><line x1="4" y1="15" x2="20" y2="15" /><line x1="10" y1="3" x2="8" y2="21" /><line x1="16" y1="3" x2="14" y2="21" /></>, 13),
   shield: () => svg(<><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" /><polyline points="9 12 11 14 15 10" /></>, 13),
-  alert: () => svg(<><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" /><line x1="12" y1="9" x2="12" y2="13" /><line x1="12" y1="17" x2="12.01" y2="17" /></>, 13),
   snow: () => svg(<><line x1="12" y1="2" x2="12" y2="22" /><line x1="4.93" y1="4.93" x2="19.07" y2="19.07" /><line x1="2" y1="12" x2="22" y2="12" /><line x1="4.93" y1="19.07" x2="19.07" y2="4.93" /></>, 13),
   hex: () => svg(<path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />, 13),
-  cart: (s = 15) => svg(<><circle cx="9" cy="21" r="1.4" /><circle cx="19" cy="21" r="1.4" /><path d="M2.5 3h2.2l2.6 12.6a1.6 1.6 0 0 0 1.6 1.3h8.7a1.6 1.6 0 0 0 1.6-1.25l1.6-7.55H6" /></>, s),
-  heart: () => svg(<path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" />),
   userCheck: () => svg(<><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><polyline points="16 11 18 13 22 9" /></>, 12),
   file: () => svg(<><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /><line x1="16" y1="13" x2="8" y2="13" /><line x1="16" y1="17" x2="8" y2="17" /></>, 14),
   users: () => svg(<><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M23 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" /></>, 14),
@@ -101,9 +91,9 @@ type MainTab = 'details' | 'inventory' | 'purchase' | 'sold' | 'suppliers';
 type SubTab = 'desc' | 'conf' | 'make';
 const MAIN_TABS: MasterTab<MainTab>[] = [
   { key: 'details', label: 'Product Details', icon: I.file() },
-  { key: 'inventory', label: 'Inventory Details', icon: I.box(14) },
-  { key: 'purchase', label: 'Purchase History', icon: I.cart(14) },
-  { key: 'sold', label: 'Sold History', icon: I.tag(14) },
+  { key: 'inventory', label: 'Inventory Details', icon: MasterIcon.box(14) },
+  { key: 'purchase', label: 'Purchase History', icon: MasterIcon.cart() },
+  { key: 'sold', label: 'Sold History', icon: MasterIcon.tag(14) },
   { key: 'suppliers', label: 'Product Suppliers', icon: I.users() },
 ];
 const SUB_TABS: { key: SubTab; label: string; title: string; icon: ReactNode }[] = [
@@ -118,10 +108,10 @@ type BundleVendor = { id: number | string; state?: string | null; country?: stri
 
 // Supplier category badge, keyed by vendors.supplier_category.
 const SUP_CAT: Record<string, { label: string; cls: string; ico: ReactNode }> = {
-  star: { label: 'Star Supplier', cls: 'is-star', ico: svg(<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />, 9, 2.4) },
-  general: { label: 'General Supplier', cls: 'is-reg', ico: svg(<polyline points="20 6 9 17 4 12" />, 9, 3) },
+  star: { label: 'Star Supplier', cls: 'is-star', ico: MasterIcon.star(9, 2.4) },
+  general: { label: 'General Supplier', cls: 'is-reg', ico: MasterIcon.check(9, 3) },
   high_risk: { label: 'High Risk Supplier', cls: 'is-high', ico: svg(<><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" /><line x1="12" y1="9" x2="12" y2="13" /></>, 9, 2.4) },
-  blacklisted: { label: 'Blacklisted Supplier', cls: 'is-black', ico: svg(<><circle cx="12" cy="12" r="10" /><line x1="4.93" y1="4.93" x2="19.07" y2="19.07" /></>, 9, 2.4) },
+  blacklisted: { label: 'Blacklisted Supplier', cls: 'is-black', ico: MasterIcon.ban(9, 2.4) },
 };
 const inr = (v: unknown) => `₹${Number(v ?? 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 /** A mapped supplier's amount: in its currency for an international supplier, in rupees otherwise. */
@@ -133,12 +123,9 @@ const fmtSupCode = (raw: string) => {
   return m ? `${m[1] || 'S-'}${m[2].padStart(3, '0')}` : raw;
 };
 const IcoPhone = () => svg(<path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z" />, 11);
-const IcoMail = () => svg(<><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z" /><polyline points="22,6 12,13 2,6" /></>, 11);
-const IcoFlagSm = () => svg(<><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z" /><line x1="4" y1="22" x2="4" y2="15" /></>, 11);
 const IcoGlobeSm = () => svg(<><circle cx="12" cy="12" r="9" /><line x1="3" y1="12" x2="21" y2="12" /><path d="M12 3a15 15 0 0 1 0 18 15 15 0 0 1 0-18z" /></>, 11);
 
 type SupRow = { v: AnyRec; l?: VendorLoc };
-const PLUS = svg(<><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></>, 13, 2.6);
 /** Mapped suppliers table (read-only). */
 const SUP_COLS: MasterColumn<SupRow>[] = [
   { key: 'sr', label: 'Sr. No', width: 60, render: (_r, i) => <MkSr n={i + 1} /> },
@@ -160,7 +147,7 @@ const SUP_COLS: MasterColumn<SupRow>[] = [
     key: 'org', label: 'Supplier Origin', width: 120,
     render: ({ v }) => (v.origin === 'international'
       ? <MkPill tone="aqua" icon={<IcoGlobeSm />}>International</MkPill>
-      : <MkPill tone="green" icon={<IcoFlagSm />}>Domestic</MkPill>),
+      : <MkPill tone="green" icon={MasterIcon.flag(11)}>Domestic</MkPill>),
   },
   {
     key: 'loc', label: 'Location', width: 140, align: 'left',
@@ -176,7 +163,7 @@ const SUP_COLS: MasterColumn<SupRow>[] = [
     render: ({ v }) => (
       <MkTwoLine title={String(v.contact_person || '—')}>
         {v.contact_no ? <MkLine icon={<IcoPhone />}>{String(v.contact_no)}</MkLine> : null}
-        {v.email ? <MkLine icon={<IcoMail />} title={String(v.email)}><a href={`mailto:${String(v.email)}`}>{String(v.email)}</a></MkLine> : null}
+        {v.email ? <MkLine icon={MasterIcon.mail(11, 2.2)} title={String(v.email)}><a href={`mailto:${String(v.email)}`}>{String(v.email)}</a></MkLine> : null}
       </MkTwoLine>
     ),
   },
@@ -211,11 +198,11 @@ function SuppliersTab(props: { maps: AnyRec[]; canMap: boolean; onMap: () => voi
   const rows = useMemo(() => maps.map(v => ({ v, l: loc[String(v.vendor_id ?? '')] })), [maps, loc]);
 
   return (
-    <MasterPopupCard icon={I.userPlus(15)} title="Mapped Product Suppliers" count={maps.length}
+    <MasterPopupCard icon={MasterIcon.userPlus()} title="Mapped Product Suppliers" count={maps.length}
       sub="Suppliers who can supply this product, with price & GST."
-      actions={props.canMap ? <MasterPopupAction onClick={props.onMap}>{PLUS}Map Supplier</MasterPopupAction> : undefined}>
+      actions={props.canMap ? <MasterPopupAction onClick={props.onMap}>{MasterIcon.plus(13, 2.6)}Map Supplier</MasterPopupAction> : undefined}>
       {maps.length === 0 ? (
-        <MasterPopupEmpty icon={I.userPlus(22)} title="No suppliers mapped yet">
+        <MasterPopupEmpty icon={MasterIcon.userPlus(22)} title="No suppliers mapped yet">
           Use <em>Map Supplier</em> to link a Domestic supplier (price with GST) or an International supplier (price in its currency).
         </MasterPopupEmpty>
       ) : (
@@ -234,18 +221,18 @@ const FROZEN: Record<'inventory' | 'purchase' | 'sold', {
   steps: { ico: ReactNode; t: string; s: string }[];
 }> = {
   inventory: {
-    ico: I.box(30),
+    ico: MasterIcon.box(30),
     title: 'No stock in inventory yet',
     text: ref => <>No stock has been received or put away for {ref}. Once goods are received, stock will appear here by warehouse, zone, rack and shelf.</>,
     chips: uom => [`0 ${uom} Received`, `0 ${uom} Available`, '0 Locations'],
     steps: [
       { ico: svg(<><polyline points="22 12 16 12 14 15 10 15 8 12 2 12" /><path d="M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z" /></>, 14), t: 'GRN Received', s: 'Goods received from supplier' },
       { ico: svg(<><rect x="3" y="3" width="7" height="7" /><rect x="14" y="3" width="7" height="7" /><rect x="14" y="14" width="7" height="7" /><rect x="3" y="14" width="7" height="7" /></>, 14), t: 'Putaway', s: 'Stored in a rack and shelf' },
-      { ico: I.box(14), t: 'Available Stock', s: 'Ready to issue' },
+      { ico: MasterIcon.box(14), t: 'Available Stock', s: 'Ready to issue' },
     ],
   },
   purchase: {
-    ico: I.cart(30),
+    ico: MasterIcon.cart(30),
     title: 'This product is not purchased yet',
     text: ref => <>No purchase order, GRN or inspection has been recorded for {ref}. Once it is purchased, every PO will appear here with supplier, quantity, price and GRN details.</>,
     chips: uom => ['0 Purchase Orders', '0 GRNs', `0 ${uom} Received`],
@@ -256,7 +243,7 @@ const FROZEN: Record<'inventory' | 'purchase' | 'sold', {
     ],
   },
   sold: {
-    ico: I.tag(30),
+    ico: MasterIcon.tag(30),
     title: 'This product is not sold yet',
     text: ref => <>No sales order, invoice or dispatch has been recorded for {ref}. Once it is sold, every sale will appear here with customer, quantity, price and invoice details.</>,
     chips: uom => ['0 Sales Orders', '0 Invoices', `0 ${uom} Dispatched`],
@@ -425,11 +412,11 @@ export default function ProductView(props: {
 
   const spec: { k: string; v: string; ico: ReactNode; tone?: 'mono' | 'ok' | 'na' | 'warn' }[] = [
     { k: 'HSN / SAC Code', v: hsnCode, ico: I.hash(), tone: 'mono' },
-    { k: 'Segment', v: segmentName, ico: I.tag(13) },
-    { k: 'Haz / Non Haz', v: isHaz ? (hazClassName ? `Hazardous: ${hazClassName}` : 'Hazardous') : 'Non-Hazardous', ico: isHaz ? I.alert() : I.shield(), tone: isHaz ? 'warn' : 'ok' },
+    { k: 'Segment', v: segmentName, ico: MasterIcon.tag(13) },
+    { k: 'Haz / Non Haz', v: isHaz ? (hazClassName ? `Hazardous: ${hazClassName}` : 'Hazardous') : 'Non-Hazardous', ico: isHaz ? MasterIcon.warning(13, 2.2) : I.shield(), tone: isHaz ? 'warn' : 'ok' },
     { k: 'Cold Chain', v: coldText, ico: I.snow(), tone: product.cold_chain ? undefined : 'na' },
     { k: 'UOM', v: uomName, ico: I.hex() },
-    { k: 'Packaging Material', v: packagingName, ico: I.box(13) },
+    { k: 'Packaging Material', v: packagingName, ico: MasterIcon.box(13) },
   ];
 
   const subText = sub === 'desc' ? product.description : sub === 'conf' ? product.confidential_info : product.brand;
@@ -441,7 +428,7 @@ export default function ProductView(props: {
       <div className="pvx-strip">
         <span className="pvx-strip__accent" /><span className="pvx-strip__glow" /><span className="pvx-strip__sheen" />
         <div className="pvx-strip__left">
-          <span className="pvx-av">{I.tag(16)}{isActive && <i className="pvx-av__dot" />}</span>
+          <span className="pvx-av">{MasterIcon.tag()}{isActive && <i className="pvx-av__dot" />}</span>
           <div className="pvx-strip__txt">
             <Tooltip label={`${code} | ${product.name}`} position="bottom">
               <div className="pvx-strip__title">{code} <span className="pvx-strip__sep">|</span> {product.name}</div>
@@ -454,16 +441,16 @@ export default function ProductView(props: {
         <div className="pvx-strip__acts">
           {canAct && (
             <button type="button" className="pvx-act" onClick={() => { setSupplierOnly(false); setEditOpen(true); }}>
-              <span className="pvx-act__sheen" />{I.edit()}Edit Product
+              <span className="pvx-act__sheen" />{MasterIcon.edit(13)}Edit Product
             </button>
           )}
           {canAct && !isSalesDept && (
             <button type="button" className="pvx-act" onClick={() => { setSupplierOnly(true); setEditOpen(true); }}>
-              <span className="pvx-act__sheen" />{I.userPlus()}Map Supplier
+              <span className="pvx-act__sheen" />{MasterIcon.userPlus(13)}Map Supplier
             </button>
           )}
           <Tooltip label="Close">
-            <button type="button" className="pvx-x" onClick={goBack} aria-label="Close product view">{I.x()}</button>
+            <button type="button" className="pvx-x" onClick={goBack} aria-label="Close product view">{MasterIcon.x(15, 2.6)}</button>
           </Tooltip>
         </div>
       </div>
@@ -472,21 +459,21 @@ export default function ProductView(props: {
         {/* ── left: Core Product Details ── */}
         <section className={`pvx-col pvx-col--left${leftOpen ? '' : ' is-collapsed'}`}>
           <button type="button" className="pvx-col__hd pvx-col__hd--btn" onClick={() => setLeftOpen(o => !o)} aria-expanded={leftOpen}>
-            <span className="pvx-col__ico">{I.box()}</span>
+            <span className="pvx-col__ico">{MasterIcon.box(15)}</span>
             <span className="pvx-col__title">Core Product Details</span>
-            <span className="pvx-col__chev">{I.chevL()}</span>
+            <span className="pvx-col__chev">{MasterIcon.chevronLeft()}</span>
           </button>
           <div className="pvx-col__body pvx-col__body--l">
             <div className="pvx-gal">
               <div className="pvx-gal__main" onMouseEnter={() => setGalHover(true)} onMouseLeave={() => setGalHover(false)}>
                 {images.length > 0
                   ? <img src={images[activeImg]} alt={product.name} />
-                  : <span className="pvx-gal__empty">{I.box(42)}</span>}
+                  : <span className="pvx-gal__empty">{MasterIcon.box(42)}</span>}
                 <span className={`pvx-gal__st${isActive ? ' is-on' : ''}`}><i />{isActive ? 'Active' : 'Inactive'}</span>
                 {images.length > 1 && (
                   <>
-                    <button type="button" className="pvx-gal__nav pvx-gal__nav--l" aria-label="Previous image" onClick={() => go(activeImg - 1)}>{I.chevL(16)}</button>
-                    <button type="button" className="pvx-gal__nav pvx-gal__nav--r" aria-label="Next image" onClick={() => go(activeImg + 1)}>{I.chevR(16)}</button>
+                    <button type="button" className="pvx-gal__nav pvx-gal__nav--l" aria-label="Previous image" onClick={() => go(activeImg - 1)}>{MasterIcon.chevronLeft(16)}</button>
+                    <button type="button" className="pvx-gal__nav pvx-gal__nav--r" aria-label="Next image" onClick={() => go(activeImg + 1)}>{MasterIcon.chevronRight(16)}</button>
                   </>
                 )}
                 {images.length > 0 && <span className="pvx-gal__count">{activeImg + 1} / {images.length}</span>}
@@ -505,7 +492,7 @@ export default function ProductView(props: {
             <div className="pvx-pi">
               <div className="pvx-pi__title">
                 <Tooltip label={product.name}><h2 className="pvx-pi__name">{product.name}</h2></Tooltip>
-                {product.generic_name && <span className="pvx-pi__gen">{I.tag(12)}<span>{product.generic_name}</span></span>}
+                {product.generic_name && <span className="pvx-pi__gen">{MasterIcon.tag(12)}<span>{product.generic_name}</span></span>}
               </div>
 
               <div className="pvx-spec">
@@ -538,9 +525,9 @@ export default function ProductView(props: {
                     <input value={qty} inputMode="numeric" aria-label="Quantity" onChange={e => setQty(Math.max(1, Number(e.target.value.replace(/[^0-9]/g, '')) || 1))} />
                     <button type="button" aria-label="Increase quantity" onClick={() => setQty(q => q + 1)}>+</button>
                   </div>
-                  <button type="button" className="pvx-cart" onClick={() => toast.success('Cart', `${product.name} added to cart`)}>{I.cart()}Add to Cart</button>
+                  <button type="button" className="pvx-cart" onClick={() => toast.success('Cart', `${product.name} added to cart`)}>{MasterIcon.cart(15)}Add to Cart</button>
                   <Tooltip label="Add to Wishlist">
-                    <button type="button" className="pvx-wish" aria-label="Add to Wishlist" onClick={() => toast.info('Wishlist', `${product.name} added to wishlist`)}>{I.heart()}</button>
+                    <button type="button" className="pvx-wish" aria-label="Add to Wishlist" onClick={() => toast.info('Wishlist', `${product.name} added to wishlist`)}>{MasterIcon.heart(15)}</button>
                   </Tooltip>
                 </div>
               )}

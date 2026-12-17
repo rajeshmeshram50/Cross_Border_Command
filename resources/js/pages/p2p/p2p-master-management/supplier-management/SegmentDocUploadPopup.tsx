@@ -1,7 +1,7 @@
 /* Supplier segment document upload popup (also used by the Customer form and the Vault) and file checks.
    The segment document table itself is the shared one in sales/core-masters/customer/PartyStage2Kyc. */
 import { useState } from 'react';
-import { MasterDateField, MasterField } from '../../../../components/master-kit';
+import { MasterDateField, MasterField, MasterIcon } from '../../../../components/master-kit';
 import { useToast } from '../../../../contexts/ToastContext';
 import { FORM_NOTE, auto } from './supplier-map-kit';
 import { FILE_DENY_EXT_RE, FILE_MAX_BYTES, PopupShell, SectionCard, SVW_ICO, UploadField } from './supplier-wizard-ui';
@@ -75,14 +75,14 @@ export function SegmentRefUploadPopup(props: {
   return (
     <PopupShell
       title={`${existing ? 'Re-upload' : 'Upload'} ${catLabel} Document`}
-      icon={SVW_ICO.upload}
+      icon={MasterIcon.upload(22)}
       subtitle={row.name}
       saveLabel={existing ? 'Update Document' : 'Save Document'}
       footNote={FORM_NOTE.auto}
       onClose={onClose}
       onSave={save}
     >
-      <SectionCard icon={SVW_ICO.file} title="Document Details" subtitle="Document code, document name and issuing authority are fetched from the checklist">
+      <SectionCard icon={MasterIcon.file(14, 2.2)} title="Document Details" subtitle="Document code, document name and issuing authority are fetched from the checklist">
         <div className="avm-grid-3">
           <MasterField label="Document Code">{auto(row.code, '—')}</MasterField>
           <MasterField label="Document Name">{auto(row.name, '—', row.name)}</MasterField>

@@ -6,7 +6,7 @@ import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type C
 import { createPortal } from 'react-dom';
 import {
   MasterFormBody, MasterFormBox, MasterFormOverlay, MasterFormWait, MasterPopupButton, MasterPopupFooter,
-  MasterPopupHeadButton, MasterPopupHeader, MasterPopupNote, MasterRequiredMark, MasterStages, MasterSubTabs,
+  MasterPopupHeadButton, MasterPopupHeader, MasterPopupNote, MasterRequiredMark, MasterStages, MasterSubTabs, MasterIcon,
 } from '../../../../components/master-kit';
 import { segmentLabel } from '../../../../components/ui/SegmentBadge';
 import { ShimmerTable } from '../../../../components/ui/Shimmer';
@@ -923,7 +923,7 @@ export default function AddVendorModal(props: {
       <MasterFormBox ref={modalRef} className="avm-modal" onClick={(e) => e.stopPropagation()}>
         {(saving || segAddLoading) && <div className="avm-busy-veil" aria-hidden />}
         {/* Master Kit header and footer; the stage strip and previous-stages summary stay the Supplier's own. */}
-        <MasterPopupHeader form icon={SVW_ICO.addUser} onClose={onClose} busy={saving}
+        <MasterPopupHeader form icon={MasterIcon.userPlus(22)} onClose={onClose} busy={saving}
           title={isEdit ? `Edit Supplier${vendorCode ? ` — ${vendorCode}` : ''}` : 'Add Supplier'}
           sub={isEdit ? 'Review, update, and modify this supplier profile, compliance, and product details.' : 'Capture, verify, and onboard suppliers with complete compliance and product readiness.'}
           actions={canMapProducts && (picksGoods || picksService) ? (
@@ -941,7 +941,7 @@ export default function AddVendorModal(props: {
                       : serviceBucket ? 'Map services to this supplier'
                         : 'Products or services can’t be mapped to this Supplier Type'}
             >
-              {SVW_ICO.tag}<span>Map {mapLabel}{mappedTotal > 0 ? ` (${mappedTotal})` : ''}</span>
+              {MasterIcon.tag(14)}<span>Map {mapLabel}{mappedTotal > 0 ? ` (${mappedTotal})` : ''}</span>
             </MasterPopupHeadButton>
           ) : undefined} />
 
@@ -955,7 +955,7 @@ export default function AddVendorModal(props: {
             <MasterSubTabs ariaLabel="Supplier details" value={idTab}
               tabs={[
                 { key: 'identification', label: 'Supplier Identification & Address Details', icon: SVW_ICO.idCard, disabled: loadingEdit || mastersLoading || advancing },
-                { key: 'address', label: 'Contact Person Details', icon: SVW_ICO.user, disabled: saving || advancing || loadingEdit || mastersLoading },
+                { key: 'address', label: 'Contact Person Details', icon: MasterIcon.user(12), disabled: saving || advancing || loadingEdit || mastersLoading },
               ]}
               onChange={async key => {
                 if (key === 'identification') { setIdTab(key); return; }
@@ -1060,7 +1060,7 @@ export default function AddVendorModal(props: {
 
         <MasterPopupFooter busy={saving} start={<MasterPopupNote>Fields marked with <MasterRequiredMark /> are required</MasterPopupNote>}>
           {!(step === 1 && idTab === 'identification') && (
-            <MasterPopupButton onClick={goPrev} disabled={saving}>{SVW_ICO.chevL}Previous</MasterPopupButton>
+            <MasterPopupButton onClick={goPrev} disabled={saving}>{MasterIcon.chevronLeft(14, 2.4)}Previous</MasterPopupButton>
           )}
           {(() => {
             /* Edit mode: "Update Supplier" saves the whole supplier from any tab. Add mode steps tab by tab. */
@@ -1068,9 +1068,9 @@ export default function AddVendorModal(props: {
             return (
               <MasterPopupButton primary onClick={last ? finishSupplier : goNext}
                 disabled={saving || loadingEdit || mastersLoading} aria-busy={saving || undefined}>
-                {saving ? <span className="avm-spinner" role="status" aria-hidden="true" /> : SVW_ICO.save}
+                {saving ? <span className="avm-spinner" role="status" aria-hidden="true" /> : MasterIcon.saveAlt(15, 2.2)}
                 {saving ? 'Saving…' : last ? (isEdit ? 'Update Supplier' : 'Submit Supplier') : <>{isEdit ? 'Update' : 'Save'} &amp; Next</>}
-                {!saving && !last && SVW_ICO.chevR}
+                {!saving && !last && MasterIcon.chevronRight(14, 2.4)}
               </MasterPopupButton>
             );
           })()}

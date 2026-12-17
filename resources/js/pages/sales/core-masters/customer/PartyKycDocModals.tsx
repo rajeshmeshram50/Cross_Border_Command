@@ -4,7 +4,7 @@ import api from '../../../../api';
 import Tooltip from '../../../../components/ui/Tooltip';
 import { useToast } from '../../../../contexts/ToastContext';
 import { MasterDatePicker } from '../../../master/masterFormKit';
-import { MasterSelectField, MkSpin } from '../../../../components/master-kit';
+import { MasterSelectField, MkSpin, MasterIcon } from '../../../../components/master-kit';
 import { type KycSubTab, type MasterLists, type MasterOpt, type FileKind, usePartyWords, optsWith, validateUpload, MAX_UPLOAD_MB, apiErrorOf, type KycDocRowApi, type KycOwnerRowApi } from './partyFormKit';
 import { bustCustomerMasterBundle } from './customerBundleCache';
 
@@ -90,7 +90,7 @@ function KycFileSlot({
       {hasNew || showExisting ? (
         <div className={`acm-fileslot-chip ${hasNew ? 'is-new' : 'is-existing'}`}>
           <div className="acm-fileslot-icon">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+            {MasterIcon.file()}
           </div>
           <span className="acm-fileslot-name" title={previewName}>{previewName}</span>
           <div className="acm-fileslot-actions">
@@ -102,7 +102,7 @@ function KycFileSlot({
                 disabled={!previewUrl}
                 onClick={openPreview}
               >
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                {MasterIcon.eyeWide()}
               </button>
             </Tooltip>
             <Tooltip label="Replace">
@@ -112,7 +112,7 @@ function KycFileSlot({
                 aria-label="Replace"
                 onClick={() => inputRef.current?.click()}
               >
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                {MasterIcon.upload(13)}
               </button>
             </Tooltip>
             <Tooltip label="Remove">
@@ -129,7 +129,7 @@ function KycFileSlot({
                   }
                 }}
               >
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg>
+                {MasterIcon.trashBin(13, 2.2)}
               </button>
             </Tooltip>
           </div>
@@ -155,7 +155,7 @@ function KycFileSlot({
                 aria-label="Replace"
                 onClick={() => inputRef.current?.click()}
               >
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                {MasterIcon.upload(13)}
               </button>
             </Tooltip>
           </div>
@@ -164,7 +164,7 @@ function KycFileSlot({
         <Tooltip label={hintText}>
           <button type="button" className={`acm-fileslot-drop ${error ? 'acm-input-error' : ''}`} onClick={() => inputRef.current?.click()}>
             <span className="acm-fileslot-drop-icon">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+              {MasterIcon.upload(16, 2)}
             </span>
             <span className="acm-fileslot-drop-title">Click to upload</span>
             <span className="acm-fileslot-drop-size">max {MAX_UPLOAD_MB} MB</span>
@@ -303,7 +303,7 @@ export function DocumentSubModal({ sub, masters, customerId, editing, onClose, o
           <div className="acm-sub-title acm-doc-sub-title">{editing ? 'Edit Document / License' : 'Add New Document / License'}</div>
           <Tooltip label="Close">
             <button type="button" className="acm-sub-close" onClick={onClose} disabled={saving} aria-label="Close">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+              {MasterIcon.x(14, 2.5)}
             </button>
           </Tooltip>
         </div>
@@ -327,7 +327,7 @@ export function DocumentSubModal({ sub, masters, customerId, editing, onClose, o
                     aria-label="Add new document type"
                     onClick={() => setTypeModal(true)}
                   >
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                    {MasterIcon.plus()}
                   </button>
                 </Tooltip>
               </div>
@@ -463,7 +463,7 @@ function AddDocumentTypeMasterModal({ onClose, onSaved }:
         <div className="acm-sub-header acm-doc-sub-header acm-doc-type-master-head">
           <div className="acm-doc-type-master-head-left">
             <div className="acm-doc-type-master-icon">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+              {MasterIcon.file(20)}
             </div>
             <div>
               <div className="acm-sub-title acm-doc-sub-title" style={{ textAlign: 'left' }}>Add Document Type</div>
@@ -472,7 +472,7 @@ function AddDocumentTypeMasterModal({ onClose, onSaved }:
           </div>
           <Tooltip label="Close">
             <button type="button" className="acm-sub-close" onClick={onClose} disabled={saving} aria-label="Close">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+              {MasterIcon.x(14, 2.5)}
             </button>
           </Tooltip>
         </div>
@@ -532,7 +532,7 @@ function AddDocumentTypeMasterModal({ onClose, onSaved }:
             <span style={{ marginRight: 6 }}>×</span> Cancel
           </button>
           <button type="button" className="acm-btn-save acm-doc-save acm-doc-type-master-save" onClick={submit} disabled={saving}>
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v13a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
+            {MasterIcon.saveAlt()}
             {saving && <MkSpin />}<span>{saving ? 'Saving…' : 'Save Document Type'}</span>
           </button>
         </div>
@@ -706,7 +706,7 @@ export function OwnerDDSubModal({ masters, customerId, editing, onClose, onSaved
           <div className="acm-sub-title acm-doc-sub-title">{editing ? 'Edit Owner Due Diligence' : 'Add Owner Due Diligence'}</div>
           <Tooltip label="Close">
             <button type="button" className="acm-sub-close" onClick={onClose} disabled={saving} aria-label="Close">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+              {MasterIcon.x(14, 2.5)}
             </button>
           </Tooltip>
         </div>

@@ -13,13 +13,14 @@ import {
   MasterPopup, MasterPopupButton, MasterPopupNote, MasterPopupCard, MasterPopupSearch, MasterPopupTableBox, MasterPopupEmpty,
 } from './MasterPopup';
 import { MasterTable, type MasterColumn } from './MasterTable';
+import { MasterIcon } from './MasterIcon';
 
 const svg = (d: ReactNode, size = 14) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{d}</svg>
 );
 const ICO = {
   info: svg(<><circle cx="12" cy="12" r="10" /><line x1="12" y1="16" x2="12" y2="12" /><line x1="12" y1="8" x2="12.01" y2="8" /></>, 13),
-  check: svg(<polyline points="20 6 9 17 4 12" />),
+  check: MasterIcon.check(14, 2.2),
 };
 
 /** Figma: 5 mapped rows a page. */

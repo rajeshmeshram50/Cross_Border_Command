@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import AttachPicker from '../../procurement-management/sourcing-tracker/AttachPicker';
 import Tooltip from '../../../../components/ui/Tooltip';
-import { MasterPopup } from '../../../../components/master-kit';
-import { SVC_ICONS } from '../service-management/serviceIcons';
+import { MasterPopup, MasterIcon } from '../../../../components/master-kit';
 import './media-drop.css';
 
 /* Image / attachment box for the Product and Service forms; place it inside the form's own field. */
@@ -16,19 +15,6 @@ type PickProps = {
   onPick: (files: File[]) => void;
 };
 
-const UPLOAD_ICO = (
-  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="17 8 12 3 7 8" /><line x1="12" y1="3" x2="12" y2="15" />
-  </svg>
-);
-const STAR_ICO = (
-  <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" aria-hidden="true">
-    <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
-  </svg>
-);
-const x = (size: number) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
-);
 const IMAGE_ICO = (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="8.5" cy="8.5" r="1.5" /><polyline points="21 15 16 10 5 21" /></svg>
 );
@@ -47,7 +33,7 @@ function EmptyDrop({ boxRef, open, toggle, hint, sub }: {
   return (
     <div ref={boxRef} role="button" tabIndex={0} aria-haspopup="menu" aria-expanded={open}
       onClick={toggle} onKeyDown={toggleKeys(toggle)} className="apm-dropzone">
-      <span className="apm-dropzone-ico">{UPLOAD_ICO}</span>
+      <span className="apm-dropzone-ico">{MasterIcon.upload(17)}</span>
       <span className="apm-dropzone-txt">
         <b>{hint}</b>
         {sub && <small>{sub}</small>}
@@ -103,11 +89,11 @@ export function ImageDrop({ label, items, mainIndex = -1, mainSub, onRemove, onM
         {isMain && <em>Main</em>}
         {!isMain && onMakeMain && (
           <Tooltip label="Set as main image">
-            <button type="button" className="apm-th-star" aria-label="Set as main image" onClick={e => { stop(e); onMakeMain(i); }}>{STAR_ICO}</button>
+            <button type="button" className="apm-th-star" aria-label="Set as main image" onClick={e => { stop(e); onMakeMain(i); }}>{MasterIcon.star(10, 1.5, { fill: 'currentColor' })}</button>
           </Tooltip>
         )}
         <button type="button" className="apm-th-x" title="Remove image" aria-label="Remove image" onClick={e => { stop(e); onRemove(i); }}>
-          {x(inPopup ? 10 : 9)}
+          {MasterIcon.x(inPopup ? 10 : 9, 3)}
         </button>
       </span>
     );
@@ -131,7 +117,7 @@ export function ImageDrop({ label, items, mainIndex = -1, mainSub, onRemove, onM
             <div className="apm-thumbs-side">
               <span className="apm-th-add" title="Add more images" role="button" tabIndex={0} aria-haspopup="menu" aria-expanded={pickOpen}
                 onClick={e => { e.stopPropagation(); toggle(); }} onKeyDown={toggleKeys(toggle)}>
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
+                {MasterIcon.plus(14, 2.4)}
                 <small>Add</small>
               </span>
             </div>
@@ -194,16 +180,16 @@ export function FileDrop({ file, busy, onRemove, hint, sub, accept, camera, onPi
       <AttachPicker anchorRef={boxRef} open={pickOpen} onClose={() => setPickOpen(false)} accept={accept} multiple={false} onFiles={onPick} camera={camera} />
       {!file ? <EmptyDrop boxRef={boxRef} open={pickOpen} toggle={toggle} hint={hint} sub={sub} /> : (
         <div ref={boxRef} className="apm-dropzone is-file">
-          <span className="apm-file-th" aria-hidden="true">{SVC_ICONS.clip}</span>
+          <span className="apm-file-th" aria-hidden="true">{MasterIcon.clip(14, 2.1)}</span>
           <span className="apm-file-info">
             <Tooltip label={file.name}><b>{file.name}</b></Tooltip>
             {file.meta && <span>{file.meta}</span>}
           </span>
           <div className="apm-file-acts">
-            {!file.noView && act('view', 'View file', SVC_ICONS.eye)}
-            {act('download', 'Download file', SVC_ICONS.download)}
+            {!file.noView && act('view', 'View file', MasterIcon.eye())}
+            {act('download', 'Download file', MasterIcon.download())}
             <Tooltip label="Replace file">
-              <button type="button" className="apm-file-act" aria-label="Replace file" aria-haspopup="menu" aria-expanded={pickOpen} onClick={toggle}>{SVC_ICONS.replace}</button>
+              <button type="button" className="apm-file-act" aria-label="Replace file" aria-haspopup="menu" aria-expanded={pickOpen} onClick={toggle}>{MasterIcon.replace()}</button>
             </Tooltip>
             <Tooltip label="Remove file">
               <button type="button" className="apm-file-act apm-file-act--del" aria-label="Remove file" onClick={onRemove}>{BIN_ICO}</button>

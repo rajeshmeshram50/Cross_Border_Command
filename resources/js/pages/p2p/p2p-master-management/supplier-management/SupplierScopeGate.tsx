@@ -1,4 +1,4 @@
-import { MasterPopup, MasterPopupButton, MasterOriginCards, MasterOriginCard } from '../../../../components/master-kit';
+import { MasterPopup, MasterPopupButton, MasterOriginCards, MasterOriginCard, MasterIcon } from '../../../../components/master-kit';
 import { useEffect, useState } from 'react';
 
 /** Domestic / International chooser shown before "Add Supplier": the answer changes the form. Select, then Continue. */
@@ -176,15 +176,6 @@ const SCOPED_CSS = `
 [data-layout-mode="dark"] .supch-btn-continue:disabled { background: rgba(255,255,255,.08); color: rgba(255,255,255,.35); }
 `;
 
-/** The check glyph shared by the corner tick and every feature pill. */
-function Tick({ size, width }: { size: number; width: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={width} strokeLinecap="round" strokeLinejoin="round">
-      <polyline points="20 6 9 17 4 12" />
-    </svg>
-  );
-}
-
 const DI = (d: React.ReactNode, size = 12) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden>{d}</svg>
 );
@@ -192,9 +183,7 @@ const D_ICO = {
   truck: DI(<><rect x="1" y="3" width="15" height="13" /><polygon points="16 8 20 8 23 11 23 16 16 16 16 8" /><circle cx="5.5" cy="18.5" r="2.5" /><circle cx="18.5" cy="18.5" r="2.5" /></>, 11),
   ship: DI(<><path d="M2 20c2 1 4 1 6 0s4-1 6 0 4 1 6 0" /><path d="M4 17l-1-5h18l-1 5" /><path d="M6 12V7h12v5" /><path d="M12 3v4" /></>, 11),
   arrow: DI(<><line x1="5" y1="12" x2="19" y2="12" /><polyline points="12 5 19 12 12 19" /></>, 11),
-  currency: DI(<><line x1="12" y1="1" x2="12" y2="23" /><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" /></>),
   percent: DI(<><line x1="19" y1="5" x2="5" y2="19" /><circle cx="6.5" cy="6.5" r="2.5" /><circle cx="17.5" cy="17.5" r="2.5" /></>),
-  doc: DI(<><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /></>),
 };
 
 type ScopeDetail = {
@@ -223,18 +212,13 @@ const OPTIONS: Array<{
       desc: 'Supplier based in India — we purchase in ₹ with GST.',
       flow: ['Indian supplier', 'Purchase in India'],
       rows: [
-        { icon: D_ICO.currency, k: 'Currency', v: 'INR (₹)' },
+        { icon: MasterIcon.dollar(12, 2.1), k: 'Currency', v: 'INR (₹)' },
         { icon: D_ICO.percent, k: 'GST', v: 'Charged on supplier invoice' },
-        { icon: D_ICO.doc, k: 'Tax ID', v: 'GST Number · PAN' },
+        { icon: MasterIcon.file(12, 2.1), k: 'Tax ID', v: 'GST Number · PAN' },
       ],
       pills: ['Price in ₹', 'GST %', 'State & GST Code'],
     },
-    icon: (
-      <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
-        <polyline points="9 22 9 12 15 12 15 22" />
-      </svg>
-    ),
+    icon: MasterIcon.home(),
   },
   {
     key: 'international',
@@ -246,19 +230,13 @@ const OPTIONS: Array<{
       desc: 'Supplier based outside India — we import in foreign currency.',
       flow: ['Overseas supplier', 'Import to India'],
       rows: [
-        { icon: D_ICO.currency, k: 'Currency', v: 'Foreign · USD, EUR, AED…' },
+        { icon: MasterIcon.dollar(12, 2.1), k: 'Currency', v: 'Foreign · USD, EUR, AED…' },
         { icon: D_ICO.percent, k: 'GST', v: 'Not charged by supplier' },
-        { icon: D_ICO.doc, k: 'Tax ID', v: 'TIN · supplier country' },
+        { icon: MasterIcon.file(12, 2.1), k: 'Tax ID', v: 'TIN · supplier country' },
       ],
       pills: ['Price in Currency', 'Exchange Rate', 'INR Equivalent'],
     },
-    icon: (
-      <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-        <circle cx="12" cy="12" r="9.5" />
-        <line x1="2.5" y1="12" x2="21.5" y2="12" />
-        <path d="M12 2.5c2.6 2.6 4 6 4 9.5s-1.4 6.9-4 9.5c-2.6-2.6-4-6-4-9.5s1.4-6.9 4-9.5z" />
-      </svg>
-    ),
+    icon: MasterIcon.globeAlt(21, 1.9),
   },
 ];
 
@@ -272,7 +250,7 @@ function DetailedScopeGate({ onChoose, onClose, title, subtitle, zIndex }: Props
   return (
     <MasterPopup size="form" width={820} zIndex={zIndex} className="mk-pop--plainhd" title={title ?? 'Add Supplier'}
       sub={subtitle ?? <>Choose the supplier&rsquo;s origin to continue</>}
-      icon={<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><line x1="19" y1="8" x2="19" y2="14" /><line x1="22" y1="11" x2="16" y2="11" /></svg>}
+      icon={MasterIcon.userPlus(null, 2.1)}
       onClose={onClose}
       footer={<>
         <MasterPopupButton onClick={onClose}>Cancel</MasterPopupButton>
@@ -322,12 +300,7 @@ function CompactScopeGate({ onChoose, onClose, title, subtitle, noOutsideClose, 
             <div className="supch-hrow">
               <div className="supch-title-wrap">
                 <div className="supch-hicon">
-                  <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
-                    <circle cx="9" cy="7" r="4" />
-                    <line x1="19" y1="8" x2="19" y2="14" />
-                    <line x1="22" y1="11" x2="16" y2="11" />
-                  </svg>
+                  {MasterIcon.userPlus(21, 2.1, { stroke: '#fff' })}
                 </div>
                 <div>
                   <h3 className="supch-title">{title ?? 'Add Supplier'}</h3>
@@ -335,9 +308,7 @@ function CompactScopeGate({ onChoose, onClose, title, subtitle, noOutsideClose, 
                 </div>
               </div>
               <button type="button" className="supch-close" onClick={onClose} aria-label="Close">
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round">
-                  <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
-                </svg>
+                {MasterIcon.x(13, 2.8)}
               </button>
             </div>
           </div>
@@ -356,7 +327,7 @@ function CompactScopeGate({ onChoose, onClose, title, subtitle, noOutsideClose, 
                   onDoubleClick={() => onChoose(opt.key)}
                 >
                   <span className="supch-glow" />
-                  <span className="supch-check"><Tick size={12} width={3.2} /></span>
+                  <span className="supch-check">{MasterIcon.check(12, 3.2)}</span>
                   {detailed ? (
                     <>
                       <span className="supch-top">
@@ -385,7 +356,7 @@ function CompactScopeGate({ onChoose, onClose, title, subtitle, noOutsideClose, 
                       <span className="supch-divider" />
                       <span className="supch-pills">
                         {opt.pills.map(p => (
-                          <span className="supch-pill" key={p}><Tick size={8} width={3} />{p}</span>
+                          <span className="supch-pill" key={p}>{MasterIcon.check(8, 3)}{p}</span>
                         ))}
                       </span>
                     </>

@@ -1,7 +1,7 @@
 /* Supplier form UI pieces: icons, section cards, upload field and file checks, KYC table, date / expiry helpers, popup shell, API field errors. */
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
-  MasterPopupCard, MasterPopupTableBox, MasterPopupEmpty, MasterTable, type MasterColumn,
+  MasterPopupCard, MasterPopupTableBox, MasterPopupEmpty, MasterTable, MasterIcon, type MasterColumn,
 } from '../../../../components/master-kit';
 import { useIsClipped } from '../../../../hooks/useIsClipped';
 import { resolveFileUrl } from '../../../../utils/resolveFileUrl';
@@ -27,30 +27,10 @@ export const svwSvg = (d: ReactNode, size: number, width = 2.2) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={width} strokeLinecap="round" strokeLinejoin="round" aria-hidden>{d}</svg>
 );
 export const SVW_ICO = {
-  addUser: svwSvg(<><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><line x1="19" y1="8" x2="19" y2="14" /><line x1="22" y1="11" x2="16" y2="11" /></>, 22),
-  bank: svwSvg(<path d="M3 21h18M5 21V10M19 21V10M9 21v-6h6v6M12 3l9 5H3z" />, 22),
-  bankSm: svwSvg(<path d="M3 21h18M5 21V10M19 21V10M9 21v-6h6v6M12 3l9 5H3z" />, 14),
-  pin: svwSvg(<><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" /><circle cx="12" cy="10" r="3" /></>, 14),
-  docSearch: svwSvg(<><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /><circle cx="11.5" cy="14.5" r="2.5" /><line x1="13.3" y1="16.3" x2="15" y2="18" /></>, 22),
-  docSearchSm: svwSvg(<><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /><circle cx="11.5" cy="14.5" r="2.5" /><line x1="13.3" y1="16.3" x2="15" y2="18" /></>, 14),
-  flag: svwSvg(<><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z" /><line x1="4" y1="22" x2="4" y2="15" /></>, 14),
-  phone: svwSvg(<path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.79 19.79 0 0 1 2.12 4.18 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z" />, 11),
-  mail: svwSvg(<><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z" /><polyline points="22,6 12,13 2,6" /></>, 11),
-  addUserSm: svwSvg(<><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><line x1="19" y1="8" x2="19" y2="14" /><line x1="22" y1="11" x2="16" y2="11" /></>, 14),
   building: svwSvg(<><path d="M3 21h18M5 21V7l8-4v18M19 21V11l-6-4" /><path d="M9 9v.01M9 12v.01M9 15v.01M9 18v.01" /></>, 18, 2),
   shield: svwSvg(<><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" /><polyline points="9 12 11 14 15 10" /></>, 18, 2),
-  check: svwSvg(<polyline points="20 6 9 17 4 12" />, 18, 2.6),
   idCard: svwSvg(<><rect x="4" y="3" width="16" height="18" rx="2" /><line x1="8" y1="8" x2="16" y2="8" /><line x1="8" y1="12" x2="16" y2="12" /><line x1="8" y1="16" x2="12" y2="16" /></>, 12),
-  user: svwSvg(<><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" /></>, 12),
-  clip: svwSvg(<path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" />, 14),
-  tag: svwSvg(<><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z" /><line x1="7" y1="7" x2="7.01" y2="7" /></>, 14),
-  close: svwSvg(<><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></>, 16, 2.6),
-  save: svwSvg(<><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v13a2 2 0 0 1-2 2z" /><polyline points="17 21 17 13 7 13 7 21" /><polyline points="7 3 7 8 15 8" /></>, 15),
-  chevL: svwSvg(<polyline points="15 18 9 12 15 6" />, 14, 2.4),
-  chevR: svwSvg(<polyline points="9 18 15 12 9 6" />, 14, 2.4),
-  file: svwSvg(<><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /></>, 14),
   cal: svwSvg(<><rect x="3" y="4" width="18" height="18" rx="2" /><line x1="16" y1="2" x2="16" y2="6" /><line x1="8" y1="2" x2="8" y2="6" /><line x1="3" y1="10" x2="21" y2="10" /></>, 14),
-  upload: svwSvg(<><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="17 8 12 3 7 8" /><line x1="12" y1="3" x2="12" y2="15" /></>, 22),
 };
 
 /** A form section on the kit card: icon tile, title + note (stacked: note below), optional action, fields. */
@@ -188,7 +168,7 @@ export function UploadField(props: {
     <>
       {hasFile ? (
         <div ref={fileRef} className="svw-card svw-card--field svw-card--attached">
-          <span className="svw-card__ico">{SVW_ICO.clip}</span>
+          <span className="svw-card__ico">{MasterIcon.clip()}</span>
           <span className="svw-card__info">
             <b className="svw-card__n" title={fileName}>{fileName}</b>
             <small>{(fileName.split('.').pop() || 'File').toUpperCase()} · Attached</small>

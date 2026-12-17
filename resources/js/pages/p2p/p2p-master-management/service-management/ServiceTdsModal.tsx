@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useToast } from '../../../../contexts/ToastContext';
 import {
-  MasterPopup, MasterPopupButton, MasterPopupCard, MasterFormGrid, MasterField, MasterSelectField, MasterFieldNote, MkPill,
+  MasterPopup, MasterPopupButton, MasterPopupCard, MasterFormGrid, MasterField, MasterSelectField, MasterFieldNote, MkPill, MasterIcon,
 } from '../../../../components/master-kit';
 import { SVC_ICONS } from './serviceIcons';
 
@@ -66,11 +66,11 @@ export default function ServiceTdsModal({
       sub={`${serviceName ? `${serviceName} — map` : 'Map'} the TDS to deduct on payments for this service. Optional.`}
       onClose={onClose}
       footerStart={mapped ? (
-        <MasterPopupButton onClick={clear}>{SVC_ICONS.trash}Remove TDS</MasterPopupButton>
+        <MasterPopupButton onClick={clear}>{MasterIcon.trash()}Remove TDS</MasterPopupButton>
       ) : undefined}
       footer={<>
         <MasterPopupButton onClick={onClose}>Cancel</MasterPopupButton>
-        <MasterPopupButton primary onClick={map}>{SVC_ICONS.check}Map TDS</MasterPopupButton>
+        <MasterPopupButton primary onClick={map}>{MasterIcon.check()}Map TDS</MasterPopupButton>
       </>}>
       <MasterPopupCard icon={SVC_ICONS.tdsDoc} title="TDS Mapping"
         actions={mapped ? <MkPill tone="teal" dot>Mapped · {section ? `Sec ${section} · ` : ''}{pct}%</MkPill> : undefined}>

@@ -2,7 +2,7 @@ import { Suspense, useEffect, useMemo, useRef, useState, type ComponentProps, ty
 import { createPortal } from 'react-dom';
 import {
   MasterPopupHeader, MasterPopupHeadButton, MasterPopupFooter, MasterPopupNote, MasterRequiredMark, MasterPopupButton,
-  MasterPopupCard, MasterField, MasterInput, MasterTextarea, MasterSelectField, MasterStages, MasterPrevSummary, MasterPrevStage, MasterPrevGroup, MasterPrevCell, MasterFormOverlay, MasterFormBox, MasterFormBody, MasterFormWait,
+  MasterPopupCard, MasterField, MasterInput, MasterTextarea, MasterSelectField, MasterStages, MasterPrevSummary, MasterPrevStage, MasterPrevGroup, MasterPrevCell, MasterFormOverlay, MasterFormBox, MasterFormBody, MasterFormWait, MasterIcon,
 } from '../../../../components/master-kit';
 import { useToast } from '../../../../contexts/ToastContext';
 import Tooltip from '../../../../components/ui/Tooltip';
@@ -511,7 +511,7 @@ export default function ServiceFormModal({
 
         <MasterStages current={stage} steps={[
           { title: 'Service Core Information', sub: stage1Sub, icon: SVC_ICONS[kind] },
-          { title: 'Map Service Suppliers', sub: 'Link suppliers with price & GST', icon: SVC_ICONS.mapUser },
+          { title: 'Map Service Suppliers', sub: 'Link suppliers with price & GST', icon: MasterIcon.userPlus() },
         ]} />
 
         <MasterFormBody className="svf-body" ref={bodyRef}>
@@ -546,16 +546,16 @@ export default function ServiceFormModal({
             <>
               <MasterPopupButton onClick={onClose} disabled={locked}>Cancel</MasterPopupButton>
               <MasterPopupButton primary onClick={() => { void goNext(); }} busy={saving} disabled={formLoading}>
-                {SVC_ICONS.save}{saving ? 'Saving…' : 'Save & Next'}{!saving && <span className="svf-btn-chev">{SVC_ICONS.chevron}</span>}
+                {MasterIcon.save()}{saving ? 'Saving…' : 'Save & Next'}{!saving && <span className="svf-btn-chev">{MasterIcon.chevronDown(10, 2.8)}</span>}
               </MasterPopupButton>
             </>
           ) : (
             <>
               <MasterPopupButton onClick={() => setStage(1)} disabled={locked}>
-                <span className="svf-btn-chev is-back">{SVC_ICONS.chevron}</span>Previous
+                <span className="svf-btn-chev is-back">{MasterIcon.chevronDown(10, 2.8)}</span>Previous
               </MasterPopupButton>
               <MasterPopupButton primary onClick={() => { void submit(); }} busy={saving} disabled={supBusy}>
-                {SVC_ICONS.save}{saving ? 'Saving…' : isEdit ? 'Update Service' : 'Submit Service'}
+                {MasterIcon.save()}{saving ? 'Saving…' : isEdit ? 'Update Service' : 'Submit Service'}
               </MasterPopupButton>
             </>
           )}
@@ -649,7 +649,7 @@ function AttachmentRemarks({ vals, set, errors, att, noteKey, noteLabel, notePh,
   half?: boolean;
 }) {
   return (
-    <Section icon={SVC_ICONS.clip} title={title} sub={sub}>
+    <Section icon={MasterIcon.clip(14, 2.1)} title={title} sub={sub}>
       <div className="mk-grid-4">
         <AttachmentField errors={errors} att={att} span={half ? '2' : undefined} />
         <Field label={noteLabel} span={half ? '2' : '3'} count={{ len: (vals[noteKey] ?? '').length, max: NOTE_MAX }}>
@@ -808,7 +808,7 @@ function MaterialFields({ o: opts, addMaster, att, kind, vals, set, errors, file
         </div>
       </Section>
 
-      <Section icon={SVC_ICONS.clip} title="Confidential Info" sub="Internal notes visible only to the procurement team">
+      <Section icon={MasterIcon.clip(14, 2.1)} title="Confidential Info" sub="Internal notes visible only to the procurement team">
         <div className="mk-grid-4">
           <Field label="Confidential Info" span="full" count={{ len: (vals.confidential ?? '').length, max: NOTE_MAX }}>
             <MasterTextarea rows={3} maxLength={NOTE_MAX} placeholder="Enter confidential information"

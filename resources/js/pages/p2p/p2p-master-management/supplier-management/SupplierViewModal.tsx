@@ -2,7 +2,7 @@
 import { Suspense, useCallback, useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import {
   MasterViewDrawer, MasterViewPanel, MasterViewItem, MasterViewChips, MasterViewChip, MasterViewMore, MasterViewStatus,
-  MasterViewContact, MasterViewButton, MkClip,
+  MasterViewContact, MasterViewButton, MkClip, MasterIcon,
 } from '../../../../components/master-kit';
 import api from '../../../../api';
 import { lazyPage } from '../../../../utils/lazyPage';
@@ -43,17 +43,9 @@ const ico = (d: ReactNode, size = 13) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>{d}</svg>
 );
 const SPV_ICO = {
-  building: ico(<><rect x="4" y="2" width="16" height="20" rx="2" /><line x1="9" y1="6" x2="9.01" y2="6" /><line x1="15" y1="6" x2="15.01" y2="6" /><line x1="9" y1="10" x2="9.01" y2="10" /><line x1="15" y1="10" x2="15.01" y2="10" /><line x1="9" y1="14" x2="9.01" y2="14" /><line x1="15" y1="14" x2="15.01" y2="14" /><path d="M10 22v-4h4v4" /></>, 24),
-  tag: ico(<path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z" />, 10),
-  close: ico(<><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></>, 14),
   buildingSm: ico(<><rect x="4" y="2" width="16" height="20" rx="2" /><line x1="9" y1="6" x2="9.01" y2="6" /><line x1="15" y1="6" x2="15.01" y2="6" /><line x1="9" y1="10" x2="9.01" y2="10" /><line x1="15" y1="10" x2="15.01" y2="10" /><path d="M10 22v-4h4v4" /></>, 14),
   excel: ico(<><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /><path d="M8 13l4 5M12 13l-4 5" /></>, 13),
   type: ico(<path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z" />),
-  layers: ico(<><polygon points="12 2 2 7 12 12 22 7 12 2" /><polyline points="2 17 12 22 22 17" /><polyline points="2 12 12 17 22 12" /></>),
-  pin: ico(<><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" /><circle cx="12" cy="10" r="3" /></>),
-  doc: ico(<><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /></>),
-  phone: ico(<path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.79 19.79 0 0 1 2.12 4.18 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z" />, 11),
-  mail: ico(<><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z" /><polyline points="22,6 12,13 2,6" /></>, 11),
 };
 
 const dash = (v?: string | null) => (v && v.trim() && v.trim() !== '—' ? v.trim() : '');
@@ -86,7 +78,7 @@ function CardShimmer() {
 
 type ViewTab = 'map' | 'po';
 const TAB_ICO = {
-  map: ico(<><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z" /><line x1="7" y1="7" x2="7.01" y2="7" /></>),
+  map: MasterIcon.tag(13),
   po: ico(<><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /><line x1="8" y1="13" x2="16" y2="13" /><line x1="8" y1="17" x2="13" y2="17" /></>),
 };
 
@@ -141,10 +133,10 @@ const dmy = (iso?: string | null) => {
 const LEGAL_ICO = {
   shieldCheck: ico(<><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" /><path d="M9 12l2 2 4-4" /></>, 14),
   clipboardCheck: ico(<><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" /><rect x="8" y="2" width="8" height="4" rx="1" /><path d="M9 14l2 2 4-4" /></>, 14),
-  chevR: ico(<polyline points="9 18 15 12 9 6" />, 12),
-  check: ico(<polyline points="20 6 9 17 4 12" />, 10),
+  chevR: MasterIcon.chevronRight(12, 2.2),
+  check: MasterIcon.check(10, 2.2),
   cal: ico(<><rect x="3" y="4" width="18" height="18" rx="2" /><line x1="16" y1="2" x2="16" y2="6" /><line x1="8" y1="2" x2="8" y2="6" /><line x1="3" y1="10" x2="21" y2="10" /></>, 11),
-  tick: ico(<polyline points="20 6 9 17 4 12" />, 11),
+  tick: MasterIcon.check(11, 2.2),
 };
 
 /** One document group card: icon, name, done / total, percent, a bar per document, status. */
@@ -351,7 +343,7 @@ export default function SupplierViewModal(props: { supplier: Vendor; onClose: ()
   return (
     <>
       <MasterViewDrawer<ViewTab>
-        icon={SPV_ICO.building}
+        icon={MasterIcon.building(24, 2.2)}
         code={s.code}
         title={s.companyName}
         subline={<>{legalName && legalName !== s.companyName && <>{legalName} </>}<em>· {intl ? 'International' : 'Domestic'} supplier</em></>}
@@ -371,7 +363,7 @@ export default function SupplierViewModal(props: { supplier: Vendor; onClose: ()
                 )
                 : <b>—</b>}
             </MasterViewItem>
-            <MasterViewItem icon={SPV_ICO.layers} label="Supplier Segment">
+            <MasterViewItem icon={MasterIcon.layers(13)} label="Supplier Segment">
               {segments.length
                 ? (
                   <MasterViewChips>
@@ -381,11 +373,11 @@ export default function SupplierViewModal(props: { supplier: Vendor; onClose: ()
                 )
                 : <b>—</b>}
             </MasterViewItem>
-            <MasterViewItem icon={SPV_ICO.pin} label="Registered Office">
+            <MasterViewItem icon={MasterIcon.mapPin(13)} label="Registered Office">
               {detailDone ? <b title={address}>{address || '—'}</b> : <Shimmer width="70%" height={13} radius={5} />}
               {place && <span>{place}</span>}
             </MasterViewItem>
-            <MasterViewItem icon={SPV_ICO.doc} label={intl ? 'Tax ID' : 'GSTIN'}>
+            <MasterViewItem icon={MasterIcon.file(13, 2.2)} label={intl ? 'Tax ID' : 'GSTIN'}>
               {!detailDone ? <Shimmer width={130} height={26} radius={7} /> : taxId ? <b className="mk-vw-mono">{taxId}</b> : <b>—</b>}
               {s.createdOn && <span>Supplier since {s.createdOn}</span>}
             </MasterViewItem>

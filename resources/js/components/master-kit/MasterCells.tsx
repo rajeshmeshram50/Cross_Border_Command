@@ -4,6 +4,7 @@
  */
 import type { MouseEvent, ReactNode } from 'react';
 import Tooltip from '../ui/Tooltip';
+import { MasterIcon } from './MasterIcon';
 import './tokens.css';
 import './MasterTable.css';
 
@@ -127,9 +128,9 @@ export function MkEntity({ icon, title, extra, kicker, maxChars, children }: {
 }
 
 const FILE_I = {
-  doc: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /></svg>,
-  eye: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z" /><circle cx="12" cy="12" r="3" /></svg>,
-  dl: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></svg>,
+  doc: MasterIcon.file(null, 2.2),
+  eye: MasterIcon.eye(null),
+  dl: MasterIcon.download(null),
 };
 
 /** Attached file in a cell with View and Download; shows `none` when there is no file. */

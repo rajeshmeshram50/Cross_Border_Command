@@ -6,7 +6,7 @@ import {
   MasterPopup, MasterPopupButton, MasterPopupAction, MasterMapCard, MasterMapFrame, MasterOriginCards, MasterOriginCard,
   MkSr, MkLine, MkClip, MkTwoLine, MkPill, MkDash, MkActions, MkAction,
   MasterInput, type MasterColumn,
-  MasterFormWait,
+  MasterFormWait, MasterIcon,
 } from '../../../../components/master-kit';
 import { lazyPage } from '../../../../utils/lazyPage';
 import type { SupplierScope } from '../supplier-management/SupplierScopeGate';
@@ -15,7 +15,6 @@ import {
   type MappedSupplier, type SupplierOrigin,
 } from './serviceData';
 import { loadServiceBundle, loadSupplierPool, type ApiServiceType, type BundleVendor, type ServiceBundle, type SupplierBucket } from './serviceApi';
-import { SVC_ICONS } from './serviceIcons';
 import Tooltip from '../../../../components/ui/Tooltip';
 import { supplierTypeForBucket } from '../supplier-management/serviceMapping';
 import { Field, SelectInput } from '../product-management/productFields';
@@ -89,9 +88,7 @@ async function loadVendors(bucket?: SupplierBucket | null, force = false): Promi
 const FLAG = (
   <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 21V4" /><path d="M3 4h13l-2 4 2 4H3" /></svg>
 );
-const GLOBE = (
-  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10" /><line x1="2" y1="12" x2="22" y2="12" /><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" /></svg>
-);
+const GLOBE = MasterIcon.globe();
 const DEL = (
   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6" /><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" /><path d="M10 11v6M14 11v6" /><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" /></svg>
 );
@@ -100,13 +97,13 @@ const osv = (children: ReactNode) => (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{children}</svg>
 );
 const O = {
-  home: osv(<><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /><polyline points="9 22 9 12 15 12 15 22" /></>),
-  globe: osv(<><circle cx="12" cy="12" r="9.5" /><line x1="2.5" y1="12" x2="21.5" y2="12" /><path d="M12 2.5c2.6 2.6 4 6 4 9.5s-1.4 6.9-4 9.5c-2.6-2.6-4-6-4-9.5s1.4-6.9 4-9.5z" /></>),
+  home: MasterIcon.home(null, 2.1),
+  globe: MasterIcon.globeAlt(null, 2.1),
   truck: osv(<><rect x="1" y="3" width="15" height="13" /><polygon points="16 8 20 8 23 11 23 16 16 16 16 8" /><circle cx="5.5" cy="18.5" r="2.5" /><circle cx="18.5" cy="18.5" r="2.5" /></>),
   ship: osv(<><path d="M2 20c2 1 4 1 6 0s4-1 6 0 4 1 6 0" /><path d="M4 17l-1-5h18l-1 5" /><path d="M6 12V7h12v5" /><path d="M12 3v4" /></>),
-  cur: osv(<><line x1="12" y1="1" x2="12" y2="23" /><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" /></>),
+  cur: MasterIcon.dollar(null, 2.1),
   pct: osv(<><line x1="19" y1="5" x2="5" y2="19" /><circle cx="6.5" cy="6.5" r="2.5" /><circle cx="17.5" cy="17.5" r="2.5" /></>),
-  doc: osv(<><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /></>),
+  doc: MasterIcon.file(null, 2.1),
   arrow: osv(<><line x1="5" y1="12" x2="19" y2="12" /><polyline points="12 5 19 12 12 19" /></>),
 };
 const ORIGIN_CARDS = [
@@ -377,7 +374,7 @@ export function SupplierMapPanel({
       key: 'act', label: 'Action', width: 100,
       render: ({ s, i }) => (
         <MkActions>
-          <MkAction icon={SVC_ICONS.edit} label={`Edit price · ${s.name}`} onClick={() => openEdit(i)} />
+          <MkAction icon={MasterIcon.edit()} label={`Edit price · ${s.name}`} onClick={() => openEdit(i)} />
           <MkAction soft icon={DEL} label={`Unmap ${s.name}`} onClick={() => { void remove(i); }} />
         </MkActions>
       ),
@@ -386,9 +383,9 @@ export function SupplierMapPanel({
 
   return (
     <>
-      <MasterMapCard icon={SVC_ICONS.mapUser} cardTitle="Mapped Service Suppliers"
+      <MasterMapCard icon={MasterIcon.userPlus()} cardTitle="Mapped Service Suppliers"
         cardSub="Suppliers who can deliver this service, with price & GST"
-        action={<MasterPopupAction onClick={() => { setChosen(null); openChooser(); }} disabled={loading}>{SVC_ICONS.plus}Map Supplier</MasterPopupAction>}
+        action={<MasterPopupAction onClick={() => { setChosen(null); openChooser(); }} disabled={loading}>{MasterIcon.plus(13, 2.6)}Map Supplier</MasterPopupAction>}
         rows={rows} rowKey={({ s, i }) => `${s.code}-${i}`} columns={cols}
         searchable={searchable} searchPlaceholder="Search supplier, code, state or contact..." match={matchSupplierRow}
         unit="suppliers" loading={loading}
@@ -397,7 +394,7 @@ export function SupplierMapPanel({
 
       {/* Step 1: Domestic or International. */}
       {step === 'choose' && (
-        <MasterPopup size="form" width={820} className="mk-pop--plainhd" icon={SVC_ICONS.mapUser} title="Map Supplier"
+        <MasterPopup size="form" width={820} className="mk-pop--plainhd" icon={MasterIcon.userPlus()} title="Map Supplier"
           sub={<>Choose the supplier type for <b>{svc}</b></>} onClose={() => { if (isTopLayer(false)) close(); }}
           footer={<>
             <MasterPopupButton onClick={close}>Cancel</MasterPopupButton>
@@ -418,7 +415,7 @@ export function SupplierMapPanel({
 
       {/* Step 2: the supplier and its price (reuses the Product module's Map Supplier fields). */}
       {step === 'form' && (
-        <MasterPopup size="wide" width={1240} className="apm-mv-pop" icon={SVC_ICONS.mapUser}
+        <MasterPopup size="wide" width={1240} className="apm-mv-pop" icon={MasterIcon.userPlus()}
           title={editRow ? 'Edit Mapped Supplier' : 'Map Supplier'}
           titleTag={<span className={`apm-mv-origin ${intl ? 'is-intl' : 'is-dom'}`}>{intl ? GLOBE : FLAG}{intl ? 'International' : 'Domestic'}</span>}
           sub={<>{intl ? 'Link an overseas supplier with its price in foreign currency for ' : 'Link an Indian supplier with price & GST for '}<b><MkClip text={svc} max={15} /></b></>}
@@ -431,7 +428,7 @@ export function SupplierMapPanel({
           ) : undefined}
           footer={<>
             <MasterPopupButton onClick={close}>Cancel</MasterPopupButton>
-            <MasterPopupButton primary onClick={saveDraft}>{SVC_ICONS.check}{editRow ? 'Save Changes' : 'Save'}</MasterPopupButton>
+            <MasterPopupButton primary onClick={saveDraft}>{MasterIcon.check()}{editRow ? 'Save Changes' : 'Save'}</MasterPopupButton>
           </>}>
             <div>
               <div className="apm-mv-sec">{intl ? GLOBE : FLAG}Supplier Details</div>
@@ -581,7 +578,7 @@ export default function ServiceSupplierModal({
   const save = async () => { await onChange(draft); onClose(); };
 
   return (
-    <MasterMapFrame icon={SVC_ICONS.mapUser} title={`Map Service Suppliers · ${code}`} busy={busy}
+    <MasterMapFrame icon={MasterIcon.userPlus()} title={`Map Service Suppliers · ${code}`} busy={busy}
       sub={`${serviceName} — link suppliers with price & GST.`}
       onClose={() => { if (isTopLayer(true)) onClose(); }}
       note={<>Changes apply to <b>{code}</b></>}

@@ -8,9 +8,9 @@ import { resolveFileUrl } from '../../../../utils/resolveFileUrl';
 import {
   MasterPopup, MasterPopupButton, MasterPopupCard, MasterPopupAction, MasterPopupCount, MasterPopupNote,
   MasterPopupTableBox, MasterTable, TableFooter, MasterFormGrid, MasterField, MasterInput, MasterSelectField,
-  MasterDateField, MkSr, MkClip, MkDash, MkFile, MkTwoLine, MkActions, MkAction,
+  MasterDateField, MkSr, MkClip, MkDash, MkFile, MkTwoLine, MkActions, MkAction, MasterIcon,
 } from '../../../../components/master-kit';
-import { DropBox, IC_INFO, IC_PIN, S2IssueDate, S2_I, s2Ic, usePartyWords, apiErrorOf, type ApiBankAccount } from './partyFormKit';
+import { DropBox, S2IssueDate, S2_I, s2Ic, usePartyWords, apiErrorOf, type ApiBankAccount } from './partyFormKit';
 
 /* One row of {customers|consignees}/{id}/bank-accounts. proofFile = newly picked proof not yet sent. */
 export interface BankRow {
@@ -89,7 +89,7 @@ const GST_STATUS_OPTS = [{ value: 'Active', label: 'Active' }, { value: 'Inactiv
 
 const IC_GST  = <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>;
 const IC_DOC  = <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><circle cx="11.5" cy="14.5" r="2.5"/><line x1="13.3" y1="16.3" x2="15" y2="18"/></svg>;
-const IC_FLAG = <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg>;
+const IC_FLAG = MasterIcon.flag();
 const IC_BANK = (w = 14) => <svg width={w} height={w} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"><path d="M3 21h18M5 21V10M19 21V10M9 21v-6h6v6M12 3l9 5H3z"/></svg>;
 
 type GstCleanField = 'prevNonGst2aInvoice' | 'redFlags';
@@ -193,7 +193,7 @@ export function GstScrutinyPanel({
     <MasterPopupCard subInline icon={IC_GST} title="GST Scrutiny" sub="GST number, status, and filing history"
       actions={<>
         <MasterPopupCount>{rows.length} record{rows.length === 1 ? '' : 's'}</MasterPopupCount>
-        <MasterPopupAction onClick={open}>{s2Ic(S2_I.plus, 13, 2.5)}Add GST Scrutiny</MasterPopupAction>
+        <MasterPopupAction onClick={open}>{MasterIcon.plus(13)}Add GST Scrutiny</MasterPopupAction>
       </>}>
       <MasterPopupTableBox>
         {/* Scrutiny Date = when the row was recorded (created_at); rows without it show "—". */}
@@ -216,10 +216,10 @@ export function GstScrutinyPanel({
       {adding && (
         <MasterPopup size="form" zIndex={10001} busy={busy} icon={IC_DOC} title="Add GST Scrutiny" sub={`Record the GST check for ${customerName}`}
           onClose={gst.close}
-          footerStart={<MasterPopupNote icon={IC_INFO}>Fields marked * are required</MasterPopupNote>}
+          footerStart={<MasterPopupNote icon={MasterIcon.info()}>Fields marked * are required</MasterPopupNote>}
           footer={<>
             <MasterPopupButton onClick={gst.close} disabled={busy}>Cancel</MasterPopupButton>
-            <MasterPopupButton primary onClick={save} disabled={busy}>{busy ? <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" className="acm-loading-spinner"><path d="M21 12a9 9 0 1 1-6.219-8.56" /></svg> : <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12"/></svg>}{busy ? 'Saving…' : 'Save GST Scrutiny'}</MasterPopupButton>
+            <MasterPopupButton primary onClick={save} disabled={busy}>{busy ? MasterIcon.spinner(null, 2.6, { className: 'acm-loading-spinner' }) : MasterIcon.check(null, 2.6)}{busy ? 'Saving…' : 'Save GST Scrutiny'}</MasterPopupButton>
           </>}>
           <MasterPopupCard icon={IC_GST} title="GST Scrutiny Details" sub="GSTIN, current status and the last return filing date">
             <MasterFormGrid cols={3}>
@@ -468,7 +468,7 @@ export function BankDetailsPanel({
       sub={intl ? 'Account / IBAN, SWIFT / BIC and bank letter proof' : 'Account, IFSC, and cancelled cheque proof'}
       actions={<>
         <MasterPopupCount>{rows.length} account{rows.length === 1 ? '' : 's'}</MasterPopupCount>
-        <MasterPopupAction onClick={() => bank.open()}>{s2Ic(S2_I.plus, 13, 2.5)}Add More Bank</MasterPopupAction>
+        <MasterPopupAction onClick={() => bank.open()}>{MasterIcon.plus(13)}Add More Bank</MasterPopupAction>
       </>}>
       <MasterPopupTableBox>
         <MasterTable<BankRow> rows={rows} rowKey={b => b.id} empty="No bank records added yet." columns={[
@@ -481,7 +481,7 @@ export function BankDetailsPanel({
           { key: 'proof', label: 'Proof', width: cw.proof, render: b => <MkFile name={b.proofName} url={b.proofUrl} /> },
           { key: 'act', label: 'Actions', width: cw.actions, render: b => (
             <MkActions>
-              {editable && <MkAction label="Edit" icon={s2Ic(S2_I.edit)} onClick={() => bank.open(b)} />}
+              {editable && <MkAction label="Edit" icon={MasterIcon.editAlt(14)} onClick={() => bank.open(b)} />}
               <MkAction soft locked={lastLocked} label={lastLocked ? lockLastTip! : 'Remove'} icon={s2Ic(S2_I.del)}
                 onClick={() => { if (!lastLocked) setDel(b); }} />
             </MkActions>
@@ -494,10 +494,10 @@ export function BankDetailsPanel({
         <MasterPopup size="wide" width={980} zIndex={10001} busy={busy} icon={IC_BANK(20)} title={edit.id ? 'Edit Bank Details' : 'Add Bank Details'}
           sub={`Bank account ${accountUse} ${customerName} · ${intl ? 'international (SWIFT)' : 'domestic (IFSC)'}`}
           onClose={bank.close}
-          footerStart={<MasterPopupNote icon={IC_INFO}>Fields marked * are required</MasterPopupNote>}
+          footerStart={<MasterPopupNote icon={MasterIcon.info()}>Fields marked * are required</MasterPopupNote>}
           footer={<>
             <MasterPopupButton onClick={bank.close} disabled={busy}>Cancel</MasterPopupButton>
-            <MasterPopupButton primary onClick={bank.save} disabled={busy}>{busy ? <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" className="acm-loading-spinner"><path d="M21 12a9 9 0 1 1-6.219-8.56" /></svg> : <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12"/></svg>}{busy ? 'Saving…' : edit.id ? 'Update Bank Details' : 'Save Bank Details'}</MasterPopupButton>
+            <MasterPopupButton primary onClick={bank.save} disabled={busy}>{busy ? MasterIcon.spinner(null, 2.6, { className: 'acm-loading-spinner' }) : MasterIcon.check(null, 2.6)}{busy ? 'Saving…' : edit.id ? 'Update Bank Details' : 'Save Bank Details'}</MasterPopupButton>
           </>}>
           <MasterPopupCard icon={IC_BANK()} title="Bank Account Details" sub={intl ? 'Bank, branch, account number / IBAN and SWIFT / BIC' : 'Bank, branch, account number and IFSC'}>
             <MasterFormGrid cols={4}>
@@ -511,7 +511,7 @@ export function BankDetailsPanel({
                 : <MasterField label="IFSC Code" required error={errs.code}><MasterInput value={edit.d.code} maxLength={11} onChange={e => type('code', e.target.value, v => v.toUpperCase().replace(/[^A-Z0-9]/g, ''))} placeholder="e.g. HDFC0001234" /></MasterField>}
             </MasterFormGrid>
           </MasterPopupCard>
-          <MasterPopupCard icon={IC_PIN} title="Branch Address & Proof" sub={intl ? 'Branch address and a bank letter / account confirmation as proof' : 'Branch address and a cancelled cheque as proof of account'}>
+          <MasterPopupCard icon={MasterIcon.mapPin()} title="Branch Address & Proof" sub={intl ? 'Branch address and a bank letter / account confirmation as proof' : 'Branch address and a cancelled cheque as proof of account'}>
             <MasterFormGrid cols={2}>
               <MasterField label="Branch Address" required={!addressOptional} hint={addressOptional ? 'Optional' : undefined} error={errs.address}>
                 <MasterInput value={edit.d.address} maxLength={500} onChange={e => type('address', e.target.value)} placeholder="Enter branch address" />

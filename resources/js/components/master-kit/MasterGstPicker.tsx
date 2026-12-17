@@ -5,12 +5,13 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
+import { MasterIcon } from './MasterIcon';
 import './MasterGstPicker.css';
 
 /** One GST rate: its id, its percentage (null when the master row has no number) and its label. */
 export type MasterGstRate = { id: string; pct: number | null; label: string };
 
-const CHECK = <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12" /></svg>;
+const CHECK = MasterIcon.check();
 
 /** Display text of a rate: "GST 18%", the chip, the CGST + SGST line and the IGST tag. */
 const rowOf = ({ id, pct, label }: MasterGstRate) => {

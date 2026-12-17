@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import Tooltip from '../ui/Tooltip';
+import { MasterIcon } from './MasterIcon';
 import './MasterFilterDrawer.css';
 
 export type MasterFilterValue = Record<string, string[]>;
@@ -48,8 +49,6 @@ const fxSvg = (path: ReactNode, size = 14) => (
 );
 const LOCK = <><rect x="3" y="11" width="18" height="11" rx="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></>;
 const FUNNEL = <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />;
-const X = <><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></>;
-const CHECK = <polyline points="20 6 9 17 4 12" />;
 const BOLT = <polyline points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />;
 
 /* ── Pieces ── */
@@ -80,7 +79,7 @@ function QuickTile(props: { title: string; sub: string; icon: ReactNode; on?: bo
       <span className="mk-fx-qt__t"><b>{props.title}</b><small>{props.sub}</small></span>
       {props.frozen
         ? <span className="mk-fx-qt__lock">{fxSvg(LOCK, 11)}</span>
-        : <span className="mk-fx-qt__ck">{fxSvg(CHECK, 10)}</span>}
+        : <span className="mk-fx-qt__ck">{MasterIcon.check(10, 2.1)}</span>}
     </button>
   );
 }
@@ -109,7 +108,7 @@ function AppliedStrip(props: { chips: Chip[]; drawerOpen: boolean; emptyText: st
                 <span className="mk-fx-tag">
                   <i>{t.group}:</i>
                   <span className="mk-fx-tag__v">{t.label}</span>
-                  <button type="button" onClick={e => { e.stopPropagation(); t.onRemove(); }} aria-label={`Remove ${t.group} ${t.label}`}>{fxSvg(X, 9)}</button>
+                  <button type="button" onClick={e => { e.stopPropagation(); t.onRemove(); }} aria-label={`Remove ${t.group} ${t.label}`}>{MasterIcon.x(9, 2.1)}</button>
                 </span>
               </Tooltip>
             ))}
@@ -131,7 +130,7 @@ function AppliedStrip(props: { chips: Chip[]; drawerOpen: boolean; emptyText: st
                 <div className="mk-afp-title">Applied Filters</div>
                 <div className="mk-afp-sub">{props.popupSub} — {chips.length} filter{chips.length === 1 ? '' : 's'} applied</div>
               </div>
-              <button type="button" className="mk-afp-x" onClick={() => setPopOpen(false)} aria-label="Close">{fxSvg(X, 15)}</button>
+              <button type="button" className="mk-afp-x" onClick={() => setPopOpen(false)} aria-label="Close">{MasterIcon.x(15, 2.1)}</button>
             </div>
             <div className="mk-afp-bd">
               <div className="mk-afp-card">
@@ -202,7 +201,7 @@ function OptRow(props: { opt: MasterFilterOption; on: boolean; onToggle: () => v
   return (
     <Tooltip label={opt.tip ?? opt.label} disabled={!opt.tip && !cut} zIndex={2000010}>
       <button type="button" className={`mk-fx-opt${props.on ? ' is-on' : ''}${seg ? ' mk-fx-sg' : ''}`} onClick={props.onToggle}>
-        <span className="mk-fx-box">{props.on && fxSvg(CHECK, 10)}</span>
+        <span className="mk-fx-box">{props.on && MasterIcon.check(10, 2.1)}</span>
         {seg && <span className="mk-fx-sg__id">{seg.code ?? ''}</span>}
         {opt.dot && <i className="mk-fx-dot" style={{ background: opt.dot }} />}
         <span ref={ref} className={`mk-fx-opt__t${opt.mono ? ' is-mono' : ''}`}>{opt.label}</span>
@@ -277,7 +276,7 @@ function MultiField(props: {
               {n > 1 && <span className="mk-fx-more">+{n - 1}</span>}
             </span>
           )}
-        <span className="mk-fx-chev">{fxSvg(<polyline points="6 9 12 15 18 9" />, 12)}</span>
+        <span className="mk-fx-chev">{MasterIcon.chevronDown(12, 2.1)}</span>
       </button>
       {props.open && (
         <div
@@ -313,7 +312,7 @@ function MultiField(props: {
             <button type="button" className="mk-fx-fb is-ghost" onClick={() => props.onSet([])}>
               {fxSvg(<><path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5" /></>, 12)}Clear
             </button>
-            <button type="button" className="mk-fx-fb is-pri" onClick={props.onClose}>{fxSvg(CHECK, 12)}Done</button>
+            <button type="button" className="mk-fx-fb is-pri" onClick={props.onClose}>{MasterIcon.check(12, 2.1)}Done</button>
           </div>
         </div>
       )}
@@ -445,7 +444,7 @@ export function MasterFilterDrawer(props: {
             </div>
           </div>
           <button type="button" className="mk-fx-clear-all" onClick={clearDraft} disabled={!draftCount}>Clear All</button>
-          <button type="button" className="mk-fx-icon-btn close" onClick={cancel} aria-label="Close filters" disabled={applying}>{fxSvg(X, 16)}</button>
+          <button type="button" className="mk-fx-icon-btn close" onClick={cancel} aria-label="Close filters" disabled={applying}>{MasterIcon.x(16, 2.1)}</button>
         </div>
 
         <AppliedStrip
@@ -502,7 +501,7 @@ export function MasterFilterDrawer(props: {
             Reset
           </button>
           <button type="button" className="mk-fx-fbtn primary" onClick={() => void showResults()} disabled={applying} aria-busy={applying || undefined}>
-            {fxSvg(CHECK, 14)}
+            {MasterIcon.check(14, 2.1)}
             {applying ? 'Applying…' : 'Show Results'}
           </button>
         </div>

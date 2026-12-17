@@ -9,14 +9,14 @@ import {
   MasterField, MasterFieldNote, MasterFormGrid, MasterInput, MasterPopup, MasterPopupAction, MasterPopupButton, MasterPopupCard,
   MasterPrevCell, MasterPrevGroup, MasterPrevStage,
   MasterPopupEmpty, MasterPopupNote, MasterPopupTableBox, MasterSelectField, MasterTable, MkAction, MkActions, MkClip, MkEntity,
-  MkFile, MkLine, MkLineSep, MkPill, MkSr, MkStack, MkTag,
+  MkFile, MkLine, MkLineSep, MkPill, MkSr, MkStack, MkTag, MasterIcon,
 } from '../../../../components/master-kit';
 import { isDomesticCountry } from '../partyOrigin';
 import { ICON_ADD_PARTY } from './AddCustomerModalShimmer';
 import {
   type LinkCust, type Origin, type MasterLists, type MasterOpt, type LocationRow, type ContactRow,
   DEFAULT_ADDRESS_TYPE, DOMESTIC_COUNTRY, pinError, pinMaxLen, pinSanitize, countryHasStates, optsWith, usePartyWords,
-  DropBox, IC_CLIP, IC_INFO, IC_PIN, IC_USER, type PartyFormState, type SetPartyField,
+  DropBox, type PartyFormState, type SetPartyField,
 } from './partyFormKit';
 import { GSTIN_RE, gstNumberError } from './PartyGstBankPanels';
 import { SegmentPicker } from '../../../p2p/p2p-master-management/supplier-management/supplier-map-kit';
@@ -80,12 +80,12 @@ export function Stage1Identification({ domestic, isEdit, form, setF, masters, er
 
   useEffect(() => { onGstGate?.({ status: gstStatus, takenBy: gstTakenBy }); }, [gstStatus, gstTakenBy, onGstGate]);
 
-  const NOTE_OK = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3"><polyline points="20 6 9 17 4 12"/></svg>;
-  const NOTE_WARN = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>;
+  const NOTE_OK = MasterIcon.check(null);
+  const NOTE_WARN = MasterIcon.info(null, 2.6);
 
   return (
     <MasterPopupCard subInline title={`Basic ${W.Noun} Details`} sub={`${W.Noun} identity, segment, and risk classification`}
-      icon={<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>}>
+      icon={MasterIcon.home(null, 2.2)}>
         <MasterFormGrid cols={4}>
           <MasterField label="Company Name" required error={errors.coName} fieldKey="coName"><MasterInput value={form.coName} maxLength={30} onChange={e => set('coName', e.target.value.slice(0, 30))} placeholder="e.g. ABC Logistics" /></MasterField>
           <MasterField label="Company Legal Name" required error={errors.coLegal} fieldKey="coLegal"><MasterInput value={form.coLegal} onChange={e => set('coLegal', e.target.value)} placeholder="ABC Logistics Pvt Ltd" /></MasterField>
@@ -155,7 +155,7 @@ export function Stage1Identification({ domestic, isEdit, form, setF, masters, er
   );
 }
 
-const IC_BIN = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="3 6 5 6 21 6" /><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" /><path d="M10 11v6M14 11v6" /></svg>;
+const IC_BIN = MasterIcon.trashBin(null);
 const initialsOf = (n: string) => String(n || '?').split(/\s+/).filter(Boolean).map(w => w[0]).join('').slice(0, 2).toUpperCase() || '?';
 
 /* Address & Contact Person Details — every address (row 1 = primary) is added and edited through the popup.
@@ -177,14 +177,14 @@ export function Stage1AddressContacts({ rows, error, onAdd, onEdit, onDel, noAdd
   const W = usePartyWords();
   const what = noun ?? W.noun;
   const IC_PH = <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.79 19.79 0 0 1 2.12 4.18 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/></svg>;
-  const IC_ML = <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>;
+  const IC_ML = MasterIcon.mail();
   return (
     <MasterPopupCard fieldKey="addresses" title={noAddress ? 'Contact Persons Details' : 'Address & Contact Person Details'} count={rows.length || undefined}
       sub={`Points of contact for this ${what}`}
-      icon={<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="22" y1="11" x2="16" y2="11"/></svg>}
+      icon={MasterIcon.userPlus(null)}
       actions={(
         <MasterPopupAction onClick={onAdd}>
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
+          {MasterIcon.plus(13)}
           Add Contact Person
         </MasterPopupAction>
       )}>
@@ -192,7 +192,7 @@ export function Stage1AddressContacts({ rows, error, onAdd, onEdit, onDel, noAdd
       <div className="acm-addr-body">
         {rows.length === 0 ? (
           <MasterPopupEmpty title={noAddress ? 'No contact persons added yet' : 'No addresses or contact persons added yet'}
-            icon={<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>}>
+            icon={MasterIcon.mapPin(null)}>
             Use <em>Add Contact Person</em> to add {noAddress ? 'a' : 'an address and'} point of contact for this {what}.
           </MasterPopupEmpty>
         ) : (
@@ -202,7 +202,7 @@ export function Stage1AddressContacts({ rows, error, onAdd, onEdit, onDel, noAdd
               ...(noAddress ? [] : [{ key: 'addr', label: 'Address', width: 292, align: 'left' as const, render: (l: LocationRow) => {
                 const cityState = [l.city, l.state].filter((x, j, a) => x && a.indexOf(x) === j).join(', ');
                 return (
-                  <MkEntity icon={IC_PIN} kicker={<MkClip text={l.type || 'Address'} max={25} />} title={l.line || '—'} maxChars={25}>
+                  <MkEntity icon={MasterIcon.mapPin()} kicker={<MkClip text={l.type || 'Address'} max={25} />} title={l.line || '—'} maxChars={25}>
                     <MkLine>
                       {cityState ? <MkClip text={cityState} max={17} /> : '—'}<MkLineSep />{l.country ? <MkClip text={l.country} max={17} /> : '—'}
                       {l.pin && <><MkLineSep /><MkTag>{isDomesticCountry(l.country) ? 'PIN' : 'ZIP'} {l.pin}</MkTag></>}
@@ -235,7 +235,7 @@ export function Stage1AddressContacts({ rows, error, onAdd, onEdit, onDel, noAdd
               { key: 'file', label: noAddress ? 'Business Card' : 'Attachment', width: noAddress ? 180 : 236, render: l => <MkFile name={l.cardName} url={l.cardUrl} /> },
               { key: 'act', label: 'Action', width: 112, render: l => (
                 <MkActions>
-                  <MkAction label="Edit" icon={<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>} onClick={() => onEdit(l.id)} />
+                  <MkAction label="Edit" icon={MasterIcon.editAlt(null, 2)} onClick={() => onEdit(l.id)} />
                   {rows.length === 1 && lockLast
                     ? <MkAction soft locked label={lockLast.tip} icon={IC_BIN} onClick={lockLast.onClick} />
                     : <MkAction soft label="Remove" icon={IC_BIN} onClick={() => onDel(l.id)} />}
@@ -441,15 +441,15 @@ export function LocationSubModal({ editing, masters = NO_MASTERS, disallowedType
     <MasterPopup size="wide" zIndex={10001} icon={ICON_ADD_PARTY} onClose={onClose}
       title={`${editing ? 'Edit' : 'Add'} ${noAddress ? 'Contact Person' : 'Address & Contact Person'}`}
       sub={`${editing ? 'Update this' : 'Add a'}${noAddress ? '' : editing ? ' address and' : 'n address and'} point of contact for ${customerName}`}
-      footerStart={<MasterPopupNote icon={IC_INFO}>Fields marked * are required</MasterPopupNote>}
+      footerStart={<MasterPopupNote icon={MasterIcon.info()}>Fields marked * are required</MasterPopupNote>}
       footer={<>
         <MasterPopupButton onClick={onClose}>Cancel</MasterPopupButton>
         <MasterPopupButton primary onClick={submit} disabled={checking}>
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+          {MasterIcon.check(null, 2.6)}
           {editing ? tx.update : tx.save}
         </MasterPopupButton>
       </>}>
-          {!noAddress && <MasterPopupCard icon={IC_PIN} title="Address Details" sub="Address type, complete address and location">
+          {!noAddress && <MasterPopupCard icon={MasterIcon.mapPin()} title="Address Details" sub="Address type, complete address and location">
             <MasterFormGrid cols={4}>
               <MasterField label="Address Type" required error={errs.type}>
                 <MasterSelectField value={d.type} options={optsWith(availableAddressTypes, d.type)} placeholder="Select address type" invalid={!!errs.type} onChange={v => set('type', v)} />
@@ -495,7 +495,7 @@ export function LocationSubModal({ editing, masters = NO_MASTERS, disallowedType
               <MasterField label={domestic ? 'PIN Code' : 'ZIP Code'} required error={errs.pin}><MasterInput value={d.pin} onChange={e => set('pin', pinSanitize(e.target.value, d.country))} inputMode={domestic ? 'numeric' : 'text'} maxLength={pinMaxLen(d.country)} placeholder={domestic ? 'Enter 6-digit PIN code' : 'Enter ZIP code'} /></MasterField>
             </MasterFormGrid>
           </MasterPopupCard>}
-          <MasterPopupCard icon={IC_USER} title="Contact Person Details" sub="Name, designation and how to reach this person">
+          <MasterPopupCard icon={MasterIcon.user()} title="Contact Person Details" sub="Name, designation and how to reach this person">
             <MasterFormGrid cols={noAddress ? 3 : 4}>
               <MasterField label="Contact Person Name" required error={errs.cpName}><MasterInput value={d.cpName} onChange={e => set('cpName', e.target.value)} placeholder={tx.name} /></MasterField>
               <MasterField label="Designation" required error={errs.cpDesignation}>
@@ -514,7 +514,7 @@ export function LocationSubModal({ editing, masters = NO_MASTERS, disallowedType
             </MasterFormGrid>
           </MasterPopupCard>
           {noAddress && (
-            <MasterPopupCard icon={IC_CLIP} title="Business Card" sub="Optional — attach the contact person’s business card">
+            <MasterPopupCard icon={MasterIcon.clip()} title="Business Card" sub="Optional — attach the contact person’s business card">
               <MasterFormGrid cols={1}>{cardField}</MasterFormGrid>
             </MasterPopupCard>
           )}

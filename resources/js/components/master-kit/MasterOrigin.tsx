@@ -5,6 +5,7 @@
 import type { ReactNode } from 'react';
 import Tooltip from '../ui/Tooltip';
 import { MkClip } from './MasterCells';
+import { MasterIcon } from './MasterIcon';
 import './tokens.css';
 import './MasterOrigin.css';
 
@@ -12,7 +13,7 @@ const svg = (children: ReactNode, sw = 2.1) => (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{children}</svg>
 );
 const ARROW = svg(<><line x1="5" y1="12" x2="19" y2="12" /><polyline points="12 5 19 12 12 19" /></>);
-const TICK = svg(<polyline points="20 6 9 17 4 12" />, 3.2);
+const TICK = MasterIcon.check(null, 3.2);
 
 /** `toneTags`: tags take their origin colour (domestic green, international blue) instead of teal. */
 export function MasterOriginCards({ children, toneTags = false }: { children: ReactNode; toneTags?: boolean }) {

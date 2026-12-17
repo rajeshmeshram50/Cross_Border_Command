@@ -4,6 +4,7 @@
  */
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { MasterIcon } from './MasterIcon';
 import './tokens.css';
 import './MasterPicker.css';
 
@@ -26,10 +27,10 @@ const cx = (...names: (string | false | null | undefined)[]) => names.filter(Boo
 const svg = (children: ReactNode, sw = 2.2) => (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{children}</svg>
 );
-const CHEV = svg(<polyline points="6 9 12 15 18 9" />);
+const CHEV = MasterIcon.chevronDown(null, 2.2);
 const SEARCH = svg(<><circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" /></>);
-const CHECK = svg(<polyline points="20 6 9 17 4 12" />, 3);
-const X = svg(<><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></>, 2.4);
+const CHECK = MasterIcon.check(null);
+const X = MasterIcon.x(null);
 const CHIPS_SHOWN = 3;
 
 const initialsOf = (o: MasterPickOption) => o.initials

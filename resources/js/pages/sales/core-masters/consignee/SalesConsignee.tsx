@@ -12,7 +12,7 @@ import {
 import {
   MasterPage, MasterHeader, MasterHeaderButton, MasterToolbar, MasterTabs, MasterFilterButton, MasterSearch,
   MasterPanel, MasterScrollArea, MasterTable, MasterListEmpty, TableFooter, MasterFilterDrawer,
-  MkTag, MkStack, MkRow, MkTwoLine, MkPill, MkClip, MkLine, MkCount, MkActions, MkAction,
+  MkTag, MkStack, MkRow, MkTwoLine, MkPill, MkClip, MkLine, MkCount, MkActions, MkAction, MasterIcon,
   type MasterColumn, type MasterFilterOption,
 } from '../../../../components/master-kit';
 
@@ -226,7 +226,7 @@ export default function SalesConsignee() {
         </MkStack>
       ) : (
         <MkStack>
-          <MkPill tone="grey" icon={sv(P.user, 11)} title="Consignee created with its own details">Independent</MkPill>
+          <MkPill tone="grey" icon={MasterIcon.user(11)} title="Consignee created with its own details">Independent</MkPill>
           <MkTwoLine title="New Consignee Profile" />
           <MkLine>Own details &amp; documents</MkLine>
         </MkStack>
@@ -244,7 +244,7 @@ export default function SalesConsignee() {
       key: 'act', label: 'Action', width: 234,
       render: r => (
         <MkActions>
-          {canEdit && <MkAction icon={sv(P.edit, 14)} label="Edit Consignee" onClick={() => { setEditing(r.c); setAddOpen(true); }} />}
+          {canEdit && <MkAction icon={MasterIcon.edit(14)} label="Edit Consignee" onClick={() => { setEditing(r.c); setAddOpen(true); }} />}
           <MkAction soft icon={sv(P.link, 14)} label="Link Customer" onClick={() => setMappedTarget(r.c)} />
           <MkAction showLabel icon={sv(P.shield, 13)} label="Evidence Vault" onClick={() => openVault(r.c)} />
         </MkActions>
@@ -260,9 +260,9 @@ export default function SalesConsignee() {
         subtitle="Create and manage consignees with delivery addresses, customer linkage, compliance verification, and shipping readiness for dispatch."
         actions={
           <>
-            {canAdd && <MasterHeaderButton ghost onClick={() => setImportOpen(true)}>{sv(P.upload, 14, 2.4)}Import Bulk Consignees</MasterHeaderButton>}
+            {canAdd && <MasterHeaderButton ghost onClick={() => setImportOpen(true)}>{MasterIcon.upload(14, 2.4)}Import Bulk Consignees</MasterHeaderButton>}
             {canView && <PartyExportButton base="/consignees" noun="Consignee" total={total} getParams={list.exportParams} />}
-            {canAdd && <MasterHeaderButton onClick={openAdd}>{sv(P.plus, 13, 2.8)}Add Consignee</MasterHeaderButton>}
+            {canAdd && <MasterHeaderButton onClick={openAdd}>{MasterIcon.plus(13, 2.8)}Add Consignee</MasterHeaderButton>}
           </>
         }
         brief={{
@@ -282,7 +282,7 @@ export default function SalesConsignee() {
               onChange={list.switchScope}
               tabs={[
                 { key: 'international', label: 'International Consignee', icon: sv(P.globe, 15), count: list.originCounts.international },
-                { key: 'domestic', label: 'Domestic Consignee', icon: sv(P.home, 15), count: list.originCounts.domestic },
+                { key: 'domestic', label: 'Domestic Consignee', icon: MasterIcon.home(15, 2.2), count: list.originCounts.domestic },
               ]}
             />
           )}

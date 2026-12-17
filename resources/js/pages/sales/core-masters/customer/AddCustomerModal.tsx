@@ -15,7 +15,7 @@ import { useConfirm } from '../../../../contexts/ConfirmContext';
 import { useRuledSegments, type SegDocType } from '../../../../hooks/useRuledSegments';
 import { useScrollLock } from '../../../../hooks/useScrollLock';
 import CustomerOriginPicker from './CustomerOriginPicker';
-import { MasterPopupHeader, MasterPopupHeadButton, MasterPopupFooter, MasterPopupNote, MasterRequiredMark, MasterPopupButton, MasterStages, MasterStagesSkeleton, MasterPrevSummary, MasterFormOverlay, MasterFormBox, MasterFormBody, MasterFormWait } from '../../../../components/master-kit';
+import { MasterPopupHeader, MasterPopupHeadButton, MasterPopupFooter, MasterPopupNote, MasterRequiredMark, MasterPopupButton, MasterStages, MasterStagesSkeleton, MasterPrevSummary, MasterFormOverlay, MasterFormBox, MasterFormBody, MasterFormWait, MasterIcon } from '../../../../components/master-kit';
 import { isDomesticCountry } from '../partyOrigin';
 import {
   type Party, type LinkCust, type Origin, type KycSubTab, type MasterLists, type MasterOpt, type StateOpt, type StateCodeOpt,
@@ -1604,25 +1604,19 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
         <MasterPopupFooter busy={saving} start={<MasterPopupNote>Fields marked with <MasterRequiredMark /> are required</MasterPopupNote>}>
           {!atStart && (
             <MasterPopupButton onClick={goPrev} disabled={saving}>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+              {MasterIcon.chevronLeft(null, 2.5)}
               Previous
             </MasterPopupButton>
           )}
             <MasterPopupButton primary onClick={updateNow ? submitCustomer : goNext} disabled={saving}
               style={saving ? { cursor: 'wait' } : undefined}>
               {saving ? (
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" className="acm-cust-spin">
-                  <path d="M21 12a9 9 0 1 1-6.219-8.56" />
-                </svg>
+                MasterIcon.spinner(null, 2.8, { className: 'acm-cust-spin' })
               ) : (
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v13a2 2 0 0 1-2 2z" />
-                  <polyline points="17 21 17 13 7 13 7 21" />
-                  <polyline points="7 3 7 8 15 8" />
-                </svg>
+                MasterIcon.saveAlt(null)
               )}
               {saving ? 'Saving…' : nextLabel}
-              {!saving && /next/i.test(nextLabel) && <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><polyline points="9 18 15 12 9 6"/></svg>}
+              {!saving && /next/i.test(nextLabel) && MasterIcon.chevronRight(null)}
             </MasterPopupButton>
         </MasterPopupFooter>
 
@@ -1852,7 +1846,7 @@ function Stepper({ stage, maxStage, onGoto, complete }: { stage: Stage; maxStage
   const W = usePartyWords();
   const steps = [
     { n:1 as Stage, title:`${W.Noun} Legal Identity`, sub:'Company, GST, PAN & contact',
-      icon: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="4" y="2" width="16" height="20" rx="2"/><line x1="9" y1="6" x2="9.01" y2="6"/><line x1="15" y1="6" x2="15.01" y2="6"/><line x1="9" y1="10" x2="9.01" y2="10"/><line x1="15" y1="10" x2="15.01" y2="10"/><line x1="9" y1="14" x2="9.01" y2="14"/><line x1="15" y1="14" x2="15.01" y2="14"/><path d="M10 22v-4h4v4"/></svg> },
+      icon: MasterIcon.building() },
     { n:2 as Stage, title:'Standard Documentation', sub:'Due diligence, KYC, licence & bank',
       icon: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg> },
   ];

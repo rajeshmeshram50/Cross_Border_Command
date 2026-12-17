@@ -1,5 +1,5 @@
 import { useState, type CSSProperties, type ReactNode } from 'react';
-import { MasterPopup, MasterPopupButton } from '../../../../components/master-kit';
+import { MasterPopup, MasterPopupButton, MasterIcon } from '../../../../components/master-kit';
 import { SVC_TYPES, type ServiceKind, type ServiceTab, type OtherType } from './serviceData';
 import { SVC_ICONS } from './serviceIcons';
 import './service-form.css';
@@ -61,7 +61,7 @@ export default function ServiceTypeGate({
                         <span key={i} className="stg-inc-item">{i > 0 && <i className="stg-inc-dot">·</i>}{ch}</span>
                       ))}
                     </span>
-                    <span className="stg-inc-go">{SVC_ICONS.chevron}</span>
+                    <span className="stg-inc-go">{MasterIcon.chevronDown(10, 2.8)}</span>
                   </span>
                 </button>
               );
@@ -88,7 +88,7 @@ export default function ServiceTypeGate({
                         <span className="stg-card-title">{open === 'material' ? s.full : s.l}</span>
                       </span>
                       <span className="stg-card-desc">{s.d}</span>
-                      <span className="stg-sub-go">Continue {SVC_ICONS.chevron}</span>
+                      <span className="stg-sub-go">Continue {MasterIcon.chevronDown(10, 2.8)}</span>
                     </button>
                   );
                 })}

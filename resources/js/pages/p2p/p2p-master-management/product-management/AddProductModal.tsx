@@ -12,7 +12,7 @@ import {
   MasterPopup, MasterPopupHeader, MasterPopupHeadButton, MasterPopupFooter, MasterPopupNote, MasterRequiredMark, MasterPopupButton,
   MasterPopupCard, MasterPopupAction, MasterPopupTableBox, MasterPopupEmpty, MasterPopupTable, MasterTable, MasterField, MasterFieldSkeleton, MasterInput, MasterTextarea,
   MkSr, MkTwoLine, MkClip, MkLine, MkPill, MkDash, MkActions, MkAction, MasterStages, MasterPrevSummary, MasterPrevStage, MasterPrevGroup, MasterPrevCell, MasterFormOverlay, MasterFormBox, MasterFormBody, MasterMapPopup, type MasterColumn,
-  MasterFormWait, MasterGstPicker,
+  MasterFormWait, MasterGstPicker, MasterIcon,
 } from '../../../../components/master-kit';
 import type { SegmentForm } from './ProductSegmentQuickAdd';
 import { readProductMasterBundle, isProductMasterBundleJustFetched } from './productBundleCache';
@@ -138,11 +138,6 @@ const isIntlEntry = (v: VendorEntry) => v.origin === 'international';
 
 const money = (n: number) => n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-const IcoFlag = () => (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z" /><line x1="4" y1="22" x2="4" y2="15" />
-  </svg>
-);
 const IcoGlobe = () => (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     <circle cx="12" cy="12" r="9" /><line x1="3" y1="12" x2="21" y2="12" /><path d="M12 3a15 15 0 0 1 0 18 15 15 0 0 1 0-18z" />
@@ -155,16 +150,13 @@ const INTL_CURRENCIES = ['USD', 'EUR', 'GBP', 'AED', 'SGD', 'JPY', 'CNY', 'AUD',
 /* ── Map Product Suppliers popup (the kit MasterMapPopup, Figma 1100px) ── */
 /* The segment-change popup lists the same suppliers plus a Type column, so it is wider. */
 const SEG_GATE_W = 1220;
-const SEG_WARN_ICO = (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" /><line x1="12" y1="9" x2="12" y2="13" /><line x1="12" y1="17" x2="12.01" y2="17" /></svg>
-);
 const MAP_DEL = (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6" /><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" /><path d="M10 11v6" /><path d="M14 11v6" /><path d="M9 6V4h6v2" /></svg>
 );
 /** Core tab section heads: shared by the form and its loading skeleton. */
 const CORE_SEC = {
   title: 'PRODUCT CORE INFORMATION',
-  icon: <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" /><polyline points="3.27 6.96 12 12.01 20.73 6.96" /><line x1="12" y1="22.08" x2="12" y2="12" /></svg>,
+  icon: MasterIcon.box(),
 };
 const GENERAL_SEC = {
   title: 'PRODUCT GENERAL INFORMATION',
@@ -192,7 +184,7 @@ function mapColumns(ctx: { busy: boolean; onEdit?: (v: VendorEntry) => void; onU
       key: 'org', label: 'Supplier Origin', width: 112,
       render: ({ v }) => (isIntlEntry(v)
         ? <MkPill tone="aqua" icon={<IcoGlobe />}>International</MkPill>
-        : <MkPill tone="green" icon={<IcoFlag />}>Domestic</MkPill>),
+        : <MkPill tone="green" icon={MasterIcon.flag(null)}>Domestic</MkPill>),
     },
     {
       key: 'loc', label: 'State / Country', width: 124, align: 'left',
@@ -222,7 +214,7 @@ function mapColumns(ctx: { busy: boolean; onEdit?: (v: VendorEntry) => void; onU
       key: 'act', label: 'Action', width: 100,
       render: ({ v }) => (
         <MkActions>
-          {ctx.onEdit && <MkAction icon={SVC_ICONS.edit} label="Edit supplier" disabled={ctx.busy} onClick={() => ctx.onEdit?.(v)} />}
+          {ctx.onEdit && <MkAction icon={MasterIcon.edit()} label="Edit supplier" disabled={ctx.busy} onClick={() => ctx.onEdit?.(v)} />}
           <MkAction soft icon={MAP_DEL} label="Unmap supplier" disabled={ctx.busy} onClick={() => ctx.onUnmap(v)} />
         </MkActions>
       ),
@@ -1549,7 +1541,7 @@ export default function AddProductModal(props: {
       <MasterFormBox className={`apm-modal${supplierOnly ? ' apm-modal-hidden' : ''}`} onClick={(e) => e.stopPropagation()}>
         {saving && <div className="apm-busy-veil" aria-hidden />}
         <MasterPopupHeader form onClose={onClose} busy={saving}
-          icon={<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z" /><line x1="7" y1="7" x2="7.01" y2="7" /></svg>}
+          icon={MasterIcon.tag(20)}
           title={<>
             {initialId ? 'Edit Product' : 'Add Product'}
             {initialId != null && headerProductCode && <span className="apm-title-code">— {headerProductCode}</span>}
@@ -1582,7 +1574,7 @@ export default function AddProductModal(props: {
                   setSupplierPopupOpen(true);
                 }}
               >
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><line x1="19" y1="8" x2="19" y2="14" /><line x1="22" y1="11" x2="16" y2="11" /></svg>
+                {MasterIcon.userPlus()}
                 Map Supplier
               </MasterPopupHeadButton>
               </Tooltip>
@@ -1590,8 +1582,8 @@ export default function AddProductModal(props: {
           </>} />
 
         <MasterStages current={tab === 'core' ? 1 : 2} steps={[
-          { title: 'Product Core Information', sub: 'Identity, classification & general info', icon: <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" /><polyline points="3.27 6.96 12 12.01 20.73 6.96" /><line x1="12" y1="22.08" x2="12" y2="12" /></svg> },
-          ...(isPurchaseDept ? [] : [{ title: 'For Sales Department', sub: 'Pricing, GST & sales details', icon: <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><line x1="12" y1="1" x2="12" y2="23" /><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" /></svg> }]),
+          { title: 'Product Core Information', sub: 'Identity, classification & general info', icon: MasterIcon.box() },
+          ...(isPurchaseDept ? [] : [{ title: 'For Sales Department', sub: 'Pricing, GST & sales details', icon: MasterIcon.dollar() }]),
         ]} />
 
         <MasterFormBody className="apm-body" ref={bodyRef}>
@@ -1811,7 +1803,7 @@ export default function AddProductModal(props: {
                           >
                             <div className="apm-temp-range">
                               <div className="apm-temp-input">
-                                <svg className="apm-temp-ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M14 14.76V3.5a2.5 2.5 0 0 0-5 0v11.26a4.5 4.5 0 1 0 5 0z" /></svg>
+                                {MasterIcon.thermo(15, 2.2, { className: 'apm-temp-ico' })}
                                 <MasterInput
                                   type="number"
                                   step="0.1"
@@ -1826,7 +1818,7 @@ export default function AddProductModal(props: {
                               </div>
                               <span className="apm-temp-to">to</span>
                               <div className="apm-temp-input">
-                                <svg className="apm-temp-ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M14 14.76V3.5a2.5 2.5 0 0 0-5 0v11.26a4.5 4.5 0 1 0 5 0z" /></svg>
+                                {MasterIcon.thermo(15, 2.2, { className: 'apm-temp-ico' })}
                                 <MasterInput
                                   type="number"
                                   step="0.1"
@@ -1906,11 +1898,7 @@ export default function AddProductModal(props: {
 
               {tab === 'sales' && (
                 <SectionCard
-                  icon={
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                      <line x1="12" y1="1" x2="12" y2="23" /><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" />
-                    </svg>
-                  }
+                  icon={MasterIcon.dollar()}
                   title="FOR SALES DEPARTMENT"
                 >
                   <div className="apm-grid-2">
@@ -1946,7 +1934,7 @@ export default function AddProductModal(props: {
 
           {supplierPopupOpen && (
             <MasterMapPopup zIndex={aboveFormZ} busy={saving}
-              icon={SVC_ICONS.mapUser}
+              icon={MasterIcon.userPlus()}
               title={`Map Product Suppliers${headerProductCode ? ` · ${headerProductCode}` : ''}`}
               sub={name ? <><MkClip text={name} max={60} /> — link suppliers with price & GST.</> : 'Link suppliers with price & GST.'}
               onClose={() => { if (mapPopupIsTop()) closeSupplierPopup(); }}
@@ -1955,7 +1943,7 @@ export default function AddProductModal(props: {
               action={(
                 <Tooltip label="Select a GST rate for this product (Sales Config) before mapping a supplier." disabled={canMapSupplier}>
                   <MasterPopupAction disabled={!canMapSupplier || saving} onClick={() => setVendorMapGateOpen(true)}>
-                    {SVC_ICONS.plus}Map Supplier
+                    {MasterIcon.plus(13, 2.6)}Map Supplier
                   </MasterPopupAction>
                 </Tooltip>
               )}
@@ -1970,11 +1958,11 @@ export default function AddProductModal(props: {
 
               {vendorDraftOpen && (
                 <MasterPopup size="wide" width={1240} zIndex={aboveFormZ} className="apm-mv-pop" busy={saving}
-                  icon={SVC_ICONS.mapUser}
+                  icon={MasterIcon.userPlus()}
                   title={vendorEditingId ? 'Edit Mapped Supplier' : 'Map Supplier'}
                   titleTag={
                     <span className={`apm-mv-origin ${vendorIsIntl ? 'is-intl' : 'is-dom'}`}>
-                      {vendorIsIntl ? <IcoGlobe /> : <IcoFlag />}
+                      {vendorIsIntl ? <IcoGlobe /> : MasterIcon.flag(null)}
                       {vendorIsIntl ? 'International' : 'Domestic'}
                     </span>
                   }
@@ -1985,20 +1973,20 @@ export default function AddProductModal(props: {
                   onClose={closeVendorDraft}
                   footerStart={!vendorEditingId ? (
                     <MasterPopupButton onClick={() => { closeVendorDraft(); setVendorMapGateOpen(true); }} disabled={saving}>
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><polyline points="15 6 9 12 15 18" /></svg>
+                      {MasterIcon.chevronLeft(null)}
                       Back
                     </MasterPopupButton>
                   ) : undefined}
                   footer={<>
                     <MasterPopupButton onClick={closeVendorDraft} disabled={saving}>Cancel</MasterPopupButton>
                     <MasterPopupButton primary onClick={saveVendorDraft} busy={saving}>
-                      {SVC_ICONS.check}
+                      {MasterIcon.check()}
                       {saving ? 'Saving…' : (vendorEditingId ? 'Save Changes' : 'Save')}
                     </MasterPopupButton>
                   </>}>
                     <div ref={vendorBodyRef}>
                       <div className="apm-mv-sec">
-                        {vendorIsIntl ? <IcoGlobe /> : <IcoFlag />}
+                        {vendorIsIntl ? <IcoGlobe /> : MasterIcon.flag(null)}
                         Supplier Details
                       </div>
                       <div className="apm-mv-grid apm-mv-grid-sup">
@@ -2167,7 +2155,7 @@ export default function AddProductModal(props: {
             )}
             {tab === 'sales' && (
               <MasterPopupButton disabled={saving} onClick={() => setTab('core')}>
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><polyline points="15 18 9 12 15 6" /></svg>
+                {MasterIcon.chevronLeft()}
                 Previous
               </MasterPopupButton>
             )}
@@ -2180,15 +2168,15 @@ export default function AddProductModal(props: {
               }}
             >
               {saving ? <span className="apm-spinner" /> : null}
-              {!saving && <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z" /><polyline points="17 21 17 13 7 13 7 21" /><polyline points="7 3 7 8 15 8" /></svg>}
+              {!saving && MasterIcon.save()}
               {saving ? 'Saving…' : (tab === 'core' ? (isPurchaseDept ? <>Save &amp; Close</> : <>Save &amp; Next</>) : (initialId != null ? <>Update Product</> : <>Submit Product</>))}
-              {!saving && tab === 'core' && !isPurchaseDept && <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><polyline points="9 18 15 12 9 6" /></svg>}
+              {!saving && tab === 'core' && !isPurchaseDept && MasterIcon.chevronRight()}
             </MasterPopupButton>
         </MasterPopupFooter>
       </MasterFormBox>
 
       {segGatePending && (
-        <MasterPopup width={SEG_GATE_W} zIndex={aboveFormZ} busy={saving} icon={SEG_WARN_ICO}
+        <MasterPopup width={SEG_GATE_W} zIndex={aboveFormZ} busy={saving} icon={MasterIcon.warning(null, 2.2)}
           title="Suppliers are mapped to this segment" sub="Unmap them before moving this product to another segment"
           onClose={() => setSegGatePending('')}
           footer={<MasterPopupButton onClick={() => setSegGatePending('')} disabled={saving}><span>Keep “<MkClip text={labelOf(optSegments, segmentId)} />”</span></MasterPopupButton>}>
@@ -2216,7 +2204,7 @@ export default function AddProductModal(props: {
           onClose={closeGstMap}
           footer={<>
             <MasterPopupButton onClick={closeGstMap} disabled={saving}>Cancel</MasterPopupButton>
-            <MasterPopupButton primary busy={saving} disabled={!gstMapValue} onClick={() => { void mapGstNow(); }}>{SVC_ICONS.check}Map GST</MasterPopupButton>
+            <MasterPopupButton primary busy={saving} disabled={!gstMapValue} onClick={() => { void mapGstNow(); }}>{MasterIcon.check()}Map GST</MasterPopupButton>
           </>}>
           <MasterPopupCard icon={SVC_ICONS.pct} title="GST Details"
             actions={gstRow ? <MkPill tone="teal" dot>Mapped · {+gstPctNum}%</MkPill> : undefined}>
@@ -2234,7 +2222,7 @@ export default function AddProductModal(props: {
           onClose={() => setGstMasterOpen(false)}
           footer={
             <MasterPopupButton primary onClick={() => setGstMasterOpen(false)} disabled={!!gstBusy}>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><polyline points="15 18 9 12 15 6" /></svg>
+              {MasterIcon.chevronLeft(null, 2.4)}
               Back to Map GST
             </MasterPopupButton>
           }>
@@ -2242,7 +2230,7 @@ export default function AddProductModal(props: {
             actions={<>
               <MasterInput className="apm-gstm-new" type="number" min="0" max="100" step="0.5" placeholder="e.g. 18"
                 value={newGstRate} onChange={e => setNewGstRate(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') void addGstRate(); }} />
-              <MasterPopupAction busy={gstBusy === 'add'} disabled={!!gstBusy} onClick={() => { void addGstRate(); }}>{SVC_ICONS.plus}Add Rate</MasterPopupAction>
+              <MasterPopupAction busy={gstBusy === 'add'} disabled={!!gstBusy} onClick={() => { void addGstRate(); }}>{MasterIcon.plus(13, 2.6)}Add Rate</MasterPopupAction>
             </>}>
             {optGst.length === 0 ? (
               <MasterPopupEmpty>No GST rates yet. Add one above.</MasterPopupEmpty>
@@ -2253,7 +2241,7 @@ export default function AddProductModal(props: {
                   <MkSr key="sr" n={i + 1} pad />,
                   <MkPill key="rate" tone="teal">{o.label}</MkPill>,
                   <MkActions key="act">
-                    <MkAction soft icon={SVC_ICONS.trash} label="Remove rate" busy={gstBusy === o.value} disabled={!!gstBusy} onClick={() => { void removeGstRate(o.value); }} />
+                    <MkAction soft icon={MasterIcon.trash()} label="Remove rate" busy={gstBusy === o.value} disabled={!!gstBusy} onClick={() => { void removeGstRate(o.value); }} />
                   </MkActions>,
                 ])} />
             )}
@@ -2314,9 +2302,9 @@ const SKELETON_COLS = mapColumns({ busy: true, onUnmap: () => {} });
 /** Supplier-only mode, while the product loads: the Map Product Suppliers popup with shimmer rows. */
 function SupplierSkeleton({ onClose, zIndex }: { onClose: () => void; zIndex?: number }) {
   return (
-    <MasterMapPopup loading zIndex={zIndex} icon={SVC_ICONS.mapUser} title="Map Product Suppliers" sub="Link suppliers with price & GST."
+    <MasterMapPopup loading zIndex={zIndex} icon={MasterIcon.userPlus()} title="Map Product Suppliers" sub="Link suppliers with price & GST."
       onClose={onClose} cardTitle="Mapped Product Suppliers" cardSub="Suppliers who can supply this product, with price & GST"
-      action={<MasterPopupAction disabled>{SVC_ICONS.plus}Map Supplier</MasterPopupAction>}
+      action={<MasterPopupAction disabled>{MasterIcon.plus(13, 2.6)}Map Supplier</MasterPopupAction>}
       rows={[] as MapRow[]} rowKey={r => r.v.id} columns={SKELETON_COLS} unit="suppliers" emptyTitle="" />
   );
 }

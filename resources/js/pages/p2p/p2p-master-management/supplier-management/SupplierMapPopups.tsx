@@ -4,7 +4,7 @@ import {
   MasterPopup, MasterPopupButton, MasterPopupNote, MasterPopupCard, MasterPopupTable, MasterInput,
   MasterPopupSearch, MasterPopupAction, MasterMapCard, MasterMapFrame, type MasterColumn, MkSr, MkDash, MkPill, MkClip,
   MkEntity, MkLine, MkLineSep, MkCodeChip,
-  MasterFormWait, MasterField, MasterSelectField,
+  MasterFormWait, MasterField, MasterSelectField, MasterIcon,
 } from '../../../../components/master-kit';
 import api from '../../../../api';
 import { useToast } from '../../../../contexts/ToastContext';
@@ -763,7 +763,7 @@ export function MappedProductsServicesPopup(props: {
     <MasterMapFrame width={MAP_LIST_W} className={MAP_LIST_CLASS} busy={prodBusy || svcBusy}
       title={`Map Products & Services · ${props.code}`}
       sub={`${props.name} — link products and services this supplier can supply.`}
-      icon={SVC_ICONS.mapUser}
+      icon={MasterIcon.userPlus()}
       onClose={props.onClose}
       note={mapChangesNote(props.code)}
       onSave={() => props.onClose?.()}

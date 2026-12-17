@@ -18,7 +18,7 @@ import {
 import {
   MasterPage, MasterHeader, MasterHeaderButton, MasterToolbar, MasterTabs, MasterFilterButton, MasterSearch,
   MasterPanel, MasterScrollArea, MasterTable, MasterListEmpty, TableFooter, MasterFilterDrawer,
-  MkPill, MkDash, MkCount, MkActions, MkAction,
+  MkPill, MkDash, MkCount, MkActions, MkAction, MasterIcon,
   type MasterColumn, type MkTone,
 } from '../../../../components/master-kit';
 import { lazyPage } from '../../../../utils/lazyPage';
@@ -198,7 +198,7 @@ export default function SalesCustomers() {
   }
 
   /* The columns both lists share come from PartyListKit; this page adds Risk Level, Mapped Consignees and Action. */
-  const col = partyColumns<Row>({ noun: 'Customer', icon: sv(P.bldg, 15), start: st, widths: { seg: 115, flag: 160, loc: 245 }, onMore: (row, kind) => setListPop({ row, kind }) });
+  const col = partyColumns<Row>({ noun: 'Customer', icon: MasterIcon.building(15, 2.2), start: st, widths: { seg: 115, flag: 160, loc: 245 }, onMore: (row, kind) => setListPop({ row, kind }) });
   const columns: MasterColumn<Row>[] = [
     col.sr, col.code, col.name, col.seg, col.flag,
     { key: 'risk', label: 'Risk Level', width: 105, render: r => (r.risk ? <MkPill tone={RISK_TONE[r.risk] ?? 'green'} dot>{r.risk} Risk</MkPill> : <MkDash />) },
@@ -214,7 +214,7 @@ export default function SalesCustomers() {
       key: 'act', label: 'Action', width: 234,
       render: r => (
         <MkActions>
-          {canEdit && <MkAction icon={sv(P.edit, 14)} label="Edit Customer" onClick={() => openEdit(r.c)} />}
+          {canEdit && <MkAction icon={MasterIcon.edit(14)} label="Edit Customer" onClick={() => openEdit(r.c)} />}
           <MkAction soft icon={sv(P.truck, 14)} label={`Map Consignee${r.consignees ? ` · ${r.consignees} mapped` : ''}`} onClick={() => openMap(r.c)} />
           <MkAction showLabel icon={sv(P.shield, 13)} label="Evidence Vault" onClick={() => openVault(r.c)} />
         </MkActions>
@@ -230,9 +230,9 @@ export default function SalesCustomers() {
         subtitle="Create and manage customers with KYC, compliance verification, consignee mapping, and commercial terms for quotation and sales readiness."
         actions={
           <>
-            {canAdd && <MasterHeaderButton ghost onClick={() => setImportOpen(true)}>{sv(P.upload, 14, 2.4)}Import Bulk Customers</MasterHeaderButton>}
+            {canAdd && <MasterHeaderButton ghost onClick={() => setImportOpen(true)}>{MasterIcon.upload(14, 2.4)}Import Bulk Customers</MasterHeaderButton>}
             {canView && <PartyExportButton base="/customers" noun="Customer" total={total} getParams={list.exportParams} />}
-            {canAdd && <MasterHeaderButton onClick={openAdd}>{sv(P.plus, 13, 2.8)}Add Customer</MasterHeaderButton>}
+            {canAdd && <MasterHeaderButton onClick={openAdd}>{MasterIcon.plus(13, 2.8)}Add Customer</MasterHeaderButton>}
           </>
         }
         brief={{
@@ -252,7 +252,7 @@ export default function SalesCustomers() {
               onChange={list.switchScope}
               tabs={[
                 { key: 'international', label: 'International Customer', icon: sv(P.globe, 15), count: list.originCounts.international },
-                { key: 'domestic', label: 'Domestic Customer', icon: sv(P.home, 15), count: list.originCounts.domestic },
+                { key: 'domestic', label: 'Domestic Customer', icon: MasterIcon.home(15, 2.2), count: list.originCounts.domestic },
               ]}
             />
           )}

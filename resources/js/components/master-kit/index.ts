@@ -34,3 +34,5 @@ export { MasterPrevSummary, MasterPrevStage, MasterPrevGroup, MasterPrevCell } f
 export { MasterFormOverlay, MasterFormBox, MasterFormBody, MasterFormWait, useMasterFormLock } from './MasterForm';
 export type { MasterStageItem } from './MasterStages';
 export type { MasterPickOption, MasterRadioOption } from './MasterPicker';
+export { MasterIcon } from './MasterIcon';
+export type { MasterIconFn, MasterIconName } from './MasterIcon';
