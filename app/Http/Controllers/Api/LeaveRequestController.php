@@ -27,6 +27,13 @@ class LeaveRequestController extends Controller
     /** Holiday rows by [group, client, branch], for this request: see holidayDatesInRange(). */
     private array $holidayRowsMemo = [];
 
+    /* ?with_on_leave: the "on leave" list's query, built by approvals() without
+       being run ('plan'), so the table's page can read its rows in the same
+       round trips ($onLeaveQ); what was read is handed back to it ($onLeaveShared). */
+    private ?string $onLeaveStage = null;
+    private $onLeaveQ = null;
+    private ?array $onLeaveShared = null;
+
     public function index(Request $request)
     {
         $user = $request->user();
@@ -672,12 +679,30 @@ class LeaveRequestController extends Controller
             };
             $query = $request->query();
             unset($query['with_on_leave']);
-            $main = $this->approvals($sub($query));
-            if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $onLeaveOn) || $main->getStatusCode() !== 200) return $main;
-
             $sideQuery = ['status' => 'Approved', 'on_leave_on' => $onLeaveOn];
             if ($request->query('branch_id') !== null) $sideQuery['branch_id'] = $request->query('branch_id');
-            $side = $this->approvals($sub($sideQuery));
+            $validDate = (bool) preg_match('/^\d{4}-\d{2}-\d{2}$/', $onLeaveOn);
+
+            /* The side list's query, built only (nothing is read): the table's
+               page reads its rows and their relations in its own round trips.
+               If anything stops that, each part reads for itself, as before. */
+            if ($validDate) {
+                $this->onLeaveStage = 'plan';
+                try { $this->approvals($sub($sideQuery)); } catch (\Throwable $e) { $this->onLeaveQ = null; }
+                finally { $this->onLeaveStage = null; }
+            }
+            try {
+                $main = $this->approvals($sub($query));
+            } finally {
+                $this->onLeaveQ = null;
+            }
+            if (!$validDate || $main->getStatusCode() !== 200) { $this->onLeaveShared = null; return $main; }
+
+            try {
+                $side = $this->approvals($sub($sideQuery));
+            } finally {
+                $this->onLeaveShared = null;
+            }
 
             // Spliced into the reply's own text, so neither part is decoded and re-encoded.
             $own = (string) $main->getContent();
@@ -937,7 +962,18 @@ class LeaveRequestController extends Controller
                 : (($status && $status !== 'All') ? (int) ($byStatus[$status] ?? 0) : $counts['All']);
             $rows  = \App\Support\FetchTogether::get($q->forPage($page, $perPage));
         } else {
-            $rows  = \App\Support\FetchTogether::get($q);
+            if ($this->onLeaveStage === 'plan') {
+                // ?with_on_leave: only the query is wanted, see approvals() above.
+                $this->onLeaveQ = clone $q;
+                return response()->json([]);
+            }
+            if ($this->onLeaveShared !== null) {
+                // ?with_on_leave: read with the table's page, with the same relations.
+                [$rows, $rmPre] = $this->onLeaveShared;
+                $this->onLeaveShared = null;
+            } else {
+                $rows = \App\Support\FetchTogether::get($q);
+            }
             $total = null;
         }
 
@@ -1675,13 +1711,32 @@ class LeaveRequestController extends Controller
     private function approvalsPageTogether($pageQ, $countsQ): array
     {
         $with = $pageQ->getEagerLoads();
-        $rows = (clone $pageQ)->setEagerLoads([])->get();
+
+        /* ?with_on_leave: the "on leave" list (built by approvals() with the same
+           relations) is read with this page, its relations and the
+           "RM unavailable" reads with this page's; handed back in $onLeaveShared. */
+        $sideQ = $this->onLeaveQ;
+        $this->onLeaveQ = null;
+        if ($sideQ !== null && array_keys($sideQ->getEagerLoads()) !== array_keys($with)) $sideQ = null;
+
+        if ($sideQ !== null) {
+            $read = \App\Support\FetchTogether::run([
+                'page' => (clone $pageQ)->setEagerLoads([]),
+                'side' => (clone $sideQ)->setEagerLoads([]),
+            ]);
+            $rows     = \App\Support\FetchTogether::hydrate(LeaveRequest::class, $read['page']);
+            $sideRows = \App\Support\FetchTogether::hydrate(LeaveRequest::class, $read['side']);
+            $all      = $rows->concat($sideRows->all());
+        } else {
+            $rows = (clone $pageQ)->setEagerLoads([])->get();
+            $all  = $rows;
+        }
 
         $top = array_filter($with, fn ($k) => !str_contains($k, '.'), ARRAY_FILTER_USE_KEY);
-        $got = \App\Support\FetchTogether::eager($rows, $top, $countsQ !== null ? ['counts' => $countsQ] : []);
+        $got = \App\Support\FetchTogether::eager($all, $top, $countsQ !== null ? ['counts' => $countsQ] : []);
         $byStatus = collect($got['counts'] ?? [])->pluck('n', 'status');
 
-        $employees = $rows->map(fn ($r) => $r->relationLoaded('employee') ? $r->getRelation('employee') : null)->filter()->values();
+        $employees = $all->map(fn ($r) => $r->relationLoaded('employee') ? $r->getRelation('employee') : null)->filter()->values();
         $rmEmpIds  = $employees->pluck('reporting_manager_id')->filter()->unique()->values()->all();
         $rmUserIds = $employees->pluck('reporting_manager_user_id')->filter()->unique()->values()->all();
 
@@ -1729,6 +1784,7 @@ class LeaveRequestController extends Controller
             'on_leave' => $more['on_leave'] ?? [],
             'users'    => collect($more['users'] ?? [])->map(fn ($r) => (object) $r)->keyBy('id'),
         ];
+        if ($sideQ !== null) $this->onLeaveShared = [$sideRows, $pre];
 
         return [$rows, $byStatus, $pre];
     }
