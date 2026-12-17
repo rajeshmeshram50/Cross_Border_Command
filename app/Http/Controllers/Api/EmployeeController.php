@@ -2547,6 +2547,48 @@ class EmployeeController extends Controller
         ]);
     }
 
+    /* Stage 3 writes only its own columns. update() would re-validate and
+       re-derive salary, designation and uniqueness for a body that carries none
+       of them. Kept from update(): disabled, exit and asset double-booking guards. */
+    public function updateOnboardingStage3(Request $request, $id)
+    {
+        $this->authorize($request, 'can_edit');
+        $row = $this->resolveRowLight($request, (int) $id);
+
+        if ($row->isDisabled()) {
+            return response()->json([
+                'message' => 'This employee is disabled — restore/re-activate them from the HR Employees page before editing or continuing onboarding.',
+            ], 422);
+        }
+        $this->assertExitNotInitiated($row);
+
+        $this->stripDanglingAssetRefs($request);
+        $data = $request->validate([
+            'laptop_assigned'          => 'nullable|string|max:20',
+            'mobile_assigned'          => 'nullable|string|max:20',
+            'laptop_master_asset_id'   => 'nullable|integer|exists:master_assets,id',
+            'mobile_master_asset_id'   => 'nullable|integer|exists:master_assets,id',
+            'other_master_asset_ids'   => 'nullable|array',
+            'other_master_asset_ids.*' => 'integer|exists:master_assets,id',
+            'biometric_status'         => 'nullable|in:Not Registered,Registered,Pending,Failed',
+            'desk_workstation_no'      => 'nullable|string|max:50',
+            'id_card_status'           => 'nullable|in:Not Printed,Printed,Issued,Lost,Reissued',
+        ]);
+        $this->assertAssetsNotDoubleBooked($data, $row->id, $row->client_id);
+
+        // Forward-only, same as update(): a stage-3 save never lowers the watermark.
+        $data['onboarding_stage_completed'] = max((int) $row->onboarding_stage_completed, 3);
+        $row->forceFill($data);
+        if ($row->isDirty()) {
+            $row->save();
+        }
+
+        return response()->json([
+            'message' => 'Stage 3 saved.',
+            'data'    => ['onboarding_stage_completed' => (int) $row->onboarding_stage_completed],
+        ]);
+    }
+
     private function resolveRow(Request $request, int $id): Employee
     {
         $q = Employee::query()->withTrashed();

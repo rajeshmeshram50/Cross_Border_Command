@@ -31,14 +31,16 @@ class HrGeneratedDocumentController extends Controller
     {
         $this->authorize($request, 'can_view');
         $data = $request->validate([
-            'template_id'        => 'required|integer|exists:hr_document_templates,id',
-            'employee_id'        => 'required|integer|exists:employees,id',
+            'template_id'        => 'required|integer',
+            'employee_id'        => 'required|integer',
             'custom_values'      => 'nullable|array',
             'custom_values.*'    => 'nullable',
         ]);
 
-        $tpl = $this->resolveTemplate($request, (int) $data['template_id']);
-        $emp = $this->resolveEmployee($request, (int) $data['employee_id']);
+        $tpl = $this->scopedOrInvalid(HrDocumentTemplate::class, 'hr_document_templates', (int) $data['template_id'], 'template_id', 'template',
+            fn ($q) => $this->applyTemplateScope($q, $request->user(), $request->integer('branch_id') ?: null));
+        $emp = $this->scopedOrInvalid(Employee::class, 'employees', (int) $data['employee_id'], 'employee_id', 'employee',
+            fn ($q) => $this->applyEmployeeScope($q, $request->user(), $request->integer('branch_id') ?: null));
 
         $customValues = $data['custom_values'] ?? [];
         $tokens = $this->resolveTokens($emp, $customValues, $tpl);
@@ -522,6 +524,23 @@ class HrGeneratedDocumentController extends Controller
         $q = Employee::query();
         $this->applyEmployeeScope($q, $request->user(), $request->integer('branch_id') ?: null);
         return $q->findOrFail($id);
+    }
+
+    /* One scoped read on the success path. A missing id is 422 and an id outside
+       the caller's scope is 404, the same answers the old exists: rules gave. */
+    private function scopedOrInvalid(string $model, string $table, int $id, string $field, string $label, callable $scope): object
+    {
+        $q = $model::query();
+        $scope($q);
+        $row = $q->find($id);
+        if ($row) return $row;
+
+        if (!DB::table($table)->where('id', $id)->exists()) {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                $field => ["The selected {$label} id is invalid."],
+            ]);
+        }
+        abort(404);
     }
 
     private function resolveRow(Request $request, int $id): HrGeneratedDocument

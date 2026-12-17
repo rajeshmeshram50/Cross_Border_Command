@@ -279,8 +279,8 @@ class HrDocumentSignatureController extends Controller
     public function store(Request $request)
     {
         $data = $request->validate([
-            'template_id' => 'required|integer|exists:hr_document_templates,id',
-            'employee_id' => 'required|integer|exists:employees,id',
+            'template_id' => 'required|integer',
+            'employee_id' => 'required|integer',
             'custom_values'   => 'nullable|array',
             'custom_values.*' => 'nullable',
         ]);
@@ -288,10 +288,10 @@ class HrDocumentSignatureController extends Controller
         return $this->withRuns($request, DB::transaction(function () use ($request, $data) {
             $user = $request->user();
 
-            $tpl = HrDocumentTemplate::findOrFail((int) $data['template_id']);
+            $tpl = $this->findOrInvalid(HrDocumentTemplate::class, 'hr_document_templates', (int) $data['template_id'], 'template_id', 'template');
             // Department and designation read with the branch, legal entity and company
             // the document needs later on, in one round trip.
-            $emp = Employee::findOrFail((int) $data['employee_id']);
+            $emp = $this->findOrInvalid(Employee::class, 'employees', (int) $data['employee_id'], 'employee_id', 'employee');
             if ($emp->department_id !== null || $emp->designation_id !== null) {
                 \App\Support\FetchTogether::eager([$emp], ['department', 'designation', 'branch', 'legalEntity', 'client']);
             } else {
@@ -428,6 +428,21 @@ class HrDocumentSignatureController extends Controller
 
             return response()->json($this->fillSignerDesignations(collect([$row]))->first(), $resend ? 200 : 201);
         }), (int) $data['employee_id']);
+    }
+
+    /* The row, or the 422 the old exists: rule gave for a missing id. A row that
+       exists but is soft-deleted is still a 404, as findOrFail was. */
+    private function findOrInvalid(string $model, string $table, int $id, string $field, string $label): object
+    {
+        $row = $model::find($id);
+        if ($row) return $row;
+
+        if (!DB::table($table)->where('id', $id)->exists()) {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                $field => ["The selected {$label} id is invalid."],
+            ]);
+        }
+        abort(404);
     }
 
     /**

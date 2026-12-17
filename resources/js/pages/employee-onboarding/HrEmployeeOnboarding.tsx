@@ -1,6 +1,7 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { Col, Row, Button, Modal, ModalBody } from 'reactstrap';
 import HrEmployees from '../hrms/HrEmployees';
+import { getEmployeeFormBundle } from '../../utils/employeeFormBundle';
 import { MasterSelect, MasterMultiSelect, MasterDatePicker, MasterFormStyles } from '../master/masterFormKit';
 import { useToast } from '../../contexts/ToastContext';
 import { ciSort } from '../../utils/tableSort';
@@ -1841,10 +1842,18 @@ function InitiateOnboardingModal({
   const mastersReadyRef = useRef<Promise<void> | null>(null);
   useEffect(() => {
     let cancelled = false;
-    mastersReadyRef.current = api.get('/master/bulk', {
-      params: { keys: 'departments,designations,roles,overtime_rates,countries', fields: 'id,name,status' },
-    })
-      .then(r => { if (!cancelled) applyMasters(r.data); })
+    // The employee form bundle carries these masters, and it warms the same shared
+    // cache the Add/Edit form reads, so opening Edit afterwards is fast. If the user
+    // may not read it, the masters are asked for on their own, as before.
+    const bulkParams = { keys: 'departments,designations,roles,overtime_rates,countries', fields: 'id,name,status' };
+    // Through the shared loader, so the Edit form reuses this answer instead of asking again.
+    mastersReadyRef.current = getEmployeeFormBundle()
+      .then(b => {
+        if (cancelled) return;
+        if (b.masters) { applyMasters(b.masters); return; }
+        return api.get('/master/bulk', { params: bulkParams })
+          .then(r => { if (!cancelled) applyMasters(r.data); });
+      })
       .catch(() => { if (!cancelled) applyMasters(null); });
     return () => { cancelled = true; };
   }, []);
@@ -2918,6 +2927,67 @@ const saveStage1 = async (markComplete: boolean, skipValidate = false, silent = 
     }
   };
 
+  /* Stage 3 saves only its own fields through PATCH /employees/{id}/onboarding-stage-3.
+     Routing it through saveStage1 sent the whole form and ran the full employee update. */
+  const saveStage3 = async (silent = false, quiet = false): Promise<boolean> => {
+    if (!emp?.dbId || s1Saving) return false;
+    const intOrNull = (v: string) => {
+      const n = parseInt(v, 10);
+      return Number.isFinite(n) ? n : null;
+    };
+    const body: Record<string, any> = {
+      laptop_assigned:        s1.laptop_assigned || null,
+      laptop_master_asset_id: s1.laptop_assigned === 'Yes' ? intOrNull(s1.laptop_master_asset_id) : null,
+      mobile_assigned:        s1.mobile_assigned || null,
+      mobile_master_asset_id: s1.mobile_assigned === 'Yes' ? intOrNull(s1.mobile_master_asset_id) : null,
+      other_master_asset_ids: s1.other_master_asset_ids
+        .map(v => parseInt(v, 10))
+        .filter(n => Number.isFinite(n)),
+      biometric_status:    s1.biometric_status || null,
+      desk_workstation_no: s1.desk_workstation_no || null,
+      id_card_status:      s1.id_card_status || null,
+    };
+    // Rail switches and auto-saves skip the request when nothing differs from the server.
+    const serverRow: Record<string, any> = (emp as any)?.raw ?? {};
+    if (silent && Object.keys(body).every(k => JSON.stringify(body[k]) === JSON.stringify(serverRow[k] ?? null))) {
+      return true;
+    }
+    setS1Saving(true);
+    if (!silent) setFormLocked(true);
+    try {
+      await api.patch(`/employees/${emp.dbId}/onboarding-stage-3`, body);
+      if (!silent) {
+        onSaved?.();
+        if (!quiet) toast.success('Draft saved', 'Your changes have been saved. You can finish the rest later.');
+      }
+      return true;
+    } catch (err: any) {
+      if (isForbidden(err)) {
+        const t = forbiddenToast(err);
+        toast.error(t.title, t.message);
+        return false;
+      }
+      const errors = err?.response?.data?.errors;
+      const firstFieldMsg = errors && typeof errors === 'object'
+        ? (Object.values(errors)[0] as any[] | undefined)?.[0]
+        : null;
+      const msg = firstFieldMsg
+        || err?.response?.data?.message
+        || err?.message
+        || 'Could not save changes — please try again.';
+      toast.error('Save failed', String(msg));
+      const hit = scrollToServerError(errors);
+      if (hit) {
+        setS1Errors(prev => ({ ...prev, [hit]: String(firstFieldMsg || msg) }));
+      }
+      console.error('saveStage3 failed', err?.response?.data || err);
+      return false;
+    } finally {
+      setS1Saving(false);
+      if (!silent) setFormLocked(false);
+    }
+  };
+
   const [stage2Docs, setStage2Docs] = useState<{ document_key: string; status: string }[]>([]);
   /* The SAME fetch's full rows, kept so Stage 2 can be seeded from them instead
      of asking for the list again when it mounts. (QA #5) */
@@ -3095,21 +3165,8 @@ const saveStage1 = async (markComplete: boolean, skipValidate = false, silent = 
 
     setS4Saving(true);
     if (!silent) setFormLocked(true);
-    if (s4.pan_number && s4.pan_number.trim()) {
-      const panU = s4.pan_number.trim().toUpperCase();
-      try {
-        const r = await api.get(`/employees?pan=${encodeURIComponent(panU)}`);
-        const list = Array.isArray(r.data) ? r.data : [];
-        const dup = list.find((e: any) => String(e.pan_number || '').toUpperCase() === panU && String(e.id) !== String(emp.dbId));
-        if (dup) {
-          toast.error('PAN already in use', 'Another employee already has this PAN.');
-          setS4Saving(false);
-          if (!silent) setFormLocked(false);
-          return false;
-        }
-      } catch (err) {
-      }
-    }
+    /* PAN uniqueness is enforced by the PUT (validatePayload, tenant-wide, excluding
+       this employee). The old pre-check GET ran first and blocked every Next. */
     const trimOrNull = (v: string) => {
       const t = (v ?? '').trim();
       return t === '' ? null : t;
@@ -3307,7 +3364,7 @@ const saveStage1 = async (markComplete: boolean, skipValidate = false, silent = 
     } else if (from === 2) {
       void stage2Ref.current?.flush();
     } else if (from === 3) {
-      void saveStage1(false, true, true);
+      void saveStage3(true);
     } else if (from === 4) {
       void saveStage4(false, true, true);
     }
@@ -4562,7 +4619,7 @@ const saveStage1 = async (markComplete: boolean, skipValidate = false, silent = 
     onClick={() => {
       if (activeStage === 1) return saveStage1(false, true);
       if (activeStage === 2) return void saveStage2Draft();
-      if (activeStage === 3) return saveStage1(false, true);
+      if (activeStage === 3) return saveStage3(false);
       if (activeStage === 4) return saveStage4(stage4Pass === stage4Total4);
     }}
   >
@@ -4635,9 +4692,9 @@ const saveStage1 = async (markComplete: boolean, skipValidate = false, silent = 
           return;
         }
         setNextLoading(true);
-        // The macro bump rides along in this save — see saveStage1's macroStage.
+        // Stage 3 writes only its own fields — see saveStage3.
         // quiet=true: this handler owns the single confirmation below (QA #42).
-        const ok = await saveStage1(false, true, false, 3, true);
+        const ok = await saveStage3(false, true);
         if (!ok) { setNextLoading(false); return; }
         setNextLoading(false);
         toast.success('Stage 3 saved', 'Provisioning & asset details persisted.');
@@ -7598,7 +7655,12 @@ function Stage5Policies({ emp, onProgress }: {
         templateCode={genTpl?.code}
         employeeId={emp?.dbId ?? null}
         employeeName={emp?.name}
-        onSent={() => { void fetchRuns(true); }}
+        onSent={(run: any) => {
+          /* The send reply is the run itself — same as confirmSend above — so the
+             list is updated from it instead of re-read. */
+          if (run?.id) setRuns(prev => [run, ...prev.filter(r => Number(r.id) !== Number(run.id))]);
+          else void fetchRuns(true);
+        }}
       />
 
       <Modal isOpen={!!sendForTpl} toggle={() => setSendForTpl(null)} size="md" centered contentClassName="border-0" modalClassName="send-sign-modal" backdrop="static">

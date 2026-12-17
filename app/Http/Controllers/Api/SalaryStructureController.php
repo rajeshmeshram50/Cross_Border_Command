@@ -214,9 +214,12 @@ class SalaryStructureController extends Controller
             abort(403, 'Employee belongs to another branch.');
         }
 
-        $isRevision = SalaryStructure::where('employee_id', $employee->id)
+        // One read of the history serves both the revision check and the latest version below.
+        $history = SalaryStructure::where('employee_id', $employee->id)
             ->whereIn('status', ['active', 'superseded'])
-            ->exists();
+            ->orderByDesc('effective_from')
+            ->get();
+        $isRevision = $history->isNotEmpty();
         $inSetup = !$isRevision
             || (int) ($employee->onboarding_stage_completed ?? 0) < self::ONBOARDING_STAGES;
 
@@ -240,10 +243,7 @@ class SalaryStructureController extends Controller
             }
         }
 
-        $latestExisting = SalaryStructure::where('employee_id', $employee->id)
-            ->whereIn('status', ['active', 'superseded'])
-            ->orderByDesc('effective_from')
-            ->first();
+        $latestExisting = $history->first();
 
         if ($latestExisting && $latestExisting->effective_from) {
             $latestIso = Carbon::parse($latestExisting->effective_from)->startOfDay();
@@ -378,6 +378,9 @@ class SalaryStructureController extends Controller
             ->filter()
             ->unique()
             ->values();
+
+        // The serializer reads the employee's pay type; the employee is already in hand.
+        $structure->setRelation('employee', $employee);
 
         return response()->json([
             'message' => 'Salary structure saved (version ' . $structure->version . ').'
