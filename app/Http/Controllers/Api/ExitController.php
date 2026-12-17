@@ -57,6 +57,14 @@ class ExitController extends Controller
 
     private function activeDirectReports(Employee $employee, bool $withNames = true)
     {
+        return $this->activeDirectReportsQuery($employee)
+            ->when($withNames, fn ($q) => $q->with(['department:id,name', 'designation:id,name']))
+            ->get();
+    }
+
+    /** activeDirectReports() without its names, unread. */
+    private function activeDirectReportsQuery(Employee $employee)
+    {
         return Employee::query()
             ->where('reporting_manager_id', $employee->id)
             ->whereNotIn('status', self::EXITED_STATUSES)
@@ -65,9 +73,7 @@ class ExitController extends Controller
                 ->where(fn($w) => $w
                     ->where('exit_case_status', 'Closed')
                     ->orWhere('final_employee_status', 'Exited')))
-            ->when($withNames, fn ($q) => $q->with(['department:id,name', 'designation:id,name']))
-            ->orderBy('display_name')
-            ->get();
+            ->orderBy('display_name');
     }
 
     private const CASE_COLUMNS = [
@@ -250,7 +256,17 @@ class ExitController extends Controller
         $row = DB::transaction(function () use ($request, $data, $employee) {
             Employee::withTrashed()->whereKey($employee->id)->lockForUpdate()->firstOrFail();
 
-            $saved = EmployeeExit::where('employee_id', $employee->id)->first();
+            /* The exit row and the people still reporting to this employee
+               (checked further down) are read together, in one round trip;
+               nothing below writes before either is used. The row read here is
+               the one saved at the end, as firstOrNew() read it again before. */
+            $together = \App\Support\FetchTogether::run([
+                'exit'    => EmployeeExit::where('employee_id', $employee->id)->limit(1),
+                'reports' => $this->activeDirectReportsQuery($employee),
+            ]);
+            $saved = $together['exit']
+                ? \App\Support\FetchTogether::hydrate(EmployeeExit::class, $together['exit'])->first()
+                : null;
 
             if ($saved && $saved->exit_case_status === 'Closed') {
                 abort(409, 'This exit has already been completed.');
@@ -289,7 +305,8 @@ class ExitController extends Controller
                     . '. Settle, return the balance (with each payment approved), or raise the reimbursement before completing the exit.');
             }
 
-            $orphans = $this->activeDirectReports($employee);
+            // The message names them by display name or code only.
+            $orphans = \App\Support\FetchTogether::hydrate(Employee::class, $together['reports']);
             if ($orphans->isNotEmpty()) {
                 $names = $orphans->take(5)
                     ->map(fn($e) => $e->display_name ?: $e->emp_code)
@@ -299,7 +316,7 @@ class ExitController extends Controller
                     . '). Assign them a new reporting manager before completing the termination.');
             }
 
-            $row = EmployeeExit::firstOrNew(['employee_id' => $employee->id]);
+            $row = $saved ?? EmployeeExit::query()->newModelInstance(['employee_id' => $employee->id]);
             $this->resetSpentCase($row);
             $lockedType = $this->lockedExitType($row);
             $storedLwd  = $row->last_working_day;
