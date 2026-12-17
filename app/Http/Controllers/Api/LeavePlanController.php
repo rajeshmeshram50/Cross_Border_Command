@@ -1014,66 +1014,17 @@ class LeavePlanController extends Controller
         // Roster balances are per calendar year; default current, ?year= to switch.
         $rosterYear = \App\Support\LeaveYear::sanitize($request->input('year', \App\Support\LeaveYear::current()));
 
-        /* One read of the plans table, not three.
+        /* Two round trips instead of six.
          *
-         * The ids, the names and the accrual meta were each fetched
-         * separately — same table, same scope, same rows, three round trips.
-         * On a database that is a network hop away that is the cost, not the
-         * rows: the tables here are tiny and fully indexed, yet the endpoint
-         * spent 911ms of its 1116ms in the driver across 11 queries while PHP
-         * used 8ms. Fewer trips is the whole lever. (#173 / #184-186) */
+         * The plans, the page of employees, its count and the dropdowns' pairs
+         * do not depend on one another once the plans' scope is a subquery
+         * rather than a list of ids read first: they go together. The leave
+         * types of those plans and the leave used by the page's employees
+         * need what that read returned, and go together after it, as the
+         * same queries as before. Same rows, same order, same answer. */
         $planQ = LeavePlans::query();
         $this->applyScope($planQ, $user, $branchFilter);
-        $plans     = $planQ->get(['id', 'plan_name', 'from_month', 'calendar_year']);
-        $planIds   = $plans->pluck('id')->all();
-        $planNames = $plans->pluck('plan_name', 'id')->all();
-
-        $planTypeRows = empty($planIds) ? collect() : DB::table('leave_plan_leave_types as lplt')
-            ->join('master_leave_types as lt', 'lt.id', '=', 'lplt.leave_type_id')
-            ->whereIn('lplt.leave_plan_id', $planIds)
-            ->select(
-                'lplt.leave_plan_id',
-                'lplt.leave_type_id',
-                'lplt.config_json',
-                'lplt.quota_summary',
-                'lt.name as type_name',
-                'lt.short_code',
-                'lt.type as category',
-                'lt.paid_unpaid'
-            )->get();
-
-        $columns = $planTypeRows
-            ->unique('leave_type_id')
-            ->sortBy('type_name')
-            ->values()
-            ->map(fn($r) => [
-                'leave_type_id' => (int) $r->leave_type_id,
-                'name' => $r->type_name,
-                'short_code' => $r->short_code,
-                'category' => $r->category,
-                'paid_unpaid' => $r->paid_unpaid,
-            ])->all();
-
-        // Same rows already read above — keyed, not re-queried.
-        $planMeta = $plans->keyBy('id');
-
-        $quotaByPlanType = [];
-        foreach ($planTypeRows as $row) {
-            $cfg = $row->config_json ? json_decode($row->config_json, true) : null;
-            $accrual = $cfg['accrual'] ?? null;
-            $unlimited = \App\Support\LeaveCarry::isUnlimitedYear((array) ($accrual ?? []), $rosterYear);
-            $quota = \App\Support\LeaveCarry::quotaForYear((array) ($accrual ?? []), $rosterYear);
-            $overdraft = $accrual['employeeOverdraft'] ?? null;
-            $extra = (!$unlimited && ($overdraft['enabled'] ?? false))
-                ? (float) ($overdraft['days'] ?? 0)
-                : 0.0;
-            $quotaByPlanType[$row->leave_plan_id][$row->leave_type_id] = [
-                'quota' => $quota,
-                'accrued' => $quota,
-                'extra' => $extra,
-                'unlimited' => $unlimited,
-            ];
-        }
+        $planIdsSub = (clone $planQ)->select('id');
 
         $empQ = Employee::query()
             ->select([
@@ -1089,7 +1040,7 @@ class LeavePlanController extends Controller
             ->join('leave_plan_employees as lpe', 'lpe.employee_id', '=', 'employees.id')
             ->leftJoin('master_departments as dept', 'dept.id', '=', 'employees.department_id')
             ->leftJoin('master_designations as desig', 'desig.id', '=', 'employees.designation_id')
-            ->whereIn('lpe.leave_plan_id', $planIds)
+            ->whereIn('lpe.leave_plan_id', $planIdsSub)
             ->whereRaw('(employees.status IS NULL OR LOWER(employees.status) NOT IN (?, ?, ?, ?))', ['inactive', 'resigned', 'terminated', 'exited']);
 
         if ($departmentId = $request->integer('department_id')) {
@@ -1132,30 +1083,105 @@ class LeavePlanController extends Controller
          * rebuilt yet does not silently lose rows. */
         $empQ->orderBy('employees.id');
         $perPage = $request->has('per_page') ? (int) $request->integer('per_page') : 0;
-        $totalEmployees = null;
+
+        $first = ['plans' => (clone $planQ)->select(['id', 'plan_name', 'from_month', 'calendar_year'])];
         if ($perPage > 0) {
             $perPage = min($perPage, 200);
             $page    = max(1, (int) $request->integer('page'));
-            $totalEmployees = (clone $empQ)->reorder()->toBase()->getCountForPagination();
-            $employees = $empQ->forPage($page, $perPage)->get();
+            // What getCountForPagination() asks: the same filters, counted.
+            $first['count'] = (clone $empQ)->reorder()->toBase()
+                ->cloneWithout(['columns', 'orders', 'limit', 'offset'])
+                ->cloneWithoutBindings(['select', 'order'])
+                ->selectRaw('count(*) as aggregate');
+            $first['employees'] = (clone $empQ)->forPage($page, $perPage);
         } else {
-            $employees = $empQ->get();
+            $first['employees'] = clone $empQ;
         }
+        /* ONE distinct read for both dropdowns.
+         *
+         * They were built by loading the whole assigned roster a SECOND time
+         * — every Employee model hydrated, plus its department relation —
+         * only to collect distinct names and throw the rows away. The pair is
+         * selected distinct in the database instead: at most one row per
+         * department-and-location combination, split in PHP. (#173 / #184-186) */
+        $first['pairs'] = Employee::query()
+            ->select(['d.name as department_name', 'employees.location'])
+            ->join('leave_plan_employees as lpe2', 'lpe2.employee_id', '=', 'employees.id')
+            ->leftJoin('master_departments as d', 'd.id', '=', 'employees.department_id')
+            ->whereIn('lpe2.leave_plan_id', $planIdsSub)
+            ->whereRaw('(employees.status IS NULL OR LOWER(employees.status) NOT IN (?, ?, ?, ?))', ['inactive', 'resigned', 'terminated', 'exited'])
+            ->distinct();
+        $read = \App\Support\FetchTogether::run($first);
 
+        $plans     = collect($read['plans'])->map(fn ($r) => (object) $r);
+        $planIds   = $plans->pluck('id')->all();
+        $planNames = $plans->pluck('plan_name', 'id')->all();
+        $employees = \App\Support\FetchTogether::hydrate(Employee::class, $read['employees']);
+        $totalEmployees = $perPage > 0 ? (int) ($read['count'][0]['aggregate'] ?? 0) : null;
+        $pairs = empty($planIds) ? collect() : collect($read['pairs'])->map(fn ($r) => (object) $r);
 
         $empIds = $employees->pluck('id')->all();
-        $usedByEmpType = [];
+        $second = [];
+        if (!empty($planIds)) {
+            $second['types'] = DB::table('leave_plan_leave_types as lplt')
+                ->join('master_leave_types as lt', 'lt.id', '=', 'lplt.leave_type_id')
+                ->whereIn('lplt.leave_plan_id', $planIds)
+                ->select(
+                    'lplt.leave_plan_id',
+                    'lplt.leave_type_id',
+                    // As text, as PDO hands a json column over; decoded below as before.
+                    DB::raw('lplt.config_json::text as config_json'),
+                    'lplt.quota_summary',
+                    'lt.name as type_name',
+                    'lt.short_code',
+                    'lt.type as category',
+                    'lt.paid_unpaid'
+                );
+        }
         if (!empty($empIds)) {
-            $usedRows = DB::table('leave_requests')
+            $second['used'] = DB::table('leave_requests')
                 ->whereIn('employee_id', $empIds)
                 ->where('status', 'Approved')
                 ->whereYear('from_date', $rosterYear)
                 ->groupBy('employee_id', 'leave_type_id')
-                ->select('employee_id', 'leave_type_id', DB::raw('SUM(days) as used_days'))
-                ->get();
-            foreach ($usedRows as $r) {
-                $usedByEmpType[(int)$r->employee_id][(int)$r->leave_type_id] = (float) $r->used_days;
-            }
+                ->select('employee_id', 'leave_type_id', DB::raw('SUM(days) as used_days'));
+        }
+        $read2 = $second ? \App\Support\FetchTogether::run($second) : [];
+        $planTypeRows = collect($read2['types'] ?? [])->map(fn ($r) => (object) $r);
+
+        $columns = $planTypeRows
+            ->unique('leave_type_id')
+            ->sortBy('type_name')
+            ->values()
+            ->map(fn($r) => [
+                'leave_type_id' => (int) $r->leave_type_id,
+                'name' => $r->type_name,
+                'short_code' => $r->short_code,
+                'category' => $r->category,
+                'paid_unpaid' => $r->paid_unpaid,
+            ])->all();
+
+        $quotaByPlanType = [];
+        foreach ($planTypeRows as $row) {
+            $cfg = $row->config_json ? json_decode($row->config_json, true) : null;
+            $accrual = $cfg['accrual'] ?? null;
+            $unlimited = \App\Support\LeaveCarry::isUnlimitedYear((array) ($accrual ?? []), $rosterYear);
+            $quota = \App\Support\LeaveCarry::quotaForYear((array) ($accrual ?? []), $rosterYear);
+            $overdraft = $accrual['employeeOverdraft'] ?? null;
+            $extra = (!$unlimited && ($overdraft['enabled'] ?? false))
+                ? (float) ($overdraft['days'] ?? 0)
+                : 0.0;
+            $quotaByPlanType[$row->leave_plan_id][$row->leave_type_id] = [
+                'quota' => $quota,
+                'accrued' => $quota,
+                'extra' => $extra,
+                'unlimited' => $unlimited,
+            ];
+        }
+
+        $usedByEmpType = [];
+        foreach ($read2['used'] ?? [] as $r) {
+            $usedByEmpType[(int) $r['employee_id']][(int) $r['leave_type_id']] = (float) $r['used_days'];
         }
 
         $rows = $employees->map(function ($e) use ($columns, $quotaByPlanType, $planNames, $usedByEmpType) {
@@ -1200,22 +1226,6 @@ class LeavePlanController extends Controller
                 'balances' => $balances,
             ];
         });
-
-        /* ONE distinct read for both dropdowns.
-         *
-         * They were built by loading the whole assigned roster a SECOND time
-         * — every Employee model hydrated, plus its department relation —
-         * only to collect distinct names and throw the rows away. The pair is
-         * selected distinct in the database instead: at most one row per
-         * department-and-location combination, split in PHP. (#173 / #184-186) */
-        $pairs = empty($planIds) ? collect() : Employee::query()
-            ->select(['d.name as department_name', 'employees.location'])
-            ->join('leave_plan_employees as lpe2', 'lpe2.employee_id', '=', 'employees.id')
-            ->leftJoin('master_departments as d', 'd.id', '=', 'employees.department_id')
-            ->whereIn('lpe2.leave_plan_id', $planIds)
-            ->whereRaw('(employees.status IS NULL OR LOWER(employees.status) NOT IN (?, ?, ?, ?))', ['inactive', 'resigned', 'terminated', 'exited'])
-            ->distinct()
-            ->get();
 
         $departments = $pairs->pluck('department_name')->filter()->unique()->sort()->values()->all();
         $locations   = $pairs->pluck('location')->filter()->unique()->sort()->values()->all();
