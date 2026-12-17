@@ -945,11 +945,31 @@ class HrDocumentTemplateController extends Controller
     public function previewForEmployee(Request $request, $id)
     {
         $this->authorize($request, 'can_view');
-        $request->validate(['employee_id' => 'required|integer|exists:employees,id']);
 
-        $row = $this->resolveRow($request, (int) $id);
+        /* A plain id (what the screen sends): the employee row is read once,
+           deleted ones included, and that row answers the exists rule, which
+           counted the same table by the same id. No row: the rule runs as
+           before and gives its 422. A deleted row: the same 404 findOrFail()
+           gave, after the template, as before. The preview never reads the
+           template's trigger point, so it is not loaded. Anything else takes
+           the old path unchanged. */
+        $raw = $request->input('employee_id');
+        if (is_string($raw) && preg_match('/^\d{1,18}$/', $raw) && $raw === $request->query('employee_id')) {
+            $emp = Employee::withTrashed()->find((int) $raw);
+            if (!$emp) {
+                $request->validate(['employee_id' => 'required|integer|exists:employees,id']);
+            }
+            $row = $this->resolveRow($request, (int) $id, false);
+            if ($emp->trashed()) {
+                throw (new \Illuminate\Database\Eloquent\ModelNotFoundException())->setModel(Employee::class, (int) $raw);
+            }
+        } else {
+            $request->validate(['employee_id' => 'required|integer|exists:employees,id']);
+
+            $row = $this->resolveRow($request, (int) $id);
+            $emp = Employee::findOrFail((int) $request->query('employee_id'));
+        }
         // The same relations, read in one round trip with the branch and company.
-        $emp = Employee::findOrFail((int) $request->query('employee_id'));
         self::loadOrgRelations($emp, [
             'department:id,name',
             'designation:id,name,level',
@@ -1638,9 +1658,9 @@ class HrDocumentTemplateController extends Controller
         $q->where(fn ($w) => $w->whereNull('branch_id')->orWhere('branch_id', $branchFilter));
     }
 
-    private function resolveRow(Request $request, int $id): HrDocumentTemplate
+    private function resolveRow(Request $request, int $id, bool $withRelations = true): HrDocumentTemplate
     {
-        $q = HrDocumentTemplate::query()->with(self::WITH);
+        $q = HrDocumentTemplate::query()->with($withRelations ? self::WITH : []);
         $this->applyScope($q, $request->user());
         return $q->findOrFail($id);
     }
