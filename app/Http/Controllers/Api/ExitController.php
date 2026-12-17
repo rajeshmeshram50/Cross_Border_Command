@@ -584,13 +584,39 @@ class ExitController extends Controller
         }
     }
 
+    /**
+     * The employee (deleted ones included) and their exit row, read in one
+     * round trip: the Full & Final document's upload and download read both,
+     * one after the other. Same rows; a missing employee is the same 404.
+     * An id that is not plain digits is read the way it always was.
+     */
+    private function employeeWithExitRow($employee): array
+    {
+        if (!ctype_digit((string) $employee)) {
+            $emp = Employee::withTrashed()->findOrFail($employee);
+            return [$emp, EmployeeExit::where('employee_id', $emp->id)->first()];
+        }
+
+        $got = \App\Support\FetchTogether::run([
+            'employee' => Employee::withTrashed()->whereKey((int) $employee)->limit(1),
+            'exit'     => EmployeeExit::where('employee_id', (int) $employee)->limit(1),
+        ]);
+        if (!$got['employee']) {
+            throw (new \Illuminate\Database\Eloquent\ModelNotFoundException())->setModel(Employee::class, $employee);
+        }
+
+        return [
+            \App\Support\FetchTogether::hydrate(Employee::class, $got['employee'])->first(),
+            $got['exit'] ? \App\Support\FetchTogether::hydrate(EmployeeExit::class, $got['exit'])->first() : null,
+        ];
+    }
+
     public function uploadFnfAttachment(Request $request, $employee)
     {
-        $employee = Employee::withTrashed()->findOrFail($employee);
+        [$employee, $paidRow] = $this->employeeWithExitRow($employee);
         $this->guardSameTenant($request, $employee, 'can_edit');
         $this->guardNotSelf($request, $employee);
 
-        $paidRow = EmployeeExit::where('employee_id', $employee->id)->first();
         if ($paidRow && $this->isFnfPaid($paidRow)) {
             return response()->json([
                 'message' => 'This Full & Final has already been paid — its document can no longer be replaced.',
@@ -646,10 +672,9 @@ class ExitController extends Controller
      */
     public function downloadFnfAttachment(Request $request, $employee)
     {
-        $employee = Employee::withTrashed()->findOrFail($employee);
+        [$employee, $row] = $this->employeeWithExitRow($employee);
         $this->guardSameTenant($request, $employee);
 
-        $row  = EmployeeExit::where('employee_id', $employee->id)->first();
         $att  = is_array($row?->fnf) ? ($row->fnf['attachment'] ?? null) : null;
         $path = is_array($att) ? ltrim(str_replace('\\', '/', trim((string) ($att['path'] ?? ''))), '/') : '';
 
@@ -660,11 +685,36 @@ class ExitController extends Controller
         }
 
         $disk = \Illuminate\Support\Facades\Storage::disk('public');
+        $name = trim((string) ($att['name'] ?? '')) ?: basename($path);
+
+        /* On Azure, exists(), then the Content-Type and the Content-Length
+           download() asks for, were three calls to the blob service for the
+           same blob properties, each a network round trip, before the file
+           itself was fetched. They are read once here and handed to
+           download(), which then asks for neither: the same headers. A
+           missing blob is the same 404; any other failure is the exception
+           exists() threw. Other disks as before. */
+        $adapter = method_exists($disk, 'getAdapter') ? $disk->getAdapter() : null;
+        if ($adapter instanceof \League\Flysystem\AzureBlobStorage\AzureBlobStorageAdapter) {
+            $normal = (new \League\Flysystem\WhitespacePathNormalizer())->normalizePath($path);
+            try {
+                $attrs = $adapter->fileSize($normal);
+            } catch (\League\Flysystem\UnableToRetrieveMetadata $e) {
+                $cause = $e->getPrevious();
+                if ($cause instanceof \MicrosoftAzure\Storage\Common\Exceptions\ServiceException && $cause->getCode() === 404) {
+                    abort(404, 'The Full & Final document is missing on storage.');
+                }
+                throw \League\Flysystem\UnableToCheckFileExistence::forLocation($normal, $cause ?? $e);
+            }
+            return $disk->download($path, $name, [
+                'Content-Type'   => $attrs->mimeType(),
+                'Content-Length' => $attrs->fileSize(),
+            ]);
+        }
+
         if (!$disk->exists($path)) {
             abort(404, 'The Full & Final document is missing on storage.');
         }
-
-        $name = trim((string) ($att['name'] ?? '')) ?: basename($path);
 
         return $disk->download($path, $name);
     }
