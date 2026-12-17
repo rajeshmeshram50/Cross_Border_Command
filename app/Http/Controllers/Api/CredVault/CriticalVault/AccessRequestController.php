@@ -373,7 +373,7 @@ class AccessRequestController extends CredVaultController
         return response()->json([
             'status'  => true,
             'message' => 'Forwarded to the reporting manager.',
-            'data'    => $this->requestRow($this->freshRequest($r), $u),
+            'data'    => $this->requestRow($this->writtenRequest($r), $u),
         ] + $this->detailPart($request, $u, $r->credential_id), 200);
     }
 
@@ -393,7 +393,7 @@ class AccessRequestController extends CredVaultController
             return $r;
         });
 
-        return response()->json(['status' => true, 'message' => 'Request cancelled.', 'data' => $this->requestRow($this->freshRequest($r), $u)]
+        return response()->json(['status' => true, 'message' => 'Request cancelled.', 'data' => $this->requestRow($this->writtenRequest($r), $u)]
             + $this->detailPart($request, $u, $r->credential_id), 200);
     }
 
@@ -472,7 +472,7 @@ class AccessRequestController extends CredVaultController
         return response()->json([
             'status'  => true,
             'message' => "Unlocked for {$r->duration_minutes} min.",
-            'data'    => $this->requestRow($this->freshRequest($r), $u),
+            'data'    => $this->requestRow($this->writtenRequest($r), $u),
         ] + $this->detailPart($request, $u, $r->credential_id), 200);
     }
 
@@ -491,7 +491,7 @@ class AccessRequestController extends CredVaultController
             return $r;
         });
 
-        return response()->json(['status' => true, 'message' => 'Locked.', 'data' => $this->requestRow($this->freshRequest($r), $u)], 200);
+        return response()->json(['status' => true, 'message' => 'Locked.', 'data' => $this->requestRow($this->writtenRequest($r), $u)], 200);
     }
 
     /** ['detail' => …] for the response when the caller asked for it (detailAlong()), else nothing. */

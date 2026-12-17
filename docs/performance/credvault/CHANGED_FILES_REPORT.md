@@ -52,3 +52,31 @@ Working tree on `kryptone-dev`. **Not committed, not pushed.**
   - `vendor_broken_backup/`
   - `database/migrations/2026_12_05_100000_add_missing_fk_and_tenant_indexes.php`
   - `database/migrations/credvault/2026_12_12_000003_add_credvault_code_and_health_indexes.php` — needs its own decision, see PENDING P1.
+
+## Round 2 — write and unlock paths (17 Dec 2026)
+
+Driven by the QA timing sheet: the Critical Vault unlock flow and the details drawer were the slowest flows left. On the dev server every DB round trip costs about 55–100 ms, so this round removes round trips. The SQL itself is unchanged.
+
+| File | Change | Effect |
+|---|---|---|
+| `CredVaultController.php` | new `writtenRequest()` | Raise-to-manager, cancel, verify-otp and lock answer with the request they already loaded and wrote. Before, `freshRequest()` read the row and its relations again: 2 round trips per action. |
+| `CriticalVault/AccessRequestController.php` | the 4 actions above use `writtenRequest()` | `decide()` (approve / reject) still uses `freshRequest()`, because it changes the decider relation. |
+| `CredVaultController.php` | `show()` accepts `?with_activity=1`; new `activityAlong()` | When the credential is not locked, page 1 of its activity comes back with the detail. It is built by `activity()` itself on a new controller instance, so it runs the same access check. |
+| `resources/js/pages/credvault/cvApi.ts` | new `showWithActivity()` | Uses the same detail caches as `show()`. |
+| `resources/js/pages/credvault/my-vault/ViewDrawer.tsx` | protected / unknown credentials use `showWithActivity()` | The activity no longer waits for the detail and then makes a second request. |
+
+**Query counts, local, per request:**
+
+| Action | Before | After |
+|---|---|---|
+| verify-otp + detail | 13 | 11 |
+| raise-manager + detail | 11 | 9 |
+| lock | 8 | 6 |
+| critical drawer | 2 serial HTTP requests | 1 request (+2 queries) |
+
+**Equivalence checks (old vs new, rolled-back transactions):**
+- *Unlock actions:* 10 cases (5 actions, with and without detail), all identical to `requestRow(freshRequest())`.
+- *Drawer:* 20 credentials, all identical. The cases were owner, other owner, locked, unlocked for the requester, and credentials with busy activity. `data` matched plain `show()`, `activity` matched `GET …/activity?page=1`, and locked credentials returned no `activity`.
+- *Tenant isolation:* 84 calls, 0 failures.
+
+**Not done — needs approval:** the My Vault search still scans with `ILIKE '%term%'` over 5 columns. That takes about 130 ms on the 45k-row seeded data. Fixing it needs a `pg_trgm` index, which is a schema change.

@@ -458,7 +458,31 @@ class CredVaultController extends Controller
         [$c, $acc] = $this->findCredential($u, $id);
         $d = $this->detail($c, $u, $acc, true);
 
-        return response()->json(['status' => true, 'data' => $d], 200);
+        $body = ['status' => true, 'data' => $d];
+        // ?with_activity=1 (the details drawer): an unlocked credential's first activity page rides
+        // along, so the drawer does not ask for it with a second request after this one.
+        if ($request->boolean('with_activity') && empty($d['locked']) && ($a = $this->activityAlong($u, $id))) {
+            $body['activity'] = $a;
+        }
+
+        return response()->json($body, 200);
+    }
+
+    /**
+     * GET credentials/{id}/activity (page 1) for show(), read by a new controller instance:
+     * the same answer as that request, with its own access check. Null when it cannot be
+     * read (the drawer then asks for it as before).
+     */
+    protected function activityAlong(User $u, int $id): ?array
+    {
+        $sub = Request::create("/api/credvault/credentials/{$id}/activity", 'GET', ['page' => 1]);
+        $sub->setUserResolver(fn () => $u);
+        try {
+            $res = app(self::class)->activity($sub, $id);
+            return $res->getStatusCode() === 200 ? $res->getData(true) : null;
+        } catch (\Throwable) {
+            return null;
+        }
     }
 
     /**
@@ -5095,6 +5119,19 @@ class CredVaultController extends Controller
         if ($f) $this->loadRequestsTogether([$f]);
 
         return $f;
+    }
+
+    /**
+     * A request this request found (findRequest(): every column, REQUEST_RELATIONS loaded)
+     * and then wrote with status / time columns only, as the response row — without
+     * freshRequest()'s two reads. The model already holds what the database now holds
+     * (dates are stored as the same 'Y-m-d H:i:s' strings), and none of the columns
+     * written point at a relation. Not for a write that changes an approver or decider
+     * (decide()): those relations would be stale.
+     */
+    protected function writtenRequest(AccessRequest $r): AccessRequest
+    {
+        return $r;
     }
 
     /** The column list of a REQUEST_RELATIONS entry ('credential:id,code,…' → [id, code, …]). */

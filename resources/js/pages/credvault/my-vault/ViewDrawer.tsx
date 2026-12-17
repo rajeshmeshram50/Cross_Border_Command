@@ -114,13 +114,24 @@ export default function ViewDrawer({ credentialId, onClose, onChanged, onEdit, o
     const early = api === cvApi && (!!handed || (!!hint && !hint.protected));
     if (early) loadActivity(1);
     try {
-      const c = handed ?? await api.show(credentialId);
+      // Protected / unknown ones: the detail brings the first activity page along when it is
+      // not locked (was: the activity read after the detail came back, a second request).
+      let along: { data: AuditEvent[]; meta: PageMeta } | null = null;
+      let c: CredentialDetail;
+      if (handed) c = handed;
+      else if (!early && api === cvApi) ({ detail: c, activity: along } = await cvApi.showWithActivity(credentialId));
+      else c = await api.show(credentialId);
       loadedAt.current = Date.now();
       setD(c);
       setFailed(null);
       if (!c.locked) {
         if (!viewed.current) { viewed.current = true; api.event(credentialId, 'view').catch(() => {}); }
-        if (!early) loadActivity(1);
+        if (!early) {
+          if (along) {
+            actSeq.current++;   // an older activity read still on the wire must not overwrite this page
+            setActs({ rows: along.data, meta: along.meta, loading: false });
+          } else loadActivity(1);
+        }
       }
     } catch (e) {
       setFailed(errMsg(e));
