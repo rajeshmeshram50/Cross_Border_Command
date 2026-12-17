@@ -537,8 +537,28 @@ export default function HrCandidates() {
     }
 
     try {
-      const { data } = await api.patch(`/candidates/${c.id}/status`, payload);
-      setCandidates(prev => prev.map(r => r.id === c.id ? data : r));
+      /* with_overview: the header and this page of the list, read after the
+         change, come back with it (as for an add), so the reload below does
+         not ask for them again. */
+      const listParams = {
+        list_status_group: tab,
+        list_page: page + 1,
+        list_per_page: perPage,
+        ...(debouncedSearch ? { list_search: debouncedSearch } : {}),
+      };
+      const branch = activeBranchParam().branch_id;
+      const body: Record<string, any> = { ...payload, with_overview: 1 };
+      for (const [k, v] of Object.entries({ ...listParams, ...(branch ? { branch_id: branch } : {}) })) body['overview_' + k] = v;
+      const { data: reply } = await api.patch(`/candidates/${c.id}/status`, body);
+      const { overview, ...data } = reply as CandidateRow & { overview?: any };
+      setCandidates(prev => prev.map(r => r.id === c.id ? data as CandidateRow : r));
+      if (overview && typeof overview === 'object' && recruitmentId) {
+        primedOverviewRef.current = {
+          headKey: `${recruitmentId}:${dataVersion + 1}`,
+          listKey: JSON.stringify({ with_list: 1, ...listParams }),
+          data: overview,
+        };
+      }
       /* Selecting or rejecting moves the row out of the tab it was on and
          changes every count above it — refetch rather than let the page and
          the tiles drift apart. */

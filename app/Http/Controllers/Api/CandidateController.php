@@ -427,9 +427,9 @@ class CandidateController extends Controller
      * overview_branch_id). Without the flag, or if the overview would not
      * answer 200, the reply is the add's own, unchanged.
      */
-    private function withOverviewAfterCreate(Request $request, $created, int $recruitmentId)
+    private function withOverviewAfterCreate(Request $request, $created, int $recruitmentId, int $okStatus = 201)
     {
-        if (!$request->boolean('with_overview') || $created->getStatusCode() !== 201) return $created;
+        if (!$request->boolean('with_overview') || $created->getStatusCode() !== $okStatus) return $created;
 
         $query = ['with_list' => 1];
         foreach (['list_page', 'list_per_page', 'list_status_group', 'list_search', 'branch_id'] as $k) {
@@ -478,7 +478,12 @@ class CandidateController extends Controller
             Storage::disk('public')->delete($oldPath);
         }
 
-        $row->load(self::WITH);
+        /* resolveRow() read the recruitment with the candidate, and the save
+           wrote nothing to recruitments: unless the candidate moved to another
+           one, the relation it holds is what reading it again returns. */
+        if ($row->wasChanged('recruitment_id') || !$row->relationLoaded('recruitment')) {
+            $row->load(self::WITH);
+        }
         return response()->json($this->serialize($row));
     }
 
@@ -507,11 +512,37 @@ class CandidateController extends Controller
         }
 
         $disk = Storage::disk('public');
+        $filename = $row->cv_original_name ?: basename($row->cv_path);
+
+        /* On Azure, exists(), then the Content-Type and the Content-Length
+           download() asks for, were three calls to the blob service for the
+           same blob properties, each a network round trip, before the file
+           itself was fetched. They are read once here and handed to
+           download(), which then asks for neither: the same headers, in the
+           same order. A missing blob is the same 404; any other failure is the
+           exception exists() threw. Other disks as before. */
+        $adapter = method_exists($disk, 'getAdapter') ? $disk->getAdapter() : null;
+        if ($adapter instanceof \League\Flysystem\AzureBlobStorage\AzureBlobStorageAdapter) {
+            $path = (new \League\Flysystem\WhitespacePathNormalizer())->normalizePath($row->cv_path);
+            try {
+                $attrs = $adapter->fileSize($path);
+            } catch (\League\Flysystem\UnableToRetrieveMetadata $e) {
+                $cause = $e->getPrevious();
+                if ($cause instanceof \MicrosoftAzure\Storage\Common\Exceptions\ServiceException && $cause->getCode() === 404) {
+                    abort(404, 'CV file is missing on the server.');
+                }
+                throw \League\Flysystem\UnableToCheckFileExistence::forLocation($path, $cause ?? $e);
+            }
+            return $disk->download($row->cv_path, $filename, [
+                'Content-Type'   => $attrs->mimeType(),
+                'Content-Length' => $attrs->fileSize(),
+            ]);
+        }
+
         if (!$disk->exists($row->cv_path)) {
             abort(404, 'CV file is missing on the server.');
         }
 
-        $filename = $row->cv_original_name ?: basename($row->cv_path);
         return $disk->download($row->cv_path, $filename);
     }
 
@@ -646,7 +677,10 @@ class CandidateController extends Controller
         }
 
         $row->loadMissing(self::WITH);
-        return response()->json($this->serialize($row));
+        /* with_overview: the screen reloads its header and list page right after
+           a status change; that read is answered here, after the save, under
+           `overview`, as it is for an add. Without the flag the reply is unchanged. */
+        return $this->withOverviewAfterCreate($request, response()->json($this->serialize($row)), (int) $row->recruitment_id, 200);
     }
 
     /** @param array|null $client ['org_name' => ...] of the candidate's client, when the caller already read it */
