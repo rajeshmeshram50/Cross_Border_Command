@@ -3310,7 +3310,9 @@ const saveStage1 = async (markComplete: boolean, skipValidate = false, silent = 
          every relation eager-loaded — against 8 here. Stages 2, 3, 5 and 6 all
          advance through this call. (QA #6/#7) */
       await api.patch(`/employees/${emp.dbId}/onboarding-progress`, { onboarding_stage_completed: n });
-      onSaved?.();
+      // The server moved to exactly n (forward-only, checked above), so the record takes it locally.
+      if (onDraftSaved) onDraftSaved({ onboarding_stage_completed: n });
+      else onSaved?.();
     } catch {}
   };
 

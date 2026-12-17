@@ -300,26 +300,16 @@ class SalaryStructureController extends Controller
             }
         }
 
-        $current = SalaryStructure::where('employee_id', $employee->id)
-            ->where('status', 'active')
-            ->orderByDesc('version')
-            ->first();
-
-        if ($current && $this->sameTerms($current, $data, $employee, $monthlyGross)) {
-            return response()->json([
-                'unchanged' => true,
-                'message'   => 'Nothing changed — version ' . $current->version
-                    . ' already holds exactly these terms (effective '
-                    . Carbon::parse($current->effective_from)->format('j M Y')
-                    . '). No new version was created.',
-                'data'      => $this->serialize($current),
-            ], 200);
-        }
-        $structure = DB::transaction(function () use ($data, $employee, $user, $monthlyGross, $monthlyDeductions, $submittedCtc) {
+        $result = DB::transaction(function () use ($data, $employee, $user, $monthlyGross, $monthlyDeductions, $submittedCtc) {
+            // One locked read decides "unchanged" and is the row this save supersedes.
             $prev = SalaryStructure::where('employee_id', $employee->id)
                 ->where('status', 'active')
                 ->orderByDesc('version')
+                ->lockForUpdate()
                 ->first();
+            if ($prev && $this->sameTerms($prev, $data, $employee, $monthlyGross)) {
+                return ['unchanged' => $prev];
+            }
             $version = $prev ? $prev->version + 1 : 1;
             if ($prev) {
                 $prev->update(['status' => 'superseded']);
@@ -358,8 +348,21 @@ class SalaryStructureController extends Controller
 
             $employee->update($employeeChanges);
 
-            return $created;
+            return ['created' => $created];
         });
+
+        if (isset($result['unchanged'])) {
+            $current = $result['unchanged'];
+            return response()->json([
+                'unchanged' => true,
+                'message'   => 'Nothing changed — version ' . $current->version
+                    . ' already holds exactly these terms (effective '
+                    . Carbon::parse($current->effective_from)->format('j M Y')
+                    . '). No new version was created.',
+                'data'      => $this->serialize($current),
+            ], 200);
+        }
+        $structure = $result['created'];
 
         // Queue the draft-payslip recompute instead of running it inline — it was
         // ~250ms+ of the save for just a few drafts (more with more open cycles),
@@ -370,11 +373,15 @@ class SalaryStructureController extends Controller
             $structure->effective_from?->toDateString(),
         );
 
-        $frozen = \App\Models\Payslip::where('employee_id', $employee->id)
-            ->whereHas('run', fn ($q) => $q->whereNotIn('status', ['draft', 'generated']))
-            ->with('run.period')
-            ->get()
-            ->map(fn ($s) => $s->run?->period?->label)
+        // One joined read: the approved cycles' period labels (same soft-delete and status rules as the models).
+        $frozen = DB::table('payslips as s')
+            ->join('payroll_runs as r', 'r.id', '=', 's.payroll_run_id')
+            ->join('payroll_periods as p', 'p.id', '=', 'r.payroll_period_id')
+            ->where('s.employee_id', $employee->id)
+            ->whereNull('s.deleted_at')->whereNull('r.deleted_at')->whereNull('p.deleted_at')
+            ->whereNotIn('r.status', ['draft', 'generated'])
+            ->orderBy('s.id')
+            ->pluck('p.label')
             ->filter()
             ->unique()
             ->values();
