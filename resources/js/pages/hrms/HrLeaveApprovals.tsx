@@ -4,7 +4,7 @@ import { Col, Row, Modal, ModalBody } from 'reactstrap';
 import DataTable, { type DataTableColumn } from '../../components/ui/DataTable';
 import { ciSort } from '../../utils/tableSort';
 import { leaveRequestsApi, ApiLeaveRequest, ApiLeaveApprover, ApiSandwichMeta } from './leavePlansApi';
-import { recallPage, rememberPage, pageEpoch, forgetPages } from '../../api';
+import { recallPage, rememberPage, pageEpoch, forgetPages, activeBranchParam } from '../../api';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useToast } from '../../contexts/ToastContext';
 import '../../../css/recruitment.css';
@@ -226,10 +226,11 @@ export default function HrLeaveApprovals() {
     setSandwich(null);
     setWaiverReason('');
     try {
-      const [d, c] = await Promise.all([
-        leaveRequestsApi.showWithMeta(id),
-        leaveRequestsApi.approvers(id),
-      ]);
+      /* The row and its approver chain in one request (the chain used to be a
+         second one, on a connection of its own). An older server that leaves
+         the chain out is asked for it the way it was before. */
+      const d = await leaveRequestsApi.showWithApprovers(id);
+      const c = d.approvers ?? await leaveRequestsApi.approvers(id);
       setDetail(d.data);
       setSandwich(d.meta);
       setWaiverReason(d.data.sandwich_waiver_reason || '');
@@ -278,14 +279,30 @@ export default function HrLeaveApprovals() {
     if (!detail) return;
     setActing(action);
     try {
-      if (action === 'approve') {
-        await leaveRequestsApi.approve(detail.id, comment || undefined);
-      } else {
-        await leaveRequestsApi.reject(detail.id, comment || undefined);
-      }
+      /* The table this page reloads after a decision comes back with it: the
+         server reads it after the decision, exactly as refetch() would ask for
+         it, so the reload is no longer a second request. */
+      const sig = 'leave:approvals:' + JSON.stringify([status, debouncedSearch, page, perPage]);
+      const res = await leaveRequestsApi.decideWithList(detail.id, action, comment || undefined, {
+        status,
+        search: debouncedSearch || undefined,
+        page,
+        per_page: perPage,
+        with_counts: true,
+        ...activeBranchParam(),
+      });
       closeDetail();
       forgetPages();   // a decision or waiver changes rows on other tabs too
-      await refetch();
+      if (res.list) {
+        ++reqRef.current;   // an older load still in flight must not overwrite this one
+        setRows(res.list.data);
+        setTotal(res.list.total);
+        if (res.list.counts) setStatusCounts(res.list.counts);
+        setLoading(false);
+        rememberPage(sig, { rows: res.list.data, total: res.list.total, counts: res.list.counts }, pageEpoch());
+      } else {
+        await refetch();
+      }
       toast.success(
         action === 'approve' ? 'Leave approved' : 'Leave rejected',
         action === 'approve'

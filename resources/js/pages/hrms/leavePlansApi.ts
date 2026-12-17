@@ -376,6 +376,35 @@ export const leaveRequestsApi = {
   approvers: (id: number) =>
     api.get<{ data: ApiLeaveApprover[] }>(`/leave-requests/${id}/approvers`).then(r => r.data.data),
 
+  /** showWithMeta() and approvers() in one request: the chain comes back as
+   *  `approvers` (undefined when the server did not include it). */
+  showWithApprovers: (id: number) =>
+    api.get<{ data: ApiLeaveRequest; meta?: ApiSandwichMeta; approvers?: { data?: ApiLeaveApprover[] } }>(
+      `/leave-requests/${id}`, { params: { with_approvers: 1 } },
+    ).then(r => ({
+      data: r.data.data,
+      meta: r.data.meta ?? { sandwich_applicable: false, sandwich_days: 0 },
+      approvers: Array.isArray(r.data.approvers?.data) ? r.data.approvers!.data : undefined,
+    })),
+
+  /** approve() / reject(), with the approvals page for `list` read after the
+   *  decision in the same reply, as approvalsPage() would answer it (`list` is
+   *  undefined when the server did not include it). */
+  decideWithList: (id: number, action: 'approve' | 'reject', comment: string | undefined, list: {
+    status?: string; search?: string; page: number; per_page: number; with_counts?: boolean; branch_id?: number;
+  }) => {
+    const body: Record<string, unknown> = { comment, with_list: 1 };
+    Object.entries(list).forEach(([k, v]) => { if (v !== undefined && v !== '') body['list_' + k] = v; });
+    return api.post<{ data: ApiLeaveRequest; list?: { data?: ApiLeaveRequest[]; total?: number; counts?: Record<string, number> } }>(
+      `/leave-requests/${id}/${action}`, body,
+    ).then(r => ({
+      data: r.data.data,
+      list: r.data.list && Array.isArray(r.data.list.data)
+        ? { data: r.data.list.data, total: Number(r.data.list.total ?? 0), counts: r.data.list.counts }
+        : undefined,
+    }));
+  },
+
   approve: (id: number, comment?: string) =>
     api.post<{ data: ApiLeaveRequest }>(`/leave-requests/${id}/approve`, { comment }).then(r => r.data.data),
 

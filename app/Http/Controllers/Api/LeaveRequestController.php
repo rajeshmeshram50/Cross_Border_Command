@@ -544,7 +544,16 @@ class LeaveRequestController extends Controller
            the relations, each of which was then its own query. They are loaded
            onto it together, in one round trip. */
         $row = $this->findScopedOrFail($id, $user);
-        \App\Support\FetchTogether::eager([$row], [
+
+        /* ?with_approvers=1: the review modal opens with this row and its
+           approver chain, two requests at the same moment (the second on a
+           connection of its own over HTTP/1.1). The chain is answered here, as
+           /approvers answers it for this same row, under `approvers`. The
+           approvers' names are read in the relations' round trip. */
+        $withApprovers = $request->boolean('with_approvers');
+        $apprAlso = $withApprovers ? $this->approverNameQueries($row) : [];
+
+        $got = \App\Support\FetchTogether::eager([$row], [
             'employee:id,emp_code,first_name,last_name,display_name,department_id,designation_id,reporting_manager_id,email',
             'employee.department:id,name',
             'employee.designation:id,name',
@@ -555,7 +564,7 @@ class LeaveRequestController extends Controller
             'approver:id,name',
             'creator:id,name',
             'sandwichWaiver:id,name',
-        ]);
+        ], $apprAlso);
 
         $employee = Employee::find($row->employee_id);
         $applies  = $employee && \App\Support\SandwichPolicy::appliesTo($employee);
@@ -569,13 +578,48 @@ class LeaveRequestController extends Controller
                           - $this->computeLeaveDays($from, $to, $type, $employee, $row->id, true);
         }
 
-        return response()->json([
+        $res = response()->json([
             'data' => $row,
             'meta' => [
                 'sandwich_applicable' => $applies,
                 'sandwich_days'       => round($sandwichDays, 2),
             ],
         ]);
+        if (!$withApprovers) return $res;
+
+        // The chain's reply, built from the scoped row already read, spliced in as text.
+        $request->attributes->set('leave.approvers_pre', [
+            'row'       => $row,
+            'employees' => collect($got['appr_employees'] ?? [])->map(fn ($r) => (object) $r)->keyBy('id'),
+            'users'     => collect($got['appr_users'] ?? [])->map(fn ($r) => (object) $r)->keyBy('id'),
+        ]);
+        $side = $this->approvers($request, $id);
+        $own  = (string) $res->getContent();
+        $list = (string) $side->getContent();
+        if ($side->getStatusCode() !== 200 || !str_ends_with($own, '}') || !str_starts_with($list, '{')) return $res;
+
+        return $res->setJson(substr($own, 0, -1) . ',"approvers":' . $list . '}');
+    }
+
+    /**
+     * What approvers() reads for a row's chain: the named employees and users,
+     * the columns its reply takes from them. For show()'s relations round trip.
+     */
+    private function approverNameQueries(LeaveRequest $row): array
+    {
+        $chain = $row->approval_chain ?? [];
+        $out = [];
+        $employeeIds = collect($chain)->pluck('approver_employee_id')->filter()->unique()->all();
+        if ($employeeIds) {
+            $out['appr_employees'] = Employee::query()->whereIn('id', $employeeIds)
+                ->select(['id', 'first_name', 'last_name', 'display_name', 'email']);
+        }
+        $userIds = collect($chain)->pluck('approver_user_id')->filter()->unique()->all();
+        if ($userIds) {
+            $out['appr_users'] = \App\Models\User::query()->whereIn('id', $userIds)->select(['id', 'name', 'email']);
+        }
+
+        return $out;
     }
 
     /**
@@ -796,6 +840,7 @@ class LeaveRequestController extends Controller
             ? (clone $q)->reorder()->setEagerLoads([])->with('employee:id,reporting_manager_id')
             : null;
 
+        $unfilteredQ = clone $q;
         if ($status && $status !== 'All') {
             $q->where('status', $status);
         }
@@ -805,11 +850,77 @@ class LeaveRequestController extends Controller
             : null;
         $page = max(1, (int) $request->input('page', 1));
 
+        $visibleToViewer = function (LeaveRequest $row) use ($user, $myEmployeeId) {
+            if ((int) $row->employee_id === (int) $myEmployeeId) return true;
+            $chain = is_array($row->approval_chain) ? $row->approval_chain : [];
+            if ($row->status === 'Pending') {
+                $idx = max(0, ((int) ($row->current_approval_level ?? 1)) - 1);
+                return $this->canActOnLevel($user, $chain, $idx, $row);
+            }
+            foreach (array_keys($chain) as $i) {
+                if ($this->canActOnLevel($user, $chain, $i, $row)) return true;
+            }
+            return (int) $row->approved_by === (int) $user->id;
+        };
+
         /* The relations of a page (employee, department, photos, manager, leave
            type) were one query each; FetchTogether loads each level of them in
            one round trip. */
         $rmPre = null;
-        if ($perPage && $isAdminScope && $countsQ !== null) {
+        $viewerFiltered = false;
+        if ($perPage && !$isAdminScope) {
+            /* An approver's page: which rows they may see is decided in PHP, so
+               every matching row was read with all its display relations, and
+               the whole set read again for the tab counts. Now the set is read
+               once with only what visibleToViewer() looks at (the employee's
+               reporting manager comes along as a column), the counts and this
+               tab's page are taken from it, and only the page's rows are read
+               in full, the way the HR page is. Same rows, order, total, counts. */
+            $withCounts = $request->boolean('with_counts');
+            $light = ($withCounts ? (clone $unfilteredQ) : (clone $q))
+                ->setEagerLoads([])
+                ->select([
+                    'leave_requests.id', 'leave_requests.employee_id', 'leave_requests.status',
+                    'leave_requests.approval_chain', 'leave_requests.current_approval_level',
+                    'leave_requests.approved_by',
+                ])
+                ->addSelect(['viewer_rm_id' => Employee::query()->select('reporting_manager_id')
+                    ->whereColumn('employees.id', 'leave_requests.employee_id')->limit(1)])
+                ->get()
+                ->each(function (LeaveRequest $r) {
+                    /* visibleToViewer() reads only the employee's reporting_manager_id;
+                       a missing (or deleted) employee reads as no manager, as before. */
+                    $e = new Employee();
+                    $e->setRawAttributes(['id' => $r->employee_id, 'reporting_manager_id' => $r->viewer_rm_id], true);
+                    $r->setRelation('employee', $e);
+                })
+                ->filter($visibleToViewer)->values();
+
+            if ($withCounts) {
+                $byStatus = $light->countBy(fn (LeaveRequest $r) => (string) $r->status);
+                $counts = [
+                    'All'       => $light->count(),
+                    'Pending'   => (int) ($byStatus['Pending']   ?? 0),
+                    'Approved'  => (int) ($byStatus['Approved']  ?? 0),
+                    'Rejected'  => (int) ($byStatus['Rejected']  ?? 0),
+                    'Cancelled' => (int) ($byStatus['Cancelled'] ?? 0),
+                ];
+                if ($status && $status !== 'All') {
+                    $light = $light->filter(fn (LeaveRequest $r) => (string) $r->status === (string) $status)->values();
+                }
+            }
+
+            $total   = $light->count();
+            $pageIds = $light->slice(($page - 1) * $perPage, $perPage)->pluck('id')->all();
+            $rows    = collect();
+            if ($pageIds) {
+                $pageQ = LeaveRequest::query()->with($q->getEagerLoads())->whereIn('id', $pageIds);
+                [$rows, , $rmPre] = $this->approvalsPageTogether($pageQ, null);
+                $at   = array_flip($pageIds);
+                $rows = $rows->sortBy(fn (LeaveRequest $r) => $at[$r->id])->values();
+            }
+            $viewerFiltered = true;
+        } elseif ($perPage && $isAdminScope && $countsQ !== null) {
             /* The HR list with its tab counts: the page, then its names with the
                counts, then the next level of names with everything the
                "RM unavailable" flag reads: three round trips instead of seven.
@@ -830,20 +941,7 @@ class LeaveRequestController extends Controller
             $total = null;
         }
 
-        $visibleToViewer = function (LeaveRequest $row) use ($user, $myEmployeeId) {
-            if ((int) $row->employee_id === (int) $myEmployeeId) return true;
-            $chain = is_array($row->approval_chain) ? $row->approval_chain : [];
-            if ($row->status === 'Pending') {
-                $idx = max(0, ((int) ($row->current_approval_level ?? 1)) - 1);
-                return $this->canActOnLevel($user, $chain, $idx, $row);
-            }
-            foreach (array_keys($chain) as $i) {
-                if ($this->canActOnLevel($user, $chain, $i, $row)) return true;
-            }
-            return (int) $row->approved_by === (int) $user->id;
-        };
-
-        if (!$isAdminScope) {
+        if (!$isAdminScope && !$viewerFiltered) {
             $rows = $rows->filter($visibleToViewer)->values();
         }
 
@@ -1068,13 +1166,47 @@ class LeaveRequestController extends Controller
             $this->propagateToPayroll($row->employee_id);
         }
 
-        return response()->json([
+        $res = response()->json([
             'data' => $row->fresh(['leaveType:id,name,short_code']),
             'notice_extension' => $noticeDays > 0 ? [
                 'days'             => $noticeDays,
                 'last_working_day' => NoticePeriodGuard::lastWorkingDayLabel(Employee::find($row->employee_id)),
             ] : null,
         ]);
+
+        return $this->withApprovalsList($request, $res);
+    }
+
+    /**
+     * ?with_list=1 on approve / reject: the approvals screen reloads its table
+     * the moment the decision lands, a request of its own. That page is read
+     * here, after the decision, as GET /leave-requests/approvals answers it for
+     * the list_* parameters (status, search, page, per_page, with_counts,
+     * branch_id), and spliced into the reply under `list`. The decision's own
+     * reply is unchanged; without the flag nothing is added.
+     */
+    private function withApprovalsList(Request $request, $res)
+    {
+        if (!$request->boolean('with_list') || $res->getStatusCode() !== 200) return $res;
+
+        $q = [];
+        foreach (['status', 'search', 'page', 'per_page', 'with_counts', 'branch_id'] as $k) {
+            $v = $request->input('list_' . $k);
+            if ($v !== null && $v !== '') $q[$k] = $v;
+        }
+        $sub = Request::create('/api/leave-requests/approvals', 'GET', $q);
+        $sub->setUserResolver($request->getUserResolver());
+        try {
+            $list = $this->approvals($sub);
+        } catch (\Symfony\Component\HttpKernel\Exception\HttpException | \Illuminate\Validation\ValidationException $e) {
+            return $res;
+        }
+
+        $own  = (string) $res->getContent();
+        $side = (string) $list->getContent();
+        if ($list->getStatusCode() !== 200 || !str_ends_with($own, '}') || !str_starts_with($side, '{')) return $res;
+
+        return $res->setJson(substr($own, 0, -1) . ',"list":' . $side . '}');
     }
 
     private function propagateToPayroll(?int $employeeId): void
@@ -1095,19 +1227,26 @@ class LeaveRequestController extends Controller
         $user = $request->user();
         if (!$user) abort(401);
 
-        $row = $this->findScopedOrFail($id, $user);
+        // show()'s with_approvers hands over the scoped row and the names it read (never client input).
+        $pre = $request->attributes->get('leave.approvers_pre');
+        $row = $pre['row'] ?? $this->findScopedOrFail($id, $user);
         $chain = $row->approval_chain ?? [];
 
-        $employeeIds = collect($chain)->pluck('approver_employee_id')->filter()->unique()->all();
-        // A chain names its approvers by employee or by user, rarely both: an
-        // empty list was still sent to the database as a query that matches nothing.
-        $employees = $employeeIds
-            ? Employee::with('user:id,name,email')->whereIn('id', $employeeIds)->get()->keyBy('id')
-            : Employee::query()->getModel()->newCollection();
-        $userIds = collect($chain)->pluck('approver_user_id')->filter()->unique()->all();
-        $users = $userIds
-            ? \App\Models\User::whereIn('id', $userIds)->get(['id', 'name', 'email'])->keyBy('id')
-            : (new \App\Models\User)->newCollection();
+        if ($pre !== null) {
+            $employees = $pre['employees'];
+            $users     = $pre['users'];
+        } else {
+            $employeeIds = collect($chain)->pluck('approver_employee_id')->filter()->unique()->all();
+            // A chain names its approvers by employee or by user, rarely both: an
+            // empty list was still sent to the database as a query that matches nothing.
+            $employees = $employeeIds
+                ? Employee::with('user:id,name,email')->whereIn('id', $employeeIds)->get()->keyBy('id')
+                : Employee::query()->getModel()->newCollection();
+            $userIds = collect($chain)->pluck('approver_user_id')->filter()->unique()->all();
+            $users = $userIds
+                ? \App\Models\User::whereIn('id', $userIds)->get(['id', 'name', 'email'])->keyBy('id')
+                : (new \App\Models\User)->newCollection();
+        }
 
         $out = [];
         foreach ($chain as $i => $entry) {
@@ -1539,7 +1678,7 @@ class LeaveRequestController extends Controller
         $rows = (clone $pageQ)->setEagerLoads([])->get();
 
         $top = array_filter($with, fn ($k) => !str_contains($k, '.'), ARRAY_FILTER_USE_KEY);
-        $got = \App\Support\FetchTogether::eager($rows, $top, ['counts' => $countsQ]);
+        $got = \App\Support\FetchTogether::eager($rows, $top, $countsQ !== null ? ['counts' => $countsQ] : []);
         $byStatus = collect($got['counts'] ?? [])->pluck('n', 'status');
 
         $employees = $rows->map(fn ($r) => $r->relationLoaded('employee') ? $r->getRelation('employee') : null)->filter()->values();
