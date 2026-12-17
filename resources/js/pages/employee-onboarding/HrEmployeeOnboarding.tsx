@@ -930,6 +930,12 @@ export default function HrEmployeeOnboarding() {
         isOpen={initiateOpen}
         onClose={closeInitiate}
         emp={initiateRow}
+        onDraftSaved={(fields) => {
+          if (!initiateRow) return;
+          const row = apiToOnboardRow({ ...(initiateRow.raw ?? {}), ...fields });
+          setApiRows(prev => prev.map(x => x.empId === row.empId ? row : x));
+          setInitiateRow(prev => (prev && prev.empId === row.empId ? row : prev));
+        }}
         onSaved={() => {
           /* Refetch is REQUIRED, not just for the list row: the wizard reads
              emp.raw.onboarding_stage_completed (macroCompleted) to gate stage
@@ -1695,12 +1701,14 @@ const STAGE2_COMPANY_DOCS: { id: string; name: string; status: DocStatus; maxMb?
 
 
 function InitiateOnboardingModal({
-  isOpen, onClose, emp, onSaved,
+  isOpen, onClose, emp, onSaved, onDraftSaved,
 }: {
   isOpen: boolean;
   onClose: () => void;
   emp: OnboardRow | null;
   onSaved?: () => void;
+  /* Save Draft: the fields just sent, merged into the local record instead of a refetch. */
+  onDraftSaved?: (fields: Record<string, any>) => void;
 }) {
   const toast = useToast();
   /* Freeze whatever is scrolling behind the dialog.
@@ -2066,12 +2074,36 @@ function InitiateOnboardingModal({
   const [obBreakupLoading, setObBreakupLoading] = useState(false);
   const [obSalaryVersion, setObSalaryVersion] = useState<{ version: number; from: string | null } | null>(null);
   const obLoadedForRef  = useRef<string | null>(null);
-  /* Bumped after a salary save so the loader runs again — see the loader's
-     once-per-employee guard, which a new version would otherwise never get
-     past. */
-  const [obReloadTick, setObReloadTick] = useState(0);
+  /* Kept in the loader's run key. Nothing bumps it now: a save applies its own
+     reply (applyActiveStructure) instead of re-reading the breakup. */
+  const [obReloadTick] = useState(0);
   const obSeededForRef  = useRef<string | null>(null);
   const obBaselineRef   = useRef<string | null>(null);
+
+  /* The active structure applied to the breakup form. The loader uses it for the
+     read; a save uses its own reply, so no second read follows the save. */
+  const applyActiveStructure = (active: any | null) => {
+    if (active && Array.isArray(active.earnings) && active.earnings.length) {
+      const earn = active.earnings.map((c: any) => ({
+        code: String(c.code ?? ''), label: String(c.label ?? c.code ?? ''), amount: Number(c.amount) || 0,
+      }));
+      const ded = (Array.isArray(active.deductions) ? active.deductions : []).map((c: any) => ({
+        code: String(c.code ?? ''), label: String(c.label ?? c.code ?? ''), amount: Number(c.amount) || 0,
+      }));
+      setObEarnings(earn);
+      setObDeductions(ded);
+      setObSalaryVersion(active.version ? { version: Number(active.version), from: active.effective_from ?? null } : null);
+      setObEsi(!!active.esi_applicable || ded.some((d: SalBreakComp) => d.code === 'esi'));
+      setObPt(!!active.pt_applicable  || ded.some((d: SalBreakComp) => d.code === 'pt'));
+      obBaselineRef.current = `${breakupSignature(earn, ded, !!active.pf_applicable, !!active.esi_applicable, !!active.pt_applicable, s1.pf_type)}|${Math.round((Number(active.monthly_gross) || 0) * 12)}`;
+      return;
+    }
+    setObEarnings(seedBreakup(obMonthlyOf(obSalaryRef.current)));
+    setObDeductions([]);
+    setObEsi(false);
+    setObPt(false);
+    obBaselineRef.current = null;
+  };
 
   const obMonthlyOf = useCallback((salary: string) => {
     const entered = salary === '' ? 0 : Number(salary);
@@ -2121,23 +2153,7 @@ function InitiateOnboardingModal({
       .then((res: any) => {
         if (!ownsRun()) return;
         const rows = res.data?.data ?? [];
-        const active = Array.isArray(rows) && rows.length ? rows[0] : null;
-        if (active && Array.isArray(active.earnings) && active.earnings.length) {
-          const earn = active.earnings.map((c: any) => ({
-            code: String(c.code ?? ''), label: String(c.label ?? c.code ?? ''), amount: Number(c.amount) || 0,
-          }));
-          const ded = (Array.isArray(active.deductions) ? active.deductions : []).map((c: any) => ({
-            code: String(c.code ?? ''), label: String(c.label ?? c.code ?? ''), amount: Number(c.amount) || 0,
-          }));
-          setObEarnings(earn);
-          setObDeductions(ded);
-          setObSalaryVersion(active.version ? { version: Number(active.version), from: active.effective_from ?? null } : null);
-          setObEsi(!!active.esi_applicable || ded.some((d: SalBreakComp) => d.code === 'esi'));
-          setObPt(!!active.pt_applicable  || ded.some((d: SalBreakComp) => d.code === 'pt'));
-          obBaselineRef.current = `${breakupSignature(earn, ded, !!active.pf_applicable, !!active.esi_applicable, !!active.pt_applicable, s1.pf_type)}|${Math.round((Number(active.monthly_gross) || 0) * 12)}`;
-        } else {
-          seedFresh();
-        }
+        applyActiveStructure(Array.isArray(rows) && rows.length ? rows[0] : null);
       })
       .catch(seedFresh)
       .finally(() => {
@@ -2303,7 +2319,7 @@ function InitiateOnboardingModal({
     const sig = `${breakupSignature(earn, ded, !!s1.pf_eligible, obEsi, obPt, s1.pf_type)}|${obSalaryAnnual}`;
     if (obBaselineRef.current === sig) return;
 
-    await api.post('/salary-structures', {
+    const saved = await api.post('/salary-structures', {
       employee_id: empId,
       effective_from: s1.salary_effective_from || s1.date_of_joining || new Date().toISOString().slice(0, 10),
       earnings: earn,
@@ -2316,10 +2332,9 @@ function InitiateOnboardingModal({
     });
     obBaselineRef.current = sig;
 
-    /* Re-read what was just written: the badge, the components and the
-       effective date all come from the saved structure, and the server may
-       have adjusted the figures (PF recomputed, Special rebalanced). */
-    setObReloadTick(t => t + 1);
+    /* Apply the saved structure from the reply: the server may have adjusted
+       the figures (PF recomputed, Special rebalanced), and the reply carries them. */
+    applyActiveStructure(saved?.data?.data ?? null);
   };
 
   const [noticeCustomOpen, setNoticeCustomOpen] = useState(false);
@@ -2883,10 +2898,18 @@ const saveStage1 = async (markComplete: boolean, skipValidate = false, silent = 
         body = changed;
       }
 
-      await api.put(`/employees/${emp.dbId}`, body);
+      // Nothing differs from the server: no PUT (an empty body still ran the full update).
+      if (markComplete || Object.keys(body).length > 0) await api.put(`/employees/${emp.dbId}`, body);
       stage1SavedSigRef.current = sig;
       if (!silent) {
-        onSaved?.();
+        // Save Draft has nothing to re-read: the record is the one just sent.
+        if (!markComplete && onDraftSaved) {
+          const nameSent = 'first_name' in body || 'middle_name' in body || 'last_name' in body;
+          onDraftSaved(nameSent
+            ? { ...body, display_name: [s1.first_name, s1.middle_name, s1.last_name].map(v => (v ?? '').trim()).filter(Boolean).join(' ') }
+            : body);
+        }
+        else onSaved?.();
         /* quiet: the caller shows its own one-line confirmation (Stage 3 Next),
            so skip ours — else both "Draft saved" and the caller's toast fire. */
         if (!quiet) {
@@ -2947,17 +2970,23 @@ const saveStage1 = async (markComplete: boolean, skipValidate = false, silent = 
       desk_workstation_no: s1.desk_workstation_no || null,
       id_card_status:      s1.id_card_status || null,
     };
-    // Rail switches and auto-saves skip the request when nothing differs from the server.
+    // Only what differs from the server is sent; a flag change always carries its asset id.
     const serverRow: Record<string, any> = (emp as any)?.raw ?? {};
-    if (silent && Object.keys(body).every(k => JSON.stringify(body[k]) === JSON.stringify(serverRow[k] ?? null))) {
-      return true;
+    const changedKeys = Object.keys(body).filter(k => JSON.stringify(body[k]) !== JSON.stringify(serverRow[k] ?? null));
+    for (const [flag, asset] of [['laptop_assigned', 'laptop_master_asset_id'], ['mobile_assigned', 'mobile_master_asset_id']]) {
+      if (changedKeys.includes(flag) && !changedKeys.includes(asset)) changedKeys.push(asset);
     }
+    // Rail switches and auto-saves skip the request when nothing differs from the server.
+    if (silent && changedKeys.length === 0) return true;
+    const sendBody = Object.fromEntries(Object.entries(body).filter(([k]) => changedKeys.includes(k)));
     setS1Saving(true);
     if (!silent) setFormLocked(true);
     try {
-      await api.patch(`/employees/${emp.dbId}/onboarding-stage-3`, body);
+      if (changedKeys.length > 0) await api.patch(`/employees/${emp.dbId}/onboarding-stage-3`, sendBody);
       if (!silent) {
-        onSaved?.();
+        // Save Draft merges what it sent; Next (quiet) keeps the refetch that gates the stage.
+        if (!quiet && onDraftSaved) onDraftSaved(sendBody);
+        else onSaved?.();
         if (!quiet) toast.success('Draft saved', 'Your changes have been saved. You can finish the rest later.');
       }
       return true;
@@ -3237,10 +3266,13 @@ const saveStage1 = async (markComplete: boolean, skipValidate = false, silent = 
         s4Body = changed;
       }
 
-      await api.put(`/employees/${emp.dbId}`, s4Body);
+      // Nothing differs and nothing completes: no PUT.
+      if (markComplete || Object.keys(s4Body).length > 0) await api.put(`/employees/${emp.dbId}`, s4Body);
       stage4SavedSigRef.current = s4Sig;
       setS4ShowErrors(false);
-      onSaved?.();
+      // Explicit Save Draft merges what it sent; a completion marker or silent save refetches.
+      if (!markComplete && !silent && onDraftSaved) onDraftSaved(s4Body);
+      else onSaved?.();
       return true;
     } catch (err: any) {
       if (isForbidden(err)) {
@@ -5169,7 +5201,7 @@ const Stage2Documents = forwardRef<Stage2DocumentsHandle, {
           return;
         }
         setHasExperience('yes');
-        setPrevCompanies(list.map(p => ({
+        const mapped = list.map(p => ({
           id: p.id,
           company_name:   p.company_name   ?? '',
           job_title:      p.job_title      ?? '',
@@ -5179,7 +5211,10 @@ const Stage2Documents = forwardRef<Stage2DocumentsHandle, {
           hr_email_2:     p.hr_email_2     ?? '',
           contact_number: p.contact_number ?? '',
           _localKey:      `pc_${p.id}`,
-        })));
+        }));
+        // What the server holds now: an untouched row is not sent on Save Draft.
+        prevSavedSigRef.current = Object.fromEntries(mapped.map(c => [c._localKey, JSON.stringify(prevPayloadOf(c))]));
+        setPrevCompanies(mapped);
       } catch {}
       finally { if (!cancelled) setPrevLoading(false); }
     };
@@ -5188,6 +5223,16 @@ const Stage2Documents = forwardRef<Stage2DocumentsHandle, {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [emp?.dbId]);
 
+  const prevPayloadOf = (row: Pick<PrevCompanyRow, 'company_name' | 'job_title' | 'start_date' | 'end_date' | 'hr_email_1' | 'hr_email_2' | 'contact_number'>) => ({
+    company_name:   row.company_name.trim(),
+    job_title:      row.job_title.trim() || null,
+    start_date:     row.start_date || null,
+    end_date:       row.end_date   || null,
+    hr_email_1:     row.hr_email_1.trim() || null,
+    hr_email_2:     row.hr_email_2.trim() || null,
+    contact_number: row.contact_number.trim() || null,
+  });
+  const prevSavedSigRef = useRef<Record<string, string>>({});
   const prevCompaniesRef = useRef<PrevCompanyRow[]>([]);
   const updateCompany = (key: string, patch: Partial<PrevCompanyRow>) => {
     prevCompaniesRef.current = prevCompaniesRef.current.map(c => (c._localKey === key ? { ...c, ...patch } : c));
@@ -5232,23 +5277,19 @@ const Stage2Documents = forwardRef<Stage2DocumentsHandle, {
         return row.id ?? null;
       }
     }
-    const payload = {
-      company_name:   row.company_name.trim(),
-      job_title:      row.job_title.trim() || null,
-      start_date:     row.start_date || null,
-      end_date:       row.end_date   || null,
-      hr_email_1:     row.hr_email_1.trim() || null,
-      hr_email_2:     row.hr_email_2.trim() || null,
-      contact_number: row.contact_number.trim() || null,
-    };
+    const payload = prevPayloadOf(row);
+    const sig = JSON.stringify(payload);
+    if (row.id && prevSavedSigRef.current[key] === sig) return row.id;
     updateCompany(key, { _busy: true });
     try {
       if (row.id) {
         await api.patch(`/previous-employments/${row.id}`, payload);
+        prevSavedSigRef.current[key] = sig;
         return row.id;
       }
       const r = await api.post(`/employees/${emp.dbId}/previous-employments`, payload);
       const newId = r?.data?.previous_employment?.id ?? null;
+      prevSavedSigRef.current[key] = sig;
       updateCompany(key, { id: newId });
       return newId;
     } catch (err: any) {
@@ -5283,9 +5324,8 @@ const Stage2Documents = forwardRef<Stage2DocumentsHandle, {
       const wantPrior   = hasExperience === 'yes';
       if (emp?.dbId && hasExperience !== null && storedPrior !== wantPrior) {
         try {
-          await api.put(`/employees/${emp.dbId}`, {
-            has_prior_experience: wantPrior,
-          });
+          // Its own endpoint: the full employee PUT is not needed for one boolean.
+          await api.patch(`/employees/${emp.dbId}/prior-experience`, { has_prior_experience: wantPrior });
         } catch {}
       }
     },

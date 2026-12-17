@@ -2589,6 +2589,31 @@ class EmployeeController extends Controller
         ]);
     }
 
+    /* Stage 2's one boolean. The full employee PUT ran the whole update path to write it. */
+    public function updatePriorExperience(Request $request, $id)
+    {
+        $this->authorize($request, 'can_edit');
+        $row = $this->resolveRowLight($request, (int) $id);
+
+        if ($row->isDisabled()) {
+            return response()->json([
+                'message' => 'This employee is disabled — restore/re-activate them from the HR Employees page before editing or continuing onboarding.',
+            ], 422);
+        }
+        $this->assertExitNotInitiated($row);
+
+        $data = $request->validate(['has_prior_experience' => 'required|boolean']);
+        $row->forceFill($data);
+        if ($row->isDirty()) {
+            $row->save();
+        }
+
+        return response()->json([
+            'message' => 'Saved.',
+            'data'    => ['has_prior_experience' => (bool) $row->has_prior_experience],
+        ]);
+    }
+
     private function resolveRow(Request $request, int $id): Employee
     {
         $q = Employee::query()->withTrashed();

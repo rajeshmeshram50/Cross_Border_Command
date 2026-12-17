@@ -245,12 +245,12 @@ class HrDocumentSignatureController extends Controller
     public function previewSigners(Request $request)
     {
         $data = $request->validate([
-            'template_id' => 'required|integer|exists:hr_document_templates,id',
-            'employee_id' => 'required|integer|exists:employees,id',
+            'template_id' => 'required|integer',
+            'employee_id' => 'required|integer',
         ]);
 
-        $tpl = HrDocumentTemplate::findOrFail((int) $data['template_id']);
-        $emp = Employee::with(['department', 'designation'])->findOrFail((int) $data['employee_id']);
+        $tpl = $this->findOrInvalid(HrDocumentTemplate::class, 'hr_document_templates', (int) $data['template_id'], 'template_id', 'template');
+        $emp = $this->findOrInvalid(Employee::class, 'employees', (int) $data['employee_id'], 'employee_id', 'employee', ['department', 'designation']);
 
         $user = $request->user();
         if ($user && $user->user_type !== 'super_admin') {
@@ -437,9 +437,9 @@ class HrDocumentSignatureController extends Controller
 
     /* The row, or the 422 the old exists: rule gave for a missing id. A row that
        exists but is soft-deleted is still a 404, as findOrFail was. */
-    private function findOrInvalid(string $model, string $table, int $id, string $field, string $label): object
+    private function findOrInvalid(string $model, string $table, int $id, string $field, string $label, array $with = []): object
     {
-        $row = $model::find($id);
+        $row = $model::with($with)->find($id);
         if ($row) return $row;
 
         if (!DB::table($table)->where('id', $id)->exists()) {
