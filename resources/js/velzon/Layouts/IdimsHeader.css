@@ -270,6 +270,9 @@
 .c2c-paybtn:disabled { opacity: .45; cursor: not-allowed; transform: none; }
 .c2c-paybtn.idims-qbtn { height: 40px; gap: 7px; padding: 0 12px 0 8px; font-size: 11.5px; letter-spacing: 0; }
 .idims-qbtn .c2c-paybtn-ico { width: 22px; height: 22px; }
+.idims-dark .c2c-paybtn.idims-qbtn { background: linear-gradient(135deg,#0b4f63,#0e7490 55%,#0891b2); box-shadow: 0 8px 20px -12px rgba(8,145,178,.6), inset 0 1px 0 rgba(255,255,255,.14); }
+.idims-dark .c2c-paybtn.idims-qbtn:hover { box-shadow: 0 10px 22px -10px rgba(8,145,178,.7), inset 0 1px 0 rgba(255,255,255,.18); }
+.idims-dark .c2c-paybtn.idims-qbtn::before { opacity: .35; }
 @media (max-width: 1280px) {
   .p2pj-qa-row { gap: 6px; }
   .c2c-paybtn.idims-qbtn { gap: 6px; padding: 0 10px 0 7px; font-size: 11px; }
