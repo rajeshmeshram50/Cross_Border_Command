@@ -51,25 +51,25 @@ const LEAF_DESC: Record<string, string> = {
   'sales.workplace': 'Manage active sales opportunities.',
   'sales.quotation_vs_pi': 'Track quotation & PI conversion history.',
   'sales.sign_tracker': 'Track all documents sent for e-signature.',
-  'clm.analytics': 'Track contract KPIs & legal performance.',
+  'clm.analytics': 'Contract KPIs & legal performance',
   'clm.diagnosis_resolution': 'Diagnose contract risks & drive resolution actions.',
-  'clm.regulatory_defense': 'Read-only regulatory defense file repository.',
-  'clm.buyer_profile': 'Manage Customer onboarding & agreements.',
-  'clm.supplier_profile': 'Manage supplier contracts & compliance.',
-  'clm.case_to_case': 'Manage one-time operational contracts.',
-  'clm.agreements_sent': 'Track agreements sent for approval.',
-  'clm.agreements_to_approve': 'Review and approve received agreements.',
-  'clm.segment': 'Manage segment-wise contract structures.',
-  'clm.authority': 'Manage certifying & issuing authorities.',
-  'clm.quality_docs': 'Manage QC & compliance documents.',
-  'clm.kyc': 'Manage customer & vendor KYC records.',
-  'clm.due_diligence': 'Manage risk verification processes.',
-  'clm.trade_licenses': 'Manage statutory license documents.',
-  'clm.document_panel': 'Manage document rules & governance.',
-  'clm.trade_documents': 'Manage declarations & trade papers.',
-  'clm.agreements': 'Manage agreement templates & masters.',
-  'clm.terms_conditions': 'Manage reusable legal Terms and Conditions structures.',
-  'clm.clause_library': 'Manage reusable legal clauses.',
+  'clm.regulatory_defense': 'Audit-ready compliance evidence',
+  'clm.buyer_profile': 'Customer & consignee legal status',
+  'clm.supplier_profile': 'Supplier legal status & documents',
+  'clm.case_to_case': 'One-time contracts, draft to sign',
+  'clm.agreements_sent': 'Track agreements you sent',
+  'clm.agreements_to_approve': 'Review & approve agreements',
+  'clm.segment': 'Product segments & regulation',
+  'clm.authority': 'Certifying & issuing authorities',
+  'clm.quality_docs': 'QC & compliance documents',
+  'clm.kyc': 'Owner KYC document masters',
+  'clm.due_diligence': 'Company due diligence masters',
+  'clm.trade_licenses': 'Statutory trade licence masters',
+  'clm.document_panel': 'Link masters to CLM execution',
+  'clm.trade_documents': 'Trade document templates',
+  'clm.agreements': 'Agreement templates',
+  'clm.terms_conditions': 'Reusable T&C sets',
+  'clm.clause_library': 'Reusable legal clauses',
   'hr.overview': 'Headcount, joinings, exits & headline KPIs.',
   'hr.pip': 'Performance improvement plans.',
   'hr.reports': 'HR reports & analytics.',
@@ -885,23 +885,52 @@ export default function IdimsHeader() {
     </>
   );
 
-  const renderClmChild = (leaf: Leaf, accent: string, bg: string) => {
-    const enabled = isSuperAdmin || !!perms[leaf.id]?.can_view;
-    const Icon = getLucide(leaf.icon);
-    return (
-      <button key={leaf.id} type="button" className={`idims-clm-child${enabled ? '' : ' is-locked'}`}
-        aria-disabled={!enabled}
-        title={enabled ? undefined : 'You don’t have permission for this module'}
-        onClick={() => { if (enabled) go(clmLeafPath(leaf.id)); }}>
-        <span className="idims-clm-child-ico" style={{ background: bg, color: accent }}><Icon size={12} strokeWidth={2} /></span>
-        <span className="idims-dd-item-text">
-          <span className="idims-clm-child-label">{leaf.label}</span>
-          {LEAF_DESC[leaf.id] && <span className="idims-clm-child-desc">{LEAF_DESC[leaf.id]}</span>}
-        </span>
-        {!enabled && <span className="idims-dd-lock">{IC.lockSm}</span>}
-      </button>
-    );
-  };
+  const clmCanView = (id: string) => isSuperAdmin || !!perms[id]?.can_view;
+  const clmQaRef = useRef<HTMLDivElement | null>(null);
+  useLayoutEffect(() => {
+    if (openDD !== 'clm') return;
+    let busyUntil = 0;
+    const fit = () => {
+      const wrap = clmQaRef.current;
+      const inner = wrap?.closest('.idims-dd-inner') as HTMLElement | null;
+      const panel = inner?.parentElement as HTMLElement | null;
+      const grid = inner?.querySelector<HTMLElement>('.idims-clm-grid');
+      const row = wrap?.querySelector<HTMLElement>('.p2pj-qa-row');
+      if (!wrap || !inner || !panel || !grid || !row) return;
+      busyUntil = performance.now() + 120;
+      inner.style.zoom = '1';
+      const cs = getComputedStyle(inner);
+      const innerPad = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight);
+      const ws = getComputedStyle(wrap);
+      const wrapPad = parseFloat(ws.paddingLeft) + parseFloat(ws.paddingRight);
+      const rs = getComputedStyle(row);
+      const rowPad = parseFloat(rs.paddingLeft) + parseFloat(rs.paddingRight);
+      const gap = parseFloat(rs.columnGap || '0') || 0;
+      const btns = Array.from(row.children) as HTMLElement[];
+      const qaW = btns.reduce((t, el) => {
+        const lbl = el.querySelector<HTMLElement>('.c2c-paybtn-label');
+        return t + el.offsetWidth + (lbl ? Math.max(0, lbl.scrollWidth - lbl.clientWidth) : 0);
+      }, 0) + gap * Math.max(0, btns.length - 1) + rowPad + wrapPad;
+      const gridW = Array.from(grid.children).reduce((t, c) => t + (c as HTMLElement).scrollWidth, 0);
+      const natural = Math.max(qaW, gridW) + innerPad;
+      const border = panel.offsetWidth - panel.clientWidth;
+      const avail = window.innerWidth - 24 - border;
+      const z = natural > avail ? Math.max(0.5, Math.floor((avail / natural) * 100) / 100) : 1;
+      inner.style.zoom = String(z);
+    };
+    fit();
+    const raf = requestAnimationFrame(fit);
+    const t = window.setTimeout(fit, 250);
+    let ro: ResizeObserver | undefined;
+    const grid = clmQaRef.current?.closest('.idims-dd-inner')?.querySelector('.idims-clm-grid');
+    if (grid && typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(() => { if (performance.now() > busyUntil) requestAnimationFrame(fit); });
+      Array.from(grid.children).forEach(c => ro!.observe(c));
+    }
+    window.addEventListener('resize', fit);
+    document.fonts?.ready.then(fit).catch(() => {});
+    return () => { cancelAnimationFrame(raf); window.clearTimeout(t); ro?.disconnect(); window.removeEventListener('resize', fit); };
+  }, [openDD]);
 
   const renderClmMega = () => {
     const g = (id: string) => clmGroups.find(x => x.id === id);
@@ -909,7 +938,7 @@ export default function IdimsHeader() {
     const S = '#0EA5E9', SB = '#F0F9FF';
     const T = '#0D9488', TB = '#F0FDFA';
 
-    const cmd = g('clm.command');
+    const hub = (g('clm.command')?.children || []).filter(l => l.id === 'clm.analytics' || l.id === 'clm.regulatory_defense');
     const ow = g('clm.ops_with');
     const won = g('clm.ops_without');
     const comp = g('clm.compliance');
@@ -918,44 +947,59 @@ export default function IdimsHeader() {
     const wonKids = (won?.children || []).filter(l => l.id === 'clm.agreements_sent' || l.id === 'clm.agreements_to_approve');
 
     const subHead = (label: string, color: string) =>
-      <div className="idims-clm-subhead" style={{ color, borderColor: color }}><span className="dd-sl-dot" style={{ background: color }} />{label}</div>;
+      <div className="idims-clm-subhead" style={{ color }}><span style={{ background: color }} />{label}</div>;
 
     return (
-      <div className="idims-clm-grid">
-        <div className="idims-dd-col" style={{ borderTop: `3px solid ${P}` }}>
-          <div className="idims-dd-section-label" style={{ color: P }}><span className="dd-sl-dot" style={{ background: P }} />CLM Command Center</div>
-          {cmd?.children.map(l => renderLeaf(l, 'clm', P, PB, 'idims-dd-item-lg'))}
+      <>
+        <div className="p2pj-qa-wrap idims-clm-qa" ref={clmQaRef}>
+          <div className="idims-dd-section-label p2pj-qa-label" style={{ color: QUICK_ACCENT }}>
+            <span className="dd-sl-dot" style={{ background: QUICK_ACCENT }} />QUICK LINKS
+          </div>
+          <div className="p2pj-qa-row">
+            {CLM_QUICK.map(q => renderQuickBtn({
+              label: q.label, Icon: getLucide(q.icon),
+              enabled: clmCanView(q.leaf),
+              onOpen: () => go(clmLeafPath(q.leaf) + (q.query ?? '')),
+              onPrefetch: () => { void prefetchRoute(clmLeafPath(q.leaf)); },
+            }))}
+          </div>
         </div>
-        <div className="idims-dd-col" style={{ borderTop: `3px solid ${S}` }}>
-          <div className="idims-dd-section-label" style={{ color: S }}><span className="dd-sl-dot" style={{ background: S }} />CLM Operations</div>
-          <div className="idims-clm-sub">
-            <div className="idims-clm-subcol">
-              {subHead('With Shipment ID', S)}
-              {ow?.children.map(l => renderLeaf(l, 'clm', S, SB, 'idims-dd-item-sm'))}
+        <div className="idims-clm-grid">
+          <div className="idims-dd-col idims-clm-col-p" style={{ borderTop: `3px solid ${P}` }}>
+            <div className="idims-dd-section-label" style={{ color: P }}><span className="dd-sl-dot" style={{ background: P }} />CLM Intelligence Hub</div>
+            {hub.map(l => renderLeaf(l, 'clm', P, PB))}
+          </div>
+          <div className="idims-dd-col idims-clm-col-s" style={{ borderTop: `3px solid ${S}` }}>
+            <div className="idims-dd-section-label" style={{ color: S }}><span className="dd-sl-dot" style={{ background: S }} />CLM Operations</div>
+            <div className="idims-clm-sub">
+              <div className="idims-clm-subcol">
+                {subHead('With Shipment ID', S)}
+                {ow?.children.map(l => renderLeaf(l, 'clm', S, SB))}
+              </div>
+              <div className="idims-clm-subcol">
+                {subHead('Without Shipment ID', S)}
+                {wonParent && renderLeaf(wonParent, 'clm', S, SB)}
+                {wonKids.length > 0 && (
+                  <div className="idims-clm-nest">{wonKids.map(l => renderLeaf(l, 'clm', S, SB))}</div>
+                )}
+              </div>
             </div>
-            <div className="idims-clm-subcol">
-              {subHead('Without Shipment ID', S)}
-              {wonParent && renderLeaf(wonParent, 'clm', S, SB, 'idims-dd-item-sm')}
-              {wonKids.length > 0 && (
-                <div className="idims-clm-children">{wonKids.map(l => renderClmChild(l, S, SB))}</div>
-              )}
+          </div>
+          <div className="idims-dd-col idims-clm-col-t" style={{ borderTop: `3px solid ${T}` }}>
+            <div className="idims-dd-section-label" style={{ color: T }}><span className="dd-sl-dot" style={{ background: T }} />CLM Master Management</div>
+            <div className="idims-clm-sub">
+              <div className="idims-clm-subcol">
+                {subHead('Compliance & Regulatory', T)}
+                {comp?.children.map(l => renderLeaf(l, 'clm', T, TB))}
+              </div>
+              <div className="idims-clm-subcol">
+                {subHead('Contract & Document Masters', T)}
+                {doc?.children.map(l => renderLeaf(l, 'clm', T, TB))}
+              </div>
             </div>
           </div>
         </div>
-        <div className="idims-dd-col" style={{ borderTop: `3px solid ${T}` }}>
-          <div className="idims-dd-section-label" style={{ color: T }}><span className="dd-sl-dot" style={{ background: T }} />CLM Master Management</div>
-          <div className="idims-clm-sub">
-            <div className="idims-clm-subcol">
-              {subHead('Compliance & Regulatory', T)}
-              {comp?.children.map(l => renderLeaf(l, 'clm', T, TB, 'idims-dd-item-sm'))}
-            </div>
-            <div className="idims-clm-subcol">
-              {subHead('Contract & Document Masters', T)}
-              {doc?.children.map(l => renderLeaf(l, 'clm', T, TB, 'idims-dd-item-sm'))}
-            </div>
-          </div>
-        </div>
-      </div>
+      </>
     );
   };
 
@@ -1157,7 +1201,7 @@ export default function IdimsHeader() {
                     </button>
                     {openDD === item.dd && (
                       <div
-                        className={`idims-dropdown ${item.dd === 'clm' || item.dd === 'hr' ? 'idims-dd-wide' : ''}${item.dd === 'p2p' ? 'idims-dd-p2p' : ''}${item.dd === 'inv' ? ' idims-dd-inv' : ''}${item.dd === 'sales' ? ' idims-dd-sm' : ''}`}
+                        className={`idims-dropdown ${item.dd === 'hr' ? 'idims-dd-wide' : ''}${item.dd === 'clm' ? 'idims-dd-clm' : ''}${item.dd === 'p2p' ? 'idims-dd-p2p' : ''}${item.dd === 'inv' ? ' idims-dd-inv' : ''}${item.dd === 'sales' ? ' idims-dd-sm' : ''}`}
                         ref={item.dd === 'inv' ? anchorDd : undefined}
                         style={item.dd === 'inv' && ddAnchor
                           ? { left: ddAnchor.left, top: ddAnchor.top, transform: 'none' }
@@ -1359,6 +1403,17 @@ const SALES_MENU: { quick: SalesEntry[]; columns: SalesColumn[] } = {
     },
   ],
 };
+
+const CLM_QUICK: { label: string; icon: string; leaf: string; query?: string }[] = [
+  { label: 'Add Segment', icon: 'LayoutGrid', leaf: 'clm.segment', query: '?add=1' },
+  { label: 'Add Segment Rule', icon: 'PenSquare', leaf: 'clm.document_panel' },
+  { label: 'Add Authority', icon: 'Award', leaf: 'clm.authority', query: '?add=1' },
+  { label: 'Add Clause', icon: 'BookOpen', leaf: 'clm.clause_library' },
+  { label: 'Add Segment wise T&C', icon: 'List', leaf: 'clm.terms_conditions' },
+  { label: 'Draft New Trade Document', icon: 'Hexagon', leaf: 'clm.trade_documents' },
+  { label: 'Draft New Agreement', icon: 'Users', leaf: 'clm.agreements' },
+  { label: 'Create CTC Contract', icon: 'FileText', leaf: 'clm.case_to_case' },
+];
 
 const COL_ACCENT = ['#7C3AED', '#0EA5E9', '#0D9488', '#7C3AED', '#0EA5E9', '#0D9488'];
 const COL_BG = ['#F5F3FF', '#F0F9FF', '#F0FDFA', '#F5F3FF', '#F0F9FF', '#F0FDFA'];
@@ -1713,8 +1768,11 @@ const IDIMS_CSS = `
 .idims-dd-p2p .p2pj-item { width: 100%; min-width: 0; padding: 10px; gap: 10px; margin-bottom: 5px; }
 .idims-dd-p2p .p2pj-item:hover { background: var(--hv, #F5F3FF); }
 .idims-dd-p2p .p2pj-item .idims-dd-item-ico { width: 36px; height: 36px; border-radius: 10px; }
-.idims-dd-p2p .p2pj-item .idims-dd-item-label { font-size: 12.5px; line-height: 1.25; white-space: normal; }
-.idims-dd-p2p .p2pj-item .idims-dd-item-desc { font-size: 9.5px; line-height: 1.45; margin-top: 1px; }
+.idims-dd-p2p .p2pj-item .idims-dd-item-text { gap: 0; }
+.idims-dd-p2p .p2pj-item .idims-dd-item-label { font-size: 12.5px; font-weight: 700; color: #1E293B; line-height: 1.3; white-space: normal; }
+.idims-dd-p2p .p2pj-item .idims-dd-item-desc { font-size: 11px; font-weight: 600; color: #64748B; line-height: 1.4; margin-top: 2px; }
+.idims-dark .idims-dd-p2p .p2pj-item .idims-dd-item-label { color: #F1F5F9; }
+.idims-dark .idims-dd-p2p .p2pj-item .idims-dd-item-desc { color: #8596A8; font-weight: 500; }
 .p2pj-ana-tree { display: flex; flex-direction: column; gap: 7px; }
 .p2pj-ana-group { display: flex; flex-direction: column; gap: 7px; }
 .p2pj-ana-grouphead { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; padding: 5px 2px 8px 1px; background: none; border: none; border-bottom: 1px solid #F1F4FB; cursor: pointer; user-select: none; font-family: var(--font-sans); transition: opacity .15s; }
@@ -1805,11 +1863,44 @@ const IDIMS_CSS = `
   .p2pj-qa-row { gap: 6px; }
   .p2pj-actbtn { gap: 6px !important; padding: 0 10px 0 7px !important; font-size: 11px !important; }
 }
-.idims-clm-grid { display: grid; grid-template-columns: 290px 1.1fr 1.35fr; align-items: stretch; }
-.idims-clm-sub { display: grid; grid-template-columns: 1fr 1fr; gap: 0; margin-top: 2px; }
-.idims-clm-subcol { padding: 0 16px 0 0; min-width: 0; }
-.idims-clm-subcol + .idims-clm-subcol { padding: 0 0 0 16px; border-left: 1px solid #EFF2F8; }
-.idims-clm-subhead { font-size: 7.5px; font-weight: 800; letter-spacing: 1.1px; text-transform: uppercase; margin: 0 0 10px 0; padding: 0 0 6px 10px; border-bottom: 1.5px solid currentColor; opacity: .75; display: flex; align-items: center; gap: 5px; white-space: nowrap; }
+.idims-dropdown.idims-dd-clm { width: max-content; max-width: calc(100vw - 24px); overflow: auto; }
+.idims-dd-clm .idims-dd-topbar { background: linear-gradient(90deg,#7C3AED 0%,#A78BFA 22%,#0EA5E9 40%,#38BDF8 55%,#0D9488 80%,#2DD4BF 100%); }
+.idims-dd-clm .idims-dd-inner { padding: 10px; overflow-x: hidden; }
+.idims-dropdown.idims-dd-clm { overflow: hidden; }
+.idims-dd-clm .p2pj-qa-wrap { margin: 0; }
+.idims-dd-clm .p2pj-qa-row { justify-content: flex-start; gap: 10px; overflow: hidden; }
+.idims-dd-clm .p2pj-qa-row .c2c-paybtn { flex: 0 1 auto; min-width: 0; justify-content: flex-start; padding: 8px 16px 8px 6px !important; }
+.idims-clm-grid { display: grid; grid-template-columns: max-content max-content max-content; }
+.idims-dd-clm .idims-dd-col { padding: 14px 18px; border-right-color: #F1F4FB; align-self: start; }
+.idims-dd-clm .idims-dd-section-label { font-size: 10px; letter-spacing: .1em; }
+.idims-dd-clm .idims-dd-section-label::before { width: 2.5px; bottom: 10px; border-radius: 99px; opacity: .5; }
+.idims-clm-sub { display: grid; grid-template-columns: max-content max-content; gap: 0; }
+.idims-clm-subcol { display: flex; flex-direction: column; min-width: 0; padding-right: 16px; }
+.idims-clm-subcol + .idims-clm-subcol { padding-left: 16px; padding-right: 0; border-left: 1px solid #E6EEF2; }
+.idims-clm-subhead { display: flex; align-items: center; gap: 6px; margin: 2px 0 10px; padding-bottom: 8px; border-bottom: 1px solid #E6EEF2; font: 800 9.5px/1 var(--font-sans); letter-spacing: .08em; text-transform: uppercase; white-space: nowrap; }
+.idims-clm-subhead span { width: 4px; height: 4px; border-radius: 50%; flex-shrink: 0; }
+.idims-clm-nest { margin-left: 18px; padding-left: 10px; border-left: 2px solid #BAE6FD; }
+.idims-dd-clm .idims-dd-item { align-items: flex-start; padding: 10px; gap: 10px; margin-bottom: 5px; border-radius: 10px; }
+.idims-dd-clm .idims-dd-item:hover { background: var(--hb); box-shadow: 0 2px 8px rgba(15,23,42,.06); }
+.idims-dd-clm .idims-dd-item-ico { width: 36px; height: 36px; border-radius: 10px; }
+.idims-dd-clm .idims-dd-item-ico svg { width: 16px; height: 16px; }
+.idims-dd-clm .idims-clm-nest .idims-dd-item-ico { width: 30px; height: 30px; border-radius: 9px; }
+.idims-dd-clm .idims-dd-item-text { gap: 0; }
+.idims-dd-clm .idims-dd-item-label { font-size: 12.5px; font-weight: 700; color: #1E293B; line-height: 1.3; white-space: nowrap; }
+.idims-dd-clm .idims-dd-item-desc { font-size: 11px; font-weight: 600; color: #64748B; line-height: 1.4; margin-top: 2px; max-width: 190px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.idims-clm-col-p .idims-dd-item:hover .idims-dd-item-label { color: #7C3AED; }
+.idims-clm-col-s .idims-dd-item:hover .idims-dd-item-label { color: #0284C7; }
+.idims-clm-col-t .idims-dd-item:hover .idims-dd-item-label { color: #0D9488; }
+.idims-dd-clm .idims-dd-item.is-locked:hover .idims-dd-item-label { color: #1E293B; }
+.idims-dd-clm .idims-dd-item.is-locked:hover { background: none; box-shadow: none; }
+.idims-dark .idims-dropdown.idims-dd-clm { background: #0b1419; border-color: rgba(255,255,255,.07); box-shadow: 0 30px 70px rgba(0,0,0,.65); }
+.idims-dark .idims-dd-clm .idims-dd-col { border-right-color: rgba(255,255,255,.06); }
+.idims-dark .idims-dd-clm :is(.idims-dd-section-label, .p2pj-qa-row, .idims-clm-subhead) { border-bottom-color: rgba(255,255,255,.07); }
+.idims-dark .idims-clm-subcol + .idims-clm-subcol { border-left-color: rgba(255,255,255,.07); }
+.idims-dark .idims-clm-nest { border-left-color: rgba(56,189,248,.45); }
+.idims-dark .idims-dd-clm .idims-dd-item-label { color: #F1F5F9; }
+.idims-dark .idims-dd-clm .idims-dd-item-desc { color: #8596A8; font-weight: 500; }
+.idims-dark .idims-dd-clm .idims-dd-item:hover { background: rgba(255,255,255,.05); }
 .idims-clm-children { margin: 0 0 6px 12px; padding-left: 10px; border-left: 2px solid #BAE6FD; }
 .idims-clm-child { display: flex; align-items: flex-start; gap: 9px; width: 100%; padding: 6px 8px; background: none; border: none; font-family: var(--font-sans); cursor: pointer; border-radius: 8px; text-align: left; transition: background .13s, transform .13s; }
 .idims-clm-child:hover { background: #F5F3FF; transform: translateX(2px); }
@@ -1822,15 +1913,8 @@ const IDIMS_CSS = `
 .idims-dark .idims-clm-child:hover { background: rgba(167,139,250,.12); }
 .idims-dark .idims-clm-child-label { color: #E5E7EB; }
 .idims-dark .idims-clm-child-ico { background: rgba(148,163,184,.14) !important; }
-.idims-clm-sub .idims-dd-item-label { white-space: normal; overflow-wrap: anywhere; }
-.idims-clm-subcol .idims-dd-item-text { overflow: hidden; }
-@media (max-width: 1320px) {
-  .idims-clm-grid { grid-template-columns: 240px 1fr 1.2fr; }
-}
-@media (max-width: 1080px) {
-  .idims-clm-sub { grid-template-columns: 1fr; }
-  .idims-clm-subcol + .idims-clm-subcol { border-left: none; padding: 8px 0 0 0; margin-top: 6px; border-top: 1px solid #EFF2F8; }
-  .idims-dark .idims-clm-subcol + .idims-clm-subcol { border-top-color: #262B38; }
+@media (max-width: 760px) {
+  .idims-clm-grid { grid-template-columns: repeat(2, max-content); }
 }
 @keyframes idimsDD { from { opacity: 0; transform: translate(-50%, -10px); } to { opacity: 1; transform: translate(-50%, 0); } }
 @keyframes idimsDDanchor { from { opacity: 0; transform: translateY(-10px); } to { opacity: 1; transform: translateY(0); } }
