@@ -18,7 +18,7 @@ export { MasterMapPopup, MasterMapCard, MasterMapFrame } from './MasterMapPopup'
 export { MasterFilterDrawer } from './MasterFilterDrawer';
 export type { MasterFilterValue, MasterFilterOption, MasterFilterField, MasterFilterGroup, MasterQuickFilter } from './MasterFilterDrawer';
 export { MasterPopup, MasterPopupHeader, MasterPopupHeadButton, MasterPopupButton, MasterPopupFooter, MasterPopupNote, MasterRequiredMark, MasterPopupCard, MasterPopupTable, MasterPopupSearch, MasterPopupCount, MasterPopupAction, MasterPopupTableBox, MasterChoices, MasterChoice, MasterPopupEmpty, MasterPopupInfo, MasterPopupInfoItem } from './MasterPopup';
-export { MasterFormGrid, MasterField, MasterFieldSkeleton, MasterInput, MasterFieldNote, MasterTextarea, MasterSelectField, MasterDateField, MasterFile } from './MasterField';
+export { MasterFormGrid, MasterField, MasterFieldSkeleton, MasterInput, MasterFieldNote, MasterAutoInput, MasterTextarea, MasterSelectField, MasterDateField, MasterFile } from './MasterField';
 export {
   MasterViewDrawer, MasterViewPanel, MasterViewItem, MasterViewChips, MasterViewChip, MasterViewMore,
   MasterViewStatus, MasterViewContact, MasterViewButton,

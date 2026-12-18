@@ -102,6 +102,16 @@ export function MasterFieldSkeleton({ label = 60, height = 38 }: { label?: numbe
 }
 
 /** Small status line under a box. */
+export function MasterAutoInput({ value, tag = 'AUTO', label }: { value: string; tag?: string; label?: string }) {
+  return (
+    <div className="mk-auto">
+      <input className="mk-auto__in" value={value} readOnly tabIndex={-1} aria-label={label ? `${label} (generated automatically)` : undefined}
+        onMouseDown={e => e.preventDefault()} />
+      <span className="mk-auto__tag" aria-hidden="true">{tag}</span>
+    </div>
+  );
+}
+
 export function MasterFieldNote({ tone = 'info', icon, children }: { tone?: 'info' | 'ok' | 'error'; icon?: ReactNode; children: ReactNode }) {
   return <span className={cx('mk-f__note', `is-${tone}`)}>{icon}{children}</span>;
 }

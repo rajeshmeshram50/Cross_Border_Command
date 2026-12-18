@@ -246,3 +246,19 @@ div.master-select-menu.mk-select-menu.dropdown-menu {
 
 [data-bs-theme="dark"] .mk-f__plus { color: #67e8f9; background: rgba(34, 211, 238, .14); box-shadow: inset 0 0 0 1px rgba(34, 211, 238, .35); }
 [data-bs-theme="dark"] .mk-f__plus:hover:not(:disabled) { color: #a5f3fc; background: rgba(34, 211, 238, .24); box-shadow: inset 0 0 0 1px rgba(34, 211, 238, .5); }
+
+.mk-auto { position: relative; width: 100%; }
+.mk-auto__in {
+  width: 100%; height: 42px; box-sizing: border-box; padding: 0 64px 0 13px;
+  border: 1px solid #bfe9f1; border-radius: 12px; outline: none;
+  background: linear-gradient(135deg, #ecfeff, #f0fdfa);
+  color: #0e7490; font: 700 12.5px/1.4 'DM Sans', sans-serif; letter-spacing: .3px;
+  cursor: default; user-select: none; caret-color: transparent;
+}
+.mk-auto__tag {
+  position: absolute; right: 9px; top: 50%; transform: translateY(-50%); pointer-events: none;
+  padding: 3px 7px; border-radius: 999px;
+  font: 800 8.5px/1.2 'DM Sans', system-ui, sans-serif; letter-spacing: .1em; color: #fff;
+  background: linear-gradient(135deg, #22d3ee, #0891b2); box-shadow: 0 3px 8px -2px rgba(8, 145, 178, .5);
+}
+[data-bs-theme="dark"] .mk-auto__in { color: #67e8f9; background: rgba(6, 182, 212, .1); border-color: rgba(34, 211, 238, .3); }
