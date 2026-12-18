@@ -81,4 +81,27 @@ trait ClmImportSheet
         $request->merge(['rows' => $rows]);
         return null;
     }
+    /** Export file: .xlsx (default) or .csv, same headers as the import sheet. */
+    protected function clmExportFile(string $format, string $base, array $headers, array $rows)
+    {
+        $stamp = now()->format('Ymd_His');
+        if (strtolower($format) === 'csv') {
+            $fh = fopen('php://temp', 'r+');
+            fwrite($fh, "\xEF\xBB\xBF");
+            fputcsv($fh, $headers);
+            foreach ($rows as $r) fputcsv($fh, $r);
+            rewind($fh);
+            $body = stream_get_contents($fh);
+            fclose($fh);
+            return response($body, 200, [
+                'Content-Type' => 'text/csv; charset=UTF-8',
+                'Content-Disposition' => 'attachment; filename="' . $base . '_' . $stamp . '.csv"',
+            ]);
+        }
+        $bytes = \App\Support\ClmImportTemplate::xlsx([['sheet' => 'Export', 'headers' => $headers, 'rows' => $rows, 'dropdowns' => []]]);
+        return response($bytes, 200, [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            'Content-Disposition' => 'attachment; filename="' . $base . '_' . $stamp . '.xlsx"',
+        ]);
+    }
 }
