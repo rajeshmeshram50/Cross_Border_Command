@@ -330,6 +330,12 @@ export default function ClmSegmentPage() {
           )}
         >
           <MasterFilterButton count={nFilters} onClick={() => setDrawerOpen(true)} title="Filter segments" />
+          <MasterSearch
+            name="segment-list-search"
+            value={search.trim()}
+            onSearch={(v) => { setSearch(v); setPage(1); }}
+            placeholder="Search by segment ID or name..."
+          />
         </MasterToolbar>
 
         <MasterScrollArea>
