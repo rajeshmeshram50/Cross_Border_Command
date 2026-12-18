@@ -15,7 +15,7 @@ import logoFallback from '../assets/images/igc-logo.png';
 import NotificationsDrawer, { useUnreadNotifications, prefetchNotifications } from '../../components/NotificationsDrawer';
 import { getMenuIcon as getLucide } from '../../layouts/menuIcons';
 import {
-  ChartLine, SearchCheck, Target, Users, Truck, CalendarCheck, Repeat, CircleCheckBig, MessageSquareText, History,
+  ChartLine, SearchCheck, Target, Users, Truck, CalendarCheck, Repeat, CircleCheckBig, History,
   UserPlus, MapPin, FilePlus, Receipt, type LucideIcon,
 } from 'lucide-react';
 import { prefetchRoute, startIdlePrefetch } from '../../utils/routePrefetch';
@@ -1346,15 +1346,14 @@ const SALES_MENU: { quick: SalesEntry[]; columns: SalesColumn[] } = {
         { label: 'My Sales Opportunities', desc: 'Manage your active sales opportunities.', Icon: Target, leaf: 'sales.workplace' },
         { label: 'Customers', desc: 'Manage customer records.', Icon: Users, leaf: 'sales.customers' },
         { label: 'Consignees', desc: 'Manage consignee records.', Icon: Truck, leaf: 'sales.consignee' },
-        { label: 'Tasks, Meetings & Reminders', desc: 'Plan tasks, schedule meetings, and set reminders.', Icon: CalendarCheck, leaf: 'sales.productivity_tracker' },
       ],
     },
     {
       title: 'SALES HISTORY & ADMINISTRATION', accent: '#0D9488', bg: '#F0FDFA', hover: '#0D9488',
       items: [
+        { label: 'Sales Meeting Planner', desc: 'Schedule and track virtual and in-person meetings.', Icon: CalendarCheck, leaf: 'sales.productivity_tracker' },
         { label: 'Quotation to PI Conversion History', desc: 'View converted quotations and their PIs.', Icon: Repeat, leaf: 'sales.quotation_vs_pi' },
         { label: 'Closed Leads', desc: 'Review previously closed leads.', Icon: CircleCheckBig },
-        { label: 'Lead Acknowledgement Reasons', desc: 'Set reasons for acknowledging leads.', Icon: MessageSquareText, leaf: 'sales.lead_ack_master' },
         { label: 'Activity Logs', desc: 'See who did what and when.', Icon: History },
       ],
     },
@@ -1764,27 +1763,32 @@ const IDIMS_CSS = `
 .p2pj-qa-row .c2c-paybtn-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* Sales Matrix panel = the Figma's #idims-dd-sm: sized to its content (3 max-content columns), with the
    Figma's spacing and type sizes. Its quick buttons use their own class (idims-sm-qbtn), so no !important is needed. */
-/* 8px from the label divider to the buttons, from the buttons to the divider below, and from that divider to the columns */
-.idims-dd-sm .p2pj-qa-wrap { margin-bottom: 8px; }
-.idims-dd-sm .p2pj-qa-wrap .p2pj-qa-label { margin-bottom: 8px; }
-.p2pj-qa-row.is-compact { justify-content: flex-start; gap: 10px; padding: 0 4px 8px; }
+.p2pj-qa-row.is-compact { justify-content: flex-start; gap: 10px; }
 .p2pj-qa-row.is-compact .c2c-paybtn { flex: 0 0 auto; }
 .idims-dropdown.idims-dd-sm { width: max-content; max-width: calc(100vw - 24px); overflow: auto; }
 .idims-dd-sm .idims-dd-topbar { background: linear-gradient(90deg,#0E7490 0%,#7C3AED 22%,#A78BFA 35%,#0EA5E9 52%,#38BDF8 62%,#0D9488 85%,#2DD4BF 100%); }
 .idims-dd-sm .idims-dd-inner { padding: 10px; }
 .idims-dd-sm .idims-dd-grid { grid-template-columns: repeat(3, max-content); }
-/* 8px from the coloured top line to the column title, and from the title's divider to the first item */
-.idims-dd-sm .idims-dd-col { padding: 8px 18px 14px; border-right-color: #F1F4FB; }
-.idims-dd-sm .idims-dd-col .idims-dd-section-label { margin-bottom: 8px; }
+.idims-dd-sm .idims-dd-section-label { font-size: 10px; letter-spacing: 1px; }
+.idims-dd-sm .idims-dd-col { padding: 14px 18px; border-right-color: #F1F4FB; }
 .idims-dd-sm .idims-dd-section-label::before { width: 2.5px; bottom: 10px; border-radius: 99px; opacity: .5; }
 .idims-dd-sm .idims-dd-item { padding: 10px; gap: 10px; margin-bottom: 5px; }
 .idims-dd-sm .idims-dd-item:hover { background: var(--hb); }
 .idims-dd-sm .idims-dd-item-ico { width: 36px; height: 36px; border-radius: 10px; }
-.idims-dd-sm .idims-dd-item-label { font-size: 12.5px; line-height: 1.25; }
-.idims-dd-sm .idims-dd-item-desc { font-size: 9.5px; line-height: 1.45; margin-top: 1px; white-space: nowrap; }
+.idims-dd-sm .idims-dd-item-label { font-size: 12.5px; font-weight: 700; line-height: 1.25; }
+.idims-dd-sm .idims-dd-item-desc { font-size: 11px; font-weight: 600; color: #64748B; line-height: 1.4; margin-top: 1px; white-space: nowrap; }
+.idims-dark .idims-dropdown.idims-dd-sm { background: #0b1419; border-color: rgba(255,255,255,.07); box-shadow: 0 30px 70px rgba(0,0,0,.65); }
+.idims-dark .idims-dd-sm .idims-dd-item-label { color: #F1F5F9; }
+.idims-dark .idims-dd-sm .idims-dd-item-desc { color: #8596A8; font-weight: 500; }
+.idims-dark .idims-dd-sm .idims-dd-col { border-right-color: rgba(255,255,255,.06); }
+.idims-dark .idims-dd-sm :is(.idims-dd-section-label, .p2pj-qa-row) { border-bottom-color: rgba(255,255,255,.07); }
+.idims-dark .idims-dd-sm .c2c-paybtn { background: linear-gradient(135deg,#0b4f63,#0e7490 55%,#0891b2); box-shadow: 0 8px 20px -12px rgba(8,145,178,.6), inset 0 1px 0 rgba(255,255,255,.14); }
+.idims-dark .idims-dd-sm .c2c-paybtn:hover { box-shadow: 0 10px 22px -10px rgba(8,145,178,.7), inset 0 1px 0 rgba(255,255,255,.18); }
+.idims-dark .idims-dd-sm .c2c-paybtn::before { opacity: .35; }
+.idims-dark .idims-dd-sm .idims-dd-item-ico { background: color-mix(in srgb, var(--ac) 16%, transparent) !important; color: color-mix(in srgb, var(--ac) 60%, #fff) !important; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ac) 32%, transparent); }
 .c2c-paybtn.idims-sm-qbtn { gap: 9px; padding: 0 16px 0 6px; font-size: 10.5px; }
-.idims-sm-qbtn .c2c-paybtn-ico { width: 18px; height: 18px; }
-@media (max-width: 1680px) { .c2c-paybtn.idims-sm-qbtn { gap: 6px; font-size: 10px; } }
+.idims-sm-qbtn .c2c-paybtn-ico { width: 20px; height: 20px; }
+@media (max-width: 1680px) { .c2c-paybtn.idims-sm-qbtn { gap: 6px; font-size: 10px; } .idims-sm-qbtn .c2c-paybtn-ico { width: 18px; height: 18px; } }
 @media (max-width: 1440px) { .c2c-paybtn.idims-sm-qbtn { font-size: 9.5px; letter-spacing: -.1px; } }
 @media (max-width: 1100px) { .idims-dd-sm .idims-dd-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .c2c-paybtn { display: inline-flex; align-items: center; gap: 9px; height: 40px; box-sizing: border-box; font-family: inherit; font-size: 11px; font-weight: 800; letter-spacing: -.1px; color: #fff; background: linear-gradient(135deg,#22d3ee,#0891b2 60%,#0e7490); border: none; border-radius: 10px; padding: 0 16px 0 8px; cursor: pointer; white-space: nowrap; position: relative; overflow: hidden; flex-shrink: 0; box-shadow: 0 6px 16px -4px rgba(8,145,178,.55),0 1px 0 rgba(255,255,255,.3) inset; transition: transform .18s cubic-bezier(.22,1,.36,1),box-shadow .18s; }
