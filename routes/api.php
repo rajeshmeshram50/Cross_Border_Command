@@ -321,6 +321,8 @@ Route::middleware(['auth:sanctum', 'user.active', 'tenant'])->group(function () 
     Route::delete('/clm/segments/{id}', [ClmSegmentController::class, 'destroy']);
 
     Route::get   ('/clm/authorities',      [ClmAuthorityController::class, 'index']);
+    Route::get   ('/clm/authorities/filter-options', [\App\Http\Controllers\Api\ClmAuthorityController::class, 'filterOptions']);
+    Route::get   ('/clm/authorities/import/template', [\App\Http\Controllers\Api\ClmAuthorityController::class, 'importTemplate']);
     Route::post  ('/clm/authorities',      [ClmAuthorityController::class, 'store']);
     Route::post  ('/clm/authorities/import', [ClmAuthorityController::class, 'import']);
     Route::put   ('/clm/authorities/{id}', [ClmAuthorityController::class, 'update']);

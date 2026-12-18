@@ -14,13 +14,25 @@ use Illuminate\Validation\ValidationException;
 
 class ClmAuthorityController extends Controller
 {
+    use \App\Http\Controllers\Concerns\ClmImportSheet;
+
+    /** Sheet headers and API keys, lowercase. Both forms are accepted. */
+    private const IMPORT_HEADERS = [
+      'status' => 'status',
+      'name' => 'name', 'authority name' => 'name', 'description' => 'description',
+  ];
+
+    use \App\Http\Controllers\Concerns\FiltersClmMasterList;
+
     public function index(Request $request)
     {
         $user = $request->user();
         if (!$user) abort(401);
 
-        $q = ClmAuthority::query()->orderBy('id', 'desc');
+        $q = ClmAuthority::query()->with('creator:id,name')->orderBy('id', 'desc');
         MasterVisibility::applyReadScope($q, $user, $request->integer('branch_id') ?: null);
+        $this->filterClmStatus($q, $request);
+        $this->filterClmCreatedBy($q, $request);
 
         if ($search = trim((string) $request->input('search', ''))) {
             $like = '%' . $search . '%';
@@ -141,7 +153,9 @@ class ClmAuthorityController extends Controller
         if (!$user) abort(401);
         if (!$user->client_id) return response()->json(['status' => false, 'message' => 'No tenant context for this user'], 403);
 
-        $request->validate(['rows' => 'required|array|min:1|max:20000']);
+        if ($early = $this->prepareImportRows($request, self::IMPORT_HEADERS)) return $early;
+
+        $request->validate($this->importRowsRule(), $this->importRowsMessages());
         @set_time_limit(300);
 
         $existing = ClmAuthority::query();
@@ -154,10 +168,12 @@ class ClmAuthorityController extends Controller
         $failed   = [];
         $valid    = [];
 
-        foreach (array_values($request->input('rows')) as $i => $r) {
+        foreach (array_values($this->normaliseImportRows($request->input('rows'), self::IMPORT_HEADERS)) as $i => $r) {
             $rowNo = (int) (is_array($r) && isset($r['row']) ? $r['row'] : $i + 2);
             $name  = trim((string) (is_array($r) ? ($r['name'] ?? '') : ''));
             $desc  = trim((string) (is_array($r) ? ($r['description'] ?? '') : ''));
+
+            $st = $this->importStatus(is_array($r) ? ($r['status'] ?? '') : '');
 
             $reason = null;
             if ($name === '')                        $reason = 'Authority name is required';
@@ -166,14 +182,32 @@ class ClmAuthorityController extends Controller
             elseif (mb_strlen($desc) > 500)          $reason = 'Description exceeds 500 characters';
             elseif (isset($seen[$key($name)]))       $reason = 'An authority with this name already exists';
 
+            if ($reason === null && $st === null) $reason = 'Status must be Active or Inactive';
+
             if ($reason) {
                 $failed[] = ['row' => $rowNo, 'name' => $name, 'description' => $desc, 'reason' => $reason];
                 continue;
             }
 
             $seen[$key($name)] = true;
-            $valid[] = ['row' => $rowNo, 'name' => $name, 'description' => $desc];
+            $valid[] = ['status' => $st, 'row' => $rowNo, 'name' => $name, 'description' => $desc];
         }
+
+        if ($request->boolean('dry_run')) {
+
+            return response()->json(['status' => true, 'dry_run' => true, 'summary' => ['rows' => count($request->input('rows', [])), 'valid' => count($valid), 'invalid' => count($failed)], 'failed' => $failed, 'preview' => array_slice($valid, 0, 20)]);
+
+        }
+
+                if ($request->attributes->get('clm_file_import') && $failed && !$request->boolean('skip_invalid')) {
+            return response()->json([
+                'message' => count($failed) . ' of ' . count($request->input('rows', [])) . ' rows have errors. Nothing was saved. Fix the rows and upload again, or send skip_invalid=1 to save only the valid rows.',
+                'errors'  => ['rows' => ['Nothing was saved.']],
+                'summary' => ['rows' => count($request->input('rows', [])), 'valid' => count($valid), 'invalid' => count($failed)],
+                'failed'  => $failed,
+            ], 422);
+        }
+
 
         if ($valid) {
             try {
@@ -203,7 +237,7 @@ class ClmAuthorityController extends Controller
                                 'code'        => $code,
                                 'name'        => $v['name'],
                                 'description' => $v['description'],
-                                'status'      => ClmAuthority::STATUS_ACTIVE,
+                                'status'      => $v['status'],
                                 'created_by'  => $user->id,
                                 'updated_by'  => $user->id,
                                 'created_at'  => $now,
@@ -228,6 +262,23 @@ class ClmAuthorityController extends Controller
             'imported' => $imported,
             'failed'   => $failed,
         ]);
+    }
+
+    /** One reply with every filter in the popup and its count, over the list's scope. */
+    public function filterOptions(Request $request)
+    {
+        $user = $request->user();
+        if (!$user) abort(401);
+        $base = ClmAuthority::query();
+        MasterVisibility::applyReadScope($base, $user, $request->integer('branch_id') ?: null);
+        return response()->json(['status' => true] + $this->clmFilterOptions($base, [], null, (int) $user->client_id));
+    }
+
+    /** Excel sample sheet for this master's import (headers and one example row). */
+    public function importTemplate(Request $request)
+    {
+        if (!$request->user()) abort(401);
+        return $this->clmImportTemplateResponse(\App\Support\ClmImportTemplate::spec('authorities'));
     }
 
     public function update(Request $request, $id)

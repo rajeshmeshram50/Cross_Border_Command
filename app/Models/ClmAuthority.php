@@ -8,9 +8,13 @@ use Illuminate\Support\Facades\DB;
 
 class ClmAuthority extends Model
 {
+    use \App\Models\Concerns\HasClmCreator;
+
     public const STATUS_ACTIVE   = 'active';
     public const STATUS_INACTIVE = 'inactive';
     public const STATUSES        = [self::STATUS_ACTIVE, self::STATUS_INACTIVE];
+    /* Above this many matching authorities the search keeps the EXISTS form (one id list would be too long). */
+    public const MATCH_ID_CAP    = 200;
 
     protected $fillable = [
         'client_id', 'branch_id', 'code', 'name', 'description', 'status',
@@ -63,6 +67,24 @@ class ClmAuthority extends Model
         $term = trim($term);
         if (!$clientId || $term === '') return $query;
         $col = method_exists($query, 'qualifyColumn') ? $query->qualifyColumn($column) : $column;
+        $grammar = $query->getQuery()->getGrammar();
+
+        /* Resolve the matching authority ids once, then test the stored id lists by LIKE.
+           The correlated EXISTS re-scanned every authority for every document row. */
+        $ids = static::query()->where('client_id', $clientId)
+            ->where('name', 'ilike', '%' . $term . '%')
+            ->limit(self::MATCH_ID_CAP + 1)
+            ->pluck('id')
+            ->all();
+        if (count($ids) <= self::MATCH_ID_CAP) {
+            if (!$ids) return $query;
+            return $query->orWhere(function ($w) use ($grammar, $col, $ids) {
+                foreach ($ids as $id) {
+                    $w->orWhereRaw("(',' || replace({$grammar->wrap($col)}, ' ', '') || ',') like ?", ['%,' . (int) $id . ',%']);
+                }
+            });
+        }
+
         $a = (new static)->getTable();
         $sub = static::query()
             ->selectRaw('1')
