@@ -591,6 +591,11 @@ class EmployeeController extends Controller
                 $total = (int) ($both['total'][0]['aggregate'] ?? 0);
                 $stats = $this->statsFromRow($both['stats'][0] ?? []);
             }
+            /* A page turn on the same filters passes the total it already has, so the
+               paginator does not count the roster again for every page. */
+            if ($total === null && $request->has('known_total')) {
+                $total = max(0, (int) $request->query('known_total'));
+            }
 
             $page = $stampDocCategory($stampExitFreeze($trimAppends($withLookups($q->paginate($perPage, ['*'], 'page', null, $total)))));
 

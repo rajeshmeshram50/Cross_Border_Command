@@ -617,6 +617,14 @@ export default function HrEmployees({ embedEditCode, onEmbedClose }: {
     data: any[]; total: number; perPage: number; stats: typeof INITIAL_COUNTS | null; at: number;
   }>>(new Map());
 
+  /* What the last list response was for: the filters it used and the total it
+     counted. A page turn on the same filters reuses that total instead of asking
+     the server to count again. The tab counts depend only on the search, so they
+     are asked for only when the search changes (or after a change). */
+  const listFiltersRef = useRef<string | null>(null);
+  const listTotalRef = useRef<number | null>(null);
+  const countsSearchRef = useRef<string | null>(null);
+
   const reloadEmployees = useCallback(async (opts?: { force?: boolean }) => {
     // No table on screen in embed mode — see the note on the component.
     if (embedded) return;
@@ -628,6 +636,9 @@ export default function HrEmployees({ embedEditCode, onEmbedClose }: {
     employeesAbortRef.current?.abort();
 
     const sig = `${tab}|${page}|${perPage}|${debouncedQ}|${deptFilterId}`;
+    const filtersSig = `${tab}|${debouncedQ}|${deptFilterId}|${perPage}`;
+    const sameFilters = !opts?.force && listFiltersRef.current === filtersSig && listTotalRef.current !== null;
+    const wantStats = !!opts?.force || countsSearchRef.current !== (debouncedQ || '');
 
     // A mutation invalidates every tab, so force clears the whole cache.
     if (opts?.force) listCacheRef.current.clear();
@@ -637,6 +648,8 @@ export default function HrEmployees({ embedEditCode, onEmbedClose }: {
         setApiEmployees(hit.data);
         setTotalEmployees(hit.total);
         if (hit.stats) setCounts(hit.stats);
+        listFiltersRef.current = filtersSig;
+        listTotalRef.current = hit.total;
         setLoadingEmployees(false);
         return;
       }
@@ -654,10 +667,10 @@ export default function HrEmployees({ embedEditCode, onEmbedClose }: {
       const r = await api.get('/employees', {
         signal: controller.signal,
         params: {
-          /* The tab counts ride back with the rows; they change with exactly
-             the same filters, and fetching them apart was a second request on
-             every tab switch and every search. */
-          with_stats: 1,
+          /* The tab counts ride back with the rows only when the search has moved
+             (they depend on it alone), and the total is reused on a page turn. */
+          ...(wantStats ? { with_stats: 1 } : {}),
+          ...(sameFilters && listTotalRef.current !== null ? { known_total: listTotalRef.current } : {}),
           // Trims the row to the eleven columns this table renders — see
           // EmployeeController::LIST_COLUMNS. The wizard fetches its own full
           // record, so nothing here needs the rest.
@@ -677,6 +690,8 @@ export default function HrEmployees({ embedEditCode, onEmbedClose }: {
       const total = Number(body.total ?? (Array.isArray(body) ? body.length : 0)) || 0;
       setApiEmployees(data);
       setTotalEmployees(total);
+      listFiltersRef.current = filtersSig;
+      listTotalRef.current = total;
 
       /* The paginator reports the size it actually used. If it differs from
          what we asked — a clamp, or a stale value from another tab — follow
@@ -693,7 +708,7 @@ export default function HrEmployees({ embedEditCode, onEmbedClose }: {
         onboarding_completed: Number(body.stats.onboarding_completed) || 0,
         new_joiners: Number(body.stats.new_joiners) || 0,
       } : null;
-      if (stats) setCounts(stats);
+      if (stats) { setCounts(stats); countsSearchRef.current = debouncedQ || ''; }
 
       // Cache this page so a return to the same tab/page/filter is instant.
       // Bounded: many distinct searches would otherwise accumulate entries.

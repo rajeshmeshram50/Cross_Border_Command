@@ -292,9 +292,15 @@ export default function HrExpenseManagement() {
     const listP = api.get('/expense-claims', {
       params: { ...filters, page: page + 1, per_page: perPage, with_total: 0, with_summary: 0 },
     });
-    const statsP = api.get('/expense-claims/stats', {
-      params: { ...filters, with_summary: needSummary ? 1 : 0 },
-    }).catch(() => null);
+    /* The summary on screen already counts every status for this date window, and a
+       status tab's filter is exactly one of those counts. With no search and no new
+       date, the tab's total comes from it, and no count is asked for. */
+    const countFromSummary: number | undefined = !needSummary && !debouncedSearch && summaryDateRef.current === dateFilter
+      ? ({ all: summary.counts.all, pending: summary.counts.pending, approved: summary.counts.approved, rejected: summary.counts.rejected } as Record<StatusFilter, number>)[filter]
+      : undefined;
+    const statsP = countFromSummary !== undefined
+      ? Promise.resolve(null)
+      : api.get('/expense-claims/stats', { params: { ...filters, with_summary: needSummary ? 1 : 0 } }).catch(() => null);
     try {
       const res = await listP;
       if (token !== claimsReqRef.current) return;
@@ -306,6 +312,12 @@ export default function HrExpenseManagement() {
       setLoading(false);
       setClaimsLanded(true);
 
+      if (countFromSummary !== undefined) {
+        setTotal(countFromSummary);
+        if (claimsCache.current.size > 30) claimsCache.current.clear();
+        claimsCache.current.set(sig, { rows: list, total: countFromSummary, summary: null, at: Date.now() });
+        return;
+      }
       const [stRes] = await Promise.allSettled([statsP]);
       if (token !== claimsReqRef.current) return;
       const statsBody: any = stRes.status === 'fulfilled' && stRes.value ? stRes.value.data : null;
