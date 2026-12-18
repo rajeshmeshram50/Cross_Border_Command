@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import '../../../components/ui/DataTable.css';
 import '../../p2p/p2p-master-management/supplier-management/supplier-management.css';
 import './SalesTodo.css';
+import { useSearchParams } from 'react-router-dom';
 import api from '../../../api';
 import { useToast } from '../../../contexts/ToastContext';
 import { useAuth } from '../../../contexts/AuthContext';
@@ -442,6 +443,27 @@ export default function SalesTodo() {
     setMtgErr({});
     setModalOpen(true);
   };
+
+  const [searchParams, setSearchParams] = useSearchParams();
+  useEffect(() => {
+    const wantTab = searchParams.get('tab');
+    const wantAdd = searchParams.get('add') === '1';
+    if (wantTab !== 'meeting' && !wantAdd) return;
+    const next = new URLSearchParams(searchParams);
+    next.delete('tab');
+    next.delete('add');
+    setSearchParams(next, { replace: true });
+    if (wantTab === 'meeting') switchTab('meeting');
+    if (wantAdd && canAdd) {
+      const asMeeting = wantTab === 'meeting' || tab === 'meeting';
+      setForm(asMeeting
+        ? { editId: null, code:'', oppId:'', customer:'', email:'', contact:'', platform:'', platformOther:'', date: TODAY_STR, startTime:'', endTime:'', link:'', venue:'', agenda:'', status:'In Progress', type: 'virtual' }
+        : { editId: null, oppId:'', oppDate: '', subject:'', setDate: TODAY_STR, tat:'24 Hours', remark:'', status:'In Progress' });
+      setFormErrors([]);
+      setMtgErr({});
+      setModalOpen(true);
+    }
+  }, [searchParams, canAdd]);
 
   const openEdit = (record: Reminder | Meeting) => {
     if (!canEdit) return;
