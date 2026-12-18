@@ -331,6 +331,22 @@ class ClmQcController extends Controller
         return $this->clmImportTemplateResponse(\App\Support\ClmImportTemplate::spec('qc-documents', $names));
     }
 
+    /** Export the list (same filters and branch scope), as .xlsx or .csv. */
+    public function export(Request $request)
+    {
+        $user = $request->user();
+        if (!$user) abort(401);
+        $request->query->remove('per_page');
+        $request->query->remove('page');
+        $rows = $this->index($request)->getData(true)['data'] ?? [];
+        $type = ['cert' => 'Certificate', 'comp' => 'Compliance'];
+        $out = array_map(fn ($r) => [
+            $r['code'], $r['name'], $r['purpose'], $r['issued_by_names'] ?? '', $type[$r['doc_type']] ?? $r['doc_type'],
+            $r['qa_params'] ?? '', $r['min_criteria'] ?? '', ucfirst((string) $r['status']),
+        ], $rows);
+        return $this->clmExportFile((string) $request->input('format', 'xlsx'), 'CLM_QC_Documents', ['QC Code', 'QC Certificate Name', 'Purpose', 'Issued By (Authority)', 'Document Type', 'QA Testing Parameters', 'Minimum Acceptance Criteria', 'Status'], $out);
+    }
+
     public function update(Request $request, $id)
     {
         $user = $request->user();
