@@ -126,16 +126,19 @@
 
 /* ── Dark ── */
 [data-bs-theme="dark"] .mk-stages { background: transparent; }
-[data-bs-theme="dark"] .mk-stage { border-color: rgba(103, 232, 249, .16); background: #10222b; }
+[data-bs-theme="dark"] .mk-stage { border-color: var(--mk-d-line); background: var(--mk-d-card); }
 [data-bs-theme="dark"] .mk-stage::after { display: none; }
-[data-bs-theme="dark"] .mk-stage.is-current { border-color: rgba(34, 211, 238, .55); background: linear-gradient(135deg, rgba(8, 145, 178, .22), #10222b); box-shadow: 0 0 0 3px rgba(34, 211, 238, .1); }
-[data-bs-theme="dark"] .mk-stage.is-done { border-color: rgba(74, 222, 128, .35); background: linear-gradient(135deg, rgba(34, 197, 94, .16), #10222b); box-shadow: none; }
+[data-bs-theme="dark"] .mk-stage.is-current { border-color: rgba(34, 211, 238, .55); background: linear-gradient(135deg, rgba(8, 145, 178, .22), var(--mk-d-card)); box-shadow: 0 0 0 3px rgba(34, 211, 238, .1); }
+[data-bs-theme="dark"] .mk-stage.is-done { border-color: rgba(74, 222, 128, .35); background: linear-gradient(135deg, rgba(34, 197, 94, .16), var(--mk-d-card)); box-shadow: none; }
 [data-bs-theme="dark"] .mk-stage__ico { border-color: rgba(34, 211, 238, .3); background: rgba(34, 211, 238, .1); color: #67e8f9; }
-[data-bs-theme="dark"] .mk-stage__num { border-color: rgba(34, 211, 238, .3); background: #0c1a22; color: #67e8f9; }
-[data-bs-theme="dark"] .mk-stage.is-current .mk-stage__num { border-color: rgba(34, 211, 238, .45); background: #0c1a22; color: #67e8f9; }
+[data-bs-theme="dark"] .mk-stage__num { border-color: rgba(34, 211, 238, .3); background: var(--mk-d-base); color: #67e8f9; }
+[data-bs-theme="dark"] .mk-stage.is-current .mk-stage__num { border-color: rgba(34, 211, 238, .45); background: var(--mk-d-base); color: #67e8f9; }
 [data-bs-theme="dark"] .mk-stage__name { color: #e2f3f7; }
 [data-bs-theme="dark"] .mk-stage__desc { color: #94b4bf; }
 [data-bs-theme="dark"] .mk-stage.is-current .mk-stage__desc { color: #67e8f9; }
 [data-bs-theme="dark"] .mk-stage.is-done .mk-stage__name { color: #bbf7d0; }
 [data-bs-theme="dark"] .mk-stage.is-done .mk-stage__desc { color: #86efac; }
 [data-bs-theme="dark"] .mk-stage-link { background: rgba(103, 232, 249, .2); }
+
+[data-bs-theme="dark"] .mk-stage.is-current .mk-stage__ico { color: #67e8f9; background: rgba(34, 211, 238, .16); box-shadow: inset 0 0 0 1px rgba(34, 211, 238, .45); }
+[data-bs-theme="dark"] .mk-stage__flag { color: #a5f3fc; background: rgba(8, 145, 178, .24); box-shadow: inset 0 0 0 1px rgba(34, 211, 238, .35); }

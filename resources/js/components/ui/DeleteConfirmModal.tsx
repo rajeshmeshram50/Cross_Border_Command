@@ -24,6 +24,7 @@ interface Props {
   confirmIcon?: string;
   /** Shown over the popup while `loading` (e.g. the masters' saving overlay). */
   loadingOverlay?: React.ReactNode;
+  className?: string;
 }
 
 export default function DeleteConfirmModal({
@@ -33,6 +34,7 @@ export default function DeleteConfirmModal({
   confirmingLabel = 'Deleting...',
   confirmIcon = 'ri-delete-bin-line',
   loadingOverlay,
+  className,
 }: Props) {
   useEffect(() => {
     const handler = (e: KeyboardEvent) => { if (e.key === 'Escape' && !loading) onClose(); };
@@ -223,7 +225,7 @@ export default function DeleteConfirmModal({
       `}</style>
       {/* Backdrop click does NOT close the dialog — a destructive
           confirmation should require an explicit Cancel / X / Esc. */}
-      <div className="dcm-overlay">
+      <div className={className ? `dcm-overlay ${className}` : 'dcm-overlay'}>
         <div className="dcm-popup">
           {/* No top-right X — the Cancel button below is the single
               dismissal path. Two close affordances on a destructive

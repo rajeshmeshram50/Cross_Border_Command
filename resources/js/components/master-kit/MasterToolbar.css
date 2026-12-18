@@ -124,20 +124,20 @@
 }
 
 /* ── Dark mode ── */
-[data-bs-theme="dark"] .mk-toolbar { background: transparent; border-bottom-color: rgba(34, 211, 238, .14); }
-[data-bs-theme="dark"] .mk-tabs { background: rgba(255, 255, 255, .03); border-color: rgba(34, 211, 238, .18); box-shadow: none; }
+[data-bs-theme="dark"] .mk-toolbar { background: transparent; border-bottom-color: var(--mk-line); }
+[data-bs-theme="dark"] .mk-tabs { background: rgba(255, 255, 255, .03); border-color: var(--mk-line); box-shadow: none; }
 [data-bs-theme="dark"] .mk-tab { color: #9cc3cf; }
 [data-bs-theme="dark"] .mk-tab.is-on { color: #fff; }
 [data-bs-theme="dark"] .mk-tab:not(.is-on):hover { color: #e2f6fa; background: rgba(255, 255, 255, .05); }
 [data-bs-theme="dark"] .mk-tab:not(.is-on) .mk-tab__cnt { color: #67e8f9; background: rgba(34, 211, 238, .14); border-color: rgba(103, 232, 249, .55); }
-[data-bs-theme="dark"] :is(.mk-fbtn, .mk-search) { background: #0f1b24; border-color: rgba(34, 211, 238, .22); box-shadow: none; }
-[data-bs-theme="dark"] .mk-search { box-shadow: inset 0 0 0 1px rgba(34, 211, 238, .22); }
+[data-bs-theme="dark"] :is(.mk-fbtn, .mk-search) { background: var(--mk-d-field); border-color: var(--mk-d-field-line); box-shadow: none; }
+[data-bs-theme="dark"] .mk-search { box-shadow: inset 0 0 0 1px var(--mk-d-field-line); }
 [data-bs-theme="dark"] .mk-fbtn { color: #67e8f9; }
 [data-bs-theme="dark"] :is(.mk-fbtn:hover, .mk-fbtn.is-on) { background: rgba(var(--mk-teal-rgb), .16); }
 [data-bs-theme="dark"] .mk-fbtn:not(.is-on) .mk-fbtn__ico { color: #67e8f9; background: rgba(34, 211, 238, .12); border-color: rgba(34, 211, 238, .25); }
 [data-bs-theme="dark"] .mk-search:focus-within { box-shadow: inset 0 0 0 1px #22d3ee, 0 0 0 3px rgba(34, 211, 238, .16); }
 [data-bs-theme="dark"] .mk-search__input::placeholder { color: #64748b; }
-[data-bs-theme="dark"] .mk-search__input:-webkit-autofill { -webkit-text-fill-color: #e2e8f0; caret-color: #e2e8f0; box-shadow: inset 0 0 0 1000px #0f1b24; }
+[data-bs-theme="dark"] .mk-search__input:-webkit-autofill { -webkit-text-fill-color: #e2e8f0; caret-color: #e2e8f0; box-shadow: inset 0 0 0 1000px var(--mk-d-field); }
 [data-bs-theme="dark"] .mk-search__clear { color: #67e8f9; background: rgba(34, 211, 238, .12); }
 
 /* ── Sub-tabs. The strip's line is an inset shadow: it scrolls sideways and a border would clip the underline. ── */
@@ -181,3 +181,6 @@
 
 /* flush: the row draws the line; two classes to also beat the dark .mk-stabs rule. */
 .mk-stabs.mk-stabs--flush { margin: 0 0 -1px; box-shadow: none; }
+
+[data-bs-theme="dark"] .mk-tab.is-on { background: linear-gradient(120deg, #0b4f63, var(--mk-teal-700) 55%, var(--mk-teal-600)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .12), 0 8px 18px -10px rgba(0, 0, 0, .6); }
+[data-bs-theme="dark"] .mk-tab:not(.is-on) .mk-tab__ico { color: #67e8f9; background: rgba(34, 211, 238, .12); box-shadow: inset 0 0 0 1px rgba(34, 211, 238, .3); }

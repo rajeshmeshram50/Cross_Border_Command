@@ -1675,7 +1675,7 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
         );
       })()}
 
-      <DeleteConfirmModal
+      <DeleteConfirmModal className="mk-dcm"
         open={delModal.open}
         title="Delete Address & Contact"
         itemName={delModal.id ? (addressRows.find(l => l.id === delModal.id)?.type || 'this address') : undefined}
@@ -1705,7 +1705,7 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
         }}
       />
 
-      <DeleteConfirmModal
+      <DeleteConfirmModal className="mk-dcm"
         open={kycDelModal.open}
         title={kycDelModal.kind === 'doc' ? 'Delete Document' : 'Delete Owner'}
         itemName={kycDelModal.label || (kycDelModal.kind === 'doc' ? 'this document' : 'this owner')}

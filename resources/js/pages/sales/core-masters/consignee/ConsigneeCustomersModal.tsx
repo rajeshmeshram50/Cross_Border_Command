@@ -313,7 +313,7 @@ export default function ConsigneeCustomersModal({ open, consignee, onClose, onCh
           onMapped={ids => { setLinkedIds(ids); setStep('list'); onChanged?.(); loadAll(ids); }}
         />
       )}
-      <DeleteConfirmModal
+      <DeleteConfirmModal className="mk-dcm"
         open={!!unmap}
         title="Unmap Customer"
         actionVerb="Unmap"

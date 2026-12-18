@@ -375,7 +375,7 @@ export default function CustomerConsigneesModal({ open, customer, onClose, title
           />
         </Suspense>
       )}
-      <DeleteConfirmModal
+      <DeleteConfirmModal className="mk-dcm"
         open={!!unmap}
         title="Unmap Consignee"
         actionVerb="Unmap"

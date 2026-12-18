@@ -247,7 +247,7 @@ export function GstScrutinyPanel({
         </MasterPopup>
       )}
 
-      <DeleteConfirmModal
+      <DeleteConfirmModal className="mk-dcm"
         open={!!del}
         title="Delete GST Scrutiny"
         itemName={del?.gst_number}
@@ -534,7 +534,7 @@ export function BankDetailsPanel({
         </MasterPopup>
       )}
 
-      <DeleteConfirmModal
+      <DeleteConfirmModal className="mk-dcm"
         open={!!del}
         title="Delete Bank Details"
         itemName={del ? `${del.bankName} · ${del.account}` : undefined}

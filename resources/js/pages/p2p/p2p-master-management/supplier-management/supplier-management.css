@@ -385,10 +385,6 @@
   --sfcd-7c3aed: #0891b2;
   --sfcd-f3e8ff: #e0f7fb;
 }
-[data-bs-theme="dark"] .smc-root.sup-list {
-  background: radial-gradient(ellipse 120% 60% at 15% 0%, rgba(8, 145, 178, .16), transparent 60%),
-              radial-gradient(ellipse 100% 60% at 100% 100%, rgba(14, 116, 144, .12), transparent 65%);
-}
 
 .sup-list .sup-fig .cstrip__action-btn { height: 40px; padding: 0 18px; }
 

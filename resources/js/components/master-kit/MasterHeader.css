@@ -5,8 +5,8 @@
 .mk-page.is-locked { cursor: progress; }
 /* Dark: teal glow behind the cards. */
 [data-bs-theme="dark"] .mk-page {
-  background: radial-gradient(ellipse 120% 60% at 15% 0%, rgba(8, 145, 178, .16), transparent 60%),
-              radial-gradient(ellipse 100% 60% at 100% 100%, rgba(14, 116, 144, .12), transparent 65%);
+  background: radial-gradient(ellipse 120% 60% at 15% 0%, rgba(8, 145, 178, .07), transparent 60%),
+              radial-gradient(ellipse 100% 60% at 100% 100%, rgba(14, 116, 144, .05), transparent 65%);
 }
 .mk-head { display: flex; flex-direction: column; gap: var(--mk-gap); min-width: 0; font-family: var(--mk-font); }
 
@@ -155,11 +155,16 @@
 }
 
 /* ── Dark mode (only what the tokens don't already cover) ── */
-[data-bs-theme="dark"] .mk-strip { background: #0d2f3b; }
-[data-bs-theme="dark"] .mk-strip__dot { border-color: #0d2f3b; }
+[data-bs-theme="dark"] .mk-strip__dot { border-color: #0f1d25; }
 [data-bs-theme="dark"] .mk-strip__btn--ghost { color: #67e8f9; background: rgba(var(--mk-teal-rgb), .14); border-color: rgba(34, 211, 238, .4); box-shadow: none; }
 [data-bs-theme="dark"] .mk-strip__btn--ghost:hover { background: rgba(var(--mk-teal-rgb), .24); }
-[data-bs-theme="dark"] .mk-wdh__header { border-bottom-color: rgba(34, 211, 238, .2); }
+[data-bs-theme="dark"] .mk-wdh__header { border-bottom-color: var(--mk-line); }
 [data-bs-theme="dark"] .mk-wdh__toggle { color: #67e8f9; background: rgba(255, 255, 255, .08); border-color: rgba(34, 211, 238, .25); box-shadow: none; }
-[data-bs-theme="dark"] .mk-step { background: #112530; box-shadow: none; }
+[data-bs-theme="dark"] .mk-step { background: #0f1d25; box-shadow: none; }
 [data-bs-theme="dark"] .mk-step__title { color: var(--mk-ink-strong); }
+
+[data-bs-theme="dark"] .mk-strip__btn:not(.mk-strip__btn--ghost) { text-shadow: none; background: linear-gradient(135deg, #0b4f63, var(--mk-teal-700) 55%, var(--mk-teal-600)); box-shadow: 0 8px 20px -12px rgba(var(--mk-teal-rgb), .6), inset 0 1px 0 rgba(255, 255, 255, .14); }
+[data-bs-theme="dark"] .mk-strip__btn:not(.mk-strip__btn--ghost):hover { background: linear-gradient(135deg, var(--mk-teal-700), var(--mk-teal-600)); box-shadow: 0 10px 22px -10px rgba(var(--mk-teal-rgb), .7), inset 0 1px 0 rgba(255, 255, 255, .18); }
+[data-bs-theme="dark"] :is(.mk-strip__avatar, .mk-wdh__ico) { color: #a5f3fc; background: rgba(34, 211, 238, .14); box-shadow: inset 0 0 0 1px rgba(34, 211, 238, .35); }
+
+[data-bs-theme="dark"] .mk-strip__sub { opacity: 1; }

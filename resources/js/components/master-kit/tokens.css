@@ -48,19 +48,27 @@
 }
 
 [data-bs-theme="dark"] {
-  --mk-ink: #e0f7fb;
-  --mk-ink-strong: #e2e8f0;
-  --mk-sub: #67e8f9;
+  --mk-ink: #f1f5f9;
+  --mk-ink-strong: #f1f5f9;
+  --mk-sub: #a3bfcb;
   --mk-label: #67e8f9;
   --mk-muted: #8fb1bf;
-  --mk-line: rgba(34, 211, 238, .28);
-  --mk-line-soft: rgba(34, 211, 238, .16);
-  --mk-surface: #0e1b24;
-  --mk-grad-soft: linear-gradient(#10303c, #10303c);
-  --mk-grad-glow: linear-gradient(transparent, transparent);
+  --mk-line: rgba(255, 255, 255, .08);
+  --mk-line-soft: rgba(255, 255, 255, .06);
+  --mk-surface: #0c171d;
+  --mk-grad-soft: linear-gradient(110deg, #0e1b22 0%, #0f1f27 30%, #0f2630 60%, #0e2f3b 85%, #0d3644 100%);
+  --mk-grad-glow: radial-gradient(ellipse at 10% 50%, rgba(34, 211, 238, .07) 0%, transparent 50%),
+                  radial-gradient(ellipse at 90% 50%, rgba(34, 211, 238, .09) 0%, transparent 55%);
   --mk-grad-sheen: linear-gradient(transparent, transparent);
-  --mk-grad-panel: linear-gradient(#0b1820, #0b1820);
+  --mk-grad-panel: linear-gradient(#0b161c, #0b161c);
   --mk-shadow-card: 0 8px 28px rgba(0, 0, 0, .4);
+  --mk-d-base: #0b171e;
+  --mk-d-card: #09141a;
+  --mk-d-field: #112129;
+  --mk-d-field-hover: #152a33;
+  --mk-d-line: rgba(255, 255, 255, .08);
+  --mk-d-line-soft: rgba(255, 255, 255, .06);
+  --mk-d-field-line: rgba(148, 197, 214, .2);
   /* Dark shimmer bar and its moving shine. */
   --mk-shim: rgba(34, 211, 238, .32);
   --mk-shim-shine: rgba(103, 232, 249, .55);

@@ -82,8 +82,8 @@
 }
 
 /* ── Dark mode ── */
-[data-bs-theme="dark"] .mk-org-card { background: #10222b; border-color: rgba(103, 232, 249, .16); }
-[data-bs-theme="dark"] .mk-org-card:is(:hover, .is-on):not(.is-blocked) { background: linear-gradient(135deg, rgba(8, 145, 178, .18), #10222b); border-color: #22d3ee; }
+[data-bs-theme="dark"] .mk-org-card { background: var(--mk-d-card); border-color: var(--mk-d-line); }
+[data-bs-theme="dark"] .mk-org-card:is(:hover, .is-on):not(.is-blocked) { background: linear-gradient(135deg, rgba(8, 145, 178, .18), var(--mk-d-card)); border-color: #22d3ee; }
 [data-bs-theme="dark"] .mk-org-card__ico,
 [data-bs-theme="dark"] .mk-org-card__tag,
 [data-bs-theme="dark"] .mk-org-card__pills > span { color: #67e8f9; background: rgba(34, 211, 238, .12); border-color: rgba(103, 232, 249, .3); }
