@@ -477,6 +477,23 @@ class ClmSegmentController extends Controller
         return $this->clmImportTemplateResponse(\App\Support\ClmImportTemplate::spec('segments'));
     }
 
+    /** Export the list (same filters and branch scope), as .xlsx or .csv. */
+    public function export(Request $request)
+    {
+        $user = $request->user();
+        if (!$user) abort(401);
+        $request->query->remove('per_page');
+        $request->query->remove('page');
+        $rows = $this->index($request)->getData(true)['data'] ?? [];
+        $reg = ['highly' => 'High Regulatory', 'less' => 'Low Regulatory'];
+        $bc  = ['allowed' => 'Allowed', 'not_allowed' => 'Not Allowed'];
+        $out = array_map(fn ($r) => [
+            $r['code'], $r['name'], $reg[$r['regulatory_status']] ?? $r['regulatory_status'],
+            $bc[$r['buyer_consignee']] ?? $r['buyer_consignee'], ucfirst((string) $r['status']),
+        ], $rows);
+        return $this->clmExportFile((string) $request->input('format', 'xlsx'), 'CLM_Segments', ['Segment Code', 'Segment Name', 'Regulatory Status', 'Customer ≠ Consignee', 'Status'], $out);
+    }
+
     public function update(Request $request, $id)
     {
         $user = $request->user();

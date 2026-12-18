@@ -315,6 +315,7 @@ Route::middleware(['auth:sanctum', 'user.active', 'tenant'])->group(function () 
     Route::get   ('/clm/segments',      [ClmSegmentController::class, 'index']);
     Route::get   ('/clm/segments/filter-options', [\App\Http\Controllers\Api\ClmSegmentController::class, 'filterOptions']);
     Route::get   ('/clm/segments/import/template', [\App\Http\Controllers\Api\ClmSegmentController::class, 'importTemplate']);
+    Route::get   ('/clm/segments/export', [\App\Http\Controllers\Api\ClmSegmentController::class, 'export']);
     Route::post  ('/clm/segments',      [ClmSegmentController::class, 'store']);
     Route::post  ('/clm/segments/import', [ClmSegmentController::class, 'import']);
     Route::put   ('/clm/segments/{id}', [ClmSegmentController::class, 'update']);
