@@ -1437,7 +1437,15 @@ export default function HrExpenseManagement() {
           <ExpenseSettlementModal
             claimId={settleClaimId}
             onClose={() => setSettleClaimId(null)}
-            onDone={refresh}
+            onDone={(row?: any) => {
+              // Payment reply carries the updated claim: patch it instead of reloading the list.
+              if (row?.id) {
+                setRows(prev => prev.map(r => r.id === row.id ? row : r));
+                claimsCache.current.clear();
+              } else {
+                refresh();
+              }
+            }}
           />
         )}
 

@@ -185,6 +185,11 @@ const viewFile = (f: File) => {
 // KPI icons — same set as the PO "Payment Summary" modal.
 const IcoWallet = () => <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><rect x="2" y="6" width="20" height="14" rx="2" /><path d="M16 12h.01M2 10h20" /></svg>;
 
+/* The category master is the same for every claim, so one fetch serves the modal
+   for a few minutes instead of one request on every open. */
+let catsCache: { at: number; data: any[] } | null = null;
+const CATS_TTL_MS = 5 * 60_000;
+
 export default function ExpenseSettlementModal({
   claimId, onClose, onDone: onDoneProp, readOnly = false, review = false,
   basePath = '/expense-claims', kind = 'expense', allowSettle = false,
@@ -195,7 +200,9 @@ export default function ExpenseSettlementModal({
 }: {
   claimId: number | null;
   onClose: () => void;
-  onDone: () => void;
+  /* Called with the updated claim when a payment was recorded (so the caller can
+     patch its row), or with nothing when it should reload. */
+  onDone: (row?: any) => void;
   /** View-only mode (e.g. the employee viewing their own claim's payments) —
    *  no deduction editing, no Add Payment; just the settled figures + history. */
   readOnly?: boolean;
@@ -237,7 +244,7 @@ export default function ExpenseSettlementModal({
      utilisation — ends by calling onDone(). Wrapping it once announces each of
      them on the expense bus, so the HR list and the employee's own tab know
      something changed without five separate call sites to keep in step. (#185) */
-  const onDone = () => { markExpenseChanged(); onDoneProp(); };
+  const onDone = (row?: any) => { markExpenseChanged(); onDoneProp(row); };
   /* Background scroll lock (QA #99, #115) — the shared hook, not a local copy.
      It discovers whatever is actually scrolling (this app's page scrolls on
      .main-content, and from the Inbox this dialog opens over ANOTHER modal
@@ -391,8 +398,13 @@ export default function ExpenseSettlementModal({
   const loadCats = () => {
     // Advances have no category master — an advance payout isn't categorised.
     if (isAdvance) { setCats([]); return Promise.resolve(); }
+    if (catsCache && Date.now() - catsCache.at < CATS_TTL_MS) { setCats(catsCache.data); return Promise.resolve(); }
     return api.get('/expense-claims/categories')
-      .then(r => setCats(Array.isArray(r.data) ? r.data : (r.data?.data ?? [])))
+      .then(r => {
+        const list = Array.isArray(r.data) ? r.data : (r.data?.data ?? []);
+        catsCache = { at: Date.now(), data: list };
+        setCats(list);
+      })
       .catch(() => setCats([]));
   };
 
@@ -783,7 +795,7 @@ export default function ExpenseSettlementModal({
         headers: { 'Content-Type': 'multipart/form-data' },
       });
       toast.success('Payment recorded', r?.message ?? 'The settlement was recorded.');
-      onDone();
+      onDone(!isAdvance ? r?.data : undefined);
       // Close the Add-Payment popup and refresh the overview so the new payment
       // shows in the history; keep the main modal open.
       setShowForm(false);
