@@ -192,6 +192,7 @@ export default function ClmSegmentPage() {
   const tabs = useMemo(() => [
     { key: 'all' as const, label: 'All Segments', icon: TAB_ICONS.all, count: counts.all },
     { key: 'highly' as const, label: 'High Regulatory Segments', icon: TAB_ICONS.highly, count: counts.highly },
+    { key: 'less' as const, label: 'Low Regulatory Segments', icon: TAB_ICONS.less, count: counts.less },
   ], [counts.all, counts.highly, counts.less]);
 
   const [booted, setBooted] = useState(false);
