@@ -1116,7 +1116,8 @@ class ExpenseClaimController extends Controller
         }
         $row->save();
 
-        $row->load(['employee.department', 'manager', 'category', 'creator', 'hrUser']);
+        // The relations in one round trip, as the list does.
+        \App\Support\FetchTogether::eager([$row], ['employee.department', 'manager', 'category', 'creator', 'hrUser']);
         return response()->json($this->serialize($row));
     }
 
@@ -1198,7 +1199,8 @@ class ExpenseClaimController extends Controller
             $row->save();
         });
 
-        $row->load(['employee.department', 'manager', 'category', 'creator', 'hrUser']);
+        // The relations in one round trip, as the list does.
+        \App\Support\FetchTogether::eager([$row], ['employee.department', 'manager', 'category', 'creator', 'hrUser']);
         return response()->json($this->serialize($row));
     }
 

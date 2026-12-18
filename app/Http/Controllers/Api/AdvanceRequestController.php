@@ -727,6 +727,8 @@ class AdvanceRequestController extends Controller
 
     private function serialize(AdvanceRequest $row): array
     {
+        // One read of the payments serves the Zoho status and the payments list.
+        $payments = $row->relationLoaded('payments') ? $row->payments : $row->payments()->with('payer')->get();
         $employee = $row->employee;
         $manager  = $row->manager;
         $employeeName = $employee
@@ -804,8 +806,7 @@ class AdvanceRequestController extends Controller
             'total_paid'         => (float) $row->total_paid,
             'settlement_status'  => $row->settlement_status ?: 'unpaid',
             'settled_at'         => optional($row->settled_at)->toIso8601String(),
-            'zoho_sync'          => (function () use ($row) {
-                $payments = $row->relationLoaded('payments') ? $row->payments : $row->payments()->get();
+            'zoho_sync'          => (function () use ($payments) {
                 if ($payments->isEmpty()) return 'na';
                 $synced = $payments->filter(fn ($p) => ($p->zoho_status ?? 'not_synced') === 'synced')->count();
                 if ($synced === 0) return 'pending';
@@ -846,9 +847,8 @@ class AdvanceRequestController extends Controller
                 'proof_name'=> $it['proof_name'] ?? null,
                 'proof_url' => !empty($it['proof_path']) ? url("/api/advance-requests/{$row->id}/settle-proof/{$i}") : null,
             ])->all(),
-            'payments'             => (function () use ($row) {
-                $ps = $row->relationLoaded('payments') ? $row->payments : $row->payments()->with('payer')->get();
-                return $ps->map(fn ($p) => [
+            'payments'             => (function () use ($payments) {
+                return $payments->map(fn ($p) => [
                     'amount'       => (float) $p->amount,
                     'method'       => $p->method ?? null,
                     'paid_by_name' => $p->payer?->name,
