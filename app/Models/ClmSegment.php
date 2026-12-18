@@ -8,6 +8,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class ClmSegment extends Model
 {
+    use \App\Models\Concerns\HasClmCreator;
+
     use BelongsToTenant;
 
     protected static function booted(): void

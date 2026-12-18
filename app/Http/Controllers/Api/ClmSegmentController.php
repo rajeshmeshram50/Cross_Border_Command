@@ -14,6 +14,18 @@ use Illuminate\Validation\Rule;
 
 class ClmSegmentController extends Controller
 {
+    use \App\Http\Controllers\Concerns\ClmImportSheet;
+
+    /** Sheet headers and API keys, lowercase. Both forms are accepted. */
+    private const IMPORT_HEADERS = [
+      'status' => 'status',
+      'name' => 'name', 'segment name' => 'name',
+      'regulatory_status' => 'regulatory_status', 'regulatory status' => 'regulatory_status',
+      'buyer_consignee' => 'buyer_consignee', 'customer ≠ consignee' => 'buyer_consignee', 'customer != consignee' => 'buyer_consignee',
+  ];
+
+    use \App\Http\Controllers\Concerns\FiltersClmMasterList;
+
     private const USAGE_TABLES = [
         'clm_segment_rules', 'customers', 'consignees', 'clm_tnc_library',
         'vendors', 'products', 'master_vendor_directory', 'clm_agreement_library',
@@ -51,8 +63,10 @@ class ClmSegmentController extends Controller
         $user = $request->user();
         if (!$user) abort(401);
 
-        $q = ClmSegment::query()->orderBy('id', 'desc');
+        $q = ClmSegment::query()->with('creator:id,name')->with('creator:id,name')->orderBy('id', 'desc');
         MasterVisibility::applyReadScope($q, $user, $request->integer('branch_id') ?: null);
+        $this->filterClmStatus($q, $request);
+        $this->filterClmCreatedBy($q, $request);
 
         $bc = $request->input('buyer_consignee');
         if ($bc === 'allowed') {
@@ -224,7 +238,6 @@ class ClmSegmentController extends Controller
     {
         $q = ClmSegment::query()
             ->whereRaw('LOWER(TRIM(name)) = ?', [mb_strtolower(trim($name))])
-            ->where('regulatory_status', $regulatoryStatus)
             ->when($exceptId, fn ($w) => $w->where('id', '!=', $exceptId));
         MasterVisibility::applyReadScope($q, $user, $user->branch_id ?: null);
         return $q->exists();
@@ -233,7 +246,7 @@ class ClmSegmentController extends Controller
     private function duplicateMessage(string $name, string $regulatoryStatus): string
     {
         $label = $regulatoryStatus === ClmSegment::REG_HIGHLY ? 'Highly Regulated' : 'Less Regulated';
-        return "\"{$name}\" already exists as {$label}. Pick a different name or regulatory status.";
+        return "\"{$name}\" already exists. Each segment name can be used once.";
     }
 
     private function referenceStampColumns(string $table): array
@@ -315,6 +328,155 @@ class ClmSegmentController extends Controller
         return response()->json(['status' => true, 'data' => $row], 201);
     }
 
+    /** Bulk import: rows = [{row, name, regulatory_status, buyer_consignee}]. */
+    public function import(Request $request)
+    {
+        $user = $request->user();
+        if (!$user) abort(401);
+        if (!$user->client_id) return response()->json(['status' => false, 'message' => 'No tenant context for this user'], 403);
+
+        if ($early = $this->prepareImportRows($request, self::IMPORT_HEADERS)) return $early;
+
+        $request->validate($this->importRowsRule(), $this->importRowsMessages());
+        @set_time_limit(300);
+
+        $existing = ClmSegment::query();
+        MasterVisibility::applyReadScope($existing, $user, $user->branch_id ?: null);
+        $seen = [];
+        $key  = fn ($name) => mb_strtolower(trim((string) $name));
+        foreach ($existing->get(['name', 'regulatory_status']) as $e) $seen[$key($e->name)] = true;
+
+        $regMap = ['high' => ClmSegment::REG_HIGHLY, 'highly' => ClmSegment::REG_HIGHLY, 'high regulatory' => ClmSegment::REG_HIGHLY,
+                   'low' => ClmSegment::REG_LESS, 'less' => ClmSegment::REG_LESS, 'low regulatory' => ClmSegment::REG_LESS];
+        $bcMap  = ['allowed' => ClmSegment::BC_ALLOWED, 'yes' => ClmSegment::BC_ALLOWED,
+                   'not allowed' => ClmSegment::BC_NOT_ALLOWED, 'not_allowed' => ClmSegment::BC_NOT_ALLOWED, 'no' => ClmSegment::BC_NOT_ALLOWED];
+
+        $imported = [];
+        $failed   = [];
+        $valid    = [];
+
+        foreach (array_values($this->normaliseImportRows($request->input('rows'), self::IMPORT_HEADERS)) as $i => $r) {
+            $get    = fn ($k) => is_array($r) ? trim((string) ($r[$k] ?? '')) : '';
+            $rowNo  = (int) (is_array($r) && isset($r['row']) ? $r['row'] : $i + 2);
+            $name   = $get('name');
+            $reg    = $regMap[mb_strtolower($get('regulatory_status'))] ?? null;
+            $bc     = $bcMap[mb_strtolower($get('buyer_consignee'))] ?? null;
+
+            $st = $this->importStatus(is_array($r) ? ($r['status'] ?? '') : '');
+
+            $reason = null;
+            if ($name === '')                            $reason = 'Segment name is required';
+            elseif (mb_strlen($name) > 255)              $reason = 'Segment name exceeds 255 characters';
+            elseif ($reg === null)                       $reason = 'Regulatory status must be High or Low';
+            elseif ($bc === null)                        $reason = 'Customer ≠ Consignee must be Allowed or Not Allowed';
+            elseif (isset($seen[$key($name)]))     $reason = 'A segment with this name already exists';
+
+            if ($reason === null && $st === null) $reason = 'Status must be Active or Inactive';
+
+            if ($reason) {
+                $failed[] = ['row' => $rowNo, 'name' => $name, 'reason' => $reason];
+                continue;
+            }
+
+            $seen[$key($name)] = true;
+            $valid[] = ['status' => $st, 'row' => $rowNo, 'name' => $name, 'regulatory_status' => $reg, 'buyer_consignee' => $bc];
+        }
+
+        if ($request->boolean('dry_run')) {
+
+            return response()->json(['status' => true, 'dry_run' => true, 'summary' => ['rows' => count($request->input('rows', [])), 'valid' => count($valid), 'invalid' => count($failed)], 'failed' => $failed, 'preview' => array_slice($valid, 0, 20)]);
+
+        }
+
+                if ($request->attributes->get('clm_file_import') && $failed && !$request->boolean('skip_invalid')) {
+            return response()->json([
+                'message' => count($failed) . ' of ' . count($request->input('rows', [])) . ' rows have errors. Nothing was saved. Fix the rows and upload again, or send skip_invalid=1 to save only the valid rows.',
+                'errors'  => ['rows' => ['Nothing was saved.']],
+                'summary' => ['rows' => count($request->input('rows', [])), 'valid' => count($valid), 'invalid' => count($failed)],
+                'failed'  => $failed,
+            ], 422);
+        }
+
+
+        if ($valid) {
+            try {
+                DB::transaction(function () use ($user, $valid, &$imported) {
+                    DB::table('clients')->where('id', $user->client_id)->lockForUpdate()->first();
+                    $q = ClmSegment::where('client_id', $user->client_id);
+                    $user->branch_id ? $q->where('branch_id', $user->branch_id) : $q->whereNull('branch_id');
+                    $maxN  = 0;
+                    $taken = [];
+                    foreach ($q->pluck('code') as $c) {
+                        if (preg_match('/^SG?-(\d+)$/', (string) $c, $m) && (int) $m[1] > $maxN) $maxN = (int) $m[1];
+                        $taken[(string) $c] = true;
+                    }
+
+                    $now = now();
+                    $n   = $maxN;
+                    foreach (array_chunk($valid, 500) as $chunk) {
+                        $insert = [];
+                        foreach ($chunk as $v) {
+                            do {
+                                $n++;
+                                $code = sprintf('SG-%03d', $n);
+                            } while (isset($taken[$code]));
+                            $insert[] = [
+                                'client_id'         => $user->client_id,
+                                'branch_id'         => $user->branch_id,
+                                'code'              => $code,
+                                'name'              => $v['name'],
+                                'regulatory_status' => $v['regulatory_status'],
+                                'buyer_consignee'   => $v['buyer_consignee'],
+                                'status'            => $v['status'],
+                                'created_by'        => $user->id,
+                                'updated_by'        => $user->id,
+                                'created_at'        => $now,
+                                'updated_at'        => $now,
+                            ];
+                            $imported[] = ['row' => $v['row'], 'code' => $code, 'name' => $v['name']];
+                        }
+                        ClmSegment::insert($insert);
+                    }
+                });
+                MasterBundleCache::bump();
+            } catch (\Throwable $e) {
+                report($e);
+                $imported = [];
+                foreach ($valid as $v) {
+                    $failed[] = $v + ['reason' => 'Could not save — import rolled back'];
+                }
+            }
+        }
+
+        return response()->json(['status' => true, 'imported' => $imported, 'failed' => $failed]);
+    }
+
+    /** One reply with every filter in the popup and its count, over the list's scope. */
+    public function filterOptions(Request $request)
+    {
+        $user = $request->user();
+        if (!$user) abort(401);
+        $base = ClmSegment::query();
+        MasterVisibility::applyReadScope($base, $user, $request->integer('branch_id') ?: null);
+        $resp = ['status' => true] + $this->clmFilterOptions($base, ['regulatory_status' => ['highly' => 'High Regulatory', 'less' => 'Low Regulatory'], 'buyer_consignee' => ['allowed' => 'Customer ≠ Consignee allowed', 'not_allowed' => 'Not allowed']], null, (int) $user->client_id);
+        $f = $resp['filters'];
+        $count = fn (string $col, string $val) => (int) (collect($f[$col] ?? [])->firstWhere('value', $val)['count'] ?? 0);
+        $resp['quick_filters'] = [
+            ['key' => 'regulatory_status', 'value' => 'highly', 'label' => 'High Regulatory', 'description' => 'High regulatory segments', 'count' => $count('regulatory_status', 'highly')],
+            ['key' => 'regulatory_status', 'value' => 'less', 'label' => 'Low Regulatory', 'description' => 'Low regulatory segments', 'count' => $count('regulatory_status', 'less')],
+            ['key' => 'buyer_consignee', 'value' => 'allowed', 'label' => 'Consignee Can Differ', 'description' => 'Customer ≠ Consignee allowed', 'count' => $count('buyer_consignee', 'allowed')],
+            ['key' => 'status', 'value' => 'inactive', 'label' => 'Inactive Segments', 'description' => 'Switched-off segments', 'count' => $count('status', 'inactive')],
+        ];
+        return response()->json($resp);
+    }
+
+    /** Excel sample sheet for this master's import (headers and one example row). */
+    public function importTemplate(Request $request)
+    {
+        if (!$request->user()) abort(401);
+        return $this->clmImportTemplateResponse(\App\Support\ClmImportTemplate::spec('segments'));
+    }
+
     public function update(Request $request, $id)
     {
         $user = $request->user();
@@ -359,8 +521,17 @@ class ClmSegmentController extends Controller
             ], 422);
         }
 
+            if (
+            isset($data['buyer_consignee'])
+            && $data['buyer_consignee'] !== $row->buyer_consignee
+            && !empty($usedIn)
+        ) {
+            $msg = 'This segment is in use by ' . implode(', ', $usedIn) . " — its customer ≠ consignee setting can't be changed.";
+            return response()->json(['status' => false, 'message' => $msg, 'errors' => ['buyer_consignee' => [$msg]]], 422);
+        }
+
         if (isset($data['name']) || isset($data['regulatory_status'])) {
-            $finalName = $data['name'] ?? (string) $row->name;
+        $finalName = $data['name'] ?? (string) $row->name;
             $finalReg  = $data['regulatory_status'] ?? (string) $row->regulatory_status;
             if ($this->duplicateExists($user, $finalName, $finalReg, (int) $row->id)) {
                 $msg = $this->duplicateMessage($finalName, $finalReg);

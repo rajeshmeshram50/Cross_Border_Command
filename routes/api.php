@@ -313,7 +313,10 @@ Route::middleware(['auth:sanctum', 'user.active', 'tenant'])->group(function () 
     Route::delete('/customers/{customer}/owners/{owner}',  [\App\Http\Controllers\Api\CustomerOwnerController::class, 'destroy']);
 
     Route::get   ('/clm/segments',      [ClmSegmentController::class, 'index']);
+    Route::get   ('/clm/segments/filter-options', [\App\Http\Controllers\Api\ClmSegmentController::class, 'filterOptions']);
+    Route::get   ('/clm/segments/import/template', [\App\Http\Controllers\Api\ClmSegmentController::class, 'importTemplate']);
     Route::post  ('/clm/segments',      [ClmSegmentController::class, 'store']);
+    Route::post  ('/clm/segments/import', [ClmSegmentController::class, 'import']);
     Route::put   ('/clm/segments/{id}', [ClmSegmentController::class, 'update']);
     Route::delete('/clm/segments/{id}', [ClmSegmentController::class, 'destroy']);
 
