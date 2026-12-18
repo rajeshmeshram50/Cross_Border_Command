@@ -10,6 +10,16 @@ use Illuminate\Support\Facades\DB;
 
 trait ImportsClmDocMaster
 {
+    use ClmImportSheet;
+
+    /** Sheet headers and API keys for the three document masters. */
+    private const DOC_IMPORT_HEADERS = [
+        'status' => 'status',
+        'name' => 'name', 'kyc document name' => 'name', 'dd document name' => 'name', 'licence name' => 'name', 'license name' => 'name', 'trade licence name' => 'name',
+        'authority' => 'authority', 'issuing authority' => 'authority', 'issuing authorities' => 'authority',
+        'validity' => 'validity', 'expiry' => 'validity', 'validity/expiry' => 'validity',
+    ];
+
     protected function importClmDocRows(
         Request $request,
         string $modelClass,
@@ -23,7 +33,9 @@ trait ImportsClmDocMaster
             return response()->json(['status' => false, 'message' => 'No tenant context for this user'], 403);
         }
 
-        $request->validate(['rows' => 'required|array|min:1|max:20000']);
+        if ($early = $this->prepareImportRows($request, self::DOC_IMPORT_HEADERS)) return $early;
+
+        $request->validate($this->importRowsRule(), $this->importRowsMessages());
         @set_time_limit(300);
 
         $authByName = [];
@@ -41,12 +53,13 @@ trait ImportsClmDocMaster
         $failed   = [];
         $valid    = [];
 
-        foreach (array_values($request->input('rows')) as $i => $r) {
+        foreach (array_values($this->normaliseImportRows($request->input('rows'), self::DOC_IMPORT_HEADERS)) as $i => $r) {
             $r     = is_array($r) ? $r : [];
             $rowNo = (int) ($r['row'] ?? $i + 2);
             $name  = trim((string) ($r['name'] ?? ''));
             $auth  = trim((string) ($r['authority'] ?? ''));
             $valid_= trim((string) ($r['validity'] ?? ''));
+            $st    = $this->importStatus($r['status'] ?? '');
 
             $fail = function (string $reason) use (&$failed, $rowNo, $name, $auth, $valid_) {
                 $failed[] = ['row' => $rowNo, 'name' => $name, 'authority' => $auth, 'validity' => $valid_, 'reason' => $reason];
@@ -56,6 +69,7 @@ trait ImportsClmDocMaster
             if (mb_strlen($name) > 255)     { $fail('Name exceeds 255 characters'); continue; }
             if ($auth === '')               { $fail('Authority is required'); continue; }
             if (mb_strlen($valid_) > 32)    { $fail('Validity/Expiry exceeds 32 characters'); continue; }
+            if ($st === null)              { $fail('Status must be Active or Inactive'); continue; }
 
             $ids = [];
             $unknown = [];
@@ -76,7 +90,7 @@ trait ImportsClmDocMaster
             }
 
             $seen[$key($name)] = true;
-            $valid[] = [
+            $valid[] = ['status' => $st, 
                 'row'       => $rowNo,
                 'name'      => $name,
                 'authority' => implode(', ', array_keys($ids)),
@@ -84,6 +98,22 @@ trait ImportsClmDocMaster
                 'validity'  => $valid_ !== '' ? $valid_ : 'N/A',
             ];
         }
+
+        if ($request->boolean('dry_run')) {
+
+            return response()->json(['status' => true, 'dry_run' => true, 'summary' => ['rows' => count($request->input('rows', [])), 'valid' => count($valid), 'invalid' => count($failed)], 'failed' => $failed, 'preview' => array_slice($valid, 0, 20)]);
+
+        }
+
+                if ($request->attributes->get('clm_file_import') && $failed && !$request->boolean('skip_invalid')) {
+            return response()->json([
+                'message' => count($failed) . ' of ' . count($request->input('rows', [])) . ' rows have errors. Nothing was saved. Fix the rows and upload again, or send skip_invalid=1 to save only the valid rows.',
+                'errors'  => ['rows' => ['Nothing was saved.']],
+                'summary' => ['rows' => count($request->input('rows', [])), 'valid' => count($valid), 'invalid' => count($failed)],
+                'failed'  => $failed,
+            ], 422);
+        }
+
 
         if ($valid) {
             try {
@@ -107,7 +137,7 @@ trait ImportsClmDocMaster
                                 'name'        => $v['name'],
                                 'authority'   => $v['authority'],
                                 $validityCol  => $v['validity'],
-                                'status'      => $modelClass::STATUS_ACTIVE,
+                                'status'      => $v['status'],
                                 'created_by'  => $user->id,
                                 'updated_by'  => $user->id,
                                 'created_at'  => $now,
