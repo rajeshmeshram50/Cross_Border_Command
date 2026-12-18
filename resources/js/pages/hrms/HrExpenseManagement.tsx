@@ -279,29 +279,38 @@ export default function HrExpenseManagement() {
       }
     }
     setLoading(true);
+    /* Two requests in parallel: the rows (no total, no summary), and the stats
+       (the total for the filters, plus the summary when it is due). The rows appear
+       as soon as they land; the total and summary follow without holding them back. */
+    const filters = {
+      scope: 'all',
+      ...(filter !== 'all' ? { status: filter } : {}),
+      ...(debouncedSearch ? { q: debouncedSearch } : {}),
+      ...(from ? { date_from: from } : {}),
+      ...(to ? { date_to: to } : {}),
+    };
+    const listP = api.get('/expense-claims', {
+      params: { ...filters, page: page + 1, per_page: perPage, with_total: 0, with_summary: 0 },
+    });
+    const statsP = api.get('/expense-claims/stats', {
+      params: { ...filters, with_summary: needSummary ? 1 : 0 },
+    }).catch(() => null);
     try {
-      const res = await api.get('/expense-claims', {
-        params: {
-          scope: 'all',
-          page: page + 1,               // the API counts from 1, DataTable from 0
-          per_page: perPage,
-          ...(filter !== 'all' ? { status: filter } : {}),
-          ...(debouncedSearch ? { q: debouncedSearch } : {}),
-          ...(from ? { date_from: from } : {}),
-          ...(to ? { date_to: to } : {}),
-          // Skip the (date-only) summary on tab/search/page changes — keep the
-          // one on screen; only re-ask on first load, date change or force.
-          ...(needSummary ? {} : { with_summary: 0 }),
-        },
-      });
+      const res = await listP;
       if (token !== claimsReqRef.current) return;
       /* `?? res.data` keeps this working against the bare-array shape — the
          endpoint only wraps the response for callers that ask for a page. */
       const body: any = res.data ?? {};
       const list = Array.isArray(body.data) ? body.data : (Array.isArray(body) ? body : []);
-      const total = Number(body.meta?.total ?? list.length) || 0;
-      const summary = (body.summary as ClaimsSummary) ?? null;
       setRows(list);
+      setLoading(false);
+      setClaimsLanded(true);
+
+      const [stRes] = await Promise.allSettled([statsP]);
+      if (token !== claimsReqRef.current) return;
+      const statsBody: any = stRes.status === 'fulfilled' && stRes.value ? stRes.value.data : null;
+      const total = statsBody ? (Number(statsBody.total) || 0) : list.length;
+      const summary = needSummary && statsBody?.summary ? (statsBody.summary as ClaimsSummary) : null;
       setTotal(total);
       if (summary) { setSummary(summary); summaryDateRef.current = dateFilter; }
       if (claimsCache.current.size > 30) claimsCache.current.clear();

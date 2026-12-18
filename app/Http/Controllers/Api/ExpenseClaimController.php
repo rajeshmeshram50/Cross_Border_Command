@@ -67,6 +67,102 @@ class ExpenseClaimController extends Controller
     public function index(Request $request)
     {
         $user = $request->user();
+        $built = $this->claimsBase($request, $user);
+        if ($built === null) {
+            return response()->json([]);
+        }
+        [$q, $base] = $built;
+        $this->applyClaimFilters($q, $request);
+
+        if ($request->filled('page') || $request->filled('per_page')) {
+            $perPage = (int) $request->query('per_page', 0);
+            $perPage = max(1, min(200, $perPage ?: 25));
+            $page    = max(1, (int) $request->query('page', 1));
+
+            // The list does not wait for the total or the summary unless asked:
+            // each is its own request (see count() and summary()).
+            $withTotal   = $request->boolean('with_total', true);
+            $withSummary = $request->boolean('with_summary', true);
+            $summary = $withSummary ? $this->claimsSummary($base) : null;
+
+            if (!$withTotal) {
+                $items = (clone $q)->forPage($page, $perPage)->get();
+                \App\Support\UserRelations::preloadGroups(\App\Support\UserRelations::claimGroups($items));
+                return response()->json([
+                    'data'    => $items->map(fn ($r) => $this->serialize($r))->values(),
+                    'meta'    => ['page' => $page, 'per_page' => $perPage, 'total' => null, 'last_page' => null],
+                    'summary' => $summary,
+                ]);
+            }
+
+            /* The summary's "all" count is this list's total whenever no status or
+               search filter narrows it, so the page's own COUNT(*) is skipped then. */
+            $statusApplied = $request->query('status') && in_array($request->query('status'), self::STATUSES, true);
+            $searchApplied = trim((string) $request->query('q', '')) !== '';
+            if ($summary !== null && !$statusApplied && !$searchApplied) {
+                $total = (int) $summary['counts']['all'];
+                $items = (clone $q)->forPage($page, $perPage)->get();
+                $p = new \Illuminate\Pagination\LengthAwarePaginator($items, $total, $perPage, $page);
+            } else {
+                $p = $q->paginate($perPage, ['*'], 'page', $page);
+            }
+            \App\Support\UserRelations::preloadGroups(\App\Support\UserRelations::claimGroups($p->items()));
+
+            return response()->json([
+                'data'    => collect($p->items())->map(fn ($r) => $this->serialize($r))->values(),
+                'meta'    => [
+                    'page'      => $p->currentPage(),
+                    'per_page'  => $p->perPage(),
+                    'total'     => $p->total(),
+                    'last_page' => $p->lastPage(),
+                ],
+                'summary' => $summary,
+            ]);
+        }
+
+        return response()->json($q->get()->map(fn ($r) => $this->serialize($r)));
+    }
+
+    /* The list's total for the current filters, and, when asked, the summary for
+       the scope and date window. One request instead of two: each request pays
+       the boot and the shared checks, so this is the cheaper of the two shapes. */
+    public function stats(Request $request)
+    {
+        $built = $this->claimsBase($request, $request->user());
+        if ($built === null) {
+            return response()->json(['total' => 0, 'summary' => $request->boolean('with_summary', true) ? $this->emptyClaimsSummary() : null]);
+        }
+        [$q, $base] = $built;
+        $withSummary = $request->boolean('with_summary', true);
+        $summary = $withSummary ? $this->claimsSummary($base) : null;
+
+        $status = $request->query('status');
+        $statusApplied = $status && in_array($status, self::STATUSES, true);
+        $searchApplied = trim((string) $request->query('q', '')) !== '';
+        if ($summary !== null && !$statusApplied && !$searchApplied) {
+            $total = (int) $summary['counts']['all'];
+        } else {
+            $this->applyClaimFilters($q, $request);
+            $total = (int) $q->reorder()->count();
+        }
+
+        return response()->json(['total' => $total, 'summary' => $summary]);
+    }
+
+    private function emptyClaimsSummary(): array
+    {
+        return [
+            'counts'          => ['all' => 0, 'pending' => 0, 'approved' => 0, 'rejected' => 0],
+            'total_amount'    => 0.0,
+            'approved_amount' => 0.0,
+            'categories'      => [],
+        ];
+    }
+
+    /* The scope, tenant and date filters shared by the list, the summary and the count.
+       Returns [query, base] or null when the caller has no claims to see. */
+    private function claimsBase(Request $request, $user): ?array
+    {
         $scope = $request->query('scope', 'mine');
         if (!in_array($scope, ['mine', 'team', 'all'], true)) {
             $scope = 'mine';
@@ -115,7 +211,7 @@ class ExpenseClaimController extends Controller
                     ->where('employee_id', '!=', $myEmployeeId)
                     ->exists();
                 if (!$teamIds && !$managedOthers) {
-                    return response()->json([]);
+                    return null;
                 }
                 $teamIds = array_values(array_unique($teamIds)) ?: [-1];
                 $q->where(function ($w) use ($teamIds, $myEmployeeId) {
@@ -151,7 +247,12 @@ class ExpenseClaimController extends Controller
            five relations — employee, department, manager, category, payments and
            the rest — so one list request loaded them three times over. */
         $base = (clone $q)->setEagerLoads([]);
+        return [$q, $base];
+    }
 
+    /* The status and search filters, applied to the list query only. */
+    private function applyClaimFilters($q, Request $request): void
+    {
         if ($status = $request->query('status')) {
             if (in_array($status, self::STATUSES, true)) {
                 $q->where('status', $status);
@@ -175,69 +276,52 @@ class ExpenseClaimController extends Controller
             });
         }
 
-        if ($request->filled('page') || $request->filled('per_page')) {
-            $perPage = (int) $request->query('per_page', 0);
-            $perPage = max(1, min(200, $perPage ?: 25));
-            $page    = max(1, (int) $request->query('page', 1));
-
-            $p = $q->paginate($perPage, ['*'], 'page', $page);
-            \App\Support\UserRelations::preloadGroups(\App\Support\UserRelations::claimGroups($p->items()));
-
-            return response()->json([
-                'data'    => collect($p->items())->map(fn ($r) => $this->serialize($r))->values(),
-                'meta'    => [
-                    'page'      => $p->currentPage(),
-                    'per_page'  => $p->perPage(),
-                    'total'     => $p->total(),
-                    'last_page' => $p->lastPage(),
-                ],
-                // The summary (status tiles + category spend) depends only on the
-                // date window, not on status/search/page — so a tab switch, a
-                // search or a page turn can skip it with ?with_summary=0 and keep
-                // the one it already has. Default true keeps every other caller
-                // unchanged.
-                'summary' => $request->boolean('with_summary', true)
-                    ? $this->claimsSummary($base)
-                    : null,
-            ]);
-        }
-
-        return response()->json($q->get()->map(fn ($r) => $this->serialize($r)));
     }
 
     private function claimsSummary($base): array
     {
-        $agg = (clone $base)->reorder()->selectRaw("
-            COUNT(*)                                                       AS c_all,
-            COUNT(*) FILTER (WHERE status = 'pending')                     AS c_pending,
-            COUNT(*) FILTER (WHERE status = 'approved')                    AS c_approved,
-            COUNT(*) FILTER (WHERE status = 'rejected')                    AS c_rejected,
-            COALESCE(SUM(amount) FILTER (WHERE status <> 'rejected'), 0)   AS total_amount,
-            COALESCE(SUM(amount) FILTER (WHERE status = 'approved'), 0)    AS approved_amount
-        ")->first();
-
-        $cats = (clone $base)->reorder()
-            ->where('status', 'approved')
-            ->selectRaw("category_id, COALESCE(category_name, '—') AS category_name, SUM(amount) AS spent")
+        /* One grouped read serves the status tiles and the category spend: the
+           per-category rows carry the filtered counts and sums, and the totals are
+           their sums. Replaces two reads over the same rows. */
+        $rows = (clone $base)->reorder()
+            ->selectRaw("
+                category_id,
+                COALESCE(category_name, '—')                                   AS category_name,
+                COUNT(*)                                                       AS c_all,
+                COUNT(*) FILTER (WHERE status = 'pending')                     AS c_pending,
+                COUNT(*) FILTER (WHERE status = 'approved')                    AS c_approved,
+                COUNT(*) FILTER (WHERE status = 'rejected')                    AS c_rejected,
+                COALESCE(SUM(amount) FILTER (WHERE status <> 'rejected'), 0)   AS open_amount,
+                COALESCE(SUM(amount) FILTER (WHERE status = 'approved'), 0)    AS approved_amount
+            ")
             ->groupBy('category_id', 'category_name')
-            ->havingRaw('SUM(amount) > 0')
-            ->get()
-            ->map(fn ($r) => [
-                'id'    => $r->category_id !== null ? (int) $r->category_id : null,
-                'name'  => (string) $r->category_name,
-                'spent' => (float) $r->spent,
-            ])->values();
+            ->get();
+
+        $counts = ['all' => 0, 'pending' => 0, 'approved' => 0, 'rejected' => 0];
+        $totalAmount = 0.0;
+        $approvedAmount = 0.0;
+        $cats = [];
+        foreach ($rows as $r) {
+            $counts['all']      += (int) $r->c_all;
+            $counts['pending']  += (int) $r->c_pending;
+            $counts['approved'] += (int) $r->c_approved;
+            $counts['rejected'] += (int) $r->c_rejected;
+            $totalAmount        += (float) $r->open_amount;
+            $approvedAmount     += (float) $r->approved_amount;
+            if ((float) $r->approved_amount > 0) {
+                $cats[] = [
+                    'id'    => $r->category_id !== null ? (int) $r->category_id : null,
+                    'name'  => (string) $r->category_name,
+                    'spent' => (float) $r->approved_amount,
+                ];
+            }
+        }
 
         return [
-            'counts' => [
-                'all'      => (int) ($agg->c_all ?? 0),
-                'pending'  => (int) ($agg->c_pending ?? 0),
-                'approved' => (int) ($agg->c_approved ?? 0),
-                'rejected' => (int) ($agg->c_rejected ?? 0),
-            ],
-            'total_amount'    => (float) ($agg->total_amount ?? 0),
-            'approved_amount' => (float) ($agg->approved_amount ?? 0),
-            'categories'      => $cats,
+            'counts'          => $counts,
+            'total_amount'    => $totalAmount,
+            'approved_amount' => $approvedAmount,
+            'categories'      => array_values($cats),
         ];
     }
 
