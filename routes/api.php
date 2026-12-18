@@ -1030,6 +1030,7 @@ Route::middleware(['auth:sanctum', 'user.active', 'tenant'])->group(function () 
 
     Route::get   ('/expense-claims',                          [ExpenseClaimController::class, 'index']);
     Route::get   ('/expense-claims/categories',               [ExpenseClaimController::class, 'categories']);
+    Route::get   ('/expense-claims/stats',                    [ExpenseClaimController::class, 'stats']);
     Route::get   ('/expense-claims/batch-payable',            [ExpenseClaimController::class, 'batchPayable']);
     Route::get   ('/expense-claims/batch-payments',           [ExpenseClaimController::class, 'batchPayments']);
     Route::post  ('/expense-claims/batch-payments/{batchId}/sync-zoho', [ExpenseClaimController::class, 'syncBatchPaymentToZoho']);

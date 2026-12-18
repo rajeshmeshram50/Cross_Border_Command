@@ -396,6 +396,11 @@ export default function ExpenseSettlementModal({
       .catch(() => setCats([]));
   };
 
+  // Only the Add-Payment form has a category picker, so the list is fetched when it opens.
+  useEffect(() => {
+    if (showForm && cats.length === 0) void loadCats();
+  }, [showForm]);
+
   useEffect(() => {
     if (!open || claimId == null) { setSummary(null); return; }
     setShowForm(false);
@@ -427,7 +432,6 @@ export default function ExpenseSettlementModal({
     setLoading(true);
     Promise.all([
       api.get<Summary>(`${basePath}/${claimId}/settlement`).then(r => r.data),
-      loadCats(),
     ])
       .then(([s]) => {
         setSummary(s);

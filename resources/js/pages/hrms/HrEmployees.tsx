@@ -617,6 +617,14 @@ export default function HrEmployees({ embedEditCode, onEmbedClose }: {
     data: any[]; total: number; perPage: number; stats: typeof INITIAL_COUNTS | null; at: number;
   }>>(new Map());
 
+  /* What the last list response was for: the filters it used and the total it
+     counted. A page turn on the same filters reuses that total instead of asking
+     the server to count again. The tab counts depend only on the search, so they
+     are asked for only when the search changes (or after a change). */
+  const listFiltersRef = useRef<string | null>(null);
+  const listTotalRef = useRef<number | null>(null);
+  const countsSearchRef = useRef<string | null>(null);
+
   const reloadEmployees = useCallback(async (opts?: { force?: boolean }) => {
     // No table on screen in embed mode — see the note on the component.
     if (embedded) return;
@@ -628,6 +636,9 @@ export default function HrEmployees({ embedEditCode, onEmbedClose }: {
     employeesAbortRef.current?.abort();
 
     const sig = `${tab}|${page}|${perPage}|${debouncedQ}|${deptFilterId}`;
+    const filtersSig = `${tab}|${debouncedQ}|${deptFilterId}|${perPage}`;
+    const sameFilters = !opts?.force && listFiltersRef.current === filtersSig && listTotalRef.current !== null;
+    const wantStats = !!opts?.force || countsSearchRef.current !== (debouncedQ || '');
 
     // A mutation invalidates every tab, so force clears the whole cache.
     if (opts?.force) listCacheRef.current.clear();
@@ -637,6 +648,8 @@ export default function HrEmployees({ embedEditCode, onEmbedClose }: {
         setApiEmployees(hit.data);
         setTotalEmployees(hit.total);
         if (hit.stats) setCounts(hit.stats);
+        listFiltersRef.current = filtersSig;
+        listTotalRef.current = hit.total;
         setLoadingEmployees(false);
         return;
       }
@@ -654,10 +667,10 @@ export default function HrEmployees({ embedEditCode, onEmbedClose }: {
       const r = await api.get('/employees', {
         signal: controller.signal,
         params: {
-          /* The tab counts ride back with the rows; they change with exactly
-             the same filters, and fetching them apart was a second request on
-             every tab switch and every search. */
-          with_stats: 1,
+          /* The tab counts ride back with the rows only when the search has moved
+             (they depend on it alone), and the total is reused on a page turn. */
+          ...(wantStats ? { with_stats: 1 } : {}),
+          ...(sameFilters && listTotalRef.current !== null ? { known_total: listTotalRef.current } : {}),
           // Trims the row to the eleven columns this table renders — see
           // EmployeeController::LIST_COLUMNS. The wizard fetches its own full
           // record, so nothing here needs the rest.
@@ -677,6 +690,8 @@ export default function HrEmployees({ embedEditCode, onEmbedClose }: {
       const total = Number(body.total ?? (Array.isArray(body) ? body.length : 0)) || 0;
       setApiEmployees(data);
       setTotalEmployees(total);
+      listFiltersRef.current = filtersSig;
+      listTotalRef.current = total;
 
       /* The paginator reports the size it actually used. If it differs from
          what we asked — a clamp, or a stale value from another tab — follow
@@ -693,7 +708,7 @@ export default function HrEmployees({ embedEditCode, onEmbedClose }: {
         onboarding_completed: Number(body.stats.onboarding_completed) || 0,
         new_joiners: Number(body.stats.new_joiners) || 0,
       } : null;
-      if (stats) setCounts(stats);
+      if (stats) { setCounts(stats); countsSearchRef.current = debouncedQ || ''; }
 
       // Cache this page so a return to the same tab/page/filter is instant.
       // Bounded: many distinct searches would otherwise accumulate entries.
@@ -1755,7 +1770,8 @@ export default function HrEmployees({ embedEditCode, onEmbedClose }: {
       breakupBaselineRef.current = null;
     };
 
-    if (typeof target === 'number') {
+    // A record created in this session has no salary structure to read, so it seeds from the CTC.
+    if (typeof target === 'number' && empMode !== 'add') {
       setEBreakupLoading(true);
       getEmployeeEditBundle(target)
         .then(b => {
@@ -2392,6 +2408,8 @@ export default function HrEmployees({ embedEditCode, onEmbedClose }: {
   useEffect(() => {
     if (!empOpen) return;
     if (!editingDbId) { setEExistingDocs({}); return; }
+    // A new employee has no documents yet; they are read when Work Details opens.
+    if (empMode === 'add' && empStep !== 3) return;
     let cancelled = false;
     /* Shared with the record and the salary structure - one request for all
        three, deduped while in flight. */
@@ -2404,7 +2422,7 @@ export default function HrEmployees({ embedEditCode, onEmbedClose }: {
       })
       .catch(() => { if (!cancelled) setEExistingDocs({}); });
     return () => { cancelled = true; };
-  }, [empOpen, editingDbId]);
+  }, [empOpen, editingDbId, empMode, empStep]);
 
   const isAcceptedFile = (file: File, accept: string): boolean => {
     if (!accept || !accept.trim()) return true;
@@ -3151,7 +3169,7 @@ const STEP_SAFE_FIELDS = new Set([
   'mobile_assigned', 'mobile_master_asset_id', 'mobile_device',
   'other_assets', 'other_master_asset_ids',
   'expense_policy', 'overtime', 'pay_group', 'penalization_policy',
-  'tax_regime', 'time_tracking',
+  'tax_regime', 'time_tracking', 'work_type',
 ]);
 
   const buildEmployeePayload = (stepCompleted: number): Record<string, any> => {
@@ -3335,6 +3353,8 @@ const STEP_SAFE_FIELDS = new Set([
         return true;
       }
 
+      // The save itself assigns the leave plan when it carries one, so the separate assign is skipped.
+      let leavePlanSaved = false;
       if (currentId) {
         /* Only what moved. The wizard used to post all 104 fields on every step:
            the server then validated all of them, re-derived every dependent
@@ -3359,6 +3379,7 @@ const STEP_SAFE_FIELDS = new Set([
           ? { ...Object.fromEntries(changedForBody.map(k => [k, payload[k]])),
               wizard_step_completed: payload.wizard_step_completed }
           : payload;
+        leavePlanSaved = 'leave_plan' in body;
 
         /* Master-data-only edits go to the narrow endpoint: the same write in
            10 queries against the full update's 38, because it does not eager
@@ -3386,6 +3407,7 @@ const STEP_SAFE_FIELDS = new Set([
         }
       } else {
         const r = await api.post('/employees', payload);
+        leavePlanSaved = payload.leave_plan != null && String(payload.leave_plan) !== '';
         const newId: number | undefined = r?.data?.employee?.id;
         if (newId) {
           editingDbIdRef.current = newId;
@@ -3398,7 +3420,8 @@ const STEP_SAFE_FIELDS = new Set([
       const empId = editingDbIdRef.current;
       if (empId && eLeavePlan) {
         const planId = Number(eLeavePlan);
-        if (Number.isFinite(planId) && assignedPlanRef.current !== planId) {
+        if (leavePlanSaved && Number.isFinite(planId)) assignedPlanRef.current = planId;
+        if (Number.isFinite(planId) && !leavePlanSaved && assignedPlanRef.current !== planId) {
           assignedPlanRef.current = planId;
           leavePlansApi.assignEmployees(planId, [empId])
             .catch(err => {
@@ -3828,7 +3851,7 @@ const STEP_SAFE_FIELDS = new Set([
     try {
       const r = await api.get('/employees', {
         params: {
-          view: 'list',                   // the sheet uses the same eleven columns
+          view: 'export',                 // the list's columns, without the per-row extras the sheet never prints
           enabled: tab === 'active' ? 1 : 0,
           ...(debouncedQ ? { search: debouncedQ } : {}),
           ...(deptFilterId ? { department_id: deptFilterId } : {}),
