@@ -281,6 +281,19 @@ class ClmAuthorityController extends Controller
         return $this->clmImportTemplateResponse(\App\Support\ClmImportTemplate::spec('authorities'));
     }
 
+    /** Export the list (same filters and branch scope), as .xlsx or .csv. */
+    public function export(Request $request)
+    {
+        $user = $request->user();
+        if (!$user) abort(401);
+        $request->query->remove('per_page');
+        $request->query->remove('page');
+        $request->query->remove('view');
+        $rows = $this->index($request)->getData(true)['data'] ?? [];
+        $out = array_map(fn ($r) => [$r['code'], $r['name'], $r['description'], ucfirst((string) $r['status'])], $rows);
+        return $this->clmExportFile((string) $request->input('format', 'xlsx'), 'CLM_Authorities', ['Authority Code', 'Authority Name', 'Description', 'Status'], $out);
+    }
+
     public function update(Request $request, $id)
     {
         $user = $request->user();
