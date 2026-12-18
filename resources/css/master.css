@@ -1099,6 +1099,29 @@ body:has(.mc-back-btn) :is(.clm-root, .spi-root, .lam-root) :is(.spi-segrow .spi
   body:has(.mc-back-btn) :is(.clm-root, .spi-root, .lam-root) :is(.spi-segrow .spi-seg-btn, .clm-tabrail .clm-tab, .clm-mtab-btn) { flex: 1 1 0; min-width: 0; justify-content: center; gap: 6px !important; padding: 0 8px !important; }
   body:has(.mc-back-btn) :is(.clm-root, .spi-root, .lam-root) :is(.spi-segrow .spi-seg-btn, .clm-tabrail .clm-tab, .clm-mtab-btn) :is(.spi-seg-ico, .clm-mtab-ico), body:has(.mc-back-btn) :is(.clm-root, .spi-root, .lam-root) .clm-tabrail .clm-tab > svg { display: none !important; }
 }
+/* Table headers of every master opened from the Master Control Center: the
+   Service / Supplier list header (.mk-tbl th in master-kit/MasterTable.css).
+   Side padding is 10px on headers and cells together, so each label stays over
+   its column; the last column keeps its 18px right edge for the row actions.
+   Not !important on the side padding, so Lead Ack's inline column offsets stay. */
+body:has(.mc-back-btn) :is(.clm-root, .spi-root, .lam-root) :is(.dt-table, .clm-table, .ord-table, .lam-table) thead th {
+  padding-top: 11px !important; padding-bottom: 11px !important;
+  font-size: 9.5px !important; font-weight: 800 !important; line-height: 1.35 !important;
+  letter-spacing: .07em !important; text-transform: uppercase !important;
+  color: #0e7490 !important; text-shadow: none !important; vertical-align: middle !important;
+  background: linear-gradient(#f0fdff, #e3f7fb) !important;
+  border-bottom: 1px solid #c9ebf2 !important; box-shadow: none !important;
+  text-wrap: balance;
+}
+body:has(.mc-back-btn) :is(.clm-root, .spi-root, .lam-root) :is(.dt-table, .clm-table, .ord-table, .lam-table) :is(thead th, tbody td) { padding-left: 10px; padding-right: 10px; }
+body:has(.mc-back-btn) :is(.clm-root, .spi-root, .lam-root) :is(.dt-table, .clm-table, .ord-table, .lam-table) :is(thead th, tbody td):last-child { padding-right: 18px; }
+body:has(.mc-back-btn) :is(.clm-root, .spi-root, .lam-root) .dt-table thead th.dt-sortable:hover { background: #d9f3f8 !important; }
+[data-bs-theme="dark"] body:has(.mc-back-btn) :is(.clm-root, .spi-root, .lam-root) :is(.dt-table, .clm-table, .ord-table, .lam-table) thead th {
+  color: #67e8f9 !important;
+  background: linear-gradient(rgba(8, 145, 178, .1), rgba(8, 145, 178, .1)), #0f1d25 !important;
+  border-bottom-color: rgba(34, 211, 238, .16) !important; box-shadow: none !important;
+}
+[data-bs-theme="dark"] body:has(.mc-back-btn) :is(.clm-root, .spi-root, .lam-root) .dt-table thead th.dt-sortable:hover { background: #14343f !important; }
 /* CLM master headers: the header buttons (+ Add …, Import/Export) are 40px,
    the same as Back to Master List beside them, on every master. */
 :is(body:has(.mc-back-btn), body:has(.md-page)) .clm-mc .clm-head-strip :is(
