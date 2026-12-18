@@ -19,6 +19,8 @@ export type MasterFilterOption = {
   tip?: string;
   /** Monospace label (codes). */
   mono?: boolean;
+  /** Count pill at the end of the row. */
+  count?: number;
 };
 export type MasterFilterField = {
   key: string; label: string; icon: ReactNode; options: MasterFilterOption[];
@@ -27,6 +29,8 @@ export type MasterFilterField = {
   wide?: boolean;
   /** Hide the search box (it also hides itself at 5 options or fewer). */
   noSearch?: boolean;
+  /** Show the search box whatever the number of options. */
+  alwaysSearch?: boolean;
   /** Options still loading: shimmer rows. */
   loading?: boolean;
   /** Minimum menu width in px. */
@@ -208,6 +212,7 @@ function OptRow(props: { opt: MasterFilterOption; on: boolean; onToggle: () => v
         {seg && (seg.reg
           ? <span className={`mk-fx-sg__reg is-${seg.reg}`}><i />{seg.reg === 'hi' ? 'High' : 'Low'} Regulatory</span>
           : <span />)}
+        {opt.count != null && <span className="mk-fx-opt__n">{opt.count}</span>}
       </button>
     </Tooltip>
   );
@@ -286,7 +291,7 @@ function MultiField(props: {
             ...(upBottom != null ? { bottom: upBottom } : {}),
           }}
         >
-          {!field.noSearch && field.options.length > 5 && (
+          {!field.noSearch && (field.alwaysSearch || field.options.length > 5) && (
             <div className="mk-fx-menu__search">
               {fxSvg(<><circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" /></>, 13)}
               <input type="text" placeholder="Search…" value={q} onChange={e => setQ(e.target.value)} autoFocus />
@@ -319,6 +324,8 @@ function MultiField(props: {
     </div>
   );
 }
+
+export { MultiField as MasterFilterMultiField, AppliedStrip as MasterFilterAppliedStrip };
 
 /* ── Drawer ── */
 
