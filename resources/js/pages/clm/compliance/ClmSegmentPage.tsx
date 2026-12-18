@@ -299,6 +299,12 @@ export default function ClmSegmentPage() {
       render: r => r.buyer_consignee === 'allowed'
         ? <MkPill tone="cyan" dot>Allowed</MkPill>
         : <MkPill tone="grey" dot>Not Allowed</MkPill> },
+    { key: 'act', label: 'Actions', width: 130,
+      render: r => (
+        <MkActions>
+          <MkAction icon={MasterIcon.edit()} label={`Edit ${r.code}`} onClick={() => { setEditing(r); setModalOpen(true); }} />
+        </MkActions>
+      ) },
   ];
 
   return (
