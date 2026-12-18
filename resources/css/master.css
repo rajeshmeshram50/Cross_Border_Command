@@ -991,6 +991,48 @@ body:has(.master-modal) .master-select-menu[style*="min-width"] { width: 0 !impo
   min-height: 48px !important;
   box-sizing: border-box;
 }
+/* One search bar on every master opened from the Master Control Center: a
+   white field with a thin pale border, grey icon and placeholder, that starts
+   where the tabs (or the heading) end and takes the rest of the row. The same
+   pages opened from their own module menu (no Back to Master List) keep their
+   own search. */
+body:has(.mc-back-btn) :is(.clm-root, .spi-root, .lam-root) :is(.clm-tabs-bar, .spi-segrow, .dt-toolbar) :is(.clm-search, .spi-search, .dt-search) {
+  flex: 1 1 0 !important;
+  width: auto !important;
+  min-width: 200px !important;
+  max-width: none !important;
+  margin-left: 0 !important;
+  border: 1px solid #d6e6ee !important;
+  border-radius: 14px !important;
+  background: #fff !important;
+  box-shadow: none !important;
+}
+body:has(.mc-back-btn) :is(.clm-root, .spi-root, .lam-root) :is(.clm-tabs-bar, .spi-segrow, .dt-toolbar) :is(.clm-search, .spi-search, .dt-search):focus-within {
+  border-color: #22d3ee !important;
+  box-shadow: 0 0 0 3px rgba(34, 211, 238, .12) !important;
+}
+body:has(.mc-back-btn) :is(.clm-root, .spi-root, .lam-root) :is(.clm-tabs-bar, .spi-segrow, .dt-toolbar) :is(.clm-search, .spi-search) > svg,
+body:has(.mc-back-btn) :is(.clm-root, .spi-root, .lam-root) .dt-toolbar .dt-search .dt-search-icon { color: #94a3b8 !important; stroke: #94a3b8 !important; }
+body:has(.mc-back-btn) :is(.clm-root, .spi-root, .lam-root) :is(.clm-tabs-bar, .spi-segrow, .dt-toolbar) :is(.clm-search, .spi-search, .dt-search) input::placeholder { color: #94a3b8 !important; font-weight: 500 !important; }
+[data-bs-theme="dark"] body:has(.mc-back-btn) :is(.clm-root, .spi-root, .lam-root) :is(.clm-tabs-bar, .spi-segrow, .dt-toolbar) :is(.clm-search, .spi-search, .dt-search) {
+  border-color: rgba(148, 163, 184, .24) !important;
+  background: rgba(255, 255, 255, .03) !important;
+}
+[data-bs-theme="dark"] body:has(.mc-back-btn) :is(.clm-root, .spi-root, .lam-root) :is(.clm-tabs-bar, .spi-segrow, .dt-toolbar) :is(.clm-search, .spi-search, .dt-search):focus-within { border-color: #22d3ee !important; }
+/* The tabs-and-search row of every master: 8px on all four sides and 8px
+   between its items. */
+body:has(.mc-back-btn) :is(.clm-root, .spi-root, .lam-root) :is(.clm-tabs-bar, .spi-segrow) {
+  padding: 8px !important;
+  gap: 8px !important;
+}
+body:has(.mc-back-btn) .mp-inv .dt-toolbar { gap: 8px !important; }
+body:has(.mc-back-btn) .mp-inv .dt-lead:has(+ .dt-toolbar-actions:not(:empty)) > .spi-segrow { padding-right: 0 !important; }
+body:has(.mc-back-btn) .mp-inv .dt-toolbar-actions:not(:empty) { padding-right: 8px !important; }
+/* Inventory masters: the tab rail is 48px like the search beside it (a 40px tab, 3px padding, 1px border). */
+body:has(.mc-back-btn) .whm-page .ord-list .spi-segrow .spi-seg { padding: 3px !important; }
+/* Segments: the filter-and-search group takes the row after the tabs, search first. */
+body:has(.mc-back-btn) .clm-root .clm-tabs-bar .seg-toolbar { flex: 1 1 0 !important; min-width: 0 !important; margin-left: 0 !important; gap: 8px !important; }
+body:has(.mc-back-btn) .clm-root .clm-tabs-bar .seg-toolbar .seg-search { order: -1; }
 /* CLM master headers: the header buttons (+ Add …, Import/Export) are 40px,
    the same as Back to Master List beside them, on every master. */
 :is(body:has(.mc-back-btn), body:has(.md-page)) .clm-mc .clm-head-strip :is(

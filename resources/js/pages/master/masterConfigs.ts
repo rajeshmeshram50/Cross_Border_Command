@@ -995,7 +995,7 @@ const C: Record<string, MasterConfig> = {
 
   expense_category: {
     key: 'expense_category', slug: 'expense_category', title: 'Expense Categories', titleSingular: 'Expense Category',
-    icon: 'ri-money-rupee-circle-line', iconColor: 'success', iconBg: 'success',
+    icon: 'ri-wallet-3-line', iconColor: 'success', iconBg: 'success',
     desc: 'Classify expenses for claims and advance requests',
     cat: 'HRMS Masters',
     fields: [
