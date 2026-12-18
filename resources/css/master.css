@@ -1033,6 +1033,72 @@ body:has(.mc-back-btn) .whm-page .ord-list .spi-segrow .spi-seg { padding: 3px !
 /* Segments: the filter-and-search group takes the row after the tabs, search first. */
 body:has(.mc-back-btn) .clm-root .clm-tabs-bar .seg-toolbar { flex: 1 1 0 !important; min-width: 0 !important; margin-left: 0 !important; gap: 8px !important; }
 body:has(.mc-back-btn) .clm-root .clm-tabs-bar .seg-toolbar .seg-search { order: -1; }
+/* Tabs of every master opened from the Master Control Center: the Service /
+   Supplier list tabs (.mk-tabs / .mk-tab in master-kit/MasterToolbar.css), value
+   for value. Covers the generic masters, Lead Ack and Inventory (.spi-seg) and
+   the CLM masters (.clm-tabrail, .clm-mtab). */
+body:has(.mc-back-btn) :is(.clm-root, .spi-root, .lam-root) :is(.spi-segrow .spi-seg, .clm-tabrail, .clm-mtab) {
+  display: flex !important; align-items: stretch !important; flex-wrap: nowrap !important; gap: 5px !important;
+  height: 48px !important; padding: 3px !important; box-sizing: border-box !important;
+  border: 1px solid #e3edf1 !important; border-radius: 16px !important;
+  background: linear-gradient(#f8fbfc, #eff5f8) !important;
+  box-shadow: inset 0 1px 3px rgba(15, 58, 77, .05) !important;
+}
+body:has(.mc-back-btn) :is(.clm-root, .spi-root, .lam-root) :is(.spi-segrow .spi-seg-btn, .clm-tabrail .clm-tab, .clm-mtab-btn) {
+  display: flex !important; align-items: center !important; gap: 9px !important; flex-shrink: 0;
+  height: 40px !important; min-height: 0 !important; padding: 0 12px 0 8px !important;
+  border: 0 !important; border-radius: 11px !important; background: transparent !important; box-shadow: none !important;
+  font: 800 12.5px/1 var(--font-sans, 'DM Sans', system-ui, sans-serif) !important; letter-spacing: -.1px !important;
+  white-space: nowrap !important; text-shadow: none !important; color: #5f7d8b !important;
+  transition: box-shadow .15s !important;
+}
+body:has(.mc-back-btn) :is(.clm-root, .spi-root, .lam-root) :is(.spi-segrow .spi-seg-btn:not(.is-active), .clm-tabrail .clm-tab:not(.active), .clm-mtab-btn:not(.is-active)):hover { color: #0f2d38 !important; background: rgba(255, 255, 255, .65) !important; }
+/* Icon tile. A CLM rail tab holds a bare <svg>, so the svg itself is the tile. */
+body:has(.mc-back-btn) :is(.clm-root, .spi-root, .lam-root) :is(.spi-segrow .spi-seg-btn, .clm-tabrail .clm-tab, .clm-mtab-btn) :is(.spi-seg-ico, .clm-mtab-ico),
+body:has(.mc-back-btn) :is(.clm-root, .spi-root, .lam-root) .clm-tabrail .clm-tab > svg {
+  flex: 0 0 auto !important; width: 28px !important; height: 28px !important; margin: 0 !important; border-radius: 9px !important;
+  display: flex !important; align-items: center; justify-content: center; color: #fff !important;
+  background: linear-gradient(135deg, #67e8f9, #0891b2 70%, #0e7490) !important;
+  box-shadow: 0 3px 9px -2px rgba(8, 145, 178, .45) !important;
+  transition: transform .15s !important;
+}
+body:has(.mc-back-btn) :is(.clm-root, .spi-root, .lam-root) .clm-tabrail .clm-tab > svg { box-sizing: border-box !important; padding: 6px !important; stroke: #fff !important; }
+body:has(.mc-back-btn) :is(.clm-root, .spi-root, .lam-root) :is(.spi-segrow .spi-seg-btn, .clm-tabrail .clm-tab, .clm-mtab-btn) :is(.spi-seg-ico, .clm-mtab-ico) svg { width: 15.5px !important; height: 15.5px !important; }
+body:has(.mc-back-btn) :is(.clm-root, .spi-root, .lam-root) :is(.spi-segrow .spi-seg-btn:not(.is-active), .clm-tabrail .clm-tab:not(.active), .clm-mtab-btn:not(.is-active)):hover :is(.spi-seg-ico, .clm-mtab-ico),
+body:has(.mc-back-btn) :is(.clm-root, .spi-root, .lam-root) .clm-tabrail .clm-tab:not(.active):hover > svg { transform: scale(1.06); }
+body:has(.mc-back-btn) :is(.clm-root, .spi-root, .lam-root) :is(.spi-segrow .spi-seg-btn, .clm-tabrail .clm-tab, .clm-mtab-btn) :is(.spi-seg-c, .clm-tab-count, .clm-mtab-c) {
+  display: flex !important; align-items: center !important; justify-content: center !important;
+  min-width: 18px !important; height: 17px !important; margin: 0 !important; padding: 0 6px !important; box-sizing: border-box !important;
+  border: 1px solid #bdf0f7 !important; border-radius: 999px !important; background: #e0fbff !important;
+  font-size: 10px !important; font-weight: 800 !important; line-height: 1 !important; color: #0e7490 !important; text-shadow: none !important;
+}
+body:has(.mc-back-btn) :is(.clm-root, .spi-root, .lam-root) :is(.spi-segrow .spi-seg-btn.is-active, .clm-tabrail .clm-tab.active, .clm-mtab-btn.is-active) {
+  color: #fff !important;
+  background: linear-gradient(120deg, #0e7490, #0891b2 55%, #22d3ee) !important;
+  box-shadow: 0 10px 22px -8px rgba(15, 58, 77, .4), inset 0 1px 0 rgba(255, 255, 255, .2) !important;
+}
+body:has(.mc-back-btn) :is(.clm-root, .spi-root, .lam-root) :is(.spi-segrow .spi-seg-btn.is-active, .clm-tabrail .clm-tab.active, .clm-mtab-btn.is-active) :is(.spi-seg-ico, .clm-mtab-ico),
+body:has(.mc-back-btn) :is(.clm-root, .spi-root, .lam-root) .clm-tabrail .clm-tab.active > svg { transform: none !important; background: rgba(255, 255, 255, .24) !important; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .4) !important; }
+body:has(.mc-back-btn) :is(.clm-root, .spi-root, .lam-root) :is(.spi-segrow .spi-seg-btn.is-active, .clm-tabrail .clm-tab.active, .clm-mtab-btn.is-active) :is(.spi-seg-c, .clm-tab-count, .clm-mtab-c) { color: #fff !important; background: rgba(255, 255, 255, .25) !important; border-color: rgba(255, 255, 255, .4) !important; }
+[data-bs-theme="dark"] body:has(.mc-back-btn) :is(.clm-root, .spi-root, .lam-root) :is(.spi-segrow .spi-seg, .clm-tabrail, .clm-mtab) { background: rgba(255, 255, 255, .03) !important; border-color: rgba(255, 255, 255, .08) !important; box-shadow: none !important; }
+[data-bs-theme="dark"] body:has(.mc-back-btn) :is(.clm-root, .spi-root, .lam-root) :is(.spi-segrow .spi-seg-btn:not(.is-active), .clm-tabrail .clm-tab:not(.active), .clm-mtab-btn:not(.is-active)) { color: #9cc3cf !important; }
+[data-bs-theme="dark"] body:has(.mc-back-btn) :is(.clm-root, .spi-root, .lam-root) :is(.spi-segrow .spi-seg-btn:not(.is-active), .clm-tabrail .clm-tab:not(.active), .clm-mtab-btn:not(.is-active)):hover { color: #e2f6fa !important; background: rgba(255, 255, 255, .05) !important; }
+[data-bs-theme="dark"] body:has(.mc-back-btn) :is(.clm-root, .spi-root, .lam-root) :is(.spi-segrow .spi-seg-btn:not(.is-active), .clm-tabrail .clm-tab:not(.active), .clm-mtab-btn:not(.is-active)) :is(.spi-seg-c, .clm-tab-count, .clm-mtab-c) { color: #67e8f9 !important; background: rgba(34, 211, 238, .14) !important; border-color: rgba(103, 232, 249, .55) !important; }
+[data-bs-theme="dark"] body:has(.mc-back-btn) :is(.clm-root, .spi-root, .lam-root) :is(.spi-segrow .spi-seg-btn:not(.is-active), .clm-tabrail .clm-tab:not(.active), .clm-mtab-btn:not(.is-active)) :is(.spi-seg-ico, .clm-mtab-ico),
+[data-bs-theme="dark"] body:has(.mc-back-btn) :is(.clm-root, .spi-root, .lam-root) .clm-tabrail .clm-tab:not(.active) > svg { color: #67e8f9 !important; stroke: #67e8f9 !important; background: rgba(34, 211, 238, .12) !important; box-shadow: inset 0 0 0 1px rgba(34, 211, 238, .3) !important; }
+[data-bs-theme="dark"] body:has(.mc-back-btn) :is(.clm-root, .spi-root, .lam-root) :is(.spi-segrow .spi-seg-btn.is-active, .clm-tabrail .clm-tab.active, .clm-mtab-btn.is-active) { background: linear-gradient(120deg, #0b4f63, #0e7490 55%, #0891b2) !important; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .12), 0 8px 18px -10px rgba(0, 0, 0, .6) !important; }
+/* Small screens: the tabs keep one line (scrolling sideways if they must) and the
+   search takes its own line under them, as on Service / Supplier. */
+@media (max-width: 1100px) {
+  body:has(.mc-back-btn) :is(.clm-root, .spi-root, .lam-root) :is(.clm-tabs-bar, .spi-segrow) { flex-wrap: wrap !important; }
+  body:has(.mc-back-btn) :is(.clm-root, .spi-root, .lam-root) :is(.spi-segrow .spi-seg, .clm-tabrail, .clm-mtab) { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+}
+/* Phones: the tabs share the tray without their icon tiles, as on Service / Supplier. */
+@media (max-width: 560px) {
+  body:has(.mc-back-btn) :is(.clm-root, .spi-root, .lam-root) :is(.spi-segrow .spi-seg, .clm-tabrail, .clm-mtab) { width: 100%; overflow-x: auto; }
+  body:has(.mc-back-btn) :is(.clm-root, .spi-root, .lam-root) :is(.spi-segrow .spi-seg-btn, .clm-tabrail .clm-tab, .clm-mtab-btn) { flex: 1 1 0; min-width: 0; justify-content: center; gap: 6px !important; padding: 0 8px !important; }
+  body:has(.mc-back-btn) :is(.clm-root, .spi-root, .lam-root) :is(.spi-segrow .spi-seg-btn, .clm-tabrail .clm-tab, .clm-mtab-btn) :is(.spi-seg-ico, .clm-mtab-ico), body:has(.mc-back-btn) :is(.clm-root, .spi-root, .lam-root) .clm-tabrail .clm-tab > svg { display: none !important; }
+}
 /* CLM master headers: the header buttons (+ Add …, Import/Export) are 40px,
    the same as Back to Master List beside them, on every master. */
 :is(body:has(.mc-back-btn), body:has(.md-page)) .clm-mc .clm-head-strip :is(
