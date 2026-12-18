@@ -1410,6 +1410,8 @@ class ExpenseClaimController extends Controller
 
     private function serialize(ExpenseClaim $row): array
     {
+        // One read of the payments serves the sync flags and the payments list.
+        $payments = $row->relationLoaded('payments') ? $row->payments : $row->payments()->with('payer')->get();
         $employee = $row->employee;
         $manager  = $row->manager;
         $employeeName = ($employee
@@ -1481,12 +1483,10 @@ class ExpenseClaimController extends Controller
             'settlement_status' => $row->settlement_status ?: 'unpaid',
             'settled_at'        => optional($row->settled_at)->toIso8601String(),
             'reimbursement_emailed_at' => optional($row->reimbursement_emailed_at)->toIso8601String(),
-            'zoho_all_synced'   => (function () use ($row) {
-                $payments = $row->relationLoaded('payments') ? $row->payments : $row->payments()->get();
+            'zoho_all_synced'   => (function () use ($payments) {
                 return $payments->isNotEmpty() && $payments->every(fn ($p) => ($p->zoho_status ?? 'not_synced') === 'synced');
             })(),
-            'zoho_sync'         => (function () use ($row) {
-                $payments = $row->relationLoaded('payments') ? $row->payments : $row->payments()->get();
+            'zoho_sync'         => (function () use ($payments) {
                 if ($payments->isEmpty()) return 'na';
                 $synced = $payments->filter(fn ($p) => ($p->zoho_status ?? 'not_synced') === 'synced')->count();
                 if ($synced === 0) return 'pending';
@@ -1495,9 +1495,8 @@ class ExpenseClaimController extends Controller
             'remaining_amount'  => $row->sanctioned_amount !== null
                 ? round((float) $row->sanctioned_amount - (float) $row->total_paid, 2)
                 : null,
-            'payments'          => (function () use ($row) {
-                $ps = $row->relationLoaded('payments') ? $row->payments : $row->payments()->with('payer')->get();
-                return $ps->map(fn ($p) => [
+            'payments'          => (function () use ($payments) {
+                return $payments->map(fn ($p) => [
                     'amount'       => (float) $p->amount,
                     'method'       => $p->method ?? null,
                     'paid_by_name' => $p->payer?->name,
