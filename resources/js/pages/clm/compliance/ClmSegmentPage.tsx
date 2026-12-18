@@ -204,6 +204,19 @@ export default function ClmSegmentPage() {
   const [importOpen, setImportOpen] = useState(false);
   useEffect(() => { const t = window.setTimeout(warmImport, 1200); return () => window.clearTimeout(t); }, []);
   const [exporting, setExporting] = useState(false);
+  const exportList = async () => {
+    if (exporting) return;
+    setExporting(true);
+    try {
+      const res = await api.get<Blob>('/clm/segments/export', { params: { ...params, ...(search.trim() ? { search: search.trim() } : {}), format: 'xlsx' }, responseType: 'blob' });
+      const name = saveBlobResponse(res, 'CLM_Segments.xlsx');
+      toast.success('Export ready', `${name} has been downloaded.`);
+    } catch {
+      toast.error('Export failed', 'Could not export the segments. Please try again.');
+    } finally {
+      setExporting(false);
+    }
+  };
 
   const tabs = useMemo(() => [
     { key: 'all' as const, label: 'All Segments', icon: TAB_ICONS.all, count: counts.all },
@@ -343,6 +356,12 @@ export default function ClmSegmentPage() {
         subtitle="Define segment-wise contract structures used across CLM agreements."
         actions={<>
           <MasterHeaderButton ghost onPointerEnter={warmImport} onFocus={warmImport} onClick={() => setImportOpen(true)}>{MasterIcon.upload(14, 2.4)}Import Bulk Segments</MasterHeaderButton>
+          <Tooltip label={total ? 'Download the segments in this list as Excel' : 'No segments to export'}>
+            <MasterHeaderButton onClick={() => void exportList()} disabled={exporting || !total} aria-busy={exporting || undefined}>
+              {exporting ? <MkSpin /> : MasterIcon.download(14, 2.4)}
+              {exporting ? 'Exporting…' : 'Export Segments'}
+            </MasterHeaderButton>
+          </Tooltip>
           <MasterHeaderButton onClick={openAdd}>{MasterIcon.plus(13, 2.6)}Add Segment</MasterHeaderButton>
         </>}
       />
