@@ -211,7 +211,6 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
                       <span className="mk-pick__box">{CHECK}</span>
                       <span className="mk-pick__av mk-pick__av--lg">{initialsOf(o)}</span>
                       <span className="mk-pick__b"><Title o={o} /><Meta o={o} /></span>
-                      <Status o={o} />
                     </button>
                   );
                 })}
