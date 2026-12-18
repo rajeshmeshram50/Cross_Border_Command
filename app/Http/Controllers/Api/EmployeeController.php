@@ -120,6 +120,22 @@ class EmployeeController extends Controller
 
     private const LIST_DROP_APPENDS = ['other_assets_resolved', 'ancillary_roles_resolved'];
 
+    /* Export: the list's relations without the photo, and without the per-row
+       extras the export never prints (encrypted id, photo url, face flag). */
+    private const EXPORT_WITH = [
+        'department:id,name',
+        'designation:id,name,level',
+        'primaryRole:id,name',
+        'ancillaryRole:id,name',
+        'reportingManager:id,display_name,first_name,last_name',
+        'reportingManagerUser:id,name',
+    ];
+
+    private const EXPORT_DROP_APPENDS = [
+        'other_assets_resolved', 'ancillary_roles_resolved',
+        'encrypted_id', 'photo_url', 'face_registered',
+    ];
+
     private const STEP_SAFE_FIELDS = [
         'department_id', 'designation_id', 'primary_role_id', 'ancillary_role_ids',
         'legal_entity_id', 'holiday_group_id', 'holiday_list',
@@ -134,7 +150,7 @@ class EmployeeController extends Controller
         'mobile_assigned', 'mobile_master_asset_id', 'mobile_device',
         'other_assets', 'other_master_asset_ids',
         'expense_policy', 'overtime', 'pay_group', 'penalization_policy',
-        'tax_regime', 'time_tracking',
+        'tax_regime', 'time_tracking', 'work_type',
     ];
 
     private const EXIT_WITH = [
@@ -289,13 +305,16 @@ class EmployeeController extends Controller
         $this->authorize($request, 'can_view');
 
         $view     = (string) $request->query('view');
-        $listView = $view === 'list';
+        // Export reads the list's columns, minus the per-row extras it never shows.
+        $exportView = $view === 'export';
+        $listView = $view === 'list' || $exportView;
         $exitView = $view === 'exit';
         $onbView  = $view === 'onboarding';
         $liteView = $view === 'lite';
 
         $q = Employee::query()->withTrashed()->with(match (true) {
             $liteView => self::LITE_WITH,
+            $exportView => self::EXPORT_WITH,
             $listView => self::LIST_WITH,
             $exitView => self::EXIT_WITH,
             $onbView  => self::ONBOARDING_WITH,
@@ -448,7 +467,7 @@ class EmployeeController extends Controller
             ])->values());
         }
 
-        $trimAppends = function ($rows) use ($listView, $exitView, $onbView, &$prefetched) {
+        $trimAppends = function ($rows) use ($listView, $exitView, $onbView, $exportView, &$prefetched) {
             $items = $rows instanceof \Illuminate\Pagination\AbstractPaginator
                 ? $rows->items()
                 : $rows;
@@ -464,6 +483,7 @@ class EmployeeController extends Controller
             }
 
             $drop = match (true) {
+                $exportView => self::EXPORT_DROP_APPENDS,
                 $listView => self::LIST_DROP_APPENDS,
                 $exitView => self::EXIT_DROP_APPENDS,
                 default   => self::ONBOARDING_DROP_APPENDS,
@@ -486,9 +506,9 @@ class EmployeeController extends Controller
             return $rows;
         };
 
-        $stampExitFreeze = function ($rows) use ($exitView, $onbView) {
-            // Onboarding list never reads exit_in_progress; skip the exits lookup.
-            if ($onbView) {
+        $stampExitFreeze = function ($rows) use ($exitView, $onbView, $exportView) {
+            // Onboarding and export never read exit_in_progress; skip the exits lookup.
+            if ($onbView || $exportView) {
                 return $rows;
             }
             $items = $rows instanceof \Illuminate\Pagination\AbstractPaginator

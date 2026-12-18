@@ -69,11 +69,26 @@ class OnboardingController extends Controller
         $token      = $this->generateToken();
         /* The slug column is unique, so the database is the check: a clash (vanishingly
            rare at 10 characters) is retried with a new slug, instead of a lookup before every insert. */
+        /* The candidate and invite sources in one query. The save hook would ask
+           each one in turn, so the hook is muted for this insert only. Same rule,
+           same message as EmailGuard::conflict('candidate'). */
+        $clash = \App\Support\EmailGuard::firstConflictAcross(
+            ['candidate'], $data['invitee_email'],
+            $clientId === null ? null : (int) $clientId,
+            [],
+            $branchId === null ? null : (int) $branchId,
+        );
+        if ($clash) {
+            throw ValidationException::withMessages([
+                'invitee_email' => [\App\Support\EmailGuard::message($clash)],
+            ]);
+        }
+
         $slug = Str::random(10);
         $invite = null;
         for ($attempt = 1; $invite === null; $attempt++) {
             try {
-                $invite = EmployeeOnboardingInvite::create([
+                $invite = EmployeeOnboardingInvite::withoutEvents(fn () => EmployeeOnboardingInvite::create([
                     'client_id'          => $clientId,
                     'branch_id'          => $branchId,
                     'created_by'         => $user->id,
@@ -87,7 +102,7 @@ class OnboardingController extends Controller
                     'slug'               => $slug,
                     'expires_at'         => now()->addDays($expiryDays),
                     'status'             => 'pending',
-                ]);
+                ]));
             } catch (QueryException $e) {
                 if ($e->getCode() !== '23505' || $attempt >= 3) throw $e;
                 $slug = Str::random(10);

@@ -1755,7 +1755,8 @@ export default function HrEmployees({ embedEditCode, onEmbedClose }: {
       breakupBaselineRef.current = null;
     };
 
-    if (typeof target === 'number') {
+    // A record created in this session has no salary structure to read, so it seeds from the CTC.
+    if (typeof target === 'number' && empMode !== 'add') {
       setEBreakupLoading(true);
       getEmployeeEditBundle(target)
         .then(b => {
@@ -2392,6 +2393,8 @@ export default function HrEmployees({ embedEditCode, onEmbedClose }: {
   useEffect(() => {
     if (!empOpen) return;
     if (!editingDbId) { setEExistingDocs({}); return; }
+    // A new employee has no documents yet; they are read when Work Details opens.
+    if (empMode === 'add' && empStep !== 3) return;
     let cancelled = false;
     /* Shared with the record and the salary structure - one request for all
        three, deduped while in flight. */
@@ -2404,7 +2407,7 @@ export default function HrEmployees({ embedEditCode, onEmbedClose }: {
       })
       .catch(() => { if (!cancelled) setEExistingDocs({}); });
     return () => { cancelled = true; };
-  }, [empOpen, editingDbId]);
+  }, [empOpen, editingDbId, empMode, empStep]);
 
   const isAcceptedFile = (file: File, accept: string): boolean => {
     if (!accept || !accept.trim()) return true;
@@ -3151,7 +3154,7 @@ const STEP_SAFE_FIELDS = new Set([
   'mobile_assigned', 'mobile_master_asset_id', 'mobile_device',
   'other_assets', 'other_master_asset_ids',
   'expense_policy', 'overtime', 'pay_group', 'penalization_policy',
-  'tax_regime', 'time_tracking',
+  'tax_regime', 'time_tracking', 'work_type',
 ]);
 
   const buildEmployeePayload = (stepCompleted: number): Record<string, any> => {
@@ -3335,6 +3338,8 @@ const STEP_SAFE_FIELDS = new Set([
         return true;
       }
 
+      // The save itself assigns the leave plan when it carries one, so the separate assign is skipped.
+      let leavePlanSaved = false;
       if (currentId) {
         /* Only what moved. The wizard used to post all 104 fields on every step:
            the server then validated all of them, re-derived every dependent
@@ -3359,6 +3364,7 @@ const STEP_SAFE_FIELDS = new Set([
           ? { ...Object.fromEntries(changedForBody.map(k => [k, payload[k]])),
               wizard_step_completed: payload.wizard_step_completed }
           : payload;
+        leavePlanSaved = 'leave_plan' in body;
 
         /* Master-data-only edits go to the narrow endpoint: the same write in
            10 queries against the full update's 38, because it does not eager
@@ -3386,6 +3392,7 @@ const STEP_SAFE_FIELDS = new Set([
         }
       } else {
         const r = await api.post('/employees', payload);
+        leavePlanSaved = payload.leave_plan != null && String(payload.leave_plan) !== '';
         const newId: number | undefined = r?.data?.employee?.id;
         if (newId) {
           editingDbIdRef.current = newId;
@@ -3398,7 +3405,8 @@ const STEP_SAFE_FIELDS = new Set([
       const empId = editingDbIdRef.current;
       if (empId && eLeavePlan) {
         const planId = Number(eLeavePlan);
-        if (Number.isFinite(planId) && assignedPlanRef.current !== planId) {
+        if (leavePlanSaved && Number.isFinite(planId)) assignedPlanRef.current = planId;
+        if (Number.isFinite(planId) && !leavePlanSaved && assignedPlanRef.current !== planId) {
           assignedPlanRef.current = planId;
           leavePlansApi.assignEmployees(planId, [empId])
             .catch(err => {
@@ -3828,7 +3836,7 @@ const STEP_SAFE_FIELDS = new Set([
     try {
       const r = await api.get('/employees', {
         params: {
-          view: 'list',                   // the sheet uses the same eleven columns
+          view: 'export',                 // the list's columns, without the per-row extras the sheet never prints
           enabled: tab === 'active' ? 1 : 0,
           ...(debouncedQ ? { search: debouncedQ } : {}),
           ...(deptFilterId ? { department_id: deptFilterId } : {}),
