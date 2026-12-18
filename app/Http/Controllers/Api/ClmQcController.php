@@ -16,6 +16,20 @@ use App\Support\ClmDocCode;
 
 class ClmQcController extends Controller
 {
+    use \App\Http\Controllers\Concerns\ClmImportSheet;
+
+    /** Sheet headers and API keys, lowercase. Both forms are accepted. */
+    private const IMPORT_HEADERS = [
+      'status' => 'status',
+      'name' => 'name', 'qc certificate name' => 'name', 'purpose' => 'purpose',
+      'issued_by' => 'issued_by', 'issued by (authority)' => 'issued_by', 'issued by' => 'issued_by',
+      'doc_type' => 'doc_type', 'document type' => 'doc_type',
+      'qa_params' => 'qa_params', 'qa testing parameters' => 'qa_params',
+      'min_criteria' => 'min_criteria', 'minimum acceptance criteria' => 'min_criteria',
+  ];
+
+    use \App\Http\Controllers\Concerns\FiltersClmMasterList;
+
     use \App\Http\Controllers\Concerns\ChecksClmDocUsage;
 
     public function index(Request $request)
@@ -23,8 +37,12 @@ class ClmQcController extends Controller
         $user = $request->user();
         if (!$user) abort(401);
 
-        $q = ClmQcDocument::query()->orderByDesc('id');
+        $q = ClmQcDocument::query()->with('creator:id,name')->orderByDesc('id');
         MasterVisibility::applyReadScope($q, $user, $request->integer('branch_id') ?: null);
+        $this->filterClmStatus($q, $request);
+        $this->filterClmCreatedBy($q, $request);
+        if ($dt = (string) $request->input('doc_type', '')) { if (in_array($dt, ClmQcDocument::TYPES, true)) $q->where('doc_type', $dt); }
+        $this->filterClmAuthority($q, $request, 'issued_by');
 
         if ($search = trim((string) $request->input('search', ''))) {
             $like = '%' . $search . '%';
@@ -167,6 +185,150 @@ class ClmQcController extends Controller
         });
 
         return response()->json(['status' => true, 'data' => $row], 201);
+    }
+
+    /** Bulk import: rows = [{row, name, purpose, issued_by, doc_type, qa_params, min_criteria}]. */
+    public function import(Request $request)
+    {
+        $user = $request->user();
+        if (!$user) abort(401);
+        if (!$user->client_id) return response()->json(['status' => false, 'message' => 'No tenant context for this user'], 403);
+
+        if ($early = $this->prepareImportRows($request, self::IMPORT_HEADERS)) return $early;
+
+        $request->validate($this->importRowsRule(), $this->importRowsMessages());
+        @set_time_limit(300);
+
+        $existing = ClmQcDocument::query();
+        MasterVisibility::applyReadScope($existing, $user, $user->branch_id ?: null);
+        $seen = [];
+        $key  = fn ($n) => mb_strtolower(trim((string) $n));
+        foreach ($existing->get(['name']) as $e) $seen[$key($e->name)] = true;
+
+        $typeMap = ['cert' => ClmQcDocument::TYPE_CERT, 'certificate' => ClmQcDocument::TYPE_CERT,
+                    'comp' => ClmQcDocument::TYPE_COMP, 'compliance' => ClmQcDocument::TYPE_COMP];
+
+        $imported = [];
+        $failed   = [];
+        $valid    = [];
+
+        foreach (array_values($this->normaliseImportRows($request->input('rows'), self::IMPORT_HEADERS)) as $i => $r) {
+            $get   = fn ($k) => is_array($r) ? trim((string) ($r[$k] ?? '')) : '';
+            $rowNo = (int) (is_array($r) && isset($r['row']) ? $r['row'] : $i + 2);
+            $name  = $get('name');
+            $purp  = $get('purpose');
+            $type  = $get('doc_type') === '' ? ClmQcDocument::TYPE_CERT : ($typeMap[mb_strtolower($get('doc_type'))] ?? null);
+            $auth  = ClmAuthority::normalizeIds($get('issued_by') ?: null, $user->client_id);
+
+            $st = $this->importStatus(is_array($r) ? ($r['status'] ?? '') : '');
+
+            $reason = null;
+            if ($name === '')                        $reason = 'QC certificate name is required';
+            elseif (mb_strlen($name) > 255)          $reason = 'QC certificate name exceeds 255 characters';
+            elseif ($purp === '')                    $reason = 'Purpose is required';
+            elseif (mb_strlen($purp) > 500)          $reason = 'Purpose exceeds 500 characters';
+            elseif ($auth === '')                    $reason = 'Issued by must be an existing authority';
+            elseif ($type === null)                  $reason = 'Document type must be Certificate or Compliance';
+            elseif (isset($seen[$key($name)]))       $reason = 'A QC document with this name already exists';
+
+            if ($reason === null && $st === null) $reason = 'Status must be Active or Inactive';
+
+            if ($reason) {
+                $failed[] = ['row' => $rowNo, 'name' => $name, 'reason' => $reason];
+                continue;
+            }
+
+            $seen[$key($name)] = true;
+            $valid[] = ['status' => $st, 
+                'row' => $rowNo, 'name' => $name, 'purpose' => $purp, 'issued_by' => $auth, 'doc_type' => $type,
+                'qa_params' => $get('qa_params') ?: null, 'min_criteria' => $get('min_criteria') ?: null,
+            ];
+        }
+
+        if ($request->boolean('dry_run')) {
+
+            return response()->json(['status' => true, 'dry_run' => true, 'summary' => ['rows' => count($request->input('rows', [])), 'valid' => count($valid), 'invalid' => count($failed)], 'failed' => $failed, 'preview' => array_slice($valid, 0, 20)]);
+
+        }
+
+                if ($request->attributes->get('clm_file_import') && $failed && !$request->boolean('skip_invalid')) {
+            return response()->json([
+                'message' => count($failed) . ' of ' . count($request->input('rows', [])) . ' rows have errors. Nothing was saved. Fix the rows and upload again, or send skip_invalid=1 to save only the valid rows.',
+                'errors'  => ['rows' => ['Nothing was saved.']],
+                'summary' => ['rows' => count($request->input('rows', [])), 'valid' => count($valid), 'invalid' => count($failed)],
+                'failed'  => $failed,
+            ], 422);
+        }
+
+
+        if ($valid) {
+            try {
+                DB::transaction(function () use ($user, $valid, &$imported) {
+                    DB::table('clients')->where('id', $user->client_id)->lockForUpdate()->first();
+                    $codes = ClmDocCode::allocate('QC', ClmQcDocument::class, (int) $user->client_id, $user->branch_id, count($valid));
+
+                    $now = now();
+                    foreach (array_chunk($valid, 500, true) as $chunkKeys => $chunk) {
+                        $insert = [];
+                        foreach ($chunk as $idx => $v) {
+                            $code = $codes[$idx];
+                            $insert[] = [
+                                'client_id'    => $user->client_id,
+                                'branch_id'    => $user->branch_id,
+                                'code'         => $code,
+                                'name'         => $v['name'],
+                                'purpose'      => $v['purpose'],
+                                'issued_by'    => $v['issued_by'],
+                                'doc_type'     => $v['doc_type'],
+                                'qa_params'    => $v['qa_params'],
+                                'min_criteria' => $v['min_criteria'],
+                                'status'       => $v['status'],
+                                'created_by'   => $user->id,
+                                'updated_by'   => $user->id,
+                                'created_at'   => $now,
+                                'updated_at'   => $now,
+                            ];
+                            $imported[] = ['row' => $v['row'], 'code' => $code, 'name' => $v['name']];
+                        }
+                        ClmQcDocument::insert($insert);
+                    }
+                });
+            } catch (\Throwable $e) {
+                report($e);
+                $imported = [];
+                foreach ($valid as $v) {
+                    $failed[] = $v + ['reason' => 'Could not save — import rolled back'];
+                }
+            }
+        }
+
+        return response()->json(['status' => true, 'imported' => $imported, 'failed' => $failed]);
+    }
+
+    /** One reply with every filter in the popup and its count, over the list's scope. */
+    public function filterOptions(Request $request)
+    {
+        $user = $request->user();
+        if (!$user) abort(401);
+        $base = ClmQcDocument::query();
+        MasterVisibility::applyReadScope($base, $user, $request->integer('branch_id') ?: null);
+        return response()->json(['status' => true] + $this->clmFilterOptions($base, ['doc_type' => ['cert' => 'Certificate', 'comp' => 'Compliance']], 'issued_by', (int) $user->client_id));
+    }
+
+    /** Excel sample sheet for this master's import (headers and one example row). */
+    public function importTemplate(Request $request)
+    {
+        $user = $request->user();
+        if (!$user) abort(401);
+        $names = \App\Models\ClmAuthority::query()
+            ->where('client_id', $user->client_id)
+            ->where('status', 'active')
+            ->when($user->branch_id, fn ($q) => $q->where('branch_id', $user->branch_id), fn ($q) => $q->whereNull('branch_id'))
+            ->orderBy('name')
+            ->limit(1000)
+            ->pluck('name')
+            ->all();
+        return $this->clmImportTemplateResponse(\App\Support\ClmImportTemplate::spec('qc-documents', $names));
     }
 
     public function update(Request $request, $id)

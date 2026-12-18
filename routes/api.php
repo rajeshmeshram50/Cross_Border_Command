@@ -347,7 +347,10 @@ Route::middleware(['auth:sanctum', 'user.active', 'tenant'])->group(function () 
     Route::delete('/clm/trade-licenses/{id}', [ClmTradeLicenseController::class, 'destroy']);
 
     Route::get   ('/clm/qc-documents',      [ClmQcController::class, 'index']);
+    Route::get   ('/clm/qc-documents/filter-options', [\App\Http\Controllers\Api\ClmQcController::class, 'filterOptions']);
+    Route::get   ('/clm/qc-documents/import/template', [\App\Http\Controllers\Api\ClmQcController::class, 'importTemplate']);
     Route::post  ('/clm/qc-documents',      [ClmQcController::class, 'store']);
+    Route::post  ('/clm/qc-documents/import', [ClmQcController::class, 'import']);
     Route::put   ('/clm/qc-documents/{id}', [ClmQcController::class, 'update']);
     Route::delete('/clm/qc-documents/{id}', [ClmQcController::class, 'destroy']);
 
