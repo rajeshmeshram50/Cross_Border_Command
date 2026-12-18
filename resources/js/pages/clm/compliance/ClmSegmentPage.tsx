@@ -184,6 +184,22 @@ export default function ClmSegmentPage() {
   const [statusNow, setStatusNow] = useState<Record<number, SegStatus>>({});
   useEffect(() => { setStatusNow({}); }, [rows]);
   const statusOf = (r: Segment): SegStatus => statusNow[r.id] ?? (r.status === 'inactive' ? 'inactive' : 'active');
+  const toggleStatus = async (r: Segment) => {
+    if (statusBusy != null) return;
+    const next: SegStatus = statusOf(r) === 'active' ? 'inactive' : 'active';
+    setStatusBusy(r.id);
+    try {
+      await api.put(`/clm/segments/${r.id}`, { status: next });
+      setStatusNow(m => ({ ...m, [r.id]: next }));
+      bustSegmentConsumerBundles();
+      toast.success(`Segment ${r.code} ${next === 'active' ? 'activated' : 'deactivated'}`, clipName(r.name));
+      reload();
+    } catch (e: any) {
+      toast.error(`Could not ${next === 'active' ? 'activate' : 'deactivate'} ${r.code}`, e?.response?.data?.message ?? 'Please try again.');
+    } finally {
+      setStatusBusy(null);
+    }
+  };
 
   const [importOpen, setImportOpen] = useState(false);
   useEffect(() => { const t = window.setTimeout(warmImport, 1200); return () => window.clearTimeout(t); }, []);
@@ -303,6 +319,13 @@ export default function ClmSegmentPage() {
       render: r => (
         <MkActions>
           <MkAction icon={MasterIcon.edit()} label={`Edit ${r.code}`} onClick={() => { setEditing(r); setModalOpen(true); }} />
+          <MkSwitch
+            on={statusOf(r) === 'active'}
+            busy={statusBusy === r.id}
+            disabled={statusBusy != null}
+            onClick={() => void toggleStatus(r)}
+            label={statusOf(r) === 'active' ? 'Active — click to deactivate' : 'Inactive — click to activate'}
+          />
         </MkActions>
       ) },
   ];
