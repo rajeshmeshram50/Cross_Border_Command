@@ -211,6 +211,8 @@ export type ImportBulkPopupProps = {
   step2Sub: string;
   /** "the filled template" / "the filled Domestic template". */
   dropWhat?: string;
+  /** Replaces the line under the drop zone title (default: file types, 5 MB, up to 500 records). */
+  dropNote?: string;
   file: File | null;
   fileErr: string;
   /** Reading / checking / importing: the file card shows a spinner. */
@@ -304,7 +306,7 @@ export default function ImportBulkPopup(p: ImportBulkPopupProps) {
             onDrop={e => { e.preventDefault(); setOver(false); pickList(e.dataTransfer.files); }}>
             <span className="ibp-dic"><Svg d={ICO.up} size={22} /></span>
             <div className="ibp-dt">Drag &amp; drop {p.dropWhat ?? 'the filled template'} here or <u>browse</u></div>
-            <div className="ibp-ds">Excel (.xlsx) or CSV · up to 5 MB · up to 500 {many(p.noun)}</div>
+            <div className="ibp-ds">{p.dropNote ?? <>Excel (.xlsx) or CSV · up to 5 MB · up to 500 {many(p.noun)}</>}</div>
           </div>
         )}
 

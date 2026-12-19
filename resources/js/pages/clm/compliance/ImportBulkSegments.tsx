@@ -31,7 +31,6 @@ const SECTIONS = {
   },
 };
 const TEXT_COLS = new Set(['name']);
-const MAX_ROWS = 500;
 const REG_LABEL: Record<Reg, string> = { highly: 'High Regulatory', less: 'Low Regulatory' };
 
 const ALIASES: Record<'reg' | 'bc' | 'status', Record<string, string>> = {
@@ -74,7 +73,6 @@ async function readRows(f: File): Promise<Array<{ line: number; v: SheetRow }>> 
     out.push({ line: firstRow + i + 1, v });
   }
   if (!out.length) throw new Error('The file has no segment rows. Fill the "Segments" sheet from row 2.');
-  if (out.length > MAX_ROWS) throw new Error(`The file has ${out.length} rows. Import up to ${MAX_ROWS} segments at a time.`);
   return out;
 }
 
@@ -212,6 +210,7 @@ export default function ImportBulkSegments({ onClose, onImported }: { onClose: (
 
   return (
     <ImportBulkPopup
+      dropNote="Excel (.xlsx) or CSV · up to 5 MB"
       {...flow.popup}
       title="Import Bulk Segments"
       sub="Create many segments at once from the Excel template — codes are generated automatically."
