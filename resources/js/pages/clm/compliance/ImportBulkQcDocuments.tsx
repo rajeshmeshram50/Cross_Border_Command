@@ -31,7 +31,6 @@ const SECTIONS = {
 const pickCol = (k: string, h?: string): ImportCol => { const c = COLS.find(x => x.k === k)!; return h ? { ...c, h } : c; };
 const REVIEW_COLS: ImportCol[] = [pickCol('name'), pickCol('auth', 'Issued By'), pickCol('purpose'), pickCol('status', 'QC Status')];
 const TEXT_COLS = new Set(['name', 'auth', 'purpose', 'params', 'crit']);
-const MAX_ROWS = 500;
 
 const norm = (s: string) => s.trim().replace(/\s+/g, ' ').toLowerCase();
 const normHead = (s: unknown) => String(s ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -64,7 +63,6 @@ async function readRows(f: File): Promise<Array<{ line: number; v: SheetRow }>> 
     out.push({ line: firstRow + i + 1, v });
   }
   if (!out.length) throw new Error('The file has no QC document rows. Fill the "QC Documents" sheet from row 2.');
-  if (out.length > MAX_ROWS) throw new Error(`The file has ${out.length} rows. Import up to ${MAX_ROWS} QC documents at a time.`);
   return out;
 }
 
@@ -241,6 +239,7 @@ export default function ImportBulkQcDocuments({ onClose, onImported }: { onClose
 
   return (
     <ImportBulkPopup
+      dropNote="Excel (.xlsx) or CSV · up to 5 MB"
       {...flow.popup}
       title="Import Bulk QC Documents"
       sub="Create many QC documents at once from the Excel template — codes are generated automatically."
