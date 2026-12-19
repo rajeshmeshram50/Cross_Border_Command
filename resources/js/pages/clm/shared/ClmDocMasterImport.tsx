@@ -16,7 +16,6 @@ type ImportAnswer = { imported?: { row: number }[]; failed?: { row: number; reas
 
 const LISTS: Record<string, string[]> = { status: ['Active', 'Inactive'] };
 const TEXT_COLS = new Set(['name', 'auth']);
-const MAX_ROWS = 500;
 const NAME_MAX = 255;
 const DOC_ICON = '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/>';
 
@@ -67,7 +66,6 @@ export default function ClmDocMasterImport({ cfg, onClose, onImported }: { cfg: 
       out.push({ line: firstRow + i + 1, v });
     }
     if (!out.length) throw new Error(`The file has no ${cfg.noun} rows. Fill the first sheet from row 2.`);
-    if (out.length > MAX_ROWS) throw new Error(`The file has ${out.length} rows. Import up to ${MAX_ROWS} ${cfg.nounPlural} at a time.`);
     return out;
   };
 
@@ -192,6 +190,7 @@ export default function ClmDocMasterImport({ cfg, onClose, onImported }: { cfg: 
 
   return (
     <ImportBulkPopup
+      dropNote="Excel (.xlsx) or CSV · up to 5 MB"
       {...flow.popup}
       title={`Import Bulk ${cfg.NounPlural}`}
       sub={`Add many ${cfg.nounPlural} at once — codes are generated automatically and every row is checked before import.`}
