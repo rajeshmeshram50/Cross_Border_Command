@@ -11,6 +11,8 @@ use Illuminate\Support\Facades\DB;
 
 class ClmClauseController extends Controller
 {
+    use \App\Http\Controllers\Concerns\FiltersClmMasterList;
+
 
     public function typesIndex(Request $request)
     {
@@ -23,9 +25,10 @@ class ClmClauseController extends Controller
         $typeQuery = ClmClauseType::query()
             ->orderBy('id', $request->filled('per_page') ? 'desc' : 'asc');
         MasterVisibility::applyReadScope($typeQuery, $user, $branchFilter);
+        $this->applyClmListParams($typeQuery, $request, ['code', 'name'], null);
 
         if ($search = trim((string) $request->input('search', ''))) {
-            $like = '%' . $search . '%';
+            $like = '%' . addcslashes($search, '%_\\') . '%';
             $typeQuery->where(function ($w) use ($like) {
                 $w->where('name', 'ilike', $like)->orWhere('code', 'ilike', $like);
             });
@@ -121,6 +124,7 @@ class ClmClauseController extends Controller
 
         if ($request->has('name')) $request->merge(['name' => trim((string) $request->input('name'))]);
         $data = $request->validate([
+            'status' => 'sometimes|in:active,inactive',
             'name'        => ['sometimes', 'required', 'string', 'max:100'],
             'description' => 'sometimes|nullable|string|max:500',
         ]);
@@ -167,13 +171,17 @@ class ClmClauseController extends Controller
 
         $query = ClmClauseLibrary::query()->orderBy('id', 'desc');
         MasterVisibility::applyReadScope($query, $user, $request->integer('branch_id') ?: null);
+        $this->applyClmListParams($query, $request, ['code', 'name'], null);
+        if ((string) $request->input('clause_type', '') !== '') {
+            $query->where('clause_type', (string) $request->input('clause_type'));
+        }
 
         if ($type = trim((string) $request->input('clause_type', ''))) {
             $query->where('clause_type', $type);
         }
 
         if ($search = trim((string) $request->input('search', ''))) {
-            $like = '%' . $search . '%';
+            $like = '%' . addcslashes($search, '%_\\') . '%';
             $query->where(function ($w) use ($like) {
                 $w->where('name', 'ilike', $like)
                     ->orWhere('code', 'ilike', $like)
@@ -337,6 +345,7 @@ class ClmClauseController extends Controller
 
         if ($request->has('name')) $request->merge(['name' => trim((string) $request->input('name'))]);
         $data = $request->validate([
+            'status' => 'sometimes|in:active,inactive',
             'clause_type'   => 'sometimes|required|string|max:255',
             'name'          => ['sometimes', 'required', 'string', 'max:255'],
             'party'         => 'sometimes|nullable|string|max:255',
