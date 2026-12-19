@@ -351,6 +351,7 @@ Route::middleware(['auth:sanctum', 'user.active', 'tenant'])->group(function () 
     Route::get   ('/clm/trade-licenses',      [ClmTradeLicenseController::class, 'index']);
     Route::get   ('/clm/trade-licenses/filter-options', [\App\Http\Controllers\Api\ClmTradeLicenseController::class, 'filterOptions']);
     Route::get   ('/clm/trade-licenses/import/template', [\App\Http\Controllers\Api\ClmTradeLicenseController::class, 'importTemplate']);
+    Route::get   ('/clm/trade-licenses/export', [\App\Http\Controllers\Api\ClmTradeLicenseController::class, 'export']);
     Route::post  ('/clm/trade-licenses',      [ClmTradeLicenseController::class, 'store']);
     Route::post  ('/clm/trade-licenses/import', [ClmTradeLicenseController::class, 'import']);
     Route::put   ('/clm/trade-licenses/{id}', [ClmTradeLicenseController::class, 'update'])->whereNumber('id');
