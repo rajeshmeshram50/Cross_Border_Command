@@ -1,6 +1,5 @@
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import TableFooter from "../../../components/ui/TableFooter";
-import { ShimmerTable } from '../../../components/ui/Shimmer';
 import {
   MasterToolbar, MasterTabs, MasterFilterButton, MasterSearch, MasterHeaderButton, MasterIcon, MkSwitch, MkSpin,
   MkSr, MkCode, MkEntity, MkLine, MkActions, MkAction, MkPill,
@@ -13,8 +12,9 @@ import {
 import { lazyPage } from '../../../utils/lazyPage';
 import { saveBlobResponse } from '../../../utils/downloadFile';
 import { createPortal } from 'react-dom';
+import { ShimmerTable } from '../../../components/ui/Shimmer';
 import api from '../../../api';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import { Modal } from 'reactstrap';
 import { MasterFormStyles, MasterSavingLock } from '../../master/masterFormKit';
 import '../../../../css/master.css';
@@ -22,7 +22,6 @@ import '../../p2p/p2p-common.css';
 import '../../inventory-management/warehouse/warehouse-master.css';
 import { useToast } from '../../../contexts/ToastContext';
 import { useAuth } from '../../../contexts/AuthContext';
-import { useConfirm } from '../../../contexts/ConfirmContext';
 import { usePagedList } from '../shared/clmShared';
 import { ICO } from '../shared/ClmPageShell';
 import { ClmKitFormStyles, ClmAutoCode, ClmCharCount, ClmSwitchBox } from '../shared/clmKitForm';
@@ -140,8 +139,6 @@ export default function ClmSegmentPage() {
   const { user: authUser } = useAuth();
   const creatorOf = (r: Segment) => r.creator?.name || r.created_by_name
     || (r.created_by != null && authUser && r.created_by === authUser.id ? authUser.name : '');
-  const confirm  = useConfirm();
-  const navigate = useNavigate();
 
   const [tab, setTab]           = useState<'all'|'highly'|'less'>('all');
   const [filters, setFilters]   = useState<ClmFilterValue>({});
@@ -261,36 +258,14 @@ export default function ClmSegmentPage() {
 
   const onSave = async (form: SegmentForm, id?: number): Promise<SaveResult> => {
     try {
-      let created: { id: number; name: string; code?: string } | null = null;
       if (id) { await api.put(`/clm/segments/${id}`, form); toast.success('Updated', `${clipName(form.name)} saved`); }
       else {
-        const res = await api.post('/clm/segments', form);
-        const row = res.data?.data;
-        if (row?.id) created = { id: Number(row.id), name: String(row.name ?? form.name), code: row.code ? String(row.code) : undefined };
+        await api.post('/clm/segments', form);
         toast.success('Added', `${clipName(form.name)} added`);
       }
       bustSegmentConsumerBundles();
       setModalOpen(false); setEditing(null); reload();
 
-      if (created) {
-        const go = await confirm({
-          tone: 'teal',
-          icon: 'file-list-3-line',
-          title: 'Add a document rule?',
-          message: (
-            <>
-              <b>{clipName(created.name)}</b> is saved. Set up its document rule now —
-              the KYC, Due Diligence, Trade Licenses and Quality &amp; Compliance
-              documents this segment requires?
-            </>
-          ),
-          confirmLabel: 'Yes, add rule',
-          cancelLabel: 'Not now',
-        });
-        if (go) {
-          navigate('/clm/document-panel', { state: { openRuleForSegment: created } });
-        }
-      }
       return { ok: true };
     } catch (e: any) {
       const status = e?.response?.status as number | undefined;
