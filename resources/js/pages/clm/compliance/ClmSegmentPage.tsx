@@ -357,7 +357,7 @@ export default function ClmSegmentPage() {
             name="segment-list-search"
             value={search.trim()}
             onSearch={(v) => { setSearch(v); setPage(1); }}
-            placeholder="Search by segment ID or name..."
+            placeholder="Search by segment ID, name, regulatory status or created by..."
           />
         </MasterToolbar>
 
