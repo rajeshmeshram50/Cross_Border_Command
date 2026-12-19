@@ -238,7 +238,6 @@ export default function ClmQcPage() {
   return (
     <MasterPage className="qc-kit" busy={exporting}>
       <style>{`
-        .qc-kit .mk-tbl td.is-left .mk-code { align-items: flex-start; }
         .qc-kit .mk-tbl tbody tr.is-off .mk-entity__ico { background: linear-gradient(140deg,#cbd5e1,#94a3b8); box-shadow: none; }
         .qc-kit .qc-txt { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; white-space: normal; overflow-wrap: anywhere; font: 500 11.5px/1.45 var(--mk-font, 'DM Sans', sans-serif); color: #334155; }
         .qc-kit .qc-nil { font: 600 11.5px/1 var(--mk-font, 'DM Sans', sans-serif); color: #94a3b8; }
