@@ -864,13 +864,12 @@ export default function Vendors() {
   const openAdd = () => { setEditingId(null); setEditingStep(null); setAddScope(null); setScopeGateOpen(true); };
 
   /* Master Kit cells, except the type pill and category chip, which keep the Supplier's own colours. */
-  /* International: Location carries state + ZIP, so it takes width from Segment / Category (short centred chips). */
   const intl = scopeTab === 'international';
   const columns: MasterColumn<Vendor>[] = [
-    { key: 'sr', label: 'Sr. No', width: 58, render: (_v, i) => <MkSr n={start + i + 1} /> },
-    { key: 'code', label: 'Supplier Code', width: 100, render: v => <MkCode code={v.code} date={v.createdOn} dateTitle="Supplier created on" /> },
+    { key: 'sr', label: 'Sr. No', width: 50, render: (_v, i) => <MkSr n={start + i + 1} /> },
+    { key: 'code', label: 'Supplier Code', width: 76, render: v => <MkCode code={v.code} date={v.createdOn} dateTitle="Supplier created on" /> },
     {
-      key: 'name', label: 'Supplier', width: 225, align: 'left', indent: true,
+      key: 'name', label: 'Supplier', width: intl ? 203 : 236, align: 'left', indent: true,
       render: v => {
         const types = supplierTypesOf(v.type);
         return (
@@ -889,7 +888,7 @@ export default function Vendors() {
       },
     },
     {
-      key: 'seg', label: 'Supplier Segment', width: intl ? 140 : 170,
+      key: 'seg', label: 'Supplier Segment', width: 130,
       render: v => {
         const seg = v.segmentItems?.[0];
         if (!seg) return <MkDash />;
@@ -905,13 +904,13 @@ export default function Vendors() {
       },
     },
     {
-      key: 'cat', label: 'Supplier Category', width: intl ? 150 : 185,
+      key: 'cat', label: 'Supplier Category', width: 130,
       render: v => (supplierCategory(v.category)
         ? <CategoryChip category={v.category} />
         : <Tooltip label="No category set on this supplier yet"><span><MkDash /></span></Tooltip>),
     },
     {
-      key: 'comp', label: 'Compliant Status', width: 130,
+      key: 'comp', label: 'Compliant Status', width: 126,
       render: v => {
         const c = complianceTone(v.compliance);
         return c
@@ -920,7 +919,7 @@ export default function Vendors() {
       },
     },
     {
-      key: 'loc', label: 'Location', width: intl ? 225 : 160, align: 'left',
+      key: 'loc', label: 'Location', width: intl ? 215 : 146, align: 'left',
       render: v => {
         const hasState = real(v.state) !== '';
         /* International: globe, country + ISO badge, state / ZIP. Domestic: state, India + GST state code. */
@@ -928,8 +927,8 @@ export default function Vendors() {
           <MkPlace icon={MasterIcon.globeAlt()} title={v.country || '—'} maxChars={12}
             extra={isoOf(v.country) ? <MkBadge title="Country code">{isoOf(v.country)}</MkBadge> : undefined}>
             <MkLine icon={MasterIcon.mapPin(11)}>
-              {hasState ? <MkClip text={v.state} max={18} /> : real(v.city) ? <MkClip text={v.city} max={18} /> : '—'}
-              <MkLineSep /><em>ZIP</em>{real(v.pincode) ? <MkClip text={v.pincode as string} max={12} /> : '—'}
+              {hasState ? <MkClip text={v.state} max={13} /> : real(v.city) ? <MkClip text={v.city} max={13} /> : '—'}
+              <MkLineSep /><em>ZIP</em>{real(v.pincode) ? <MkClip text={v.pincode as string} max={10} /> : '—'}
             </MkLine>
           </MkPlace>
         ) : (
@@ -939,7 +938,7 @@ export default function Vendors() {
       },
     },
     {
-      key: 'contact', label: 'Contact Person', width: 165, align: 'left',
+      key: 'contact', label: 'Contact Person', width: 158, align: 'left',
       render: v => (real(v.contactName) ? (
         <MkPerson title={v.contactName} maxChars={20}
           extra={v.contacts.length > 1 ? <MkBadge tone="teal" title={`View all ${v.contacts.length} contacts`} onClick={() => setContactsTarget(v)}>+{v.contacts.length - 1}</MkBadge> : undefined}>
@@ -949,7 +948,7 @@ export default function Vendors() {
       ) : <MkDash />),
     },
     {
-      key: 'mapped', label: 'Mapped Products / Services', width: 185,
+      key: 'mapped', label: 'Mapped Products / Services', width: 128,
       render: v => {
         /* A service-provider supplier counts and opens its SERVICES; every other type keeps its products. */
         const books = mapBooksOf(v.type);
@@ -960,7 +959,7 @@ export default function Vendors() {
       },
     },
     {
-      key: 'act', label: 'Action', width: 290,
+      key: 'act', label: 'Action', width: 300,
       render: v => (
         <MkActions>
           <MkAction icon={MasterIcon.edit(null)} label="Edit Supplier" onClick={() => { void prefetchVendorDetail(v.id); setEditingId(v.id); setEditingStep(null); setAddOpen(true); }} />
