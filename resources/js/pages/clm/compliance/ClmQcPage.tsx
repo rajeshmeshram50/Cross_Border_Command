@@ -188,6 +188,12 @@ export default function ClmQcPage() {
     { key: 'purpose', label: 'Purpose', width: 220, align: 'left', render: r => <QcText text={r.purpose} /> },
     { key: 'params', label: 'QA Testing Parameter', width: 220, align: 'left', render: r => <QcText text={r.qa_params} /> },
     { key: 'crit', label: 'Minimum Acceptance Criteria', width: 220, align: 'left', render: r => <QcText text={r.min_criteria} /> },
+    { key: 'act', label: 'Action', width: 130,
+      render: r => (
+        <MkActions>
+          <MkAction icon={MasterIcon.edit()} label={`Edit ${r.code}`} onClick={() => openForm(r)} />
+        </MkActions>
+      ) },
   ];
 
   return (
