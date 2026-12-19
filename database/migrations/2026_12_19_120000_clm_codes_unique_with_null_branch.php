@@ -28,6 +28,8 @@ return new class extends Migration
         }
         foreach ($this->tables as $table) {
             DB::statement("create unique index if not exists {$table}_scope_code_unique on {$table} (client_id, (coalesce(branch_id, 0)), code)");
+            // The old unique is a table constraint on some databases, an index on others.
+            DB::statement("alter table {$table} drop constraint if exists {$table}_client_id_branch_id_code_unique");
             DB::statement("drop index if exists {$table}_client_id_branch_id_code_unique");
             DB::statement("analyze {$table}");
         }
