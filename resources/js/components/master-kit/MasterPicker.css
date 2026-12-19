@@ -243,6 +243,8 @@
 .mk-pick__chip-ic { flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; color: #0891b2; }
 .mk-pick__chip-ic svg { width: 11px; height: 11px; }
 .mk-pick__cnt { flex-shrink: 0; display: inline-flex; align-items: center; height: 20px; padding: 0 9px; border-radius: 999px; background: linear-gradient(135deg,#22d3ee,#0891b2); box-shadow: 0 4px 10px -4px rgba(8,145,178,.6); font-size: 10px; font-weight: 800; letter-spacing: .2px; color: #fff; white-space: nowrap; }
-[data-bs-theme="dark"] .mk-pick__chip.is-ico { color: #67e8f9; }
+[data-bs-theme="dark"] .mk-pick__chip.is-ico { color: #a5f3fc; background: rgba(34, 211, 238, .12); border-color: rgba(34, 211, 238, .3); }
+[data-bs-theme="dark"] .mk-pick__chip-ic { color: #67e8f9; }
+[data-bs-theme="dark"] .mk-pick__cnt { background: linear-gradient(135deg, #0e7490, #0891b2); box-shadow: none; }
 .mk-pick__val:has(.mk-pick__chip.is-ico) .mk-pick__more { height: auto; padding: 0; background: none; box-shadow: none; font-size: 10.5px; font-weight: 800; letter-spacing: 0; color: #0891b2; }
 [data-bs-theme="dark"] .mk-pick__val:has(.mk-pick__chip.is-ico) .mk-pick__more { background: none; box-shadow: none; color: #67e8f9; }
