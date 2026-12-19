@@ -201,6 +201,19 @@ export default function ClmDocMasterPage({ cfg }: { cfg: ClmDocMasterConfig }) {
     }
   };
 
+  const exportList = async () => {
+    if (exporting) return;
+    setExporting(true);
+    try {
+      const res = await api.get<Blob>(`${cfg.endpoint}/export`, { params: { ...(search ? { search } : {}), format: 'xlsx' }, responseType: 'blob' });
+      const name = saveBlobResponse(res, `${cfg.exportFile}.xlsx`);
+      toast.success('Export ready', `${name} has been downloaded.`);
+    } catch {
+      toast.error('Export failed', `Could not export the ${cfg.nounPlural}. Please try again.`);
+    } finally {
+      setExporting(false);
+    }
+  };
 
   const start = (page - 1) * rpp;
   const columns: MasterColumn<Doc>[] = [
@@ -250,6 +263,12 @@ export default function ClmDocMasterPage({ cfg }: { cfg: ClmDocMasterConfig }) {
         subtitle={cfg.subtitle}
         actions={<>
           <MasterBackButton />
+          <Tooltip label={count ? `Download the ${cfg.nounPlural} in this list as Excel` : `No ${cfg.nounPlural} to export`}>
+            <MasterHeaderButton onClick={() => void exportList()} disabled={exporting || !count} aria-busy={exporting || undefined}>
+              {exporting ? <MkSpin /> : MasterIcon.download(14, 2.4)}
+              {exporting ? 'Exporting…' : `Export ${cfg.NounPlural}`}
+            </MasterHeaderButton>
+          </Tooltip>
           <MasterHeaderButton onClick={openAdd}>{MasterIcon.plus(13, 2.6)}Add {cfg.Noun}</MasterHeaderButton>
         </>}
       />
