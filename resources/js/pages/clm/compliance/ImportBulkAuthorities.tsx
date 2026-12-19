@@ -166,6 +166,7 @@ export default function ImportBulkAuthorities({ onClose, onImported }: { onClose
   return (
     <ImportBulkPopup
       dropNote="Excel (.xlsx) or CSV · up to 5 MB"
+      badWhenInvalid
       {...flow.popup}
       title="Import Bulk Authorities"
       sub="Add many certifying & issuing authorities to the Authority Master at once — Authority IDs are generated automatically and every row is checked before import."
