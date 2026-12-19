@@ -1,6 +1,5 @@
 import { Suspense, useEffect, useRef, useState } from 'react';
 import TableFooter from '../../../components/ui/TableFooter';
-import { ShimmerTable } from '../../../components/ui/Shimmer';
 import {
   MasterPage, MasterHeader, MasterHeaderButton, MasterPanel, MasterToolbar, MasterToolbarTitle, MasterSearch,
   MasterScrollArea, MasterTable, MasterListEmpty, MasterListEmptyAction, MasterIcon,
@@ -10,6 +9,7 @@ import {
   type MasterColumn,
 } from '../../../components/master-kit';
 import { useSearchParams } from 'react-router-dom';
+import MasterBackButton from '../../../components/ui/MasterBackButton';
 import api from '../../../api';
 import Tooltip from '../../../components/ui/Tooltip';
 import { lazyPage } from '../../../utils/lazyPage';
@@ -19,7 +19,7 @@ import { useAuth } from '../../../contexts/AuthContext';
 import { PER_PAGE, clmListLoad } from '../shared/clmShared';
 import { ICO } from '../shared/ClmPageShell';
 import { CLM_NAME_MAX, CLM_DESC_MAX } from '../shared/clmCommon';
-import { ClmKitFormStyles, ClmAutoCode, ClmCharCount } from '../shared/clmKitForm';
+import { ClmKitFormStyles, ClmAutoCode, ClmCharCount, ClmTableSkeleton } from '../shared/clmKitForm';
 
 type AuthStatus = 'active' | 'inactive';
 type Authority = {
@@ -201,6 +201,7 @@ export default function ClmAuthorityPage() {
         title="Authority Master"
         subtitle="Maintain certifying & issuing authorities referenced in contracts and documents."
         actions={<>
+          <MasterBackButton />
           <MasterHeaderButton ghost onPointerEnter={warmImport} onFocus={warmImport} onClick={() => setImportOpen(true)}>{MasterIcon.upload(14, 2.4)}Import Bulk Authorities</MasterHeaderButton>
           <Tooltip label={count ? 'Download the authorities in this list as Excel' : 'No authorities to export'}>
             <MasterHeaderButton onClick={() => void exportList()} disabled={exporting || !count} aria-busy={exporting || undefined}>
@@ -224,7 +225,7 @@ export default function ClmAuthorityPage() {
 
         <MasterScrollArea>
           {loading ? (
-            <ShimmerTable rows={Math.max(1, Math.min(rpp, rows.length || 8))} cols={columns.length} />
+            <ClmTableSkeleton columns={columns} rows={Math.max(1, Math.min(rpp, rows.length || 8))} />
           ) : rows.length === 0 ? (
             <MasterListEmpty icon={AUTH_ICO} title={search ? 'No matching authorities' : 'No authorities yet'}>
               {search
