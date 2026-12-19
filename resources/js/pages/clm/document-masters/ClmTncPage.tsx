@@ -343,8 +343,8 @@ export default function ClmTncPage() {
       ) },
   ];
   const catCols: MasterColumn<Cat>[] = [
-    { key: 'sr', label: 'Sr. No', width: 90, align: 'left', render: (_r, i) => <MkSr n={start + i + 1} /> },
-    { key: 'code', label: 'Document Category ID', width: 220,
+    { key: 'sr', label: 'Sr. No', width: 40, align: 'left', render: (_r, i) => <MkSr n={start + i + 1} /> },
+    { key: 'code', label: 'Document Category ID', width: 130,
       render: r => <MkCode code={r.code} date={fmtIdDate(r.created_at) || undefined} dateTitle="Category created on" /> },
     { key: 'name', label: 'Document Category', width: 900, align: 'left',
       render: r => (
