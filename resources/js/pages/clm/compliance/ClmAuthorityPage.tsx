@@ -156,6 +156,7 @@ export default function ClmAuthorityPage() {
         title="Authority Master"
         subtitle="Maintain certifying & issuing authorities referenced in contracts and documents."
         actions={<>
+          <MasterHeaderButton onClick={openAdd}>{MasterIcon.plus(13, 2.6)}Add Authority</MasterHeaderButton>
         </>}
       />
 
@@ -199,7 +200,97 @@ export default function ClmAuthorityPage() {
         />
       </MasterPanel>
 
+      {modalOpen && (
+        <AuthorityForm
+          existing={editing}
+          nextCode={nextCode}
+          onClose={() => { setModalOpen(false); setEditing(null); }}
+          onSave={(form) => onSave(form, editing?.id)}
+        />
+      )}
 
     </MasterPage>
+  );
+}
+
+export function AuthorityForm(props: { existing: Authority | null; nextCode: string; onClose: () => void; onSave: (f: { name: string; description: string }) => Promise<void> }) {
+  const { existing, nextCode, onClose, onSave } = props;
+  const isEdit = !!existing;
+  const [name, setName] = useState(existing?.name ?? '');
+  const [desc, setDesc] = useState(existing?.description ?? '');
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [saving, setSaving] = useState(false);
+
+  const handleSave = async () => {
+    if (saving) return;
+    const next: Record<string, string> = {};
+    if (!name.trim()) next.name = 'Enter an authority name';
+    if (!desc.trim()) next.desc = 'Enter a description';
+    setErrors(next);
+    if (Object.keys(next).length) return;
+    setSaving(true);
+    try { await onSave({ name: name.trim(), description: desc.trim() }); }
+    catch (e: any) {
+      const apiErrors = e?.response?.data?.errors as Record<string, string[] | string> | undefined;
+      if (apiErrors) {
+        const keyMap: Record<string, string> = { description: 'desc' };
+        setErrors(p => ({ ...p, ...Object.fromEntries(Object.entries(apiErrors).map(([k, v]) => [keyMap[k] ?? k, Array.isArray(v) ? v[0] : String(v)])) }));
+      }
+    }
+    finally { setSaving(false); }
+  };
+
+  const title = isEdit ? `Edit Authority · ${existing!.code}` : 'Add Authority';
+  return (
+    <MasterFormOverlay>
+      <MasterFormBox className="auth-form" aria-label={title}>
+        <ClmKitFormStyles />
+        <style>{'.auth-form { --mk-form-w: 760px; }'}</style>
+        <MasterPopupHeader form
+          icon={AUTH_ICO}
+          title={title}
+          sub={isEdit ? 'Update the authority name or description' : 'Register a certifying or issuing authority referenced in CLM documents'}
+          onClose={onClose}
+          busy={saving}
+        />
+        <MasterFormBody inert={saving || undefined}>
+          <MasterPopupCard icon={AUTH_ICO} title="Authority Details" sub="Code is generated automatically — name and describe the authority">
+            <MasterFormGrid cols={2}>
+              <MasterField label="Authority Code">
+                <ClmAutoCode label="Authority code" value={isEdit ? existing!.code : nextCode} />
+              </MasterField>
+              <MasterField label="Authority Name" required fieldKey="name" error={errors.name}
+                extra={<ClmCharCount len={name.length} max={CLM_NAME_MAX} />}>
+                <MasterInput
+                  placeholder="e.g. FSSAI, DGFT, BIS"
+                  maxLength={CLM_NAME_MAX}
+                  value={name}
+                  autoFocus
+                  tone={errors.name ? 'error' : undefined}
+                  onChange={e => { setName(e.target.value); setErrors(p => ({ ...p, name: '' })); }}
+                  onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); void handleSave(); } }}
+                />
+              </MasterField>
+              <MasterField label="Description" required fieldKey="desc" error={errors.desc} className="mk-span-full"
+                extra={<ClmCharCount len={desc.length} max={CLM_DESC_MAX} />}>
+                <MasterTextarea
+                  placeholder="e.g. Food Safety & Standards Authority of India"
+                  maxLength={CLM_DESC_MAX}
+                  value={desc}
+                  onChange={e => { setDesc(e.target.value); setErrors(p => ({ ...p, desc: '' })); }}
+                />
+              </MasterField>
+            </MasterFormGrid>
+          </MasterPopupCard>
+        </MasterFormBody>
+        <MasterPopupFooter busy={saving} start={<MasterPopupNote icon={MasterIcon.info()}>Fields marked AUTO are generated and locked</MasterPopupNote>}>
+          <MasterPopupButton onClick={onClose}>Cancel</MasterPopupButton>
+          <MasterPopupButton primary busy={saving} onClick={() => void handleSave()}>
+            {!saving && MasterIcon.check(14, 2.6)}
+            {saving ? (isEdit ? 'Updating…' : 'Saving…') : (isEdit ? 'Update Authority' : 'Save Authority')}
+          </MasterPopupButton>
+        </MasterPopupFooter>
+      </MasterFormBox>
+    </MasterFormOverlay>
   );
 }
