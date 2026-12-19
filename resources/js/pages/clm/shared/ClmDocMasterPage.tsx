@@ -169,6 +169,21 @@ export default function ClmDocMasterPage({ cfg }: { cfg: ClmDocMasterConfig }) {
   const [statusNow, setStatusNow] = useState<Record<number, DocStatus>>({});
   useEffect(() => { setStatusNow({}); }, [rows]);
   const statusOf = (r: Doc): DocStatus => statusNow[r.id] ?? (r.status === 'inactive' ? 'inactive' : 'active');
+  const toggleStatus = async (r: Doc) => {
+    if (statusBusy != null) return;
+    const next: DocStatus = statusOf(r) === 'active' ? 'inactive' : 'active';
+    setStatusBusy(r.id);
+    try {
+      await api.put(`${cfg.endpoint}/${r.id}`, { status: next });
+      setStatusNow(m => ({ ...m, [r.id]: next }));
+      toast.success(`${cfg.Noun} ${r.code} ${next === 'active' ? 'activated' : 'deactivated'}`, r.name);
+      reload();
+    } catch (e: any) {
+      toast.error(`Could not ${next === 'active' ? 'activate' : 'deactivate'} ${r.code}`, e?.response?.data?.message ?? 'Please try again.');
+    } finally {
+      setStatusBusy(null);
+    }
+  };
 
   const onSave = async (form: { name: string; authority: string }, id?: number) => {
     try {
@@ -203,6 +218,13 @@ export default function ClmDocMasterPage({ cfg }: { cfg: ClmDocMasterConfig }) {
       render: r => (
         <MkActions>
           <MkAction icon={MasterIcon.edit()} label={`Edit ${r.code}`} onClick={() => openForm(r)} />
+          <MkSwitch
+            on={statusOf(r) === 'active'}
+            busy={statusBusy === r.id}
+            disabled={statusBusy != null}
+            onClick={() => void toggleStatus(r)}
+            label={statusOf(r) === 'active' ? 'Active — click to deactivate' : 'Inactive — click to activate'}
+          />
         </MkActions>
       ) },
   ];
