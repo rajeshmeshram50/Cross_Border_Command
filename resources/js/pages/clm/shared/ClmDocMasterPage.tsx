@@ -227,6 +227,12 @@ export default function ClmDocMasterPage({ cfg }: { cfg: ClmDocMasterConfig }) {
 
       <MasterPanel>
         <MasterToolbar tabs={<MasterToolbarTitle icon={cfg.icon} title={cfg.detailsTitle} sub={cfg.detailsSub} />}>
+          <MasterSearch
+            name={`${cfg.key}-list-search`}
+            value={search}
+            onSearch={(v) => { setSearch(v.trim()); setPage(1); }}
+            placeholder={cfg.searchPlaceholder}
+          />
         </MasterToolbar>
 
         <MasterScrollArea>
