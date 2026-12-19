@@ -182,6 +182,7 @@ export default function ClmDocMasterImport({ cfg, onClose, onImported }: { cfg: 
   return (
     <ImportBulkPopup
       dropNote="Excel (.xlsx) or CSV · up to 5 MB"
+      badWhenInvalid
       {...flow.popup}
       title={`Import Bulk ${cfg.NounPlural}`}
       sub={`Add many ${cfg.nounPlural} at once — codes are generated automatically and every row is checked before import.`}
