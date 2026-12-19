@@ -329,7 +329,7 @@ export default function ClmTncWizardModal({ open, existing, cats: initialCats, s
           mapped.segment = mapped.category;
           delete mapped.category;
           setStep(1);
-        } else if (mapped.category) {
+        } else if (mapped.category || mapped.segment || mapped.regulatory) {
           setStep(1);
         }
         setErrors(mapped);
@@ -508,14 +508,14 @@ export default function ClmTncWizardModal({ open, existing, cats: initialCats, s
               ) : (
                 <MasterPopupCard icon={TNW_IC.shield} title="Regulatory & Segment" sub="Segments are filtered by the selected regulatory status">
                   <MasterFormGrid cols={2}>
-                    <MasterField label="Regulatory Status" required>
+                    <MasterField label="Regulatory Status" required fieldKey="regulatory" error={errors.regulatory}>
                       <MasterSelectField
                         value={regulatory}
                         placeholder="Select regulatory status"
                         searchable={false}
                         menuClassName="clm-tick-menu"
                         options={[{ value: 'highly', label: 'High Regulatory' }, { value: 'less', label: 'Low Regulatory' }]}
-                        onChange={(v) => { if (v === 'highly' || v === 'less') changeRegulatory(v); }}
+                        onChange={(v) => { if (v === 'highly' || v === 'less') { changeRegulatory(v); setErrors(p => (p.regulatory ? { ...p, regulatory: '' } : p)); } }}
                       />
                     </MasterField>
                     <MasterField label="Segment" required fieldKey="segment" error={errors.segment}
