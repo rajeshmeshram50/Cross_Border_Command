@@ -161,6 +161,12 @@ export default function ClmAuthorityPage() {
 
       <MasterPanel>
         <MasterToolbar tabs={<MasterToolbarTitle icon={AUTH_ICO} title="Authority Details" sub="Certifying & issuing authorities referenced across CLM contracts and documents" />}>
+          <MasterSearch
+            name="authority-list-search"
+            value={search}
+            onSearch={(v) => { setSearch(v.trim()); setPage(1); }}
+            placeholder="Search by authority ID, authority name, description or created by..."
+          />
         </MasterToolbar>
 
         <MasterScrollArea>
