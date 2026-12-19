@@ -316,7 +316,7 @@ export default function ClmSegmentPage() {
       render: r => <MkCode code={r.code} date={fmtIdDate(r.created_at) || undefined} dateTitle="Segment created on" /> },
     { key: 'name', label: 'Segment Name', width: 540, align: 'left',
       render: r => (
-        <MkEntity icon={MasterIcon.box()} title={r.name} maxChars={35}>
+        <MkEntity size="lg" icon={MasterIcon.box()} title={r.name} maxChars={84}>
           <MkLine teal icon={MasterIcon.user()}>Created by {creatorOf(r) || '—'}</MkLine>
         </MkEntity>
       ) },
