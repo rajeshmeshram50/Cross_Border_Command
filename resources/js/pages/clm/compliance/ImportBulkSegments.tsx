@@ -6,6 +6,7 @@ import { saveBlobResponse } from '../../../utils/downloadFile';
 import type { ImportCol } from '../../p2p/p2p-master-management/import-kit/importColumns';
 import { TemplatePreview } from '../../p2p/p2p-master-management/import-kit/importPreview';
 import ImportBulkPopup, { ImportReviewTable, ImportTag } from '../../p2p/p2p-master-management/import-kit/ImportBulkPopup';
+import { clmCheckGuard, clmImportInChunks, clmTemplateGuard } from '../shared/clmShared';
 import { csvBlob, useImportFlow } from '../../p2p/p2p-master-management/import-kit/useImportFlow';
 
 type Reg = 'highly' | 'less';
@@ -13,7 +14,7 @@ type BC = 'allowed' | 'not_allowed';
 type St = 'active' | 'inactive';
 
 const COLS: ImportCol[] = [
-  { k: 'name', h: 'Segment Name', req: true, t: 'text', w: 40, s: 'seg', n: "Unique per regulatory status. Letters, numbers, spaces and . , - ( ) & / ' % only (max 255)." },
+  { k: 'name', h: 'Segment Name', req: true, t: 'text', w: 40, s: 'seg', n: "Unique: each segment name can be used once. Letters, numbers, spaces and . , - ( ) & / ' % only (max 255)." },
   { k: 'reg', h: 'Regulatory Status', req: true, l: 'reg', w: 22, s: 'seg', n: 'High Regulatory or Low Regulatory.' },
   { k: 'bc', h: 'Customer ≠ Consignee', req: false, l: 'bc', w: 22, s: 'seg', n: 'Allowed or Not Allowed. Blank = Not Allowed.' },
   { k: 'status', h: 'Segment Status', req: false, l: 'status', w: 16, s: 'seg', n: 'Active or Inactive. Blank = Active.' },
@@ -31,7 +32,6 @@ const SECTIONS = {
   },
 };
 const TEXT_COLS = new Set(['name']);
-const REG_LABEL: Record<Reg, string> = { highly: 'High Regulatory', less: 'Low Regulatory' };
 
 const ALIASES: Record<'reg' | 'bc' | 'status', Record<string, string>> = {
   reg: { 'highly regulated': 'highly', highly: 'highly', high: 'highly', 'high regulatory': 'highly', 'less regulated': 'less', less: 'less', low: 'less', 'low regulatory': 'less' },
@@ -96,8 +96,8 @@ function checkRow(line: number, v: SheetRow, existing: Set<string>, seen: Map<st
   const status = pick('status', 'Segment Status', 'active') as St | null;
 
   if (!issues.length && reg) {
-    const key = `${norm(name)}|${reg}`;
-    if (existing.has(key)) issues.push(`Segment "${name}" already exists as ${REG_LABEL[reg]}.`);
+    const key = norm(name);
+    if (existing.has(key)) issues.push(`Segment "${name}" already exists. Each segment name can be used once.`);
     else if (seen.has(key)) issues.push(`Duplicate of row ${seen.get(key)}.`);
     else seen.set(key, line);
   }
@@ -129,12 +129,6 @@ function reviewCell(k: string, val: string | null | undefined) {
   }
 }
 
-const serverMessage = (e: unknown) => {
-  const d = (e as { response?: { data?: { message?: string; errors?: Record<string, string[]> } } })?.response?.data;
-  const first = d?.errors ? Object.values(d.errors)[0]?.[0] : undefined;
-  return first || d?.message || 'Could not save this row.';
-};
-
 export default function ImportBulkSegments({ onClose, onImported }: { onClose: () => void; onImported: () => void }) {
   const [rows, setRows] = useState<CheckedRow[] | null>(null);
 
@@ -147,16 +141,16 @@ export default function ImportBulkSegments({ onClose, onImported }: { onClose: (
   const flow = useImportFlow({
     noun: 'segment',
     counts,
-    downloadTemplate: async () => {
+    downloadTemplate: () => clmTemplateGuard(async () => {
       const res = await api.get<Blob>('/clm/segments/import/template', { responseType: 'blob' });
       saveBlobResponse(res, 'CLM_Segment_Import_Template.xlsx');
       return `${COLS.length} columns, with the allowed values as dropdowns`;
-    },
+    }),
     check: async (f, ctx) => {
       const read = await readRows(f);
       ctx.serverStage();
-      const { data } = await api.get<{ data?: Array<{ name: string; regulatory_status: string }> }>('/clm/segments', { params: { lite: 1 } });
-      const existing = new Set((data?.data ?? []).map(s => `${norm(s.name ?? '')}|${s.regulatory_status}`));
+      const { data } = await clmCheckGuard(api.get<{ data?: Array<{ name: string }> }>('/clm/segments', { params: { lite: 1 } }));
+      const existing = new Set((data?.data ?? []).map(s => norm(s.name ?? '')));
       const seen = new Map<string, number>();
       const checked = read.map(r => checkRow(r.line, r.v, existing, seen));
       if (ctx.isCurrent()) setRows(checked);
@@ -164,28 +158,22 @@ export default function ImportBulkSegments({ onClose, onImported }: { onClose: (
     resetRows: () => setRows(null),
     runImport: async () => {
       const valid = (rows ?? []).filter(r => r.form);
-      let data: { imported?: { row: number }[]; failed?: { row: number; reason: string }[] } | undefined;
-      try {
-        data = (await api.post('/clm/segments/import', {
-          rows: valid.map(r => ({
-            row: r.line, name: r.form!.name, regulatory_status: r.form!.regulatory_status,
-            buyer_consignee: r.form!.buyer_consignee, status: r.form!.status,
-          })),
-        })).data;
-      } catch (e) {
-        throw Object.assign(new Error('failed'), { serverMessage: serverMessage(e) });
+      const { imported, failed } = await clmImportInChunks('/clm/segments/import', valid.map(r => ({ row: r.line, ...r.form! })));
+      const mark = (r: CheckedRow): CheckedRow => (failed.has(r.line) ? { ...r, form: undefined, issues: [failed.get(r.line)!] } : r);
+      if (!imported) {
+        if (failed.size) setRows(cur => cur?.map(mark) ?? cur);
+        throw Object.assign(new Error('none'), { failedCount: failed.size });
       }
-      const imported = data?.imported?.length ?? 0;
-      const failed = new Map((data?.failed ?? []).map(f => [f.row, f.reason]));
-      if (failed.size) {
-        setRows(cur => cur?.map(r => (failed.has(r.line) ? { ...r, form: undefined, issues: [failed.get(r.line)!] } : r)) ?? cur);
-      }
-      if (!imported) throw Object.assign(new Error('none'), { failedCount: failed.size });
-      return { imported, message: failed.size ? `${failed.size} row(s) were refused by the server and skipped.` : undefined };
+      if (failed.size) setRows(cur => cur?.map(mark).filter(r => r.issues.length) ?? cur);
+      return {
+        imported,
+        message: failed.size ? `${failed.size} row(s) were refused by the server. They stay in the review table — download the error report.` : undefined,
+        keepOpen: failed.size > 0,
+      };
     },
     importFailed: e => {
       const x = e as { failedCount?: number; serverMessage?: string };
-      return { message: x.serverMessage && x.serverMessage !== 'Could not save this row.' ? x.serverMessage : (x.failedCount ? 'Every row was refused by the server — see the review table.' : 'Please try again.') };
+      return { message: x.serverMessage ?? (x.failedCount ? 'Every row was refused by the server — see the review table.' : 'Please try again.') };
     },
     importedNote: 'Codes were generated automatically.',
     errorReport: () => ({

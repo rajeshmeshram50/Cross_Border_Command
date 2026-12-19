@@ -23,6 +23,55 @@ import { useToast } from '../../../contexts/ToastContext';
  * Anything else keeps the server's own words where there are any, so the next
  * report names the cause instead of the symptom.
  */
+/** What to tell the user about a failed CLM request: the server's reason, else one that fits the failure. */
+export function clmApiProblem(err: unknown, fallback = 'Please try again.'): string {
+  const res = (err as { response?: { status?: number; data?: unknown } })?.response;
+  const d = res?.data && typeof res.data === 'object' && !(res.data instanceof Blob)
+    ? res.data as { message?: string; errors?: Record<string, string[]> } : undefined;
+  const first = d?.errors ? Object.values(d.errors)[0]?.[0] : undefined;
+  if (first || d?.message) return (first || d?.message) as string;
+  if (res?.status === 403) return 'You do not have permission to do this.';
+  if (!res) return 'The server could not be reached. Check your connection and try again.';
+  return fallback;
+}
+
+/** Import template download: a failure carries its reason to the import popup's toast. */
+export async function clmTemplateGuard<T>(run: () => Promise<T>): Promise<T> {
+  try { return await run(); }
+  catch (e) { throw Object.assign(new Error('template'), { userMessage: clmApiProblem(e) }); }
+}
+
+/** Import check step: a failed lookup shows its reason on the file instead of the raw request error. */
+export async function clmCheckGuard<T>(run: Promise<T>): Promise<T> {
+  try { return await run; }
+  catch (e) { throw new Error(clmApiProblem(e, 'The file could not be checked. Please try again.')); }
+}
+
+/** Rows the server accepts in one import request. */
+export const CLM_IMPORT_CHUNK = 1000;
+
+/** Posts import rows in requests of CLM_IMPORT_CHUNK. A request that fails outright stops the run:
+    its rows and the ones not sent yet come back as failed with the reason. When the very first
+    request fails nothing was imported, so it throws with serverMessage. */
+export async function clmImportInChunks<T extends { row: number }>(url: string, rows: T[]): Promise<{ imported: number; failed: Map<number, string> }> {
+  let imported = 0;
+  const failed = new Map<number, string>();
+  for (let i = 0; i < rows.length; i += CLM_IMPORT_CHUNK) {
+    const part = rows.slice(i, i + CLM_IMPORT_CHUNK);
+    try {
+      const { data } = await api.post<{ imported?: { row: number }[]; failed?: { row: number; reason: string }[] }>(url, { rows: part });
+      imported += data?.imported?.length ?? 0;
+      for (const f of data?.failed ?? []) failed.set(f.row, f.reason);
+    } catch (e) {
+      const why = clmApiProblem(e);
+      if (i === 0) throw Object.assign(new Error('failed'), { serverMessage: why });
+      for (const r of rows.slice(i)) failed.set(r.row, `Not imported: ${why}`);
+      break;
+    }
+  }
+  return { imported, failed };
+}
+
 export function loadFailed(
   toast: { error: (title: string, message?: string) => void },
   what: string,
