@@ -199,6 +199,7 @@ export default function ImportBulkSegments({ onClose, onImported }: { onClose: (
   return (
     <ImportBulkPopup
       dropNote="Excel (.xlsx) or CSV · up to 5 MB"
+      badWhenInvalid
       {...flow.popup}
       title="Import Bulk Segments"
       sub="Create many segments at once from the Excel template — codes are generated automatically."

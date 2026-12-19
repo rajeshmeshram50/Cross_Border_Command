@@ -213,6 +213,8 @@ export type ImportBulkPopupProps = {
   dropWhat?: string;
   /** Replaces the line under the drop zone title (default: file types, 5 MB, up to 500 records). */
   dropNote?: string;
+  /** The file strip uses the error colours as soon as any row has errors, not only when no row is valid. */
+  badWhenInvalid?: boolean;
   file: File | null;
   fileErr: string;
   /** Reading / checking / importing: the file card shows a spinner. */
@@ -243,7 +245,7 @@ export default function ImportBulkPopup(p: ImportBulkPopupProps) {
   const Noun = p.noun.charAt(0).toUpperCase() + p.noun.slice(1);
 
   const pickList = (list: FileList | null) => { const f = list?.[0]; if (f && !p.locked) p.onPick(f); };
-  const resultBad = p.fileErr || (p.checked && !p.valid);
+  const resultBad = p.fileErr || (p.checked && (!p.valid || (!!p.badWhenInvalid && p.invalid > 0)));
   /* Hover text on Import: why it is off, or that rows with errors are skipped. */
   const importTitle = !p.checked ? 'Upload the filled template first' : !p.valid ? 'No valid rows to import'
     : p.invalid ? `Imports the ${plural(p.valid, 'valid row')}; ${plural(p.invalid, 'row')} with errors ${p.invalid === 1 ? 'is' : 'are'} skipped` : undefined;
