@@ -17,7 +17,7 @@ import { lazyPage } from '../../../utils/lazyPage';
 import { saveBlobResponse } from '../../../utils/downloadFile';
 import { useToast } from '../../../contexts/ToastContext';
 import { useAuth } from '../../../contexts/AuthContext';
-import { PER_PAGE, clmListLoad } from '../shared/clmShared';
+import { PER_PAGE, clmApiProblem, clmListLoad } from '../shared/clmShared';
 import { ICO } from '../shared/ClmPageShell';
 import { ClmKitFormStyles, ClmAutoCode, ClmCharCount, ClmTableSkeleton } from '../shared/clmKitForm';
 import { AuthorityForm } from './ClmAuthorityPage';
@@ -50,7 +50,7 @@ const FLASK_ICO = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" str
 const AUTH_ICO = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="8" r="6" /><path d="M15.48 12.89 17 22l-5-3-5 3 1.52-9.11" /></svg>;
 
 const QC_NAME_MAX = 255;
-const QC_PURPOSE_MAX = 255;
+const QC_PURPOSE_MAX = 500;
 const QC_TEXT_MAX = 256;
 
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -114,10 +114,14 @@ export default function ClmQcPage() {
   const ensureAuths = () => {
     authsReq.current ??= api.get<{ status: boolean; data: Authority[] }>('/clm/authorities', { params: { next_code: 0 } })
       .then(({ data }) => { const list = data.data ?? []; setAuths(list); return list; })
-      .catch(() => { authsReq.current = null; return [] as Authority[]; });
+      .catch((e) => { authsReq.current = null; throw e; });
     return authsReq.current;
   };
-  const openForm = (row: Qc | null) => { void ensureAuths().then(() => { setEditing(row); setModalOpen(true); }); };
+  const openForm = (row: Qc | null) => {
+    ensureAuths()
+      .then(() => { setEditing(row); setModalOpen(true); })
+      .catch((e) => toast.error('Could not load the authorities', clmApiProblem(e, 'The QC form needs the Authority Master list. Please try again.')));
+  };
   const openAdd = () => openForm(null);
 
   const [searchParams, setSearchParams] = useSearchParams();
