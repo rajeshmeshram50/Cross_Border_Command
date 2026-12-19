@@ -206,6 +206,61 @@ export default function ClmTncPage() {
     if (add === 'global') { setTab('glob'); openGlob(null); } else { setTab('seg'); openLib(null); }
   }, [searchParams, setSearchParams]);
 
+  const [statusBusy, setStatusBusy] = useState<number | null>(null);
+  const [catBusy, setCatBusy] = useState<number | null>(null);
+  const toggleCat = async (r: Cat) => {
+    if (catBusy != null) return;
+    const next = r.status === 'inactive' ? 'active' : 'inactive';
+    setCatBusy(r.id);
+    try {
+      const res = await api.put<{ data?: { status?: string | null } }>(`/clm/tnc-categories/${r.id}`, { status: next });
+      const saved = res.data?.data?.status ?? 'active';
+      if (saved !== next) {
+        toast.error(`Could not ${next === 'active' ? 'activate' : 'deactivate'} ${r.code}`, 'The server did not save the status for document categories yet.');
+        return;
+      }
+      setCats(list => list.map(x => (x.id === r.id ? { ...x, status: next } : x)));
+      toast.success(`Document Category ${r.code} ${next === 'active' ? 'activated' : 'deactivated'}`, r.name);
+    } catch (e: any) {
+      toast.error(`Could not ${next === 'active' ? 'activate' : 'deactivate'} ${r.code}`, e?.response?.data?.message ?? 'Please try again.');
+    } finally {
+      setCatBusy(null);
+    }
+  };
+  const [libBusy, setLibBusy] = useState<number | null>(null);
+  const toggleLib = async (r: Lib) => {
+    if (libBusy != null) return;
+    const next = r.status === 'inactive' ? 'active' : 'inactive';
+    setLibBusy(r.id);
+    try {
+      const res = await api.put<{ data?: { status?: string | null } }>(`/clm/tnc-library/${r.id}`, { status: next });
+      const saved = res.data?.data?.status ?? 'active';
+      if (saved !== next) {
+        toast.error(`Could not ${next === 'active' ? 'activate' : 'deactivate'} ${r.code}`, 'The server did not save the status for segment wise T&C yet.');
+        return;
+      }
+      setLib(list => list.map(x => (x.id === r.id ? { ...x, status: next } : x)));
+      toast.success(`T&C ${r.code} ${next === 'active' ? 'activated' : 'deactivated'}`, r.category);
+    } catch (e: any) {
+      toast.error(`Could not ${next === 'active' ? 'activate' : 'deactivate'} ${r.code}`, e?.response?.data?.message ?? 'Please try again.');
+    } finally {
+      setLibBusy(null);
+    }
+  };
+  const toggleGlobal = async (r: GlobalTnc) => {
+    if (statusBusy != null || !r.id) return;
+    const next = r.status === 'inactive' ? 'active' : 'inactive';
+    setStatusBusy(r.category_id);
+    try {
+      await api.put('/clm/tnc-global', { category: r.category, content: r.content, status: next });
+      setGlob(list => list.map(g => (g.category_id === r.category_id ? { ...g, status: next } : g)));
+      toast.success(`T&C ${r.code ?? ''} ${next === 'active' ? 'activated' : 'deactivated'}`, r.category);
+    } catch (e: any) {
+      toast.error(`Could not ${next === 'active' ? 'activate' : 'deactivate'} ${r.code ?? 'the T&C'}`, e?.response?.data?.message ?? 'Please try again.');
+    } finally {
+      setStatusBusy(null);
+    }
+  };
 
   const q = search.trim().toLowerCase();
   const libOfType = useMemo(() => lib.filter(r => docTypeOf(r.category) === sub), [lib, sub]);
@@ -251,6 +306,13 @@ export default function ClmTncPage() {
       render: r => (
         <MkActions>
           <MkAction icon={MasterIcon.edit()} label={`Edit ${r.code}`} onClick={() => openLib(r)} />
+          <MkSwitch
+            on={r.status !== 'inactive'}
+            busy={libBusy === r.id}
+            disabled={libBusy != null}
+            onClick={() => void toggleLib(r)}
+            label={r.status !== 'inactive' ? 'Active — click to deactivate' : 'Inactive — click to activate'}
+          />
         </MkActions>
       ) },
   ];
@@ -270,6 +332,13 @@ export default function ClmTncPage() {
       render: r => (
         <MkActions>
           <MkAction icon={MasterIcon.edit()} label={`Edit ${r.code ?? r.category}`} onClick={() => openGlob(r)} />
+          <MkSwitch
+            on={r.status !== 'inactive'}
+            busy={statusBusy === r.category_id}
+            disabled={statusBusy != null}
+            onClick={() => void toggleGlobal(r)}
+            label={r.status !== 'inactive' ? 'Active — click to deactivate' : 'Inactive — click to activate'}
+          />
         </MkActions>
       ) },
   ];
@@ -282,6 +351,18 @@ export default function ClmTncPage() {
         <MkEntity size="lg" icon={IC_CAT} title={r.name} maxChars={70}>
           <MkLine teal icon={MasterIcon.user()}>Created by {creatorOf(r) || 'Admin'}</MkLine>
         </MkEntity>
+      ) },
+    { key: 'act', label: 'Action', width: 130,
+      render: r => (
+        <MkActions>
+          <MkSwitch
+            on={r.status !== 'inactive'}
+            busy={catBusy === r.id}
+            disabled={catBusy != null}
+            onClick={() => void toggleCat(r)}
+            label={r.status !== 'inactive' ? 'Active — click to deactivate' : 'Inactive — click to activate'}
+          />
+        </MkActions>
       ) },
   ];
 
