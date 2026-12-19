@@ -494,13 +494,11 @@ class ClmSegmentController extends Controller
         $base = ClmSegment::query();
         MasterVisibility::applyReadScope($base, $user, $request->integer('branch_id') ?: null);
         $resp = ['status' => true] + $this->clmFilterOptions($base, ['regulatory_status' => ['highly' => 'High Regulatory', 'less' => 'Low Regulatory'], 'buyer_consignee' => ['allowed' => 'Customer ≠ Consignee allowed', 'not_allowed' => 'Not allowed']], null, (int) $user->client_id);
-        $f = $resp['filters'];
-        $count = fn (string $col, string $val) => (int) (collect($f[$col] ?? [])->firstWhere('value', $val)['count'] ?? 0);
         $resp['quick_filters'] = [
-            ['key' => 'regulatory_status', 'value' => 'highly', 'label' => 'High Regulatory', 'description' => 'High regulatory segments', 'count' => $count('regulatory_status', 'highly')],
-            ['key' => 'regulatory_status', 'value' => 'less', 'label' => 'Low Regulatory', 'description' => 'Low regulatory segments', 'count' => $count('regulatory_status', 'less')],
-            ['key' => 'buyer_consignee', 'value' => 'allowed', 'label' => 'Consignee Can Differ', 'description' => 'Customer ≠ Consignee allowed', 'count' => $count('buyer_consignee', 'allowed')],
-            ['key' => 'status', 'value' => 'inactive', 'label' => 'Inactive Segments', 'description' => 'Switched-off segments', 'count' => $count('status', 'inactive')],
+            ['key' => 'regulatory_status', 'value' => 'highly', 'label' => 'High Regulatory', 'description' => 'High regulatory segments'],
+            ['key' => 'regulatory_status', 'value' => 'less', 'label' => 'Low Regulatory', 'description' => 'Low regulatory segments'],
+            ['key' => 'buyer_consignee', 'value' => 'allowed', 'label' => 'Consignee Can Differ', 'description' => 'Customer ≠ Consignee allowed'],
+            ['key' => 'status', 'value' => 'inactive', 'label' => 'Inactive Segments', 'description' => 'Switched-off segments'],
         ];
         return response()->json($resp);
     }

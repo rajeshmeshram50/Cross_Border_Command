@@ -179,7 +179,7 @@ class ClmClauseController extends Controller
         }
         @ini_set('memory_limit', '512M');
 
-        $query = ClmClauseLibrary::query()->with('creator:id,name')->orderBy('id', 'desc');
+        $query = ClmClauseLibrary::query()->orderBy('id', 'desc');
         MasterVisibility::applyReadScope($query, $user, $request->integer('branch_id') ?: null);
 
         if ($type = trim((string) $request->input('clause_type', ''))) {
@@ -203,13 +203,26 @@ class ClmClauseController extends Controller
             ? min(200, max(1, (int) $request->input('per_page')))
             : null;
         $page  = max(1, (int) $request->input('page', 1));
-        $total = $perPage ? (clone $query)->count() : null;
+        $countQuery = clone $query;
 
-        $rows = $perPage ? $query->forPage($page, $perPage)->get() : $query->get();
+        // One round trip: creator name as a subquery and the total as a window count on the page query.
+        $query->addSelect(['creator_name' => \App\Models\User::select('name')
+            ->whereColumn('users.id', 'clm_clause_library.created_by')->limit(1)]);
+        if ($perPage) {
+            $query->selectRaw('COUNT(*) OVER() AS __total')->forPage($page, $perPage);
+        }
+        $rows = $query->get();
+        $total = $perPage ? (int) ($rows->first()->__total ?? 0) : null;
+        if ($perPage && $rows->isEmpty() && $page > 1) {
+            $total = (int) $countQuery->count();
+        }
 
         $used = $this->clauseUsageSet((int) $user->client_id);
         foreach ($rows as $row) {
+            $creator = (new \App\Models\User)->setRawAttributes(['id' => $row->created_by, 'name' => $row->creator_name], true);
+            $row->setRelation('creator', $row->created_by ? $creator : null);
             $row->in_use = isset($used[mb_strtolower(e(trim((string) $row->name)))]) ? 1 : 0;
+            $row->setRawAttributes(collect($row->getAttributes())->except(['creator_name', '__total'])->all(), true);
         }
 
         return response()->json([
@@ -245,14 +258,9 @@ class ClmClauseController extends Controller
             return $set;
         };
 
-        $parts = [];
-        foreach ($sources as [$table]) {
-            $f = DB::selectOne("select count(*) as c, max(updated_at) as u from {$table} where client_id = ?", [$clientId]);
-            $parts[] = $f->c . '|' . $f->u;
-        }
         try {
             return \Illuminate\Support\Facades\Cache::remember(
-                'clm:clause:usage:' . $clientId . ':' . md5(implode(';', $parts)),
+                'clm:clause:usage:' . $clientId . ':v' . \App\Support\ClmClauseUsage::version($clientId),
                 now()->addDay(),
                 $build
             );

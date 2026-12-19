@@ -66,41 +66,35 @@ trait FiltersClmMasterList
     {
         $filters = [];
 
-        $byStatus = (clone $base)->selectRaw('status, count(*) as n')->groupBy('status')->pluck('n', 'status');
         $filters['status'] = [
-            ['value' => 'active',   'label' => 'Active',   'count' => (int) ($byStatus['active'] ?? 0)],
-            ['value' => 'inactive', 'label' => 'Inactive', 'count' => (int) ($byStatus['inactive'] ?? 0)],
+            ['value' => 'active',   'label' => 'Active'],
+            ['value' => 'inactive', 'label' => 'Inactive'],
         ];
 
-        $byCreator = (clone $base)->whereNotNull('created_by')
-            ->selectRaw('created_by, count(*) as n')->groupBy('created_by')->pluck('n', 'created_by');
-        $names = $byCreator->isEmpty() ? collect() : User::whereIn('id', $byCreator->keys())->pluck('name', 'id');
-        $filters['created_by'] = $byCreator->map(fn ($n, $id) => [
+        $creatorIds = (clone $base)->whereNotNull('created_by')->distinct()->pluck('created_by')->all();
+        $names = $creatorIds ? User::whereIn('id', $creatorIds)->pluck('name', 'id') : collect();
+        $filters['created_by'] = collect($creatorIds)->map(fn ($id) => [
             'value' => (int) $id,
             'label' => $names[$id] ?? ('User #' . $id),
-            'count' => (int) $n,
         ])->values()->all();
 
         foreach ($enums as $col => $labels) {
-            $counts = (clone $base)->selectRaw("{$col} as v, count(*) as n")->groupBy($col)->pluck('n', 'v');
             $filters[$col] = collect($labels)->map(fn ($label, $value) => [
-                'value' => $value, 'label' => $label, 'count' => (int) ($counts[$value] ?? 0),
+                'value' => $value, 'label' => $label,
             ])->values()->all();
         }
 
         if ($authorityCol !== null) {
-            $tally = [];
+            $used = [];
             foreach ((clone $base)->whereNotNull($authorityCol)->pluck($authorityCol) as $stored) {
                 foreach (explode(',', (string) $stored) as $tok) {
                     $tok = trim($tok);
-                    if (ctype_digit($tok)) $tally[$tok] = ($tally[$tok] ?? 0) + 1;
+                    if (ctype_digit($tok)) $used[$tok] = true;
                 }
             }
-            $ids   = array_map('intval', array_keys($tally));
+            $ids   = array_map('intval', array_keys($used));
             $names = $ids ? ClmAuthority::where('client_id', $clientId)->whereIn('id', $ids)->orderBy('name')->pluck('name', 'id') : collect();
-            $filters['authority'] = collect($tally)
-                ->filter(fn ($n, $id) => $names->has((int) $id))
-                ->map(fn ($n, $id) => ['value' => (int) $id, 'label' => $names[(int) $id], 'count' => $n])
+            $filters['authority'] = $names->map(fn ($label, $id) => ['value' => (int) $id, 'label' => $label])
                 ->sortBy('label')->values()->all();
         }
 

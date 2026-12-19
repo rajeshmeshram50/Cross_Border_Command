@@ -8,6 +8,12 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 
 class CtcContract extends Model
 {
+    protected static function booted(): void
+    {
+        static::saved(fn (self $m) => \App\Support\ClmClauseUsage::bump((int) $m->client_id));
+        static::deleted(fn (self $m) => \App\Support\ClmClauseUsage::bump((int) $m->client_id));
+    }
+
     use SoftDeletes;
 
     protected $fillable = [

@@ -32,6 +32,8 @@ class ClmAgreementLibrary extends Model
     {
         // Keep segment_ids in step with the segment text on every save path.
         static::saving(fn (self $m) => \App\Support\LibrarySegments::syncIdsOnSave($m));
+        static::saved(fn (self $m) => \App\Support\ClmClauseUsage::bump((int) $m->client_id));
+        static::deleted(fn (self $m) => \App\Support\ClmClauseUsage::bump((int) $m->client_id));
     }
 
     public function client(): BelongsTo { return $this->belongsTo(Client::class); }
