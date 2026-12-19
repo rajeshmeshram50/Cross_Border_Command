@@ -210,6 +210,7 @@ export default function ClmQcPage() {
         title="Quality & Compliance Docs"
         subtitle="Manage QC certificates and compliance documents required for every contract."
         actions={<>
+          <MasterHeaderButton onClick={openAdd}>{MasterIcon.plus(13, 2.6)}Add QC Document</MasterHeaderButton>
         </>}
       />
 
@@ -253,7 +254,233 @@ export default function ClmQcPage() {
         />
       </MasterPanel>
 
+      {modalOpen && (
+        <QcKitForm
+          existing={editing}
+          authorities={auths}
+          nextCode={nextCode}
+          onAuthorityAdded={(a) => setAuths(p => [...p, a])}
+          onClose={() => { setModalOpen(false); setEditing(null); }}
+          onSave={(form) => onSave(form, editing?.id)}
+        />
+      )}
 
     </MasterPage>
+  );
+}
+
+function QcKitForm(props: {
+  existing: Qc | null; authorities: Authority[]; nextCode: string;
+  onAuthorityAdded: (a: Authority) => void;
+  onClose: () => void; onSave: (f: QcForm) => Promise<void>;
+}) {
+  const { existing, authorities, nextCode, onAuthorityAdded, onClose, onSave } = props;
+  const toast = useToast();
+  const isEdit = !!existing;
+  const [name, setName]         = useState(existing?.name ?? '');
+  const [purpose, setPurpose]   = useState(existing?.purpose ?? '');
+  const [issuedBy, setIssuedBy] = useState(existing?.issued_by ?? '');
+  const [qaParams, setQaParams] = useState(existing?.qa_params ?? '');
+  const [minCrit, setMinCrit]   = useState(existing?.min_criteria ?? '');
+  const [errors, setErrors]     = useState<Record<string, string>>({});
+  const [saving, setSaving]     = useState(false);
+  const [authAdd, setAuthAdd]   = useState<{ nextCode: string } | null>(null);
+  const docType: 'cert' | 'comp' = existing?.doc_type ?? 'cert';
+
+  const [authLoading, setAuthLoading] = useState(false);
+  const { user: authUser } = useAuth();
+  const [linked, setLinked] = useState<Record<string, number>>({});
+  useEffect(() => {
+    let alive = true;
+    api.get<{ data?: Array<{ issued_by?: string | null }> }>('/clm/qc-documents', { params: { next_code: 0 } })
+      .then(({ data }) => {
+        if (!alive) return;
+        const m: Record<string, number> = {};
+        for (const d of data?.data ?? []) {
+          for (const id of String(d.issued_by ?? '').split(',').map(x => x.trim()).filter(Boolean)) m[id] = (m[id] ?? 0) + 1;
+        }
+        setLinked(m);
+      })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, []);
+  const picked = issuedBy.split(',').map(x => x.trim()).filter(Boolean);
+  const authOptions: MasterPickOption[] = authorities
+    .filter(a => a.status !== 'inactive' || picked.includes(String(a.id)))
+    .map(a => {
+      const n = linked[String(a.id)] ?? 0;
+      const by = a.creator?.name || a.created_by_name || (a.created_by != null && authUser && a.created_by === authUser.id ? authUser.name : '');
+      return {
+        value: String(a.id),
+        title: a.name,
+        initials: (a.name.match(/[A-Za-z0-9]+/g) ?? []).map(w => w[0]).join('').slice(0, 2).toUpperCase() || '?',
+        code: a.code,
+        meta: [
+          { text: a.description },
+          { icon: MasterIcon.file(), text: n ? `${n} QC document${n > 1 ? 's' : ''} linked` : 'Not linked yet' },
+          { icon: MasterIcon.user(), text: by },
+        ],
+        status: { label: a.status === 'inactive' ? 'Inactive' : 'Active', ok: a.status !== 'inactive' },
+      };
+    })
+    .sort((x, y) => Number(picked.includes(y.value)) - Number(picked.includes(x.value)));
+
+  const openAuthAdd = async () => {
+    if (authLoading) return;
+    setAuthLoading(true);
+    let code = '';
+    try {
+      const { data } = await api.get<{ next_code?: string }>('/clm/authorities', { params: { page: 1, per_page: 1 } });
+      code = data.next_code ?? '';
+    } catch { code = ''; }
+    setAuthLoading(false);
+    setAuthAdd({ nextCode: code });
+  };
+  const saveAuthority = async (f: { name: string; description: string }) => {
+    try {
+      const r = await api.post<{ status: boolean; data: Authority }>('/clm/authorities', f);
+      const created = r.data.data;
+      onAuthorityAdded(created);
+      setIssuedBy(String(created.id));
+      setErrors(p => ({ ...p, issuedBy: '' }));
+      setAuthAdd(null);
+      toast.success('Added', `${created.name} added`);
+    } catch (e: any) {
+      const err = e?.response?.data?.errors as Record<string, string[]> | undefined;
+      if (!(e?.response?.status === 422 && err && Object.keys(err).length)) {
+        toast.error('Save failed', e?.response?.data?.message ?? 'Could not add authority');
+      }
+      throw e;
+    }
+  };
+
+  const handleSave = async () => {
+    if (saving) return;
+    const next: Record<string, string> = {};
+    if (!name.trim()) next.name = 'Enter a QC certificate name';
+    if (!issuedBy.trim()) next.issuedBy = 'Select the issuing authority';
+    if (!purpose.trim()) next.purpose = 'Enter the purpose';
+    setErrors(next);
+    if (Object.keys(next).length) return;
+    setSaving(true);
+    try {
+      await onSave({
+        name: name.trim(), purpose: purpose.trim(), issued_by: issuedBy.trim(),
+        doc_type: docType, qa_params: qaParams.trim() || null, min_criteria: minCrit.trim() || null,
+      });
+    } catch (e: any) {
+      const apiErrors = e?.response?.data?.errors as Record<string, string[] | string> | undefined;
+      if (apiErrors) {
+        const keyMap: Record<string, string> = { issued_by: 'issuedBy', qa_params: 'qaParams', min_criteria: 'minCrit' };
+        setErrors(p => ({ ...p, ...Object.fromEntries(Object.entries(apiErrors).map(([k, v]) => [keyMap[k] ?? k, Array.isArray(v) ? v[0] : String(v)])) }));
+      }
+    } finally { setSaving(false); }
+  };
+
+  const title = isEdit ? `Edit QC Document · ${existing!.code}` : 'Add QC Document';
+  return (
+    <MasterFormOverlay>
+      <MasterFormBox className="qc-form" aria-label={title}>
+        <ClmKitFormStyles />
+        <style>{`
+          .qc-form { --mk-form-w: 860px; }
+          .qc-form textarea.qc-ta { height: 84px; min-height: 84px; resize: vertical; line-height: 1.45; }
+        `}</style>
+        <MasterPopupHeader form
+          icon={QC_ICO}
+          title={title}
+          sub={isEdit ? 'Update the certificate, issuing authority or QA requirements' : 'Register a QC certificate and the QA requirements contracts must meet'}
+          onClose={onClose}
+          busy={saving}
+        />
+        <MasterFormBody inert={saving || undefined}>
+          <MasterPopupCard icon={QC_ICO} title="QC Certificate Details" sub="Code is generated automatically — name the certificate, its issuing authority and purpose">
+            <MasterFormGrid cols={3}>
+              <MasterField label="QC Code">
+                <ClmAutoCode label="QC code" value={isEdit ? existing!.code : nextCode} />
+              </MasterField>
+              <MasterField label="QC Certificate Name" required fieldKey="name" error={errors.name}
+                extra={<ClmCharCount len={name.length} max={QC_NAME_MAX} />}>
+                <MasterInput
+                  placeholder="e.g. ISO 9001, HACCP, GOTS"
+                  maxLength={QC_NAME_MAX}
+                  value={name}
+                  autoFocus
+                  tone={errors.name ? 'error' : undefined}
+                  onChange={e => { setName(e.target.value); setErrors(p => ({ ...p, name: '' })); }}
+                />
+              </MasterField>
+              <MasterField label="Issued By (Authority)" required fieldKey="issuedBy" error={errors.issuedBy}
+                onAdd={() => void openAuthAdd()} addTitle="Add a new authority" addLoading={authLoading}>
+                <MasterPicker
+                  options={authOptions}
+                  selected={picked}
+                  onChange={(v) => { setIssuedBy(v.join(',')); setErrors(p => ({ ...p, issuedBy: '' })); }}
+                  placeholder="Select Authority"
+                  groupTitle="Active authorities · Authority Master"
+                  searchPlaceholder="Search authority name, full name or code"
+                  disabled={saving}
+                  noun="authority"
+                  menuMinWidth={620}
+                  single
+                  chipIcon={AUTH_ICO}
+                />
+              </MasterField>
+              <MasterField label="Purpose" required fieldKey="purpose" error={errors.purpose} className="mk-span-full"
+                extra={<ClmCharCount len={purpose.length} max={QC_PURPOSE_MAX} />}>
+                <MasterInput
+                  placeholder="What this certificate is for..."
+                  maxLength={QC_PURPOSE_MAX}
+                  value={purpose}
+                  tone={errors.purpose ? 'error' : undefined}
+                  onChange={e => { setPurpose(e.target.value); setErrors(p => ({ ...p, purpose: '' })); }}
+                />
+              </MasterField>
+            </MasterFormGrid>
+          </MasterPopupCard>
+
+          <MasterPopupCard icon={FLASK_ICO} title="QA Testing & Acceptance" sub="What is tested and the minimum result needed to pass">
+            <MasterFormGrid cols={1}>
+              <MasterField label="QA Testing Parameters" fieldKey="qaParams" error={errors.qaParams}
+                extra={<ClmCharCount len={qaParams.length} max={QC_TEXT_MAX} />}>
+                <MasterTextarea
+                  className="qc-ta"
+                  placeholder="e.g. Moisture %, microbial count, contamination levels"
+                  maxLength={QC_TEXT_MAX}
+                  value={qaParams}
+                  onChange={e => { setQaParams(e.target.value); setErrors(p => ({ ...p, qaParams: '' })); }}
+                />
+              </MasterField>
+              <MasterField label="Minimum Acceptance Criteria" fieldKey="minCrit" error={errors.minCrit}
+                extra={<ClmCharCount len={minCrit.length} max={QC_TEXT_MAX} />}>
+                <MasterTextarea
+                  className="qc-ta"
+                  placeholder="e.g. Moisture < 13%, zero contamination, pH 6.0–7.5"
+                  maxLength={QC_TEXT_MAX}
+                  value={minCrit}
+                  onChange={e => { setMinCrit(e.target.value); setErrors(p => ({ ...p, minCrit: '' })); }}
+                />
+              </MasterField>
+            </MasterFormGrid>
+          </MasterPopupCard>
+        </MasterFormBody>
+        <MasterPopupFooter busy={saving} start={<MasterPopupNote icon={MasterIcon.info()}>Fields marked AUTO are generated and locked</MasterPopupNote>}>
+          <MasterPopupButton onClick={onClose}>Cancel</MasterPopupButton>
+          <MasterPopupButton primary busy={saving} onClick={() => void handleSave()}>
+            {!saving && MasterIcon.check(14, 2.6)}
+            {saving ? (isEdit ? 'Updating…' : 'Saving…') : (isEdit ? 'Update QC Document' : 'Save QC Document')}
+          </MasterPopupButton>
+        </MasterPopupFooter>
+      </MasterFormBox>
+
+      {authAdd && (
+        <AuthorityForm
+          existing={null}
+          nextCode={authAdd.nextCode}
+          onClose={() => setAuthAdd(null)}
+          onSave={saveAuthority}
+        />
+      )}
+    </MasterFormOverlay>
   );
 }
