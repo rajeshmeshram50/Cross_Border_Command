@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import api from '../../../api';
 import Tooltip from '../../../components/ui/Tooltip';
 import { MkPill } from '../../../components/master-kit';
@@ -12,12 +12,12 @@ type St = 'active' | 'inactive';
 type Auth = { id: number; code: string; name: string; status?: string };
 
 const COLS: ImportCol[] = [
-  { k: 'name', h: 'QC Certificate Name', req: true, t: 'text', w: 34, s: 'qc', n: 'Unique per QC Master (max 255).' },
-  { k: 'purpose', h: 'Purpose', req: true, t: 'text', w: 40, s: 'qc', n: 'What this certificate is for (max 500).' },
-  { k: 'auth', h: 'Issued By (Authority)', req: true, t: 'text', w: 30, s: 'qc', multi: true, n: 'Authority name or code from the Authority Master. Separate several with commas.' },
-  { k: 'params', h: 'QA Testing Parameters', req: false, t: 'text', w: 40, s: 'qa', n: 'What is tested (max 256).' },
-  { k: 'crit', h: 'Minimum Acceptance Criteria', req: false, t: 'text', w: 40, s: 'qa', n: 'Minimum result needed to pass (max 256).' },
-  { k: 'status', h: 'Status', req: false, l: 'status', w: 14, s: 'qa', n: 'Active or Inactive. Blank = Active.' },
+  { k: 'name', h: 'QC Certificate Name', req: true, t: 'text', w: 28, s: 'qc', n: 'Name of the QC certificate, e.g. ISO 9001, HACCP, GOTS — must not already exist in Quality & Compliance Docs. Max 255 characters.' },
+  { k: 'auth', h: 'Issued By (Authority)', req: true, l: 'auth', w: 26, s: 'qc', n: 'Issuing authority — must be an active authority in Authority Master (pick from the list).' },
+  { k: 'purpose', h: 'Purpose', req: true, t: 'text', w: 36, s: 'qc', n: 'What this certificate is for. Max 255 characters.' },
+  { k: 'params', h: 'QA Testing Parameters', req: false, t: 'text', w: 36, s: 'qa', n: 'What is tested, e.g. Moisture %, microbial count, contamination levels. Max 256 characters.' },
+  { k: 'crit', h: 'Minimum Acceptance Criteria', req: false, t: 'text', w: 36, s: 'qa', n: 'Minimum result needed to pass, e.g. Moisture < 13%, zero contamination. Max 256 characters.' },
+  { k: 'status', h: 'QC Status', req: false, l: 'status', w: 16, s: 'qa', n: 'Active or Inactive. Defaults to Active.' },
 ];
 const LISTS: Record<string, string[]> = { status: ['Active', 'Inactive'] };
 const SAMPLE: Record<string, string> = {
@@ -35,7 +35,7 @@ const MAX_ROWS = 500;
 
 const norm = (s: string) => s.trim().replace(/\s+/g, ' ').toLowerCase();
 const normHead = (s: unknown) => String(s ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
-const HEAD_KEY: Record<string, string> = { ...Object.fromEntries(COLS.map(c => [normHead(c.h), c.k])), qcstatus: 'status', issuedby: 'auth', documenttype: 'type' };
+const HEAD_KEY: Record<string, string> = { ...Object.fromEntries(COLS.map(c => [normHead(c.h), c.k])), status: 'status', issuedby: 'auth', documenttype: 'type' };
 
 type SheetRow = Record<string, string>;
 type QcPayload = { name: string; issued_by: string; purpose: string; qa_params: string | null; min_criteria: string | null; status: St; doc_type: 'cert' | 'comp' };
@@ -76,7 +76,7 @@ function checkRow(line: number, v: SheetRow, auths: Auth[], existing: Set<string
 
   const purpose = (v.purpose ?? '').trim();
   if (!purpose) issues.push('Purpose is required.');
-  else if (purpose.length > 500) issues.push('Purpose must be 500 characters or fewer.');
+  else if (purpose.length > 255) issues.push('Purpose must be 255 characters or fewer.');
 
   const tyRaw = norm(v.type ?? '');
   let docType: 'cert' | 'comp' = 'cert';
@@ -151,6 +151,14 @@ const serverMessage = (e: unknown) => {
 
 export default function ImportBulkQcDocuments({ onClose, onImported }: { onClose: () => void; onImported: () => void }) {
   const [rows, setRows] = useState<CheckedRow[] | null>(null);
+  const [authNames, setAuthNames] = useState<string[]>([]);
+  useEffect(() => {
+    let alive = true;
+    api.get<{ data?: Auth[] }>('/clm/authorities', { params: { view: 'options' } })
+      .then(({ data }) => { if (alive) setAuthNames((data?.data ?? []).filter(x => x.status !== 'inactive').map(x => x.name)); })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, []);
 
   const counts = useMemo(() => {
     if (!rows) return null;
@@ -217,8 +225,18 @@ export default function ImportBulkQcDocuments({ onClose, onImported }: { onClose
       cell={(r, k) => reviewCell(k, r.v[k])} />
   ) : undefined), [rows]);
   const preview = useMemo(
-    () => <TemplatePreview cols={COLS} lists={LISTS} sample={SAMPLE} sections={SECTIONS} sheet="QC Documents" dataHint={`${COLS.length} columns · 1 example record — try the dropdowns`} />,
-    [],
+    () => (
+      <TemplatePreview
+        cols={COLS}
+        lists={{ ...LISTS, auth: authNames }}
+        sample={{ ...SAMPLE, auth: authNames[0] ?? SAMPLE.auth }}
+        sections={SECTIONS}
+        sheet="QC Documents"
+        listShown={4}
+        dataHint={`${COLS.length} columns · 1 example record — try the dropdowns`}
+      />
+    ),
+    [authNames],
   );
 
   return (
