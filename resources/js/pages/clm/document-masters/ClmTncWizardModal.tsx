@@ -402,6 +402,7 @@ export default function ClmTncWizardModal({ open, existing, cats: initialCats, s
       value: o.value,
       title: o.label,
       code: seg?.code,
+      icon: TNW_IC.grid,
       end: regulatory === 'highly' ? <MkPill tone="red" dot>High Regulatory</MkPill> : <MkPill tone="green" dot>Low Regulatory</MkPill>,
       meta: [
         { text: seg ? `Customer ≠ Consignee: ${seg.buyer_consignee === 'allowed' ? 'Allowed' : 'Not Allowed'}` : null },

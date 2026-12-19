@@ -47,6 +47,9 @@
   background: linear-gradient(145deg, #67e8f9 0%, #22d3ee 35%, #0891b2 75%, #0e7490 100%);
   box-shadow: 0 8px 16px -8px rgba(8, 145, 178, .85), inset 0 1px 0 rgba(255, 255, 255, .35);
 }
+.mk-pick__av.is-ico { color: #fff; background: linear-gradient(135deg, #22d3ee, #0891b2 60%, #0e7490); box-shadow: 0 6px 14px -6px rgba(8, 145, 178, .6); }
+.mk-pick__av--lg.is-ico > svg { width: 18px; height: 18px; }
+.mk-pick__av--sm.is-ico > svg { width: 14px; height: 14px; }
 .mk-pick__av--sm { width: 28px; height: 28px; border-radius: 8px; font-size: 10.5px; background: linear-gradient(140deg, #22d3ee, #0891b2); box-shadow: 0 5px 10px -6px rgba(8, 145, 178, .8); }
 .mk-pick__av--xs { width: 22px; height: 22px; border-radius: 50%; font-size: 9px; background: linear-gradient(140deg, #22d3ee, #0891b2); box-shadow: 0 5px 10px -6px rgba(8, 145, 178, .8); }
 

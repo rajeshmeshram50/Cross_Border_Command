@@ -13,6 +13,8 @@ export type MasterPickOption = {
   title: string;
   /** Avatar letters; defaults to the first letters of the title. */
   initials?: string;
+  /** Shown in the avatar instead of the initials. */
+  icon?: ReactNode;
   code?: string;
   /** Pill after the code; amber = warning. */
   tag?: { label: string; icon?: ReactNode; title?: string; tone?: 'amber' };
@@ -206,7 +208,7 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
               <div className="mk-pick__sel">
                 {picked.map(o => (
                   <div key={o.value} className="mk-pick__row">
-                    <span className="mk-pick__av mk-pick__av--sm">{initialsOf(o)}</span>
+                    <span className={cx('mk-pick__av mk-pick__av--sm', o.icon != null && 'is-ico')}>{o.icon ?? initialsOf(o)}</span>
                     <div className="mk-pick__b"><Title o={o} /><Meta o={o} /></div>
                     <Status o={o} />
                     <button type="button" className="mk-pick__rm" aria-label={`Remove ${o.title}`} onClick={() => toggle(o.value)}>{X}</button>
@@ -236,7 +238,7 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
                   return (
                     <button key={o.value} type="button" role="option" aria-selected={on} className={cx('mk-pick__opt', on && 'is-on')} onClick={() => toggle(o.value)}>
                       {!single && <span className="mk-pick__box">{CHECK}</span>}
-                      <span className="mk-pick__av mk-pick__av--lg">{initialsOf(o)}</span>
+                      <span className={cx('mk-pick__av mk-pick__av--lg', o.icon != null && 'is-ico')}>{o.icon ?? initialsOf(o)}</span>
                       <span className="mk-pick__b"><Title o={o} softCode={softCode} /><Meta o={o} /></span>
                       {o.end != null && <span className="mk-pick__end">{o.end}</span>}
                     </button>
