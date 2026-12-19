@@ -107,6 +107,13 @@ class ClmAgreementController extends Controller
             return response()->json(['status' => false, 'message' => $msg], 403);
         }
 
+        // Disable / enable only: a status change is direct, with no in-use check.
+        if ($request->has('status') && count(array_diff(array_keys($request->all()), ['status'])) === 0) {
+            $request->validate(['status' => 'required|in:active,inactive']);
+            $row->update(['status' => $request->input('status'), 'updated_by' => $user->id]);
+            return response()->json(['status' => true, 'data' => $row->fresh()]);
+        }
+
         $inUse = ClmAgreementLibrary::where('client_id', $user->client_id)
             ->whereRaw('LOWER(agreement_type) = ?', [mb_strtolower($row->name)])
             ->count();
@@ -308,6 +315,13 @@ class ClmAgreementController extends Controller
         $row = $lookup->firstOrFail();
         if ($msg = MasterVisibility::hierarchicalDenial($user, $row, 'edit')) {
             return response()->json(['status' => false, 'message' => $msg], 403);
+        }
+
+        // Disable / enable only: a status change is direct, even for a used agreement.
+        if ($request->has('status') && count(array_diff(array_keys($request->all()), ['status'])) === 0) {
+            $request->validate(['status' => 'required|in:active,inactive']);
+            $row->update(['status' => $request->input('status'), 'updated_by' => $user->id]);
+            return response()->json(['status' => true, 'data' => $row->fresh()]);
         }
 
         if (ClmSignatureRequest::hasUsedDraft($user->client_id, (int) $row->id, ClmSignatureRequest::DOC_AGREEMENT)) {

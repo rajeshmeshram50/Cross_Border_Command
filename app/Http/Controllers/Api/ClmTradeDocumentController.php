@@ -112,6 +112,13 @@ class ClmTradeDocumentController extends Controller
             return response()->json(['status' => false, 'message' => $msg], 403);
         }
 
+        // Disable / enable only: a status change is direct, with no in-use check.
+        if ($request->has('status') && count(array_diff(array_keys($request->all()), ['status'])) === 0) {
+            $request->validate(['status' => 'required|in:active,inactive']);
+            $row->update(['status' => $request->input('status'), 'updated_by' => $user->id]);
+            return response()->json(['status' => true, 'data' => $row->fresh()]);
+        }
+
         $usedBy = ClmTradeDocLibrary::where('client_id', $user->client_id)
             ->whereRaw('LOWER(TRIM(name)) = ?', [mb_strtolower(trim((string) $row->name))])
             ->count();
@@ -270,6 +277,13 @@ class ClmTradeDocumentController extends Controller
         $row = $lookup->firstOrFail();
         if ($msg = MasterVisibility::hierarchicalDenial($user, $row, 'edit')) {
             return response()->json(['status' => false, 'message' => $msg], 403);
+        }
+
+        // Disable / enable only: a status change is direct, even for a signed draft.
+        if ($request->has('status') && count(array_diff(array_keys($request->all()), ['status'])) === 0) {
+            $request->validate(['status' => 'required|in:active,inactive']);
+            $row->update(['status' => $request->input('status'), 'updated_by' => $user->id]);
+            return response()->json(['status' => true, 'data' => $row->fresh()]);
         }
 
         if (ClmSignatureRequest::hasSignedDraft($user->client_id, (int) $row->id, ClmSignatureRequest::DOC_TRADE)) {

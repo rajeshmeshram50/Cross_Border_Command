@@ -226,6 +226,13 @@ class ClmSegmentRuleController extends Controller
         if ($msg = MasterVisibility::hierarchicalDenial($user, $row, 'edit')) {
             return response()->json(['status' => false, 'message' => $msg], 403);
         }
+        // Disable / enable only: a status change is direct, with no payload or clash checks.
+        if ($request->has('status') && count(array_diff(array_keys($request->all()), ['status'])) === 0) {
+            $request->validate(['status' => 'required|in:active,inactive']);
+            $row->update(['status' => $request->input('status'), 'updated_by' => $user->id]);
+            return response()->json(['status' => true, 'data' => $row->fresh()]);
+        }
+
         $data = $this->validatePayload($request);
         if ($bad = $this->segmentStatusMismatch($user, $data)) return $bad;
         $clashQuery = ClmSegmentRule::query()

@@ -119,7 +119,7 @@ class ClmTncController extends Controller
         $user = $request->user(); if (!$user) abort(401);
         if ($stop = $this->denied($user, 'add')) return $stop;
         $lookup = ClmDocumentCategory::query()->whereKey($this->intId($id));
-        MasterVisibility::applyReadScope($lookup, $user, $request->integer('branch_id') ?: ($user->branch_id ?: null));
+        MasterVisibility::applyReadScope($lookup, $user, $request->integer('branch_id') ?: null);
         $row = $lookup->firstOrFail();
         if ($msg = MasterVisibility::hierarchicalDenial($user, $row, 'edit')) {
             return response()->json(['status' => false, 'message' => $msg], 403);
@@ -154,7 +154,7 @@ class ClmTncController extends Controller
         $user = $request->user(); if (!$user) abort(401);
         if ($stop = $this->denied($user, 'add')) return $stop;
         $lookup = ClmDocumentCategory::query()->whereKey($this->intId($id));
-        MasterVisibility::applyReadScope($lookup, $user, $request->integer('branch_id') ?: ($user->branch_id ?: null));
+        MasterVisibility::applyReadScope($lookup, $user, $request->integer('branch_id') ?: null);
         $row = $lookup->firstOrFail();
         if ($msg = MasterVisibility::hierarchicalDenial($user, $row, 'delete')) {
             return response()->json(['status' => false, 'message' => $msg], 403);
@@ -274,7 +274,7 @@ class ClmTncController extends Controller
         if ($stop = $this->denied($user, 'add')) return $stop;
         /* Segment-wise rows only: a global entry is edited through PUT /clm/tnc-global. */
         $lookup = ClmTncLibrary::query()->whereKey($this->intId($id))->where('scope', ClmTncLibrary::SCOPE_SEGMENT);
-        MasterVisibility::applyReadScope($lookup, $user, $request->integer('branch_id') ?: ($user->branch_id ?: null));
+        MasterVisibility::applyReadScope($lookup, $user, $request->integer('branch_id') ?: null);
         $row = $lookup->firstOrFail();
         if ($msg = MasterVisibility::hierarchicalDenial($user, $row, 'edit')) {
             return response()->json(['status' => false, 'message' => $msg], 403);
@@ -364,7 +364,7 @@ class ClmTncController extends Controller
         if ($stop = $this->denied($user, 'add')) return $stop;
         /* Segment-wise rows only: a global entry is edited through PUT /clm/tnc-global. */
         $lookup = ClmTncLibrary::query()->whereKey($this->intId($id))->where('scope', ClmTncLibrary::SCOPE_SEGMENT);
-        MasterVisibility::applyReadScope($lookup, $user, $request->integer('branch_id') ?: ($user->branch_id ?: null));
+        MasterVisibility::applyReadScope($lookup, $user, $request->integer('branch_id') ?: null);
         $row = $lookup->firstOrFail();
         if ($msg = MasterVisibility::hierarchicalDenial($user, $row, 'delete')) {
             return response()->json(['status' => false, 'message' => $msg], 403);
