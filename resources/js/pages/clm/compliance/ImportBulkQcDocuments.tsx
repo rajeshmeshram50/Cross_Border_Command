@@ -6,6 +6,7 @@ import { saveBlobResponse } from '../../../utils/downloadFile';
 import type { ImportCol } from '../../p2p/p2p-master-management/import-kit/importColumns';
 import { TemplatePreview } from '../../p2p/p2p-master-management/import-kit/importPreview';
 import ImportBulkPopup, { ImportReviewTable, ImportTag } from '../../p2p/p2p-master-management/import-kit/ImportBulkPopup';
+import { clmCheckGuard, clmImportInChunks, clmTemplateGuard } from '../shared/clmShared';
 import { csvBlob, useImportFlow } from '../../p2p/p2p-master-management/import-kit/useImportFlow';
 
 type St = 'active' | 'inactive';
@@ -14,7 +15,7 @@ type Auth = { id: number; code: string; name: string; status?: string };
 const COLS: ImportCol[] = [
   { k: 'name', h: 'QC Certificate Name', req: true, t: 'text', w: 28, s: 'qc', n: 'Name of the QC certificate, e.g. ISO 9001, HACCP, GOTS — must not already exist in Quality & Compliance Docs. Max 255 characters.' },
   { k: 'auth', h: 'Issued By (Authority)', req: true, l: 'auth', w: 26, s: 'qc', n: 'Issuing authority — must be an active authority in Authority Master (pick from the list).' },
-  { k: 'purpose', h: 'Purpose', req: true, t: 'text', w: 36, s: 'qc', n: 'What this certificate is for. Max 255 characters.' },
+  { k: 'purpose', h: 'Purpose', req: true, t: 'text', w: 36, s: 'qc', n: 'What this certificate is for. Max 500 characters.' },
   { k: 'params', h: 'QA Testing Parameters', req: false, t: 'text', w: 36, s: 'qa', n: 'What is tested, e.g. Moisture %, microbial count, contamination levels. Max 256 characters.' },
   { k: 'crit', h: 'Minimum Acceptance Criteria', req: false, t: 'text', w: 36, s: 'qa', n: 'Minimum result needed to pass, e.g. Moisture < 13%, zero contamination. Max 256 characters.' },
   { k: 'status', h: 'QC Status', req: false, l: 'status', w: 16, s: 'qa', n: 'Active or Inactive. Defaults to Active.' },
@@ -74,7 +75,7 @@ function checkRow(line: number, v: SheetRow, auths: Auth[], existing: Set<string
 
   const purpose = (v.purpose ?? '').trim();
   if (!purpose) issues.push('Purpose is required.');
-  else if (purpose.length > 255) issues.push('Purpose must be 255 characters or fewer.');
+  else if (purpose.length > 500) issues.push('Purpose must be 500 characters or fewer.');
 
   const tyRaw = norm(v.type ?? '');
   let docType: 'cert' | 'comp' = 'cert';
@@ -141,12 +142,6 @@ function reviewCell(k: string, val: string | null | undefined) {
   }
 }
 
-const serverMessage = (e: unknown) => {
-  const d = (e as { response?: { data?: { message?: string; errors?: Record<string, string[]> } } })?.response?.data;
-  const first = d?.errors ? Object.values(d.errors)[0]?.[0] : undefined;
-  return first || d?.message || 'Could not save this row.';
-};
-
 export default function ImportBulkQcDocuments({ onClose, onImported }: { onClose: () => void; onImported: () => void }) {
   const [rows, setRows] = useState<CheckedRow[] | null>(null);
   const [authNames, setAuthNames] = useState<string[]>([]);
@@ -167,18 +162,18 @@ export default function ImportBulkQcDocuments({ onClose, onImported }: { onClose
   const flow = useImportFlow({
     noun: 'QC document',
     counts,
-    downloadTemplate: async () => {
+    downloadTemplate: () => clmTemplateGuard(async () => {
       const res = await api.get<Blob>('/clm/qc-documents/import/template', { responseType: 'blob' });
       saveBlobResponse(res, 'CLM_QC_Import_Template.xlsx');
       return `${COLS.length} columns, with the allowed values as dropdowns`;
-    },
+    }),
     check: async (f, ctx) => {
       const read = await readRows(f);
       ctx.serverStage();
-      const [authRes, qcRes] = await Promise.all([
+      const [authRes, qcRes] = await clmCheckGuard(Promise.all([
         api.get<{ data?: Auth[] }>('/clm/authorities', { params: { view: 'options' } }),
         api.get<{ data?: Array<{ name: string }> }>('/clm/qc-documents', { params: { next_code: 0 } }),
-      ]);
+      ]));
       const auths = authRes.data?.data ?? [];
       const existing = new Set((qcRes.data?.data ?? []).map(q => norm(q.name ?? '')));
       const seen = new Map<string, number>();
@@ -188,23 +183,22 @@ export default function ImportBulkQcDocuments({ onClose, onImported }: { onClose
     resetRows: () => setRows(null),
     runImport: async () => {
       const valid = (rows ?? []).filter(r => r.form);
-      let data: { imported?: { row: number }[]; failed?: { row: number; reason: string }[] } | undefined;
-      try {
-        data = (await api.post('/clm/qc-documents/import', { rows: valid.map(r => ({ row: r.line, ...r.form! })) })).data;
-      } catch (e) {
-        throw Object.assign(new Error('failed'), { serverMessage: serverMessage(e) });
+      const { imported, failed } = await clmImportInChunks('/clm/qc-documents/import', valid.map(r => ({ row: r.line, ...r.form! })));
+      const mark = (r: CheckedRow): CheckedRow => (failed.has(r.line) ? { ...r, form: undefined, issues: [failed.get(r.line)!] } : r);
+      if (!imported) {
+        if (failed.size) setRows(cur => cur?.map(mark) ?? cur);
+        throw Object.assign(new Error('none'), { failedCount: failed.size });
       }
-      const imported = data?.imported?.length ?? 0;
-      const failed = new Map((data?.failed ?? []).map(f => [f.row, f.reason]));
-      if (failed.size) {
-        setRows(cur => cur?.map(r => (failed.has(r.line) ? { ...r, form: undefined, issues: [failed.get(r.line)!] } : r)) ?? cur);
-      }
-      if (!imported) throw Object.assign(new Error('none'), { failedCount: failed.size });
-      return { imported, message: failed.size ? `${failed.size} row(s) were refused by the server and skipped.` : undefined };
+      if (failed.size) setRows(cur => cur?.map(mark).filter(r => r.issues.length) ?? cur);
+      return {
+        imported,
+        message: failed.size ? `${failed.size} row(s) were refused by the server. They stay in the review table — download the error report.` : undefined,
+        keepOpen: failed.size > 0,
+      };
     },
     importFailed: e => {
       const x = e as { failedCount?: number; serverMessage?: string };
-      return { message: x.serverMessage && x.serverMessage !== 'Could not save this row.' ? x.serverMessage : (x.failedCount ? 'Every row was refused by the server — see the review table.' : 'Please try again.') };
+      return { message: x.serverMessage ?? (x.failedCount ? 'Every row was refused by the server — see the review table.' : 'Please try again.') };
     },
     importedNote: 'Codes were generated automatically.',
     errorReport: () => ({
